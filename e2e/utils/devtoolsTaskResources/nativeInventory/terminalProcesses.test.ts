@@ -33,6 +33,22 @@ function exited(pid = 33): DarwinProcessEntry {
   }
 }
 
+function exitedAfterBeforeIdentity(pid = 33, parentPid = 1): DarwinProcessEntry {
+  const row = entry(pid, { parentPid })
+  row.after = { result: 0, length: 0, errno: 0, identity: null }
+  row.pathBefore = row.pathAfter = { count: 0, errno: 3, executable: null }
+  row.task = { count: 0, errno: 3, identity: null, rssBytes: null }
+  row.absolute = {
+    clockDomain: 'mach-absolute-ticks',
+    startedAtTicks: '1400',
+    endedAtTicks: '1500',
+    birthBefore: { result: 0, errno: 0, startedAtTicks: '1410', endedAtTicks: '1420', birthTicks: '500', exitTicks: '1395' },
+    birthAfter: { result: 0, errno: 0, startedAtTicks: '1480', endedAtTicks: '1490', birthTicks: '500', exitTicks: '1395' },
+  }
+  row.gaps = ['identity-after-unavailable', 'image-before-unavailable', 'image-after-unavailable', 'rss-unavailable']
+  return row
+}
+
 function frames(...rows: DarwinProcessEntry[][]) {
   mocks.read.mockImplementation(async (phase: typeof phases[number]) => {
     const selected = rows[phases.indexOf(phase)]!
@@ -218,6 +234,43 @@ describe('strict native terminal process evidence', () => {
       pathBefore: { errno: 3, image: null },
       pathAfter: { errno: 3, image: null },
       rss: { errno: 3, bytes: null },
+    })
+  })
+
+  it('closes an anchor-live foreign process after two stable observations and kernel exit', async () => {
+    const live = entry(33, { parentPid: 22 })
+    const gone = exitedAfterBeforeIdentity(33, 22)
+    live.absolute = {
+      clockDomain: 'mach-absolute-ticks',
+      startedAtTicks: '1000',
+      endedAtTicks: '1100',
+      birthBefore: { result: 0, errno: 0, startedAtTicks: '1010', endedAtTicks: '1020', birthTicks: '500', exitTicks: '0' },
+      birthAfter: { result: 0, errno: 0, startedAtTicks: '1080', endedAtTicks: '1090', birthTicks: '500', exitTicks: '0' },
+    }
+    frames([], [live], [live], [gone])
+    const report = await sample()
+
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      closureOwnership: { status: 'observed', value: 'verified' },
+      verifiedTerminalProcessCount: 1,
+      unclassifiedProcessCount: 0,
+      uninspectedNewProcessCount: 0,
+    })
+    expect(report.newProcesses).toEqual([expect.objectContaining({
+      pid: 33,
+      firstSeenRound: 1,
+      classification: 'verified-terminal',
+      imageSource: 'kernel-path',
+    })])
+    expect(report.verifiedTerminalProcesses?.[0]).toMatchObject({
+      process: { pid: 33, parentPid: 22 },
+      terminalIdentity: { pid: 33, parentPid: 22 },
+      firstTerminalPhase: 'closure2',
+      proof: 'anchor-proven-foreign-then-kernel-terminal',
+      phases: ['anchor', 'closure1', 'closure2'],
+      ancestry: [{ pid: 22 }],
+      semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference',
     })
   })
 

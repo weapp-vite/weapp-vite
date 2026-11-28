@@ -80,6 +80,44 @@ function hasRusageExitEvidence(row: NativeRow) {
     && exit <= firstEnd && exit <= lastEnd
 }
 
+function hasRusageExitAfterLiveIdentity(row: NativeRow) {
+  const { absolute, before, after, pathBefore, pathAfter, task, enumeratedIdentity, gaps } = row.entry
+  const identity = before.identity
+  const expectedGaps = ['identity-after-unavailable', 'image-before-unavailable', 'image-after-unavailable', 'rss-unavailable'] as const
+  if (!absolute || absolute.clockDomain !== 'mach-absolute-ticks' || row.identityChanged || row.imageChanged
+    || !identity || identity.zombie || before.result !== 0 || before.length === 0 || before.errno !== 0
+    || after.identity !== null || !((after.result === 0 && after.length === 0 && after.errno === 0) || (after.result === -1 && after.errno === 3))
+    || !sameDarwinIdentity(enumeratedIdentity, identity)
+    || ![pathBefore, pathAfter].every(read => read.count === 0 && read.errno === 3 && read.executable === null)
+    || task.count !== 0 || task.errno !== 3 || task.identity !== null || task.rssBytes !== null
+    || gaps.length !== expectedGaps.length || expectedGaps.some(gap => !gaps.includes(gap))) {
+    return false
+  }
+
+  const processStart = nativeTicks(absolute.startedAtTicks)
+  const processEnd = nativeTicks(absolute.endedAtTicks)
+  const observations = [absolute.birthBefore, absolute.birthAfter]
+  const intervals = observations.map(read => [nativeTicks(read.startedAtTicks), nativeTicks(read.endedAtTicks)] as const)
+  const births = observations.map(read => nativeTicks(read.birthTicks))
+  const exits = observations.map(read => nativeTicks(read.exitTicks))
+  const [firstStart, firstEnd] = intervals[0]!
+  const [lastStart, lastEnd] = intervals[1]!
+  const birth = births[0]
+  const exit = exits[0]
+
+  return observations.every(read => read.result === 0 && read.errno === 0)
+    && processStart !== null && processEnd !== null && processStart <= processEnd
+    && firstStart !== null && firstEnd !== null && lastStart !== null && lastEnd !== null
+    && processStart <= firstStart && firstStart <= firstEnd && firstEnd <= lastStart && lastStart <= lastEnd && lastEnd <= processEnd
+    && birth !== null && birth > 0n && births.every(value => value === birth)
+    && exit !== null && exit > birth && exits.every(value => value === exit)
+    && exit <= firstEnd && exit <= lastEnd
+}
+
+export function hasNativeExitAfterLiveIdentity(row: NativeRow) {
+  return row.entry.before.identity !== null && row.entry.after.identity === null && hasRusageExitAfterLiveIdentity(row)
+}
+
 /** PID 枚举后已退出必须由全部相邻查询共同证明，权限失败或部分成功不能冒充退出。 */
 export function hasNativeExitEvidence(row: NativeRow) {
   const { before, after, pathBefore, pathAfter, task } = row.entry
@@ -88,7 +126,7 @@ export function hasNativeExitEvidence(row: NativeRow) {
   const absentReads = absentIdentity(before) && absentIdentity(after)
     && [pathBefore, pathAfter].every(read => read.count === 0 && read.errno === 3 && read.executable === null)
     && task.count === 0 && task.errno === 3 && task.identity === null && task.rssBytes === null
-  return absentReads || hasRusageExitEvidence(row)
+  return absentReads || hasRusageExitEvidence(row) || hasNativeExitAfterLiveIdentity(row)
 }
 
 /** 活体证据必须来自完整原生调用，路径文本或部分成功不能替代。 */
