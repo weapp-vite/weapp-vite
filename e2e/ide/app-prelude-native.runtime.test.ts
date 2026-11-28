@@ -54,13 +54,10 @@ async function launchMode(mode: Mode, options: { coldStartIndependent?: boolean 
   await fs.ensureDir(projectRoot)
   await Promise.all(PROJECT_COPY_ENTRIES.map(entry => fs.copy(path.join(SOURCE_APP_ROOT, entry), path.join(projectRoot, entry))))
   if (options.coldStartIndependent) {
-    // 把独立分包页面设为宿主启动页，才能验证真正的首次冷启动，而不是主包加载后的 reLaunch。
+    // entryPagePath 允许指向分包页面；把分包页写进 pages 会被 DevTools 的 checkAppFields 拒绝。
     const appJsonPath = path.join(projectRoot, 'src/app.json')
-    const appJson = JSON.parse(await fs.readFile(appJsonPath, 'utf8')) as { pages: string[] }
-    appJson.pages = [
-      'subpackages/independent/pages/entry/index',
-      ...appJson.pages.filter(page => page !== 'subpackages/independent/pages/entry/index'),
-    ]
+    const appJson = JSON.parse(await fs.readFile(appJsonPath, 'utf8')) as { entryPagePath?: string }
+    appJson.entryPagePath = 'subpackages/independent/pages/entry/index'
     await fs.writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`)
   }
   await fs.symlink(path.join(SOURCE_APP_ROOT, 'node_modules'), path.join(projectRoot, 'node_modules'), 'junction')

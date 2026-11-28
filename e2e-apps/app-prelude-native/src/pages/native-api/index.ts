@@ -14,7 +14,8 @@ Page({
     error: '',
   },
   onLoad(query) {
-    const baseUrl = query.baseUrl ?? ''
+    // 自动化 reLaunch 传入的是编码后的 query，这里按页面参数语义还原。
+    const baseUrl = decodeURIComponent(query.baseUrl ?? '')
     if (!baseUrl) {
       this.setData({ status: 'error', error: 'missing baseUrl' })
       return

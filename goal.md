@@ -59,10 +59,11 @@
 - 构建产物（直连 CLI 构建 `e2e-apps/app-prelude-native` fixture 核对）：精确安装 13 个全局目标（`globalTargets` 的 fetch/Request/Response + 依赖展开 + 源码显式 `globalThis` 引用），未声明未引用的 `XMLHttpRequest`/`WebSocket`/`EventSource` 全程模块内、无全局写入；无额外强制 vendor；自定义 App Prelude 独立成 `weapp-vendors/web-runtime-app-prelude.js` 且含 `runAppPrelude`，根入口依赖它、它不反向依赖入口，独立分包自包含不跨包引用主包 vendor。ES5+压缩变体含全局写入的产物无 `=>`/`const`/`let`、无 `Reflect.get/set`；全产物无 `installWebRuntime|axiosEnv|eagerBindings|__wvAXFE__`。
 - 体积（同一 fixture）：`require` 918,884 / 744,175 B（12 文件）；native 精确 840,582 / 660,119 B（11 文件）。
 - `e2e/ci` 构建契约锁定精确语义（独立 app-prelude vendor 用例 + 精确桥接 ES5 用例），上述直连构建即按其断言逐项核对；本机正式 vitest 套件仍受跨 worktree 机器租约阻塞，当前 head 的 PR CI 已启动并在跟进。
+- 真实 DevTools（nightly `2.02.2611232`，基础库 `3.15.0`，桥接 `ws://127.0.0.1:55184`）：native 用例 1 passed / 5 mode-skipped，5/5 DOM checkpoint 通过（独立分包 `entryPagePath` 冷启动、主包懒加载 Prelude、普通分包、native Fetch/axios/WebSocket 与 networkDefaults、Vue SFC），runtime warn/error/exception 均为 0。证据见 `.tmp/current-run/web-runtime-native-inject/e2e-ide-native-2611232-5.log` 与 `evidence-2026-11-29-native-run/`（该次为过滤后的专项任务，套件覆盖记录为 partial）。
 - 发布策略：changeset 为 `weapp-vite` minor、`@wevu/web-apis` minor（新增轻量公开入口）、`@weapp-core/shared` minor（新增 `global-keys` 入口与运行时依赖）、`@weapp-core/constants` patch（新增所有权标记）、`create-weapp-vite` patch；policy 检查通过。
 
 ## 未闭合事项与后续
 
-1. **真实 DevTools runtime 验收**（唯一硬缺口）：本机只有 nightly 通道，其 automator / runtime log 在预算内不就绪；nightly 不能替代 Stable 验收。
+1. **Stable DevTools runtime 验收**：本机没有 Stable 安装；nightly `2.02.2611232` 已完成本 PR 的专项 runtime 验收（review 明确允许本 PR 用 nightly 作为证据）。该结果不替代其他 PR 的 Stable 默认验收，也不改变默认选版策略。
 2. **native 运行时 ES5 用例**：目前只有构建契约，运行期仅默认态 headless。
 3. **打包器分组语义升级**时的契约复验。

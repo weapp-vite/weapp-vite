@@ -24,7 +24,9 @@ export function resolvePreludeRuntimeState() {
 }
 
 export function resolvePreludeLog() {
-  return getApp<{ getPreludeLog?: () => string[] }>()?.getPreludeLog?.() ?? []
+  // 独立分包冷启动时主包 App 尚未注册，getApp() 无对象；此时读取当前包作用域自己的 prelude 记录。
+  const app = getApp<{ getPreludeLog?: () => string[] }>()
+  return app?.getPreludeLog?.() ?? [...(host.__appPreludeLog__ ?? [])]
 }
 
 export function resolveRequestRuntimeState() {
