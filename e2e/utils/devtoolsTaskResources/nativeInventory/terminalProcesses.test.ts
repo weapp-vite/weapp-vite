@@ -184,6 +184,88 @@ describe('strict native terminal process evidence', () => {
     expect(report.nativeFrames?.[2]?.rows.find(row => row.pid === 33)).toMatchObject({ before: null, after: null, rss: { bytes: null } })
   })
 
+  it('closes a short-lived PID enumerated at the RSS anchor after kernel exit and stable foreign ancestry', async () => {
+    const gone = exited()
+    Object.assign(gone.enumeratedIdentity, { parentPid: 22, startedSeconds: '1792800001', zombie: false, status: 2 })
+    frames([], [gone], [], [])
+    const report = await sample()
+
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      closureOwnership: { status: 'observed', value: 'verified' },
+      verifiedTerminalProcessCount: 1,
+      unclassifiedProcessCount: 0,
+      uninspectedNewProcessCount: 0,
+    })
+    expect(report.newProcesses).toEqual([expect.objectContaining({
+      pid: 33,
+      firstSeenRound: 1,
+      classification: 'verified-terminal',
+      imageSource: 'not-verified',
+    })])
+    expect(report.verifiedTerminalProcesses?.[0]).toMatchObject({
+      process: { pid: 33 },
+      terminalIdentity: { pid: 33, parentPid: 22, startedSeconds: '1792800001' },
+      firstTerminalPhase: 'anchor',
+      proof: 'anchor-enumeration-then-kernel-exit',
+      phases: ['anchor', 'closure1', 'closure2'],
+      ancestry: [{ pid: 22 }],
+      semantics: 'terminated-task-without-executable-or-rss; no-ownership-inference',
+    })
+    expect(report.nativeFrames?.[1]?.rows.find(row => row.pid === 33)).toMatchObject({
+      before: null,
+      after: null,
+      pathBefore: { errno: 3, image: null },
+      pathAfter: { errno: 3, image: null },
+      rss: { errno: 3, bytes: null },
+    })
+  })
+
+  it.each(['unknown-parent', 'selected-parent', 'incomplete-closure', 'anchor-query-denied', 'parent-started-later', 'closure-reappeared'] as const)('keeps an anchor exit blocking with %s evidence', async (reason) => {
+    const gone = exited()
+    Object.assign(gone.enumeratedIdentity, {
+      parentPid: reason === 'unknown-parent' ? 88 : 22,
+      startedSeconds: reason === 'parent-started-later' ? '1792799999' : '1792800001',
+      zombie: false,
+      status: 2,
+    })
+    if (reason === 'anchor-query-denied') {
+      gone.task.errno = 1
+      frames([], [gone], [], [])
+    }
+    else if (reason === 'closure-reappeared') {
+      frames([], [gone], [entry(33, { parentPid: 22 })], [])
+    }
+    else if (reason === 'selected-parent') {
+      const selectedParent = entry(22, { executable: fixtureSelected })
+      frames([selectedParent], [gone, selectedParent], [selectedParent], [selectedParent])
+    }
+    else {
+      frames([], [gone], [], [])
+      if (reason === 'incomplete-closure') {
+        const originalRead = mocks.read.getMockImplementation()!
+        mocks.read.mockImplementation(async (phase: typeof phases[number]) => {
+          const value = await originalRead(phase)
+          if (phase === 'closure2') {
+            value.enumeration.complete = false
+          }
+          return value
+        })
+      }
+    }
+    const report = await sample()
+    expect(report.installationRssBytes.status).toBe('unavailable')
+    expect(report.closureOwnership.status).toBe('unavailable')
+    expect(report.unclassifiedProcessCount).toBeGreaterThan(0)
+    expect(report.newProcesses.find(process => process.pid === 33)?.classification).not.toBe('verified-terminal')
+    if (reason !== 'closure-reappeared') {
+      expect(report.uninspectedNewProcessCount).toBe(1)
+      expect(report.unclassifiedProcesses.map(process => process.pid)).toContain(33)
+      expect(report.newProcesses.find(process => process.pid === 33)?.classification).toBe('unclassified')
+    }
+    expect(report.verifiedTerminalProcesses).toEqual([])
+  })
+
   it.each(['selected-parent', 'unknown-parent', 'reused-parent', 'permission-denied', 'reused-pid'] as const)('keeps a closure enumeration gap blocking with %s', async (reason) => {
     const gone = exited()
     if (reason === 'permission-denied') {

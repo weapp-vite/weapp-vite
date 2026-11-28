@@ -7,7 +7,7 @@ import { completeNativeLiveRow, hasNativeExitEvidence, metadata, sameNativeIdent
 import { sameInstance, terminalRow } from './terminalEvidence'
 
 /** 锚点前终止的独立证明仍要求全部已核验祖先在后续帧保持完整外部活体身份。 */
-function stableForeignAncestry(inventory: NativeInventory, ancestry: ProcessIdentityMetadata[], installationRoot: string) {
+export function stableForeignAncestry(inventory: NativeInventory, ancestry: ProcessIdentityMetadata[], installationRoot: string) {
   for (const ancestor of ancestry) {
     const first = inventory.frames[0]!.rows.get(ancestor.pid)!
     for (const frame of inventory.frames.slice(1)) {
