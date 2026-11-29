@@ -79,6 +79,34 @@ describe('new foreign native exec has an explicit complete bracket proof', () =>
     expect(JSON.stringify(report)).not.toContain('"uid"')
   })
 
+  it('proves a new foreign exec when enumeration credentials change before the image transition', () => {
+    const values = newExecRows()
+    const first = values[2]!.find(row => row.pid === 22)!
+    first.enumeratedIdentity.uid = 502
+    first.gaps = ['enumeration-identity-changed', 'image-changed']
+    const report = summarize(values)
+
+    expect(report).toMatchObject({
+      installationRssBytes: { status: 'observed', value: 1000 },
+      verifiedNewForeignProcessCount: 1,
+      verifiedForeignImageTransitionCount: 0,
+      verifiedForeignNativeExecCount: 1,
+      newProcesses: [{
+        pid: 22,
+        classification: 'verified-foreign',
+        causes: [
+          { reason: 'enumeration-identity-changed' },
+          { reason: 'image-changed' },
+        ],
+      }],
+      verifiedForeignNativeExecs: [{
+        process: { pid: 22 },
+        proof: 'complete-native-foreign-exec-brackets-since-first-observation',
+        phases: ['closure1', 'closure2'],
+      }],
+    })
+  })
+
   it.each(['selected-before', 'selected-after', 'unknown-parent', 'task-identity', 'uid-mismatch', 'path-error', 'no-confirmation', 'text-conflict'] as const)('keeps a new %s exec incomplete', (kind) => {
     const values = newExecRows(kind === 'unknown-parent' ? 77 : 1)
     const first = values[2]!.find(row => row.pid === 22)!

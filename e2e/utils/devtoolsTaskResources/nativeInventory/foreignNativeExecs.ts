@@ -1,12 +1,12 @@
 import type { ProcessIdentityMetadata, VerifiedForeignNativeExec } from '../types'
-import type { NativeInventory } from './closure'
+import type { NativeInventory, TrackedNativeProcess } from './closure'
 import type { NativeRow } from './model'
 import { DARWIN_INSPECTOR_PHASES } from '../processInventory/darwinInspector/types'
 import { imageEvidence } from './evidence'
 import { insideInstallation, metadata, sameNativeIdentity, validNativeImage } from './model'
 
 /** 同帧 exec 只接受完整原生读取，帧内凭据和 RSS 身份必须一致。 */
-function completeForeignRow(row: NativeRow, installationRoot: string, transition = false) {
+function completeForeignRow(row: NativeRow, installationRoot: string, transition = false, allowEnumerationCredentialChange = false) {
   const { before, after, pathBefore, pathAfter, task, gaps } = row.entry
   const completeIdentities = [before, after].every(read => read.result === 0 && read.errno === 0 && read.length > 0 && read.identity !== null)
     && row.pid === before.identity?.pid && sameNativeIdentity(before.identity, after.identity)
@@ -16,13 +16,24 @@ function completeForeignRow(row: NativeRow, installationRoot: string, transition
   const completeImages = [pathBefore, pathAfter].every(read => read.count > 0 && read.errno === 0
     && validNativeImage(read.executable) && !insideInstallation(installationRoot, read.executable))
   const imageBracket = transition
-    ? row.imageChanged && gaps.includes('image-changed') && gaps.every(gap => gap === 'image-changed')
+    ? row.imageChanged && gaps.includes('image-changed')
+    && (!allowEnumerationCredentialChange || gaps.includes('enumeration-identity-changed'))
+    && gaps.every(gap => gap === 'image-changed' || (allowEnumerationCredentialChange && gap === 'enumeration-identity-changed'))
     : !row.imageChanged && gaps.length === 0 && pathBefore.executable === pathAfter.executable
       && row.imageSource === 'kernel-path' && row.images?.length === 1 && row.images[0] === pathBefore.executable
   return completeIdentities && completeTask && completeImages && imageBracket
 }
 
-/** 新证明独立要求跨帧 UID 不变，不改变旧跨帧 exec 允许凭据变化的契约。 */
+function isEnumerationCredentialChange(entry: TrackedNativeProcess, changes: NativeInventory['changes']) {
+  const change = changes.get(entry.row.pid)
+  return change?.reasons.length === 1 && change.reasons[0] === 'credentials-changed'
+    && change.boundary?.from.phase === entry.firstPhase
+    && change.boundary.from.position === 'enumeration'
+    && change.boundary.to.phase === entry.firstPhase
+    && change.boundary.to.position === 'before'
+}
+
+/** 新证明独立要求跨帧 UID 不变，并允许首次枚举到 before 的 UID 变化与同帧 exec 同时出现。 */
 function sameCredentials(first: NativeRow, next: NativeRow) {
   return sameNativeIdentity(first.identity, next.identity) && first.identity?.uid === next.identity?.uid
 }
@@ -52,15 +63,17 @@ export function verifiedForeignNativeExecs(inventory: NativeInventory, installat
   }
   const proofs: VerifiedForeignNativeExec[] = []
   for (const [pid, entry] of tracked) {
+    const enumerationCredentialChange = isEnumerationCredentialChange(entry, changes)
     if (entry.firstPhase !== 'closure1' || entry.absent || !entry.changed || entry.textImageEvidenceConflict
-      || entry.closureIdentityUnverifiable || selectedSeen.has(pid) || changes.has(pid)
-      || !entry.causes.length || entry.causes.some(cause => cause.reason !== 'image-changed')
+      || entry.closureIdentityUnverifiable || selectedSeen.has(pid) || (!enumerationCredentialChange && changes.has(pid))
+      || !entry.causes.some(cause => cause.reason === 'image-changed')
+      || entry.causes.some(cause => cause.reason !== 'image-changed' && !(enumerationCredentialChange && cause.reason === 'enumeration-identity-changed'))
       || frames.slice(0, 2).some(frame => frame.rows.has(pid))) {
       continue
     }
     const first = frames[2]!.rows.get(pid)
     const confirmation = frames[3]!.rows.get(pid)
-    if (!first || !confirmation || !completeForeignRow(first, installationRoot, true)
+    if (!first || !confirmation || !completeForeignRow(first, installationRoot, true, enumerationCredentialChange)
       || !completeForeignRow(confirmation, installationRoot) || !sameCredentials(first, confirmation)
       || first.entry.pathAfter.executable !== confirmation.entry.pathBefore.executable) {
       continue
