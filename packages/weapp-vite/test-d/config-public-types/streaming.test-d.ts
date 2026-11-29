@@ -9,7 +9,7 @@ expectType<void>(installWebRuntimeFetch(createWebRuntimeInstallContext()))
 defineConfig({
   weapp: {
     appPrelude: {
-      mode: 'native',
+      mode: 'usage',
       webRuntime: {
         targets: [
           'fetch',
@@ -30,7 +30,7 @@ defineConfig({
   weapp: {
     appPrelude: {
       enabled: false,
-      mode: 'native',
+      mode: 'usage',
       webRuntime: {
         targets: ['fetch'],
       },
@@ -45,7 +45,7 @@ defineConfig({
       prelude: true,
     },
     appPrelude: {
-      mode: 'native',
+      mode: 'usage',
       webRuntime: {
         targets: ['Headers'],
       },
@@ -56,7 +56,7 @@ defineConfig({
 defineConfig({
   weapp: {
     appPrelude: {
-      mode: 'native',
+      mode: 'usage',
       requestRuntime: {
         targets: ['WebSocket'],
         networkDefaults: { socket: { timeout: 4200 } },
@@ -68,7 +68,7 @@ defineConfig({
 defineConfig({
   weapp: {
     appPrelude: {
-      mode: 'native',
+      mode: 'usage',
       webRuntime: {
         targets: ['fetch'],
         globalTargets: ['fetch'],
@@ -80,7 +80,7 @@ defineConfig({
 defineConfig({
   weapp: {
     appPrelude: {
-      mode: 'native',
+      mode: 'usage',
       webRuntime: {
         globalTargets: ['File', 'URLSearchParams'],
       },
@@ -89,10 +89,11 @@ defineConfig({
 })
 
 expectError(defineConfig({ weapp: { appPrelude: { mode: 'automatic' } } }))
-expectError(defineConfig({ weapp: { appPrelude: { mode: 'native', webRuntime: { install: 'shim' } } } }))
-expectError(defineConfig({ weapp: { appPrelude: { mode: 'native', webRuntime: { prelude: true } } } }))
-expectError(defineConfig({ weapp: { appPrelude: { mode: 'native', webRuntime: { dependencies: { axios: '*' } } } } }))
-expectError(defineConfig({ weapp: { appPrelude: { mode: 'native', webRuntime: { method: 'hybrid' } } } }))
+expectError(defineConfig({ weapp: { appPrelude: { mode: 'native' } } }))
+expectError(defineConfig({ weapp: { appPrelude: { mode: 'usage', webRuntime: { install: 'shim' } } } }))
+expectError(defineConfig({ weapp: { appPrelude: { mode: 'usage', webRuntime: { prelude: true } } } }))
+expectError(defineConfig({ weapp: { appPrelude: { mode: 'usage', webRuntime: { dependencies: { axios: '*' } } } } }))
+expectError(defineConfig({ weapp: { appPrelude: { mode: 'usage', webRuntime: { method: 'hybrid' } } } }))
 expectError(defineConfig({ weapp: { injectWebRuntimeGlobals: { globalTargets: ['fetch'] } } }))
 expectError(defineConfig({ weapp: { appPrelude: { webRuntime: { prelude: false } } } }))
 expectError(defineConfig({ weapp: { appPrelude: { mode: 'inline', webRuntime: { prelude: false } } } }))

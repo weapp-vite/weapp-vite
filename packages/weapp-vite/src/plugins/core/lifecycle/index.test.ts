@@ -58,7 +58,7 @@ describe('createCoreLifecyclePlugin', () => {
         configService: {
           packageJson: {},
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true, targets: ['fetch'], prelude: true },
           },
         },

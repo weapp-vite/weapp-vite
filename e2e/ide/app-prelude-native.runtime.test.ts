@@ -40,10 +40,10 @@ const NATIVE_REQUEST_RUNTIME = {
   webSocket: 'function',
 }
 const NATIVE_API_SUMMARY = 'native|native|/b|false|ok|true'
-type Mode = 'default' | 'inline' | 'default-request-runtime' | 'native-request-runtime' | 'legacy-es5-request-runtime'
+type Mode = 'default' | 'inline' | 'default-request-runtime' | 'usage-request-runtime' | 'legacy-es5-request-runtime'
 const requestedMode = process.env.WEAPP_VITE_E2E_APP_PRELUDE_MODE
 const runtimeProvider = resolveRuntimeProviderName()
-if (requestedMode !== undefined && !['default', 'inline', 'default-request-runtime', 'native-request-runtime', 'legacy-es5-request-runtime'].includes(requestedMode)) {
+if (requestedMode !== undefined && !['default', 'inline', 'default-request-runtime', 'usage-request-runtime', 'legacy-es5-request-runtime'].includes(requestedMode)) {
   throw new Error(`Unknown app prelude mode: ${requestedMode}`)
 }
 
@@ -70,8 +70,8 @@ async function launchMode(mode: Mode, options: { coldStartIndependent?: boolean 
     skipNpm: true,
     env: {
       ...(mode === 'inline' ? { APP_PRELUDE_MODE: 'inline' } : {}),
-      ...(mode === 'native-request-runtime' ? { APP_PRELUDE_MODE: 'native' } : {}),
-      ...(['default-request-runtime', 'native-request-runtime', 'legacy-es5-request-runtime'].includes(mode) ? { APP_PRELUDE_REQUEST_GLOBALS: '1' } : {}),
+      ...(mode === 'usage-request-runtime' ? { APP_PRELUDE_MODE: 'usage' } : {}),
+      ...(['default-request-runtime', 'usage-request-runtime', 'legacy-es5-request-runtime'].includes(mode) ? { APP_PRELUDE_REQUEST_GLOBALS: '1' } : {}),
       ...(mode === 'legacy-es5-request-runtime' ? { APP_PRELUDE_ES5_MINIFY: '1' } : {}),
     },
   })
@@ -193,7 +193,7 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
     },
   ])
   const server = options.network ? await startRequestClientsRealServer({ port: 0 }) : undefined
-  const miniProgram = await launchMode('native-request-runtime', { coldStartIndependent: true })
+  const miniProgram = await launchMode('usage-request-runtime', { coldStartIndependent: true })
   try {
     const independentPage = await miniProgram.currentPage()
     if (!independentPage) {

@@ -259,13 +259,13 @@ export interface WeappInjectRequestGlobalsConfig extends WeappInjectWebRuntimeGl
 export interface WeappWebRuntimeConfig extends Omit<WeappInjectWebRuntimeGlobalsConfig, 'prelude'> {}
 
 /**
- * @description `appPrelude.mode: 'native'` 中的 Web Runtime 注入配置。
+ * @description `appPrelude.mode: 'usage'` 中的 Web Runtime 注入配置。
  * @description 行为固定为精确最优解，无策略开关：自由标识符与全局对象点号访问由 Rolldown `transform.inject` 精确绑定（按需导入、可 tree-shake）；
  *              字符串计算属性、全局解构、别名与 `globalTargets` 声明的目标生成宿主优先的幂等桥接；分包交给打包器自然分组。
  *              不全量安装未用实现；用户通过 `targets` 选择作用域、`globalTargets` 精确补充隐藏访问。
  */
-export interface WeappNativeWebRuntimeConfig extends Omit<WeappInjectWebRuntimeGlobalsConfig, 'dependencies' | 'prelude'> {
-  /** @description native 不使用依赖包名匹配。 */
+export interface WeappUsageWebRuntimeConfig extends Omit<WeappInjectWebRuntimeGlobalsConfig, 'dependencies' | 'prelude'> {
+  /** @description usage 不使用依赖包名匹配。 */
   dependencies?: never
   /**
    * @description 需要额外安装到全局对象的 Web Runtime 目标；用于源码里静态推断不到的隐藏计算访问。
@@ -280,15 +280,15 @@ export interface WeappNativeWebRuntimeConfig extends Omit<WeappInjectWebRuntimeG
 export interface WeappRequestRuntimeConfig extends WeappWebRuntimeConfig {}
 
 /**
- * @description 已废弃，请迁移到 `WeappNativeWebRuntimeConfig`
+ * @description 已废弃，请迁移到 `WeappUsageWebRuntimeConfig`
  */
-export interface WeappNativeRequestRuntimeConfig extends WeappNativeWebRuntimeConfig {}
+export interface WeappUsageRequestRuntimeConfig extends WeappUsageWebRuntimeConfig {}
 
 /**
  * @description App Prelude 注入模式。
- * @description `native` 使用 Rolldown 原生注入建立 Web Runtime 精确绑定，并按不可点号注入的显式全局语义加载最小全局桥接。
+ * @description `usage` 使用 Rolldown 原生注入建立 Web Runtime 精确绑定，并按不可点号注入的显式全局语义加载最小全局桥接。
  */
-export type WeappAppPreludeMode = 'inline' | 'entry' | 'require' | 'native'
+export type WeappAppPreludeMode = 'inline' | 'entry' | 'require' | 'usage'
 
 interface WeappAppPreludeBaseConfig {
   enabled?: boolean
@@ -298,7 +298,7 @@ interface WeappAppPreludeBaseConfig {
  * @description 旧 App Prelude 模式配置；嵌套 Web Runtime 始终提前安装。
  */
 export interface WeappLegacyAppPreludeConfig extends WeappAppPreludeBaseConfig {
-  mode?: Exclude<WeappAppPreludeMode, 'native'>
+  mode?: Exclude<WeappAppPreludeMode, 'usage'>
   webRuntime?: boolean | WeappWebRuntimeConfig
   /**
    * @deprecated 已废弃，请迁移到 `weapp.appPrelude.webRuntime`。
@@ -307,21 +307,21 @@ export interface WeappLegacyAppPreludeConfig extends WeappAppPreludeBaseConfig {
 }
 
 /**
- * @description `app.prelude.mode: 'native'` 配置；Web Runtime 使用精确绑定与按需全局桥接，无 installer 启动时机。
+ * @description `app.prelude.mode: 'usage'` 配置；Web Runtime 使用精确绑定与按需全局桥接，无 installer 启动时机。
  */
-export interface WeappNativeAppPreludeConfig extends WeappAppPreludeBaseConfig {
-  mode: 'native'
-  webRuntime?: boolean | WeappNativeWebRuntimeConfig
+export interface WeappUsageAppPreludeConfig extends WeappAppPreludeBaseConfig {
+  mode: 'usage'
+  webRuntime?: boolean | WeappUsageWebRuntimeConfig
   /**
    * @deprecated 已废弃，请迁移到 `weapp.appPrelude.webRuntime`。
    */
-  requestRuntime?: boolean | WeappNativeRequestRuntimeConfig
+  requestRuntime?: boolean | WeappUsageRequestRuntimeConfig
 }
 
 /**
  * @description `app.prelude` 前置注入配置
  */
-export type WeappAppPreludeConfig = WeappLegacyAppPreludeConfig | WeappNativeAppPreludeConfig
+export type WeappAppPreludeConfig = WeappLegacyAppPreludeConfig | WeappUsageAppPreludeConfig
 
 /**
  * @description 本地 npm 构建配置

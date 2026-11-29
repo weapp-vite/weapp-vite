@@ -57,7 +57,7 @@ function findNonEntryJsFile(jsFiles: string[]) {
   return jsFiles.find(file => !excluded.has(file))
 }
 
-async function runBuild(mode: 'inline' | 'entry' | 'require' | 'native') {
+async function runBuild(mode: 'inline' | 'entry' | 'require' | 'usage') {
   await fs.remove(DIST_ROOT)
   await runWeappViteBuildWithLogCapture({
     cliPath: CLI_PATH,
@@ -82,7 +82,7 @@ async function runBuildWithDefaultMode() {
   })
 }
 
-async function runBuildWithRequestGlobals(mode: 'inline' | 'entry' | 'require' | 'native', options: { nativeFetchOverride?: boolean, es5Minify?: boolean } = {}) {
+async function runBuildWithRequestGlobals(mode: 'inline' | 'entry' | 'require' | 'usage', options: { nativeFetchOverride?: boolean, es5Minify?: boolean } = {}) {
   await fs.remove(DIST_ROOT)
   await runWeappViteBuildWithLogCapture({
     cliPath: CLI_PATH,
@@ -265,8 +265,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     expect(independentPreludeJs).toContain(APP_PRELUDE_CHUNK_MARKER)
   })
 
-  it('uses precise native bindings and target-scoped global bridges per package scope', async () => {
-    await runBuildWithRequestGlobals('native')
+  it('uses usage-mode precise bindings and target-scoped global bridges per package scope', async () => {
+    await runBuildWithRequestGlobals('usage')
 
     const { jsFiles, codeByFile } = await readJavaScriptGraph()
     const independentEntry = 'subpackages/independent/pages/entry/index.js'
@@ -279,9 +279,9 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     const allCode = [...codeByFile.values()].join('\n')
 
     expect(allCode).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall|axiosEnv|eagerBindings|__wvAXFE__/u)
-    // 未显式开启 native prelude 时不生成独立 shim vendor，拆分完全交给打包器。
+    // 未显式开启 usage prelude 时不生成独立 shim vendor，拆分完全交给打包器。
     expect(jsFiles).not.toContain('weapp-vendors/shim.js')
-    // native 的自定义 Prelude 是普通模块，一次性守卫必须与该模块导出的 `runAppPrelude` 同块出现；
+    // usage 的自定义 Prelude 是普通模块，一次性守卫必须与该模块导出的 `runAppPrelude` 同块出现；
     // legacy scoped `app.prelude.js` 的 IIFE 守卫没有这个定义，因此该断言仍可拦截旧产物回落。
     for (const [file, code] of codeByFile) {
       if (usesGlobalPreludeGuard(code)) {
@@ -311,7 +311,7 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
       .join('\n')
     expect(axiosBindingCode).toContain('Object.defineProperty(exports, "fetch"')
     expect(axiosBindingCode).toContain('Object.defineProperty(exports, "URLPolyfill"')
-    // axios 使用自由标识符 fetch/URL，native 将它们绑定到模块属性，不在 axios 闭包内写全局。
+    // axios 使用自由标识符 fetch/URL，usage 模式将它们绑定到模块属性，不在 axios 闭包内写全局。
     expect(axiosCode).toMatch(/typeof\s+[A-Za-z_$][\w$]*\.fetch\s*===\s*["']function["']/u)
     expect(axiosCode).toMatch(/new\s+[A-Za-z_$][\w$]*\.URLPolyfill\(/u)
     expect(axiosCode).not.toMatch(globalTargetWriteRegExp('fetch'))
@@ -333,7 +333,7 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   })
 
   it('emits the custom app prelude as an independent vendor chunk without a forced shim', async () => {
-    await runBuildWithRequestGlobals('native')
+    await runBuildWithRequestGlobals('usage')
 
     const { jsFiles, codeByFile } = await readJavaScriptGraph()
     const allCode = [...codeByFile.values()].join('\n')
@@ -364,8 +364,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     expect(resolveNativeBindingFiles(independentClosure, codeByFile).length, independentEntry).toBeGreaterThan(0)
   })
 
-  it('keeps native global bridges ES5-compatible under the minify profile', async () => {
-    await runBuildWithRequestGlobals('native', { es5Minify: true })
+  it('keeps usage-mode global bridges ES5-compatible under the minify profile', async () => {
+    await runBuildWithRequestGlobals('usage', { es5Minify: true })
 
     const { codeByFile } = await readJavaScriptGraph()
     const allCode = [...codeByFile.values()].join('\n')
@@ -381,8 +381,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     expect(allCode).not.toMatch(/installWebRuntime|axiosEnv|eagerBindings|__wvAXFE__/u)
   })
 
-  it('uses user inject overrides for native bindings and global bridges without an axios patch', async () => {
-    await runBuildWithRequestGlobals('native', { nativeFetchOverride: true })
+  it('uses user inject overrides for usage-mode bindings and global bridges without an axios patch', async () => {
+    await runBuildWithRequestGlobals('usage', { nativeFetchOverride: true })
 
     const { codeByFile } = await readJavaScriptGraph()
     const axiosClosure = await resolveClosure('axios.js', codeByFile)

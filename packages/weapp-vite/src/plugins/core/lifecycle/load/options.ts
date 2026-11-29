@@ -156,7 +156,7 @@ export function createOptionsHook(state: CorePluginState) {
     const appPreludeConfig = configService.weappViteConfig?.appPrelude
     const needsNativeAppPreludeEntry = typeof appPreludeConfig === 'object'
       && appPreludeConfig !== null
-      && appPreludeConfig.mode === 'native'
+      && appPreludeConfig.mode === 'usage'
       && appPreludeConfig.enabled !== false
     const mainAppEntry = !configService.weappLibConfig?.enabled && (!subPackageMeta || needsNativeAppPreludeEntry)
       ? await scanService.loadAppEntry?.()

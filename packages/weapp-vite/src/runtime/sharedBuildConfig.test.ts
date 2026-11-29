@@ -633,7 +633,7 @@ describe('native web runtime chunking', () => {
     const output = createSharedBuildOutput(
       createNativeConfigServiceStub({
         appPrelude: {
-          mode: 'native',
+          mode: 'usage',
           webRuntime: { targets: ['fetch'], globalTargets: ['fetch'] },
         },
       }),
@@ -653,7 +653,7 @@ describe('native app prelude vendor chunk', () => {
   it('registers the app prelude group and its stable file name only for native mode', () => {
     const output = createSharedBuildOutput(
       createNativeConfigServiceStub({
-        appPrelude: { mode: 'native', webRuntime: false },
+        appPrelude: { mode: 'usage', webRuntime: false },
       }),
       () => [],
     ) as unknown as ShimBuildOutput
@@ -669,7 +669,7 @@ describe('native app prelude vendor chunk', () => {
 
   it.each([
     ['legacy require mode', { appPrelude: { mode: 'require' } }],
-    ['disabled native prelude', { appPrelude: { mode: 'native', enabled: false } }],
+    ['disabled native prelude', { appPrelude: { mode: 'usage', enabled: false } }],
     ['absent appPrelude config', {}],
   ])('keeps the group list unchanged for %s', (_label, weappViteConfig) => {
     const output = createSharedBuildOutput(

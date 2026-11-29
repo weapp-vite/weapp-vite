@@ -1,7 +1,7 @@
 # Web Runtime `native` 模式目标审计
 
 - 审计日期：2026-11-25（本轮为 hybrid 收敛后的复核，替换同日基于旧实现的结论）；2026-11-26 先追加 native `prelude` 纯拆分增量，随后把该开关改为“安装范围 + 产物拆分”双重语义，本轮数字与结论已按新契约重测，见 5.2、6、9.1 与 10.3
-- 审计对象：当前工作树中的 `weapp.appPrelude.mode: 'native'` 实现
+- 审计对象：当前工作树中的 `weapp.appPrelude.mode: 'usage'` 实现
 - 审计方式：源码、单元测试、CI 构建契约、headless runtime、真实构建产物与同条件体积对照、本机微信开发者工具安装盘点
 - 验收状态：**未完成真实 WeChat DevTools Stable runtime 最终验收**（本机没有 Stable 安装，见第 10.2 节）。本轮 `prelude` 契约变更后的 CI/headless 复跑被第 10.3 节记录的机器租约阻塞，尚未在新代码上重跑；已完成的证据是同条件直连构建产物与包级单元测试，旧契约下的 headless 复跑结果不能当作本轮通过证据沿用。
 
@@ -13,7 +13,7 @@
 - 不读取依赖包名，没有 `dependencies` 配置，也没有 axios 环境模块或 `__wvAXFE__` 这类产物补丁。
 - 不提供策略选项；`native` 下自定义 App Prelude 只是一个普通静态模块。`appPrelude.webRuntime.prelude` 在该模式下同时控制安装范围与产物拆分：默认 `false` 只为显式全局访问与 `globalTargets` 涉及的目标写入全局、拆分交给打包器，`true` 时把本轮全部绑定目标安装到 `globalThis` 并用一条 Rolldown 原生分组规则把绑定、桥接与实现拆进独立 vendor chunk。两种取值都不引入安装时机语义。
 - 点号访问、字符串中括号、可选访问、全局对象解构和 `window` / `self` / `global` 别名都能生效，并且只为真正涉及的目标写入全局，宿主已有能力优先。
-- 只写 `weapp.appPrelude.mode: 'native'` 就能启用全部 22 个目标（实测解析结果 `targets: 22`、`native: true`、`prelude: false`），无需再写 `webRuntime`，也无需 `dependencies`；同样配置下旧 `require` 模式解析为 `null`，即 native 的默认覆盖面比旧模式更宽。
+- 只写 `weapp.appPrelude.mode: 'usage'` 就能启用全部 22 个目标（实测解析结果 `targets: 22`、`native: true`、`prelude: false`），无需再写 `webRuntime`，也无需 `dependencies`；同样配置下旧 `require` 模式解析为 `null`，即 native 的默认覆盖面比旧模式更宽。
 - 同条件对照构建中，`native` 产物体积小于 `require`：未压缩少 8.52%，压缩后少 11.30%；未压缩构建耗时约低三成。开启 native 的 `prelude: true`（全量安装 + shim 拆分）后，相对 `require` 仍有未压缩 7.37%、压缩 10.07% 的净收益，但相对默认 native 分别增加 1.25% / 1.37%——多出的 14 个目标桥接不再由源码引用裁剪。
 
 剩余边界：
@@ -31,7 +31,7 @@
 | 类似 Babel transform-runtime 的精确注入 | 满足 | Rolldown `transform.inject` 负责自由标识符；binding 模块只 import/re-export 实现。 |
 | 覆盖全部 Web Runtime polyfill | 满足 | 22 个公开目标 + 5 个 URL/二进制内部目标 = 27，与 `packages-runtime/web-apis/src/runtime.ts` 导出集合一致。 |
 | 不需要 `installWebRuntimeXXX` | 满足 | 新鲜 native 产物扫描 `installWebRuntime\|axiosEnv\|eagerBindings\|__wvAXFE__` 命中 0 个文件。 |
-| 不需要 `dependencies` | 满足 | native 分支不读取依赖包名；`mode: 'native'` 单独即启用全部目标，依赖表中增删 `axios` 后解析出的目标集合完全一致。 |
+| 不需要 `dependencies` | 满足 | native 分支不读取依赖包名；`mode: 'usage'` 单独即启用全部目标，依赖表中增删 `axios` 后解析出的目标集合完全一致。 |
 | 不需要按库特例（含 axios） | 满足 | axios 没有专用分支，只从它真实使用的全局读取获得 `fetch`、`URL` 两个桥接。 |
 | 完全使用 Rolldown/Vite 原生能力 | 满足 | 注入、虚拟模块解析、模块图依赖与 tree-shaking 全部走原生链路；产物写出由 Vite/Rolldown emit/write 负责。 |
 | 覆盖显式全局语义 | 满足 | 目标级幂等桥接覆盖点号、中括号字符串、可选访问、解构与别名，并排除局部遮蔽。 |
@@ -87,7 +87,7 @@ chunk 文件名与合包结果随共享策略和压缩配置变化，不构成�
 ```ts
 weapp: {
   appPrelude: {
-    mode: 'native',
+    mode: 'usage',
   },
 }
 ```
@@ -146,7 +146,7 @@ native 约低 31%，与它跳过旧模式逐模块源码扫描与 installer 生�
 - `weapp-vite:web-runtime-app-prelude`（priority 91，仅在选中 native App Prelude 模式时注册）把自定义前置脚本单独拆成 `weapp-vendors/web-runtime-app-prelude.js`。该模块 id 只在 native 路径生成，旧 `inline` / `entry` / `require` 模式沿用 `app.prelude.js`，因此不再注册一条永不命中的分组。
 - `weapp-vite:web-runtime-shim`（priority 92，仅在 `appPrelude.webRuntime.prelude: true` 时注册）把绑定模块、目标桥接模块与 Web Runtime 实现依赖收进同一个 vendor chunk，本轮产物为 `weapp-vendors/shim.js`；同一个开关在解析阶段把 `globalTargets` 扩成本轮全部绑定目标，因此该 chunk 里的桥接覆盖动态 key 等无法静态推断的访问。
 
-除此之外 native 不为 axios 或其他库固定 chunk 名与优先级，也没有第三条规则。两条规则都只在 native 模式注册、只影响产物落盘位置，不参与安装时机；差别在于 shim 那条规则的注册条件同时把安装范围扩到本轮全部绑定目标（见 `resolveInjectRequestGlobalsOptions` 的 native 分支），而 app-prelude 分组只拆分不改范围。`prelude: false`（默认）时 shim 分组根本不存在，交给 Rolldown 自由合并；旧模式两条分组都不存在，`codeSplitting.groups` 与改造前逐条一致。
+除此之外 native 不为 axios 或其他库固定 chunk 名与优先级，也没有第三条规则。两条规则都只在 usage 模式注册、只影响产物落盘位置，不参与安装时机；差别在于 shim 那条规则的注册条件同时把安装范围扩到本轮全部绑定目标（见 `resolveInjectRequestGlobalsOptions` 的 native 分支），而 app-prelude 分组只拆分不改范围。`prelude: false`（默认）时 shim 分组根本不存在，交给 Rolldown 自由合并；旧模式两条分组都不存在，`codeSplitting.groups` 与改造前逐条一致。
 
 本轮实测分布（同一 fixture 直连构建）：
 
@@ -203,7 +203,7 @@ axios 没有专用分支：它的产物闭包只包含源码里真实存在的�
 - app-prelude 分组注册收窄后（该轮最后一次源码变更）复跑：
   - `pnpm --filter weapp-vite typecheck`：通过。
   - 合并单测一次跑完 22 个文件、306 个测试通过，日志 `.tmp/current-run/web-runtime-native-inject/logs/unit-gate-app-prelude.log`；覆盖 `emit/requestGlobals/**` 全目录 12 个文件、`injectRequestGlobals` 目录与主测试、`sharedBuildConfig.test.ts`、`sharedBuildConfig/rolldown.test.ts`、`test/nativeSize.test.ts`，加 `@wevu/web-apis` 的 `runtime.test.ts`、`import-safety.test.ts`。
-  - `sharedBuildConfig.test.ts` 新增 `native app prelude vendor chunk` 4 例：native 下分组 `priority: 91`、`name` 与 `chunkFileNames` 落回 `weapp-vendors/web-runtime-app-prelude.js`、`test` 只命中 prelude 模块 id；反向对照用 `it.each` 锁定 legacy `require`、`appPrelude: { mode: 'native', enabled: false }`、完全未配置 `appPrelude` 三种输入都不注册该分组，`runtime: 'web'` 由既有 shim 用例覆盖。
+  - `sharedBuildConfig.test.ts` 新增 `native app prelude vendor chunk` 4 例：native 下分组 `priority: 91`、`name` 与 `chunkFileNames` 落回 `weapp-vendors/web-runtime-app-prelude.js`、`test` 只命中 prelude 模块 id；反向对照用 `it.each` 锁定 legacy `require`、`appPrelude: { mode: 'usage', enabled: false }`、完全未配置 `appPrelude` 三种输入都不注册该分组，`runtime: 'web'` 由既有 shim 用例覆盖。
   - `sharedBuildConfig/rolldown.test.ts` 的分组计数断言恢复为改造前的 `groups.length` 原式：该 fixture 没有 `appPrelude` 配置，收窄后不再出现“注册但永不命中”的分组，原先为绕开它而硬编码的 `activeGroupCount` 已删除；同时保留新增的“每个分组都有非空 `debugName`”断言。
   - CI 构建契约 `e2e/ci/app-prelude-native.build.test.ts` 在重建 `dist` 后复跑：`[e2e:ci] summary 1/1 passed`，9 个测试通过，日志 `logs/ci-build-gate.log`；legacy 四种模式用例与 native、shim 拆分用例同时通过，说明收窄没有改变 native 产物结构。
   - headless runtime 在同一次 `dist` 重建之后复跑：`[e2e:ide-headless-full] summary 1/1 passed`、`Tests 5 passed | 1 skipped (6)`（唯一 skip 只适用于真实 DevTools），日志 `logs/headless-runtime-gate.log`，`[e2e-build-stats] label=ide:app-prelude-native:default-request-runtime warn=0 error=0 exit=0`。
@@ -321,9 +321,9 @@ APP_PRELUDE_MODE=native  APP_PRELUDE_REQUEST_GLOBALS=1 APP_PRELUDE_NATIVE_SHIM_C
 ## 12. 最终判定
 
 - 作为 transform-runtime 式精确绑定模式，并且同时覆盖显式全局语义：**满足**。
-- 作为零配置的覆盖面：`mode: 'native'` 单独即启用全部 22 个允许目标，不读取依赖包名，未引用实现被 tree-shake：**满足**。
+- 作为零配置的覆盖面：`mode: 'usage'` 单独即启用全部 22 个允许目标，不读取依赖包名，未引用实现被 tree-shake：**满足**。
 - 作为无 installer、无按库产物补丁、体积更小、构建更快的旧模式替代方案：**对静态可推断的用法满足**（未压缩 −8.52%、压缩 −11.30%、未压缩构建耗时约 −30%）。
 - 作为覆盖全部全局副作用语义的无条件替代品：**部分满足**。无法静态推断的隐藏访问现在有两种 native 出口：逐个声明 `globalTargets`，或用 `prelude: true` 一次安装本轮全部启用目标（多付约 1.5% 产物体积，见 5.2）。仍保留给旧模式的是运行期改写或删除 `globalThis.<target>` 后立即要求全局可见这一类副作用语义。
-- 作为“Prelude 只承担普通模块职责，其余只是 vendor 拆分”的方案：**满足其职责，但拆分不再是唯一效果**。启动协调已完全去掉；自定义前置脚本由一条 Rolldown 原生分组规则独立成 `weapp-vendors/web-runtime-app-prelude.js`。第二条规则（`appPrelude.webRuntime.prelude: true`）把绑定、桥接与实现拆进 `weapp-vendors/shim.js`，同时按本轮契约把安装集合扩到全部启用目标：本轮实测该变体相对 `require` 仍省未压缩 7.37%、压缩 10.07%，相对默认 `native` 增 1.25% / 1.37%，emitted 文件数 11 → 10，`app.js` 不再内联桥接。两条规则都只在 native 模式注册，都不引入 installer 或启动时机语义（旧模式的 `codeSplitting.groups` 与改造前逐条一致）。
+- 作为“Prelude 只承担普通模块职责，其余只是 vendor 拆分”的方案：**满足其职责，但拆分不再是唯一效果**。启动协调已完全去掉；自定义前置脚本由一条 Rolldown 原生分组规则独立成 `weapp-vendors/web-runtime-app-prelude.js`。第二条规则（`appPrelude.webRuntime.prelude: true`）把绑定、桥接与实现拆进 `weapp-vendors/shim.js`，同时按本轮契约把安装集合扩到全部启用目标：本轮实测该变体相对 `require` 仍省未压缩 7.37%、压缩 10.07%，相对默认 `native` 增 1.25% / 1.37%，emitted 文件数 11 → 10，`app.js` 不再内联桥接。两条规则都只在 usage 模式注册，都不引入 installer 或启动时机语义（旧模式的 `codeSplitting.groups` 与改造前逐条一致）。
 - CI 构建契约与 headless runtime：**满足**。租约恢复后已在新代码上复跑：`e2e/ci` 9/9 通过（含改写后的两条 native 断言），`ide-headless-full` 5 通过 / 1 跳过（跳过项只适用于真实 DevTools）。
 - 真实 WeChat DevTools Stable runtime 验收：**未完成**。本机无 Stable 安装，按约束不得用 nightly 结果替代 Stable；用户授权的 nightly 运行此前停在 Windows MAIN 日志歧义上（第 10.4 节），该歧义已由上游的会话日志选择修复（本分支同步该方案，见第 10.4 节），残留租约与受管窗口也已通过正规恢复收尾（第 10.3 节），修复后的失败运行同样没有残留。重启宿主后重跑一次，仍在该 nightly 的 automator / runtime log 就绪阶段超时（第 10.4 节），因此真实宿主上的 native 用例未跑通；在 Stable 可用或用同一用例在可用的 IDE 版本上跑通之前，本任务不能标记为最终验收通过。
