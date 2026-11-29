@@ -265,6 +265,7 @@ describe('create-weapp-vite smoke helpers', () => {
     expect(shouldSkipTemplateFile(path.join(templateRoot, 'dist', 'app.js'), templateRoot)).toBe(true)
     expect(shouldSkipTemplateFile(path.join(templateRoot, 'dist-plugin', 'plugin.js'), templateRoot)).toBe(true)
     expect(shouldSkipTemplateFile(path.join(templateRoot, 'src', 'features', 'dist-web', 'app.js'), templateRoot)).toBe(true)
+    expect(shouldSkipTemplateFile(path.join(templateRoot, '.weapp-vite', 'test-artifacts', 'output.js'), templateRoot)).toBe(true)
   })
 
   it('requires the expected emitted app title and rejects an unchanged output', async () => {

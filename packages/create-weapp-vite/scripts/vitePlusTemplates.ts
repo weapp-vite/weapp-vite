@@ -12,6 +12,7 @@ import oxfmtPackage from 'oxfmt/package.json' with { type: 'json' }
 import path from 'pathe'
 import { createAgentsGuidelines } from '../src/agents'
 import { __internal } from '../src/createProject'
+import { shouldSkipTemplateFile } from '../src/createProject/files'
 import { resolveDependencyVersions } from '../src/dependencyVersions'
 import { ensureManagedTypeScriptDevDependencies, normalizeTemplateDependencySpecs } from '../src/templateDependencies'
 import { TEMPLATE_DEFINITIONS } from '../src/templates'
@@ -94,8 +95,13 @@ export async function prepareVitePlusTemplates() {
       await writeJsonFile(configFile, recommended)
       const manifest: PreparedManifest = { input: signature, templates: {} }
       for (const template of TEMPLATE_DEFINITIONS) {
+        const source = path.join(templatesRoot, template.id)
         const root = path.join(staging, template.id)
-        await fs.copy(path.join(templatesRoot, template.id), root)
+        await fs.copy(source, root, {
+          filter(file) {
+            return !shouldSkipTemplateFile(file, source)
+          },
+        })
         const pkg = await fs.readJSON(path.join(root, 'package.json')) as PackageJson
         await applyToolchain(root, pkg, 'vite-plus', { framework: template.framework })
         await prepareVitePlusQuality(root, pkg, template.id)
