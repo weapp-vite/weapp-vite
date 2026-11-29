@@ -147,6 +147,7 @@ export default async function setupIdeE2E() {
     if (process.env[DEVTOOLS_HOST_CLAIMED_ENV] !== '1') {
       const { claimDevtoolsHost } = await import('./utils/devtoolsHostLifecycle')
       claimedHost = await claimDevtoolsHost(process.env.WEAPP_VITE_E2E_DEVTOOLS_CLI_PATH?.trim())
+      process.env[DEVTOOLS_HOST_CLAIMED_ENV] = '1'
     }
 
     const { preflightSelectedWechatDevtools } = await import('./utils/devtoolsSelection')

@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_PROJECT_JOURNAL_ENV } from 'weapp-ide-cli'
-import { createBridgeWrapperProjectConfig, enhanceMiniProgramRelaunch, extractDevtoolsCliLoginState, formatRuntimeStatsLine, isAppServiceReadinessTimeoutError, isDevtoolsHttpPortError, isLikelyRelaunchRetryableError, isWarmupPageRootTimeoutError, isWarmupRelaunchTimeoutError, resolveAutomatorLaunchMode, resolveLaunchRetryCount, shouldCloseCurrentPageQueryTimeout, shouldPrebuildAutomatorProject, validateLaunchProjectAssets } from './automator'
+import { createBridgeWrapperProjectConfig, enhanceMiniProgramRelaunch, extractDevtoolsCliLoginState, formatRuntimeStatsLine, isAppServiceReadinessTimeoutError, isDevtoolsHttpPortError, isLikelyRelaunchRetryableError, isWarmupPageRootTimeoutError, isWarmupRelaunchTimeoutError, recordOwnedDirectDevtoolsHostReceipt, resolveAutomatorLaunchMode, resolveLaunchRetryCount, shouldCloseCurrentPageQueryTimeout, shouldPrebuildAutomatorProject, validateLaunchProjectAssets } from './automator'
 import { terminateOwnedCliProcess } from './automatorCliProcess'
 import { ownDevtoolsCleanup } from './devtoolsProcessOwnership'
 import { cleanupResidualDevtoolsProcesses } from './ide-devtools-cleanup'
@@ -15,7 +15,16 @@ import { createIsolatedMachineLease } from './testSupport/machineLease'
 
 type RelaunchMock<TPage> = (...args: Parameters<MiniProgram['reLaunch']>) => Promise<TPage>
 
+const hostReceiptMocks = vi.hoisted(() => ({
+  inspect: vi.fn(),
+  record: vi.fn(),
+}))
 vi.mock('./ideWarningReport', () => ({ appendIdeReportEvent: vi.fn(), resolveReportProjectPath: () => 'apps/demo' }))
+vi.mock('./devtoolsHostLifecycle', () => ({
+  DEVTOOLS_HOST_CLAIMED_ENV: 'WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED',
+  inspectDevtoolsHost: hostReceiptMocks.inspect,
+}))
+vi.mock('./devtoolsHostReceipt', () => ({ recordDevtoolsHostReceipt: hostReceiptMocks.record }))
 
 function waitForSpawn(child: ReturnType<typeof spawn>) {
   return new Promise<number>((resolve, reject) => {
@@ -57,6 +66,39 @@ async function waitForProcessGone(pid: number, timeoutMs = 3_000) {
 }
 
 describe('automator', () => {
+  it('records the exact direct-launch host identity only after task ownership is claimed', async () => {
+    const target = {
+      cliPath: '/selected/cli',
+      appPath: '/selected/app/Contents/Resources/app.asar',
+      installationId: 'selected-installation',
+      profileDir: '/selected/profile',
+      version: '2.0.0',
+      channel: 'stable',
+    } as Parameters<typeof recordOwnedDirectDevtoolsHostReceipt>[0]
+    const snapshot = { state: 'selected' as const, identities: [{ pid: 42, executable: '/selected/app/Electron', started: 'first' }] }
+    const previous = process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED
+    try {
+      delete process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED
+      await recordOwnedDirectDevtoolsHostReceipt(target)
+      expect(hostReceiptMocks.inspect).not.toHaveBeenCalled()
+      expect(hostReceiptMocks.record).not.toHaveBeenCalled()
+
+      process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED = '1'
+      hostReceiptMocks.inspect.mockResolvedValueOnce(snapshot)
+      await recordOwnedDirectDevtoolsHostReceipt(target)
+      expect(hostReceiptMocks.inspect).toHaveBeenCalledExactlyOnceWith(target)
+      expect(hostReceiptMocks.record).toHaveBeenCalledExactlyOnceWith(target, snapshot)
+    }
+    finally {
+      if (previous == null) {
+        delete process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED
+      }
+      else {
+        process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED = previous
+      }
+    }
+  })
+
   it('waits until every configured page bundle exists before launching DevTools', () => {
     const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'weapp-vite-launch-assets-'))
     const appConfigPath = path.join(outputRoot, 'app.json')

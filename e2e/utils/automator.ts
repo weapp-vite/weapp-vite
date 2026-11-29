@@ -1,4 +1,5 @@
 import type { MiniProgram, Page } from '@weapp-vite/miniprogram-automator'
+import type { ResolvedWechatDevtoolsTarget } from '../../packages/weapp-ide-cli/src/devtoolsTarget'
 import type { HeadlessAutomatorLaunchOptions } from './automator.headless'
 import type { RelaunchFailureInput, RelaunchFailureObserver, RelaunchFailurePhase } from './automatorRelaunchFailure'
 import type { TerminalRuntimeLaunchGuard } from './terminalRuntimeLaunchGuard'
@@ -28,6 +29,8 @@ import { createAutomatorProjectTrust } from './automatorProjectTrust'
 import { registerAutomatorReconnect } from './automatorReconnect'
 import { observeRelaunchFailureBeforeClose, snapshotRelaunchPageIdentity } from './automatorRelaunchFailure'
 import { resolveWechatCliPath } from './devtoolsCli'
+import { DEVTOOLS_HOST_CLAIMED_ENV, inspectDevtoolsHost } from './devtoolsHostLifecycle'
+import { recordDevtoolsHostReceipt } from './devtoolsHostReceipt'
 import { createDevtoolsProjectJournal, ownDevtoolsCleanup } from './devtoolsProcessOwnership'
 import { assertSelectedWechatDevtoolsRuntime, resolveSelectedWechatDevtools } from './devtoolsSelection'
 import { createWrapperWatcherId, recordWrapperResourceEvent } from './devtoolsTaskResources/wrappers'
@@ -50,6 +53,14 @@ import { createTerminalRuntimeLaunchGuard } from './terminalRuntimeLaunchGuard'
 import { watchResolvedDirectory } from './watchResolvedDirectory'
 
 export { reconnectAutomator } from './automatorReconnect'
+
+/** 直接启动路径由任务宿主认领后，持久化精确身份供中断恢复核验。 */
+export async function recordOwnedDirectDevtoolsHostReceipt(target: ResolvedWechatDevtoolsTarget) {
+  if (process.env[DEVTOOLS_HOST_CLAIMED_ENV] !== '1') {
+    return
+  }
+  await recordDevtoolsHostReceipt(target, await inspectDevtoolsHost(target))
+}
 
 const DEFAULT_LIB_VERSION = '3.13.2'
 const DEVTOOLS_HTTP_PORT_ERROR = 'Failed to launch wechat web devTools, please make sure http port is open'
@@ -3071,6 +3082,9 @@ function launchDevtoolsAutomator(options: LaunchAutomatorOptions, launchGuard: T
                     }
                   },
                 ), { disposeLate: disconnectLaunchSession }))
+            if (!usesBridge) {
+              await recordOwnedDirectDevtoolsHostReceipt(selectedTarget)
+            }
             lifecycle.own(() => disconnectLaunchSession(miniProgram), 'automator-session')
             // engine build 可能先开项目；受管任务必须先取得 agent start 的窗口回执。
             if (shouldPrebuild && managedProject) {
