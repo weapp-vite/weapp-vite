@@ -1,6 +1,8 @@
 # repoctl 发布流程
 
-仓库使用正式版 `repoctl@6.6.7`，根 `package.json` 与锁文件保持精确版本。GitHub Actions 通过共享 toolchain workflow 从根 `package.json` 读取 repoctl 与 pnpm 版本。正式版、预发布版、单包 bootstrap、npm nightly 和 OIDC 审计共用 `Release`（`release.yml`），继续使用现有 npm Trusted Publisher 绑定。PR snapshot 使用官方独立构建与发布工作流，只需要内置 GitHub token 和 npm OIDC，无须 GitHub App 或发布 PAT。
+仓库使用正式版 `repoctl@6.6.9`，根 `package.json` 与锁文件保持精确版本。GitHub Actions 通过共享 toolchain workflow 从根 `package.json` 读取 repoctl 与 pnpm 版本。正式版、预发布版、单包 bootstrap、npm nightly 和 OIDC 审计共用 `Release`（`release.yml`），继续使用现有 npm Trusted Publisher 绑定。PR snapshot 使用官方独立构建与发布工作流，只需要内置 GitHub token 和 npm OIDC，无须 GitHub App 或发布 PAT。
+
+发布配置启用 `commands.release.notes.mode: 'compact'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
 ## 正式版与预发布版
 
