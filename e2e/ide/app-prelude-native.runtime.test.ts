@@ -283,7 +283,7 @@ describe('e2e app: app-prelude-native runtime', { concurrent: false }, () => {
   })
 
   // mode 任务只注册自己负责的拓扑，未指定 mode 时保留完整 provider 矩阵。
-  if (requestedMode === undefined || requestedMode === 'native-request-runtime') {
+  if (requestedMode === undefined || requestedMode === 'usage-request-runtime') {
     it.skipIf(runtimeProvider !== 'devtools')('cold-starts independent packages and executes native APIs, Vue SFCs and network defaults', async (context) => {
       await verifyNativeCore(context, { network: true })
     })
