@@ -187,6 +187,14 @@ describe('per-task IDE resource attachment', () => {
     expect(report.windowUsage.sampledNativeWindowMaximum.status).toBe('unavailable')
   })
 
+  it('retains the exact host identity that was recovered before the task started', async () => {
+    const recoveredHost = { state: 'selected', identities: [{ pid: 42, executable: '/selected/Electron', started: 'first' }] } as const
+    const recorder = await observe({ ...lease, recoveredFrom: recoveredHost })
+    const result = await recorder.finish({ hostExit })
+    const report = await readReport(result.indexPath)
+    expect(report.snapshots[0]).toMatchObject({ host: { state: 'cold', identities: [] }, recoveredHost })
+  })
+
   it('accepts the real read-only cold-host cleanup evidence without requiring another quit', async () => {
     const coldLease: DevtoolsHostLease = {
       ...lease,

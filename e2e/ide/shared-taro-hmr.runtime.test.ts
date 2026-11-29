@@ -4,6 +4,7 @@ import process from 'node:process'
 // eslint-disable-next-line e18e/ban-dependencies -- 保留跨平台进程启动、流式输出与终止能力。
 import { execa } from 'execa'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { inspectSharedTaroPreparation } from '../../integrations/shared-hmr-tailwind/prepareState.mjs'
 import { launchAutomator } from '../utils/automator'
 import { createDevProcessEnv } from '../utils/dev-process-env'
 import { createDomAcceptance } from '../utils/domAcceptance'
@@ -33,6 +34,17 @@ describe('shared HMR compiler: Taro runtime', { concurrent: false }, () => {
   let runtime: Awaited<ReturnType<typeof launchAutomator>> | undefined
 
   beforeAll(async () => {
+    const preparation = await inspectSharedTaroPreparation({ workspace: root })
+    if (preparation.status === 'missing' && !process.env.WEAPP_VITE_TARO_CHECKOUT) {
+      await execa(process.execPath, ['integrations/shared-hmr-tailwind/prepare.mjs'], {
+        cwd: root,
+        env: process.env,
+        stdio: 'inherit',
+      })
+    }
+    else if (preparation.status !== 'ready') {
+      throw new Error(`Shared Taro host is ${preparation.status} at ${preparation.checkout}; prepare it before running this suite.`)
+    }
     child = execa(process.execPath, ['integrations/shared-hmr-tailwind/run-taro.mjs'], {
       cwd: root,
       env: { ...createDevProcessEnv({ usePolling: false }), WEAPP_VITE_TARO_HMR_MODE: resolveRuntimeProviderName() === 'headless' ? 'interpreter' : 'devtools' },
@@ -65,7 +77,7 @@ describe('shared HMR compiler: Taro runtime', { concurrent: false }, () => {
         dispose = installTaroHmrTransport(session)
       },
     })
-  }, 180_000)
+  }, 1_800_000)
 
   afterAll(async () => {
     dispose?.()

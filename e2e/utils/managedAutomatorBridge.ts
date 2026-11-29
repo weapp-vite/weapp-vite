@@ -2,6 +2,8 @@ import { acquireAutomatorPortLease } from '@weapp-vite/miniprogram-automator'
 import { startWechatIdeAgent } from '../../packages/weapp-ide-cli/src/cli/agentStart'
 import { beginManagedWechatProject } from '../../packages/weapp-ide-cli/src/devtoolsProjectOwnership'
 import { resolveWechatDevtoolsTarget } from '../../packages/weapp-ide-cli/src/devtoolsTarget'
+import { inspectDevtoolsHost } from './devtoolsHostLifecycle'
+import { recordDevtoolsHostReceipt } from './devtoolsHostReceipt'
 
 export interface ManagedAutomatorBridgeOptions {
   projectPath: string
@@ -31,7 +33,12 @@ export async function startManagedAutomatorBridge(options: ManagedAutomatorBridg
     const result = await startWechatIdeAgent({
       ...options,
       target,
-      onStarted: result => startedOwner.confirm({ openedProjectWindow: result.openedProjectWindow, port: result.autoPort }),
+      onStarted: async (result) => {
+        if (result.openedProjectWindow) {
+          await recordDevtoolsHostReceipt(target, await inspectDevtoolsHost(target))
+        }
+        await startedOwner.confirm({ openedProjectWindow: result.openedProjectWindow, port: result.autoPort })
+      },
     })
     return {
       wsEndpoint: `ws://127.0.0.1:${result.autoPort}`,

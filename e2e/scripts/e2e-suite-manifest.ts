@@ -121,6 +121,7 @@ export const IDE_GITHUB_ISSUES_BUILD_ONLY_LABELS = [
 ] as const
 const IDE_TASK_TIMEOUT_MS_BY_LABEL = new Map([
   ['ide/issue-1015-css-hmr.runtime.test.ts', '900000'],
+  ['ide/shared-taro-hmr.runtime.test.ts', '1800000'],
   ['ide/issue-1303-sqlite.runtime.test.ts', '1260000'],
   // 两个模式各保留 300 秒运行与 300 秒清理预算，额外预留 worker 启停。
   ['ide/issue-1140-mode-cache.runtime.test.ts', '1260000'],

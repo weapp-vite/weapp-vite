@@ -12,6 +12,7 @@ import { readManagedProcessIdentity, sameManagedProcess } from '../../packages/w
 import { resolveWechatDevtoolsTarget } from '../../packages/weapp-ide-cli/src/devtoolsTarget'
 import { resolveWechatDevtoolsInstallationRoot } from '../../packages/weapp-ide-cli/src/devtoolsTarget/host'
 import { selectWechatE2EInstallation } from './devtoolsCli'
+import { matchesDevtoolsHostReceipt, removeDevtoolsHostReceipt } from './devtoolsHostReceipt'
 
 const HOST_WAIT_TIMEOUT_MS = 30_000
 const HOST_POLL_INTERVAL_MS = 100
@@ -29,6 +30,7 @@ export interface DevtoolsHostLease {
   target: ResolvedWechatDevtoolsTarget
   claimedAt: string
   initial: DevtoolsHostSnapshot
+  recoveredFrom?: DevtoolsHostSnapshot
 }
 
 export interface QuitClaimedDevtoolsHostOptions {
@@ -151,16 +153,28 @@ export async function inspectDevtoolsHost(target: ResolvedWechatDevtoolsTarget):
   return { state: identities.length ? 'selected' : 'cold', identities }
 }
 
-/** 只有启动前明确没有宿主时才取得本轮关闭权；手动或未知宿主直接停止当前 lane。 */
+/** 只有冷宿主或精确匹配本任务回执的遗留宿主可取得本轮关闭权；手动或未知宿主直接停止当前 lane。 */
 export async function claimDevtoolsHost(cliPath = process.env[DEVTOOLS_CLI_ENV]?.trim()) {
   const target = cliPath
     ? await resolveWechatDevtoolsTarget({ cliPath })
     : await selectWechatE2EInstallation()
   const initial = await inspectDevtoolsHost(target)
-  if (initial.state !== 'cold') {
-    throw Object.assign(new Error(`Cannot claim WeChat DevTools host before task start: ${initial.state}. Preserve the existing host and stop the IDE lane.`), { code: 'WECHAT_DEVTOOLS_HOST_IDENTITY_MISMATCH' })
+  if (initial.state === 'cold') {
+    await removeDevtoolsHostReceipt(target)
+    return { target, initial, claimedAt: new Date().toISOString() } satisfies DevtoolsHostLease
   }
-  return { target, initial, claimedAt: new Date().toISOString() } satisfies DevtoolsHostLease
+  if (initial.state === 'selected' && await matchesDevtoolsHostReceipt(target, initial)) {
+    const recoveredLease = { target, initial, claimedAt: new Date().toISOString(), recoveredFrom: initial } satisfies DevtoolsHostLease
+    // 回收逻辑与公开退出 API 共用同一条身份核验路径，保持官方 quit 的单一实现。
+    // eslint-disable-next-line ts/no-use-before-define
+    await quitClaimedDevtoolsHost(recoveredLease)
+    const recovered = await inspectDevtoolsHost(target)
+    if (recovered.state !== 'cold') {
+      throw new Error(`Recovered WeChat DevTools host did not become cold: ${recovered.state}. Preserve it and stop the IDE lane.`)
+    }
+    return { target, initial: recovered, claimedAt: new Date().toISOString(), recoveredFrom: initial } satisfies DevtoolsHostLease
+  }
+  throw Object.assign(new Error(`Cannot claim WeChat DevTools host before task start: ${initial.state}. Preserve the existing host and stop the IDE lane.`), { code: 'WECHAT_DEVTOOLS_HOST_IDENTITY_MISMATCH' })
 }
 
 async function assertClaimedHostGone(lease: DevtoolsHostLease, identities: ManagedWechatHostIdentity[], remaining: () => number) {
@@ -217,10 +231,14 @@ export async function quitClaimedDevtoolsHost(lease: DevtoolsHostLease, options:
     remaining()
     const after = await assertClaimedHostGone(lease, [], remaining)
     remaining()
+    await removeDevtoolsHostReceipt(lease.target)
     return { checkedAt: new Date().toISOString(), before, after, quitDispatched: false, exitedHostIdentities: [], installationInspection }
   }
   if (before.state !== 'selected') {
     throw new Error(`Cannot quit a WeChat DevTools host that is ${before.state}; ownership is not proven.`)
+  }
+  if (lease.recoveredFrom && !await matchesDevtoolsHostReceipt(lease.target, before)) {
+    throw new Error('Recovered WeChat DevTools host identity changed before official quit; preserve it and stop the IDE lane.')
   }
   const detected = await detectWechatDevtoolsServicePort({ target: lease.target })
   const quitArgs = detected.servicePort && detected.servicePortEnabled !== false
@@ -235,6 +253,7 @@ export async function quitClaimedDevtoolsHost(lease: DevtoolsHostLease, options:
       const after = await assertClaimedHostGone(lease, before.identities, remaining)
       const installationInspection = await inspectClaimedInstallationExit(lease, remaining)
       remaining()
+      await removeDevtoolsHostReceipt(lease.target, before.identities)
       return { checkedAt: new Date().toISOString(), before, after, quitDispatched: true, exitedHostIdentities: before.identities, installationInspection }
     }
     catch (error) {

@@ -197,6 +197,7 @@ export interface TaskResourceSnapshot {
   processes: ResourceObservation<InstallationProcessSample>
   journal: ResourceObservation<TaskResourceJournalRecord[]>
   host?: DevtoolsHostSnapshot
+  recoveredHost?: DevtoolsHostSnapshot
 }
 
 export interface TaskResourceReport {

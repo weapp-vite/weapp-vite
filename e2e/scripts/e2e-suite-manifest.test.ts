@@ -284,6 +284,7 @@ describe('e2e suite manifest', () => {
     ['ide/hmr-startup-fallback.runtime.test.ts', '900000'],
     ['ide/hmr-additional-capabilities.runtime.test.ts', '600000'],
     ['ide/hmr-compiled-template-fallback.runtime.test.ts', '600000'],
+    ['ide/shared-taro-hmr.runtime.test.ts', '1800000'],
   ])('keeps %s on an explicit finite initial suite budget without pruning cases', async (label, budget) => {
     for (const suite of ['ide-hmr', 'hmr-regression', 'ide-full:exhaustive']) {
       const matching = (await getSuiteTasks(suite)).filter(task => task.label === label)

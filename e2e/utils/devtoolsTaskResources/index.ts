@@ -81,6 +81,7 @@ export function createTaskResourceRecorder(options: ResourceRecorderOptions) {
       processes: { status: 'unavailable', reason: 'RSS is sampled only at the before-cleanup boundary; host claim/exit evidence is recorded separately.' },
       journal: { status: 'unavailable', reason: 'Task journal was not read.' },
       ...(phase === 'before-task' && claimed ? { host: claimed.initial } : {}),
+      ...(phase === 'before-task' && claimed?.recoveredFrom ? { recoveredHost: claimed.recoveredFrom } : {}),
       ...(phase === 'after-cleanup' && report.cleanup.host.evidence ? { host: report.cleanup.host.evidence.after } : {}),
     }
     try {

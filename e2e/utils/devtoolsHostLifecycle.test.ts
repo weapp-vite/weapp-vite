@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   servicePort: vi.fn(),
   inspectExited: vi.fn(),
   sleep: vi.fn(),
+  stateDirectory: vi.fn(),
 }))
 vi.mock('node:timers/promises', () => ({ setTimeout: mocks.sleep }))
 vi.mock('../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/host', () => ({
@@ -23,6 +24,7 @@ vi.mock('../../packages/weapp-ide-cli/src/devtoolsTarget/host', () => ({ resolve
 vi.mock('../../packages/weapp-ide-cli/src/cli/wechatDevtoolsSettings', () => ({ detectWechatDevtoolsServicePort: mocks.servicePort }))
 vi.mock('../../packages/weapp-ide-cli/src/cli/run-wechat-cli', () => ({ runWechatCliCommand: mocks.quit }))
 vi.mock('../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/installationExit/processes', () => ({ inspectExitedWechatInstallation: mocks.inspectExited }))
+vi.mock('../../packages/devtools-runtime/src/lease/machineContext', () => ({ machineStateDirectory: mocks.stateDirectory }))
 
 const cliPath = '/tmp/selected.app/Contents/MacOS/cli'
 let profileDir: string
@@ -34,6 +36,8 @@ beforeEach(async () => {
   // 应由专门的 Windows 集成覆盖，不能让同一组 symlink 断言误走另一实现。
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
   profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'devtools-host-lifecycle-'))
+  vi.stubEnv('WEAPP_AGENT_STATE_DIR', path.join(profileDir, 'alternate-state'))
+  mocks.stateDirectory.mockReturnValue(profileDir)
   target = {
     cliPath,
     appPath: '/tmp/selected.app/Contents/Resources/app.asar',
@@ -77,6 +81,92 @@ describe('DevTools host lifecycle ownership', () => {
     await lock('host-42')
     mocks.identity.mockResolvedValue({ pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' })
     await expect(claimDevtoolsHost(cliPath)).rejects.toThrow('selected')
+  })
+
+  it('recovers a selected host only when its persisted task receipt matches the full installation and process identity', async () => {
+    const { claimDevtoolsHost } = await import('./devtoolsHostLifecycle')
+    const { recordDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    const identity = { pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' }
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [identity] })
+    await fs.mkdir(path.join(profileDir, 'machine-e2e'), { recursive: true })
+    await fs.writeFile(path.join(profileDir, 'machine-e2e', 'owner.json'), '{}')
+    await fs.rm(path.join(profileDir, 'machine-e2e'), { recursive: true })
+    await lock('host-42')
+    mocks.identity
+      .mockResolvedValueOnce(identity)
+      .mockResolvedValueOnce(identity)
+      .mockResolvedValueOnce(undefined)
+    mocks.quit.mockImplementationOnce(async () => {
+      await fs.rm(path.join(profileDir, 'SingletonLock'))
+    })
+    mocks.inspectExited.mockResolvedValueOnce({ platform: 'darwin', installationRoot: '/tmp/selected.app', checkedAt: new Date().toISOString(), selectedProcessCount: 0 })
+
+    await expect(claimDevtoolsHost(cliPath)).resolves.toMatchObject({
+      target,
+      initial: { state: 'cold', identities: [] },
+      recoveredFrom: { state: 'selected', identities: [identity] },
+    })
+    await expect(fs.readdir(path.join(profileDir, 'devtools-host-receipts'))).resolves.toEqual([])
+    expect(mocks.quit).toHaveBeenCalledExactlyOnceWith(['quit', '--port=16325'], expect.objectContaining({ target, timeout: 30_000 }))
+  })
+
+  it('stores receipts with machine lease state and matches process identities independent of enumeration order', async () => {
+    const { matchesDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    const first = { pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' }
+    const second = { pid: 43, executable: '/tmp/selected.app/Contents/MacOS/Electron Helper', started: 'second' }
+    const { recordDevtoolsHostReceipt, removeDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [first, second] })
+
+    await expect(fs.readdir(path.join(profileDir, 'devtools-host-receipts'))).resolves.toHaveLength(1)
+    await expect(fs.readdir(path.join(profileDir, 'alternate-state', 'devtools-host-receipts'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(matchesDevtoolsHostReceipt(target, { state: 'selected', identities: [second, first] })).resolves.toBe(true)
+
+    await removeDevtoolsHostReceipt(target)
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [first, first] })
+    await expect(matchesDevtoolsHostReceipt(target, { state: 'selected', identities: [first, second] })).resolves.toBe(false)
+  })
+
+  it('preserves a selected host and its receipt when process identity has changed', async () => {
+    const { claimDevtoolsHost } = await import('./devtoolsHostLifecycle')
+    const { recordDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    const receiptIdentity = { pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' }
+    const currentIdentity = { ...receiptIdentity, started: 'replacement' }
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [receiptIdentity] })
+    await lock('host-42')
+    mocks.identity.mockResolvedValue(currentIdentity)
+
+    await expect(claimDevtoolsHost(cliPath)).rejects.toThrow('selected')
+    const [receiptFile] = await fs.readdir(path.join(profileDir, 'devtools-host-receipts'))
+    await expect(fs.readFile(path.join(profileDir, 'devtools-host-receipts', receiptFile!), 'utf8')).resolves.toContain('first')
+    expect(mocks.quit).not.toHaveBeenCalled()
+  })
+
+  it('preserves a selected host when the persisted receipt belongs to another installation version', async () => {
+    const { claimDevtoolsHost } = await import('./devtoolsHostLifecycle')
+    const { recordDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    const identity = { pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' }
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [identity] })
+    await lock('host-42')
+    mocks.identity.mockResolvedValue(identity)
+    mocks.resolve.mockResolvedValue({ ...target, version: '2.0.1' })
+
+    await expect(claimDevtoolsHost(cliPath)).rejects.toThrow('selected')
+    expect(mocks.quit).not.toHaveBeenCalled()
+    expect(await fs.readdir(path.join(profileDir, 'devtools-host-receipts'))).toHaveLength(1)
+  })
+
+  it('does not quit a replacement host that appears after a receipt match', async () => {
+    const { claimDevtoolsHost } = await import('./devtoolsHostLifecycle')
+    const { recordDevtoolsHostReceipt } = await import('./devtoolsHostReceipt')
+    const ownedIdentity = { pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' }
+    const replacementIdentity = { ...ownedIdentity, started: 'replacement' }
+    await recordDevtoolsHostReceipt(target, { state: 'selected', identities: [ownedIdentity] })
+    await lock('host-42')
+    mocks.identity.mockResolvedValueOnce(ownedIdentity).mockResolvedValueOnce(replacementIdentity)
+
+    await expect(claimDevtoolsHost(cliPath)).rejects.toThrow('identity changed before official quit')
+    expect(mocks.quit).not.toHaveBeenCalled()
+    expect(await fs.readdir(path.join(profileDir, 'devtools-host-receipts'))).toHaveLength(1)
   })
 
   it.each([
