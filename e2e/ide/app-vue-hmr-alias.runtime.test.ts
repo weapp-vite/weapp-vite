@@ -225,21 +225,42 @@ function replaceMarker(source: string, baseMarker: string, nextMarker: string, l
   return updated
 }
 
+function isMissingFileError(error: unknown): boolean {
+  return typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && error.code === 'ENOENT'
+}
+
 async function readDistJsFiles() {
-  if (!await fs.pathExists(DIST_ROOT)) {
-    return []
+  let files: string[]
+  try {
+    files = await fs.readdir(DIST_ROOT, { recursive: true })
   }
-  const files = await fs.readdir(DIST_ROOT, { recursive: true })
+  catch (error) {
+    if (isMissingFileError(error)) {
+      return []
+    }
+    throw error
+  }
   const entries: Array<{ file: string, content: string }> = []
   for (const file of files) {
     if (typeof file !== 'string' || !file.endsWith('.js')) {
       continue
     }
     const normalized = file.replaceAll('\\', '/')
-    entries.push({
-      file: normalized,
-      content: await fs.readFile(path.join(DIST_ROOT, file), 'utf8'),
-    })
+    try {
+      entries.push({
+        file: normalized,
+        content: await fs.readFile(path.join(DIST_ROOT, file), 'utf8'),
+      })
+    }
+    catch (error) {
+      // classic HMR 会在重建期间清理旧产物，目录快照中的文件可能已被移除。
+      if (!isMissingFileError(error)) {
+        throw error
+      }
+    }
   }
   return entries
 }
