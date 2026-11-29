@@ -41,7 +41,7 @@ const APP_PRELUDE_MODE_ENV = 'WEAPP_VITE_E2E_APP_PRELUDE_MODE'
 const APP_PRELUDE_CASES = {
   'inline': 'e2e app: app-prelude-native runtime > executes inline app prelude once even after relaunching main and subpackage pages',
   'default': 'e2e app: app-prelude-native runtime > keeps one prelude side effect per package scope under default require mode',
-  'native-request-runtime': 'e2e app: app-prelude-native runtime > cold-starts independent packages and executes native APIs, Vue SFCs and network defaults',
+  'usage-request-runtime': 'e2e app: app-prelude-native runtime > cold-starts independent packages and executes native APIs, Vue SFCs and network defaults',
   'legacy-es5-request-runtime': 'e2e app: app-prelude-native runtime > keeps minified ES5 request runtime and prelude side effects across package scopes',
   'default-request-runtime': 'e2e app: app-prelude-native runtime > installs request runtime globals through app.prelude.js under default require mode',
 } as const

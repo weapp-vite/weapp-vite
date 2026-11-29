@@ -243,7 +243,7 @@ describe('injectRequestGlobals helpers', () => {
   it('opts into precise native injection without dependency matching or prelude coordination', () => {
     expect(resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {},
       },
     }, {
@@ -257,7 +257,7 @@ describe('injectRequestGlobals helpers', () => {
 
   it('enables every native target through the top-level Web Runtime alias without dependencies', () => {
     expect(resolveRequestRuntimeOptions({
-      appPrelude: { mode: 'native' },
+      appPrelude: { mode: 'usage' },
       webRuntime: {},
     }, {
       dependencies: {},
@@ -270,7 +270,7 @@ describe('injectRequestGlobals helpers', () => {
 
   it('keeps native mode disabled when appPrelude is disabled', () => {
     const options = resolveRequestRuntimeOptions({
-      appPrelude: { mode: 'native', enabled: false, webRuntime: true },
+      appPrelude: { mode: 'usage', enabled: false, webRuntime: true },
     }, {
       dependencies: {},
     })
@@ -285,7 +285,7 @@ describe('injectRequestGlobals helpers', () => {
 
   it('lets native appPrelude.webRuntime false disable Web Runtime injection', () => {
     expect(resolveRequestRuntimeOptions({
-      appPrelude: { mode: 'native', webRuntime: false },
+      appPrelude: { mode: 'usage', webRuntime: false },
       webRuntime: true,
     }, {
       dependencies: {
@@ -297,7 +297,7 @@ describe('injectRequestGlobals helpers', () => {
   it('keeps native globalTargets precise (only declared targets, deduped)', () => {
     expect(resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {
           enabled: true,
           targets: ['fetch'],
@@ -318,7 +318,7 @@ describe('injectRequestGlobals helpers', () => {
   it('does not install unused targets in native (precise, no install-all)', () => {
     const options = resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {
           targets: ['fetch', 'XMLHttpRequest'],
         },
@@ -337,7 +337,7 @@ describe('injectRequestGlobals helpers', () => {
   it('keeps native global targets explicit (declared only)', () => {
     expect(resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {
           targets: ['fetch'],
           globalTargets: ['Request'],
@@ -356,7 +356,7 @@ describe('injectRequestGlobals helpers', () => {
   it('accepts dependency-expanded targets declared in native global targets', () => {
     expect(resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {
           targets: ['fetch'],
           globalTargets: ['File'],
@@ -375,7 +375,7 @@ describe('injectRequestGlobals helpers', () => {
   it('keeps native precise without globalTargets when none are declared', () => {
     expect(resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: {
           targets: ['fetch'],
         },

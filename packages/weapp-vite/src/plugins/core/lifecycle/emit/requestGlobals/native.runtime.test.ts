@@ -145,7 +145,7 @@ describe('native Web Runtime execution', () => {
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'native',
+        appPreludeMode: 'usage',
         appPreludeSource: `const host = globalThis
           const key = 'atob'
           globalThis.__nativePreludeBoundary = {

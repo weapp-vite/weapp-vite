@@ -5,12 +5,12 @@ import { defineConfig } from 'weapp-vite'
 const appPreludeMode = process.env.APP_PRELUDE_MODE === 'inline'
   || process.env.APP_PRELUDE_MODE === 'entry'
   || process.env.APP_PRELUDE_MODE === 'require'
-  || process.env.APP_PRELUDE_MODE === 'native'
+  || process.env.APP_PRELUDE_MODE === 'usage'
   ? process.env.APP_PRELUDE_MODE
   : 'require'
 const requestGlobalsPreludeEnabled = process.env.APP_PRELUDE_REQUEST_GLOBALS === '1'
 const legacyEs5MinifyEnabled = process.env.APP_PRELUDE_ES5_MINIFY === '1'
-const nativeFetchOverride = appPreludeMode === 'native' && process.env.APP_PRELUDE_NATIVE_FETCH_OVERRIDE === '1'
+const nativeFetchOverride = appPreludeMode === 'usage' && process.env.APP_PRELUDE_NATIVE_FETCH_OVERRIDE === '1'
 const nativeTargets: WeappInjectWebRuntimeGlobalsTarget[] = [
   'fetch',
   'Headers',
@@ -80,8 +80,8 @@ export default defineConfig({
       webRuntime: requestGlobalsPreludeEnabled
         ? {
             enabled: true,
-            targets: appPreludeMode === 'native' ? nativeTargets : ['fetch', 'Headers', 'Request', 'Response'],
-            ...(appPreludeMode === 'native'
+            targets: appPreludeMode === 'usage' ? nativeTargets : ['fetch', 'Headers', 'Request', 'Response'],
+            ...(appPreludeMode === 'usage'
               ? {
                   globalTargets: ['fetch', 'Request', 'Response'],
                   networkDefaults: {

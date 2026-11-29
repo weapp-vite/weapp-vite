@@ -191,17 +191,17 @@ function resolveSharedBuildChunksOptions(configService: ConfigService) {
 
 /**
  * @description 判断当前构建是否需要把自定义 App Prelude 拆成独立 vendor chunk。
- * @description 只有 native 模式才会生成 `weapp-vite:web-runtime:app-prelude.js` 模块，旧 inline/entry/require 模式沿用 `app.prelude.js`；
+ * @description 只有 usage 模式才会生成 `weapp-vite:web-runtime:app-prelude.js` 模块，旧 inline/entry/require 模式沿用 `app.prelude.js`；
  *              因此规则只在该模块可能存在时注册，避免给无关构建注入一条永不命中的分组。
  * @param configService - 配置服务实例。
- * @returns 选中 native App Prelude 模式且未关闭时返回 `true`。
+ * @returns 选中 usage App Prelude 模式且未关闭时返回 `true`。
  */
 function isNativeAppPreludeChunkEnabled(configService: ConfigService) {
   const appPrelude = configService.weappViteConfig?.appPrelude
 
   return typeof appPrelude === 'object'
     && appPrelude.enabled !== false
-    && appPrelude.mode === 'native'
+    && appPrelude.mode === 'usage'
 }
 
 function isRequestGlobalsRuntimeChunk(chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null }) {

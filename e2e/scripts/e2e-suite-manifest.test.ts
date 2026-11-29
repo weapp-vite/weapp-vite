@@ -418,7 +418,7 @@ describe('e2e suite manifest', () => {
       'default-request-runtime',
       'inline',
       'legacy-es5-request-runtime',
-      'native-request-runtime',
+      'usage-request-runtime',
     ])
     expect(new Set(tasks.map(task => task.label)).size).toBe(5)
     const planned = await Promise.all(tasks.map(task => readPlannedTaskCases(task, 'devtools')))

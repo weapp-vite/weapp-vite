@@ -831,7 +831,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
 
       const appPreludePath = scanService.appEntry?.preludePath
       const appPreludeOptions = resolveAppPreludeOptions(state)
-      const usesNativeCustomAppPrelude = appPreludeOptions.mode === 'native'
+      const usesNativeCustomAppPrelude = appPreludeOptions.mode === 'usage'
         && appPreludeOptions.enabled
         && Boolean(appPreludePath)
       const shouldRunAppPrelude = (!usesNativeCustomAppPrelude && appPreludeOptions.enabled && Boolean(appPreludePath))

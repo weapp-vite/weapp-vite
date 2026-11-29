@@ -34,7 +34,7 @@ describe('stream globals in native Vite output', () => {
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'native',
+        appPreludeMode: 'usage',
         appPreludeSource: `globalThis.__nativePreludeFetchType = typeof fetch
           globalThis.__nativePreludeGlobalThisFetchType = typeof globalThis.fetch
           globalThis.__nativePreludeUrl = new URL('https://example.com/a/../b').pathname`,
@@ -247,7 +247,7 @@ describe('stream globals in native Vite output', () => {
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'native',
+        appPreludeMode: 'usage',
         appPreludeSource: `globalThis.__nativeIndependentPrelude = 'ready'`,
       }))
       const { context } = execute(files, [])
@@ -266,7 +266,7 @@ describe('stream globals in native Vite output', () => {
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'native',
+        appPreludeMode: 'usage',
         appPreludeSource: `globalThis.__nativePreludeOnly = typeof fetch`,
         webRuntimeEnabled: false,
       }))
@@ -286,7 +286,7 @@ describe('stream globals in native Vite output', () => {
     const chunks: NativeChunk[] = []
     try {
       const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'native',
+        appPreludeMode: 'usage',
         appPreludeSource: `globalThis.__nativePreludeRuns = (globalThis.__nativePreludeRuns ?? 0) + 1`,
         appSource: `globalThis.__nativeAppOrder = [typeof fetch, globalThis.__nativePreludeRuns]; App({})`,
       }))
@@ -435,7 +435,7 @@ describe('stream globals in native Vite output', () => {
             autoRoutes: false,
             vue: { enable: false },
             npm: { enable: false },
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true },
           },
           plugins: [{

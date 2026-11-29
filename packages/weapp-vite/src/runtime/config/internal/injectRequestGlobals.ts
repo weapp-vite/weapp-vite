@@ -7,7 +7,7 @@ import type {
   WeappInjectWebRuntimeDeclaredGlobalTarget,
   WeappInjectWebRuntimeGlobalsConfig,
   WeappInjectWebRuntimeGlobalsTarget,
-  WeappNativeWebRuntimeConfig,
+  WeappUsageWebRuntimeConfig,
 } from '../../../types'
 import {
   REQUEST_GLOBAL_ACTUALS_KEY,
@@ -88,9 +88,9 @@ export interface ResolvedInjectRequestGlobalsOptions {
   networkDefaults?: MiniProgramNetworkDefaults
   /** 仅旧模式有意义：是否在业务入口前安装全局对象。native 不返回该字段（精确绑定无入口前置安装时机）。 */
   prelude?: boolean
-  /** native 模式下需要显式安装到全局对象的目标（精确补充静态推断不到的隐藏访问）。 */
+  /** usage 模式下需要显式安装到全局对象的目标（精确补充静态推断不到的隐藏访问）。 */
   globalTargets?: WeappInjectWebRuntimeDeclaredGlobalTarget[]
-  /** 仅显式选择 `appPrelude.mode: 'native'` 时启用 Rolldown 原生注入。 */
+  /** 仅显式选择 `appPrelude.mode: 'usage'` 时启用 Rolldown 原生注入。 */
   native?: true
 }
 
@@ -278,7 +278,7 @@ export function resolveInjectRequestGlobalsOptions(
 
   if (native) {
     const nativeConfig = config && typeof config === 'object'
-      ? config as WeappNativeWebRuntimeConfig
+      ? config as WeappUsageWebRuntimeConfig
       : undefined
     const targets = resolveTargets(config)
     const declaredGlobalTargets = Array.isArray(nativeConfig?.globalTargets) && nativeConfig.globalTargets.length > 0
@@ -341,7 +341,7 @@ export function resolveRequestRuntimeOptions(
     input.appPrelude
     && typeof input.appPrelude === 'object'
     && input.appPrelude.enabled !== false
-    && input.appPrelude.mode === 'native',
+    && input.appPrelude.mode === 'usage',
   )
   const nestedConfig = resolveAppPreludeWebRuntimeConfig(input.appPrelude, warn, native)
   const preferredTopLevelConfig = input.webRuntime

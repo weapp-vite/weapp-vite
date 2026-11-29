@@ -633,7 +633,7 @@ describe('native web runtime chunking', () => {
     const output = createSharedBuildOutput(
       createNativeConfigServiceStub({
         appPrelude: {
-          mode: 'native',
+          mode: 'usage',
           webRuntime: { targets: ['fetch'], globalTargets: ['fetch'] },
         },
       }),
@@ -653,12 +653,12 @@ describe('native app prelude vendor chunk', () => {
   it('registers the app prelude group and its stable file name only for native mode', () => {
     const output = createSharedBuildOutput(
       createNativeConfigServiceStub({
-        appPrelude: { mode: 'native', webRuntime: false },
+        appPrelude: { mode: 'usage', webRuntime: false },
       }),
       () => [],
     ) as unknown as ShimBuildOutput
 
-    // 关闭 Web Runtime 注入不影响自定义前置脚本的拆分：分组只依赖 native 模式本身。
+    // 关闭 Web Runtime 注入不影响自定义前置脚本的拆分：分组只依赖 usage 模式本身。
     const group = findGroup(output, APP_PRELUDE_GROUP_DEBUG_NAME)
     expect(group?.priority).toBe(91)
     expect(group?.name).toBe(APP_PRELUDE_CHUNK_NAME)
@@ -669,7 +669,7 @@ describe('native app prelude vendor chunk', () => {
 
   it.each([
     ['legacy require mode', { appPrelude: { mode: 'require' } }],
-    ['disabled native prelude', { appPrelude: { mode: 'native', enabled: false } }],
+    ['disabled native prelude', { appPrelude: { mode: 'usage', enabled: false } }],
     ['absent appPrelude config', {}],
   ])('keeps the group list unchanged for %s', (_label, weappViteConfig) => {
     const output = createSharedBuildOutput(

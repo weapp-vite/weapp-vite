@@ -177,7 +177,7 @@ export async function buildFixture(
     ...(networkDefaults ? { networkDefaults } : {}),
   }
   const appPreludeConfig = {
-    mode: appPreludeMode ?? 'native',
+    mode: appPreludeMode ?? 'usage',
     ...(webRuntimeScope === 'app-prelude' ? { webRuntime: webRuntimeConfig } : {}),
   }
   await writeFixture(root, fixtureOptions)

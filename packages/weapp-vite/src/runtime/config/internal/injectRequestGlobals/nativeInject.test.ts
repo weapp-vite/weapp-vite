@@ -356,7 +356,7 @@ export const ready = true
   it('installs declared globalTargets precisely without installing unused bindings', async () => {
     const options = resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: { targets: ['fetch', 'XMLHttpRequest'], globalTargets: ['fetch'] },
       },
     }, { dependencies: {} })!
@@ -384,7 +384,7 @@ export const ready = true
   it('installs globalTargets declared outside the narrowed targets scope', async () => {
     const options = resolveRequestRuntimeOptions({
       appPrelude: {
-        mode: 'native',
+        mode: 'usage',
         webRuntime: { targets: ['fetch'], globalTargets: ['Request'] },
       },
     }, { dependencies: {} })!

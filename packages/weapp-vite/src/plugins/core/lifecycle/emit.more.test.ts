@@ -3114,7 +3114,7 @@ describe('core lifecycle emit hook extra branches', () => {
         configService: {
           packageJson: { dependencies: {} },
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true, targets: ['fetch'], prelude },
           },
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
@@ -3594,7 +3594,7 @@ describe('core lifecycle emit hook extra branches', () => {
         configService: {
           packageJson: { dependencies: { axios: '^1.8.0' } },
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: {
               enabled: true,
               targets: [target],

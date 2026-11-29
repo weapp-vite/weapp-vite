@@ -164,7 +164,7 @@ describe('core lifecycle transform hook injectWeapi', () => {
       ctx: {
         configService: createConfigServiceMock({
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: {
               enabled: true,
               targets: ['fetch', 'Request', 'Response'],
@@ -187,7 +187,7 @@ describe('core lifecycle transform hook injectWeapi', () => {
       ctx: {
         configService: createConfigServiceMock({
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: {
               enabled: true,
               targets: ['fetch', 'Request', 'Response'],
@@ -215,7 +215,7 @@ describe('core lifecycle transform hook injectWeapi', () => {
       ctx: {
         configService: createConfigServiceMock({
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: {
               enabled: true,
               targets: ['AbortController'],
@@ -242,7 +242,7 @@ describe('core lifecycle transform hook injectWeapi', () => {
         configService: createConfigServiceMock({
           packageJson: { dependencies: { axios: '^1.0.0' } },
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { targets: ['fetch'] },
           },
         }),

@@ -1066,7 +1066,7 @@ describe('core lifecycle options hook', () => {
           absoluteSrcRoot: '/project/src',
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
           weappViteConfig: {
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: {
               enabled: true,
               targets: ['fetch'],
@@ -1127,7 +1127,7 @@ describe('core lifecycle options hook', () => {
           isDev: false,
           weappViteConfig: {
             injectWeapi: { enabled: false },
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true, targets: ['fetch'], prelude: false },
           },
         },
@@ -1184,7 +1184,7 @@ describe('core lifecycle options hook', () => {
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
           weappViteConfig: {
             injectWeapi: { enabled: false },
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true, targets: ['fetch'], prelude: false },
           },
         },
@@ -1264,7 +1264,7 @@ describe('core lifecycle options hook', () => {
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
           weappViteConfig: {
             injectWeapi: { enabled: false },
-            appPrelude: { mode: 'native', webRuntime: { targets: ['fetch'], globalTargets: ['fetch'] } },
+            appPrelude: { mode: 'usage', webRuntime: { targets: ['fetch'], globalTargets: ['fetch'] } },
           },
         },
         scanService: {},
@@ -1304,7 +1304,7 @@ describe('core lifecycle options hook', () => {
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
           weappViteConfig: {
             injectWeapi: { enabled: false },
-            appPrelude: { mode: 'native' },
+            appPrelude: { mode: 'usage' },
             injectWebRuntimeGlobals: { enabled: true, targets: ['fetch'], prelude: false },
           },
         },
