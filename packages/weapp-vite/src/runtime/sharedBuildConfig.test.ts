@@ -658,7 +658,7 @@ describe('native app prelude vendor chunk', () => {
       () => [],
     ) as unknown as ShimBuildOutput
 
-    // 关闭 Web Runtime 注入不影响自定义前置脚本的拆分：分组只依赖 native 模式本身。
+    // 关闭 Web Runtime 注入不影响自定义前置脚本的拆分：分组只依赖 usage 模式本身。
     const group = findGroup(output, APP_PRELUDE_GROUP_DEBUG_NAME)
     expect(group?.priority).toBe(91)
     expect(group?.name).toBe(APP_PRELUDE_CHUNK_NAME)
