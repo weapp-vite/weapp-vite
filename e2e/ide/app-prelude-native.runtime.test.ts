@@ -282,16 +282,16 @@ describe('e2e app: app-prelude-native runtime', { concurrent: false }, () => {
     await verifyPrelude(context, 'legacy-es5-request-runtime')
   })
 
-  // provider 守卫独立成 skipIf：DOM analyzer 把跨多个 case 使用的 process.env 模式守卫视为不确定，
-  // 复合条件会被计划进所有 provider（devtools-only case 误入 headless）。模式选择由 case 内部
-  // launchMode 完成；代价是 devtools/headless 的 native case 会在各自 provider 的所有模式任务里运行。
-  it.skipIf(runtimeProvider !== 'devtools')('cold-starts independent packages and executes native APIs, Vue SFCs and network defaults', async (context) => {
-    await verifyNativeCore(context, { network: true })
-  })
+  // mode 任务只注册自己负责的拓扑，未指定 mode 时保留完整 provider 矩阵。
+  if (requestedMode === undefined || requestedMode === 'native-request-runtime') {
+    it.skipIf(runtimeProvider !== 'devtools')('cold-starts independent packages and executes native APIs, Vue SFCs and network defaults', async (context) => {
+      await verifyNativeCore(context, { network: true })
+    })
 
-  it.skipIf(runtimeProvider !== 'headless')('cold-starts independent packages and executes native constructors and Vue SFCs in the headless runtime', async (context) => {
-    await verifyNativeCore(context)
-  })
+    it.skipIf(runtimeProvider !== 'headless')('cold-starts independent packages and executes native constructors and Vue SFCs in the headless runtime', async (context) => {
+      await verifyNativeCore(context)
+    })
+  }
 
   it.skipIf(requestedMode !== undefined && requestedMode !== 'default-request-runtime')('installs request runtime globals through app.prelude.js under default require mode', async (context) => {
     const acceptance = createDomAcceptance(context, 'e2e-apps/app-prelude-native', [{
