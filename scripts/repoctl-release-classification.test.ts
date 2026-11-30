@@ -22,7 +22,6 @@ describe('repoctl release note classification', () => {
     const fixture = await createClassificationFixture(entry)
     const pullRequest = await fixture.pullRequestBody()
     const release = await fixture.releaseBody()
-
     expect(noteCategories(pullRequest)).toEqual([entry.category])
     expect(noteCategories(release)).toEqual([entry.category])
     expect(pullRequest).toContain('保留')

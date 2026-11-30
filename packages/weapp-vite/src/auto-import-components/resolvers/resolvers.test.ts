@@ -144,7 +144,7 @@ describe('WotUiResolver', () => {
   const resolver = WotUiResolver()
 
   it('maps all public Wot UI Vue SFC components', () => {
-    expect(Object.keys(resolver.components ?? {})).toHaveLength(100)
+    expect(Object.keys(resolver.components ?? {})).toHaveLength(102)
     expect(Object.keys(resolver.components ?? {}).sort()).toEqual([...wotUiComponents].sort())
     expect(resolveWithResolver(resolver, 'wd-button')).toEqual({
       name: 'wd-button',

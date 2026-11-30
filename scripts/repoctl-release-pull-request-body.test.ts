@@ -13,7 +13,8 @@ afterEach(async () => {
 })
 
 function normalBody(summary: string) {
-  return `# 发布说明\n\n> 1 个包更新 · 1 项变更\n\n## 🐞 问题修复\n\n- **${publicName}@1.0.1**: ${summary}\n\n## 包\n\n| 包 | 原版本 | 新版本 |\n| --- | --- | --- |\n| \`${publicName}\` | [\`1.0.0\`](https://www.npmjs.com/package/${publicName}/v/1.0.0) | \`1.0.1\` |`
+  const shortSummary = summary.replace(/^fix: /, '')
+  return `# 发布说明\n\n> 1 个包更新 · 1 项变更\n\n## 🐞 问题修复\n\n- **${shortSummary}**\n\n<details>\n<summary>完整说明</summary>\n\n${summary}\n\n</details>\n\n## 包\n\n| 包 | 原版本 | 新版本 | 完整变更 |\n| --- | --- | --- | --- |\n| \`${publicName}\` | [\`1.0.0\`](https://www.npmjs.com/package/${publicName}/v/1.0.0) | \`1.0.1\` | [CHANGELOG](packages/library/CHANGELOG.md) |`
 }
 
 function expectCompleteMarkdown(body: string) {
@@ -57,36 +58,40 @@ describe('repoctl release PR body budget at the real prepare and GitHub boundari
     expect(fixture.requests.map(entry => entry.method)).toEqual(['GET', existing ? 'PATCH' : 'POST'])
   })
 
-  it.each([0, 1])('keeps the limit boundary explicit with %s extra character', async (extra) => {
-    const summary = `fix: ${'界'.repeat(bodyLimit - normalBody('fix: ').length + extra)}`
+  it.each([
+    { sourceLength: 64_000, summarized: false },
+    { sourceLength: 66_000, summarized: true },
+  ])('keeps a $sourceLength-character source note within the GitHub body limit', async ({ sourceLength, summarized }) => {
+    const summary = `fix: ${'界'.repeat(sourceLength)}`
     const fixture = await createPullRequestBodyFixture(summary)
 
     await expect(fixture.runPullRequest()).resolves.toBe(true)
 
     const body = fixture.body()
-    expect(body.length).toBeLessThanOrEqual(bodyLimit)
-    if (extra === 0) {
-      expect(body).toBe(normalBody(summary))
-      expect(body).toHaveLength(bodyLimit)
+    expect(Array.from(body).length).toBeLessThanOrEqual(bodyLimit)
+    if (summarized) {
+      expect(body).toContain('发布说明（摘要）')
+      expect(body).toContain(`${serverUrl}/${repository}/blob/${versionCommit}/packages/library/CHANGELOG.md`)
     }
     else {
-      expect(body).toContain('摘要')
-      expect(body).toContain(`${serverUrl}/${repository}/blob/${versionCommit}/packages/library/CHANGELOG.md`)
+      expect(body).not.toContain('发布说明（摘要）')
+      expect(body).toContain('<summary>完整说明</summary>')
     }
     expectCompleteMarkdown(body)
   })
 
-  it('keeps whole entries in category order while omitting an entry that cannot fit', async () => {
+  it('keeps summarized entries in category order when full notes cannot fit', async () => {
     const omitted = `fix: ${'超长条目🧩。'.repeat(15_000)} by @fixture-author`
     const fixture = await createPullRequestBodyFixture(`${omitted}\n- feat: 完整保留的功能。\n- fix: 完整保留的修复。\n- docs: 完整保留的文档。`)
 
     await expect(fixture.runPullRequest()).resolves.toBe(true)
 
     const body = fixture.body()
-    expect(body).toContain('已展示 3 / 4 项变更')
+    expect(body).toContain('已展示 4 / 4 项变更')
     expect(body).toContain('感谢 @fixture-author')
-    expect(body).not.toContain('超长条目')
-    const entries = ['feat: 完整保留的功能。', 'fix: 完整保留的修复。', 'docs: 完整保留的文档。']
+    expect(body).toContain('- **超长条目🧩。**')
+    expect(body).not.toContain('超长条目🧩。'.repeat(100))
+    const entries = ['完整保留的功能。', '完整保留的修复。', '完整保留的文档。']
     const positions = entries.map(entry => body.indexOf(entry))
     expect(positions.every(position => position >= 0)).toBe(true)
     expect(positions).toEqual([...positions].sort((a, b) => a - b))

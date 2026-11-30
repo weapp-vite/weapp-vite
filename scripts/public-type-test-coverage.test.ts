@@ -97,7 +97,9 @@ interface Workflow {
 
 async function filesUnder(directory: string): Promise<string[]> {
   try {
-    return (await readdir(directory, { recursive: true })).map(file => file.replaceAll('\\', '/'))
+    return (await readdir(directory, { recursive: true }))
+      .map(file => file.replaceAll('\\', '/'))
+      .filter(file => !file.split('/').some(segment => segment.startsWith('.')))
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {

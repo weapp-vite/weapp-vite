@@ -39,15 +39,15 @@ versioning:
     storage: repository
 
 catalog:
-  '@ai-sdk/anthropic': 4.0.110
-  '@ai-sdk/openai': 4.0.125
-  '@ai-sdk/openai-compatible': 3.0.96
-  '@babel/core': ^8.1.3
-  '@babel/generator': ^8.1.3
+  '@ai-sdk/anthropic': 4.0.112
+  '@ai-sdk/openai': 4.0.126
+  '@ai-sdk/openai-compatible': 3.0.97
+  '@babel/core': ^8.1.4
+  '@babel/generator': ^8.1.4
   '@babel/parser': ^8.1.3
-  '@babel/preset-env': ^8.0.7
+  '@babel/preset-env': ^8.1.4
   '@babel/preset-typescript': ^8.0.7
-  '@babel/traverse': ^8.1.3
+  '@babel/traverse': ^8.1.4
   '@babel/types': ^8.1.3
   '@devframes/agentic': 1.4.0
   '@devframes/hub': 1.4.0
@@ -55,8 +55,8 @@ catalog:
   '@devframes/json-render': 1.4.0
   '@douyin-microapp/typings': ^1.3.1
   '@egoist/tailwindcss-icons': ^1.9.2
-  '@icebreakers/eslint-config': 8.0.23
-  '@icebreakers/stylelint-config': 6.0.8
+  '@icebreakers/eslint-config': 8.0.24
+  '@icebreakers/stylelint-config': 6.0.9
   '@iconify-json/mdi': ^1.2.3
   '@iconify/tailwind4': ^1.2.3
   '@jridgewell/remapping': ^2.3.5
@@ -89,10 +89,10 @@ catalog:
   '@vue/runtime-core': ^3.5.46
   '@vue/language-core': ^3.3.14
   '@weapp-tailwindcss/engine': 0.1.9
-  '@wot-ui/ui': 2.4.0
-  ai: 7.0.183
+  '@wot-ui/ui': 2.5.0
+  ai: 7.0.185
   antd-mini: ^3.4.3
-  autoprefixer: ^10.7.0
+  autoprefixer: ^10.7.1
   axios: ^1.21.1
   bundle-require: ^5.1.0
   cac: ^7.1.1
@@ -107,7 +107,7 @@ catalog:
   domhandler: ^6.0.1
   echarts: ^6.1.0
   esbuild: ^0.28.2
-  eslint: ^10.15.0
+  eslint: ^10.16.0
   estree-walker: ^3.0.3
   eventsource-parser: 4.1.3
   execa: ^10.2.1
@@ -127,7 +127,7 @@ catalog:
   miniprogram-api-typings: ^5.3.1
   miniprogram-computed: ^9.0.0
   obug: ^3.0.0
-  oxc-parser: ^0.160.0
+  oxc-parser: ^0.161.0
   oxc-walker: ^1.1.1
   pathe: ^2.0.3
   picocolors: ^1.1.1
@@ -142,7 +142,7 @@ catalog:
   sass: ^1.108.2
   sass-embedded: ^1.108.2
   semver: ^7.8.6
-  sharp: ^0.35.5
+  sharp: ^0.35.6
   shiki: ^4.6.0
   socket.io: ^4.8.4
   stylelint: ^18.1.0
@@ -166,7 +166,7 @@ catalog:
   vitest: ^5.1.2
   vue: ^3.5.46
   vue-eslint-parser: ^10.4.2
-  vue-router: 5.5.3
+  vue-router: 5.6.0
   vue-tsc: ^3.3.14
   weapp-tailwindcss: 5.7.8
   yaml: ^2.9.1

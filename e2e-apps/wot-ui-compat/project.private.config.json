@@ -51,6 +51,12 @@
           "scene": null
         },
         {
+          "name": "wd-bar-code",
+          "pathName": "pages/components/wd-bar-code/index",
+          "query": "",
+          "scene": null
+        },
+        {
           "name": "wd-button",
           "pathName": "pages/components/wd-button/index",
           "query": "",
@@ -401,6 +407,12 @@
         {
           "name": "wd-resize",
           "pathName": "pages/components/wd-resize/index",
+          "query": "",
+          "scene": null
+        },
+        {
+          "name": "wd-rich-text",
+          "pathName": "pages/components/wd-rich-text/index",
           "query": "",
           "scene": null
         },
