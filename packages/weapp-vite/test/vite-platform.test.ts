@@ -3,6 +3,7 @@ import type { InlineConfig } from 'vite'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { build, createServer } from 'vite'
 import { afterEach, expect, it } from 'vitest'
 import { getPlatformOutputExtensions, getProjectPlatformOptions, getSupportedMiniProgramPlatforms } from '../src/platform'
@@ -60,6 +61,59 @@ it.each(getSupportedMiniProgramPlatforms())('builds %s selected by top-level con
   expect(await read(`pages/home/index.${extensions.wxss}`)).toContain('red')
   const project = JSON.parse(await read(getProjectPlatformOptions(platform).projectConfigFileName)) as Record<string, unknown>
   expect(project[platform === 'swan' ? 'smartProgramRoot' : 'miniprogramRoot']).toBe('.')
+}, 30_000)
+
+it.each(['build', 'dev'])('preserves native env defines and mini-program metadata in final %s output', async (mode) => {
+  const { root, config, read } = await fixture('weapp')
+  config.define = {
+    'import.meta.env': '{"MODE":"custom"}',
+    'import.meta.env.FLAG': '40 + 2',
+  }
+  await writeFile(path.join(root, '.env'), 'VITE_OBJECT=from-env\n')
+  await writeFile(path.join(root, 'src/pages/home/index.ts'), `
+    const env = import.meta.env
+    Page({ data: {
+      flag: import.meta.env.FLAG,
+      mode: import.meta.env.MODE,
+      same: env === import.meta.env,
+      absent: env.FLAG === undefined,
+      dynamic: env["MODE"],
+      platform: env.PLATFORM,
+      miniprogram: env.IS_MINIPROGRAM,
+      envFile: env.VITE_OBJECT,
+      envFileMember: import.meta.env.VITE_OBJECT,
+      url: import.meta.url,
+    } })
+  `)
+  const server = mode === 'dev' ? await createServer(config) : undefined
+  try {
+    if (!server) {
+      await build(config)
+    }
+    const code = await read('pages/home/index.js')
+    expect(code).not.toContain('import.meta')
+    let data: unknown
+    runInNewContext(code, {
+      Page: (options: { data: unknown }) => {
+        data = options.data
+      },
+    })
+    expect(data).toEqual({
+      flag: 42,
+      mode: 'custom',
+      same: true,
+      absent: true,
+      dynamic: 'custom',
+      platform: 'weapp',
+      miniprogram: true,
+      envFile: 'from-env',
+      envFileMember: 'from-env',
+      url: '/pages/home/index.js',
+    })
+  }
+  finally {
+    await server?.close()
+  }
 }, 30_000)
 
 it.each(getSupportedMiniProgramPlatforms())('updates native %s templates through classic host lifecycle', async (platform) => {

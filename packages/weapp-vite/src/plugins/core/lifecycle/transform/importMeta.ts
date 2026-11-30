@@ -1,9 +1,25 @@
 import type { ImportMetaDefineRegistry } from '../../../../utils/importMeta'
-import { WEAPP_VITE_IMPORT_META_ENV_KEY } from '@weapp-core/constants'
 import MagicString from 'magic-string'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 import { parseJsLike, traverse } from '../../../../utils/babel'
-import { createStaticImportMetaValues, resolveImportMetaEnvExpression } from '../../../../utils/importMeta'
+import { createCachedImportMetaEnvExpression, createStaticImportMetaValues, getImportMetaEnvMemberDefine, hasImportMetaEnvMemberDefines, parseImportMetaDefineValue, resolveImportMetaEnvExpression } from '../../../../utils/importMeta'
+
+// 只有本插件会改写的形态才触发 AST：裸 import.meta、按路径取值、以及原生 define 无法覆盖的计算属性。
+const BARE_IMPORT_META_RE = /\bimport\.meta\b(?!\s*(?:\?\.|\.|\[))/
+const PATH_MEMBER_RE = /\bimport\.meta\s*(?:\?\.|\.)\s*(?:url|filename|dirname)\b/
+const COMPUTED_MEMBER_RE = /\bimport\.meta\s*(?:\?\.\s*)?\[\s*['"`](?:env|url|filename|dirname)['"`]/
+const ENV_COMPUTED_LITERAL_RE = /\bimport\.meta\s*(?:\?\.|\.)\s*env\s*(?:\?\.\s*)?\[\s*['"`]/
+
+function needsCompatibilityTransform(code: string, options: { importMetaDefineRegistry?: ImportMetaDefineRegistry, nativeEnv?: boolean }) {
+  if (!options.nativeEnv) {
+    return true
+  }
+  if (BARE_IMPORT_META_RE.test(code) || PATH_MEMBER_RE.test(code) || COMPUTED_MEMBER_RE.test(code)) {
+    return true
+  }
+  return hasImportMetaEnvMemberDefines(options.importMetaDefineRegistry?.explicitDefineEntries)
+    && ENV_COMPUTED_LITERAL_RE.test(code)
+}
 
 function hasOwn(source: object, key: PropertyKey) {
   return Object.prototype.hasOwnProperty.call(source, key)
@@ -15,6 +31,19 @@ function isImportMetaNode(node: any) {
     && node.meta.name === 'import'
     && node.property?.type === 'Identifier'
     && node.property.name === 'meta'
+}
+
+function getStaticPropertyName(node: any) {
+  if (!node) {
+    return undefined
+  }
+  if (node.type === 'StringLiteral') {
+    return node.value
+  }
+  if (node.type === 'TemplateLiteral' && node.expressions?.length === 0) {
+    return node.quasis?.[0]?.value?.cooked
+  }
+  return undefined
 }
 
 function isImportMetaMemberAccess(node: any, propertyName: string) {
@@ -30,7 +59,7 @@ function isImportMetaMemberAccess(node: any, propertyName: string) {
     return node.property?.type === 'Identifier' && node.property.name === propertyName
   }
 
-  return node.property?.type === 'StringLiteral' && node.property.value === propertyName
+  return getStaticPropertyName(node.property) === propertyName
 }
 
 function getImportMetaEnvPropertyName(node: any) {
@@ -44,28 +73,17 @@ function getImportMetaEnvPropertyName(node: any) {
   if (!node.computed && node.property?.type === 'Identifier') {
     return node.property.name
   }
-  if (node.property?.type === 'StringLiteral') {
-    return node.property.value
-  }
-  return undefined
+  return getStaticPropertyName(node.property)
+}
+
+function usesNativeEnvDefine(node: any) {
+  const env = isImportMetaMemberAccess(node, 'env') ? node : node.object
+  return env?.computed === false && node.computed === false
 }
 
 function wrapInlineExpression(expression: string) {
   const trimmed = expression.trim()
   return trimmed.startsWith('{') ? `(${trimmed})` : trimmed
-}
-
-function createSerializedEnvExpression(envObject: Record<string, any>) {
-  return `JSON.parse(${JSON.stringify(JSON.stringify(envObject))})`
-}
-
-function createCachedImportMetaEnvExpression(rawExpression: string, envObject: Record<string, any>) {
-  const trimmed = rawExpression.trim()
-  const runtimeExpression = trimmed.startsWith('{') || trimmed.startsWith('JSON.parse(')
-    ? createSerializedEnvExpression(envObject)
-    : wrapInlineExpression(trimmed)
-  const globalRef = `globalThis[${JSON.stringify(WEAPP_VITE_IMPORT_META_ENV_KEY)}]`
-  return `(${globalRef}||(${globalRef}=${runtimeExpression}))`
 }
 
 function toInlineLiteral(value: any) {
@@ -84,6 +102,32 @@ function toInlineLiteral(value: any) {
   }
 
   return 'undefined'
+}
+
+function toDefineExpression(value: any) {
+  if (typeof value !== 'string') {
+    return toInlineLiteral(value)
+  }
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return 'undefined'
+  }
+  // 与原生 define 一致：JSON 字面量按值内联，其余字符串按原样表达式注入并加括号保持优先级。
+  const parsed = parseImportMetaDefineValue(trimmed)
+  return parsed === trimmed ? `(${trimmed})` : toInlineLiteral(parsed)
+}
+
+function resolveEnvMemberValue(envPropertyName: string, options: {
+  importMetaDefineRegistry?: ImportMetaDefineRegistry
+  nativeEnv?: boolean
+}, values: ReturnType<typeof createStaticImportMetaValues>) {
+  if (options.nativeEnv) {
+    const defineEntry = getImportMetaEnvMemberDefine(options.importMetaDefineRegistry?.explicitDefineEntries, envPropertyName)
+    if (defineEntry.defined) {
+      return toDefineExpression(defineEntry.value)
+    }
+  }
+  return toInlineLiteral(hasOwn(values.envAccess, envPropertyName) ? values.envAccess[envPropertyName] : undefined)
 }
 
 function createImportMetaObjectExpression(values: ReturnType<typeof createStaticImportMetaValues>, envExpression: string) {
@@ -106,14 +150,19 @@ function intersectsReplacement(
 
 export function replaceImportMetaAccess(code: string, options: {
   importMetaDefineRegistry?: ImportMetaDefineRegistry
+  nativeEnv?: boolean
   extension: string
   relativePath: string
 }) {
   if (!code.includes('import.meta')) {
     return code
   }
+  if (!needsCompatibilityTransform(code, options)) {
+    return code
+  }
 
   const values = createStaticImportMetaValues(options)
+  // 裸 env 表达式可能来自用户运行时对象；缓存时保留原表达式，JSON 对象形态才合并序列化。
   const envExpression = createCachedImportMetaEnvExpression(
     resolveImportMetaEnvExpression(options.importMetaDefineRegistry?.defineEntries, values.env),
     values.env,
@@ -137,11 +186,11 @@ export function replaceImportMetaAccess(code: string, options: {
   traverse(ast as any, {
     MemberExpression(path: any) {
       const envPropertyName = getImportMetaEnvPropertyName(path.node)
+      if (options.nativeEnv && usesNativeEnvDefine(path.node) && (envPropertyName !== undefined || isImportMetaMemberAccess(path.node, 'env'))) {
+        return
+      }
       if (envPropertyName) {
-        const envValue = hasOwn(values.envAccess, envPropertyName)
-          ? values.envAccess[envPropertyName]
-          : undefined
-        addReplacement(path.node, toInlineLiteral(envValue))
+        addReplacement(path.node, resolveEnvMemberValue(envPropertyName, options, values))
         return
       }
 
@@ -166,11 +215,11 @@ export function replaceImportMetaAccess(code: string, options: {
     },
     OptionalMemberExpression(path: any) {
       const envPropertyName = getImportMetaEnvPropertyName(path.node)
+      if (options.nativeEnv && usesNativeEnvDefine(path.node) && (envPropertyName !== undefined || isImportMetaMemberAccess(path.node, 'env'))) {
+        return
+      }
       if (envPropertyName) {
-        const envValue = hasOwn(values.envAccess, envPropertyName)
-          ? values.envAccess[envPropertyName]
-          : undefined
-        addReplacement(path.node, toInlineLiteral(envValue))
+        addReplacement(path.node, resolveEnvMemberValue(envPropertyName, options, values))
         return
       }
 
@@ -223,10 +272,14 @@ export function replaceImportMetaAccess(code: string, options: {
 
 export function replaceImportMetaAccessInSfc(source: string, options: {
   importMetaDefineRegistry?: ImportMetaDefineRegistry
+  nativeEnv?: boolean
   extension: string
   relativePath: string
 }) {
   if (!source.includes('import.meta')) {
+    return source
+  }
+  if (!needsCompatibilityTransform(source, options)) {
     return source
   }
 

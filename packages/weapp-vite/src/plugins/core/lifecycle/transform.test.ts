@@ -93,10 +93,10 @@ describe('core lifecycle transform hook injectWeapi', () => {
     expect(code).toContain('"/pages/import-meta/index.js"')
     expect(code).toContain('"/pages/import-meta/index.js"')
     expect(code).toContain('"/pages/import-meta"')
-    expect(code).toContain('"on"')
+    expect(code).toContain('import.meta.env.FEATURE_FLAG')
     expect(code).toContain('"filename":"/pages/import-meta/index.js"')
     expect(code).toContain('"url":"/pages/import-meta/index.js"')
-    expect(code).not.toContain('import.meta')
+    expect(code).not.toContain('import.meta.url')
   })
 
   it('replaces import.meta access in raw vue sfc script blocks', async () => {

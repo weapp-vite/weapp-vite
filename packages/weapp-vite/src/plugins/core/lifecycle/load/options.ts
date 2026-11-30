@@ -14,6 +14,7 @@ import { createWebRuntimeNativeInject } from '../../../../runtime/config/interna
 import { resolveWeappLibEntries } from '../../../../runtime/lib'
 import { findJsEntry, findVueEntry, normalizeAppJson } from '../../../../utils'
 import { createCachedEntryResolveOptions, resolveEntryPath } from '../../../../utils/entryResolve'
+import { createNativeImportMetaEnvDefines } from '../../../../utils/importMeta'
 import { resolveRealpath, withRealpathScope } from '../../../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
 import { collectImportedVueComponents } from './importedComponents'
@@ -152,7 +153,20 @@ export function createOptionsHook(state: CorePluginState) {
     injectRequestGlobals: configService.weappViteConfig?.injectRequestGlobals,
   }, configService.packageJson)
   return async function options(this: any, options: any) {
-    const transform = options.transform ?? {}
+    // Vite 会重建裸 env 对象；在其 options hook 后交还原生 define，保留小程序共享对象语义。
+    // 注册表的 baseEnv 已同步 config.env（含 VITE_*），显式 import.meta.env 只覆盖同名成员。
+    const importMetaEnvRegistry = configService.importMetaDefineRegistry
+    const transform = {
+      ...options.transform,
+      define: {
+        ...options.transform?.define,
+        ...createNativeImportMetaEnvDefines(
+          importMetaEnvRegistry?.explicitDefineEntries ?? state.resolvedConfig?.define ?? {},
+          importMetaEnvRegistry?.baseEnv ?? {},
+        ),
+      },
+    }
+    options.transform = transform
     const appPreludeConfig = configService.weappViteConfig?.appPrelude
     const needsNativeAppPreludeEntry = typeof appPreludeConfig === 'object'
       && appPreludeConfig !== null

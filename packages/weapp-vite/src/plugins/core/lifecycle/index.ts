@@ -106,7 +106,10 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       }
     },
     watchChange: createWatchChangeHook(state),
-    options: createOptionsHook(state),
+    options: {
+      order: 'post',
+      handler: createOptionsHook(state),
+    },
     async resolveId(id, importer) {
       if (nativeWebRuntimeInject && id === '@wevu/web-apis/runtime') {
         // 捕获打包器解析出的实现包根，让 matcher 与模块图用同一解析基准；

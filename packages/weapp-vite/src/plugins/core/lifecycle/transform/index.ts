@@ -195,6 +195,8 @@ export function createTransformHook(
       const importMetaTransformOptions = relativeOutputPath
         ? {
             importMetaDefineRegistry: configService.importMetaDefineRegistry,
+            // 框架编译器会依据字面量做提升与静态判断，这些源码必须保留原有内联结果。
+            nativeEnv: !/\.(?:vue|[jt]sx)$/.test(sourceId),
             extension: 'js',
             relativePath: relativeOutputPath,
           }

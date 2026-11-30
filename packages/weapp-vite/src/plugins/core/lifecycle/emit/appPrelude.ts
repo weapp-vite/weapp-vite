@@ -97,6 +97,7 @@ export async function resolveAppPreludeCode(
   const importMetaCode = options?.relativePath
     ? replaceImportMetaAccess(transformed.code, {
         importMetaDefineRegistry: options.importMetaDefineRegistry,
+        nativeEnv: options.exportRunner === true,
         extension: path.extname(preludePath),
         relativePath: options.relativePath,
       })
