@@ -89,7 +89,13 @@ it.each([false, true])('naturally exits after Sass updates hand the stateful eng
         weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' },
           tailwindcss: ${tailwind ? '{ cssEntries: ["src/tailwind.css"] }' : 'false'},
         },
-        server: { middlewareMode: true, host: '127.0.0.1', port: 0, ws: false },
+        server: {
+          middlewareMode: true,
+          host: '127.0.0.1',
+          port: 0,
+          ws: false,
+          watch: { usePolling: true, interval: 20, binaryInterval: 20 },
+        },
         build: { minify: false, cssMinify: false },
       })
       try {
@@ -148,6 +154,7 @@ it.each([false, true])('naturally exits after Sass updates hand the stateful eng
           await until(async () => (await readFile(output, 'utf8')).includes(width + 'px'), 'Sass publication missing ' + width)
           await session.whenSettled()
           assert.equal(session.phase, 'classic')
+          if (session.fallback?.code !== 'stylesheet-output') await diagnose('unexpected Sass fallback')
           assert.equal(session.fallback?.code, 'stylesheet-output')
         }
         const cacheDirectory = path.join(root, 'node_modules/weapp-vite/.cache')

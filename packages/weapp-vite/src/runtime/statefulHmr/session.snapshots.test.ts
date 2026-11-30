@@ -3409,7 +3409,9 @@ describe('stateful snapshot output transactions', () => {
     await writeFile(source, publicAsset.source)
     const initial = snapshot('red', [])
     initial.output.push(publicAsset)
-    const session = await start(initial)
+    const session = await start(initial, [], {
+      server: { watch: { usePolling: true, interval: 20, binaryInterval: 20 } },
+    })
     session.rebuild.mockImplementation(async () => {
       const next = snapshot('red', [])
       const content = await readFile(source, 'utf8').catch(() => undefined)
