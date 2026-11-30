@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as e2e from 'weapp-vite/e2e'
+import * as test from 'weapp-vite/test'
+import * as adapterE2e from './e2e'
+import * as adapter from './index'
+import * as adapterTest from './test'
 
 const { artifact, buildMock, createTestProjectMock, currentMock, mpcoreMatchersMock } = vi.hoisted(() => {
   const artifact = {
@@ -25,54 +30,41 @@ vi.mock('weapp-vite/test', () => ({
 }))
 
 describe('@mpcore/weapp-vite', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     buildMock.mockReset().mockResolvedValue(artifact)
     currentMock.mockReset().mockResolvedValue(true)
-    const { clearWeappViteTestArtifactCache } = await import('./index')
-    clearWeappViteTestArtifactCache()
+    adapter.clearWeappViteTestArtifactCache()
   })
 
   it('reuses a valid test artifact for repeated project requests', async () => {
-    const { buildWeappViteTestArtifact } = await import('./index')
-
-    await expect(buildWeappViteTestArtifact({ cwd: '/project' })).resolves.toEqual(artifact)
-    await expect(buildWeappViteTestArtifact({ cwd: '/project' })).resolves.toEqual(artifact)
+    await expect(adapter.buildWeappViteTestArtifact({ cwd: '/project' })).resolves.toEqual(artifact)
+    await expect(adapter.buildWeappViteTestArtifact({ cwd: '/project' })).resolves.toEqual(artifact)
     expect(buildMock).toHaveBeenCalledTimes(1)
   })
 
   it('coalesces concurrent requests when an input change invalidates the cache', async () => {
-    const { buildWeappViteTestArtifact } = await import('./index')
-    await buildWeappViteTestArtifact({ cwd: '/project' })
+    await adapter.buildWeappViteTestArtifact({ cwd: '/project' })
     currentMock.mockResolvedValueOnce(false)
-    await Promise.all(Array.from({ length: 5 }, () => buildWeappViteTestArtifact({ cwd: '/project' })))
+    await Promise.all(Array.from({ length: 5 }, () => adapter.buildWeappViteTestArtifact({ cwd: '/project' })))
     expect(buildMock).toHaveBeenCalledTimes(2)
   })
 
   it('does not let an obsolete failure evict a replacement after explicit invalidation', async () => {
-    const { buildWeappViteTestArtifact, clearWeappViteTestArtifactCache } = await import('./index')
     let reject!: (error: Error) => void
     buildMock.mockImplementationOnce(() => new Promise((_, rejectBuild) => {
       reject = rejectBuild
     }))
-    const old = buildWeappViteTestArtifact({ cwd: '/project' })
+    const old = adapter.buildWeappViteTestArtifact({ cwd: '/project' })
     const failed = expect(old).rejects.toThrow('obsolete')
-    clearWeappViteTestArtifactCache()
-    await buildWeappViteTestArtifact({ cwd: '/project' })
+    adapter.clearWeappViteTestArtifactCache()
+    await adapter.buildWeappViteTestArtifact({ cwd: '/project' })
     reject(new Error('obsolete'))
     await failed
-    await buildWeappViteTestArtifact({ cwd: '/project' })
+    await adapter.buildWeappViteTestArtifact({ cwd: '/project' })
     expect(buildMock).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps package namespaces aligned with weapp-vite test and e2e APIs', async () => {
-    const [adapter, adapterE2e, adapterTest, e2e, test] = await Promise.all([
-      import('./index'),
-      import('./e2e'),
-      import('./test'),
-      import('weapp-vite/e2e'),
-      import('weapp-vite/test'),
-    ])
-
+  it('keeps package namespaces aligned with weapp-vite test and e2e APIs', () => {
     expect(adapterE2e).not.toHaveProperty('buildTestArtifact')
     expect(adapterE2e.launchAutomator).toBe(e2e.launchAutomator)
     expect(adapterTest.createTestProject).toBe(test.createTestProject)
