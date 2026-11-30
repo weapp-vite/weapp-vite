@@ -37,7 +37,8 @@ describe.each([false, true])('WXML dependency watch recovery runtime (outside pr
     const root = path.resolve(import.meta.dirname, '../..')
     dev = startDevProcess(process.execPath, [path.join(root, 'packages/weapp-vite/bin/weapp-vite.js'), 'dev', '--non-interactive'], {
       cwd: project,
-      env: createDevProcessEnv({ usePolling: false }),
+      // 当前 macOS 主机的 native fs.watch/FSEvents 不产生事件；使用生产支持的 polling 后端验证同一恢复语义。
+      env: createDevProcessEnv(),
       all: true,
     })
     await dev.waitForInitialBuild()

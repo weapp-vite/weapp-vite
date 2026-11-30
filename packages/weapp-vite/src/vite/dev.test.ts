@@ -3,9 +3,13 @@ import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDevHostConfig } from './dev'
 import { WeappBuildSession } from './session'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 it.each([false, true])('keeps the classic host and session root identical with preserveSymlinks=%s', async (preserveSymlinks) => {
   const container = realpathSync.native(await mkdtemp(path.join(os.tmpdir(), 'classic-host-root-')))
@@ -69,4 +73,67 @@ it('does not apply build watch filters to the stateful host', () => {
   expect(isIgnored('/project/src/page.user-ignored')).toBe(true)
   expect(isIgnored('/project/dist/app.js')).toBe(true)
   expect(host.config.build?.watch).toBeUndefined()
+})
+
+it.each([false, true])('preserves resolved polling options on the dev host with stateful=%s', (stateful) => {
+  vi.stubEnv('CHOKIDAR_USEPOLLING', '1')
+  vi.stubEnv('CHOKIDAR_INTERVAL', '55')
+  const userIgnored = (id: string) => id.endsWith('.user-ignored')
+  const session = {
+    context: {
+      configService: {
+        cwd: '/project',
+        outDir: '/project/dist',
+        inlineConfig: {},
+      },
+    },
+    ...(stateful ? { statefulController: { plugins: [] } } : {}),
+  } as any
+
+  const host = prepareDevHostConfig(session, { root: '/project' }, {
+    server: { watch: { ignored: userIgnored } },
+  })
+
+  expect(host.config.server?.watch).toMatchObject({ usePolling: true, interval: 55 })
+  expect(host.config.server?.watch?.ignored).toContain(userIgnored)
+})
+
+it.each([false, true])('preserves build watcher backend options on the dev host with stateful=%s', (stateful) => {
+  const userIgnored = (id: string) => id.endsWith('.user-ignored')
+  const session = {
+    context: {
+      configService: {
+        cwd: '/project',
+        outDir: '/project/dist',
+        inlineConfig: {
+          build: { watch: { chokidar: { backend: 'polling', pollingInterval: 75, pollingBinaryInterval: 125 } } },
+        },
+      },
+    },
+    ...(stateful ? { statefulController: { plugins: [] } } : {}),
+  } as any
+
+  const host = prepareDevHostConfig(session, { root: '/project' }, {
+    server: { watch: { ignored: userIgnored } },
+  })
+
+  expect(host.config.server?.watch).toMatchObject({ usePolling: true, interval: 75, binaryInterval: 125 })
+  expect(host.config.server?.watch?.ignored).toContain(userIgnored)
+})
+
+it.each([false, true])('preserves disabled dev host watching with stateful=%s', (stateful) => {
+  const session = {
+    context: {
+      configService: {
+        cwd: '/project',
+        outDir: '/project/dist',
+        inlineConfig: {},
+      },
+    },
+    ...(stateful ? { statefulController: { plugins: [] } } : {}),
+  } as any
+
+  const host = prepareDevHostConfig(session, { root: '/project' }, { server: { watch: null } })
+
+  expect(host.config.server?.watch).toBeNull()
 })
