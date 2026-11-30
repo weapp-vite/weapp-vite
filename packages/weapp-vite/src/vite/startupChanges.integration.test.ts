@@ -112,7 +112,12 @@ it.each(['entry-validation', 'initial-build'] as const)('keeps source saves admi
       configFile: false,
       logLevel: 'silent',
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'classic' } },
-      server: { middlewareMode: true, host: '127.0.0.1', port: 0 },
+      server: {
+        middlewareMode: true,
+        host: '127.0.0.1',
+        port: 0,
+        watch: { usePolling: true, interval: 50, binaryInterval: 50 },
+      },
       plugins: [{
         name: 'startup-save-watcher-readiness',
         configureServer: {

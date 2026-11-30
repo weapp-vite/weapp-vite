@@ -61,7 +61,7 @@ it('keeps the host build pending while visible plugin output is still publishing
 
 it('watches plugin dependencies and recovers without reloading user config', async () => {
   const { root, config, read, edit, pluginOutput } = await fixture()
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   const errors: unknown[] = []
   const timeline: string[] = []
   let initialBuild: 'END' | 'ERROR' | undefined
@@ -112,12 +112,17 @@ it.each([['classic', false], ['classic', true], ['stateful-experimental', false]
     await expect.poll(read, { timeout: 15_000 }).toContain('plugin restored')
     await writeFile(path.join(root, 'plugin/plugin.json'), '{"main":"index.js"}')
     // 单个旧文件消失可能发生在原生写入中途；同时核对发布钩子、清单、入口和全部页面文件。
-    await expect.poll(pluginState, { timeout: 15_000 }).toEqual({
-      publishedManifest: { main: 'index.js' },
-      manifest: { main: 'index.js' },
-      entry: expect.stringContaining('plugin restored'),
-      pageFiles: [],
-    })
+    try {
+      await expect.poll(pluginState, { timeout: 15_000 }).toEqual({
+        publishedManifest: { main: 'index.js' },
+        manifest: { main: 'index.js' },
+        entry: expect.stringContaining('plugin restored'),
+        pageFiles: [],
+      })
+    }
+    catch (error) {
+      throw new Error(`Plugin topology did not settle: ${JSON.stringify(await pluginState())}`, { cause: error })
+    }
     await writeFile(path.join(root, 'plugin/plugin.json'), '{"main":"index.js","pages":{"hello":"pages/hello/index"}}')
     await expect.poll(() => readFile(path.join(root, pluginOutput, 'pages/hello/index.wxml'), 'utf8'), { timeout: 15_000 }).toContain('plugin page')
   }

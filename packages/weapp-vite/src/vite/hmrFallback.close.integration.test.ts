@@ -46,7 +46,12 @@ it('waits for the first classic publication during capability fallback before cl
       configFile: false,
       logLevel: 'silent',
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' } },
-      server: { middlewareMode: true, host: '127.0.0.1', port: 0 },
+      server: {
+        middlewareMode: true,
+        host: '127.0.0.1',
+        port: 0,
+        watch: { usePolling: true, interval: 50, binaryInterval: 50 },
+      },
       plugins: [weapp(), {
         name: 'classic-transition-close-gate',
         configResolved(config) {

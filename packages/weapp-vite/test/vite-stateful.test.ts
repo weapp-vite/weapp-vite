@@ -59,7 +59,7 @@ it('switches JSON topology changes to classic without changing the user hot relo
           }
         },
       }],
-      server: { middlewareMode: true, port: 0, host: '127.0.0.1' },
+      server: { middlewareMode: true, port: 0, host: '127.0.0.1', watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental', profileJson: path.join(root, 'profile.jsonl') } },
     })
     expect(snapshots).toBe(1)
@@ -250,7 +250,7 @@ export default { define: { STATEFUL_MESSAGE: JSON.stringify(message) } }`,
       }],
       logLevel: 'silent',
       customLogger: logger,
-      server: { middlewareMode, port: 0, host: '127.0.0.1' },
+      server: { middlewareMode, port: 0, host: '127.0.0.1', watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' } },
     })
     server = await start()

@@ -87,7 +87,7 @@ it.each([
       }],
       logLevel: 'silent',
       weapp: { srcRoot: 'src', autoRoutes, vue: { enable: false } },
-      build: { watch: {}, emptyOutDir, minify: false, sourcemap: true },
+      build: { watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } }, emptyOutDir, minify: false, sourcemap: true },
     }) as RolldownWatcher
     watcher.on('event', (event) => {
       nativeEvents.push(event.code)

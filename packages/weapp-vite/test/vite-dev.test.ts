@@ -39,7 +39,7 @@ async function fixture(plugins: Plugin[] = [], initialScript = 'Page({ data: { m
     configFile: false,
     plugins: [weapp(), ...plugins],
     logLevel: 'silent',
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
     weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'classic' } },
     ...overrides,
   })

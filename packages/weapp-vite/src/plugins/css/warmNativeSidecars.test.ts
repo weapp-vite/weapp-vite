@@ -188,7 +188,11 @@ it('preserves untouched native component CSS and its import closure across conse
         logLevel: 'silent',
         plugins: [observer],
         weapp: { srcRoot: 'src', autoRoutes: false, hmr: { runtime: 'classic' } },
-        build: { minify: false, cssMinify: false },
+        build: {
+          minify: false,
+          cssMinify: false,
+          watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } },
+        },
       },
     })
     initialized = true

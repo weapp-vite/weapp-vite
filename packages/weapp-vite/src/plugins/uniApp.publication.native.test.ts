@@ -196,6 +196,7 @@ export default { components: { ActiveChild, HiddenChild } }
         configFile: false,
         logLevel: 'silent',
         plugins: [graphObserver, observer],
+        server: { watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
         weapp: {
           srcRoot: 'src',
           autoRoutes: false,

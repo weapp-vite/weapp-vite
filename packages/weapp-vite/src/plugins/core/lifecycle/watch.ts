@@ -26,7 +26,7 @@ import { invalidateSharedStyleCache } from '../../css/shared/preprocessor'
 import { isReactHmrTemplateSource } from '../../react/hmr'
 import { invalidateFileCache } from '../../utils/cache'
 import { ensureSidecarWatcher, invalidateEntryForSidecar } from '../../utils/invalidateEntry'
-import { extractCssImportDependencies } from '../../utils/invalidateEntry/cssGraph'
+import { collectAffectedScriptsAndImporters, extractCssImportDependencies } from '../../utils/invalidateEntry/cssGraph'
 import { configSuffixes, getWatchedScriptModuleSuffixes, watchedCssExts, watchedTemplateExts } from '../../utils/invalidateEntry/shared'
 import { isLayoutSourcePath } from '../../utils/layoutSourcePath'
 import { addNormalizedWatchFiles } from '../../utils/watchFiles'
@@ -231,7 +231,10 @@ export function createBuildStartHook(state: CorePluginState) {
           ? state.resolvedConfig.command === 'serve' || Boolean(state.resolvedConfig.build?.watch)
           : this.meta?.watchMode === true
         if (isPluginBuild) {
-          if (ctx.scanService.pluginJsonPath) {
+          // 插件开发构建由目录 sidecar watcher 负责清单拓扑。将清单再次
+          // 登记给 Rolldown build watcher 会在每轮插件发布后回放自身变更，
+          // 把普通依赖保存误升级为配置重启。
+          if (ctx.scanService.pluginJsonPath && !configService.pluginOnly) {
             addNormalizedWatchFiles(this, [resolveRealpath(ctx.scanService.pluginJsonPath)])
           }
           if (isWatching && configService.absolutePluginRoot) {
@@ -325,6 +328,7 @@ async function processChangedFile(
   }
   const isAutoRouteFile = Boolean(ctx.autoRoutesService?.isRouteFile(normalizedId))
   const pathKind = resolveWatchPathKind(normalizedId, state.ctx.configService.platform)
+  const cssImporterGraphAffectedEntryIds = new Set<string>()
   if (pathKind.isStyle) {
     styleScriptChanges = await collectVueStyleScriptChanges(ctx, normalizedId, configService)
     for (const entryId of styleScriptChanges) {
@@ -481,6 +485,24 @@ async function processChangedFile(
   if (shouldHandleUpdateLikeSidecar) {
     if (pathKind.isStyle && !isDeletedMissingSelf) {
       await extractCssImportDependencies(ctx, normalizedId)
+      if (event === 'update' && !importerGraphAffectedEntryIds.size) {
+        const affectedCss = await collectAffectedScriptsAndImporters(ctx, normalizedId)
+        for (const script of affectedCss.scripts) {
+          const entryId = normalizeFsResolvedId(script)
+          if (!importerGraphAffectedEntryIds.has(entryId)) {
+            cssImporterGraphAffectedEntryIds.add(entryId)
+          }
+          importerGraphAffectedEntryIds.add(entryId)
+        }
+        for (const importer of affectedCss.importers) {
+          for (const entryId of ctx.moduleGraphService.collectAffectedEntries(importer)) {
+            if (!importerGraphAffectedEntryIds.has(entryId)) {
+              cssImporterGraphAffectedEntryIds.add(entryId)
+            }
+            importerGraphAffectedEntryIds.add(entryId)
+          }
+        }
+      }
     }
 
     if (pathKind.isTemplate && !isDeletedMissingSelf) {
@@ -501,12 +523,13 @@ async function processChangedFile(
           isLayoutSourcePath(configService.relativeAbsoluteSrcRoot(entryId)),
         )
       for (const entryId of importerGraphAffectedEntryIds) {
+        const entryCause = cssImporterGraphAffectedEntryIds.has(entryId) ? 'css-importer' : cause
         markEntryDirtyWithCause(
           entryId,
           isLayoutChange ? 'dependency' : 'metadata',
           isLayoutChange
             ? isLayoutSourcePath(configService.relativeAbsoluteSrcRoot(entryId)) ? 'layout-self' : 'layout-dependent'
-            : cause,
+            : entryCause,
         )
       }
       handledSidecarMetadataUpdate = true

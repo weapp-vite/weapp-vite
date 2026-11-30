@@ -269,6 +269,7 @@ export async function createDevModuleGraphProvider(
     root,
     configService?.outDir,
     userWatch?.ignored,
+    configService?.absolutePluginOutputRoot ? [configService.absolutePluginOutputRoot] : [],
   )
   const server: ViteDevServer = await createServer({
     ...buildConfig,

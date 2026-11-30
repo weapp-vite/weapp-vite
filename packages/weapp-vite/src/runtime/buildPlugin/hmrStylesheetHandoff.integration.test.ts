@@ -144,7 +144,12 @@ it('publishes an imported native stylesheet saved after the first classic write 
         logLevel: 'silent',
         plugins: [probe],
         weapp: { srcRoot: 'src', autoRoutes: false, hmr: { runtime: 'stateful-experimental' }, vue: { enable: false }, npm: { enable: false } },
-        build: { minify: false, cssMinify: false, emptyOutDir: false },
+        build: {
+          minify: false,
+          cssMinify: false,
+          emptyOutDir: false,
+          watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } },
+        },
         server: { host: '127.0.0.1', port: 0 },
       },
     })

@@ -42,6 +42,12 @@ const resourceOwners = new WeakMap<WatcherService, WatcherResourceOwner>()
 const serviceDrains = new WeakMap<WatcherService, WatcherServiceDrain>()
 const drainCleanups = new WeakMap<WatcherService, Set<() => void>>()
 const watcherCloseOperations = new AsyncLocalStorage<WatcherCloseOperation>()
+const closingServices = new WeakSet<WatcherService>()
+
+/** 配置重启和外部资源关闭需要在 watcher drain 开始时停止排队新的工作。 */
+export function isWatcherServiceClosing(service: WatcherService | undefined) {
+  return service ? closingServices.has(service) : false
+}
 
 /** 完整 drain 停下全部监听器后同步终结交付归属，不在此启动新的异步资源。 */
 export function onWatcherServiceDrained(service: WatcherService, cleanup: () => void) {
@@ -150,6 +156,7 @@ function createWatcherService(ctx: MutableCompilerContext): WatcherService {
       if (closeAllTask && !rollupWatcherMap.size && !sidecarWatcherMap.size && !getRegisteredWatcherServiceControllers(service).length && !independent.watchFiles.size && !independent.watchListeners.size && !drainCleanups.get(service)?.size) {
         return closeAllTask
       }
+      closingServices.add(service)
       const previous = closeAllTask
       const completed = Promise.withResolvers<void>()
       const drain: WatcherServiceDrain = { task: completed.promise }
@@ -266,6 +273,7 @@ export function createWatcherServicePlugin(ctx: MutableCompilerContext): Plugin 
     configResolved(config) {
       // isDev 决定编译语义，不能让开发模式的一次性快照持有常驻 watcher。
       persistentWatch = config.command === 'serve' || Boolean(config.build.watch)
+      closingServices.delete(ctx.watcherService!)
       closing = undefined
     },
     async buildEnd(error) {

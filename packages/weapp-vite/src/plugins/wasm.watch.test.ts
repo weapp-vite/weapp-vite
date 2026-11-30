@@ -26,7 +26,7 @@ it('keeps cached init ownership across watch rebuilds and releases removed impor
     logLevel: 'silent',
     plugins: [createWasmPlugin(ctx, { scope: 'app', reservedRoots: ['regular'] })],
     build: {
-      watch: {},
+      watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } },
       assetsInlineLimit: 0,
       rolldownOptions: { input: entry, output: { entryFileNames: 'entry.js', assetFileNames: () => `${assetDirectory}/[name][extname]` } },
     },

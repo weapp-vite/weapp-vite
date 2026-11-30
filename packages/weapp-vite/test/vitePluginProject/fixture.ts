@@ -57,7 +57,7 @@ export async function fixture(nested = false) {
     }],
     weapp: { srcRoot: 'src', pluginRoot: 'plugin', npm: { enable: false }, hmr: { runtime: 'classic' } },
     build: { minify: false },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const read = () => readFile(path.join(root, pluginOutput, 'index.js'), 'utf8')
   const edit = (source: string) => writeFile(path.join(root, 'shared/message.ts'), source)

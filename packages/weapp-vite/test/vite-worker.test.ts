@@ -38,7 +38,7 @@ async function fixture() {
     plugins: [weapp()],
     weapp: { srcRoot: 'src', npm: { enable: false }, worker: { entry: ['index'] }, hmr: { runtime: 'classic' } },
     build: { minify: false },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const read = () => readFile(path.join(root, 'dist/workers/index.js'), 'utf8')
   const edit = (source: string) => writeFile(path.join(root, 'src/workers/message.ts'), source)
@@ -101,7 +101,7 @@ it.each([false, true])('watches worker imports and recovers from a syntax error 
       }
     },
   })
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   const errors: unknown[] = []
   let rounds = 0
   watcher.on('change', (file, change) => {
@@ -147,7 +147,7 @@ it.each([false, true])('watches worker imports and recovers from a syntax error 
 it('recovers from an initial worker syntax error when app configuration removes workers', async () => {
   const { root, config, edit } = await fixture()
   await edit('export const message = ;')
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   const errors: unknown[] = []
   let rounds = 0
   watcher.on('event', (event) => {

@@ -43,7 +43,7 @@ async function fixture() {
       hmr: { runtime: 'classic' },
     },
     build: { minify: false },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const read = (file: string) => readFile(path.join(root, 'dist', file), 'utf8')
   return { root, config, read }
@@ -107,7 +107,7 @@ it('keeps type-only edits during the first publication and recovers declarations
       }
     },
   })
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   const errors: unknown[] = []
   watcher.on('event', (event) => {
     record(event.code)

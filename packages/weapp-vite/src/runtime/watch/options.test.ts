@@ -92,6 +92,22 @@ describe('Vite watch ignored', () => {
     expect(isIgnored(path.join(root, 'dist/app.js'))).toBe(true)
   })
 
+  it('ignores an external plugin output root without matching sibling directories', () => {
+    const root = path.resolve('dev-watch-plugin-fixture')
+    const ignored = createDevWatchIgnored(
+      root,
+      path.join(root, 'dist'),
+      undefined,
+      [path.join(root, 'dist-plugin')],
+    ) as Array<(file: string) => boolean>
+    const isIgnored = (file: string) => ignored.some(match => match(file))
+
+    expect(isIgnored(path.join(root, 'dist-plugin/pages/hello/index.js'))).toBe(true)
+    expect(isIgnored(path.join(root, 'dist-plugin-extra/app.js'))).toBe(false)
+    expect(isIgnored(path.join(root, 'dist-other/app.js'))).toBe(false)
+    expect(isIgnored(path.join(root, 'shared/message.ts'))).toBe(false)
+  })
+
   it('keeps user ignores and excludes generated output across Windows path formats', () => {
     const userMatcher = (id: string) => id.endsWith('.generated.ts')
     const ignored = createViteWatchIgnored(

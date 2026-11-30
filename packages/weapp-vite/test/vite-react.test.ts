@@ -38,7 +38,7 @@ async function fixture(srcRoot = 'src') {
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },
     weapp: { srcRoot, npm: { enable: false }, react: { compiler: false, renderMode: 'auto', devWarnings: false }, hmr: { runtime: 'classic' } },
     build: { minify: true },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const read = (file: string) => readFile(path.join(root, 'dist', file), 'utf8')
   return { root, config, read }
@@ -56,7 +56,7 @@ it.each(['src', 'miniprogram'])('builds mixed React pages and native/Wevu bridge
 
 it('refreshes React templates through native production watch', async () => {
   const { root, config, read } = await fixture()
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   let rounds = 0
   watcher.on('event', (event) => {
     if (event.code === 'BUNDLE_END') {

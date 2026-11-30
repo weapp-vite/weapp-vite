@@ -9,6 +9,9 @@ import { createDevWatchIgnored } from '../runtime/watch/options'
 /** 宿主仅提供依赖图和服务生命周期；小程序快照沿用原生构建落盘。 */
 export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineConfig, user: InlineConfig): { plugins: PluginOption[], config: InlineConfig } {
   const ctx = session.context
+  const additionalOutputRoots = ctx.configService.absolutePluginOutputRoot
+    ? [ctx.configService.absolutePluginOutputRoot]
+    : []
   if (session.statefulController) {
     const { plugins: _plugins, configFile: _configFile, ...normalized } = merged
     return {
@@ -32,7 +35,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
           hmr: user.server?.hmr,
           watch: {
             ...user.server?.watch,
-            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, user.server?.watch?.ignored),
+            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, user.server?.watch?.ignored, additionalOutputRoots),
           },
         },
         build: { ...merged.build, watch: undefined, write: false },
@@ -51,7 +54,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
       optimizeDeps: { noDiscovery: true, include: [], entries: [] },
       server: {
         watch: {
-          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, user.server?.watch?.ignored),
+          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, user.server?.watch?.ignored, additionalOutputRoots),
         },
       },
     } satisfies InlineConfig,

@@ -42,7 +42,7 @@ async function fixture() {
     plugins: [weapp()],
     weapp: { srcRoot: 'src', npm: { enable: false }, hmr: { runtime: 'classic' } },
     build: { minify: false },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const read = (file: string) => readFile(path.join(root, 'dist', file), 'utf8')
   const edit = (file: string, source: string) => writeFile(path.join(root, 'src', file), source)
@@ -74,7 +74,7 @@ it('applies host user transforms to the isolated child without installing anothe
 
 it('watches independent script and sidecar inputs through the host production watcher', async () => {
   const { root, config, read, edit } = await fixture()
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   let rounds = 0
   const errors: unknown[] = []
   watcher.on('event', (event) => {

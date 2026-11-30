@@ -43,7 +43,7 @@ it('keeps an edit to another entry made while the previous round is still writin
         },
       }],
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false } },
-      build: { watch: {}, minify: false },
+      build: { watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } }, minify: false },
     }) as RolldownWatcher
     watcher.on('event', (event) => {
       if (event.code === 'BUNDLE_END') {

@@ -1308,7 +1308,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     if (!configService.isDev) {
       return false
     }
-    return requestedConfigRestartBuilds.delete(target)
+    const requested = requestedConfigRestartBuilds.delete(target)
+    if (requested) {
+      debug?.(`[${target}] config restart requested deps=${JSON.stringify(configService.configFileDependencies)}`)
+    }
+    return requested
   }
 
   // 外部消费者只订阅首次返回的 watcher；重启只替换其背后的原生会话与服务器。
@@ -2768,6 +2772,12 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         if (isClosing()) {
           return
         }
+        // 插件配置重启会重新扫描完整插件拓扑。插件子会话拥有独立输出根，
+        // 先清理上一代产物，避免已删除页面继续被保留在新一代输出中。
+        if (target === 'plugin' && shouldCleanOutputs(configService, 'startup')) {
+          await cleanOutputs(configService)
+          resetEmittedOutputCaches(ctx.runtimeState)
+        }
         await restartDev(target)
         if (!isClosing()) {
           logger.success('Vite 配置已重新加载，小程序开发构建已重启。')
@@ -3212,12 +3222,43 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       return undefined
     }
 
+    const root = `plugin-session:${configService.absolutePluginRoot}`
+    const isWatching = Boolean(configService.inlineConfig?.build?.watch)
+    await watcherService.sidecarWatcherMap.get(root)?.close()
     const session = await createPluginProjectSession(ctx as CompilerContext)
     try {
       const result = await session.run(() => session.context.buildService.build(options))
-      if (configService.isDev) {
-        const root = `plugin-session:${configService.absolutePluginRoot}`
-        watcherService.sidecarWatcherMap.set(root, { close: () => session.close() })
+      if (configService.isDev || isWatching) {
+        const watcher = result as RolldownWatcher
+        let activeBuild = Promise.resolve()
+        let completeBuild: ((error?: unknown) => void) | undefined
+        const onEvent = (event: RolldownWatcherEvent) => {
+          if (event.code === 'START') {
+            activeBuild = new Promise<void>((resolve, reject) => {
+              completeBuild = error => error === undefined ? resolve() : reject(error)
+            })
+          }
+          else if (event.code === 'END' || event.code === 'ERROR') {
+            completeBuild?.(event.code === 'ERROR' ? event.error : undefined)
+            completeBuild = undefined
+          }
+        }
+        watcher.on('event', onEvent)
+        const resource: SidecarWatcher = {
+          close: async () => {
+            if (watcherService.sidecarWatcherMap.get(root) === resource) {
+              watcherService.sidecarWatcherMap.delete(root)
+            }
+            try {
+              await activeBuild.catch(() => {})
+              await session.close()
+            }
+            finally {
+              watcher.off?.('event', onEvent)
+            }
+          },
+        }
+        watcherService.sidecarWatcherMap.set(root, resource)
       }
       else {
         await session.close()

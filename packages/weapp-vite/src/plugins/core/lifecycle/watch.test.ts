@@ -561,6 +561,26 @@ describe('core lifecycle watch hook', () => {
     expect(state.ctx.runtimeState.build.hmr.profile.dirtyReasonSummary).toEqual(['style-sidecar:1'])
   })
 
+  it('propagates shared css updates through the css importer graph', async () => {
+    const dependencyId = '/project/src/shared/theme.wxss'
+    const importerStyle = '/project/src/components/card/index.wxss'
+    const importerEntry = '/project/src/components/card/index.js'
+    collectAffectedScriptsAndImportersMock.mockResolvedValue({
+      importers: new Set([importerStyle]),
+      scripts: new Set([importerEntry]),
+    })
+    const state = createState({
+      resolvedEntryMap: new Map([[importerEntry, { id: importerEntry }]]),
+    })
+    const hook = createWatchChangeHook(state)
+
+    await hook(dependencyId, { event: 'update' })
+
+    expect(collectAffectedScriptsAndImportersMock).toHaveBeenCalledWith(state.ctx, dependencyId)
+    expect(state.markEntryDirty).toHaveBeenCalledWith(importerEntry, 'metadata')
+    expect(state.ctx.runtimeState.build.hmr.profile.dirtyReasonSummary).toEqual(['css-importer:1'])
+  })
+
   it.each(['jsx', 'tsx'] as const)('tracks %s entry cache invalidation for direct HMR', async (extension) => {
     const entry = `/project/src/pages/index/index.${extension}`
     collectAffectedEntriesMock.mockReturnValue(new Set([entry]))

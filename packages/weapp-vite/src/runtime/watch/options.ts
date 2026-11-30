@@ -102,11 +102,14 @@ export function createViteWatchIgnored(
   root: string,
   outDir: string,
   ignored?: Matcher,
+  additionalOutDirs: readonly string[] = [],
 ): MatcherPattern[] {
   const normalizedRoot = normalizeFsResolvedId(root)
-  const normalizedOutDir = normalizeFsResolvedId(
-    path.isAbsolute(outDir) ? outDir : path.resolve(root, outDir),
-  )
+  const normalizedOutDirs = [outDir, ...additionalOutDirs]
+    .filter((directory): directory is string => Boolean(directory))
+    .map(directory => normalizeFsResolvedId(
+      path.isAbsolute(directory) ? directory : path.resolve(root, directory),
+    ))
   const patterns = normalizeMatchers(ignored)
 
   return [
@@ -115,7 +118,7 @@ export function createViteWatchIgnored(
       const normalizedId = normalizeFsResolvedId(
         path.isAbsolute(id) ? id : path.resolve(normalizedRoot, id),
       )
-      return isPathInside(normalizedOutDir, normalizedId)
+      return normalizedOutDirs.some(directory => isPathInside(directory, normalizedId))
     },
   ]
 }
@@ -158,8 +161,11 @@ export function createDevWatchIgnored(
   root: string,
   outDir: string | undefined,
   ignored: Matcher | undefined,
+  additionalOutDirs: readonly string[] = [],
 ): MatcherPattern[] {
-  return outDir
-    ? createViteWatchIgnored(root, outDir, ignored)
+  const [primaryOutDir, ...otherOutDirs] = [outDir, ...additionalOutDirs]
+    .filter((directory): directory is string => Boolean(directory))
+  return primaryOutDir
+    ? createViteWatchIgnored(root, primaryOutDir, ignored, otherOutDirs)
     : normalizeMatchers(ignored)
 }

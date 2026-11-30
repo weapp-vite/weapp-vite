@@ -254,7 +254,12 @@ function increment() { count.value += ${handler}; return { handlerStep: ${handle
           styles: [{ source: 'app.css', include: appKind === 'vue' ? 'app.vue' : 'app.js' }],
           tailwindcss: { cssEntries: [path.join(root, 'src/app.css')] },
         },
-        build: { minify: true, cssMinify: true, sourcemap: true },
+        build: {
+          minify: true,
+          cssMinify: true,
+          sourcemap: true,
+          watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } },
+        },
       },
     })
     session.onClose(() => ctx.watcherService.closeAll())

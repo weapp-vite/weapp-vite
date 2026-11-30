@@ -44,7 +44,7 @@ async function fixture(platform: ReturnType<typeof getSupportedMiniProgramPlatfo
       multiPlatform: { targets: [platform], projectConfigs: { [platform]: { appid: 'fixture-app' } } },
     },
     build: { minify: false },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
   }
   const out = path.join(root, 'dist', platform, 'dist')
   const read = (file: string) => readFile(path.join(out, file), 'utf8')
@@ -97,7 +97,7 @@ it('updates and removes owned platform metadata during production watch', async 
   const { config, configDir, readProject } = await directoryFixture()
   const auxiliary = path.join(configDir, 'extra.json')
   await writeFile(auxiliary, '{"revision":1}')
-  const watcher = await build({ ...config, build: { ...config.build, watch: {} } }) as RolldownWatcher
+  const watcher = await build({ ...config, build: { ...config.build, watch: { chokidar: { usePolling: true, interval: 50, binaryInterval: 50 } } } }) as RolldownWatcher
   const errors: unknown[] = []
   watcher.on('event', event => event.code === 'ERROR' && errors.push(event.error))
   try {
