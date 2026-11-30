@@ -7,7 +7,7 @@ defineComponentLibraryRuntimeSuite({
   baselineRoot: 'e2e/ide/baselines/wot-ui-compat/wechat',
   componentFilterEnv: 'WOT_UI_COMPONENT_FILTER',
   runtimeModeEnv: 'WEAPP_VITE_COMPONENT_LIBRARY_MODE',
-  expectedCount: 100,
+  expectedCount: 102,
   outputRoot: '.tmp/wot-ui-compat/wechat',
   progressLabel: 'wot-ui',
   sessionReadyRoute: '/pages/bootstrap/index',

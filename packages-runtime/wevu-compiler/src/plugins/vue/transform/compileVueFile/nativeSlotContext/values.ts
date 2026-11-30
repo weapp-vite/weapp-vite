@@ -174,9 +174,6 @@ export function createValueResolver(scopes: WeakMap<Node, Scope>, lookup: (name:
         if (!binding) {
           return lookup(node.name, scope) ?? (isCompilerMacro(node.name) ? { kind: 'api', name: node.name } : node.name === 'undefined' ? primitive : undefined)
         }
-        if (!binding.constant) {
-          return undefined
-        }
         const declaration = binding.path.node
         if (t.isImportSpecifier(declaration) || t.isImportDefaultSpecifier(declaration) || t.isImportNamespaceSpecifier(declaration)) {
           const parent = binding.path.parent
@@ -184,6 +181,9 @@ export function createValueResolver(scopes: WeakMap<Node, Scope>, lookup: (name:
             return undefined
           }
           return imported(parent.source.value, t.isImportSpecifier(declaration) ? propertyName(declaration.imported, false)! : t.isImportDefaultSpecifier(declaration) ? 'default' : '*')
+        }
+        if (!binding.constant) {
+          return undefined
         }
         // 普通 script 的配置在模块求值时可读；函数/实例消费其复合值时不再拥有字段。
         const shared = sharedBindings.has(binding.identifier) || (binding.scope === moduleScope && scope.getFunctionParent() !== null)

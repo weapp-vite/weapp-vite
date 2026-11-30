@@ -47,11 +47,37 @@ export function noteCategories(body: string): NoteCategory[] {
     'Other Changes': 'other',
   }
   let category: NoteCategory | undefined
+  let headingLevel = 0
+  let inDetails = false
   for (const line of body.split('\n')) {
-    if (/^#{2,3} |^<summary>/.test(line)) {
+    if (/^#{2,3} /.test(line)) {
+      headingLevel = line.startsWith('### ') ? 3 : 2
       category = Object.entries(titles).find(([title]) => line.includes(title))?.[1]
     }
-    if (line.startsWith('- **') && line.includes(`${classificationPackage}@`)) {
+    if (line.startsWith('<summary>')) {
+      const summaryCategory = Object.entries(titles).find(([title]) => line.includes(title))?.[1]
+      if (summaryCategory) {
+        category = summaryCategory
+      }
+      if (summaryCategory || (headingLevel === 3 && category && !line.includes('Full details'))) {
+        if (!category) {
+          throw new Error('Release entry has no category heading')
+        }
+        categories.push(category)
+      }
+      else if (headingLevel === 3 && !category) {
+        throw new Error('Release entry has no category heading')
+      }
+    }
+    if (line === '<details>') {
+      inDetails = true
+      continue
+    }
+    if (line === '</details>') {
+      inDetails = false
+      continue
+    }
+    if (!inDetails && line.startsWith('- **')) {
       if (!category) {
         throw new Error('Release entry has no category heading')
       }

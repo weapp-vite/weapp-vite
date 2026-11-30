@@ -44,7 +44,7 @@ function mayContainManualRequestGlobalsInstall(code: string) {
 export function createTransformHook(
   state: CorePluginState,
   isNativeWebRuntimeInjectModuleId = createNativeWebRuntimeModuleMatcher(),
-) {
+): Extract<NonNullable<Plugin['transform']>, (...args: never[]) => unknown> {
   const { configService } = state.ctx
   const astEngine = resolveAstEngine(configService.weappViteConfig)
   const injectOptions = resolveInjectWeapiOptions(configService)

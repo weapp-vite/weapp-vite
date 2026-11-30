@@ -71,7 +71,7 @@ export default {
       },
     },
     release: {
-      notes: { mode: 'compact' },
+      notes: { mode: 'summary' },
       nightly: { provider: 'npm', schedule: '17 22 * * *' },
       qualityScripts: [
         'test:release',
