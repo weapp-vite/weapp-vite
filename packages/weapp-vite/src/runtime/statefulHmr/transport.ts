@@ -240,9 +240,8 @@ export class StatefulHmrTransport {
     const pageLoaded = typeof body.page === 'string' && body.page.length > 0
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
-      if (body.buildId === this.state.buildId && body.sessionId !== this.state.activeSessionId
-        && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register'
-        && typeof body.page === 'string' && body.page.length > 0) {
+      if (this.hasLoadedPage && body.buildId === this.state.buildId && body.sessionId !== this.state.activeSessionId
+        && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
         if (!pageLoaded) {
           respond(response, 202, { type: 'handoff-pending' })
           return

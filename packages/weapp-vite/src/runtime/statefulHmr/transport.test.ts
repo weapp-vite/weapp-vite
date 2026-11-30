@@ -79,6 +79,48 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it('keeps a fresh client pending while its first registration has no loaded page', async () => {
+    const fixture = createTransport()
+    const page = 'pages/index'
+    const payloads = ['app.js', `${page}.js`]
+    await fixture.post({ action: 'register', page, payloads })
+    fixture.transport.retire()
+
+    const suspend = vi.fn(async () => true)
+    const waiting = fixture.transport.waitForClassicReload(suspend)
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', payloads: [] })).toEqual({
+      status: 202,
+      value: { type: 'handoff-pending' },
+    })
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', page, payloads: ['app.js'] })).toEqual({
+      status: 202,
+      value: { type: 'handoff-pending' },
+    })
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', page, payloads })).toEqual({
+      status: 410,
+      value: { type: 'retired' },
+    })
+
+    await waiting
+    fixture.transport.close()
+  })
+
+  it('retires immediately when the old client never loaded a page', async () => {
+    const fixture = createTransport()
+    const registration = fixture.post({ action: 'register', payloads: [] })
+    await vi.waitFor(() => expect(fixture.transport.hasCurrentClient).toBe(true))
+    expect(fixture.transport.hasLoadedPage).toBe(false)
+    fixture.transport.retire()
+    await registration
+
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', page: 'pages/index', payloads: ['app.js'] })).toEqual({
+      status: 410,
+      value: { type: 'retired' },
+    })
+
+    fixture.transport.close()
+  })
+
   it('renders executable deltas only into the literal update module', () => {
     const source = renderBatch({
       buildId: 'build-a',
