@@ -15,6 +15,8 @@ export interface A2uiNode {
   readonly children: readonly A2uiNode[]
   /** 携带动作的属性名；触发方式由消费方组件决定。 */
   readonly actions: readonly string[]
+  /** 可通过 input 交互回写的属性名。 */
+  readonly writableBindings?: readonly string[]
 }
 
 export interface A2uiSurfaceView {

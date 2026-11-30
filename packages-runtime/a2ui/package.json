@@ -24,6 +24,14 @@
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
+    },
+    "./precompile": {
+      "types": "./dist/precompile/index.d.mts",
+      "import": "./dist/precompile/index.mjs"
+    },
+    "./precompiled": {
+      "types": "./dist/precompiled.d.mts",
+      "import": "./dist/precompiled.mjs"
     }
   },
   "main": "./dist/index.mjs",
@@ -31,6 +39,7 @@
   "types": "./dist/index.d.mts",
   "files": [
     "README.md",
+    "THIRD_PARTY_NOTICES.txt",
     "dist",
     "skills"
   ],
@@ -41,6 +50,7 @@
     "dev": "tsdown -w",
     "build": "tsdown",
     "test": "vitest run",
+    "test:size": "node test-fixtures/size-smoke/run.ts both",
     "test:types": "pnpm build && pnpm run test:types:check && pnpm run test:types:consumer",
     "test:types:check": "tsd --files \"test-d/**/*.test-d.ts\"",
     "test:types:consumer": "tsc -p test-d/tsconfig.strict.json",
@@ -49,7 +59,13 @@
     "lint:fix": "eslint . --fix"
   },
   "peerDependencies": {
+    "vite": "^8.0.0",
     "wevu": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@a2ui/web_core": "0.16.1",
@@ -57,6 +73,7 @@
   },
   "devDependencies": {
     "miniprogram-api-typings": "catalog:",
+    "vite": "catalog:",
     "wevu": "workspace:*"
   },
   "tsd": {

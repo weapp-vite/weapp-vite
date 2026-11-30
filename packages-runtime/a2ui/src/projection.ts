@@ -75,7 +75,7 @@ function projectNode(value: unknown, operations: Map<string, A2uiNodeOperation>,
   if (inputs.size > 0 || actions.size > 0) {
     operations.set(id, { inputs, actions })
   }
-  return { id, componentId: value.componentId, type: value.type, props, children, actions: actionNames }
+  return { id, componentId: value.componentId, type: value.type, props, children, actions: actionNames, writableBindings: [...inputs.keys()] }
 }
 
 function toA2uiPropValue(value: unknown, operations: Map<string, A2uiNodeOperation>, generation: number): A2uiPropValue | undefined {

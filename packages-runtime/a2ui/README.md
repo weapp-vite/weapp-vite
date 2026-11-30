@@ -2,7 +2,7 @@
 
 A2UI 1.0 的组件无关小程序渲染运行时。复用 `@a2ui/web_core@0.16.1` 的消息处理、数据绑定与节点解析，把 surface 投影为纯 JSON 节点树，由消费方决定组件外观与交互入口。
 
-当前为实验性 workspace 包，尚未发布到 npm；只承诺 A2UI 1.0 的四种 surface 状态消息与微信小程序目标。不在 AppService 中生成模板、执行模型返回的代码，也不引入 lit。
+当前 API 处于实验阶段，支持 A2UI 1.0 的四种 surface 状态消息与微信小程序目标。渲染器使用消费方静态编译的组件模板。
 
 ## Agent Skill
 
@@ -32,6 +32,45 @@ pnpm --filter wevu-a2ui-demo build
 ```
 
 `src/compat.ts` 导出 `installA2uiRuntimeCompat()`，由 `createA2uiCatalog` 在进入 Core 前显式调用：Core 0.15 起使用 `Object.hasOwn`，0.16 起在动作解析路径构造 `AbortController`，而部分小程序基础库与 AppService 尚未提供这些内建。兼容层复用 `@wevu/web-apis/abort` 的 polyfill，宿主已有同名内建时保持原实现。这里刻意不用裸副作用导入，因为小程序构建会把无引用的副作用模块裁掉，`sideEffects` 声明并不能保证保留。
+
+## 预编译与小程序分包
+
+对于构建时就能确定的 catalog，在 `vite.config.ts` 注册目录。下例把 A2UI 运行时放进应用清单中已声明的 `pages/a2ui` 普通分包。
+
+```ts
+import { precompileA2ui } from '@wevu/a2ui/precompile'
+import { defineConfig } from 'weapp-vite/config'
+import catalog from './catalog.json'
+
+const a2ui = await precompileA2ui({
+  catalogs: [catalog],
+  subpackageRoot: 'pages/a2ui',
+})
+
+export default defineConfig({
+  plugins: [a2ui.plugin],
+  build: {
+    rolldownOptions: {
+      preserveEntrySignatures: 'allow-extension',
+      output: { codeSplitting: { groups: [a2ui.chunkGroup] } },
+    },
+  },
+})
+```
+
+在分包页面里用注册过的 catalog ID 创建会话。消息、组件属性、节点关系和数据回写仍在小程序运行时校验。目录与协议 schema 的编译由构建端完成，小程序加载生成的校验器。省略 `subpackageRoot` 可将轻量运行时放在主包。
+
+```ts
+import { createA2uiSession } from '@wevu/a2ui/precompiled'
+
+const session = createA2uiSession({
+  catalogId: 'https://example.test/catalog',
+  onSurfaces: render,
+  onAction: sendToAgent,
+})
+```
+
+使用上面 catalog 文档中的实际 `catalogId`。修改 catalog 后重新构建，并向服务端提供同一份文档。预编译入口只打包运行时用到的目录数据。需要在运行时加载目录或导出原始文档时，使用包根入口。
 
 ## 会话 API
 
@@ -111,6 +150,7 @@ interface A2uiNode {
   readonly props: { readonly [key: string]: A2uiPropValue }
   readonly children: readonly A2uiNode[]
   readonly actions: readonly string[] // 值为动作的属性名
+  readonly writableBindings?: readonly string[] // 可回写的属性名
 }
 ```
 
