@@ -164,7 +164,7 @@ export async function initializeComponentLibraryPage(page: Page, webUrl: string,
       },
     })
   })
-  await page.goto(webUrl, { waitUntil: 'domcontentloaded' })
+  await page.goto(webUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 })
   try {
     await waitForRuntime(page)
   }
