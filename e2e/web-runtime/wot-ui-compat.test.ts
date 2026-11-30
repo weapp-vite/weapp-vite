@@ -7,7 +7,7 @@ defineComponentLibraryWebSuite({
   baselineRoot: 'e2e/web-runtime/baselines/wot-ui-compat/web',
   componentFilterEnv: 'WOT_UI_COMPONENT_FILTER',
   defaultPort: 5182,
-  expectedCount: 100,
+  expectedCount: 102,
   outputRoot: '.tmp/wot-ui-compat/web',
   portEnv: 'WOT_UI_WEB_E2E_PORT',
   progressEnv: 'WOT_UI_E2E_PROGRESS',
