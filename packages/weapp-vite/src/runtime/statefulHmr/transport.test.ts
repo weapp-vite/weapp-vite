@@ -63,6 +63,22 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it('retains an early classic reload confirmation until the waiter is installed', async () => {
+    const fixture = createTransport()
+    const page = 'pages/index'
+    const payloads = ['app.js', `${page}.js`]
+    await fixture.post({ action: 'register', page, payloads })
+    fixture.transport.retire()
+
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', page, payloads: ['app.js'] })).toEqual({ status: 202, value: { type: 'handoff-pending' } })
+    expect(await fixture.post({ action: 'register', sessionId: 'fresh', page, payloads })).toEqual({ status: 410, value: { type: 'retired' } })
+
+    const suspend = vi.fn(async () => true)
+    await fixture.transport.waitForClassicReload(suspend)
+    expect(suspend).toHaveBeenCalledOnce()
+    fixture.transport.close()
+  })
+
   it('renders executable deltas only into the literal update module', () => {
     const source = renderBatch({
       buildId: 'build-a',

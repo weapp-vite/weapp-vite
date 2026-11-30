@@ -39,6 +39,7 @@ export class StatefulHmrTransport {
   private suspended = false
   private pageSession?: string
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
+  private classicReloadConfirmed = false
   private confirmationChain: Promise<void> = Promise.resolve()
   private publishedVersion = 0
   private executedVersion = 0
@@ -97,6 +98,9 @@ export class StatefulHmrTransport {
     const reload = Promise.withResolvers<void>()
     void reload.promise.catch(() => {})
     this.classicReload = reload
+    if (this.classicReloadConfirmed) {
+      reload.resolve()
+    }
     const deadline = setTimeout(() => reload.reject(new Error('[weapp-vite] IDE 未确认旧 AppService 产物已加载，停止 classic 发布。')), classicReloadTimeout)
     try {
       if (await suspendScriptReload()) {
@@ -217,10 +221,6 @@ export class StatefulHmrTransport {
   }
 
   private readonly handleRequest = async (request: IncomingMessage, response: ServerResponse) => {
-    if (this.retired && !this.classicReload) {
-      respond(response, 410, { type: 'retired' })
-      return
-    }
     if (this.closed || request.method !== 'POST') {
       respond(response, 404, { type: 'not-found' })
       return
@@ -241,11 +241,13 @@ export class StatefulHmrTransport {
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
       if (body.buildId === this.state.buildId && body.sessionId !== this.state.activeSessionId
-        && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
+        && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register'
+        && typeof body.page === 'string' && body.page.length > 0) {
         if (!pageLoaded) {
           respond(response, 202, { type: 'handoff-pending' })
           return
         }
+        this.classicReloadConfirmed = true
         this.classicReload?.resolve()
       }
       respond(response, 410, { type: 'retired' })
