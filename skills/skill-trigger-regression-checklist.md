@@ -2,7 +2,7 @@
 
 ## 目标
 
-验证以下 11 个主 skills 在隐式触发（不显式写 `$skill-name`）时是否命中正确：
+验证以下 12 个主 skills 在隐式触发（不显式写 `$skill-name`）时是否命中正确：
 
 - `weapp-vite-best-practices`
 - `weapp-acceptance`
@@ -14,6 +14,7 @@
 - `wevu-best-practices`
 - `wevu-json-render-best-practices`
 - `wevu-a2ui-best-practices`
+- `mpcore-test`
 - `native-to-weapp-vite-wevu-migration`
 
 ## 执行方式
@@ -306,6 +307,23 @@ pnpm skills:score:json --file .tmp/trigger-results.md
 5. 边界提问：这里不是 A2UI surface，只是 Pinia store 解构后丢响应性，应该先看哪个 skill？
    预期 skill：`wevu-best-practices`
 
+### S. mpcore-test
+
+1. 提问：用 `weapp-vite/test` 测试构建后的页面，`buildTestArtifact` 和 `createTestProject` 应该怎么配合？
+   预期 skill：`mpcore-test`
+
+2. 提问：mpcore 组件点击后 `emitted('change')` 是空的，事件收集和 user 交互应该怎么配置？
+   预期 skill：`mpcore-test`
+
+3. 提问：测试快照总被 runtime ID 和编译 helper 改名影响，应该用哪个稳定快照入口？
+   预期 skill：`mpcore-test`
+
+4. 提问：Vitest 并发测试如何只构建一次产物，又让每个用例独立创建和关闭 project？
+   预期 skill：`mpcore-test`
+
+5. 边界提问：我要验证的是真实 DevTools 页面与截图，不是 headless 逻辑树。
+   预期 skill：`weapp-devtools-e2e-best-practices`
+
 ## 冲突场景回归
 
 1. 提问：我这个页面 `v-model` 报错，同时首包也超了，而且 AI 还需要按当前模板约定继续改这个页面，先看哪个？
@@ -379,6 +397,10 @@ pnpm skills:score:json --file .tmp/trigger-results.md
 18. 提问：我要新增一个随 json-render 包分发的 skill，需要同步 website、AGENTS、触发评分和 tarball 验收，先按哪个工作流推进？
     预期主 skill：`docs-and-website-sync`
     预期次 skill：`wevu-json-render-best-practices`
+
+19. 提问：headless 组件测试通过但真实 DevTools 行为不同，先修测试、mpcore 还是继续做 runtime 对照？
+    预期主 skill：`mpcore-test`
+    预期次 skill：`weapp-devtools-e2e-best-practices`
 
 ## 通过标准
 

@@ -30,6 +30,7 @@ npx skills add sonofmagic/skills --skill weapp-vite-best-practices
 
 - 面向用户公开分发的流程优先沉淀到 `skills/*`。
 - 项目架构、分包、构建编排问题优先用 `weapp-vite-best-practices`。
+- 用真实编译产物测试页面/组件、查询、交互、事件与语义快照优先用 `mpcore-test`。
 - 根据现有代码同步 `website`、`skills`、AI 指南时优先用 `docs-and-website-sync`。
 - GitHub issue 修复、`e2e-apps/github-issues` 复现、pnpm change intent、repoctl 发布与 PR 闭环优先用 `release-and-changeset-best-practices`。
 - WeChat DevTools runtime e2e、automator 复用、`reLaunch` 方案优先用 `weapp-devtools-e2e-best-practices`。

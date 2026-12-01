@@ -165,6 +165,7 @@ Avoid cross-package edits unless the change is truly shared.
   - `weapp-devtools-e2e-best-practices`
   - `native-to-weapp-vite-wevu-migration`
 - Package-owned consumer skills are committed directly in their owner package and published from the same `skills/<name>/` tree:
+  - `mpcore/packages/test/skills/`: `mpcore-test`
   - `packages-runtime/a2ui/skills/`: `wevu-a2ui-best-practices`
   - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
   - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`

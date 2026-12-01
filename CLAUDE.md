@@ -95,6 +95,7 @@ Repository-owned skills:
 Package-owned consumer skills:
 
 <!-- package-skills:start -->
+- `mpcore/packages/test/skills/`: `mpcore-test`
 - `packages-runtime/a2ui/skills/`: `wevu-a2ui-best-practices`
 - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
 - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`
@@ -137,7 +138,7 @@ Notes:
 - Maintainer-only skills live in `maintainers/skills/*` and should not be treated as user-facing defaults.
 - Running `pnpm skills:link` syncs repository-owned `skills/*`, package-local consumer skills, and `./.claude/skills/*`, so Codex can directly use project Claude skills too.
 - When tasks clearly match one of the skill scopes above, load the corresponding `SKILL.md` and follow its workflow and references.
-- 近期能力路由：stateful HMR、pluginRoot/dist-plugin、Web runtime、native AST、多平台原生构建归 `weapp-vite-best-practices`；React 19 JSX/TSX、render mode 和组件 bridge 归 `weapp-vite-react-best-practices`；Wevu JSX/TSX 与 `wevu/router` 归 `wevu-best-practices`；json-render catalog/spec 与 SpecStream 归 `wevu-json-render-best-practices`；A2UI 1.0 surface 与投影交互归 `wevu-a2ui-best-practices`；真实 DevTools/headless parity 归 `weapp-devtools-e2e-best-practices`。
+- 近期能力路由：编译产物页面/组件测试归 `mpcore-test`；stateful HMR、pluginRoot/dist-plugin、Web runtime、native AST、多平台原生构建归 `weapp-vite-best-practices`；React 19 JSX/TSX、render mode 和组件 bridge 归 `weapp-vite-react-best-practices`；Wevu JSX/TSX 与 `wevu/router` 归 `wevu-best-practices`；json-render catalog/spec 与 SpecStream 归 `wevu-json-render-best-practices`；A2UI 1.0 surface 与投影交互归 `wevu-a2ui-best-practices`；真实 DevTools/headless parity 归 `weapp-devtools-e2e-best-practices`。
 - 每个公开 skill 的隐式触发元数据与其 `SKILL.md` 位于同一技能目录的 `agents/openai.yaml`；新增或调整 skill 时同步触发回归清单，评分脚本从清单派生用例清单。
 
 ## Architecture Overview

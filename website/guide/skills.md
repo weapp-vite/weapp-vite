@@ -42,6 +42,7 @@ pnpm 从 12.11.0 支持随直接依赖安装 skills，让技能内容跟随依�
 <!-- package-install-table:start -->
 | 直接依赖包 | 随包 skills |
 | --- | --- |
+| `@mpcore/test` | `mpcore-test` |
 | `@wevu/a2ui` | `wevu-a2ui-best-practices` |
 | `@wevu/json-render` | `wevu-json-render-best-practices` |
 | `@weapp-vite/react` | `weapp-vite-react-best-practices` |
@@ -87,6 +88,7 @@ pnpm approve
 | Skill                                   | 适用任务                                                                            | 优先读取                                                                     |
 | --------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `$weapp-vite-best-practices` | 配置、构建、分包、路由和 CLI | `node_modules/weapp-vite/dist/docs/` |
+| `$mpcore-test` | 编译产物页面/组件渲染、查询、交互、事件与语义快照 | `@mpcore/test`、`weapp-vite/test` 与 `@mpcore/vitest` 文档 |
 | `$weapp-acceptance`                     | 使用 Vitest 原生 API、`weapp-vite/test` 模拟器和 DevTools E2E 验证小程序改动          | 模板 `test/**`、`weapp-vite/test`、`weapp-vite/e2e`、`e2e/ide/**`             |
 | `$docs-and-website-sync`                | 根据真实实现同步 `website`、README、skills、AI 指南和随包 `dist/docs`               | 源码、CLI、类型定义、`packages/weapp-vite/docs/**`、`website/.vitepress/**`  |
 | `$release-and-changeset-best-practices` | pnpm change intent、repoctl 发布检查、GitHub issue 修复、worktree 与 PR 闭环        | `repoctl.config.ts`、`.changeset/**`、`e2e-apps/github-issues`、发布检查脚本 |
@@ -145,7 +147,7 @@ pnpm seo-quality-check
 随包内容或归属变化时，还需运行真实打包与消费验收：
 
 ```sh
-pnpm exec turbo run build --filter=weapp-vite... --filter=wevu... --filter=@weapp-vite/react... --filter=@wevu/json-render... --filter=@wevu/a2ui...
+pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/test... --filter=wevu... --filter=@weapp-vite/react... --filter=@wevu/json-render... --filter=@wevu/a2ui...
 node skills/scripts/verify-package-skills.mjs
 ```
 

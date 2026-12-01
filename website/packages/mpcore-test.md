@@ -14,6 +14,16 @@ keywords:
 
 mpcore 测试环境直接执行微信小程序编译产物，模拟微信宿主与逻辑 WXML 树。它不是 jsdom，不暴露浏览器 `document/window`，因此断言关注页面数据、生命周期、组件 properties/observer、事件和逻辑节点。
 
+## 随包 Skill
+
+`mpcore-test` 覆盖真实产物的页面/组件渲染、查询、交互、事件、更新、快照与资源清理，可手动安装：
+
+```bash
+npx --yes skills add sonofmagic/skills --skill mpcore-test
+```
+
+也可通过 pnpm 随 `@mpcore/test` 直接依赖安装，详见 [AI Skills 使用指南](/guide/skills)。
+
 ## 包职责
 
 | 包                   | 职责                                                       |
