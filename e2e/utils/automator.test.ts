@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_PROJECT_JOURNAL_ENV } from 'weapp-ide-cli'
-import { createBridgeWrapperProjectConfig, enhanceMiniProgramRelaunch, extractDevtoolsCliLoginState, formatRuntimeStatsLine, isAppServiceReadinessTimeoutError, isDevtoolsHttpPortError, isLikelyRelaunchRetryableError, isWarmupPageRootTimeoutError, isWarmupRelaunchTimeoutError, recordOwnedDirectDevtoolsHostReceipt, resolveAutomatorLaunchMode, resolveLaunchRetryCount, shouldCloseCurrentPageQueryTimeout, shouldPrebuildAutomatorProject, validateLaunchProjectAssets } from './automator'
+import { createBridgeWrapperProjectConfig, enhanceMiniProgramRelaunch, extractDevtoolsCliLoginState, formatRuntimeStatsLine, isAppServiceReadinessTimeoutError, isDevtoolsHttpPortError, isLikelyRelaunchRetryableError, isWarmupPageRootTimeoutError, isWarmupRelaunchTimeoutError, launchDirectAutomatorWithHostReceipt, recordOwnedDirectDevtoolsHostReceipt, resolveAutomatorLaunchMode, resolveLaunchRetryCount, shouldCloseCurrentPageQueryTimeout, shouldPrebuildAutomatorProject, validateLaunchProjectAssets } from './automator'
 import { terminateOwnedCliProcess } from './automatorCliProcess'
 import { ownDevtoolsCleanup } from './devtoolsProcessOwnership'
 import { cleanupResidualDevtoolsProcesses } from './ide-devtools-cleanup'
@@ -88,6 +88,44 @@ describe('automator', () => {
       await recordOwnedDirectDevtoolsHostReceipt(target)
       expect(hostReceiptMocks.inspect).toHaveBeenCalledExactlyOnceWith(target)
       expect(hostReceiptMocks.record).toHaveBeenCalledExactlyOnceWith(target, snapshot)
+    }
+    finally {
+      if (previous == null) {
+        delete process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED
+      }
+      else {
+        process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED = previous
+      }
+    }
+  })
+
+  it('persists a direct-launch host receipt while automator is still waiting for its connection', async () => {
+    const target = {
+      cliPath: '/selected/cli',
+      appPath: '/selected/app/Contents/Resources/app.asar',
+      installationId: 'selected-installation',
+      profileDir: '/selected/profile',
+      version: '2.0.0',
+      channel: 'stable',
+    } as Parameters<typeof launchDirectAutomatorWithHostReceipt>[0]
+    const cold = { state: 'cold' as const, identities: [] }
+    const selected = { state: 'selected' as const, identities: [{ pid: 42, executable: '/selected/app/Electron', started: 'first' }] }
+    const previous = process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED
+    try {
+      process.env.WEAPP_VITE_E2E_DEVTOOLS_HOST_CLAIMED = '1'
+      hostReceiptMocks.inspect.mockResolvedValueOnce(cold).mockResolvedValueOnce(selected)
+      let resolveLaunch!: (value: string) => void
+      const launch = vi.fn(() => new Promise<string>((resolve) => {
+        resolveLaunch = resolve
+      }))
+
+      const pending = launchDirectAutomatorWithHostReceipt(target, launch)
+      await vi.waitFor(() => {
+        expect(hostReceiptMocks.record).toHaveBeenCalledExactlyOnceWith(target, selected)
+      })
+      expect(launch).toHaveBeenCalledOnce()
+      resolveLaunch('connected')
+      await expect(pending).resolves.toBe('connected')
     }
     finally {
       if (previous == null) {

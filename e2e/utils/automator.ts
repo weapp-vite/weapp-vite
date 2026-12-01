@@ -59,7 +59,50 @@ export async function recordOwnedDirectDevtoolsHostReceipt(target: ResolvedWecha
   if (process.env[DEVTOOLS_HOST_CLAIMED_ENV] !== '1') {
     return
   }
-  await recordDevtoolsHostReceipt(target, await inspectDevtoolsHost(target))
+  const snapshot = await inspectDevtoolsHost(target)
+  if (snapshot.state === 'selected') {
+    await recordDevtoolsHostReceipt(target, snapshot)
+  }
+}
+
+/** 直接启动可能在 automator 连接返回前打开宿主，先保存可跨进程恢复的精确身份。 */
+export async function launchDirectAutomatorWithHostReceipt<T>(
+  target: ResolvedWechatDevtoolsTarget,
+  launch: () => Promise<T>,
+  signal?: AbortSignal,
+) {
+  let settled = false
+  let recorded = false
+  const observeHost = async () => {
+    while (!signal?.aborted && !recorded && process.env[DEVTOOLS_HOST_CLAIMED_ENV] === '1') {
+      if (settled) {
+        return
+      }
+      try {
+        const snapshot = await inspectDevtoolsHost(target)
+        if (snapshot.state === 'selected') {
+          await recordDevtoolsHostReceipt(target, snapshot)
+          recorded = true
+          return
+        }
+      }
+      catch {
+        // 启动窗口的锁和进程身份可能在两个观察 turn 之间暂时不可读。
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 100))
+    }
+  }
+  const observation = observeHost()
+  try {
+    return await launch()
+  }
+  finally {
+    settled = true
+    await observation
+    if (!recorded) {
+      await recordOwnedDirectDevtoolsHostReceipt(target)
+    }
+  }
 }
 
 const DEFAULT_LIB_VERSION = '3.13.2'
@@ -3070,7 +3113,11 @@ function launchDevtoolsAutomator(options: LaunchAutomatorOptions, launchGuard: T
                   closeAttemptProject = close
                 }))
               : await measureE2EPhase('automator-startup', () => lifecycle.step(() => runWithDevtoolsLogMonitor(
-                  () => automator.launch({ ...launchOptions, signal: lifecycle.signal, timeout: lifecycle.remainingMs(launchTimeout) }),
+                  () => launchDirectAutomatorWithHostReceipt(
+                    selectedTarget,
+                    () => automator.launch({ ...launchOptions, signal: lifecycle.signal, timeout: lifecycle.remainingMs(launchTimeout) }),
+                    lifecycle.signal,
+                  ),
                   lifecycle.remainingMs(launchTimeout),
                   'connect direct',
                   devtoolsLogMonitor,
