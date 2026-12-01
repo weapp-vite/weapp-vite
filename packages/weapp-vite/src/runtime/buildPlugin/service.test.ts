@@ -2972,9 +2972,9 @@ describe('runtime buildPlugin service', () => {
   it('refreshes AppService when a classic END sees the committed App shell topology change', async () => {
     const scenario = await createAppShellSnapshotHarness(false)
     const { appId, ctx, watcher, pageIds } = scenario
-    let summaryAtTouch: string[] | undefined
-    touchMock.mockImplementationOnce(async () => {
-      summaryAtTouch = ctx.runtimeState.build.hmr.profile.dirtyReasonSummary?.slice()
+    const summariesAtTouch: string[][] = []
+    touchMock.mockImplementation(async () => {
+      summariesAtTouch.push(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary?.slice() ?? [])
     })
     try {
       await fs.writeFile(appId, scenario.appSource(true))
@@ -2983,9 +2983,9 @@ describe('runtime buildPlugin service', () => {
       ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['entry-direct:1']
       watcher.emit('START')
       watcher.emit('END')
-      await waitForMockCalls(touchMock, 1)
+      await vi.waitFor(() => expect(summariesAtTouch.some(summary => summary.some(reason => reason.startsWith('app-shell-dependent:')))).toBe(true))
 
-      expect(summaryAtTouch).toEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
+      expect(summariesAtTouch).toContainEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
       expect(touchMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.wxss'))
       expect(await captureAppShellSnapshot(ctx, appId)).toEqual({ appId, hasTemplate: true })
     }

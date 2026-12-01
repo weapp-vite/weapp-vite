@@ -1716,6 +1716,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     let emittedAutoRoutesSignature: string | undefined
     let emittedEntryTopology: ReadonlyMap<string, string> | undefined
     let emittedAppShellSnapshot: AppShellSnapshot | undefined
+    let appShellTopologyChanged = false
     const classicBuildEvents = target === 'app' ? createDevBuildWatcher() : undefined
     const publicBuildEvents = target === 'app' ? statefulBuildEvents : undefined
     // 公共 facade 跨降级和配置重载保留；每代 classic controller 独立停止。
@@ -1961,6 +1962,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           // emittedAppShellSnapshot 后把结构变化错误地降级成增量发布。
           requiresFullRescan = true
           fullEntryScan = true
+          appShellTopologyChanged = true
           scanService.markDirty()
           appShellDependentEntries = appShellChange.pageIds
           for (const entryId of [appShellChange.appId, ...appShellChange.pageIds]) {
@@ -2194,6 +2196,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
                   // 应用壳有无会改变合成组件与页面注册拓扑，必须完整发布后统一退休旧产物。
                   requiresFullRescan = true
                   fullEntryScan = true
+                  appShellTopologyChanged = true
                   scanService.markDirty()
                   appShellDependentEntries = change.pageIds
                   const affected = [change.appId, ...change.pageIds]
@@ -2896,14 +2899,16 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             const currentAppShellTemplate = appShellInput
               ? ctx.runtimeState.build.hmr.vueEntryHasTemplate.get(normalizeFsResolvedId(appShellInput))
               : undefined
-            const appShellTopologyChanged = emittedAppShellSnapshot !== undefined
-              && currentAppShellTemplate !== undefined
-              && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate
-            if (appWxssPath && shouldTouchAppWxss(appShellTopologyChanged)) {
+            const shouldRefreshAppShell = appShellTopologyChanged
+              || (emittedAppShellSnapshot !== undefined
+                && currentAppShellTemplate !== undefined
+                && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate)
+            if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
               await touchExistingAppStyle(appWxssPath)
             }
-            if (appShellTopologyChanged) {
+            if (shouldRefreshAppShell) {
               emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)
+              appShellTopologyChanged = false
             }
             // 样式收尾属于本次发布；完成证据不能早于任何仍可能失败的宿主刷新。
             finalizeHmrProfile(bundlerDurationMs)
