@@ -102,7 +102,7 @@ import { createSnapshotBuildConfig } from './snapshotConfig'
 import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
-import { resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { republishExistingAppAsset, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -2087,6 +2087,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
                 await publication.run(async () => await build(createSnapshotBuildConfig(snapshotBuildOptions)))
                 emittedAutoRoutesSignature = routeSignature
                 if (appShellInput && graphAffectedEntries.has(normalizeFsResolvedId(appShellInput))) {
+                  appShellTopologyChanged ||= fullEntryScan
+                  const currentAppShellTemplate = ctx.runtimeState.build.hmr.vueEntryHasTemplate.get(normalizeFsResolvedId(appShellInput))
+                  appShellTopologyChanged ||= emittedAppShellSnapshot !== undefined
+                    && currentAppShellTemplate !== undefined
+                    && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate
                   emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)
                 }
                 recordHmrProfileDuration(ctx.runtimeState.build.hmr.profile, 'snapshotBuildMs', performance.now() - snapshotBuildStartedAt)
@@ -2135,6 +2140,13 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
                 },
               })))
               emittedAutoRoutesSignature = routeSignature
+              appShellTopologyChanged ||= Boolean(appShellInput && fullEntryScan)
+              const currentAppShellTemplate = emittedAppShellSnapshot?.appId
+                ? ctx.runtimeState.build.hmr.vueEntryHasTemplate.get(normalizeFsResolvedId(emittedAppShellSnapshot.appId))
+                : undefined
+              appShellTopologyChanged ||= emittedAppShellSnapshot !== undefined
+                && currentAppShellTemplate !== undefined
+                && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate
               emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)
               recordHmrProfileDuration(ctx.runtimeState.build.hmr.profile, 'snapshotBuildMs', performance.now() - snapshotBuildStartedAt)
               failedEntryTopologyChange = false
@@ -2746,6 +2758,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     const appWxssPath = target === 'app'
       ? path.join(configService.outDir, `app.${styleExtension}`)
       : undefined
+    const appJsPath = target === 'app' ? path.join(configService.outDir, 'app.js') : undefined
 
     function restartConfigGeneration(waitForSnapshotBuilds: boolean) {
       if (configRestartTask) {
@@ -2907,6 +2920,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               await touchExistingAppStyle(appWxssPath)
             }
             if (shouldRefreshAppShell) {
+              if (appJsPath) {
+                await republishExistingAppAsset(appJsPath)
+              }
               emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)
               appShellTopologyChanged = false
             }

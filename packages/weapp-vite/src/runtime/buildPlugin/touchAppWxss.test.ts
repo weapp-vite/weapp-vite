@@ -2,7 +2,7 @@ import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { republishExistingAppAsset, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
 
 const renameMock = vi.hoisted(() => vi.fn())
 const copyFileMock = vi.hoisted(() => vi.fn())
@@ -46,6 +46,16 @@ describe('existing app style refresh', () => {
     const output = await createOutputPath()
     expect(await touchExistingAppStyle(output)).toBe(false)
     expect(await fs.pathExists(output)).toBe(false)
+  })
+
+  it('republishes app.js without changing the emitted bytes', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-app-script-refresh-'))
+    roots.push(root)
+    const output = path.join(root, 'app.js')
+    await fs.writeFile(output, 'App({})')
+    await expect(republishExistingAppAsset(output)).resolves.toBe(true)
+    expect(await fs.readFile(output, 'utf8')).toBe('App({})')
+    expect(copyFileMock).toHaveBeenCalledWith(output, expect.stringMatching(/app\.js\.weapp-vite-style-.+\.tmp$/))
   })
 
   it('preserves the original output and propagates metadata permission failures', async () => {

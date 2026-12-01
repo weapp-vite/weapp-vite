@@ -64,6 +64,7 @@ const generateLibDtsMock = vi.hoisted(() => vi.fn(async () => {}))
 const createSharedBuildConfigMock = vi.hoisted(() => vi.fn(() => ({ shared: true })))
 const touchMock = vi.hoisted(() => vi.fn(async () => {}))
 const touchOutputStylesMock = vi.hoisted(() => vi.fn(async () => new Set<string>()))
+const republishAppAssetMock = vi.hoisted(() => vi.fn(async () => true))
 const checkWorkersOptionsMock = vi.hoisted(() => vi.fn())
 const loggerInfoMock = vi.hoisted(() => vi.fn())
 const loggerSuccessMock = vi.hoisted(() => vi.fn())
@@ -205,6 +206,7 @@ vi.mock('../sharedBuildConfig', () => ({
 
 vi.mock('./touchAppWxss', async importOriginal => ({
   ...await importOriginal<typeof import('./touchAppWxss')>(),
+  republishExistingAppAsset: republishAppAssetMock,
   touchExistingAppStyle: touchMock,
   touchExistingOutputStyles: touchOutputStylesMock,
 }))
@@ -2987,6 +2989,7 @@ describe('runtime buildPlugin service', () => {
 
       expect(summariesAtTouch).toContainEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
       expect(touchMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.wxss'))
+      expect(republishAppAssetMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.js'))
       expect(await captureAppShellSnapshot(ctx, appId)).toEqual({ appId, hasTemplate: true })
     }
     finally {

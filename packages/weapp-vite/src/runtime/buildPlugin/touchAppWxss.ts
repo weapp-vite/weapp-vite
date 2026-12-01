@@ -92,9 +92,13 @@ async function recreateExistingStyle(filename: string) {
   }
 }
 
-/** 通过原子替换通知 DevTools 重新读取 app.wxss，保留原生构建器写出的字节。 */
-export async function touchExistingAppStyle(filename: string) {
+/** 通过原子替换通知 DevTools 重新读取已发布资产，保留原生构建器写出的字节。 */
+export async function republishExistingAppAsset(filename: string) {
   return await recreateExistingStyle(filename)
+}
+
+export async function touchExistingAppStyle(filename: string) {
+  return await republishExistingAppAsset(filename)
 }
 
 /**

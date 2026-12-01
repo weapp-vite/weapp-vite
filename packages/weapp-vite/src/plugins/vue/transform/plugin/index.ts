@@ -17,7 +17,7 @@ import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
 import { readNativeEntryAssetOwners } from '../../../utils/nativeEntryAssetOwners'
 import { createReadAndParseSfcOptions, readAndParseSfc } from '../../../utils/vueSfc'
 import { VUE_PLUGIN_NAME } from '../../index'
-import { createCompilerAppShellSignature, resolveAppShellForCompilation } from '../appShell'
+import { createCompilerAppShellSignature, isAppVueFile, resolveAppShellForCompilation } from '../appShell'
 import { compileAppShellRuntime } from '../appShellRuntime'
 import { emitVueBundleAssets } from '../bundle'
 import { collectFallbackPageEntryIds } from '../fallbackEntries'
@@ -299,6 +299,12 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
         nativeSlotContextCache,
         classStyleRuntimeWarned,
       })
+      const appId = ctx.scanService?.appEntry?.path
+      const appScript = (bundle as Record<string, any>)['app.js']
+      if (ctx.configService?.isDev && appId && isAppVueFile(appId) && appScript?.type === 'chunk') {
+        const presence = appShell ? 'present' : 'absent'
+        appScript.code = `${appScript.code}\n/* weapp-vite app-shell-template:${presence} */\n`
+      }
     },
 
     watchChange(id, change) {

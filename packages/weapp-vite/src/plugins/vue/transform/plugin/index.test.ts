@@ -22,6 +22,7 @@ vi.mock('./shared', () => ({
   loadTransformStyleBlock: loadTransformStyleBlockMock,
   handleTransformLayoutInvalidation: handleTransformLayoutInvalidationMock,
   handleTransformVueFileInvalidation: handleTransformVueFileInvalidationMock,
+  invalidatePageLayoutCaches: vi.fn(),
   isVueLikeId: isVueLikeIdMock,
 }))
 
@@ -319,6 +320,36 @@ describe('createVueTransformPlugin lifecycle', () => {
       ctx: expect.any(Object),
       isBundledDev: expected,
     }))
+  })
+
+  it.each([
+    [false, 'absent'],
+    [true, 'present'],
+  ] as const)('marks the App script with the current App shell template state in development (%s)', async (hasTemplate, presence) => {
+    const { createVueTransformPlugin } = await import('./index')
+    const appId = '/project/src/app.vue'
+    const shell = {
+      file: '/project/src/__weapp_vite_app_shell',
+      importPath: '/__weapp_vite_app_shell',
+      tagName: 'weapp-app-shell',
+    }
+    const plugin = createVueTransformPlugin({
+      configService: { cwd: '/project', isDev: true },
+      scanService: { appEntry: { path: appId } },
+    } as any)
+    await plugin.configResolved!.call({} as any, { command: 'build', experimental: { bundledDev: false } } as any)
+    if (hasTemplate) {
+      transformVueLikeFileMock.mockImplementationOnce(async (options: any) => {
+        options.setAppShell(shell)
+        return { code: 'App({})', map: null }
+      })
+      await getHookHandler(plugin.transform as any).call({}, '<template />', appId)
+    }
+
+    const appScript = { type: 'chunk', fileName: 'app.js', code: 'App({})' }
+    await getHookHandler(plugin.generateBundle as any).call({}, {}, { 'app.js': appScript })
+
+    expect(appScript.code).toContain(`/* weapp-vite app-shell-template:${presence} */`)
   })
 
   it('handles watchChange through shared invalidation helpers', async () => {
