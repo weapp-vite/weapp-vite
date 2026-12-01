@@ -1798,6 +1798,9 @@ importers:
       '@vant/weapp':
         specifier: 'catalog:'
         version: 1.11.7
+      '@wevu/echarts':
+        specifier: workspace:*
+        version: link:../../packages-runtime/echarts
       tdesign-miniprogram:
         specifier: 'catalog:'
         version: 1.18.0
@@ -2962,6 +2965,49 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.4.0(patch_hash=e6e9fe50da5b8c588f5c446f1020d3da163e79fa881f6486fc87da2a598b337c)(@types/node@26.6.11)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
+      wevu:
+        specifier: workspace:*
+        version: link:../wevu
+
+  packages-runtime/echarts:
+    dependencies:
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.161.0
+    devDependencies:
+      echarts:
+        specifier: 'catalog:'
+        version: 6.1.0
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
+      miniprogram-api-typings:
+        specifier: 'catalog:'
+        version: 5.3.1
+      tsd:
+        specifier: 'catalog:'
+        version: 0.33.0
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.31(typescript@6.0.3))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@6.0.3)(unrun@0.3.1(synckit@0.11.13))(vite@8.4.0)(vue-tsc@3.3.14(typescript@6.0.3))
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(patch_hash=e6e9fe50da5b8c588f5c446f1020d3da163e79fa881f6486fc87da2a598b337c)(@types/node@26.6.11)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: catalog:tilde
+        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4(bufferutil@4.1.0))(vite@8.4.0)
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.46(typescript@6.0.3)
+      weapp-vite:
+        specifier: workspace:*
+        version: link:../../packages/weapp-vite
       wevu:
         specifier: workspace:*
         version: link:../wevu

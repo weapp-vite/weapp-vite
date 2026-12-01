@@ -1,0 +1,118 @@
+{
+  "name": "@wevu/echarts",
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Apache ECharts component and runtime for Wevu mini programs and web",
+  "license": "MIT",
+  "homepage": "https://vite.weapp.dev/wevu/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-vite/weapp-vite.git",
+    "directory": "packages-runtime/echarts"
+  },
+  "bugs": {
+    "url": "https://github.com/weapp-vite/weapp-vite/issues"
+  },
+  "keywords": [
+    "wevu",
+    "echarts",
+    "mini-program",
+    "miniprogram",
+    "chart",
+    "canvas"
+  ],
+  "sideEffects": [
+    "./components/**/*.vue"
+  ],
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./dist/index.mjs"
+    },
+    "./core": {
+      "types": "./dist/core.d.mts",
+      "import": "./dist/core.mjs"
+    },
+    "./auto": {
+      "types": "./types/auto.d.ts",
+      "import": "./dist/auto.mjs"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.mts",
+      "import": "./dist/vite.mjs"
+    },
+    "./platform": {
+      "types": "./dist/platform.d.mts",
+      "import": "./dist/platform.mjs"
+    },
+    "./components/echarts": {
+      "types": "./types/component.d.ts",
+      "import": "./components/echarts/index.vue"
+    },
+    "./miniprogram/echarts": "./dist/miniprogram/echarts/index.js",
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./types/index.d.ts",
+  "miniprogram": "./dist/miniprogram",
+  "files": [
+    "README.md",
+    "components",
+    "dist",
+    "examples",
+    "types"
+  ],
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "dev": "tsdown -w",
+    "build": "wv build --config weapp-vite.config.ts && tsdown",
+    "test": "vitest run",
+    "test:size": "node --import tsx scripts/measure-size.ts",
+    "typecheck": "tsc --noEmit",
+    "test:types": "pnpm build && pnpm run test:types:check",
+    "test:types:check": "tsd --typings types/index.d.ts --files \"test-d/**/*.test-d.ts\"",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "echarts": "^6.1.0",
+    "vite": "^8.0.0",
+    "vue": "^3.5.0",
+    "weapp-vite": "workspace:*",
+    "wevu": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "miniprogram-api-typings": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "oxc-parser": "catalog:"
+  },
+  "devDependencies": {
+    "echarts": "catalog:",
+    "esbuild": "catalog:",
+    "miniprogram-api-typings": "catalog:",
+    "tsd": "catalog:",
+    "tsdown": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:tilde",
+    "vue": "catalog:",
+    "weapp-vite": "workspace:*",
+    "wevu": "workspace:*"
+  },
+  "tsd": {
+    "compilerOptions": {
+      "module": "NodeNext",
+      "moduleResolution": "NodeNext"
+    }
+  }
+}

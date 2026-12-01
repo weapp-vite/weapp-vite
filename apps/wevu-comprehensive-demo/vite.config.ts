@@ -1,7 +1,9 @@
+import { wevuECharts } from '@wevu/echarts/vite'
 import { defineConfig } from 'weapp-vite'
 import { TDesignResolver, VantResolver } from 'weapp-vite/auto-import-components/resolvers'
 
 export default defineConfig(() => ({
+  plugins: [wevuECharts()],
   weapp: {
     srcRoot: 'src', // 源代码目录
     routeRules: {
