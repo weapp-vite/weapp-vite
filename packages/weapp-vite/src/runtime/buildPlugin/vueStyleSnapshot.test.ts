@@ -208,6 +208,28 @@ it('pins an App shell without external blocks and queues its source drift throug
   expect(await readCompilerInput(f.ctx.configService, appId)).toBe(after)
 })
 
+it('reads a changed App shell from disk when the outer compiler snapshot still has the previous source', async () => {
+  const f = await fixture()
+  const appId = path.join(f.root, 'app.vue')
+  const before = '<script setup>const marker = "app"</script>'
+  const after = `${before}<template><view><slot /></view></template>`
+  const pageId = f.first
+  const previous = new Map([[appId, before]])
+  await fs.writeFile(appId, before)
+  f.ctx.runtimeState.build.hmr.entriesMap.set(pageId, { type: 'page', path: pageId } as any)
+  setCompilerSourceSnapshot(f.ctx.configService, previous)
+  await fs.writeFile(appId, after)
+
+  await withVueStyleDependencySnapshot(f.ctx, [], [appId], async () => {
+    await expect(resolveAppShellSnapshotChange(f.ctx, { appId, hasTemplate: false })).resolves.toEqual({
+      appId,
+      pageIds: new Set([pageId]),
+    })
+  }, vi.fn(), { entries: [appId], resolveAffectedEntries: async () => [] })
+
+  expect(getCompilerSourceSnapshot(f.ctx.configService)).toBe(previous)
+})
+
 it('expands a pinned App shell change before selecting page inputs even when its event is delayed', async () => {
   const f = await fixture()
   const appId = path.join(f.root, 'app.vue')

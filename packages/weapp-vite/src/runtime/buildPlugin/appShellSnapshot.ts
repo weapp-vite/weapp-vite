@@ -1,4 +1,5 @@
 import type { MutableCompilerContext } from '../../context'
+import { fs } from '@weapp-core/shared/fs'
 import { getCompilerSourceSnapshot, readCompilerSourceSnapshot } from '../../plugins/utils/sourceSnapshot'
 import { createReadAndParseSfcOptions, readAndParseSfc } from '../../plugins/utils/vueSfc'
 import { hasAppShellTemplate, isAppVueFile } from '../../plugins/vue/transform/appShell'
@@ -27,13 +28,16 @@ export async function withInitialAppShellSnapshot<T>(
   })
 }
 
-async function readAppShellPresence(ctx: MutableCompilerContext, appId: string) {
+async function readAppShellPresence(ctx: MutableCompilerContext, appId: string, readFromDisk = false) {
   if (!ctx.configService) {
     return undefined
   }
   const { descriptor } = await readAndParseSfc(
     appId,
-    createReadAndParseSfcOptions(ctx.moduleGraphService, ctx.configService),
+    {
+      ...createReadAndParseSfcOptions(ctx.moduleGraphService, ctx.configService),
+      ...(readFromDisk ? { source: await fs.readFile(appId, 'utf8') } : {}),
+    },
   )
   return hasAppShellTemplate({ template: descriptor.template?.content })
 }
@@ -56,11 +60,12 @@ export async function captureAppShellSnapshot(ctx: MutableCompilerContext, fallb
 export async function resolveAppShellSnapshotChange(
   ctx: MutableCompilerContext,
   committed: AppShellSnapshot | undefined,
+  readFromDisk = false,
 ) {
   if (!committed || !ctx.configService) {
     return undefined
   }
-  const hasTemplate = await readAppShellPresence(ctx, committed.appId).catch(() => undefined)
+  const hasTemplate = await readAppShellPresence(ctx, committed.appId, readFromDisk).catch(() => undefined)
   if (hasTemplate === undefined || hasTemplate === committed.hasTemplate) {
     return undefined
   }

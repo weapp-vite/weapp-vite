@@ -40,6 +40,8 @@ keywords:
 
 classic 会临时将当前项目私有配置的 `setting.compileHotReLoad` 设为 `false`，避免局部脚本热重载与完整刷新竞争。正常关闭并成功释放构建器和 watcher 后恢复原请求值，保留其他用户字段及登录态。配置和资产租约在原生发布阶段交接；产物始终由 Vite/Rolldown emit/write 写出。
 
+App 模板新增或移除会改变页面注册拓扑。微信开发者工具需要重新读取 AppService，开发构建会通过已存在的 `app.wxss` 触发完整刷新；普通页面脚本及局部样式更新仍保持局部刷新。
+
 内置 Tailwind 按当前源码生成候选和样式；CSS Modules 同时编译类名映射和样式。普通 WXSS、外部样式、CSS 变量、局部优先级、样式删除及恢复都需要验证最终页面效果。
 
 非微信平台和 Skyline 使用 classic。真实 runtime 验收范围为微信 IDE；其他平台只统计已执行的构建回归。

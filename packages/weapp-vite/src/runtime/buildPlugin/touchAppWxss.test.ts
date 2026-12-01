@@ -28,7 +28,7 @@ describe('existing app style refresh', () => {
     return path.join(root, 'app.wxss')
   }
 
-  it('refreshes metadata without changing the bytes emitted by the bundler', async () => {
+  it('atomically republishes app wxss without changing the bytes emitted by the bundler', async () => {
     const output = await createOutputPath()
     const content = 'page { color: red; }'
     await fs.writeFile(output, content)
@@ -37,6 +37,9 @@ describe('existing app style refresh', () => {
     expect(await touchExistingAppStyle(output)).toBe(true)
     expect(await fs.readFile(output, 'utf8')).toBe(content)
     expect((await fs.stat(output)).mtimeMs).toBeGreaterThan(before.mtimeMs)
+    expect(copyFileMock).toHaveBeenCalledExactlyOnceWith(output, expect.stringMatching(/app\.wxss\.weapp-vite-style-.+\.tmp$/))
+    expect(renameMock).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/app\.wxss\.weapp-vite-style-.+\.tmp$/), output)
+    expect((await fs.readdir(path.dirname(output))).filter(file => file.includes('.weapp-vite-style-'))).toEqual([])
   })
 
   it('does not manufacture an app stylesheet when the bundler did not emit one', async () => {

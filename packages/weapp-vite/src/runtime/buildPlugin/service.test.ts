@@ -38,6 +38,7 @@ import { offerStatefulHmrSnapshot, StatefulHmrSnapshotHandoff } from '../statefu
 import { storeVueSfcHmrSignatures } from '../storeVueSfcHmrSignatures'
 import { ownsSidecarDelivery } from '../watch/sidecarDelivery'
 import { createWatcherServicePlugin } from '../watcherPlugin'
+import { captureAppShellSnapshot } from './appShellSnapshot'
 import { getInitialBuildInputObservation, startInitialBuildInputObservation } from './initialBuildChanges'
 import { createBuildService } from './service'
 
@@ -458,6 +459,7 @@ async function createAppShellSnapshotHarness(before: boolean | undefined, during
     appSource,
     pageIds,
     componentId,
+    watcher,
     ctx,
     consumeDirtyEntries() {
       ctx.runtimeState.build.hmr.dirtyEntrySet.clear()
@@ -1727,6 +1729,28 @@ describe('runtime buildPlugin service', () => {
     expect(touchMock).not.toHaveBeenCalled()
   })
 
+  it('touches app wxss when an App shell change alters page registration topology', async () => {
+    const watcher = createManualWatcher()
+    buildMock
+      .mockResolvedValueOnce(watcher)
+      .mockResolvedValueOnce({ output: [] })
+    const ctx = createMockContext()
+    const service = createBuildService(ctx)
+
+    const buildPromise = service.build({ skipNpm: true })
+    await watcher.subscribed
+    watcher.emit('START')
+    watcher.emit('END')
+    await buildPromise
+
+    ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['app-shell-dependent:2']
+    watcher.emit('START')
+    watcher.emit('END')
+    await waitForMockCalls(touchMock, 1)
+
+    expect(touchMock).toHaveBeenCalledWith('/project/dist/app.wxss')
+  })
+
   it('keeps explicit touchAppWxss true behavior for script-only hmr updates', async () => {
     const watcher = createManualWatcher()
     buildMock
@@ -2932,13 +2956,38 @@ describe('runtime buildPlugin service', () => {
       for (const id of pageIds) {
         expect(await fs.readFile(id, 'utf8')).toBe('<template><view>unchanged</view></template>')
       }
-      expect(dirtyReasonSummary).toEqual(['snapshot-full:4'])
+      expect(dirtyReasonSummary).toEqual(['snapshot-full:4', 'app-shell-dependent:2'])
       expect(fullOutput).toBe(true)
       expect(fullScan).toBe(true)
       expect(ctx.scanService.markDirty).toHaveBeenCalled()
       expect(resetEmittedOutputCachesMock.mock.calls.length).toBe(resets + 1)
       expect(ctx.runtimeState.build.hmr.fullSnapshotOutput).toBe(false)
       expect(ctx.runtimeState.build.hmr.fullEntryScan).toBe(false)
+    }
+    finally {
+      await scenario.close()
+    }
+  })
+
+  it('refreshes AppService when a classic END sees the committed App shell topology change', async () => {
+    const scenario = await createAppShellSnapshotHarness(false)
+    const { appId, ctx, watcher, pageIds } = scenario
+    let summaryAtTouch: string[] | undefined
+    touchMock.mockImplementationOnce(async () => {
+      summaryAtTouch = ctx.runtimeState.build.hmr.profile.dirtyReasonSummary?.slice()
+    })
+    try {
+      await fs.writeFile(appId, scenario.appSource(true))
+      ctx.runtimeState.build.hmr.vueEntryHasTemplate.set(appId, true)
+      ctx.runtimeState.build.hmr.profile.file = appId
+      ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['entry-direct:1']
+      watcher.emit('START')
+      watcher.emit('END')
+      await waitForMockCalls(touchMock, 1)
+
+      expect(summaryAtTouch).toEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
+      expect(touchMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.wxss'))
+      expect(await captureAppShellSnapshot(ctx, appId)).toEqual({ appId, hasTemplate: true })
     }
     finally {
       await scenario.close()

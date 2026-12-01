@@ -1287,7 +1287,19 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     invalidateIndependentOutput,
   } = createIndependentBuilder(configService, buildState, ctx)
 
-  function shouldTouchAppWxss() {
+  function shouldTouchAppWxss(appShellTopologyChanged = false) {
+    if (appShellTopologyChanged) {
+      const dirtyReasonSummary = ctx.runtimeState.build.hmr.profile.dirtyReasonSummary ?? []
+      if (!dirtyReasonSummary.some(reason => reason.startsWith('app-shell-dependent:'))) {
+        const pageCount = [...ctx.runtimeState.build.hmr.entriesMap.values()]
+          .filter(entry => entry?.type === 'page')
+          .length
+        ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = [
+          ...dirtyReasonSummary,
+          `app-shell-dependent:${pageCount}`,
+        ]
+      }
+    }
     return resolveTouchAppWxssEnabled({
       option: configService.weappViteConfig.hmr?.touchAppWxss,
       platform: configService.platform,
@@ -1737,7 +1749,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     const initialModuleGraphOwner = ctx.moduleGraphService
     initialBuildInputs?.begin()
 
-    function markSnapshotEntriesFullDirty() {
+    function markSnapshotEntriesFullDirty(additionalDirtyReasons: readonly string[] = []) {
+      const dirtyReasonSummary = [`snapshot-full:${ctx.runtimeState.build.hmr.resolvedEntryMap.size}`]
+      dirtyReasonSummary.push(...additionalDirtyReasons)
       for (const entryId of ctx.runtimeState.build.hmr.resolvedEntryMap.keys()) {
         ctx.runtimeState.build.hmr.dirtyEntrySet.add(entryId)
         ctx.runtimeState.build.hmr.dirtyEntryReasons.set(entryId, 'direct')
@@ -1749,7 +1763,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       ctx.runtimeState.build.hmr.profile = {
         ...ctx.runtimeState.build.hmr.profile,
         dirtyCount: ctx.runtimeState.build.hmr.dirtyEntrySet.size,
-        dirtyReasonSummary: [`snapshot-full:${ctx.runtimeState.build.hmr.resolvedEntryMap.size}`],
+        dirtyReasonSummary,
       }
     }
 
@@ -1938,6 +1952,21 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         const snapshotAppShell = appShellInput && isAppVueFile(appShellInput) && !configService.weappLibConfig?.enabled
           ? appShellInput
           : undefined
+        let appShellDependentEntries = new Set<string>()
+        const appShellChange = snapshotAppShell
+          ? await resolveAppShellSnapshotChange(ctx, emittedAppShellSnapshot, true)
+          : undefined
+        if (appShellChange) {
+          // 在固定输入 wrapper 之前确认壳拓扑，避免本轮直接构建先更新
+          // emittedAppShellSnapshot 后把结构变化错误地降级成增量发布。
+          requiresFullRescan = true
+          fullEntryScan = true
+          scanService.markDirty()
+          appShellDependentEntries = appShellChange.pageIds
+          for (const entryId of [appShellChange.appId, ...appShellChange.pageIds]) {
+            graphAffectedEntries.add(entryId)
+          }
+        }
         const compilerContentChanges = requiresFullRescan
           ? []
           : batchReasons.flatMap(item => item.file && isCompilerContentSource(item.file, configService) ? [{ file: item.file, event: item.event ?? 'update' as const }] : [])
@@ -1946,7 +1975,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           ? [...compilerContentChanges.map(item => item.file), ...compilerContentOwner.styles.map(style => style.path)]
           : []
         const styleUpdatePlan = createHmrStyleUpdatePlan(batchReasons.flatMap(item => item.file ? [item.file] : []), { full: requiresFullRescan })
-        let appShellDependentEntries = new Set<string>()
         return await withVueStyleDependencySnapshot(
           { runtimeState: ctx.runtimeState, moduleGraphService: ctx.moduleGraphService, configService },
           graphAffectedEntries,
@@ -2084,7 +2112,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               await recorded
               return
             }
-            markSnapshotEntriesFullDirty()
+            markSnapshotEntriesFullDirty(
+              appShellDependentEntries.size ? [`app-shell-dependent:${appShellDependentEntries.size}`] : [],
+            )
             // 完整 snapshot 重发全部资源；旧产物由成功 write 后的发布清单裁剪。
             resetEmittedOutputCaches(ctx.runtimeState)
             const hmr = ctx.runtimeState.build.hmr
@@ -2862,8 +2892,18 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             if (emittedStyleFiles.length > 0) {
               await touchExistingOutputStyles(configService.outDir, emittedStyleFiles, styleExtension)
             }
-            if (appWxssPath && shouldTouchAppWxss()) {
+            const appShellInput = emittedAppShellSnapshot?.appId ?? ctx.scanService?.appEntry?.path
+            const currentAppShellTemplate = appShellInput
+              ? ctx.runtimeState.build.hmr.vueEntryHasTemplate.get(normalizeFsResolvedId(appShellInput))
+              : undefined
+            const appShellTopologyChanged = emittedAppShellSnapshot !== undefined
+              && currentAppShellTemplate !== undefined
+              && currentAppShellTemplate !== emittedAppShellSnapshot.hasTemplate
+            if (appWxssPath && shouldTouchAppWxss(appShellTopologyChanged)) {
               await touchExistingAppStyle(appWxssPath)
+            }
+            if (appShellTopologyChanged) {
+              emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)
             }
             // 样式收尾属于本次发布；完成证据不能早于任何仍可能失败的宿主刷新。
             finalizeHmrProfile(bundlerDurationMs)

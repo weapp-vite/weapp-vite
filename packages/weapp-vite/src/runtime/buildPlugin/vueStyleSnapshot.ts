@@ -4,6 +4,7 @@ import path from 'pathe'
 import { compilerSourceId } from '../../plugins/compilerPlugin/hmr'
 import { compilerSourceResolutionKey, getCompilerSourceResolutions, getCompilerSourceSnapshot, readCompilerInput, withCompilerSourceSnapshot } from '../../plugins/utils/sourceSnapshot'
 import { createReadAndParseSfcOptions, readAndParseSfc } from '../../plugins/utils/vueSfc'
+import { isAppVueFile } from '../../plugins/vue/transform/appShell'
 import { isSkippableResolvedId } from '../../utils/resolvedId'
 
 export interface VueSnapshotPreparation {
@@ -48,7 +49,11 @@ export async function withVueStyleDependencySnapshot<T>(
     const id = compilerSourceId(file)
     let read = pending.get(id)
     if (!read) {
-      read = readCompilerInput(config, id).then((source) => {
+      // 本轮 watcher 已确认发生变化的输入必须绕过上一代 snapshot，避免结构变化
+      // （例如 App 模板出现或消失）被旧内容遮蔽；未变化的依赖仍复用固定输入。
+      read = (changed.has(id) && isAppVueFile(id)
+        ? readCompilerInput(config, id, undefined, { bypassSnapshot: true })
+        : readCompilerInput(config, id)).then((source) => {
         sources.set(id, source)
         // 外层快照已拥有的版本不属于本轮磁盘漂移检测。
         if (!previous?.has(id)) {

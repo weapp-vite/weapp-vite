@@ -161,9 +161,14 @@ export function readCompilerInputSync(owner: object, id: string): string {
   return observe(source)
 }
 
-export async function readCompilerInput(owner: object, id: string, read?: (file: string) => Promise<string>): Promise<string> {
+export async function readCompilerInput(
+  owner: object,
+  id: string,
+  read?: (file: string) => Promise<string>,
+  options: { bypassSnapshot?: boolean } = {},
+): Promise<string> {
   const observe = createCompilerInputObserver(owner, id)
-  const pinned = readCompilerSourceSnapshot(getCompilerSourceSnapshot(owner), id)
+  const pinned = options.bypassSnapshot ? undefined : readCompilerSourceSnapshot(getCompilerSourceSnapshot(owner), id)
   if (pinned !== undefined) {
     return observe(pinned)
   }

@@ -64,4 +64,21 @@ describe('resolveTouchAppWxssEnabled', () => {
       dirtyReasonSummary: ['compiler-content:unocss:1'],
     })).toBe(true)
   })
+
+  it('refreshes the AppService after App shell topology changes, including managed compiler projects', () => {
+    expect(resolveTouchAppWxssEnabled({
+      ...base,
+      dirtyReasonSummary: ['app-shell-dependent:2'],
+      managedCompiler: true,
+      managedTailwindcss: true,
+    })).toBe(true)
+  })
+
+  it('keeps App shell topology refresh scoped to WeChat DevTools', () => {
+    expect(resolveTouchAppWxssEnabled({
+      ...base,
+      platform: 'alipay',
+      dirtyReasonSummary: ['app-shell-dependent:2'],
+    })).toBe(false)
+  })
 })

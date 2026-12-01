@@ -11,6 +11,10 @@ function isCompilerContentDirtyReason(reason: string) {
   return /^(?:compiler-content|tailwind-content):/.test(reason)
 }
 
+function isAppShellTopologyDirtyReason(reason: string) {
+  return reason.startsWith('app-shell-dependent:')
+}
+
 export function resolveTouchAppWxssEnabled(options: {
   option?: TouchAppWxssOption
   platform: MpPlatform
@@ -25,6 +29,9 @@ export function resolveTouchAppWxssEnabled(options: {
   if (resolvedOption === false) {
     return false
   }
+  if (options.dirtyReasonSummary?.some(isAppShellTopologyDirtyReason)) {
+    return supportsMiniProgramAutoTouchAppStyle(options.platform)
+  }
   // 内置 compiler 已通过原生 emit 更新样式，不再追加可能让 AppService 丢失状态的全局重载。
   return supportsMiniProgramAutoTouchAppStyle(options.platform)
     && !options.managedCompiler
@@ -32,8 +39,8 @@ export function resolveTouchAppWxssEnabled(options: {
     && options.dirtyReasonSummary?.some(isCompilerContentDirtyReason) === true
 }
 
-/** 兼容显式全局刷新，只更新原生构建器已写出的产物时间戳，绝不补写空文件。 */
-export async function touchExistingAppStyle(filename: string) {
+/** 仅刷新元数据，不生成缺失产物；宿主占用文件时作为原子替换的回退路径。 */
+async function touchExistingStyleTimestamp(filename: string) {
   const time = new Date()
   try {
     await fs.utimes(filename, time, time)
@@ -68,11 +75,11 @@ async function recreateExistingStyle(filename: string) {
       // 避免把宿主的读锁误报为构建失败。
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
-        return await touchExistingAppStyle(filename)
+        return await touchExistingStyleTimestamp(filename)
       }
       throw error
     }
-    return await touchExistingAppStyle(filename)
+    return await touchExistingStyleTimestamp(filename)
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -83,6 +90,11 @@ async function recreateExistingStyle(filename: string) {
   finally {
     await fs.rm(temporary, { force: true }).catch(() => {})
   }
+}
+
+/** 通过原子替换通知 DevTools 重新读取 app.wxss，保留原生构建器写出的字节。 */
+export async function touchExistingAppStyle(filename: string) {
+  return await recreateExistingStyle(filename)
 }
 
 /**
