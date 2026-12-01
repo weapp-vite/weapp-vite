@@ -1,8 +1,10 @@
 import type { PublishableWorkspacePackageEntry } from './check-publishable-workspace-changeset'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { bundleRequire } from 'bundle-require'
 import { it } from 'vitest'
 import { discoverPackageSkills } from '../../skills/scripts/package-skills.mjs'
@@ -220,6 +222,17 @@ it('requires the owning release for package-local skill bodies, references and m
   }
   assert.deepEqual(collectPublishableWorkspaceChangesetIssues({ packages, changedFiles: ['skills/release-and-changeset-best-practices/SKILL.md'], changesetPackages: new Set() }), [])
 })
+
+it('accepts a frozen changed-file list for shallow lightweight checkouts', async () => {
+  const run = (files?: string) => promisify(execFile)(process.execPath, ['--import', 'tsx', 'scripts/check-publishable-workspace-changeset.ts', ...(files === undefined ? [] : ['--changed-files', files])], { cwd: process.cwd() })
+  await run('[]')
+  await run(JSON.stringify(['skills/release-and-changeset-best-practices/SKILL.md', 'AGENTS.md']))
+  const rejected = async (files: string, message: RegExp) => {
+    await assert.rejects(run(files), (error: NodeJS.ErrnoException & { stderr?: string }) => error.code === 1 && message.test(error.stderr ?? ''))
+  }
+  await rejected(JSON.stringify(['packages/weapp-vite/skills/weapp-vite-best-practices/SKILL.md']), /Missing changeset for releasable publishable workspace packages\.\r?\nChanged packages: weapp-vite\r?\nMissing in changesets: weapp-vite/u)
+  await rejected('{}', /--changed-files must be a JSON array of repository-relative paths/u)
+}, 60_000)
 
 it('collectPublishableWorkspaceChangesetIssues requires constants dependents when constants releases', () => {
   const packages: PublishableWorkspacePackageEntry[] = [

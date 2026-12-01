@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { requiredDocumentContracts, rootDocumentationChanges } from '../../scripts/verification/documentPolicy.mjs'
+import { lightweightChanges, requiredLightweightContracts } from '../../scripts/verification/documentPolicy.mjs'
 import { validateNativeContextShape, validateNativeRunIdentity } from './native-pr-identity.mjs'
 import { isNativePrContext, resolveNativeRefreshContext } from './native-pr-refresh.mjs'
 import { readNativeSnapshotFiles, resolveNativeSnapshotContext } from './native-pr-snapshot.mjs'
@@ -37,7 +37,8 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   const workload = await readNativePrWorkload(context.checkoutSha, profiles, get)
   const { files, truncated } = await readNativeSnapshotFiles(context, get)
   const paths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean))
-  const documentationPaths = truncated || workload.value.pullRequests.includes(context.prNumber) ? null : rootDocumentationChanges(files)
+  // 根政策文档与 skill 专属改动共用轻量任务；截断或基准 PR 保留完整选择。
+  const documentationPaths = truncated || workload.value.pullRequests.includes(context.prNumber) ? null : lightweightChanges(files)
   const documentationOnly = documentationPaths !== null
   const pathSelections = Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, matchesFilters([context.baseRef], profile.baseBranches)
     && !documentationOnly && (truncated || matchesFilters(paths, profile.paths))]))
@@ -52,7 +53,7 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
     assert(base.object?.sha === context.baseSha && mergeRef.ref === `refs/pull/${context.prNumber}/merge`
       && mergeRef.object?.sha === context.checkoutSha, 'PR changed while selecting checks; approve the new run')
   }
-  return { ...context, ...selection, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredDocumentContracts(paths) : [] }
+  return { ...context, ...selection, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
 }
 
 /** 拓扑选择与审批后冻结上下文一致，调用层不能把候选偷偷改回默认。 */
@@ -125,7 +126,8 @@ async function main() {
   await mkdir('.tmp/pr-context', { recursive: true })
   await writeFile('.tmp/pr-context/context.json', `${JSON.stringify(context, null, 2)}\n`)
   await outputs(context)
-  const rows = Object.entries(profiles).map(([name, profile]) => `| ${profile.name} | ${context.selections[name] ? 'Selected' : 'Skipped by path/branch filters'} | ${context.selectionSources[name]} |`)
+  const skipped = context.documentationOnly ? 'Skipped: root documentation or skill-only change' : 'Skipped by path/branch filters'
+  const rows = Object.entries(profiles).map(([name, profile]) => `| ${profile.name} | ${context.selections[name] ? 'Selected' : skipped} | ${context.selectionSources[name]} |`)
   const benchmark = context.benchmarkWorkload
   const receipt = benchmark ? `\n\nBenchmark workload: \`${benchmark.id}\`\n\nManifest SHA-256: \`${benchmark.manifest.sha256}\`` : ''
   const scope = context.event === 'pull_request'
