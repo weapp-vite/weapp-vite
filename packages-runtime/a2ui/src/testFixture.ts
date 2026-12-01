@@ -44,7 +44,7 @@ export const testCatalog = {
       type: 'object',
       properties: {
         component: { const: 'Text' },
-        text: { $ref: 'common_types.json#/$defs/DynamicString' },
+        text: { $ref: 'https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString' },
         variant: { type: 'string', enum: ['caption', 'body'], default: 'body' },
       },
       required: ['component', 'text'],

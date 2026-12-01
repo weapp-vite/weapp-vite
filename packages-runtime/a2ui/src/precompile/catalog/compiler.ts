@@ -159,7 +159,7 @@ function resolvePointer(root: JsonObject, fragment: string): unknown {
 function compileReference(ref: string, context: CompileContext): string {
   const [file, fragment = ''] = ref.split('#')
   const pointer = fragment.startsWith('/') ? fragment.slice(1) : fragment
-  if (file === 'common_types.json') {
+  if (file.split('/').at(-1) === 'common_types.json') {
     resolvePointer(context.common, `#${fragment}`)
     const target = `common:${pointer}`
     context.referenced?.add(target)
