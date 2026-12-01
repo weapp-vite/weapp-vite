@@ -16,6 +16,7 @@ export interface StatefulHmrControl {
   buildId: string
   token: string
   url: string
+  initialReady?: boolean
 }
 
 export const statefulHmrRolldownRuntimeSource = `
