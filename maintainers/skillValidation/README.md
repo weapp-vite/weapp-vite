@@ -1,6 +1,31 @@
 # 消费 Skill 维护用例
 
-`cases.json` 固定六个自然请求、项目输入和每例四条判据；`feedback.json` 只保留匿名摘要与公开/仓库相对来源。这里不随消费包发布。所有初始用例和反馈均为 **candidate**，没有预填执行成功或人工批准。
+`cases.json` 为每个随包分发技能各保留一条自然请求、项目输入和每例四条判据；`feedback.json` 只保留匿名摘要与公开/仓库相对来源。这里不随消费包发布。所有初始用例和反馈均为 **candidate**，没有预填执行成功或人工批准。
+
+## 用例格式
+
+最小夹具如下（真实用例见 `cases.json`）：
+
+```json
+{
+  "id": "<case-id>",
+  "skill": "<package-skill-name>",
+  "mode": "diagnose",
+  "dependencies": ["<owner-package-name>"],
+  "task": "自然请求：说明要完成或诊断什么，不含判据",
+  "files": { "<project-relative-path>": "<file content>" },
+  "criteria": [
+    { "id": "<artifacts>", "description": "可观察的产物或调用结果", "verification": "automatic" },
+    { "id": "<explanation>", "description": "解释或 API 判断", "verification": "ai" },
+    { "id": "<boundary>", "description": "副作用、未执行项与证据边界", "verification": "ai" }
+  ],
+  "review": { "state": "candidate" }
+}
+```
+
+- `mode` 取 `edit-build`（允许在 fixture 根执行已有构建）或 `diagnose`（只读）。
+- `dependencies` 必须恰好是该技能 owner 包；`criteria` 需 3–5 条，`verification` 取 `automatic` 或 `ai`。
+- 包技能新增或调整时用 `pnpm change` 生成 changeset，并同步速查表；完整步骤见 `website/guide/skills.md` 的「新增 skill 的最小步骤」。
 
 ## 重放
 
@@ -10,7 +35,7 @@
    - `createSkillCaseFixture({ caseId, outputParent, repositoryRoot?, installedModulesRoot, catalog? })`：返回 `{ root, caseId, skill, skillDigest, packages, fixtureMode, cleanup }`。
    - `repositoryRoot` 默认当前仓库根，用于发现技能 owner 与包内唯一源；`installedModulesRoot` 指向上述真实安装的 `node_modules`，`outputParent` 是本轮隔离目录。先由契约校验器检查 catalog。
 3. Fixture API 链接已安装的声明 owner 及其必需 peer 闭包，复制所选 Skill，并提供带实际版本的 `package.json` 和独立 workspace；不自动安装缺少的 peer，也不暴露无关 owner。只有 `edit-build` 有 build script。`files` 补齐其余输入，不能覆盖包清单、workspace、`.git`、`node_modules` 或 `.agents`，也不能包含大小写或 Unicode 规范化后相同的文件/目录路径。这是已安装包之上的隔离行为替身，不是重新安装发布包或证明正常安装流程。
-4. 每组在 fresh context 只给执行者 `task` 和项目，不给判据或旧/新身份。core/SFC 允许修改并在 fixture 根执行已有 `pnpm run build`，不需要 IDE/登录；Wevu/React 只读诊断，无脚本不调用构建器。缺少宿主只阻塞依赖宿主的证明，不阻塞可达的静态诊断。
+4. 每组在 fresh context 只给执行者 `task` 和项目，不给判据或旧/新身份。core/SFC 允许修改并在 fixture 根执行已有 `pnpm run build`，不需要 IDE/登录；其余随包技能只读诊断，无脚本不调用构建器。缺少宿主只阻塞依赖宿主的证明，不阻塞可达的静态诊断。
 5. 独立收集真实工具轨迹、前后文件/依赖快照及语义产物。自动检查负责路由/JSON/模板等产物和副作用边界，不把特定修改文件或路由实现当作通过条件；用未修改项目的阳性对照区分构建器正常生成的类型支持文件与 Agent 手工改动。匿名盲审负责解释/API/证据边界，AI 不能代替必需自动检查。旧/新使用相同判据，分歧回到具体轨迹。报告及原始证据保存到本轮授权工件目录，消费包不收录。
 6. 保存证据后调用 fixture 的 `cleanup` 回收本轮目录。不要清理用户安装或未知目录。
 

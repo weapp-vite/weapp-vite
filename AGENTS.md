@@ -165,12 +165,13 @@ Avoid cross-package edits unless the change is truly shared.
   - `weapp-devtools-e2e-best-practices`
   - `native-to-weapp-vite-wevu-migration`
 - Package-owned consumer skills are committed directly in their owner package and published from the same `skills/<name>/` tree:
-  - `packages/weapp-vite/skills/`: `weapp-vite-best-practices`, `weapp-vite-vue-sfc-best-practices`
-  - `packages-runtime/wevu/skills/`: `wevu-best-practices`
-  - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`
-  - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
   - `packages-runtime/a2ui/skills/`: `wevu-a2ui-best-practices`
+  - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
+  - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`
+  - `packages-runtime/wevu/skills/`: `wevu-best-practices`
+  - `packages/weapp-vite/skills/`: `weapp-vite-best-practices`, `weapp-vite-vue-sfc-best-practices`
 - `skills/scripts/package-skills.mjs` discovers workspace package sources and root contributor sources. There is no root distribution registry, build-time copy, prepack generation, or generated package skill directory.
+- Adding or changing a public skill: follow the minimal steps in `website/guide/skills.md` (维护公开 Skills), then run `pnpm agents:generate` and `pnpm skills:check`. Skill-only PRs use lightweight checks; failures name the missing skill, case or table row.
 
 ### Consumer projects
 

@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { createAutoChangesetPlan } from 'repoctl'
 import { describe, expect, it } from 'vitest'
+import { discoverPublicSkillSources } from '../../skills/scripts/package-skills.mjs'
 import { changesetFixture } from './fixture.mjs'
 
 const policy = JSON.parse(await readFile(new URL('../../.github/repoctl-auto-changeset.json', import.meta.url), 'utf8'))
-const plan = options => createAutoChangesetPlan(changesetFixture(policy, options))
+const plan = async options => createAutoChangesetPlan(await changesetFixture(policy, options))
 const names = report => report.packages.map(pkg => pkg.name)
 
 describe('weapp-vite policy through the public repoctl engine', () => {
@@ -16,11 +17,10 @@ describe('weapp-vite policy through the public repoctl engine', () => {
   })
 
   it('releases package-local skill content but not repository-only guidance or shared tooling', async () => {
-    expect(names(await plan({ files: ['packages-runtime/wevu/skills/wevu-best-practices/references/store-patterns.md'] }))).toEqual(['create-weapp-vite', 'wevu'])
-    expect(names(await plan({ files: ['packages/weapp-vite/skills/weapp-vite-best-practices/SKILL.md'] }))).toEqual(['create-weapp-vite', 'weapp-vite'])
-    expect(names(await plan({ files: ['packages-runtime/react/skills/weapp-vite-react-best-practices/SKILL.md'] }))).toEqual(['@weapp-vite/react'])
-    expect(names(await plan({ files: ['packages-runtime/json-render/skills/wevu-json-render-best-practices/references/components-and-resolver.md'] }))).toEqual(['@wevu/json-render'])
-    expect(names(await plan({ files: ['packages-runtime/a2ui/skills/wevu-a2ui-best-practices/references/host-rendering.md'] }))).toEqual(['@wevu/a2ui'])
+    const linked = owner => policy.links.filter(link => link.from?.includes(owner)).flatMap(link => link.to ?? [])
+    for (const { directory, owner } of (await discoverPublicSkillSources()).filter(source => source.owner)) {
+      expect(names(await plan({ files: [`${directory}/SKILL.md`] })), directory).toEqual([owner, ...linked(owner)].sort())
+    }
     expect(names(await plan({ files: ['skills/scripts/package-skills.mjs'] }))).toEqual([])
     expect(names(await plan({ files: ['skills/release-and-changeset-best-practices/SKILL.md'] }))).toEqual([])
   })

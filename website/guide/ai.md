@@ -28,19 +28,19 @@ npx skills add sonofmagic/skills --skill weapp-vite-best-practices
 
 以下是按任务选用的能力建议，不是默认安装清单；贡献本仓库时才需要其中的文档、发布和 E2E 维护流程：
 
-1. 面向用户公开分发的流程优先沉淀到 `skills/*`。
-2. 项目架构、分包、构建编排问题优先用 `weapp-vite-best-practices`。
-3. 根据现有代码同步 `website`、`skills`、AI 指南时优先用 `docs-and-website-sync`。
-4. GitHub issue 修复、`e2e-apps/github-issues` 复现、pnpm change intent、repoctl 发布与 PR 闭环优先用 `release-and-changeset-best-practices`。
-5. WeChat DevTools runtime e2e、automator 复用、`reLaunch` 方案优先用 `weapp-devtools-e2e-best-practices`。
-6. `.vue` 宏、模板兼容、`v-model`/`usingComponents` 问题优先用 `weapp-vite-vue-sfc-best-practices`。
-7. React 19 JSX/TSX、`weapp.react`、render mode、React Compiler 和原生/Wevu bridge 优先用 `weapp-vite-react-best-practices`。
-8. `wevu` 生命周期、状态、事件、store、Wevu JSX/TSX，以及卡顿、掉帧、白屏、内存告警这类运行时治理优先用 `wevu-best-practices`。
-9. json-render catalog/spec、`$state` / `$bindState`、SpecStream 与预编译 renderer 优先用 `wevu-json-render-best-practices`。
-10. A2UI 1.0 surface、数据模型、节点投影、输入动作与递归宿主优先用 `wevu-a2ui-best-practices`。
-11. 原生小程序迁移到 `weapp-vite + 原生`，或继续迁移到 `weapp-vite + wevu + Vue SFC`，优先用 `native-to-weapp-vite-wevu-migration`。
-12. DevTools 自动化、`preview/upload/automator/config` 命令治理优先用 `weapp-vite-best-practices`。
-13. 先让 AI 明确使用哪个 Skill，再开始具体任务。
+- 面向用户公开分发的流程优先沉淀到 `skills/*`。
+- 项目架构、分包、构建编排问题优先用 `weapp-vite-best-practices`。
+- 根据现有代码同步 `website`、`skills`、AI 指南时优先用 `docs-and-website-sync`。
+- GitHub issue 修复、`e2e-apps/github-issues` 复现、pnpm change intent、repoctl 发布与 PR 闭环优先用 `release-and-changeset-best-practices`。
+- WeChat DevTools runtime e2e、automator 复用、`reLaunch` 方案优先用 `weapp-devtools-e2e-best-practices`。
+- `.vue` 宏、模板兼容、`v-model`/`usingComponents` 问题优先用 `weapp-vite-vue-sfc-best-practices`。
+- React 19 JSX/TSX、`weapp.react`、render mode、React Compiler 和原生/Wevu bridge 优先用 `weapp-vite-react-best-practices`。
+- `wevu` 生命周期、状态、事件、store、Wevu JSX/TSX，以及卡顿、掉帧、白屏、内存告警这类运行时治理优先用 `wevu-best-practices`。
+- json-render catalog/spec、`$state` / `$bindState`、SpecStream 与预编译 renderer 优先用 `wevu-json-render-best-practices`。
+- A2UI 1.0 surface、数据模型、节点投影、输入动作与递归宿主优先用 `wevu-a2ui-best-practices`。
+- 原生小程序迁移到 `weapp-vite + 原生`，或继续迁移到 `weapp-vite + wevu + Vue SFC`，优先用 `native-to-weapp-vite-wevu-migration`。
+- DevTools 自动化、`preview/upload/automator/config` 命令治理优先用 `weapp-vite-best-practices`。
+- 先让 AI 明确使用哪个 Skill，再开始具体任务。
 
 ## MCP
 
