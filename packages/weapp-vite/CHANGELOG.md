@@ -1,5 +1,98 @@
 # weapp-vite
 
+## 7.13.0
+
+### Minor Changes
+
+- feat(mpcore): 按职责分开 headless 测试与 IDE E2E 入口，模板改用 Vitest 原生 API。
+
+- feat(weapp-vite): 新增 `weapp.appPrelude.mode: 'usage'`，显式选择后以 Rolldown 原生 `transform.inject` 为 Web Runtime 建立模块级精确绑定。自由标识符与普通 `globalThis.<target>` 等全局对象点号访问只导入真实使用的实现，不写入全局对象（按需导入、可 tree-shake）；可选链点号，以及读取形式的 `globalThis['<target>']`、全局解构与别名按目标生成幂等桥接（目标缺失或带安装器占位标记时写入，真实宿主实现保留），写入/自增/删除全局目标不触发安装；`globalTargets` 同时接受依赖展开目标（`URL`、`URLSearchParams`、`Blob`、`File`、`FormData`），用于精确补充无法静态推断的隐藏访问，独立于 `targets` 绑定资格（收窄 `targets` 不裁剪声明目标），安装声明目标及其必要依赖闭包，由根入口（含各分包根）静态依赖桥接在启动期安装。自定义 App Prelude 同样参与自由标识符与点号全局访问精确绑定，且根入口先求值 `globalTargets` 桥接、再运行 prelude，保证动态全局读取在启动时已就绪。usage 行为固定为精确最优解，不再读取依赖包名、不提供策略开关、不生成 installer/eager 状态，也不包含 axios 专用环境模块或 bundle patch；用户只用 `targets` 选择作用域、`globalTargets` 精确补充隐藏访问，不全量安装未用实现。绑定、桥接与实现的分包交给打包器自然分组；自定义 App Prelude 作为普通静态模块执行，仅保留一条把它拆成独立 vendor（`weapp-vendors/web-runtime-app-prelude.js`）的分组规则。新增纯 runtime 入口 `@wevu/web-apis/runtime` 与 `weapp-vite/web-apis/runtime`，旧 installers 子路径继续服务既有整体安装 API。原有 `inline`、`entry`、`require` 模式及其默认 `require` 行为保持不变。
+
+  usage 桥接改用受保护的 `globalThis[key]` 读写，不依赖 `Reflect.get/set`；完整宿主实现优先保留，缺失、占位或上一轮 usage 安装的值可替换，已知不完整能力按目标修补并保留构造器身份。写入后回读确认并用 `__wvRGN__` 标记 usage 所有权，HMR 可替换自身旧实例而不覆盖真实宿主值。新增轻量入口 `@wevu/web-apis/runtime-global`、`runtime-ensure` 及对应 `weapp-vite/web-apis/*` 转发，按目标加载共享判定或能力修补，避免单目标桥接带入无关 Web API；`@weapp-core/shared/platforms/runtime/global-keys` 提供轻量平台全局键列表，完整平台描述符从同一组常量派生。更深的内置子路径单独登记别名并排在父入口之前，不再被 `.../platforms/runtime` 之类父入口的字符串别名截获；内置别名保持字符串形状，用户自定义别名的前缀语义不变。
+
+- feat(skills): 为 `@wevu/json-render` 与 `@wevu/a2ui` 增加随 npm 包分发的实践 skills，分别覆盖 json-render 会话、SpecStream 与预编译组件接入，以及 A2UI 1.0 surface、投影交互与递归宿主。全部六个包专属消费 skill 改为直接维护在 owner 包内并随同一目录发布，删除根分发清单、构建与 prepack 同步、生成目录和专属 Turbo 恢复任务；校验、本地链接、发布归属、触发回归与文档改为发现包内唯一源。`@wevu/json-render-components` 的使用指南归入 json-render 技能而不重复分发。
+
+### Patch Changes
+
+- fix(weapp-vite): App shell 注册拓扑变化时刷新微信 IDE 的 AppService。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：vite-plus, vitest。命名 catalog 变更键：tilde(vitest)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@icebreakers/eslint-config, @icebreakers/stylelint-config, rolldown, tailwind-variants, vite, vue-router。命名 catalog 变更键：无。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/preset-env, @babel/traverse, @icebreakers/eslint-config, @icebreakers/stylelint-config, @wot-ui/ui, ai, autoprefixer, eslint, oxc-parser, sharp, vue-router。命名 catalog 变更键：无。
+
+- fix(weapp-vite): App 模板拓扑变化时重载微信开发者工具 AppService。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/vitest：devDependencies.@vitest/browser
+  - @weapp-vite/ast-native：devDependencies.vitest
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - weapp-vite：dependencies.@babel/plugin-transform-modules-commonjs
+  - create-weapp-vite：oxfmt 0.80.0 -> 0.81.0，并基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- fix(weapp-vite): 修复状态保持 HMR 切换 classic 时过早到达的 IDE 重载确认丢失问题。
+
+- perf(weapp-vite): 将常见 import.meta.env 访问交给 Rolldown 原生 define，减少源码及 Vue 脚本的重复解析，并保留小程序 env 对象共享、显式成员覆盖与路径兼容处理。
+
+- fix(weapp-vite): 修复 Vite 8.4 下小程序插件开发构建监听配置变更时的入口加载错误，保留组件和页面元数据的更新。
+
+- fix(weapp-vite): 修复小程序插件开发构建的依赖监听、拓扑重启和旧产物清理，确保插件输出与宿主应用同步更新。
+
+- fix(weapp-vite): 保留开发宿主的统一 watcher 后端配置。
+
+- fix(weapp-vite): 让 dev 模式一致应用 build.watch.include/exclude，并保留 pnpm 软链源码、配置依赖和环境文件的监听与重载。
+
+- fix(weapp-vite): 修复自动模式下未使用 WebSocket 仍被注入的问题。`app.prelude` 与框架 request globals 运行时块只提前安装依赖命中的目标集合，并且不再把框架 polyfill 自身文本当作业务使用线索；普通请求依赖仍按产物实际使用情况按需注入，`targets` 候选集合保持全量以维持其他 Web 全局对象的识别能力。
+
+- fix(weapp-vite): 补全自动模式请求全局对象的启动期识别，覆盖用户 app prelude 与业务 chunk 的实际使用，并同步默认依赖文档。
+
+- fix(weapp-vite): 兼容 Rolldown buildStart 不支持入口加载的限制。
+
+- perf: 复用 Rust 批量 AST 遍历收集页面特性并减少脚本重复分析。
+
+- fix(weapp-vite): 等待新客户端加载首屏脚本后再结束 classic HMR 交接。
+
+- fix(weapp-vite): 确保状态保持 HMR 首轮就绪和增量更新发布
+
+  首轮控制文件会在初始产物登记完成后标记就绪。增量脚本补丁在确认发布前会原子重发布 update.js，确保开发者工具收到文件变化并加载最新补丁。
+
+- fix(weapp-vite): 修复开发模式错误套用构建监听过滤导致外部 Vue 源码 HMR 不更新的问题。
+
+- Updated dependencies:
+  - @mpcore/test@1.2.9
+  - @weapp-core/constants@0.6.4
+  - @weapp-core/init@6.1.8
+  - @weapp-core/logger@3.2.8
+  - @weapp-core/schematics@6.3.8
+  - @weapp-core/shared@3.6.0
+  - @weapp-vite/acceptance@0.3.0
+  - @weapp-vite/ast@7.13.0
+  - @weapp-vite/eslint@0.3.8
+  - @weapp-vite/hmr@0.3.8
+  - @weapp-vite/i18n@0.3.9
+  - @weapp-vite/language-service@0.1.9
+  - @weapp-vite/mcp@2.2.9
+  - @weapp-vite/miniprogram-automator@1.5.8
+  - @weapp-vite/tailwindcss@1.1.8
+  - @weapp-vite/volar@2.2.8
+  - @weapp-vite/web@2.3.0
+  - @weapp-vite/wxml@0.0.6
+  - @wevu/api@0.4.8
+  - @wevu/web-apis@1.6.0
+  - rolldown-require@2.1.8
+  - vite-plugin-performance@2.1.8
+  - weapp-ide-cli@6.4.8
+  - wevu@7.13.0
+
 ## 7.12.2
 
 ### Patch Changes

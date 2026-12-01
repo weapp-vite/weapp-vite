@@ -1,5 +1,42 @@
 # weapp-ide-cli
 
+## 6.4.8
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：vite-plus, vitest。命名 catalog 变更键：tilde(vitest)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@icebreakers/eslint-config, @icebreakers/stylelint-config, rolldown, tailwind-variants, vite, vue-router。命名 catalog 变更键：无。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/preset-env, @babel/traverse, @icebreakers/eslint-config, @icebreakers/stylelint-config, @wot-ui/ui, ai, autoprefixer, eslint, oxc-parser, sharp, vue-router。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/vitest：devDependencies.@vitest/browser
+  - @weapp-vite/ast-native：devDependencies.vitest
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - weapp-vite：dependencies.@babel/plugin-transform-modules-commonjs
+  - create-weapp-vite：oxfmt 0.80.0 -> 0.81.0，并基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- fix(weapp-ide-cli): Windows 上扫描安装根时，受 ACL 保护的目录（如系统应用目录）会让候选发现整体失败并返回 `EPERM: operation not permitted, scandir`，未使用管理员权限的本机与 CI runner 无法完成真实 IDE 前置检查。目录列举现在只把缺失、类型不符和权限拒绝视为“该目录不可扫描”并跳过，显式登记或显式传入的 CLI 仍按原有错误完整上报；非预期的扫描异常继续抛出，不会被吞掉。
+
+- fix(weapp-ide-cli): 非 macOS 回退窗口关闭证据时按完整项目路径和受管会话启动时间定位 MAIN 日志，避免误选历史会话并修复 Windows 日志累积后的清理歧义。
+
+- fix(weapp-ide-cli): 扫描微信开发者工具安装目录时忽略无权限的受保护目录，修复 Windows 上因 `Program Files\WindowsApps` 返回 EPERM 导致安装发现与 IDE 自动化整体失败的问题。
+
+- Updated dependencies:
+  - @weapp-core/logger@3.2.8
+  - @weapp-core/shared@3.6.0
+  - @weapp-vite/devtools-runtime@0.7.8
+  - @weapp-vite/miniprogram-automator@1.5.8
+
 ## 6.4.7
 
 ### Patch Changes
