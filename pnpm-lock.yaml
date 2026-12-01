@@ -2959,6 +2959,9 @@ importers:
       miniprogram-api-typings:
         specifier: 'catalog:'
         version: 5.3.1
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(patch_hash=e6e9fe50da5b8c588f5c446f1020d3da163e79fa881f6486fc87da2a598b337c)(@types/node@26.6.11)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
       wevu:
         specifier: workspace:*
         version: link:../wevu

@@ -1,0 +1,14 @@
+{
+  "description": "A2UI runtime size smoke fixture",
+  "compileType": "miniprogram",
+  "miniprogramRoot": ".tmp/stock/dist/",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "urlCheck": false
+  },
+  "appid": "wxb3d842a4a7e3440d",
+  "projectname": "wevu-a2ui-size-smoke"
+}
