@@ -1,9 +1,14 @@
+import { WEAPP_VITE_IMPORT_META_ENV_KEY } from '@weapp-core/constants'
 import path from 'pathe'
 import { normalizeRelativePath } from './path'
 
 const IMPORT_META_ENV_PREFIX = 'import.meta.env.'
 
 export interface ImportMetaDefineRegistry {
+  /** 基础 env（平台标记与已同步的 config.env），始终作为裸 env 对象的底座。 */
+  baseEnv: Record<string, any>
+  /** 仅用户显式声明的 import.meta.env 条目，成员原文表达式保留给原生 define。 */
+  explicitDefineEntries: Record<string, any>
   defineEntries: Record<string, any>
   envObject: Record<string, any>
   envMemberAccess: Record<string, any>
@@ -65,6 +70,19 @@ export function pickImportMetaEnvDefineEntries(define?: Record<string, any>) {
   )
 }
 
+/** 显式成员 define 只覆盖点访问；计算属性访问仍需由转换补齐。 */
+export function hasImportMetaEnvMemberDefines(define?: Record<string, any>) {
+  return Object.keys(define ?? {}).some(key => key.startsWith(IMPORT_META_ENV_PREFIX))
+}
+
+/** 读取显式成员 define 的原始表达式；计算属性访问必须与原生 define 使用同一表达式。 */
+export function getImportMetaEnvMemberDefine(define: Record<string, any> | undefined, name: string) {
+  const key = `${IMPORT_META_ENV_PREFIX}${name}`
+  return define && Object.prototype.hasOwnProperty.call(define, key)
+    ? { defined: true as const, value: define[key] }
+    : { defined: false as const, value: undefined }
+}
+
 export function resolveImportMetaEnvObject(defineImportMetaEnv?: Record<string, any>, fallbackEnv: Record<string, any> = {}) {
   return parseImportMetaEnvObject(defineImportMetaEnv?.['import.meta.env']) ?? fallbackEnv
 }
@@ -93,6 +111,34 @@ export function resolveImportMetaEnvMemberValues(defineImportMetaEnv?: Record<st
   return values
 }
 
+export function createCachedImportMetaEnvExpression(rawExpression: string, envObject: Record<string, any>) {
+  const trimmed = rawExpression.trim()
+  const runtimeExpression = trimmed.startsWith('{') || trimmed.startsWith('JSON.parse(')
+    ? `JSON.parse(${JSON.stringify(JSON.stringify(envObject))})`
+    : trimmed
+  const globalRef = `globalThis[${JSON.stringify(WEAPP_VITE_IMPORT_META_ENV_KEY)}]`
+  return `(${globalRef}||(${globalRef}=${runtimeExpression}))`
+}
+
+export function createNativeImportMetaEnvDefines(define: Record<string, any>, baseEnv: Record<string, any> = {}) {
+  const explicit = pickImportMetaEnvDefineEntries(define)
+  // 裸对象始终包含基础 env；显式 import.meta.env 只覆盖同名成员，不丢弃平台与环境变量。
+  const env = {
+    ...baseEnv,
+    ...resolveImportMetaEnvObject(explicit),
+  }
+  const members = Object.fromEntries(Object.entries(env).map(([key, value]) => [
+    `${IMPORT_META_ENV_PREFIX}${key}`,
+    JSON.stringify(value),
+  ]))
+  return {
+    ...members,
+    ...explicit,
+    // 非 JSON 的裸 define 表达式（如 globalThis.runtimeEnv）必须保留，不能替换成平台 env 快照。
+    'import.meta.env': createCachedImportMetaEnvExpression(resolveImportMetaEnvExpression(explicit, env), env),
+  }
+}
+
 export function createImportMetaDefineRegistry(options?: {
   baseEnv?: Record<string, any>
   defineEntries?: Record<string, any>
@@ -101,6 +147,10 @@ export function createImportMetaDefineRegistry(options?: {
     ...(options?.baseEnv ?? {}),
   }
   const explicitDefineEntries = pickImportMetaEnvDefineEntries(options?.defineEntries)
+  const envObject = {
+    ...baseEnv,
+    ...resolveImportMetaEnvObject(explicitDefineEntries),
+  }
   const defaultDefineEntries: Record<string, any> = {}
 
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -114,9 +164,11 @@ export function createImportMetaDefineRegistry(options?: {
   }
 
   return {
+    baseEnv,
+    explicitDefineEntries,
     defineEntries,
-    envObject: resolveImportMetaEnvObject(defineEntries, baseEnv),
-    envMemberAccess: resolveImportMetaEnvMemberValues(defineEntries, baseEnv),
+    envObject,
+    envMemberAccess: resolveImportMetaEnvMemberValues(explicitDefineEntries, envObject),
   }
 }
 
