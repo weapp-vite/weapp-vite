@@ -105,6 +105,10 @@ describe('importMeta transform helpers', () => {
     expect(context.value).toBe('production')
 
     expect(replaceImportMetaAccess('const url = import.meta["url"]', options)).toContain('"/pages/index.js"')
+
+    const commentedPath = replaceImportMetaAccess('const url = import.meta./* path */url', options)
+    expect(commentedPath).toContain('"/pages/index.js"')
+    expect(commentedPath).not.toContain('import.meta')
   })
 
   it('prefers explicit import.meta.env member defines without mutating bare import.meta.env object', () => {

@@ -5,10 +5,11 @@ import { parseJsLike, traverse } from '../../../../utils/babel'
 import { createCachedImportMetaEnvExpression, createStaticImportMetaValues, getImportMetaEnvMemberDefine, hasImportMetaEnvMemberDefines, parseImportMetaDefineValue, resolveImportMetaEnvExpression } from '../../../../utils/importMeta'
 
 // 只有本插件会改写的形态才触发 AST：裸 import.meta、按路径取值、以及原生 define 无法覆盖的计算属性。
-const BARE_IMPORT_META_RE = /\bimport\.meta\b(?!\s*(?:\?\.|\.|\[))/
-const PATH_MEMBER_RE = /\bimport\.meta\s*(?:\?\.|\.)\s*(?:url|filename|dirname)\b/
-const COMPUTED_MEMBER_RE = /\bimport\.meta\s*(?:\?\.\s*)?\[\s*['"`](?:env|url|filename|dirname)['"`]/
-const ENV_COMPUTED_LITERAL_RE = /\bimport\.meta\s*(?:\?\.|\.)\s*env\s*(?:\?\.\s*)?\[\s*['"`]/
+const IMPORT_META_TRIVIA = String.raw`(?:\s|/\*[\s\S]*?\*/|//[^\r\n]*(?:\r?\n|\r))*`
+const BARE_IMPORT_META_RE = new RegExp(String.raw`\bimport\.meta\b(?!${IMPORT_META_TRIVIA}(?:\?\.|\.|\[))`)
+const PATH_MEMBER_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.|\.)${IMPORT_META_TRIVIA}(?:url|filename|dirname)\b`)
+const COMPUTED_MEMBER_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.${IMPORT_META_TRIVIA})?\[${IMPORT_META_TRIVIA}['"\x60](?:env|url|filename|dirname)['"\x60]`)
+const ENV_COMPUTED_LITERAL_RE = new RegExp(String.raw`\bimport\.meta${IMPORT_META_TRIVIA}(?:\?\.|\.)${IMPORT_META_TRIVIA}env${IMPORT_META_TRIVIA}(?:\?\.${IMPORT_META_TRIVIA})?\[${IMPORT_META_TRIVIA}['"\x60]`)
 
 function needsCompatibilityTransform(code: string, options: { importMetaDefineRegistry?: ImportMetaDefineRegistry, nativeEnv?: boolean }) {
   if (!options.nativeEnv) {

@@ -83,6 +83,7 @@ it.each(['build', 'dev'])('preserves native env defines and mini-program metadat
       envFile: env.VITE_OBJECT,
       envFileMember: import.meta.env.VITE_OBJECT,
       url: import.meta.url,
+      commentedUrl: import.meta./* path */url,
     } })
   `)
   const server = mode === 'dev' ? await createServer(config) : undefined
@@ -109,6 +110,7 @@ it.each(['build', 'dev'])('preserves native env defines and mini-program metadat
       envFile: 'from-env',
       envFileMember: 'from-env',
       url: '/pages/home/index.js',
+      commentedUrl: '/pages/home/index.js',
     })
   }
   finally {
