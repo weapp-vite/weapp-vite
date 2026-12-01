@@ -17,6 +17,7 @@
   "dependencies": {
     "@vant/weapp": "catalog:",
     "@wevu/echarts": "workspace:*",
+    "echarts": "catalog:",
     "tdesign-miniprogram": "catalog:",
     "wevu": "workspace:*"
   },

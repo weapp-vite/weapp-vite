@@ -1801,6 +1801,9 @@ importers:
       '@wevu/echarts':
         specifier: workspace:*
         version: link:../../packages-runtime/echarts
+      echarts:
+        specifier: 'catalog:'
+        version: 6.1.0
       tdesign-miniprogram:
         specifier: 'catalog:'
         version: 1.18.0

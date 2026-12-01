@@ -8,6 +8,8 @@ Wevu 的 Apache ECharts 组件，支持小程序 canvas 2D、legacy canvas 和 W
 pnpm add @wevu/echarts echarts
 ```
 
+`@wevu/echarts` 只提供 Wevu 组件、平台适配和模块分析，ECharts 由宿主项目单独安装和提供。小程序构建需要把 ECharts 作为宿主 npm 入口纳入构建，或通过 `provideECharts()` 注入已经注册模块的 ECharts core 实例。
+
 在 `vite.config.ts` 中加入自动模块分析插件。
 
 ```ts
@@ -15,6 +17,11 @@ import { wevuECharts } from '@wevu/echarts/vite'
 import { defineConfig } from 'weapp-vite/config'
 
 export default defineConfig({
+  weapp: {
+    npm: {
+      include: ['echarts'],
+    },
+  },
   plugins: [wevuECharts()],
 })
 ```

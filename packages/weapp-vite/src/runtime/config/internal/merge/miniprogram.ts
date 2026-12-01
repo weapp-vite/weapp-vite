@@ -33,6 +33,42 @@ function createAbsolutePathPattern(value: string) {
     .join('[/\\\\]+')
 }
 
+function externalizes(option: unknown, id: string, importer?: string, isResolved?: boolean): unknown {
+  if (typeof option === 'function') {
+    return option(id, importer, isResolved)
+  }
+
+  const patterns = Array.isArray(option) ? option : [option]
+  for (const pattern of patterns) {
+    if (typeof pattern === 'string' && pattern === id) {
+      return true
+    }
+    if (pattern instanceof RegExp) {
+      pattern.lastIndex = 0
+      if (pattern.test(id)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function mergeExternalOptions(userExternal: unknown, runtimeExternal: unknown): unknown {
+  if (typeof userExternal !== 'function' && typeof runtimeExternal !== 'function') {
+    const userPatterns = userExternal == null ? [] : Array.isArray(userExternal) ? userExternal : [userExternal]
+    const runtimePatterns = runtimeExternal == null ? [] : Array.isArray(runtimeExternal) ? runtimeExternal : [runtimeExternal]
+    return [...userPatterns, ...runtimePatterns]
+  }
+
+  return (id: string, importer?: string, isResolved?: boolean) => {
+    const userResult = externalizes(userExternal, id, importer, isResolved)
+    if (userResult) {
+      return userResult
+    }
+    return externalizes(runtimeExternal, id, importer, isResolved)
+  }
+}
+
 function hasTsconfigReference(tsconfig: string, target: string) {
   if (!existsSync(tsconfig)) {
     return false
@@ -94,6 +130,7 @@ function normalizeInlineConfigAfterDefu(
   const mergedRolldownOptions: Record<string, any> = {
     ...(userRolldownOptions ?? {}),
     ...rolldownOptions,
+    external: mergeExternalOptions(userRolldownOptions?.external, rolldownOptions.external),
     // defu 已合入内置插件；保留降级和用户插件，并去掉重复的同实例插件。
     plugins: [...new Set(normalizePluginOptions(userRolldownOptions?.plugins ?? rolldownOptions.plugins))],
     output: {

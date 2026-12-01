@@ -87,11 +87,6 @@
     "weapp-vite": "workspace:*",
     "wevu": "workspace:*"
   },
-  "peerDependenciesMeta": {
-    "miniprogram-api-typings": {
-      "optional": true
-    }
-  },
   "dependencies": {
     "oxc-parser": "catalog:"
   },

@@ -6,6 +6,9 @@ export default defineConfig(() => ({
   plugins: [wevuECharts()],
   weapp: {
     srcRoot: 'src', // 源代码目录
+    npm: {
+      include: ['echarts'],
+    },
     routeRules: {
       '/layouts/route-rules-demo': {
         appLayout: {
