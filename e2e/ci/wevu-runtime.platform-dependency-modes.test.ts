@@ -1,3 +1,4 @@
+import type { WevuVendorChunk } from '../utils/wevu-vendor'
 import type { RuntimePlatform } from '../wevu-runtime.utils'
 /* eslint-disable e18e/ban-dependencies -- e2e 测试需要 execa 驱动 CLI 构建。 */
 import { fs } from '@weapp-core/shared/node'
@@ -5,7 +6,7 @@ import { execa } from 'execa'
 import path from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
 import { resolvePlatformMatrix } from '../utils/platform-matrix'
-import { findWevuSemanticChunk } from '../utils/wevu-vendor'
+import { findWevuSemanticChunk, readWevuChunkDependencyGraph } from '../utils/wevu-vendor'
 import { CLI_PATH } from '../wevu-runtime.utils'
 
 type DependencyMode = 'dependencies' | 'devDependencies'
@@ -76,15 +77,18 @@ async function runBuild(appRoot: string, platform: RuntimePlatform) {
     `${platform} platform runtime`,
   )
   expect(await fs.pathExists(runtimeScript.path)).toBe(true)
-  return runtimeScript.code
+  return {
+    runtimeScript,
+    runtimeGraph: await readWevuChunkDependencyGraph(distRoot, runtimeScript),
+  }
 }
 
-function assertPlatformTreeShaking(commonScript: string, platform: RuntimePlatform) {
+function assertPlatformTreeShaking(runtimeScript: WevuVendorChunk, runtimeGraph: WevuVendorChunk[], platform: RuntimePlatform) {
   const globalKey = platform === 'alipay' ? 'my' : platform === 'tt' ? 'tt' : 'wx'
   // 宏经过 DCE 后无需留下 env 对象；检查真正执行的宿主访问和注册语义。
-  expect(commonScript).toMatch(new RegExp(`(?:\\.${globalKey}\\b|typeof\\s+${globalKey}\\b)`))
-  expect(commonScript.includes('didMount')).toBe(platform === 'alipay')
-  expect(commonScript.includes('didUnmount')).toBe(platform === 'alipay')
+  expect(runtimeGraph.some(({ code }) => new RegExp(`(?:\\.${globalKey}\\b|typeof\\s+${globalKey}\\b)`).test(code))).toBe(true)
+  expect(runtimeScript.code.includes('didMount')).toBe(platform === 'alipay')
+  expect(runtimeScript.code.includes('didUnmount')).toBe(platform === 'alipay')
 }
 
 describe('wevu runtime dependency modes (platform tree-shaking)', { concurrent: false }, () => {
@@ -97,9 +101,10 @@ describe('wevu runtime dependency modes (platform tree-shaking)', { concurrent: 
     async (mode) => {
       const appRoot = await createFixtureWithWevu(mode)
       for (const platform of PLATFORM_LIST) {
-        const commonScript = await runBuild(appRoot, platform)
+        const { runtimeScript, runtimeGraph } = await runBuild(appRoot, platform)
+        const commonScript = runtimeScript.code
         expect(commonScript).not.toMatch(/require\([`'"](?:\/node_modules\/)?wevu[`'"]\)/)
-        assertPlatformTreeShaking(commonScript, platform)
+        assertPlatformTreeShaking(runtimeScript, runtimeGraph, platform)
       }
     },
   )
