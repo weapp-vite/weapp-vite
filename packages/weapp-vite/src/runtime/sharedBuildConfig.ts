@@ -12,7 +12,8 @@ import { isPathInside, normalizeRelativePath } from '../utils/path'
 import { isRegexp } from '../utils/regexp'
 import { normalizeViteId } from '../utils/viteId'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
-import { DEFAULT_SHARED_CHUNK_STRATEGY, SHARED_CHUNK_VIRTUAL_PREFIX } from './chunkStrategy'
+import { DEFAULT_SHARED_CHUNK_STRATEGY } from './chunkStrategy'
+import { resolveSubPackagePrefix } from './chunkStrategy/collector'
 import { NATIVE_APP_PRELUDE_CHUNK_PRIORITY, WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from './config/internal/injectRequestGlobals/nativeInject'
 import { createPreserveModulesGroup } from './preserveModules'
 import { resolveVirtualChunkFileName } from './sharedBuildConfig/virtualChunk'
@@ -452,16 +453,11 @@ function createSharedBuildResolver(
  * 主包 `common` 和 vendor 分组仍交给原有规则，避免递归收集时把独立的运行时 vendor 合并进去。
  */
 export const CROSS_PACKAGE_SHARED_CHUNK_PRIORITY = 1
+export const STABLE_VENDOR_CHUNK_PRIORITY = 2
 
-function isCrossPackageSharedChunkName(name: string) {
-  const prefix = `${SHARED_CHUNK_VIRTUAL_PREFIX}/`
-  if (!name.startsWith(prefix)) {
-    return false
-  }
-
-  const virtualName = name.slice(prefix.length)
-  const combination = virtualName.slice(0, virtualName.lastIndexOf('/'))
-  return combination.includes('+')
+function isCrossPackageSharedChunkName(name: string, subPackageRoots: string[]) {
+  return name !== 'common'
+    && !resolveSubPackagePrefix(name, subPackageRoots)
 }
 
 export function createSharedBuildOutput(
@@ -480,20 +476,17 @@ export function createSharedBuildOutput(
     codeSplitting: {
       groups: [
         ...(preserveModulesGroup ? [preserveModulesGroup] : []),
-        ...configService.isDev
-          ? [
-              {
-                debugName: 'weapp-vite:stable-hashed-dist-chunk',
-                test: isStableHashedDistChunkModule,
-                minShareCount: 1,
-                minSize: 0,
-                minModuleSize: 0,
-                name: (
-                  id: string,
-                ) => resolveStableHashedDistChunkName({ facadeModuleId: id })!,
-              },
-            ]
-          : [],
+        {
+          debugName: 'weapp-vite:stable-hashed-dist-chunk',
+          priority: STABLE_VENDOR_CHUNK_PRIORITY,
+          test: (id: string) => (configService.isDev || !configService.pluginOnly) && isStableHashedDistChunkModule(id),
+          minShareCount: 1,
+          minSize: 0,
+          minModuleSize: 0,
+          name: (
+            id: string,
+          ) => resolveStableHashedDistChunkName({ facadeModuleId: id })!,
+        },
         ...(nativeAppPreludeChunkEnabled
           ? [{
               debugName: 'weapp-vite:web-runtime-app-prelude',
@@ -513,7 +506,7 @@ export function createSharedBuildOutput(
             ctx: Parameters<typeof resolveAdvancedChunkName>[1],
           ) => {
             const name = resolveAdvancedChunkName(id, ctx)
-            if (!name || !isCrossPackageSharedChunkName(name)) {
+            if (!name || !isCrossPackageSharedChunkName(name, [...getSubPackageRoots()])) {
               return undefined
             }
             return name
