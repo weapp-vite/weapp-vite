@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use napi_derive::napi;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, CallExpression, Expression, Function,
-    FunctionBody, ImportDeclarationSpecifier, ModuleExportName, ObjectProperty, Program,
-    PropertyKey, Statement,
+    FunctionBody, ImportDeclarationSpecifier, ModuleExportName, ObjectMethodProperty,
+    ObjectProperty, Program, PropertyKey, Statement,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
@@ -178,11 +178,7 @@ impl<'a> OnPageScrollVisitor<'a> {
 impl<'a> Visit<'a> for OnPageScrollVisitor<'a> {
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
         if static_property_name(&property.key) == Some("onPageScroll") {
-            let start = if property.method {
-                property.key.span().start
-            } else {
-                property.value.span().start
-            };
+            let start = property.value.span().start;
             match &property.value {
                 Expression::FunctionExpression(function) => {
                     self.report_function_expression(function, "onPageScroll", start);
@@ -197,6 +193,19 @@ impl<'a> Visit<'a> for OnPageScrollVisitor<'a> {
         }
 
         walk::walk_object_property(self, property);
+    }
+
+    fn visit_object_method_property(&mut self, property: &ObjectMethodProperty<'a>) {
+        if static_property_name(&property.key) == Some("onPageScroll") {
+            self.report_function_expression(
+                &property.value,
+                "onPageScroll",
+                property.key.span().start,
+            );
+            return;
+        }
+
+        walk::walk_object_method_property(self, property);
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {

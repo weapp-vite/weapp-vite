@@ -1,7 +1,7 @@
 # 官方编译依赖的生命周期与资源验收
 
-当前工作区使用官方 Vite `8.4.0` 和 Rolldown `1.3.4`，Vite 保留
-`patches/vite@8.4.0.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
+当前工作区使用官方 Vite `8.4.1` 和 Rolldown `1.3.4`，Vite 保留
+`patches/vite@8.4.1.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
 Vite+ `1.8.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.3.8001` 和 Vitest `5.1.2`；
 内置引擎与工作区依赖分别核对实际解析入口和版本。
 本说明不代表本轮产品验证、正式资源验收、跨平台矩阵或真实微信 IDE 验收已经通过。
@@ -11,9 +11,10 @@ Vite+ `1.8.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.3.8001` 和 Vitest
 发布的 `weapp-vite` 继续加载外部官方 `vite` / `rolldown`。此前仅由工作区 pnpm 应用的补丁
 不会自动传递给普通 npm 消费者，现已移除，不能再据此宣称独立安装获得了相同内存修复。
 
-当前仍保留 Chokidar `6.0.0` 和 `@vitejs/plugin-vue` `6.0.11` 两份独立补丁。
+当前仍保留 Chokidar `6.0.0` 和 Vite `8.4.1` 两份独立补丁。
 其中 Chokidar 与 `readdirp` 由 `weapp-vite` 的 `alwaysBundle` 打入发布 JavaScript，消费者使用相同修补实现；
-Vue 插件补丁服务仓库 Web 开发、构建，不会自动修改消费者安装的对应依赖。
+Vite 补丁仅作用于 pnpm 工作区，不会自动修改消费者安装的对应依赖。plugin-vue `6.1.1`
+已原生提供 Oxc 配置与 watcher 上下文，旧补丁已移除。
 Vitest `5.1.2` 已包含原磁盘缓存文本读取修正，对应补丁已移除，冷、暖缓存错误回归继续保留。
 各补丁用途与发布消费检查见[补丁说明](./README.md)。
 
@@ -48,7 +49,8 @@ pnpm test:dependency-contracts
 
 PR #1294 按用户授权引入两项临时验收例外：Web optimizer 关闭残留，以及连续构建的正式资源验收。
 这两项没有修复，也不记录为通过。例外随默认门禁持续生效至显式移除，不因 PR 合并自动结束；
-Web optimizer 例外仅适用于固定官方 Vite `8.4.0` / Rolldown `1.3.4` 配对，不自动扩展到 Vite+ 独立内置引擎。
+本轮已在 Vite `8.4.1` / Rolldown `1.3.4` 配对上重跑完整 Web optimizer 诊断，关闭扫描仍留下 `deps_temp_*` 缓存；
+因此 Web optimizer 例外重新限定到该精确配对，不自动扩展到 Vite+ 独立内置引擎。
 更换依赖版本时，必需入口明确失败，必须重新评审或移除例外，不能沿用旧版本的接受记录。
 其他 CI、coverage、产品断言、审查及真实 IDE 门禁不因此获得豁免。
 
@@ -65,7 +67,7 @@ Vite 原六项完整产品清单保留为 `hooks`、`resolver`、`mini-optimizer
 - 通过实际文件保存观察多个监听 owner、独立原生 listener、两种关闭顺序和幸存者交付。
 - 观察缺失 env/public 目录下的首次保存，以及重启后立即保存、新 owner 登记与旧 owner 停止回调。
 
-当前官方 Vite `8.4.0` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
+当前官方 Vite `8.4.1` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
 扫描结束后会留下新建的 `deps_temp_*` 缓存。立即关闭和先等待公开 requests idle 再关闭均保留
 严格的缓存清空断言；完整产品诊断失败仍非零退出。命令名中的 `diagnose` 只表示验收职责调整，
 没有把该公开产品缺陷重新分类为内部实现差异，也不能以额外调用一次 `close()` 宣称修复。

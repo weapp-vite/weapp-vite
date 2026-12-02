@@ -13,7 +13,7 @@ defaults:
     shell: bash
 
 env:
-  SNAPSHOT_BUILDER_SHA256: 4e6b702b6fea81aaefb00cbafa51c208401632b35b6ec419b217c8e579ff2cc7
+  SNAPSHOT_BUILDER_SHA256: 780aac7d7a55f2b8eeda5870cc0ffa87d6770dfb91068c228855ba824c6e33f3
   SNAPSHOT_BUILDER_WORKFLOW: ".github/workflows/repoctl-snapshot-build.yml"
   SNAPSHOT_PUBLISHER_WORKFLOW: ".github/workflows/repoctl-snapshot-publish.yml"
   SNAPSHOT_BUILD_ENVIRONMENT: "pr-ci-approval"
@@ -39,7 +39,7 @@ jobs:
       REPOCTL_VERSION: ${{ needs.toolchain.outputs.repoctl_version }}
       PNPM_VERSION: ${{ needs.toolchain.outputs.pnpm_version }}
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Install the pinned verifier without candidate code
@@ -79,7 +79,7 @@ jobs:
       REPOCTL_VERSION: ${{ needs.toolchain.outputs.repoctl_version }}
       PNPM_VERSION: ${{ needs.toolchain.outputs.pnpm_version }}
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Install only the pinned trusted publisher
@@ -119,7 +119,7 @@ jobs:
       REPOCTL_VERSION: ${{ needs.toolchain.outputs.repoctl_version }}
       PNPM_VERSION: ${{ needs.toolchain.outputs.pnpm_version }}
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Install the pinned consumer verifier

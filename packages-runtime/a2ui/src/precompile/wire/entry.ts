@@ -14,8 +14,8 @@ interface CorePackageJson {
 
 export const wireCompilerContract = Object.freeze({
   packageName: '@a2ui/web_core',
-  version: '0.16.1',
-  packageJsonSha256: '66431b3d03c74b92abe3797c214ad7c30c3ad914bdb50b6d14eee9ccf01e4e81',
+  version: '0.17.0',
+  packageJsonSha256: '609f2f9a2a39d96cec5f2c55b1f0daeb4e020d5e9187eb091da7f04883282847',
   schemaSha256: 'b260050b87d91e30977f58918d05023da974f3fe91f8289a0f5a8ca6f1852766',
   schemaPath: 'src/v1_0/schema/agent-to-renderer.js',
 })
