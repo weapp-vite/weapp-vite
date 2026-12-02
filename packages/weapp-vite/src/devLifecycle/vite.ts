@@ -86,6 +86,8 @@ async function waitForHostWatcherStartup(server: ViteDevServer) {
   }
   const root = config!.root
   const cwd = watcher.options?.cwd ?? root
+  // Vite 8 的宿主 Chokidar 在首轮扫描期间就会登记空目录；必须等待 ready 才是完整基线。
+  const host = watcher as typeof watcher & { _readyEmitted?: boolean }
   const watchedRoot = () => {
     try {
       return Object.keys(watcher.getWatched()).some((directory) => {
@@ -97,8 +99,9 @@ async function waitForHostWatcherStartup(server: ViteDevServer) {
       return false
     }
   }
+  const ready = () => typeof host._readyEmitted === 'boolean' ? host._readyEmitted : watchedRoot()
   const deadline = Date.now() + 5000
-  while (!watchedRoot() && Date.now() < deadline) {
+  while (!ready() && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   if (typeof watch === 'object' && watch.usePolling) {
