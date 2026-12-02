@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalizePath } from './utils/path'
 
@@ -124,6 +125,7 @@ describe('test artifact build API', () => {
       expect(watcherMock.watch).toHaveBeenCalledWith(expect.arrayContaining([sourceRoot, path.join(cwd, 'vite.config.ts')].map(normalizePath)), {
         ignoreInitial: true,
         ignored: expect.any(Function),
+        ...(process.platform === 'darwin' ? { backend: 'polling', pollingInterval: 100 } : {}),
       })
 
       await fs.writeFile(sourceFile, 'two')
