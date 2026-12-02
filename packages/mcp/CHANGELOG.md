@@ -1,5 +1,42 @@
 # @weapp-vite/mcp
 
+## 2.2.9
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：vite-plus, vitest。命名 catalog 变更键：tilde(vitest)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@icebreakers/eslint-config, @icebreakers/stylelint-config, rolldown, tailwind-variants, vite, vue-router。命名 catalog 变更键：无。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/preset-env, @babel/traverse, @icebreakers/eslint-config, @icebreakers/stylelint-config, @wot-ui/ui, ai, autoprefixer, eslint, oxc-parser, sharp, vue-router。命名 catalog 变更键：无。
+
+- chore: 同步 `@weapp-core/constants` 发布的公开直接依赖范围，确保依赖该 patch 版本的包一并前进。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/vitest：devDependencies.@vitest/browser
+  - @weapp-vite/ast-native：devDependencies.vitest
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - weapp-vite：dependencies.@babel/plugin-transform-modules-commonjs
+  - create-weapp-vite：oxfmt 0.80.0 -> 0.81.0，并基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 同步 @weapp-core/constants 依赖范围
+
+  `@weapp-core/constants` 新增 Web Runtime 派生目标与共享判定函数名契约，按发布策略所有公开直接依赖者同步推进依赖范围；本条目不含这些包自身的行为变更。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.4
+  - @weapp-vite/acceptance@0.3.0
+  - @weapp-vite/devtools-runtime@0.7.8
+  - weapp-ide-cli@6.4.8
+
 ## 2.2.8
 
 ### Patch Changes
