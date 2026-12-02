@@ -186,6 +186,11 @@ describe('sharedBuildConfig', () => {
     expect(advancedGroup.name('/project/src/composables/local.ts', ctx)).toBe('packageA/common')
     expect(crossPackageGroup.name('/project/src/composables/local.ts', ctx)).toBeUndefined()
     expect(crossPackageGroup.name('/project/src/shared/desc.ts', ctx)).toBe('weapp_shared_virtual/packageA+packageB/common')
+    expect(crossPackageGroup.name('/project/src/shared/main.ts', {
+      getModuleInfo: () => ({
+        importers: ['/project/src/app.ts', '/project/src/packageA/pages/a.ts'],
+      }),
+    } as any)).toBeUndefined()
   })
 
   it('relaxes entry signatures when preserved modules are configured', () => {

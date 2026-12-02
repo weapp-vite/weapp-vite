@@ -12,8 +12,7 @@ import { isPathInside, normalizeRelativePath } from '../utils/path'
 import { isRegexp } from '../utils/regexp'
 import { normalizeViteId } from '../utils/viteId'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
-import { DEFAULT_SHARED_CHUNK_STRATEGY } from './chunkStrategy'
-import { resolveSubPackagePrefix } from './chunkStrategy/collector'
+import { DEFAULT_SHARED_CHUNK_STRATEGY, SHARED_CHUNK_VIRTUAL_PREFIX } from './chunkStrategy'
 import { NATIVE_APP_PRELUDE_CHUNK_PRIORITY, WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from './config/internal/injectRequestGlobals/nativeInject'
 import { createPreserveModulesGroup } from './preserveModules'
 import { resolveVirtualChunkFileName } from './sharedBuildConfig/virtualChunk'
@@ -449,9 +448,21 @@ function createSharedBuildResolver(
  * Rolldown 分组默认 `includeDependenciesRecursively: true`。只被某个分包内多个页面引用的模块会得到
  * `<分包>/common` 名称，若它与跨包共享模块位于同一分组，会把后者一并收进该分包 chunk，覆盖其已解析的
  * 组合分包名称；其他分包随后只能整块复制这个分包 chunk。先由更高优先级的分组认领所有不属于单个分包的
- * 名称，分包内分组的依赖收集就不会再抢走它们。
+ * 名称，分包内分组的依赖收集就不会再抢走它们。这里只认领带多个分包前缀的虚拟共享名称，
+ * 主包 `common` 和 vendor 分组仍交给原有规则，避免递归收集时把独立的运行时 vendor 合并进去。
  */
 export const CROSS_PACKAGE_SHARED_CHUNK_PRIORITY = 1
+
+function isCrossPackageSharedChunkName(name: string) {
+  const prefix = `${SHARED_CHUNK_VIRTUAL_PREFIX}/`
+  if (!name.startsWith(prefix)) {
+    return false
+  }
+
+  const virtualName = name.slice(prefix.length)
+  const combination = virtualName.slice(0, virtualName.lastIndexOf('/'))
+  return combination.includes('+')
+}
 
 export function createSharedBuildOutput(
   configService: ConfigService,
@@ -502,7 +513,7 @@ export function createSharedBuildOutput(
             ctx: Parameters<typeof resolveAdvancedChunkName>[1],
           ) => {
             const name = resolveAdvancedChunkName(id, ctx)
-            if (!name || resolveSubPackagePrefix(name, [...getSubPackageRoots()])) {
+            if (!name || !isCrossPackageSharedChunkName(name)) {
               return undefined
             }
             return name
