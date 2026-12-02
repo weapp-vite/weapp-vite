@@ -1,5 +1,6 @@
 ---
 'weapp-vite': patch
+'create-weapp-vite': patch
 ---
 
 fix(weapp-vite): 避免分包内共享 chunk 吞并跨分包模块并修正复制诊断
