@@ -115,7 +115,7 @@ function expectedFilesForModule(
   }
 
   if (module.isVendor) {
-    return ['common.js']
+    return [strategy === 'hoist' ? 'vendors.js' : 'common.js']
   }
   if (module.hasMain) {
     return ['common.js']
