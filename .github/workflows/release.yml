@@ -292,7 +292,7 @@ jobs:
     needs: release
     if: ${{ !cancelled() && needs.release.outputs.release-record != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     continue-on-error: true
     permissions:
       contents: read
@@ -321,7 +321,7 @@ jobs:
           path: ${{ runner.temp }}/confirmed-release
 
       - name: Sync only the confirmed publication
-        timeout-minutes: 5
+        timeout-minutes: 16
         env:
           REPO_RELEASE_PUBLISH_SUMMARY: ${{ runner.temp }}/confirmed-release/pnpm-publish-summary.json
         run: |
