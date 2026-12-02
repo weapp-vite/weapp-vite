@@ -15,7 +15,7 @@ import { resolveBuildScope } from '../../../buildScope'
 import { resolveNpmBuildCandidateDependenciesSync } from '../../../npmPlugin/service'
 import { resolveBuiltinPackageAliases } from '../../../packageAliases'
 import { normalizePreserveModulesRolldownOptions } from '../../../preserveModules'
-import { createSidecarWatchOptions, resolvePollingWatchOptions } from '../../../watch/options'
+import { resolvePollingWatchOptions } from '../../../watch/options'
 import { stripRollupOptions } from './inline'
 import { arrangePlugins, normalizePluginOptions } from './plugins'
 
@@ -347,15 +347,6 @@ export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: P
       userInclude: userBuildWatch?.include,
       configFileDependencies,
     })
-    const chokidarWatch = createSidecarWatchOptions({ inlineConfig: inline }, {})
-    if (chokidarWatch.backend !== undefined
-      || chokidarWatch.pollingInterval !== undefined
-      || chokidarWatch.pollingBinaryInterval !== undefined) {
-      inline.build!.watch!.chokidar = {
-        ...inline.build!.watch!.chokidar,
-        ...chokidarWatch,
-      }
-    }
     const pollingWatch = resolvePollingWatchOptions({ inlineConfig: inline })
     const rolldownWatcher = inline.build!.watch!.watcher
     if (rolldownWatcher?.usePolling === undefined && pollingWatch.usePolling !== undefined) {
