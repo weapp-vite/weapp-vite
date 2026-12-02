@@ -1611,6 +1611,27 @@ describe('runtime buildPlugin service', () => {
     )
   })
 
+  it('does not republish an entry script during a style-sidecar update', async () => {
+    const watcher = createManualWatcher()
+    buildMock.mockResolvedValueOnce(watcher)
+    const ctx = createMockContext()
+    const service = createBuildService(ctx)
+
+    const buildPromise = service.build({ skipNpm: true })
+    await watcher.subscribed
+    watcher.emit('START')
+    watcher.emit('END')
+    await buildPromise
+
+    ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['style-sidecar:1']
+    ctx.runtimeState.build.hmr.lastEmittedChunkFileNames.add('pages/logs/index.js')
+    watcher.emit('START')
+    watcher.emit('END')
+    await flushAsyncTasks()
+
+    expect(republishOutputScriptsMock).not.toHaveBeenCalled()
+  })
+
   it('derives the page stylesheet from a CSS importer profile when output tracking is empty', async () => {
     const watcher = createManualWatcher()
     buildMock.mockResolvedValueOnce(watcher)
