@@ -154,6 +154,8 @@ describe('class/style runtime', () => {
     expect(source).not.toContain('for (var k in')
     expect(source).not.toContain('Object.')
     expect(source).not.toContain('Object.prototype')
+    expect(source).not.toContain('getObjectKeys')
+    expect(source).not.toContain('getOwnPropertyNames')
     expect(source).toContain('function stylePair')
     expect(source).toContain('function isUpperCaseCode')
     expect(source).toContain('typeof Array !== \'undefined\'')
@@ -189,7 +191,7 @@ describe('class/style runtime', () => {
     expect(result.code).not.toContain('__weapp_vite.cls({')
   })
 
-  it('supports object and array values in generated WXS runtime helpers', () => {
+  it('supports string and array values without runtime object enumeration', () => {
     const source = getClassStyleWxsSource()
     const sandbox: Record<string, any> = {
       module: { exports: {} },
@@ -203,30 +205,63 @@ describe('class/style runtime', () => {
       style: (value: unknown) => string
     }
 
-    const objectCtor = ({}).constructor as { keys?: ((obj: object) => string[]) | undefined }
-    const originalObjectKeys = objectCtor.keys
-    const originalArrayIsArray = Array.isArray
+    expect(runtime.cls([
+      'base',
+      ['nested', 'ready'],
+    ])).toBe('base nested ready')
 
-    objectCtor.keys = undefined
-    ;(Array as any).isArray = undefined
+    expect(runtime.style([
+      'color:#111111',
+      ['font-size:28rpx', 'line-height:1.6'],
+    ])).toBe('color:#111111;font-size:28rpx;line-height:1.6')
 
-    try {
-      expect(runtime.cls([
-        'base',
-        { active: true, disabled: false },
-        ['nested', { ready: true }],
-      ])).toBe('base active nested ready')
+    expect(runtime.cls({ active: true })).toBe('')
+    expect(runtime.style({ color: 'red' })).toBe('')
+  })
 
-      expect(runtime.style([
-        'color:#111111',
-        { fontSize: '28rpx', lineHeight: 1.6 },
-        [{ opacity: 0.88 }, { '--token': '#4c6ef5' }],
-      ])).toBe('color:#111111;font-size:28rpx;line-height:1.6;opacity:0.88;--token:#4c6ef5')
-    }
-    finally {
-      objectCtor.keys = originalObjectKeys
-      ;(Array as any).isArray = originalArrayIsArray
-    }
+  it('falls back to JS when WXS class/style values can produce runtime objects', () => {
+    const classResult = compileVueTemplateToWxml(
+      `<view :class="[1 ? { active: true } : 'x']" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    const styleResult = compileVueTemplateToWxml(
+      `<view :style="[1 ? { color: 'red' } : '']" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    const nestedStyleResult = compileVueTemplateToWxml(
+      `<view :style="{ color: [{ nested: true }] }" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+
+    expect(classResult.code).toContain('class="{{__wv_cls_0}}"')
+    expect(styleResult.code).toContain('style="{{__wv_style_0}}"')
+    expect(nestedStyleResult.code).toContain('style="{{__wv_style_0}}"')
+    expect(classResult.code).not.toContain('<wxs module="__weapp_vite"')
+    expect(styleResult.code).not.toContain('<wxs module="__weapp_vite"')
+    expect(nestedStyleResult.code).not.toContain('<wxs module="__weapp_vite"')
+    expect(classResult.code).not.toContain('__weapp_vite.cls((1?{active:true}:\'x\'))')
+    expect(styleResult.code).not.toContain('__weapp_vite.style((1?{color:\'red\'}:\'\'))')
+  })
+
+  it('falls back to JS for calls in object values and computed keys', () => {
+    const classResult = compileVueTemplateToWxml(
+      `<view :class="{ active: getActive(), [getKey()]: true }" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    const styleResult = compileVueTemplateToWxml(
+      `<view :style="{ color: getColor() }" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+
+    expect(classResult.code).toContain('class="{{__wv_cls_0}}"')
+    expect(styleResult.code).toContain('style="{{__wv_style_0}}"')
+    expect(classResult.code).not.toContain('<wxs module="__weapp_vite"')
+    expect(styleResult.code).not.toContain('<wxs module="__weapp_vite"')
   })
   it('rewrites style object literals for WXS runtime', () => {
     const result = compileVueTemplateToWxml(

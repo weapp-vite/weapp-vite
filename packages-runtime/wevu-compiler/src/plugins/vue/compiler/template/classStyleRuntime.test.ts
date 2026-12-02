@@ -39,7 +39,13 @@ describe('classStyleRuntime helpers', () => {
 
     expect(wxs).toContain('function normalizeClass')
     expect(wxs).toContain('module.exports')
+    expect(wxs).not.toContain('getObjectKeys')
+    expect(wxs).not.toContain('Object.keys')
+    expect(wxs).not.toContain('Object.getOwnPropertyNames')
     expect(sjs).toContain('function normalizeStyle')
+    expect(sjs).not.toContain('getObjectKeys')
+    expect(sjs).not.toContain('Object.keys')
+    expect(sjs).not.toContain('Object.getOwnPropertyNames')
     expect(sjs).toContain('export default')
     const tt = getClassStyleWxsSource({ extension: 'sjs', moduleFormat: 'commonjs' })
     expect(tt).toContain('module.exports')

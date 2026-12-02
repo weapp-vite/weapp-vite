@@ -170,6 +170,7 @@ export default defineConfig({
   - `js`：强制 JS（默认）。
   - `auto`：平台支持 WXS 时优先 WXS，否则回退 JS。
   - `wxs`：强制 WXS，不支持时回退 JS 并告警。
+  WXS 模式会在编译期展开安全的对象字面量；条件分支、computed key、对象属性中的函数调用和其他可能产生运行时对象的表达式会回退到 JS。
 - `objectLiteralBindMode`：对象字面量 `v-bind` 的输出方式。
   - `runtime`：默认，借助运行时中间变量输出。
   - `inline`：直接内联对象字面量到模板插值。
