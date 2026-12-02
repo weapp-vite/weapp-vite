@@ -39,6 +39,7 @@ import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
 import { subscribeAutoRoutesTopology } from '../autoRoutesPlugin/topology'
+import { republishExistingAppAsset } from '../buildPlugin/touchAppWxss'
 import { resolveIdePrivateConfigPath } from '../classicIdeConfig'
 import { getHmrRuntimeCapabilityFallback, HmrRuntimeCapabilityError, resolveStatefulHmrInputFallback } from '../hmrRuntimeCapabilities'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
@@ -551,7 +552,7 @@ class StatefulHmrSession {
       await this.writeOutput('control', [{
         type: 'asset',
         fileName: WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE,
-        source: createStatefulHmrControlSource(this.transport.createControl()),
+        source: createStatefulHmrControlSource({ ...this.transport.createControl(), initialReady: true }),
       }])
     })
   }
@@ -1226,6 +1227,12 @@ class StatefulHmrSession {
     const commitOwnership = prepareOutputOwnership(this.ctx, outDir, output.map(item => item.fileName), !replaceOwnership, removedAssets, 'stateful-hmr')
     const write = async () => {
       await writeStatefulHmrOutput(outDir, output, initialPublicAssets, removedAssets)
+      if (kind === 'delta' && output.some(item => item.fileName === WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE)) {
+        const updateFile = path.join(outDir, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE)
+        if (!await republishExistingAppAsset(updateFile)) {
+          throw new Error('Stateful HMR update asset disappeared before IDE publication')
+        }
+      }
       await commitOwnership()
       this.outputCapabilities.published(output, removedAssets, kind === 'full')
     }

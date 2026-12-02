@@ -15,6 +15,7 @@ import {
   replaceFileByRename,
   waitForFileContains,
   waitForStatefulHmrControl,
+  waitForStatefulHmrInitialOutput,
 } from '../utils/hmr-helpers'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { startRuntimeDevProcess } from '../utils/runtimeDevProcess'
@@ -290,6 +291,7 @@ describe('stateful HMR in real WeChat DevTools', { concurrent: false }, () => {
       reject: false,
     })
     await devProcess.waitFor(waitForStatefulHmrControl(fixture.controlFile), 'stateful HMR control ready')
+    await waitForStatefulHmrInitialOutput(fixture.controlFile)
     expect(await fs.pathExists(path.join(fixture.distRoot, 'hmr-tabbar.png'))).toBe(true)
 
     miniProgram = await launchAutomator({

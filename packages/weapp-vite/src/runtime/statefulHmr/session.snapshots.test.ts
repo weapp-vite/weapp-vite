@@ -9,6 +9,7 @@ import type { StatefulHmrInitialPublicAssets, StatefulHmrOutputFile } from './ou
 import type { StatefulHmrProfileHandoff } from './profile'
 import type { StatefulHmrDevEngineBatch, StatefulHmrDevEngineUpdate } from './viteAdapter'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -55,6 +56,7 @@ const harness = vi.hoisted(() => ({
   registerBundleModules: vi.fn<() => Promise<number>>(),
   registerPatchModules: vi.fn<(code: string) => Promise<void>>(),
   markPayloadDelivered: vi.fn<(filename: string) => Promise<void>>(),
+  republishOutputAsset: vi.fn<(filename: string) => Promise<boolean>>(),
   closeAdapter: vi.fn<() => Promise<void>>(),
   closeServer: vi.fn<() => Promise<void>>(),
 }))
@@ -63,6 +65,7 @@ vi.mock('../../devLifecycle/vite', () => ({
   createDevViteServer: harness.createServer,
 }))
 vi.mock('./outputWriter', () => ({ writeStatefulHmrOutput: harness.writeOutput }))
+vi.mock('../buildPlugin/touchAppWxss', () => ({ republishExistingAppAsset: harness.republishOutputAsset }))
 vi.mock('../../plugins/asset/prune', () => ({ pruneOwnedAssetFiles: vi.fn(async () => {}) }))
 vi.mock('./viteAdapter', () => ({
   StatefulHmrViteAdapter: class {
@@ -215,6 +218,8 @@ async function start(initial = snapshot('red'), entryIds: string[] = [], inlineC
     watcher,
     events,
     whenSettled,
+    transport,
+    report,
     changeProfile(reasons: string[]) {
       ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = reasons
     },
@@ -1198,6 +1203,48 @@ describe('stateful snapshot output transactions', () => {
     }
   })
 
+  it('atomically republishes update.js before acknowledging its batch to the IDE', async () => {
+    const session = await start()
+    const order: string[] = []
+    harness.writeOutput.mockClear().mockImplementation(async () => {
+      order.push('write')
+    })
+    harness.republishOutputAsset.mockImplementation(async (filename) => {
+      expect(filename).toBe(path.join(root, 'dist', '__weapp_vite_hmr', 'update.js'))
+      order.push('republish')
+      return true
+    })
+
+    const control = session.transport.createControl()
+    const request = async (action: 'register' | 'poll') => {
+      let result = ''
+      const incoming = Object.assign(Readable.from([JSON.stringify({
+        ...control,
+        action,
+        sessionId: 'publication-client',
+        version: 0,
+        page: route,
+        payloads: action === 'register' ? ['app.js'] : [],
+        initialReady: true,
+      })]), { method: 'POST' })
+      const outgoing = Object.assign(new EventEmitter(), {
+        writableEnded: false,
+        statusCode: 0,
+        setHeader: vi.fn(),
+        end(value: string) { result = value },
+      })
+      await session.report(incoming as IncomingMessage, outgoing as unknown as ServerResponse)
+      return { status: outgoing.statusCode, value: result ? JSON.parse(result) as { type: string } : undefined }
+    }
+
+    expect(await request('register')).toMatchObject({ status: 200, value: { type: 'registered' } })
+    const delivery = session.transport.addDelta('void 0', ['native-script:1'])
+    void delivery.catch(() => {})
+    expect(await request('poll')).toMatchObject({ status: 200, value: { type: 'batch-published' } })
+    expect(order).toEqual(['write', 'republish'])
+    await session.close()
+  })
+
   it.each(['page.js', 'page.vue'])('issue #1081: publishes a script-only %s patch without writing unchanged styles', async (sourceName) => {
     const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
       await delivered?.()
@@ -1253,6 +1300,7 @@ describe('stateful snapshot output transactions', () => {
     harness.registerBundleModules.mockReset().mockResolvedValue(1)
     harness.registerPatchModules.mockReset().mockResolvedValue()
     harness.markPayloadDelivered.mockReset().mockResolvedValue()
+    harness.republishOutputAsset.mockReset().mockResolvedValue(true)
     harness.closeAdapter.mockReset().mockResolvedValue()
     harness.closeServer.mockReset().mockResolvedValue()
     harness.fullBuild.mockReset().mockImplementation(async () => {

@@ -14,6 +14,15 @@ function createControlSource(url: string) {
   })};\nvoid 0;\n`
 }
 
+function createReadyControlSource(url: string) {
+  return `globalThis["__WEAPP_VITE_STATEFUL_HMR_CONTROL__"] = ${JSON.stringify({
+    buildId: 'build-id',
+    token: 'token',
+    url,
+    initialReady: true,
+  })};\nvoid 0;\n`
+}
+
 describe('parseStatefulHmrControlSource', () => {
   it('waits for the listening port instead of accepting the initial zero-port publication', async () => {
     const endpoint = 'http://localhost:5173/__weapp_vite_stateful_hmr__'
@@ -23,6 +32,22 @@ describe('parseStatefulHmrControlSource', () => {
       .mockResolvedValue(createControlSource(endpoint))
     try {
       await expect(waitForStatefulHmrControl('control.js', 2_000)).resolves.toEqual({ url: endpoint })
+      expect(read).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      read.mockRestore()
+      exists.mockRestore()
+    }
+  })
+
+  it('waits for the session readiness marker when requested', async () => {
+    const endpoint = 'http://localhost:5173/__weapp_vite_stateful_hmr__'
+    const exists = vi.spyOn(fs, 'pathExists').mockResolvedValue(true)
+    const read = vi.spyOn(fs, 'readFile')
+      .mockResolvedValueOnce(createControlSource(endpoint))
+      .mockResolvedValue(createReadyControlSource(endpoint))
+    try {
+      await expect(waitForStatefulHmrControl('control.js', 2_000, true)).resolves.toEqual({ url: endpoint, initialReady: true })
       expect(read).toHaveBeenCalledTimes(2)
     }
     finally {

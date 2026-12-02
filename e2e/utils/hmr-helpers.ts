@@ -86,6 +86,7 @@ export async function waitForFileContains(filePath: string, marker: string, time
 
 interface StatefulHmrControlPayload {
   url: string
+  initialReady?: true
 }
 
 const STATEFUL_HMR_CONTROL_ASSIGNMENT = `globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = `
@@ -129,7 +130,11 @@ export function parseStatefulHmrControlSource(source: string): StatefulHmrContro
     ) {
       return undefined
     }
-    return { url }
+    const parsedRecord = parsed as Record<string, unknown>
+    return {
+      url,
+      ...(parsedRecord.initialReady === true ? { initialReady: true as const } : {}),
+    }
   }
   catch {
     return undefined
@@ -146,18 +151,27 @@ export function parseStatefulHmrControlSource(source: string): StatefulHmrContro
 export async function waitForStatefulHmrControl(
   filePath: string,
   timeoutMs = 90_000,
+  requireInitialOutput = false,
 ): Promise<StatefulHmrControlPayload> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     if (await fs.pathExists(filePath)) {
       const control = parseStatefulHmrControlSource(await fs.readFile(filePath, 'utf8'))
-      if (control) {
+      if (control && (!requireInitialOutput || control.initialReady === true)) {
         return control
       }
     }
     await new Promise(resolve => setTimeout(resolve, 250))
   }
   throw new Error(`Timed out waiting for ${filePath} to contain a valid stateful HMR control payload`)
+}
+
+/** 等待 stateful 会话完成首轮产物写出和模块登记，再连接真实 IDE。 */
+export async function waitForStatefulHmrInitialOutput(
+  filePath: string,
+  timeoutMs = 90_000,
+): Promise<StatefulHmrControlPayload> {
+  return await waitForStatefulHmrControl(filePath, timeoutMs, true)
 }
 
 /**
