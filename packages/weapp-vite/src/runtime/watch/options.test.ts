@@ -1,4 +1,5 @@
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDevWatchIgnored, createSidecarWatchOptions, createViteWatchIgnored, resolvePollingWatchOptions } from './options'
 
@@ -8,13 +9,38 @@ describe('runtime sidecar watch options', () => {
   })
 
   it('keeps base options when polling is not configured', () => {
-    expect(createSidecarWatchOptions({ inlineConfig: {} } as any, {
-      persistent: true,
-      ignoreInitial: true,
-    })).toEqual({
+    const options = createSidecarWatchOptions({ inlineConfig: {} } as any, {
       persistent: true,
       ignoreInitial: true,
     })
+
+    if (process.platform === 'darwin') {
+      expect(options).toEqual({
+        persistent: true,
+        ignoreInitial: true,
+        backend: 'polling',
+        pollingInterval: 100,
+      })
+      return
+    }
+
+    expect(options).toEqual({
+      persistent: true,
+      ignoreInitial: true,
+    })
+  })
+
+  it('uses the same macOS polling fallback for Vite and Chokidar', () => {
+    const config = { inlineConfig: {} } as any
+
+    if (process.platform === 'darwin') {
+      expect(resolvePollingWatchOptions(config)).toMatchObject({ usePolling: true, interval: 100 })
+      expect(createSidecarWatchOptions(config, {})).toMatchObject({ backend: 'polling', pollingInterval: 100 })
+      return
+    }
+
+    expect(resolvePollingWatchOptions(config).usePolling).toBeUndefined()
+    expect(createSidecarWatchOptions(config, {})).toEqual({})
   })
 
   it('inherits polling options from build.watch.chokidar', () => {

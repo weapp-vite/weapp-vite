@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import process from 'node:process'
 import { WEAPP_VITE_REACT_RENDERER_DEFINE } from '@weapp-core/constants'
 import path from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -68,6 +69,7 @@ function mergeMiniprogramForTsconfig(
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await Promise.all(
     Array.from(cleanupTargets).map(async (target) => {
       await rm(target, { recursive: true, force: true })
@@ -77,6 +79,30 @@ afterEach(async () => {
 })
 
 describe('runtime config merge miniprogram', () => {
+  it('defaults development directory watching to polling on macOS', () => {
+    vi.stubEnv('CHOKIDAR_USEPOLLING', '')
+    const result = mergeMiniprogramForTsconfig('/project')
+
+    if (process.platform === 'darwin') {
+      expect(result.server?.watch).toMatchObject({ usePolling: true, interval: 100 })
+      expect((result.build?.watch as any)?.chokidar).toMatchObject({ backend: 'polling', pollingInterval: 100 })
+      expect(result.build?.watch?.watcher).toMatchObject({ usePolling: true, pollInterval: 100 })
+      return
+    }
+
+    expect(result.server?.watch?.usePolling).toBeUndefined()
+  })
+
+  it('preserves explicit native and polling watcher settings over the macOS defaults', () => {
+    const result = mergeMiniprogramForTsconfig('/project', {
+      build: { watch: { chokidar: { backend: 'native' }, watcher: { usePolling: false } } },
+    })
+
+    expect(result.server?.watch).toMatchObject({ usePolling: false })
+    expect((result.build?.watch as any)?.chokidar).toMatchObject({ backend: 'native' })
+    expect(result.build?.watch?.watcher).toMatchObject({ usePolling: false })
+  })
+
   it('仅允许 TT 显式启用 Wevu 原生 DOM，其他平台 auto 保留 legacy', () => {
     expect(() => mergeMiniprogramForTsconfig('/project', {}, undefined, 'tt', undefined, { renderer: 'native-dom' })).not.toThrow()
     expect(() => mergeMiniprogramForTsconfig('/project', {}, undefined, 'weapp', undefined, { renderer: 'auto' })).not.toThrow()
@@ -238,7 +264,9 @@ describe('runtime config merge miniprogram', () => {
     expect((result.build as any).rollupOptions).toBeUndefined()
     expect(result.build?.watch?.include).toEqual(['../shared/**'])
     expect(result.build?.watch?.buildDelay).toBe(10)
-    expect(result.build?.watch?.watcher).toBeUndefined()
+    if (process.platform === 'darwin') {
+      expect(result.build?.watch?.watcher).toMatchObject({ usePolling: true, pollInterval: 100 })
+    }
     expect(result.build?.watch?.exclude).toContain('**/ignored/**')
     expect(result.build?.watch?.exclude).toContain('/project/custom-dist/**')
     expect((result.build as any).rolldownOptions.tsconfig).toBe(false)

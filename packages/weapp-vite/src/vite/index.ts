@@ -6,6 +6,7 @@ import process from 'node:process'
 import { WEAPP_VITE_HMR_RUNTIME_SESSION_HANDOFF_KEY } from '@weapp-core/constants'
 import path from 'pathe'
 import { isWeappViteHost } from '../pluginHost'
+import { resolvePollingWatchOptions } from '../runtime/watch/options'
 import { bindClassicFallback, rethrowAfterHostCleanup } from './classicFallback'
 import { createSessionEnvironmentPlugin } from './environment'
 import { bindHostLifecycle, setHostRestartData, takeHostConfigRestartData, takeHostLifecycle } from './lifecycle'
@@ -142,6 +143,21 @@ export function weapp(): Plugin[] {
       }
     },
     configResolved(config) {
+      if (config.build.watch && config.build.watch.watcher?.usePolling === undefined) {
+        const pollingWatch = resolvePollingWatchOptions({ inlineConfig: config })
+        if (pollingWatch.usePolling !== undefined) {
+          config.build.watch.watcher = {
+            ...config.build.watch.watcher,
+            usePolling: pollingWatch.usePolling,
+            ...(pollingWatch.usePolling ? { pollInterval: pollingWatch.interval ?? 100 } : {}),
+          }
+          config.build.watch.chokidar = {
+            ...config.build.watch.chokidar,
+            usePolling: pollingWatch.usePolling,
+            ...(pollingWatch.interval !== undefined ? { interval: pollingWatch.interval } : {}),
+          }
+        }
+      }
       if (inactive || !session) {
         return
       }

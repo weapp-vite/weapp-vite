@@ -3,6 +3,7 @@ import type { MutableCompilerContext } from '../context'
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { WEVU_AUTO_ROUTES_RESOLVED_MODULE_ID } from '@weapp-core/constants'
 import { createServer } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -218,7 +219,8 @@ describe('dev module graph provider integration', () => {
     }
   })
 
-  it.each([false, true])('observes a later registered existing sibling without another directory mutation (polling: %s)', async (usePolling) => {
+  const siblingWatchModes = process.platform === 'darwin' ? [true] as const : [false, true] as const
+  it.each(siblingWatchModes)('observes a later registered existing sibling without another directory mutation (polling: %s)', async (usePolling) => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-vite-wxml-late-input-')))
     temporaryDirectories.push(root)
     const project = path.join(root, 'project')

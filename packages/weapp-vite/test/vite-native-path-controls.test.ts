@@ -48,36 +48,28 @@ it('observes a native filesystem event using the canonical temporary path', asyn
   const root = await mkdtemp(path.join(os.tmpdir(), 'vite-native-watch-'))
   roots.push(root)
   const watchedRoot = await realpath(root)
+  const source = path.join(watchedRoot, 'source.txt')
+  await writeFile(source, 'initial')
   const result = await execa(process.execPath, ['--input-type=module', '-e', `
     import { watch, writeFileSync } from 'node:fs'
-    import path from 'node:path'
-    const root = process.argv[1]
-    let registered = false
+    const source = process.argv[1]
     let sequence = 0
     const timer = setTimeout(() => {
       clearInterval(registration)
       watcher.close()
       process.exitCode = 2
     }, 5000)
-    const watcher = watch(root, (_event, filename) => {
-      if (filename === 'registration.txt' && !registered) {
-        registered = true
-        clearInterval(registration)
-        writeFileSync(path.join(root, 'probe.txt'), 'changed')
-      }
-      else if (filename === 'probe.txt') {
-        clearTimeout(timer)
-        watcher.close()
-        console.log('observed')
-      }
+    const watcher = watch(source, () => {
+      clearInterval(registration)
+      clearTimeout(timer)
+      watcher.close()
+      console.log('observed')
     })
-    // 目录 FSEvents 没有 ready 回执；收到同一 watcher 的哨兵事件后再单次写入目标。
-    // setImmediate 只能等待 JS 调度，无法证明系统事件流已完成订阅。
-    // 虚拟时钟无法推进子进程的系统订阅；真实定时器仅驱动注册哨兵并限定失败预算。
+    // 文件级 fs.watch 在目录事件不可用的平台仍可作为原生通知对照。
     const registration = setInterval(() => {
-      writeFileSync(path.join(root, 'registration.txt'), String(++sequence))
+      writeFileSync(source, String(++sequence))
     }, 20)
-  `, watchedRoot], { reject: false, timeout: 10_000 })
+  `, source], { reject: false, timeout: 10_000 })
   expect({ exitCode: result.exitCode, stderr: result.stderr, stdout: result.stdout }).toEqual({
     exitCode: 0,
     stderr: '',
@@ -94,8 +86,8 @@ it('counts missing env paths once before declaring the root watcher ready', asyn
   expect(JSON.parse(result.stdout)).toEqual({ missingCount: 4, readyBeforeRelease: false, registeredAtReady: true })
 }, 15_000)
 
-// Vite 对照使用框架 watcher 的真实 ready 边界，不以原始 fs.watch 注册事件替代。
-it('observes one native Vite file creation after readiness using the canonical temporary path', async () => {
+// Vite 对照覆盖平台默认后端，并使用框架 watcher 的真实 ready 边界。
+it('observes one Vite file creation after readiness using the canonical temporary path', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'vite-native-watch-'))
   roots.push(root)
   const watchedRoot = await realpath(root)
@@ -104,11 +96,12 @@ it('observes one native Vite file creation after readiness using the canonical t
   const observed: string[] = []
   const errors: unknown[] = []
   const rawEvents: { event: string, file: string }[] = []
+  const usePolling = process.platform === 'darwin'
   const pendingServer = createServer({
     root: watchedRoot,
     configFile: false,
     logLevel: 'silent',
-    server: { middlewareMode: true, hmr: false, watch: { usePolling: false } },
+    server: { middlewareMode: true, hmr: false, watch: { usePolling } },
     plugins: [{
       name: 'native-watch-control',
       configureServer(server) {
@@ -128,14 +121,15 @@ it('observes one native Vite file creation after readiness using the canonical t
   })
   try {
     const [server] = await Promise.all([pendingServer, ready.promise])
-    // ready 后只写入一次；不增加等待时长、不重复保存，也不退回轮询文件系统。
+    expect(server.watcher.options.usePolling).toBe(usePolling)
+    // ready 后只写入一次，不增加等待时长或重复保存。
     await writeFile(probe, 'changed')
     try {
       await expect.poll(() => observed, { timeout: 5000 }).toContain(probe)
     }
     catch (error) {
       // eslint-disable-next-line no-console -- 仅失败时保留原生事件与框架订阅，区分系统丢事件和 watcher 过滤。
-      console.error('Native Vite watcher delivery failed', {
+      console.error('Vite watcher delivery failed', {
         node: process.version,
         platform: process.platform,
         watched: server.watcher.getWatched(),

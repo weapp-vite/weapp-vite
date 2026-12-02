@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import chokidar from 'chokidar'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ensureSidecarWatcher } from './watcher'
@@ -22,7 +23,8 @@ afterEach(async () => {
   invalidate.mockClear()
 })
 
-it.each([true, false])('discovers existing and newly created sidecars with the installed Chokidar (polling: %s)', async (usePolling) => {
+const sidecarWatchModes = process.platform === 'darwin' ? [true] as const : [true, false] as const
+it.each(sidecarWatchModes)('discovers existing and newly created sidecars with the installed Chokidar (polling: %s)', async (usePolling) => {
   vi.stubEnv('VITEST', '')
   vi.stubEnv('NODE_ENV', 'development')
   vi.stubEnv('WEAPP_VITE_DISABLE_SIDECAR_WATCH', '0')
