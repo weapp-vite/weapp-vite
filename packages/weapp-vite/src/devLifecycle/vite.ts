@@ -1,5 +1,6 @@
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
@@ -23,6 +24,56 @@ async function resolveOwnedConfig(config: InlineConfig, gatePlugin: Plugin) {
     // 在 Vite 创建 hook 排序缓存前插入，首次启动与每次原生重启使用同一规则。
     plugins.unshift(gatePlugin)
   })
+}
+
+const ENV_WATCH_DISPOSE = Symbol('weapp-vite:env-watch-dispose')
+
+/** 缺失 env 文件也由宿主 watcher 观察；add/unlink 通过 Vite restart 完成重载。 */
+function installEnvWatch(server: ViteDevServer) {
+  const current = (server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE]
+  current?.()
+  const config = server.config as ViteDevServer['config'] | undefined
+  const watcher = server.watcher as (ViteDevServer['watcher'] & { add?: (...args: never[]) => unknown }) | undefined
+  if (!config?.server?.watch || config.envDir === false || !watcher || typeof watcher.add !== 'function') {
+    return
+  }
+  const directory = path.resolve(config.envDir ?? config.root)
+  const mode = config.mode
+  const files = ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`].map(file => path.join(directory, file))
+  let root = directory
+  while (!existsSync(root) && path.dirname(root) !== root) {
+    root = path.dirname(root)
+  }
+  const targets = [...new Set([root, ...files])]
+  watcher.add(targets)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const changed = (file: string) => {
+    const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
+    return files.some(candidate => path.resolve(candidate) === resolved)
+  }
+  const onAdd = (file: string) => {
+    if (!changed(file)) {
+      return
+    }
+    if (timer) {
+      clearTimeout(timer)
+    }
+    timer = setTimeout(() => {
+      timer = undefined
+      void server.restart().catch(() => {})
+    }, 30)
+  }
+  const onUnlink = onAdd
+  watcher.on('add', onAdd)
+  watcher.on('unlink', onUnlink)
+  ;(server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE] = () => {
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    watcher.off('add', onAdd)
+    watcher.off('unlink', onUnlink)
+  }
 }
 
 /** 等待宿主 watcher 完成首轮登记；轮询后端还需跨过一个 interval 才具备稳定基线。 */
@@ -86,6 +137,7 @@ export async function createDevViteServer(inlineConfig: InlineConfig): Promise<V
         }
         generation.release = scope?.own(() => closeGeneration(generation)) ?? (() => {})
         generations.add(generation)
+        installEnvWatch(server)
 
         const nativeRestart = server.restart.bind(server)
         let restarting: Promise<void> | undefined
@@ -131,6 +183,7 @@ export async function createDevViteServer(inlineConfig: InlineConfig): Promise<V
             }
             errors.push(...cleanupErrors)
           }
+          installEnvWatch(server)
           throwCleanupErrors(errors)
         }).finally(() => {
           restarting = undefined

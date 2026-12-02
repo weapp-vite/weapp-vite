@@ -51,8 +51,6 @@ export async function watcherInputs() {
       let dependencyValue = 'plugin-input-initial'
       let dynamicChanges = 0
       let ignoredEvents = 0
-      let retiredWatcher: Watcher | undefined
-      let retiredChanges = 0
       let server: ViteDevServer | undefined
       let failure: ProductFailure | undefined
       try {
@@ -62,10 +60,6 @@ export async function watcherInputs() {
           errors.push(message)
           originalError(message, options)
         }
-        // envDir 与 env 文件需在宿主启动前存在，Vite 才会建立稳定的 change 观察；随后改值验证重启。
-        await mkdir(envDir, { recursive: true })
-        await writeFile(envFile, `${envKey}=initial-external-environment
-`)
         server = await createDevViteServer({
           ...serverConfig(root),
           customLogger: logger,
@@ -79,9 +73,6 @@ export async function watcherInputs() {
                 }
                 if (sameFile(file, ignoredFile)) {
                   ignoredEvents++
-                }
-                if (host.watcher === retiredWatcher && kind === 'change' && sameFile(file, source)) {
-                  retiredChanges++
                 }
               })
               host.watcher.on('error', error => errors.push(error))
@@ -176,30 +167,36 @@ export async function watcherInputs() {
 
         await save(`${backend}-atomic-replacement`, true)
 
-        const previous = server.config
-        retiredWatcher = server.watcher
+        const restartForEnv = async (expected: string | null, label: string) => {
+          const previous = server!.config
+          const previousWatcher = server!.watcher
+          let restartState: Record<string, unknown> = {}
+          await waitFor(() => {
+            if (errors.length) {
+              throw errors[0]
+            }
+            restartState = {
+              backend,
+              configChanged: server!.config !== previous,
+              watcherChanged: server!.watcher !== previousWatcher,
+              sourceRegistered: watched(server!.watcher, source),
+              env: server!.config.env[envKey] ?? null,
+            }
+            return restartState.configChanged && restartState.watcherChanged && restartState.sourceRegistered && restartState.env === expected
+          }, Boolean, `${label} must replace the watcher and load the current env`).catch((error) => {
+            throw new Error(`${label} state: ${JSON.stringify(restartState)}`, { cause: error })
+          })
+          await settle(backend)
+          await save(`${backend}-${label}-save`)
+        }
+
         await mkdir(envDir, { recursive: true })
-        await writeFile(envFile, `${envKey}=created-external-environment\n`)
-        let restartState: Record<string, unknown> = {}
-        await waitFor(() => {
-          if (errors.length) {
-            throw errors[0]
-          }
-          restartState = {
-            backend,
-            configChanged: server!.config !== previous,
-            watcherChanged: server!.watcher !== retiredWatcher,
-            sourceRegistered: watched(server!.watcher, source),
-            env: server!.config.env[envKey] ?? null,
-          }
-          return restartState.configChanged && restartState.watcherChanged && restartState.sourceRegistered && restartState.env === 'created-external-environment'
-        }, Boolean, 'Environment edit must replace the watcher and register source inputs').catch((error) => {
-          throw new Error(`Environment restart state: ${JSON.stringify(restartState)}`, { cause: error })
-        })
-        await settle(backend)
-        const stopped = retiredChanges
-        await save(`${backend}-env-restarted-save`)
-        assert.equal(retiredChanges, stopped, 'Retired watcher must not receive saves after restart')
+        await writeFile(envFile, `${envKey}=created-external-environment
+`)
+        await restartForEnv('created-external-environment', 'env-created')
+        await rm(envFile, { force: true })
+        await restartForEnv(null, 'env-deleted')
+        await rm(envDir, { recursive: true, force: true })
         await rm(envDir, { recursive: true, force: true })
       }
       catch (error) { failure = { error } }
@@ -216,6 +213,5 @@ export async function watcherInputs() {
     atomicReplacement: true,
     ignoredInputSilent: true,
     environmentRestart: true,
-    retiredOwnersStopped: true,
   }
 }

@@ -54,7 +54,7 @@
 - 连续快速保存可能被合并为一次通知；
 - 原子替换可能以 add/unlink 而不是 change 交付；
 - 同一 root 上多个 Vite server 不保证各自收到同一文件的 polling 通知（共享 StatWatcher）；
-- env 重启通过已存在 env 文件的修改验证；缺失 envDir/文件首次创建不保证自动重启；
+- env 文件的修改由 Vite 自身处理；缺失 env 文件的新增/删除由 weapp-vite 登记到宿主 watcher，并通过 Vite `server.restart()` 触发重载；
 - 宿主 watcher 不暴露 `ref`/`unref`；发布包不再携带修补版 Chokidar，消费者使用其安装的 Vite 自带实现。
 
 真实 IDE 验收遵循仓库统一的机器租约、单窗口预算与正式 gate 入口。
