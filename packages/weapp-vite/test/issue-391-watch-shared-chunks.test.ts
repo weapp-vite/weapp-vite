@@ -1,5 +1,6 @@
 import type { CompilerContext } from '@/context'
 import type { WatcherInstance } from '@/runtime/watcherPlugin'
+import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { describe, expect, it, vi } from 'vitest'
@@ -87,22 +88,49 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-async function scanJsFiles(root: string, dir = root): Promise<string[]> {
-  const entries = await fs.readdir(dir).catch(() => [])
+async function scanJsFiles(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch((error: unknown) => {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return []
+    }
+    throw error
+  })
   const files: string[] = []
   for (const entry of entries) {
-    const filePath = path.join(dir, entry)
-    const stat = await fs.stat(filePath)
-    if (stat.isDirectory()) {
-      files.push(...await scanJsFiles(root, filePath))
+    const filePath = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...await scanJsFiles(filePath))
       continue
     }
-    if (entry.endsWith('.js')) {
+    if (entry.isFile() && entry.name.endsWith('.js')) {
       files.push(filePath)
     }
   }
   return files
 }
+
+describe('scanJsFiles', () => {
+  it('ignores atomic output staging files without statting directory entries', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'issue-391-scan-'))
+    const outputDirectory = path.join(root, 'weapp-vendors')
+    await fs.mkdir(outputDirectory, { recursive: true })
+
+    const outputFile = path.join(outputDirectory, 'request-globals.js')
+    await fs.writeFile(outputFile, 'export {}')
+    await fs.writeFile(`${outputFile}.weapp-vite-output-test.tmp`, 'staging output')
+
+    const stat = vi.spyOn(fs, 'stat').mockRejectedValue(new Error('unexpected file stat'))
+    try {
+      await expect(scanJsFiles(root)).resolves.toEqual([outputFile])
+      expect(stat).not.toHaveBeenCalled()
+    }
+    finally {
+      stat.mockRestore()
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+})
 
 async function waitForJsFileContains(outDir: string, marker: string, timeoutMs = WATCH_ASSERTION_TIMEOUT_MS) {
   const start = Date.now()
