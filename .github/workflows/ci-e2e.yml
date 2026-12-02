@@ -40,7 +40,6 @@ on:
           - windows-startup-fallback
           - windows-dev-cleanup
           - native-compiler-batch
-          - watcher-comparison
           - bun-cli
 
 concurrency:

@@ -94,14 +94,16 @@ export function ensureSidecarWatcher(ctx: CompilerContext, rootDir: string) {
 
   // eslint-disable-next-line ts/no-use-before-define -- 同文件内 helper，保持对外导出顺序稳定
   const ignoredMatcher = createSidecarIgnoredMatcher(ctx, absRoot)
+  const nativeWatch = ctx.runtimeState.watcher.nativeWatch
 
-  const watcher = createFileWatcher(ctx.configService, absRoot, {
-    ignoreInitial: false,
-    persistent: true,
-    stability: { threshold: 100, interval: 20 },
-    recoverRenames: true,
-    ignored: (file, stat) => ignoredMatcher(file) || Boolean(stat?.isFile() && !isSidecarFile(file, ctx.configService.platform)),
-  })
+  const watcher = nativeWatch
+    ? undefined
+    : createFileWatcher(ctx.configService, absRoot, {
+        ignoreInitial: false,
+        persistent: true,
+        stability: { threshold: 100, interval: 20 },
+        ignored: (file, stat) => ignoredMatcher(file) || Boolean(stat?.isFile() && !isSidecarFile(file, ctx.configService.platform)),
+      })
 
   const forwardChange = (event: ChangeEvent, input: string, options?: { silent?: boolean }) => {
     if (closed || !input) {
@@ -126,7 +128,40 @@ export function ensureSidecarWatcher(ctx: CompilerContext, rootDir: string) {
     handleSidecarChange(event, normalizedPath, isReady || isPreReadyAtomicRestore)
   }
 
-  watcher.onChange((changes) => {
+  let releaseNativeWatch: (() => void) | undefined
+  if (nativeWatch) {
+    // 宿主 watcher 已递归观察项目根；这里只按侧车扩展名与忽略规则过滤原生事件。
+    nativeWatch.addTargets([absRoot])
+    releaseNativeWatch = nativeWatch.subscribe((change) => {
+      const normalized = path.normalize(change.file)
+      if (closed || ignoredMatcher(normalized) || !isSidecarFile(normalized, ctx.configService.platform)) {
+        return
+      }
+      forwardChange(change.event, normalized)
+    })
+    const registration = nativeWatch.createRegistration?.([absRoot])
+    if (registration) {
+      void (async () => {
+        try {
+          const state = await registration.ready
+          if (!closed) {
+            isReady = state !== 'closed'
+          }
+        }
+        catch (error) {
+          logger.warn(`[监听] 侧车启动失败：${error instanceof Error ? error.message : String(error)}`)
+        }
+        finally {
+          await registration.close().catch(() => {})
+        }
+      })()
+    }
+    else {
+      isReady = true
+    }
+  }
+
+  watcher?.onChange((changes) => {
     for (const change of changes) {
       if (change.initial === false) {
         isReady = true
@@ -143,11 +178,11 @@ export function ensureSidecarWatcher(ctx: CompilerContext, rootDir: string) {
       }
     }
   })
-  void watcher.ready.then((readiness) => {
+  void watcher?.ready.then((readiness) => {
     isReady = readiness === 'ready'
   }).catch(error => logger.warn(`[监听] 侧车启动失败：${error instanceof Error ? error.message : String(error)}`))
 
-  watcher.onError((error) => {
+  watcher?.onError((error) => {
     if (!isWatchLimitError(error)) {
       return
     }
@@ -165,7 +200,9 @@ export function ensureSidecarWatcher(ctx: CompilerContext, rootDir: string) {
         preReadyDeletedKnownFiles.clear()
         void (async () => {
           try {
-            await watcher.close()
+            releaseNativeWatch?.()
+            releaseNativeWatch = undefined
+            await watcher?.close()
           }
           catch (error) {
             failures.unshift(error)

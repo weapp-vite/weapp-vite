@@ -1,9 +1,8 @@
-import type { EventEmitter } from 'node:events'
 import type { OutputBundle } from 'rolldown'
 import type { InlineConfig, Plugin } from 'vite'
+import type { FileWatcher } from '../../src/runtime/watch/fileWatcher/types'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
-import chokidar from 'chokidar'
 import path from 'pathe'
 import { expect, vi } from 'vitest'
 import { createTestCompilerContext } from '../utils'
@@ -11,7 +10,7 @@ import { createTestCompilerContext } from '../utils'
 interface SnapshotHarness {
   build: ReturnType<typeof vi.fn>
   change?: (change: { event: 'update' | 'create', file: string }) => void
-  sidecars: EventEmitter[]
+  sidecars: Array<FileWatcher & { targets: string[] }>
 }
 
 // 等待真实 Vite 构建完成；默认的 1 秒轮询预算不足以覆盖跨平台原生发布。
@@ -128,27 +127,20 @@ export async function createSnapshotTemplateFixture(harness: SnapshotHarness, cl
   }
   cleanups.push(async () => await watcher.close())
   const emitPhysicalChange = (event: string, file: string) => {
-    const watch = vi.mocked(chokidar.watch)
     let delivered = false
-    for (let index = 0; index < watch.mock.calls.length; index += 1) {
-      const roots = watch.mock.calls[index]?.[0]
-      const result = watch.mock.results[index]
-      const matchesRoot = (Array.isArray(roots) ? roots : [roots]).some((root) => {
+    for (const candidate of harness.sidecars) {
+      const matchesRoot = candidate.targets.some((root) => {
         if (typeof root !== 'string') {
           return false
         }
         const relative = path.relative(root, file)
         return relative === '' || (relative !== '..' && !relative.startsWith('../') && !path.isAbsolute(relative))
       })
-      if (!matchesRoot || result?.type !== 'return') {
+      if (!matchesRoot) {
         continue
       }
-      const candidate = harness.sidecars.find(watcher => watcher === result.value && watcher.listenerCount(event) > 0)
-      if (candidate) {
-        candidate.emit(event, file)
-        candidate.emit('all', event, file)
-        delivered = true
-      }
+      candidate.send({ event: event === 'add' ? 'create' : event === 'unlink' ? 'delete' : 'update', file, kind: 'file' })
+      delivered = true
     }
     if (!delivered) {
       throw new Error('Missing snapshot sidecar event source')

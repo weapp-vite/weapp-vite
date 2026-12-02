@@ -12,6 +12,7 @@ import type { WxmlDependencyRegistry } from '../wxml/processing/registry'
 import type { LocalAutoImportMatch } from './autoImport/types'
 import type { NamedAutoRoute } from './autoRoutesPlugin/types'
 import type { LoadConfigResult, PackageInfo } from './config/types'
+import type { NativeWatchBridge } from './watch/nativeWatch'
 import type { SidecarWatcher, WatcherInstance } from './watcher/types'
 import process from 'node:process'
 import PQueue from 'p-queue'
@@ -393,6 +394,8 @@ export interface RuntimeState {
     rollupWatcherMap: Map<string, WatcherInstance>
     sidecarWatcherMap: Map<string, SidecarWatcher>
     sidecarDirtyFiles: Map<string, 'json-sidecar' | 'style-sidecar' | 'sidecar-direct'>
+    /** 宿主 Vite watcher 接管时提供给发现型插件的原生事件桥。 */
+    nativeWatch?: NativeWatchBridge
   }
   wxml: {
     depsMap: Map<string, Set<string>>

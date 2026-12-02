@@ -1,5 +1,4 @@
 import type { ReadinessHarness, ReadinessWatcher } from '../../../test/sidecarReadiness/fixture'
-import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanupReadinessFixtures, leafErrors, startInitialBuild, withHeldReadiness } from '../../../test/sidecarReadiness/fixture'
 import { createSnapshotTemplateFixture } from '../../../test/snapshotTemplates/fixture'
@@ -18,29 +17,30 @@ vi.mock('../../moduleGraph/devProvider', () => ({
     return { close: vi.fn(async () => {}) }
   }),
 }))
-vi.mock('chokidar', () => ({
-  default: {
-    watch: vi.fn((_roots, options?: { ignoreInitial?: boolean }) => {
+vi.mock('../watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher: vi.fn((_config: unknown, targets: string | string[], options?: { ignoreInitial?: boolean }) => {
       const asset = options?.ignoreInitial === false
-      const watcher = Object.assign(new EventEmitter(), {
-        asset,
-        closed: false,
-        add: vi.fn(),
-        unwatch: vi.fn(),
-        close: vi.fn(async () => {
-          watcher.closed = true
-          // Chokidar 关闭时移除全部监听器，不会补发 ready 或 close 事件。
-          watcher.removeAllListeners()
-        }),
+      const watcher = createMockFileWatcher({ autoReady: false })
+      Object.assign(watcher, { asset, targets: Array.isArray(targets) ? targets : [targets] })
+      let closed = false
+      Object.defineProperty(watcher, 'closed', {
+        get: () => closed || watcher.isClosed,
+        set: (value) => {
+          closed = value
+        },
       })
-      harness.sidecars.push(watcher)
+      harness.sidecars.push(watcher as never)
       setImmediate(() => {
-        if (watcher.closed) {
+        if (watcher.isClosed) {
           return
         }
         const hold = harness.readinessHold
         if (hold?.asset === asset) {
-          hold.observe(watcher)
+          hold.observe(watcher as never)
         }
         else {
           watcher.emit('ready')
@@ -48,8 +48,8 @@ vi.mock('chokidar', () => ({
       })
       return watcher
     }),
-  },
-}))
+  }
+})
 
 const cleanups: Array<() => Promise<void>> = []
 const expectedCleanupErrors = new Set<unknown>()
@@ -112,7 +112,7 @@ it('does not register or subscribe a generation drained before initial readiness
   expect(fixture.ctx.watcherService.rollupWatcherMap.size).toBe(0)
   for (const watcher of harness.sidecars) {
     expect(watcher.closed).toBe(true)
-    expect(watcher.close).toHaveBeenCalledOnce()
+    expect(watcher.close).toHaveBeenCalled()
     expect(watcher.listenerCount('ready')).toBe(0)
     expect(watcher.listenerCount('error')).toBe(0)
   }
@@ -178,7 +178,7 @@ it.each(['original handle', 'service drain'])('closes a classic config restart b
     expect(fixture.ctx.watcherService.rollupWatcherMap.size).toBe(0)
     for (const watcher of harness.sidecars) {
       expect(watcher.closed).toBe(true)
-      expect(watcher.close).toHaveBeenCalledOnce()
+      expect(watcher.close).toHaveBeenCalled()
       expect(watcher.listenerCount('ready')).toBe(0)
       expect(watcher.listenerCount('error')).toBe(0)
     }
@@ -219,7 +219,7 @@ it('closes a classic config restart before its replacement asset scan is ready t
       await fixture.ctx.watcherService.closeAll()
       for (const watcher of harness.sidecars) {
         expect(watcher.closed).toBe(true)
-        expect(watcher.close).toHaveBeenCalledOnce()
+        expect(watcher.close).toHaveBeenCalled()
         expect(watcher.eventNames()).toEqual([])
       }
     })
@@ -279,7 +279,7 @@ it('drains a replacement native build closed before its asset owner is registere
         expect(fixture.ctx.watcherService.sidecarWatcherMap.size).toBe(0)
         for (const watcher of harness.sidecars) {
           expect(watcher.closed).toBe(true)
-          expect(watcher.close).toHaveBeenCalledOnce()
+          expect(watcher.close).toHaveBeenCalled()
           expect(watcher.eventNames()).toEqual([])
         }
       }

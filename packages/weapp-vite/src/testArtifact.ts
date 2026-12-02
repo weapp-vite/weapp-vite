@@ -1,14 +1,10 @@
 import type { InlineConfig } from 'vite'
-import type { ConfigService } from './runtime/config/types'
 import path from 'node:path'
 import process from 'node:process'
 import { parseLogicalEntryId, parseSidecarModuleId } from './moduleGraph/protocol'
 import { CompilerSession } from './runtime/compilerSession'
-import { createFileWatcher } from './runtime/watch/fileWatcher'
-import { createSidecarWatchOptions } from './runtime/watch/options'
 import { deduplicateCleanupErrors } from './runtime/watcher/cleanupErrors'
 import { fingerprintPaths, projectInputFiles, resolveArtifactOutDir } from './testArtifact/inputs'
-import { isPathInside, normalizePath } from './utils/path'
 import { captureWatchDependencies } from './utils/watchDependencies'
 
 export interface BuildTestArtifactOptions {
@@ -42,34 +38,10 @@ let pendingBuild: Promise<unknown> = Promise.resolve()
 const artifactInputs = new WeakMap<WeappViteTestArtifact, {
   fingerprint: string
   paths: string[]
-  watchConfig: Pick<ConfigService, 'inlineConfig'>
 }>()
 
-/** 监听策略属于产物启动快照，后续编译配置变动不能改写已登记策略。 */
-function captureArtifactWatchConfig(config: Pick<ConfigService, 'inlineConfig'>): Pick<ConfigService, 'inlineConfig'> {
-  const inline = config.inlineConfig
-  const buildWatch = inline?.build?.watch
-  const serverWatch = inline?.server?.watch
-  const watchOptions = createSidecarWatchOptions(config, {})
-  const buildChokidar = buildWatch && typeof buildWatch === 'object' && 'chokidar' in buildWatch ? buildWatch.chokidar : undefined
-  return {
-    inlineConfig: {
-      ...inline,
-      build: {
-        ...inline?.build,
-        watch: {
-          ...(buildWatch && typeof buildWatch === 'object' ? buildWatch : {}),
-          ...{
-            chokidar: { ...buildChokidar, ...watchOptions },
-          },
-        },
-      },
-      server: inline?.server
-        ? { ...inline.server, watch: serverWatch && typeof serverWatch === 'object' ? { ...serverWatch } : serverWatch }
-        : undefined,
-    },
-  }
-}
+/** 测试产物只依赖内容指纹；轮询发现变化，避免为测试基础设施保留独立文件监听后端。 */
+const artifactPollIntervalMs = 200
 
 function enqueueBuild<T>(task: () => Promise<T>) {
   const result = pendingBuild.then(task, task)
@@ -130,7 +102,6 @@ export async function buildTestArtifact(options: BuildTestArtifactOptions = {}) 
         preloadAppEntry: false,
         syncSupportFiles: false,
       })
-      const watchConfig = captureArtifactWatchConfig(ctx.configService)
       for (const file of ctx.configService.configFileDependencies ?? []) {
         dependencies.add(file)
       }
@@ -153,7 +124,7 @@ export async function buildTestArtifact(options: BuildTestArtifactOptions = {}) 
       const discoveredStable = await Promise.all([...discoveredInputs].map(async ([file, fingerprint]) =>
         await fingerprint === await fingerprintPaths([file])))
       const stable = discoveredStable.every(Boolean) && before === await fingerprintPaths(initialInputs, [outDir])
-      artifactInputs.set(artifact, { paths, fingerprint: stable ? fingerprint : '', watchConfig })
+      artifactInputs.set(artifact, { paths, fingerprint: stable ? fingerprint : '' })
       return artifact
     }
     finally {
@@ -165,27 +136,18 @@ export async function buildTestArtifact(options: BuildTestArtifactOptions = {}) 
 export async function watchTestArtifact(options: WatchTestArtifactOptions = {}): Promise<WeappViteTestArtifactWatcher> {
   let artifact = await buildTestArtifact(options)
   let closed = false
-  let scheduled: ReturnType<typeof setTimeout> | undefined
+  let pollTimer: ReturnType<typeof setInterval> | undefined
   let active: Promise<WeappViteTestArtifact> | undefined
   let dirty = false
   let forced = false
+  let needsRetry = false
   let closing: Promise<void> | undefined
-  const watchedInputs = () => [...new Map(artifactInputs.get(artifact)!.paths.map(file => [normalizePath(file), file])).values()]
-    .filter(file => !isPathInside(artifact.miniprogramRootPath, file)
-      && (normalizePath(file) === normalizePath(artifact.sourceRootPath) || !isPathInside(artifact.sourceRootPath, file)))
-  let watched = watchedInputs()
-  const watcher = createFileWatcher(artifactInputs.get(artifact)!.watchConfig, watched, {
-    ignoreInitial: true,
-    ignored(file) {
-      if (watched.some(input => isPathInside(file, input))) {
-        return false
-      }
-      return /[/\\](?:node_modules|\.git|\.weapp-vite)(?:[/\\]|$)/.test(file)
-        || isPathInside(artifact.miniprogramRootPath, file)
-    },
-  })
   const closeResources = async (priorFailures: unknown[] = []) => {
-    const results = await Promise.allSettled([watcher.close(), active])
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = undefined
+    }
+    const results = await Promise.allSettled([active])
     const failures = deduplicateCleanupErrors([
       ...priorFailures,
       ...results.filter((result): result is PromiseRejectedResult => result.status === 'rejected').map(result => result.reason),
@@ -206,18 +168,22 @@ export async function watchTestArtifact(options: WatchTestArtifactOptions = {}):
           dirty = false
           const forceBuild = forced
           forced = false
-          // 文件通知只表示可能变脏；迟到或重复通知不能为相同输入再次发布产物。
-          if (!forceBuild && await isTestArtifactCurrent(artifact)) {
+          // 内容未变或已迟到通知不能为相同输入再次发布产物；失败构建在下一轮重试。
+          if (!forceBuild && !needsRetry && await isTestArtifactCurrent(artifact)) {
             continue
           }
           if (closed) {
             break
           }
-          artifact = await buildTestArtifact(options)
+          needsRetry = false
+          try {
+            artifact = await buildTestArtifact(options)
+          }
+          catch (error) {
+            needsRetry = true
+            throw error
+          }
           if (!closed) {
-            const next = watchedInputs()
-            watched = next
-            await watcher.updateTargets(watched)
             await options.onRebuilt?.(artifact)
           }
           if (closed) {
@@ -231,36 +197,37 @@ export async function watchTestArtifact(options: WatchTestArtifactOptions = {}):
     }
     return active
   }
-  const scheduleRebuild = () => {
-    if (closed || scheduled) {
+  let polling = false
+  const checkInputs = async () => {
+    if (closed || polling) {
       return
     }
-    scheduled = setTimeout(() => {
-      scheduled = undefined
-      void requestRebuild(false).catch((error) => {
-        if (!closed) {
-          options.onError?.(error)
-        }
-      })
-    }, 20)
-  }
-  watcher.onChange((changes) => {
-    if (changes.some(change => change.kind === 'file')) {
-      scheduleRebuild()
+    polling = true
+    try {
+      if (needsRetry || !await isTestArtifactCurrent(artifact)) {
+        await requestRebuild(false)
+      }
     }
-  })
-  watcher.onError(error => options.onError?.(error))
+    catch (error) {
+      if (!closed) {
+        options.onError?.(error)
+      }
+    }
+    finally {
+      polling = false
+    }
+  }
   try {
-    await watcher.ready
     if (!await isTestArtifactCurrent(artifact)) {
       await requestRebuild(false)
     }
+    pollTimer = setInterval(() => {
+      void checkInputs()
+    }, artifactPollIntervalMs)
+    pollTimer.unref?.()
   }
   catch (error) {
     closed = true
-    if (scheduled) {
-      clearTimeout(scheduled)
-    }
     closing = closeResources([error])
     await closing
     throw error
@@ -275,9 +242,6 @@ export async function watchTestArtifact(options: WatchTestArtifactOptions = {}):
         return closing
       }
       closed = true
-      if (scheduled) {
-        clearTimeout(scheduled)
-      }
       closing = closeResources()
       return closing
     },

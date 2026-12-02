@@ -2,7 +2,7 @@ import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../../context'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import path from 'pathe'
-import { createFileWatcher } from '../../runtime/watch/fileWatcher'
+import { createViteInputRegistration } from '../../runtime/watch/viteRegistration'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { isWxmlDependency, observeWxmlDependencies } from './dependencies'
 
@@ -14,21 +14,39 @@ export function ownsExternalWxmlWatch(ctx: WatchContext, file: string) {
   return (externalOwners.get(ctx)?.has(normalized) ?? false) && isWxmlDependency(ctx, normalized)
 }
 
-/** 根外输入按父目录浅层监听，保留删除后的路径身份；根内输入继续由 Vite 监听。 */
+/** 根外输入登记到宿主 watcher；根内输入继续由 Vite 递归观察。 */
 export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer, onChange: (change: DevModuleGraphChange) => void) {
   const root = server.config?.root ?? ctx.configService?.cwd
   const external = new Set<string>()
   const parents = new Set<string>()
-  let watcher: ReturnType<typeof createFileWatcher> | undefined
-  let closed: Promise<void> | undefined
-  let ready: Promise<'ready' | 'closed'> = Promise.resolve('ready')
-  const reportError = (error: unknown) => server.config.logger.error(`[weapp-vite] WXML dependency watch failed: ${error instanceof Error ? error.message : String(error)}`)
+  const ownedParents = new Set<string>()
+  let closed = false
+  let listening = false
+  let closing: Promise<void> | undefined
+  let registration: ReturnType<typeof createViteInputRegistration> | undefined
   externalOwners.set(ctx, external)
   const releaseOwnership = () => {
     if (externalOwners.get(ctx) === external) {
       externalOwners.delete(ctx)
     }
     external.clear()
+  }
+  const watchedDirectories = () => new Set(Object.keys(server.watcher.getWatched()).map(file => normalizeFsResolvedId(file)))
+  const onHostEvent = (event: string, file?: string) => {
+    if (closed || !file) {
+      return
+    }
+    if (event !== 'add' && event !== 'change' && event !== 'unlink') {
+      return
+    }
+    const normalized = normalizeFsResolvedId(file)
+    if (!external.has(normalized) || !isWxmlDependency(ctx, normalized)) {
+      return
+    }
+    onChange({
+      event: event === 'add' ? 'create' : event === 'unlink' ? 'delete' : 'update',
+      file: normalized,
+    })
   }
   const observeDependencies = (files: string[]) => {
     // 初始通知是快照，后续通知仅包含新增路径；有效性始终以引用账本为准。
@@ -38,12 +56,10 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
         external.add(file)
       }
     }
-    // 根内输入已由 Vite 递归观察；重复 add 会留下 close 后仍在运行的异步注册。
+    // 根内输入已由 Vite 递归观察；只补充根外父目录，避免重复登记。
     if (!external.size || server.config?.server.watch === null) {
       return
     }
-    const options = server.config?.server.watch ?? {}
-    const writeFinish = options.awaitWriteFinish
     const additions: string[] = []
     for (const file of external) {
       const parent = path.dirname(file)
@@ -52,64 +68,55 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
         additions.push(parent)
       }
     }
-    if (!watcher) {
-      watcher = createFileWatcher({
-        inlineConfig: {
-          ...ctx.configService?.inlineConfig,
-          server: { watch: options },
-        },
-      }, [...parents], {
-        persistent: options.persistent,
-        atomic: options.atomic,
-        stability: writeFinish
-          ? {
-              threshold: typeof writeFinish === 'object' ? writeFinish.stabilityThreshold ?? 2000 : 2000,
-              interval: typeof writeFinish === 'object' ? writeFinish.pollInterval ?? 100 : 100,
-            }
-          : undefined,
-        ignoreInitial: true,
-        depth: 0,
-        // 提前安装同层文件监听，避免后登记的现存兄弟文件在首次保存前仍未被订阅。
-        // 兄弟文件仅是物理监听对象，只有引用账本中的精确路径才会触发重建。
-        ignored: [
-          ...(Array.isArray(options.ignored) ? options.ignored : options.ignored ? [options.ignored] : []),
-          (file, stats) => {
-            const normalized = normalizeFsResolvedId(file)
-            return !parents.has(normalized)
-              && (!parents.has(path.dirname(normalized)) || Boolean(stats?.isDirectory()))
-          },
-        ],
-      })
-      watcher.onChange((changes) => {
-        for (const change of changes) {
-          const normalized = normalizeFsResolvedId(change.file)
-          if (change.kind === 'file' && external.has(normalized) && isWxmlDependency(ctx, normalized)) {
-            onChange({ event: change.event, file: normalized })
-          }
-        }
-      })
-      watcher.onError(reportError)
-      ready = watcher.ready
+    if (!additions.length) {
+      return
     }
-    else if (additions.length) {
-      void watcher.add(additions).catch(reportError)
+    if (!listening) {
+      server.watcher.on('all', onHostEvent)
+      listening = true
     }
+    const existing = watchedDirectories()
+    for (const parent of additions) {
+      if (!existing.has(normalizeFsResolvedId(parent))) {
+        ownedParents.add(parent)
+      }
+    }
+    server.watcher.add(additions)
   }
   let unobserve: () => void
   try {
     unobserve = observeWxmlDependencies(ctx, observeDependencies)
   }
   catch (error) {
+    if (listening) {
+      server.watcher.off('all', onHostEvent)
+    }
     releaseOwnership()
     throw error
   }
+  const ready = (async (): Promise<'ready' | 'closed'> => {
+    if (!external.size || !server.config || server.config.server?.watch === null || server.config.experimental?.bundledDev) {
+      return 'ready'
+    }
+    // 现存根外输入由宿主 watcher 的原生登记屏障确认，替代私有 watcher 的 ready 事件。
+    registration = createViteInputRegistration(server, [...external])
+    const state = await registration.ready
+    return state === 'closed' ? 'closed' : 'ready'
+  })()
   const close = () => {
-    closed ??= (async () => {
+    closing ??= (async () => {
+      closed = true
       unobserve()
       releaseOwnership()
-      await watcher?.close()
+      if (listening) {
+        server.watcher.off('all', onHostEvent)
+      }
+      await registration?.close()
+      if (ownedParents.size) {
+        void server.watcher.unwatch([...ownedParents])
+      }
     })()
-    return closed
+    return closing
   }
   return Object.assign(close, { ready })
 }

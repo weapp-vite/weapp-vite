@@ -1,10 +1,9 @@
 # 依赖补丁与发布维护
 
-当前 `patchedDependencies` 登记两份补丁：
+当前 `patchedDependencies` 登记一份补丁：
 
 | 依赖 | 用途 | 发布交付范围 |
 | --- | --- | --- |
-| `chokidar@6.0.0` | 修正文件监听的异步提交、目录恢复和资源关闭边界 | `weapp-vite` 通过 `alwaysBundle` 将修补代码打入 `dist`，普通 npm 消费者也使用该实现 |
 | `vite@8.4.1` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
@@ -129,7 +128,7 @@ Release 无论成功或失败均尝试保存 `npm-publish-summary-<run_attempt>`
 
 Chokidar 6 的原生文件由父目录资源协调，删除使用 tree membership，polling 使用共享 scheduler 与异步 stat。这些流程由上游负责，不沿用 v5 的文件句柄重绑、remove throttle 或 StatWatcher 修补。新旧版的共同公开契约继续由仓库 29 场景验证，观测机制说明见[依赖契约](../scripts/dependencyContracts/chokidar/README.md)。
 
-`packages/weapp-vite/tsdown.config.ts` 通过 `alwaysBundle: ['chokidar', 'readdirp']` 将修补后的 Chokidar 与 `readdirp@5.1.1` 打包到 JavaScript 产物，消费发布包时使用相同实现；类型声明继续引用公开依赖类型。完整 MIT 许可证随包保存在 `packages/weapp-vite/THIRD_PARTY_NOTICES.md`。
+`weapp-vite` 不再打包或直接依赖 Chokidar：自有 sidecar watcher 已改为轮询实现，发布产物不包含修补后的监听库。补丁只作用于本工作区中 Vite/Rolldown 宿主自带的 Chokidar，消费项目使用其安装的 Vite 所提供的实现。
 
 更新或移除补丁前，在目标 Windows、macOS、Linux 环境保留依赖契约报告：
 
@@ -137,13 +136,7 @@ Chokidar 6 的原生文件由父目录资源协调，删除使用 tree membershi
 node --import tsx scripts/dependencyContracts/chokidar/run.mjs --report .tmp/dependency-contracts/chokidar.json
 ```
 
-macOS 上模拟 Windows 分类只证明该分支，不能代替真实 Windows。发布前还须确认打包产物包含修补实现，并通过下游 dev/HMR 回归。发布消费合同通过普通 npm 安装实际 tarball，从 `weapp-vite/test` 与 `weapp-vite/vite` 两个公开入口验证监听、幸存 owner 和精确关闭：
-
-```sh
-node --import tsx e2e/scripts/run-e2e-commands.ts node --import tsx packages/weapp-vite/scripts/chokidarDelivery/index.mjs --report .tmp/chokidar-delivery.json
-```
-
-执行细节见[发布消费合同说明](../packages/weapp-vite/scripts/chokidarDelivery/README.md)。Windows 正恢复及原始 tarball 反例必须由真实 Windows 执行；不适用或未运行的反例保留各自状态。
+macOS 上模拟 Windows 分类只证明该分支，不能代替真实 Windows。发布前还须确认打包产物包含修补实现，并通过下游 dev/HMR 回归。
 
 只有上游发布版本覆盖上述生命周期合同，且移除补丁后的跨平台合同和发布产物回归均通过时，
 才可移除补丁与配套打包策略，并同步检查第三方软件声明。补丁涉及的上游发行文件原本超过

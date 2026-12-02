@@ -30,7 +30,10 @@ const mocks: FixtureMocks = vi.hoisted(() => ({
 export { mocks }
 
 vi.mock('vite', () => ({ build: mocks.build }))
-vi.mock('chokidar', () => ({ default: { watch: mocks.watch } }))
+vi.mock('../../watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../../watch/fileWatcher')>(),
+  createFileWatcher: mocks.watch,
+}))
 vi.mock('../../../moduleGraph/devProvider', () => ({ createDevModuleGraphProvider: mocks.provider }))
 vi.mock('../../watch/assets', () => ({ watchAssetSources: mocks.assets }))
 vi.mock('../../../context/shared', () => ({ debug: vi.fn(), logger: mocks.logger }))
@@ -87,10 +90,13 @@ vi.mock('../pluginProject', () => ({
 }))
 vi.mock('../../statefulHmr/session', () => ({
   prepareStatefulClassicHandoff: () => mocks.forbiddenIo('stateful classic handoff'),
+  prepareStatefulHmrHost: async () => {},
+  disposePreparedStatefulHmrHost: async () => {},
   runStatefulHmrDev: () => mocks.forbiddenIo('stateful dev'),
 }))
 vi.mock('../../statefulHmr/snapshotBuild', () => ({
   buildStatefulHmrSnapshot: () => mocks.forbiddenIo('stateful snapshot'),
+  prepareStatefulHmrSnapshot: (snapshot: unknown) => snapshot,
 }))
 
 export function createContext() {

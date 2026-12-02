@@ -1,50 +1,26 @@
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDevWatchIgnored, createSidecarWatchOptions, createViteWatchIgnored, resolvePollingWatchOptions } from './options'
+import { createDevWatchIgnored, createViteWatchIgnored, resolvePollingWatchOptions } from './options'
 
 describe('runtime sidecar watch options', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
-  it('keeps base options when polling is not configured', () => {
-    const options = createSidecarWatchOptions({ inlineConfig: {} } as any, {
-      persistent: true,
-      ignoreInitial: true,
-    })
-
-    if (process.platform === 'darwin') {
-      expect(options).toEqual({
-        persistent: true,
-        ignoreInitial: true,
-        backend: 'polling',
-        pollingInterval: 100,
-      })
-      return
-    }
-
-    expect(options).toEqual({
-      persistent: true,
-      ignoreInitial: true,
-    })
-  })
-
-  it('uses the same macOS polling fallback for Vite and Chokidar', () => {
+  it('defaults to polling on macOS', () => {
     const config = { inlineConfig: {} } as any
 
     if (process.platform === 'darwin') {
-      expect(resolvePollingWatchOptions(config)).toMatchObject({ usePolling: true, interval: 100 })
-      expect(createSidecarWatchOptions(config, {})).toMatchObject({ backend: 'polling', pollingInterval: 100 })
+      expect(resolvePollingWatchOptions(config)).toEqual({ usePolling: true, interval: 100, binaryInterval: undefined })
       return
     }
 
-    expect(resolvePollingWatchOptions(config).usePolling).toBeUndefined()
-    expect(createSidecarWatchOptions(config, {})).toEqual({})
+    expect(resolvePollingWatchOptions(config)).toEqual({ usePolling: undefined, interval: undefined, binaryInterval: undefined })
   })
 
   it('inherits polling options from build.watch.chokidar', () => {
-    expect(createSidecarWatchOptions({
+    expect(resolvePollingWatchOptions({
       inlineConfig: {
         build: {
           watch: {
@@ -56,14 +32,7 @@ describe('runtime sidecar watch options', () => {
           },
         },
       },
-    } as any, {
-      persistent: true,
-    })).toEqual({
-      persistent: true,
-      backend: 'polling',
-      pollingInterval: 100,
-      pollingBinaryInterval: 200,
-    })
+    } as any)).toEqual({ usePolling: true, interval: 100, binaryInterval: 200 })
   })
 
   it('prefers canonical backend options within each source and build options over server options', () => {
@@ -73,21 +42,14 @@ describe('runtime sidecar watch options', () => {
         server: { watch: { backend: 'polling', pollingInterval: 100, pollingBinaryInterval: 200 } },
       },
     } as any
-    expect(createSidecarWatchOptions(config, {})).toEqual({
-      backend: 'native-recursive',
-      pollingInterval: 25,
-      pollingBinaryInterval: 200,
-    })
     expect(resolvePollingWatchOptions(config)).toEqual({ usePolling: false, interval: 25, binaryInterval: 200 })
   })
 
   it('maps explicit legacy native options and preserves canonical auto', () => {
     vi.stubEnv('CHOKIDAR_USEPOLLING', '1')
-    expect(createSidecarWatchOptions({ inlineConfig: { server: { watch: { usePolling: false } } } } as any, {}))
-      .toEqual({ backend: 'native' })
+    expect(resolvePollingWatchOptions({ inlineConfig: { server: { watch: { usePolling: false } } } } as any))
+      .toEqual({ usePolling: false, interval: undefined, binaryInterval: undefined })
     const automatic = { inlineConfig: { server: { watch: { backend: 'auto', usePolling: true } } } } as any
-    expect(createSidecarWatchOptions(automatic, {}))
-      .toEqual({ backend: 'auto' })
     expect(resolvePollingWatchOptions(automatic)).toMatchObject({ usePolling: false })
   })
 
@@ -96,14 +58,8 @@ describe('runtime sidecar watch options', () => {
     vi.stubEnv('CHOKIDAR_INTERVAL', '120')
     vi.stubEnv('CHOKIDAR_BINARY_INTERVAL', '240')
 
-    expect(createSidecarWatchOptions({ inlineConfig: {} } as any, {
-      persistent: true,
-    })).toEqual({
-      persistent: true,
-      backend: 'polling',
-      pollingInterval: 120,
-      pollingBinaryInterval: 240,
-    })
+    expect(resolvePollingWatchOptions({ inlineConfig: {} } as any))
+      .toEqual({ usePolling: true, interval: 120, binaryInterval: 240 })
   })
 })
 

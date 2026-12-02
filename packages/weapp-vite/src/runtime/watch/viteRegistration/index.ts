@@ -3,7 +3,7 @@ import type { ViteDevServer } from 'vite'
 import { lstat, readdir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { compileIgnored } from '../viteAdapter/options'
+import { compileIgnored } from '../ignored'
 
 type RegistrationState = 'registered' | 'closed'
 const editorTemporaryFile = /\..*\.(?:swp|swx)$|~$|\.subl.*\.tmp/

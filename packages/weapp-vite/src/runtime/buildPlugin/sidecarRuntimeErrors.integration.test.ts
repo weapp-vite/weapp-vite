@@ -1,5 +1,4 @@
 import type { ReadinessHarness, ReadinessWatcher } from '../../../test/sidecarReadiness/fixture'
-import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanupReadinessFixtures, startInitialBuild, withHeldReadiness } from '../../../test/sidecarReadiness/fixture'
 import { logger } from '../../context/shared'
@@ -34,28 +33,30 @@ vi.mock('./devBuildWatcher', async (importOriginal) => {
     },
   }
 })
-vi.mock('chokidar', () => ({
-  default: {
-    watch: vi.fn((_roots, options?: { ignoreInitial?: boolean }) => {
+vi.mock('../watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher: vi.fn((_config: unknown, targets: string | string[], options?: { ignoreInitial?: boolean }) => {
       const asset = options?.ignoreInitial === false
-      const watcher = Object.assign(new EventEmitter(), {
-        asset,
-        closed: false,
-        add: vi.fn(),
-        unwatch: vi.fn(),
-        close: vi.fn(async () => {
-          watcher.closed = true
-          watcher.removeAllListeners()
-        }),
+      const watcher = createMockFileWatcher({ autoReady: false })
+      Object.assign(watcher, { asset, targets: Array.isArray(targets) ? targets : [targets] })
+      let closed = false
+      Object.defineProperty(watcher, 'closed', {
+        get: () => closed || watcher.isClosed,
+        set: (value) => {
+          closed = value
+        },
       })
-      harness.sidecars.push(watcher)
+      harness.sidecars.push(watcher as never)
       setImmediate(() => {
-        if (watcher.closed) {
+        if (watcher.isClosed) {
           return
         }
         const hold = harness.readinessHold
         if (hold?.asset === asset) {
-          hold.observe(watcher)
+          hold.observe(watcher as never)
         }
         else {
           watcher.emit('ready')
@@ -63,8 +64,8 @@ vi.mock('chokidar', () => ({
       })
       return watcher
     }),
-  },
-}))
+  }
+})
 
 const cleanups: Array<() => Promise<void>> = []
 const expectedCleanupErrors = new Set<unknown>()

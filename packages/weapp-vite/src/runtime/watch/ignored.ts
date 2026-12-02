@@ -1,19 +1,6 @@
-import type { ChokidarOptions } from 'chokidar'
 import type { Stats } from 'node:fs'
-import type { ResolvedConfig, ViteDevServer } from 'vite'
 import nodePath from 'node:path'
-import process from 'node:process'
-import path from 'pathe'
 import picomatch from 'picomatch'
-import { resolvePollingWatchOptions } from '../options'
-
-type WatchOptions = ViteDevServer['watcher']['options']
-
-export function usesNativeViteWatcher(requested: Exclude<ResolvedConfig['server']['watch'], null>) {
-  const envPolling = process.env.CHOKIDAR_USEPOLLING?.toLowerCase()
-  const polling = envPolling !== undefined ? envPolling !== 'false' && envPolling !== '0' && envPolling !== '' : requested?.usePolling === true
-  return requested?.followSymlinks === false || requested?.disableGlobbing === false || (requested?.useFsEvents === true && !polling)
-}
 
 function unixPath(file: string) {
   const normalized = file.replaceAll('\\', '/')
@@ -59,7 +46,7 @@ function normalizeMatchPath(file: string) {
 }
 
 /** 按 Vite 内置 Chokidar 3 的规范顺序保留 anymatch 与字面路径后代语义。 */
-export function compileIgnored(ignored: WatchOptions['ignored'], cwd?: string) {
+export function compileIgnored(ignored: unknown, cwd?: string) {
   const normalized = (ignored === undefined ? [] : Array.isArray(ignored) ? ignored : [ignored])
     .map(pattern => typeof pattern === 'string' ? normalizeIgnoredPattern(pattern, cwd) : pattern)
   const patterns = [...normalized, ...normalized.filter((pattern): pattern is string => typeof pattern === 'string' && !isIgnoredGlob(pattern)).map(pattern => `${pattern}/**`)]
@@ -67,7 +54,7 @@ export function compileIgnored(ignored: WatchOptions['ignored'], cwd?: string) {
     .map(pattern => picomatch(pattern.slice(1), { dot: true }))
   const positives = patterns.filter(pattern => typeof pattern !== 'string' || !pattern.startsWith('!')).map<(file: string, stats?: Stats) => boolean>((pattern) => {
     if (typeof pattern === 'function') {
-      return pattern
+      return pattern as (file: string, stats?: Stats) => boolean
     }
     if (pattern instanceof RegExp) {
       return file => pattern.test(file)
@@ -79,40 +66,4 @@ export function compileIgnored(ignored: WatchOptions['ignored'], cwd?: string) {
     const normalized = normalizeMatchPath(file)
     return !negatives.some(match => match(normalized)) && positives.some(match => match(normalized, stats))
   }
-}
-
-export function resolveViteAdapterOptions(defaults: WatchOptions, requested: Exclude<ResolvedConfig['server']['watch'], null>): { options: WatchOptions, backend: ChokidarOptions } {
-  const ignored = [
-    ...(defaults.ignored === undefined ? [] : Array.isArray(defaults.ignored) ? defaults.ignored : [defaults.ignored]),
-    ...(requested?.ignored === undefined ? [] : Array.isArray(requested.ignored) ? requested.ignored : [requested.ignored]),
-  ]
-  const options = { ...defaults, ...requested, ignored }
-  const polling = resolvePollingWatchOptions({ inlineConfig: { server: { watch: options } } })
-  const backend: ChokidarOptions = {
-    persistent: false,
-    ignoreInitial: options.ignoreInitial,
-    followSymlinks: options.followSymlinks,
-    cwd: options.cwd,
-    ignored: compileIgnored(ignored, options.cwd),
-    ...polling,
-    alwaysStat: options.alwaysStat,
-    depth: options.depth,
-    ignorePermissionErrors: options.ignorePermissionErrors,
-    atomic: options.atomic,
-    awaitWriteFinish: options.awaitWriteFinish,
-  }
-  return { options, backend }
-}
-
-export function collectViteAdapterTargets(config: ResolvedConfig) {
-  const envDir = config.envDir
-  return [...new Set([
-    ...config.experimental.bundledDev ? [] : [config.root],
-    ...config.configFileDependencies,
-    ...envDir === false
-      ? []
-      : ['.env', '.env.local', `.env.${config.mode}`, `.env.${config.mode}.local`]
-          .map(file => path.join(envDir, file)),
-    ...config.publicDir ? [config.publicDir] : [],
-  ])]
 }

@@ -1,10 +1,10 @@
-import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../../test/helpers/mockFileWatcher'
 
 import { ensureSidecarWatcher } from './watcher'
 
-const chokidarWatchMock = vi.hoisted(() => vi.fn())
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
 const loggerMock = vi.hoisted(() => ({
   info: vi.fn(),
   success: vi.fn(),
@@ -23,10 +23,9 @@ vi.mock('../../../utils/file', async importOriginal => ({
   touch: touchMock,
 }))
 
-vi.mock('chokidar', () => ({
-  default: {
-    watch: chokidarWatchMock,
-  },
+vi.mock('../../../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../runtime/watch/fileWatcher')>(),
+  createFileWatcher: createFileWatcherMock,
 }))
 
 vi.mock('../../../logger', () => ({
@@ -42,8 +41,8 @@ vi.mock('./cssGraph', () => ({
   cleanupCssImporterGraph: cleanupCssImporterGraphMock,
 }))
 
-function createChokidarWatcher() {
-  return Object.assign(new EventEmitter(), { close: vi.fn(async () => {}) })
+function createWatcher() {
+  return createMockFileWatcher({ autoReady: false })
 }
 
 const contexts: Array<ReturnType<typeof createContext>> = []
@@ -97,13 +96,13 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
 
     ensureSidecarWatcher(createContext(), '/project/src')
 
-    expect(chokidarWatchMock.mock.calls[0]?.[0]).toEqual(['/project/src'])
-    const { ignored } = chokidarWatchMock.mock.calls[0]![1]
+    expect(createFileWatcherMock.mock.calls[0]?.[1]).toBe('/project/src')
+    const { ignored } = createFileWatcherMock.mock.calls[0]![2]
     const file = { isFile: () => true }
     expect(ignored('/project/src/page.axml', file)).toBe(false)
     expect(ignored('/project/src/page.acss', file)).toBe(false)
@@ -114,25 +113,25 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
 
     ensureSidecarWatcher(createContext(), '/project/src')
 
-    expect(chokidarWatchMock.mock.calls[0]?.[0]).toEqual(['/project/src'])
-    const { ignored } = chokidarWatchMock.mock.calls[0]![1]
+    expect(createFileWatcherMock.mock.calls[0]?.[1]).toBe('/project/src')
+    const { ignored } = createFileWatcherMock.mock.calls[0]![2]
     const file = { isFile: () => true }
     expect(ignored('/project/src/page.ttml', file)).toBe(false)
     expect(ignored('/project/src/page.ttss', file)).toBe(false)
   })
 
-  it('treats raw rename on an existing known sidecar file as update after settle', async () => {
+  it('treats a rename update on an existing known sidecar file as update', async () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/pages/hmr/index.wxml'
@@ -141,16 +140,15 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
 
-    watcher.emit('add', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'create', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     watcher.emit('ready')
 
     invalidateEntryForSidecarMock.mockClear()
     loggerMock.info.mockClear()
 
-    watcher.emit('raw', 'rename', 'pages/hmr/index.wxml', { watchedPath: '/project/src' })
-    watcher.emit('raw', 'rename', 'pages/hmr/index.wxml', { watchedPath: '/project/src' })
-
-    await vi.advanceTimersByTimeAsync(120)
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/index.wxml', kind: 'file', source: 'rename' })
+    await Promise.resolve()
+    await Promise.resolve()
 
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledTimes(1)
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledWith(ctx, '/project/src/pages/hmr/index.wxml', 'update', expect.objectContaining({ isActive: expect.any(Function) }))
@@ -158,13 +156,13 @@ describe('invalidateEntry sidecar watcher', () => {
     expect(loggerMock.info).toHaveBeenCalledWith('[watch:rename->update] src/pages/hmr/index.wxml')
   })
 
-  it('treats raw rename on an existing ready sidecar file as update even when the add event was missed', async () => {
+  it('treats a rename update on an existing ready sidecar file as update even when the create event was missed', async () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/pages/hmr/hello.css'
@@ -174,50 +172,24 @@ describe('invalidateEntry sidecar watcher', () => {
     ensureSidecarWatcher(ctx, '/project/src')
 
     watcher.emit('ready')
-    watcher.emit('raw', 'rename', 'pages/hmr/hello.css', { watchedPath: '/project/src' })
-    await vi.advanceTimersByTimeAsync(120)
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/hello.css', kind: 'file', source: 'rename' })
 
     expect(extractCssImportDependenciesMock).toHaveBeenCalledWith(ctx, '/project/src/pages/hmr/hello.css')
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledWith(ctx, '/project/src/pages/hmr/hello.css', 'update', expect.objectContaining({ isActive: expect.any(Function) }))
     expect(loggerMock.info).toHaveBeenCalledWith('[watch:rename->update] src/pages/hmr/hello.css')
   })
 
-  it('cancels a pending raw rename fallback when Chokidar delivers the file event', async () => {
+  it('ignores directory notifications so stable file events own invalidation', async () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
-    const ctx = createContext()
-    ensureSidecarWatcher(ctx, '/project/src')
-    watcher.emit('add', '/project/src/pages/hmr/index.wxml')
-    watcher.emit('ready')
-    watcher.emit('raw', 'rename', 'pages/hmr/index.wxml', { watchedPath: '/project/src' })
-    watcher.emit('change', '/project/src/pages/hmr/index.wxml')
-    await vi.advanceTimersByTimeAsync(120)
-    expect(invalidateEntryForSidecarMock).toHaveBeenCalledTimes(1)
-    expect(invalidateEntryForSidecarMock).toHaveBeenCalledWith(ctx, '/project/src/pages/hmr/index.wxml', 'update', expect.objectContaining({ isActive: expect.any(Function) }))
-  })
-
-  it.each([true, false])('leaves covered paths to Chokidar stable file events (already covered: %s)', async (coveredFirst) => {
-    vi.stubEnv('VITEST', '')
-    vi.stubEnv('NODE_ENV', 'development')
-    vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
     watcher.emit('ready')
-    if (coveredFirst) {
-      watcher.emit('addDir', '/project/src/pages/hmr')
-    }
-    watcher.emit('raw', 'rename', 'pages/hmr/index.wxml', { watchedPath: '/project/src' })
-    if (!coveredFirst) {
-      watcher.emit('addDir', '/project/src/pages/hmr')
-    }
-    await vi.advanceTimersByTimeAsync(240)
-    expect(invalidateEntryForSidecarMock).not.toHaveBeenCalled()
-    watcher.emit('change', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'create', file: '/project/src/pages/hmr', kind: 'directory' })
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledExactlyOnceWith(ctx, '/project/src/pages/hmr/index.wxml', 'update', expect.objectContaining({ isActive: expect.any(Function) }))
@@ -228,8 +200,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/pages/hmr/index.wxml'
@@ -238,16 +210,16 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
 
-    watcher.emit('add', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'create', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     expect(invalidateEntryForSidecarMock).not.toHaveBeenCalled()
 
-    watcher.emit('unlink', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'delete', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
     invalidateEntryForSidecarMock.mockClear()
     scanMock.mockClear()
 
-    watcher.emit('add', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'create', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
 
@@ -256,13 +228,13 @@ describe('invalidateEntry sidecar watcher', () => {
     expect(loggerMock.info).toHaveBeenCalledWith('[watch:create] src/pages/hmr/index.wxml')
   })
 
-  it('derives delete for raw rename when the known sidecar file disappears', async () => {
+  it('derives delete for a rename notification when the known sidecar file disappears', async () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src'
@@ -271,14 +243,13 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
 
-    watcher.emit('add', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'create', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     watcher.emit('ready')
 
     invalidateEntryForSidecarMock.mockClear()
     loggerMock.info.mockClear()
 
-    watcher.emit('raw', 'rename', 'pages/hmr/index.wxml', { watchedPath: '/project/src' })
-    await vi.advanceTimersByTimeAsync(120)
+    watcher.send({ event: 'delete', file: '/project/src/pages/hmr/index.wxml', kind: 'file', source: 'rename' })
 
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledTimes(1)
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledWith(ctx, '/project/src/pages/hmr/index.wxml', 'delete', expect.objectContaining({ isActive: expect.any(Function) }))
@@ -290,8 +261,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/shared/helper.wxs'
@@ -301,7 +272,7 @@ describe('invalidateEntry sidecar watcher', () => {
     ensureSidecarWatcher(ctx, '/project/src')
 
     watcher.emit('ready')
-    watcher.emit('change', '/project/src/shared/helper.wxs')
+    watcher.send({ event: 'update', file: '/project/src/shared/helper.wxs', kind: 'file' })
 
     expect(invalidateEntryForSidecarMock).toHaveBeenCalledWith(ctx, '/project/src/shared/helper.wxs', 'update', expect.objectContaining({ isActive: expect.any(Function) }))
     expect(loggerMock.info).toHaveBeenCalledWith('[watch:update] src/shared/helper.wxs')
@@ -312,8 +283,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/pages/hmr/hello.css'
@@ -323,7 +294,7 @@ describe('invalidateEntry sidecar watcher', () => {
     ensureSidecarWatcher(ctx, '/project/src')
 
     watcher.emit('ready')
-    watcher.emit('change', '/project/src/pages/hmr/hello.css')
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/hello.css', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
 
@@ -337,8 +308,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('NODE_ENV', 'development')
 
     const existsSpy = vi.spyOn(fs, 'existsSync')
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     existsSpy.mockImplementation((value) => {
       const filePath = String(value)
       return filePath === '/project/src' || filePath === '/project/src/pages/hmr/index.wxml'
@@ -348,7 +319,7 @@ describe('invalidateEntry sidecar watcher', () => {
     ensureSidecarWatcher(ctx, '/project/src')
 
     watcher.emit('ready')
-    watcher.emit('change', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
 
@@ -362,14 +333,14 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('NODE_ENV', 'development')
 
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const watcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    const watcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(watcher)
     const ctx = createContext()
     ctx.moduleGraphService.hasModule.mockReturnValue(true)
     ensureSidecarWatcher(ctx, '/project/src')
 
     watcher.emit('ready')
-    watcher.emit('change', '/project/src/pages/hmr/index.wxml')
+    watcher.send({ event: 'update', file: '/project/src/pages/hmr/index.wxml', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
 
@@ -381,8 +352,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const nativeWatcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(nativeWatcher)
+    const nativeWatcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(nativeWatcher)
     const discovery = Promise.withResolvers<{ path: string, predictions: string[] }>()
     const realSidecar = await vi.importActual<typeof import('./sidecar')>('./sidecar')
     invalidateEntryForSidecarMock.mockImplementationOnce(realSidecar.invalidateEntryForSidecar)
@@ -390,7 +361,7 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
     nativeWatcher.emit('ready')
-    nativeWatcher.emit('unlink', '/project/src/pages/hmr/index.wxss')
+    nativeWatcher.send({ event: 'delete', file: '/project/src/pages/hmr/index.wxss', kind: 'file' })
     const owner = ctx.runtimeState.watcher.sidecarWatcherMap.get('/project/src')!
     const closing = owner.close()
     expect(owner.close()).toBe(closing)
@@ -414,8 +385,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const nativeWatcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(nativeWatcher)
+    const nativeWatcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(nativeWatcher)
     const touched = Promise.withResolvers<void>()
     const realSidecar = await vi.importActual<typeof import('./sidecar')>('./sidecar')
     invalidateEntryForSidecarMock.mockImplementationOnce(realSidecar.invalidateEntryForSidecar)
@@ -424,7 +395,7 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
     nativeWatcher.emit('ready')
-    nativeWatcher.emit('unlink', '/project/src/pages/hmr/index.wxss')
+    nativeWatcher.send({ event: 'delete', file: '/project/src/pages/hmr/index.wxss', kind: 'file' })
     await Promise.resolve()
     expect(touchMock).toHaveBeenCalledOnce()
     const owner = ctx.runtimeState.watcher.sidecarWatcherMap.get('/project/src')!
@@ -435,7 +406,7 @@ describe('invalidateEntry sidecar watcher', () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(closed).toBe(false)
-      nativeWatcher.emit('unlink', '/project/src/pages/hmr/another.wxss')
+      nativeWatcher.send({ event: 'delete', file: '/project/src/pages/hmr/another.wxss', kind: 'file' })
       expect(invalidateEntryForSidecarMock).toHaveBeenCalledOnce()
     }
     finally {
@@ -450,8 +421,8 @@ describe('invalidateEntry sidecar watcher', () => {
     vi.stubEnv('VITEST', '')
     vi.stubEnv('NODE_ENV', 'development')
     vi.spyOn(fs, 'existsSync').mockReturnValue(true)
-    const nativeWatcher = createChokidarWatcher()
-    chokidarWatchMock.mockReturnValue(nativeWatcher)
+    const nativeWatcher = createWatcher()
+    createFileWatcherMock.mockReturnValue(nativeWatcher)
     const taskFailure = new Error('sidecar discovery failed')
     const closeFailure = new Error('native sidecar close failed')
     extractCssImportDependenciesMock.mockImplementationOnce(() => {
@@ -463,7 +434,7 @@ describe('invalidateEntry sidecar watcher', () => {
     const ctx = createContext()
     ensureSidecarWatcher(ctx, '/project/src')
     nativeWatcher.emit('ready')
-    nativeWatcher.emit('change', '/project/src/pages/hmr/index.wxss')
+    nativeWatcher.send({ event: 'update', file: '/project/src/pages/hmr/index.wxss', kind: 'file' })
     await Promise.resolve()
     await Promise.resolve()
     expect(loggerMock.warn).toHaveBeenCalledWith('[监听] 侧车更新失败：sidecar discovery failed')

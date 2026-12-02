@@ -44,7 +44,9 @@ import { resolveIdePrivateConfigPath } from '../classicIdeConfig'
 import { getHmrRuntimeCapabilityFallback, HmrRuntimeCapabilityError, resolveStatefulHmrInputFallback } from '../hmrRuntimeCapabilities'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { watchAssetSources } from '../watch/assets'
+import { createAssetSourceSession } from '../watch/assetSession'
 import { createBuildWatchFilter } from '../watch/buildWatch'
+import { createViteWatchBridge } from '../watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../watch/options'
 import { installIdeAssetWatch } from './assetWatch'
 import { observeChildSources } from './childSources'
@@ -124,40 +126,26 @@ function withStatefulHmrOutputFormat(buildOptions: InlineConfig): InlineConfig {
   }
 }
 
-export async function runStatefulHmrDev(
-  ctx: MutableCompilerContext,
+interface PreparedStatefulHost {
+  server: ViteDevServer
+  controller: ReturnType<typeof createStatefulHmrHostPlugins>
+  host: ReturnType<typeof getStatefulHmrHost>
+  ownsServer: boolean
+  releaseNativeWatch: () => void
+}
+
+const preparedStatefulHosts = new WeakMap<MutableCompilerContext, PreparedStatefulHost>()
+
+function createStatefulHostServer(
+  compilerContext: MutableCompilerContext,
   buildOptions: InlineConfig,
-  restart: () => Promise<void>,
-  snapshots: StatefulHmrSnapshots,
-  buildEvents: DevBuildWatcherController,
-): Promise<RolldownWatcher> {
-  // 此入口只在构建服务完成上下文初始化后调用。
-  const compilerContext = ctx as CompilerContext
-  const configService = ctx.configService!
-  if (configService.platform !== 'weapp') {
-    throw new HmrRuntimeCapabilityError({ code: 'platform', message: 'weapp.hmr.runtime="stateful-experimental" 目前仅支持微信小程序平台。' })
-  }
-  if (!getCompilerHmrHost(compilerContext).supported) {
-    throw new HmrRuntimeCapabilityError({ code: 'compiler-provider', message: '编译 provider 不支持事务式状态保持更新。' })
-  }
-  let session: StatefulHmrSession | undefined
-  let standaloneLifecycleBound = false
-  let cleanupStatus: 'incomplete' | 'failed' = 'incomplete'
-  const entryIds = new Set(Array.from(snapshots.entryIds, id => normalizeFsResolvedId(id)))
-  const delegatedComponentEntryIds = new Set(Array.from(snapshots.delegatedComponentEntryIds ?? [], id => normalizeFsResolvedId(id)))
+  controller: ReturnType<typeof createStatefulHmrHostPlugins>,
+) {
+  const configService = compilerContext.configService!
   const pollingWatchOptions = resolvePollingWatchOptions(configService)
-  const host = getStatefulHmrHost(compilerContext)
-  const controller = host?.controller ?? createStatefulHmrHostPlugins(compilerContext)
-  controller.setInputs(entryIds, delegatedComponentEntryIds)
   const statefulBuildOptions = withStatefulHmrOutputFormat(buildOptions)
   const root = buildOptions.root ?? configService.cwd
-  const buildWatch = {
-    ...configService.inlineConfig?.build?.watch,
-    preserveSymlinks: configService.inlineConfig?.resolve?.preserveSymlinks,
-  }
-  const alwaysWatch = () => createDevConfigWatchFiles(configService, root)
-  const buildWatchFilter = createBuildWatchFilter(buildWatch, root, alwaysWatch)
-  const server = host?.server ?? await createDevViteServer({
+  return createDevViteServer({
     ...statefulBuildOptions,
     root,
     appType: 'custom',
@@ -194,6 +182,101 @@ export async function runStatefulHmrDev(
       write: false,
     },
   })
+}
+
+function bindStatefulNativeWatch(ctx: MutableCompilerContext, server: ViteDevServer) {
+  const watchBridge = createViteWatchBridge(server)
+  const previous = ctx.runtimeState.watcher.nativeWatch
+  ctx.runtimeState.watcher.nativeWatch = watchBridge.bridge
+  let released = false
+  return () => {
+    if (released) {
+      return
+    }
+    released = true
+    watchBridge.dispose()
+    if (ctx.runtimeState.watcher.nativeWatch === watchBridge.bridge) {
+      ctx.runtimeState.watcher.nativeWatch = previous
+    }
+  }
+}
+
+/** 初始快照会启动插件侧车 watcher；先把宿主 watcher 与 nativeWatch 桥准备好。 */
+export async function prepareStatefulHmrHost(ctx: MutableCompilerContext, buildOptions: InlineConfig) {
+  const existing = preparedStatefulHosts.get(ctx)
+  if (existing) {
+    return existing
+  }
+  const compilerContext = ctx as CompilerContext
+  const host = getStatefulHmrHost(compilerContext)
+  const controller = host?.controller ?? createStatefulHmrHostPlugins(compilerContext)
+  const server = host?.server ?? await createStatefulHostServer(ctx, buildOptions, controller)
+  const prepared: PreparedStatefulHost = {
+    server,
+    controller,
+    host,
+    ownsServer: !host,
+    releaseNativeWatch: bindStatefulNativeWatch(ctx, server),
+  }
+  preparedStatefulHosts.set(ctx, prepared)
+  return prepared
+}
+
+/** 未交给会话的预建宿主在失败或提前退出时由这里回收。 */
+export async function disposePreparedStatefulHmrHost(ctx: MutableCompilerContext) {
+  const prepared = preparedStatefulHosts.get(ctx)
+  if (!prepared) {
+    return
+  }
+  preparedStatefulHosts.delete(ctx)
+  prepared.releaseNativeWatch()
+  if (prepared.ownsServer) {
+    try {
+      await prepared.server.close()
+    }
+    catch (error) {
+      logger.error(error)
+    }
+  }
+}
+
+export async function runStatefulHmrDev(
+  ctx: MutableCompilerContext,
+  buildOptions: InlineConfig,
+  restart: () => Promise<void>,
+  snapshots: StatefulHmrSnapshots,
+  buildEvents: DevBuildWatcherController,
+): Promise<RolldownWatcher> {
+  // 此入口只在构建服务完成上下文初始化后调用。
+  const compilerContext = ctx as CompilerContext
+  const configService = ctx.configService!
+  if (configService.platform !== 'weapp') {
+    throw new HmrRuntimeCapabilityError({ code: 'platform', message: 'weapp.hmr.runtime="stateful-experimental" 目前仅支持微信小程序平台。' })
+  }
+  if (!getCompilerHmrHost(compilerContext).supported) {
+    throw new HmrRuntimeCapabilityError({ code: 'compiler-provider', message: '编译 provider 不支持事务式状态保持更新。' })
+  }
+  let session: StatefulHmrSession | undefined
+  let standaloneLifecycleBound = false
+  let cleanupStatus: 'incomplete' | 'failed' = 'incomplete'
+  const entryIds = new Set(Array.from(snapshots.entryIds, id => normalizeFsResolvedId(id)))
+  const delegatedComponentEntryIds = new Set(Array.from(snapshots.delegatedComponentEntryIds ?? [], id => normalizeFsResolvedId(id)))
+  const pollingWatchOptions = resolvePollingWatchOptions(configService)
+  const prepared = preparedStatefulHosts.get(ctx)
+  preparedStatefulHosts.delete(ctx)
+  const host = prepared?.host ?? getStatefulHmrHost(compilerContext)
+  const controller = prepared?.controller ?? host?.controller ?? createStatefulHmrHostPlugins(compilerContext)
+  controller.setInputs(entryIds, delegatedComponentEntryIds)
+  const root = buildOptions.root ?? configService.cwd
+  const buildWatch = {
+    ...configService.inlineConfig?.build?.watch,
+    preserveSymlinks: configService.inlineConfig?.resolve?.preserveSymlinks,
+  }
+  const alwaysWatch = () => createDevConfigWatchFiles(configService, root)
+  const buildWatchFilter = createBuildWatchFilter(buildWatch, root, alwaysWatch)
+  const server = host?.server ?? prepared?.server ?? await createStatefulHostServer(ctx, buildOptions, controller)
+  // 桥只由 prepare 阶段绑定；直接调用方（测试/兼容入口）保持原 fallback 监听。
+  const releaseNativeWatch = prepared?.releaseNativeWatch ?? (() => {})
   try {
     if (!host && buildWatchFilter.targets.length) {
       server.watcher.add(buildWatchFilter.targets)
@@ -205,6 +288,7 @@ export async function runStatefulHmrDev(
     }, delegatedComponentEntryIds, buildEvents)
     const activeSession = session
     classicHandoffs.set(ctx, () => activeSession.prepareClassicHandoff())
+    session.releaseNativeWatch = releaseNativeWatch
     session.releaseSettlement = controller.bindSettlement(() => activeSession.whenSettled())
     if (!host) {
       const active = session
@@ -230,6 +314,7 @@ export async function runStatefulHmrDev(
   catch (error) {
     cleanupStatus = 'failed'
     const failures: unknown[] = [error]
+    releaseNativeWatch()
     if (!standaloneLifecycleBound) {
       try {
         await session?.close('failed')
@@ -252,6 +337,7 @@ export async function runStatefulHmrDev(
 
 class StatefulHmrSession {
   releaseSettlement?: () => void
+  releaseNativeWatch?: () => void
   private releaseSidecarInputDrift?: () => void
   private releaseAutoRoutesTopology?: () => void
   private settlementRevision = 0
@@ -440,21 +526,45 @@ class StatefulHmrSession {
   }
 
   async watchAssets(): Promise<void> {
-    this.assetWatcher = watchAssetSources(this.ctx.configService, {
+    const options = {
       publicAssets: {
         publicDir: this.server.config.publicDir,
         copyPublicDir: this.server.config.build.copyPublicDir,
       },
-      isModule: file => (this.server.moduleGraph.getModulesByFile(file)?.size ?? 0) > 0,
-      onChange: (file, event) => {
+      isModule: (file: string) => (this.server.moduleGraph.getModulesByFile(file)?.size ?? 0) > 0,
+      onChange: (file: string, event: 'create' | 'update' | 'delete') => {
         this.ctx.moduleGraphService.recordChangedFile(file, event)
         this.handleSourceUpdate(file)
       },
-      onError: (error) => {
+      onError: (error: Error) => {
         this.buildEvents.emitEvent({ code: 'ERROR', error, result: undefined as never })
         this.server.config.logger.error('[weapp-vite] asset watcher failed', { error })
       },
-    })
+    }
+    const nativeWatch = this.ctx.runtimeState.watcher.nativeWatch
+    if (nativeWatch) {
+      // 宿主 watcher 已观察项目根；资产会话只做归属重扫，不再另建 chokidar。
+      const assetSession = createAssetSourceSession(this.ctx.configService, options)
+      if (assetSession.watchTargets.length) {
+        nativeWatch.addTargets(assetSession.watchTargets)
+      }
+      const unsubscribe = nativeWatch.subscribe((change) => {
+        if (assetSession.claims(change.file)) {
+          assetSession.push([{ file: change.file, event: change.event }])
+        }
+      })
+      assetSession.start()
+      this.assetWatcher = {
+        ready: assetSession.ready,
+        async close() {
+          unsubscribe()
+          await assetSession.close()
+        },
+      }
+      await this.assetWatcher.ready
+      return
+    }
+    this.assetWatcher = watchAssetSources(this.ctx.configService, options)
     await this.assetWatcher.ready
   }
 
@@ -517,6 +627,8 @@ class StatefulHmrSession {
     this.initialProfile = undefined
     await release(() => this.interruptSettlement())
     await release(() => this.releaseSettlement?.())
+    await release(() => this.releaseNativeWatch?.())
+    this.releaseNativeWatch = undefined
     if (this.restartTimer) {
       clearTimeout(this.restartTimer)
       this.restartTimer = undefined

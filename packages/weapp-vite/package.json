@@ -241,7 +241,6 @@
     "@wevu/api": "workspace:*",
     "@wevu/web-apis": "workspace:*",
     "cac": "catalog:",
-    "chokidar": "^6.0.0",
     "comment-json": "catalog:",
     "devframe": "catalog:",
     "dotenv": "^18.0.10",

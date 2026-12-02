@@ -1,6 +1,6 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { MutableCompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
+import type { FileWatcher } from '../runtime/watch/fileWatcher/types'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
@@ -13,30 +13,19 @@ import { createAutoRoutesService } from '../runtime/autoRoutesPlugin/service'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const sourceWatchers = vi.hoisted(() => [] as Array<Map<string, (file: string) => void>>)
-vi.mock('chokidar', () => ({
-  default: {
-    watch() {
-      const callbacks = new Map<string, (file: string) => void>()
-      const events = new EventEmitter()
-      void Promise.resolve().then(() => events.emit('ready'))
-      sourceWatchers.push(callbacks)
-      return {
-        add() {},
-        on(event: string, handler: (file: string) => void) {
-          callbacks.set(event, handler)
-          return events.on(event, handler)
-        },
-        once: events.once.bind(events),
-        off: events.off.bind(events),
-        close() {
-          callbacks.clear()
-          events.removeAllListeners()
-        },
-      }
+const sourceWatchers = vi.hoisted(() => [] as FileWatcher[])
+vi.mock('../runtime/watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../runtime/watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher() {
+      const watcher = createMockFileWatcher()
+      sourceWatchers.push(watcher)
+      return watcher
     },
-  },
-}))
+  }
+})
 
 it.each(['app-first', 'app-scan-in-flight', 'app-first-reimported', 'app-first-add-change-overlap', 'source-started-first', 'source-published-first'] as const)(
   'publishes one restored route generation when %s notifications overlap',
@@ -95,9 +84,9 @@ it.each(['app-first', 'app-scan-in-flight', 'app-first-reimported', 'app-first-a
     })
     const sourceEvent = (event: 'add' | 'unlink') => {
       expect(sourceWatchers).toHaveLength(1)
-      const callback = sourceWatchers[0]!.get(event)
-      expect(callback).toBeTypeOf('function')
-      return notifications.source(restored, event, () => callback!(restored))
+      return notifications.source(restored, event, () => {
+        sourceWatchers[0]!.send({ event: event === 'add' ? 'create' : 'delete', file: restored, kind: 'file' })
+      })
     }
     const nativeEvent = (event: 'add' | 'change' | 'unlink') => notifications.native(
       restored,

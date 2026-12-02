@@ -141,7 +141,7 @@ describe('CI artifact coverage', () => {
 
   it('prepares native tools for direct Windows E2E diagnostics as well as restored Bun consumers', async () => {
     const workflow = await readWorkflow('validate-ci-e2e.yml')
-    for (const jobName of ['watcher-comparison-diagnostic', 'windows-dev-cleanup-diagnostic', 'windows-native-runtime-cleanup-diagnostic', 'windows-startup-fallback-diagnostic', 'runtime-publication-diagnostic', 'lifecycle-diagnostic', 'shared-layout-windows-diagnostic', 'shared-compiler-hosts', 'bun-build-diagnostic', 'bun-cli']) {
+    for (const jobName of ['windows-dev-cleanup-diagnostic', 'windows-native-runtime-cleanup-diagnostic', 'windows-startup-fallback-diagnostic', 'runtime-publication-diagnostic', 'lifecycle-diagnostic', 'shared-layout-windows-diagnostic', 'shared-compiler-hosts', 'bun-build-diagnostic', 'bun-cli']) {
       expect(workflow.jobs[jobName].with?.e2e_native_tools, jobName).toBe(true)
     }
     for (const jobName of ['native-compiler-batch-diagnostic', 'plugin-watch-readiness-diagnostic', 'windows-process-narrow-diagnostic']) {

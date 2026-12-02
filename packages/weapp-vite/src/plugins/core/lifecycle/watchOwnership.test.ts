@@ -3,9 +3,9 @@ import type { MutableCompilerContext } from '../../../context'
 import type { CorePluginState } from '../helpers'
 import fs from 'node:fs'
 import os from 'node:os'
-import chokidar from 'chokidar'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../../test/helpers/mockFileWatcher'
 import { createModuleGraphService } from '../../../moduleGraph'
 import { createRuntimeState } from '../../../runtime/runtimeState'
 import { createWatcherServicePlugin } from '../../../runtime/watcherPlugin'
@@ -14,7 +14,10 @@ import { createCoreLifecyclePlugin } from './index'
 import { createBuildStartHook } from './watch'
 
 const watch = vi.hoisted(() => vi.fn())
-vi.mock('chokidar', () => ({ default: { watch } }))
+vi.mock('../../../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../runtime/watch/fileWatcher')>(),
+  createFileWatcher: watch,
+}))
 
 type Lifecycle = Pick<ResolvedConfig, 'command'> & { build: { watch?: false | object } }
 let fixtureRoot: string
@@ -69,7 +72,7 @@ describe('core sidecar watcher ownership', () => {
     vi.stubEnv('NODE_ENV', 'development')
     vi.stubEnv('WEAPP_VITE_DISABLE_SIDECAR_WATCH', '0')
     watch.mockReset()
-    watch.mockImplementation(() => ({ on: vi.fn().mockReturnThis(), close: vi.fn(async () => {}) }))
+    watch.mockImplementation(() => createMockFileWatcher())
   })
 
   afterEach(async () => {
@@ -89,7 +92,7 @@ describe('core sidecar watcher ownership', () => {
 
     await fixture.start(meta)
 
-    expect(chokidar.watch).not.toHaveBeenCalled()
+    expect(watch).not.toHaveBeenCalled()
     expect(fixture.addWatchFile).toHaveBeenCalledWith(fixture.ctx.configService!.configFileDependencies[0])
     expect(fixture.addWatchFile).toHaveBeenCalledWith(dependency)
     expect(fixture.state.emitDirtyEntries).toHaveBeenCalledOnce()
@@ -99,7 +102,7 @@ describe('core sidecar watcher ownership', () => {
   it.each([undefined, false, true])('requires explicit native watch mode before config resolves: %s', async (watchMode) => {
     const fixture = createFixture()
     await fixture.start(watchMode)
-    expect(chokidar.watch).toHaveBeenCalledTimes(watchMode === true ? 1 : 0)
+    expect(watch).toHaveBeenCalledTimes(watchMode === true ? 1 : 0)
     await fixture.ctx.watcherService!.closeAll()
   })
 
@@ -111,7 +114,7 @@ describe('core sidecar watcher ownership', () => {
     await active.start(false)
     await active.start(false)
     await active.closeBundle()
-    expect(chokidar.watch).toHaveBeenCalledOnce()
+    expect(watch).toHaveBeenCalledOnce()
     const activeWatcher = watch.mock.results[0]!.value
     expect(activeWatcher.close).not.toHaveBeenCalled()
 
@@ -119,13 +122,13 @@ describe('core sidecar watcher ownership', () => {
     shareWxmlDependencies(active.ctx, snapshot.ctx)
     await snapshot.start(false)
     await snapshot.closeBundle()
-    expect(chokidar.watch).toHaveBeenCalledOnce()
+    expect(watch).toHaveBeenCalledOnce()
     expect(activeWatcher.close).not.toHaveBeenCalled()
     expect(active.ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(1)
     expect(snapshot.ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(0)
 
     await active.start(false)
-    expect(chokidar.watch).toHaveBeenCalledOnce()
+    expect(watch).toHaveBeenCalledOnce()
     await active.ctx.watcherService!.closeAll()
     await active.ctx.watcherService!.closeAll()
     expect(activeWatcher.close).toHaveBeenCalledOnce()
@@ -146,7 +149,7 @@ describe('core sidecar watcher ownership', () => {
     const expected = target === 'app'
       ? [config.absoluteSrcRoot, pluginRoot]
       : [target === 'plugin' ? pluginRoot : path.join(config.absoluteSrcRoot, 'isolated')]
-    expect(watch.mock.calls.map(call => call[0])).toEqual(expected.map(root => [root]))
+    expect(watch.mock.calls.map(call => call[1])).toEqual(expected)
     await fixture.ctx.watcherService!.closeAll()
   })
 
@@ -163,7 +166,7 @@ describe('core sidecar watcher ownership', () => {
       fixture.state.subPackageMeta = { subPackage: { root: 'isolated' } } as CorePluginState['subPackageMeta']
     }
     await fixture.start(false)
-    expect(chokidar.watch).not.toHaveBeenCalled()
+    expect(watch).not.toHaveBeenCalled()
     expect(fixture.addWatchFile).toHaveBeenCalledWith(config.configFileDependencies[0])
     if (target === 'plugin') {
       expect(fixture.addWatchFile).toHaveBeenCalledWith(pluginJson)

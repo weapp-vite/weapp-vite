@@ -480,16 +480,30 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
 
     const watchDirectories = createAutoRoutesWatchDirectoryRegistry()
     // 源目录作为持久锚点，页面根目录整体删除后仍能观察其恢复。
-    const watcher = createFileWatcher(configService, watchDirectories.add([...watchDirs, configService.absoluteSrcRoot]), {
-      ignoreInitial: true,
-      persistent: true,
-      stability: {
-        threshold: 80,
-        interval: 20,
-      },
-    })
-    const sidecarWatcher = createAutoRoutesSidecarWatcher(watcher)
-    watcher.onError(error => logger.error(error))
+    const nativeWatch = ctx.runtimeState.watcher.nativeWatch
+    // 源目录作为持久锚点，页面根目录整体删除后仍能观察其恢复。
+    const initialTargets = watchDirectories.add([...watchDirs, configService.absoluteSrcRoot])
+    const watcher = nativeWatch
+      ? undefined
+      : createFileWatcher(configService, initialTargets, {
+          ignoreInitial: true,
+          persistent: true,
+          stability: {
+            threshold: 80,
+            interval: 20,
+          },
+        })
+    let releaseNativeWatch: (() => void) | undefined
+    const sidecarWatcher = nativeWatch
+      ? {
+          ready: Promise.resolve('ready' as const),
+          async close() {
+            releaseNativeWatch?.()
+            releaseNativeWatch = undefined
+          },
+        }
+      : createAutoRoutesSidecarWatcher(watcher!)
+    watcher?.onError(error => logger.error(error))
     const ownsTopologyFile = (filePath: string) => {
       const { autoRoutesConfig: currentConfig, matcher } = resolveAutoRoutesMatcherContext(ctx)
       const resolved = resolveAutoRoutesPath(filePath, configService)
@@ -509,7 +523,12 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
       addWatchTargets(paths) {
         const additions = watchDirectories.add(paths)
         if (additions.length > 0) {
-          void watcher.add(additions).catch(error => logger.error(error))
+          if (nativeWatch) {
+            nativeWatch.addTargets(additions)
+          }
+          else {
+            void watcher!.add(additions).catch(error => logger.error(error))
+          }
         }
       },
       subscribers,
@@ -532,17 +551,30 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
       },
     }
 
-    watcher.onChange((changes) => {
-      for (const change of changes) {
-        if (change.kind !== 'file' || change.event === 'update'
-          || !isCurrentRouteWatcher(controller) || !ownsTopologyFile(change.file)) {
-          continue
-        }
-        const action = change.event === 'create' ? '新增' : '删除'
-        logger.info(`[auto-routes:watch] ${action}路由文件 ${configService.relativeCwd(change.file)}`)
-        scheduleRouteStructureChange(change.file, change.event, controller)
+    const handleRouteChange = (change: { event: 'create' | 'update' | 'delete', file: string }) => {
+      if (change.event === 'update'
+        || !isCurrentRouteWatcher(controller) || !ownsTopologyFile(change.file)) {
+        return
       }
-    })
+      const action = change.event === 'create' ? '新增' : '删除'
+      logger.info(`[auto-routes:watch] ${action}路由文件 ${configService.relativeCwd(change.file)}`)
+      scheduleRouteStructureChange(change.file, change.event, controller)
+    }
+
+    if (nativeWatch) {
+      // 宿主 watcher 已递归观察项目根；只需要原生事件与计划根的补充登记。
+      nativeWatch.addTargets(initialTargets)
+      releaseNativeWatch = nativeWatch.subscribe(handleRouteChange)
+    }
+    else {
+      watcher!.onChange((changes) => {
+        for (const change of changes) {
+          if (change.kind === 'file') {
+            handleRouteChange(change)
+          }
+        }
+      })
+    }
 
     // 注册到 sidecarWatcherMap，由 watcherService.closeAll() 统一回收
     sidecarWatcherMap.set(ROUTE_WATCHER_KEY, controller)

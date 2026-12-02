@@ -1,6 +1,6 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { MutableCompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
+import type { FileWatcher } from '../runtime/watch/fileWatcher/types'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
@@ -10,27 +10,19 @@ import { weappWebPlugin } from '../../../../packages-runtime/web/src/plugin'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const sidecarHandlers = vi.hoisted(() => new Map<string, (filePath: string) => void>())
-vi.mock('chokidar', () => ({
-  default: {
-    watch() {
-      const events = new EventEmitter()
-      void Promise.resolve().then(() => events.emit('ready'))
-      return {
-        add() {},
-        on(event: string, handler: (filePath: string) => void) {
-          sidecarHandlers.set(event, handler)
-          return events.on(event, handler)
-        },
-        once: events.once.bind(events),
-        off: events.off.bind(events),
-        close() {
-          events.removeAllListeners()
-        },
-      }
+const latestWatcher = vi.hoisted(() => ({ current: undefined as undefined | FileWatcher }))
+vi.mock('../runtime/watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../runtime/watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher() {
+      const watcher = createMockFileWatcher()
+      latestWatcher.current = watcher
+      return watcher
     },
-  },
-}))
+  }
+})
 
 function barrier() {
   let release!: () => void
@@ -41,7 +33,6 @@ function barrier() {
 }
 
 it('publishes the refreshed Web entry before reloading a restored route source', async () => {
-  sidecarHandlers.clear()
   const root = path.normalize(await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-route-publication-'))))
   const srcRoot = path.join(root, 'src')
   const app = path.join(srcRoot, 'app.js')
@@ -143,8 +134,8 @@ it('publishes the refreshed Web entry before reloading a restored route source',
     }) as typeof server.environments.client.hot.send
 
     // sidecar 负责结构性新增；共享路由刷新先于 Web 快照消费。
-    expect(sidecarHandlers.get('add')).toBeTypeOf('function')
-    sidecarHandlers.get('add')!(restored)
+    expect(latestWatcher.current).toBeDefined()
+    latestWatcher.current!.send({ event: 'create', file: restored, kind: 'file' })
     await coreStarted.promise
     coreRelease.release()
     try {

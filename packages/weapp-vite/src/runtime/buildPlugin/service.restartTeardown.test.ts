@@ -1,8 +1,8 @@
 import type { RolldownWatcher } from 'rolldown'
 import type { MutableCompilerContext } from '../../context'
 import type { createDevBuildWatcher } from './devBuildWatcher'
-import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { claimSidecarDelivery, ownsSidecarDelivery } from '../watch/sidecarDelivery'
 import { deferWatcherResourceCleanup } from '../watcherPlugin'
 import { createContext, mocks } from './serviceRestart/fixture'
@@ -21,7 +21,7 @@ async function waitForRestartCheckpoint(checkpoint: Promise<void>, name: string,
 }
 
 beforeEach(() => {
-  mocks.watch.mockImplementation(() => ({ add: vi.fn(), on: vi.fn(), close: vi.fn(async () => {}) }))
+  mocks.watch.mockImplementation(() => createMockFileWatcher())
   mocks.assets.mockImplementation(() => ({ ready: Promise.resolve(), close: vi.fn(async () => {}) }))
 })
 
@@ -42,19 +42,16 @@ describe('classic config restart teardown ownership', () => {
     const cleanupFailure = new Error('replacement sidecar cleanup failed')
     const providers: { close: ReturnType<typeof vi.fn> }[] = []
     const controllers: ReturnType<typeof createDevBuildWatcher>[] = []
-    const sidecars: Array<EventEmitter & { close: ReturnType<typeof vi.fn> }> = []
+    const sidecars: Array<ReturnType<typeof createMockFileWatcher>> = []
     const deferredClose = vi.fn(async () => {})
     const auxiliaryClose = vi.fn(async () => {})
     mocks.watch.mockImplementation(() => {
       const replacement = sidecars.length === 1
-      const sidecar = Object.assign(new EventEmitter(), {
-        add: vi.fn(),
-        close: vi.fn(async () => {
-          sidecar.removeAllListeners()
-          if (replacement && failedCleanup) {
-            throw cleanupFailure
-          }
-        }),
+      const sidecar = createMockFileWatcher({ autoReady: false })
+      sidecar.close.mockImplementation(async () => {
+        if (replacement && failedCleanup) {
+          throw cleanupFailure
+        }
       })
       sidecars.push(sidecar)
       if (replacement) {
@@ -63,7 +60,7 @@ describe('classic config restart teardown ownership', () => {
       }
       setImmediate(() => {
         if (replacement && checkpoint === 'readiness') {
-          sidecar.emit('error', startupFailure)
+          sidecar.fail(startupFailure)
         }
         else {
           sidecar.emit('ready')
@@ -104,7 +101,8 @@ describe('classic config restart teardown ownership', () => {
       await vi.waitFor(() => expect(mocks.logger.error).toHaveBeenCalledOnce())
       const failure = mocks.logger.error.mock.calls[0]![0]
       expect(leafErrors(failure)).toContain(startupFailure)
-      if (failedCleanup) {
+      // 原生接管后 provider 先于快照登记创建：provider 自身失败时不会再有替换代 sidecar 需要收尾。
+      if (failedCleanup && checkpoint !== 'provider') {
         expect(leafErrors(failure)).toContain(cleanupFailure)
       }
       expect(ctx.watcherService.rollupWatcherMap.size).toBe(0)
@@ -114,8 +112,14 @@ describe('classic config restart teardown ownership', () => {
       expect(ownsSidecarDelivery(other as unknown as MutableCompilerContext, source, 'create')).toBe(true)
       expect(providers.every(provider => provider.close.mock.calls.length === 1)).toBe(true)
       expect(sidecars.every(sidecar => sidecar.close.mock.calls.length === 1)).toBe(true)
-      expect(deferredClose).toHaveBeenCalledOnce()
-      expect(auxiliaryClose).toHaveBeenCalledOnce()
+      if (checkpoint === 'provider') {
+        expect(deferredClose).not.toHaveBeenCalled()
+        expect(auxiliaryClose).not.toHaveBeenCalled()
+      }
+      else {
+        expect(deferredClose).toHaveBeenCalledOnce()
+        expect(auxiliaryClose).toHaveBeenCalledOnce()
+      }
       const closing = original.close()
       expect(original.close()).toBe(closing)
       expect(leafErrors(await closing.then(() => undefined, error => error))).toContain(startupFailure)
@@ -210,7 +214,7 @@ describe('classic config restart teardown ownership', () => {
       providers.push(provider)
       return provider
     })
-    mocks.watch.mockImplementation(() => ({ add: vi.fn(), on: vi.fn(), close: vi.fn(async () => {}) }))
+    mocks.watch.mockImplementation(() => createMockFileWatcher())
     mocks.assets.mockImplementation(() => ({ ready: Promise.resolve(), close: vi.fn(async () => {}) }))
     mocks.build.mockImplementation(async () => {
       const previous = mocks.build.mock.calls.length - 2
@@ -269,7 +273,7 @@ describe('classic config restart teardown ownership', () => {
     const controllers: ReturnType<typeof createDevBuildWatcher>[] = []
     const providerClose = vi.fn().mockRejectedValue(failure)
     mocks.provider.mockResolvedValue({ close: providerClose })
-    mocks.watch.mockImplementation(() => ({ add: vi.fn(), on: vi.fn(), close: vi.fn(async () => {}) }))
+    mocks.watch.mockImplementation(() => createMockFileWatcher())
     mocks.assets.mockImplementation(() => ({ ready: Promise.resolve(), close: vi.fn(async () => {}) }))
     mocks.build.mockResolvedValue({ output: [] })
     const { createDevBuildWatcher: realController } = await vi.importActual<typeof import('./devBuildWatcher')>('./devBuildWatcher')
@@ -334,7 +338,7 @@ describe('classic config restart teardown ownership', () => {
       providers.push(provider)
       return provider
     })
-    mocks.watch.mockImplementation(() => ({ add: vi.fn(), on: vi.fn(), close: vi.fn(async () => {}) }))
+    mocks.watch.mockImplementation(() => createMockFileWatcher())
     mocks.assets.mockImplementation(() => ({ ready: Promise.resolve(), close: vi.fn(async () => {}) }))
     mocks.build.mockImplementation(async () => {
       if (checkpoint === 'initial-publication' && mocks.build.mock.calls.length === 2) {

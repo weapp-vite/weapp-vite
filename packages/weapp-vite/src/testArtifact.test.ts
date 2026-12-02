@@ -1,9 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { normalizePath } from './utils/path'
 
 const buildMock = vi.hoisted(() => vi.fn(async () => ({ output: [] })))
 const closeSessionMock = vi.hoisted(() => vi.fn(async () => undefined))
@@ -14,29 +12,6 @@ const createCompilerContextMock = vi.hoisted(() => vi.fn(async (options: any) =>
     outDir: options.inlineConfig.build.outDir,
   },
 })))
-const watcherMock = vi.hoisted(() => {
-  const handlers = new Map<string, (file: string) => void>()
-  const close = vi.fn(async () => undefined)
-  const add = vi.fn()
-  const unwatch = vi.fn(async () => undefined)
-  const watch = vi.fn(() => ({
-    close,
-    add,
-    unwatch,
-    once(event: string, handler: () => void) {
-      if (event === 'ready') {
-        handler()
-      }
-      return this
-    },
-    on(event: string, handler: (file: string) => void) {
-      handlers.set(event, handler)
-      return this
-    },
-  }))
-  return { add, close, handlers, watch }
-})
-
 vi.mock('./runtime/compilerSession', () => ({
   CompilerSession: class {
     initialize = createCompilerContextMock
@@ -46,9 +21,6 @@ vi.mock('./runtime/compilerSession', () => ({
     }
   },
 }))
-vi.mock('chokidar', () => ({
-  default: { watch: watcherMock.watch },
-}))
 
 describe('test artifact build API', () => {
   const projectPath = path.resolve('/project')
@@ -56,10 +28,6 @@ describe('test artifact build API', () => {
   beforeEach(() => {
     buildMock.mockReset().mockResolvedValue({ output: [] })
     createCompilerContextMock.mockClear()
-    watcherMock.close.mockClear()
-    watcherMock.handlers.clear()
-    watcherMock.watch.mockClear()
-    watcherMock.add.mockClear()
     closeSessionMock.mockClear()
   })
 
@@ -102,18 +70,13 @@ describe('test artifact build API', () => {
   })
 
   it('rebuilds the complete artifact after watched source changes', async () => {
-    vi.useFakeTimers()
     const { watchTestArtifact } = await import('./testArtifact')
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'artifact-watch-'))
     const sourceRoot = path.join(cwd, 'src')
     const sourceFile = path.join(sourceRoot, 'page.ts')
     await fs.mkdir(sourceRoot)
     await fs.writeFile(sourceFile, 'one')
-    let markRebuilt: (() => void) | undefined
-    const rebuilt = new Promise<void>((resolve) => {
-      markRebuilt = resolve
-    })
-    const onRebuilt = vi.fn(() => markRebuilt?.())
+    const onRebuilt = vi.fn()
     const watcher = await watchTestArtifact({
       cwd,
       onRebuilt,
@@ -122,25 +85,15 @@ describe('test artifact build API', () => {
 
     try {
       expect(buildMock).toHaveBeenCalledTimes(1)
-      expect(watcherMock.watch).toHaveBeenCalledWith(expect.arrayContaining([sourceRoot, path.join(cwd, 'vite.config.ts')].map(normalizePath)), {
-        ignoreInitial: true,
-        ignored: expect.any(Function),
-        ...(process.platform === 'darwin' ? { backend: 'polling', pollingInterval: 100 } : {}),
-      })
-
       await fs.writeFile(sourceFile, 'two')
-      watcherMock.handlers.get('change')?.(sourceFile)
-      await vi.advanceTimersByTimeAsync(20)
-      await rebuilt
-      expect(buildMock).toHaveBeenCalledTimes(2)
+      // 内容轮询：只有输入摘要真实变化时才允许产生新的构建与发布。
+      await expect.poll(() => buildMock.mock.calls.length, { timeout: 10_000, interval: 50 }).toBe(2)
       expect(onRebuilt).toHaveBeenCalledWith(watcher.artifact)
     }
     finally {
       await watcher.close()
       await fs.rm(cwd, { force: true, recursive: true })
     }
-
-    expect(watcherMock.close).toHaveBeenCalledTimes(1)
   })
 
   it('waits for an active build on close and suppresses late notifications', async () => {
@@ -168,7 +121,6 @@ describe('test artifact build API', () => {
     finish()
     await Promise.all([rebuilding, closing, watcher.close()])
     expect(onRebuilt).not.toHaveBeenCalled()
-    expect(watcherMock.close).toHaveBeenCalledTimes(1)
     await expect(watcher.rebuild()).rejects.toThrow('already closed')
   })
 

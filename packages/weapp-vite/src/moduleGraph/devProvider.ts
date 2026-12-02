@@ -16,6 +16,7 @@ import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../runtime/watch/options'
+import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
 import { isCSSRequest } from '../utils/regexp'
 import { bindWxmlDependencyWatch, ownsExternalWxmlWatch } from '../wxml/processing/watch'
@@ -43,6 +44,10 @@ type DevModuleGraphCompilerContext = Pick<CompilerContext, 'moduleGraphService' 
 
 export interface DevModuleGraphProvider {
   close: () => Promise<void>
+  /** 补充根外输入目标，由宿主 Vite watcher 原生接管。 */
+  addWatchTargets?: (targets: string[]) => void
+  /** 等待目标内现存输入已由宿主 watcher 登记；用于替代私有 sidecar 的就绪屏障。 */
+  createInputRegistration?: (roots: string[]) => ReturnType<typeof createViteInputRegistration>
 }
 
 export interface DevModuleGraphChange {
@@ -337,6 +342,14 @@ export async function createDevModuleGraphProvider(
     close() {
       closePromise ??= closeResources()
       return closePromise
+    },
+    addWatchTargets(targets) {
+      if (targets.length) {
+        server.watcher.add(targets)
+      }
+    },
+    createInputRegistration(roots) {
+      return createViteInputRegistration(server, roots)
     },
   }
 }

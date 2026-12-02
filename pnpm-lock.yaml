@@ -4057,9 +4057,6 @@ importers:
       cac:
         specifier: 'catalog:'
         version: 7.1.1
-      chokidar:
-        specifier: ^6.0.0
-        version: 6.0.0(patch_hash=9d1b81d16fdee1940b4ba7ddc61f27143972b4890a890f7118b396f6125bbd1b)
       comment-json:
         specifier: 'catalog:'
         version: 5.0.0

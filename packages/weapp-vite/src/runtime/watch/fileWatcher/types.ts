@@ -12,9 +12,6 @@ export interface FileWatchOptions {
   depth?: number
   ignored?: FileWatchIgnore | FileWatchIgnore[]
   stability?: { threshold: number, interval: number }
-  /** 保留旧宿主的 Chokidar 原子保存配置；业务仍按最终状态消费批量通知。 */
-  atomic?: boolean | number
-  recoverRenames?: boolean
 }
 
 export interface FileWatchChange {

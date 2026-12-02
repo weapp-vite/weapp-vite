@@ -220,6 +220,42 @@ describe('dev module graph provider integration', () => {
   })
 
   const siblingWatchModes = process.platform === 'darwin' ? [true] as const : [false, true] as const
+  it('accepts out-of-root watch targets through the host server watcher', async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-vite-native-watch-')))
+    temporaryDirectories.push(root)
+    const project = path.join(root, 'project')
+    const outside = path.join(root, 'outside')
+    const external = path.join(outside, 'shared.wxml')
+    await mkdir(project)
+    await mkdir(outside)
+    await writeFile(external, '<view>initial</view>')
+    const ctx = {
+      runtimeState: createRuntimeState(),
+      configService: {
+        cwd: project,
+        outDir: path.join(project, 'dist'),
+        inlineConfig: { build: { watch: { chokidar: { usePolling: true, interval: 50 } } } },
+      },
+      moduleGraphService: createModuleGraphService(),
+    } as unknown as MutableCompilerContext
+    const onChange = vi.fn()
+    const provider = await createDevModuleGraphProvider(ctx, { root: project }, onChange)
+    let registration: { ready: Promise<'registered' | 'closed'>, close: () => Promise<void> } | undefined
+    try {
+      expect(provider.addWatchTargets).toBeTypeOf('function')
+      expect(provider.createInputRegistration).toBeTypeOf('function')
+      provider.addWatchTargets!([external])
+      registration = provider.createInputRegistration!([external])
+      await expect(registration.ready).resolves.toBe('registered')
+      await writeFile(external, '<view>changed</view>')
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith({ event: 'update', file: normalizeSourceId(external) }))
+    }
+    finally {
+      await registration?.close()
+      await provider.close()
+    }
+  })
+
   it.each(siblingWatchModes)('observes a later registered existing sibling without another directory mutation (polling: %s)', async (usePolling) => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-vite-wxml-late-input-')))
     temporaryDirectories.push(root)

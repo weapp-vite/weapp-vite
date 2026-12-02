@@ -2,6 +2,7 @@ import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../context'
 import type { DevModuleGraphChange, DevModuleGraphObserver, DevModuleGraphProvider } from './devProvider'
 import type { DevModuleGraphSourceObservation } from './sourceObservation'
+import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { getDevModuleGraphSourceObservation, retireDevModuleGraphSourceObservation } from './sourceObservation'
 
 type HostContext = Pick<CompilerContext, 'moduleGraphService'>
@@ -70,6 +71,14 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
         host.onChange = undefined
       }
       release()
+    },
+    addWatchTargets(targets) {
+      if (targets.length) {
+        host.server.watcher.add(targets)
+      }
+    },
+    createInputRegistration(roots) {
+      return createViteInputRegistration(host.server, roots)
     },
   }
 }

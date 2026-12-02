@@ -69,13 +69,15 @@ import { resetRuntimeStateForFreshBuild } from '../resetRuntimeState'
 import { createSharedBuildConfig } from '../sharedBuildConfig'
 import { isStatefulHmrRuntimeCompatibilityError } from '../statefulHmr/commonRuntime'
 import { getStatefulHmrHost } from '../statefulHmr/hostPlugins'
-import { prepareStatefulClassicHandoff, runStatefulHmrDev } from '../statefulHmr/session'
+import { disposePreparedStatefulHmrHost, prepareStatefulClassicHandoff, prepareStatefulHmrHost, runStatefulHmrDev } from '../statefulHmr/session'
 import { buildStatefulHmrSnapshot, prepareStatefulHmrSnapshot } from '../statefulHmr/snapshotBuild'
 import { clearStatefulHmrSnapshot, takeStatefulHmrSnapshot } from '../statefulHmr/snapshotHandoff'
 import { syncProjectSupportFiles } from '../supportFiles'
 import { watchAssetSources } from '../watch/assets'
+import { createAssetSourceSession } from '../watch/assetSession'
 import { createBuildWatchFilter } from '../watch/buildWatch'
 import { createFileWatcher } from '../watch/fileWatcher'
+import { createNativeWatchBridge } from '../watch/nativeWatch'
 import {
   createDevConfigDependencyFiles,
   createDevConfigWatchFiles,
@@ -366,7 +368,7 @@ function createSnapshotSidecarWatchPatterns(
   includeConfigDependencies = true,
 ) {
   return [...new Set([
-    // Chokidar 4+ 不再展开 glob；目录监听才能覆盖尚未进入主依赖图的独立包 sidecar。
+    // 监听器不展开 glob；目录监听才能覆盖尚未进入主依赖图的独立包 sidecar。
     configService.absoluteSrcRoot,
     ...(includeConfigDependencies ? createDevConfigDependencyFiles(configService) : []),
     ...createDevEnvWatchFiles(configService).filter(file => !isPathInside(configService.absoluteSrcRoot, file)),
@@ -1549,6 +1551,8 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       nativeBuildEvents.emitEvent({ code: 'START' })
       let profile: StatefulHmrProfileHandoff | undefined
       try {
+        // 初始快照会创建插件侧车 watcher；宿主 watcher 与 nativeWatch 桥必须先就绪。
+        await prepareStatefulHmrHost(ctx, buildOptions)
         await syncProjectConfigToOutput({
           outDir: configService.outDir,
           projectConfigPath: configService.projectConfigPath,
@@ -1653,6 +1657,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       }
       finally {
         await profile?.cancel()
+        await disposePreparedStatefulHmrHost(ctx)
       }
     }
     const snapshotBuildOptions: InlineConfig = {
@@ -1674,7 +1679,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       if (!configWatcher) {
         configWatcher = createClassicConfigWatcher(configService, () => {
           void classicOwner.close().catch(error => logger.error(error))
-        })
+        }, () => ctx.runtimeState.watcher.nativeWatch)
         classicConfigWatchers.set(classicOwner, configWatcher)
         const configWatcherRoot = `${configService.absoluteSrcRoot}::classic-config-session`
         const ownedConfigWatcher = configWatcher
@@ -2333,6 +2338,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     let moduleGraphProvider: DevModuleGraphProvider | undefined
     let releaseAutoRoutesTopology: (() => void) | undefined
     let assetWatcher: ReturnType<typeof watchAssetSources> | undefined
+    let assetChangeSink: ((change: DevModuleGraphChange) => boolean) | undefined
+    let nativeWatchBridge: ReturnType<typeof createNativeWatchBridge>['bridge'] | undefined
+    let nativeWatchDispatch: ReturnType<typeof createNativeWatchBridge>['dispatch'] | undefined
     const snapshotWatchPatterns = createSnapshotSidecarWatchPatterns(configService, buildWatchFilter, !configWatcher)
     const snapshotSidecarIgnored = createSnapshotSidecarIgnoredMatcher(ctx, buildWatchFilter)
     let snapshotSidecarReady = false
@@ -2354,6 +2362,12 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       releaseAutoRoutesTopology?.()
       releaseConfigNotifications?.()
       clearPendingSnapshotBuilds()
+      // 新代重建 watcher 时会重新登记；旧 bridge 只属于本代。
+      if (nativeWatchBridge && ctx.runtimeState.watcher.nativeWatch === nativeWatchBridge) {
+        ctx.runtimeState.watcher.nativeWatch = undefined
+      }
+      nativeWatchBridge = undefined
+      nativeWatchDispatch = undefined
     }
 
     function requestSnapshotConfigRestart() {
@@ -2394,11 +2408,15 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     }
 
     function createSnapshotSidecarScope() {
-      const snapshotWatcher = createFileWatcher(configService, snapshotWatchPatterns, {
-        persistent: true,
-        ignoreInitial: true,
-        ignored: snapshotSidecarIgnored,
-      })
+      // 宿主 provider 具备原生 watch 能力时由 Vite watcher 接管；缺少能力的兼容宿主保留私有 watcher。
+      const native = Boolean(moduleGraphProvider?.createInputRegistration && moduleGraphProvider.addWatchTargets)
+      const snapshotWatcher = native
+        ? undefined
+        : createFileWatcher(configService, snapshotWatchPatterns, {
+            persistent: true,
+            ignoreInitial: true,
+            ignored: snapshotSidecarIgnored,
+          })
       const reportWatchError = (error: unknown) => {
         if (!devWatcherClosed) {
           logger.error(error)
@@ -2407,33 +2425,39 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       }
       let watcherPhase: 'pending' | 'ready' | 'closed' | 'failed' = 'pending'
       const pendingWatchErrors = new Set<unknown>()
-      void snapshotWatcher.ready.then((state) => {
-        if (watcherPhase !== 'closed') {
-          watcherPhase = state
-          if (state === 'ready') {
-            for (const error of pendingWatchErrors) {
-              reportWatchError(error)
+      if (snapshotWatcher) {
+        void snapshotWatcher.ready.then((state) => {
+          if (watcherPhase !== 'closed') {
+            watcherPhase = state
+            if (state === 'ready') {
+              for (const error of pendingWatchErrors) {
+                reportWatchError(error)
+              }
             }
           }
-        }
-        pendingWatchErrors.clear()
-      }, () => {
-        if (watcherPhase !== 'closed') {
-          watcherPhase = 'failed'
-        }
-        pendingWatchErrors.clear()
-      })
-      snapshotWatcher.onError((error) => {
-        // ready 已发生而 Promise reaction 尚未执行时先保留通知；失败初扫仍只归启动 owner。
-        if (watcherPhase === 'pending') {
-          pendingWatchErrors.add(error)
-        }
-        else if (watcherPhase === 'ready') {
-          reportWatchError(error)
-        }
-      })
+          pendingWatchErrors.clear()
+        }, () => {
+          if (watcherPhase !== 'closed') {
+            watcherPhase = 'failed'
+          }
+          pendingWatchErrors.clear()
+        })
+        snapshotWatcher.onError((error) => {
+          // ready 已发生而 Promise reaction 尚未执行时先保留通知；失败初扫仍只归启动 owner。
+          if (watcherPhase === 'pending') {
+            pendingWatchErrors.add(error)
+          }
+          else if (watcherPhase === 'ready') {
+            reportWatchError(error)
+          }
+        })
+      }
       const addTargets = (files: string[]) => {
-        void snapshotWatcher.add(files).catch(reportWatchError)
+        if (snapshotWatcher) {
+          void snapshotWatcher.add(files).catch(reportWatchError)
+          return
+        }
+        moduleGraphProvider?.addWatchTargets?.(files)
       }
       const unobserveWorkers = observeWorkerSources(ctx, addTargets)
       const independentWatch = ctx.runtimeState.build.independent
@@ -2444,7 +2468,10 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       for (const files of independentWatch.watchFiles.values()) {
         addTargets([...files])
       }
-      const onSnapshotChange = ({ event, file: id }: { event: 'create' | 'update' | 'delete', file: string }) => {
+      const onSnapshotChange = (
+        { event, file: id }: { event: 'create' | 'update' | 'delete', file: string },
+        context?: { moduleGraphOwned?: boolean },
+      ) => {
         if (!id) {
           return
         }
@@ -2491,7 +2518,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         }
         const isConfigDependency = isDevConfigWatchFile(configService, normalizedId)
         if (event === 'update' && !isConfigDependency && !independentSource) {
-          if (isSidecarFile(id, configService.platform) && ownsSnapshotSidecarUpdate(id)) {
+          if (isSidecarFile(id, configService.platform) && ownsSnapshotSidecarUpdate(id) && !context?.moduleGraphOwned) {
             onModuleGraphChange({ event: 'update', file: id })
           }
           return
@@ -2532,7 +2559,14 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           forceFullRescan: !independentSource || isConfigDependency,
         }, sidecarStartedAt)
       }
-      snapshotWatcher.onChange(changes => changes.forEach(onSnapshotChange))
+      snapshotWatcher?.onChange(changes => changes.forEach(change => onSnapshotChange(change)))
+      // 原生接管时就绪由宿主 watcher 的登记屏障确认；兼容宿主继续等待私有 watcher 的 ready。
+      const registration = snapshotWatcher ? undefined : moduleGraphProvider?.createInputRegistration?.(snapshotWatchPatterns)
+      const ready: Promise<'ready' | 'closed'> = snapshotWatcher
+        ? snapshotWatcher.ready
+        : registration
+          ? registration.ready.then(state => state === 'closed' ? 'closed' : 'ready')
+          : Promise.resolve('ready')
       let closingSidecar: Promise<void> | undefined
       const resource = {
         close: () => closingSidecar ??= (async () => {
@@ -2545,7 +2579,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             async () => releaseAutoRoutesTopology?.(),
             async () => unobserveWorkers(),
             async () => independentWatch.watchListeners.delete(observeIndependent),
-            async () => await snapshotWatcher.close(),
+            async () => snapshotWatcher ? await snapshotWatcher.close() : await registration?.close(),
             async () => await assetWatcher?.close(),
           ].map(async close => await close()))
           const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
@@ -2563,19 +2597,99 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       watcherService.sidecarWatcherMap.set(snapshotWatcherRoot, resource)
       return {
         resource,
-        ready: snapshotWatcher.ready,
+        ready,
+        native,
+        onChange: onSnapshotChange,
         cancelReadiness() {
-          // 真实关闭终结扫描；启动等待仍接收原始注册错误，关闭结果由 resource 的唯一 owner 收集。
-          void snapshotWatcher.close().catch(() => {})
+          // 真实关闭终结扫描/登记；启动等待仍接收原始注册错误，关闭结果由 resource 的唯一 owner 收集。
+          if (snapshotWatcher) {
+            void snapshotWatcher.close().catch(() => {})
+          }
+          else {
+            void registration?.close().catch(() => {})
+          }
         },
       }
     }
 
     let snapshotSidecar: ReturnType<typeof createSnapshotSidecarScope> | undefined
     try {
+      // provider 是监听器本身；先在创建前记录配置指纹，登记后核对启动窗口内的保存。
+      await configWatcher?.prepareDependencies()
+      // 附着宿主与独立 Vite provider 共用同一事件入口；原生接管时物理输入直接进入快照路由。
+      const ownsModuleGraphChange = (change: DevModuleGraphChange) => !isDevOutputFile(change.file)
+        && !ownsAutoRoutesTopologyChange(ctx, change) && !ownsSnapshotPhysicalSidecar(change.file)
+        && !(configService.configFileDependencies ?? []).some(dependency => normalizeFsResolvedId(dependency) === normalizeFsResolvedId(change.file))
+      // provider 必须先建立 watcher；等待快照登记期间的事件按原有“扫描先于首构”的语义暂存。
+      const pendingProviderChanges: DevModuleGraphChange[] = []
+      let snapshotRouteReady = false
+      const ownsIndependentOrWorkerSource = (file: string) => {
+        const normalized = normalizeFsResolvedId(file)
+        if (ownsWorkerSource(ctx, normalized)) {
+          return true
+        }
+        for (const files of ctx.runtimeState.build.independent.watchFiles.values()) {
+          if (files.has(normalized)) {
+            return true
+          }
+        }
+        const relative = configService.relativeAbsoluteSrcRoot(normalized)
+        return [...scanService.independentSubPackageMap?.keys?.() ?? []].some(root => relative === root || relative.startsWith(`${root}/`))
+      }
+      const deliverProviderChange = (change: DevModuleGraphChange) => {
+        // 发现型插件先观察原始事件；既有 owner 的投递与消费语义保持不变。
+        nativeWatchDispatch?.(change)
+        const independentOrWorker = ownsIndependentOrWorkerSource(change.file)
+        const assetOwned = assetChangeSink?.(change)
+        if (assetOwned) {
+          // 独立分包/worker 资产还需以其源码根触发子构建；主图资产重扫不足以刷新子产物。
+          if (snapshotSidecar?.native && independentOrWorker) {
+            snapshotSidecar.onChange(change, { moduleGraphOwned: false })
+          }
+          return
+        }
+        const moduleGraphOwned = ownsModuleGraphChange(change)
+        if (moduleGraphOwned) {
+          onModuleGraphChange(change)
+        }
+        // 与私有 sidecar 相同：所有原生变化都交给快照路由，由其决定侧车、独立子构建或忽略。
+        if (snapshotSidecar?.native) {
+          snapshotSidecar.onChange(change, { moduleGraphOwned })
+        }
+      }
+      moduleGraphProvider = target === 'app'
+        ? await createDevModuleGraphProvider(ctx, buildOptions, (change) => {
+            if (!snapshotRouteReady) {
+              pendingProviderChanges.push(change)
+              return
+            }
+            deliverProviderChange(change)
+          }, change => configService.platform === 'weapp' && devHmrDecision?.runtime === 'classic'
+            && ownsModuleGraphChange(change)
+            && (!emittedEntryTopology || change.event === 'delete'
+              // 旧宿主可能先清图再送达 hotUpdate；纯来源资格沿用命令内实际输入身份。
+              || hmrRuntimeSession.sourcePublication.knowsSource(path.resolve(configService.outDir), compilerSourceId(change.file))
+              || ctx.moduleGraphService.hasModule(change.file) || ownsCompilerContentSource(configService, change.file) || initialBuildFailed)
+            ? observeClassicSourceChange(hmrRuntimeSession.sourcePublication, path.resolve(configService.outDir), change)
+            : change)
+        : undefined
+      if (devWatcherClosed) {
+        await moduleGraphProvider?.close()
+        await releaseWatcherResources?.releaseResources()
+        await devBuildWatcher?.watcher.close()
+        return publicBuildEvents?.watcher ?? devBuildWatcher!.watcher
+      }
+      if (target === 'app' && moduleGraphProvider?.addWatchTargets && moduleGraphProvider.createInputRegistration) {
+        // 宿主 watcher 可用时向发现型插件提供同一事件源；不具备能力的宿主保持原有侧车。
+        const nativeWatch = createNativeWatchBridge(moduleGraphProvider)
+        nativeWatchBridge = nativeWatch.bridge
+        nativeWatchDispatch = nativeWatch.dispatch
+        ctx.runtimeState.watcher.nativeWatch = nativeWatch.bridge
+      }
       await configWatcher?.updateDependencies()
       if (target === 'app' && (configWatcher?.isClosed || classicOwner.isClosing)) {
         markSnapshotClosed()
+        await moduleGraphProvider?.close()
         await devBuildWatcher?.watcher.close()
         await releaseWatcherResources?.releaseResources()
         return publicBuildEvents?.watcher ?? devBuildWatcher!.watcher
@@ -2600,29 +2714,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         }
         snapshotSidecarReady = true
       }
-      // 附着宿主与独立 Vite provider 共用同一事件入口；路由结构由目录 watcher 完成解析后交回。
-      const ownsModuleGraphChange = (change: DevModuleGraphChange) => !isDevOutputFile(change.file)
-        && !ownsAutoRoutesTopologyChange(ctx, change) && !ownsSnapshotPhysicalSidecar(change.file)
-        && !(configService.configFileDependencies ?? []).some(dependency => normalizeFsResolvedId(dependency) === normalizeFsResolvedId(change.file))
-      moduleGraphProvider = target === 'app'
-        ? await createDevModuleGraphProvider(ctx, buildOptions, (change) => {
-            if (ownsModuleGraphChange(change)) {
-              onModuleGraphChange(change)
-            }
-          }, change => configService.platform === 'weapp' && devHmrDecision?.runtime === 'classic'
-            && ownsModuleGraphChange(change)
-            && (!emittedEntryTopology || change.event === 'delete'
-              // 旧宿主可能先清图再送达 hotUpdate；纯来源资格沿用命令内实际输入身份。
-              || hmrRuntimeSession.sourcePublication.knowsSource(path.resolve(configService.outDir), compilerSourceId(change.file))
-              || ctx.moduleGraphService.hasModule(change.file) || ownsCompilerContentSource(configService, change.file) || initialBuildFailed)
-            ? observeClassicSourceChange(hmrRuntimeSession.sourcePublication, path.resolve(configService.outDir), change)
-            : change)
-        : undefined
-      if (devWatcherClosed) {
-        await moduleGraphProvider?.close()
-        await releaseWatcherResources?.releaseResources()
-        await devBuildWatcher?.watcher.close()
-        return publicBuildEvents?.watcher ?? devBuildWatcher!.watcher
+      snapshotRouteReady = true
+      for (const change of pendingProviderChanges.splice(0)) {
+        deliverProviderChange(change)
       }
       releaseAutoRoutesTopology = target === 'app'
         ? subscribeAutoRoutesTopology(ctx, (change) => {
@@ -3031,15 +3125,37 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       : '/'
     const registeredWatcher = target === 'app' ? publicBuildEvents?.watcher ?? watcher : watcher
     if (snapshotSidecar) {
-      assetWatcher = watchAssetSources(configService, {
+      const assetOptions = {
         publicAssets,
-        isModule: file => ctx.moduleGraphService.hasModule(file),
-        onChange: (file, event) => scheduleSnapshotBuild({ file, event, forceFullRescan: true }, performance.now()),
-        onError: (error) => {
+        isModule: (file: string) => ctx.moduleGraphService.hasModule(file),
+        onChange: (file: string, event: 'create' | 'update' | 'delete') => scheduleSnapshotBuild({ file, event, forceFullRescan: true }, performance.now()),
+        onError: (error: Error) => {
           devBuildWatcher?.emitEvent({ code: 'ERROR', error, result: undefined as never })
           logger.error(error)
         },
-      })
+      }
+      if (snapshotSidecar.native) {
+        // 原生接管：provider 事件中的资产路径进入同一份重扫会话，不再另建 watcher。
+        const assetSession = createAssetSourceSession(configService, assetOptions)
+        assetChangeSink = (change) => {
+          if (!assetSession.claims(change.file)) {
+            return false
+          }
+          assetSession.push([{ file: change.file, event: change.event }])
+          return true
+        }
+        assetSession.start()
+        assetWatcher = {
+          ready: assetSession.ready,
+          async close() {
+            assetChangeSink = undefined
+            await assetSession.close()
+          },
+        }
+      }
+      else {
+        assetWatcher = watchAssetSources(configService, assetOptions)
+      }
       attachSidecarWatcherToWatcherClose({
         watcher,
         registeredWatcher,

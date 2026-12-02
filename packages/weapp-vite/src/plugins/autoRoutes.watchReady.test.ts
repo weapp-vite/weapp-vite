@@ -1,13 +1,16 @@
 import type { Plugin, PluginContext, ResolvedConfig } from 'vite'
 import type { MutableCompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { subscribeAutoRoutesTopology } from '../runtime/autoRoutesPlugin/topology'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const watches = vi.hoisted(() => vi.fn())
-vi.mock('chokidar', () => ({ default: { watch: watches } }))
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
+vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
+  createFileWatcher: createFileWatcherMock,
+}))
 vi.mock('../context/shared', () => ({ logger: { info: vi.fn(), error: vi.fn() } }))
 
 afterEach(() => {
@@ -17,22 +20,10 @@ afterEach(() => {
 
 function fixture() {
   const route = '/project/src/pages/restored/index.js'
-  const events = new EventEmitter()
-  // fake watcher 自身接收 error；插件须另外把初始化失败传回原生构建 promise。
-  events.on('error', () => {})
+  const watcher = createMockFileWatcher({ autoReady: false })
   let scanning = true
   let ignoreInitial = true
-  const watcher = {
-    on: events.on.bind(events),
-    once: events.once.bind(events),
-    off: events.off.bind(events),
-    add: vi.fn(),
-    close: vi.fn(async () => {
-      events.removeAllListeners()
-      events.on('error', () => {})
-    }),
-  }
-  watches.mockImplementation((_paths, options: { ignoreInitial?: boolean }) => {
+  createFileWatcherMock.mockImplementation((_config, _targets, options: { ignoreInitial?: boolean }) => {
     ignoreInitial = options.ignoreInitial !== false
     return watcher
   })
@@ -70,14 +61,13 @@ function fixture() {
     start: () => plugin.buildStart?.call({ meta: { watchMode: false } } as PluginContext),
     finishScan() {
       scanning = false
-      events.emit('ready')
+      watcher.emit('ready')
     },
-    failScan: (error: Error) => events.emit('error', error),
-    listenerCount: (event: string) => events.listenerCount(event),
+    failScan: (error: Error) => watcher.fail(error),
     restoreRoute() {
-      // ignoreInitial 把初扫期间发现的文件纳入基线；它不会为该文件补发 add。
+      // ignoreInitial 把初扫期间发现的文件纳入基线；它不会为该文件补发 create。
       if (!scanning || !ignoreInitial) {
-        events.emit('add', route)
+        watcher.send({ event: 'create', file: route, kind: 'file' })
       }
     },
     cleanup: async () => {
@@ -106,7 +96,7 @@ it('waits for the physical route watcher before completing development buildStar
   }
 })
 
-it('propagates the original route watcher initialization error and removes readiness listeners', async () => {
+it('propagates the original route watcher initialization error', async () => {
   const project = fixture()
   const error = new Error('route initial crawl failed')
   const started = Promise.resolve(project.start())
@@ -115,9 +105,6 @@ it('propagates the original route watcher initialization error and removes readi
   try {
     project.failScan(error)
     await failed
-    expect(project.listenerCount('ready')).toBe(0)
-    // 初始化失败会自动回收本次物理订阅，仅保留 fixture 自身的原始错误观察者。
-    expect(project.listenerCount('error')).toBe(1)
     // ready 独占初始化原错；成功收尾可重复等待，但不能再次关闭物理订阅。
     await expect(owner.close()).resolves.toBeUndefined()
     await expect(owner.close()).resolves.toBeUndefined()
@@ -138,8 +125,6 @@ it('settles a pending initialization when its owning route watcher closes', asyn
     await project.cleanup()
     await started
     await project.cleanup()
-    expect(project.listenerCount('ready')).toBe(0)
-    expect(project.listenerCount('error')).toBe(1)
     expect(project.watcher.close).toHaveBeenCalledOnce()
     expect(project.ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(0)
   }

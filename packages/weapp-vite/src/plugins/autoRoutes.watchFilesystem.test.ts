@@ -1,17 +1,31 @@
 import type { Plugin, PluginContext, ResolvedConfig } from 'vite'
 import type { MutableCompilerContext } from '../context'
+import type { FileWatcher } from '../runtime/watch/fileWatcher/types'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import chokidar from 'chokidar'
 import { expect, it, vi } from 'vitest'
 import { subscribeAutoRoutesTopology } from '../runtime/autoRoutesPlugin/topology'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { normalizeWatchPath } from '../utils/path'
 import { autoRoutes } from './autoRoutes'
 
+const createdWatchers: FileWatcher[] = []
+vi.mock('../runtime/watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../runtime/watch/fileWatcher')>()
+  return {
+    ...actual,
+    createFileWatcher(...args: Parameters<typeof actual.createFileWatcher>) {
+      const watcher = actual.createFileWatcher(...args)
+      createdWatchers.push(watcher)
+      return watcher
+    },
+  }
+})
+
 it.each(['page-directory', 'pages-root'])('publishes pages when snapshots rediscover a restored %s', async (removed) => {
+  createdWatchers.length = 0
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'auto-routes-watch-')))
   const pages = path.join(root, 'src/pages')
   const directory = path.join(pages, 'restored')
@@ -51,7 +65,6 @@ it.each(['page-directory', 'pages-root'])('publishes pages when snapshots redisc
       },
     },
   } as unknown as MutableCompilerContext
-  const watch = vi.spyOn(chokidar, 'watch')
   const changes: Array<{ file: string, event: string }> = []
   const release = subscribeAutoRoutesTopology(ctx, (change) => {
     // 递归删除会合并发布；逐个记录来源，不能只观察批次最后一个文件。
@@ -67,19 +80,23 @@ it.each(['page-directory', 'pages-root'])('publishes pages when snapshots redisc
   }
   try {
     snapshot()
-    const watcher = watch.mock.results[0]!.value as ReturnType<typeof chokidar.watch>
-    await new Promise<void>(resolve => watcher.once('ready', resolve))
+    const watcher = createdWatchers[0]!
+    await watcher.ready
     // ready 只保证首次扫描完成，libuv polling 的首个 stat 样本仍可能尚未建立。
     // 用非路由文件的公开 add 事件确认父目录已实际轮询，关键页面仍只写入一次。
     const pollingFiles = new Set([path.join(root, 'src/polling-ready.txt'), path.join(pages, 'polling-ready.txt')].map(normalizeWatchPath))
     const observedPollingFiles = new Set<string>()
-    const observePollingFile = (file: string) => {
-      const normalized = normalizeWatchPath(file)
-      if (pollingFiles.has(normalized)) {
-        observedPollingFiles.add(normalized)
+    const offPollingObserver = watcher.onChange((batch) => {
+      for (const change of batch) {
+        if (change.kind !== 'file') {
+          continue
+        }
+        const normalized = normalizeWatchPath(change.file)
+        if (pollingFiles.has(normalized)) {
+          observedPollingFiles.add(normalized)
+        }
       }
-    }
-    watcher.on('add', observePollingFile)
+    })
     try {
       for (const file of pollingFiles) {
         writeFileSync(file, 'polling-ready')
@@ -94,7 +111,7 @@ it.each(['page-directory', 'pages-root'])('publishes pages when snapshots redisc
       }, { timeout: 10_000 }).toBe(pollingFiles.size)
     }
     finally {
-      watcher.off('add', observePollingFile)
+      offPollingObserver()
     }
     expect(changes).toEqual([])
     for (const stage of ['new', 'restored']) {
@@ -111,12 +128,11 @@ it.each(['page-directory', 'pages-root'])('publishes pages when snapshots redisc
       await expect.poll(() => pageChanges().at(-1), { timeout: 10_000 }).toMatchObject({ file: normalizedFile, event: 'delete' })
     }
     expect(pageChanges().map(change => change.event)).toEqual(['create', 'delete', 'create', 'delete'])
-    expect(watch).toHaveBeenCalledOnce()
+    expect(createdWatchers).toHaveLength(1)
   }
   finally {
     release()
     await Promise.all([...ctx.runtimeState.watcher.sidecarWatcherMap.values()].map(watcher => watcher.close()))
-    watch.mockRestore()
     await rm(root, { recursive: true, force: true })
   }
 }, 45_000)
