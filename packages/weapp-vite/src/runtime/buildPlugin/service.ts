@@ -2639,11 +2639,10 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       const deliverProviderChange = (change: DevModuleGraphChange) => {
         // 发现型插件先观察原始事件；既有 owner 的投递与消费语义保持不变。
         nativeWatchDispatch?.(change)
-        const independentOrWorker = ownsIndependentOrWorkerSource(change.file)
         const assetOwned = assetChangeSink?.(change)
         if (assetOwned) {
-          // 独立分包/worker 资产还需以其源码根触发子构建；主图资产重扫不足以刷新子产物。
-          if (snapshotSidecar?.native && independentOrWorker) {
+          // 独立分包/worker 资产还需以其源码根触发子构建；普通资产不承担额外扫描。
+          if (snapshotSidecar?.native && ownsIndependentOrWorkerSource(change.file)) {
             snapshotSidecar.onChange(change, { moduleGraphOwned: false })
           }
           return

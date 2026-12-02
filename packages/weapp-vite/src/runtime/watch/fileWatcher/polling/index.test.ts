@@ -325,6 +325,36 @@ describe('polling file watcher', () => {
     await waitForChange(() => watcher.changes().some(change => change.file === path.join(directory, 'restored.txt') && change.event === 'create'))
   })
 
+  it('scans a wide directory through the bounded FS window', async () => {
+    const root = await createRoot()
+    await mkdir(path.join(root, 'src'), { recursive: true })
+    await Promise.all(Array.from({ length: 48 }, (_, index) => writeFile(path.join(root, 'src', `f${index}.txt`), String(index))))
+    const scan = createScanner({}, () => [path.join(root, 'src')])
+    const result = await scan()
+    expect([...result.values()].filter(entry => entry.kind === 'file')).toHaveLength(48)
+  })
+
+  it('coalesces repeated saves in a large tree into one final update', async () => {
+    const root = await createRoot()
+    const source = path.join(root, 'src')
+    for (let directory = 0; directory < 16; directory++) {
+      for (let file = 0; file < 16; file++) {
+        await put(root, `src/dir-${directory}/file-${file}.txt`, 'zero')
+      }
+    }
+    const file = path.join(source, 'dir-0/file-0.txt')
+    const watcher = start(source, { stability: { threshold: 80, interval: 10 } })
+    expect(await watcher.watcher.ready).toBe('ready')
+
+    for (let version = 1; version <= 8; version++) {
+      await writeFile(file, `version-${version}`)
+      await new Promise(resolve => setTimeout(resolve, 15))
+    }
+    await waitForChange(() => watcher.changes().some(change => change.file === file && change.event === 'update'), 8000)
+    await quiet(300)
+    expect(watcher.changes().filter(change => change.file === file && change.event === 'update')).toHaveLength(1)
+  })
+
   it('closes idempotently and settles pending readiness as closed', async () => {
     const root = await createRoot()
     const source = path.join(root, 'src')

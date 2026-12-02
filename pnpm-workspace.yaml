@@ -234,5 +234,4 @@ allowBuilds:
 
 shamefullyHoist: true
 patchedDependencies:
-  chokidar@6.0.0: patches/chokidar@6.0.0.patch
   vite@8.4.1: patches/vite@8.4.1.patch

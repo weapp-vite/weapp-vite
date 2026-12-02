@@ -22,9 +22,10 @@
 - `ignored` 复用 [`ignored.ts`](../../packages/weapp-vite/src/runtime/watch/ignored.ts) 的匹配语义（字符串、RegExp、回调与负向模式），目录剪枝和文件过滤使用同一判定。
 - 轮询间隔读取既有 sidecar polling 配置（`build.watch.chokidar` / `server.watch` / `CHOKIDAR_*` 环境变量的 interval 字段），默认 100ms；`persistent: false` 使用 unref 定时器，其余保持进程活跃。`atomic` 与 `recoverRenames` 不再需要：最终状态和签名差异足以让消费方收到一次稳定更新。
 - 已知边界：轮询是全量递归扫描，多个 fallback 消费方会各自扫描重叠目录；宿主 watcher 可用的正常开发路径不走该后端。`binaryInterval` 暂未单独区分文件类型，`depth` 限制的是子目录递归层数（根目录文件始终可见），`ignored` 回调对文件收到真实 `Stats`、对目录收到 undefined。
-- 符号链接目录按 realpath 去重，环中只保留首个逻辑路径；文件与目录的变化仍以逻辑路径投递。
+- 符号链接目录按真实身份去重，环中只保留首个逻辑路径；根与链接才解析 realpath，普通子目录用父身份传播。
+- 扫描的 readdir/stat/realpath 共用 32 路全局并发窗口，目录遍历并行但环检测保持确定性；文件与目录的变化仍以逻辑路径投递。
 
-`chokidar` 不再是 `weapp-vite` 的直接依赖；Vite/Rolldown 宿主自身仍使用仓库已打补丁的同版本 Chokidar，其 vendor 契约继续由 `scripts/dependencyContracts/chokidar` 验证。
+`chokidar` 不再是 `weapp-vite` 的直接依赖；Vite 8 的宿主 watcher 是其 dist 内嵌的 Chokidar 3，由 Vite 自身维护。工作区不再为传递依赖的 Chokidar 6 保存补丁或 vendor 契约，`scripts/dependencyContracts/chokidarRemoval.test.ts` 锁定这一边界。
 
 ## 契约与验证
 
@@ -42,5 +43,8 @@
 | 真实文件系统 | `invalidateEntry/watcher.integration.test.ts`、`autoRoutes.watchFilesystem.test.ts` 运行轮询后端 |
 | HMR 门禁 | `e2e:hmr:guard:smoke`、`e2e:hmr:guard:auto-import-vue-sfc`、`e2e:hmr:guard:auto-routes-hmr` |
 | Snapshot sidecar | `e2e/ci/snapshot-sidecar.hmr.test.ts` |
+| Vite 宿主生命周期契约 | `scripts/dependencyContracts/vite.test.ts`（单 server + 基线就绪；Vite 是唯一 watcher owner） |
+| 依赖移除契约 | `scripts/dependencyContracts/chokidarRemoval.test.ts` |
+| 扫描基准 | `pnpm --filter weapp-vite benchmark:polling-scan`（默认 40 目录 × 25 文件 × 10 轮，输出中位数、分样本与相对串行参考的 speedup） |
 
 真实 IDE 验收遵循仓库统一的机器租约、单窗口预算与正式 gate 入口。

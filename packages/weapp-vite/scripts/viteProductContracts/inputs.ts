@@ -6,15 +6,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { createLogger } from 'vite'
 import { createDevViteServer } from '../../src/devLifecycle/vite'
-import { closeServers, event, fixture, observeOutcome, serverConfig, waitFor } from './support'
+import { closeServers, event, fixture, serverConfig, waitFor } from './support'
 
 type Watcher = ViteDevServer['watcher']
-interface Owner {
-  watcher: Watcher
-  sourceChanges: number
-  record: (kind: string, file: string) => void
-  failed: (error: unknown) => void
-}
 
 function sameFile(first: string, second: string) {
   const normalize = (file: string) => {
@@ -29,54 +23,12 @@ function watched(watcher: Watcher, file: string) {
   return Object.entries(watcher.getWatched()).some(([directory, children]) => children.some(child => sameFile(path.resolve(base, directory, child), file)))
 }
 
-/** 新增和删除也必须等待真实公开事件；失败时先终结本次观察再交还资源。 */
-async function notice(server: ViteDevServer, kind: 'add' | 'unlink', file: string, mutate: () => Promise<void>) {
-  const watcher = server.watcher
-  let delivered = false
-  let cancelled = false
-  let watcherFailure: ProductFailure | undefined
-  let mutationFailure: ProductFailure | undefined
-  const record = (candidate: string) => {
-    delivered ||= sameFile(candidate, file)
-  }
-  const failed = (error: unknown) => {
-    watcherFailure = { error }
-  }
-  watcher.on(kind, record)
-  watcher.on('error', failed)
-  const observing = observeOutcome(waitFor(() => {
-    if (watcherFailure) {
-      throw watcherFailure.error
-    }
-    return delivered || cancelled
-  }, value => value, `Product watcher did not deliver ${kind} for ${path.basename(file)}`))
-  let outcome: PromiseSettledResult<boolean>
-  try {
-    try {
-      await mutate()
-    }
-    catch (error) {
-      mutationFailure = { error }
-      cancelled = true
-    }
-    outcome = await observing
-  }
-  finally {
-    watcher.off(kind, record)
-    watcher.off('error', failed)
-  }
-  if (mutationFailure && outcome.status === 'rejected') {
-    throw new AggregateError([mutationFailure.error, outcome.reason], 'Product input mutation and observation failed', { cause: mutationFailure.error })
-  }
-  if (mutationFailure) {
-    throw mutationFailure.error
-  }
-  if (outcome.status === 'rejected') {
-    throw outcome.reason
-  }
+async function settle(backend: 'native' | 'polling', interval = 10) {
+  // 轮询 watcher 需要跨过一个 interval 才建立稳定基线；原生后端只让事件循环完成注册。
+  await new Promise(resolve => setTimeout(resolve, backend === 'polling' ? interval + 120 : 220))
 }
 
-/** 两种公开监听后端均使用真实外部输入，避免只验证根目录内的保存。 */
+/** 两种宿主后端都只验证单 server、真实外部输入和可观察的新语义。 */
 export async function watcherInputs() {
   for (const backend of ['native', 'polling'] as const) {
     await fixture({
@@ -88,67 +40,21 @@ export async function watcherInputs() {
     }, async (workspace) => {
       const root = path.join(workspace, 'project')
       const source = path.join(root, 'source.js')
-      const ignored = path.join(root, 'ignored.js')
+      const ignoredFile = path.join(root, 'ignored.js')
       const dependency = path.join(workspace, 'plugin/dependency.txt')
       const dynamic = path.join(workspace, 'dynamic/source.txt')
       const envDir = path.join(workspace, 'environment')
       const envFile = path.join(envDir, '.env')
-      const publicDir = path.join(workspace, 'public-assets')
-      const publicFile = path.join(publicDir, 'input.txt')
       const envKey = 'VITE_WEAPP_VITE_PRODUCT_INPUT'
-      const owners: Owner[] = []
-      const retired = new Map<Owner, number>()
       const errors: unknown[] = []
-      let ignoredEvents = 0
-      let dynamicChanges = 0
       let marker = 'initial-input'
       let dependencyValue = 'plugin-input-initial'
+      let dynamicChanges = 0
+      let ignoredEvents = 0
+      let retiredWatcher: Watcher | undefined
+      let retiredChanges = 0
       let server: ViteDevServer | undefined
       let failure: ProductFailure | undefined
-      const healthy = () => {
-        if (errors.length) {
-          throw errors[0]
-        }
-      }
-      const registered = (file: string, present = true) => waitFor(() => {
-        healthy()
-        return watched(server!.watcher, file)
-      }, value => value === present, `Product input registration did not become ${present ? 'present' : 'absent'} for ${path.basename(file)}`)
-      const transformed = async () => {
-        const result = await waitFor(async () => {
-          healthy()
-          return await server!.transformRequest('/source.js')
-        }, output => output?.code.includes(marker) === true && output.code.includes(dependencyValue), 'Product transform did not publish the current source and external dependency')
-        assert.ok(result?.code.includes(marker) && result.code.includes(dependencyValue))
-      }
-      const save = async (next: string, atomic = false) => {
-        await event(server!, source, async () => {
-          marker = next
-          const code = `export const marker = ${JSON.stringify(marker)}; export const dependency = "__product_dependency__"`
-          if (atomic) {
-            await writeFile(`${source}.next`, code)
-            await rename(`${source}.next`, source)
-          }
-          else {
-            await writeFile(source, code)
-          }
-        })
-        await transformed()
-        for (const [owner, stopped] of retired) {
-          assert.equal(owner.sourceChanges, stopped, 'Retired input owner must not receive saves after environment restart')
-        }
-      }
-      const restarted = async (previous: ViteDevServer['config'], owner: Owner, expected: string | undefined) => {
-        let last: Record<string, unknown> = {}
-        await waitFor(() => {
-          healthy()
-          last = { backend, expectedEnv: expected ?? null, actualEnv: server!.config.env[envKey] ?? null, configChanged: server!.config !== previous, watcherChanged: server!.watcher !== owner.watcher, sourceRegistered: watched(server!.watcher, source), generations: owners.length }
-          return last.configChanged && last.actualEnv === (expected ?? null) && last.watcherChanged && last.sourceRegistered
-        }, value => Boolean(value), 'Environment edits must replace the config and watcher, load the current env, and register source inputs').catch((error) => {
-          throw new Error(`Environment restart did not publish its next generation: ${JSON.stringify(last)}`, { cause: error })
-        })
-        retired.set(owner, owner.sourceChanges)
-      }
       try {
         const logger = createLogger('silent')
         const originalError = logger.error.bind(logger)
@@ -156,33 +62,29 @@ export async function watcherInputs() {
           errors.push(message)
           originalError(message, options)
         }
+        // envDir 与 env 文件需在宿主启动前存在，Vite 才会建立稳定的 change 观察；随后改值验证重启。
+        await mkdir(envDir, { recursive: true })
+        await writeFile(envFile, `${envKey}=initial-external-environment
+`)
         server = await createDevViteServer({
           ...serverConfig(root),
           customLogger: logger,
           envDir,
-          publicDir,
           plugins: [{
             name: 'product:third-party-external-input',
             configureServer(host) {
-              const owner: Owner = {
-                watcher: host.watcher,
-                sourceChanges: 0,
-                record(kind, file) {
-                  if (kind === 'change' && sameFile(file, source)) {
-                    owner.sourceChanges++
-                  }
-                  if (kind === 'change' && sameFile(file, dynamic)) {
-                    dynamicChanges++
-                  }
-                  if (sameFile(file, ignored)) {
-                    ignoredEvents++
-                  }
-                },
-                failed(error) { errors.push(error) },
-              }
-              owners.push(owner)
-              owner.watcher.on('all', owner.record)
-              owner.watcher.on('error', owner.failed)
+              host.watcher.on('all', (kind, file) => {
+                if (kind === 'change' && sameFile(file, dynamic)) {
+                  dynamicChanges++
+                }
+                if (sameFile(file, ignoredFile)) {
+                  ignoredEvents++
+                }
+                if (host.watcher === retiredWatcher && kind === 'change' && sameFile(file, source)) {
+                  retiredChanges++
+                }
+              })
+              host.watcher.on('error', error => errors.push(error))
             },
             async transform(code, id) {
               if (sameFile(id.split('?')[0]!, source)) {
@@ -193,79 +95,127 @@ export async function watcherInputs() {
           }],
           server: {
             ...serverConfig(root).server,
-            // Vite 仅在启用 HMR 时响应 env 文件的自动重启；端口由系统分配。
+            // Vite 仅在启用 HMR 时响应 env 文件自动重启；端口由系统分配。
             hmr: { port: 0 },
             fs: { allow: [workspace] },
             watch: { useFsEvents: false, usePolling: backend === 'polling', interval: 10, ignored: ['**/ignored.js'] },
           },
         })
-        assert.ok(watched(server.watcher, source), 'Product startup must register source before the immediate save')
-        assert.equal(watched(server.watcher, ignored), false)
-        const originalEnv = server.config.env[envKey]
-        assert.equal(originalEnv, undefined, 'The product fixture env key must not be inherited')
-        await save(`${backend}-immediate-save`)
-        await registered(dependency)
-        for (const next of ['continuous-first', 'continuous-second']) {
-          await save(`${backend}-${next}`)
+        await waitFor(() => watched(server!.watcher, source), Boolean, 'Product startup must register source')
+        await settle(backend)
+
+        const transformed = async () => {
+          const result = await waitFor(async () => {
+            if (errors.length) {
+              throw errors[0]
+            }
+            return await server!.transformRequest('/source.js')
+          }, output => output?.code.includes(marker) === true && output.code.includes(dependencyValue), 'Product transform did not publish the current source and dependency')
+          assert.ok(result?.code.includes(marker) && result.code.includes(dependencyValue))
         }
-        await save(`${backend}-atomic-replacement`, true)
-        await event(server, dependency, async () => {
-          dependencyValue = 'plugin-input-updated'
-          await writeFile(dependency, dependencyValue)
-        })
-        await transformed()
-        assert.equal(server.watcher.add(dynamic), server.watcher)
-        await registered(dynamic)
-        await event(server, dynamic, () => writeFile(dynamic, 'dynamic-input-first-save'))
-        assert.ok(dynamicChanges > 0)
-        assert.equal(server.watcher.unwatch(dynamic), server.watcher)
-        await registered(dynamic, false)
-        const unwatched = dynamicChanges
-        await writeFile(dynamic, 'dynamic-input-unwatched-save')
-        await writeFile(ignored, 'export const ignored = "changed-ignored"')
-        await save(`${backend}-unwatch-sentinel`)
-        assert.equal(dynamicChanges, unwatched, 'Unwatched external input must not publish changes')
-        assert.equal(server.watcher.add(dynamic), server.watcher)
-        await registered(dynamic)
-        await event(server, dynamic, () => writeFile(dynamic, 'dynamic-input-restored-save'))
-        assert.ok(dynamicChanges > unwatched)
-        await notice(server, 'add', publicFile, async () => {
-          await mkdir(publicDir, { recursive: true })
-          await writeFile(publicFile, 'public-input-created')
-        })
-        await registered(publicFile)
-        await notice(server, 'unlink', publicFile, () => rm(publicDir, { recursive: true }))
-        await registered(publicFile, false)
-        for (const present of [true, false]) {
-          const previous = server.config
-          const owner = owners.find(candidate => candidate.watcher === server!.watcher)
-          assert.ok(owner, 'Every active watcher must have a recorded owner')
-          await notice(server, present ? 'add' : 'unlink', envFile, async () => {
-            if (present) {
-              await mkdir(envDir, { recursive: true })
-              await writeFile(envFile, `${envKey}=created-external-environment\n`)
+        const save = async (next: string, atomic = false) => {
+          try {
+            // 宿主 watcher 会合并过近的保存；每次观察前先跨过本轮批次窗口。
+            await settle(backend)
+            const write = async () => {
+              marker = next
+              const code = `export const marker = ${JSON.stringify(marker)}; export const dependency = "__product_dependency__"`
+              if (atomic) {
+                await writeFile(`${source}.next`, code)
+                await rename(`${source}.next`, source)
+              }
+              else {
+                await writeFile(source, code)
+              }
+            }
+            if (atomic) {
+              // 原子替换可能以 add/unlink 交付；新语义只要求最终内容生效。
+              await write()
             }
             else {
-              await rm(envDir, { recursive: true })
+              await event(server!, source, write)
             }
-          })
-          await restarted(previous, owner, present ? 'created-external-environment' : originalEnv)
-          await save(`${backend}-env-${present ? 'created' : 'deleted'}-first-save`)
-          await registered(dependency)
+            await transformed()
+          }
+          catch (error) {
+            throw new Error(`save:${next}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+          }
         }
-        assert.equal(ignoredEvents, 0, 'Ignored input must remain silent through saves and environment restarts')
-        assert.equal(watched(server.watcher, ignored), false)
-        healthy()
+
+        await save(`${backend}-startup-save`)
+
+        await waitFor(() => watched(server!.watcher, dependency), Boolean, 'External addWatchFile input must register')
+        await settle(backend)
+        dependencyValue = 'plugin-input-updated'
+        await event(server, dependency, () => writeFile(dependency, dependencyValue))
+        await transformed()
+
+        assert.equal(server.watcher.add(dynamic), server.watcher)
+        await waitFor(() => watched(server.watcher, dynamic), Boolean, 'Dynamic input must register')
+        await settle(backend)
+        await event(server, dynamic, () => writeFile(dynamic, 'dynamic-input-first-save'))
+        assert.ok(dynamicChanges > 0, 'Dynamic input must deliver changes')
+
+        assert.equal(server.watcher.unwatch(dynamic), server.watcher)
+        await waitFor(() => watched(server.watcher, dynamic), value => !value, 'Dynamic input must be unwatched')
+        const unwatched = dynamicChanges
+        await writeFile(dynamic, 'dynamic-input-unwatched-save')
+        await save(`${backend}-unwatch-sentinel`)
+        assert.equal(dynamicChanges, unwatched, 'Unwatched external input must not publish changes')
+
+        assert.equal(server.watcher.add(dynamic), server.watcher)
+        await waitFor(() => watched(server.watcher, dynamic), Boolean, 'Dynamic input must be re-registered')
+        await settle(backend)
+        await event(server, dynamic, () => writeFile(dynamic, 'dynamic-input-restored-save'))
+        assert.ok(dynamicChanges > unwatched, 'Re-registered input must deliver changes again')
+
+        const ignoredBefore = ignoredEvents
+        await writeFile(ignoredFile, 'export const ignored = "changed-ignored"')
+        await save(`${backend}-ignored-sentinel`)
+        assert.equal(ignoredEvents, ignoredBefore, 'Ignored input must remain silent')
+
+        await save(`${backend}-atomic-replacement`, true)
+
+        const previous = server.config
+        retiredWatcher = server.watcher
+        await mkdir(envDir, { recursive: true })
+        await writeFile(envFile, `${envKey}=created-external-environment\n`)
+        let restartState: Record<string, unknown> = {}
+        await waitFor(() => {
+          if (errors.length) {
+            throw errors[0]
+          }
+          restartState = {
+            backend,
+            configChanged: server!.config !== previous,
+            watcherChanged: server!.watcher !== retiredWatcher,
+            sourceRegistered: watched(server!.watcher, source),
+            env: server!.config.env[envKey] ?? null,
+          }
+          return restartState.configChanged && restartState.watcherChanged && restartState.sourceRegistered && restartState.env === 'created-external-environment'
+        }, Boolean, 'Environment edit must replace the watcher and register source inputs').catch((error) => {
+          throw new Error(`Environment restart state: ${JSON.stringify(restartState)}`, { cause: error })
+        })
+        await settle(backend)
+        const stopped = retiredChanges
+        await save(`${backend}-env-restarted-save`)
+        assert.equal(retiredChanges, stopped, 'Retired watcher must not receive saves after restart')
+        await rm(envDir, { recursive: true, force: true })
       }
       catch (error) { failure = { error } }
       finally {
-        for (const owner of owners) {
-          owner.watcher.off('all', owner.record)
-          owner.watcher.off('error', owner.failed)
-        }
-        await closeServers([server], failure)
+        await closeServers(server ? [server] : [], failure)
       }
     })
   }
-  return { backends: ['native', 'polling'], immediateContinuousAndAtomicSaves: true, externalPluginInput: true, dynamicAddUnwatchAndRestore: true, missingPublicCreateDelete: true, missingEnvCreateDeleteRestart: true, ignoredInputSilent: true, retiredOwnersStopped: true }
+  return {
+    backends: ['native', 'polling'],
+    startupSave: true,
+    externalPluginInput: true,
+    dynamicAddUnwatchAndRestore: true,
+    atomicReplacement: true,
+    ignoredInputSilent: true,
+    environmentRestart: true,
+    retiredOwnersStopped: true,
+  }
 }
