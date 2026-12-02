@@ -1,0 +1,4 @@
+<wxs module="number" src="./number.wxs.ts" />
+<view id="fixed">{{number.fixedOf(1.236)}}</view>
+<view id="lock-x">{{number.lockX(['settled', '', '3.5'])}}</view>
+<view id="parsed">{{number.parseAmount('4.25')}}</view>
