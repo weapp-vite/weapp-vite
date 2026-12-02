@@ -2,7 +2,7 @@ import os from 'node:os'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { afterEach, describe, expect, it } from 'vitest'
-import { findMissingWevuVendorExports, waitForWevuSharedRuntimeChunkContaining } from './wevu-vendor'
+import { findMissingWevuVendorExports, readWevuChunkDependencyGraph, waitForWevuSharedRuntimeChunkContaining } from './wevu-vendor'
 import { collectCommonJsExportNames } from './wevu-vendor-exports'
 
 const tempRoots: string[] = []
@@ -61,6 +61,40 @@ describe('wevu vendor helpers', () => {
       'Object.defineProperty(exports, "getMiniProgramGlobalObject", { enumerable: true, get: () => getMiniProgramGlobalObject });',
     )
     expect(await findMissingWevuVendorExports(distRoot)).toEqual([])
+  })
+
+  it('reads only chunks statically reachable from the semantic runtime entry', async () => {
+    const distRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-wevu-vendor-'))
+    tempRoots.push(distRoot)
+    const runtimePath = path.join(distRoot, 'weapp-vendors/wevu-runtime.js')
+    await fs.outputFile(
+      runtimePath,
+      'const reactivity = require("./wevu-reactivity.js"); exports.__wevu_runtime = reactivity.runtime;',
+    )
+    await fs.outputFile(
+      path.join(distRoot, 'weapp-vendors/wevu-reactivity.js'),
+      'import "./platform.js"; exports.runtime = typeof wx !== "undefined" ? wx : undefined;',
+    )
+    await fs.outputFile(
+      path.join(distRoot, 'weapp-vendors/platform.js'),
+      'exports.platform = typeof wx !== "undefined" ? wx : undefined;',
+    )
+    await fs.outputFile(
+      path.join(distRoot, 'weapp-vendors/unrelated.js'),
+      'exports.platform = typeof wx !== "undefined" ? wx : undefined;',
+    )
+
+    const graph = await readWevuChunkDependencyGraph(distRoot, {
+      path: runtimePath,
+      code: await fs.readFile(runtimePath, 'utf8'),
+    })
+
+    expect(graph.map(chunk => path.relative(distRoot, chunk.path).replaceAll('\\', '/')).sort()).toEqual([
+      'weapp-vendors/platform.js',
+      'weapp-vendors/wevu-reactivity.js',
+      'weapp-vendors/wevu-runtime.js',
+    ])
+    expect(graph.some(chunk => /\.wx\b|typeof\s+wx\b/.test(chunk.code))).toBe(true)
   })
 
   it.each([

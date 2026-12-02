@@ -1,5 +1,9 @@
+import { parse } from '@babel/parser'
+import traverseModule from '@babel/traverse'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
+
+const traverse = (traverseModule as unknown as { default?: typeof traverseModule }).default ?? traverseModule
 
 export interface WevuVendorChunk {
   path: string
@@ -53,6 +57,65 @@ async function readDistJsChunks(distRoot: string): Promise<WevuVendorChunk[]> {
   }
 
   return chunks
+}
+
+function collectRelativeChunkRequests(source: string) {
+  const requests = new Set<string>()
+
+  traverse(parse(source, { sourceType: 'unambiguous' }), {
+    ImportDeclaration(importPath) {
+      const request = importPath.node.source.value
+      if (request.startsWith('.') && request.endsWith('.js')) {
+        requests.add(request)
+      }
+    },
+    CallExpression(callPath) {
+      const { callee, arguments: args } = callPath.node
+      if (callee.type !== 'Identifier' || callee.name !== 'require' || args.length !== 1
+        || callPath.scope.getBinding('require')) {
+        return
+      }
+
+      const request = args[0]
+      if (request?.type === 'StringLiteral' && request.value.startsWith('.') && request.value.endsWith('.js')) {
+        requests.add(request.value)
+      }
+    },
+  })
+
+  return requests
+}
+
+/** 读取入口 chunk 通过静态 import/require 实际可达的 JS chunk。 */
+export async function readWevuChunkDependencyGraph(
+  distRoot: string,
+  entryChunk: WevuVendorChunk,
+) {
+  const chunks = await readDistJsChunks(distRoot)
+  const chunksByPath = new Map(chunks.map(chunk => [path.resolve(chunk.path), chunk]))
+  const entryPath = path.resolve(entryChunk.path)
+  const pending = [chunksByPath.get(entryPath) ?? entryChunk]
+  const visited = new Set<string>()
+  const graph: WevuVendorChunk[] = []
+
+  while (pending.length) {
+    const chunk = pending.pop()!
+    const chunkPath = path.resolve(chunk.path)
+    if (visited.has(chunkPath)) {
+      continue
+    }
+
+    visited.add(chunkPath)
+    graph.push(chunk)
+    for (const request of collectRelativeChunkRequests(chunk.code)) {
+      const dependency = chunksByPath.get(path.resolve(path.dirname(chunkPath), request))
+      if (dependency) {
+        pending.push(dependency)
+      }
+    }
+  }
+
+  return graph
 }
 
 function resolveChunk(

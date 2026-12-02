@@ -1,10 +1,11 @@
 /* eslint-disable e18e/ban-dependencies -- e2e 测试需要 execa 驱动 CLI 构建。 */
+import type { WevuVendorChunk } from '../utils/wevu-vendor'
 import { fs } from '@weapp-core/shared/node'
 import { execa } from 'execa'
 import path from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { BUILD_VERIFICATION_CAPABILITIES } from '../platforms/verification'
-import { findWevuSemanticChunk } from '../utils/wevu-vendor'
+import { findWevuSemanticChunk, readWevuChunkDependencyGraph } from '../utils/wevu-vendor'
 
 const CLI_PATH = path.resolve(import.meta.dirname, '../../packages/weapp-vite/bin/weapp-vite.js')
 const BASE_APP_ROOT = path.resolve(import.meta.dirname, '../../e2e-apps/base')
@@ -20,6 +21,16 @@ async function runBuild(root: string, platform: string, options: { skipNpm?: boo
   await execa('node', args, {
     stdio: 'inherit',
   })
+}
+
+async function expectRuntimeGlobalInSemanticChunkGraph(
+  outputRoot: string,
+  runtimeChunk: WevuVendorChunk,
+  runtimeGlobal: string,
+) {
+  const runtimeGraph = await readWevuChunkDependencyGraph(outputRoot, runtimeChunk)
+  const runtimeGlobalPattern = new RegExp(`(?:\\.${runtimeGlobal}\\b|typeof\\s+${runtimeGlobal}\\b)`)
+  expect(runtimeGraph.some(({ code }) => runtimeGlobalPattern.test(code))).toBe(true)
 }
 
 describe('platform build verification gate', { concurrent: false }, () => {
@@ -79,7 +90,7 @@ describe('platform build verification gate', { concurrent: false }, () => {
       code => code.includes('__wevu_runtime') && code.includes('__wevu_options'),
       `${platform} platform runtime`,
     )
-    expect(runtimeChunk.code).toMatch(new RegExp(`(?:\\.${runtimeGlobal}\\b|typeof\\s+${runtimeGlobal}\\b)`))
+    await expectRuntimeGlobalInSemanticChunkGraph(outputRoot, runtimeChunk, runtimeGlobal)
     expect(runtimeChunk.code.includes('didMount')).toBe(platform === 'alipay')
     expect(runtimeChunk.code.includes('didUnmount')).toBe(platform === 'alipay')
   })
@@ -145,7 +156,7 @@ describe('platform build verification gate', { concurrent: false }, () => {
       code => code.includes('__wevu_runtime') && code.includes('__wevu_options'),
       'alipay demo runtime',
     )
-    expect(runtimeChunk.code).toMatch(/(?:\.my\b|typeof\s+my\b)/)
+    await expectRuntimeGlobalInSemanticChunkGraph(outputRoot, runtimeChunk, 'my')
     expect(runtimeChunk.code).toContain('didMount')
     expect(runtimeChunk.code).toContain('didUnmount')
   })
@@ -206,7 +217,7 @@ describe('platform build verification gate', { concurrent: false }, () => {
       code => code.includes('__wevu_runtime') && code.includes('__wevu_options'),
       'douyin demo runtime',
     )
-    expect(runtimeChunk.code).toMatch(/(?:\.tt\b|typeof\s+tt\b)/)
+    await expectRuntimeGlobalInSemanticChunkGraph(outputRoot, runtimeChunk, 'tt')
     expect(runtimeChunk.code).not.toContain('didMount')
     expect(runtimeChunk.code).not.toContain('didUnmount')
   })
