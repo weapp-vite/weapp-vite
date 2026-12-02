@@ -14,6 +14,8 @@ export interface SharedChunkDuplicatePayload {
   chunkBytes?: number
   redundantBytes?: number
   retainedInMain?: boolean
+  /** 原 chunk 所在分包；仅在分包 chunk 被其他分包引用、复制到引用方分包时提供 */
+  sourceRoot?: string
 }
 
 export type SharedChunkFallbackReason = 'main-package' | 'no-subpackage'

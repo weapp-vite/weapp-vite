@@ -500,7 +500,7 @@ describe('chunkStrategy apply helpers more branches', () => {
     }
 
     const emitted: Array<{ fileName: string, source: string }> = []
-    const duplicateEvents: Array<{ sharedFileName: string, duplicates: Array<{ fileName: string }> }> = []
+    const duplicateEvents: Array<{ sharedFileName: string, duplicates: Array<{ fileName: string }>, retainedInMain?: boolean, sourceRoot?: string }> = []
 
     applySharedChunkStrategy.call(createPluginContext(emitted), bundle, {
       strategy: 'duplicate',
@@ -530,6 +530,9 @@ describe('chunkStrategy apply helpers more branches', () => {
         importers: [importerFile],
       },
     ])
+    // 源 chunk 在 packageB，不在主包；诊断需要知道它来自哪个分包
+    expect(duplicateEvents[0].retainedInMain).toBe(false)
+    expect(duplicateEvents[0].sourceRoot).toBe('packageB')
   })
 
   it('keeps root path-shared chunks on the root runtime when sub-package pages import them', () => {

@@ -13,6 +13,7 @@ import { isRegexp } from '../utils/regexp'
 import { normalizeViteId } from '../utils/viteId'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
 import { DEFAULT_SHARED_CHUNK_STRATEGY } from './chunkStrategy'
+import { resolveSubPackagePrefix } from './chunkStrategy/collector'
 import { NATIVE_APP_PRELUDE_CHUNK_PRIORITY, WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from './config/internal/injectRequestGlobals/nativeInject'
 import { createPreserveModulesGroup } from './preserveModules'
 import { resolveVirtualChunkFileName } from './sharedBuildConfig/virtualChunk'
@@ -442,6 +443,16 @@ function createSharedBuildResolver(
   return { resolveAdvancedChunkName: resolveSharedBuildChunkName }
 }
 
+/**
+ * 跨包共享分组的优先级：高于默认的分包内分组，低于 preserveModules 与 app prelude。
+ *
+ * Rolldown 分组默认 `includeDependenciesRecursively: true`。只被某个分包内多个页面引用的模块会得到
+ * `<分包>/common` 名称，若它与跨包共享模块位于同一分组，会把后者一并收进该分包 chunk，覆盖其已解析的
+ * 组合分包名称；其他分包随后只能整块复制这个分包 chunk。先由更高优先级的分组认领所有不属于单个分包的
+ * 名称，分包内分组的依赖收集就不会再抢走它们。
+ */
+export const CROSS_PACKAGE_SHARED_CHUNK_PRIORITY = 1
+
 export function createSharedBuildOutput(
   configService: ConfigService,
   getSubPackageRoots: () => Iterable<string>,
@@ -483,6 +494,20 @@ export function createSharedBuildOutput(
               name: WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, ''),
             }]
           : []),
+        {
+          debugName: 'weapp-vite:cross-package-shared-chunk',
+          priority: CROSS_PACKAGE_SHARED_CHUNK_PRIORITY,
+          name: (
+            id: string,
+            ctx: Parameters<typeof resolveAdvancedChunkName>[1],
+          ) => {
+            const name = resolveAdvancedChunkName(id, ctx)
+            if (!name || resolveSubPackagePrefix(name, [...getSubPackageRoots()])) {
+              return undefined
+            }
+            return name
+          },
+        },
         {
           debugName: 'weapp-vite:advanced-chunk',
           name: (

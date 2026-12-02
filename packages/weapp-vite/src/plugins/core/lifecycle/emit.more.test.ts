@@ -764,6 +764,18 @@ describe('core lifecycle emit hook extra branches', () => {
           },
         ],
       })
+      // 分包 chunk 被其他分包引用后复制：不是主包保留，不能提示「同时被主包引用」
+      options.onDuplicate?.({
+        sharedFileName: 'pkg-a/common.js',
+        retainedInMain: false,
+        sourceRoot: 'pkg-a',
+        duplicates: [
+          {
+            fileName: 'pkg-b/weapp-shared/pkg-a.common.js',
+            importers: ['pkg-b/pages/b.js'],
+          },
+        ],
+      })
       options.onFallback?.({
         reason: 'main-package',
         importers: ['pkg-a/pages/a.js', 'pages/index/index.js'],
@@ -851,6 +863,11 @@ describe('core lifecycle emit hook extra branches', () => {
     expect(loggerInfoMock).toHaveBeenCalled()
     expect(loggerWarnMock).toHaveBeenCalled()
     expect(loggerWarnMock.mock.calls.some(args => String(args[0]).includes('超过阈值'))).toBe(true)
+    const duplicateWarnings = loggerWarnMock.mock.calls.map(args => String(args[0])).filter(message => message.startsWith('[分包] '))
+    expect(duplicateWarnings.filter(message => message.includes('同时被主包引用'))).toEqual([
+      expect.stringContaining('模块 shared/common.js 同时被主包引用'),
+    ])
+    expect(duplicateWarnings).toContainEqual(expect.stringContaining('分包 pkg-a 中的模块 pkg-a/common.js 被其他分包引用，已复制到 pkg-b'))
     expect(watchFiles).toHaveBeenCalledWith(['watch/from/watcher.js'], null)
     expect(state.hmrState.hasBuiltOnce).toBe(true)
     expect(state.watchFilesSnapshot).toEqual([])

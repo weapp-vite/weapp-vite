@@ -154,7 +154,8 @@ export function localizeCrossSubPackageChunkLeaks(
       requiresRuntimeLocalization: diagnostics.requiresRuntimeLocalization,
       chunkBytes: diagnostics.chunkBytes,
       redundantBytes: diagnostics.redundantBytes,
-      retainedInMain: true,
+      retainedInMain: false,
+      sourceRoot,
     })
   }
 }
