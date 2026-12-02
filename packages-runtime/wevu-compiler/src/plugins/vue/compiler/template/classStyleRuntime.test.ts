@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import {
   buildClassStyleWxsTag,
@@ -45,4 +46,30 @@ describe('classStyleRuntime helpers', () => {
     expect(tt).toContain('module.exports')
     expect(tt).not.toContain('export default')
   })
+
+  it.each(['wxs', 'sjs'] as const)(
+    'enumerates only own class/style keys in %s when Object key helpers are unavailable',
+    (extension) => {
+      const context = { module: { exports: {} as Record<string, unknown> } }
+      runInNewContext('Object.keys = undefined; Object.getOwnPropertyNames = undefined', context)
+      runInNewContext(getClassStyleWxsSource({ extension, moduleFormat: 'commonjs' }), context)
+
+      const runtime = context.module.exports as {
+        cls: (value: unknown) => string
+        style: (value: unknown) => string
+      }
+      const classValue = Object.assign(Object.create({ inherited: true }), {
+        active: true,
+        disabled: false,
+      })
+      const styleValue = Object.assign(Object.create({ inheritedColor: 'red' }), {
+        color: 'blue',
+      })
+
+      expect(runtime.cls(classValue)).toBe('active')
+      expect(runtime.cls({})).toBe('')
+      expect(runtime.style(styleValue)).toBe('color:blue')
+      expect(runtime.style({})).toBe('')
+    },
+  )
 })

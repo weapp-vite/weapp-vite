@@ -928,6 +928,84 @@ describe('compileVueTemplateToWxml', () => {
     expect(compiled.code).toContain('data-wv-i0="{{__wv_index_0}}"')
     expect(compiled.code).toContain('data-wv-i1="{{__wv_index_1}}"')
   })
+  it('falls back to JS runtime when object literals sit inside conditional class/style arrays in wxs mode', () => {
+    const classCompiled = compileVueTemplateToWxml(
+      `<view :class="[1 ? { active: true } : 'x']" />`,
+      '/project/src/pages/index/index.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    expect(classCompiled.code).not.toContain('__weapp_vite.cls(')
+    expect(classCompiled.classStyleBindings?.some(binding => binding.type === 'class')).toBe(true)
+
+    const styleCompiled = compileVueTemplateToWxml(
+      `<view :style="[1 ? { color: 'red' } : '']" />`,
+      '/project/src/pages/index/index.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    expect(styleCompiled.code).not.toContain('__weapp_vite.style(')
+    expect(styleCompiled.classStyleBindings?.some(binding => binding.type === 'style')).toBe(true)
+
+    const callValueCompiled = compileVueTemplateToWxml(
+      `<view :class="{ active: getActive() }" :style="{ color: getColor() }" />`,
+      '/project/src/pages/index/index.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    expect(callValueCompiled.code).not.toContain('getActive()')
+    expect(callValueCompiled.code).not.toContain('getColor()')
+    const callValueBindings = callValueCompiled.classStyleBindings ?? []
+    expect(callValueBindings.map(binding => binding.type).sort()).toEqual(['class', 'style'])
+    expect(callValueBindings.some(binding => binding.exp.includes('getActive'))).toBe(true)
+    expect(callValueBindings.some(binding => binding.exp.includes('getColor'))).toBe(true)
+    const callValueComputedCode = buildComputedCode(callValueBindings)
+    expect(callValueComputedCode).toContain('getActive')
+    expect(callValueComputedCode).toContain('getColor')
+    const callValueGetters = runInNewContext(`(${callValueComputedCode})`, {
+      __wevuUnref: (value: unknown) => value,
+      __wevuResolvePropValue: (_context: object, _name: string, value: unknown) => value,
+      __wevuNormalizeClass: (value: Record<string, unknown>) => Object.keys(value).filter(key => value[key]).join(' '),
+      __wevuNormalizeStyle: (value: Record<string, unknown>) => Object.entries(value).map(([key, item]) => `${key}:${item};`).join(''),
+    }) as Record<string, (this: object) => unknown>
+    const callCounters = { active: 0, color: 0 }
+    const callValueContext = {
+      getActive: () => {
+        callCounters.active += 1
+        return true
+      },
+      getColor: () => {
+        callCounters.color += 1
+        return 'red'
+      },
+    }
+    expect(callValueGetters.__wv_cls_0.call(callValueContext)).toBe('active')
+    expect(callValueGetters.__wv_style_0.call(callValueContext)).toBe('color:red;')
+    expect(callCounters).toEqual({ active: 1, color: 1 })
+
+    const callKeyCompiled = compileVueTemplateToWxml(
+      `<view :class="{ [getKey()]: true }" />`,
+      '/project/src/pages/index/index.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    expect(callKeyCompiled.code).not.toContain('getKey()')
+    const callKeyBindings = callKeyCompiled.classStyleBindings ?? []
+    expect(callKeyBindings.some(binding => binding.type === 'class' && binding.exp.includes('getKey'))).toBe(true)
+    const callKeyComputedCode = buildComputedCode(callKeyBindings)
+    expect(callKeyComputedCode).toContain('getKey')
+    const callKeyGetters = runInNewContext(`(${callKeyComputedCode})`, {
+      __wevuUnref: (value: unknown) => value,
+      __wevuResolvePropValue: (_context: object, _name: string, value: unknown) => value,
+      __wevuNormalizeClass: (value: Record<string, unknown>) => Object.keys(value).filter(key => value[key]).join(' '),
+      __wevuNormalizeStyle: (value: Record<string, unknown>) => Object.entries(value).map(([key, item]) => `${key}:${item};`).join(''),
+    }) as Record<string, (this: object) => unknown>
+    const keyCounter = { value: 0 }
+    expect(callKeyGetters.__wv_cls_0.call({
+      getKey: () => {
+        keyCounter.value += 1
+        return 'active'
+      },
+    })).toBe('active')
+    expect(keyCounter.value).toBe(1)
+  })
+
   it('evaluates nested key projections without mutating source items', () => {
     const compiled = compileVueTemplateToWxml(
       '<GalleryCard v-for="entry in column" :key="entry.item.id" />',

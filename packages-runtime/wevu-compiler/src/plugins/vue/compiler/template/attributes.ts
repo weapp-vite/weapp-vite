@@ -81,6 +81,23 @@ function unwrapTsExpression(node: t.Expression): t.Expression {
   return node
 }
 
+// 判断节点内是否包含会产生副作用或运行时求值的调用类表达式。
+function containsRawCall(node: t.Node): boolean {
+  let found = false
+  t.traverseFast(node, (child) => {
+    if (
+      t.isCallExpression(child)
+      || t.isOptionalCallExpression(child)
+      || t.isNewExpression(child)
+      || t.isAwaitExpression(child)
+      || t.isYieldExpression(child)
+    ) {
+      found = true
+    }
+  })
+  return found
+}
+
 function shouldPreferJsClassStyleRuntime(exp: string): boolean {
   const ast = parseBabelExpression(exp)
   if (!ast) {
@@ -88,7 +105,9 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
     return true
   }
 
-  const visit = (node: t.Expression): boolean => {
+  // inExpr: 当前节点是否位于条件/逻辑/运算等表达式内部。
+  // 只有顶层（或顶层数组元素）的对象字面量会在编译期展开；嵌套在表达式内的对象会原样交给 WXS helper，必须回退 JS。
+  const visit = (node: t.Expression, inExpr = false): boolean => {
     const current = unwrapTsExpression(node)
     if (
       t.isIdentifier(current)
@@ -115,38 +134,45 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
       return false
     }
     if (t.isTemplateLiteral(current)) {
-      return current.expressions.some(exp => visit(exp as t.Expression))
+      return current.expressions.some(exp => visit(exp as t.Expression, true))
     }
     if (t.isArrayExpression(current)) {
       for (const element of current.elements) {
         if (!element || t.isSpreadElement(element)) {
           return true
         }
-        if (visit(element as t.Expression)) {
+        if (visit(element as t.Expression, inExpr)) {
           return true
         }
       }
       return false
     }
     if (t.isObjectExpression(current)) {
+      if (inExpr) {
+        return true
+      }
       for (const property of current.properties) {
         if (t.isSpreadElement(property) || !t.isObjectProperty(property)) {
+          return true
+        }
+        // 属性值或计算键中的调用会被原样写入 WXML，必须回退 JS。
+        if (containsRawCall(property.key) || containsRawCall(property.value)) {
           return true
         }
       }
       return false
     }
     if (t.isConditionalExpression(current)) {
-      return visit(current.test) || visit(current.consequent) || visit(current.alternate)
+      return visit(current.test, true) || visit(current.consequent, true) || visit(current.alternate, true)
     }
     if (t.isLogicalExpression(current) || t.isBinaryExpression(current)) {
       if (t.isPrivateName(current.left) || t.isPrivateName(current.right)) {
         return true
       }
-      return visit(current.left as t.Expression) || visit(current.right as t.Expression)
+      return visit(current.left as t.Expression, true) || visit(current.right as t.Expression, true)
     }
     if (t.isUnaryExpression(current)) {
-      return visit(current.argument)
+      return visit(current.argument, true)
     }
     return true
   }
