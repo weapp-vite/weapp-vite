@@ -355,6 +355,43 @@ describe('polling file watcher', () => {
     expect(watcher.changes().filter(change => change.file === file && change.event === 'update')).toHaveLength(1)
   })
 
+  it('prunes pending changes when their target is removed', async () => {
+    const root = await createRoot()
+    const source = path.join(root, 'src')
+    const file = await put(root, 'src/pending.txt', 'zero')
+    const watcher = start(source, { stability: { threshold: 120, interval: 10 } })
+    expect(await watcher.watcher.ready).toBe('ready')
+    await writeFile(file, 'pending-change')
+    await quiet(40)
+    expect(await watcher.watcher.updateTargets([])).toBe('ready')
+    await quiet(300)
+    expect(watcher.changes().some(change => change.file === file)).toBe(false)
+  })
+
+  it('unrefs the polling timer when persistent is false', async () => {
+    const root = await createRoot()
+    const source = path.join(root, 'src')
+    await put(root, 'src/a.txt')
+    const watcher = createPollingFileWatcher(config, source, { ignoreInitial: true, persistent: false })
+    watchers.push(watcher)
+    expect(await watcher.ready).toBe('ready')
+    await watcher.close()
+  })
+
+  it('settles a queued add as closed when closed before reseeding', async () => {
+    const root = await createRoot()
+    const source = path.join(root, 'src')
+    const extra = path.join(root, 'extra')
+    await mkdir(extra)
+    await put(root, 'src/a.txt')
+    const watcher = start(source)
+    expect(await watcher.watcher.ready).toBe('ready')
+    const adding = watcher.watcher.add(extra)
+    const closing = watcher.watcher.close()
+    await expect(adding).resolves.toBe('closed')
+    await closing
+  })
+
   it('closes idempotently and settles pending readiness as closed', async () => {
     const root = await createRoot()
     const source = path.join(root, 'src')

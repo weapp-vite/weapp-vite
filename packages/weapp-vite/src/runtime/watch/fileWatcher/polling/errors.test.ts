@@ -10,6 +10,8 @@ const control = vi.hoisted(() => ({
   missingReaddirOnce: false,
   hold: undefined as Promise<void> | undefined,
   holdEntered: undefined as (() => void) | undefined,
+  failStatOnce: undefined as string | undefined,
+  forgeDirectory: undefined as string | undefined,
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -32,7 +34,26 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         error.code = 'EACCES'
         throw error
       }
-      return actual.readdir(...args)
+      const entries = await actual.readdir(...args)
+      if (control.forgeDirectory && path.resolve(String(args[0])) === path.resolve(control.forgeDirectory)) {
+        return [...entries, {
+          name: 'special.sock',
+          parentPath: String(args[0]),
+          isDirectory: () => false,
+          isFile: () => false,
+          isSymbolicLink: () => false,
+        }] as typeof entries
+      }
+      return entries
+    },
+    async stat(...args: Parameters<typeof actual.stat>) {
+      if (control.failStatOnce && path.resolve(String(args[0])) === path.resolve(control.failStatOnce)) {
+        control.failStatOnce = undefined
+        const error = new Error('file disappeared') as NodeJS.ErrnoException
+        error.code = 'ENOENT'
+        throw error
+      }
+      return actual.stat(...args)
     },
   }
 })
@@ -46,6 +67,8 @@ afterEach(async () => {
   control.missingReaddirOnce = false
   control.hold = undefined
   control.holdEntered = undefined
+  control.failStatOnce = undefined
+  control.forgeDirectory = undefined
   await Promise.allSettled(watchers.splice(0).map(watcher => watcher.close()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
@@ -129,6 +152,27 @@ describe('polling file watcher errors', () => {
     control.hold = undefined
     control.holdEntered = undefined
     await expect(adding).resolves.toBe('closed')
+  })
+
+  it('skips a file that disappears between listing and stat', async () => {
+    const { source, file } = await createSource()
+    const watcher = start(source)
+    expect(await watcher.watcher.ready).toBe('ready')
+    control.failStatOnce = file
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(watcher.errors).toEqual([])
+    await writeFile(file, 'recovered-after-file-race')
+    await expect.poll(() => watcher.batches.length, { timeout: 4000, interval: 20 }).toBeGreaterThan(0)
+  })
+
+  it('ignores non-file non-directory directory entries', async () => {
+    const { source, file } = await createSource()
+    control.forgeDirectory = source
+    const watcher = start(source)
+    expect(await watcher.watcher.ready).toBe('ready')
+    await writeFile(file, 'after-special-entry')
+    await expect.poll(() => watcher.batches.length, { timeout: 4000, interval: 20 }).toBeGreaterThan(0)
+    expect(watcher.errors).toEqual([])
   })
 
   it('reports a repeated runtime scan error once and keeps polling after recovery', async () => {
