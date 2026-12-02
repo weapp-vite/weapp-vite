@@ -47,4 +47,14 @@
 | 依赖移除契约 | `scripts/dependencyContracts/chokidarRemoval.test.ts` |
 | 扫描基准 | `pnpm --filter weapp-vite benchmark:polling-scan`（默认 40 目录 × 25 文件 × 10 轮，输出中位数、分样本与相对串行参考的 speedup） |
 
+## 接受的上游语义
+
+以下行为由 Vite 8 宿主 watcher 决定，消费方按最终状态收敛，不再承诺旧适配器的逐次事件：
+
+- 连续快速保存可能被合并为一次通知；
+- 原子替换可能以 add/unlink 而不是 change 交付；
+- 同一 root 上多个 Vite server 不保证各自收到同一文件的 polling 通知（共享 StatWatcher）；
+- env 重启通过已存在 env 文件的修改验证；缺失 envDir/文件首次创建不保证自动重启；
+- 宿主 watcher 不暴露 `ref`/`unref`；发布包不再携带修补版 Chokidar，消费者使用其安装的 Vite 自带实现。
+
 真实 IDE 验收遵循仓库统一的机器租约、单窗口预算与正式 gate 入口。

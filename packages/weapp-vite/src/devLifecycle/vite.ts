@@ -1,5 +1,6 @@
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
+import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
 import { getDevServerCloseRecord } from './server'
@@ -22,6 +23,36 @@ async function resolveOwnedConfig(config: InlineConfig, gatePlugin: Plugin) {
     // 在 Vite 创建 hook 排序缓存前插入，首次启动与每次原生重启使用同一规则。
     plugins.unshift(gatePlugin)
   })
+}
+
+/** 等待宿主 watcher 完成首轮登记；轮询后端还需跨过一个 interval 才具备稳定基线。 */
+async function waitForHostWatcherStartup(server: ViteDevServer) {
+  const config = server.config as ViteDevServer['config'] | undefined
+  const watch = config?.server?.watch
+  const watcher = server.watcher as (ViteDevServer['watcher'] & { getWatched?: () => Record<string, string[]> }) | undefined
+  if (!watch || !watcher || typeof watcher.getWatched !== 'function') {
+    return
+  }
+  const root = config!.root
+  const cwd = watcher.options?.cwd ?? root
+  const watchedRoot = () => {
+    try {
+      return Object.keys(watcher.getWatched()).some((directory) => {
+        const relative = path.relative(root, path.resolve(cwd, directory))
+        return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+      })
+    }
+    catch {
+      return false
+    }
+  }
+  const deadline = Date.now() + 5000
+  while (!watchedRoot() && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  if (typeof watch === 'object' && watch.usePolling) {
+    await new Promise(resolve => setTimeout(resolve, Math.min(1000, (watch.interval ?? 100) + 20)))
+  }
 }
 
 /** 产品自有 Vite 宿主只保留关闭与重启归属；watcher 由 Vite 自身创建。 */
@@ -110,7 +141,9 @@ export async function createDevViteServer(inlineConfig: InlineConfig): Promise<V
 
   return run('startup', async () => {
     try {
-      return await createServer(await resolveOwnedConfig(inlineConfig, gatePlugin))
+      const server = await createServer(await resolveOwnedConfig(inlineConfig, gatePlugin))
+      await waitForHostWatcherStartup(server)
+      return server
     }
     catch (error) {
       const errors = [...new Set([error, ...await closeGenerations([...generations])])]
