@@ -48,6 +48,8 @@ gh workflow run release.yml --ref main -f mode=auto
 
 `source-sha` 只用于原生发布恢复支持的模式，必须指向原始发布来源；不要用它伪造版本首次准备来源或改写已准备的 changelog、ledger。`oidc-audit` 可用 `package` 精确筛选，不能同时指定 `version`、`source-sha` 或 `dry-run`；它只检查短时凭据交换，不会完成新 Trusted Publisher 所需的首次成功发布。
 
+如果 npm 返回 `Cannot publish over previously staged version`，这是账号下的 staged 记录与待发布版本冲突。先用已认证的维护者账号执行 `npm stage list`，再用 `npm stage view <stage-id>` 核对包名、版本和 tarball。确认它对应本次发布后，只 reject 该 stage：`npm stage reject <stage-id>`；按 npm 提示提供一次性验证码。随后确认该记录不再出现在 staged 列表，并确认精确版本仍未公开，再从 `main` 以 `mode=publish` 和原始版本提交的 `source-sha` 恢复整批发布。保留 package.json 中准备好的版本，不删除或递增版本；不要只重跑失败 job，也不要把 staged tarball 当作已发布版本。
+
 finalize 成功产生真实 release completion record 后，`main` 才能触发 stable 文档部署。尚无 completion record 时保留现有线上站点，不从当前工作树补造发布记录。文档渠道与修订操作见 [文档部署说明](./website-deployment.md)。
 
 ## 单包 bootstrap

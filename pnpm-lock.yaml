@@ -623,6 +623,7 @@ overrides:
   vite-plus>@vitest/utils: 5.1.2
 
 patchedDependencies:
+  '@icebreakers/monorepo@6.6.12': 92f90c41b643635f81da17b01396d546c1df5b971089ec895d7754f7b3bfeb34
   '@vitejs/plugin-vue@6.0.11': 3dcf2983828045bd0fe45880e571cb5605a71b599c074ad79a62636319f52777
   chokidar@6.0.0: 9d1b81d16fdee1940b4ba7ddc61f27143972b4890a890f7118b396f6125bbd1b
   vite@8.4.0: e6e9fe50da5b8c588f5c446f1020d3da163e79fa881f6486fc87da2a598b337c
@@ -20939,7 +20940,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@icebreakers/monorepo@6.6.12(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3))(@pnpm/logger@1001.0.1)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(conventional-changelog-conventionalcommits@10.4.1)(eslint-plugin-pnpm@1.9.1(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2)))(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.5)(oxlint@1.94.0)(postcss@8.5.34)(stylelint@18.1.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0)(vitest@5.1.2)':
+  '@icebreakers/monorepo@6.6.12(patch_hash=92f90c41b643635f81da17b01396d546c1df5b971089ec895d7754f7b3bfeb34)(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3))(@pnpm/logger@1001.0.1)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(conventional-changelog-conventionalcommits@10.4.1)(eslint-plugin-pnpm@1.9.1(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2)))(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.5)(oxlint@1.94.0)(postcss@8.5.34)(stylelint@18.1.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0)(vitest@5.1.2)':
     dependencies:
       '@arethetypeswrong/core': 0.18.5
       '@babel/parser': 8.1.3
@@ -30738,7 +30739,7 @@ snapshots:
 
   repoctl@6.6.12(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3))(@pnpm/logger@1001.0.1)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(conventional-changelog-conventionalcommits@10.4.1)(eslint-plugin-pnpm@1.9.1(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2)))(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.5)(oxlint@1.94.0)(postcss@8.5.34)(stylelint@18.1.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0)(vitest@5.1.2):
     dependencies:
-      '@icebreakers/monorepo': 6.6.12(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3))(@pnpm/logger@1001.0.1)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(conventional-changelog-conventionalcommits@10.4.1)(eslint-plugin-pnpm@1.9.1(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2)))(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.5)(oxlint@1.94.0)(postcss@8.5.34)(stylelint@18.1.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0)(vitest@5.1.2)
+      '@icebreakers/monorepo': 6.6.12(patch_hash=92f90c41b643635f81da17b01396d546c1df5b971089ec895d7754f7b3bfeb34)(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3))(@pnpm/logger@1001.0.1)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/browser@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(conventional-changelog-conventionalcommits@10.4.1)(eslint-plugin-pnpm@1.9.1(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2)))(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.5)(oxlint@1.94.0)(postcss@8.5.34)(stylelint@18.1.0)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0)(vitest@5.1.2)
     optionalDependencies:
       '@commitlint/cli': 21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3)
       eslint: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)

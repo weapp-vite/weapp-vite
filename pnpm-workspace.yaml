@@ -232,3 +232,4 @@ patchedDependencies:
   chokidar@6.0.0: patches/chokidar@6.0.0.patch
   '@vitejs/plugin-vue@6.0.11': patches/@vitejs__plugin-vue@6.0.11.patch
   vite@8.4.0: patches/vite@8.4.0.patch
+  '@icebreakers/monorepo@6.6.12': patches/@icebreakers__monorepo@6.6.12.patch

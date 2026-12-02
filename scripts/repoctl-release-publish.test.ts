@@ -41,19 +41,28 @@ it('uses partial summaries and keeps them when a later retry fails permanently',
   })
 }))
 
-it('refreshes registry state after backoff before retrying a staged conflict', ({ signal }) => withReleaseFixture(signal, async (fixture) => {
-  fixture.setPublish((_args, attempt) => {
-    if (attempt === 1) {
-      return { status: 1, stdout: '', stderr: '409 Conflict: Cannot publish over previously staged version' }
+it('fails immediately on a staged conflict and preserves earlier accepted uploads', ({ signal }) => withReleaseFixture(signal, async (fixture) => {
+  fixture.setPublish(() => {
+    fixture.summary([packages[0]])
+    return {
+      status: 1,
+      stdout: '',
+      stderr: `Failed to publish package ${packages[1].name}@${packages[1].version} (status 409 Conflict): Cannot publish over previously staged version "${packages[1].version}".`,
     }
-    throw new Error('Versions that became visible during backoff must not be republished')
-  })
-  fixture.sleep.mockImplementation(async () => {
-    packages.forEach(pkg => fixture.visible.add(pkg.name))
   })
 
-  expect(await fixture.run()).toEqual(expect.arrayContaining(packages))
+  const publishing = fixture.run()
+  await expect(publishing).rejects.toThrow(/staged version conflict.*npm stage reject <stage-id>/)
+  await expect(publishing).rejects.toThrow(`${packages[1].name}@${packages[1].version}`)
   expect(fixture.publishes).toHaveLength(1)
+  expect(fixture.sleep).not.toHaveBeenCalled()
+  expect(fixture.registryQueries).toHaveLength(0)
+  expect(await fixture.readSummary()).toEqual({ publishedPackages: [packages[0]] })
+  expect(await fixture.progress()).toMatchObject({
+    status: 'failed',
+    acceptedPackages: [packages[0]],
+    confirmedPackages: [],
+  })
 }))
 
 it('waits for acknowledged uploads to become visible without uploading them again', ({ signal }) => withReleaseFixture(signal, async (fixture) => {
