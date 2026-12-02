@@ -82,6 +82,29 @@ describe('native PR approval context', () => {
     expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: ['agents', 'skills'] })
   })
 
+  it('routes skill-only changes to lightweight checks with release note and quality gates', async () => {
+    const { options, get, state } = fixture()
+    const files = [
+      { filename: 'mpcore/packages/test/skills/mpcore-test/SKILL.md', status: 'added' },
+      { filename: 'mpcore/packages/test/package.json', status: 'modified' },
+      { filename: '.changeset/common-package-skills.md', status: 'added' },
+      { filename: 'maintainers/skillValidation/cases.json', status: 'modified' },
+      { filename: 'website/packages/mpcore-test.md', status: 'added' },
+      { filename: 'AGENTS.md', status: 'modified' },
+    ]
+    state.files = files
+    expect(await resolveNativePrContext(options, get)).toMatchObject({
+      documentationOnly: true,
+      documentationPaths: ['.changeset/common-package-skills.md', 'AGENTS.md', 'maintainers/skillValidation/cases.json', 'mpcore/packages/test/package.json', 'mpcore/packages/test/skills/mpcore-test/SKILL.md', 'website/packages/mpcore-test.md'],
+      documentationChecks: ['agents', 'skills', 'changeset', 'seo'],
+      selections: { ci: false, smoke: false, excluded: false },
+    })
+    state.files = [...files, { filename: 'mpcore/packages/test/src/index.ts', status: 'modified' }]
+    expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: false, documentationChecks: [], selections: { ci: true } })
+    state.files = [{ filename: 'mpcore/packages/test/package.json', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).documentationOnly).toBe(false)
+  })
+
   it('freezes an explicitly reviewed v2 topology only for the listed workload PRs', async () => {
     const { options, get, state } = fixture()
     state.workload = { ...workload, verificationTopology: 'optimized-v2' }

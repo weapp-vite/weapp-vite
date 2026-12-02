@@ -1,0 +1,7 @@
+interface:
+  display_name: 'mpcore Test'
+  short_description: '使用 mpcore 对小程序编译产物执行页面、组件与交互测试'
+  default_prompt: 'Use $mpcore-test to test real compiled mini-program pages and components with @mpcore/test, weapp-vite/test, or @mpcore/vitest, including queries, interactions, events, updates, snapshots, mocks, and cleanup.'
+
+policy:
+  allow_implicit_invocation: true

@@ -1,10 +1,13 @@
 import type { PublishableWorkspacePackageEntry } from './check-publishable-workspace-changeset'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { bundleRequire } from 'bundle-require'
 import { it } from 'vitest'
+import { discoverPackageSkills } from '../skills/scripts/package-skills.mjs'
 import {
   collectChangesetPackages as collectChangesetPackagesFromUtils,
   extractChangesetPackages,
@@ -199,30 +202,37 @@ it('collectPublishableWorkspaceChangesetIssues accepts complete release sets', (
   assert.deepEqual(issues, [])
 })
 
-it('requires the owning release for package-local skill bodies, references and metadata', () => {
-  const packages = [
-    { dir: 'packages/weapp-vite', name: 'weapp-vite', localWorkspaceDependencies: [] },
-    { dir: 'packages-runtime/wevu', name: 'wevu', localWorkspaceDependencies: [] },
-    { dir: 'packages-runtime/react', name: '@weapp-vite/react', localWorkspaceDependencies: [] },
-    { dir: 'packages-runtime/json-render', name: '@wevu/json-render', localWorkspaceDependencies: [] },
-    { dir: 'packages-runtime/a2ui', name: '@wevu/a2ui', localWorkspaceDependencies: [] },
-  ]
-  for (const [file, owner] of [
-    ['packages/weapp-vite/skills/weapp-vite-best-practices/SKILL.md', 'weapp-vite'],
-    ['packages-runtime/wevu/skills/wevu-best-practices/references/store-patterns.md', 'wevu'],
-    ['packages-runtime/wevu/skills/wevu-best-practices/agents/openai.yaml', 'wevu'],
-    ['packages-runtime/react/skills/weapp-vite-react-best-practices/SKILL.md', '@weapp-vite/react'],
-    ['packages-runtime/json-render/skills/wevu-json-render-best-practices/SKILL.md', '@wevu/json-render'],
-    ['packages-runtime/a2ui/skills/wevu-a2ui-best-practices/SKILL.md', '@wevu/a2ui'],
-  ]) {
-    const options = { packages, changedFiles: [file], changesetPackages: new Set<string>() }
-    assert.deepEqual(collectPublishableWorkspaceChangesetIssues(options), [
-      `Missing changeset for releasable publishable workspace packages.\nChanged packages: ${owner}\nMissing in changesets: ${owner}`,
-    ])
-    assert.deepEqual(collectPublishableWorkspaceChangesetIssues({ ...options, changesetPackages: new Set([owner]) }), [])
+it('requires the owning release for package-local skill bodies, references and metadata', async () => {
+  const owners = await discoverPackageSkills()
+  assert.ok(owners.length > 0)
+  const packages = owners.map(pkg => ({ dir: pkg.directory, name: pkg.name, localWorkspaceDependencies: [] }))
+  for (const pkg of owners) {
+    for (const skill of pkg.skills) {
+      const skillDirectory = path.resolve(process.cwd(), pkg.directory, 'skills', skill)
+      const entries = await fs.readdir(skillDirectory, { recursive: true, withFileTypes: true })
+      for (const entry of entries.filter(entry => entry.isFile())) {
+        const file = `${pkg.directory}/skills/${skill}/${path.relative(skillDirectory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')}`
+        const options = { packages, changedFiles: [file], changesetPackages: new Set<string>() }
+        assert.deepEqual(collectPublishableWorkspaceChangesetIssues(options), [
+          `Missing changeset for releasable publishable workspace packages.\nChanged packages: ${pkg.name}\nMissing in changesets: ${pkg.name}`,
+        ], file)
+        assert.deepEqual(collectPublishableWorkspaceChangesetIssues({ ...options, changesetPackages: new Set([pkg.name]) }), [], file)
+      }
+    }
   }
   assert.deepEqual(collectPublishableWorkspaceChangesetIssues({ packages, changedFiles: ['skills/release-and-changeset-best-practices/SKILL.md'], changesetPackages: new Set() }), [])
 })
+
+it('accepts a frozen changed-file list for shallow lightweight checkouts', async () => {
+  const run = (files?: string) => promisify(execFile)(process.execPath, ['--import', 'tsx', 'scripts/check-publishable-workspace-changeset.ts', ...(files === undefined ? [] : ['--changed-files', files])], { cwd: process.cwd() })
+  await run('[]')
+  await run(JSON.stringify(['skills/release-and-changeset-best-practices/SKILL.md', 'AGENTS.md']))
+  const rejected = async (files: string, message: RegExp) => {
+    await assert.rejects(run(files), (error: NodeJS.ErrnoException & { stderr?: string }) => error.code === 1 && message.test(error.stderr ?? ''))
+  }
+  await rejected(JSON.stringify(['packages/weapp-vite/skills/weapp-vite-best-practices/SKILL.md']), /Missing changeset for releasable publishable workspace packages\.\r?\nChanged packages: weapp-vite\r?\nMissing in changesets: weapp-vite/u)
+  await rejected('{}', /--changed-files must be a JSON array of repository-relative paths/u)
+}, 60_000)
 
 it('collectPublishableWorkspaceChangesetIssues requires constants dependents when constants releases', () => {
   const packages: PublishableWorkspacePackageEntry[] = [

@@ -39,13 +39,16 @@ npx --yes skills add sonofmagic/skills --skill weapp-vite-best-practices weapp-v
 
 pnpm 从 12.11.0 支持随直接依赖安装 skills，让技能内容跟随依赖版本更新。手动安装和随依赖安装覆盖相同能力，但两条路径分别由原安装器和 pnpm 管理版本。
 
+<!-- package-install-table:start -->
 | 直接依赖包 | 随包 skills |
 | --- | --- |
-| `weapp-vite` | `weapp-vite-best-practices`、`weapp-vite-vue-sfc-best-practices` |
-| `wevu` | `wevu-best-practices` |
-| `@weapp-vite/react` | `weapp-vite-react-best-practices` |
-| `@wevu/json-render` | `wevu-json-render-best-practices` |
+| `@mpcore/test` | `mpcore-test` |
 | `@wevu/a2ui` | `wevu-a2ui-best-practices` |
+| `@wevu/json-render` | `wevu-json-render-best-practices` |
+| `@weapp-vite/react` | `weapp-vite-react-best-practices` |
+| `wevu` | `wevu-best-practices` |
+| `weapp-vite` | `weapp-vite-best-practices`、`weapp-vite-vue-sfc-best-practices` |
+<!-- package-install-table:end -->
 
 这些包不携带文档、发布或 E2E 维护技能；`@weapp-agent/cli` 另行发布 `weapp-acceptance`。`wevu-json-render-best-practices` 同时覆盖 `@wevu/json-render` 与配套资源包 `@wevu/json-render-components`，不为资源包重复分发 skill。
 
@@ -85,6 +88,7 @@ pnpm approve
 | Skill                                   | 适用任务                                                                            | 优先读取                                                                     |
 | --------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `$weapp-vite-best-practices` | 配置、构建、分包、路由和 CLI | `node_modules/weapp-vite/dist/docs/` |
+| `$mpcore-test` | 编译产物页面/组件渲染、查询、交互、事件与语义快照 | `@mpcore/test`、`weapp-vite/test` 与 `@mpcore/vitest` 文档 |
 | `$weapp-acceptance`                     | 使用 Vitest 原生 API、`weapp-vite/test` 模拟器和 DevTools E2E 验证小程序改动          | 模板 `test/**`、`weapp-vite/test`、`weapp-vite/e2e`、`e2e/ide/**`             |
 | `$docs-and-website-sync`                | 根据真实实现同步 `website`、README、skills、AI 指南和随包 `dist/docs`               | 源码、CLI、类型定义、`packages/weapp-vite/docs/**`、`website/.vitepress/**`  |
 | `$release-and-changeset-best-practices` | pnpm change intent、repoctl 发布检查、GitHub issue 修复、worktree 与 PR 闭环        | `repoctl.config.ts`、`.changeset/**`、`e2e-apps/github-issues`、发布检查脚本 |
@@ -101,6 +105,17 @@ pnpm approve
 
 项目级 `AGENTS.md` 的规则源在 `scripts/agents/`；修改后运行 `pnpm agents:generate` 和 `pnpm agents:check`。用户定制规则放在 `AGENTS.local.md`。
 
+### 新增 skill 的最小步骤
+
+1. 在 `skills/<name>/`（contributor）或 `<owner-package>/skills/<name>/` 写 `SKILL.md` 与 `agents/openai.yaml`；包技能首次添加时把 `skills` 加入该包 `package.json` 的 `files`。
+2. 在 `skills/skill-trigger-regression-checklist.md` 的对应分节追加至少一条主用例（`N. 提问：` + `预期 skill：`）；冲突、边界用例按需追加在各自列表末尾。
+3. 包技能在 `maintainers/skillValidation/cases.json` 增加一条用例（`review.state: candidate`）；contributor 技能跳过。
+4. 在速查表补一行；随依赖安装表由 `pnpm agents:generate` 自动生成。
+5. 包技能添加 changeset。
+6. 运行 `pnpm agents:generate`、`pnpm skills:check` 和相关测试。
+
+“4 主 + 1 边界”与 `ai.md`/`CLAUDE.md` 路由行是质量与评审建议，不是工具门槛；缺失或写错时 `skills:check` 会指出具体技能和文件。
+
 新增、删除或合并 skill 时，需要同步这些入口：
 
 | 入口                                                | 需要同步的内容                                |
@@ -111,14 +126,13 @@ pnpm approve
 | `skills/<name>/agents/openai.yaml`                  | 仓库 contributor skill 的元数据与触发提示        |
 | `<owner-package>/package.json`                      | 发布包的 `files` 必须包含 `skills`               |
 | `skills/scripts/package-skills.mjs`                 | workspace 包与两类技能源的发现规则               |
-| `skills/skill-trigger-regression-checklist.md`      | 主用例、边界用例、冲突场景                    |
-| `skills/scripts/score-skill-trigger-regression.mjs` | 预期 skill 映射与统计分组                     |
-| `skills/scripts/check-public-skill-sync.mjs`        | 公开目录、元数据、评分映射与入口一致性检查    |
-| `website/guide/skills.md`                           | 对外索引、任务路由和关联文档                  |
-| `website/guide/ai.md` 与 `/ai` 页面                 | 安装方式和公开 skill 清单                     |
-| `CLAUDE.md` / 脚手架 `AGENTS.md` 模板               | AI 客户端可见的默认清单                       |
+| `skills/skill-trigger-regression-checklist.md`      | 主用例、边界用例与冲突场景；评分脚本从此派生用例清单 |
+| `skills/scripts/check-public-skill-sync.mjs`        | 公开目录、元数据、评分分节、指南表格与生成索引一致性检查 |
+| `website/guide/skills.md`                           | 对外索引、任务路由和关联文档；随依赖表由 `pnpm agents:generate` 生成，速查表人工维护，均由 `skills:check` 校验 |
+| `website/guide/ai.md`                               | 安装方式和公开 skill 清单                     |
+| `CLAUDE.md` / 脚手架 `AGENTS.md` 模板               | AI 客户端可见的默认清单；`CLAUDE.md` 包列表与 `AGENTS.md` 由 `pnpm agents:generate` 生成 |
 
-包专属技能直接提交并随 owner 包发布，不在根目录维护副本，也不通过构建或 prepack 生成。修改包内技能后，发布归属按包路径自然确定。
+包专属技能直接提交并随 owner 包发布，不在根目录维护副本，也不通过构建或 prepack 生成。修改包内技能后，发布归属按包路径自然确定。`/ai` 页面清单在站点构建时按 discovery 自动生成；随依赖表由 `pnpm agents:generate` 生成、速查表需覆盖全部公开 skill，两者由 `skills:check` 校验。本地 dev 新增技能目录需先 `git add` 并重启 dev，未跟踪目录不会出现。
 
 完成后至少运行：
 
@@ -128,10 +142,12 @@ pnpm skills:score:json
 pnpm seo-quality-check
 ```
 
+`skills:score` 不带结果表时只验证触发回归清单的解析；实际评测需按清单说明传入 `--file` 结果表。
+
 随包内容或归属变化时，还需运行真实打包与消费验收：
 
 ```sh
-pnpm exec turbo run build --filter=weapp-vite... --filter=wevu... --filter=@weapp-vite/react... --filter=@wevu/json-render... --filter=@wevu/a2ui...
+pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/test... --filter=wevu... --filter=@weapp-vite/react... --filter=@wevu/json-render... --filter=@wevu/a2ui...
 node skills/scripts/verify-package-skills.mjs
 ```
 

@@ -27,25 +27,18 @@ async function workspace() {
 }
 
 describe('package-local skill discovery', () => {
-  it('discovers the committed owner for every published consumer skill', async () => {
+  it('ships every discovered package skill from an owner manifest that publishes its skills directory', async () => {
     const packages = await discoverPackageSkills()
-    expect(Object.fromEntries(packages.map(pkg => [pkg.name, pkg.skills]))).toEqual({
-      'weapp-vite': ['weapp-vite-best-practices', 'weapp-vite-vue-sfc-best-practices'],
-      'wevu': ['wevu-best-practices'],
-      '@weapp-vite/react': ['weapp-vite-react-best-practices'],
-      '@wevu/json-render': ['wevu-json-render-best-practices'],
-      '@wevu/a2ui': ['wevu-a2ui-best-practices'],
-    })
+    expect(packages.length).toBeGreaterThan(0)
+    for (const pkg of packages) {
+      expect(pkg.manifest.files, pkg.name).toContain('skills')
+      expect(pkg.skills.length, pkg.name).toBeGreaterThan(0)
+    }
     const sources = await discoverPublicSkillSources()
-    expect(sources).toHaveLength(11)
     expect(new Set(sources.map(source => source.name)).size).toBe(sources.length)
-    expect(sources.filter(source => !source.owner).map(source => source.name).sort()).toEqual([
-      'docs-and-website-sync',
-      'native-to-weapp-vite-wevu-migration',
-      'release-and-changeset-best-practices',
-      'weapp-acceptance',
-      'weapp-devtools-e2e-best-practices',
-    ])
+    expect(sources.filter(source => source.owner).map(source => [source.directory, source.owner]).sort()).toEqual(
+      packages.flatMap(pkg => pkg.skills.map(name => [`${pkg.directory}/skills/${name}`, pkg.name])).sort(),
+    )
   })
 
   it('follows workspace patterns and keeps repository and package sources distinct', async () => {

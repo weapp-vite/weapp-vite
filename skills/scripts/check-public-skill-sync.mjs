@@ -8,14 +8,15 @@ import skillCases from '../../maintainers/skillValidation/cases.json' with { typ
 import skillFeedback from '../../maintainers/skillValidation/feedback.json' with { type: 'json' }
 import { validateCaseCatalog, validateEvidenceReport, validateFeedbackCatalog } from '../../scripts/skillValidation/contracts.mjs'
 import { hashSkillTree } from '../../scripts/skillValidation/fixtures.mjs'
+import { describeCaseIssues } from './case-diagnostics.mjs'
+import { validateConsumerGuide } from './consumer-guide.mjs'
 import { discoverPackageSkills, discoverPublicSkillSources } from './package-skills.mjs'
+import { parseTriggerRegressionCases } from './skill-trigger-regression-cases.mjs'
 
 const CONSUMER_GUIDE = 'website/guide/skills.md'
 const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---/
-const MAIN_SKILL_CASES_REGEX = /const MAIN_SKILL_CASES = \{([\s\S]*?)\n\}/
-const SCORING_SKILL_KEY_REGEX = /^\s{2}'([^']+)':/gm
+const TRIGGER_REGRESSION_CHECKLIST = 'skills/skill-trigger-regression-checklist.md'
 const QUOTED_INTERFACE_REGEX = /^\s+(display_name|short_description|default_prompt):\s+(['"]).*\2$/gm
-const SCORING_MAP_FILE = 'skills/scripts/score-skill-trigger-regression.mjs'
 const NON_PUBLIC_SCORING_GROUPS = new Set(['recent-capability-routing'])
 const TEMPLATE_SKILLS_BY_FRAMEWORK = {
   native: ['weapp-vite-best-practices'],
@@ -36,28 +37,26 @@ function readFrontmatter(source, file) {
   return YAML.parse(match[1])
 }
 
+/** 评分分组由触发回归清单派生，公开 skill 必须在清单中有主用例分节。 */
 async function validateScoringMap(skills, issues) {
-  const source = await fs.readFile(SCORING_MAP_FILE, 'utf8')
-  const block = source.match(MAIN_SKILL_CASES_REGEX)?.[1]
-  if (!block) {
-    issues.push(`${SCORING_MAP_FILE}: missing MAIN_SKILL_CASES mapping`)
+  let mappedSkills
+  try {
+    mappedSkills = new Set(Object.keys(parseTriggerRegressionCases(await fs.readFile(TRIGGER_REGRESSION_CHECKLIST, 'utf8')).mainSkillCases)
+      .filter(name => !NON_PUBLIC_SCORING_GROUPS.has(name)))
+  }
+  catch (error) {
+    issues.push(`${TRIGGER_REGRESSION_CHECKLIST}: ${error.message}`)
     return
   }
 
-  const mappedSkills = new Set(
-    [...block.matchAll(SCORING_SKILL_KEY_REGEX)]
-      .map(match => match[1])
-      .filter(name => !NON_PUBLIC_SCORING_GROUPS.has(name)),
-  )
-
   for (const name of skills) {
     if (!mappedSkills.has(name)) {
-      issues.push(`${SCORING_MAP_FILE}: MAIN_SKILL_CASES missing public skill ${name}`)
+      issues.push(`${TRIGGER_REGRESSION_CHECKLIST}: missing main trigger regression section for public skill ${name}; add \`### <letter>. ${name}\` with at least one \`N. 提问：\` / \`预期 skill：\` pair`)
     }
   }
   for (const name of mappedSkills) {
     if (!skills.includes(name)) {
-      issues.push(`${SCORING_MAP_FILE}: MAIN_SKILL_CASES contains unknown public skill ${name}`)
+      issues.push(`${TRIGGER_REGRESSION_CHECKLIST}: trigger regression section for unknown public skill ${name}`)
     }
   }
 }
@@ -78,7 +77,7 @@ async function validateSkill(source, issues) {
     agentSource = await fs.readFile(agentFile, 'utf8')
   }
   catch {
-    issues.push(`${path.relative(process.cwd(), agentFile)}: missing agents metadata`)
+    issues.push(`${path.relative(process.cwd(), agentFile)}: missing agents metadata; add interface fields and policy.allow_implicit_invocation: true`)
     return
   }
 
@@ -168,7 +167,7 @@ async function validateDistribution(sources, packageSkills, issues) {
 
   for (const pkg of packageSkills) {
     if (typeof pkg.name !== 'string' || !pkg.name || pkg.manifest.private === true || !pkg.manifest.files?.includes('skills')) {
-      issues.push(`${pkg.directory}: publishable package must include its committed skills directory`)
+      issues.push(`${pkg.directory}: publishable package must include its committed skills directory; add "skills" to the files array in ${pkg.directory}/package.json`)
     }
     const generationPhases = Object.entries(pkg.manifest.scripts ?? {})
       .filter(([, command]) => typeof command === 'string' && /sync-package-skills\.mjs|skills[\\/]scripts[\\/]distribution\.mjs/u.test(command))
@@ -185,9 +184,6 @@ async function validateDistribution(sources, packageSkills, issues) {
       issues.push(`${pkg.name}: package-local skills must use the default build inputs without a dedicated task`)
     }
     for (const name of pkg.skills) {
-      if (!guide.includes(name)) {
-        issues.push(`${CONSUMER_GUIDE}: missing package skill ${name}`)
-      }
       const source = sources.find(item => item.name === name && item.owner === pkg.name)
       if (!source) {
         issues.push(`${pkg.directory}: missing discovered source for ${name}`)
@@ -196,6 +192,12 @@ async function validateDistribution(sources, packageSkills, issues) {
       await validateSkillReferences(source, issues)
     }
   }
+
+  issues.push(...validateConsumerGuide({
+    guide,
+    packages: packageSkills,
+    publicSkills: names,
+  }).map(issue => `${CONSUMER_GUIDE}: ${issue}`))
 
   const templates = JSON.parse(await fs.readFile('packages/create-weapp-vite/src/templateDefinitions.json', 'utf8'))
   const { generatedAgentGuidelines } = await import('../../packages/create-weapp-vite/src/generated/agents.ts')
@@ -211,7 +213,7 @@ async function validateDistribution(sources, packageSkills, issues) {
       issues.push(`${template.id}: unsupported template framework ${template.framework}`)
     }
     else if (selectedSkills.size !== selected.length || selectedSkills.size !== required.length || required.some(name => !selectedSkills.has(name))) {
-      issues.push(`${template.id}: ${template.framework} templates must select exactly ${required.join(', ')} without duplicates`)
+      issues.push(`${template.id}: ${template.framework} templates must select exactly ${required.join(', ')} without duplicates; set skills in packages/create-weapp-vite/src/templateDefinitions.json`)
     }
     const guidance = generatedAgentGuidelines[template.id] ?? ''
     for (const name of names) {
@@ -225,7 +227,7 @@ async function validateDistribution(sources, packageSkills, issues) {
 
 async function validateMaintenanceContracts(packageConfigs, sources, issues) {
   const caseIssues = validateCaseCatalog(skillCases, packageConfigs)
-  issues.push(...caseIssues.map(issue => `skill cases: ${issue.path}: ${issue.code}`))
+  issues.push(...describeCaseIssues(caseIssues, skillCases, packageConfigs).map(line => `skill cases: ${line}`))
   if (caseIssues.length) {
     return
   }

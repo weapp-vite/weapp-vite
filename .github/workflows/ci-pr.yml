@@ -197,7 +197,7 @@ jobs:
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
       verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   documentation:
-    name: Root documentation policy
+    name: Documentation and skill policy
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).documentationOnly }}
     runs-on: ubuntu-latest
@@ -223,7 +223,7 @@ jobs:
         if: fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null
         with:
           ignore-scripts: 'true'
-      - name: Lint exactly the frozen surviving documentation paths
+      - name: Lint exactly the frozen lightweight paths and run their contracts
         env:
           PR_DOCUMENTATION_CHECKS: ${{ toJSON(fromJSON(needs.plan.outputs.pr_context).documentationChecks) }}
           PR_DOCUMENTATION_PATHS: ${{ toJSON(fromJSON(needs.plan.outputs.pr_context).documentationPaths) }}

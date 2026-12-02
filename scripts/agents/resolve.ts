@@ -7,6 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { recommendedSkillsInstallation } from '../../packages/create-weapp-vite/src/skills'
 import { TEMPLATE_DEFINITIONS } from '../../packages/create-weapp-vite/src/templates'
+import { discoverPackageSkills } from '../../skills/scripts/package-skills.mjs'
 
 export class AgentManifestError extends Error {
   constructor(message: string) {
@@ -27,31 +28,36 @@ function sectionFileLabel(filePath: string) {
   return path.relative(process.cwd(), filePath) || filePath
 }
 
-function readSection(manifest: AgentManifest, id: string) {
+async function readSection(manifest: AgentManifest, id: string) {
   const filePath = contentPath(manifest, id)
   if (!fs.existsSync(filePath)) {
     throw new AgentManifestError(`section ${id} content file does not exist: ${sectionFileLabel(filePath)}`)
   }
-  const content = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n').trim()
+  let content = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n').trim()
   const template = TEMPLATE_DEFINITIONS.find(template => id === `template.${template.id}`)
-  if (!template) {
-    return content
+  if (template) {
+    content = content.replace('{{ TEMPLATE_SKILLS }}', [
+      `- Manual installation: \`${recommendedSkillsInstallation(template.id).command}\` (npm, Yarn, or any pnpm version). Selected skills:`,
+      ...template.skills.map(skill => `  - \`$${skill}\``),
+      '- Optional dependency installation (pnpm >=12.11.0): add `skills: { dirs: [".agents/skills"] }` to `pnpm-workspace.yaml` while preserving team settings.',
+      '- Run `pnpm install`, then interactive `pnpm approve`; keep approval manual and leave native links to pnpm, not consumer postinstall scripts.',
+      '- Native skills come from included direct dependencies and the highest resolved package version per workspace. Preserve manual entries; see the [AI Skills guide](https://vite.weapp.dev/guide/skills) for version-specific approval, names and cleanup.',
+      '- Optional migration: `npx skills add sonofmagic/skills --skill native-to-weapp-vite-wevu-migration`. Repository maintenance skills are not consumer defaults.',
+    ].join('\n'))
   }
-  return content.replace('{{ TEMPLATE_SKILLS }}', [
-    `- Manual installation: \`${recommendedSkillsInstallation(template.id).command}\` (npm, Yarn, or any pnpm version). Selected skills:`,
-    ...template.skills.map(skill => `  - \`$${skill}\``),
-    '- Optional dependency installation (pnpm >=12.11.0): add `skills: { dirs: [".agents/skills"] }` to `pnpm-workspace.yaml` while preserving team settings.',
-    '- Run `pnpm install`, then interactive `pnpm approve`; keep approval manual and leave native links to pnpm, not consumer postinstall scripts.',
-    '- Native skills come from included direct dependencies and the highest resolved package version per workspace. Preserve manual entries; see the [AI Skills guide](https://vite.weapp.dev/guide/skills) for version-specific approval, names and cleanup.',
-    '- Optional migration: `npx skills add sonofmagic/skills --skill native-to-weapp-vite-wevu-migration`. Repository maintenance skills are not consumer defaults.',
-  ].join('\n'))
+  if (content.includes('{{ PACKAGE_SKILLS }}')) {
+    content = content.replaceAll('{{ PACKAGE_SKILLS }}', (await discoverPackageSkills())
+      .map(pkg => `  - \`${pkg.directory}/skills/\`: ${pkg.skills.map(skill => `\`${skill}\``).join(', ')}`)
+      .join('\n'))
+  }
+  return content
 }
 
-function applyLayer(
+async function applyLayer(
   manifest: AgentManifest,
   layerName: string,
   stack: string[],
-): ResolvedAgentSection[] {
+): Promise<ResolvedAgentSection[]> {
   const layer = manifest.layers[layerName]
   if (!layer) {
     throw new AgentManifestError(`unknown layer: ${layerName}`)
@@ -61,7 +67,7 @@ function applyLayer(
   }
 
   const sections = layer.base
-    ? applyLayer(manifest, layer.base, [...stack, layerName])
+    ? await applyLayer(manifest, layer.base, [...stack, layerName])
     : []
   const byId = new Map(sections.map(section => [section.id, section]))
   const order = sections.map(section => section.id)
@@ -70,7 +76,7 @@ function applyLayer(
     if (byId.has(id)) {
       throw new AgentManifestError(`layer ${layerName} includes duplicate section: ${id}`)
     }
-    byId.set(id, { id, content: readSection(manifest, id) })
+    byId.set(id, { id, content: await readSection(manifest, id) })
     order.push(id)
   }
 
@@ -84,7 +90,7 @@ function applyLayer(
     if (manifest.sections[replacementId] === undefined) {
       throw new AgentManifestError(`layer ${layerName} replaces ${targetId} with unknown section: ${replacementId}`)
     }
-    byId.set(targetId, { id: targetId, content: readSection(manifest, replacementId) })
+    byId.set(targetId, { id: targetId, content: await readSection(manifest, replacementId) })
   }
 
   for (const id of layer.remove ?? []) {
@@ -142,10 +148,10 @@ export function validateManifest(manifest: AgentManifest) {
   return { issues, sectionIds }
 }
 
-export function resolveLayer(manifest: AgentManifest, layerName: string) {
+export async function resolveLayer(manifest: AgentManifest, layerName: string) {
   return applyLayer(manifest, layerName, [])
 }
 
-export function resolveDocument(manifest: AgentManifest, layerName: string, title: string) {
-  return { title, sections: resolveLayer(manifest, layerName) }
+export async function resolveDocument(manifest: AgentManifest, layerName: string, title: string) {
+  return { title, sections: await resolveLayer(manifest, layerName) }
 }

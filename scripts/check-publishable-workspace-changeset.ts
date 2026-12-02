@@ -361,25 +361,41 @@ export async function collectPreparedReleasePackages(options: { cwd: string, bas
   return new Set(report.packages.map(pkg => pkg.name))
 }
 
+/** 轻量 PR 的浅克隆没有比较基线，发布说明门禁只消费已审批的冻结变更清单。 */
+function readFrozenChangedFiles() {
+  const index = process.argv.indexOf('--changed-files')
+  if (index < 0) {
+    return null
+  }
+  const files: unknown = JSON.parse(process.argv[index + 1] ?? 'null')
+  if (!Array.isArray(files) || files.some(file => typeof file !== 'string' || !file)) {
+    throw new Error('--changed-files must be a JSON array of repository-relative paths')
+  }
+  return files as string[]
+}
+
 async function main() {
+  const frozenFiles = readFrozenChangedFiles()
   const baseRef = resolveBaseRef()
-  const changedWorkspaceFiles = getDiffFiles(baseRef)
+  const changedWorkspaceFiles = frozenFiles ?? getDiffFiles(baseRef)
   if (changedWorkspaceFiles.length === 0) {
     return
   }
 
   const packages = await collectPublishableWorkspacePackages()
-  const changedChangesetFiles = getDiffFiles(baseRef, '.changeset')
+  const changedChangesetFiles = (frozenFiles ?? getDiffFiles(baseRef, '.changeset'))
     .filter(file => file.endsWith('.md') && path.basename(file) !== 'README.md')
 
   const changesetPackages = await collectChangesetPackages(changedChangesetFiles.map(file => path.resolve(file)))
 
-  const prepared = await collectPreparedReleasePackages({
-    cwd: process.cwd(),
-    base: runGit(['rev-parse', `${baseRef}^{commit}`]),
-    head: runGit(['rev-parse', 'HEAD']),
-    headRef: process.env.GITHUB_HEAD_REF ?? '',
-  })
+  const prepared = frozenFiles
+    ? new Set<string>()
+    : await collectPreparedReleasePackages({
+        cwd: process.cwd(),
+        base: runGit(['rev-parse', `${baseRef}^{commit}`]),
+        head: runGit(['rev-parse', 'HEAD']),
+        headRef: process.env.GITHUB_HEAD_REF ?? '',
+      })
   for (const name of prepared) {
     changesetPackages.add(name)
   }
