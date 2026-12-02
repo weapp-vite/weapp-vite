@@ -92,6 +92,8 @@ export default defineConfig({
 
 `classStyleWxsShared` 默认开启：主包与非独立分包共享一份 `__weapp_vite_class_style.wxs`，独立分包会各自生成一份。关闭后会按页面目录生成，方便手动控制拷贝或排查问题。
 
+WXS 模式只接收编译器能够安全归一化为字符串或字符串数组的表达式。对象字面量会在编译期展开；条件分支、展开语法、computed key、对象属性中的函数调用或其他可能产生运行时对象的表达式会回退到 JS 运行时。生成的 WXS helper 不枚举运行时对象，因此动态对象应保留在 JS 运行时计算。
+
 ## 实现细节与限制
 
 - **v-show 拼接**：`v-show` 会被拼接到 style（`display: none`），与 Vue 行为一致。

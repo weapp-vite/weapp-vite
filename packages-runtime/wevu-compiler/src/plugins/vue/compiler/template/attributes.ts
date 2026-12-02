@@ -88,7 +88,9 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
     return true
   }
 
-  const visit = (node: t.Expression): boolean => {
+  type VisitMode = 'root' | 'objectValue' | 'objectKey' | 'runtimeBranch' | 'runtimeArrayElement'
+
+  const visit = (node: t.Expression, mode: VisitMode = 'root'): boolean => {
     const current = unwrapTsExpression(node)
     if (
       t.isIdentifier(current)
@@ -102,6 +104,13 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
       || t.isYieldExpression(current)
       || t.isNewExpression(current)
     ) {
+      if (mode === 'objectValue' || mode === 'objectKey') {
+        return t.isCallExpression(current)
+          || t.isOptionalCallExpression(current)
+          || t.isNewExpression(current)
+          || t.isAwaitExpression(current)
+          || t.isYieldExpression(current)
+      }
       return true
     }
     if (
@@ -115,38 +124,57 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
       return false
     }
     if (t.isTemplateLiteral(current)) {
-      return current.expressions.some(exp => visit(exp as t.Expression))
+      return current.expressions.some(exp => visit(exp as t.Expression, mode))
     }
     if (t.isArrayExpression(current)) {
       for (const element of current.elements) {
         if (!element || t.isSpreadElement(element)) {
           return true
         }
-        if (visit(element as t.Expression)) {
+        const elementMode = mode === 'runtimeBranch'
+          || mode === 'runtimeArrayElement'
+          || mode === 'objectValue'
+          ? 'runtimeArrayElement'
+          : 'root'
+        if (visit(element as t.Expression, elementMode)) {
           return true
         }
       }
       return false
     }
     if (t.isObjectExpression(current)) {
+      if (mode === 'runtimeBranch' || mode === 'runtimeArrayElement' || mode === 'objectValue') {
+        return true
+      }
       for (const property of current.properties) {
         if (t.isSpreadElement(property) || !t.isObjectProperty(property)) {
+          return true
+        }
+        if (property.computed) {
+          if (!t.isExpression(property.key) || visit(property.key, 'objectKey')) {
+            return true
+          }
+        }
+        if (!t.isExpression(property.value) || visit(property.value, 'objectValue')) {
           return true
         }
       }
       return false
     }
     if (t.isConditionalExpression(current)) {
-      return visit(current.test) || visit(current.consequent) || visit(current.alternate)
+      return visit(current.test, mode)
+        || visit(current.consequent, 'runtimeBranch')
+        || visit(current.alternate, 'runtimeBranch')
     }
     if (t.isLogicalExpression(current) || t.isBinaryExpression(current)) {
       if (t.isPrivateName(current.left) || t.isPrivateName(current.right)) {
         return true
       }
-      return visit(current.left as t.Expression) || visit(current.right as t.Expression)
+      return visit(current.left as t.Expression, 'runtimeBranch')
+        || visit(current.right as t.Expression, 'runtimeBranch')
     }
     if (t.isUnaryExpression(current)) {
-      return visit(current.argument)
+      return visit(current.argument, mode)
     }
     return true
   }
