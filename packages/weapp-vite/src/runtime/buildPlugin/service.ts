@@ -102,7 +102,7 @@ import { createSnapshotBuildConfig } from './snapshotConfig'
 import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
-import { republishExistingAppAsset, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { republishExistingAppAsset, republishExistingOutputScripts, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -2919,8 +2919,20 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
               await touchExistingAppStyle(appWxssPath)
             }
+            const emittedScriptFiles = new Set(
+              Array.from(ctx.runtimeState.build.hmr.lastEmittedChunkFileNames).filter(fileName => fileName.endsWith('.js')),
+            )
+            if (shouldRefreshAppShell && appJsPath) {
+              emittedScriptFiles.add(appJsPath)
+            }
+            const republishesClassicScripts = target === 'app'
+              && configService.platform === 'weapp'
+              && devHmrDecision?.runtime === 'classic'
+            if (republishesClassicScripts && emittedScriptFiles.size > 0) {
+              await republishExistingOutputScripts(configService.outDir, emittedScriptFiles)
+            }
             if (shouldRefreshAppShell) {
-              if (appJsPath) {
+              if (appJsPath && !republishesClassicScripts) {
                 await republishExistingAppAsset(appJsPath)
               }
               emittedAppShellSnapshot = await captureAppShellSnapshot(ctx, emittedAppShellSnapshot?.appId)

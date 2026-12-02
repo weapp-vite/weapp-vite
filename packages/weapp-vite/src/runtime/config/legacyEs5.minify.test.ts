@@ -2,6 +2,7 @@ import type { OutputOptions, RolldownOutput } from 'rolldown'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import vm from 'node:vm'
 import { rolldown, watch } from 'rolldown'
 import { build as viteBuild } from 'vite'
@@ -109,6 +110,7 @@ describe('legacy ES5 output minification', () => {
         format: 'cjs',
         minify,
       })),
+      watch: process.platform === 'darwin' ? { watcher: { usePolling: true, pollInterval: 100 } } : undefined,
     })
     watcher.on('event', async (event) => {
       if (event.code === 'ERROR') {

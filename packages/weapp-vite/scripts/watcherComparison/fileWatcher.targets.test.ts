@@ -1,5 +1,5 @@
 import type { SubscribeCallback } from '@parcel/watcher'
-import type { FileWatchEngine, FileWatcher } from './fileWatcher'
+import type { FileWatchConfig, FileWatchEngine, FileWatcher } from './fileWatcher'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -38,7 +38,10 @@ const releases = new Set<() => void>()
 let root: string
 
 function own(engine: FileWatchEngine, target: string) {
-  const watcher = createFileWatcher(engine, target, { ignoreInitial: true })
+  const config: FileWatchConfig = engine === 'parcel'
+    ? { inlineConfig: { build: { watch: { chokidar: { backend: 'native' } } } } }
+    : { inlineConfig: {} }
+  const watcher = createFileWatcher(engine, target, { ignoreInitial: true }, config)
   owners.add(watcher)
   return watcher
 }

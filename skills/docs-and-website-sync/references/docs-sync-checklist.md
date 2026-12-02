@@ -45,9 +45,9 @@
 ## 技能与生成资产
 
 - `skills/skill-trigger-regression-checklist.md`
-- `skills/scripts/score-skill-trigger-regression.mjs`
 - `skills/scripts/validate-skills-yaml.mjs`
 - `skills/scripts/check-public-skill-sync.mjs`
+- `website/.vitepress/data/packageSkills.data.mjs`
 - `website/public/llms-index.json`
 - `website/public/seo-quality-report.json`
 
@@ -57,7 +57,8 @@
 
 - 核对 `SKILL.md`、`agents/openai.yaml`、owner 包的 `files: ["skills"]` 发布声明与实际 tarball。
 - 包专属 skill 只维护包内唯一源；新增、删除或迁移时运行 `pnpm skills:check` 和 `node skills/scripts/verify-package-skills.mjs`，不要恢复根副本或生成脚本。
-- 安装或触发契约变化时更新技能入口、触发回归清单和 `skills/scripts/score-skill-trigger-regression.mjs`。
+- 安装或触发契约变化时更新技能入口和触发回归清单；评分脚本从清单派生用例清单，不需要同步脚本。
+- 随包技能增删或改归属后无需同步 `/ai` 清单，站点构建期自动 discovery；指南随依赖表和速查表由 `skills:check` 校验。
 - 检查网站、`AGENTS.md`、`CLAUDE.md` 与脚手架是否引用了变更的名称或链接，按需更新。
 
 ### CLI / MCP / AI 能力变化

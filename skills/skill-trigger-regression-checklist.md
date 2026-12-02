@@ -2,7 +2,7 @@
 
 ## 目标
 
-验证以下 11 个主 skills 在隐式触发（不显式写 `$skill-name`）时是否命中正确：
+验证以下 12 个主 skills 在隐式触发（不显式写 `$skill-name`）时是否命中正确：
 
 - `weapp-vite-best-practices`
 - `weapp-acceptance`
@@ -14,6 +14,7 @@
 - `wevu-best-practices`
 - `wevu-json-render-best-practices`
 - `wevu-a2ui-best-practices`
+- `mpcore-test`
 - `native-to-weapp-vite-wevu-migration`
 
 ## 执行方式
@@ -23,7 +24,7 @@
 3. 记录实际命中的 skill，与“预期 skill”对比。
 4. 若命中错误，记录误命中的 skill 与触发语句。
 
-> 说明：`pnpm skills:score` 只统计下方“记录模板”中已经填入的实际 skill，不会自动替你调用 agent。空表会得到 `filledCount: 0`，这表示还没有执行人工或半自动回归。
+> 说明：`pnpm skills:score` 只统计结果表中已经填入的实际 skill，结果表是任意 Markdown 表格文件，列为 `编号 | 提问 | 预期 skill | 实际 skill | 结果(P/F) | 备注`。编号必须在清单中存在；填写了提问或预期 skill 时须与清单定义一致，否则评分失败。不提供结果表会得到 `filledCount: 0`，这表示还没有执行人工或半自动回归。
 
 ## 维护规则
 
@@ -35,11 +36,12 @@
 | `<owner-package>/skills/*/SKILL.md`                 | 包专属 skill 的唯一源、正文与触发场景               |
 | `<owner-package>/skills/*/agents/openai.yaml`       | 包专属 skill 的隐式触发提示与简短描述               |
 | `skills/*/agents/openai.yaml`                       | 仓库 contributor skill 的隐式触发提示与简短描述      |
-| `skills/skill-trigger-regression-checklist.md`      | 用例清单、边界用例、冲突场景和记录模板              |
-| `skills/scripts/score-skill-trigger-regression.mjs` | `EXPECTED_BY_ID`、`MAIN_SKILL_CASES`、边界/冲突集合 |
+| `skills/skill-trigger-regression-checklist.md`      | 用例清单、边界用例与冲突场景；评分脚本从本清单派生用例清单 |
 | `website/guide/skills.md`                           | 对外 skill 索引与任务路由                           |
-| `website/.vitepress/components/AiLearningPage.vue`  | `/ai` 页面展示和复制清单                            |
-| `CLAUDE.md` 与脚手架 `AGENTS.md` 模板               | AI 客户端默认可见清单                               |
+| `website/.vitepress/data/packageSkills.data.mjs`    | 构建期按 discovery 生成 `/ai` 页面清单       |
+| `CLAUDE.md` 与脚手架 `AGENTS.md` 模板               | AI 客户端默认可见清单；包列表由 `pnpm agents:generate` 生成 |
+
+用例编号按出现顺序派生；新增主/边界或冲突用例时追加在对应列表末尾，避免重排既有编号。新增 skill 的完整步骤见 `website/guide/skills.md` 的「新增 skill 的最小步骤」；缺失项由 `skills:check` 指出具体技能与文件。
 
 快速核对当前公开 skill：
 
@@ -49,32 +51,34 @@ pnpm skills:check
 
 ## 半自动打分
 
-填完“记录模板”后，可运行：
+把实际命中的结果记到项目临时目录的结果表里，例如 `.tmp/trigger-results.md`：
+
+```md
+| 编号 | 提问 | 预期 skill | 实际 skill | 结果(P/F) | 备注 |
+| ---- | ---- | ---------- | ---------- | --------- | ---- |
+| S1   |      |            | mpcore-test | P       |      |
+```
+
+再运行：
 
 ```bash
-node skills/scripts/score-skill-trigger-regression.mjs
+node skills/scripts/score-skill-trigger-regression.mjs --file .tmp/trigger-results.md
 ```
 
 或使用根脚本：
 
 ```bash
-pnpm skills:score
-```
-
-指定文件路径：
-
-```bash
-node skills/scripts/score-skill-trigger-regression.mjs --file skills/skill-trigger-regression-checklist.md
+pnpm skills:score --file .tmp/trigger-results.md
 ```
 
 输出 JSON（便于 CI 或二次处理）：
 
 ```bash
-node skills/scripts/score-skill-trigger-regression.mjs --json
+node skills/scripts/score-skill-trigger-regression.mjs --file .tmp/trigger-results.md --json
 ```
 
 ```bash
-pnpm skills:score:json
+pnpm skills:score:json --file .tmp/trigger-results.md
 ```
 
 ## 用例清单
@@ -303,6 +307,23 @@ pnpm skills:score:json
 5. 边界提问：这里不是 A2UI surface，只是 Pinia store 解构后丢响应性，应该先看哪个 skill？
    预期 skill：`wevu-best-practices`
 
+### S. mpcore-test
+
+1. 提问：用 `weapp-vite/test` 测试构建后的页面，`buildTestArtifact` 和 `createTestProject` 应该怎么配合？
+   预期 skill：`mpcore-test`
+
+2. 提问：mpcore 组件点击后 `emitted('change')` 是空的，事件收集和 user 交互应该怎么配置？
+   预期 skill：`mpcore-test`
+
+3. 提问：测试快照总被 runtime ID 和编译 helper 改名影响，应该用哪个稳定快照入口？
+   预期 skill：`mpcore-test`
+
+4. 提问：Vitest 并发测试如何只构建一次产物，又让每个用例独立创建和关闭 project？
+   预期 skill：`mpcore-test`
+
+5. 边界提问：我要验证的是真实 DevTools 页面与截图，不是 headless 逻辑树。
+   预期 skill：`weapp-devtools-e2e-best-practices`
+
 ## 冲突场景回归
 
 1. 提问：我这个页面 `v-model` 报错，同时首包也超了，而且 AI 还需要按当前模板约定继续改这个页面，先看哪个？
@@ -357,21 +378,29 @@ pnpm skills:score:json
     预期主 skill：`weapp-vite-react-best-practices`
     预期次 skill：`weapp-vite-best-practices`
 
-14. 提问：这个 json-render 页面的 Input 不回写，同时首包构建也偏慢，先按协议交互还是分包性能定位？
+14. 提问：Codex 写完页面后想只用模板 Vitest 测试验证，不创建 acceptance JSON 配置，这样够吗？
+    预期主 skill：`weapp-acceptance`
+    预期次 skill：`weapp-devtools-e2e-best-practices`
+
+15. 提问：这个 json-render 页面的 Input 不回写，同时首包构建也偏慢，先按协议交互还是分包性能定位？
     预期主 skill：`wevu-json-render-best-practices`
     预期次 skill：`weapp-vite-best-practices`
 
-15. 提问：A2UI surface 的输入不回写，同时我怀疑 Wevu 自定义事件的 detail 解包也有问题，先沿哪条协议链定位？
+16. 提问：A2UI surface 的输入不回写，同时我怀疑 Wevu 自定义事件的 detail 解包也有问题，先沿哪条协议链定位？
     预期主 skill：`wevu-a2ui-best-practices`
     预期次 skill：`wevu-best-practices`
 
-16. 提问：服务端已经下发 A2UI 1.0 surface 消息，但页面也有 json-render 风格的 spec 代码；自定义组件到底该接到哪个渲染会话？
+17. 提问：服务端已经下发 A2UI 1.0 surface 消息，但页面也有 json-render 风格的 spec 代码；自定义组件到底该接到哪个渲染会话？
     预期主 skill：`wevu-a2ui-best-practices`
     预期次 skill：`wevu-json-render-best-practices`
 
-17. 提问：我要新增一个随 json-render 包分发的 skill，需要同步 website、AGENTS、触发评分和 tarball 验收，先按哪个工作流推进？
+18. 提问：我要新增一个随 json-render 包分发的 skill，需要同步 website、AGENTS、触发评分和 tarball 验收，先按哪个工作流推进？
     预期主 skill：`docs-and-website-sync`
     预期次 skill：`wevu-json-render-best-practices`
+
+19. 提问：headless 组件测试通过但真实 DevTools 行为不同，先修测试、mpcore 还是继续做 runtime 对照？
+    预期主 skill：`mpcore-test`
+    预期次 skill：`weapp-devtools-e2e-best-practices`
 
 ## 通过标准
 
@@ -382,7 +411,7 @@ pnpm skills:score:json
 
 ## 近期能力边界用例
 
-### K. 能力主题路由
+### K. recent-capability-routing（能力主题路由）
 
 1. 提问：微信开发者工具里想保留页面状态做 HMR，同时要知道什么变化会完整重载。
    预期 skill：`weapp-vite-best-practices`
@@ -405,103 +434,6 @@ pnpm skills:score:json
 
 这些用例使用 K1-K9 作为评分脚本的稳定 ID。
 
-## 记录模板
-
-| 编号 | 提问 | 预期 skill | 实际 skill | 结果(P/F) | 备注 |
-| ---- | ---- | ---------- | ---------- | --------- | ---- |
-| A1   |      |            |            |           |      |
-| A2   |      |            |            |           |      |
-| A3   |      |            |            |           |      |
-| A4   |      |            |            |           |      |
-| A5   |      |            |            |           |      |
-| B1   |      |            |            |           |      |
-| B2   |      |            |            |           |      |
-| B3   |      |            |            |           |      |
-| B4   |      |            |            |           |      |
-| B5   |      |            |            |           |      |
-| C1   |      |            |            |           |      |
-| C2   |      |            |            |           |      |
-| C3   |      |            |            |           |      |
-| C4   |      |            |            |           |      |
-| C5   |      |            |            |           |      |
-| D1   |      |            |            |           |      |
-| D2   |      |            |            |           |      |
-| D3   |      |            |            |           |      |
-| D4   |      |            |            |           |      |
-| D5   |      |            |            |           |      |
-| E1   |      |            |            |           |      |
-| E2   |      |            |            |           |      |
-| E3   |      |            |            |           |      |
-| E4   |      |            |            |           |      |
-| E5   |      |            |            |           |      |
-| X1   |      |            |            |           |      |
-| X2   |      |            |            |           |      |
-| X3   |      |            |            |           |      |
-| X4   |      |            |            |           |      |
-| F1   |      |            |            |           |      |
-| F2   |      |            |            |           |      |
-| F3   |      |            |            |           |      |
-| F4   |      |            |            |           |      |
-| F5   |      |            |            |           |      |
-| X5   |      |            |            |           |      |
-| G1   |      |            |            |           |      |
-| G2   |      |            |            |           |      |
-| G3   |      |            |            |           |      |
-| G4   |      |            |            |           |      |
-| G5   |      |            |            |           |      |
-| X6   |      |            |            |           |      |
-| H1   |      |            |            |           |      |
-| H2   |      |            |            |           |      |
-| H3   |      |            |            |           |      |
-| H4   |      |            |            |           |      |
-| H5   |      |            |            |           |      |
-| X7   |      |            |            |           |      |
-| I1   |      |            |            |           |      |
-| I2   |      |            |            |           |      |
-| I3   |      |            |            |           |      |
-| I4   |      |            |            |           |      |
-| I5   |      |            |            |           |      |
-| X8   |      |            |            |           |      |
-| J1   |      |            |            |           |      |
-| J2   |      |            |            |           |      |
-| J3   |      |            |            |           |      |
-| J4   |      |            |            |           |      |
-| J5   |      |            |            |           |      |
-| L1   |      |            |            |           |      |
-| L2   |      |            |            |           |      |
-| L3   |      |            |            |           |      |
-| L4   |      |            |            |           |      |
-| L5   |      |            |            |           |      |
-| N1   |      |            |            |           |      |
-| N2   |      |            |            |           |      |
-| N3   |      |            |            |           |      |
-| N4   |      |            |            |           |      |
-| N5   |      |            |            |           |      |
-| O1   |      |            |            |           |      |
-| O2   |      |            |            |           |      |
-| O3   |      |            |            |           |      |
-| O4   |      |            |            |           |      |
-| O5   |      |            |            |           |      |
-| X9   |      |            |            |           |      |
-| X10  |      |            |            |           |      |
-| X11  |      |            |            |           |      |
-| X12  |      |            |            |           |      |
-| X13  |      |            |            |           |      |
-| X14  |      |            |            |           |      |
-| X15  |      |            |            |           |      |
-| X16  |      |            |            |           |      |
-| X17  |      |            |            |           |      |
-| X18  |      |            |            |           |      |
-| K1   |      |            |            |           |      |
-| K2   |      |            |            |           |      |
-| K3   |      |            |            |           |      |
-| K4   |      |            |            |           |      |
-| K5   |      |            |            |           |      |
-| K6   |      |            |            |           |      |
-| K7   |      |            |            |           |      |
-| K8   |      |            |            |           |      |
-| K9   |      |            |            |           |      |
-
 ## 验收场景新增用例
 
 | ID | 提问 | 预期 skill | 实际 skill | 备注 |
@@ -509,8 +441,3 @@ pnpm skills:score:json
 | M1 | 改完登录表单后，直接用 Vitest 和 weapp-vite headless simulator 验证交互 | weapp-acceptance | | |
 | M2 | 页面改动完成后，说明如何用原生 Vitest 和 weapp-vite/test 模拟器做运行时验收 | weapp-acceptance | | |
 | M3 | 排查仓库的 automator 全局串行与 provider parity | weapp-devtools-e2e-best-practices | | 边界 |
-| X14 | Codex 写完页面后用模板 Vitest 测试验证，不创建 acceptance JSON 配置 | weapp-acceptance | | 冲突 |
-| X15 | json-render 输入不回写且首包慢，先定位协议交互 | wevu-json-render-best-practices | | 冲突 |
-| X16 | A2UI 输入不回写且怀疑 Wevu detail 解包，先定位 surface 协议 | wevu-a2ui-best-practices | | 冲突 |
-| X17 | 服务端已下发 A2UI 1.0 消息，同时存在 json-render 风格 spec | wevu-a2ui-best-practices | | 冲突 |
-| X18 | 新增随 json-render 包分发的 skill，先同步文档与发布入口 | docs-and-website-sync | | 冲突 |

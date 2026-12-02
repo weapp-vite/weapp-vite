@@ -37,6 +37,8 @@ Avoid cross-package edits unless the change is truly shared.
 
 - Install with `pnpm install`.
 - Prefer the smallest proof that covers the change: targeted `pnpm vitest run <files>`, owning-package `typecheck` / `test:types`, then scoped builds. Use `pnpm test` or repository E2E only when their wider coverage is required.
+- Use `pnpm vitest run <files> --since-last-run` for local iteration. This experimental Vitest 5.1 flag runs all matching tests the first time and records their dependencies. Later runs use the cache to select tests with modified or deleted dependencies, without relying on Git.
+- Use `pnpm vitest run <files> --changed origin/main` to select tests affected by the branch diff against `origin/main`. Keep the file filters and run any additional checks required by the repository's verification contract. See [Vitest's affected-tests guide](https://vitest.dev/guide/recipes/affected-tests).
 - Use `pnpm build:pkgs`, `pnpm build:apps`, and `pnpm build:templates` for their corresponding scopes. Follow [CONTRIBUTING.md](CONTRIBUTING.md#pr-%E9%AA%8C%E8%AF%81) for the quick/review/full verification contract and CI handoff.
 
 ### 2.1 Keep `dist` Current
@@ -165,12 +167,14 @@ Avoid cross-package edits unless the change is truly shared.
   - `weapp-devtools-e2e-best-practices`
   - `native-to-weapp-vite-wevu-migration`
 - Package-owned consumer skills are committed directly in their owner package and published from the same `skills/<name>/` tree:
-  - `packages/weapp-vite/skills/`: `weapp-vite-best-practices`, `weapp-vite-vue-sfc-best-practices`
-  - `packages-runtime/wevu/skills/`: `wevu-best-practices`
-  - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`
-  - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
+  - `mpcore/packages/test/skills/`: `mpcore-test`
   - `packages-runtime/a2ui/skills/`: `wevu-a2ui-best-practices`
+  - `packages-runtime/json-render/skills/`: `wevu-json-render-best-practices`
+  - `packages-runtime/react/skills/`: `weapp-vite-react-best-practices`
+  - `packages-runtime/wevu/skills/`: `wevu-best-practices`
+  - `packages/weapp-vite/skills/`: `weapp-vite-best-practices`, `weapp-vite-vue-sfc-best-practices`
 - `skills/scripts/package-skills.mjs` discovers workspace package sources and root contributor sources. There is no root distribution registry, build-time copy, prepack generation, or generated package skill directory.
+- Adding or changing a public skill: follow the minimal steps in `website/guide/skills.md` (维护公开 Skills), then run `pnpm agents:generate` and `pnpm skills:check`. Skill-only PRs use lightweight checks; failures name the missing skill, case or table row.
 
 ### Consumer projects
 

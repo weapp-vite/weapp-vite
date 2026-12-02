@@ -8,7 +8,7 @@ export function retainScopedSlotOwnerBindings(manifest: WevuBindingManifestV1, s
   const retained = new Set<string>()
   for (const slot of slots) {
     if (!isBindingManifestComplete(slot.bindingManifest)) {
-      markBindingManifestIncomplete(manifest)
+      markBindingManifestIncomplete(manifest, 'scoped-slot-manifest-incomplete')
     }
     for (const binding of slot.bindingManifest.bindings) {
       for (const dependency of binding.dependencies ?? []) {
@@ -18,7 +18,7 @@ export function retainScopedSlotOwnerBindings(manifest: WevuBindingManifestV1, s
         const prefix = `${WEVU_SLOT_OWNER_KEY}.`
         if (!dependency.path?.startsWith(prefix)) {
           // 动态 owner 访问无法静态枚举，必须保留完整快照。
-          markBindingManifestIncomplete(manifest)
+          markBindingManifestIncomplete(manifest, 'dynamic-scoped-slot-owner-path')
           continue
         }
         const ownerPath = dependency.path.slice(prefix.length)

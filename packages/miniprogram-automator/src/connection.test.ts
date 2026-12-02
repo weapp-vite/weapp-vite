@@ -73,6 +73,7 @@ describe('Connection', () => {
     ['2.02.2609231', false, true],
     ['2.02.2609240', false, true],
     ['2.02.2609250', false, true],
+    ['2.02.2611301', false, true],
     ['2.02.2610082', false, true],
     ['2.02.2610092', false, true],
     ['2.01.2601010', false, false],

@@ -2,6 +2,8 @@
 
 - Install with `pnpm install`.
 - Prefer the smallest proof that covers the change: targeted `pnpm vitest run <files>`, owning-package `typecheck` / `test:types`, then scoped builds. Use `pnpm test` or repository E2E only when their wider coverage is required.
+- Use `pnpm vitest run <files> --since-last-run` for local iteration. This experimental Vitest 5.1 flag runs all matching tests the first time and records their dependencies. Later runs use the cache to select tests with modified or deleted dependencies, without relying on Git.
+- Use `pnpm vitest run <files> --changed origin/main` to select tests affected by the branch diff against `origin/main`. Keep the file filters and run any additional checks required by the repository's verification contract. See [Vitest's affected-tests guide](https://vitest.dev/guide/recipes/affected-tests).
 - Use `pnpm build:pkgs`, `pnpm build:apps`, and `pnpm build:templates` for their corresponding scopes. Follow [CONTRIBUTING.md](CONTRIBUTING.md#pr-%E9%AA%8C%E8%AF%81) for the quick/review/full verification contract and CI handoff.
 
 ### 2.1 Keep `dist` Current

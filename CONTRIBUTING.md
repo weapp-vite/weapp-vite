@@ -25,6 +25,12 @@ quick 运行本地静态检查、适用配置与生成契约、直接变更和�
 
 根贡献指南、README、许可证和代理约定运行适用的静态检查；生成的 `AGENTS.md` 及其规则输入继续运行 `agents:check`，public skill 合约文件与规则输入继续运行 `skills:check`。包文档、显式构建输入、锁文件、全局配置及未知输入保留各自验证归属。删除和重命名仍检查受影响路径，不按新文件名忽略原有影响。
 
+PR CI 将仅含上述根政策文档或 skill 专属文件的改动路由到轻量任务：包内 `skills/`、`skills/` 正文（不含被生成器和单测引用的 `skills/scripts/` 代码）、skill 校验输入、发布说明和官网 skill 文档，以及同轮 `skills/` 变更所属包的 `package.json`。轻量任务只 lint 冻结路径并运行适用的 `agents:check`、`skills:check`、发布说明门禁和 `seo:quality:strict`，其余矩阵全部跳过。混入其他源码、变更清单被截断或基准 PR 仍走完整选择；skill 专属 PR 因此不会验证官网构建和部署。
+
+### 新增或调整 Skill
+
+按 [Skills 指南](website/guide/skills.md) 的「新增 skill 的最小步骤」补齐技能正文、触发回归用例、`maintainers/skillValidation/cases.json`、changeset 与速查表；随后运行 `pnpm agents:generate`（刷新 `AGENTS.md`、`CLAUDE.md` 包列表与随依赖表）和 `pnpm skills:check`。仅含 skill 内容与相关文档的 PR 会走轻量检查；检查失败会指出缺失的技能、用例或表格行。
+
 同一候选提交、比较基线、工具链、环境和验证策略的推送重试，可以复用本地全部适用 quick 任务成功的精确回执。回执不替代 CI、公开类型、消费者或 runtime 验收。每轮 PR 提交仍须通过原生 CI 审批，完成本轮全部适用检查及其后置汇总；本地 quick 的 `partial` 表示仍有后续验收，不能宣称 PR 已完成验证。不要使用 `--no-verify` 或通用跳过开关作为提速方式。
 
 ### 文档与测试审查

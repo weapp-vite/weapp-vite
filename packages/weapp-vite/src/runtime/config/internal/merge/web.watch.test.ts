@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDevViteServer } from '../../../../devLifecycle/vite'
 import { mergeWeb } from './web'
@@ -99,7 +100,7 @@ describe('Web source write delivery', () => {
     expect((await webConfig({ server: { watch: { usePolling: false } } }, undefined, false)).server?.watch).toEqual({ usePolling: false })
   })
 
-  it.each(['options', 'environment'] as const)('delivers immediate saves through the selected Vite polling backend (%s)', async (selection) => {
+  it.each(['options', 'environment', 'platform-default'] as const)('delivers immediate saves through the selected Vite watcher (%s)', async (selection) => {
     const container = await realpath(await mkdtemp(path.join(os.tmpdir(), 'web-save-delivery-')))
     const root = path.join(container, 'project')
     const source = path.join(root, 'source.txt')
@@ -124,7 +125,7 @@ describe('Web source write delivery', () => {
         server: { ...config.server, middlewareMode: true, hmr: false },
       })
       const watcher = server.watcher
-      expect(watcher.options.usePolling).toBe(true)
+      expect(watcher.options.usePolling).toBe(selection === 'platform-default' ? process.platform === 'darwin' : true)
       expect(watcher.options.useFsEvents).toBe(false)
       expect(watcher.getWatched()[root]).toContain('source.txt')
       await server.transformRequest('/source.txt?raw')

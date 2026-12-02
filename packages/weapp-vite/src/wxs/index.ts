@@ -47,6 +47,7 @@ export function transformWxsCode(code: string, options?: TransformWxsCodeOptions
   const presets = getBabelPresets()
   const filename = options?.filename ?? 'script.ts'
   const extension = options?.extension ?? 'wxs'
+  const isWxsOutput = extension.replace(/^\./, '').toLowerCase() === 'wxs'
   const preserveEsmExports = getMiniProgramScriptModuleOptions(options?.platform, extension).format === 'esm'
   const importees: Array<{ source: string }> = []
   let flattenDefault = true
@@ -79,6 +80,17 @@ export function transformWxsCode(code: string, options?: TransformWxsCodeOptions
           CallExpression: {
             enter(p: babel.NodePath<t.CallExpression>) {
               const node = p.node
+              if (isWxsOutput && t.isIdentifier(node.callee, { name: 'Number' }) && !p.scope.getBinding('Number')) {
+                if (node.arguments.length === 0) {
+                  p.replaceWith(t.numericLiteral(0))
+                  return
+                }
+                else if (node.arguments.length === 1 && t.isExpression(node.arguments[0])) {
+                  p.replaceWith(t.unaryExpression('+', node.arguments[0]))
+                  return
+                }
+                throw p.buildCodeFrameError('Number() in WXS only supports zero or one non-spread argument.')
+              }
               if (!t.isIdentifier(node.callee, { name: 'require' }) || p.scope.getBinding('require')) {
                 return
               }

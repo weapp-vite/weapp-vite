@@ -46,8 +46,9 @@ it('isolates mirror synchronization from completion, npm serialization and docum
   const config = await createJiti(import.meta.url).import<typeof import('../repoctl.config').default>('../repoctl.config.ts', { default: true })
   expect(config.commands.release.hooks.afterPublish).toEqual([{ script: 'release:vscode-marketplace' }])
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> }
-  expect(manifest.scripts['release:sync-npmmirror']).toBe('repo release sync-npmmirror --published --timeout 240')
-  expect(sync['timeout-minutes']).toBe(5)
+  expect(manifest.scripts['release:sync-npmmirror']).toBe('repo release sync-npmmirror --published --timeout 900')
+  expect(mirror['timeout-minutes']).toBe(20)
+  expect(sync['timeout-minutes']).toBe(16)
 })
 
 it('downloads the stable run artifact and never scans workspace versions as a fallback', () => {

@@ -23,10 +23,15 @@ it.each([false, true])('watches fixture edits without subscribing to disposable 
   const watcherEvents: string[] = []
   const source = path.join(fixture, 'index.js')
   let nativeWatcher: ReturnType<typeof watch> | undefined
+  const serverConfig = config.server ?? {}
   const server = await createServer({
     configFile: false,
     root,
-    server: { ...config.server, hmr: false },
+    server: {
+      ...serverConfig,
+      hmr: false,
+      watch: { ...serverConfig.watch, usePolling: true },
+    },
     plugins: [{
       name: 'observe-watch-scope',
       configureServer(server) {

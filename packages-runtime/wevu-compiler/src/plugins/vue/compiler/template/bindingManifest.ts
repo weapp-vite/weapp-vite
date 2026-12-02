@@ -48,6 +48,12 @@ const INTERNAL_GLOBALS: Record<string, true> = {
 }
 
 const completeBindingManifests = new WeakSet<WevuBindingManifestV1>()
+const incompleteBindingManifestReasons = new WeakMap<WevuBindingManifestV1, Set<BindingManifestIncompleteReason>>()
+
+export type BindingManifestIncompleteReason
+  = | 'scoped-slot-manifest-incomplete'
+    | 'dynamic-scoped-slot-owner-path'
+    | 'template-compilation-failed'
 
 function cloneSourceSpan(location: SourceSpan | undefined): SourceSpan | undefined {
   if (!location) {
@@ -388,8 +394,21 @@ export function isBindingManifestComplete(manifest: WevuBindingManifestV1) {
 /**
  * 标记清单在降级输出中不再具备自动裁剪权威性。
  */
-export function markBindingManifestIncomplete(manifest: WevuBindingManifestV1) {
+export function markBindingManifestIncomplete(
+  manifest: WevuBindingManifestV1,
+  reason: BindingManifestIncompleteReason,
+) {
   completeBindingManifests.delete(manifest)
+  const reasons = incompleteBindingManifestReasons.get(manifest) ?? new Set<BindingManifestIncompleteReason>()
+  reasons.add(reason)
+  incompleteBindingManifestReasons.set(manifest, reasons)
+}
+
+/**
+ * 返回清单被降级的稳定原因，供编译期诊断使用。
+ */
+export function getBindingManifestIncompleteReasons(manifest: WevuBindingManifestV1) {
+  return [...(incompleteBindingManifestReasons.get(manifest) ?? [])]
 }
 
 /**

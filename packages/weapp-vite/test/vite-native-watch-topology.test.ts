@@ -2,10 +2,11 @@ import type { RolldownWatcher } from 'rolldown'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 
-it('keeps observing saves after publishing each native dependency topology', async () => {
+it('keeps observing saves after publishing each dependency topology with the platform watcher backend', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'vite-watch-topology-')))
   const input = path.join(root, 'entry.js')
   const output = path.join(root, 'dist/entry.js')
@@ -17,13 +18,20 @@ it('keeps observing saves after publishing each native dependency topology', asy
   }
   try {
     await save(0)
-    // 不加载框架插件，以原生 Vite 写出后立即保存的行为约束底层 watcher。
+    // 不加载框架插件，验证底层 Vite/Rolldown watcher 在各平台的事件交付。
     watcher = await build({
       root,
       configFile: false,
       logLevel: 'silent',
       build: {
-        watch: {},
+        watch: {
+          ...(process.platform === 'darwin'
+            ? {
+                chokidar: { usePolling: true, interval: 100 },
+                watcher: { usePolling: true, pollInterval: 100 },
+              }
+            : {}),
+        },
         minify: false,
         rolldownOptions: { input, output: { entryFileNames: 'entry.js' } },
       },

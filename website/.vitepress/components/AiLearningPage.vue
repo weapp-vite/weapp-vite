@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useData } from 'vitepress'
 import { computed, ref } from 'vue'
+import { data as packageSkillIndex } from '../data/packageSkills.data.mjs'
 import TechBackground from './TechBackground.vue'
 
 const props = withDefaults(defineProps<{
@@ -10,6 +11,8 @@ const props = withDefaults(defineProps<{
   entryPath: '/ai',
   altPath: '/llms',
 })
+
+const packageSkills = packageSkillIndex.packageSkills
 
 const { isDark } = useData()
 
@@ -58,14 +61,6 @@ const mcpCommands = [
   },
 ]
 
-const directSkills = [
-  'weapp-vite-best-practices',
-  'weapp-vite-vue-sfc-best-practices',
-  'wevu-best-practices',
-  'wevu-json-render-best-practices',
-  'wevu-a2ui-best-practices',
-  'weapp-vite-react-best-practices',
-]
 const localProjectSkills = [
   'playwright-cli',
 ]
@@ -73,7 +68,7 @@ const localProjectSkills = [
 const skillDirectoriesConfig = 'skills:\n  dirs:\n    - .agents/skills'
 const skillInstallCommand = 'pnpm install\npnpm approve'
 const manualSkillInstallCommand = 'npx skills add sonofmagic/skills --skill weapp-vite-best-practices'
-const skillDirectCommand = computed(() => directSkills.map(skill => `$${skill}`).join('\n'))
+const skillDirectCommand = computed(() => packageSkills.map(skill => `$${skill}`).join('\n'))
 const localSkillDirectCommand = computed(() => localProjectSkills.map(skill => `$${skill}`).join('\n'))
 const DIRECT_SKILL_PREFIX_REGEX = /^\$/gm
 
@@ -283,7 +278,7 @@ function copyText(text: string, key: string) {
           </div>
 
           <ul class="chip-list">
-            <li v-for="skill in directSkills" :key="skill">
+            <li v-for="skill in packageSkills" :key="skill">
               <code>${{ skill }}</code>
             </li>
           </ul>

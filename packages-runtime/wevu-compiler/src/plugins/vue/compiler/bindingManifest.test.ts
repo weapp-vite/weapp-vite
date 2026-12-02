@@ -39,6 +39,31 @@ const unused = 'not rendered'
     expect(resolveBindingManifestPickKeys(result.bindingManifest, true)).toEqual([])
   })
 
+  it('reports why automatic picks are unavailable for a page with dynamic scoped-slot owner access', async () => {
+    const result = await compileVueFile(`<script setup>
+const count = 1
+</script><template>
+  <view>{{ count }}</view>
+  <Provider>
+    <template #action="{ selected }">
+      <view>{{ __wvOwner[selected] }}</view>
+    </template>
+  </Provider>
+</template>`, '/src/pages/goal/index.vue', {
+      isPage: true,
+      autoSetDataPick: true,
+      template: { scopedSlotsCompiler: 'augmented', wevuComponentTags: ['Provider'] },
+    })
+
+    expect(result.script).not.toMatch(/pick:\s*\[/)
+    expect(result.diagnostics ?? []).toContainEqual(expect.objectContaining({
+      severity: 'warning',
+      filename: '/src/pages/goal/index.vue',
+      source: 'template',
+      message: expect.stringContaining('owner 依赖没有静态属性路径'),
+    }))
+  })
+
   it('collects stable Vue bindings with paths, modes and source locations', () => {
     const result = compileVueTemplateToWxml(
       '<view v-if="visible">{{ user.name }}{{ table[column] }}</view>',

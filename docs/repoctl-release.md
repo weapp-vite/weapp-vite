@@ -8,7 +8,7 @@
 
 `main`、`alpha`、`beta`、`rc`、`next` 的推送继续进入六个原生阶段：plan、verify、prepare、upload、confirm、finalize。plan、仓库 preflight、verify 共用 45 分钟；verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。全部质量脚本、版本联动、进程组终止和 Marketplace hook 保留。
 
-npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。原生同步共享 240 秒，步骤上限 5 分钟；镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
+npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。repoctl 的镜像同步有两个 worker，但 `--timeout` 是整个批次共享的截止时间；当前批次约 53 个包需要更长的总预算，因此固定为 900 秒，step 上限为 16 分钟，job 上限为 20 分钟。镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
 
 ```sh
 REPO_RELEASE_PUBLISH_SUMMARY=<下载的精确摘要> pnpm release:sync-npmmirror
@@ -47,6 +47,8 @@ gh workflow run release.yml --ref main -f mode=auto
 | `nightly`             | 从默认分支生成并发布独立的 npm nightly              |
 
 `source-sha` 只用于原生发布恢复支持的模式，必须指向原始发布来源；不要用它伪造版本首次准备来源或改写已准备的 changelog、ledger。`oidc-audit` 可用 `package` 精确筛选，不能同时指定 `version`、`source-sha` 或 `dry-run`；它只检查短时凭据交换，不会完成新 Trusted Publisher 所需的首次成功发布。
+
+如果 npm 返回 `Cannot publish over previously staged version`，这是账号下的 staged 记录与待发布版本冲突。先用已认证的维护者账号执行 `npm stage list`，再用 `npm stage view <stage-id>` 核对包名、版本和 tarball。确认它对应本次发布后，只 reject 该 stage：`npm stage reject <stage-id>`；按 npm 提示提供一次性验证码。随后确认该记录不再出现在 staged 列表，并确认精确版本仍未公开，再从 `main` 以 `mode=publish` 和原始版本提交的 `source-sha` 恢复整批发布。保留 package.json 中准备好的版本，不删除或递增版本；不要只重跑失败 job，也不要把 staged tarball 当作已发布版本。
 
 finalize 成功产生真实 release completion record 后，`main` 才能触发 stable 文档部署。尚无 completion record 时保留现有线上站点，不从当前工作树补造发布记录。文档渠道与修订操作见 [文档部署说明](./website-deployment.md)。
 

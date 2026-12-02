@@ -8,6 +8,13 @@ import { normalizeFsResolvedId } from '../../utils/resolvedId'
 
 type ChokidarWatchOptions = NonNullable<Parameters<typeof chokidar.watch>[1]>
 type MatcherPattern = Exclude<Matcher, unknown[]>
+interface WatchConfigShape {
+  build?: { watch?: unknown }
+  server?: { watch?: unknown }
+}
+interface WatchConfigService {
+  inlineConfig?: WatchConfigShape
+}
 
 function normalizeMatchers(matcher: Matcher | undefined): MatcherPattern[] {
   if (matcher === undefined) {
@@ -31,10 +38,13 @@ interface SidecarWatchOptionsInput {
 /**
  * 解析主 watcher 与 sidecar watcher 共享的轮询配置。
  */
-function resolveWatchBackend(configService: Pick<ConfigService, 'inlineConfig'>) {
+function resolveWatchBackend(configService: WatchConfigService) {
   const buildWatch = configService.inlineConfig?.build?.watch
   const chokidar = buildWatch && typeof buildWatch === 'object' && 'chokidar' in buildWatch
     ? (buildWatch as { chokidar?: Record<string, unknown> }).chokidar
+    : undefined
+  const watcher = buildWatch && typeof buildWatch === 'object' && 'watcher' in buildWatch
+    ? (buildWatch as { watcher?: Record<string, unknown> }).watcher
     : undefined
   const serverWatch = configService.inlineConfig?.server?.watch as Record<string, unknown> | undefined
 
@@ -49,26 +59,32 @@ function resolveWatchBackend(configService: Pick<ConfigService, 'inlineConfig'>)
     }
     return typeof source?.usePolling === 'boolean' ? (source.usePolling ? 'polling' : 'native') : undefined
   }
-  const backend = backendFrom(chokidar) ?? backendFrom(serverWatch)
+  const backend = backendFrom(chokidar) ?? backendFrom(watcher) ?? backendFrom(serverWatch)
     ?? (envUsePolling === '1' || envUsePolling === 'true'
       ? 'polling'
       : envUsePolling === '0' || envUsePolling === 'false'
         ? 'native'
-        : undefined)
+        : process.platform === 'darwin'
+          ? 'polling'
+          : undefined)
   const intervalCandidate = chokidar?.pollingInterval ?? chokidar?.interval
+    ?? watcher?.pollInterval ?? watcher?.interval
     ?? serverWatch?.pollingInterval ?? serverWatch?.interval ?? (envInterval ? Number(envInterval) : undefined)
   const binaryIntervalCandidate = chokidar?.pollingBinaryInterval ?? chokidar?.binaryInterval
+    ?? watcher?.binaryInterval
     ?? serverWatch?.pollingBinaryInterval ?? serverWatch?.binaryInterval ?? (envBinaryInterval ? Number(envBinaryInterval) : undefined)
 
   return {
     backend,
-    interval: typeof intervalCandidate === 'number' && Number.isFinite(intervalCandidate) ? intervalCandidate : undefined,
+    interval: typeof intervalCandidate === 'number' && Number.isFinite(intervalCandidate)
+      ? intervalCandidate
+      : backend === 'polling' && process.platform === 'darwin' ? 100 : undefined,
     binaryInterval: typeof binaryIntervalCandidate === 'number' && Number.isFinite(binaryIntervalCandidate) ? binaryIntervalCandidate : undefined,
   }
 }
 
 /** 为 Vite 内置监听器保留兼容选项。 */
-export function resolvePollingWatchOptions(configService: Pick<ConfigService, 'inlineConfig'>) {
+export function resolvePollingWatchOptions(configService: WatchConfigService) {
   const { backend, interval, binaryInterval } = resolveWatchBackend(configService)
   return {
     usePolling: backend === 'polling'
@@ -82,7 +98,7 @@ export function resolvePollingWatchOptions(configService: Pick<ConfigService, 'i
 }
 
 export function createSidecarWatchOptions(
-  configService: Pick<ConfigService, 'inlineConfig'>,
+  configService: WatchConfigService,
   input: SidecarWatchOptionsInput,
 ) {
   const polling = resolveWatchBackend(configService)

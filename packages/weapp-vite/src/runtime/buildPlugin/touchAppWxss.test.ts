@@ -2,7 +2,7 @@ import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { republishExistingAppAsset, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { republishExistingAppAsset, republishExistingOutputScripts, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
 
 const renameMock = vi.hoisted(() => vi.fn())
 const copyFileMock = vi.hoisted(() => vi.fn())
@@ -14,7 +14,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...actual, copyFile: copyFileMock, rename: renameMock }
 })
 
-describe('existing app style refresh', () => {
+describe('existing output refresh', () => {
   const roots: string[] = []
 
   afterEach(async () => {
@@ -37,9 +37,9 @@ describe('existing app style refresh', () => {
     expect(await touchExistingAppStyle(output)).toBe(true)
     expect(await fs.readFile(output, 'utf8')).toBe(content)
     expect((await fs.stat(output)).mtimeMs).toBeGreaterThan(before.mtimeMs)
-    expect(copyFileMock).toHaveBeenCalledExactlyOnceWith(output, expect.stringMatching(/app\.wxss\.weapp-vite-style-.+\.tmp$/))
-    expect(renameMock).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/app\.wxss\.weapp-vite-style-.+\.tmp$/), output)
-    expect((await fs.readdir(path.dirname(output))).filter(file => file.includes('.weapp-vite-style-'))).toEqual([])
+    expect(copyFileMock).toHaveBeenCalledExactlyOnceWith(output, expect.stringMatching(/app\.wxss\.weapp-vite-output-.+\.tmp$/))
+    expect(renameMock).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/app\.wxss\.weapp-vite-output-.+\.tmp$/), output)
+    expect((await fs.readdir(path.dirname(output))).filter(file => file.includes('.weapp-vite-output-'))).toEqual([])
   })
 
   it('does not manufacture an app stylesheet when the bundler did not emit one', async () => {
@@ -55,7 +55,7 @@ describe('existing app style refresh', () => {
     await fs.writeFile(output, 'App({})')
     await expect(republishExistingAppAsset(output)).resolves.toBe(true)
     expect(await fs.readFile(output, 'utf8')).toBe('App({})')
-    expect(copyFileMock).toHaveBeenCalledWith(output, expect.stringMatching(/app\.js\.weapp-vite-style-.+\.tmp$/))
+    expect(copyFileMock).toHaveBeenCalledWith(output, expect.stringMatching(/app\.js\.weapp-vite-output-.+\.tmp$/))
   })
 
   it('preserves the original output and propagates metadata permission failures', async () => {
@@ -93,7 +93,7 @@ describe('existing app style refresh', () => {
     expect(after[2].mtimeMs).toBe(before[2].mtimeMs)
     expect(await fs.readFile(page, 'utf8')).toBe('.page {}')
     expect(await fs.readFile(component, 'utf8')).toBe('.card {}')
-    const remainingTemporaryFiles = (await fs.readdir(root)).filter(file => file.includes('.weapp-vite-style-'))
+    const remainingTemporaryFiles = (await fs.readdir(root)).filter(file => file.includes('.weapp-vite-output-'))
     expect(remainingTemporaryFiles).toEqual([])
   })
 
@@ -112,7 +112,7 @@ describe('existing app style refresh', () => {
     await expect(touchExistingOutputStyles(root, ['pages/home/index.wxss'], 'wxss')).resolves.toEqual(new Set([page]))
     expect(targetWasPresentDuringCopy).toBe(true)
     expect(await fs.readFile(page, 'utf8')).toBe('.page { color: red; }')
-    expect((await fs.readdir(path.join(root, 'pages/home'))).some(file => file.includes('.weapp-vite-style-'))).toBe(false)
+    expect((await fs.readdir(path.join(root, 'pages/home'))).some(file => file.includes('.weapp-vite-output-'))).toBe(false)
   })
 
   it('falls back to touching the target when the host temporarily locks it', async () => {
@@ -128,6 +128,29 @@ describe('existing app style refresh', () => {
     await expect(touchExistingOutputStyles(root, ['pages/home/index.wxss'], 'wxss')).resolves.toEqual(new Set([page]))
     expect(await fs.readFile(page, 'utf8')).toBe(content)
     expect((await fs.stat(page)).mtimeMs).toBeGreaterThan(before.mtimeMs)
-    expect((await fs.readdir(path.join(root, 'pages/home'))).some(file => file.includes('.weapp-vite-style-'))).toBe(false)
+    expect((await fs.readdir(path.join(root, 'pages/home'))).some(file => file.includes('.weapp-vite-output-'))).toBe(false)
+  })
+
+  it('republishes changed page scripts while keeping output paths inside dist', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-script-refresh-'))
+    roots.push(root)
+    const page = path.join(root, 'pages/home/index.js')
+    const shared = path.join(root, 'shared.js')
+    await Promise.all([
+      fs.outputFile(page, 'Page({})'),
+      fs.outputFile(shared, 'module.exports = {}'),
+    ])
+
+    const touched = await republishExistingOutputScripts(root, [
+      'pages/home/index.js',
+      'shared.js',
+      '../outside.js',
+      'pages/home/index.wxss',
+    ])
+
+    expect([...touched].sort()).toEqual([page, shared].sort())
+    expect(copyFileMock).toHaveBeenCalledTimes(2)
+    expect(await fs.readFile(page, 'utf8')).toBe('Page({})')
+    expect(await fs.readFile(shared, 'utf8')).toBe('module.exports = {}')
   })
 })

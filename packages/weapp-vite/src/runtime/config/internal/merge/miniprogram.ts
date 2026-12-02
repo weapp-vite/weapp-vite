@@ -15,6 +15,7 @@ import { resolveBuildScope } from '../../../buildScope'
 import { resolveNpmBuildCandidateDependenciesSync } from '../../../npmPlugin/service'
 import { resolveBuiltinPackageAliases } from '../../../packageAliases'
 import { normalizePreserveModulesRolldownOptions } from '../../../preserveModules'
+import { createSidecarWatchOptions, resolvePollingWatchOptions } from '../../../watch/options'
 import { stripRollupOptions } from './inline'
 import { arrangePlugins, normalizePluginOptions } from './plugins'
 
@@ -346,6 +347,41 @@ export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: P
       userInclude: userBuildWatch?.include,
       configFileDependencies,
     })
+    const chokidarWatch = createSidecarWatchOptions({ inlineConfig: inline }, {})
+    if (chokidarWatch.backend !== undefined
+      || chokidarWatch.pollingInterval !== undefined
+      || chokidarWatch.pollingBinaryInterval !== undefined) {
+      inline.build!.watch!.chokidar = {
+        ...inline.build!.watch!.chokidar,
+        ...chokidarWatch,
+      }
+    }
+    const pollingWatch = resolvePollingWatchOptions({ inlineConfig: inline })
+    const rolldownWatcher = inline.build!.watch!.watcher
+    if (rolldownWatcher?.usePolling === undefined && pollingWatch.usePolling !== undefined) {
+      inline.build!.watch!.watcher = {
+        ...rolldownWatcher,
+        usePolling: pollingWatch.usePolling,
+        ...(pollingWatch.usePolling ? { pollInterval: pollingWatch.interval ?? 100 } : {}),
+      }
+    }
+    if (pollingWatch.usePolling !== undefined || pollingWatch.interval !== undefined) {
+      inline.build!.watch!.chokidar = {
+        ...inline.build!.watch!.chokidar,
+        ...(pollingWatch.usePolling !== undefined ? { usePolling: pollingWatch.usePolling } : {}),
+        ...(pollingWatch.interval !== undefined ? { interval: pollingWatch.interval } : {}),
+      }
+    }
+    if (inline.server?.watch !== null
+      && (pollingWatch.usePolling !== undefined || pollingWatch.interval !== undefined || pollingWatch.binaryInterval !== undefined)) {
+      inline.server = {
+        ...inline.server,
+        watch: {
+          ...inline.server?.watch,
+          ...pollingWatch,
+        },
+      }
+    }
     normalizeInlineConfigAfterDefu(inline, {
       cwd,
       configFilePath,

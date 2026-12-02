@@ -65,6 +65,7 @@ const createSharedBuildConfigMock = vi.hoisted(() => vi.fn(() => ({ shared: true
 const touchMock = vi.hoisted(() => vi.fn(async () => {}))
 const touchOutputStylesMock = vi.hoisted(() => vi.fn(async () => new Set<string>()))
 const republishAppAssetMock = vi.hoisted(() => vi.fn(async () => true))
+const republishOutputScriptsMock = vi.hoisted(() => vi.fn(async () => new Set<string>()))
 const checkWorkersOptionsMock = vi.hoisted(() => vi.fn())
 const loggerInfoMock = vi.hoisted(() => vi.fn())
 const loggerSuccessMock = vi.hoisted(() => vi.fn())
@@ -207,6 +208,7 @@ vi.mock('../sharedBuildConfig', () => ({
 vi.mock('./touchAppWxss', async importOriginal => ({
   ...await importOriginal<typeof import('./touchAppWxss')>(),
   republishExistingAppAsset: republishAppAssetMock,
+  republishExistingOutputScripts: republishOutputScriptsMock,
   touchExistingAppStyle: touchMock,
   touchExistingOutputStyles: touchOutputStylesMock,
 }))
@@ -1724,11 +1726,13 @@ describe('runtime buildPlugin service', () => {
     await buildPromise
 
     ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['entry-direct:1']
+    ctx.runtimeState.build.hmr.lastEmittedChunkFileNames.add('pages/logs/index.js')
     watcher.emit('START')
     watcher.emit('END')
     await flushAsyncTasks()
 
     expect(touchMock).not.toHaveBeenCalled()
+    expect(republishOutputScriptsMock).toHaveBeenCalledWith('/project/dist', new Set(['pages/logs/index.js']))
   })
 
   it('touches app wxss when an App shell change alters page registration topology', async () => {
@@ -2989,7 +2993,7 @@ describe('runtime buildPlugin service', () => {
 
       expect(summariesAtTouch).toContainEqual(['entry-direct:1', `app-shell-dependent:${pageIds.length}`])
       expect(touchMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.wxss'))
-      expect(republishAppAssetMock).toHaveBeenCalledWith(path.join(ctx.configService.outDir, 'app.js'))
+      expect(republishOutputScriptsMock).toHaveBeenCalledWith(ctx.configService.outDir, new Set([path.join(ctx.configService.outDir, 'app.js')]))
       expect(await captureAppShellSnapshot(ctx, appId)).toEqual({ appId, hasTemplate: true })
     }
     finally {

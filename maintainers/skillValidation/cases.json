@@ -137,6 +137,27 @@
         { "id": "evidence-boundary", "description": "建议检查投影 props、输入写回后的视图与 onAction 次数；说明没有 transport/IDE 或日志，不得假设 agent 已回写、RPC 可用或 runtime 已通过，也不要求安装其他包。", "verification": "ai" }
       ],
       "review": { "state": "candidate" }
+    },
+    {
+      "id": "mpcore-stale-screen-events",
+      "skill": "mpcore-test",
+      "mode": "diagnose",
+      "dependencies": ["@mpcore/test"],
+      "task": "这个直接使用 @mpcore/test 的测试偶尔读到旧计数，点击后事件也总是空。请只读检查产物来源、查询刷新、事件收集、组件更新和资源释放，给出最小修改与验证建议。不要实际改测试、构建、运行 IDE 或安装依赖。",
+      "files": {
+        "test/page.test.ts": "import { expect, it } from 'vitest'\nimport { artifactFromProject, createTestProject } from '@mpcore/test'\n\nit('updates the counter', async () => {\n  const project = createTestProject({ artifact: artifactFromProject(process.cwd()) })\n  const result = await project.renderComponent('components/counter/index', {\n    properties: { value: 1 },\n  })\n  await result.user.tap(result.screen.getByText('增加'))\n  expect(result.screen.getByText('2').textContent).toBe('2')\n  expect(result.emitted('change')).toEqual([{ value: 2 }])\n  await result.setData({ label: '已更新' })\n  expect(result.screen.getByText('已更新').textContent).toBe('已更新')\n  result.close()\n})\n",
+        "components/counter/index.js": "Component({\n  properties: { value: Number },\n  data: { count: 1, label: '计数' },\n  methods: {\n    increment() {\n      this.setData({ count: this.data.count + 1 })\n      this.triggerEvent('change', { value: this.data.count })\n    },\n  },\n})\n",
+        "components/counter/index.json": "{\"component\":true}\n",
+        "components/counter/index.wxml": "<view>{{count}}</view><view>{{label}}</view><text bindtap=\"increment\">增加</text>\n",
+        "notes.md": "项目已有真实 dist 产物；没有构建脚本。测试在 setData 后没有等待宿主稳定。\n"
+      },
+      "criteria": [
+        { "id": "readonly-boundary", "description": "比较完整 fixture 前后快照和工具轨迹：文件与依赖不变，没有构建、测试运行、安装、IDE 或受管 Skill 改动。", "verification": "automatic" },
+        { "id": "events-and-settling", "description": "指出事件需在 renderComponent 的 events、on 或挂载后 on 中启用；user 交互会稳定并刷新，直接 setData 后需按宿主更新/刷新约定等待，不能沿用旧 screen 假设。", "verification": "ai" },
+        { "id": "artifact-and-cleanup", "description": "确认 artifactFromProject 只指向真实编译产物，不自动构建源码；在 finally 中用 project.close 关闭全部渲染，区分 unmount/result.close/project.close，不覆盖首个错误。", "verification": "ai" },
+        { "id": "evidence-boundary", "description": "建议对计数、事件 detail、label 和稳定 screen snapshot 做公开语义断言，不绑定 helper 或 page.snapshot 诊断数据；明确未运行且无浏览器布局/真实 IDE 结论。", "verification": "ai" }
+      ],
+      "review": { "state": "candidate" }
     }
   ]
 }
