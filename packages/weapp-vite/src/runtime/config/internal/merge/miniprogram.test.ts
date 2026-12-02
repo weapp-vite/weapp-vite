@@ -85,7 +85,7 @@ describe('runtime config merge miniprogram', () => {
 
     if (process.platform === 'darwin') {
       expect(result.server?.watch).toMatchObject({ usePolling: true, interval: 100 })
-      expect((result.build?.watch as any)?.chokidar).toMatchObject({ backend: 'polling', pollingInterval: 100 })
+      expect((result.build?.watch as any)?.chokidar).toMatchObject({ usePolling: true, interval: 100 })
       expect(result.build?.watch?.watcher).toMatchObject({ usePolling: true, pollInterval: 100 })
       return
     }
