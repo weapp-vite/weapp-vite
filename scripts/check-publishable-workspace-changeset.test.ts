@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { bundleRequire } from 'bundle-require'
 import { it } from 'vitest'
-import { discoverPackageSkills } from '../../skills/scripts/package-skills.mjs'
+import { discoverPackageSkills } from '../skills/scripts/package-skills.mjs'
 import {
   collectChangesetPackages as collectChangesetPackagesFromUtils,
   extractChangesetPackages,
