@@ -271,7 +271,7 @@ export function compileVueTemplateToWxml(
   catch (error) {
     warn({ diagnostics, filename }, `模板编译失败：${error}`, undefined, 'template', 'WV2002')
     const bindingManifest = createBindingManifest(filename)
-    markBindingManifestIncomplete(bindingManifest)
+    markBindingManifestIncomplete(bindingManifest, 'template-compilation-failed')
     bindingManifest.bindings.push({
       id: 'b0',
       kind: 'text',

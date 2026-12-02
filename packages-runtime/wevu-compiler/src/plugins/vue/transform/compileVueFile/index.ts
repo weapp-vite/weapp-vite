@@ -6,6 +6,7 @@ import { createWevuRuntimeCapabilityMetadataFromBindingManifest } from '../../..
 import { CompilerDiagnosticError } from '../../../../types/diagnostics'
 import { parseJsLike } from '../../../../utils/babel'
 import { getMiniProgramTemplatePlatform } from '../../compiler/template'
+import { getBindingManifestIncompleteReasons } from '../../compiler/template/bindingManifest'
 import { usesNativeDeclarationContext } from '../../compiler/template/nativeDeclaration'
 import { generateScopedId } from '../scopedId'
 import { collectComponentSourceInfo } from './componentSources'
@@ -182,6 +183,25 @@ export async function compileVueFile(
     result,
     options?.bindingManifestSourceFile,
   ))
+  if (options?.autoSetDataPick && templateCompiled) {
+    const incompleteReasons = getBindingManifestIncompleteReasons(templateCompiled.bindingManifest)
+    if (incompleteReasons.length) {
+      const reasonMessages: Record<typeof incompleteReasons[number], string> = {
+        'scoped-slot-manifest-incomplete': '作用域插槽绑定清单不完整',
+        'dynamic-scoped-slot-owner-path': '作用域插槽 owner 依赖没有静态属性路径',
+        'template-compilation-failed': '模板编译失败，已使用完整快照回退',
+      }
+      const diagnostic = {
+        code: 'WV1011',
+        severity: 'warning',
+        message: `autoSetDataPick 已启用，但 ${filename} 未生成 setData.pick。绑定清单不完整，原因：${incompleteReasons.map(reason => reasonMessages[reason]).join('，')}。编译器已保留完整数据快照以保证正确性。`,
+        filename,
+        source: 'template',
+      } as const
+      templateCompiled.diagnostics.push(diagnostic)
+      result.diagnostics = [...(result.diagnostics ?? []), diagnostic]
+    }
+  }
   if (templateCompiled?.diagnostics.length) {
     let fatalDiagnostic: CompilerDiagnostic | undefined
     for (const diagnostic of templateCompiled.diagnostics) {
