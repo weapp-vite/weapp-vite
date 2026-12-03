@@ -2,6 +2,7 @@ import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../context'
 import type { DevModuleGraphChange, DevModuleGraphObserver, DevModuleGraphProvider } from './devProvider'
 import type { DevModuleGraphSourceObservation } from './sourceObservation'
+import { createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { getDevModuleGraphSourceObservation, retireDevModuleGraphSourceObservation } from './sourceObservation'
 
@@ -57,6 +58,7 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
   host.onChange = onChange
   host.sourceObservation.bind(observe)
   const release = context.moduleGraphService.bindDevServer(host.server)
+  const rawWatch = createWatchTargetRawObserver(host.server.watcher, onChange)
   for (const change of host.pending.splice(0)) {
     onChange(change)
   }
@@ -67,15 +69,14 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
         return
       }
       closed = true
+      rawWatch.dispose()
       if (host.onChange === onChange) {
         host.onChange = undefined
       }
       release()
     },
     addWatchTargets(targets) {
-      if (targets.length) {
-        host.server.watcher.add(targets)
-      }
+      rawWatch.add(targets)
     },
     createInputRegistration(roots) {
       return createViteInputRegistration(host.server, roots)

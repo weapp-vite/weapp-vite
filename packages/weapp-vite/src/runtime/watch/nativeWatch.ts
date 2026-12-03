@@ -1,7 +1,72 @@
 import type { ViteDevServer } from 'vite'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import type { createViteInputRegistration } from './viteRegistration'
+import { statSync } from 'node:fs'
+import path from 'node:path'
+import { isPathInside } from '../../utils/path'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
+
+/** 只登记尚未由本观察器登记的目标，重复 add 会重置轮询基线并吞掉紧随其后的保存。 */
+function addUnregisteredTargets(watcher: ViteDevServer['watcher'], targets: string[], registered: Set<string>) {
+  const missing = targets
+    .map(target => path.resolve(target))
+    .filter(target => ![...registered].some(root => isPathInside(root, target)))
+  if (missing.length) {
+    watcher.add(missing)
+  }
+  for (const target of targets) {
+    registered.add(path.resolve(target))
+  }
+}
+
+/**
+ * 监测补充目标的原始目录变化。Chokidar 在补充目标的初扫期间会按 `ignoreInitial`
+ * 吞掉 add/addDir；轮询后端仍会发出目录级 raw 事件，据此触发一次完整重扫。
+ */
+export function createWatchTargetRawObserver(
+  watcher: ViteDevServer['watcher'],
+  onChange: (change: DevModuleGraphChange) => void,
+) {
+  const targets = new Set<string>()
+  let subscribed = false
+  const onRaw = (event: string, file?: string) => {
+    if (event !== 'change' || !file) {
+      return
+    }
+    const resolved = path.resolve(file)
+    if (![...targets].some(target => isPathInside(target, resolved) || isPathInside(resolved, target))) {
+      return
+    }
+    try {
+      if (!statSync(resolved).isDirectory()) {
+        return
+      }
+    }
+    catch {
+      return
+    }
+    onChange({ event: 'update', file: resolved })
+  }
+  return {
+    add(paths: string[]) {
+      if (!paths.length) {
+        return
+      }
+      addUnregisteredTargets(watcher, paths, targets)
+      if (!subscribed) {
+        subscribed = true
+        watcher.on('raw', onRaw)
+      }
+    },
+    dispose() {
+      if (subscribed) {
+        subscribed = false
+        watcher.off('raw', onRaw)
+      }
+      targets.clear()
+    },
+  }
+}
 
 export interface NativeWatchChange {
   event: 'create' | 'update' | 'delete'
@@ -51,6 +116,7 @@ export function createNativeWatchBridge(provider: {
 /** 直接从 Vite 宿主 watcher 提供事件桥（stateful 等无 provider 的宿主）。 */
 export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>) {
   const listeners = new Set<(change: NativeWatchChange) => void>()
+  const registeredTargets = new Set<string>()
   const onAll = (event: string, file?: string) => {
     if (!file) {
       return
@@ -67,9 +133,7 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
   return {
     bridge: {
       addTargets(targets: string[]) {
-        if (targets.length) {
-          server.watcher.add(targets)
-        }
+        addUnregisteredTargets(server.watcher, targets, registeredTargets)
       },
       subscribe(listener: (change: NativeWatchChange) => void) {
         listeners.add(listener)
@@ -82,6 +146,7 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
     dispose() {
       server.watcher.off('all', onAll)
       listeners.clear()
+      registeredTargets.clear()
     },
   }
 }

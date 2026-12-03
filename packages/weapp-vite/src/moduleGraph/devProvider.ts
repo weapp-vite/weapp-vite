@@ -1,6 +1,8 @@
 import type { HotUpdateOptions, InlineConfig, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { CompilerContext, MutableCompilerContext } from '../context'
 import type { HmrProfileSourceEvent } from '../utils/hmrProfile/provenance'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import { createLogger, createServer, transformWithOxc } from 'vite'
 import { readAndParseSfc } from 'wevu/compiler'
@@ -15,9 +17,11 @@ import {
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
-import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../runtime/watch/options'
+import { createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
+import { createDevConfigWatchFiles, createDevWatchIgnored, isDevConfigWatchFile, resolvePollingWatchOptions } from '../runtime/watch/options'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
+import { isPathInside } from '../utils/path'
 import { isCSSRequest } from '../utils/regexp'
 import { bindWxmlDependencyWatch, ownsExternalWxmlWatch } from '../wxml/processing/watch'
 import { appendNativeAsyncImports } from './asyncDependencies'
@@ -112,6 +116,7 @@ export function createDevModuleGraphPlugin(
   config: InlineConfig,
   onChange: (change: DevModuleGraphChange) => void,
   observe?: DevModuleGraphObserver,
+  registerRawWatch?: (watcher: ViteDevServer['watcher']) => ReturnType<typeof createWatchTargetRawObserver>,
 ): Plugin {
   const sourceObservation = observe ? undefined : getDevModuleGraphSourceObservation(ctx)
   const observeSource = observe ?? sourceObservation!.observe
@@ -223,6 +228,46 @@ export function createDevModuleGraphPlugin(
       const withAsyncImports = appendNativeAsyncImports(source, this.parse(source, { lang }))
       return withAsyncImports ? { code: withAsyncImports, map: null } : transformed ?? null
     },
+    configureServer(server) {
+      const rawWatch = registerRawWatch?.(server.watcher)
+      // publicDir 位于项目根外且启动时缺失时，Vite 只观察项目根；必须在首轮基线前登记最近存在的父目录，
+      // 否则启动后创建目录和文件会落入 ignoreInitial 窗口，资产会话收不到任何事件。
+      const publicDir = server.config.publicDir
+      if (server.config.build.copyPublicDir && publicDir) {
+        let target = path.resolve(publicDir)
+        while (!existsSync(target) && path.dirname(target) !== target) {
+          target = path.dirname(target)
+        }
+        if (!isPathInside(server.config.root, target)) {
+          if (rawWatch) {
+            rawWatch.add([target])
+          }
+          else {
+            server.watcher.add(target)
+          }
+        }
+      }
+      // Vite 在 server.hmr === false 时不会调用 hotUpdate；资产复制和文件发现仍需消费同一个宿主 watcher。
+      if (server.config.server.hmr !== false) {
+        return
+      }
+      const onWatcherEvent = (event: string, file?: string) => {
+        if (!file || (event !== 'add' && event !== 'change' && event !== 'unlink')) {
+          return
+        }
+        if (isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)
+          || (ctx.configService && isDevConfigWatchFile(ctx.configService, file))) {
+          return
+        }
+        const { settleSourceRead: _settleSourceRead, ...change } = observeSource({
+          event: event === 'add' ? 'create' : event === 'unlink' ? 'delete' : 'update',
+          file,
+        })
+        // 关闭 HMR 后没有客户端更新可等待读取，直接按宿主事件交付原始变化。
+        onChange(change)
+      }
+      server.watcher.on('all', onWatcherEvent)
+    },
     async hotUpdate({ type, file, read }) {
       if (this.environment.name !== 'client' || isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)) {
         return
@@ -276,6 +321,7 @@ export async function createDevModuleGraphProvider(
     userWatch?.ignored,
     configService?.absolutePluginOutputRoot ? [configService.absolutePluginOutputRoot] : [],
   )
+  let rawWatch: ReturnType<typeof createWatchTargetRawObserver> | undefined
   const server: ViteDevServer = await createServer({
     ...buildConfig,
     root,
@@ -283,7 +329,10 @@ export async function createDevModuleGraphProvider(
     configFile: false,
     customLogger: createLogger('silent'),
     plugins: [
-      createDevModuleGraphPlugin(ctx, buildConfig, onChange, observe),
+      createDevModuleGraphPlugin(ctx, buildConfig, onChange, observe, (watcher) => {
+        rawWatch = createWatchTargetRawObserver(watcher, onChange)
+        return rawWatch
+      }),
       createPackageImportsQueryPlugin(),
       ...await collectResolverPlugins(buildConfig),
     ],
@@ -307,6 +356,7 @@ export async function createDevModuleGraphProvider(
   let unobserveWxml: ReturnType<typeof bindWxmlDependencyWatch> | undefined
   const closeResources = async (priorFailures: unknown[] = []) => {
     const results = await Promise.allSettled([
+      async () => rawWatch?.dispose(),
       async () => await unobserveWxml?.(),
       async () => await server.close(),
     ].map(async close => await close()))
@@ -344,7 +394,10 @@ export async function createDevModuleGraphProvider(
       return closePromise
     },
     addWatchTargets(targets) {
-      if (targets.length) {
+      if (rawWatch) {
+        rawWatch.add(targets)
+      }
+      else if (targets.length) {
         server.watcher.add(targets)
       }
     },

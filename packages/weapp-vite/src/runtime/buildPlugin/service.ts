@@ -3144,6 +3144,12 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           return true
         }
         assetSession.start()
+        // 计划根可能位于项目根外且启动时缺失；宿主只递归观察项目根，必须登记最近存在的父目录。
+        // 根内目标已由宿主递归观察，重复 add 会重置轮询基线并吞掉紧随其后的保存。
+        const externalAssetTargets = assetSession.watchTargets.filter(target => !isPathInside(configService.cwd, target))
+        if (externalAssetTargets.length) {
+          moduleGraphProvider?.addWatchTargets?.(externalAssetTargets)
+        }
         assetWatcher = {
           ready: assetSession.ready,
           async close() {

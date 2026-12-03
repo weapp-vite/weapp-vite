@@ -198,6 +198,14 @@ export async function createDevViteServer(inlineConfig: InlineConfig): Promise<V
             errors.push(...cleanupErrors)
           }
           installEnvWatch(server)
+          try {
+            // 原生重启会替换宿主 watcher；与首次启动一样，必须等新代登记和轮询基线完成后再交付控制权，
+            // 否则重启返回后立即保存会落入这代 watcher 的初扫窗口而丢失。
+            await waitForHostWatcherStartup(server)
+          }
+          catch (error) {
+            errors.push(error)
+          }
           throwCleanupErrors(errors)
         }).finally(() => {
           restarting = undefined
