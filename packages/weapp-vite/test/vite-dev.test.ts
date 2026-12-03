@@ -166,6 +166,14 @@ it('keeps a recoverable host after an initial syntax failure', async () => {
   await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('fixed-initial-error')
 }, 30_000)
 
+it('rebuilds an immediate save after stateful polling startup', async () => {
+  const { root, read } = await fixture([], undefined, async () => ({
+    weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' } },
+  }))
+  await writeFile(path.join(root, 'src/pages/home/index.ts'), 'Page({ data: { message: "stateful-immediate-save" } })')
+  await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('stateful-immediate-save')
+}, 30_000)
+
 it.each([
   { type: 'WXML', mixed: false, style: false, runtime: 'classic' },
   { type: 'JS, WXSS and WXML', mixed: true, style: true, runtime: 'classic' },

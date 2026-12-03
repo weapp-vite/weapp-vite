@@ -68,3 +68,19 @@ it('registers host watch targets once through the direct Vite bridge', () => {
     bridge.dispose()
   }
 })
+
+it('skips host root targets and nested targets in one bridge batch', () => {
+  const watcher = createWatcher()
+  const projectRoot = path.resolve('/project')
+  const bridge = createViteWatchBridge({ config: { root: projectRoot }, watcher } as unknown as Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>)
+  try {
+    bridge.bridge.addTargets([projectRoot, path.join(projectRoot, 'src'), '/shared', '/shared/nested', '/other'])
+    expect(watcher.add).toHaveBeenCalledOnce()
+    expect(watcher.add).toHaveBeenCalledWith([path.resolve('/shared'), path.resolve('/other')])
+    bridge.bridge.addTargets(['/shared/nested'])
+    expect(watcher.add).toHaveBeenCalledOnce()
+  }
+  finally {
+    bridge.dispose()
+  }
+})

@@ -6,16 +6,26 @@ import path from 'node:path'
 import { isPathInside } from '../../utils/path'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
 
-/** 只登记尚未由本观察器登记的目标，重复 add 会重置轮询基线并吞掉紧随其后的保存。 */
-function addUnregisteredTargets(watcher: ViteDevServer['watcher'], targets: string[], registered: Set<string>) {
-  const missing = targets
-    .map(target => path.resolve(target))
-    .filter(target => ![...registered].some(root => isPathInside(root, target)))
-  if (missing.length) {
-    watcher.add(missing)
+/**
+ * 只登记尚未由宿主根或本观察器覆盖的目标。重复 add 会重置轮询基线并吞掉紧随其后的保存，
+ * 同一批目标里的父子目录也只保留父目录。
+ */
+function addUnregisteredTargets(
+  watcher: ViteDevServer['watcher'],
+  targets: string[],
+  registered: Set<string>,
+  coveredRoot?: string,
+) {
+  const resolved = [...new Set(targets.map(target => path.resolve(target)))]
+  const missing = resolved
+    .filter(target => !isPathInside(coveredRoot, target)
+      && ![...registered].some(root => isPathInside(root, target)))
+  const roots = missing.filter(target => !missing.some(other => other !== target && isPathInside(other, target)))
+  if (roots.length) {
+    watcher.add(roots)
   }
-  for (const target of targets) {
-    registered.add(path.resolve(target))
+  for (const target of roots) {
+    registered.add(target)
   }
 }
 
@@ -146,7 +156,7 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
   return {
     bridge: {
       addTargets(targets: string[]) {
-        addUnregisteredTargets(server.watcher, targets, registeredTargets)
+        addUnregisteredTargets(server.watcher, targets, registeredTargets, server.config?.root)
       },
       subscribe(listener: (change: NativeWatchChange) => void) {
         listeners.add(listener)
