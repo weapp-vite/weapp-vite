@@ -13,7 +13,7 @@ import { registerInspectionTrees } from '../../view/inspectionTree'
 import { resolveLoopEntries, resolveLoopInstanceSuffix } from '../../view/loopEntries'
 import { resolveNativeScopeValue, resolveNativeTemplateData } from '../../view/nativeBindings/scopes'
 import { linkRenderedParents } from '../../view/renderedTree'
-import { createPageRenderPass, createRenderPass, isRenderPassStale, markPageTreeConstructed, registerSlotDeclarations } from '../../view/renderPass'
+import { createPageRenderPass, createRenderPass, isRenderPassStale, markPageTreeConstructed, recordProjectedSlot, registerSlotDeclarations } from '../../view/renderPass'
 import { isTemplateDefinition, resolveTemplateCall, resolveTemplateData } from '../../view/templateRuntime'
 import { wxsScopeData } from '../../view/wxs'
 import { runComponentLifecycle } from '../componentInstance'
@@ -149,6 +149,7 @@ function collectComponentSlots(
       : 'default'
     const entries = slots.get(slotName) ?? []
     entries.push({
+      declarationIndex: index,
       instancePath: `${instancePath}/slot-${slotName}/node-${index}`,
       node,
       ownerFilePath,
@@ -304,7 +305,7 @@ function renderNodeTree(
             entry.templateRenderState,
             clonedNode,
           )
-          renderPass.renderedSlots.set(entry, nodes)
+          recordProjectedSlot(renderPass, projected, entry, nodes)
           return nodes
         })
       : renderChildren(

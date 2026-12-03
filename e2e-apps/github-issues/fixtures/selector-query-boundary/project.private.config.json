@@ -1,0 +1,12 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "选择器组件作用域",
+          "pathName": "pages/index/index"
+        }
+      ]
+    }
+  }
+}

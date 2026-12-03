@@ -39,6 +39,24 @@ describe('e2e suite manifest', () => {
     expect(readTaskCases(path.resolve(import.meta.dirname, '../..'), label)).toHaveLength(1)
   })
 
+  it('runs the native SelectorQuery boundary contract in DevTools and both headless suites', async () => {
+    const label = 'ide/selector-query-boundary.runtime.test.ts'
+    for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {
+      const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
+      expect(tasks).toHaveLength(1)
+      expect(tasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
+    }
+    const cases = readTaskCases(path.resolve(import.meta.dirname, '../..'), label)
+    expect(cases).toHaveLength(1)
+    expect(cases[0]?.plans).toHaveLength(1)
+    expect(cases[0]?.notes).toEqual([])
+    expect(cases[0]?.operations.filter(operation => operation.startsWith('check('))).toEqual([
+      'check(page-scope)',
+      'check(component-scope)',
+      'check(deep-order)',
+    ])
+  })
+
   it('retains Teleport template and JSX regressions in real and headless runtime inventories', async () => {
     const label = 'ide/github-issues.runtime.teleport-root-portal.test.ts'
     for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {

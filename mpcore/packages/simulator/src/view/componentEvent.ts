@@ -26,6 +26,14 @@ export function getNativeNodeOwner(node: DomNodeLike) {
   return entry ? { scopeId: entry.scope.getScopeId(), target: entry.target } : undefined
 }
 
+/** 选择器恢复折叠前的宿主和模板属性，不改写渲染树或事件父链。 */
+export function getFoldedComponentRoot(node: DomNodeLike) {
+  const entry = eventNodes.get(node)
+  if (entry?.hosts) {
+    return { hosts: entry.hosts, scopeId: entry.scope.getScopeId(), target: entry.target }
+  }
+}
+
 /** 原生冒泡包含折叠的宿主绑定；catch 只截断其后的绑定和祖先。 */
 export function visitNativeNodeEventBindings(
   node: DomNodeLike,

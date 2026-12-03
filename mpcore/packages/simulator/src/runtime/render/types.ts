@@ -38,6 +38,7 @@ export interface RuntimeRenderScope {
 }
 
 export interface RuntimeSlotContent {
+  declarationIndex: number
   instancePath: string
   node: DomNodeLike
   ownerFilePath: string
