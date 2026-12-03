@@ -1,0 +1,16 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "pages/home/index",
+          "pathName": "pages/home/index"
+        },
+        {
+          "name": "pages/detail/index",
+          "pathName": "pages/detail/index"
+        }
+      ]
+    }
+  }
+}

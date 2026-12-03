@@ -1,3 +1,5 @@
+import type { HeadlessUniEventHandler } from './eventBus'
+
 export interface HeadlessWxCallbackOption<TResult = void> {
   complete?: (result?: TResult) => void
   fail?: (error: Error) => void
@@ -17,7 +19,31 @@ export interface HeadlessWxLoadFontFaceOption extends HeadlessWxCallbackOption<H
 }
 
 export interface HeadlessWxNavigateOption extends HeadlessWxCallbackOption {
+  // 无结果的导航可忽略回调参数，也保留过去显式接收 void 的写法。
+  success?: {
+    (): void
+    (result: void): void
+  }
   url: string
+}
+
+export interface HeadlessWxEventChannel {
+  emit: (name: string, ...args: unknown[]) => void
+  off: (name: string, listener?: HeadlessUniEventHandler) => void
+  on: (name: string, listener: HeadlessUniEventHandler) => void
+  once: (name: string, listener: HeadlessUniEventHandler) => void
+}
+
+export type HeadlessWxEmptyEventChannel = { [K in keyof HeadlessWxEventChannel]?: never }
+
+export interface HeadlessWxNavigateToSuccessResult {
+  errMsg: string
+  eventChannel: HeadlessWxEventChannel
+}
+
+export interface HeadlessWxNavigateToOption extends Omit<HeadlessWxNavigateOption, 'success'> {
+  events?: Record<string, HeadlessUniEventHandler>
+  success?: (result: HeadlessWxNavigateToSuccessResult) => void
 }
 
 export interface HeadlessWxNavigateBackOption extends HeadlessWxCallbackOption {

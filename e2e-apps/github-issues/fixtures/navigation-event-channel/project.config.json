@@ -1,0 +1,10 @@
+{
+  "appid": "wx6ffee4673b257014",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "libVersion": "3.17.2",
+  "setting": {
+    "urlCheck": false,
+    "es6": false
+  }
+}

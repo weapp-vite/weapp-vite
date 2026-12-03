@@ -30,6 +30,7 @@ import type {
   HeadlessWxMenuButtonBoundingClientRectResult,
   HeadlessWxNavigateBackOption,
   HeadlessWxNavigateOption,
+  HeadlessWxNavigateToOption,
   HeadlessWxNetworkStatusChangeCallback,
   HeadlessWxPageScrollToOption,
   HeadlessWxSelectorQuery,
@@ -221,7 +222,7 @@ export interface HeadlessWx extends HeadlessUniEventBus, HeadlessWxRouteListener
   hideToast: () => { errMsg: string }
   downloadFile: (option: HeadlessWxDownloadFileOption) => HeadlessWxRequestTask
   navigateBack: (option?: HeadlessWxNavigateBackOption) => unknown
-  navigateTo: (option: HeadlessWxNavigateOption) => unknown
+  navigateTo: (option: HeadlessWxNavigateToOption) => unknown
   nextTick: (callback?: () => void) => void
   offAppHide: (callback?: HeadlessWxAppHideCallback) => void
   offAppShow: (callback?: HeadlessWxAppShowCallback) => void
