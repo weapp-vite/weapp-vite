@@ -1,4 +1,5 @@
 import { copyTemplatePropertySources } from './nativeBindings/sources'
+import { transformWxsConstructorReads } from './wxsConstructor'
 
 export type WxsModuleBindings = Record<string, unknown>
 export type LoadWxsModule = (filePath: string, inlineSource?: string) => unknown
@@ -57,7 +58,7 @@ export function createWxsModuleLoader(options: {
     const module: WxsModule = { exports: {} }
     cache.set(filePath, module)
     try {
-      options.execute(source, filePath, module, (request) => {
+      options.execute(transformWxsConstructorReads(source), filePath, module, (request) => {
         if (typeof request !== 'string' || !request.startsWith('.') || !request.endsWith('.wxs')) {
           throw new Error(`WXS require must reference a relative .wxs file: ${String(request)}`)
         }

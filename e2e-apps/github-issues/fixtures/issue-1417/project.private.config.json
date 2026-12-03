@@ -6,6 +6,12 @@
     "miniprogram": {
       "list": [
         {
+          "name": "WXS array type tag",
+          "pathName": "pages/type-tags/index",
+          "query": "",
+          "launchMode": "default"
+        },
+        {
           "name": "issue-1417-wxs-number",
           "pathName": "pages/index/index",
           "query": "",
