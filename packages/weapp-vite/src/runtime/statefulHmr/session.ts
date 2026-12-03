@@ -35,6 +35,7 @@ import { isReactHmrTemplateSource, resolveReactTemplateHmrCapability } from '../
 import { setTailwindStyleOwners } from '../../plugins/tailwindcss/styleOwners'
 import { readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
 import { resolveOutputExtensions } from '../../utils/outputExtensions'
+import { isPathInside } from '../../utils/path'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
@@ -545,8 +546,12 @@ class StatefulHmrSession {
     if (nativeWatch) {
       // 宿主 watcher 已观察项目根；资产会话只做归属重扫，不再另建 chokidar。
       const assetSession = createAssetSourceSession(this.ctx.configService, options)
-      if (assetSession.watchTargets.length) {
-        nativeWatch.addTargets(assetSession.watchTargets)
+      // 与 classic 路径一致：根内目标已由宿主递归监听，重复 add 会重置轮询基线。
+      const hostRoot = path.resolve(this.server.config.root)
+      const targets = [...new Set(assetSession.watchTargets.map(target => path.resolve(target)))]
+        .filter(target => !isPathInside(hostRoot, target))
+      if (targets.length) {
+        nativeWatch.addTargets(targets)
       }
       const unsubscribe = nativeWatch.subscribe((change) => {
         if (assetSession.claims(change.file)) {

@@ -7,7 +7,7 @@ import process from 'node:process'
 import { isPathInside } from '../../utils/path'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
 
-/** 只登记尚未由本观察器登记的目标，重复 add 会重置轮询基线并吞掉紧随其后的保存。 */
+/** 只登记尚未由宿主或本观察器覆盖的目标，重复 add 会重置轮询基线并吞掉紧随其后的保存。 */
 interface HostWatchCoverage {
   exactPaths: ReadonlySet<string>
   recursiveRoots: readonly string[]
@@ -58,9 +58,6 @@ function getHostWatchCoverage(server: Pick<ViteDevServer, 'watcher' | 'config'>)
     const directories = new Set(Object.keys(watched).map(directory => path.resolve(cwd, directory)))
     for (const directory of directories) {
       exactPaths.add(directory)
-      if (watcher.options?.depth === undefined) {
-        recursiveRoots.add(directory)
-      }
     }
     for (const [directory, children] of Object.entries(watched)) {
       const parent = path.resolve(cwd, directory)
@@ -93,6 +90,7 @@ function getHostWatchCoverage(server: Pick<ViteDevServer, 'watcher' | 'config'>)
 export function createWatchTargetRawObserver(
   watcher: ViteDevServer['watcher'],
   onChange: (change: DevModuleGraphChange) => void,
+  server?: Pick<ViteDevServer, 'watcher' | 'config'>,
 ) {
   const targets = new Set<string>()
   const directories = new Set<string>()
@@ -120,9 +118,13 @@ export function createWatchTargetRawObserver(
       if (!paths.length) {
         return
       }
-      const added = addUnregisteredTargets(watcher, paths, targets)
-      for (const target of added) {
+      const covered = server ? getHostWatchCoverage(server) : undefined
+      addUnregisteredTargets(watcher, paths, targets, covered)
+      for (const target of paths) {
         const resolved = path.resolve(target)
+        if (covered?.recursiveRoots.some(root => isPathInside(root, resolved))) {
+          continue
+        }
         try {
           if (statSync(resolved).isDirectory()) {
             directories.add(resolved)
@@ -132,7 +134,7 @@ export function createWatchTargetRawObserver(
           // 缺失目标由父目录 raw 事件覆盖，登记阶段不额外建立目录身份。
         }
       }
-      if (!subscribed) {
+      if (directories.size && !subscribed) {
         subscribed = true
         watcher.on('raw', onRaw)
       }

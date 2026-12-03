@@ -58,7 +58,7 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
   host.onChange = onChange
   host.sourceObservation.bind(observe)
   const release = context.moduleGraphService.bindDevServer(host.server)
-  const rawWatch = createWatchTargetRawObserver(host.server.watcher, onChange)
+  const rawWatch = createWatchTargetRawObserver(host.server.watcher, onChange, host.server)
   for (const change of host.pending.splice(0)) {
     onChange(change)
   }

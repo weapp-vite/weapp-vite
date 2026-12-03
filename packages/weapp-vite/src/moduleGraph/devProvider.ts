@@ -116,7 +116,7 @@ export function createDevModuleGraphPlugin(
   config: InlineConfig,
   onChange: (change: DevModuleGraphChange) => void,
   observe?: DevModuleGraphObserver,
-  registerRawWatch?: (watcher: ViteDevServer['watcher']) => ReturnType<typeof createWatchTargetRawObserver>,
+  registerRawWatch?: (server: Pick<ViteDevServer, 'watcher' | 'config'>) => ReturnType<typeof createWatchTargetRawObserver>,
 ): Plugin {
   const sourceObservation = observe ? undefined : getDevModuleGraphSourceObservation(ctx)
   const observeSource = observe ?? sourceObservation!.observe
@@ -229,7 +229,7 @@ export function createDevModuleGraphPlugin(
       return withAsyncImports ? { code: withAsyncImports, map: null } : transformed ?? null
     },
     configureServer(server) {
-      const rawWatch = registerRawWatch?.(server.watcher)
+      const rawWatch = registerRawWatch?.(server)
       // publicDir 位于项目根外且启动时缺失时，Vite 只观察项目根；必须在首轮基线前登记最近存在的父目录，
       // 否则启动后创建目录和文件会落入 ignoreInitial 窗口，资产会话收不到任何事件。
       const publicDir = server.config.publicDir
@@ -267,6 +267,7 @@ export function createDevModuleGraphPlugin(
         onChange(change)
       }
       server.watcher.on('all', onWatcherEvent)
+      server.watcher.once('close', () => server.watcher.off('all', onWatcherEvent))
     },
     async hotUpdate({ type, file, read }) {
       if (this.environment.name !== 'client' || isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)) {
@@ -330,7 +331,7 @@ export async function createDevModuleGraphProvider(
     customLogger: createLogger('silent'),
     plugins: [
       createDevModuleGraphPlugin(ctx, buildConfig, onChange, observe, (watcher) => {
-        rawWatch = createWatchTargetRawObserver(watcher, onChange)
+        rawWatch = createWatchTargetRawObserver(watcher.watcher, onChange, watcher)
         return rawWatch
       }),
       createPackageImportsQueryPlugin(),

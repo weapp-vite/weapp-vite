@@ -95,6 +95,57 @@ it('does not re-register targets already covered by the host root', () => {
   }
 })
 
+it('does not re-register provider targets already covered by the host root', () => {
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: '/project' },
+    getWatched: vi.fn(() => ({ '/project': ['config-value.mjs'] })),
+  })
+  const onChange = vi.fn()
+  const observer = createWatchTargetRawObserver(
+    watcher as unknown as ViteDevServer['watcher'],
+    onChange,
+    {
+      watcher,
+      config: { root: '/project', server: { watch: {} } },
+    } as unknown as Pick<ViteDevServer, 'watcher' | 'config'>,
+  )
+  try {
+    observer.add(['/project/config-value.mjs'])
+    expect(watcher.add).not.toHaveBeenCalled()
+  }
+  finally {
+    observer.dispose()
+  }
+})
+
+it('observes raw changes for an external directory already registered by the host', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-external-'))
+  roots.push(root)
+  const project = path.join(root, 'project')
+  const external = path.join(root, 'external')
+  await mkdir(project)
+  await mkdir(external)
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: root },
+    getWatched: vi.fn(() => ({ [root]: ['project', 'external'], [external]: [] })),
+  })
+  const onChange = vi.fn()
+  const observer = createWatchTargetRawObserver(
+    watcher as unknown as ViteDevServer['watcher'],
+    onChange,
+    { watcher, config: { root: project, server: { watch: {} } } } as unknown as Pick<ViteDevServer, 'watcher' | 'config'>,
+  )
+  try {
+    observer.add([external])
+    expect(watcher.add).not.toHaveBeenCalled()
+    ;(watcher as EventEmitter).emit('raw', 'change', external)
+    expect(onChange).toHaveBeenCalledWith({ event: 'update', file: external })
+  }
+  finally {
+    observer.dispose()
+  }
+})
+
 it('keeps explicit registration available when the host watcher is disabled', () => {
   const watcher = Object.assign(createWatcher(), {
     options: { cwd: '/project' },

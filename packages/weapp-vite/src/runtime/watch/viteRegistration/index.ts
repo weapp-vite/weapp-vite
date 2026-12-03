@@ -27,6 +27,7 @@ function ignorePredicate(watcher: ViteDevServer['watcher']) {
 export function createViteInputRegistration(server: ViteDevServer, roots: string[]) {
   const completion = Promise.withResolvers<RegistrationState>()
   const watcher = server.watcher
+  const preserveSymlinks = server.config.resolve?.preserveSymlinks === true
   let finished = false
   let cancelled = false
   let closing: Promise<void> | undefined
@@ -98,7 +99,7 @@ export function createViteInputRegistration(server: ViteDevServer, roots: string
         }
       }
       else if (info.isFile()) {
-        pending.add(normalize(file))
+        pending.add(normalize(preserveSymlinks ? file : await realpath(file).catch(() => file)))
       }
     }
     catch (error) {
@@ -115,7 +116,8 @@ export function createViteInputRegistration(server: ViteDevServer, roots: string
       const base = watcher.options.cwd ?? process.cwd()
       for (const [directory, files] of Object.entries(watcher.getWatched())) {
         for (const file of files) {
-          pending.delete(normalize(path.resolve(base, directory, file)))
+          const watchedPath = path.resolve(base, directory, file)
+          pending.delete(normalize(preserveSymlinks ? watchedPath : await realpath(watchedPath).catch(() => watchedPath)))
         }
       }
       for (const file of pending) {
@@ -155,8 +157,34 @@ export function createViteInputRegistration(server: ViteDevServer, roots: string
     deadline = setTimeout(() => fail(new Error('[weapp-vite] 初始源码监听登记超时，开发产物尚未就绪。')), 30_000)
     void track((async () => {
       const ignored = ignorePredicate(watcher)
-      for (const root of roots) {
-        const relative = path.relative(server.config.root, root)
+      const watchRoots = await Promise.all(roots.map(async (root) => {
+        const resolved = path.resolve(root)
+        if (preserveSymlinks) {
+          return resolved
+        }
+        try {
+          return await realpath(resolved)
+        }
+        catch (error) {
+          if (!missing(error)) {
+            throw error
+          }
+          return resolved
+        }
+      }))
+      let configRoot = server.config.root
+      if (!preserveSymlinks) {
+        try {
+          configRoot = await realpath(configRoot)
+        }
+        catch (error) {
+          if (!missing(error)) {
+            throw error
+          }
+        }
+      }
+      for (const root of watchRoots) {
+        const relative = path.relative(configRoot, root)
         const depth = relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
           ? relative.split(path.sep).length
           : 0

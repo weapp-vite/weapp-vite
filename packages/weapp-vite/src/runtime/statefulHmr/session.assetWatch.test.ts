@@ -9,7 +9,7 @@ import { createDevBuildWatcher } from '../buildPlugin/devBuildWatcher'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { createRuntimeState } from '../runtimeState'
 import { attachStatefulHmrHost, createStatefulHmrHostPlugins } from './hostPlugins'
-import { prepareStatefulClassicHandoff, runStatefulHmrDev } from './session'
+import { prepareStatefulClassicHandoff, prepareStatefulHmrHost, runStatefulHmrDev } from './session'
 
 const harness = vi.hoisted(() => ({
   createServer: vi.fn(),
@@ -164,6 +164,29 @@ it.each(['failed-resource', 'terminal-started', 'different-project'] as const)('
   expect(runtime.classicIdeConfig.hasPendingAssetHandoff(configPath)).toBe(false)
   expect(await fs.readFile(configPath, 'utf8')).toBe(original)
   await runtime.classicIdeConfig.close()
+})
+
+it('does not re-register the host root when asset watch starts', async () => {
+  const ctx = {
+    runtimeState: createRuntimeState(),
+    configService: {
+      platform: 'weapp',
+      cwd: root,
+      absoluteSrcRoot: path.join(root, 'src'),
+      outDir: path.join(root, 'dist'),
+      multiPlatform: { enabled: false },
+      weappViteConfig: {},
+    },
+  } as unknown as MutableCompilerContext
+  const host = await prepareStatefulHmrHost(ctx, { root })
+  const watcher = await runStatefulHmrDev(ctx, { root }, async () => {}, {
+    entryIds: [],
+    initial: { output: [], componentPageGlobalStyleRoutes: [], glassEaselAnalysisByOwner: new Map() },
+    rebuild: async () => { throw new Error('Unexpected snapshot') },
+  }, createDevBuildWatcher())
+  const added = host.server.watcher.add.mock.calls.flatMap(([targets]) => targets as string[])
+  expect(added.map(target => path.normalize(target))).not.toContain(path.normalize(root))
+  await watcher.close()
 })
 
 afterEach(async () => {
