@@ -2,7 +2,7 @@ import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import type { TemplateCompileOptions, TemplateCompileResult } from './template'
 import { runInNewContext } from 'node:vm'
 import { baseParse, NodeTypes } from '@vue/compiler-core'
-import { WEVU_NATIVE_DECLARATION_ADDRESS_PROP, WEVU_NATIVE_DECLARATION_EVENT, WEVU_NATIVE_DECLARATION_METHOD, WEVU_NATIVE_SLOT_PARENT_DATASET_ATTR, WEVU_SLOT_PROPS_DATA_KEY } from '@weapp-core/constants'
+import { WEVU_NATIVE_DECLARATION_ADDRESS_PROP, WEVU_NATIVE_DECLARATION_EVENT, WEVU_NATIVE_DECLARATION_METHOD, WEVU_NATIVE_SLOT_PARENT_DATASET_ATTR, WEVU_SLOT_OWNER_ID_KEY, WEVU_SLOT_PROPS_DATA_KEY } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
 import { computed, unref } from '../../../../../wevu/src/reactivity'
 import { normalizeClass, normalizeStyle, resolvePropValue } from '../../../../../wevu/src/runtime/template'
@@ -72,8 +72,8 @@ function evaluate(result: TemplateCompileResult, state: Record<string, unknown>)
       const attrs = attributes(node)
       const instances: Record<string, unknown>[] = []
       if (attrs['wx:for']) {
-        const list = valueOf(attrs['wx:for'], scope) as unknown[] | Record<string, unknown>
-        for (const [coordinate, item] of Object.entries(list)) {
+        const list = valueOf(attrs['wx:for'], scope) as unknown[] | Record<string, unknown> | null | undefined
+        for (const [coordinate, item] of Object.entries(list ?? {})) {
           instances.push({
             ...scope,
             [attrs['wx:for-item'] || 'item']: item,
@@ -134,6 +134,171 @@ function byLabel(elements: RenderedElement[]) {
   }
   return result
 }
+
+describe('loop-scoped native slot projection', () => {
+  it.each(['auto', 'augmented', 'off'] as const)('tracks only names supplied to each repeated host: %s', (scopedSlotsCompiler) => {
+    const result = compile(`
+      <Provider v-for="group in groups" :key="group.id">
+        <template #heading><text>Title</text></template>
+        <template v-for="(row, index) in group.rows" :key="row.name" #[row.name]>
+          <text>{{ label(group.id, row.name, index) }}</text>
+        </template>
+      </Provider>`, { scopedSlotsCompiler, scopedSlotsRequireProps: scopedSlotsCompiler !== 'augmented' })
+    const groups = [
+      { id: 'first', rows: [{ name: 'a' }, { name: 'b' }] },
+      { id: 'second', rows: [{ name: 'c' }] },
+      { id: 'empty', rows: [] },
+      { id: 'absent' },
+    ]
+    const rendered = evaluate(result, { [WEVU_SLOT_OWNER_ID_KEY]: 'owner', groups, label: (id: string, name: string, index: number) => `${id}:${name}:${index}` })
+    expect(rendered.filter(node => node.tag === 'provider').map(node => node.attrs['vue-slots'])).toEqual([
+      { heading: true, a: true, b: true },
+      { heading: true, c: true },
+      { heading: true },
+      { heading: true },
+    ])
+    expect(rendered.filter(node => node.attrs['wx:key'] === 'name').map(node => node.attrs.slot)).toEqual(['a', 'b', 'c'])
+    expect(rendered.filter(node => node.tag === 'text' && node.text !== 'Title').map(node => node.text)).toEqual(['first:a:0', 'first:b:1', 'second:c:0'])
+  })
+
+  it('uses the outer object coordinate for slot metadata even without JS class/style bindings', () => {
+    const result = compile(`
+      <Provider v-for="group in groups">
+        <template v-for="(name, key) in group" #[key] slot-single-root-no-wrapper><view>{{ name }}</view></template>
+      </Provider>`, { nativeSlotContext: false, classStyleRuntime: 'wxs', wxsExtension: '.wxs' })
+    const rendered = evaluate(result, { groups: { east: { a: 'A' }, west: { b: 'B' } } })
+    expect(rendered.filter(node => node.tag === 'provider').map(node => node.attrs['vue-slots'])).toEqual([{ a: true }, { b: true }])
+    expect(rendered.filter(node => node.tag === 'view').map(node => [node.attrs.slot, node.text])).toEqual([['a', 'A'], ['b', 'B']])
+  })
+
+  it('shadows both item and index aliases without reading a different host’s slot', () => {
+    const result = compile(`
+      <block v-for="(row, i) in sections">
+        <Provider v-for="(row, i) in row.groups" :key="row.id + suffix" data-id="{{row.id}}">
+          <template v-for="(row, i) in row.rows" :key="row" #[slotOf(row)]>
+            <text>{{ label(row, i) }}</text>
+            <view v-for="(row, i) in [row]" :data-label="label(row, i)" />
+          </template>
+        </Provider>
+      </block>`, { nativeSlotContext: false })
+    const rendered = evaluate(result, {
+      sections: [{ groups: [{ id: 'one', rows: ['a', 'b'] }, { id: 'two', rows: ['c'] }] }],
+      suffix: '-key',
+      slotOf: (row: string) => `slot-${row}`,
+      label: (row: string, index: number) => `${row}:${index}`,
+    })
+    expect(rendered.filter(node => node.tag === 'provider').map(node => node.attrs['vue-slots'])).toEqual([
+      { 'slot-a': true, 'slot-b': true },
+      { 'slot-c': true },
+    ])
+    expect(rendered.filter(node => node.tag === 'provider').map(node => node.attrs['data-id'])).toEqual(['one', 'two'])
+    expect(rendered.filter(node => node.attrs.slot).map(node => node.attrs.slot)).toEqual(['slot-a', 'slot-b', 'slot-c'])
+    expect(rendered.filter(node => node.tag === 'text').map(node => node.text)).toEqual(['a:0', 'b:1', 'c:0'])
+    expect(rendered.filter(node => node.attrs['data-label']).map(node => node.attrs['data-label'])).toEqual(['a:0', 'b:0', 'c:0'])
+  })
+
+  it('keeps a guarded, computed slot name and its projected key in the same item scope', () => {
+    const result = compile(`
+      <Provider>
+        <template v-if="enabled" v-for="row in rows" :key="row.id + suffix" #[nameOf(row)] slot-single-root-no-wrapper>
+          <view v-if="row.visible">{{ row.id }}</view>
+        </template>
+      </Provider>`)
+    const rows = [{ id: 'first', visible: true }, { id: 'second', visible: false }]
+    const state = { rows, suffix: '-key', nameOf: (row: typeof rows[number]) => `slot-${row.id}` }
+    const active = evaluate(result, { ...state, enabled: true })
+    expect(active.find(node => node.tag === 'provider')!.attrs['vue-slots']).toEqual({ 'slot-first': true, 'slot-second': true })
+    expect(active.filter(node => node.attrs['wx:for']).map(node => node.attrs.slot)).toEqual(['slot-first', 'slot-second'])
+    expect(active.filter(node => node.text).map(node => node.text)).toEqual(['first'])
+    const inactive = evaluate(result, { ...state, enabled: false })
+    expect(inactive.find(node => node.tag === 'provider')!.attrs['vue-slots']).toEqual({})
+    expect(inactive.some(node => node.attrs.slot)).toBe(false)
+  })
+
+  it('preserves a native child loop under a single-root slot on a natively repeated host', () => {
+    const result = compile(`
+      <Provider wx:for="{{groups}}" wx:for-item="row">
+        <template v-for="row in row.rows" :key="row.name" #[slotOf(row)] slot-single-root-no-wrapper>
+          <text wx:for="{{row.labels}}" wx:for-item="row">{{ row }}</text>
+        </template>
+      </Provider>`, { nativeSlotContext: false })
+    const elements = evaluate(result, { groups: [{ rows: [{ name: 'left', labels: ['a', 'b'] }] }, { rows: [] }], slotOf: (row: { name: string }) => row.name })
+    expect(elements.filter(node => node.tag === 'provider').map(node => node.attrs['vue-slots'])).toEqual([{ left: true }, {}])
+    expect(elements.filter(node => node.attrs.slot).map(node => [node.attrs.slot, node.attrs['wx:key']])).toEqual([['left', 'name']])
+    expect(elements.filter(node => node.tag === 'text').map(node => node.text)).toEqual(['a', 'b'])
+  })
+
+  it('distinguishes the object key from its ordinal in the projected name and body', () => {
+    const result = compile(`
+      <Provider><template v-for="(value, key, ordinal) in rows" #[key] slot-single-root-no-wrapper>
+        <text data-key="{{key}}" :data-ordinal="ordinal">{{ value }}</text>
+      </template></Provider>`, { nativeSlotContext: false })
+    const elements = evaluate(result, { rows: { third: 'three', first: 'one' } })
+    expect(elements.find(node => node.tag === 'provider')!.attrs['vue-slots']).toEqual({ third: true, first: true })
+    expect(elements.filter(node => node.tag === 'text').map(node => [node.attrs.slot, node.attrs['data-key'], node.attrs['data-ordinal'], node.text])).toEqual([
+      ['third', 'third', 0, 'three'],
+      ['first', 'first', 1, 'one'],
+    ])
+  })
+
+  it('keeps a shared name present in either branch and renders only the active content', () => {
+    const result = compile(`
+      <Provider>
+        <template #header v-if="shown"><text>Primary</text></template>
+        <template #header v-else><text>Alternate</text></template>
+      </Provider>`)
+    for (const shown of [true, false]) {
+      const elements = evaluate(result, { shown })
+      expect(elements.find(node => node.tag === 'provider')!.attrs['vue-slots']).toEqual({ header: true })
+      expect(elements.filter(node => node.attrs.slot === 'header')).toHaveLength(1)
+      expect(elements.filter(node => node.tag === 'text').map(node => node.text)).toEqual([shown ? 'Primary' : 'Alternate'])
+    }
+  })
+
+  it('evaluates slot names and computed branch guards against the same parent object key', () => {
+    const result = compile(`
+      <Provider v-for="(group, key, ordinal) in groups">
+        <template v-if="visible(group)" v-for="name in group" #[name]><text>{{ ordinal }}</text></template>
+        <template v-else #[key]><text>Empty</text></template>
+      </Provider>`, { nativeSlotContext: false })
+    const elements = evaluate(result, { groups: { left: ['title'], right: [] }, visible: (group: string[]) => group.length > 0 })
+    const presence = elements.filter(node => node.tag === 'provider').map(node => node.attrs['vue-slots'])
+    expect(presence).toEqual([{ title: true, left: false }, { right: true }])
+    expect(elements.filter(node => node.attrs.slot).map(node => node.attrs.slot)).toEqual(['title', 'right'])
+  })
+
+  it('projects static repeated slots in augmented mode and reports only the selected branch', () => {
+    const result = compile(`
+      <Provider>
+        <template v-if="enabled" v-for="row in rows" #title><text>{{ row }}</text></template>
+        <template v-else #empty><text>Empty</text></template>
+      </Provider>`, { scopedSlotsCompiler: 'augmented', scopedSlotsRequireProps: false })
+    const evaluateState = (enabled: boolean, rows: string[]) => evaluate(result, { enabled, rows, [WEVU_SLOT_OWNER_ID_KEY]: 'owner' })
+    const active = evaluateState(true, ['A', 'B'])
+    expect(active.find(node => node.tag === 'provider')!.attrs['vue-slots']).toMatchObject({ title: true, empty: false })
+    expect(active.filter(node => node.tag === 'text').map(node => node.text)).toEqual(['A', 'B'])
+    const noRows = evaluateState(true, []).find(node => node.tag === 'provider')!
+    expect(noRows.attrs['vue-slots'].title).toBeFalsy()
+    expect(noRows.attrs['vue-slots'].empty).toBeFalsy()
+    const disabled = evaluateState(false, ['A']).find(node => node.tag === 'provider')!
+    expect(disabled.attrs['vue-slots'].title).toBeFalsy()
+    expect(disabled.attrs['vue-slots'].empty).toBe(true)
+  })
+
+  it('preserves key and primitive item identity on a single projected root', () => {
+    const result = compile(`
+      <Provider>
+        <template v-for="name in names" :key="name" #[name] slot-single-root-no-wrapper>
+          <view :data-name="name">{{ name }}</view>
+        </template>
+      </Provider>`)
+    const rendered = evaluate(result, { names: ['a2', 'a1'] })
+    expect(rendered.filter(node => node.tag === 'view').map(node => [node.attrs['wx:key'], node.attrs.slot, node.attrs['data-name'], node.text])).toEqual([
+      ['*this', 'a2', 'a2', 'a2'],
+      ['*this', 'a1', 'a1', 'a1'],
+    ])
+  })
+})
 
 describe('native declaration occurrence identity', () => {
   it.each([undefined, false])('omits native declaration bindings without explicit opt-in: %s', (nativeSlotContext) => {

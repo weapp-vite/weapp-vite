@@ -1,0 +1,16 @@
+{
+  "name": "loop-named-slots",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build",
+    "verify": "node --test verify.mjs"
+  },
+  "dependencies": {
+    "wevu": "7.13.0"
+  },
+  "devDependencies": {
+    "htmlparser2": "^12.0.0",
+    "weapp-vite": "7.13.0"
+  }
+}
