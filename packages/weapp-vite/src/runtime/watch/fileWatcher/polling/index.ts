@@ -201,6 +201,8 @@ export function createPollingFileWatcher(
       throw error
     }
   })
+  // 首轮错误由 ready 与排队的 add/updateTargets 保留；内部队列自身不能产生未处理 rejection。
+  const initialSettled = initial.then(() => {}, () => {})
 
   const pruneToTargets = (nextTargets: string[]) => {
     const retained = (file: string) => nextTargets.some(target => isWithin(target, file))
@@ -279,7 +281,15 @@ export function createPollingFileWatcher(
         completion.resolve('closed')
         changeListeners.clear()
         errorListeners.clear()
-        closing = Promise.resolve()
+        // 关闭是资源释放屏障：等待首轮扫描与已排队的扫描结束，期间新增的 add/update 也一并排空。
+        closing = (async () => {
+          await initialSettled
+          let tail: Promise<void>
+          do {
+            tail = work
+            await tail
+          } while (tail !== work)
+        })()
       }
       return closing
     },

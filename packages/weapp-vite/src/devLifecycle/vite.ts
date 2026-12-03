@@ -76,8 +76,11 @@ function installEnvWatch(server: ViteDevServer) {
   }
 }
 
+/** 启动屏障的失败上限；正常启动会在首轮登记完成后立即通过。 */
+const HOST_WATCHER_STARTUP_TIMEOUT_MS = 30_000
+
 /** 等待宿主 watcher 完成首轮登记；轮询后端还需跨过一个 interval 才具备稳定基线。 */
-async function waitForHostWatcherStartup(server: ViteDevServer) {
+export async function waitForHostWatcherStartup(server: ViteDevServer) {
   const config = server.config as ViteDevServer['config'] | undefined
   const watch = config?.server?.watch
   const watcher = server.watcher as (ViteDevServer['watcher'] & { getWatched?: () => Record<string, string[]> }) | undefined
@@ -100,12 +103,17 @@ async function waitForHostWatcherStartup(server: ViteDevServer) {
     }
   }
   const ready = () => typeof host._readyEmitted === 'boolean' ? host._readyEmitted : watchedRoot()
-  const deadline = Date.now() + 5000
-  while (!ready() && Date.now() < deadline) {
+  const deadline = Date.now() + HOST_WATCHER_STARTUP_TIMEOUT_MS
+  while (!ready()) {
+    if (Date.now() >= deadline) {
+      // 静默继续会让调用方在基线缺失时返回，重新引入本 PR 要消除的启动保存竞态。
+      throw new Error(`[weapp-vite] 宿主 watcher 在 ${HOST_WATCHER_STARTUP_TIMEOUT_MS / 1000} 秒内未完成首轮文件登记，开发产物尚未就绪。`)
+    }
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   if (typeof watch === 'object' && watch.usePolling) {
-    await new Promise(resolve => setTimeout(resolve, Math.min(1000, (watch.interval ?? 100) + 20)))
+    // 轮询后端在首轮登记后仍需一个完整 interval 才具备稳定基线；不能按固定上限截断。
+    await new Promise(resolve => setTimeout(resolve, (watch.interval ?? 100) + 20))
   }
 }
 

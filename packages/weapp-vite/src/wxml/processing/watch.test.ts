@@ -1,8 +1,12 @@
 import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../../context'
 import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { createRuntimeState } from '../../runtime/runtimeState'
+import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { beginWxmlDependencies } from './dependencies'
 import { bindWxmlDependencyWatch, ownsExternalWxmlWatch } from './watch'
 
@@ -171,5 +175,37 @@ describe('WXML dependency watcher ownership', () => {
     await close.ready
     expect(watcher.add).not.toHaveBeenCalled()
     await close()
+  })
+
+  it('recovers a save that lands while a newly added external parent is still registering', async () => {
+    const container = await mkdtemp(path.join(tmpdir(), 'wxml-add-window-'))
+    const outside = path.join(container, 'inputs')
+    const file = path.join(outside, 'late.json')
+    await mkdir(outside, { recursive: true })
+    await writeFile(file, 'before')
+    const watcher = createHost()
+    let watched: Record<string, string[]> = {}
+    watcher.getWatched.mockImplementation(() => watched)
+    const server = createServer(watcher)
+    server.config.root = '/project'
+    const ctx = createContext()
+    registerExternal(ctx, ['/project/rules.json'])
+    const onChange = vi.fn()
+    const close = bindWxmlDependencyWatch(ctx, server, onChange)
+    try {
+      await close.ready
+      registerExternal(ctx, [file], true)
+      expect(watcher.add).toHaveBeenCalledWith([normalizeFsResolvedId(outside)])
+      // 等首次签名落盘后再保存，模拟“目录仍登记中发生的保存”。
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await writeFile(file, 'after-save')
+      watched = { [outside]: ['late.json'] }
+      await expect.poll(() => onChange.mock.calls.length, { timeout: 2000, interval: 10 }).toBe(1)
+      expect(onChange).toHaveBeenCalledWith({ event: 'update', file: normalizeFsResolvedId(file) })
+    }
+    finally {
+      await close()
+      await rm(container, { recursive: true, force: true })
+    }
   })
 })

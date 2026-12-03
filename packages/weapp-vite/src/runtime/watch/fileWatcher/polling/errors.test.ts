@@ -2,6 +2,7 @@ import type { FileWatcher } from '../types'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPollingFileWatcher } from './index'
 
@@ -126,10 +127,17 @@ describe('polling file watcher errors', () => {
     control.hold = release.promise
     control.holdEntered = entered.resolve
     await entered.promise
-    await watcher.watcher.close()
+    let settled = false
+    const closing = watcher.watcher.close().then(() => {
+      settled = true
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // close 是资源释放屏障：当前扫描结束前不能提前完成。
+    expect(settled).toBe(false)
     release.resolve()
     control.hold = undefined
     control.holdEntered = undefined
+    await closing
     await new Promise(resolve => setTimeout(resolve, 80))
     expect(watcher.batches).toEqual([])
     expect(watcher.errors).toEqual([])
@@ -147,11 +155,69 @@ describe('polling file watcher errors', () => {
     control.holdEntered = entered.resolve
     const adding = watcher.watcher.add(extra)
     await entered.promise
-    await watcher.watcher.close()
+    let settled = false
+    const closing = watcher.watcher.close().then(() => {
+      settled = true
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
     release.resolve()
     control.hold = undefined
     control.holdEntered = undefined
     await expect(adding).resolves.toBe('closed')
+    await closing
+    expect(settled).toBe(true)
+  })
+
+  it('waits for an in-flight initial scan before close settles', async () => {
+    const { source } = await createSource()
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    control.hold = release.promise
+    control.holdEntered = entered.resolve
+    const watcher = start(source)
+    await entered.promise
+    let settled = false
+    const closing = watcher.watcher.close().then(() => {
+      settled = true
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    expect(await watcher.watcher.ready).toBe('closed')
+    release.resolve()
+    control.hold = undefined
+    control.holdEntered = undefined
+    await closing
+    expect(watcher.errors).toEqual([])
+    expect(watcher.batches).toEqual([])
+  })
+
+  it('drains a failing initial scan during close without an unhandled rejection', async () => {
+    const { source } = await createSource()
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    control.hold = release.promise
+    control.holdEntered = entered.resolve
+    control.failReaddir = true
+    const watcher = start(source)
+    await entered.promise
+    const rejections: unknown[] = []
+    const onUnhandled = (error: unknown) => rejections.push(error)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const closing = watcher.watcher.close()
+      expect(await watcher.watcher.ready).toBe('closed')
+      release.resolve()
+      control.hold = undefined
+      control.holdEntered = undefined
+      await closing
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(rejections).toEqual([])
+    }
+    finally {
+      process.off('unhandledRejection', onUnhandled)
+      control.failReaddir = false
+    }
   })
 
   it('skips a file that disappears between listing and stat', async () => {
