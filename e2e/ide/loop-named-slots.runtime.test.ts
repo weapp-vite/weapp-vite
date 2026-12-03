@@ -1,7 +1,7 @@
 import type { MiniProgram } from '@weapp-vite/miniprogram-automator'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { assertLoopScopes } from '../../e2e-apps/github-issues/fixtures/loop-named-slots/assertLoopScopes'
+import { assertLoopScopes } from '../../e2e-apps/github-issues/fixtures/loop-named-slots/assertLoopScopes.mjs'
 import { assertAuthorIssueOutputs, prepareAuthorIssueFixture } from '../utils/authorIssueFixture'
 import { launchAutomator } from '../utils/automator'
 import { createDomAcceptance } from '../utils/domAcceptance'

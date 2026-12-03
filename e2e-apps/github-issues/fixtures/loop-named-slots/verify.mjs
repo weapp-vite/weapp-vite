@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test } from 'node:test'
 import { artifactFromProject, createTestProject } from 'weapp-vite/test'
-import { assertLoopScopes } from './assertLoopScopes.ts'
+import { assertLoopScopes } from './assertLoopScopes.mjs'
 
 test('uni-app #5534: emitted slot names are bound by their own keyed loops', async () => {
   await assertLoopScopes(path.join(import.meta.dirname, 'dist'))
