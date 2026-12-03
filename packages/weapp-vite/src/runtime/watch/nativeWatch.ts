@@ -28,13 +28,14 @@ export function createWatchTargetRawObserver(
   onChange: (change: DevModuleGraphChange) => void,
 ) {
   const targets = new Set<string>()
+  const directories = new Set<string>()
   let subscribed = false
   const onRaw = (event: string, file?: string) => {
     if (event !== 'change' || !file) {
       return
     }
     const resolved = path.resolve(file)
-    if (![...targets].some(target => isPathInside(target, resolved) || isPathInside(resolved, target))) {
+    if (![...directories].some(target => isPathInside(target, resolved) || isPathInside(resolved, target))) {
       return
     }
     try {
@@ -53,6 +54,17 @@ export function createWatchTargetRawObserver(
         return
       }
       addUnregisteredTargets(watcher, paths, targets)
+      for (const target of paths) {
+        const resolved = path.resolve(target)
+        try {
+          if (statSync(resolved).isDirectory()) {
+            directories.add(resolved)
+          }
+        }
+        catch {
+          // 缺失目标由父目录 raw 事件覆盖，登记阶段不额外建立目录身份。
+        }
+      }
       if (!subscribed) {
         subscribed = true
         watcher.on('raw', onRaw)
@@ -64,6 +76,7 @@ export function createWatchTargetRawObserver(
         watcher.off('raw', onRaw)
       }
       targets.clear()
+      directories.clear()
     },
   }
 }
