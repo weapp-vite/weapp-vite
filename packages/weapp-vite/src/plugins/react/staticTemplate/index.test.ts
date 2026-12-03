@@ -1,3 +1,4 @@
+import { parse } from '@weapp-vite/wxml'
 import { describe, expect, it } from 'vitest'
 import { compileStaticReactPage } from './index'
 
@@ -24,7 +25,7 @@ describe('static React template compiler', () => {
 
     expect(result.template).toContain('<view class="{{slots.s0.className}}" style="padding:16px">')
     expect(result.template).toContain('<text id="count">{{slots.s1.text}}</text>')
-    expect(result.template).toContain('<button id="increment" bindtap="__weapp_vite_react_event" data-sid="s2">increment</button>')
+    expect(result.template).toContain('<button id="increment" bind:tap="__weapp_vite_react_event" data-sid="s2"')
     expect(result.template).toContain('<input id="name" value="{{slots.s3.value}}" bindinput="__weapp_vite_react_event" data-sid="s3" />')
     expect(result.template).not.toContain('react_node_')
     expect(result.code).toContain('__slot="s0"')
@@ -34,6 +35,38 @@ describe('static React template compiler', () => {
       { bindings: ['text'], id: 's1', tag: 'text' },
       { bindings: [], id: 's2', tag: 'button' },
       { bindings: ['value'], id: 's3', tag: 'input' },
+    ])
+  })
+
+  it('assigns one tap receiver per origin without moving native component bindings to ancestors', () => {
+    const { template } = compileStaticReactPage(`
+      import { createNativeComponent, Slot } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ tap }) {
+        return <>
+          <view onTapCapture={tap} onTap={tap}>
+            <><button onTap={tap}><text>label</text></button></>
+            <Card onTap={tap} onTapCapture={tap}><Slot /></Card>
+          </view>
+          <input onTap={tap} onInput={tap} />
+        </>
+      }
+    `, 'tap.tsx')
+
+    const bindings = parse(template).tokens.flatMap((tag) => {
+      if (tag.kind !== 'tag' || tag.closing) {
+        return []
+      }
+      const attrs = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))
+      return [[tag.name, attrs['data-sid'], attrs['data-react-tap-owner'], attrs['mark:reactTapOwner'], ...Object.keys(attrs).filter(name => name.endsWith('tap'))]]
+    })
+    expect(bindings).toEqual([
+      ['view', 's0', 's0', 's0', 'bind:tap'],
+      ['button', 's1', 's1', 's1', 'bind:tap'],
+      ['text', 's2', 's1', undefined],
+      ['native-card', 's3', 's3', 's3', 'capture-bind:tap', 'bind:tap'],
+      ['slot', 's4', 's3', 's3'],
+      ['input', 's5', 's5', 's5', 'bind:tap'],
     ])
   })
 

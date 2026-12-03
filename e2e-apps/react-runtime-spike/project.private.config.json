@@ -17,6 +17,18 @@
           "launchMode": "default"
         },
         {
+          "name": "Dynamic nested taps",
+          "pathName": "pages/bubble/index",
+          "query": "",
+          "launchMode": "default"
+        },
+        {
+          "name": "Static nested taps",
+          "pathName": "pages/bubble-static/index",
+          "query": "",
+          "launchMode": "default"
+        },
+        {
           "name": "pages/interop/index",
           "pathName": "pages/interop/index",
           "query": "",

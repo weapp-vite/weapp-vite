@@ -1,13 +1,13 @@
 import type { HeadlessWx } from '../host/wx/api'
 import type { HeadlessPageInstance } from '../runtime/pageInstance'
-import type { MiniProgramEventBinding } from './eventBinding'
 import type { ResolveNativeFormComponent } from './nativeForm'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
-import { getNativeNodeOwner, visitNativeNodeEventBindings } from './componentEvent'
-import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
+import { getNativeNodeOwner } from './componentEvent'
+import { resolveMiniProgramEventBinding } from './eventBinding'
 import { getNativeBooleanValue } from './nativeBoolean'
 import { prepareNativeFormSubmit } from './nativeForm'
 import { dispatchNativeRefresherEvent } from './nativeRefresher'
+import { collectNativeTap } from './nativeTap'
 import { collectNodeDataset } from './nodeDataset'
 import { resolveNativeScrollBounds } from './nodeGeometry'
 
@@ -178,12 +178,6 @@ export function dispatchNativeNodeEvent(
   if (eventName !== 'tap') {
     return false
   }
-  let current: HeadlessNativeNode | null | undefined = node
-  let navigator: HeadlessNativeNode | undefined
-  let button: HeadlessNativeNode | undefined
-  const origin = getNativeNodeOwner(node)?.target ?? node
-  let handlers: Array<{ event: Record<string, unknown>, call: (event: Record<string, unknown>) => unknown }> | undefined
-  let handled = false
   let eligibility: HeadlessNativeNode | null | undefined = node
   while (eligibility) {
     if (eligibility.name === 'button') {
@@ -195,27 +189,8 @@ export function dispatchNativeNodeEvent(
     }
     eligibility = eligibility.parent
   }
-  const collectHandler = (scopeId: string | null, target: Pick<HeadlessNativeNode, 'attribs' | 'dataset'>, binding: MiniProgramEventBinding) => {
-    if (binding.method) {
-      const call = resolveMethod(scopeId, binding.method)
-      handlers ??= []
-      handlers.push({ event: createMiniProgramEventPayload(target, 'tap', event, origin), call })
-      handled = true
-    }
-  }
-  while (current) {
-    if (!navigator && current.name === 'navigator') {
-      navigator = current
-    }
-    if (!button && current.name === 'button') {
-      button = current
-    }
-    if (visitNativeNodeEventBindings(current, 'tap', collectHandler)) {
-      handled = true
-      break
-    }
-    current = current.parent
-  }
+  const { button, navigator, handlers, stopped } = collectNativeTap(node, event, resolveMethod)
+  let handled = stopped || Boolean(handlers)
   // 先固定可达路径及其所有者，再执行可能移除组件或同步导航的回调。
   const submit = button
     ? prepareNativeFormSubmit(button, `page:${page.route}`, event, resolveMethod, resolveComponent)

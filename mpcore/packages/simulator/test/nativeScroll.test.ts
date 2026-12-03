@@ -181,7 +181,7 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
       { owner: 'page', identity: 1, type: 'close', target: 'card', currentTarget: 'card', mark },
       { owner: 'component', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'ancestor', mark },
       { owner: 'component', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'navigator', mark },
-      { owner: 'page', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'outer', mark },
+      { owner: 'page', identity: 1, type: 'tap', target: 'card', currentTarget: 'outer', mark },
     ])
     expect(page.data.visible).toBe(false)
     await vi.waitFor(() => expect(session.getCurrentPages().at(-1)?.route).toBe('pages/detail/index'))

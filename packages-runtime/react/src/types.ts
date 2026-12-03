@@ -5,6 +5,7 @@ export interface MiniProgramEventLike {
     dataset?: Record<string, unknown>
   }
   detail?: Record<string, unknown>
+  mark?: Record<string, unknown>
   stopPropagation?: () => void
   target?: unknown
   type: string

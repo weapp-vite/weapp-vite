@@ -6,7 +6,7 @@ import type { DomNodeLike, RuntimeRenderedPageTree, RuntimeRendererContext, Runt
 import path from 'node:path'
 import { bindAttachmentBindingScope, runWithAttachmentBindingUpdates } from '../../host/attachmentBindingUpdates'
 import { attachComponentPage, isComponentPageAttaching } from '../../host/componentPageAttachment'
-import { bindComponentEventHost, mergeComponentEventRoot, orderComponentAttachmentScopes, registerComponentEventNode } from '../../view/componentEvent'
+import { bindSlotEventNode, mergeComponentEventRoot, orderComponentAttachmentScopes, registerComponentEventNode } from '../../view/componentEvent'
 import { selectConditionalChildren } from '../../view/conditionalChildren'
 import { customTabBarHostScope, customTabBarScopeId, hasCustomTabBar } from '../../view/customTabBar'
 import { registerInspectionTrees } from '../../view/inspectionTree'
@@ -276,7 +276,7 @@ function renderNodeTree(
     const slotName = clonedNode.attribs?.name?.trim() || 'default'
     const projected = scope.slots?.get(slotName) ?? []
     const fallbackChildren = clonedNode.children ?? []
-    bindComponentEventHost(clonedNode)
+    bindSlotEventNode(clonedNode, applyNodeBindings)
     clonedNode.name = 'block'
     clonedNode.attribs = {
       'data-sim-node': instancePath,
