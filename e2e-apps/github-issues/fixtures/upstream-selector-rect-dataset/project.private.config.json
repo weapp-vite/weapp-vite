@@ -1,0 +1,14 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "SelectorQuery rect metadata",
+          "pathName": "pages/index/index",
+          "query": "",
+          "launchMode": "default"
+        }
+      ]
+    }
+  }
+}

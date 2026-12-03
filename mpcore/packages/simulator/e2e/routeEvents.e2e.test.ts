@@ -73,7 +73,7 @@ it('publishes route completion after the browser render commit and captures befo
     await new Promise<void>((resolve, reject) => {
       wx.redirectTo({ url: '/pages/detail/index', success: () => resolve(), fail: reject })
     })
-    expect(captured).toEqual([{ samePage: true, unloaded: false, coordinates: { scrollTop: 250, scrollLeft: 75 } }])
+    expect(captured).toEqual([{ samePage: true, unloaded: false, coordinates: { id: 'primary', dataset: {}, scrollTop: 250, scrollLeft: 75 } }])
     expect(displayed).toHaveLength(1)
     await vi.waitFor(() => expect(displayed[1]).toMatchObject({ path: 'pages/detail/index', text: 'true' }))
     expect(displayed[1]!.routeEventId).not.toBe(displayed[0]!.routeEventId)
@@ -475,8 +475,8 @@ it('uses the same native navigation and scroll owner for browser interactions', 
     const root = session.renderCurrentPage().root
     const scroller = querySelectorAll(root, '#primary')[0]!
     session.dispatchNativeNodeEvent(scroller, 'scroll', { detail: { scrollTop: 400, scrollLeft: 80 } })
-    expect(page.measure('#primary')).toEqual({ scrollTop: 400, scrollLeft: 80 })
-    expect(page.measure('#secondary')).toEqual({ scrollTop: 60, scrollLeft: 0 })
+    expect(page.measure('#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 400, scrollLeft: 80 })
+    expect(page.measure('#secondary')).toEqual({ id: 'secondary', dataset: {}, scrollTop: 60, scrollLeft: 0 })
     const navigatorLabel = querySelectorAll(root, '#forward-label')[0]!
     session.dispatchNativeNodeEvent(navigatorLabel, 'tap', {})
     await vi.waitFor(() => expect(session.getCurrentPages().at(-1)?.route).toBe('pages/detail/index'))
@@ -487,7 +487,7 @@ it('uses the same native navigation and scroll owner for browser interactions', 
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ stage: 'done', path: detail.route, openType: 'navigateTo' }))
     session.navigateBack()
     expect(session.getCurrentPages().at(-1)).toBe(page)
-    expect(page.measure('#primary')).toEqual({ scrollTop: 400, scrollLeft: 80 })
+    expect(page.measure('#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 400, scrollLeft: 80 })
   }
   finally {
     session.close()

@@ -3,7 +3,7 @@ import type {
   HeadlessWxIntersectionObserver,
   HeadlessWxIntersectionObserverMargins,
   HeadlessWxIntersectionObserverObserveAllResult,
-  HeadlessWxSelectorQueryBoundingClientRectResult,
+  HeadlessWxRect,
   HeadlessWxWindowInfoResult,
 } from '../host'
 import { collectNodeDataset } from './nodeDataset'
@@ -72,7 +72,7 @@ function parseNumericLikeValue(value?: string) {
   return match ? Number(match[0]) : 0
 }
 
-function resolveRect(node: DomNodeLike): HeadlessWxSelectorQueryBoundingClientRectResult {
+function resolveRect(node: DomNodeLike): HeadlessWxRect {
   const style = parseStyleDeclarations(node.attribs?.style)
   const left = parseNumericLikeValue(node.attribs?.['data-sim-left'] ?? style.left)
   const top = parseNumericLikeValue(node.attribs?.['data-sim-top'] ?? style.top)
@@ -89,7 +89,7 @@ function resolveRect(node: DomNodeLike): HeadlessWxSelectorQueryBoundingClientRe
 }
 
 function applyMargins(
-  rect: HeadlessWxSelectorQueryBoundingClientRectResult,
+  rect: HeadlessWxRect,
   margins: HeadlessWxIntersectionObserverMargins,
 ) {
   const top = rect.top - (margins.top ?? 0)
@@ -107,8 +107,8 @@ function applyMargins(
 }
 
 function intersectRects(
-  source: HeadlessWxSelectorQueryBoundingClientRectResult,
-  target: HeadlessWxSelectorQueryBoundingClientRectResult,
+  source: HeadlessWxRect,
+  target: HeadlessWxRect,
 ) {
   const left = Math.max(source.left, target.left)
   const top = Math.max(source.top, target.top)

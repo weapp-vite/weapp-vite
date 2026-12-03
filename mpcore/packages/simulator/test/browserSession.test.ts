@@ -529,6 +529,8 @@ Component({
       },
     })
     await expect.poll(() => page.data.scopedRect).toEqual({
+      id: '',
+      dataset: {},
       bottom: 29,
       height: 20,
       left: 6,
@@ -537,6 +539,8 @@ Component({
       width: 30,
     })
     await expect.poll(() => page.selectComponent?.('#status-card')?.data.attachedRect).toEqual({
+      id: '',
+      dataset: {},
       bottom: 29,
       height: 20,
       left: 6,
@@ -5367,6 +5371,8 @@ Page({
     page.inspectScopedQuery()
 
     await expect.poll(() => page.data.scopedRect).toEqual({
+      id: '',
+      dataset: {},
       bottom: 29,
       height: 20,
       left: 6,
