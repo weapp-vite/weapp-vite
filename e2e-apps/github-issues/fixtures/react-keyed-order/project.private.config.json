@@ -1,0 +1,14 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "React keyed order",
+          "pathName": "pages/index/index",
+          "query": "",
+          "launchMode": "default"
+        }
+      ]
+    }
+  }
+}

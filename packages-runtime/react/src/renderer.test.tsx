@@ -179,6 +179,52 @@ describe('react runtime spike renderer', () => {
     expect((calls[1]!['root.cn[0].cn'] as SerializedHostNode[])[0]?.cn?.[0]?.v).toBe('a')
   })
 
+  it.each(['element', 'root fragment'])('keeps keyed state and sibling order under a %s', (parent) => {
+    const calls: Record<string, unknown>[] = []
+    const root = createReactMiniProgramRoot({ setData: payload => calls.push(payload) })
+
+    function Row({ id }: { id: string }) {
+      const [count, setCount] = useState(0)
+      return <Button id={id} onTap={() => setCount(value => value + 1)}>{String(count)}</Button>
+    }
+    function render(ids: string[]) {
+      const list = (
+        <>
+          {ids.map(id => <Row key={id} id={id} />)}
+          <Text id="solo" />
+        </>
+      )
+      root.render(parent === 'element' ? <View>{list}</View> : list)
+    }
+    function children() {
+      const { cn } = root.getSnapshot()
+      return parent === 'element' ? cn[0]!.cn! : cn
+    }
+
+    render(['a', 'b', 'c'])
+    const sid = children()[1]!.sid
+    const tap = (targetSid: string) => root.dispatchEvent({ currentTarget: { dataset: { sid: targetSid } }, type: 'tap' })
+    tap(children()[0]!.sid)
+    tap(sid)
+    const [a, b, c, solo] = children()
+    expect(a?.cn?.[0]?.v).toBe('1')
+
+    render(['c', 'b', 'a'])
+    expect(children()).toEqual([c, b, a, solo])
+    expect(calls.at(-1)).toEqual({ [parent === 'element' ? 'root.cn[0].cn' : 'root.cn']: [c, b, a, solo] })
+    tap(sid)
+    expect(children()[1]?.cn?.[0]?.v).toBe('2')
+
+    render(['c', 'a'])
+    expect(children()).toEqual([c, a, solo])
+    render(['c', 'b', 'a'])
+    const [nextC, nextB, nextA, nextSolo] = children()
+    expect([nextC, nextA, nextSolo]).toEqual([c, a, solo])
+    expect(nextB?.sid).not.toBe(sid)
+    expect(nextB).toMatchObject({ p: { id: 'b' }, cn: [{ v: '0' }] })
+    root.unmount()
+  })
+
   it('persists only compiled binding fields in static template mode', () => {
     const calls: Record<string, unknown>[] = []
 
