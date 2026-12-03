@@ -60,6 +60,31 @@ describe('WXS template modules', () => {
       }
     })
 
+    it(`treats constructor text as data and rejects constructing a WXS type name with ${provider}`, async () => {
+      const files = wxsFiles.map(([file, source]): [string, string] => {
+        if (file === 'pages/index/format.wxs') {
+          return [file, `exports.label = function() { return 'value.constructor' }`]
+        }
+        if (file === 'pages/index/modifiers.wxs') {
+          return [file, `exports.buttonClass = function(value) {
+            try { new value.constructor(); return 'constructed' }
+            catch (error) { return error.name }
+          }`]
+        }
+        return [file, source]
+      })
+      const session = createSession(provider, files)
+      try {
+        session.reLaunch('/pages/index/index')
+        const root = new HeadlessTestingNodeHandle(session.renderCurrentPage().root)
+        expect(await (await root.$('#platform-marker'))?.text()).toBe('MP_PLATFORM=value.constructor')
+        expect(await (await root.$('#tagged'))?.attr('class')).toBe('TypeError')
+      }
+      finally {
+        session.close()
+      }
+    })
+
     it(`reports missing WXS modules instead of empty successful output with ${provider}`, () => {
       const session = createSession(provider, wxsFiles.filter(([file]) => file !== 'pages/index/format.wxs'))
       try {
