@@ -1,0 +1,18 @@
+{
+  "name": "react-page-root-selection",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv prepare && wv build",
+    "dev:open": "wv prepare && wv dev -o"
+  },
+  "dependencies": {
+    "@weapp-vite/react": "workspace:*",
+    "react": "catalog:",
+    "react-reconciler": "catalog:"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "catalog:",
+    "weapp-vite": "workspace:*"
+  }
+}

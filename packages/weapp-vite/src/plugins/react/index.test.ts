@@ -59,8 +59,9 @@ describe('react plugin', () => {
       },
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, `
+      function Row({ item }) { return <button>{item}</button> }
       export function View({ items }) {
-        return <view>{items.map(item => <text key={item}>{item}</text>)}</view>
+        return <view>{items.map(item => <Row key={item} item={item} />)}</view>
       }
     `, '/project/src/pages/home/view.tsx')
 

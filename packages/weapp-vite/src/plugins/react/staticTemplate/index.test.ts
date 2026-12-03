@@ -37,6 +37,27 @@ describe('static React template compiler', () => {
     ])
   })
 
+  it.each([
+    'export function Page() { return <text>page</text> }',
+    'export default function Page() { return <text>page</text> }',
+    'export default function () { return <text>page</text> }',
+    'function Page() { return <text>page</text> }; export default Page',
+    'export { Page as Screen, Page as default }; function Page() { return <text>page</text> }',
+  ])('compiles the exported view rather than a private JSX helper: %s', (view) => {
+    const result = compileStaticReactPage(`
+      function Row() { return <button>private</button> }
+      export type Props = { id: string }
+      ${view}
+    `, 'view.tsx')
+    expect(result.template).toBe('<text>page</text>')
+  })
+
+  it('honors an explicitly selected local component without guessing from exports', () => {
+    const module = 'export function A() { return <text>A</text> }; function B() { return <button>B</button> }'
+    expect(compileStaticReactPage(module, 'views.tsx', 'B').template).toBe('<button>B</button>')
+    expect(() => compileStaticReactPage(module, 'views.tsx', 'Missing')).toThrow('无法确定静态模板根组件')
+  })
+
   it('serializes static output for both exparser and glass-easel', () => {
     const result = compileStaticReactPage(`
       import { Text } from '../../runtime/components'
@@ -104,6 +125,7 @@ describe('static React template compiler', () => {
     expect(() => compileStaticReactPage(`
       import { createNativeComponent } from '@weapp-vite/react'
       const NativeCard = createNativeComponent('native-card')
+      function Row() { return <button>private</button> }
       export const InteropView = () => <NativeCard />
     `, 'interop-arrow.tsx')).toThrow('原生组件 bridge，组件结构必须可静态分析')
   })
