@@ -44,8 +44,11 @@ function installEnvWatch(server: ViteDevServer) {
   while (!existsSync(root) && path.dirname(root) !== root) {
     root = path.dirname(root)
   }
-  const targets = [...new Set([root, ...files])]
-  watcher.add(targets)
+  // Vite 已递归观察项目根；重复 add 根目录会重置宿主 watcher 的轮询基线，吞掉紧随其后的保存。
+  const configRoot = path.resolve(config.root)
+  const relative = path.relative(configRoot, root)
+  const insideRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  watcher.add(insideRoot ? files : [...new Set([root, ...files])])
   let timer: ReturnType<typeof setTimeout> | undefined
   const changed = (file: string) => {
     const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
