@@ -72,6 +72,9 @@ describe('Vite watch ignored', () => {
     expect(isIgnored(path.join(root, 'src/page.ts'))).toBe(false)
     expect(isIgnored(path.join(root, 'shared/message.ts'))).toBe(false)
     expect(isIgnored(path.join(root, 'dist/app.js'))).toBe(true)
+    expect(isIgnored(path.join(root, '.weapp-vite/ide-asset-watch.json'))).toBe(true)
+    expect(isIgnored(path.join(root, '.weapp-vite/mini-program.html-data.json'))).toBe(true)
+    expect(isIgnored(path.join(root, '.weapp-vite-other/generated.json'))).toBe(false)
   })
 
   it('ignores an external plugin output root without matching sibling directories', () => {

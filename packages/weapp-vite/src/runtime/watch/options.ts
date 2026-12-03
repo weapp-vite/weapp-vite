@@ -147,6 +147,15 @@ export function isDevConfigWatchFile(configService: DevConfigWatchService, file:
     .some(dependency => normalizeFsResolvedId(dependency) === normalizedFile)
 }
 
+/** 开发期生成的支持文件和租约不属于源码输入，宿主 watcher 不能把它们投递给 HMR。 */
+function createDevInternalIgnored(root: string) {
+  const internal = normalizeFsResolvedId(path.join(root, '.weapp-vite'))
+  return (file: string) => {
+    const normalized = normalizeFsResolvedId(path.isAbsolute(file) ? file : path.resolve(root, file))
+    return isPathInside(internal, normalized)
+  }
+}
+
 export function createDevWatchIgnored(
   root: string,
   outDir: string | undefined,
@@ -155,7 +164,8 @@ export function createDevWatchIgnored(
 ): MatcherPattern[] {
   const [primaryOutDir, ...otherOutDirs] = [outDir, ...additionalOutDirs]
     .filter((directory): directory is string => Boolean(directory))
-  return primaryOutDir
+  const patterns = primaryOutDir
     ? createViteWatchIgnored(root, primaryOutDir, ignored, otherOutDirs)
     : normalizeMatchers(ignored)
+  return [...patterns, createDevInternalIgnored(root)]
 }
