@@ -18,6 +18,20 @@ const baseline = readVerificationTopologyVariant() === 'baseline'
 describe('independent CI preparation with unchanged validation scope', () => {
   it('installs the build actual Node version in every coverage shard and merge', () => {
     const action = parse(readFileSync(new URL('../.github/actions/setup-node-pnpm/action.yml', import.meta.url), 'utf8'))
+    const registryRetries = action.runs.steps.find(step => step.name === 'Configure package registry retries')
+    expect(registryRetries.run).toContain('npm_config_fetch_retries=5')
+    expect(registryRetries.run).toContain('npm_config_fetch_retry_maxtimeout=60000')
+    expect(registryRetries.run).toContain('npm_config_fetch_timeout=120000')
+    const pnpmSetup = action.runs.steps.find(step => step.uses?.startsWith('pnpm/action-setup@'))
+    expect(pnpmSetup.env).toEqual({
+      npm_config_fetch_retries: '5',
+      npm_config_fetch_retry_factor: '2',
+      npm_config_fetch_retry_mintimeout: '1000',
+      npm_config_fetch_retry_maxtimeout: '60000',
+      npm_config_fetch_timeout: '120000',
+    })
+    expect(action.runs.steps.indexOf(registryRetries)).toBeLessThan(action.runs.steps.indexOf(pnpmSetup))
+    expect(action.runs.steps.indexOf(registryRetries)).toBeLessThan(action.runs.steps.findIndex(step => step.name === 'Install dependencies'))
     const record = action.runs.steps.find(step => step.name === 'Record actual Node version')
     expect(action.outputs['node-version'].value).toBe(`\${{ steps.toolchain.outputs.node-version }}`)
     expect(record.id).toBe('toolchain')

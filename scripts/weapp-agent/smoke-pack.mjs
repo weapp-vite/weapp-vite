@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url'
 import { execa } from 'execa'
 import YAML from 'yaml'
 import { packWorkspace } from './pack-workspace.mjs'
+import { createPackedInstallArgs, installPnpmPackage } from './pnpm-install.mjs'
 import { smokeSessions } from './smoke-sessions.mjs'
 
 const root = path.resolve(import.meta.dirname, '../..')
@@ -34,11 +35,20 @@ try {
     JSON.stringify({ private: true, type: 'module' }),
   )
   await writeFile(path.join(temporary, 'pnpm-workspace.yaml'), YAML.stringify({ packages: ['.'], overrides }))
-  await execa(
-    'pnpm',
-    ['add', '--ignore-scripts', ...(process.env.WEAPP_AGENT_PACK_OFFLINE ? ['--offline'] : []), path.join(artifacts, archive), overrides['weapp-vite']],
-    { cwd: temporary, timeout: 180_000 },
-  )
+  await installPnpmPackage({
+    args: createPackedInstallArgs([
+      path.join(artifacts, archive),
+      overrides['weapp-vite'],
+    ], Boolean(process.env.WEAPP_AGENT_PACK_OFFLINE)),
+    cwd: temporary,
+    onRetry: async ({ attempt }) => {
+      console.warn(`Retrying packed workspace install after transient registry failure (attempt ${attempt + 1}/3)`)
+      await rm(path.join(temporary, 'node_modules'), { recursive: true, force: true })
+      await rm(path.join(temporary, 'pnpm-lock.yaml'), { force: true })
+      await writeFile(path.join(temporary, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
+      await new Promise(resolve => setTimeout(resolve, attempt * 2_000))
+    },
+  })
   const cli = path.join(
     temporary,
     'node_modules/@weapp-agent/cli/dist/index.mjs',
