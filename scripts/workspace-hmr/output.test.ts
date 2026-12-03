@@ -216,6 +216,19 @@ describe('workspace HMR output snapshot races', () => {
     }
   })
 
+  it('ignores atomic output staging files instead of listing or statting them', async () => {
+    const root = await createOutput()
+    const staging = path.join(root, 'common.js.weapp-vite-output-staging.tmp')
+    await writeFile(staging, 'staged output')
+    const statted: string[] = []
+    fsHooks.beforeStat = async (candidate) => {
+      statted.push(candidate)
+    }
+    const snapshot = await snapshotDist(root)
+    expect([...snapshot.keys()]).toEqual(['app.json'])
+    expect(statted.some(file => file.includes('.weapp-vite-output-'))).toBe(false)
+  })
+
   it.each(['node_modules/library/index.js', 'miniprogram_npm/library/index.js'])('rejects a listed npm file disappearing during the complete snapshot: %s', async (file) => {
     const root = await createOutput()
     const filename = path.join(root, file)

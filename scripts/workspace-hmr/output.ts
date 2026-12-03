@@ -18,6 +18,8 @@ function isReplacedOutput(error: unknown) {
 }
 
 const sourceExcludedDirectories = new Set(['node_modules', 'dist', '.weapp-vite', '.turbo', '.tmp'])
+/** 原子发布先在同目录写入暂存文件，再单次 rename；暂存名不属于发布集合，列举后也不再 stat。 */
+const atomicOutputStaging = /\.weapp-vite-output-[^\\/]+\.tmp$/
 
 async function walkFiles(root: string, allowMissingRoot: boolean, excludedDirectories: ReadonlySet<string>): Promise<string[]> {
   try {
@@ -39,7 +41,7 @@ async function walkFiles(root: string, allowMissingRoot: boolean, excludedDirect
       }
       result.push(...await walkFiles(filePath, false, excludedDirectories))
     }
-    else if (entry.isFile()) {
+    else if (entry.isFile() && !atomicOutputStaging.test(entry.name)) {
       result.push(filePath)
     }
   }
