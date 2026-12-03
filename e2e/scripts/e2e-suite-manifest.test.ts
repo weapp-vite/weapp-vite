@@ -39,6 +39,19 @@ describe('e2e suite manifest', () => {
     expect(readTaskCases(path.resolve(import.meta.dirname, '../..'), label)).toHaveLength(1)
   })
 
+  it.each(['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full'])('runs the native form reset regression once in %s', async (suite) => {
+    const label = 'ide/native-form-reset.runtime.test.ts'
+    const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]?.env?.WEAPP_VITE_E2E_TARGET_FILE).toBe(label)
+    if (suite === 'ide-dom-headless') {
+      expect(tasks[0]?.env).toMatchObject({
+        WEAPP_VITE_E2E_RUNTIME_PROVIDER: 'headless',
+        WEAPP_VITE_E2E_DOM_ACCEPTANCE: '1',
+      })
+    }
+  })
+
   it('retains Teleport template and JSX regressions in real and headless runtime inventories', async () => {
     const label = 'ide/github-issues.runtime.teleport-root-portal.test.ts'
     for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {

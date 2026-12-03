@@ -1,0 +1,12 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "原生表单重置",
+          "pathName": "pages/index/index"
+        }
+      ]
+    }
+  }
+}

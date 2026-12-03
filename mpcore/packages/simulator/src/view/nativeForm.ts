@@ -183,8 +183,8 @@ function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string 
   return values
 }
 
-/** 先固定提交目标、字段值和方法所有者，再允许 tap 回调改变组件树。 */
-export function prepareNativeFormSubmit(
+/** 点击回调可能改写组件树，先固定表单事件的接收者及提交快照。 */
+export function prepareNativeFormAction(
   button: HeadlessNativeNode,
   pageScope: string,
   event: HeadlessTestingNodeEventInit,
@@ -192,7 +192,8 @@ export function prepareNativeFormSubmit(
   resolveComponent?: ResolveNativeFormComponent,
 ) {
   const owner = nativeOwner(button)
-  if (owner.target.attribs?.['form-type'] !== 'submit' || checked(owner.target, 'disabled')) {
+  const action = owner.target.attribs?.['form-type']
+  if ((action !== 'submit' && action !== 'reset') || checked(owner.target, 'disabled')) {
     return undefined
   }
   let form = button.parent
@@ -207,11 +208,11 @@ export function prepareNativeFormSubmit(
   if (!participates(owner.scopeId, scopes, 'wx://form-field-button', resolveComponent)) {
     return undefined
   }
-  const binding = resolveMiniProgramEventBinding(formOwner.target.attribs, 'submit')
+  const binding = resolveMiniProgramEventBinding(formOwner.target.attribs, action)
   return {
     call: binding?.method ? resolveMethod(formOwner.scopeId, binding.method) : undefined,
-    event: createMiniProgramEventPayload(formOwner.target, 'submit', {
-      detail: { value: collectFormValues(form, scopes, pageScope, resolveComponent) },
+    event: createMiniProgramEventPayload(formOwner.target, action, {
+      detail: action === 'submit' ? { value: collectFormValues(form, scopes, pageScope, resolveComponent) } : {},
       mark: event.mark,
     }),
   }

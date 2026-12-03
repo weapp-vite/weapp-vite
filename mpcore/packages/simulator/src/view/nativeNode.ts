@@ -6,7 +6,7 @@ import type { HeadlessTestingNodeEventInit } from './nodeHandle'
 import { getNativeNodeOwner, visitNativeNodeEventBindings } from './componentEvent'
 import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
 import { getNativeBooleanValue } from './nativeBoolean'
-import { prepareNativeFormSubmit } from './nativeForm'
+import { prepareNativeFormAction } from './nativeForm'
 import { dispatchNativeRefresherEvent } from './nativeRefresher'
 import { collectNodeDataset } from './nodeDataset'
 import { resolveNativeScrollBounds } from './nodeGeometry'
@@ -217,8 +217,8 @@ export function dispatchNativeNodeEvent(
     current = current.parent
   }
   // 先固定可达路径及其所有者，再执行可能移除组件或同步导航的回调。
-  const submit = button
-    ? prepareNativeFormSubmit(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
+  const formAction = button
+    ? prepareNativeFormAction(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
     : undefined
   if (handlers) {
     for (const handler of handlers) {
@@ -226,10 +226,10 @@ export function dispatchNativeNodeEvent(
       onHandlerResult?.(result)
     }
   }
-  if (submit) {
+  if (formAction) {
     handled = true
-    if (submit.call) {
-      const result = submit.call(submit.event)
+    if (formAction.call) {
+      const result = formAction.call(formAction.event)
       onHandlerResult?.(result)
     }
   }
