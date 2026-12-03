@@ -146,8 +146,8 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     tap('#encapsulated-label')
     expect(events).toEqual([
       { owner: 'button-component', type: 'tap', target: 'encapsulated-label', currentTarget: 'encapsulated-button' },
-      { owner: 'shell-component', type: 'tap', target: 'encapsulated-label', currentTarget: 'inner-host' },
-      { owner: 'page-host', type: 'tap', target: 'encapsulated-label', currentTarget: 'shell-host' },
+      { owner: 'shell-component', type: 'tap', target: 'inner-host', currentTarget: 'inner-host' },
+      { owner: 'page-host', type: 'tap', target: 'shell-host', currentTarget: 'shell-host' },
     ])
   })
 

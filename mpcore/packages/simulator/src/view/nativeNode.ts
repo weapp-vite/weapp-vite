@@ -189,14 +189,21 @@ export function dispatchNativeNodeEvent(
     }
     eligibility = eligibility.parent
   }
-  const { button, navigator, handlers, stopped } = collectNativeTap(node, event, resolveMethod)
-  let handled = stopped || Boolean(handlers)
+  const { button, navigator, captureHandlers, bubbleHandlers, stopped } = collectNativeTap(node, event, resolveMethod)
+  let handled = stopped || Boolean(captureHandlers || bubbleHandlers)
   // 先固定可达路径及其所有者，再执行可能移除组件或同步导航的回调。
   const submit = button
     ? prepareNativeFormSubmit(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
     : undefined
-  if (handlers) {
-    for (const handler of handlers) {
+  if (captureHandlers) {
+    for (let index = captureHandlers.length - 1; index >= 0; index--) {
+      const handler = captureHandlers[index]!
+      const result = handler.call(handler.event)
+      onHandlerResult?.(result)
+    }
+  }
+  if (bubbleHandlers) {
+    for (const handler of bubbleHandlers) {
       const result = handler.call(handler.event)
       onHandlerResult?.(result)
     }

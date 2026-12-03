@@ -187,7 +187,7 @@ describe('react runtime spike (weapp e2e)', { concurrent: false }, () => {
       { id: 'static-normal', route: fixed, action: '静态嵌套按顺序分发一次', nodes: [{ selector: '#summary', text: `ready|${normal}` }] },
       { id: 'static-stop', route: fixed, action: '静态子节点停止传播', nodes: [{ selector: '#summary', text: `ready|${stopped}` }] },
       { id: 'static-passive', route: fixed, action: '无监听子节点仍通知祖先', nodes: [{ selector: '#summary', text: passive }] },
-      { id: 'native-bridge', route: fixed, action: '原生组件内部点击仅穿过桥接边界一次', nodes: [{ selector: '#summary', text: bridge }] },
+      { id: 'native-bridge', route: fixed, action: '原生子组件的捕获监听先执行，随后祖先各接收一次', nodes: [{ selector: '#summary', text: bridge }] },
       { id: 'nested-root', route: fixed, action: '内部 React 根接收一次，外层根可在边界阻止继续冒泡', nodes: [{ selector: '#summary', text: `${bridge}|nested` }, { selector: '#inner-clicks', text: '1' }] },
     ])
     const app = getMiniProgram()

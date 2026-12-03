@@ -30,20 +30,19 @@ export function getNativeNodeOwner(node: DomNodeLike) {
 }
 
 /** 展开折叠的宿主；没有绑定的声明节点也决定本作用域的 target 和 mark。 */
-export function visitNativeTapTargets(
-  node: DomNodeLike,
-  visit: (scopeId: string | null, target: ComponentEventTarget, marks?: Record<string, unknown>, bindings?: Map<string, MiniProgramEventBinding>) => void,
-) {
+export type NativeTapTargetVisitor = (scopeId: string | null, target: ComponentEventTarget, marks?: Record<string, unknown>, bindings?: ComponentEventNode['bindings']) => void
+
+export function visitNativeTapTargets(node: DomNodeLike, visit: NativeTapTargetVisitor) {
   const entry = eventNodes.get(node)
   if (!entry) {
     visit(node.attribs?.['data-sim-scope'] ?? null, node)
     return
   }
-  visit(entry.scope.getScopeId(), entry.slotTarget ?? entry.target, entry.marks, entry.bindings?.eventBindings)
+  visit(entry.scope.getScopeId(), entry.slotTarget ?? entry.target, entry.marks, entry.bindings)
   if (entry.hosts) {
     for (const host of entry.hosts) {
       const owner = eventNodes.get(host)!
-      visit(owner.scope.getScopeId(), owner.target, owner.marks, owner.bindings?.eventBindings)
+      visit(owner.scope.getScopeId(), owner.target, owner.marks, owner.bindings)
     }
   }
 }

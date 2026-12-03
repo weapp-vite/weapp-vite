@@ -10,7 +10,7 @@ export const nativeTapRetargetingFiles: Array<[string, string]> = [
       })
     },
   })`],
-  ['pages/index/index.json', '{"usingComponents":{"tap-panel":"/components/panel"}}'],
+  ['pages/index/index.json', '{"usingComponents":{"tap-panel":"/components/panel","tap-card":"/components/card"}}'],
   ['pages/index/index.js', `Page({
     onPageTap(event) { getApp().record('page', event) },
     takeTaps() { return getApp().globalData.taps.splice(0) },
@@ -20,6 +20,7 @@ export const nativeTapRetargetingFiles: Array<[string, string]> = [
       <tap-panel id="panel-host" data-id="s1" mark:reactTapOwner="panel-host" bind:tap="onPageTap">
         <button id="projected" data-id="s3" mark:reactTapOwner="projected">Projected button</button>
       </tap-panel>
+      <tap-card id="capture-host" data-id="s5" mark:reactTapOwner="capture-host" capture-bind:tap="onPageTap"/>
     </view>
   `],
   ['components/panel.json', '{"component":true,"usingComponents":{"tap-leaf":"/components/leaf"}}'],
@@ -36,6 +37,16 @@ export const nativeTapRetargetingFiles: Array<[string, string]> = [
   ['components/leaf.wxml', `
     <view id="leaf-root" data-id="s0" mark:reactTapOwner="leaf-root" bind:tap="onLeafTap">
       <button id="tagged" data-id="s2" mark:reactTapOwner="tagged" bind:tap="onLeafTap">Tagged button</button>
+    </view>
+  `],
+  ['components/card.json', '{"component":true}'],
+  ['components/card.js', `Component({ methods: { onCardTap(event) { getApp().record('card', event) } } })`],
+  ['components/card.wxml', `
+    <view>
+      <button id="unbound">Capture-only host button</button>
+      <view id="stop" data-id="s0" mark:reactTapOwner="stop" capture-catch:tap="onCardTap">
+        <button id="caught" data-id="s2" mark:reactTapOwner="caught" bind:tap="onCardTap">Capture-caught button</button>
+      </view>
     </view>
   `],
 ]
@@ -70,6 +81,22 @@ export const nativeTapRetargetingCases = [
       { scope: 'panel', target: ['', 's4'], current: ['panel-root', 's0'], owner: 'slot' },
       { scope: 'page', target: ['projected', 's3'], current: ['panel-host', 's1'], owner: 'projected' },
       { scope: 'page', target: ['projected', 's3'], current: ['page-root', 's0'], owner: 'projected' },
+    ],
+  },
+  {
+    label: 'Capture-only host button',
+    path: ['#capture-host', '#unbound'],
+    trace: [
+      { scope: 'page', target: ['capture-host', 's5'], current: ['capture-host', 's5'], owner: 'capture-host' },
+      { scope: 'page', target: ['capture-host', 's5'], current: ['page-root', 's0'], owner: 'capture-host' },
+    ],
+  },
+  {
+    label: 'Capture-caught button',
+    path: ['#capture-host', '#caught'],
+    trace: [
+      { scope: 'page', target: ['capture-host', 's5'], current: ['capture-host', 's5'], owner: 'capture-host' },
+      { scope: 'card', target: ['caught', 's2'], current: ['stop', 's0'], owner: 'caught' },
     ],
   },
 ]

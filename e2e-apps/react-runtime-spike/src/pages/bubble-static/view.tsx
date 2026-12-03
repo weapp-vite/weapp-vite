@@ -20,7 +20,7 @@ export function EventProbe() {
           <Text id="normal" onTap={() => record('normal')}>Normal</Text>
           <Text id="stop" onTap={stop}>Stop</Text>
           <Text id="passive">Passive</Text>
-          <NativeLeaf id="native-bridge" onTap={() => record('bridge')} />
+          <NativeLeaf id="native-bridge" onTapCapture={() => record('bridge')} />
           <ReactLeaf
             id="nested-root"
             onChange={() => setInnerClicks(previous => previous + 1)}
