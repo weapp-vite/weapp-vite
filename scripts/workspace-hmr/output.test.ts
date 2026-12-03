@@ -289,6 +289,23 @@ describe('workspace HMR output snapshot races', () => {
     expect(snapshot.get('index.wxss')).toEqual({ hash: createHash('sha256').update(published).digest('hex'), size: Buffer.byteLength(published) })
   })
 
+  it('ignores an atomic publication staging file in the snapshot inventory', async () => {
+    const root = await createOutput()
+    const staged = path.join(root, 'common.js.weapp-vite-output-6369f9e4-4639-4dde-999b-8c260d646697.tmp')
+    await writeFile(path.join(root, 'common.js'), 'module.exports = {};')
+    await writeFile(staged, 'module.exports = {};')
+    fsHooks.beforeStat = async (filename) => {
+      if (filename === staged) {
+        await rm(staged)
+      }
+    }
+
+    const snapshot = await snapshotDist(root)
+
+    expect(snapshot.has('common.js')).toBe(true)
+    expect(snapshot.has(path.basename(staged))).toBe(false)
+  })
+
   it('bounds simultaneous reads and preserves sorted inventory when files finish out of order', async () => {
     const root = await createOutput()
     const names = Array.from({ length: 35 }, (_, index) => `asset-${String(index).padStart(2, '0')}.txt`)

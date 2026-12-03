@@ -30,9 +30,9 @@ async function main() {
     return directory
   }
 
-  async function pack(repository, directory) {
+  async function pack(repository, directory, runPnpm) {
     const manifest = JSON.parse(await readFile(path.join(repository, directory, 'package.json'), 'utf8'))
-    await command(repository, 'pnpm', ['--filter', manifest.name, 'pack', '--pack-destination', packages])
+    await runPnpm(repository, ['--filter', manifest.name, 'pack', '--pack-destination', packages])
     const original = path.join(packages, `${manifest.name.replace('@', '').replace('/', '-')}-${manifest.version}.tgz`)
     const digest = createHash('sha256').update(await readFile(original)).digest('hex')
     const captured = original.replace(/\.tgz$/, `-${digest.slice(0, 12)}.tgz`)
@@ -43,17 +43,24 @@ async function main() {
   await mkdir(packages, { recursive: true })
   const core = await checkout('tailwind-core')
   const taro = await checkout('taro')
-  await command(core, 'pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--filter', 'weapp-tailwindcss...'])
-  await command(core, 'pnpm', ['--filter', 'weapp-tailwindcss...', 'build'])
+  const coreManifest = JSON.parse(await readFile(path.join(core, 'package.json'), 'utf8'))
+  const corePackageManager = coreManifest.packageManager
+  if (typeof corePackageManager !== 'string' || !/^pnpm@\d+\.\d+\.\d+$/u.test(corePackageManager)) {
+    throw new Error(`Unsupported package manager in pinned Tailwind core: ${corePackageManager}`)
+  }
+  const runCorePnpm = (cwd, args) => command(cwd, 'corepack', [corePackageManager, ...args])
+  const runWorkspacePnpm = (cwd, args) => command(cwd, 'pnpm', args)
+  await runCorePnpm(core, ['install', '--frozen-lockfile', '--ignore-scripts', '--filter', 'weapp-tailwindcss...'])
+  await runCorePnpm(core, ['--filter', 'weapp-tailwindcss...', 'build'])
   await command(workspace, 'pnpm', ['--filter', '@weapp-vite/hmr', '--filter', '@weapp-vite/tailwindcss', 'build'])
   const artifacts = []
-  for (const [repository, directory] of [
-    [core, 'packages/postcss'],
-    [core, 'packages/weapp-tailwindcss'],
-    [workspace, 'packages/hmr'],
-    [workspace, 'packages/tailwindcss'],
+  for (const [repository, directory, runPnpm] of [
+    [core, 'packages/postcss', runCorePnpm],
+    [core, 'packages/weapp-tailwindcss', runCorePnpm],
+    [workspace, 'packages/hmr', runWorkspacePnpm],
+    [workspace, 'packages/tailwindcss', runWorkspacePnpm],
   ]) {
-    artifacts.push(await pack(repository, directory))
+    artifacts.push(await pack(repository, directory, runPnpm))
   }
   const configFile = path.join(taro, 'pnpm-workspace.yaml')
   const config = YAML.parse(await readFile(configFile, 'utf8'))

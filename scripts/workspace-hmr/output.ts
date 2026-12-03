@@ -18,6 +18,7 @@ function isReplacedOutput(error: unknown) {
 }
 
 const sourceExcludedDirectories = new Set(['node_modules', 'dist', '.weapp-vite', '.turbo', '.tmp'])
+const publicationStagingFile = /\.weapp-vite-output-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/u
 
 async function walkFiles(root: string, allowMissingRoot: boolean, excludedDirectories: ReadonlySet<string>): Promise<string[]> {
   try {
@@ -52,7 +53,7 @@ export async function listFiles(root: string, allowMissingRoot = true): Promise<
 }
 
 export async function snapshotDist(distRoot: string) {
-  const files = await walkFiles(distRoot, false, new Set())
+  const files = (await walkFiles(distRoot, false, new Set())).filter(file => !publicationStagingFile.test(path.basename(file)))
   const entries = Array.from<[string, DistFileSnapshot] | undefined>({ length: files.length })
   let nextIndex = 0
   let failure: { error: unknown } | undefined
