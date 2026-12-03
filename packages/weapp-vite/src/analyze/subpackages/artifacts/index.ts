@@ -33,6 +33,7 @@ export function createArtifactAnalysis(
         return { source: module.source, package: owner, category, renderedLength: module.bytes, estimatedBytes }
       })
       const runtime = modules.filter(module => isRuntimeCategory(module.category))
+      const runtimeEstimatedBytes = runtime.reduce((sum, module) => sum + module.estimatedBytes, 0)
       const roles = new Set<AnalyzeArtifact['role']>(modules.map(module =>
         isRuntimeCategory(module.category) ? 'runtime' : module.category === 'application' ? 'application' : module.category === 'dependency' ? 'dependency' : 'unknown',
       ))
@@ -49,7 +50,7 @@ export function createArtifactAnalysis(
         classification: isAsset ? 'asset' : modules.length ? 'module-ownership' : 'unavailable',
         estimation: 'rendered-length-proportional',
         modules,
-        runtimeEstimatedBytes: runtime.reduce((sum, module) => sum + module.estimatedBytes, 0),
+        runtimeEstimatedBytes: Math.min(file.size, runtimeEstimatedBytes),
         unattributedBytes: Math.max(0, file.size - modules.reduce((sum, module) => sum + module.estimatedBytes, 0)),
       })
     }

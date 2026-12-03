@@ -5,7 +5,7 @@ import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { resolvePlatformMatrix } from '../utils/platform-matrix'
-import { findWevuSemanticChunk } from '../utils/wevu-vendor'
+import { findWevuSemanticChunk, readWevuChunkDependencyGraph } from '../utils/wevu-vendor'
 import {
   DIST_ROOT,
   filterSnapshotPages,
@@ -160,7 +160,9 @@ describeRuntimePlatforms('wevu runtime platform outputs', { concurrent: false },
       `${platform} platform runtime`,
     )
     const runtimeGlobal = platform === 'alipay' ? 'my' : platform === 'tt' ? 'tt' : 'wx'
-    expect(platformRuntimeChunk.code).toMatch(new RegExp(`(?:\\.${runtimeGlobal}\\b|typeof\\s+${runtimeGlobal}\\b)`))
+    const runtimeGraph = await readWevuChunkDependencyGraph(DIST_ROOT, platformRuntimeChunk)
+    const runtimeGlobalPattern = new RegExp(`(?:\\.${runtimeGlobal}\\b|typeof\\s+${runtimeGlobal}\\b)`)
+    expect(runtimeGraph.some(({ code }) => runtimeGlobalPattern.test(code))).toBe(true)
     expect(platformRuntimeChunk.code.includes('didMount')).toBe(platform === 'alipay')
     expect(platformRuntimeChunk.code.includes('didUnmount')).toBe(platform === 'alipay')
   })

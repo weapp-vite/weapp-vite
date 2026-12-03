@@ -103,7 +103,10 @@ async function startVerification(timeoutMs: number) {
       controller,
       settled,
       async ready() {
-        await expect.poll(() => existsSync(path.join(root, 'ready')), { timeout: 5000 }).toBe(true)
+        await expect.poll(() => (
+          existsSync(path.join(root, 'ready'))
+          && existsSync(path.join(root, 'pids.json'))
+        ), { timeout: 5000 }).toBe(true)
         return readProcessTree(root)
       },
       async close() {

@@ -644,6 +644,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
           chunkBytes,
           redundantBytes,
           retainedInMain,
+          sourceRoot,
           sharedFileName,
           requiresRuntimeLocalization,
         }: SharedChunkDuplicatePayload) => {
@@ -679,7 +680,10 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
           const subPackageList = [...subPackageSet].join('、') || '相关分包'
           const ignoredHint = ignoredMainImporters?.length ? `，忽略主包引用：${ignoredMainImporters.join('、')}` : ''
           logger.info(`[分包] 分包 ${subPackageList} 共享模块已复制到各自 weapp-shared/common.js（${totalReferences} 处引用${ignoredHint}）`)
-          if (retainedInMain) {
+          if (sourceRoot) {
+            logger.warn(`[分包] 分包 ${sourceRoot} 中的模块 ${sharedFileName} 被其他分包引用，已复制到 ${subPackageList}，请确认是否需要将源代码移动到主包或公共目录。`)
+          }
+          else if (retainedInMain) {
             logger.warn(`[分包] 模块 ${sharedFileName} 同时被主包引用，因此仍保留在主包 common.js，并复制到 ${subPackageList}，请确认是否需要将源代码移动到主包或公共目录。`)
           }
         }

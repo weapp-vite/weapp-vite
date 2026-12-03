@@ -40,6 +40,22 @@ describe('artifact accounting contract', () => {
     expect(createArtifactAnalysis(packages('split-name.js'), resolveOwner).runtime).toEqual(result.runtime)
   })
 
+  it('keeps runtime estimates within physical file bytes after floating-point rounding', () => {
+    const input = packages()
+    input[0]!.files[0]!.size = 1
+    input[0]!.files[0]!.modules = [
+      { id: 'runtime-a', source: 'runtime/a', sourceType: 'node_modules', bytes: 97370 },
+      { id: 'runtime-b', source: 'runtime/b', sourceType: 'node_modules', bytes: 36686 },
+      { id: 'runtime-c', source: 'runtime/c', sourceType: 'node_modules', bytes: 8244 },
+    ]
+
+    const result = createArtifactAnalysis(input, () => ({ name: 'wevu' }))
+
+    expect(result.files[0]?.runtimeEstimatedBytes).toBe(1)
+    expect(result.files[0]?.runtimeEstimatedBytes).toBeLessThanOrEqual(result.files[0]!.bytes)
+    expect(result.runtime.estimatedBytes).toBeLessThanOrEqual(result.runtime.upperBoundBytes)
+  })
+
   it('does not infer runtime ownership from chunk names or business paths', () => {
     const input = packages('wevu-runtime.js')
     input[0]!.files[0]!.modules = [{ id: 'business', source: 'wevu/router.ts', sourceType: 'src', bytes: 20 }]

@@ -21,6 +21,7 @@ import {
   resolveSharedPathRoot,
   resolveStableHashedDistChunkFileName,
   resolveStableHashedDistChunkName,
+  STABLE_VENDOR_CHUNK_PRIORITY,
 } from './sharedBuildConfig'
 
 function createConfigService(chunks: Record<string, unknown> = {}): ConfigService {
@@ -162,9 +163,47 @@ describe('sharedBuildConfig', () => {
     const output = createSharedBuildOutput(createTestConfigService({}, { isDev }), () => [])
 
     expect(output.codeSplitting.groups.map(group => 'debugName' in group ? group.debugName : undefined)).toEqual([
-      ...(isDev ? ['weapp-vite:stable-hashed-dist-chunk'] : []),
+      'weapp-vite:stable-hashed-dist-chunk',
+      'weapp-vite:cross-package-shared-chunk',
       'weapp-vite:advanced-chunk',
     ])
+  })
+
+  it('lets the cross-package group claim only names outside sub-package roots', () => {
+    const output = createSharedBuildOutput(createConfigService({ sharedStrategy: 'duplicate' }), () => ['packageA', 'packageB'])
+    const crossPackageGroup = output.codeSplitting.groups.find(group => 'debugName' in group && group.debugName === 'weapp-vite:cross-package-shared-chunk')!
+    const advancedGroup = output.codeSplitting.groups[output.codeSplitting.groups.length - 1]!
+    const ctx = {
+      getModuleInfo: (id: string) => ({
+        importers: id.endsWith('/local.ts')
+          ? ['/project/src/packageA/pages/a.ts', '/project/src/packageA/pages/b.ts']
+          : ['/project/src/packageA/pages/a.ts', '/project/src/packageB/pages/c.ts'],
+      }),
+    } as any
+
+    expect(crossPackageGroup).toMatchObject({ priority: 1 })
+    expect('priority' in advancedGroup ? advancedGroup.priority : undefined).toBeUndefined()
+    // 只属于 packageA 的模块留给默认分组，跨分包模块由高优先级分组先认领
+    expect(advancedGroup.name('/project/src/composables/local.ts', ctx)).toBe('packageA/common')
+    expect(crossPackageGroup.name('/project/src/composables/local.ts', ctx)).toBeUndefined()
+    expect(crossPackageGroup.name('/project/src/shared/desc.ts', ctx)).toBe('weapp_shared_virtual/packageA+packageB/common')
+    expect(crossPackageGroup.name('/project/src/shared/main.ts', {
+      getModuleInfo: () => ({
+        importers: ['/project/src/app.ts', '/project/src/packageA/pages/a.ts'],
+      }),
+    } as any)).toBeUndefined()
+  })
+
+  it('keeps production vendor grouping for app builds and the existing plugin output topology', () => {
+    const stableVendorId = '/project/packages-runtime/wevu/dist/src-BD3I133J.mjs'
+    const findStableVendorGroup = (config: Partial<ConfigService>) => {
+      const output = createSharedBuildOutput(createTestConfigService({}, config), () => [])
+      return output.codeSplitting.groups.find(group => 'debugName' in group && group.debugName === 'weapp-vite:stable-hashed-dist-chunk') as { test?: (id: string) => boolean }
+    }
+
+    expect(findStableVendorGroup({ isDev: false, pluginOnly: false }).test?.(stableVendorId)).toBe(true)
+    expect(findStableVendorGroup({ isDev: false, pluginOnly: true }).test?.(stableVendorId)).toBe(false)
+    expect(findStableVendorGroup({ isDev: true, pluginOnly: true }).test?.(stableVendorId)).toBe(true)
   })
 
   it('relaxes entry signatures when preserved modules are configured', () => {
@@ -184,11 +223,15 @@ describe('sharedBuildConfig', () => {
       preserveModules: ['utils/**'],
     }), () => [])
 
-    expect(output.codeSplitting.groups).toHaveLength(2)
+    expect(output.codeSplitting.groups).toHaveLength(4)
     expect(output.codeSplitting.groups[0]).toMatchObject({
       priority: 100,
       minShareCount: 1,
       includeDependenciesRecursively: false,
+    })
+    expect(output.codeSplitting.groups[1]).toMatchObject({
+      debugName: 'weapp-vite:stable-hashed-dist-chunk',
+      priority: STABLE_VENDOR_CHUNK_PRIORITY,
     })
   })
 
@@ -230,8 +273,8 @@ describe('sharedBuildConfig', () => {
       ],
     }
 
-    expect(miniprogramOutput.codeSplitting.groups).toHaveLength(1)
-    expect(webOutput.codeSplitting.groups).toHaveLength(1)
+    expect(miniprogramOutput.codeSplitting.groups).toHaveLength(3)
+    expect(webOutput.codeSplitting.groups).toHaveLength(3)
     expect(miniprogramOutput.chunkFileNames(chunk)).toBe('weapp-vendors/entities-decode.js')
     expect(webOutput.chunkFileNames(chunk)).toBe('[name].js')
   })
@@ -301,6 +344,8 @@ describe('sharedBuildConfig', () => {
 
     const output = createSharedBuildOutput(createTestConfigService({}, { isDev: true }), () => [])
     expect(output.codeSplitting.groups[0]).toMatchObject({
+      debugName: 'weapp-vite:stable-hashed-dist-chunk',
+      priority: STABLE_VENDOR_CHUNK_PRIORITY,
       minShareCount: 1,
       minSize: 0,
       minModuleSize: 0,

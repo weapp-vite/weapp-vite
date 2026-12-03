@@ -131,6 +131,13 @@ function containsFailure(error: unknown, failure: unknown): boolean {
   return error instanceof AggregateError && error.errors.some((item: unknown) => containsFailure(item, failure))
 }
 
+function isStyleOnlyHmrUpdate(dirtyReasonSummary?: readonly string[]) {
+  if (!dirtyReasonSummary?.length) {
+    return false
+  }
+  return dirtyReasonSummary.every(reason => /^(?:style-sidecar|entry-style-only|css-importer|css-importer-fallback):/.test(reason))
+}
+
 interface HmrProfileJsonSample extends HmrProfileRecordMetadata {
   pipeline: 'standard'
   timestamp: string
@@ -2919,9 +2926,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
               await touchExistingAppStyle(appWxssPath)
             }
-            const emittedScriptFiles = new Set(
-              Array.from(ctx.runtimeState.build.hmr.lastEmittedChunkFileNames).filter(fileName => fileName.endsWith('.js')),
-            )
+            const emittedScriptFiles = isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
+              ? new Set<string>()
+              : new Set(
+                  Array.from(ctx.runtimeState.build.hmr.lastEmittedChunkFileNames).filter(fileName => fileName.endsWith('.js')),
+                )
             if (shouldRefreshAppShell && appJsPath) {
               emittedScriptFiles.add(appJsPath)
             }
