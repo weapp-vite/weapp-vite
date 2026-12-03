@@ -1,9 +1,10 @@
 import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createDevViteServer } from '../../devLifecycle/vite'
 import { createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
 
 const roots: string[] = []
@@ -66,5 +67,98 @@ it('registers host watch targets once through the direct Vite bridge', () => {
   }
   finally {
     bridge.dispose()
+  }
+})
+
+it('does not re-register targets already covered by the host root', () => {
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: '/project' },
+    getWatched: vi.fn(() => ({ '/project': ['src'] })),
+  })
+  const bridge = createViteWatchBridge({
+    watcher,
+    config: { root: '/project', server: { watch: {} } },
+  } as unknown as Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>)
+  try {
+    bridge.bridge.addTargets([
+      '/project',
+      '/project/src',
+      '/external/static',
+      '/external/static/images',
+      '/external/static',
+    ])
+    expect(watcher.add).toHaveBeenCalledOnce()
+    expect(watcher.add).toHaveBeenCalledWith(['/external/static'])
+  }
+  finally {
+    bridge.dispose()
+  }
+})
+
+it('keeps explicit registration available when the host watcher is disabled', () => {
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: '/project' },
+    getWatched: vi.fn(() => ({})),
+  })
+  const bridge = createViteWatchBridge({
+    watcher,
+    config: { root: '/project', server: { watch: null } },
+  } as unknown as Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>)
+  try {
+    bridge.bridge.addTargets(['/project'])
+    expect(watcher.add).toHaveBeenCalledOnce()
+    expect(watcher.add).toHaveBeenCalledWith(['/project'])
+  }
+  finally {
+    bridge.dispose()
+  }
+})
+
+it('registers nested targets beyond the host watcher depth', () => {
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: '/project', depth: 0 },
+    getWatched: vi.fn(() => ({ '/project': ['src'] })),
+  })
+  const bridge = createViteWatchBridge({
+    watcher,
+    config: { root: '/project', server: { watch: { depth: 0 } } },
+  } as unknown as Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>)
+  try {
+    bridge.bridge.addTargets(['/project/src'])
+    expect(watcher.add).toHaveBeenCalledOnce()
+    expect(watcher.add).toHaveBeenCalledWith(['/project/src'])
+  }
+  finally {
+    bridge.dispose()
+  }
+})
+
+it('delivers the first polling save after adding an already watched host root', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-bridge-')))
+  roots.push(root)
+  const source = path.join(root, 'source.js')
+  await writeFile(source, 'export const value = 1')
+  const server = await createDevViteServer({
+    root,
+    configFile: false,
+    server: { watch: { usePolling: true, interval: 10 } },
+  })
+  const add = vi.spyOn(server.watcher, 'add')
+  const bridge = createViteWatchBridge(server)
+  const changes: Array<{ event: string, file: string }> = []
+  const unsubscribe = bridge.bridge.subscribe(change => changes.push(change))
+  try {
+    bridge.bridge.addTargets([root, root])
+    expect(add).not.toHaveBeenCalled()
+
+    await writeFile(source, 'export const value = 2')
+    await vi.waitFor(() => {
+      expect(changes).toContainEqual({ event: 'update', file: source })
+    }, { timeout: 3000, interval: 20 })
+  }
+  finally {
+    unsubscribe()
+    bridge.dispose()
+    await server.close()
   }
 })

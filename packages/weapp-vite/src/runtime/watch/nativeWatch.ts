@@ -3,20 +3,87 @@ import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import type { createViteInputRegistration } from './viteRegistration'
 import { statSync } from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import { isPathInside } from '../../utils/path'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
 
 /** 只登记尚未由本观察器登记的目标，重复 add 会重置轮询基线并吞掉紧随其后的保存。 */
-function addUnregisteredTargets(watcher: ViteDevServer['watcher'], targets: string[], registered: Set<string>) {
-  const missing = targets
-    .map(target => path.resolve(target))
-    .filter(target => ![...registered].some(root => isPathInside(root, target)))
+interface HostWatchCoverage {
+  exactPaths: ReadonlySet<string>
+  recursiveRoots: readonly string[]
+}
+
+function addUnregisteredTargets(
+  watcher: ViteDevServer['watcher'],
+  targets: string[],
+  registered: Set<string>,
+  covered: HostWatchCoverage = { exactPaths: new Set(), recursiveRoots: [] },
+) {
+  const normalized = [...new Set(targets.map(target => path.resolve(target)))].sort((left, right) => left.length - right.length)
+  const missing: string[] = []
+  for (const target of normalized) {
+    if (
+      covered.exactPaths.has(target)
+      || covered.recursiveRoots.some(root => isPathInside(root, target))
+      || [...registered].some(root => isPathInside(root, target))
+    ) {
+      continue
+    }
+    if (missing.some(root => isPathInside(root, target))) {
+      continue
+    }
+    missing.push(target)
+  }
   if (missing.length) {
     watcher.add(missing)
+    missing.forEach(target => registered.add(target))
   }
-  for (const target of targets) {
-    registered.add(path.resolve(target))
+  return missing
+}
+
+function getHostWatchCoverage(server: Pick<ViteDevServer, 'watcher' | 'config'>): HostWatchCoverage {
+  const exactPaths = new Set<string>()
+  const recursiveRoots = new Set<string>()
+  const { watcher, config } = server
+  if (config?.server?.watch !== null && config?.root) {
+    const root = path.resolve(config.root)
+    exactPaths.add(root)
+    if (watcher.options?.depth === undefined) {
+      recursiveRoots.add(root)
+    }
   }
+  try {
+    const cwd = watcher.options?.cwd ?? config?.root ?? process.cwd()
+    const watched = watcher.getWatched()
+    const directories = new Set(Object.keys(watched).map(directory => path.resolve(cwd, directory)))
+    for (const directory of directories) {
+      exactPaths.add(directory)
+      if (watcher.options?.depth === undefined) {
+        recursiveRoots.add(directory)
+      }
+    }
+    for (const [directory, children] of Object.entries(watched)) {
+      const parent = path.resolve(cwd, directory)
+      for (const child of children) {
+        const file = path.resolve(parent, child)
+        if (directories.has(file)) {
+          continue
+        }
+        try {
+          if (!statSync(file).isDirectory()) {
+            exactPaths.add(file)
+          }
+        }
+        catch {
+          // Removed entries are no longer covered by the host watcher.
+        }
+      }
+    }
+  }
+  catch {
+    // A host watcher without getWatched support still uses the configured root above.
+  }
+  return { exactPaths, recursiveRoots: [...recursiveRoots] }
 }
 
 /**
@@ -53,8 +120,8 @@ export function createWatchTargetRawObserver(
       if (!paths.length) {
         return
       }
-      addUnregisteredTargets(watcher, paths, targets)
-      for (const target of paths) {
+      const added = addUnregisteredTargets(watcher, paths, targets)
+      for (const target of added) {
         const resolved = path.resolve(target)
         try {
           if (statSync(resolved).isDirectory()) {
@@ -146,7 +213,7 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
   return {
     bridge: {
       addTargets(targets: string[]) {
-        addUnregisteredTargets(server.watcher, targets, registeredTargets)
+        addUnregisteredTargets(server.watcher, targets, registeredTargets, getHostWatchCoverage(server))
       },
       subscribe(listener: (change: NativeWatchChange) => void) {
         listeners.add(listener)
