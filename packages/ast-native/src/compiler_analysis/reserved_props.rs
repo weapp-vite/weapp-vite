@@ -1,5 +1,5 @@
 use napi_derive::napi;
-use oxc_ast::ast::{CallExpression, Expression, PropertyKind};
+use oxc_ast::ast::{CallExpression, Expression};
 
 use crate::static_property_name;
 
@@ -19,9 +19,7 @@ fn runtime_props_contain_reserved(argument: &Expression<'_>) -> bool {
             let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property) = property else {
                 return false;
             };
-            !property.method
-                && property.kind == PropertyKind::Init
-                && static_property_name(&property.key).is_some_and(is_reserved)
+            static_property_name(&property.key).is_some_and(is_reserved)
         }),
         Expression::ArrayExpression(array) => array.elements.iter().any(|element| {
             element.as_expression().is_some_and(|expression| {

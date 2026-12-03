@@ -8,6 +8,27 @@ const native = parse(await getAutoChangesetWorkflow({
 }))
 native.jobs.plan.environment = 'pr-ci-approval'
 
+const setupNodePinMigration = {
+  from: '949feb2413d6458794dcd2491c4babbbce0c15c1',
+  to: '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+}
+
+function migrateSetupNodePin(value) {
+  if (typeof value === 'string') {
+    return value.replaceAll(
+      `actions/setup-node@${setupNodePinMigration.from}`,
+      `actions/setup-node@${setupNodePinMigration.to}`,
+    )
+  }
+  if (Array.isArray(value)) {
+    return value.map(migrateSetupNodePin)
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, migrateSetupNodePin(entry)]))
+  }
+  return value
+}
+
 /** 保留仓库审批门禁，其余编排逐项对照已安装 repoctl 的正式工作流。 */
 export function checkReleaseIntentAdmission(workflow, policy, add) {
   for (const field of ['name', 'on', 'permissions', 'defaults', 'concurrency', 'env']) {
@@ -24,7 +45,7 @@ export function checkReleaseIntentAdmission(workflow, policy, add) {
   add('自动 changeset apply 等待 plan 与工具链', ['plan', 'toolchain'], workflow?.jobs?.apply?.needs)
   for (const [name, job] of Object.entries(native.jobs)) {
     const currentJob = workflow?.jobs?.[name]
-    const expected = structuredClone(job)
+    const expected = migrateSetupNodePin(structuredClone(job))
     const actual = structuredClone(currentJob)
     const expectedInstall = expected.steps.find(step => step.name === 'Install trusted repoctl')
     expectedInstall.run = expectedInstall.run.replace(/repoctl@\d+\.\d+\.\d+/u, '"repoctl@$REPOCTL_VERSION"')

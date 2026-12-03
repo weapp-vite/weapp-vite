@@ -2,8 +2,7 @@ use std::collections::HashSet;
 
 use napi_derive::napi;
 use oxc_ast::ast::{
-    Expression, ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, PropertyKind,
-    Statement,
+    Expression, ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, Statement,
 };
 
 use crate::static_property_name;
@@ -24,9 +23,6 @@ fn static_properties<'a>(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return None;
         };
-        if property.method || property.kind != PropertyKind::Init {
-            return None;
-        }
         let name = static_property_name(&property.key)?;
         if !seen.insert(name) {
             return None;

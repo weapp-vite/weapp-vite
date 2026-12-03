@@ -1,5 +1,5 @@
 /**
- * 标准函数语义对齐 @a2ui/web_core 0.16.1 的 common/basic_functions 与 v1_0 实现。
+ * 标准函数语义对齐 @a2ui/web_core 0.17.0 的 common/basic_functions 与 v1_0 实现。
  * Copyright 2024 Google LLC，Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）。
  */
 import type { FunctionImplementation } from '@a2ui/web_core/catalog'
