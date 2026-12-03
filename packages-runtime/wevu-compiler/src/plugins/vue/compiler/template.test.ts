@@ -1,6 +1,7 @@
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import { runInNewContext } from 'node:vm'
 import { baseParse, NodeTypes } from '@vue/compiler-core'
+import { WEVU_NOOP_HANDLER } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
 import { buildClassStyleComputedCode } from '../transform/classStyleComputed'
 import { compileVueTemplateToWxml, getMiniProgramTemplatePlatform } from './template'
@@ -3335,6 +3336,27 @@ describe('compileVueTemplateToWxml', () => {
     )
 
     expect(code).toContain(expectedAttr)
+  })
+
+  it.each([
+    ['weapp', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['alipay', 'catchTap', 'captureCatchTap', 'catchOverlayClick'],
+    ['tt', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['swan', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['jd', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['xhs', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+  ] as const)('keeps only propagation-stopping handlerless events on %s', (platform, tap, capture, custom) => {
+    const { code } = compileVueTemplateToWxml(
+      '<view @click.stop>A</view><view @tap.stop>B</view><view @tap.capture.stop>C</view><Widget @overlay-click.stop>D</Widget><view @tap>E</view><view @tap.catch="">F</view>',
+      '/project/src/pages/index/index.vue',
+      { platform: getMiniProgramTemplatePlatform(platform) },
+    )
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">A</view>`)
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">B</view>`)
+    expect(code).toContain(`<view ${capture}="${WEVU_NOOP_HANDLER}">C</view>`)
+    expect(code).toContain(`${custom}="${WEVU_NOOP_HANDLER}"`)
+    expect(code).toContain('<view>E</view>')
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">F</view>`)
   })
 
   it('transforms v-model for input-like elements', () => {

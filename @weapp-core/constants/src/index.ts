@@ -130,6 +130,7 @@ export const WEVU_APP_SHELL_VIRTUAL_PREFIX = '\0weapp-vite:app-shell:'
 
 export const WEVU_INLINE_HANDLER = '__weapp_vite_inline'
 export const WEVU_MODEL_HANDLER = '__weapp_vite_model'
+export const WEVU_NOOP_HANDLER = '__weapp_vite_noop'
 export const WEVU_OWNER_HANDLER = '__weapp_vite_owner'
 export const WEVU_RESERVED_METHOD_PREFIX = '__weapp_vite_'
 export const WEVU_INLINE_MAP_KEY = '__weapp_vite_inline_map'
