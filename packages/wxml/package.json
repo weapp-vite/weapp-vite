@@ -66,7 +66,7 @@
     "entities": "^9.0.0"
   },
   "devDependencies": {
-    "dom-serializer": "^3.1.1",
+    "dom-serializer": "^3.2.0",
     "htmlparser2": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:tilde"
