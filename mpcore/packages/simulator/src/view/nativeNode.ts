@@ -37,6 +37,17 @@ function coordinate(value: unknown) {
   return Number.isFinite(number) ? Math.max(0, number) : 0
 }
 
+const SCROLL_LENGTH_RE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(r?px)$/
+
+function scrollCoordinate(value: string | undefined, windowWidth: number) {
+  const length = value?.trim().match(SCROLL_LENGTH_RE)
+  if (!length) {
+    return coordinate(value)
+  }
+  const amount = Number(length[1])
+  return coordinate(length[2] === 'rpx' ? amount * windowWidth / 750 : amount)
+}
+
 function nodeKey(node: HeadlessNativeNode) {
   return node.attribs?.['data-sim-node'] ?? ''
 }
@@ -67,6 +78,7 @@ export function resolveNativeNode(root: HeadlessNativeNode, node: HeadlessNative
 export function syncNativeScrollViews(
   page: HeadlessPageInstance,
   root: HeadlessNativeNode,
+  windowWidth: number,
   emit: (scopeId: string | null, method: string, event: Record<string, unknown>) => void,
 ) {
   let states = pageScrollViews.get(page)
@@ -80,8 +92,8 @@ export function syncNativeScrollViews(
         states = new Map()
         pageScrollViews.set(page, states)
       }
-      const boundTop = coordinate(node.attribs?.['scroll-top'])
-      const boundLeft = coordinate(node.attribs?.['scroll-left'])
+      const boundTop = scrollCoordinate(node.attribs?.['scroll-top'], windowWidth)
+      const boundLeft = scrollCoordinate(node.attribs?.['scroll-left'], windowWidth)
       const bounds = resolveNativeScrollBounds(node)
       const scrollY = node.attribs?.['scroll-y']
       const scrollX = node.attribs?.['scroll-x']

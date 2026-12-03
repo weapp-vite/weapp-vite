@@ -59,6 +59,34 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 300, scrollLeft: 200 }]))
   })
 
+  it('resolves px and rpx bindings on both axes using the current window width', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: '60px', left: '100px' })
+    expect(page.measure('#scroller')).toEqual({ scrollTop: 60, scrollLeft: 100 })
+    await setDataAndCommit(page, { top: '125.5rpx', left: '500rpx' })
+    expect(page.measure('#scroller')).toEqual({ scrollTop: 75.3, scrollLeft: 200 })
+    await setDataAndCommit(page, { top: '-20px', left: '11rpx-invalid' })
+    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    await vi.waitFor(() => expect(page.data.scrolls).toEqual([
+      { scrollTop: 60, scrollLeft: 100 },
+      { scrollTop: 75.3, scrollLeft: 200 },
+      { scrollTop: 0, scrollLeft: 0 },
+    ]))
+  })
+
+  it('does not replay a bound position when only its unit changes', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: 60, left: 90 })
+    await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 60, scrollLeft: 90 }]))
+    const node = querySelectorAll(session.renderCurrentPage().root, '#scroller')[0]!
+    session.dispatchNativeNodeEvent(node, 'scroll', { detail: { scrollTop: 110, scrollLeft: 130 } })
+    await setDataAndCommit(page, { top: '60px', left: '150rpx' })
+    expect(page.measure('#scroller')).toEqual({ scrollTop: 110, scrollLeft: 130 })
+    expect(page.data.scrolls).toEqual([{ scrollTop: 60, scrollLeft: 90 }])
+  })
+
   it('reclamps shrinking and removed content without replaying an unchanged request when it grows', async () => {
     const { page } = await createSession()
     await setDataAndCommit(page, { top: 250, left: 150 })

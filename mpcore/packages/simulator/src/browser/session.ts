@@ -1001,7 +1001,7 @@ export class BrowserHeadlessSession {
         }
       })
     }
-    syncNativeScrollViews(current, rendered.root, emitNativeEvent)
+    syncNativeScrollViews(current, rendered.root, this.systemInfo.windowWidth, emitNativeEvent)
     syncNativeRefreshers(current, rendered.root, { scheduler: this.kernel.scheduler, emit: emitNativeEvent })
     current.__lastChangedKeys__ = []
     const componentScopePrefix = `page:${stripLeadingSlash(current.route)}`

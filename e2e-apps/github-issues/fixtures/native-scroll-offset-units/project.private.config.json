@@ -1,0 +1,12 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "滚动单位",
+          "pathName": "pages/index/index"
+        }
+      ]
+    }
+  }
+}

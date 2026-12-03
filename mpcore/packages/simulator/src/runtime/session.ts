@@ -620,7 +620,7 @@ export class HeadlessSession {
         }
       })
     }
-    syncNativeScrollViews(current, rendered.root, emitNativeEvent)
+    syncNativeScrollViews(current, rendered.root, this.systemInfo.windowWidth, emitNativeEvent)
     syncNativeRefreshers(current, rendered.root, { scheduler: this.kernel.scheduler, emit: emitNativeEvent })
     const componentScopePrefix = `page:${stripLeadingSlash(current.route)}`
     for (const [scopeId, instance] of this.componentCache.entries()) {
