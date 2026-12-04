@@ -97,7 +97,7 @@ async function loadConfigFileWithFallback(
 
 /** 选择配置来源；宿主提供配置时绝不再次发现或执行配置文件。 */
 export async function resolveConfigSource(opts: LoadConfigOptions) {
-  const { cwd, isDev, mode, configFile, configLoader = 'runner' } = opts
+  const { cwd, isDev, mode, configFile, configLoader = 'native' } = opts
   if (opts.hostConfig) {
     const { config, path: hostPath, dependencies } = opts.hostConfig
     return {
