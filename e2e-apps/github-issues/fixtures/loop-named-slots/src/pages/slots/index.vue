@@ -14,7 +14,7 @@ function clear() {
 </script>
 
 <template>
-  <SlotList>
+  <SlotList id="slot-outlets">
     <template v-for="item1 in list" :key="item1" #[item1]>
       <view :data-slot="item1">{{ item1 }}</view>
     </template>
