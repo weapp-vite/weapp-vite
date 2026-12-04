@@ -7,7 +7,7 @@ const list = ref(['a1', 'a2', 'a3', 'a4'])
 
 <template>
   <view>
-    <view v-for="item in list" :key="item" :data-outlet="item">
+    <view v-for="item in list" :id="`outlet-${item}`" :key="item" :data-outlet="item">
       <slot :name="item" />
     </view>
   </view>
