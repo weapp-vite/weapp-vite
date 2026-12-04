@@ -104,6 +104,9 @@
       "path": "./apps/wevu-comprehensive-demo"
     },
     {
+      "path": "./apps/wevu-graphics-games"
+    },
+    {
       "path": "./apps/wevu-jsx-tsx-demo"
     },
     {

@@ -1828,6 +1828,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
 
+  apps/wevu-graphics-games:
+    devDependencies:
+      '@wevu/graphics':
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu-graphics
+      playwright:
+        specifier: ^1.65.2
+        version: 1.65.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.1(patch_hash=511ad16ce9006bb1a919933c1d88033dc61c1c95e5f143a04d42776c27068092)(@types/node@26.6.11)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1)
+
   apps/wevu-json-render-demo:
     dependencies:
       '@wevu/json-render':

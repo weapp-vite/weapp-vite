@@ -1,0 +1,17 @@
+{
+  "name": "wevu-graphics-games",
+  "type": "module",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "test:render": "node scripts/checkRender.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@wevu/graphics": "workspace:*",
+    "playwright": "^1.65.2",
+    "vite": "catalog:"
+  }
+}
