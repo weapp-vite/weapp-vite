@@ -22,7 +22,6 @@ export const agentManifest: AgentManifest = {
     'root.intro': { id: 'root.intro', contentFile: content('root-intro.md') },
     'dashboard.intro': { id: 'dashboard.intro', contentFile: content('dashboard-intro.md') },
     'dashboard.checks': { id: 'dashboard.checks', contentFile: content('dashboard-01-required-checks.md') },
-    'dashboard.vue-config': { id: 'dashboard.vue-config', contentFile: content('dashboard-02-vue-type-configuration-guard.md') },
     'dashboard.ui-validation': { id: 'dashboard.ui-validation', contentFile: content('dashboard-03-real-ui-validation.md') },
     'dashboard-ui-lab.intro': { id: 'dashboard-ui-lab.intro', contentFile: content('dashboard-ui-lab-intro.md') },
     'dashboard-ui-lab.workflow': { id: 'dashboard-ui-lab.workflow', contentFile: content('dashboard-ui-lab-01-required-workflow.md') },
@@ -37,7 +36,7 @@ export const agentManifest: AgentManifest = {
     },
     'dashboard': {
       base: 'shared',
-      include: ['dashboard.intro', 'dashboard.checks', 'dashboard.vue-config', 'dashboard.ui-validation'],
+      include: ['dashboard.intro', 'dashboard.checks', 'dashboard.ui-validation'],
     },
     'dashboard-ui-lab': {
       base: 'shared',

@@ -32,6 +32,7 @@
 
 - 新增页面时更新 `project.private.config.json`。
 - 条目位置：`condition.miniprogram.list`。
+- 页面、资源和 automator 临时项目路径不要放在微信宿主保留的 `__name__` 或 `donutAuthorize` 目录中。文件写出不代表宿主会加载；用实际 DevTools 日志确认。
 - 不要使用 `touristappid`。
 
 ## 推荐验证
