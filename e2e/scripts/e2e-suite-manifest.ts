@@ -552,7 +552,6 @@ const CI_PR_PATTERNS = [
 export const SKIP_CI_HMR_GUARD_ENV = 'WEAPP_VITE_E2E_CI_SKIP_HMR_GUARD'
 
 export interface SuiteTaskFactoryOptions {
-  topology?: string
   skipDiskBackedDevProbe?: boolean
 }
 
@@ -792,8 +791,7 @@ export function getWebTasks() {
   }] satisfies SuiteTask[]
 }
 
-export async function getCiTasks(options: SuiteTaskFactoryOptions = {}) {
-  const topology = resolveVerificationTopology(options.topology)
+export async function getCiTasks(_options: SuiteTaskFactoryOptions = {}) {
   const buildOnlyFiles = fg.sync('ci/**/*.test.ts', {
     cwd: ROOT,
     absolute: true,
@@ -801,7 +799,7 @@ export async function getCiTasks(options: SuiteTaskFactoryOptions = {}) {
   })
     .map(toPosixPath)
     .filter(filePath => !HMR_GUARD_CI_TESTS.has(filePath))
-    .filter(filePath => includesGithubIssuesBuildTask(toRelativeLabel(filePath), topology.id))
+    .filter(filePath => includesGithubIssuesBuildTask(toRelativeLabel(filePath)))
     .sort()
 
   if (process.env[SKIP_CI_HMR_GUARD_ENV] === '1') {
@@ -821,11 +819,10 @@ export async function getCiTasks(options: SuiteTaskFactoryOptions = {}) {
 }
 
 export async function getCiPrTasks(options: SuiteTaskFactoryOptions = {}) {
-  const topology = resolveVerificationTopology(options.topology)
   const fullTasks = await getCiTasks({ ...options })
   const taskByLabel = new Map(fullTasks.map(task => [task.label, task]))
   const labels = CI_PR_PATTERNS.flatMap(label => (
-    label === GITHUB_ISSUES_BUILD_BASELINE_LABEL && topology.id === 'optimized-v2'
+    label === GITHUB_ISSUES_BUILD_BASELINE_LABEL
       ? GITHUB_ISSUES_BUILD_TASK_LABELS
       : [label]
   ))
@@ -848,9 +845,7 @@ export async function getCiFullTasks(options: SuiteTaskFactoryOptions = {}) {
   }
 }
 
-export function getIdeExhaustiveTasks(options: SuiteTaskFactoryOptions = {}) {
-  // 与其他 suite 入口一致，先拒绝未知或与继承环境冲突的拓扑。
-  resolveVerificationTopology(options.topology)
+export function getIdeExhaustiveTasks(_options: SuiteTaskFactoryOptions = {}) {
   const tasks = fg.sync('ide/**/*.test.ts', {
     cwd: ROOT,
     absolute: true,
@@ -1300,7 +1295,7 @@ export async function listE2ESuites() {
 }
 
 export async function getSuiteTasks(mode: string, options: SuiteTaskFactoryOptions = {}) {
-  const topology = resolveVerificationTopology(options.topology)
-  const tasks = await E2E_SUITES[mode]?.tasks({ ...options, topology: topology.id }) ?? []
+  const topology = resolveVerificationTopology()
+  const tasks = await E2E_SUITES[mode]?.tasks(options) ?? []
   return tasks.map(task => ({ ...task, env: { ...task.env, ...topologyEnvironment(topology) } }))
 }

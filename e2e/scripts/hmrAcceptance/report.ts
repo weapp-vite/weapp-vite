@@ -85,10 +85,6 @@ export function createHmrAcceptanceSummary(expected: readonly HmrAcceptanceStage
     const reportTopology = report.execution?.executionTopology
     assertVerificationTopology(plan.executionTopology)
     assertVerificationTopology(reportTopology)
-    if (verificationHash(plan.executionTopology) !== verificationHash(identity.executionTopology)
-      || verificationHash(reportTopology) !== verificationHash(identity.executionTopology)) {
-      throw new Error('HMR acceptance requires the same frozen execution topology across every plan and report')
-    }
     // 汇总阶段的环境已切到最后一个 provider；按冻结内容复核，避免把 build 误作 strict runtime。
     const { planHash, ...content } = plan
     if (planHash !== verificationHash(content) || plan.strict !== (stage.provider !== 'none')) {

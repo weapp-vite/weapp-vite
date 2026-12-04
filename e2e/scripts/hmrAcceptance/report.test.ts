@@ -53,20 +53,20 @@ describe('HMR acceptance across distinct runtime providers', () => {
     (fault) => {
       const stages = cloneStages()
       const last = stages.at(-1)!
-      const otherTopology = resolveVerificationTopology(last.plan.executionTopology.id === 'optimized-v1' ? 'optimized-v2' : 'optimized-v1')
+      const invalidTopology = { ...resolveVerificationTopology(), policyDigest: '0'.repeat(64) }
       if (fault === 'missing-report') {
         delete last.report.execution!.executionTopology
       }
       if (fault === 'different-report') {
-        last.report.execution!.executionTopology = otherTopology
+        last.report.execution!.executionTopology = invalidTopology
       }
       if (fault === 'mixed-stages') {
-        last.plan = rehash({ ...last.plan, executionTopology: otherTopology })
-        last.report.execution!.executionTopology = otherTopology
+        last.plan = rehash({ ...last.plan, executionTopology: invalidTopology })
+        last.report.execution!.executionTopology = invalidTopology
         last.report.execution!.planHash = last.plan.planHash
       }
       if (fault === 'invalid-plan') {
-        last.plan = rehash({ ...last.plan, executionTopology: { ...last.plan.executionTopology, policyDigest: '0'.repeat(64) } })
+        last.plan = rehash({ ...last.plan, executionTopology: invalidTopology })
         last.report.execution!.planHash = last.plan.planHash
       }
       expect(() => createHmrAcceptanceSummary(HMR_ACCEPTANCE_STAGES, stages, createHmrUnitReceipt())).toThrow(/topology/)

@@ -19,7 +19,7 @@ interface WorkflowJob {
   steps?: WorkflowStep[]
 }
 
-const frozenCheckout = '${{ (inputs.verification_topology == \'optimized-v2\' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}'
+const frozenCheckout = '${{ (fromJSON(inputs.pr_context).checkoutSha) }}'
 const macosParallel = '${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}'
 
 function workflow() {
@@ -30,10 +30,9 @@ describe('complete headless DOM workflow sharding', () => {
   it('freezes an independent headless plan for the same checkout, platform and exclusions', () => {
     const { jobs } = workflow()
     const plan = jobs.plan!
-    expect(plan.env).toMatchObject({
+    expect(plan.env).toEqual({
       BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout,
       WEAPP_VITE_E2E_EXCLUDE_PROJECTS: '${{ inputs.exclude_projects }}',
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: '${{ inputs.verification_topology }}',
     })
     const profiles = plan.steps!.find(step => step.name === 'Create runner profiles')!.run!
     expect(profiles).toContain('provider: \'none\'')
@@ -49,7 +48,7 @@ describe('complete headless DOM workflow sharding', () => {
   it('keeps the original job budget and Windows cleanup checks while consuming every frozen shard', () => {
     const { jobs } = workflow()
     const job = jobs['ide-dom-headless']!
-    expect(job.needs).toEqual(['pr-context', 'build', 'plan'])
+    expect(job.needs).toEqual(['build', 'plan'])
     expect(job.strategy).toEqual({ 'fail-fast': false, 'max-parallel': macosParallel, 'matrix': { shard: [1, 2] } })
     expect(job.with).toMatchObject({
       timeout_minutes: 30,
@@ -89,27 +88,21 @@ describe('complete headless DOM workflow sharding', () => {
     ])
   })
 
-  it('requires strict aggregation of both complete evidence artifacts after ordinary failures', () => {
+  it('requires strict aggregation of the frozen bundle after ordinary failures', () => {
     const { jobs } = workflow()
     const job = jobs['ide-dom-headless-aggregate']!
-    expect(job.needs).toEqual(['pr-context', 'build', 'plan', 'ide-dom-headless'])
+    expect(job.needs).toEqual(['build', 'plan', 'ide-dom-headless'])
     expect(job.if).toBe('${{ !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
-    expect(job.env).toMatchObject({
-      BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout,
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: '${{ inputs.verification_topology }}',
-    })
+    expect(job.env).toEqual({ BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout })
     const downloads = job.steps!.filter(step => step.uses?.startsWith('actions/download-artifact@'))
     expect(downloads.map(step => step.with)).toEqual([
       { name: jobs['ide-dom-headless']!.with!.consume_aux_artifact, path: '.tmp/verification-plan' },
       { pattern: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*', path: '.tmp/ide-dom-headless-reports' },
     ])
-    expect(job.steps!.find(step => step.name === 'Validate complete headless DOM inventory and evidence')!.run).toBe('node --import tsx e2e/scripts/verification/cli.ts aggregate --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json')
-    const original = job.steps!.find(step => step.name === 'Validate complete headless DOM inventory and evidence')!
-    expect(original.if).toBe('inputs.verification_topology != \'optimized-v2\'')
     const bundled = job.steps!.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')!
-    expect(bundled.if).toBe('inputs.verification_topology == \'optimized-v2\'')
+    expect(bundled.if).toBeUndefined()
     expect(bundled.run).toBe('node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/headless-runner --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
-    expect(job.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!.with!['install-dependencies']).toBe('${{ inputs.verification_topology != \'optimized-v2\' }}')
+    expect(job.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!.with!['install-dependencies']).toBe('false')
     const upload = job.steps!.find(step => step.name === 'Upload complete headless DOM verdict')!
     expect(upload.if).toBe('${{ !cancelled() }}')
     expect(upload.with).toMatchObject({ 'path': '.tmp/ide-dom-headless-aggregate', 'if-no-files-found': 'error' })

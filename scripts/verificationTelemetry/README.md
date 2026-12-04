@@ -4,43 +4,17 @@
 
 ## 验证拓扑
 
-`optimized-v1` 是默认拓扑。`optimized-v2` 通过审批后读取的 `.github/verification-workload.json` 显式选择：可选字段 `verificationTopology` 只接受 `optimized-v1`、`optimized-v2`，仅对 `pullRequests` 点名的 PR 生效。拓扑进入冻结上下文，入口和实际任务核对同一字段，不能在下游换成另一种拓扑。已有 PR 审批、只读权限与原始覆盖率阈值保留。
+冻结身份只有 `optimized-v2`，策略版本为 `verification-topology-v1`。`scripts/verification/topology.ts` 是唯一来源：它解析默认值和继承环境，拒绝其他 id 与过期策略摘要，按持久化值复核报告，并同时输出拓扑 id 与策略摘要两个环境变量。已退役的 `optimized-v1` 按未知拓扑拒绝，旧报告不能复用。
 
-正式同 revision 的 v1/v2 CI 比较可以在一次提交前审阅固定 attempt 映射；以下字段追加到现有 workload 清单，不改变点名 PR、base branch 和 profiles：
-
-```json
-{
-  "verificationTopology": "optimized-v1",
-  "verificationTopologyByAttempt": {
-    "1": "optimized-v1",
-    "2": "optimized-v2",
-    "3": "optimized-v1",
-    "4": "optimized-v2",
-    "5": "optimized-v1",
-    "6": "optimized-v2"
-  }
-}
-```
-
-每次使用 GitHub `Re-run all jobs`，由新 attempt 重新经过 `pr-ci-approval`，再从同一不可变清单按实际 attempt 冻结 topology。映射的 key 必须是正整数，值仅限 v1/v2；未列出的 attempt 使用 `verificationTopology`，再缺省为 v1。未被清单点名的 PR 始终使用 v1。采集器必须从同一原始 blob 按实际 attempt 复算并校验该选择；不能修改清单来凑同 revision，也不能沿用上一轮审批。
-
-`scripts/verification/topology.ts` 是拓扑身份的唯一来源：它校验显式参数与继承环境一致，拒绝未知拓扑和旧策略摘要，并把 `same-main-topology-v2` 协议的 baseline 固定为 `optimized-v1`、candidate 固定为 `optimized-v2`。
+拓扑不再有运行期开关。`.github/verification-workload.json` 只点名 PR、base branch 和 profiles；所有 workflow 读取同一份已审批 `pr_context`，不存在拓扑输入、按 attempt 切换或下游投影差异。
 
 ## 当前 workflow 快照
 
-`candidate-topology.json` 是当前 workflow 的预期测试契约。它以文件路径为键，整份冻结七个 workflow 的 `jobs`，以及三个 Node support composite action 的 `runs`（步骤、环境、条件、失败策略），命令守卫因此覆盖原生步骤、环境、失败策略、matrix 和依赖。测试运行时不会自动重写预期值。
+`candidate-topology.json` 是当前 workflow 的预期测试契约。它以文件路径为键，整份冻结七个 workflow 的 `jobs`，以及两个 Node support composite action 的 `runs`（步骤、环境、条件、失败策略），命令守卫因此覆盖原生步骤、环境、失败策略、matrix 和依赖。测试运行时不会自动重写预期值。
 
-`topology.test.mjs` 把每个文件的当前内容与快照逐项比较，任何一项差异都会失败。它同时要求 `validate-ci.yml` 的 `build-pr`、`build-release-pr`、`build-full` 三个质量入口都调用 `reusable-quality-platform.yml`；未知或混合入口直接失败，不会因为跳过守卫而当作通过。
+`topology.test.mjs` 把每个文件的当前内容与快照逐项比较，任何一项差异都会失败。它同时要求 `validate-ci.yml` 的 `build-pr`、`build-release-pr`、`build-full` 三个质量入口都调用 `reusable-quality-platform.yml`；未知或混合入口直接失败，不会因为跳过守卫而当作通过。该测试还扫描全部 workflow 与 action，拒绝重新引入拓扑开关，并确认退役的 topology 文件和 v1 composite 不存在。
 
-变更已审阅的 workflow 后，用 `topology.mjs` 的同一读取函数（`workflowTopology`）重新生成对应条目并提交。
-
-`propagation.test.mjs` 核对拓扑在 workflow 之间的传递：四个 reusable wrapper 的 `verification_topology` 输入定义一致，调用方要么原样透传 `${{ inputs.verification_topology }}`，要么给出与所选拓扑相同的显式值，原生执行 job 的 `WEAPP_VITE_VERIFICATION_TOPOLOGY` 环境变量同样如此；缺失、相反或指向未知 workflow 的传递均拒绝。
-
-## 默认拓扑的逻辑清单
-
-`optimized-v1-inventory.json` 保留默认拓扑会执行的 job 及其 `uses`、`runs-on`、`needs`、`strategy`、产物输入、选择条件和自身命令。比较时忽略只用于拓扑选择的输入（`verification_topology`、`pr_context`、`pr_profile`、`resolve_node_support`、`prepare_consumer_batches`、`plan_artifact_name`），并先去掉两种拓扑共用的条件包装。清单之外的 job 必须在去掉公共包装后仍按 v2 选择，否则失败；这条判断防止新增的默认作业绕过清单。
-
-清单只记录 job 自身的命令。分波的 `node-support`、`node-support-node-24` 及其 v2 对应作业把步骤收敛在 `run-consumer-node-support`、`run-consumer-node-support-v2` 两个 composite 中，两者各调用一次 `verify-consumer-node-support` 完成切换 Node、记录版本、核对 Dashboard 公开类型和安装 consumer，这些 composite 由 `candidate-topology.json` 负责。
+变更已审阅的 workflow 后，用 `topology.mjs` 的同一读取函数（`workflowTopology`）重新生成对应条目并提交。`syncCandidateTopology.mjs` 只用于一个窄场景：`validate-ci-e2e.yml` 新增 `watcher-comparison-diagnostic` 时，执行 `node scripts/verificationTelemetry/syncCandidateTopology.mjs` 同步快照；它只放行这一个新增 job，任何已有契约变更或额外增删都会停止。
 
 ## 覆盖率与平台
 

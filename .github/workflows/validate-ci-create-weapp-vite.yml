@@ -2,10 +2,6 @@ name: Validate Create Weapp Vite Smoke
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
         required: true
         type: string
@@ -45,17 +41,9 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-create-weapp-vite
 
   source-network-regression:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    needs: pr-context
+    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     name: Scaffold Network Regression (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
@@ -67,15 +55,14 @@ jobs:
           - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-create-weapp-vite
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ matrix.os }}
       node_version: '24'
       timeout_minutes: 45
@@ -87,8 +74,7 @@ jobs:
     secrets: inherit
 
   prepare:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true')) }}
+    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true')) }}
     name: Prepare Smoke Matrix
     runs-on: ubuntu-latest
     outputs:
@@ -100,7 +86,6 @@ jobs:
       registries: ${{ steps.inputs.outputs.registries }}
 
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Setup Node.js environment
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -175,8 +160,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    needs: [pr-context, prepare]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
+    needs: [prepare]
     name: Create Smoke (${{ needs.prepare.outputs.source }} / ${{ matrix.os }} / Node ${{ matrix.node-version }} / ${{ matrix.scope }})
     timeout-minutes: 90
     runs-on: ${{ matrix.os }}
@@ -186,7 +171,6 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Enable Git long paths on Windows
         if: runner.os == 'Windows'
@@ -196,11 +180,10 @@ jobs:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -231,7 +214,7 @@ jobs:
         id: workspace
         if: needs.prepare.outputs.source == 'workspace'
         env:
-          CREATE_WEAPP_VITE_SOURCE_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          CREATE_WEAPP_VITE_SOURCE_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
         run: node scripts/createWeappViteSmoke/workspace.mjs
 
       - name: Print package manager versions
@@ -259,7 +242,7 @@ jobs:
         env:
           CREATE_WEAPP_VITE_SPEC: ${{ needs.prepare.outputs.package_spec }}
           CREATE_WEAPP_VITE_SOURCE: ${{ needs.prepare.outputs.source }}
-          CREATE_WEAPP_VITE_SOURCE_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          CREATE_WEAPP_VITE_SOURCE_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           CREATE_WEAPP_VITE_TARBALL: ${{ steps.workspace.outputs.tarball }}
           CREATE_WEAPP_VITE_TARBALL_SHA256: ${{ steps.workspace.outputs.tarball_sha256 }}
           CREATE_WEAPP_VITE_TEMPLATES: ${{ matrix.templates || needs.prepare.outputs.templates }}
@@ -280,21 +263,19 @@ jobs:
 
   report:
     name: Smoke Report
-    if: (inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (!cancelled() && (inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true')
-    needs: [pr-context, prepare, smoke]
+    if: (((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (!cancelled() && ((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true')
+    needs: [prepare, smoke]
     runs-on: ubuntu-latest
 
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}

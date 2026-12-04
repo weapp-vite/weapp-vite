@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { useIsolatedTopologyTestEnvironment } from '../../../scripts/verification/topologyTestFixture'
-import { GITHUB_ISSUES_BUILD_BASELINE_LABEL, GITHUB_ISSUES_BUILD_TASK_LABELS } from '../../ci/githubIssuesBuild/groups'
+import { GITHUB_ISSUES_BUILD_BASELINE_LABEL } from '../../ci/githubIssuesBuild/groups'
 import { E2E_TARGET_FILE_ENV } from '../../utils/vitestTargetFile'
 import { isStrictDomAcceptanceSuite } from '../domAcceptanceReport/helpers'
 import { readTaskCases } from '../domAcceptanceReport/inventory'
@@ -35,8 +35,8 @@ describe('supported WeChat startup classic inventory', () => {
     ['ide-dom-headless', 121, 15],
     ['ide-headless-full', 138, 15],
   ] as const)('preserves the complete %s task inventory and explicit experimental exclusions', async (suite, total, excluded) => {
-    const original = await getSuiteTasks(suite, { topology: 'optimized-v1' })
-    const supported = await getSuiteTasks(`${suite}:classic`, { topology: 'optimized-v1' })
+    const original = await getSuiteTasks(suite)
+    const supported = await getSuiteTasks(`${suite}:classic`)
     expect(supported).toHaveLength(total)
     expect(new Set(original.map(task => task.label)).size).toBe(total)
     expect(new Set(supported.map(task => task.label)).size).toBe(total)
@@ -52,8 +52,8 @@ describe('supported WeChat startup classic inventory', () => {
   })
 
   it.each(['ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full'])('retains issue regression runtime tasks without classic exclusions in %s', async (suite) => {
-    const original = await getSuiteTasks(suite, { topology: 'optimized-v1' })
-    const supported = await getSuiteTasks(`${suite}:classic`, { topology: 'optimized-v1' })
+    const original = await getSuiteTasks(suite)
+    const supported = await getSuiteTasks(`${suite}:classic`)
     for (const label of ['ide/issue-969-launch.runtime.test.ts', 'ide/issue-1249-dataset.runtime.test.ts', 'ide/issue-1252-refresher.runtime.test.ts', 'ide/issue-1263-chunk-debug-name.runtime.test.ts', 'ide/issue-1264-basic-wx-apis.runtime.test.ts', 'ide/issue-1278-classic-lease-recovery.runtime.test.ts', 'ide/issue-1295-props-projection.runtime.test.ts', 'ide/issue-1299-slot-owner.runtime.test.ts', 'ide/issue-1303-sqlite.runtime.test.ts', 'ide/issue-1304-require-async.runtime.test.ts', 'ide/issue-1313-reactive-inline.runtime.test.ts', 'ide/issue-1316-root-watch.runtime.test.ts', 'ide/issue-1330.runtime.test.ts', 'ide/issue-1331.runtime.test.ts', 'ide/issue-1331-boundaries.runtime.test.ts', 'ide/issue-1332.runtime.test.ts', 'ide/issue-1334.runtime.test.ts', 'ide/issue-1345.runtime.test.ts', 'ide/issue-1417.runtime.test.ts', 'ide/issues-1355-1356.runtime.test.ts', 'ide/github-issues.runtime.issue1338.test.ts']) {
       const tasks = supported.filter(task => task.label === label)
       expect(tasks).toHaveLength(1)
@@ -63,8 +63,8 @@ describe('supported WeChat startup classic inventory', () => {
   })
 
   it.each(['ide-full', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full'])('retains complete stream and dynamic import runtime contracts in %s', async (suite) => {
-    const original = await getSuiteTasks(suite, { topology: 'optimized-v1' })
-    const supported = await getSuiteTasks(`${suite}:classic`, { topology: 'optimized-v1' })
+    const original = await getSuiteTasks(suite)
+    const supported = await getSuiteTasks(`${suite}:classic`)
     // 原生传输与宿主动态导入验证独立于 HMR 模式，classic 范围必须保留完整运行时契约。
     for (const label of ['ide/stream-capability.runtime.test.ts', 'ide/sse-stream.runtime.test.ts', 'ide/stateful-host-format.runtime.test.ts']) {
       expect(CLASSIC_HMR_OUT_OF_SCOPE_TASKS[label]).toBeUndefined()
@@ -114,7 +114,7 @@ describe('supported WeChat startup classic inventory', () => {
     expect(CLASSIC_BUILD_CASES[label]).toBeUndefined()
     for (const [suite, provider] of [['ide-full:exhaustive', 'devtools'], ['ide-dom-headless', 'headless'], ['ide-headless-full', 'headless']] as const) {
       for (const scope of [suite, `${suite}:classic`]) {
-        const tasks = (await getSuiteTasks(scope, { topology: 'optimized-v1' })).filter(task => task.label === label)
+        const tasks = (await getSuiteTasks(scope)).filter(task => task.label === label)
         expect(tasks).toHaveLength(1)
         const task = tasks[0]!
         expect(task.outOfScopeReason).toBeUndefined()
@@ -127,9 +127,9 @@ describe('supported WeChat startup classic inventory', () => {
     }
   })
 
-  it.each(['optimized-v1', 'optimized-v2'] as const)('preserves %s topology, runtime budgets and window ownership metadata', async (topology) => {
-    const original = await getSuiteTasks('ide-full:exhaustive', { topology })
-    const classic = await getSuiteTasks('ide-full:exhaustive:classic', { topology })
+  it('preserves topology, runtime budgets and window ownership metadata', async () => {
+    const original = await getSuiteTasks('ide-full:exhaustive')
+    const classic = await getSuiteTasks('ide-full:exhaustive:classic')
     expect(classic.map(task => task.label)).toEqual(original.map(task => task.label))
     for (const [index, task] of classic.entries()) {
       const before = original[index]!
@@ -234,13 +234,13 @@ describe('supported WeChat startup classic inventory', () => {
     expect(Object.values(CLASSIC_HMR_OUT_OF_SCOPE_REASONS).every(isStableHmrOutOfScopeReason)).toBe(true)
   })
 
-  it.each(['optimized-v1', 'optimized-v2'] as const)('runs each %s CI file once while keeping non-HMR checks and diagnostic stateful tasks visible', async (topology) => {
-    const full = await getSuiteTasks('ci:classic', { topology })
-    const nonHmr = await getSuiteTasks('ci-non-hmr:classic', { topology })
-    const hmr = await getSuiteTasks('hmr-build:classic', { topology })
+  it('runs each CI file once while keeping non-HMR checks and diagnostic stateful tasks visible', async () => {
+    const full = await getSuiteTasks('ci:classic')
+    const nonHmr = await getSuiteTasks('ci-non-hmr:classic')
+    const hmr = await getSuiteTasks('hmr-build:classic')
     const hmrLabels = new Set(hmr.map(task => task.label))
-    const originalNonHmr = await getSuiteTasks('ci-full', { topology })
-    const inactiveBuilds = new Set(topology === 'optimized-v2' ? [GITHUB_ISSUES_BUILD_BASELINE_LABEL] : GITHUB_ISSUES_BUILD_TASK_LABELS)
+    const originalNonHmr = await getSuiteTasks('ci-full')
+    const inactiveBuilds = new Set([GITHUB_ISSUES_BUILD_BASELINE_LABEL])
     // 独立从磁盘发现完整输入，不能由被测任务的并集证明自身没有漏项。
     const ciFiles = (await readdir(path.join(ROOT, 'e2e/ci'), { recursive: true, withFileTypes: true }))
       .filter(file => file.isFile() && file.name.endsWith('.test.ts'))
@@ -260,9 +260,9 @@ describe('supported WeChat startup classic inventory', () => {
       expect(sidecarTasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
       expect(sidecarTasks[0]?.env?.[E2E_TARGET_FILE_ENV]).toBe('ci/snapshot-sidecar.hmr.test.ts')
     }
-    expect(await getSuiteTasks('ci-full:classic', { topology })).toEqual(nonHmr)
-    const pr = await getSuiteTasks('ci-pr:classic', { topology })
-    expect(pr).toEqual((await getSuiteTasks('ci-pr', { topology })).map(applyClassicSupportScope))
+    expect(await getSuiteTasks('ci-full:classic')).toEqual(nonHmr)
+    const pr = await getSuiteTasks('ci-pr:classic')
+    expect(pr).toEqual((await getSuiteTasks('ci-pr')).map(applyClassicSupportScope))
     for (const tasks of [full, nonHmr, pr]) {
       for (const label of ['ci/issue-1263-chunk-debug-name.test.ts', 'ci/issue-1278-classic-lease-recovery.test.ts']) {
         const issueTasks = tasks.filter(task => task.label === label)

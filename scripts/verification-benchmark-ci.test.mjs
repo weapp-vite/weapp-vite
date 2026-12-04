@@ -3,6 +3,7 @@ import path from 'node:path'
 import { expect, it } from 'vitest'
 import { evaluateAcceptanceCase, summarizeAcceptanceCases } from '../e2e/scripts/domAcceptanceReport/helpers.ts'
 import { hash } from './coverageShards/contracts.mjs'
+import { resolveVerificationTopology } from './verification/topology.ts'
 import { ciCriticalPath, ciRunMetrics, collectCiEvidence } from './verificationBenchmark/ci.mjs'
 import { fixture, jobs, needs, statuses, time } from './verificationBenchmark/ci/fixture.mjs'
 import { compareSamples } from './verificationBenchmark/compare.mjs'
@@ -175,7 +176,7 @@ it('requires real complete runtime checkpoints and matching toolchain artifacts 
     strict: true,
     coverage: 'complete',
     acceptance: 'passed',
-    execution: { scope: 'full', status: 'passed', profile: { provider: 'headless', os: 'linux', arch: 'x64', nodeMajor: 24 }, assignedTasks: ['runtime'] },
+    execution: { scope: 'full', status: 'passed', executionTopology: resolveVerificationTopology(), profile: { provider: 'headless', os: 'linux', arch: 'x64', nodeMajor: 24 }, assignedTasks: ['runtime'] },
     tasks: [{ label: 'runtime', status: 'passed', exitCode: 0, durationMs: 2000, artifacts: [{ kind: 'dom-acceptance-report' }] }],
   }
   value.files.runtime = {

@@ -50,7 +50,7 @@ describe('CI artifact coverage', () => {
     const inventoryIndex = commands.indexOf('node --import tsx e2e/scripts/domAcceptanceReport/inventory.ts --write --check')
     expect(inventoryIndex).toBeGreaterThanOrEqual(0)
     expect(inventoryIndex).toBeLessThan(commands.findIndex(command => command.includes('vitest.e2e.internal.config.ts')))
-    expect(job.with?.artifact_name).toContain('needs.pr-context.outputs.checkout_sha')
+    expect(job.with?.artifact_name).toContain('fromJSON(inputs.pr_context).checkoutSha')
     expect(splitPatterns(job.with?.artifact_path)).toEqual([
       'e2e/dom-acceptance-inventory.json',
       'e2e/dom-acceptance-inventory.md',
@@ -109,7 +109,7 @@ describe('CI artifact coverage', () => {
     expect(job.env?.BUILD_ARTIFACT_EXPECTED_E2E_NATIVE_TOOLS).toBeUndefined()
     const requirementIndex = steps.findIndex(step => step.name === 'Configure private Windows E2E artifact requirement')
     expect(requirementIndex).toBeGreaterThanOrEqual(0)
-    for (const name of ['Download workspace build artifact', 'Refresh workspace links after artifact restore', 'Verify restored workspace artifact identity', 'Create workspace build artifact manifest']) {
+    for (const name of ['Download workspace build artifact', 'Install once after restoring immutable workspace artifacts', 'Verify restored workspace artifact identity', 'Create workspace build artifact manifest']) {
       expect(requirementIndex).toBeLessThan(steps.findIndex(step => step.name === name))
     }
     // eslint-disable-next-line no-template-curly-in-string -- GitHub Actions 表达式只能在支持 runner 上下文的步骤环境中求值。

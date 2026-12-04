@@ -19,10 +19,6 @@ on:
         description: Four batches and their exact browser requirements
         value: ${{ jobs.run.outputs.consumer_batch_matrix }}
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
         required: false
         type: string
@@ -198,7 +194,6 @@ jobs:
       node_support_matrix_24: ${{ steps.node-support-plan.outputs.matrix_24 }}
       consumer_batch_matrix: ${{ steps.consumer-batch-plan.outputs.matrix }}
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
       TURBO_TOKEN: ${{ inputs.pr_number == '' && secrets.TURBO_TOKEN || '' }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '26') && '26' || '24') }}
@@ -223,16 +218,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
-          fetch-depth: ${{ inputs.verification_topology != 'optimized-v2' && inputs.pr_number != '' && '0' || inputs.require_history && '0' || inputs.fetch_depth }}
+          fetch-depth: ${{ inputs.require_history && '0' || inputs.fetch_depth }}
           persist-credentials: false
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
           profile: ${{ inputs.pr_profile }}
       - name: Fetch frozen PR base
-        if: inputs.base_sha != '' && (inputs.verification_topology != 'optimized-v2' || inputs.fetch_base)
+        if: inputs.base_sha != '' && inputs.fetch_base
         shell: bash
         env:
           PR_BASE_SHA: ${{ inputs.base_sha }}
@@ -241,13 +235,13 @@ jobs:
         id: toolchain
         with:
           node-version: ${{ inputs.node_version }}
-          install-dependencies: ${{ inputs.verification_topology != 'optimized-v2' || inputs.consume_build_artifact == '' }}
+          install-dependencies: ${{ inputs.consume_build_artifact == '' }}
       - name: Record runner identity
         shell: bash
         run: |
           node -e "require('node:fs').mkdirSync('.tmp', { recursive: true }); require('node:fs').writeFileSync('.tmp/runner-metadata.json', JSON.stringify({ name: process.env.RUNNER_NAME, os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH, imageOs: process.env.ImageOS || '', imageVersion: process.env.ImageVersion || '' }, null, 2) + '\\n')"
       - name: Restore trusted workspace task cache
-        if: inputs.verification_topology != 'optimized-v2' || inputs.build_command != '' || inputs.lint_command != ''
+        if: inputs.build_command != '' || inputs.lint_command != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -271,17 +265,11 @@ jobs:
         with:
           name: ${{ inputs.consume_build_artifact }}
           path: .
-      - name: Refresh workspace links after artifact restore
-        if: inputs.consume_build_artifact != '' && inputs.verification_topology != 'optimized-v2'
-        shell: bash
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          node scripts/verify-build-artifact-manifest.mjs
       - name: Install once after restoring immutable workspace artifacts
-        if: inputs.consume_build_artifact != '' && inputs.verification_topology == 'optimized-v2'
+        if: inputs.consume_build_artifact != ''
         uses: ./.github/actions/install-workspace-deps
       - name: Verify restored workspace artifact identity
-        if: inputs.consume_build_artifact != '' && inputs.verification_topology == 'optimized-v2'
+        if: inputs.consume_build_artifact != ''
         run: node scripts/verify-build-artifact-manifest.mjs
       - name: Verify private Windows E2E native tools without compilation
         if: runner.os == 'Windows' && inputs.e2e_native_tools && inputs.consume_build_artifact != ''
@@ -311,14 +299,14 @@ jobs:
           export GITHUB_SHA="$BUILD_ARTIFACT_EXPECTED_COMMIT"
           node scripts/create-build-artifact-manifest.mjs
       - name: Freeze installed Playwright browser revisions
-        if: inputs.install_playwright && (inputs.verification_topology == 'optimized-v2' || github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        if: inputs.install_playwright
         id: playwright-cache
         shell: bash
         env:
           PLAYWRIGHT_REQUESTED_BROWSERS: ${{ inputs.playwright_browsers }}
         run: node scripts/playwrightCache.mjs "$PLAYWRIGHT_REQUESTED_BROWSERS"
       - name: Restore trusted Playwright browser revisions
-        if: inputs.verification_topology == 'optimized-v2' && inputs.install_playwright
+        if: inputs.install_playwright
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.playwright-cache.outputs.path }}

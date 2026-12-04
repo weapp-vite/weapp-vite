@@ -661,11 +661,7 @@ async function runOwnedTaskSuite(
   for (const topology of recordedTopologies) {
     assertVerificationTopology(topology)
   }
-  const executionTopology = resolveVerificationTopology(recordedTopologies[0]?.id)
-  if (recordedTopologies.some(topology => topology.id !== executionTopology.id)) {
-    throw new Error('Suite execution topology differs from its frozen context')
-  }
-  reportContext.executionTopology = executionTopology
+  reportContext.executionTopology = resolveVerificationTopology()
   const definitions = Object.fromEntries(tasks.map(task => [task.label, taskDefinitionHash(task)]))
   if (reportContext.taskDefinitions && Object.entries(definitions).some(([label, hash]) => reportContext.taskDefinitions?.[label] !== hash)) {
     throw new Error('Suite task definition differs from its frozen context')
@@ -969,7 +965,7 @@ async function runOwnedTaskSuite(
   const executionStatus = signal.aborted ? 'cancelled' : executionIncomplete ? 'incomplete' : results.some(result => result.exitCode !== 0 || result.status !== 'passed') ? 'failed' : 'passed'
   reportContext.execution = {
     ...(reportContext.execution ?? { scope: reportContext.partial ? 'ad-hoc' : 'full', profile: currentVerificationProfile(suiteName.replace(/^e2e:/, '').split(/\s/)[0]!), assignedTasks, startedAt: suiteStartedAt, finishedAt: '' }),
-    executionTopology,
+    executionTopology: reportContext.executionTopology,
     status: executionStatus,
     finishedAt: new Date().toISOString(),
   }

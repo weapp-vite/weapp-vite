@@ -2,10 +2,6 @@ name: Independent Miniapp Platform
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
         type: string
         required: true
@@ -33,28 +29,19 @@ permissions:
   pull-requests: read
   actions: read
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-e2e
   build:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') }}
+    if: ${{ !cancelled() }}
     name: Build and freeze suite plan
-    needs: pr-context
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -66,22 +53,19 @@ jobs:
       timing_artifact_name: timing-miniapp-build-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   plan:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') }}
+    if: ${{ !cancelled() }}
     name: Freeze complete suite plan
-    needs: pr-context
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
-      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       WEAPP_VITE_E2E_EXCLUDE_PROJECTS: ${{ inputs.exclude_projects }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -107,7 +91,6 @@ jobs:
           node --import tsx e2e/scripts/verification/cli.ts history --input=.tmp/verification-history --profile=.tmp/verification-plan/headless-profile.json --repository="${{ github.repository }}" --workflow=.github/workflows/ci-e2e.yml --output=.tmp/verification-plan/headless-history.json
           node --import tsx e2e/scripts/verification/cli.ts plan --suite=ide-dom-headless:classic --shards=2 --profile=.tmp/verification-plan/headless-profile.json --history=.tmp/verification-plan/headless-history.json --output=.tmp/verification-plan/ide-dom-headless.json
       - name: Freeze dependency-free aggregate runners tied to each plan
-        if: inputs.verification_topology == 'optimized-v2'
         shell: bash
         run: |
           node --import tsx e2e/scripts/verification/aggregateBundle.ts --plan=.tmp/verification-plan/plan.json --output=.tmp/verification-plan/miniapp-runner
@@ -119,22 +102,20 @@ jobs:
           path: .tmp/verification-plan
           if-no-files-found: error
   simulator-browser:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     needs:
-      - pr-context
       - build
     name: Simulator Browser E2E (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -148,9 +129,8 @@ jobs:
       timing_artifact_name: timing-simulator-browser-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   ide-dom-headless:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
     needs:
-      - pr-context
       - build
       - plan
     name: IDE DOM Headless shard ${{ matrix.shard }} (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
@@ -165,13 +145,12 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -196,7 +175,6 @@ jobs:
   ide-dom-headless-aggregate:
     name: Require every planned headless DOM case
     needs:
-      - pr-context
       - build
       - plan
       - ide-dom-headless
@@ -204,15 +182,13 @@ jobs:
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
-      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -220,7 +196,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: ${{ inputs.node_version }}
-          install-dependencies: ${{ inputs.verification_topology != 'optimized-v2' }}
+          install-dependencies: 'false'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}
@@ -229,11 +205,7 @@ jobs:
         with:
           pattern: ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*
           path: .tmp/ide-dom-headless-reports
-      - name: Validate complete headless DOM inventory and evidence
-        if: inputs.verification_topology != 'optimized-v2'
-        run: node --import tsx e2e/scripts/verification/cli.ts aggregate --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json
       - name: Verify frozen aggregate bundle and complete original evidence
-        if: inputs.verification_topology == 'optimized-v2'
         shell: bash
         run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/headless-runner --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
       - name: Upload complete headless DOM verdict
@@ -244,22 +216,20 @@ jobs:
           path: .tmp/ide-dom-headless-aggregate
           if-no-files-found: error
   ide-dom-acceptance-internal:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     needs:
-      - pr-context
       - build
     name: IDE DOM Acceptance Contracts (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -272,7 +242,7 @@ jobs:
         node --import tsx scripts/check-e2e-ide-shared-launch.ts
         node --import tsx e2e/scripts/domAcceptanceReport/inventory.ts --write --check
         pnpm vitest run -c e2e/vitest.e2e.internal.config.ts --maxWorkers=1 --no-file-parallelism
-      artifact_name: dom-acceptance-inventory-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: dom-acceptance-inventory-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: |
         e2e/dom-acceptance-inventory.json
         e2e/dom-acceptance-inventory.md
@@ -280,10 +250,9 @@ jobs:
       timing_artifact_name: timing-ide-dom-acceptance-internal-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   miniapp:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
     name: Miniapp suite shard ${{ matrix.shard }}
     needs:
-      - pr-context
       - build
       - plan
     strategy:
@@ -299,13 +268,12 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -325,20 +293,18 @@ jobs:
   hmr:
     name: Miniapp HMR Guard
     needs:
-      - pr-context
       - build
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && (inputs.mode == 'full' || inputs.runs_on == 'ubuntu-latest') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.mode == 'full' || inputs.runs_on == 'ubuntu-latest') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -352,9 +318,8 @@ jobs:
       timing_artifact_name: timing-hmr-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   bun-cli:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     needs:
-      - pr-context
       - build
     name: Bun CLI (${{ matrix.bun-version }})
     strategy:
@@ -366,13 +331,12 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
+      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
+      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -383,7 +347,7 @@ jobs:
       main_command: |
         bun --version
         pnpm e2e:bun
-      artifact_name: bun-cli-${{ inputs.runs_on }}-${{ matrix.bun-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: bun-cli-${{ inputs.runs_on }}-${{ matrix.bun-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: |
         .tmp/bun-cli/**
         docs/reports/*-e2e-bun-*-suite-report/**
@@ -393,7 +357,6 @@ jobs:
   aggregate:
     name: Require every planned miniapp task
     needs:
-      - pr-context
       - build
       - plan
       - miniapp
@@ -401,15 +364,13 @@ jobs:
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
-      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -417,7 +378,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: ${{ inputs.node_version }}
-          install-dependencies: ${{ inputs.verification_topology != 'optimized-v2' }}
+          install-dependencies: 'false'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}
@@ -426,11 +387,7 @@ jobs:
         with:
           pattern: miniapp-e2e-ci-${{ inputs.mode }}-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*
           path: .tmp/verification-reports
-      - name: Validate complete suite inventory
-        if: inputs.verification_topology != 'optimized-v2'
-        run: node --import tsx e2e/scripts/verification/cli.ts aggregate --plan=.tmp/verification-plan/plan.json --reports=.tmp/verification-reports --output=.tmp/verification-aggregate/report.json
       - name: Verify frozen aggregate bundle and complete original evidence
-        if: inputs.verification_topology == 'optimized-v2'
         shell: bash
         run: node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/miniapp-runner --plan=.tmp/verification-plan/plan.json --reports=.tmp/verification-reports --output=.tmp/verification-aggregate/report.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"
       - name: Upload complete suite verdict

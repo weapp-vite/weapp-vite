@@ -71,20 +71,18 @@ describe('GitHub issues build task inventory', () => {
     }
   })
 
-  it('keeps the original build task by default and selects every independent task under v2 without changing unrelated tasks', () => {
-    const labels = [GITHUB_ISSUES_BUILD_BASELINE_LABEL, ...GITHUB_ISSUES_BUILD_TASK_LABELS, 'ci/other.test.ts']
-    expect(labels.filter(label => includesGithubIssuesBuildTask(label, 'optimized-v1')))
-      .toEqual([GITHUB_ISSUES_BUILD_BASELINE_LABEL, 'ci/other.test.ts'])
-    expect(labels.filter(label => includesGithubIssuesBuildTask(label, 'optimized-v2')))
-      .toEqual([...GITHUB_ISSUES_BUILD_TASK_LABELS, 'ci/other.test.ts'])
+  it('keeps the retired aggregate entry out of formal discovery without hiding unrelated tasks', () => {
+    expect(includesGithubIssuesBuildTask(GITHUB_ISSUES_BUILD_BASELINE_LABEL)).toBe(false)
+    expect(GITHUB_ISSUES_BUILD_TASK_LABELS.every(label => includesGithubIssuesBuildTask(label))).toBe(true)
+    expect(includesGithubIssuesBuildTask('ci/other.test.ts')).toBe(true)
   })
 
-  it('shares one real sourcemap build across the three readers while baseline keeps its original builders', async () => {
+  it('shares one real sourcemap build across the three readers and exposes it only to the sourcemap group', async () => {
     builds.sourcemap.mockClear()
     const context = createGithubIssuesBuildCaseContext('sourcemap')
     await Promise.all(Array.from({ length: 3 }, () => context.runSourcemapBuild!()))
     expect(builds.sourcemap).toHaveBeenCalledTimes(1)
-    expect(createGithubIssuesBuildCaseContext().runSourcemapBuild).toBeUndefined()
+    expect(createGithubIssuesBuildCaseContext('standard').runSourcemapBuild).toBeUndefined()
     expect(createGithubIssuesBuildCaseContext('standard').runStandardBuild).toBe(builds.standard)
     await createGithubIssuesBuildCaseContext('sourcemap').runSourcemapBuild!()
     expect(builds.sourcemap).toHaveBeenCalledTimes(2)

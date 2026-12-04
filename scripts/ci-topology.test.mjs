@@ -10,7 +10,6 @@ const expression = value => `\${{ ${value} }}`
 const systems = [ciToolchain.runners.ubuntu, ciToolchain.runners.windows, expression('fromJSON(inputs.ci_toolchain).runners.macos')]
 const ciNode = expression('fromJSON(inputs.ci_toolchain).node.ci')
 const supportMajors = ciToolchain.node.supportMajors.map((_, index) => expression(`fromJSON(inputs.ci_toolchain).node.supportMajors[${index}]`))
-const minimumNodes = ciToolchain.node.supportMajors.map(major => expression(`fromJSON(inputs.ci_toolchain).node.minimum['${major}']`))
 const read = name => readWorkflowFixture(name)
 
 describe('independent CI preparation with unchanged validation scope', () => {
@@ -65,10 +64,11 @@ describe('independent CI preparation with unchanged validation scope', () => {
     }
     const child = read('reusable-quality-platform.yml')
     expect(child.jobs.contracts.with.main_command).toContain('scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts')
-    expect(child.jobs.lint.needs).toBe('pr-context')
+    expect(child.jobs.lint.if).toContain('inputs.lint_command != \'\'')
     expect(child.jobs.coverage.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['contracts', 'types', 'coverage']) {
-      expect(child.jobs[name].needs).toEqual(['pr-context', 'build'])
+      expect(child.jobs[name].needs).toEqual(['build'])
+      expect(child.jobs[name].if).toContain('needs.build.result == \'success\'')
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['coverage-merge'].if).toContain('!cancelled()')
@@ -81,7 +81,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('runs frozen template acceptance offline with Chromium and the complete source denominator', () => {
     const job = read('reusable-quality-platform.yml').jobs['template-corpus']
-    expect(job.needs).toEqual(['pr-context', 'build'])
+    expect(job.needs).toEqual(['build'])
     expect(job.if).toContain('inputs.runs_on == \'ubuntu-latest\'')
     expect(job.if).toContain('inputs.node_version == \'24\'')
     expect(job.with.install_playwright).toBe(true)
@@ -121,20 +121,19 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
     expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
     const child = read('reusable-miniapp-platform.yml')
-    expect(child.jobs.plan.needs).toBe('pr-context')
+    expect(child.jobs.plan.needs).toBeUndefined()
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['simulator-browser', 'ide-dom-headless', 'ide-dom-acceptance-internal', 'miniapp', 'hmr', 'bun-cli']) {
       expect(child.jobs[name].needs).toContain('build')
-      expect(child.jobs[name].needs.every(dependency => ['pr-context', 'build', 'plan'].includes(dependency))).toBe(true)
+      expect(child.jobs[name].needs.every(dependency => ['build', 'plan'].includes(dependency))).toBe(true)
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
-    expect(child.jobs['ide-dom-headless'].with.checkout_ref).toContain('inputs.verification_topology == \'optimized-v2\' && fromJSON(inputs.pr_context).checkoutSha')
-    expect(child.jobs['ide-dom-headless'].with.checkout_ref).toContain('needs.pr-context.outputs.checkout_sha')
+    expect(child.jobs['ide-dom-headless'].with.checkout_ref).toBe(expression('(fromJSON(inputs.pr_context).checkoutSha)'))
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
-    expect(child.jobs.aggregate.needs).toEqual(['pr-context', 'build', 'plan', 'miniapp'])
+    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
-    expect(child.jobs.aggregate.steps.find(step => step.name === 'Validate complete suite inventory').run).toContain('cli.ts aggregate --plan=')
+    expect(child.jobs.aggregate.steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence').run).toContain('run-verification-aggregate.mjs --bundle=')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.runs_on')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.node_version')
   })
@@ -145,78 +144,35 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const child = read('reusable-consumer-platform.yml')
     expect(child.jobs.prepare.with.node_version).toBe(ciNode)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
-    expect(child.jobs['node-support'].strategy.matrix.node).toEqual([expression('fromJSON(inputs.ci_toolchain).node.minimum[\'26\']'), supportMajors[1]])
-    expect(child.jobs['node-support-node-24'].strategy.matrix.node).toEqual([...minimumNodes.slice(0, 1), supportMajors[0]])
-    expect(child.jobs['node-support-node-24'].needs).toEqual(['pr-context', 'prepare', 'node-support'])
-    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['pr-context', 'prepare', 'node-support-v2'])
-    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['pr-context', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
+    expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
+    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
-    expect(child.jobs.consumer.strategy.matrix.toolchain).toEqual(['wv', 'vite', 'vite-plus'])
-    for (const profile of ['stateful', 'classic', 'react', 'independent', 'worker', 'plugin', 'lib', 'platform', 'web']) {
-      const job = child.jobs[`${profile}-runtime`]
-      expect(job.strategy.matrix.host).toEqual(['wv', 'vite', 'vite-plus'])
-      expect(job.if).toContain('inputs.runs_on == \'ubuntu-latest\'')
-      expect(job.if).toContain('inputs.verification_topology != \'optimized-v2\'')
-      expect(job.with.consume_build_artifact).toBe(child.jobs.prepare.with.build_artifact_name)
-      expect(job.with.consumer_tarballs).toBe('.cache/node-support-tarballs')
-    }
-    expect(child.jobs['classic-runtime'].strategy.matrix.profile).toEqual(['classic', 'classic-watch'])
-    expect(child.jobs['classic-runtime'].strategy.matrix.exclude).toEqual([{ host: 'wv', profile: 'classic-watch' }])
+    expect(child.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
+    expect(child.jobs['consumer-batches-v2'].with.consumer_tarballs).toBe('.cache/node-support-tarballs')
+    expect(child.jobs['consumer-batches-v2'].with.consume_aux_artifact).toBe(child.jobs.prepare.with.artifact_name)
     expect(Object.keys(consumerContractGroups)).toEqual(['react-host-paths', 'watch-validation', 'route-topology', 'host-paths', 'native-path-controls'])
     expect(Object.values(consumerContractGroups).flat()).toHaveLength(17)
   })
 
-  it('runs all package imports hosts from the prepared candidate in the legacy Ubuntu lane', () => {
-    const child = read('reusable-consumer-platform.yml')
-    const imports = child.jobs['imports-runtime']
-    expect(imports.if).toBe(`\${{ inputs.verification_topology != 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' && (inputs.runs_on == 'ubuntu-latest') }}`)
-    expect(imports.needs).toEqual(['pr-context', 'prepare'])
-    expect(imports.uses).toBe('./.github/workflows/reusable-node-command.yml')
-    expect(imports.strategy).toEqual({ 'fail-fast': false, 'matrix': { host: ['wv', 'vite', 'vite-plus'] } })
-    expect(imports['continue-on-error']).toBeUndefined()
-    expect(imports.with).toMatchObject({
-      pr_context: `\${{ inputs.pr_context }}`,
-      pr_profile: 'ci-vite-host-consumer',
-      verification_topology: `\${{ inputs.verification_topology }}`,
-      runs_on: `\${{ inputs.runs_on }}`,
-      node_version: ciNode,
-      timeout_minutes: 30,
-      build_command: '',
-      main_command: `node scripts/consumerBatches/imports.mjs \${{ matrix.host }}`,
-      artifact_name: `imports-consumer-\${{ matrix.host }}`,
-      artifact_path: `.cache/imports-consumer-\${{ matrix.host }}.json*\ndocs/reports/dom-acceptance/**`,
-      consume_build_artifact: child.jobs.prepare.with.build_artifact_name,
-      build_artifact_node_major: '24',
-      build_artifact_scope: 'packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator',
-      consume_aux_artifact: child.jobs.prepare.with.artifact_name,
-      aux_artifact_path: '.cache/node-support-tarballs',
-      consumer_tarballs: '.cache/node-support-tarballs',
-      timing_artifact_name: `timing-consumer-imports-runtime-\${{ inputs.runs_on }}-\${{ matrix.host }}`,
-    })
-    for (const input of ['checkout_ref', 'base_sha', 'head_sha', 'pr_number', 'head_ref', 'base_ref']) {
-      expect(imports.with[input]).toBe(child.jobs.prepare.with[input])
-    }
-  })
-
-  it('keeps v2 opt in and validates actual jobs, single installs and strict aggregate evidence', () => {
+  it('freezes the single consumer topology and validates actual jobs, single installs and strict aggregate evidence', () => {
     const consumer = read('reusable-consumer-platform.yml')
-    expect(consumer.on.workflow_call.inputs.verification_topology.default).toBe('optimized-v1')
-    expect(consumer.jobs['pr-context'].if).toBe('inputs.verification_topology != \'optimized-v2\'')
-    expect(consumer.jobs.prepare.with.resolve_node_support).toBe(`\${{ inputs.verification_topology == 'optimized-v2' }}`)
+    expect(consumer.on.workflow_call.inputs.verification_topology).toBeUndefined()
+    expect(consumer.jobs['pr-context']).toBeUndefined()
+    expect(consumer.jobs.prepare.with.resolve_node_support).toBe(true)
     expect(consumer.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
     expect(consumer.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(consumer.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
-    const supportActions = ['run-consumer-node-support', 'run-consumer-node-support-v2'].map(name => parse(readFileSync(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), 'utf8')))
-    for (const action of supportActions) {
-      expect(action.runs.using).toBe('composite')
-      expect(action.runs.steps.find(step => step.uses === './.github/actions/verify-consumer-node-support')?.with).toEqual({ node_version: `\${{ inputs.node_version }}` })
-    }
-    expect(supportActions[1].runs.steps.find(step => step.name?.startsWith('Require consumer')).run).toContain('nodeSupport/index.mjs record')
-    for (const [legacy, frozen] of [['node-support', 'node-support-node-24'], ['node-support-v2', 'node-support-v2-node-24']]) {
-      expect(consumer.jobs[frozen].steps).toEqual(consumer.jobs[legacy].steps)
-      expect(consumer.jobs[frozen].env).toEqual(consumer.jobs[legacy].env)
-      expect(consumer.jobs[frozen]['max-parallel']).toBe(consumer.jobs[legacy]['max-parallel'])
-      expect(consumer.jobs[frozen].strategy['fail-fast']).toBe(consumer.jobs[legacy].strategy['fail-fast'])
+    const support = parse(readFileSync(new URL('../.github/actions/run-consumer-node-support-v2/action.yml', import.meta.url), 'utf8'))
+    expect(support.runs.using).toBe('composite')
+    expect(support.runs.steps.find(step => step.uses === './.github/actions/verify-consumer-node-support')?.with).toEqual({ node_version: `\${{ inputs.node_version }}` })
+    expect(support.runs.steps.find(step => step.name?.startsWith('Require consumer')).run).toContain('nodeSupport/index.mjs record')
+    for (const [plan, frozen] of [['node-support-v2', 'node-support-v2-node-24']]) {
+      expect(consumer.jobs[frozen].steps).toEqual(consumer.jobs[plan].steps)
+      expect(consumer.jobs[frozen].env).toEqual(consumer.jobs[plan].env)
+      expect(consumer.jobs[frozen]['max-parallel']).toBe(consumer.jobs[plan]['max-parallel'])
+      expect(consumer.jobs[frozen].strategy['fail-fast']).toBe(consumer.jobs[plan].strategy['fail-fast'])
     }
     for (const name of ['node-support-aggregate-v2', 'consumer-aggregate-v2']) {
       const job = consumer.jobs[name]
@@ -229,9 +185,8 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(miniapp.jobs.plan.steps.find(step => step.name === 'Freeze dependency-free aggregate runners tied to each plan').run.match(/aggregateBundle\.ts/gu)).toHaveLength(2)
     for (const name of ['aggregate', 'ide-dom-headless-aggregate']) {
       const steps = miniapp.jobs[name].steps
-      expect(steps.find(step => step.uses === './.github/actions/setup-node-pnpm').with['install-dependencies']).toBe(`\${{ inputs.verification_topology != 'optimized-v2' }}`)
+      expect(steps.find(step => step.uses === './.github/actions/setup-node-pnpm').with['install-dependencies']).toBe('false')
       const aggregate = steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')
-      expect(aggregate.if).toBe('inputs.verification_topology == \'optimized-v2\'')
       expect(aggregate.run).toContain('run-verification-aggregate.mjs')
       expect(aggregate.run).toContain('--sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
     }

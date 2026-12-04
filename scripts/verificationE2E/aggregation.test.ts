@@ -188,12 +188,12 @@ describe('complete E2E shard evidence', () => {
   })
 })
 
-it('preserves the frozen topology and rejects mixed or missing shard topology', async () => {
+it('preserves the frozen topology and rejects missing or invalid shard topology', async () => {
   const plan = await freeze()
   const reports = shardReports(plan)
   expect((await aggregateVerificationReports(plan, reports, { now })).execution?.executionTopology).toEqual(plan.executionTopology)
-  reports[0]!.execution.executionTopology = resolveVerificationTopology('optimized-v2')
-  await expect(aggregateVerificationReports(plan, reports, { now })).rejects.toThrow('topology mismatch')
+  reports[0]!.execution.executionTopology = { ...resolveVerificationTopology(), policyDigest: '0'.repeat(64) }
+  await expect(aggregateVerificationReports(plan, reports, { now })).rejects.toThrow(/Verification topology policy mismatch/u)
   reports[0]!.execution.executionTopology = undefined!
   await expect(aggregateVerificationReports(plan, reports, { now })).rejects.toThrow('Missing or invalid frozen verification topology')
 })

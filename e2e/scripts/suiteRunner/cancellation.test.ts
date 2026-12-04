@@ -138,15 +138,16 @@ describe('suite runner cancellation ownership', () => {
     expect(mocks.cleanup).toHaveBeenCalledTimes(4)
   })
 
-  it.each(['task definitions', 'mixed topology'] as const)('rejects incorrect frozen %s before claiming child resources', async (kind) => {
-    const topology = resolveVerificationTopology()
+  it.each([
+    ['task definitions', 'Suite task definition differs'],
+    ['invalid topology', 'Missing or invalid frozen verification topology'],
+  ] as const)('rejects incorrect frozen %s before claiming child resources', async (kind, message) => {
     const reportContext: SuiteReportContext = {
       ...options.reportContext,
-      executionTopology: topology,
       ...(kind === 'task definitions'
-        ? { taskDefinitions: { [tasks[0]!.label]: 'incorrect-hash' } }
+        ? { executionTopology: resolveVerificationTopology(), taskDefinitions: { [tasks[0]!.label]: 'incorrect-hash' } }
         : { execution: {
-            executionTopology: resolveVerificationTopology(topology.id === 'optimized-v1' ? 'optimized-v2' : 'optimized-v1'),
+            executionTopology: { ...resolveVerificationTopology(), policyDigest: '0'.repeat(64) },
             scope: 'full',
             status: 'passed',
             profile: { os: 'linux', nodeMajor: 22, provider: 'none', platform: 'wechat', runnerClass: 'unit-test' },
@@ -157,7 +158,7 @@ describe('suite runner cancellation ownership', () => {
     }
     await expect(runTaskSuite('e2e:frozen-invalid', tasks, { ...options, reportContext }))
       .rejects
-      .toThrow(kind === 'task definitions' ? 'Suite task definition differs' : 'Suite execution topology differs')
+      .toThrow(message)
     expect(mocks.journal).not.toHaveBeenCalled()
     expect(mocks.scope).not.toHaveBeenCalled()
     expect(mocks.execa).not.toHaveBeenCalled()

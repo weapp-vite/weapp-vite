@@ -88,14 +88,13 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['native-compiler-batch-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('native-compiler-batch'))
-    expect(job.needs).toBe('pr-context')
+    expect(job.needs).toBeUndefined()
     expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({ os: systems })
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
-      verification_topology: `\${{ inputs.verification_topology }}`,
       checkout_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.checkout_sha }}`, 'ci-e2e'),
       base_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_sha }}`, 'ci-e2e'),
       head_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_sha }}`, 'ci-e2e'),
@@ -107,7 +106,7 @@ describe('bounded HMR workflow diagnosis', () => {
       e2e_exclude_projects: `\${{ inputs.exclude-e2e-projects }}`,
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/src/runtime/statefulHmr/compilerBatch.native.test.ts packages/weapp-vite/src/plugins/tailwindcss/contentInvalidation.test.ts packages/weapp-vite/src/plugins/tailwindcss/moduleDependencies.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/native-compiler-batch-report.json',
-      artifact_name: expect.stringMatching(/^native-compiler-batch-.*matrix\.os.*-node-24-.*needs\.pr-context\.outputs\.checkout_sha/),
+      artifact_name: expect.stringMatching(/^native-compiler-batch-.*matrix\.os.*-node-24-.*fromJSON\(inputs\.pr_context\)\.checkoutSha/u),
       artifact_path: '.tmp/native-compiler-batch-report.json',
       timeout_minutes: 20,
     })
@@ -117,14 +116,14 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['windows-process-narrow-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-process-narrow'))
-    expect(job.needs).toBe('pr-context')
+    expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       build_command: 'pnpm exec turbo run build --filter=weapp-ide-cli...',
       main_command: 'pnpm exec cross-env NODE_DEBUG=weapp-ide-journal-writer pnpm vitest run -c e2e/vitest.e2e.internal.config.ts e2e/scripts/suiteRunner/process.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/windows-process-narrow-report.json',
-      artifact_name: expect.stringMatching(/^windows-process-narrow-.*matrix\.node-version.*needs\.pr-context\.outputs\.checkout_sha/),
+      artifact_name: expect.stringMatching(/^windows-process-narrow-.*matrix\.node-version.*fromJSON\(inputs\.pr_context\)\.checkoutSha/u),
       artifact_path: '.tmp/windows-process-narrow-report.json',
       timeout_minutes: 15,
     })
@@ -134,14 +133,13 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['windows-native-runtime-cleanup-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-native-runtime-cleanup'))
-    expect(job.needs).toBe('pr-context')
+    expect(job.needs).toBeUndefined()
     expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
-      verification_topology: `\${{ inputs.verification_topology }}`,
       checkout_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.checkout_sha }}`, 'ci-e2e'),
       base_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_sha }}`, 'ci-e2e'),
       head_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_sha }}`, 'ci-e2e'),
@@ -182,7 +180,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['windows-dev-cleanup-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-dev-cleanup'))
-    expect(job.needs).toBe('pr-context')
+    expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({
       include: [
@@ -196,7 +194,7 @@ describe('bounded HMR workflow diagnosis', () => {
       build_command: 'pnpm build:ci:windows',
       main_command: `pnpm exec cross-env WEAPP_VITE_E2E_CLEANUP_TRACE=1 pnpm e2e:ci:full -- --shard-index=\${{ matrix.shard }} --shard-total=4`,
       e2e_platform: 'weapp',
-      artifact_name: expect.stringMatching(/^windows-dev-cleanup-node-.*matrix\.node-version.*shard-.*matrix\.shard.*needs\.pr-context\.outputs\.checkout_sha/),
+      artifact_name: expect.stringMatching(/^windows-dev-cleanup-node-.*matrix\.node-version.*shard-.*matrix\.shard.*fromJSON\(inputs\.pr_context\)\.checkoutSha/u),
       artifact_path: 'docs/reports/*-e2e-ci-full-*-suite-report/**',
       timeout_minutes: 40,
     })
@@ -208,13 +206,13 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['plugin-watch-readiness-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('plugin-watch-readiness'))
-    expect(job.needs).toBe('pr-context')
+    expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [24] })
     expect(job.with).toMatchObject({
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/test/vite-plugin-project.test.ts --reporter=default --reporter=json --outputFile=.tmp/plugin-watch-readiness-report.json',
-      artifact_name: expect.stringMatching(/^plugin-watch-readiness-.*matrix\.os.*matrix\.node-version.*needs\.pr-context\.outputs\.checkout_sha/),
+      artifact_name: expect.stringMatching(/^plugin-watch-readiness-.*matrix\.os.*matrix\.node-version.*fromJSON\(inputs\.pr_context\)\.checkoutSha/u),
       artifact_path: '.tmp/plugin-watch-readiness-report.json',
       timeout_minutes: 20,
     })

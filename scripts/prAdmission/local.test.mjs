@@ -340,7 +340,7 @@ describe('offline PR admission contract', () => {
   it.each([
     ['selection', 'documentation 使用冻结的文档选择'],
     ['checkout', 'documentation 使用冻结的 merge checkout'],
-    ['identity', 'documentation 校验冻结身份及拓扑'],
+    ['identity', 'documentation 校验冻结身份'],
     ['permissions', 'documentation 仅使用只读权限'],
     ['extra-step', 'documentation 验证步骤及顺序'],
     ['skip-identity', 'documentation identity 不跳过必需验证'],

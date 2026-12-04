@@ -1,11 +1,11 @@
 /* eslint-disable no-template-curly-in-string -- GitHub Actions 表达式必须按字面量核验。 */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
-import { assertPrTopology, projectPrContext, resolveNativePrContext, validateNativePrContext } from '../.github/scripts/native-pr-context.mjs'
-import { NATIVE_PR_WORKLOAD_PATH, readNativePrWorkload, verificationTopologyForAttempt } from '../.github/scripts/native-pr-workload.mjs'
+import { projectPrContext, resolveNativePrContext, validateNativePrContext } from '../.github/scripts/native-pr-context.mjs'
+import { NATIVE_PR_WORKLOAD_PATH, readNativePrWorkload } from '../.github/scripts/native-pr-workload.mjs'
 
 const repository = 'example/project'
 const headSha = 'a'.repeat(40)
@@ -71,7 +71,7 @@ describe('native PR approval context', () => {
     const { options, get, state } = fixture()
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'modified' }]
     const context = await resolveNativePrContext(options, get)
-    expect(context).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: [], verificationTopology: 'optimized-v1', selections: { ci: false, smoke: false, excluded: false } })
+    expect(context).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: [], selections: { ci: false, smoke: false, excluded: false } })
     state.files = [{ filename: 'CONTRIBUTING.md', previous_filename: 'packages/source.ts', status: 'renamed' }]
     expect((await resolveNativePrContext(options, get)).documentationOnly).toBe(false)
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'removed' }]
@@ -105,41 +105,13 @@ describe('native PR approval context', () => {
     expect((await resolveNativePrContext(options, get)).documentationOnly).toBe(false)
   })
 
-  it('freezes an explicitly reviewed v2 topology only for the listed workload PRs', async () => {
+  it('applies the approved workload to its listed PR instead of treating it as documentation-only', async () => {
     const { options, get, state } = fixture()
-    state.workload = { ...workload, verificationTopology: 'optimized-v2' }
-    expect((await resolveNativePrContext(options, get)).verificationTopology).toBe('optimized-v1')
-    state.workload.pullRequests = [42]
+    state.workload = { ...workload, pullRequests: [42] }
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'modified' }]
     const context = await resolveNativePrContext(options, get)
-    expect(context).toMatchObject({ documentationOnly: false, verificationTopology: 'optimized-v2', selections: { ci: true, smoke: true, excluded: false } })
+    expect(context).toMatchObject({ documentationOnly: false, selections: { ci: true, smoke: true, excluded: false } })
     expect(context.benchmarkWorkload.manifest.sha256).toBe(createHash('sha256').update(JSON.stringify(state.workload)).digest('hex'))
-  })
-
-  it('chooses a reviewed topology by the actual rerun attempt without changing source or manifest bytes', async () => {
-    const { options, get, state } = fixture()
-    state.workload = { ...workload, pullRequests: [42], verificationTopology: 'optimized-v1', verificationTopologyByAttempt: { 1: 'optimized-v1', 2: 'optimized-v2', 4: 'optimized-v2' } }
-    const first = await resolveNativePrContext(options, get)
-    state.run.run_attempt = 2
-    const second = await resolveNativePrContext({ ...options, runAttempt: 2 }, get)
-    expect(first.verificationTopology).toBe('optimized-v1')
-    expect(second.verificationTopology).toBe('optimized-v2')
-    expect(first.driverSha).toBe(second.driverSha)
-    expect(first.benchmarkWorkload.manifest).toEqual(second.benchmarkWorkload.manifest)
-    expect(verificationTopologyForAttempt(state.workload, 3)).toBe('optimized-v1')
-    expect(() => verificationTopologyForAttempt(state.workload, 0)).toThrow('attempt')
-    expect(verificationTopologyForAttempt({ verificationTopologyByAttempt: { 2: 'optimized-v2' } }, 1)).toBe('optimized-v1')
-    state.workload.pullRequests = [99]
-    expect((await resolveNativePrContext({ ...options, runAttempt: 2 }, get)).verificationTopology).toBe('optimized-v1')
-  })
-
-  it('refuses a downstream topology that differs from the approved native context', async () => {
-    const { options, get, state } = fixture()
-    state.workload = { ...workload, verificationTopology: 'optimized-v2', pullRequests: [42] }
-    const context = await resolveNativePrContext(options, get)
-    expect(() => assertPrTopology(context, 'optimized-v1')).toThrow('topology mismatch')
-    expect(() => assertPrTopology(context, 'optimized-v2')).not.toThrow()
-    expect(() => assertPrTopology(context, 'unknown')).toThrow('Unsupported')
   })
 
   it('refuses to retarget a waiting run after a new commit', async () => {
@@ -232,8 +204,8 @@ describe('native PR approval context', () => {
 
   it.each([
     { draft: true },
-    { verificationTopology: 'unknown-v1' },
-    ...[{}, [], null, { 0: 'optimized-v2' }, { '01': 'optimized-v2' }, { 1: 'unknown-v1' }, { '-1': 'optimized-v2' }, { 1.5: 'optimized-v2' }, { 9007199254740992: 'optimized-v2' }].map(verificationTopologyByAttempt => ({ verificationTopologyByAttempt })),
+    { verificationTopology: 'optimized-v2' },
+    { verificationTopologyByAttempt: { 1: 'optimized-v2' } },
     { id: '' },
     { unexpected: true },
     { baseBranch: '*' },
@@ -298,7 +270,6 @@ describe('native approval workflow graph', () => {
       expect(check.with).toEqual({
         pr_context: '${{ needs.plan.outputs.pr_context }}',
         ci_toolchain: '${{ needs.plan.outputs.ci_toolchain }}',
-        verification_topology: '${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}',
       })
       expect(check.secrets).toBeUndefined()
       const shared = await read(`validate-${name}.yml`)
@@ -317,16 +288,22 @@ describe('native approval workflow graph', () => {
     expect(documentation.if).toBe('${{ fromJSON(needs.plan.outputs.pr_context).documentationOnly }}')
     const install = documentation.steps.find(step => step.uses === './.github/actions/install-workspace-deps')
     expect(install.with['ignore-scripts']).toBe('true')
-    expect(documentation.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with['verification-topology']).toBe('${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}')
+    expect(documentation.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with).toEqual({ context: '${{ needs.plan.outputs.pr_context }}', profile: 'documentation' })
     expect(documentation.steps.at(-1).run).toBe('node .github/scripts/lint-frozen-documentation.mjs')
   })
 
-  it('projects frozen contexts without artifacts, status writes or API tokens', async () => {
-    const shared = await read('reusable-frozen-pr-context.yml')
-    expect(shared.permissions).toEqual({ contents: 'read' })
-    const steps = shared.jobs.resolve.steps
-    expect(steps.some(step => step.uses?.startsWith('actions/upload-artifact@'))).toBe(false)
-    expect(steps.find(step => step.id === 'context').env).not.toHaveProperty('GITHUB_TOKEN')
+  it('keeps the single frozen topology without per-run topology selection', async () => {
+    const workflowRoot = new URL('../.github/workflows/', import.meta.url)
+    for (const name of await readdir(workflowRoot)) {
+      if (!name.endsWith('.yml')) {
+        continue
+      }
+      const text = await readFile(new URL(name, workflowRoot), 'utf8')
+      expect(text, name).not.toMatch(/verification[_-]topology|optimized-v1|verificationTopology/u)
+    }
+    const plan = (await read('ci-pr.yml')).jobs.plan
+    expect(plan.outputs.pr_context).toBe('${{ steps.context.outputs.pr_context }}')
+    expect(plan.outputs.ci_toolchain).toBe('${{ steps.ci-toolchain.outputs.policy }}')
   })
 
   it('isolates native performance feedback in the trusted completion reporter', async () => {

@@ -35,7 +35,7 @@ function hmrTasks(root, name, manifest) {
 }
 
 /** 冻结正式 suite 原始任务定义；仅严格 IDE 原入口要求 DOM 清单。 */
-export async function freezeLocalSuites(root, executionTopology) {
+export async function freezeLocalSuites(root) {
   const [manifest, definitions, hmr] = await Promise.all([
     import(pathToFileURL(path.join(root, 'e2e/scripts/e2e-suite-manifest.ts')).href),
     import(pathToFileURL(path.join(root, 'e2e/scripts/verification/plan.ts')).href),
@@ -45,11 +45,11 @@ export async function freezeLocalSuites(root, executionTopology) {
   const pending = Object.values(localSuites).flat()
   for (const name of pending) {
     assert(!suites[name], 'Local formal suite hierarchy contains a duplicate or cycle')
-    const tasks = name.startsWith('hmr-guard:') ? hmrTasks(root, name.slice('hmr-guard:'.length), hmr) : await manifest.getSuiteTasks(name, { topology: executionTopology?.id })
+    const tasks = name.startsWith('hmr-guard:') ? hmrTasks(root, name.slice('hmr-guard:'.length), hmr) : await manifest.getSuiteTasks(name)
     suites[name] = tasks.map(task => ({ label: task.label, definitionHash: definitions.taskDefinitionHash(task), outOfScopeReason: task.outOfScopeReason, acceptanceTemplates: task.acceptanceTemplates, childSuite: childSuite(task), caseEvidence: task.args.includes('vitest') || Boolean(task.acceptanceTemplates) }))
     pending.push(...suites[name].map(task => task.childSuite).filter(Boolean))
   }
-  suites['ide-full'] = (await createRuntimeInventory(root, 'ide-full', executionTopology)).map(task => ({ ...suites['ide-full'].find(item => item.label === task.label), ...task }))
+  suites['ide-full'] = (await createRuntimeInventory(root, 'ide-full')).map(task => ({ ...suites['ide-full'].find(item => item.label === task.label), ...task }))
   return suites
 }
 

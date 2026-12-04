@@ -58,7 +58,7 @@ async function fixture(change = async () => {}, suiteName = 'ide-full', outOfSco
     if (args[0] === '--version') {
       return { stdout: '12.11.2' }
     }
-    expect(args).toEqual(['run', suiteName === 'ide-full' ? 'e2e:ide:full' : 'e2e:ide:full:exhaustive', `--topology=${config.topology ?? 'optimized-v1'}`])
+    expect(args).toEqual(['run', suiteName === 'ide-full' ? 'e2e:ide:full' : 'e2e:ide:full:exhaustive'])
     expect(options).toMatchObject({ cwd: root, reject: false, stdout: ['pipe', 'inherit'], env: { WEAPP_VITE_E2E_REPORT_MARKERS: '1' } })
     expect(options.env.WEAPP_VITE_E2E_ACCEPTANCE_DIRTY).toBeUndefined()
     const runId = options.env.WEAPP_VITE_E2E_ACCEPTANCE_RUN_ID
@@ -109,7 +109,7 @@ async function fixture(change = async () => {}, suiteName = 'ide-full', outOfSco
       excludedProjects: [],
       suiteName: `e2e:${suiteName}`,
       generatedAt: new Date(time).toISOString(),
-      execution: { executionTopology: resolveVerificationTopology(config.topology), scope: 'full', status: 'passed', profile: { os: process.platform, arch: process.arch, nodeMajor: Number(process.versions.node.split('.')[0]), provider: 'devtools', platform: 'weapp', runnerClass: 'local' }, assignedTasks: ['task'], startedAt: new Date(time).toISOString(), finishedAt: new Date(time).toISOString() },
+      execution: { executionTopology: resolveVerificationTopology(), scope: 'full', status: 'passed', profile: { os: process.platform, arch: process.arch, nodeMajor: Number(process.versions.node.split('.')[0]), provider: 'devtools', platform: 'weapp', runnerClass: 'local' }, assignedTasks: ['task'], startedAt: new Date(time).toISOString(), finishedAt: new Date(time).toISOString() },
       tasks: [{ label: 'task', definitionHash: 'd'.repeat(64), durationMs: 10, exitCode: 0, status: 'passed', artifacts: [{ kind: 'dom-acceptance-report', indexPath: acceptancePath }] }, ...outOfScopeTasks.map(task => ({ label: task.label, definitionHash: 'd'.repeat(64), status: 'out-of-scope', reason: task.outOfScopeReason, durationMs: 0, exitCode: 0, artifacts: [] }))],
       summary: { taskCount: 1 + outOfScopeTasks.length, plannedCount: 1, executedCount: 1, passedCount: 1, failedCount: 0, blockedCount: 0, skippedCount: 0, notExecutedCount: 0, outOfScopeCount: outOfScopeTasks.length, artifactCount: 1 },
     }
@@ -136,7 +136,7 @@ it('captures the formal suite with fresh complete DOM evidence and actual toolch
   expect(inputs).toMatchObject({ inputDigest: sample.inputDigest, receipt: { policy: { version: 'framework-tree-v2' } } })
   expect(inputs.receipt.inventory.map(entry => entry[0])).toEqual(expect.arrayContaining(['packages/library/src/index.js', 'turbo.json', 'pnpm-workspace.yaml', 'vitest.coverage.ts']))
   const frozen = JSON.parse(await readFile(path.join(root, sample.evidence.frozen.report), 'utf8'))
-  expect(frozen).toMatchObject({ schemaVersion: 1, runId: sample.evidence.runId, revision: sample.revision, sourceFingerprint: sample.sourceFingerprint, executionTopology: sample.executionTopology, command: 'pnpm', args: ['run', 'e2e:ide:full', '--topology=optimized-v1'], effectiveTopology: { WEAPP_VITE_VERIFICATION_TOPOLOGY: 'optimized-v1' }, inventory: [{ label: 'task', definitionHash: 'd'.repeat(64), cases: [{ file: 'e2e/task', name: 'renders' }] }] })
+  expect(frozen).toMatchObject({ schemaVersion: 1, runId: sample.evidence.runId, revision: sample.revision, sourceFingerprint: sample.sourceFingerprint, executionTopology: sample.executionTopology, command: 'pnpm', args: ['run', 'e2e:ide:full'], effectiveTopology: { WEAPP_VITE_VERIFICATION_TOPOLOGY: 'optimized-v2' }, inventory: [{ label: 'task', definitionHash: 'd'.repeat(64), cases: [{ file: 'e2e/task', name: 'renders' }] }] })
   expect(Object.keys(frozen.effectiveTopology).sort()).toEqual(['WEAPP_VITE_VERIFICATION_TOPOLOGY', 'WEAPP_VITE_VERIFICATION_TOPOLOGY_POLICY'])
   const reservation = JSON.parse(await readFile(path.join(root, sample.evidence.reservation.report), 'utf8'))
   expect(reservation).toMatchObject({ kind: 'benchmark-capture-reservation', runId: sample.evidence.runId, id: config.id, executionTopology: sample.executionTopology })
@@ -296,19 +296,18 @@ it('routes runtime --config --output through the CLI and returns nonzero for inc
   }
 })
 
-it('binds the formal topology into launch, sample and complete report evidence', async () => {
+it('binds the reviewed topology into launch, sample and complete report evidence', async () => {
   const { root, config, output } = await fixture()
-  Object.assign(config, { comparisonProtocol: 'same-main-topology-v2', topology: 'optimized-v1' })
-  expect(await captureRuntimeSample(config, output, root)).toMatchObject({ complete: true, comparisonProtocol: 'same-main-topology-v2', executionTopology: { id: 'optimized-v1' } })
+  expect(await captureRuntimeSample(config, output, root)).toMatchObject({ complete: true, executionTopology: { id: 'optimized-v2' } })
 })
 
-it.each(['missing', 'opposite', 'policy'])('rejects %s runtime report topology instead of counting its complete-looking evidence', async (fault) => {
+it.each(['missing', 'retired', 'policy'])('rejects %s runtime report topology instead of counting its complete-looking evidence', async (fault) => {
   const { root, config, output } = await fixture(({ suite }) => {
     if (fault === 'missing') {
       delete suite.execution.executionTopology
     }
-    if (fault === 'opposite') {
-      suite.execution.executionTopology = resolveVerificationTopology('optimized-v2')
+    if (fault === 'retired') {
+      suite.execution.executionTopology.id = 'optimized-v1'
     }
     if (fault === 'policy') {
       suite.execution.executionTopology.policyDigest = '0'.repeat(64)

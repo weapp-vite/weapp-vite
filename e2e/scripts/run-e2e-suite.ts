@@ -7,7 +7,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { excludedE2EProjects, isExcludedE2EProject } from '../../scripts/e2eProjectScope'
-import { resolveVerificationTopology } from '../../scripts/verification/topology.ts'
 import { withWechatE2ESelectionEnvironment } from '../utils/devtoolsCli'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { createAcceptanceIdentity, isStrictDomAcceptanceSuite } from './domAcceptanceReport/helpers'
@@ -137,7 +136,6 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
   }
   const { allowFailures, filter, from, rollFrom, planFile, expectedPlanHash, mode } = parsed
   let { shardIndex, shardTotal } = parsed
-  const executionTopology = resolveVerificationTopology(parsed.topology)
   let frozenPlan: VerificationPlan | undefined
 
   if (mode === 'list') {
@@ -149,7 +147,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     return 0
   }
 
-  let tasks = await getSuiteTasks(mode, { topology: executionTopology.id })
+  let tasks = await getSuiteTasks(mode)
   callbacks.signal?.throwIfAborted()
   const excludedProjects = excludedE2EProjects()
   tasks = tasks.map(task => isExcludedE2EProject(task.label, excludedProjects)
@@ -172,7 +170,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
         throw new Error('Frozen shard plans cannot be combined with ad-hoc filters or a separate shard total')
       }
       frozenPlan = verificationPlanSchema.parse(JSON.parse(await fs.readFile(planFile, 'utf8')))
-      assertVerificationPlan(frozenPlan, { suite: mode, profile: currentVerificationProfile(mode), tasks, identity: createVerificationIdentity(), topology: executionTopology.id })
+      assertVerificationPlan(frozenPlan, { suite: mode, profile: currentVerificationProfile(mode), tasks, identity: createVerificationIdentity() })
       if (expectedPlanHash && frozenPlan.planHash !== expectedPlanHash) {
         throw new Error('Frozen verification plan hash does not match the expected artifact')
       }

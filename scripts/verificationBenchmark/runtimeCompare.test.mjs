@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { comparisonTopology, resolveVerificationTopology, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
+import { resolveVerificationTopology } from '../verification/topology.ts'
 import { useIsolatedTopologyTestEnvironment } from '../verification/topologyTestFixture.ts'
 import { compareSamples, validateSample } from './compare.mjs'
 
@@ -43,66 +43,13 @@ it.each(['arch', 'packageManager', 'ideVersion', 'baseLibraryVersion'])('rejects
   }
 })
 
-function topologySamples(protocol = TOPOLOGY_V2_COMPARISON_PROTOCOL) {
-  return samples().map(sample => ({ ...sample, revision: 'same-final-main', sourceFingerprint: 'a'.repeat(64), comparisonProtocol: protocol, executionTopology: resolveVerificationTopology(comparisonTopology(protocol, sample.variant)) }))
-}
-
-it('compares only the explicitly reviewed topology pair at one final revision', () => {
-  const report = compareSamples(topologySamples())
-  expect(report).toMatchObject({ comparisonProtocol: TOPOLOGY_V2_COMPARISON_PROTOCOL, meetsTarget: true, cohorts: { baseline: { executionTopology: { id: 'optimized-v1' } }, candidate: { executionTopology: { id: 'optimized-v2' } } } })
+it('accepts only the reviewed topology identity when a sample carries one', () => {
+  expect(() => validateSample({ ...samples()[0], executionTopology: resolveVerificationTopology() })).not.toThrow()
+  expect(() => validateSample({ ...samples()[0], executionTopology: { ...resolveVerificationTopology(), policyDigest: 'f'.repeat(64) } })).toThrow('invalid')
 })
 
-it.each(['swapped', 'same-topology', 'missing-topology', 'missing-protocol', 'unknown-protocol', 'changed-policy', 'other-revision', 'other-source', 'scope', 'input', 'resources'])(
-  'rejects %s without weakening complete scope, inputs or resource identity',
-  (fault) => {
-    const protocol = TOPOLOGY_V2_COMPARISON_PROTOCOL
-    const values = topologySamples(protocol)
-    const sample = values[5]
-    if (fault === 'swapped') {
-      for (const value of values) {
-        value.executionTopology = resolveVerificationTopology(comparisonTopology(protocol, value.variant === 'baseline' ? 'candidate' : 'baseline'))
-      }
-    }
-    if (fault === 'same-topology') {
-      sample.executionTopology = resolveVerificationTopology(comparisonTopology(protocol, 'baseline'))
-    }
-    if (fault === 'missing-topology') {
-      delete sample.executionTopology
-    }
-    if (fault === 'missing-protocol') {
-      delete sample.comparisonProtocol
-    }
-    if (fault === 'unknown-protocol') {
-      sample.comparisonProtocol = 'unchecked'
-    }
-    if (fault === 'changed-policy') {
-      sample.executionTopology.policyDigest = 'f'.repeat(64)
-    }
-    if (fault === 'other-revision') {
-      for (const value of values.filter(value => value.variant === 'candidate')) {
-        value.revision = 'other-main'
-      }
-    }
-    if (fault === 'other-source') {
-      for (const value of values.filter(value => value.variant === 'candidate')) {
-        value.sourceFingerprint = 'b'.repeat(64)
-      }
-    }
-    if (fault === 'scope') {
-      sample.scopeDigest = 'e'.repeat(64)
-    }
-    if (fault === 'input') {
-      sample.inputDigest = 'e'.repeat(64)
-    }
-    if (fault === 'resources') {
-      sample.profile.cachePolicy = 'different'
-    }
-    expect(() => compareSamples(values)).toThrow()
-  },
-)
-
-it('compares v2 on the same final source and rejects runner-time growth despite faster completion', () => {
-  const values = topologySamples(TOPOLOGY_V2_COMPARISON_PROTOCOL)
+it('compares local cohorts at one revision per side and rejects runner-time growth despite faster completion', () => {
+  const values = samples()
   expect(compareSamples(values).meetsTarget).toBe(true)
   expect(compareSamples([...values].reverse()).identityDigest).toBe(compareSamples(values).identityDigest)
   for (const sample of values.filter(sample => sample.variant === 'candidate')) {
@@ -111,14 +58,14 @@ it('compares v2 on the same final source and rejects runner-time growth despite 
   expect(compareSamples(values)).toMatchObject({ meetsTarget: false, reduction: 0.4 })
 })
 
-it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects invalid successful runner time %s before calculating v2 reduction', (runnerMs) => {
-  const values = topologySamples(TOPOLOGY_V2_COMPARISON_PROTOCOL)
+it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects invalid successful runner time %s before calculating reduction', (runnerMs) => {
+  const values = samples()
   values[0].metrics.runnerMs = runnerMs
   expect(() => compareSamples(values)).toThrow('runnerMs')
 })
 
-function ciTopologySamples() {
-  return topologySamples().map(sample => ({
+function ciSamples() {
+  return samples().map(sample => ({
     ...sample,
     measurement: 'ci',
     profile: { ...sample.profile, runnerClass: 'github-hosted' },
@@ -126,8 +73,8 @@ function ciTopologySamples() {
   }))
 }
 
-it('uses approval-to-completion medians for formal v2 CI while preserving execution diagnostics', () => {
-  const values = ciTopologySamples()
+it('uses approval-to-completion medians for CI while preserving execution diagnostics', () => {
+  const values = ciSamples()
   const report = compareSamples(values)
   expect(report).toMatchObject({ measurement: 'ci', reductionMetric: 'approvalToCompletionMs', meetsTarget: true })
   expect(report.reduction).toBeCloseTo(0.35)
@@ -136,7 +83,7 @@ it('uses approval-to-completion medians for formal v2 CI while preserving execut
 })
 
 it('rejects the speedup target when queue delay consumes a shorter execution path', () => {
-  const values = ciTopologySamples()
+  const values = ciSamples()
   for (const sample of values.filter(sample => sample.variant === 'candidate')) {
     sample.metrics.approvalToCompletionMs = 180
     sample.metrics.executionMs = 20
@@ -145,30 +92,27 @@ it('rejects the speedup target when queue delay consumes a shorter execution pat
   expect(compareSamples(values).reduction).toBeCloseTo(0.1)
 })
 
-it('requires no runner-time growth in addition to the formal v2 CI wall-time reduction', () => {
-  const values = ciTopologySamples()
+it('requires no runner-time growth in addition to the CI wall-time reduction', () => {
+  const values = ciSamples()
   for (const sample of values.filter(sample => sample.variant === 'candidate')) {
     sample.metrics.runnerMs = 101
   }
   expect(compareSamples(values).meetsTarget).toBe(false)
 })
 
-it('retains the execution metric for v2 local comparisons', () => {
-  expect(compareSamples(topologySamples())).toMatchObject({ reduction: 0.4, meetsTarget: true })
+it('retains the execution metric for local comparisons', () => {
+  expect(compareSamples(samples())).toMatchObject({ reduction: 0.4, meetsTarget: true })
 })
 
-it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects missing or invalid formal v2 CI wall time %s', (value) => {
-  const values = ciTopologySamples()
+it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects missing or invalid CI wall time %s', (value) => {
+  const values = ciSamples()
   values[0].metrics.approvalToCompletionMs = value
   expect(() => compareSamples(values)).toThrow('approvalToCompletionMs')
 })
 
-it('rejects mixed local and CI cohorts or a missing explicit CI measurement identity', () => {
-  const mixed = topologySamples(TOPOLOGY_V2_COMPARISON_PROTOCOL)
+it('rejects mixed local and CI cohorts', () => {
+  const mixed = samples()
   mixed[5].measurement = 'ci'
   mixed[5].metrics.approvalToCompletionMs = 130
   expect(() => compareSamples(mixed)).toThrow(/mix CI and local/u)
-  const ci = ciTopologySamples()
-  delete ci[0].measurement
-  expect(() => validateSample(ci[0])).toThrow(/explicit CI measurement/u)
 })

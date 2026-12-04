@@ -149,7 +149,6 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(pnpm.runs.steps.find(step => step.uses?.startsWith('pnpm/action-setup@'))!.with).toEqual({ package_json_file: '${{ inputs.package-json-file }}' })
     // 同一 Node 分波的两个作业共用一份 composite，波次先后只由 needs 保证。
     for (const [composite, jobs] of [
-      ['run-consumer-node-support', ['node-support', 'node-support-node-24']],
       ['run-consumer-node-support-v2', ['node-support-v2', 'node-support-v2-node-24']],
     ] as const) {
       expect(setupNodeSteps(composite).find(step => step.uses === './.github/actions/verify-consumer-node-support')!.with).toEqual({ node_version: '${{ inputs.node_version }}' })
@@ -172,7 +171,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
   it('resolves floating support versions before freezing the exact v2 matrix and builder runtime', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
-    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: `\${{ fromJSON(inputs.ci_toolchain).node.ci }}`, resolve_node_support: '${{ inputs.verification_topology == \'optimized-v2\' }}' })
+    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: `\${{ fromJSON(inputs.ci_toolchain).node.ci }}`, resolve_node_support: true })
     expect(run.outputs).toMatchObject({
       node_version: '${{ steps.toolchain.outputs.node-version }}',
       node_support_matrix: '${{ steps.node-support-plan.outputs.matrix }}',
@@ -182,9 +181,8 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}' })
     expect(consumer.jobs['node-support-v2-node-24']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}' })
     // 高版本 major 的整波结束后才开始低版本；同一 major 的最低版与最新版仍可并行。
-    expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['pr-context', 'prepare', 'node-support-v2'])
-    expect(consumer.jobs['node-support-node-24']!.needs).toEqual(['pr-context', 'prepare', 'node-support'])
-    expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['pr-context', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['prepare', 'node-support-v2'])
+    expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
     for (const major of ['24', '26']) {
       const resolver = run.steps!.find(step => step.id === `support-latest-${major}`)!
       expect(resolver.if).toBe('inputs.resolve_node_support')

@@ -13,9 +13,6 @@ export function assertFrozenJobContext(context, profile, name, checkout, env = p
   assert(String(context.runId) === env.GITHUB_RUN_ID && String(context.runAttempt) === env.GITHUB_RUN_ATTEMPT, 'Frozen job run attempt mismatch')
   if (isNativePrContext(context)) {
     validateNativeContextShape(context)
-    if (env.PR_TOPOLOGY) {
-      assert.equal(context.verificationTopology ?? 'optimized-v1', env.PR_TOPOLOGY, 'Frozen job topology mismatch')
-    }
     assert.equal(context.driverSha, env.GITHUB_SHA, 'Frozen job driver mismatch')
   }
   const projected = name === 'documentation'

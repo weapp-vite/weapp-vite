@@ -33,7 +33,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
     'os': systems,
     'bun-version': bunMatrix,
   })
-  expect(job.needs).toEqual(['pr-context', 'bun-build-diagnostic'])
+  expect(job.needs).toEqual(['bun-build-diagnostic'])
   expect(job.if).toContain(frozenWorkflowText('needs.pr-context.outputs.should_run == \'true\'', 'ci-e2e'))
   expect(job.if).toContain('needs.bun-build-diagnostic.result == \'success\'')
   const diagnostic = workflow.jobs['bun-build-diagnostic']
@@ -45,13 +45,13 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(job.with.checkout_ref).toBe(frozenWorkflowText(expression('needs.pr-context.outputs.checkout_sha'), 'ci-e2e'))
   expect(job.with.bun_version).toBe(expression('matrix.bun-version'))
   expect(job.with.main_command).toContain('pnpm e2e:bun')
-  expect(job.with.artifact_name).toContain('needs.pr-context.outputs.checkout_sha')
+  expect(job.with.artifact_name).toContain('fromJSON(inputs.pr_context).checkoutSha')
   expect(job.with.artifact_path).toContain('.tmp/bun-cli/**')
   const platform = readWorkflowFixture('reusable-miniapp-platform.yml')
   const standard = platform.jobs['bun-cli']
   // 所有系统固定 Node 24 后，bun-cli 只依赖构建成功，不再按 Node 版本筛选。
-  expect(standard.if).toBe(`\${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}`)
-  expect(standard.needs).toEqual(['pr-context', 'build'])
+  expect(standard.if).toBe(expression('!cancelled() && needs.build.result == \'success\''))
+  expect(standard.needs).toEqual(['build'])
   expect(standard.strategy.matrix).toEqual({ 'bun-version': bunMatrix })
   expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
   expect(standard.with.main_command).toContain('pnpm e2e:bun')

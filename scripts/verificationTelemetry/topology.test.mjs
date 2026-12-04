@@ -26,58 +26,13 @@ it('rejects unknown or mixed quality platform entries instead of omitting a guar
   expect(() => assertQualityPlatformEntries(mixed)).toThrow('Unknown or mixed')
 })
 
-function originalV1Context(value) {
-  return value.replace(/\(inputs\.verification_topology == 'optimized-v2' && .*?\|\| needs\.pr-context\.outputs\.([a-z_]+)\)/gu, 'needs.pr-context.outputs.$1')
-}
-
-/** 去掉两种拓扑共用的包装后，剩余条件仍按 v2 选择的作业才是 v2 专属。 */
-function selectsOnlyOptInTopology(condition) {
-  const wrappers = ['!cancelled() && (inputs.verification_topology == \'optimized-v2\' || needs.pr-context.result == \'success\')', 'inputs.verification_topology != \'optimized-v2\' && ']
-  let bare = originalV1Context(String(condition ?? '')).replace(/^\$\{\{ | \}\}$/gu, '')
-  for (const wrapper of wrappers) {
-    bare = bare.replaceAll(wrapper, '')
-  }
-  return bare.includes('inputs.verification_topology == \'optimized-v2\'')
-}
-
-it('keeps the reviewed v1 logical jobs, commands, matrices and artifact contracts executable by default', async () => {
-  const inventory = JSON.parse(await fs.readFile(new URL('./optimized-v1-inventory.json', import.meta.url), 'utf8'))
-  const ignoredInputs = new Set(['verification_topology', 'pr_context', 'pr_profile', 'resolve_node_support', 'prepare_consumer_batches', 'plan_artifact_name'])
-  for (const [file, jobs] of Object.entries(inventory)) {
-    const current = (await readWorkflow(file)).jobs
-    for (const [id, expected] of Object.entries(jobs)) {
-      const job = current[id]
-      expect(job, `${file}:${id}`).toBeDefined()
-      for (const key of ['uses', 'runs-on', 'needs', 'strategy']) {
-        expect(job[key], `${file}:${id}:${key}`).toEqual(expected[key])
-      }
-      if (expected.with) {
-        const actualInputs = Object.fromEntries(Object.entries(job.with).filter(([name]) => !ignoredInputs.has(name) || Object.hasOwn(expected.with, name)).map(([name, value]) => [name, typeof value === 'string' ? originalV1Context(value) : value]))
-        expect(actualInputs, `${file}:${id}:v1 inputs`).toEqual(expected.with)
-      }
-      if (expected.if) {
-        expect(originalV1Context(job.if), `${file}:${id}:v1 selection`).toContain(expected.if.replace(/^\$\{\{ | \}\}$/gu, ''))
-      }
-      if (expected.commands) {
-        const commands = (job.steps ?? []).filter(step => step.run && !/inputs\.(?:resolve_node_support|prepare_consumer_batches)|inputs\.verification_topology == 'optimized-v2'/u.test(step.if ?? '')).map(step => originalV1Context(step.run))
-        expect(commands, `${file}:${id}:v1 commands`).toEqual(expected.commands)
-      }
-    }
-    for (const [id, job] of Object.entries(current)) {
-      if (!Object.hasOwn(jobs, id)) {
-        expect(selectsOnlyOptInTopology(job.if), `${file}:${id}:new jobs must remain opt in`).toBe(true)
-      }
-    }
-  }
-})
-
 it('keeps the original coverage command and publishes only after the native merge threshold verdict', async () => {
   const manifest = JSON.parse(await fs.readFile(new URL('package.json', root), 'utf8'))
   expect(manifest.scripts['test:coverage']).toBe('vitest run --configLoader bundle --coverage.enabled --exclude \'**/.codex-tmp/**\'')
   const workflow = await readWorkflow('.github/workflows/reusable-quality-platform.yml')
   expect(workflow.jobs.coverage.strategy.matrix.shard).toEqual([1, 2, 3, 4])
   const merge = workflow.jobs['coverage-merge']
-  expect(merge.needs).toEqual(['pr-context', 'build', 'coverage'])
+  expect(merge.needs).toEqual(['build', 'coverage'])
   expect(merge.if).toBe(`\${{ !cancelled() && inputs.run_coverage && needs.build.result == 'success' }}`)
   const steps = merge.steps
   const verdict = steps.findIndex(step => step.name === 'Merge native coverage with original thresholds')
@@ -118,16 +73,26 @@ it('keeps every composite of the node support waves frozen with the shared consu
   const commands = frozen[shared].steps.filter(step => step.run).map(step => step.run)
   expect(commands).toContain('node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs')
   expect(commands).toContain('node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv')
-  for (const name of ['run-consumer-node-support', 'run-consumer-node-support-v2']) {
+  for (const name of ['run-consumer-node-support-v2']) {
     const delegates = frozen[`.github/actions/${name}/action.yml`].steps.filter(step => step.uses === './.github/actions/verify-consumer-node-support')
     expect(delegates).toHaveLength(1)
     expect(delegates[0].with).toEqual({ node_version: `\${{ inputs.node_version }}` })
   }
 })
 
-it('tells default-topology jobs from v2-only jobs by their own condition instead of the shared wrapper', async () => {
-  const { jobs } = await readWorkflow('.github/workflows/reusable-consumer-platform.yml')
-  expect(selectsOnlyOptInTopology(jobs['node-support-node-24'].if)).toBe(false)
-  expect(selectsOnlyOptInTopology(jobs['node-support-v2'].if)).toBe(true)
-  expect(selectsOnlyOptInTopology(jobs['consumer-batches-v2'].if)).toBe(true)
+it('removes the retired topology switch from every workflow, action and frozen entry', async () => {
+  for (const directory of ['.github/workflows', '.github/actions']) {
+    for (const file of await fs.readdir(new URL(directory, root), { recursive: true })) {
+      const relative = file.replaceAll('\\', '/')
+      if (!/\.ya?ml$/u.test(relative)) {
+        continue
+      }
+      const source = await fs.readFile(new URL(`${directory}/${relative}`, root), 'utf8')
+      expect(source, `${directory}/${relative}`).not.toMatch(/verification[-_]topology/iu)
+    }
+  }
+  const frozen = await readSnapshot()
+  expect(Object.keys(frozen)).not.toContain('.github/actions/run-consumer-node-support/action.yml')
+  await expect(fs.access(new URL('.github/workflows/reusable-frozen-pr-context.yml', root))).rejects.toThrow()
+  await expect(fs.access(new URL('.github/actions/run-consumer-node-support/action.yml', root))).rejects.toThrow()
 })

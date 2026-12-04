@@ -7,7 +7,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 // eslint-disable-next-line e18e/ban-dependencies -- 真实完整入口使用跨平台进程启动与实际退出状态。
 import { execa } from 'execa'
-import { formalVerificationTopology, topologyEnvironment } from '../verification/topology.ts'
+import { resolveVerificationTopology, topologyEnvironment } from '../verification/topology.ts'
 import { reserveCaptureOutput, writeCaptureJson } from './captureOutput.mjs'
 import { validateSample } from './compare.mjs'
 import { collectLocalEvidence } from './localEvidence.mjs'
@@ -16,7 +16,7 @@ import { localFrameworkInputs } from './localFramework.mjs'
 import { localDigest, localDocument, localRelative } from './localIo.mjs'
 import { freezeLocalSuites } from './localRuntime.mjs'
 
-const keys = ['schemaVersion', 'id', 'variant', 'mode', 'base', 'selection', 'jobs', 'cachePolicy', 'inputPolicy', 'topology', 'comparisonProtocol']
+const keys = ['schemaVersion', 'id', 'variant', 'mode', 'base', 'selection', 'jobs', 'cachePolicy', 'inputPolicy']
 const filters = ['TASK_FILTER', 'TASK_FROM', 'TASK_ROLL_FROM', 'SHARD_INDEX', 'SHARD_TOTAL', 'TEMPLATE', 'TARGET_FILE', 'EXCLUDE_PROJECTS', 'ACCEPTANCE_CASES', 'CI_SKIP_HMR_GUARD']
 
 function configuration(config) {
@@ -33,7 +33,7 @@ function configuration(config) {
 /** 运行原 verify 命令，只有原 full 的全部实际子证据完成后才产生可比较样本。 */
 export async function captureVerificationSample(config, output, root = process.cwd()) {
   configuration(config)
-  const executionTopology = formalVerificationTopology(config)
+  const executionTopology = resolveVerificationTopology()
   root = await realpath(root)
   const outputPath = path.join(root, localRelative(root, output))
   await mkdir(path.dirname(outputPath), { recursive: true })
@@ -51,9 +51,9 @@ export async function captureVerificationSample(config, output, root = process.c
   await writeCaptureJson(path.join(directory, 'inputs.json'), inputs)
   const inputReceipt = await localDocument(root, path.join(directory, 'inputs.json'))
   const prepare = await import(pathToFileURL(path.join(root, 'scripts/verification/prepare.ts')).href)
-  const options = { mode: config.mode, base: config.base, selection: config.selection, jobs: config.jobs, topology: executionTopology.id }
+  const options = { mode: config.mode, base: config.base, selection: config.selection, jobs: config.jobs }
   const plan = await prepare.prepareVerificationPlan(root, options)
-  const inventories = config.mode === 'full' ? await freezeLocalSuites(root, executionTopology) : {}
+  const inventories = config.mode === 'full' ? await freezeLocalSuites(root) : {}
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   assert(manifest.scripts?.verify === 'node --import tsx scripts/verification/cli.ts run', 'Local benchmark must use the existing formal verify entry')
   // prepare 已通过隔离临时目录探测真实版本；避免 pnpm 在仓库查询版本时改写锁文件。
@@ -62,7 +62,7 @@ export async function captureVerificationSample(config, output, root = process.c
   const pnpm = packageManagers[0].slice('pnpm@'.length)
   const env = { ...process.env, ...topologyEnvironment(executionTopology), WEAPP_VITE_VERIFICATION_LOCAL_ROOT: root, WEAPP_VITE_VERIFICATION_LOCAL_DIR: directory, WEAPP_VITE_VERIFICATION_LOCAL_RUN: runId, WEAPP_VITE_VERIFICATION_LOCAL_MODE: config.mode, WEAPP_VITE_VERIFICATION_LOCAL_PNPM: `pnpm@${pnpm}`, WEAPP_VITE_E2E_ACCEPTANCE_RUN_ID: runId, WEAPP_VITE_E2E_ACCEPTANCE_SHA: identity.commitSha, WEAPP_VITE_E2E_REPORT_MARKERS: '1', WEAPP_VITE_E2E_RUNNER_CLASS: 'local' }
   delete env.WEAPP_VITE_E2E_ACCEPTANCE_DIRTY
-  const args = ['run', 'verify', '--topology', executionTopology.id, '--mode', config.mode, '--jobs', String(plan.resources.cpuBudget), '--output', path.join(directory, 'verification')]
+  const args = ['run', 'verify', '--mode', config.mode, '--jobs', String(plan.resources.cpuBudget), '--output', path.join(directory, 'verification')]
   if (config.base) {
     args.push('--base', config.base)
   }
@@ -107,7 +107,6 @@ export async function captureVerificationSample(config, output, root = process.c
     schemaVersion: 1,
     id: config.id,
     variant: config.variant,
-    comparisonProtocol: config.comparisonProtocol,
     executionTopology,
     revision: identity.commitSha,
     sourceFingerprint: identity.fingerprint,

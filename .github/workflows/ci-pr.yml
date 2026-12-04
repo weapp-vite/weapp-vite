@@ -78,7 +78,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-policy:
     name: CI Policy
     needs: plan
@@ -87,7 +86,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-e2e:
     name: CI E2E
     needs: plan
@@ -96,7 +94,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-create-weapp-vite:
     name: Create Weapp Vite Smoke
     needs: plan
@@ -105,7 +102,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-acceptance-http:
     name: Acceptance HTTP
     needs: plan
@@ -114,7 +110,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-acceptance:
     name: Acceptance and Agent
     needs: plan
@@ -123,7 +118,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-dimina:
     name: Dimina Web Experiment
     needs: plan
@@ -132,7 +126,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-vite-host-consumer:
     name: Vite Host Consumer
     needs: plan
@@ -141,7 +134,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-vscode-extension:
     name: VSCode Extension CI
     needs: plan
@@ -150,7 +142,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-tutorial-e2e:
     name: Tutorial E2E
     needs: plan
@@ -159,7 +150,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   deploy-website:
     name: Deploy Website
     needs: plan
@@ -168,7 +158,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   native-addon-correctness:
     name: Native Addon Correctness
     needs: plan
@@ -177,7 +166,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   ci-performance:
     name: Performance Smoke
     needs: plan
@@ -186,7 +174,6 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   wevu-runtime-size:
     name: Wevu Runtime Size
     needs: plan
@@ -195,15 +182,12 @@ jobs:
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
-      verification_topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
   documentation:
     name: Documentation and skill policy
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.pr_context).documentationOnly }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -213,7 +197,6 @@ jobs:
         with:
           context: ${{ needs.plan.outputs.pr_context }}
           profile: documentation
-          verification-topology: ${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}
       - uses: ./.github/actions/setup-node-pnpm
         if: fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null
         with:

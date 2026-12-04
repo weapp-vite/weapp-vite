@@ -546,20 +546,14 @@ it('rejects workflow commands or filters that cannot be represented by the share
   }
 })
 
-it('freezes topology separately while preserving all original full commands, scope and resources', async () => {
+it('freezes the single reviewed topology on every full task while preserving commands, scope and resources', async () => {
   const root = await createPlanRoot()
   try {
-    const input = { root, changes: changes([]), packages, resources, mode: 'full' as const }
-    const v2 = await createVerificationPlan({ ...input, topology: 'optimized-v2' })
-    const optimized = await createVerificationPlan({ ...input, topology: 'optimized-v1' })
-    expect(v2.fingerprint).not.toBe(optimized.fingerprint)
-    expect(v2.executionTopology.policyDigest).not.toBe(optimized.executionTopology.policyDigest)
-    const commands = (plan: typeof v2) => plan.tasks.map(({ env: _env, ...task }) => task)
-    expect(commands(v2)).toEqual(commands(optimized))
-    expect(v2.resources).toEqual(optimized.resources)
-    expect(v2.selected).toEqual(optimized.selected)
-    expect(v2.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'optimized-v2')).toBe(true)
-    expect(optimized.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'optimized-v1')).toBe(true)
+    const plan = await createVerificationPlan({ root, changes: changes([]), packages, resources, mode: 'full' })
+    expect(plan.executionTopology.id).toBe('optimized-v2')
+    expect(plan.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'optimized-v2'
+      && task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY_POLICY === plan.executionTopology.policyDigest)).toBe(true)
+    expect(plan.fingerprint).toMatch(/^[a-f0-9]{64}$/u)
   }
   finally {
     await rm(root, { recursive: true, force: true })

@@ -180,12 +180,9 @@ describe('frozen E2E verification plans', () => {
   })
 })
 
-it('binds topology into the frozen hash and refuses missing, unknown or mismatched identities', async () => {
-  const other = await freeze({ topology: 'optimized-v2', sourceDigest: undefined })
-  const optimized = await freeze({ topology: 'optimized-v1', sourceDigest: undefined })
-  expect(other.planHash).not.toBe(optimized.planHash)
-  expect(() => assertVerificationPlan(other, { suite: 'ci-full', profile, tasks, identity, topology: 'optimized-v1' })).toThrow('topology mismatch')
-  expect(() => assertVerificationPlan(optimized, { suite: 'ci-full', profile, tasks, identity, topology: 'optimized-v1' })).not.toThrow()
-  expect(() => assertVerificationPlan(rehash({ ...optimized, executionTopology: undefined! }))).toThrow('topology')
-  expect(() => assertVerificationPlan(rehash({ ...optimized, executionTopology: { ...resolveVerificationTopology('optimized-v1'), policyDigest: '0'.repeat(64) } }))).toThrow('topology')
+it('binds the single topology into the frozen hash and refuses missing or invalid identities', async () => {
+  const plan = await freeze({ sourceDigest: undefined })
+  expect(() => assertVerificationPlan(plan, { suite: 'ci-full', profile, tasks, identity })).not.toThrow()
+  expect(() => assertVerificationPlan(rehash({ ...plan, executionTopology: undefined! }))).toThrow('topology')
+  expect(() => assertVerificationPlan(rehash({ ...plan, executionTopology: { ...resolveVerificationTopology(), policyDigest: '0'.repeat(64) } }))).toThrow('topology')
 })

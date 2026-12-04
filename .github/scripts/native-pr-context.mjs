@@ -56,14 +56,6 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   return { ...context, ...selection, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
 }
 
-/** 拓扑选择与审批后冻结上下文一致，调用层不能把候选偷偷改回默认。 */
-export function assertPrTopology(context, topology) {
-  assert(['optimized-v1', 'optimized-v2'].includes(topology), 'Unsupported verification topology')
-  if (isNativePrContext(context)) {
-    assert.equal(topology, context.verificationTopology ?? 'optimized-v1', 'Frozen verification topology mismatch')
-  }
-}
-
 /** 子流程只投影固定上下文，不重新请求 PR，也不重复发布 artifact 或提交状态。 */
 export function projectPrContext(context, profile, name) {
   if (context.schemaVersion !== 1 || typeof context.isPr !== 'boolean' || typeof context.shouldRun !== 'boolean'
@@ -101,12 +93,6 @@ async function outputs(context) {
 
 async function main() {
   const profiles = JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8'))
-  if (process.env.PR_FROZEN_CONTEXT) {
-    const context = JSON.parse(process.env.PR_FROZEN_CONTEXT)
-    assertPrTopology(context, process.env.PR_VERIFICATION_TOPOLOGY ?? 'optimized-v1')
-    await outputs(projectPrContext(context, profiles[process.env.PR_PROFILE], process.env.PR_PROFILE))
-    return
-  }
   if (!['pull_request', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)) {
     throw new Error('Native PR planning requires pull_request or protected refresh')
   }
@@ -133,7 +119,7 @@ async function main() {
   const scope = context.event === 'pull_request'
     ? 'This run validates only the approved immutable snapshot. A strict required status check must enforce up-to-date branches before merge.'
     : 'This run validates its independently approved pinned refresh target.'
-  await appendFile(process.env.GITHUB_STEP_SUMMARY, `## Approved PR #${context.prNumber}\n\n${scope}\n\nTopology: \`${context.verificationTopology}\`\n\nHEAD: \`${context.headSha}\`\n\nBASE: \`${context.baseSha}\`\n\nMERGE: \`${context.checkoutSha}\`${receipt}\n\n| Check | Selection | Source |\n| --- | --- | --- |\n${rows.join('\n')}\n`)
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, `## Approved PR #${context.prNumber}\n\n${scope}\n\nHEAD: \`${context.headSha}\`\n\nBASE: \`${context.baseSha}\`\n\nMERGE: \`${context.checkoutSha}\`${receipt}\n\n| Check | Selection | Source |\n| --- | --- | --- |\n${rows.join('\n')}\n`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

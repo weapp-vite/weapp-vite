@@ -3,8 +3,6 @@ description: 以冻结计划中的精确 Node 版本复核 consumer 包，供按
 inputs:
   pr_context:
     required: true
-  verification_topology:
-    required: true
   builder_node:
     required: true
   checkout_ref:
@@ -21,7 +19,6 @@ runs:
         ref: ${{ inputs.checkout_ref }}
         persist-credentials: false
     - name: Validate frozen identity in the executing job
-      if: inputs.verification_topology == 'optimized-v2'
       uses: ./.github/actions/verify-frozen-job-context
       with:
         context: ${{ inputs.pr_context }}

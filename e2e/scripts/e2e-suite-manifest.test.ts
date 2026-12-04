@@ -167,10 +167,10 @@ describe('e2e suite manifest', () => {
     ])
   })
 
-  it.each(['optimized-v1', 'optimized-v2'] as const)('projects the complete %s identity onto the full factory definition', async (id) => {
+  it('projects the complete frozen topology identity onto the full factory definition', async () => {
     const restore = isolateTopologyTestEnvironment()
     try {
-      const topology = resolveVerificationTopology(id)
+      const topology = resolveVerificationTopology()
       const definitions: SuiteTask[] = getWebTasks()
       Object.assign(process.env, topologyEnvironment(topology))
       const expected = definitions.map(task => ({
@@ -178,7 +178,6 @@ describe('e2e suite manifest', () => {
         env: { ...task.env, ...topologyEnvironment(topology) },
       }))
       expect(await getSuiteTasks('web')).toEqual(expected)
-      expect(await getSuiteTasks('web', { topology: id })).toEqual(expected)
     }
     finally {
       restore()
