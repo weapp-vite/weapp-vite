@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { parse } from '@weapp-vite/wxml'
 import { describe, expect, it, vi } from 'vitest'
 import { createReactPlugin, isReactStaticTemplateSource, resolveReactConfigValue } from './index'
 
@@ -59,8 +60,9 @@ describe('react plugin', () => {
       },
     } as any)[0]
     await plugin.transform!.call({ warn: vi.fn() } as any, `
+      function Row({ item }) { return <button>{item}</button> }
       export function View({ items }) {
-        return <view>{items.map(item => <text key={item}>{item}</text>)}</view>
+        return <view>{items.map(item => <Row key={item} item={item} />)}</view>
       }
     `, '/project/src/pages/home/view.tsx')
 
@@ -75,9 +77,21 @@ describe('react plugin', () => {
       fileName: 'pages/home/index.wxml',
       source: '<import src="../../runtime/base.wxml" />\n<template is="react_root" data="{{root:root}}" />',
     }))
-    expect(emitted).toContainEqual(expect.objectContaining({
-      fileName: 'runtime/base.wxml',
-    }))
+    const wxml = emitted.find(asset => asset.fileName === 'runtime/base.wxml')?.source
+    const tapDelegates: string[] = []
+    for (const template of parse(String(wxml)).children) {
+      if (template.kind !== 'element') {
+        continue
+      }
+      const name = template.attributes.find(attr => attr.name === 'name')?.value
+      for (const host of template.children) {
+        if (host.kind === 'element' && host.attributes.some(attr => attr.name.endsWith('tap'))) {
+          expect(host.attributes).toContainEqual(expect.objectContaining({ name: 'bind:tap' }))
+          tapDelegates.push(`${name}:${host.name}`)
+        }
+      }
+    }
+    expect(tapDelegates.sort()).toEqual(['react_node_0:button', 'react_node_0:input', 'react_node_0:text', 'react_node_0:view'])
   })
 
   it('validates native bridge registrations before emitting WXML', async () => {

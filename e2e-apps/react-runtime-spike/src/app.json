@@ -2,6 +2,8 @@
   "pages": [
     "pages/index/index",
     "pages/static/index",
+    "pages/bubble/index",
+    "pages/bubble-static/index",
     "pages/interop/index"
   ],
   "window": {

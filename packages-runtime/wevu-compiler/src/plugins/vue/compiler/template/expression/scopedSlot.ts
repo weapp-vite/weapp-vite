@@ -1,5 +1,5 @@
 import type { NodePath } from '@weapp-vite/ast/babelTraverse'
-import type { TransformContext } from '../types'
+import type { ForParseResult, TransformContext } from '../types'
 import {
   WEVU_CLASS_STYLE_RUNTIME_MODULE,
   WEVU_SLOT_OWNER_KEY,
@@ -65,13 +65,16 @@ export function collectSlotPropMapping(context: TransformContext): Record<string
   return mapping
 }
 
-function collectForAliasMapping(context: TransformContext): Record<string, string> {
-  const mapping: Record<string, string> = {}
+const wxmlForCoordinates = new WeakMap<ForParseResult, Record<string, t.Expression>>()
+
+export function setWxmlForCoordinates(scope: ForParseResult, key: string, ordinal: string, ordinalRef: string) {
+  wxmlForCoordinates.set(scope, { [key]: t.identifier(scope.index!), [ordinal]: parseBabelExpression(ordinalRef)! })
+}
+
+function collectForAliasMapping(context: TransformContext): Record<string, string | t.Expression> {
+  const mapping: Record<string, string | t.Expression> = Object.create(null)
   for (const forInfo of context.forStack) {
-    if (!forInfo.itemAliases) {
-      continue
-    }
-    Object.assign(mapping, forInfo.itemAliases)
+    Object.assign(mapping, forInfo.itemAliases, wxmlForCoordinates.get(forInfo))
   }
   return mapping
 }
@@ -84,6 +87,19 @@ function replaceIdentifierWithExpression(path: NodePath<t.Identifier>, replaceme
     return
   }
   path.replaceWith(replacement)
+}
+
+function replaceForAlias(path: NodePath<t.Identifier>, alias: string | t.Expression | undefined) {
+  const expression = typeof alias === 'string' ? parseBabelExpression(alias) : alias
+  if (!expression) {
+    return false
+  }
+  replaceIdentifierWithExpression(path, t.cloneNode(expression, true))
+  // 原生坐标是最终输出的下标；解构别名中的用户表达式仍需继续解析作用域。
+  if (typeof alias !== 'string') {
+    path.skip()
+  }
+  return true
 }
 
 const IDENTIFIER_RE = /^[A-Z_$][\w$]*$/i
@@ -117,12 +133,8 @@ function rewriteScopedSlotExpression(exp: string, context: TransformContext): st
       if (path.scope.getBinding(name)) {
         return
       }
-      if (hasOwn(forAliases, name)) {
-        const aliasExp = parseBabelExpression(forAliases[name])
-        if (aliasExp) {
-          replaceIdentifierWithExpression(path, t.cloneNode(aliasExp, true))
-          return
-        }
+      if (replaceForAlias(path, forAliases[name])) {
+        return
       }
       if (locals.has(name)) {
         return
@@ -168,12 +180,7 @@ function rewriteForAliasExpression(exp: string, context: TransformContext): stri
       if (path.scope.getBinding(name)) {
         return
       }
-      if (hasOwn(forAliases, name)) {
-        const aliasExp = parseBabelExpression(forAliases[name])
-        if (aliasExp) {
-          replaceIdentifierWithExpression(path, t.cloneNode(aliasExp, true))
-        }
-      }
+      replaceForAlias(path, forAliases[name])
     },
   })
 

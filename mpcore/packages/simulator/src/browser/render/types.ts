@@ -40,6 +40,7 @@ export interface BrowserRenderScope {
 }
 
 export interface BrowserSlotContent {
+  declarationIndex: number
   instancePath: string
   node: DomNodeLike
   ownerFilePath: string

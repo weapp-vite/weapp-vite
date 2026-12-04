@@ -9,11 +9,14 @@ import {
   WEVU_SLOT_OWNER_ID_PROP,
   WEVU_SLOT_SCOPE_ATTR,
 } from '@weapp-core/constants'
+import * as t from '@weapp-vite/ast/babelTypes'
 import { recordBindingExpression } from '../bindingManifest'
 import { resolveConditionalBranch } from '../conditions'
 import { warn } from '../diagnostics'
 import { omitUnsupportedDynamicDirectiveNames } from '../directives'
-import { registerRuntimeBindingExpression } from '../expression/runtimeBinding'
+import { normalizeJsExpressionWithContext } from '../expression'
+import { parseBabelExpression } from '../expression/parse'
+import { normalizeRuntimeBindingReference, registerRuntimeBindingAst, registerRuntimeBindingExpression } from '../expression/runtimeBinding'
 import { resolveTemplateTagName } from '../htmlTagMapping'
 import { renderMustache } from '../mustache'
 import { withNativeDeclarationScope } from '../nativeDeclaration'
@@ -154,7 +157,7 @@ function shouldAugmentPlainSlot(
   ownerNode: ElementNode,
   hasScopedSlotPropsSibling: boolean,
 ) {
-  if (context.scopedSlotsRequireProps) {
+  if (context.scopedSlotsRequireProps || decl.forTemplate) {
     return false
   }
   if (hasForwardedSlotOutlet(decl.children)) {
@@ -218,9 +221,10 @@ function pushSlotNamesAttr(
   attrs: string[],
   slotNames: Array<{ name: string, condition?: string }>,
   context: TransformContext,
-  options?: { forInfo?: ForParseResult },
+  options?: { forInfo?: ForParseResult, loopNameGroups?: string[] },
 ) {
-  if (!slotNames.length) {
+  const groups = options?.loopNameGroups
+  if (!slotNames.length && !groups?.length) {
     return
   }
   const seen = new Set<string>()
@@ -245,7 +249,7 @@ function pushSlotNamesAttr(
   }
   const properties: string[] = []
   const inlineProperties: string[] = []
-  let canInlineStatic = !options?.forInfo
+  let canInlineStatic = !options?.forInfo && !groups?.length
   for (const [name, entry] of entries) {
     const value = entry.conditions.length
       ? entry.conditions.map(condition => `(${condition})`).join('||')
@@ -265,23 +269,59 @@ function pushSlotNamesAttr(
     attrs.push(`${WEVU_SLOT_NAMES_ATTR}="${mustache}"`)
     return
   }
-  const slotNamesRef = registerRuntimeBindingExpression(`{${properties.join(',')}}`, context, {
-    hint: 'vue-slots 元数据',
-  })
+  const propertiesExpression = `{${properties.join(',')}}`
+  let expression = propertiesExpression
+  let slotNamesRef: string | null
+  if (groups?.length) {
+    // 名称绑定按外层宿主分组；数组和对象循环均只贡献该次迭代实际产生的名称。
+    const base = normalizeJsExpressionWithContext(`{__proto__:null,${properties.join(',')}}`, context, { runtimePropAccess: 'helper', unrefMemberAccess: true })
+    if (!base) {
+      return
+    }
+    const merge = parseBabelExpression(`(slots,...groups) => {
+      for (const group of groups) {
+        for (const key in group) {
+          if (Object.prototype.hasOwnProperty.call(group,key)) slots[group[key]] = true
+        }
+      }
+      return slots
+    }`)!
+    const refs = groups.map(ref => normalizeRuntimeBindingReference(ref, context)!)
+    expression = `(${[propertiesExpression, ...groups].join(',')})`
+    slotNamesRef = registerRuntimeBindingAst(expression, t.callExpression(merge, [base, ...refs]), context)
+  }
+  else {
+    slotNamesRef = registerRuntimeBindingExpression(expression, context, { hint: 'vue-slots 元数据' })
+  }
   if (slotNamesRef) {
     recordBindingExpression(context, {
       kind: 'component-prop',
-      expression: `{${properties.join(',')}}`,
+      expression,
       outputPath: slotNamesRef.split('[')[0],
     })
-  }
-  if (slotNamesRef) {
     attrs.push(`${WEVU_SLOT_NAMES_ATTR}="${renderMustache(slotNamesRef, context)}"`)
   }
 }
 
-function shouldExposePlainSlotPresence(node: ElementNode) {
-  return node.tag === 'component'
+function collectPlainSlotNames(
+  owner: ElementNode,
+  declarations: ScopedSlotDeclaration[],
+  names: Array<{ name: string, condition?: string }>,
+  context: TransformContext,
+) {
+  if (owner.tag !== 'component' && !isWevuComponentTag(owner, context)) {
+    return
+  }
+  let loopNameGroups: string[] | undefined
+  for (const decl of declarations) {
+    if (decl.forTemplate) {
+      loopNameGroups ??= []
+    }
+    else {
+      names.push({ name: stringifySlotName(decl.name), condition: decl.bindingCondition })
+    }
+  }
+  return loopNameGroups
 }
 
 function normalizeBooleanAttributeValue(value: string | undefined) {
@@ -392,13 +432,27 @@ function mergeLocalSlotFallbackWrapperConfig(
   }
 }
 
+function buildTemplateSlotDeclaration(child: ElementNode, owner: ElementNode, slot: DirectiveNode, context: TransformContext) {
+  const name = resolveSlotNameFromDirective(slot)
+  const declaration = buildSlotDeclaration(name, slot.exp?.type === NodeTypes.SIMPLE_EXPRESSION ? slot.exp.content : undefined, child.children, context, {
+    ...resolveTemplateSlotCondition(child, context),
+    location: slot.loc,
+    wrapper: mergeLocalSlotFallbackWrapperConfig(
+      resolveLocalSlotFallbackWrapperConfig(owner, context, name.type === 'static' ? name.value : undefined),
+      resolveLocalSlotFallbackWrapperConfig(child, context),
+    ),
+  })
+  if (child.props.some(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'for')) {
+    declaration.forTemplate = child
+  }
+  return declaration
+}
+
 function renderPlainSlotContentInSourceOrder(
   renderItems: SlotContentRenderItem[],
   plainSlotDeclarations: ScopedSlotDeclaration[],
   implicitDefaultDeclaration: ScopedSlotDeclaration | undefined,
-  ownerComponent: string | undefined,
-  ownerComponentName: string | undefined,
-  ownerWrapper: LocalSlotFallbackWrapperConfig | undefined,
+  options: NonNullable<Parameters<typeof renderSlotFallback>[3]>,
   context: TransformContext,
   transformNode: TransformNode,
 ) {
@@ -411,11 +465,7 @@ function renderPlainSlotContentInSourceOrder(
     .map((item) => {
       if (item.type === 'declaration') {
         return plainSlots.has(item.declaration)
-          ? renderSlotFallback(item.declaration, context, transformNode, {
-              component: ownerComponent,
-              componentName: ownerComponentName,
-              wrapper: ownerWrapper,
-            })
+          ? renderSlotFallback(item.declaration, context, transformNode, options)
           : ''
       }
       return shouldRenderImplicitDefault || (!implicitDefaultDeclaration && item.child.type === NodeTypes.COMMENT)
@@ -463,22 +513,7 @@ export function transformComponentWithSlots(
     if (compatibleChild.type === NodeTypes.ELEMENT && compatibleChild.tag === 'template') {
       const templateSlot = findSlotDirective(compatibleChild as ElementNode)
       if (templateSlot) {
-        const slotName = resolveSlotNameFromDirective(templateSlot)
-        const templateSlotCondition = resolveTemplateSlotCondition(compatibleChild as ElementNode, context)
-        const declaration = buildSlotDeclaration(
-          slotName,
-          templateSlot.exp?.type === NodeTypes.SIMPLE_EXPRESSION ? templateSlot.exp.content : undefined,
-          (compatibleChild as ElementNode).children,
-          context,
-          {
-            ...templateSlotCondition,
-            location: templateSlot.loc,
-            wrapper: mergeLocalSlotFallbackWrapperConfig(
-              resolveLocalSlotFallbackWrapperConfig(node, context, slotName.type === 'static' ? slotName.value : undefined),
-              resolveLocalSlotFallbackWrapperConfig(compatibleChild as ElementNode, context),
-            ),
-          },
-        )
+        const declaration = buildTemplateSlotDeclaration(compatibleChild, node, templateSlot, context)
         slotDeclarations.push(declaration)
         renderItems.push({ type: 'declaration', declaration })
         continue
@@ -569,14 +604,10 @@ export function transformComponentWithSlots(
       hostComponentName: resolveTemplateTagName(node.tag, context),
       bindingCondition: decl.bindingCondition,
     })
-    slotNames.push({ name: stringifySlotName(decl.name, context), condition: decl.condition })
+    slotNames.push({ name: stringifySlotName(decl.name), condition: decl.bindingCondition })
     slotGenericAttrs.push(`generic:scoped-slots-${slotKey}="${componentName}"`)
   }
-  if (shouldExposePlainSlotPresence(node) || isWevuComponentTag(node, context)) {
-    for (const decl of plainSlotDeclarations) {
-      slotNames.push({ name: stringifySlotName(decl.name, context), condition: decl.condition })
-    }
-  }
+  const loopNameGroups = collectPlainSlotNames(node, plainSlotDeclarations, slotNames, context)
 
   const { attrs, declaration } = collectElementAttributes(node, context, {
     skipSlotDirective: true,
@@ -584,7 +615,9 @@ export function transformComponentWithSlots(
     isComponent: true,
   })
   const mergedAttrs = [...extraAttrs, ...attrs, ...slotGenericAttrs]
-  pushSlotNamesAttr(mergedAttrs, slotNames, context, { forInfo: options?.forInfo })
+  if (!loopNameGroups) {
+    pushSlotNamesAttr(mergedAttrs, slotNames, context, { forInfo: options?.forInfo })
+  }
   if (scopedSlotDeclarations.length) {
     const scopePropsExp = buildScopePropsExpression(context)
     if (scopePropsExp) {
@@ -604,7 +637,6 @@ export function transformComponentWithSlots(
     })
   }
 
-  const attrString = mergedAttrs.length ? ` ${mergedAttrs.join(' ')}` : ''
   const tag = resolveTemplateTagName(node.tag, context)
   const plainSlotContent = withNativeDeclarationScope(context, declaration, () => slotDirective
     ? plainSlotDeclarations
@@ -618,12 +650,14 @@ export function transformComponentWithSlots(
         renderItems,
         plainSlotDeclarations,
         implicitDefaultDeclaration,
-        node.tag,
-        ownerComponentName,
-        ownerWrapper,
+        { component: node.tag, componentName: ownerComponentName, wrapper: ownerWrapper, loopNameGroups },
         context,
         transformNode,
       ))
+  if (loopNameGroups) {
+    pushSlotNamesAttr(mergedAttrs, slotNames, context, { forInfo: options?.forInfo, loopNameGroups })
+  }
+  const attrString = mergedAttrs.length ? ` ${mergedAttrs.join(' ')}` : ''
   return plainSlotContent
     ? `<${tag}${attrString}>${plainSlotContent}</${tag}>`
     : `<${tag}${attrString} />`
@@ -649,22 +683,7 @@ export function transformComponentWithSlotsFallback(
     if (compatibleChild.type === NodeTypes.ELEMENT && compatibleChild.tag === 'template') {
       const templateSlot = findSlotDirective(compatibleChild as ElementNode)
       if (templateSlot) {
-        const slotName = resolveSlotNameFromDirective(templateSlot)
-        const templateSlotCondition = resolveTemplateSlotCondition(compatibleChild as ElementNode, context)
-        const declaration = buildSlotDeclaration(
-          slotName,
-          templateSlot.exp?.type === NodeTypes.SIMPLE_EXPRESSION ? templateSlot.exp.content : undefined,
-          (compatibleChild as ElementNode).children,
-          context,
-          {
-            ...templateSlotCondition,
-            location: templateSlot.loc,
-            wrapper: mergeLocalSlotFallbackWrapperConfig(
-              resolveLocalSlotFallbackWrapperConfig(node, context, slotName.type === 'static' ? slotName.value : undefined),
-              resolveLocalSlotFallbackWrapperConfig(compatibleChild as ElementNode, context),
-            ),
-          },
-        )
+        const declaration = buildTemplateSlotDeclaration(compatibleChild, node, templateSlot, context)
         slotDeclarations.push(declaration)
         renderItems.push({ type: 'declaration', declaration })
         continue
@@ -738,6 +757,8 @@ export function transformComponentWithSlotsFallback(
     forInfo: options?.forInfo,
     isComponent: true,
   })
+  const slotNames: Array<{ name: string, condition?: string }> = []
+  const loopNameGroups = collectPlainSlotNames(node, slotDeclarations, slotNames, context)
   const renderedSlots = withNativeDeclarationScope(context, declaration, () => slotDirective
     ? slotDeclarations
         .map(decl => renderSlotFallback(decl, context, transformNode, {
@@ -750,22 +771,13 @@ export function transformComponentWithSlotsFallback(
         renderItems,
         slotDeclarations,
         implicitDefaultDeclaration,
-        node.tag,
-        context.componentNameMap?.[node.tag],
-        ownerWrapper,
+        { component: node.tag, componentName: context.componentNameMap?.[node.tag], wrapper: ownerWrapper, loopNameGroups },
         context,
         transformNode,
       ))
 
   const mergedAttrs = [...extraAttrs, ...attrs]
-  if (shouldExposePlainSlotPresence(node) || isWevuComponentTag(node, context)) {
-    pushSlotNamesAttr(
-      mergedAttrs,
-      slotDeclarations.map(decl => ({ name: stringifySlotName(decl.name, context), condition: decl.condition })),
-      context,
-      { forInfo: options?.forInfo },
-    )
-  }
+  pushSlotNamesAttr(mergedAttrs, slotNames, context, { forInfo: options?.forInfo, loopNameGroups })
   const attrString = mergedAttrs.length ? ` ${mergedAttrs.join(' ')}` : ''
   const tag = resolveTemplateTagName(node.tag, context)
   return renderedSlots

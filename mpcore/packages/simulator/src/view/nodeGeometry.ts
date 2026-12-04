@@ -1,4 +1,4 @@
-import type { HeadlessWxSelectorQueryBoundingClientRectResult, HeadlessWxWindowInfoResult } from '../host'
+import type { HeadlessWxRect, HeadlessWxWindowInfoResult } from '../host'
 
 interface GeometryNode {
   attribs?: Record<string, string>
@@ -38,7 +38,7 @@ function parseNumericLikeValue(value?: string) {
   return match ? Number(match[0]) : 0
 }
 
-export function resolveRect(node: GeometryNode, windowInfo?: HeadlessWxWindowInfoResult): HeadlessWxSelectorQueryBoundingClientRectResult {
+export function resolveRect(node: GeometryNode, windowInfo?: HeadlessWxWindowInfoResult): HeadlessWxRect {
   const style = parseStyleDeclarations(node.attribs?.style)
   const left = parseNumericLikeValue(node.attribs?.['data-sim-left'] ?? style.left)
   const top = parseNumericLikeValue(node.attribs?.['data-sim-top'] ?? style.top)

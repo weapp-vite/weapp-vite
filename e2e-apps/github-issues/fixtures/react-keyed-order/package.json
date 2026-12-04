@@ -1,0 +1,18 @@
+{
+  "name": "issue-1438-react-keyed-order",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build",
+    "dev:open": "wv dev -o"
+  },
+  "dependencies": {
+    "@weapp-vite/react": "workspace:*",
+    "react": "catalog:",
+    "react-reconciler": "catalog:"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "catalog:",
+    "weapp-vite": "workspace:*"
+  }
+}

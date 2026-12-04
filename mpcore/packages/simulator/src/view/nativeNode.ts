@@ -1,13 +1,13 @@
 import type { HeadlessWx } from '../host/wx/api'
 import type { HeadlessPageInstance } from '../runtime/pageInstance'
-import type { MiniProgramEventBinding } from './eventBinding'
 import type { ResolveNativeFormComponent } from './nativeForm'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
-import { getNativeNodeOwner, visitNativeNodeEventBindings } from './componentEvent'
-import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
+import { getNativeNodeOwner } from './componentEvent'
+import { resolveMiniProgramEventBinding } from './eventBinding'
 import { getNativeBooleanValue } from './nativeBoolean'
-import { prepareNativeFormSubmit } from './nativeForm'
+import { prepareNativeFormAction } from './nativeForm'
 import { dispatchNativeRefresherEvent } from './nativeRefresher'
+import { collectNativeTap } from './nativeTap'
 import { collectNodeDataset } from './nodeDataset'
 import { resolveNativeScrollBounds } from './nodeGeometry'
 
@@ -35,6 +35,17 @@ const pageScrollViews = new WeakMap<HeadlessPageInstance, Map<string, ScrollView
 function coordinate(value: unknown) {
   const number = Number(value)
   return Number.isFinite(number) ? Math.max(0, number) : 0
+}
+
+const SCROLL_LENGTH_RE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(r?px)$/
+
+function scrollCoordinate(value: string | undefined, windowWidth: number) {
+  const length = value?.trim().match(SCROLL_LENGTH_RE)
+  if (!length) {
+    return coordinate(value)
+  }
+  const amount = Number(length[1])
+  return coordinate(length[2] === 'rpx' ? amount * windowWidth / 750 : amount)
 }
 
 function nodeKey(node: HeadlessNativeNode) {
@@ -67,6 +78,7 @@ export function resolveNativeNode(root: HeadlessNativeNode, node: HeadlessNative
 export function syncNativeScrollViews(
   page: HeadlessPageInstance,
   root: HeadlessNativeNode,
+  windowWidth: number,
   emit: (scopeId: string | null, method: string, event: Record<string, unknown>) => void,
 ) {
   let states = pageScrollViews.get(page)
@@ -80,8 +92,8 @@ export function syncNativeScrollViews(
         states = new Map()
         pageScrollViews.set(page, states)
       }
-      const boundTop = coordinate(node.attribs?.['scroll-top'])
-      const boundLeft = coordinate(node.attribs?.['scroll-left'])
+      const boundTop = scrollCoordinate(node.attribs?.['scroll-top'], windowWidth)
+      const boundLeft = scrollCoordinate(node.attribs?.['scroll-left'], windowWidth)
       const bounds = resolveNativeScrollBounds(node)
       const scrollY = node.attribs?.['scroll-y']
       const scrollX = node.attribs?.['scroll-x']
@@ -178,12 +190,6 @@ export function dispatchNativeNodeEvent(
   if (eventName !== 'tap') {
     return false
   }
-  let current: HeadlessNativeNode | null | undefined = node
-  let navigator: HeadlessNativeNode | undefined
-  let button: HeadlessNativeNode | undefined
-  const origin = getNativeNodeOwner(node)?.target ?? node
-  let handlers: Array<{ event: Record<string, unknown>, call: (event: Record<string, unknown>) => unknown }> | undefined
-  let handled = false
   let eligibility: HeadlessNativeNode | null | undefined = node
   while (eligibility) {
     if (eligibility.name === 'button') {
@@ -195,41 +201,29 @@ export function dispatchNativeNodeEvent(
     }
     eligibility = eligibility.parent
   }
-  const collectHandler = (scopeId: string | null, target: Pick<HeadlessNativeNode, 'attribs' | 'dataset'>, binding: MiniProgramEventBinding) => {
-    if (binding.method) {
-      const call = resolveMethod(scopeId, binding.method)
-      handlers ??= []
-      handlers.push({ event: createMiniProgramEventPayload(target, 'tap', event, origin), call })
-      handled = true
-    }
-  }
-  while (current) {
-    if (!navigator && current.name === 'navigator') {
-      navigator = current
-    }
-    if (!button && current.name === 'button') {
-      button = current
-    }
-    if (visitNativeNodeEventBindings(current, 'tap', collectHandler)) {
-      handled = true
-      break
-    }
-    current = current.parent
-  }
+  const { button, navigator, captureHandlers, bubbleHandlers, stopped } = collectNativeTap(node, event, resolveMethod)
+  let handled = stopped || Boolean(captureHandlers || bubbleHandlers)
   // 先固定可达路径及其所有者，再执行可能移除组件或同步导航的回调。
-  const submit = button
-    ? prepareNativeFormSubmit(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
+  const formAction = button
+    ? prepareNativeFormAction(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
     : undefined
-  if (handlers) {
-    for (const handler of handlers) {
+  if (captureHandlers) {
+    for (let index = captureHandlers.length - 1; index >= 0; index--) {
+      const handler = captureHandlers[index]!
       const result = handler.call(handler.event)
       onHandlerResult?.(result)
     }
   }
-  if (submit) {
+  if (bubbleHandlers) {
+    for (const handler of bubbleHandlers) {
+      const result = handler.call(handler.event)
+      onHandlerResult?.(result)
+    }
+  }
+  if (formAction) {
     handled = true
-    if (submit.call) {
-      const result = submit.call(submit.event)
+    if (formAction.call) {
+      const result = formAction.call(formAction.event)
       onHandlerResult?.(result)
     }
   }

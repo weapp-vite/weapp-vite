@@ -10,6 +10,7 @@ import { querySelectorAll } from '../src/view/selectors'
 import { cleanupTempDirs, createBaseFixture } from './helpers'
 import { nativeScrollFiles } from './helpers/nativeScroll'
 import { nativeTapOwnershipFiles } from './helpers/nativeTapOwnership'
+import { assertSelectorMeasurements } from './helpers/selectorMeasurements'
 
 const tempDirs: string[] = []
 const sessions: Array<{ close: () => void | Promise<void> }> = []
@@ -49,30 +50,64 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     return { session, page }
   }
 
+  it('returns matched node IDs and typed datasets in selector measurement callbacks', async () => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, { top: 50 })
+    assertSelectorMeasurements(await page.measureNodes())
+  })
+
   it('clamps bindings to real inline boxes without echoing empty or unsupported geometry', async () => {
     const { page } = await createSession()
     await setDataAndCommit(page, { top: 900, left: 900 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 300, scrollLeft: 200 })
-    expect(page.measure('#empty')).toEqual({ scrollTop: 0, scrollLeft: 0 })
-    expect(page.measure('#vertical')).toEqual({ scrollTop: 300, scrollLeft: 0 })
-    expect(page.measure('#unsupported')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 300, scrollLeft: 200 })
+    expect(page.measure('#empty')).toEqual({ id: 'empty', dataset: { itemId: 'alpha', index: 0 }, scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#vertical')).toEqual({ id: 'vertical', dataset: { itemId: 'beta', index: 1 }, scrollTop: 300, scrollLeft: 0 })
+    expect(page.measure('#unsupported')).toEqual({ id: 'unsupported', dataset: {}, scrollTop: 0, scrollLeft: 0 })
     await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 300, scrollLeft: 200 }]))
+  })
+
+  it('resolves px and rpx bindings on both axes using the current window width', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: '60px', left: '100px' })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 60, scrollLeft: 100 })
+    await setDataAndCommit(page, { top: '125.5rpx', left: '500rpx' })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 75.3, scrollLeft: 200 })
+    await setDataAndCommit(page, { top: '-20px', left: '11rpx-invalid' })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
+    await vi.waitFor(() => expect(page.data.scrolls).toEqual([
+      { scrollTop: 60, scrollLeft: 100 },
+      { scrollTop: 75.3, scrollLeft: 200 },
+      { scrollTop: 0, scrollLeft: 0 },
+    ]))
+  })
+
+  it('does not replay a bound position when only its unit changes', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: 60, left: 90 })
+    await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 60, scrollLeft: 90 }]))
+    const node = querySelectorAll(session.renderCurrentPage().root, '#scroller')[0]!
+    session.dispatchNativeNodeEvent(node, 'scroll', { detail: { scrollTop: 110, scrollLeft: 130 } })
+    await setDataAndCommit(page, { top: '60px', left: '150rpx' })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 110, scrollLeft: 130 })
+    expect(page.data.scrolls).toEqual([{ scrollTop: 60, scrollLeft: 90 }])
   })
 
   it('reclamps shrinking and removed content without replaying an unchanged request when it grows', async () => {
     const { page } = await createSession()
     await setDataAndCommit(page, { top: 250, left: 150 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 250, scrollLeft: 150 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 250, scrollLeft: 150 })
     await setDataAndCommit(page, { height: 140, width: 130 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 40, scrollLeft: 30 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 40, scrollLeft: 30 })
     await setDataAndCommit(page, { height: 40, width: 50 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
     await setDataAndCommit(page, { height: 400, width: 300, top: 240, left: 140 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 240, scrollLeft: 140 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 240, scrollLeft: 140 })
     await setDataAndCommit(page, { content: false })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
     await setDataAndCommit(page, { content: true })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
     await vi.waitFor(() => expect(page.data.scrolls).toEqual([
       { scrollTop: 250, scrollLeft: 150 },
       { scrollTop: 40, scrollLeft: 30 },
@@ -88,21 +123,21 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     const node = querySelectorAll(session.renderCurrentPage().root, '#scroller')[0]!
     session.dispatchNativeNodeEvent(node, 'scroll', { detail: { scrollTop: 230, scrollLeft: 160 } })
     await setDataAndCommit(page, { unrelated: true })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 230, scrollLeft: 160 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 230, scrollLeft: 160 })
     await setDataAndCommit(page, { x: false })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 230, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 230, scrollLeft: 0 })
     session.dispatchNativeNodeEvent(node, 'scroll', { detail: { scrollTop: 900, scrollLeft: 900 } })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 300, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 300, scrollLeft: 0 })
     await setDataAndCommit(page, { y: false, x: true, top: 200, left: 120 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 120 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 120 })
     await setDataAndCommit(page, { y: true, top: 0, left: 0 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
   })
 
   it('sanitizes negative and nonfinite requests and user events before observers see them', async () => {
     const { session, page } = await createSession()
     await setDataAndCommit(page, { top: -50, left: Number.POSITIVE_INFINITY })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
     const root = new HeadlessTestingNodeHandle(session.renderCurrentPage().root, {
       callMethod: (scopeId, method, event) => session.callScopeMethod(scopeId, method, event),
       dispatchNativeEvent: (node, eventName, event, onHandlerResult) => session.dispatchNativeNodeEvent(node, eventName, event, onHandlerResult),
@@ -115,7 +150,7 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     expect(page.data.scrolls.at(-1)).toEqual({ scrollTop: 300, scrollLeft: 200 })
     await scroller.trigger('scroll', { detail: { scrollTop: Number.NaN, scrollLeft: -20 } })
     expect(page.data.scrolls.at(-1)).toEqual({ scrollTop: 0, scrollLeft: 0 })
-    expect(page.measure('#scroller')).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#scroller')).toEqual({ id: 'scroller', dataset: {}, scrollTop: 0, scrollLeft: 0 })
   })
 
   it.each([
@@ -181,7 +216,7 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
       { owner: 'page', identity: 1, type: 'close', target: 'card', currentTarget: 'card', mark },
       { owner: 'component', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'ancestor', mark },
       { owner: 'component', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'navigator', mark },
-      { owner: 'page', identity: 1, type: 'tap', target: 'leaf', currentTarget: 'outer', mark },
+      { owner: 'page', identity: 1, type: 'tap', target: 'card', currentTarget: 'outer', mark },
     ])
     expect(page.data.visible).toBe(false)
     await vi.waitFor(() => expect(session.getCurrentPages().at(-1)?.route).toBe('pages/detail/index'))

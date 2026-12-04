@@ -7,6 +7,7 @@ import type { ForParseResult, TransformContext, TransformNode } from './types'
 import { NodeTypes } from '@vue/compiler-core'
 import { escapeWxmlText } from '@weapp-core/shared'
 import { recordBindingExpression } from './bindingManifest'
+import { sharesSlotLoopScope } from './conditions'
 import { transformElement } from './elements'
 import { withForScope, withScope } from './elements/helpers'
 import { normalizeJsExpressionWithContext, normalizeWxmlExpressionWithContext } from './expression'
@@ -30,29 +31,32 @@ function transformElementWithNativeForScope(node: ElementNode, context: Transfor
 
   const item = getNativeForAttribute(node, context.platform.directives.forItemAttr)?.value?.content.trim() || 'item'
   const index = getNativeForAttribute(node, context.platform.directives.forIndexAttr)?.value?.content.trim() || 'index'
+  const listExp = normalizeWxmlExpressionWithContext(listExpression, context)
   const info: ForParseResult = {
     item,
     index,
-    listExp: listExpression,
+    listExp,
+    listExpAst: normalizeJsExpressionWithContext(listExpression, context, { hint: '原生循环列表' }) ?? undefined,
     rawListExp: listExpression,
   }
-  let renderNode = node
-  if (usesNativeDeclarationContext(context)) {
-    info.listExpAst = normalizeJsExpressionWithContext(listExpression, context, { hint: '原生循环列表' }) ?? undefined
-    info.rawListExpAst = context.forStack.some(scope => scope.itemAccess)
-      ? normalizeJsExpressionWithContext(listExpression, {
-        ...context,
-        forStack: context.forStack.map(scope => ({ ...scope, itemAccess: undefined })),
-      }, { hint: '原生循环原始列表' }) ?? undefined
-      : info.listExpAst
-    info.listExp = normalizeWxmlExpressionWithContext(listExpression, context)
+  info.rawListExpAst = context.forStack.some(scope => scope.itemAccess)
+    ? normalizeJsExpressionWithContext(listExpression, {
+      ...context,
+      forStack: context.forStack.map(scope => ({ ...scope, itemAccess: undefined })),
+    }, { hint: '原生循环原始列表' }) ?? undefined
+    : info.listExpAst
+  const nativeContext = usesNativeDeclarationContext(context)
+  if (nativeContext) {
     const key = getNativeForAttribute(node, context.platform.directives.keyAttr)?.value?.content
     info.effectiveNativeKey = key === undefined
       ? { kind: 'position' }
       : key === context.platform.keyThisValue ? { kind: 'self' } : { kind: 'field', field: key }
-    normalizeNativeForAliases(info, context)
+  }
+  normalizeNativeForAliases(info, context, sharesSlotLoopScope(node))
+  let renderNode = node
+  if (nativeContext || info.nativeAliases || listExp !== listExpression) {
     const nativeAttrs = {
-      [context.platform.directives.forAttr]: renderMustache(info.listExp, context),
+      [context.platform.directives.forAttr]: renderMustache(listExp, context),
       [context.platform.directives.forItemAttr]: info.item!,
       [context.platform.directives.forIndexAttr]: info.index!,
     }

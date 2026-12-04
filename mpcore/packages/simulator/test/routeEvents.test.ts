@@ -243,11 +243,7 @@ describe.each(['node', 'browser'] as const)('%s native route listener contract',
     wx.pageScrollTo({ scrollTop: 320, duration: 0 })
     page.onHide = () => wx.pageScrollTo({ scrollTop: 0, duration: 0 })
     wx.onBeforeAppRoute(() => {
-      wx.createSelectorQuery().selectViewport().scrollOffset((result) => {
-        if (result && !Array.isArray(result)) {
-          captured.push(result.scrollTop)
-        }
-      }).exec()
+      wx.createSelectorQuery().selectViewport().scrollOffset(result => captured.push(result.scrollTop)).exec()
     })
     session.navigateTo('/pages/detail/index')
     await expect.poll(() => captured).toEqual([320])
@@ -260,19 +256,19 @@ describe.each(['node', 'browser'] as const)('%s native route listener contract',
     page.setData({ top: 240, left: 65, secondTop: 90 })
     await vi.waitFor(() => expect(page.data.scroll).toEqual({ scrollTop: 240, scrollLeft: 65 }))
     expect(page.data.secondScroll).toEqual({ scrollTop: 90, scrollLeft: 0 })
-    expect(page.measure('#primary')).toEqual({ scrollTop: 240, scrollLeft: 65 })
-    expect(page.measure('#secondary')).toEqual({ scrollTop: 90, scrollLeft: 0 })
+    expect(page.measure('#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 240, scrollLeft: 65 })
+    expect(page.measure('#secondary')).toEqual({ id: 'secondary', dataset: {}, scrollTop: 90, scrollLeft: 0 })
 
     const node = querySelectorAll(session.renderCurrentPage().root, '#primary')[0]!
     session.dispatchNativeNodeEvent(node, 'scroll', { detail: { scrollTop: 380, scrollLeft: 110 } })
     page.setData({ unrelated: true })
     await Promise.resolve()
-    expect(page.measure('#primary')).toEqual({ scrollTop: 380, scrollLeft: 110 })
+    expect(page.measure('#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 380, scrollLeft: 110 })
     page.setData({ top: 0, left: 0 })
     await vi.waitFor(() => expect(page.data.scroll).toEqual({ scrollTop: 0, scrollLeft: 0 }))
     page.setData({ top: 240, left: 65 })
     await vi.waitFor(() => expect(page.data.scroll).toEqual({ scrollTop: 240, scrollLeft: 65 }))
-    expect(page.measure('#primary')).toEqual({ scrollTop: 240, scrollLeft: 65 })
+    expect(page.measure('#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 240, scrollLeft: 65 })
   })
 })
 
@@ -282,7 +278,7 @@ it('routes navigator descendant taps, native back and tabs through the public te
   const home = await miniProgram.reLaunch('/pages/home/index')
   await (await home.$('#primary'))!.trigger('scroll', { detail: { scrollTop: 330, scrollLeft: 45 } })
   expect(await home.data('scroll')).toEqual({ scrollTop: 330, scrollLeft: 45 })
-  expect(await home.callMethod('measure', '#primary')).toEqual({ scrollTop: 330, scrollLeft: 45 })
+  expect(await home.callMethod('measure', '#primary')).toEqual({ id: 'primary', dataset: {}, scrollTop: 330, scrollLeft: 45 })
   await (await home.$('#forward-label'))!.tap()
   const detail = await miniProgram.waitForCurrentPage('/pages/detail/index')
   expect(detail?.path).toBe('pages/detail/index')

@@ -3,6 +3,7 @@ import type { TemplateValueSource } from '../../view/nativeBindings/sources'
 import type { LoadWxsModule } from '../../view/wxs'
 import type { DomNodeLike, RuntimeRenderScope } from './types'
 import path from 'node:path'
+import { setNativeEventMark } from '../../view/componentEvent'
 import { resolveNativeAttributeValue } from '../../view/nativeBindings'
 import { createNativeLoopData } from '../../view/nativeBindings/scopes'
 import { setNativeBooleanValue } from '../../view/nativeBoolean'
@@ -195,6 +196,9 @@ export function applyNodeBindings(node: DomNodeLike, scope: RuntimeRenderScope, 
     if (isDatasetAttribute(key)) {
       dataset ??= {}
       dataset[toDatasetKey(key)] = resolvedValue
+    }
+    else if (key.startsWith('mark:')) {
+      setNativeEventMark(node, key, resolvedValue)
     }
   }
   node.dataset = dataset

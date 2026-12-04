@@ -1,6 +1,7 @@
 import { createElement, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNativeComponent } from './components'
+import { HostElement, HostRoot } from './hostTree'
 import { createNativeDomBackend } from './nativeDom'
 import { createReactMiniProgramRoot } from './renderer'
 
@@ -206,6 +207,44 @@ describe('React TT native DOM renderer', () => {
     root.unmount()
     expect(tt.container.children).toEqual([])
     expect(setData).not.toHaveBeenCalled()
+  })
+
+  it('places an existing host child before its anchor without detaching its native instance', () => {
+    useRendererConfig('native-dom', 'tt')
+    const tt = createTtRuntime()
+    vi.stubGlobal('tt', tt)
+    const adapter = { __webviewId__: 42, setData: vi.fn() }
+    const dispatch = vi.fn()
+    const root = new HostRoot(adapter, 'tree', createNativeDomBackend(adapter, dispatch))
+    function appendButton(id: string) {
+      const button = new HostElement(root, root.nextSid(), 'button', { id, onTap: vi.fn() })
+      root.append(button)
+      return button
+    }
+    function expectOrder(ids: string[]) {
+      expect(root.snapshot().cn.map(node => node.p?.id)).toEqual(ids)
+      expect(tt.container.children.map(node => node.attributes.get('id'))).toEqual(ids)
+    }
+
+    const a = appendButton('a')
+    const b = appendButton('b')
+    const c = appendButton('c')
+    const nativeA = tt.container.children[0]!
+    const insert = vi.spyOn(tt.container, 'insertBefore')
+    const remove = vi.spyOn(tt.container, 'removeChild')
+
+    root.insertBefore(a, c)
+    expectOrder(['b', 'a', 'c'])
+    root.insertBefore(a, b)
+    expectOrder(['a', 'b', 'c'])
+    root.insertBefore(a, a)
+    expectOrder(['a', 'b', 'c'])
+    expect(insert).toHaveBeenCalledTimes(2)
+    expect(remove).not.toHaveBeenCalled()
+    expect(tt.container.children[0]).toBe(nativeA)
+    nativeA.dispatch('bindtap')
+    expect(dispatch.mock.calls[0]?.[0]).toBe(a)
+    root.clear()
   })
 
   it('dispatches capture and bubble handlers synchronously, then removes listeners on unmount', () => {

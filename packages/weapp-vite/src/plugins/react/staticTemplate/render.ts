@@ -5,10 +5,9 @@ import type {
   JSXElement,
   JSXExpressionContainer,
   JSXFragment,
-  JSXText,
 } from '@weapp-vite/ast/babelTypes'
 import type { StaticTemplateRenderContext } from './types'
-import { WEAPP_REACT_EVENT_METHOD_NAME } from '@weapp-core/constants'
+import { WEAPP_REACT_EVENT_METHOD_NAME, WEAPP_REACT_TAP_OWNER_KEY } from '@weapp-core/constants'
 import { escapeWxmlAttribute, escapeWxmlText } from '@weapp-core/shared'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { compileStaticStyle } from './style'
@@ -28,8 +27,6 @@ const HOST_TAGS: Record<string, string> = {
 const EVENT_NAMES: Record<string, string> = {
   onChange: 'bindchange',
   onInput: 'bindinput',
-  onTap: 'bindtap',
-  onTapCapture: 'capture-bind:tap',
 }
 const EVENT_PROP_RE = /^on[A-Z]/
 const IDENTIFIER_RE = /^[A-Z_$][\w$]*$/i
@@ -117,20 +114,33 @@ function renderBindingExpression(slot: string, name: string) {
     : `slots.${slot}['${name}']`
 }
 
+const TAP_OWNER_ATTRIBUTE = `data-${toKebabCase(WEAPP_REACT_TAP_OWNER_KEY)}`
+
 function compileAttributes(
   element: JSXElement,
   slot: string,
   bindingFields: Set<string>,
   tagKind: ResolvedTag['kind'],
+  ancestorTapOwner: string | undefined,
 ) {
   const output: string[] = []
   let hasEvent = false
+  let hasTap = false
+  let hasTapCapture = false
   for (const attribute of element.openingElement.attributes) {
     if (!t.isJSXAttribute(attribute) || !t.isJSXIdentifier(attribute.name)) {
       throw new ReactStaticTemplateUnsupportedError('static template 暂不支持 JSX spread 或动态属性名')
     }
     const name = attribute.name.name
     if (name === 'key') {
+      continue
+    }
+    if (name === 'onTap') {
+      hasTap = true
+      continue
+    }
+    if (name === 'onTapCapture') {
+      hasTapCapture = true
       continue
     }
     const eventName = tagKind === 'native' ? resolveNativeEvent(name) : EVENT_NAMES[name]
@@ -162,10 +172,27 @@ function compileAttributes(
     bindingFields.add(name)
     output.push(`${outputName}="{{${renderBindingExpression(slot, name)}}}"`)
   }
-  if (hasEvent) {
+  const tapOwner = hasTap || hasTapCapture ? slot : ancestorTapOwner
+  // A native component can emit a capture-only tap below the bridge or a direct
+  // non-capturing tap at the bridge. Neither binding can receive both.
+  if (hasTapCapture && (!hasTap || tagKind === 'native')) {
+    output.push(`capture-bind:tap="${WEAPP_REACT_EVENT_METHOD_NAME}"`)
+  }
+  if (hasTap) {
+    output.push(`bind:tap="${WEAPP_REACT_EVENT_METHOD_NAME}"`)
+  }
+  if (hasEvent || tapOwner) {
     output.push(`data-sid="${slot}"`)
   }
-  return output
+  if (tapOwner) {
+    output.push(`${TAP_OWNER_ATTRIBUTE}="${tapOwner}"`)
+    // Untagged native/projected content inherits the closest binding's mark.
+    // Marking the virtual slot also exposes its dataset as the retargeted origin.
+    if (tapOwner === slot || tagKind === 'slot') {
+      output.push(`mark:${WEAPP_REACT_TAP_OWNER_KEY}="${tapOwner}"`)
+    }
+  }
+  return { attributes: output, tapOwner }
 }
 
 function isDynamicTextExpression(node: JSXExpressionContainer) {
@@ -174,18 +201,19 @@ function isDynamicTextExpression(node: JSXExpressionContainer) {
 }
 
 function compileStaticChildren(
-  children: Array<JSXText | JSXExpressionContainer | JSXElement | JSXFragment>,
+  children: JSXElement['children'],
   context: StaticTemplateRenderContext,
+  tapOwner: string | undefined,
 ): string {
   return children.map((child) => {
     if (t.isJSXText(child)) {
       return escapeWxmlText(normalizeJsxText(child.value))
     }
     if (t.isJSXElement(child)) {
-      return compileStaticElement(child, context)
+      return compileStaticElement(child, context, tapOwner)
     }
     if (t.isJSXFragment(child)) {
-      return compileStaticFragment(child, context)
+      return compileStaticChildren(child.children, context, tapOwner)
     }
     if (t.isJSXExpressionContainer(child)) {
       if (t.isJSXEmptyExpression(child.expression)) {
@@ -201,11 +229,7 @@ function compileStaticChildren(
   }).join('')
 }
 
-function compileStaticFragment(fragment: JSXFragment, context: StaticTemplateRenderContext): string {
-  return compileStaticChildren(fragment.children as Array<JSXText | JSXExpressionContainer | JSXElement | JSXFragment>, context)
-}
-
-function compileStaticElement(element: JSXElement, context: StaticTemplateRenderContext): string {
+function compileStaticElement(element: JSXElement, context: StaticTemplateRenderContext, ancestorTapOwner: string | undefined): string {
   const resolvedTag = readTagName(element.openingElement.name, context)
   const { tag } = resolvedTag
   const slot = `s${context.slotSeed++}`
@@ -216,8 +240,8 @@ function compileStaticElement(element: JSXElement, context: StaticTemplateRender
     tag,
   }
   context.slots.push(slotRecord)
-  const attributes = compileAttributes(element, slot, bindingFields, resolvedTag.kind)
-  const children = element.children as Array<JSXText | JSXExpressionContainer | JSXElement | JSXFragment>
+  const { attributes, tapOwner } = compileAttributes(element, slot, bindingFields, resolvedTag.kind, ancestorTapOwner)
+  const { children } = element
   const hasDynamicText = (tag === 'text' || tag === 'button')
     && children.some(child => t.isJSXExpressionContainer(child) && isDynamicTextExpression(child))
 
@@ -230,7 +254,7 @@ function compileStaticElement(element: JSXElement, context: StaticTemplateRender
     content = `{{slots.${slot}.text}}`
   }
   else {
-    content = compileStaticChildren(children, context)
+    content = compileStaticChildren(children, context, tapOwner)
   }
 
   appendInternalAttribute(element, '__slot', slot)
@@ -254,6 +278,6 @@ function compileStaticElement(element: JSXElement, context: StaticTemplateRender
 
 export function renderStaticTemplate(root: JSXElement | JSXFragment, context: StaticTemplateRenderContext) {
   return t.isJSXElement(root)
-    ? compileStaticElement(root, context)
-    : compileStaticFragment(root, context)
+    ? compileStaticElement(root, context, undefined)
+    : compileStaticChildren(root.children, context, undefined)
 }

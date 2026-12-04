@@ -1,0 +1,1 @@
+<view><view id="private-panel" class="probe" style="width: 30px; height: 30px">Panel</view><query-child id="child" /></view>

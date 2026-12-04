@@ -29,14 +29,49 @@ describe('e2e suite manifest', () => {
     expect(cases[0]?.plans[0]?.checkpoints).toContain('id: \'reentry\'')
     expect(cases[0]?.notes).toEqual([])
   })
-  it.each([1330, 1331, 1332, 1334, 1345, 1417])('runs author reproduction #%s with both runtime providers', async (issue) => {
-    const label = `ide/issue-${issue}.runtime.test.ts`
+
+  it.each([
+    ...[1330, 1331, 1332, 1334, 1345, 1417, 1445].map(issue => `issue-${issue}`),
+    'loop-named-slots',
+  ])('runs author reproduction %s with both runtime providers', async (fixture) => {
+    const label = `ide/${fixture}.runtime.test.ts`
     for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {
       const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
       expect(tasks).toHaveLength(1)
       expect(tasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
     }
     expect(readTaskCases(path.resolve(import.meta.dirname, '../..'), label)).toHaveLength(1)
+  })
+
+  it.each(['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full'])('runs the native form reset regression once in %s', async (suite) => {
+    const label = 'ide/native-form-reset.runtime.test.ts'
+    const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]?.env?.WEAPP_VITE_E2E_TARGET_FILE).toBe(label)
+    if (suite === 'ide-dom-headless') {
+      expect(tasks[0]?.env).toMatchObject({
+        WEAPP_VITE_E2E_RUNTIME_PROVIDER: 'headless',
+        WEAPP_VITE_E2E_DOM_ACCEPTANCE: '1',
+      })
+    }
+  })
+
+  it('runs the native SelectorQuery boundary contract in DevTools and both headless suites', async () => {
+    const label = 'ide/selector-query-boundary.runtime.test.ts'
+    for (const suite of ['ide-full:github-issues', 'ide-full:exhaustive', 'ide-dom-headless', 'ide-headless-full']) {
+      const tasks = (await getSuiteTasks(suite)).filter(task => task.label === label)
+      expect(tasks).toHaveLength(1)
+      expect(tasks[0]!.args.some(arg => arg === '-t' || arg.startsWith('--testNamePattern'))).toBe(false)
+    }
+    const cases = readTaskCases(path.resolve(import.meta.dirname, '../..'), label)
+    expect(cases).toHaveLength(1)
+    expect(cases[0]?.plans).toHaveLength(1)
+    expect(cases[0]?.notes).toEqual([])
+    expect(cases[0]?.operations.filter(operation => operation.startsWith('check('))).toEqual([
+      'check(page-scope)',
+      'check(component-scope)',
+      'check(deep-order)',
+    ])
   })
 
   it('retains Teleport template and JSX regressions in real and headless runtime inventories', async () => {
@@ -357,6 +392,8 @@ describe('e2e suite manifest', () => {
     'ide/issue-1299-slot-owner.runtime.test.ts',
     'ide/issue-1313-reactive-inline.runtime.test.ts',
     'ide/issue-1316-root-watch.runtime.test.ts',
+    'ide/react-keyed-order.runtime.test.ts',
+    'ide/react-page-root-selection.runtime.test.ts',
     'ide/issue-1435-navigation-event-channel.runtime.test.ts',
     'ide/issue-997-rebuild.runtime.test.ts',
     'ide/issue-1029-auto-routes.runtime.test.ts',

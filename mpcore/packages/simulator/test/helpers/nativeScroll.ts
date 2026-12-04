@@ -16,13 +16,27 @@ export const nativeScrollFiles: Array<[string, string]> = [
       this.data.taps.push({ target: event.target.id, currentTarget: event.currentTarget.id })
     },
     measure(selector) { return wx.createSelectorQuery().select(selector).scrollOffset().exec()[0] },
+    measureNodes() {
+      const query = wx.createSelectorQuery()
+      const callbacks = []
+      const capture = value => callbacks.push(value)
+      query.select('#vertical').boundingClientRect(capture)
+      query.selectAll('[data-item-id]').boundingClientRect(capture)
+      query.select('#vertical').scrollOffset(capture)
+      query.selectAll('[data-item-id]').scrollOffset(capture)
+      query.select('#vertical').fields({ size: true }, capture)
+      query.select('#missing').scrollOffset(capture)
+      query.selectAll('#missing').scrollOffset(capture)
+      query.selectViewport().scrollOffset(capture)
+      return new Promise(resolve => query.exec(results => resolve({ callbacks, results })))
+    },
   })`],
   ['pages/index/index.wxml', `
 <scroll-view id="scroller" scroll-y="{{y}}" scroll-x="{{x}}" scroll-top="{{top}}" scroll-left="{{left}}" bindscroll="onScroll" style="height:100px;width:100px">
   <block wx:if="{{content}}"><block><!-- 逻辑分组不生成布局盒 --><view style="height:{{height}}px;width:{{width}}px">content</view></block></block>
 </scroll-view>
-<scroll-view id="empty" scroll-y scroll-x scroll-top="{{top}}" scroll-left="{{left}}" style="height:100px;width:100px" />
-<scroll-view id="vertical" scroll-y scroll-top="{{top}}" style="height:100px"><view style="height:400px">vertical</view></scroll-view>
+<scroll-view id="empty" data-item-id="alpha" data-index="{{0}}" scroll-y scroll-x scroll-top="{{top}}" scroll-left="{{left}}" style="height:100px;width:100px" />
+<scroll-view id="vertical" data-item-id="beta" data-index="{{1}}" scroll-y scroll-top="{{top}}" style="height:100px"><view style="height:400px">vertical</view></scroll-view>
 <scroll-view id="unsupported" class="scroller" scroll-y scroll-top="{{top}}"><view class="content">content</view></scroll-view>
 <navigator id="forward" url="/pages/detail/index"><text id="unbound">open</text></navigator>
 <navigator url="/pages/detail/index" bindtap="onTap"><view id="caught" catchtap="onTap">caught</view></navigator>
