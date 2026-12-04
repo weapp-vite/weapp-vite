@@ -29,7 +29,7 @@ try {
   await page.goto('http://graphics.test/')
   const result = await page.evaluate(async () => {
     const { Container2D, createRenderer2D, Rect2D, Sprite2D } = await import('/2d.mjs')
-    const { createBoxGeometry, createRenderer3D } = await import('/3d.mjs')
+    const { createBoxGeometry, createRenderer3D, createScene3D } = await import('/3d.mjs')
     const flat = document.querySelector('#flat')
     const space = document.querySelector('#space')
 
@@ -123,6 +123,21 @@ try {
     }
     reopened.dispose()
 
+    const scene = createScene3D(space, { camera: { position: [1, 2, 5] } })
+    scene.resize(160, 100, 2)
+    const front = scene.box({ color: 0xFF0000, position: [1, 0.4, 1], size: [0.8, 1, 0.6], rotation: [0.2, 0.5, 0.6] })
+    const back = scene.box({ color: 0x0000FF, position: [0.7, -0.08, -0.2], size: [0.9, 1, 0.8] })
+    const point = scene.project(front.position)
+    const nearest = scene.pick(point.x, point.y) === front
+    scene.render()
+    const pickedPixel = new Uint8Array(4)
+    gl.readPixels(Math.floor(point.x * 2), space.height - 1 - Math.floor(point.y * 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pickedPixel)
+    front.visible = false
+    const hidden = scene.pick(point.x, point.y) === back
+    const outside = scene.pick(2, 2) === undefined
+    scene.dispose()
+    const disposedScene = scene.pick(point.x, point.y) === undefined
+
     return {
       flatSize,
       redPixel,
@@ -137,6 +152,7 @@ try {
       resourcesReleased,
       disposedRendererRejected,
       oldMeshRejected,
+      picking: { nearest, hidden, outside, disposedScene, pixel: Array.from(pickedPixel) },
     }
   })
 
@@ -153,6 +169,13 @@ try {
   assert.equal(result.resourcesReleased, true, 'disposal deletes the WebGL buffer and program')
   assert.equal(result.disposedRendererRejected, true, 'disposed renderer refuses another frame')
   assert.equal(result.oldMeshRejected, true, 'reopening the canvas does not reuse meshes from its former renderer')
+  assert.deepEqual(result.picking, {
+    nearest: true,
+    hidden: true,
+    outside: true,
+    disposedScene: true,
+    pixel: [255, 0, 0, 255],
+  }, 'logical picking agrees with WebGL depth and transformed box geometry at DPR 2')
   console.log('2D and WebGL pixel checks passed:', result)
 }
 finally {

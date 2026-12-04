@@ -1,9 +1,11 @@
-import type { CanvasTarget, WeappCanvasSurface } from '@wevu/graphics'
+import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/graphics'
 import type { Container2D } from '@wevu/graphics/2d'
-import type { Camera3D, Mesh3D } from '@wevu/graphics/3d'
-import { getWeappCanvas } from '@wevu/graphics'
+import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/graphics/3d'
+import type { MiniGameViewport } from '@wevu/graphics/game'
+import { createGraphicsPage, getWeappCanvas } from '@wevu/graphics'
 import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/graphics/2d'
-import { createBoxGeometry, createRenderer3D } from '@wevu/graphics/3d'
+import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/graphics/3d'
+import { startMiniGame } from '@wevu/graphics/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 declare const canvas: WechatMiniprogram.Canvas
@@ -33,3 +35,33 @@ expectAssignable<Camera3D>({ position: [0, 0, 5], target: [0, 0, 0] })
 space.render([mesh], { position: [0, 3, 5] })
 expectError(space.createMesh([0, 0, 0]))
 expectError(space.render([flat.stage]))
+
+expectType<Rect2D>(flat.stage.group({ x: 50 }).rect({ width: 20, height: 10, color: '#fff' }))
+expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { alpha: 0.5 }))
+expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(10, 10))
+const scene = createScene3D(canvas)
+expectType<Mesh3D>(scene.box({ color: 0x123456, size: [1, 2, 3] }))
+expectError(scene.box({ size: [1, 2] }))
+expectType<ScreenPoint3D | null>(scene.project([1, 2, 3]))
+expectType<Mesh3D | undefined>(scene.pick(10, 10))
+
+declare const register: (callback: () => void) => void
+declare const touch: WechatMiniprogram.TouchEvent
+const page = createGraphicsPage({ onReady: register, onShow: register, onHide: register, onUnload: register }, {
+  query: () => wx.createSelectorQuery().in(component),
+})
+const surface = page.mount('#space', createScene3D, (scene) => {
+  scene.box()
+  return size => expectType<SceneSize>(size)
+})
+expectType<{ x: number, y: number } | undefined>(surface.point(touch))
+expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
+expectType<() => void>(startMiniGame(canvas => ({
+  resize: viewport => expectType<MiniGameViewport>(viewport),
+  frame: seconds => expectType<number>(seconds),
+  input: (kind, x) => {
+    expectType<'start' | 'move'>(kind)
+    expectType<number>(x)
+    expectAssignable<CanvasTarget>(canvas)
+  },
+})))

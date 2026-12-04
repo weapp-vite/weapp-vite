@@ -22,6 +22,11 @@ class Transform2D {
 
 export type Node2D = Container2D | Rect2D | Sprite2D
 
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
+
+export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color'>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height'>
+
 export interface Image2D {
   width: number
   height: number
@@ -35,8 +40,71 @@ function getParent(node: Transform2D) {
   return parent
 }
 
+export class Rect2D extends Transform2D {
+  constructor(public width: number, public height: number, public color: string) {
+    super()
+  }
+}
+
+export class Sprite2D extends Transform2D {
+  constructor(public image: Image2D, public width?: number, public height?: number) {
+    super()
+  }
+}
+
+function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
+  if (!node.visible || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+    return
+  }
+  const dx = parentX - node.x
+  const dy = parentY - node.y
+  const cos = Math.cos(node.rotation)
+  const sin = Math.sin(node.rotation)
+  const x = (cos * dx + sin * dy) / node.scaleX
+  const y = (cos * dy - sin * dx) / node.scaleY
+
+  if (children in node) {
+    const list = node[children]
+    for (let i = list.length - 1; i >= 0; i--) {
+      const hit = hitNode(list[i]!, x, y)
+      if (hit) {
+        return hit
+      }
+    }
+    return undefined
+  }
+  if (node instanceof Sprite2D && !(node.image.width > 0 && node.image.height > 0)) {
+    return
+  }
+  const width = node instanceof Sprite2D ? node.width ?? node.image.width : node.width
+  const height = node instanceof Sprite2D ? node.height ?? node.image.height : node.height
+  if (x >= Math.min(0, width) && y >= Math.min(0, height) && x < Math.max(0, width) && y < Math.max(0, height)) {
+    return node
+  }
+}
+
 export class Container2D extends Transform2D {
   readonly [children]: Node2D[] = []
+
+  /** 创建子容器，内部节点使用容器的局部坐标。 */
+  group(options?: Transform2DOptions): Container2D {
+    return this.append(Object.assign(new Container2D(), options))
+  }
+
+  /** 创建矩形并添加到当前容器。 */
+  rect({ width, height, color, ...transform }: Rect2DOptions): Rect2D {
+    return this.append(Object.assign(new Rect2D(width, height, color), transform))
+  }
+
+  /** 创建精灵并添加到当前容器，省略宽高时使用图片尺寸。 */
+  sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
+    return this.append(Object.assign(new Sprite2D(image), options))
+  }
+
+  private append<T extends Node2D>(node: T): T {
+    this.addChild(node)
+    return node
+  }
 
   /** 将节点移至末尾；形成循环时抛出错误，原有父子关系保持不变。 */
   addChild(node: Node2D): void {
@@ -57,6 +125,12 @@ export class Container2D extends Transform2D {
     }
   }
 
+  /** 命中给定画布坐标下最上层的可见矩形或精灵，考虑父子变换。 */
+  hitTest(x: number, y: number): Rect2D | Sprite2D | undefined {
+    getParent(this)
+    return hitNode(this, x, y)
+  }
+
   private detachChild(node: Node2D): void {
     const siblings = this[children]
     siblings.splice(siblings.indexOf(node), 1)
@@ -73,18 +147,6 @@ export class Container2D extends Transform2D {
       }
     }
     return false
-  }
-}
-
-export class Rect2D extends Transform2D {
-  constructor(public width: number, public height: number, public color: string) {
-    super()
-  }
-}
-
-export class Sprite2D extends Transform2D {
-  constructor(public image: Image2D, public width?: number, public height?: number) {
-    super()
   }
 }
 

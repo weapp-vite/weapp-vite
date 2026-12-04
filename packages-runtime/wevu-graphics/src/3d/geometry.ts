@@ -11,17 +11,22 @@ const BOX_FACES = [
   [0, 1, 5, 4, 0.22, 0.85, 0.82],
 ] as const
 
-/** 创建以原点为中心、六面颜色各异的立方体顶点。 */
-export function createBoxGeometry(size = 1): Float32Array {
-  const half = Math.fround(size / 2)
-  if (!(half > 0 && Number.isFinite(half))) {
-    throw new RangeError('Box size must produce positive, finite Float32 half extents')
-  }
-
-  const vertices = new Float32Array(BOX_FACES.length * QUAD_CORNERS.length * FLOATS_PER_VERTEX)
+export function buildBoxGeometry(
+  half: number,
+  color?: number,
+  faceShade?: readonly number[],
+  vertices: Float32Array = new Float32Array(BOX_FACES.length * QUAD_CORNERS.length * FLOATS_PER_VERTEX),
+): Float32Array {
+  const red = color === undefined ? undefined : ((color >>> 16) & 255) / 255
+  const green = color === undefined ? undefined : ((color >>> 8) & 255) / 255
+  const blue = color === undefined ? undefined : (color & 255) / 255
   let i = 0
-  for (const face of BOX_FACES) {
-    const [, , , , r, g, b] = face
+  for (let faceIndex = 0; faceIndex < BOX_FACES.length; faceIndex++) {
+    const face = BOX_FACES[faceIndex]
+    const shade = faceShade?.[faceIndex] ?? 1
+    const r = (red ?? face[4]) * shade
+    const g = (green ?? face[5]) * shade
+    const b = (blue ?? face[6]) * shade
     for (const corner of QUAD_CORNERS) {
       const index = face[corner]
       vertices[i++] = index & 1 ? half : -half
@@ -33,4 +38,14 @@ export function createBoxGeometry(size = 1): Float32Array {
     }
   }
   return vertices
+}
+
+/** 创建以原点为中心、六面颜色各异的立方体顶点。 */
+export function createBoxGeometry(size = 1): Float32Array {
+  const half = Math.fround(size / 2)
+  if (!(half > 0 && Number.isFinite(half))) {
+    throw new RangeError('Box size must produce positive, finite Float32 half extents')
+  }
+
+  return buildBoxGeometry(half)
 }

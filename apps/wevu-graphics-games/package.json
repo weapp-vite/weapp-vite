@@ -5,7 +5,6 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "vitest run",
     "test:render": "node scripts/checkRender.mjs",
     "typecheck": "tsc --noEmit"
   },

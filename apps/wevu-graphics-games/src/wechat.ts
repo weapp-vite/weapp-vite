@@ -1,16 +1,13 @@
-import type { GameHost } from './host'
-import type { CreateGame } from './types'
-import { runGame } from './host'
+import type { CreateMiniGame } from '@wevu/graphics/game'
+import { startMiniGame } from '@wevu/graphics/game'
 
-declare const wx: GameHost
+declare const wx: {
+  showModal: (options: { title: string, content: string, showCancel: boolean }) => void
+}
 
-export function startWeChatGame(createGame: CreateGame) {
+export function startWeChatGame(createGame: CreateMiniGame) {
   try {
-    runGame(createGame, wx, {
-      now: Date.now,
-      request: callback => requestAnimationFrame(callback),
-      cancel: id => cancelAnimationFrame(id),
-    })
+    startMiniGame(createGame)
   }
   catch (error) {
     wx.showModal({

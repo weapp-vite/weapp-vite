@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onHide, onReady, onUnload, ref } from 'wevu'
+import { createGraphicsPage } from '@wevu/graphics'
+import { createRenderer2D } from '@wevu/graphics/2d'
+import { createScene3D } from '@wevu/graphics/3d'
+import { computed, onHide, onReady, onResize, onShow, onUnload, ref } from 'wevu'
 import { createCutEffects } from './cutEffects'
-import { readCanvasSurface } from './surface'
-import { mountTicket } from './ticket'
+import { mountTicket, ticketCamera } from './ticket'
 
 definePageJson({ navigationBarTitleText: '砍价小铺' })
 
@@ -33,45 +35,25 @@ const sceneUnavailable = ref(false)
 const effectsUnavailable = ref(false)
 const replayLocked = ref(false)
 let ticket: ReturnType<typeof mountTicket> | undefined
-let effects: ReturnType<typeof createCutEffects> | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
-let unloaded = false
-let reduceMotion = false
+let effects: ReturnType<typeof createCutEffects>['draw'] | undefined
+let cancelAnimation: (() => void) | undefined
+let progressFrame = 1
+const graphics = createGraphicsPage({ onReady, onShow, onHide, onUnload, onResize })
 
 function paint(phase: number) {
-  ticket?.draw(step.value, phase)
+  progressFrame = phase
+  ticket?.(step.value, phase)
   effects?.(phase, finished.value, step.value)
 }
 
-function stopMotion() {
-  if (timer !== undefined) {
-    clearTimeout(timer)
-    timer = undefined
-  }
-  replayLocked.value = false
-}
-
 function animateCut() {
-  stopMotion()
-  if (reduceMotion || (!ticket && !effects)) {
-    paint(1)
-    return
-  }
-  const start = Date.now()
-  const duration = finished.value ? 770 : 390
-  replayLocked.value = finished.value
-  function frame() {
-    const phase = Math.min(1, (Date.now() - start) / duration)
-    paint(phase)
-    if (phase < 1) {
-      timer = setTimeout(frame, 16)
-    }
-    else {
-      timer = undefined
-      replayLocked.value = false
-    }
-  }
-  frame()
+  cancelAnimation?.()
+  const reduceMotion = import.meta.env.PLATFORM === 'web' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const duration = reduceMotion || (!ticket && !effects) ? 0 : finished.value ? 770 : 390
+  replayLocked.value = duration > 0 && finished.value
+  cancelAnimation = graphics.animate(duration, paint, () => {
+    replayLocked.value = false
+  })
 }
 
 function cut() {
@@ -84,48 +66,33 @@ function cut() {
 function restart() {
   if (finished.value && !replayLocked.value) {
     step.value = 0
-    paint(1)
+    graphics.update(() => paint(1))
   }
 }
 
-onReady(() => {
-  if (import.meta.env.PLATFORM === 'web') {
-    reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+graphics.mount('#ticket-3d', canvas => createScene3D(canvas, { camera: ticketCamera }), (scene) => {
+  ticket = mountTicket(scene)
+  ticket(step.value, progressFrame)
+}, () => {
+  ticket = undefined
+  sceneUnavailable.value = true
+})
+graphics.mount('#cut-2d', createRenderer2D, (scene) => {
+  const layer = createCutEffects(scene.stage)
+  effects = layer.draw
+  return (size) => {
+    layer.resize(size)
+    layer.draw(progressFrame, finished.value, step.value)
   }
-  const pixelRatio = Math.min(2, wx.getWindowInfo().pixelRatio)
-  void readCanvasSurface(wx.createSelectorQuery(), '#ticket-3d', pixelRatio).then((surface) => {
-    if (!unloaded) {
-      ticket = mountTicket(surface)
-      ticket.draw(step.value, 1)
-    }
-  }).catch(() => {
-    if (!unloaded) {
-      sceneUnavailable.value = true
-    }
-  })
-  void readCanvasSurface(wx.createSelectorQuery(), '#cut-2d', pixelRatio).then((surface) => {
-    if (!unloaded) {
-      effects = createCutEffects(surface)
-      effects(1, finished.value, step.value)
-    }
-  }).catch(() => {
-    if (!unloaded) {
-      effectsUnavailable.value = true
-    }
-  })
+}, () => {
+  effects = undefined
+  effectsUnavailable.value = true
 })
 
 onHide(() => {
-  stopMotion()
-  paint(1)
-})
-
-onUnload(() => {
-  unloaded = true
-  stopMotion()
-  ticket?.dispose()
-  ticket = undefined
-  effects = undefined
+  cancelAnimation?.()
+  replayLocked.value = false
+  graphics.update(() => paint(1))
 })
 </script>
 

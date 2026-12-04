@@ -1,26 +1,13 @@
-import type { CanvasTarget } from '@wevu/graphics'
+import type { MiniGame } from '@wevu/graphics/game'
 
-export type { CanvasTarget }
-
-export interface Viewport {
-  width: number
-  height: number
-  pixelRatio: number
-  topInset: number
-  bottomInset: number
-}
+export type { CanvasTarget } from '@wevu/graphics'
+export type { MiniGameViewport as Viewport } from '@wevu/graphics/game'
 
 export interface GameSnapshot {
   phase: 'ready' | 'playing' | 'won' | 'lost'
   score: number
 }
 
-export interface Game {
-  resize: (viewport: Viewport) => void
-  input: (kind: 'start' | 'move', x: number, y: number) => void
-  frame: (seconds: number) => void
+export interface Game extends MiniGame {
   snapshot: () => GameSnapshot
-  dispose?: () => void
 }
-
-export type CreateGame = (canvas: CanvasTarget) => Game

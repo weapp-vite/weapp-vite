@@ -22,6 +22,10 @@
     "./3d": {
       "types": "./dist/3d.d.mts",
       "import": "./dist/3d.mjs"
+    },
+    "./game": {
+      "types": "./dist/game.d.mts",
+      "import": "./dist/game.mjs"
     }
   },
   "main": "./dist/index.mjs",

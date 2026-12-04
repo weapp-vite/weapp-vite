@@ -85,4 +85,26 @@ describe('createRenderer2D', () => {
     renderer.render()
     expect(frame).toEqual([{ color: 'red', alpha: 0.25 }])
   })
+
+  it('picks the top visible object through nested rotation and negative scale', () => {
+    const stage = new Container2D()
+    const background = new Rect2D(60, 60, 'blue')
+    const rotated = new Container2D()
+    rotated.x = 30
+    rotated.y = 20
+    rotated.rotation = Math.PI / 2
+    rotated.scaleX = -2
+    const foreground = new Rect2D(10, 10, 'red')
+    const unloaded = new Sprite2D({ width: 0, height: 0 }, 10, 10)
+    stage.addChild(background)
+    stage.addChild(rotated)
+    rotated.addChild(foreground)
+    rotated.addChild(unloaded)
+
+    expect(stage.hitTest(25, 10)).toBe(foreground)
+    expect(stage.hitTest(35, 10)).toBe(background)
+    rotated.alpha = 0
+    expect(stage.hitTest(25, 10)).toBe(background)
+    expect(stage.hitTest(61, 61)).toBeUndefined()
+  })
 })

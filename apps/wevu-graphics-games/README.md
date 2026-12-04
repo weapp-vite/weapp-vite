@@ -40,7 +40,7 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 
 ```sh
 pnpm --filter wevu-graphics-games typecheck
-pnpm --filter wevu-graphics-games test
+pnpm --filter @wevu/graphics test
 pnpm --filter wevu-graphics-games exec playwright install chromium
 pnpm --filter wevu-graphics-games test:render
 ```

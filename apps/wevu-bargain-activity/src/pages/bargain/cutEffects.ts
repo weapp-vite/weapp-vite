@@ -1,22 +1,23 @@
-import type { CanvasSurface } from './surface'
-import { createRenderer2D, Rect2D } from '@wevu/graphics/2d'
+import type { SceneSize } from '@wevu/graphics'
+import type { Container2D } from '@wevu/graphics/2d'
+import { Rect2D } from '@wevu/graphics/2d'
 
 /** 复用切痕和碎片节点，绘制单刀反馈或最后一刀的散射。 */
-export function createCutEffects({ node, width, height, pixelRatio }: CanvasSurface) {
-  const renderer = createRenderer2D(node)
-  renderer.resize(width, height, pixelRatio)
-  const size = Math.min(width, height)
-  const streak = new Rect2D(size * 1.23, 4, '#f3ffb0')
-  const glow = new Rect2D(size * 1.16, 14, '#9ef79f')
-  renderer.stage.addChild(glow)
-  renderer.stage.addChild(streak)
+export function createCutEffects(stage: Container2D) {
+  let width = 0
+  let height = 0
+  let size = 0
+  const streak = new Rect2D(0, 4, '#f3ffb0')
+  const glow = new Rect2D(0, 14, '#9ef79f')
+  stage.addChild(glow)
+  stage.addChild(streak)
   const sparks = Array.from({ length: 22 }, (_, index) => {
     const particle = new Rect2D(index % 3 === 0 ? 7 : 4, 4, index % 2 ? '#e9ff91' : '#58dfaf')
-    renderer.stage.addChild(particle)
+    stage.addChild(particle)
     return { particle, angle: index * 2.4, reach: 0.17 + (index % 6) * 0.063 }
   })
 
-  return (phase: number, final: boolean, count: number) => {
+  function draw(phase: number, final: boolean, count: number) {
     const active = phase < 1
     const angle = count % 2 ? -0.42 : 0.42
     const fade = (1 - phase) ** 1.6
@@ -36,6 +37,16 @@ export function createCutEffects({ node, width, height, pixelRatio }: CanvasSurf
       particle.rotation = direction + phase * 3
       particle.alpha = (1 - phase) * (1 - phase)
     }
-    renderer.render()
+  }
+
+  return {
+    draw,
+    resize(layout: SceneSize) {
+      width = layout.width
+      height = layout.height
+      size = Math.min(width, height)
+      streak.width = size * 1.23
+      glow.width = size * 1.16
+    },
   }
 }

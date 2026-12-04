@@ -1,4 +1,5 @@
-import type { Camera3D, Mesh3D } from './types'
+import type { BoxRay } from './boxPicking'
+import type { Camera3D, Mesh3D, ScreenPoint3D } from './types'
 
 const DEFAULT_POSITION = [0, 0, 5] as const
 const DEFAULT_TARGET = [0, 0, 0] as const
@@ -8,7 +9,7 @@ const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 6)
 const DEPTH_SCALE = (FAR + NEAR) / (NEAR - FAR)
 const DEPTH_OFFSET = (2 * FAR * NEAR) / (NEAR - FAR)
 
-export function writeViewProjection(out: Float32Array, aspect: number, camera?: Camera3D): void {
+export function writeViewProjection(out: Float32Array, aspect: number, camera?: Camera3D): number {
   const eye = camera?.position ?? DEFAULT_POSITION
   const target = camera?.target ?? DEFAULT_TARGET
   const eyeX = eye[0]
@@ -54,6 +55,59 @@ export function writeViewProjection(out: Float32Array, aspect: number, camera?: 
   out[13] = fy * ty
   out[14] = DEPTH_SCALE * tz + DEPTH_OFFSET
   out[15] = -tz
+  return length
+}
+
+export function writeBoxRay(
+  out: BoxRay,
+  viewProjection: Float32Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  camera?: Camera3D,
+): void {
+  const aspect = width / height
+  writeViewProjection(viewProjection, aspect, camera)
+  const eye = camera?.position ?? DEFAULT_POSITION
+  // 投影矩阵的前两行已乘焦距；还原屏幕方向后与相机前向叠加。
+  const horizontal = (2 * x / width - 1) * (aspect / FOCAL_LENGTH) ** 2
+  const vertical = (1 - 2 * y / height) / FOCAL_LENGTH ** 2
+  out.x = eye[0]
+  out.y = eye[1]
+  out.z = eye[2]
+  out.dx = viewProjection[3] + viewProjection[0] * horizontal + viewProjection[1] * vertical
+  out.dy = viewProjection[7] + viewProjection[5] * vertical
+  out.dz = viewProjection[11] + viewProjection[8] * horizontal + viewProjection[9] * vertical
+  out.near = NEAR
+  out.far = FAR
+}
+
+export function projectPoint(
+  viewProjection: Float32Array,
+  width: number,
+  height: number,
+  point: NonNullable<Camera3D['position']>,
+  camera?: Camera3D,
+  out?: ScreenPoint3D,
+): ScreenPoint3D | null {
+  const length = writeViewProjection(viewProjection, width / height, camera)
+  const eye = camera?.position ?? DEFAULT_POSITION
+  const target = camera?.target ?? DEFAULT_TARGET
+  const x = point[0] - eye[0]
+  const y = point[1] - eye[1]
+  const z = point[2] - eye[2]
+  // 用未舍入的相机法向量判断深度，避免相机平面上的点因矩阵精度误差而被投影。
+  const depth = ((target[0] - eye[0]) * x + (target[1] - eye[1]) * y + (target[2] - eye[2]) * z) / length
+  if (!(depth > 0)) {
+    return null
+  }
+  const clipX = viewProjection[0] * x + viewProjection[8] * z
+  const clipY = viewProjection[1] * x + viewProjection[5] * y + viewProjection[9] * z
+  const screen = out ?? { x: 0, y: 0 }
+  screen.x = (1 + clipX / depth) * width / 2
+  screen.y = (1 - clipY / depth) * height / 2
+  return screen
 }
 
 export function writeModel(out: Float32Array, mesh: Mesh3D): void {
