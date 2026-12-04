@@ -68,7 +68,7 @@ function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: strin
 
 function injectResolvedAliases(
   config: InlineConfig,
-  aliases: Array<{ find: string, replacement: string, wildcard?: boolean }>,
+  aliases: Array<{ find: string | RegExp, replacement: string, wildcard?: boolean }>,
 ) {
   if (aliases.length === 0) {
     return
@@ -85,13 +85,18 @@ function injectResolvedAliases(
       : []
 
   for (const entry of aliases) {
-    const escapedFind = entry.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const aliasFind = entry.wildcard
-      ? new RegExp(`^${escapedFind}/(.*)$`)
-      : entry.find
+    const escapedFind = typeof entry.find === 'string'
+      ? entry.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      : undefined
+    const aliasFind = entry.find instanceof RegExp
+      ? entry.find
+      : entry.wildcard
+        ? new RegExp(`^${escapedFind}/(.*)$`)
+        : entry.find
     const aliasFindSource = aliasFind instanceof RegExp ? aliasFind.source : undefined
     if (aliasArray.some((existing) => {
-      return matchesAliasKey(existing.find, entry.find)
+      return existing.find === entry.find
+        || (existing.find instanceof RegExp && typeof entry.find === 'string' && matchesAliasKey(existing.find, entry.find))
         || (typeof existing.find === 'string' && aliasFind instanceof RegExp && matchesAliasKey(aliasFind, existing.find))
         || (aliasFindSource && existing.find instanceof RegExp && existing.find.source === aliasFindSource)
     })) {

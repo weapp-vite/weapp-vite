@@ -1153,6 +1153,43 @@ describe('runtime config internal loadConfig', () => {
     expect(tsconfigPathsMock).not.toHaveBeenCalled()
   })
 
+  it('preserves extracted regular-expression aliases', async () => {
+    const patternAlias = {
+      find: /^@pattern\/(.*)\/data$/,
+      replacement: '/project/shared/$1/data',
+    }
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [patternAlias],
+      referenceAliases: [patternAlias],
+    })
+    loadViteConfigFileMock.mockResolvedValueOnce({
+      config: {
+        weapp: {
+          platform: 'weapp',
+          tsconfigPaths: true,
+        },
+      },
+      path: '/project/vite.config.ts',
+    })
+    hasLibEntryMock.mockReturnValueOnce(false)
+
+    const result = await createFactory()({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: 'weapp',
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(result.config.resolve?.alias).toContainEqual(patternAlias)
+    expect(result.config.resolve?.tsconfigPaths).toBeUndefined()
+    expect(tsconfigPathsMock).not.toHaveBeenCalled()
+  })
+
   it('injects default @ alias when tsconfig paths only exist in referenced configs', async () => {
     inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
       enabled: true,

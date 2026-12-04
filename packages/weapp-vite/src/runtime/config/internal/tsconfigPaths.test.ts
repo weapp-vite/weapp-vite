@@ -103,6 +103,36 @@ describe('tsconfigPaths', () => {
     })
   })
 
+  it('extracts wildcard mappings with target and key suffixes', async () => {
+    await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        baseUrl: '.',
+        paths: {
+          '@value/*': ['./compat-src/shared/*/value'],
+          '@pattern/*/data': ['./compat-src/shared/*/data'],
+        },
+      },
+    }, null, 2))
+
+    const aliases = [
+      {
+        find: /^@value\/(.*)$/,
+        replacement: `${normalizePath(path.join(tempRoot, 'compat-src/shared'))}/$1/value`,
+      },
+      {
+        find: /^@pattern\/(.*)\/data$/,
+        replacement: `${normalizePath(path.join(tempRoot, 'compat-src/shared'))}/$1/data`,
+      },
+    ]
+    await expect(inspectTsconfigPathsUsage(tempRoot)).resolves.toEqual({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases,
+      referenceAliases: aliases,
+    })
+  })
+
   it('collects aliases from extends chains', async () => {
     await fs.mkdir(path.join(tempRoot, 'configs'), { recursive: true })
     await fs.writeFile(path.join(tempRoot, 'configs/base.json'), JSON.stringify({
