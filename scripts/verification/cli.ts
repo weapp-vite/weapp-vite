@@ -27,7 +27,7 @@ export async function main(args = process.argv.slice(2), root = ROOT): Promise<n
     },
   })
   if (values.help) {
-    process.stdout.write('verify <plan|run> [--base REF] [--head COMMIT] [--mode quick|review|full] [--selection shadow|affected] [--topology legacy-v1|optimized-v1|optimized-v2] [--file PATH] [--jobs N] [--output DIR] [--json]\n')
+    process.stdout.write('verify <plan|run> [--base REF] [--head COMMIT] [--mode quick|review|full] [--selection shadow|affected] [--topology optimized-v1|optimized-v2] [--file PATH] [--jobs N] [--output DIR] [--json]\n')
     return 0
   }
   const command = positionals[0] ?? 'plan'

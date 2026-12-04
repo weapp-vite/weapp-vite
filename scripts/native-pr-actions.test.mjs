@@ -233,7 +233,7 @@ describe('native PR approval context', () => {
   it.each([
     { draft: true },
     { verificationTopology: 'unknown-v1' },
-    ...[{}, [], null, { 0: 'optimized-v2' }, { '01': 'optimized-v2' }, { 1: 'legacy-v1' }, { '-1': 'optimized-v2' }, { 1.5: 'optimized-v2' }, { 9007199254740992: 'optimized-v2' }].map(verificationTopologyByAttempt => ({ verificationTopologyByAttempt })),
+    ...[{}, [], null, { 0: 'optimized-v2' }, { '01': 'optimized-v2' }, { 1: 'unknown-v1' }, { '-1': 'optimized-v2' }, { 1.5: 'optimized-v2' }, { 9007199254740992: 'optimized-v2' }].map(verificationTopologyByAttempt => ({ verificationTopologyByAttempt })),
     { id: '' },
     { unexpected: true },
     { baseBranch: '*' },

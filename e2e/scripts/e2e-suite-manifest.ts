@@ -849,7 +849,8 @@ export async function getCiFullTasks(options: SuiteTaskFactoryOptions = {}) {
 }
 
 export function getIdeExhaustiveTasks(options: SuiteTaskFactoryOptions = {}) {
-  const topology = resolveVerificationTopology(options.topology)
+  // 与其他 suite 入口一致，先拒绝未知或与继承环境冲突的拓扑。
+  resolveVerificationTopology(options.topology)
   const tasks = fg.sync('ide/**/*.test.ts', {
     cwd: ROOT,
     absolute: true,
@@ -860,10 +861,7 @@ export function getIdeExhaustiveTasks(options: SuiteTaskFactoryOptions = {}) {
     .filter(filePath => !IDE_MANUAL_DEVTOOLS_TEST_PATTERNS.has(toRelativeLabel(filePath)))
     .filter(filePath => !IDE_GITHUB_ISSUES_BUILD_ONLY_LABEL_SET.has(toRelativeLabel(filePath)))
     .filter(filePath => !IDE_GITHUB_ISSUES_AGGREGATED_PATTERN_SET.has(toRelativeLabel(filePath)))
-    .filter((filePath) => {
-      const label = toRelativeLabel(filePath)
-      return topology.id === 'legacy-v1' ? label !== IDE_TDESIGN_AGGREGATE_LABEL : !(IDE_TDESIGN_AGGREGATED_PATTERNS as readonly string[]).includes(label)
-    })
+    .filter(filePath => !(IDE_TDESIGN_AGGREGATED_PATTERNS as readonly string[]).includes(toRelativeLabel(filePath)))
     .filter(filePath => !IDE_COMPONENT_LIBRARY_PATTERN_SET.has(toRelativeLabel(filePath)))
     .flatMap((filePath) => {
       if (toRelativeLabel(filePath) === APP_LIFECYCLE_TEST_LABEL) {

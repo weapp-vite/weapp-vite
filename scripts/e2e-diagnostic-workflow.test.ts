@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { readCiToolchain } from '../.github/scripts/ci-toolchain.mjs'
-import { frozenJobCondition, frozenWorkflowText, readVerificationTopologyVariant, readWorkflowFixture } from './workflowFixture.mjs'
+import { frozenJobCondition, frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
 
 interface WorkflowJob {
   if?: string
@@ -258,11 +258,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const child = readWorkflowFixture('reusable-miniapp-platform.yml')
     expect(child.jobs.miniapp.strategy.matrix).toEqual({ shard: [1, 2, 3, 4] })
     const expected = systems.flatMap(os => [24].map(node => `${os}/${node}`)).sort()
-    const baseline = readVerificationTopologyVariant() === 'baseline'
-    if (baseline) {
-      expect(jobs['miniapp-e2e-ci-full']?.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [22, 24], 'shard': [1, 2, 3, 4] })
-    }
-    for (const name of baseline ? ['miniapp-e2e-build-full', 'miniapp-hmr-ci-full'] : ['miniapp-platform-full']) {
+    for (const name of ['miniapp-platform-full']) {
       expect(jobs[name]?.strategy?.matrix.include?.map(row => `${row.os}/${row['node-version']}`).sort()).toEqual(expected)
     }
     for (const [name, job] of Object.entries(jobs)) {
@@ -272,8 +268,7 @@ describe('bounded HMR workflow diagnosis', () => {
       expect(job.if, `${name} must stay outside a bounded diagnostic run`).toSatisfy((condition: string) =>
         condition.includes('!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\'')
         || condition.includes(frozenWorkflowText('needs.pr-context.outputs.is_pr == \'true\'', 'ci-e2e'))
-        || condition.includes('needs.bun-build-diagnostic.result == \'success\'')
-        || (baseline && condition.includes('needs.miniapp-e2e-build-pr.result == \'success\'') && condition.includes('needs.miniapp-e2e-build-full.result == \'success\'')),
+        || condition.includes('needs.bun-build-diagnostic.result == \'success\''),
       )
     }
   })

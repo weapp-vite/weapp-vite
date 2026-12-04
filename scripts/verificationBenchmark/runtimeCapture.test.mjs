@@ -298,8 +298,8 @@ it('routes runtime --config --output through the CLI and returns nonzero for inc
 
 it('binds the formal topology into launch, sample and complete report evidence', async () => {
   const { root, config, output } = await fixture()
-  Object.assign(config, { comparisonProtocol: 'same-main-topology-v1', topology: 'legacy-v1' })
-  expect(await captureRuntimeSample(config, output, root)).toMatchObject({ complete: true, comparisonProtocol: 'same-main-topology-v1', executionTopology: { id: 'legacy-v1' } })
+  Object.assign(config, { comparisonProtocol: 'same-main-topology-v2', topology: 'optimized-v1' })
+  expect(await captureRuntimeSample(config, output, root)).toMatchObject({ complete: true, comparisonProtocol: 'same-main-topology-v2', executionTopology: { id: 'optimized-v1' } })
 })
 
 it.each(['missing', 'opposite', 'policy'])('rejects %s runtime report topology instead of counting its complete-looking evidence', async (fault) => {
@@ -308,7 +308,7 @@ it.each(['missing', 'opposite', 'policy'])('rejects %s runtime report topology i
       delete suite.execution.executionTopology
     }
     if (fault === 'opposite') {
-      suite.execution.executionTopology = resolveVerificationTopology('legacy-v1')
+      suite.execution.executionTopology = resolveVerificationTopology('optimized-v2')
     }
     if (fault === 'policy') {
       suite.execution.executionTopology.policyDigest = '0'.repeat(64)

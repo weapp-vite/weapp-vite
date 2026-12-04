@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { readCiToolchain } from '../.github/scripts/ci-toolchain.mjs'
 import { consumerContractGroups } from './consumerArtifacts/contracts.mjs'
-import { readVerificationTopologyVariant, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
+import { readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 const ciToolchain = readCiToolchain()
 const expression = value => `\${{ ${value} }}`
@@ -11,9 +11,7 @@ const systems = [ciToolchain.runners.ubuntu, ciToolchain.runners.windows, expres
 const ciNode = expression('fromJSON(inputs.ci_toolchain).node.ci')
 const supportMajors = ciToolchain.node.supportMajors.map((_, index) => expression(`fromJSON(inputs.ci_toolchain).node.supportMajors[${index}]`))
 const minimumNodes = ciToolchain.node.supportMajors.map(major => expression(`fromJSON(inputs.ci_toolchain).node.minimum['${major}']`))
-const nodeSupportMatrix = [...minimumNodes, ...supportMajors]
 const read = name => readWorkflowFixture(name)
-const baseline = readVerificationTopologyVariant() === 'baseline'
 
 describe('independent CI preparation with unchanged validation scope', () => {
   it('installs the build actual Node version in every coverage shard and merge', () => {
@@ -53,48 +51,20 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('preserves quality matrices, lint/type coverage and all four coverage shards', () => {
     const quality = read('validate-ci.yml')
-    if (baseline) {
-      const rows = quality.jobs['build-pr'].strategy.matrix.include
-      expect(rows.map(row => [row.os, row['node-version']])).toEqual([
-        ['ubuntu-latest', 22],
-        ['ubuntu-latest', 24],
-        ['windows-latest', 22],
-        [systems[2], supportMajors[0]],
-      ])
-      expect(rows.map(row => row.main_command.trim().split('\n').slice(0, 2))).toEqual([
-        ['pnpm lint', 'pnpm build:ci'],
-        ['pnpm build:pkgs:ci', 'pnpm test:types'],
-        ['pnpm build:ci:windows', 'pnpm test:dependency-contracts'],
-        ['pnpm build:ci:macos', 'pnpm test:dependency-contracts'],
-      ])
-      expect(rows.every(row => row.main_command.includes('pnpm test:dependency-contracts'))).toBe(true)
-      expect(rows[0].main_command).toContain('pnpm test:coverage')
-      expect(rows[1].main_command).toContain('scripts/coverageShards scripts/consumerArtifacts')
-      for (const name of ['build-pr', 'build-release-pr', 'build-full']) {
-        expect(quality.jobs[name].uses).toBe('./.github/workflows/reusable-node-command.yml')
-        expect(quality.jobs[name].with.verification_telemetry).toBe(true)
-      }
-      expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(2)
-      expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(6)
-    }
-    else {
-      expect(quality.jobs['build-pr'].strategy.matrix.include.map(row => [row.os, row['node-version'], row.run_types, row.run_coverage])).toEqual([
-        ['ubuntu-latest', 24, false, true],
-        ['ubuntu-latest', 24, true, false],
-        ['windows-latest', 24, false, false],
-        [systems[2], supportMajors[0], false, false],
-      ])
-      expect(quality.jobs['build-pr'].strategy.matrix.include[1].build_command).toBe('pnpm build:pkgs:ci')
-      expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(1)
-      expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(3)
-      for (const name of ['build-release-pr', 'build-full']) {
-        expect(quality.jobs[name].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
-      }
+    expect(quality.jobs['build-pr'].strategy.matrix.include.map(row => [row.os, row['node-version'], row.run_types, row.run_coverage])).toEqual([
+      ['ubuntu-latest', 24, false, true],
+      ['ubuntu-latest', 24, true, false],
+      ['windows-latest', 24, false, false],
+      [systems[2], supportMajors[0], false, false],
+    ])
+    expect(quality.jobs['build-pr'].strategy.matrix.include[1].build_command).toBe('pnpm build:pkgs:ci')
+    expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(1)
+    expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(3)
+    for (const name of ['build-release-pr', 'build-full']) {
+      expect(quality.jobs[name].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
     }
     const child = read('reusable-quality-platform.yml')
-    if (!baseline) {
-      expect(child.jobs.contracts.with.main_command).toContain('scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts')
-    }
+    expect(child.jobs.contracts.with.main_command).toContain('scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts')
     expect(child.jobs.lint.needs).toBe('pr-context')
     expect(child.jobs.coverage.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['contracts', 'types', 'coverage']) {
@@ -148,24 +118,8 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('lets each OS consume its own build immediately and requires every planned miniapp shard', () => {
     const outer = read('validate-ci-e2e.yml')
-    if (baseline) {
-      expect(outer.jobs['miniapp-e2e-build-pr'].strategy.matrix.include.map(row => row.os)).toEqual(systems)
-      expect(outer.jobs['miniapp-e2e-ci-pr'].strategy.matrix.include.map(row => row.os)).toEqual(systems)
-      expect(outer.jobs['miniapp-e2e-ci-pr'].with.main_command).toContain('pnpm e2e:ci:pr')
-      expect(outer.jobs['miniapp-e2e-build-full'].strategy.matrix.include).toHaveLength(6)
-      expect(outer.jobs['miniapp-e2e-ci-full'].strategy.matrix).toEqual({ 'os': systems, 'node-version': [22, 24], 'shard': [1, 2, 3, 4] })
-      for (const name of ['simulator-browser', 'ide-dom-headless', 'ide-dom-acceptance-internal', 'bun-cli']) {
-        expect(outer.jobs[name].needs).toContain('miniapp-e2e-build-pr')
-        expect(outer.jobs[name].needs).toContain('miniapp-e2e-build-full')
-        expect(outer.jobs[name].with.consume_build_artifact).toContain('miniapp-')
-      }
-      expect(outer.jobs['miniapp-hmr-ci-pr'].strategy.matrix.include.map(row => row.os)).toEqual(['ubuntu-latest'])
-      expect(outer.jobs['miniapp-hmr-ci-full'].strategy.matrix.include).toHaveLength(6)
-    }
-    else {
-      expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
-      expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
-    }
+    expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
     const child = read('reusable-miniapp-platform.yml')
     expect(child.jobs.plan.needs).toBe('pr-context')
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
@@ -187,24 +141,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('packs once per OS on Node24 and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
-    if (baseline) {
-      expect(consumer.jobs['node-support'].strategy.matrix).toEqual({ os: systems, node: nodeSupportMatrix })
-      expect(consumer.jobs['dependency-compatibility'].strategy.matrix).toEqual({ os: systems, manager: ['pnpm', 'npm'] })
-      for (const [name, files] of Object.entries(consumerContractGroups)) {
-        const job = consumer.jobs[name]
-        expect(job.strategy.matrix.os).toEqual(systems)
-        for (const file of files) {
-          expect(job.with.main_command).toContain(file.replace('packages/weapp-vite/', ''))
-        }
-      }
-      expect(consumer.jobs['node-support'].steps.find(step => step.name === 'Pack candidates before switching to the consumer runtime').run).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
-      for (const name of ['consumer', 'dependency-compatibility', ...['stateful', 'classic', 'react', 'independent', 'worker', 'plugin', 'lib', 'platform', 'web'].map(profile => `${profile}-runtime`)]) {
-        expect(consumer.jobs[name].with.consumer_tarballs).toBe('.cache/node-support-tarballs')
-      }
-    }
-    else {
-      expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
-    }
+    expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
     const child = read('reusable-consumer-platform.yml')
     expect(child.jobs.prepare.with.node_version).toBe(ciNode)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')

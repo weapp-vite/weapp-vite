@@ -58,7 +58,7 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
 
 /** 拓扑选择与审批后冻结上下文一致，调用层不能把候选偷偷改回默认。 */
 export function assertPrTopology(context, topology) {
-  assert(['legacy-v1', 'optimized-v1', 'optimized-v2'].includes(topology), 'Unsupported verification topology')
+  assert(['optimized-v1', 'optimized-v2'].includes(topology), 'Unsupported verification topology')
   if (isNativePrContext(context)) {
     assert.equal(topology, context.verificationTopology ?? 'optimized-v1', 'Frozen verification topology mismatch')
   }

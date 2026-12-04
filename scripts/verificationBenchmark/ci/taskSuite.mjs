@@ -35,18 +35,13 @@ export async function readTaskSuite(descriptor, context, read, contract = {}) {
   assert(Array.isArray(descriptor.shards) && descriptor.shards.length === plan.shardTotal, 'Missing task-suite shard references')
   const shards = await Promise.all(descriptor.shards.map(reference => read(reference)))
   const expected = await aggregateVerificationReports(plan, shards)
-  if (descriptor.aggregateMode === 'verified-shards') {
-    assert(!descriptor.aggregate, 'Derived task-suite aggregation cannot also claim an uploaded aggregate')
-  }
-  else {
-    assert(descriptor.aggregateMode === undefined, 'Unknown task-suite aggregation mode')
-    const actual = verificationSuiteReportSchema.parse(await read(descriptor.aggregate))
-    for (const key of ['schemaVersion', 'toolVersion', 'runId', 'commitSha', 'workingTreeDirty', 'strict', 'coverage', 'acceptance', 'execution', 'tasks', 'summary']) {
-      assert.deepEqual(actual[key], expected[key], `Task-suite aggregate differs from verified shards: ${key}`)
-    }
+  assert(descriptor.aggregateMode === undefined && descriptor.aggregate, 'Task-suite evidence requires the uploaded aggregate of its verified shards')
+  const actual = verificationSuiteReportSchema.parse(await read(descriptor.aggregate))
+  for (const key of ['schemaVersion', 'toolVersion', 'runId', 'commitSha', 'workingTreeDirty', 'strict', 'coverage', 'acceptance', 'execution', 'tasks', 'summary']) {
+    assert.deepEqual(actual[key], expected[key], `Task-suite aggregate differs from verified shards: ${key}`)
   }
   const toolchain = await read(descriptor.toolchain)
   assert(toolchain.schemaVersion === 2 && toolchain.commit === context.checkoutSha, 'Task-suite toolchain checkout mismatch')
   const scope = taskSuiteScope(plan, descriptor.scopeLevel)
-  return { scope, ...(formalV2 ? { comparisonScope: { provider: plan.profile.provider, tasks: scope } } : {}), resource: verificationResource(toolchain, plan.profile), ...(descriptor.aggregateMode === 'verified-shards' ? { aggregateReceipt: expected } : {}) }
+  return { scope, ...(formalV2 ? { comparisonScope: { provider: plan.profile.provider, tasks: scope } } : {}), resource: verificationResource(toolchain, plan.profile) }
 }

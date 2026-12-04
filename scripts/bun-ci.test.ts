@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { readCiToolchain } from '../.github/scripts/ci-toolchain.mjs'
-import { frozenWorkflowText, readVerificationTopologyVariant, readWorkflowFixture } from './workflowFixture.mjs'
+import { frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const expression = (value: string) => `$${'{{'} ${value} }}`
@@ -33,8 +33,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
     'os': systems,
     'bun-version': bunMatrix,
   })
-  const baseline = readVerificationTopologyVariant() === 'baseline'
-  expect(job.needs).toEqual(baseline ? ['pr-context', 'miniapp-e2e-build-pr', 'miniapp-e2e-build-full', 'bun-build-diagnostic'] : ['pr-context', 'bun-build-diagnostic'])
+  expect(job.needs).toEqual(['pr-context', 'bun-build-diagnostic'])
   expect(job.if).toContain(frozenWorkflowText('needs.pr-context.outputs.should_run == \'true\'', 'ci-e2e'))
   expect(job.if).toContain('needs.bun-build-diagnostic.result == \'success\'')
   const diagnostic = workflow.jobs['bun-build-diagnostic']
@@ -56,7 +55,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(standard.strategy.matrix).toEqual({ 'bun-version': bunMatrix })
   expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
   expect(standard.with.main_command).toContain('pnpm e2e:bun')
-  for (const name of baseline ? ['miniapp-e2e-build-pr', 'miniapp-e2e-build-full'] : ['miniapp-platform-pr', 'miniapp-platform-full']) {
+  for (const name of ['miniapp-platform-pr', 'miniapp-platform-full']) {
     const platforms = workflow.jobs[name].strategy.matrix.include
     expect(platforms.filter((row: { 'node-version'?: number }) => (row['node-version'] ?? 24) === 24).map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
   }

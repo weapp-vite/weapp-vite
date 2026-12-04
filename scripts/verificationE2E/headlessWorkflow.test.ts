@@ -1,5 +1,4 @@
 /* eslint-disable no-template-curly-in-string -- GitHub Actions 表达式是待验证的字面量，不是 JavaScript 插值。 */
-import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { readWorkflowFixture } from '../workflowFixture.mjs'
 
@@ -88,7 +87,6 @@ describe('complete headless DOM workflow sharding', () => {
       'docs/reports/*-ide-warning-report/dev-process/**',
       'docs/reports/*-e2e-ide-dom-headless-*-suite-report/**',
     ])
-    expect(job.with!.verification_telemetry).toBeUndefined()
   })
 
   it('requires strict aggregation of both complete evidence artifacts after ordinary failures', () => {
@@ -115,15 +113,5 @@ describe('complete headless DOM workflow sharding', () => {
     const upload = job.steps!.find(step => step.name === 'Upload complete headless DOM verdict')!
     expect(upload.if).toBe('${{ !cancelled() }}')
     expect(upload.with).toMatchObject({ 'path': '.tmp/ide-dom-headless-aggregate', 'if-no-files-found': 'error' })
-  })
-
-  it('retains the separate original baseline telemetry command and provider inventory', async () => {
-    const value: unknown = JSON.parse(await readFile(new URL('../verificationTelemetry/baseline-topology.json', import.meta.url), 'utf8'))
-    const baseline = value as Record<string, Record<string, WorkflowJob>>
-    const job = baseline['.github/workflows/validate-ci-e2e.yml']!['ide-dom-headless']!
-    expect(job.with!.verification_telemetry).toBe(true)
-    expect(job.with!.timeout_minutes).toBe(30)
-    expect(String(job.with!.main_command).trim().split('\n').at(-1)).toBe('pnpm exec cross-env WEAPP_VITE_E2E_CLEANUP_TRACE=1 node --import tsx e2e/scripts/run-e2e-suite.ts ide-dom-headless')
-    expect(String(job.with!.main_command)).not.toContain('--plan=')
   })
 })

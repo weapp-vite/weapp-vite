@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { comparisonTopology, resolveVerificationTopology, TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
+import { comparisonTopology, resolveVerificationTopology, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
 import { useIsolatedTopologyTestEnvironment } from '../verification/topologyTestFixture.ts'
 import { compareSamples, validateSample } from './compare.mjs'
 
@@ -43,21 +43,19 @@ it.each(['arch', 'packageManager', 'ideVersion', 'baseLibraryVersion'])('rejects
   }
 })
 
-function topologySamples(protocol = TOPOLOGY_COMPARISON_PROTOCOL) {
+function topologySamples(protocol = TOPOLOGY_V2_COMPARISON_PROTOCOL) {
   return samples().map(sample => ({ ...sample, revision: 'same-final-main', sourceFingerprint: 'a'.repeat(64), comparisonProtocol: protocol, executionTopology: resolveVerificationTopology(comparisonTopology(protocol, sample.variant)) }))
 }
 
 it('compares only the explicitly reviewed topology pair at one final revision', () => {
   const report = compareSamples(topologySamples())
-  expect(report).toMatchObject({ comparisonProtocol: TOPOLOGY_COMPARISON_PROTOCOL, meetsTarget: true, cohorts: { baseline: { executionTopology: { id: 'legacy-v1' } }, candidate: { executionTopology: { id: 'optimized-v1' } } } })
+  expect(report).toMatchObject({ comparisonProtocol: TOPOLOGY_V2_COMPARISON_PROTOCOL, meetsTarget: true, cohorts: { baseline: { executionTopology: { id: 'optimized-v1' } }, candidate: { executionTopology: { id: 'optimized-v2' } } } })
 })
 
-it.each([TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL].flatMap(protocol => (
-  ['swapped', 'same-topology', 'missing-topology', 'missing-protocol', 'unknown-protocol', 'changed-policy', 'other-revision', 'other-source', 'scope', 'input', 'resources']
-    .map(fault => [protocol, fault])
-)))(
-  'rejects %s %s without weakening complete scope, inputs or resource identity',
-  (protocol, fault) => {
+it.each(['swapped', 'same-topology', 'missing-topology', 'missing-protocol', 'unknown-protocol', 'changed-policy', 'other-revision', 'other-source', 'scope', 'input', 'resources'])(
+  'rejects %s without weakening complete scope, inputs or resource identity',
+  (fault) => {
+    const protocol = TOPOLOGY_V2_COMPARISON_PROTOCOL
     const values = topologySamples(protocol)
     const sample = values[5]
     if (fault === 'swapped') {
@@ -119,8 +117,8 @@ it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects invalid successf
   expect(() => compareSamples(values)).toThrow('runnerMs')
 })
 
-function ciTopologySamples(protocol = TOPOLOGY_V2_COMPARISON_PROTOCOL) {
-  return topologySamples(protocol).map(sample => ({
+function ciTopologySamples() {
+  return topologySamples().map(sample => ({
     ...sample,
     measurement: 'ci',
     profile: { ...sample.profile, runnerClass: 'github-hosted' },
@@ -155,13 +153,8 @@ it('requires no runner-time growth in addition to the formal v2 CI wall-time red
   expect(compareSamples(values).meetsTarget).toBe(false)
 })
 
-it('retains the execution metric for v1 CI and v2 local comparisons', () => {
-  const values = ciTopologySamples(TOPOLOGY_COMPARISON_PROTOCOL)
-  for (const sample of values.filter(sample => sample.variant === 'candidate')) {
-    sample.metrics.approvalToCompletionMs = 200
-  }
-  expect(compareSamples(values)).toMatchObject({ reduction: 0.4, meetsTarget: true })
-  expect(compareSamples(topologySamples(TOPOLOGY_V2_COMPARISON_PROTOCOL))).toMatchObject({ reduction: 0.4, meetsTarget: true })
+it('retains the execution metric for v2 local comparisons', () => {
+  expect(compareSamples(topologySamples())).toMatchObject({ reduction: 0.4, meetsTarget: true })
 })
 
 it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects missing or invalid formal v2 CI wall time %s', (value) => {

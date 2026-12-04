@@ -146,7 +146,7 @@ describe('suite runner cancellation ownership', () => {
       ...(kind === 'task definitions'
         ? { taskDefinitions: { [tasks[0]!.label]: 'incorrect-hash' } }
         : { execution: {
-            executionTopology: { ...topology, id: topology.id === 'legacy-v1' ? 'optimized-v1' : 'legacy-v1' },
+            executionTopology: resolveVerificationTopology(topology.id === 'optimized-v1' ? 'optimized-v2' : 'optimized-v1'),
             scope: 'full',
             status: 'passed',
             profile: { os: 'linux', nodeMajor: 22, provider: 'none', platform: 'wechat', runnerClass: 'unit-test' },

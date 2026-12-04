@@ -550,15 +550,15 @@ it('freezes topology separately while preserving all original full commands, sco
   const root = await createPlanRoot()
   try {
     const input = { root, changes: changes([]), packages, resources, mode: 'full' as const }
-    const legacy = await createVerificationPlan({ ...input, topology: 'legacy-v1' })
+    const v2 = await createVerificationPlan({ ...input, topology: 'optimized-v2' })
     const optimized = await createVerificationPlan({ ...input, topology: 'optimized-v1' })
-    expect(legacy.fingerprint).not.toBe(optimized.fingerprint)
-    expect(legacy.executionTopology.policyDigest).toBe(optimized.executionTopology.policyDigest)
-    const commands = (plan: typeof legacy) => plan.tasks.map(({ env: _env, ...task }) => task)
-    expect(commands(legacy)).toEqual(commands(optimized))
-    expect(legacy.resources).toEqual(optimized.resources)
-    expect(legacy.selected).toEqual(optimized.selected)
-    expect(legacy.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'legacy-v1')).toBe(true)
+    expect(v2.fingerprint).not.toBe(optimized.fingerprint)
+    expect(v2.executionTopology.policyDigest).not.toBe(optimized.executionTopology.policyDigest)
+    const commands = (plan: typeof v2) => plan.tasks.map(({ env: _env, ...task }) => task)
+    expect(commands(v2)).toEqual(commands(optimized))
+    expect(v2.resources).toEqual(optimized.resources)
+    expect(v2.selected).toEqual(optimized.selected)
+    expect(v2.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'optimized-v2')).toBe(true)
     expect(optimized.tasks.every(task => task.env?.WEAPP_VITE_VERIFICATION_TOPOLOGY === 'optimized-v1')).toBe(true)
   }
   finally {

@@ -74,7 +74,6 @@ export async function readExecutionEvidence(contract, context, download, configu
     assert.deepEqual(contract.outOfScope ?? {}, configuration.outOfScope ?? {}, 'CI skipped jobs differ from their immutable contract')
     const entries = []
     const resources = []
-    const aggregates = []
     const ids = new Set()
     const read = async (reference, json = true, multiple = false) => {
       const documents = await readArtifactDocuments(reference, download)
@@ -91,9 +90,6 @@ export async function readExecutionEvidence(contract, context, download, configu
       assert.deepEqual(observed.scope, descriptor.scope, 'Actual execution scope differs from the immutable contract')
       assert(Object.values(observed.resource).every(value => typeof value === 'string' && value), 'Missing actual execution resource identity')
       resources.push(observed.resource)
-      if (observed.aggregateReceipt) {
-        aggregates.push({ id: descriptor.id, report: observed.aggregateReceipt })
-      }
       entries.push({ id: descriptor.id, kind: descriptor.kind, scope: observed.scope, ...(observed.comparisonScope ? { comparisonScope: observed.comparisonScope, scopeSummary: observed.scopeSummary } : {}) })
     }
     entries.sort((left, right) => left.id.localeCompare(right.id))
@@ -104,7 +100,7 @@ export async function readExecutionEvidence(contract, context, download, configu
       node: JSON.stringify(unique(resources.map(({ nodeVersion, packageManager }) => ({ nodeVersion, packageManager })))),
     }
     const comparison = entries.map(({ id, kind, scope, comparisonScope }) => ({ id, kind, scope: comparisonScope ?? scope }))
-    return { complete: true, scopeDigest: evidenceDigest(comparison), inventories: entries, resources, profile, ...(aggregates.length ? { aggregates } : {}) }
+    return { complete: true, scopeDigest: evidenceDigest(comparison), inventories: entries, resources, profile }
   }
   catch (error) {
     return { complete: false, reason: error instanceof Error ? error.message : String(error) }

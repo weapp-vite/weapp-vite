@@ -53,7 +53,7 @@ describe('HMR acceptance across distinct runtime providers', () => {
     (fault) => {
       const stages = cloneStages()
       const last = stages.at(-1)!
-      const otherTopology = resolveVerificationTopology('legacy-v1')
+      const otherTopology = resolveVerificationTopology(last.plan.executionTopology.id === 'optimized-v1' ? 'optimized-v2' : 'optimized-v1')
       if (fault === 'missing-report') {
         delete last.report.execution!.executionTopology
       }

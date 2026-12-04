@@ -127,7 +127,7 @@ describe('supported WeChat startup classic inventory', () => {
     }
   })
 
-  it.each(['legacy-v1', 'optimized-v1'] as const)('preserves %s topology, runtime budgets and window ownership metadata', async (topology) => {
+  it.each(['optimized-v1', 'optimized-v2'] as const)('preserves %s topology, runtime budgets and window ownership metadata', async (topology) => {
     const original = await getSuiteTasks('ide-full:exhaustive', { topology })
     const classic = await getSuiteTasks('ide-full:exhaustive:classic', { topology })
     expect(classic.map(task => task.label)).toEqual(original.map(task => task.label))
@@ -234,7 +234,7 @@ describe('supported WeChat startup classic inventory', () => {
     expect(Object.values(CLASSIC_HMR_OUT_OF_SCOPE_REASONS).every(isStableHmrOutOfScopeReason)).toBe(true)
   })
 
-  it.each(['legacy-v1', 'optimized-v1', 'optimized-v2'] as const)('runs each %s CI file once while keeping non-HMR checks and diagnostic stateful tasks visible', async (topology) => {
+  it.each(['optimized-v1', 'optimized-v2'] as const)('runs each %s CI file once while keeping non-HMR checks and diagnostic stateful tasks visible', async (topology) => {
     const full = await getSuiteTasks('ci:classic', { topology })
     const nonHmr = await getSuiteTasks('ci-non-hmr:classic', { topology })
     const hmr = await getSuiteTasks('hmr-build:classic', { topology })

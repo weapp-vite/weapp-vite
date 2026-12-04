@@ -908,14 +908,12 @@
         "node scripts/consumerArtifacts/manifest.mjs pack \"${{ inputs.consumer_tarballs }}\"",
         "node scripts/consumerArtifacts/manifest.mjs verify \"${{ inputs.consumer_tarballs }}\"",
         "export GITHUB_SHA=\"$BUILD_ARTIFACT_EXPECTED_COMMIT\"\nnode scripts/create-build-artifact-manifest.mjs\n",
-        "node --import tsx scripts/verificationTelemetry/cli.mjs prepare-suites --mode=${{ inputs.pr_number != '' && 'pr' || 'full' }}",
         "if [ -f /etc/apt/apt-mirrors.txt ]; then\n  sudo sed -i '\\#azure.archive.ubuntu.com#d' /etc/apt/apt-mirrors.txt\nfi\npnpm exec playwright install --with-deps ${{ inputs.playwright_browsers }}\n",
         "pnpm exec playwright install ${{ inputs.playwright_browsers }}",
         "node .github/scripts/ci-timing.mjs start lint\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish lint \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.lint_command }}",
         "node .github/scripts/ci-timing.mjs start test\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish test \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.test_command }}",
         "node .github/scripts/ci-timing.mjs start contracts\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish contracts \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.contracts_command }}",
-        "if [[ '${{ inputs.increase_ulimit && runner.os != 'Windows' }}' == 'true' ]]; then\n  ulimit -n 65536 || true\n  printf 'Effective file descriptor limit: '\n  ulimit -n || true\nfi\nnode .github/scripts/ci-timing.mjs start main\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish main \"$phase_exit\"; exit \"$phase_exit\"' EXIT\nif [[ -n \"$PR_BASE_SHA\" ]]; then\n  export GITHUB_BASE_REF=\"$PR_BASE_SHA\"\n  export GITHUB_HEAD_REF=\"$PR_HEAD_REF\"\nfi\n${{ inputs.main_command }}\n",
-        "node scripts/verificationTelemetry/cli.mjs finalize-coverage --if-present --command-succeeded"
+        "if [[ '${{ inputs.increase_ulimit && runner.os != 'Windows' }}' == 'true' ]]; then\n  ulimit -n 65536 || true\n  printf 'Effective file descriptor limit: '\n  ulimit -n || true\nfi\nnode .github/scripts/ci-timing.mjs start main\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish main \"$phase_exit\"; exit \"$phase_exit\"' EXIT\nif [[ -n \"$PR_BASE_SHA\" ]]; then\n  export GITHUB_BASE_REF=\"$PR_BASE_SHA\"\n  export GITHUB_HEAD_REF=\"$PR_HEAD_REF\"\nfi\n${{ inputs.main_command }}\n"
       ]
     }
   },

@@ -69,7 +69,7 @@ it('collects formal v2 CI cohorts at one final revision using immutable attempt 
 it.each([
   ['missing immutable protocol', value => delete value.contract.comparisonProtocol],
   ['missing collection protocol', value => delete value.configuration.comparisonProtocol],
-  ['different collection protocol', value => value.configuration.comparisonProtocol = 'same-main-topology-v1'],
+  ['different collection protocol', value => value.configuration.comparisonProtocol = 'unreviewed-protocol'],
   ['unknown protocol', (value) => {
     value.configuration.comparisonProtocol = 'unchecked'
     value.contract.comparisonProtocol = 'unchecked'

@@ -97,24 +97,6 @@ it('prepares counted artifact selectors from the actual ordinary-suite plan', as
   expect(result.evidence[0].shards[0]).toMatchObject({ filePattern: '**/*-suite-report/index.json', expectedCount: 1 })
 })
 
-it('recomputes complete baseline shards without adding an aggregation job and retains the receipt', async () => {
-  const value = await taskFixture()
-  for (const [index, shard] of value.reports.entries()) {
-    const name = `verification-suite-miniapp-e2e-ci-full-linux-node-24-shard-${index + 1}`
-    value.files[name] = { 'plan.json': value.plan, 'shard.json': shard, 'toolchain.json': value.files['miniapp-linux-node-24-weapp-build']['.tmp/build-artifact-manifest.json'] }
-    value.artifacts.push({ ...value.artifacts[0], id: 200 + index, name })
-  }
-  value.artifacts = value.artifacts.filter(artifact => !artifact.name.startsWith('miniapp-plan-'))
-  const result = await withCiRun(value.repository, 123, value.execute, async ({ download }) => discoverTaskSuites(value.artifacts, download, value.context, { ...value.configuration, profile: value.contract.profile }))
-  expect(result.gaps).toEqual([])
-  expect(result.evidence).toHaveLength(1)
-  expect(result.evidence[0]).toMatchObject({ aggregateMode: 'verified-shards', kind: 'task-suite', scope: taskSuiteScope(value.plan) })
-  value.contract.evidence = [value.contract.evidence[0], result.evidence[0]]
-  const observed = await collectCiEvidence(value.repository, 123, value.configuration, value.execute)
-  expect(observed.sample?.complete).toBe(true)
-  expect(observed.evidence.execution.aggregates[0].report).toMatchObject({ coverage: 'complete', acceptance: 'passed', execution: { scope: 'full', status: 'passed' } })
-})
-
 it('compares the complete reviewed v2 logical task set while checking each physical definition independently', async () => {
   const baseline = await logicalTaskFixture('optimized-v1', [GITHUB_ISSUES_BUILD_BASELINE_LABEL])
   const candidate = await logicalTaskFixture()
@@ -187,15 +169,12 @@ it.each(['missing', 'duplicate', 'mixed', 'reason', 'templates'])(
   },
 )
 
-it.each(['missing protocol', 'old protocol', 'unknown protocol', 'strict plan', 'missing actual task', 'physical scope claim'])(
+it.each(['missing protocol', 'unknown protocol', 'strict plan', 'missing actual task', 'physical scope claim'])(
   'retains raw timing without a sample for v2 %s',
   async (fault) => {
     const value = await logicalTaskFixture()
     if (fault === 'missing protocol') {
       delete value.descriptor.comparisonProtocol
-    }
-    if (fault === 'old protocol') {
-      value.descriptor.comparisonProtocol = 'same-main-topology-v1'
     }
     if (fault === 'unknown protocol') {
       value.descriptor.comparisonProtocol = 'unreviewed'
@@ -221,8 +200,8 @@ it('keeps ordinary task scope sensitive to physical definitions and limits logic
   changed.tasks[0].definitionHash = 'f'.repeat(64)
   expect(taskSuiteScope(changed)).not.toEqual(taskSuiteScope(value.plan))
   expect(taskSuiteScope(changed, 'logical-tasks-v2')).toEqual(taskSuiteScope(value.plan, 'logical-tasks-v2'))
-  changed.executionTopology.id = 'legacy-v1'
-  expect(() => taskSuiteScope(changed, 'logical-tasks-v2')).toThrow('reviewed v2')
+  changed.executionTopology.id = 'optimized-v1'
+  expect(() => taskSuiteScope(changed, 'logical-tasks-v2')).toThrow('Logical build task inventory differs from its frozen topology')
   expect(() => taskSuiteScope(value.plan, 'unreviewed')).toThrow('Unsupported')
 })
 
@@ -242,7 +221,6 @@ it.each([
   ['strict masquerading as task scope', value => value.plan.strict = true],
   ['checkpoint claim', value => value.descriptor.scopeLevel = 'checkpoints'],
   ['unknown aggregation mode', value => value.descriptor.aggregateMode = 'assumed-complete'],
-  ['ambiguous derived aggregation', value => value.descriptor.aggregateMode = 'verified-shards'],
 ])('retains only raw timing for %s', async (_, mutate) => {
   const value = await taskFixture()
   mutate(value)

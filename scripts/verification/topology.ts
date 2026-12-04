@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { GITHUB_ISSUES_BUILD_BASELINE_LABEL, GITHUB_ISSUES_BUILD_TASK_LABELS } from '../../e2e/ci/githubIssuesBuild/groups.ts'
 
-export type VerificationTopologyId = 'legacy-v1' | 'optimized-v1' | 'optimized-v2'
+export type VerificationTopologyId = 'optimized-v1' | 'optimized-v2'
 
 export interface VerificationTopology {
   id: VerificationTopologyId
@@ -12,7 +12,6 @@ export interface VerificationTopology {
 
 export const TOPOLOGY_ENV = 'WEAPP_VITE_VERIFICATION_TOPOLOGY'
 export const TOPOLOGY_POLICY_ENV = 'WEAPP_VITE_VERIFICATION_TOPOLOGY_POLICY'
-export const TOPOLOGY_COMPARISON_PROTOCOL = 'same-main-topology-v1'
 export const TOPOLOGY_V2_COMPARISON_PROTOCOL = 'same-main-topology-v2'
 
 /** 两侧使用相同的最终隔离实现，只改变这十四个文件的 worker 分区。 */
@@ -43,8 +42,8 @@ export const TDESIGN_SOURCE_LABELS = [
 
 const policy = {
   version: 'verification-topology-v1' as const,
-  fixtures: { legacy: 'all-serial', optimized: AUDITED_PARALLEL_FIXTURE_TESTS },
-  tdesign: { legacy: TDESIGN_SOURCE_LABELS, optimized: TDESIGN_AGGREGATE_LABEL },
+  fixtures: { parallel: AUDITED_PARALLEL_FIXTURE_TESTS },
+  tdesign: { aggregate: TDESIGN_AGGREGATE_LABEL },
   common: 'final-source-setup-owner-scheduler-observer-without-added-waits',
 }
 const policyDigest = createHash('sha256').update(JSON.stringify(policy)).digest('hex')
@@ -57,20 +56,17 @@ const digestFor = (id: VerificationTopologyId) => id === 'optimized-v2' ? v2Poli
 
 /** 比较协议固定两侧身份，默认拓扑只在独立验收通过后调整。 */
 export function comparisonTopology(protocol: unknown, variant: unknown): VerificationTopologyId {
-  if (![TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL].includes(String(protocol))
-    || !['baseline', 'candidate'].includes(String(variant))) {
+  if (protocol !== TOPOLOGY_V2_COMPARISON_PROTOCOL || !['baseline', 'candidate'].includes(String(variant))) {
     throw new Error('Unknown verification topology comparison protocol or variant')
   }
-  return protocol === TOPOLOGY_COMPARISON_PROTOCOL
-    ? variant === 'baseline' ? 'legacy-v1' : 'optimized-v1'
-    : variant === 'baseline' ? 'optimized-v1' : 'optimized-v2'
+  return variant === 'baseline' ? 'optimized-v1' : 'optimized-v2'
 }
 
 /** 显式参数与继承环境必须一致，未知策略和旧策略摘要均在启动前拒绝。 */
 export function resolveVerificationTopology(requested?: unknown, env: NodeJS.ProcessEnv = process.env): VerificationTopology {
   const inherited = env[TOPOLOGY_ENV]
   const id = requested ?? inherited ?? 'optimized-v1'
-  if (id !== 'legacy-v1' && id !== 'optimized-v1' && id !== 'optimized-v2') {
+  if (id !== 'optimized-v1' && id !== 'optimized-v2') {
     throw new Error('Unknown verification topology')
   }
   if ((inherited !== undefined && inherited !== id)
@@ -84,7 +80,7 @@ export function resolveVerificationTopology(requested?: unknown, env: NodeJS.Pro
 export function assertVerificationTopology(value: unknown): asserts value is VerificationTopology {
   const entry = value as VerificationTopology | undefined
   if (!entry || Object.keys(entry).sort().join(',') !== 'id,policy,policyDigest'
-    || !['legacy-v1', 'optimized-v1', 'optimized-v2'].includes(entry.id)
+    || !['optimized-v1', 'optimized-v2'].includes(entry.id)
     || entry.policy !== policy.version || entry.policyDigest !== digestFor(entry.id)) {
     throw new Error('Missing or invalid frozen verification topology')
   }

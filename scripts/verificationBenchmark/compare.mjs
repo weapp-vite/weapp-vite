@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { assertVerificationTopology, comparisonTopology, TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
+import { assertVerificationTopology, comparisonTopology, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
 
 const outcomes = ['passed', 'failed', 'partial', 'cancelled', 'blocked']
 const profiles = ['os', 'node', 'provider', 'platform', 'runnerClass', 'cachePolicy']
@@ -18,7 +18,7 @@ export function validateSample(sample) {
     || !outcomes.includes(sample.outcome) || !sample.id || !sample.revision) {
     throw new Error('Invalid benchmark sample identity')
   }
-  if (sample.comparisonProtocol !== undefined && ![TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL].includes(sample.comparisonProtocol)) {
+  if (sample.comparisonProtocol !== undefined && sample.comparisonProtocol !== TOPOLOGY_V2_COMPARISON_PROTOCOL) {
     throw new Error('Unknown benchmark comparison protocol')
   }
   if (sample.measurement !== undefined && !['ci', 'local'].includes(sample.measurement)) {
@@ -111,10 +111,10 @@ export function compareSamples(samples, { minimumSamples = 3, targetReduction = 
     || new Set(successful.filter(sample => sample.variant === 'candidate').map(sample => sample.executionTopology.policyDigest)).size !== 1)) {
     throw new Error('Topology comparison requires one final revision, source and reviewed policy on both sides')
   }
-  if (protocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && new Set(samples.map(sample => sample.measurement ?? 'local')).size !== 1) {
+  if (protocol && new Set(samples.map(sample => sample.measurement ?? 'local')).size !== 1) {
     throw new Error('Formal v2 comparison cannot mix CI and local measurements')
   }
-  const ciComparison = protocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && successful[0]?.measurement === 'ci'
+  const ciComparison = Boolean(protocol) && successful[0]?.measurement === 'ci'
   const comparisonMetrics = ciComparison ? [...metrics, 'approvalToCompletionMs'] : metrics
   const reductionMetric = ciComparison ? 'approvalToCompletionMs' : 'executionMs'
   const cohorts = Object.fromEntries(['baseline', 'candidate'].map((variant) => {

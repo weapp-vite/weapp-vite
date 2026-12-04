@@ -167,7 +167,7 @@ describe('e2e suite manifest', () => {
     ])
   })
 
-  it.each(['legacy-v1', 'optimized-v1'] as const)('projects the complete %s identity onto the full factory definition', async (id) => {
+  it.each(['optimized-v1', 'optimized-v2'] as const)('projects the complete %s identity onto the full factory definition', async (id) => {
     const restore = isolateTopologyTestEnvironment()
     try {
       const topology = resolveVerificationTopology(id)

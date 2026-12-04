@@ -71,12 +71,10 @@ describe('GitHub issues build task inventory', () => {
     }
   })
 
-  it('selects either the baseline or every independent task without changing unrelated tasks', () => {
+  it('keeps the original build task by default and selects every independent task under v2 without changing unrelated tasks', () => {
     const labels = [GITHUB_ISSUES_BUILD_BASELINE_LABEL, ...GITHUB_ISSUES_BUILD_TASK_LABELS, 'ci/other.test.ts']
-    for (const topology of ['legacy-v1', 'optimized-v1']) {
-      expect(labels.filter(label => includesGithubIssuesBuildTask(label, topology)))
-        .toEqual([GITHUB_ISSUES_BUILD_BASELINE_LABEL, 'ci/other.test.ts'])
-    }
+    expect(labels.filter(label => includesGithubIssuesBuildTask(label, 'optimized-v1')))
+      .toEqual([GITHUB_ISSUES_BUILD_BASELINE_LABEL, 'ci/other.test.ts'])
     expect(labels.filter(label => includesGithubIssuesBuildTask(label, 'optimized-v2')))
       .toEqual([...GITHUB_ISSUES_BUILD_TASK_LABELS, 'ci/other.test.ts'])
   })
