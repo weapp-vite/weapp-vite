@@ -1324,7 +1324,12 @@ describe('emitSharedVueEntryAssets', () => {
     expect(cached.source).toBe('<view />')
   })
 
-  it.each(['missing-file', 'removed-snapshot'] as const)('reuses a retired entry cache during a full snapshot for %s', async (input) => {
+  it.each([
+    ['missing-file', 'full-entry-scan'],
+    ['removed-snapshot', 'full-entry-scan'],
+    ['missing-file', 'full-snapshot-output'],
+    ['removed-snapshot', 'full-snapshot-output'],
+  ] as const)('reuses a retired entry cache during a full snapshot for %s/%s', async (input, mode) => {
     const filename = path.resolve('vue-retired-input-fixture/page.vue')
     const cached = {
       result: { script: 'Page({ cached: true })' },
@@ -1333,7 +1338,12 @@ describe('emitSharedVueEntryAssets', () => {
     } as any
     const configService = { isDev: true, weappViteConfig: {} } as any
     const runtimeState = createRuntimeState()
-    runtimeState.build.hmr.fullEntryScan = true
+    if (mode === 'full-entry-scan') {
+      runtimeState.build.hmr.fullEntryScan = true
+    }
+    else {
+      runtimeState.build.hmr.fullSnapshotOutput = true
+    }
     readFileMock.mockRejectedValue(Object.assign(new Error('source missing'), { code: 'ENOENT' }))
     const refresh = () => refreshCompiledVueEntryCacheInDev({
       filename,
@@ -1352,7 +1362,7 @@ describe('emitSharedVueEntryAssets', () => {
     expect(compileVueFileMock).not.toHaveBeenCalled()
   })
 
-  it('still rejects a missing active Vue entry during a full snapshot', async () => {
+  it('still rejects a missing active Vue entry during a full entry scan', async () => {
     const filename = path.resolve('vue-active-input-fixture/page.vue')
     const configService = { isDev: true, weappViteConfig: {} } as any
     const runtimeState = createRuntimeState()
@@ -1368,6 +1378,32 @@ describe('emitSharedVueEntryAssets', () => {
       configService,
       compileOptionsState: { reExportResolutionCache: new Map(), classStyleRuntimeWarned: { value: false } },
     })).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('reuses the current Vue entry cache during an output-only snapshot when its source disappears mid-build', async () => {
+    const filename = path.resolve('vue-output-snapshot-input-fixture/page.vue')
+    const configService = { isDev: true, weappViteConfig: {} } as any
+    const runtimeState = createRuntimeState()
+    runtimeState.build.hmr.fullSnapshotOutput = true
+    runtimeState.build.hmr.resolvedEntryMap.set(compilerSourceId(filename), { id: filename } as any)
+    const cached = {
+      result: { script: 'Page({ cached: true })' },
+      source: '<view />',
+      isPage: true,
+    } as any
+    readFileMock.mockRejectedValue(Object.assign(new Error('source missing'), { code: 'ENOENT' }))
+
+    const result = await refreshCompiledVueEntryCacheInDev({
+      filename,
+      cached,
+      ctx: { runtimeState } as any,
+      pluginCtx: {},
+      configService,
+      compileOptionsState: { reExportResolutionCache: new Map(), classStyleRuntimeWarned: { value: false } },
+    })
+
+    expect(result).toBe(cached.result)
+    expect(compileVueFileMock).not.toHaveBeenCalled()
   })
 
   it('resolves fallback page entry file with compilation-cache short circuit', async () => {

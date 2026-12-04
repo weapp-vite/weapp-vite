@@ -169,6 +169,7 @@ export async function refreshCompiledVueEntryCacheInDev(options: {
   const hmr = ctx.runtimeState?.build?.hmr
   const isRetiredFullEntry = hmr?.fullEntryScan === true
     && !hmr.resolvedEntryMap.has(compilerSourceId(filename))
+  const isOutputOnlySnapshot = hmr?.fullSnapshotOutput === true && hmr.fullEntryScan !== true
   // transform 已使用本代输入及依赖完成校验；不重复读取同一快照，也不复用上一代的校验标记。
   if (
     !isApp
@@ -189,7 +190,7 @@ export async function refreshCompiledVueEntryCacheInDev(options: {
     ({ rawSource, source: preparedSource } = await readVueLikeCompilerInput(configService, filename))
   }
   catch (error) {
-    if (isRetiredFullEntry && isMissingVueCompilerInputError(error)) {
+    if ((isRetiredFullEntry || isOutputOnlySnapshot) && isMissingVueCompilerInputError(error)) {
       recordHmrProfileOperation(profile, 'vueBundleCacheHitCount')
       return cached.result
     }
