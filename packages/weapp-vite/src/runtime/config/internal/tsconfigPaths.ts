@@ -27,6 +27,8 @@ function normalizePathAliasKey(key: string) {
   return key.endsWith('/*') ? key.slice(0, -2) : key
 }
 
+const pathAliasProbeSegment = '__weapp_vite_path__'
+
 function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
   const aliases: Array<{ find: string, replacement: string }> = []
   const options = config?.compilerOptions
@@ -53,9 +55,13 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
     if (!find || !target || (target.includes('*') && target !== '*' && !target.endsWith('/*'))) {
       continue
     }
-    const replacement = match?.(key.endsWith('/*') ? `${find}/` : find)[0]
+    const wildcard = key.endsWith('/*')
+    const replacement = match?.(wildcard ? `${find}/${pathAliasProbeSegment}` : find)[0]
     if (replacement) {
-      aliases.push({ find, replacement: path.resolve(replacement) })
+      const normalizedReplacement = wildcard && replacement.endsWith(`/${pathAliasProbeSegment}`)
+        ? replacement.slice(0, -pathAliasProbeSegment.length - 1)
+        : replacement
+      aliases.push({ find, replacement: path.resolve(normalizedReplacement) })
     }
   }
   return aliases
