@@ -368,6 +368,12 @@ export function createAutoRoutesService(ctx: MutableCompilerContext): AutoRoutes
         await ensureFresh()
         return true
       }
+      if (event === 'rename') {
+        markNeedsFullRescan()
+        flagDirty()
+        await ensureFresh()
+        return true
+      }
       if (!matchesRouteFile(ctx, filePath)) {
         return false
       }

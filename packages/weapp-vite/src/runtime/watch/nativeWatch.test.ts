@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createDevViteServer } from '../../devLifecycle/vite'
-import { createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
+import { createNativeWatchBridge, createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -59,15 +59,55 @@ it('reconciles raw directory changes for registered targets only once', async ()
 it('registers host watch targets once through the direct Vite bridge', () => {
   const watcher = createWatcher()
   const bridge = createViteWatchBridge({ watcher } as unknown as Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>)
+  const structural = vi.fn()
+  const ordinary = vi.fn()
+  const releaseStructural = bridge.bridge.subscribeNewInputs(structural)
+  const releaseOrdinary = bridge.bridge.subscribe(ordinary)
   try {
     bridge.bridge.addTargets(['/shared'])
     bridge.bridge.addTargets(['/shared'])
     expect(watcher.add).toHaveBeenCalledOnce()
     expect(watcher.add).toHaveBeenCalledWith([path.resolve('/shared')])
+
+    watcher.emit('all', 'addDir', '/project/src/pages/added')
+    watcher.emit('all', 'add', '/project/src/pages/added/index.ts')
+    expect(structural.mock.calls).toEqual([
+      [{ event: 'create', file: '/project/src/pages/added', kind: 'directory' }],
+      [{ event: 'create', file: '/project/src/pages/added/index.ts', kind: 'file' }],
+    ])
+    expect(ordinary).toHaveBeenCalledExactlyOnceWith({ event: 'create', file: '/project/src/pages/added/index.ts' })
   }
   finally {
+    releaseStructural()
+    releaseOrdinary()
     bridge.dispose()
   }
+})
+
+it('delivers new host inputs through the structural subscription only', () => {
+  const structural = vi.fn()
+  const ordinary = vi.fn()
+  const providerNewInputs = vi.fn()
+  const bridge = createNativeWatchBridge({
+    subscribeNewInputs(listener) {
+      providerNewInputs.mockImplementation(listener)
+      return () => providerNewInputs.mockReset()
+    },
+  })
+  const releaseOrdinary = bridge.bridge.subscribe(ordinary)
+  const releaseStructural = bridge.bridge.subscribeNewInputs(structural)
+  bridge.dispatch({ event: 'create', file: '/project/src/pages/new/index.ts' })
+  expect(ordinary).toHaveBeenCalledOnce()
+  expect(structural).not.toHaveBeenCalled()
+  expect(providerNewInputs).not.toHaveBeenCalled()
+  providerNewInputs({ event: 'create', file: '/project/src/pages/provider/index.ts' })
+  expect(structural).toHaveBeenCalledExactlyOnceWith({ event: 'create', file: '/project/src/pages/provider/index.ts' })
+  bridge.dispatch({ event: 'update', file: '/project/src/pages/new/index.ts' })
+  expect(structural).toHaveBeenCalledExactlyOnceWith({ event: 'create', file: '/project/src/pages/provider/index.ts' })
+  releaseOrdinary()
+  releaseStructural()
+  bridge.dispatch({ event: 'create', file: '/project/src/pages/after-close/index.ts' })
+  expect(structural).toHaveBeenCalledExactlyOnceWith({ event: 'create', file: '/project/src/pages/provider/index.ts' })
 })
 
 it('skips host root targets and nested targets in one bridge batch', () => {
