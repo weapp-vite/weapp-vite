@@ -14,7 +14,7 @@
 
 `topology.test.mjs` 把每个文件的当前内容与快照逐项比较，任何一项差异都会失败。它同时要求 `validate-ci.yml` 的 `build-pr`、`build-release-pr`、`build-full` 三个质量入口都调用 `reusable-quality-platform.yml`；未知或混合入口直接失败，不会因为跳过守卫而当作通过。该测试还扫描全部 workflow 与 action，拒绝重新引入拓扑开关，并确认退役的 topology 文件和 v1 composite 不存在。
 
-变更已审阅的 workflow 后，用 `topology.mjs` 的同一读取函数（`workflowTopology`）重新生成对应条目并提交。`syncCandidateTopology.mjs` 只用于一个窄场景：`validate-ci-e2e.yml` 新增 `watcher-comparison-diagnostic` 时，执行 `node scripts/verificationTelemetry/syncCandidateTopology.mjs` 同步快照；它只放行这一个新增 job，任何已有契约变更或额外增删都会停止。
+变更已审阅的 workflow 后，用 `topology.mjs` 的同一读取函数（`workflowTopology`）重新生成对应条目并提交。
 
 ## 覆盖率与平台
 
