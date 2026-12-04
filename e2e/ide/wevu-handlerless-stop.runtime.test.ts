@@ -8,6 +8,7 @@ import { launchAutomator } from '../utils/automator'
 import { createDomAcceptance } from '../utils/domAcceptance'
 import { assertIssuePageArtifacts } from '../utils/issueClassicDev'
 import { buildIssueRegressionProject } from '../utils/issueRegressionProject'
+import { resolveRuntimeProviderName } from '../utils/runtimeProvider'
 import { cleanupTemporaryRuntimeProject } from '../utils/temporaryRuntimeProject'
 
 const FIXTURE = 'e2e-apps/github-issues/fixtures/wevu-handlerless-stop'
@@ -51,7 +52,14 @@ describe('wevu handlerless @click.stop (uni-app #3628)', () => {
     const tap = async (selector: string) => {
       const button = await page.$(selector, { fallback: false })
       expect(button, selector).toBeTruthy()
-      await button!.tap()
+      // DevTools 的 Element.tap 不执行按钮的原生表单默认动作。
+      if (resolveRuntimeProviderName() === 'devtools') {
+        await button!.touchstart()
+        await button!.touchend()
+      }
+      else {
+        await button!.tap()
+      }
     }
     await dom.check('initial', host!, page)
     await tap('#normal')
