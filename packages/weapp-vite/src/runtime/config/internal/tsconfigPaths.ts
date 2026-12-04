@@ -53,8 +53,11 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
     if (!find || !target || (target.includes('*') && target !== '*' && !target.endsWith('/*'))) {
       continue
     }
-    const replacement = match?.(key.endsWith('/*') ? `${find}/` : find)[0]
-    if (replacement) {
+    const matchedPath = match?.(key.endsWith('/*') ? `${find}/` : find)[0]
+    if (matchedPath) {
+      const replacement = target.endsWith('*') && matchedPath.endsWith('*')
+        ? matchedPath.slice(0, -1)
+        : matchedPath
       aliases.push({ find, replacement: path.resolve(replacement) })
     }
   }

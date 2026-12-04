@@ -82,6 +82,7 @@ vi.mock('../../../platform', async () => {
 vi.mock('../../../utils', () => ({
   TYPELESS_PACKAGE_JSON_WARNING_CODE: 'MODULE_TYPELESS_PACKAGE_JSON',
   createCjsConfigLoadError: createCjsConfigLoadErrorMock,
+  getDefaultViteConfigLoader: () => 'native',
   getAliasEntries: getAliasEntriesMock,
   getProjectConfig: getProjectConfigMock,
   getProjectPrivateConfig: getProjectPrivateConfigMock,
