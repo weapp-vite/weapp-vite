@@ -1117,6 +1117,79 @@ describe('runtime config internal loadConfig', () => {
     expect(tsconfigPathsMock).not.toHaveBeenCalled()
   })
 
+  it('uses extracted aliases when native tsconfig paths have inherited mappings', async () => {
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [{ find: '@shared', replacement: '/project/shared', wildcard: true }],
+      referenceAliases: [{ find: '@shared', replacement: '/project/shared', wildcard: true }],
+    })
+    loadViteConfigFileMock.mockResolvedValueOnce({
+      config: {
+        weapp: {
+          platform: 'weapp',
+          tsconfigPaths: true,
+        },
+      },
+      path: '/project/vite.config.ts',
+    })
+    hasLibEntryMock.mockReturnValueOnce(false)
+
+    const result = await createFactory()({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: 'weapp',
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(result.config.resolve?.tsconfigPaths).toBeUndefined()
+    const wildcardAlias = (result.config.resolve?.alias as Array<{ find: string | RegExp, replacement: string }>).find(({ find }) => {
+      return find instanceof RegExp && find.test('@shared/value')
+    })
+    expect(wildcardAlias).toEqual({ find: /^@shared\/(.*)$/, replacement: '/project/shared/$1' })
+    expect(tsconfigPathsMock).not.toHaveBeenCalled()
+  })
+
+  it('preserves extracted regular-expression aliases', async () => {
+    const patternAlias = {
+      find: /^@pattern\/(.*)\/data$/,
+      replacement: '/project/shared/$1/data',
+    }
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [patternAlias],
+      referenceAliases: [patternAlias],
+    })
+    loadViteConfigFileMock.mockResolvedValueOnce({
+      config: {
+        weapp: {
+          platform: 'weapp',
+          tsconfigPaths: true,
+        },
+      },
+      path: '/project/vite.config.ts',
+    })
+    hasLibEntryMock.mockReturnValueOnce(false)
+
+    const result = await createFactory()({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: 'weapp',
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(result.config.resolve?.alias).toContainEqual(patternAlias)
+    expect(result.config.resolve?.tsconfigPaths).toBeUndefined()
+    expect(tsconfigPathsMock).not.toHaveBeenCalled()
+  })
+
   it('injects default @ alias when tsconfig paths only exist in referenced configs', async () => {
     inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
       enabled: true,
@@ -1214,15 +1287,13 @@ describe('runtime config internal loadConfig', () => {
     } as any)
 
     expect(result.config.resolve?.alias).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        find: '@',
-        replacement: '/project',
-      }),
-      expect.objectContaining({
-        find: '@shared',
-        replacement: '/project/shared',
-      }),
+      { find: /^@\/(.*)$/, replacement: '/project/$1' },
+      { find: /^@shared\/(.*)$/, replacement: '/project/shared/$1' },
     ]))
+    expect(result.config.resolve?.alias).not.toContainEqual(expect.objectContaining({
+      find: '@',
+      replacement: '/project/miniprogram',
+    }))
   })
 
   it('does not use tsconfig paths as default json aliases', async () => {

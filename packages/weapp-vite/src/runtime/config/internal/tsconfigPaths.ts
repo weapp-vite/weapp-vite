@@ -4,6 +4,12 @@ import { parse as parseJson } from 'comment-json'
 import { createPathsMatcher, parseTsconfig } from 'get-tsconfig'
 import path from 'pathe'
 
+interface TsconfigPathAlias {
+  find: string | RegExp
+  replacement: string
+  wildcard?: boolean
+}
+
 function resolveReferencePath(baseDir: string, referencePath: string) {
   const resolved = path.resolve(baseDir, referencePath)
   if (path.extname(resolved)) {
@@ -16,19 +22,34 @@ export interface TsconfigPathsUsage {
   enabled: boolean
   root: boolean
   references: boolean
-  aliases: Array<{ find: string, replacement: string }>
-  referenceAliases: Array<{ find: string, replacement: string }>
+  aliases: TsconfigPathAlias[]
+  referenceAliases: TsconfigPathAlias[]
 }
 
-function normalizePathAliasKey(key: string) {
-  if (!key || (key.includes('*') && (!key.endsWith('/*') || key.indexOf('*') !== key.length - 1))) {
+function parsePathPattern(pattern: string) {
+  if (!pattern) {
     return undefined
   }
-  return key.endsWith('/*') ? key.slice(0, -2) : key
+  const wildcardIndex = pattern.indexOf('*')
+  if (wildcardIndex === -1) {
+    return { prefix: pattern, suffix: '', wildcard: false }
+  }
+  if (wildcardIndex !== pattern.lastIndexOf('*') || (wildcardIndex > 0 && pattern[wildcardIndex - 1] !== '/')) {
+    return undefined
+  }
+  return {
+    prefix: pattern.slice(0, wildcardIndex),
+    suffix: pattern.slice(wildcardIndex + 1),
+    wildcard: true,
+  }
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
-  const aliases: Array<{ find: string, replacement: string }> = []
+  const aliases: TsconfigPathAlias[] = []
   const options = config?.compilerOptions
   if (!options?.paths || typeof options.paths !== 'object' || Array.isArray(options.paths)) {
     return aliases
@@ -37,37 +58,77 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
   const baseUrl = typeof options.baseUrl === 'string' ? options.baseUrl : undefined
   const paths: Record<string, string[]> = {}
   for (const [key, targets] of Object.entries(options.paths)) {
-    if (!normalizePathAliasKey(key) || !Array.isArray(targets)) {
+    if (!parsePathPattern(key) || !Array.isArray(targets)) {
       continue
     }
     const target = targets.find((value): value is string => typeof value === 'string')
-    if (!target || (target.includes('*') && (target.indexOf('*') !== target.length - 1 || (target !== '*' && !target.endsWith('/*'))))) {
+    if (!target || !parsePathPattern(target)) {
       continue
     }
     paths[key] = [!baseUrl && !target.startsWith('.') && !path.isAbsolute(target) ? `./${target}` : target]
   }
   const match = createPathsMatcher({ path: filePath, config: { ...config, compilerOptions: { ...options, baseUrl, paths } } })
   for (const key of Object.keys(paths)) {
-    const find = normalizePathAliasKey(key)
+    const keyPattern = parsePathPattern(key)
     const target = paths[key]?.[0]
-    if (!find || !target || (target.includes('*') && target !== '*' && !target.endsWith('/*'))) {
+    const targetPattern = target ? parsePathPattern(target) : undefined
+    if (!keyPattern || !target || !targetPattern) {
       continue
     }
-    const replacement = match?.(key.endsWith('/*') ? `${find}/` : find)[0]
+    const marker = '__weapp_vite_alias_probe__'
+    const replacement = match?.(keyPattern.wildcard ? key.replace('*', marker) : key)[0]
     if (replacement) {
-      aliases.push({ find, replacement: path.resolve(replacement) })
+      const resolvedReplacement = path.resolve(replacement)
+      if (!keyPattern.wildcard) {
+        if (targetPattern.wildcard) {
+          continue
+        }
+        aliases.push({ find: key, replacement: resolvedReplacement })
+        continue
+      }
+
+      const markerIndex = resolvedReplacement.indexOf(marker)
+      if (targetPattern.wildcard && markerIndex === -1) {
+        continue
+      }
+      if (!targetPattern.wildcard) {
+        aliases.push({
+          find: new RegExp(`^${escapeRegExp(keyPattern.prefix)}(.*)${escapeRegExp(keyPattern.suffix)}$`),
+          replacement: resolvedReplacement,
+        })
+        continue
+      }
+
+      const replacementPrefix = resolvedReplacement.slice(0, markerIndex)
+      const replacementSuffix = resolvedReplacement.slice(markerIndex + marker.length)
+      if (keyPattern.suffix === '' && keyPattern.prefix.endsWith('/') && targetPattern.suffix === '') {
+        aliases.push({
+          find: keyPattern.prefix.slice(0, -1),
+          replacement: replacementPrefix.endsWith('/') ? replacementPrefix.slice(0, -1) : replacementPrefix,
+          wildcard: true,
+        })
+        continue
+      }
+
+      aliases.push({
+        find: new RegExp(`^${escapeRegExp(keyPattern.prefix)}(.*)${escapeRegExp(keyPattern.suffix)}$`),
+        replacement: `${replacementPrefix}$1${replacementSuffix}`,
+      })
     }
   }
   return aliases
 }
 
 function mergeAliases(
-  current: Array<{ find: string, replacement: string }>,
-  incoming: Array<{ find: string, replacement: string }>,
+  current: TsconfigPathAlias[],
+  incoming: TsconfigPathAlias[],
 ) {
   const merged = [...current]
   for (const entry of incoming) {
-    if (merged.some(existing => existing.find === entry.find)) {
+    if (merged.some((existing) => {
+      return existing.find === entry.find
+        || (existing.find instanceof RegExp && entry.find instanceof RegExp && existing.find.source === entry.find.source)
+    })) {
       continue
     }
     merged.push(entry)
@@ -81,7 +142,7 @@ async function inspectTsconfigPathsState(
 ): Promise<{
   root: boolean
   references: boolean
-  aliases: Array<{ find: string, replacement: string }>
+  aliases: TsconfigPathAlias[]
 }> {
   if (visited.has(filePath)) {
     return {
@@ -168,7 +229,7 @@ export async function inspectTsconfigPathsUsage(cwd: string): Promise<TsconfigPa
 
   let root = false
   let references = false
-  let referenceAliases: Array<{ find: string, replacement: string }> = []
+  let referenceAliases: TsconfigPathAlias[] = []
 
   for (const filePath of candidates) {
     const state = await inspectTsconfigPathsState(filePath, new Set())
