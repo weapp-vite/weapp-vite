@@ -75,7 +75,7 @@ jobs:
       - run: node scripts/weapp-agent/smoke-pack.mjs
       - uses: ./.github/actions/setup-node
         with:
-          node-version: 22.23.4
+          node-version: ${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}
 
       - run: node scripts/weapp-agent/smoke-baseline.mjs
       - uses: ./.github/actions/setup-node
@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       verification_topology: ${{ inputs.verification_topology }}

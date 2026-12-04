@@ -9,6 +9,12 @@ on:
       node_support_matrix:
         description: Unique exact Node versions with every logical support role
         value: ${{ jobs.run.outputs.node_support_matrix }}
+      node_support_matrix_26:
+        description: Exact Node 26 versions selected by the frozen support plan
+        value: ${{ jobs.run.outputs.node_support_matrix_26 }}
+      node_support_matrix_24:
+        description: Exact Node 24 versions selected by the frozen support plan
+        value: ${{ jobs.run.outputs.node_support_matrix_24 }}
       consumer_batch_matrix:
         description: Four batches and their exact browser requirements
         value: ${{ jobs.run.outputs.consumer_batch_matrix }}
@@ -192,12 +198,14 @@ jobs:
     outputs:
       node_version: ${{ steps.toolchain.outputs.node-version }}
       node_support_matrix: ${{ steps.node-support-plan.outputs.matrix }}
+      node_support_matrix_26: ${{ steps.node-support-plan.outputs.matrix_26 }}
+      node_support_matrix_24: ${{ steps.node-support-plan.outputs.matrix_24 }}
       consumer_batch_matrix: ${{ steps.consumer-batch-plan.outputs.matrix }}
     env:
       WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
       TURBO_TOKEN: ${{ inputs.pr_number == '' && secrets.TURBO_TOKEN || '' }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '22') && '22' || startsWith(inputs.node_version, '26') && '26' || '24') }}
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '26') && '26' || '24') }}
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ inputs.checkout_ref || github.sha }}
       PR_BASE_SHA: ${{ inputs.base_sha }}
       PR_HEAD_REF: ${{ inputs.head_ref }}
@@ -377,13 +385,6 @@ jobs:
             export GITHUB_HEAD_REF="$PR_HEAD_REF"
           fi
           ${{ inputs.main_command }}
-      - name: Resolve floating Node 22 support version
-        uses: ./.github/actions/setup-node
-        id: support-latest-22
-        if: inputs.resolve_node_support
-        with:
-          node-version: '22'
-
       - name: Resolve floating Node 24 support version
         uses: ./.github/actions/setup-node
         id: support-latest-24
@@ -409,10 +410,9 @@ jobs:
         id: node-support-plan
         shell: bash
         env:
-          SUPPORT_LATEST_22: ${{ steps.support-latest-22.outputs.node-version }}
           SUPPORT_LATEST_24: ${{ steps.support-latest-24.outputs.node-version }}
           SUPPORT_LATEST_26: ${{ steps.support-latest-26.outputs.node-version }}
-        run: node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json "$SUPPORT_LATEST_22" "$SUPPORT_LATEST_24" "$SUPPORT_LATEST_26"
+        run: node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json "$SUPPORT_LATEST_24" "$SUPPORT_LATEST_26"
       - name: Freeze all consumer scenarios into four deterministic batches
         if: inputs.prepare_consumer_batches
         id: consumer-batch-plan

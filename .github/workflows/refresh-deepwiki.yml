@@ -37,7 +37,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '22'
+          node-version: '24'
           install-dependencies: 'false'
           freeze-toolchain: 'false'
           cache-dependency-path: pnpm-lock.yaml

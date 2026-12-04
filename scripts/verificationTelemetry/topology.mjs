@@ -12,8 +12,8 @@ export function verificationTopologyVariant(workflow) {
   return variants[0]
 }
 
-/** 两侧同时冻结完整 job，包括步骤、环境、遥测输入与失败策略。 */
+/** 两侧同时冻结完整 job，包括步骤、环境、遥测输入与失败策略；composite action 冻结其完整 runs。 */
 export function workflowTopology(workflow, variant) {
   assert(['baseline', 'candidate'].includes(variant), 'Unknown verification topology variant')
-  return structuredClone(workflow.jobs)
+  return structuredClone(workflow.jobs ?? workflow.runs)
 }

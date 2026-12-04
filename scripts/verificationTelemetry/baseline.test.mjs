@@ -19,6 +19,16 @@ function originalV1Context(value) {
   return value.replace(/\(inputs\.verification_topology == 'optimized-v2' && .*?\|\| needs\.pr-context\.outputs\.([a-z_]+)\)/gu, 'needs.pr-context.outputs.$1')
 }
 
+/** 去掉两种拓扑共用的包装后，剩余条件仍按 v2 选择的作业才是 v2 专属。 */
+function selectsOnlyOptInTopology(condition) {
+  const wrappers = ['!cancelled() && (inputs.verification_topology == \'optimized-v2\' || needs.pr-context.result == \'success\')', 'inputs.verification_topology != \'optimized-v2\' && ']
+  let bare = originalV1Context(String(condition ?? '')).replace(/^\$\{\{ | \}\}$/gu, '')
+  for (const wrapper of wrappers) {
+    bare = bare.replaceAll(wrapper, '')
+  }
+  return bare.includes('inputs.verification_topology == \'optimized-v2\'')
+}
+
 it('keeps the reviewed v1 logical jobs, commands, matrices and artifact contracts executable by default', async () => {
   const inventory = JSON.parse(await fs.readFile(new URL('./optimized-v1-inventory.json', import.meta.url), 'utf8'))
   const ignoredInputs = new Set(['verification_topology', 'pr_context', 'pr_profile', 'resolve_node_support', 'prepare_consumer_batches', 'plan_artifact_name'])
@@ -44,7 +54,7 @@ it('keeps the reviewed v1 logical jobs, commands, matrices and artifact contract
     }
     for (const [id, job] of Object.entries(current)) {
       if (!Object.hasOwn(jobs, id)) {
-        expect(job.if, `${file}:${id}:new jobs must remain opt in`).toContain('inputs.verification_topology == \'optimized-v2\'')
+        expect(selectsOnlyOptInTopology(job.if), `${file}:${id}:new jobs must remain opt in`).toBe(true)
       }
     }
   }
@@ -136,4 +146,25 @@ it.each(['command', 'environment', 'failure policy', 'telemetry'])('detects a ba
     job['continue-on-error'] = true
   }
   expect(workflowTopology(workflow, 'baseline')).not.toEqual(expected)
+})
+
+it('keeps every composite of the node support waves frozen with the shared consumer verification commands', async () => {
+  const frozen = JSON.parse(await fs.readFile(new URL('./candidate-topology.json', import.meta.url), 'utf8'))
+  const shared = '.github/actions/verify-consumer-node-support/action.yml'
+  expect(frozen[shared].using).toBe('composite')
+  const commands = frozen[shared].steps.filter(step => step.run).map(step => step.run)
+  expect(commands).toContain('node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs')
+  expect(commands).toContain('node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv')
+  for (const name of ['run-consumer-node-support', 'run-consumer-node-support-v2']) {
+    const delegates = frozen[`.github/actions/${name}/action.yml`].steps.filter(step => step.uses === './.github/actions/verify-consumer-node-support')
+    expect(delegates).toHaveLength(1)
+    expect(delegates[0].with).toEqual({ node_version: `\${{ inputs.node_version }}` })
+  }
+})
+
+it('tells default-topology jobs from v2-only jobs by their own condition instead of the shared wrapper', async () => {
+  const { jobs } = await readWorkflow('.github/workflows/reusable-consumer-platform.yml')
+  expect(selectsOnlyOptInTopology(jobs['node-support-node-24'].if)).toBe(false)
+  expect(selectsOnlyOptInTopology(jobs['node-support-v2'].if)).toBe(true)
+  expect(selectsOnlyOptInTopology(jobs['consumer-batches-v2'].if)).toBe(true)
 })

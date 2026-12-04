@@ -6,6 +6,8 @@
 
 `candidate-topology.json` 是当前候选 workflow 的预期测试契约。变更已审阅的 workflow 后，从其既有七个文件读取完整 `jobs` 同步该契约，继续检查每个步骤、环境、失败策略及依赖；测试运行时不会自动重写预期值。2026-10-26 依赖迁移同步了候选固定 Node 版本及支持矩阵，并补齐此前已合入的两个 Windows 诊断 job、HMR functional-only 表达式，以及 miniapp classic suite、headless 预检日志和诊断工件路径。`baseline-topology.json` 保留原字节，历史 benchmark 配置、运行工件及性能报告也保持原样。
 
+2026-12-04 候选契约随两项已审阅的 CI 变更同步：移除全部 Node 22 任务，原本只跑 Node 22 的任务改跑 Node 24；已发布包的 Node support 按 major 分波，Node 26 整波结束后才开始 Node 24。分波后 `node-support` 与新增的 `node-support-node-24` 的步骤收敛到 composite，v2 的 `node-support-v2` 与新增的 `node-support-v2-node-24` 同理；两种拓扑共用的目标 Node 核验（切换 Node、记录版本、核对 Dashboard 公开类型、安装并核对 consumer）放在 `verify-consumer-node-support`，由两个分波 composite 各调用一次。因此候选快照除七个 workflow 外，另以文件路径为键整份冻结这三个 composite 的 `runs`（步骤、环境、条件、失败策略），命令守卫的范围与分波前一致。`optimized-v1-inventory.json` 同步矩阵、输入与依赖并登记 `node-support-node-24`；它只记录 job 自身的命令，分波 job 的命令由上述 composite 快照负责。同次修正了清单的「新作业必须 v2 专属」判断：原判断只看条件里是否出现 v2 字样，而默认作业的公共包装里本来就有，任何作业都能通过。现在先去掉公共包装再看剩余条件，并把此前漏登记、默认拓扑也会执行的 `template-corpus` 与 `watcher-comparison-diagnostic` 补入清单。下述 watcher 专用同步器只放行新增诊断 job，会拒绝这次已有契约的变更，本次快照由同一读取函数直接重新生成。`baseline-topology.json` 与历史性能证据保持原字节。
+
 候选测试契约不包含采样耗时、运行身份或验收工件，更新它不会补齐或重写历史性能证据。正式 CI 采集从该轮不可变 revision 的真实 YAML 与实际 GitHub jobs 建立拓扑，再核对已提交的 benchmark 合约和本轮工件；新的候选契约不能用于宣称旧样本采用了新工具链或新拓扑。
 
 2026-11-05 依赖升级按上述七文件完整 `jobs` 流程同步候选契约，仅更新当前 Node 固定版本及浮动版本下限，并补齐升级前主线已存在的 `template-corpus` job。该 job 的 workflow、命令和依赖未变；`baseline-topology.json`、`optimized-v1-inventory.json`、历史性能数据及采样规则均保持原样，也不重新采样。下述 watcher 专用同步器的范围和拒绝额外漂移的守卫继续保留。

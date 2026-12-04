@@ -65,81 +65,50 @@ jobs:
       max-parallel: ${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
         node:
-          - ${{ fromJSON(inputs.ci_toolchain).node.minimum['22'] }}
-          - ${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}
           - ${{ fromJSON(inputs.ci_toolchain).node.minimum['26'] }}
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
           - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[2] }}
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/run-consumer-node-support
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-          persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+          pr_context: ${{ inputs.pr_context }}
+          verification_topology: ${{ inputs.verification_topology }}
+          builder_node: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          runs_on: ${{ inputs.runs_on }}
+          node_version: ${{ matrix.node }}
+    env:
+      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: '24'
+      BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
+      WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
+  node-support-node-24:
+    if: ${{ inputs.verification_topology != 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' }}
+    needs:
+      - pr-context
+      - prepare
+      - node-support
+    name: Published Node support (${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}
+      matrix:
+        node:
+          - ${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}
+          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 40
+    steps:
+      - uses: ./.github/actions/run-consumer-node-support
         with:
-          context: ${{ inputs.pr_context }}
-          profile: ci-vite-host-consumer
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: consumer-${{ inputs.runs_on }}-node-24-build
-          path: .
-      - name: Verify builder identity and refresh workspace links
-        shell: bash
-        run: |-
-          pnpm install --frozen-lockfile --ignore-scripts
-          node scripts/verify-build-artifact-manifest.mjs
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: consumer-tarballs-${{ inputs.runs_on }}
-          path: .cache/node-support-tarballs
-      - name: Verify immutable candidate archives
-        run: node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs
-      - name: Install browser and system dependencies for published Web consumption
-        if: runner.os == 'Linux'
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            sudo sed -i '\#azure.archive.ubuntu.com#d' /etc/apt/apt-mirrors.txt
-          fi
-          pnpm exec playwright install --with-deps chromium
-      - name: Install browser for published Web consumption
-        if: runner.os != 'Linux'
-        run: pnpm exec playwright install chromium
-      - uses: ./.github/actions/setup-node
-        with:
-          node-version: ${{ matrix.node }}
-
-      - name: Record actual consumer Node version
-        shell: bash
-        run: node -e "process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\n')" >> "$GITHUB_ENV"
-      - name: Verify packed Dashboard public types without mini-program ambient globals
-        run: node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs
-        env:
-          WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
-          WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE: .cache/dashboard-public-types.json
-      - name: Install and verify published native, SFC, Tailwind and Web consumers
-        run: node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv
-        env:
-          WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
-          WEAPP_VITE_CONSUMER_WEB: '1'
-          WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS: '1'
-          WEAPP_VITE_CONSUMER_EVIDENCE: .cache/consumer-evidence.json
-          WEAPP_VITE_CONSUMER_DEPENDENCIES: '1'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ !cancelled() }}
-        with:
-          name: consumer-evidence-${{ inputs.runs_on }}-${{ matrix.node }}
-          path: |
-            .cache/consumer-evidence.json
-            .cache/dashboard-public-types.json
-            .cache/web-consumer-diagnostic/wv.json
+          pr_context: ${{ inputs.pr_context }}
+          verification_topology: ${{ inputs.verification_topology }}
+          builder_node: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          runs_on: ${{ inputs.runs_on }}
+          node_version: ${{ matrix.node }}
     env:
       WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
@@ -661,80 +630,46 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.node_support_matrix) }}
+        include: ${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/run-consumer-node-support-v2
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-          persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+          pr_context: ${{ inputs.pr_context }}
+          verification_topology: ${{ inputs.verification_topology }}
+          builder_node: ${{ needs.prepare.outputs.node_version }}
+          checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          runs_on: ${{ inputs.runs_on }}
+          node_version: ${{ matrix.node }}
+    env:
+      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: '24'
+      BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
+      WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
+  node-support-v2-node-24:
+    if: ${{ inputs.verification_topology == 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' }}
+    needs:
+      - pr-context
+      - prepare
+      - node-support-v2
+    name: Published Node support (${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 40
+    steps:
+      - uses: ./.github/actions/run-consumer-node-support-v2
         with:
-          context: ${{ inputs.pr_context }}
-          profile: ci-vite-host-consumer
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ needs.prepare.outputs.node_version }}
-          install-dependencies: 'false'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: consumer-${{ inputs.runs_on }}-node-24-build
-          path: .
-      - uses: ./.github/actions/install-workspace-deps
-      - name: Verify immutable builder identity after the single complete install
-        shell: bash
-        run: |-
-          node scripts/verify-build-artifact-manifest.mjs
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: consumer-tarballs-${{ inputs.runs_on }}
-          path: .cache/node-support-tarballs
-      - name: Verify immutable candidate archives
-        run: node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: consumer-plans-${{ inputs.runs_on }}
-          path: .tmp/consumer-plan
-      - uses: ./.github/actions/setup-playwright-browsers
-        with:
-          browsers: chromium
-      - uses: ./.github/actions/setup-node
-        with:
-          node-version: ${{ matrix.node }}
-
-      - name: Record actual consumer Node version
-        shell: bash
-        run: node -e "process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\n')" >> "$GITHUB_ENV"
-      - name: Verify packed Dashboard public types without mini-program ambient globals
-        run: node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs
-        env:
-          WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
-          WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE: .cache/dashboard-public-types.json
-      - name: Install and verify published native, SFC, Tailwind and Web consumers
-        run: node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv
-        env:
-          WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
-          WEAPP_VITE_CONSUMER_WEB: '1'
-          WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS: '1'
-          WEAPP_VITE_CONSUMER_EVIDENCE: .cache/consumer-evidence.json
-          WEAPP_VITE_CONSUMER_DEPENDENCIES: '1'
-      - name: Require consumer and public type evidence for every resolved Node role
-        shell: bash
-        env:
-          SUPPORT_NODE: ${{ matrix.node }}
-        run: node scripts/nodeSupport/index.mjs record .tmp/consumer-plan/node-support.json "$SUPPORT_NODE" .cache/consumer-evidence.json .cache/dashboard-public-types.json .cache/node-support.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: ${{ !cancelled() }}
-        with:
-          name: node-support-v2-${{ inputs.runs_on }}-${{ matrix.node }}
-          path: |
-            .cache/consumer-evidence.json
-            .cache/node-support.json
-            .cache/dashboard-public-types.json
-            .cache/web-consumer-diagnostic/wv.json
+          pr_context: ${{ inputs.pr_context }}
+          verification_topology: ${{ inputs.verification_topology }}
+          builder_node: ${{ needs.prepare.outputs.node_version }}
+          checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          runs_on: ${{ inputs.runs_on }}
+          node_version: ${{ matrix.node }}
     env:
       WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
@@ -782,7 +717,7 @@ jobs:
   node-support-aggregate-v2:
     name: Require every node-support logical scenario
     if: ${{ !cancelled() && inputs.verification_topology == 'optimized-v2' && needs.prepare.result == 'success' }}
-    needs: [pr-context, prepare, node-support-v2]
+    needs: [pr-context, prepare, node-support-v2, node-support-v2-node-24]
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 5
     env:

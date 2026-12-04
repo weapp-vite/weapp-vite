@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -102,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
     steps:
       - name: Enable Git long paths
         shell: bash
@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [24]
         firstProvider: [cim, candidate]
     steps:
       - name: Enable Git long paths

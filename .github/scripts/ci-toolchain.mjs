@@ -87,8 +87,17 @@ export function validateCiToolchain(policy) {
     throw new Error(`CI default Node version is outside package engine (${defaultVersion})`)
   }
   const majors = policy.node?.supportMajors
-  if (!Array.isArray(majors) || majors.length !== 3 || new Set(majors).size !== majors.length) {
-    throw new Error('Node support majors must contain three unique entries')
+  if (!Array.isArray(majors) || majors.length < 2 || new Set(majors).size !== majors.length) {
+    throw new Error('Node support majors must contain at least two unique entries')
+  }
+  // workflow 按位置取值：最后一项是先执行的高版本波次，前一项是其后执行的波次。
+  if (majors.some((major, index) => index > 0 && major <= majors[index - 1])) {
+    throw new Error('Node support majors must be strictly ascending')
+  }
+  for (const key of [...Object.keys(policy.node?.preferred ?? {}), ...Object.keys(policy.node?.minimum ?? {})]) {
+    if (!majors.includes(Number(key))) {
+      throw new Error(`Node ${key} policy is not a support major`)
+    }
   }
   for (const major of majors) {
     const key = String(major)

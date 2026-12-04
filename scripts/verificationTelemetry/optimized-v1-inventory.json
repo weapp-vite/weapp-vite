@@ -16,7 +16,7 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
+              "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
               "run_types": false,
@@ -32,7 +32,7 @@
             },
             {
               "os": "windows-latest",
-              "node-version": 22,
+              "node-version": 24,
               "build_command": "pnpm build:ci:windows",
               "lint_command": "",
               "run_types": false,
@@ -72,14 +72,6 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "ubuntu-latest",
               "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
@@ -113,25 +105,9 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "ubuntu-latest",
               "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "windows-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci:windows",
-              "lint_command": "pnpm lint:ci:windows",
               "run_types": false,
               "run_coverage": true
             },
@@ -146,14 +122,6 @@
             {
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
               "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
-              "build_command": "pnpm build:ci:macos",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}",
               "build_command": "pnpm build:ci:macos",
               "lint_command": "pnpm lint",
               "run_types": false,
@@ -202,7 +170,6 @@
         "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -273,12 +240,8 @@
         "matrix": {
           "include": [
             {
-              "node-version": 22,
+              "node-version": 24,
               "shard": 3
-            },
-            {
-              "node-version": 22,
-              "shard": 1
             },
             {
               "node-version": 24,
@@ -315,7 +278,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -346,7 +308,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -378,7 +339,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -417,7 +377,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -454,7 +413,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -493,7 +451,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -526,7 +483,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -596,7 +552,7 @@
         "base_ref": "${{ needs.pr-context.outputs.base_ref }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "22",
+        "node_version": "24",
         "timeout_minutes": 30,
         "build_command": "pnpm build:pkgs:ci",
         "main_command": "pnpm e2e:platform:build"
@@ -635,11 +591,11 @@
         "base_ref": "${{ needs.pr-context.outputs.base_ref }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "22",
+        "node_version": "24",
         "timeout_minutes": 40,
         "build_command": "${{ matrix.build-command }}",
         "main_command": "node -e \"console.log('Bun workspace build artifact ready')\"",
-        "build_artifact_name": "miniapp-${{ matrix.os }}-node-22-weapp-build",
+        "build_artifact_name": "miniapp-${{ matrix.os }}-node-24-weapp-build",
         "e2e_native_tools": true
       },
       "if": "needs.pr-context.outputs.should_run == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')"
@@ -765,7 +721,6 @@
         "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -801,19 +756,19 @@
               "platform": "weapp",
               "os": "ubuntu-latest",
               "build-command": "pnpm build:pkgs:ci",
-              "node-version": 22
+              "node-version": 24
             },
             {
               "platform": "weapp",
               "os": "windows-latest",
               "build-command": "pnpm build:pkgs:ci:windows",
-              "node-version": 22
+              "node-version": 24
             },
             {
               "platform": "weapp",
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
               "build-command": "pnpm build:pkgs:ci:macos",
-              "node-version": 22
+              "node-version": 24
             }
           ]
         }
@@ -837,24 +792,6 @@
         "fail-fast": false,
         "matrix": {
           "include": [
-            {
-              "platform": "weapp",
-              "os": "ubuntu-latest",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci"
-            },
-            {
-              "platform": "weapp",
-              "os": "windows-latest",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci:windows"
-            },
-            {
-              "platform": "weapp",
-              "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci:macos"
-            },
             {
               "platform": "weapp",
               "os": "ubuntu-latest",
@@ -915,10 +852,10 @@
         "base_ref": "${{ needs.pr-context.outputs.base_ref }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "22",
+        "node_version": "24",
         "bun_version": "${{ matrix.bun-version }}",
         "timeout_minutes": 15,
-        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-22-weapp-build",
+        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-24-weapp-build",
         "main_command": "bun --version\npnpm e2e:bun\n",
         "artifact_name": "bun-cli-${{ matrix.os }}-${{ matrix.bun-version }}-${{ needs.pr-context.outputs.checkout_sha }}",
         "artifact_path": ".tmp/bun-cli/**\ndocs/reports/*-e2e-bun-*-suite-report/**\n",
@@ -1139,6 +1076,34 @@
         "pnpm install --frozen-lockfile --ignore-scripts\nnode scripts/verify-build-artifact-manifest.mjs\n",
         "node scripts/coverageShards/index.mjs merge --plan=.tmp/coverage-plan/plan.json --reports=.tmp/coverage-reports --output=coverage"
       ]
+    },
+    "template-corpus": {
+      "uses": "./.github/workflows/reusable-node-command.yml",
+      "needs": [
+        "pr-context",
+        "build"
+      ],
+      "with": {
+        "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
+        "verification_topology": "${{ inputs.verification_topology }}",
+        "checkout_ref": "${{ needs.pr-context.outputs.checkout_sha }}",
+        "base_sha": "${{ needs.pr-context.outputs.base_sha }}",
+        "head_sha": "${{ needs.pr-context.outputs.head_sha }}",
+        "pr_number": "${{ needs.pr-context.outputs.pr_number }}",
+        "head_ref": "${{ needs.pr-context.outputs.head_ref }}",
+        "base_ref": "${{ needs.pr-context.outputs.base_ref }}",
+        "runs_on": "${{ inputs.runs_on }}",
+        "node_version": "${{ inputs.node_version }}",
+        "timeout_minutes": 60,
+        "consume_build_artifact": "quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build",
+        "build_artifact_scope": "packages/wxml",
+        "install_playwright": true,
+        "main_command": "pnpm corpus:check\npnpm --filter @weapp-vite/wxml test:acceptance\npnpm --filter @weapp-vite/wxml test:coverage",
+        "artifact_name": "template-corpus-${{ inputs.runs_on }}-node-${{ inputs.node_version }}",
+        "artifact_path": ".tmp/template-corpus/reports",
+        "timing_artifact_name": "timing-template-corpus-${{ inputs.runs_on }}-${{ inputs.node_version }}"
+      },
+      "if": " && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' && inputs.node_version == '24'"
     }
   },
   ".github/workflows/reusable-miniapp-platform.yml": {
@@ -1392,8 +1357,7 @@
         "build_artifact_scope": "packages/weapp-vite,mpcore/packages/simulator",
         "timing_artifact_name": "timing-bun-${{ inputs.runs_on }}-${{ matrix.bun-version }}-${{ inputs.mode }}",
         "e2e_native_tools": true
-      },
-      "if": "inputs.node_version == '22'"
+      }
     },
     "aggregate": {
       "runs-on": "${{ inputs.runs_on }}",
@@ -1450,24 +1414,29 @@
         "max-parallel": "${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node": [
-            "${{ fromJSON(inputs.ci_toolchain).node.minimum['22'] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}",
             "${{ fromJSON(inputs.ci_toolchain).node.minimum['26'] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[2] }}"
+            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}"
           ]
         }
-      },
-      "commands": [
-        "pnpm install --frozen-lockfile --ignore-scripts\nnode scripts/verify-build-artifact-manifest.mjs",
-        "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs",
-        "if [ -f /etc/apt/apt-mirrors.txt ]; then\n  sudo sed -i '\\#azure.archive.ubuntu.com#d' /etc/apt/apt-mirrors.txt\nfi\npnpm exec playwright install --with-deps chromium\n",
-        "pnpm exec playwright install chromium",
-        "node -e \"process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\\n')\" >> \"$GITHUB_ENV\"",
-        "node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs",
-        "node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv"
-      ]
+      }
+    },
+    "node-support-node-24": {
+      "runs-on": "${{ inputs.runs_on }}",
+      "needs": [
+        "pr-context",
+        "prepare",
+        "node-support"
+      ],
+      "strategy": {
+        "fail-fast": false,
+        "max-parallel": "${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}",
+        "matrix": {
+          "node": [
+            "${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}",
+            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}"
+          ]
+        }
+      }
     },
     "contracts": {
       "uses": "./.github/workflows/reusable-node-command.yml",

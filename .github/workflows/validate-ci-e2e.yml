@@ -76,10 +76,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - node-version: 22
+          - node-version: 24
             shard: 3
-          - node-version: 22
-            shard: 1
           - node-version: 24
             shard: 1
     uses: ./.github/workflows/reusable-node-command.yml
@@ -112,7 +110,6 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -142,7 +139,6 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -172,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: [24]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
@@ -210,7 +206,6 @@ jobs:
           - windows-latest
           - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -245,7 +240,6 @@ jobs:
           - windows-latest
           - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -286,7 +280,6 @@ jobs:
           - windows-latest
           - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -320,7 +313,6 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -384,7 +376,7 @@ jobs:
   miniapp-platform-build-gate:
     needs: pr-context
     if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Miniapp Platform Build Gate (Ubuntu / Node 22)
+    name: Miniapp Platform Build Gate (Ubuntu / Node 24)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
@@ -398,7 +390,7 @@ jobs:
       base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '22'
+      node_version: '24'
       timeout_minutes: 30
       build_command: pnpm build:pkgs:ci
       main_command: pnpm e2e:platform:build
@@ -406,7 +398,7 @@ jobs:
   bun-build-diagnostic:
     needs: pr-context
     if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')) }}
-    name: Bun Build Artifact (${{ matrix.os }} / Node 22)
+    name: Bun Build Artifact (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
       matrix:
@@ -430,12 +422,12 @@ jobs:
       base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '22'
+      node_version: '24'
       timeout_minutes: 40
       build_command: ${{ matrix.build-command }}
       e2e_native_tools: true
       main_command: node -e "console.log('Bun workspace build artifact ready')"
-      build_artifact_name: miniapp-${{ matrix.os }}-node-22-weapp-build
+      build_artifact_name: miniapp-${{ matrix.os }}-node-24-weapp-build
     secrets: inherit
   web-e2e-baseline-pr:
     needs: pr-context
@@ -573,7 +565,6 @@ jobs:
       max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -611,15 +602,15 @@ jobs:
           - platform: weapp
             os: ubuntu-latest
             build-command: pnpm build:pkgs:ci
-            node-version: 22
+            node-version: 24
           - platform: weapp
             os: windows-latest
             build-command: pnpm build:pkgs:ci:windows
-            node-version: 22
+            node-version: 24
           - platform: weapp
             os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
             build-command: pnpm build:pkgs:ci:macos
-            node-version: 22
+            node-version: 24
     uses: ./.github/workflows/reusable-miniapp-platform.yml
     with:
       verification_topology: ${{ inputs.verification_topology }}
@@ -639,18 +630,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: weapp
-            os: ubuntu-latest
-            node-version: 22
-            build-command: pnpm build:pkgs:ci
-          - platform: weapp
-            os: windows-latest
-            node-version: 22
-            build-command: pnpm build:pkgs:ci:windows
-          - platform: weapp
-            os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: 22
-            build-command: pnpm build:pkgs:ci:macos
           - platform: weapp
             os: ubuntu-latest
             node-version: 24
@@ -701,10 +680,10 @@ jobs:
       base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '22'
+      node_version: '24'
       bun_version: ${{ matrix.bun-version }}
       timeout_minutes: 15
-      consume_build_artifact: miniapp-${{ matrix.os }}-node-22-weapp-build
+      consume_build_artifact: miniapp-${{ matrix.os }}-node-24-weapp-build
       e2e_native_tools: true
       main_command: |
         bun --version

@@ -28,7 +28,7 @@ it('isolates manual Windows acceptance diagnostics from the complete compatibili
 it('rebuilds dependencies and retains coverage and the original test timeout on both Windows Node versions', () => {
   const job = workflow.jobs['windows-runtime-diagnostic']!
   expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
-  expect(job.strategy).toMatchObject({ 'fail-fast': false, 'matrix': { 'node-version': [22, 24] } })
+  expect(job.strategy).toMatchObject({ 'fail-fast': false, 'matrix': { 'node-version': [24] } })
   expect(job.with).toMatchObject({
     runs_on: 'windows-latest',
     node_version: '${{ matrix.node-version }}',

@@ -12,13 +12,13 @@ interface Workflow {
 }
 
 describe('tutorial CI toolchain', () => {
-  it('checks the latest supported Node 22 patch instead of accepting a stale runner cache', () => {
+  it('checks the latest supported Node 24 patch instead of accepting a stale runner cache', () => {
     const workflow = parse(readFileSync(new URL('../.github/workflows/validate-ci-tutorial-e2e.yml', import.meta.url), 'utf8')) as Workflow
     const setup = workflow.jobs['tutorial-e2e']!.steps.filter(step => step.uses === './.github/actions/setup-node-pnpm')
 
     expect(setup).toHaveLength(1)
     expect(setup[0]?.with).toEqual({
-      'node-version': '22',
+      'node-version': '24',
       'install-dependencies': 'false',
       'freeze-toolchain': 'false',
     })

@@ -79,14 +79,14 @@ describe('independent CI preparation with unchanged validation scope', () => {
     }
     else {
       expect(quality.jobs['build-pr'].strategy.matrix.include.map(row => [row.os, row['node-version'], row.run_types, row.run_coverage])).toEqual([
-        ['ubuntu-latest', 22, false, true],
+        ['ubuntu-latest', 24, false, true],
         ['ubuntu-latest', 24, true, false],
-        ['windows-latest', 22, false, false],
+        ['windows-latest', 24, false, false],
         [systems[2], supportMajors[0], false, false],
       ])
       expect(quality.jobs['build-pr'].strategy.matrix.include[1].build_command).toBe('pnpm build:pkgs:ci')
-      expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(2)
-      expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(6)
+      expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(1)
+      expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(3)
       for (const name of ['build-release-pr', 'build-full']) {
         expect(quality.jobs[name].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
       }
@@ -163,8 +163,8 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(outer.jobs['miniapp-hmr-ci-full'].strategy.matrix.include).toHaveLength(6)
     }
     else {
-      expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 22]))
-      expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include).toHaveLength(6)
+      expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+      expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
     }
     const child = read('reusable-miniapp-platform.yml')
     expect(child.jobs.plan.needs).toBe('pr-context')
@@ -208,7 +208,11 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const child = read('reusable-consumer-platform.yml')
     expect(child.jobs.prepare.with.node_version).toBe(ciNode)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
-    expect(child.jobs['node-support'].strategy.matrix.node).toEqual(nodeSupportMatrix)
+    expect(child.jobs['node-support'].strategy.matrix.node).toEqual([expression('fromJSON(inputs.ci_toolchain).node.minimum[\'26\']'), supportMajors[1]])
+    expect(child.jobs['node-support-node-24'].strategy.matrix.node).toEqual([...minimumNodes.slice(0, 1), supportMajors[0]])
+    expect(child.jobs['node-support-node-24'].needs).toEqual(['pr-context', 'prepare', 'node-support'])
+    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['pr-context', 'prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['pr-context', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
     expect(child.jobs.consumer.strategy.matrix.toolchain).toEqual(['wv', 'vite', 'vite-plus'])
     for (const profile of ['stateful', 'classic', 'react', 'independent', 'worker', 'plugin', 'lib', 'platform', 'web']) {
@@ -263,8 +267,20 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(consumer.jobs['pr-context'].if).toBe('inputs.verification_topology != \'optimized-v2\'')
     expect(consumer.jobs.prepare.with.resolve_node_support).toBe(`\${{ inputs.verification_topology == 'optimized-v2' }}`)
     expect(consumer.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
-    expect(consumer.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix) }}`)
-    expect(consumer.jobs['node-support-v2'].steps.find(step => step.name?.startsWith('Require consumer')).run).toContain('nodeSupport/index.mjs record')
+    expect(consumer.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
+    expect(consumer.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
+    const supportActions = ['run-consumer-node-support', 'run-consumer-node-support-v2'].map(name => parse(readFileSync(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), 'utf8')))
+    for (const action of supportActions) {
+      expect(action.runs.using).toBe('composite')
+      expect(action.runs.steps.find(step => step.uses === './.github/actions/verify-consumer-node-support')?.with).toEqual({ node_version: `\${{ inputs.node_version }}` })
+    }
+    expect(supportActions[1].runs.steps.find(step => step.name?.startsWith('Require consumer')).run).toContain('nodeSupport/index.mjs record')
+    for (const [legacy, frozen] of [['node-support', 'node-support-node-24'], ['node-support-v2', 'node-support-v2-node-24']]) {
+      expect(consumer.jobs[frozen].steps).toEqual(consumer.jobs[legacy].steps)
+      expect(consumer.jobs[frozen].env).toEqual(consumer.jobs[legacy].env)
+      expect(consumer.jobs[frozen]['max-parallel']).toBe(consumer.jobs[legacy]['max-parallel'])
+      expect(consumer.jobs[frozen].strategy['fail-fast']).toBe(consumer.jobs[legacy].strategy['fail-fast'])
+    }
     for (const name of ['node-support-aggregate-v2', 'consumer-aggregate-v2']) {
       const job = consumer.jobs[name]
       expect(job.if).toContain('!cancelled()')

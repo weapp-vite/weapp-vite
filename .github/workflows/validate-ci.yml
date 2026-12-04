@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node-version: 22
+            node-version: 24
             build_command: pnpm build:ci
             lint_command: pnpm lint
             run_types: false
@@ -48,7 +48,7 @@ jobs:
             run_types: true
             run_coverage: false
           - os: windows-latest
-            node-version: 22
+            node-version: 24
             build_command: pnpm build:ci:windows
             lint_command: ''
             run_types: false
@@ -81,12 +81,6 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node-version: 22
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ubuntu-latest
             node-version: 24
             build_command: pnpm build:ci
             lint_command: pnpm lint
@@ -115,21 +109,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node-version: 22
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ubuntu-latest
             node-version: 24
             build_command: pnpm build:ci
             lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: windows-latest
-            node-version: 22
-            build_command: pnpm build:ci:windows
-            lint_command: pnpm lint:ci:windows
             run_types: false
             run_coverage: true
           - os: windows-latest
@@ -140,12 +122,6 @@ jobs:
             run_coverage: true
           - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
             node-version: ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
-            build_command: pnpm build:ci:macos
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}
             build_command: pnpm build:ci:macos
             lint_command: pnpm lint
             run_types: false
@@ -216,7 +192,6 @@ jobs:
       max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
         node-version:
-          - 22
           - 24
     uses: ./.github/workflows/reusable-node-command.yml
     with:

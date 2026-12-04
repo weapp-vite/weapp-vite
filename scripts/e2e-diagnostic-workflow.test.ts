@@ -37,7 +37,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(build.if).toBe('inputs.scope == \'writer-full\'')
     expect(dom.if).toBe(build.if)
     expect(dom.needs).toBe('writer-full-build')
-    expect(build.strategy?.matrix).toEqual({ node: [22, 24] })
+    expect(build.strategy?.matrix).toEqual({ node: [24] })
     expect(dom.strategy?.matrix).toEqual(build.strategy?.matrix)
     expect(build.with).toMatchObject({ build_command: 'pnpm build:pkgs:ci:windows', timeout_minutes: 40 })
     expect(dom.with?.consume_build_artifact).toBe(build.with?.build_artifact_name)
@@ -54,7 +54,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const config = parse(await readFile(new URL('../.github/workflows/windows-process-identity-probe.yml', import.meta.url), 'utf8')) as { jobs: Record<string, WorkflowJob> }
     const job = config.jobs['process-row-contract']!
     expect(job.if).toBe('inputs.scope == \'process-rows\'')
-    expect(job.strategy?.matrix).toEqual({ node: [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ node: [24] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       main_command: 'node --import tsx scripts/windowsProcessIdentityProbe/checkProcessRows.ts',
@@ -68,7 +68,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(config.concurrency.group).toContain('inputs.hmr-diagnostic || \'full\'')
     const job = config.jobs['shared-layout-windows-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('shared-layout-windows'))
-    expect(job.strategy?.matrix).toEqual({ 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       build_command: 'pnpm build:pkgs:ci:windows',
@@ -113,13 +113,13 @@ describe('bounded HMR workflow diagnosis', () => {
     })
   })
 
-  it('keeps the process lifecycle diagnostic manual and scoped to Windows Node 22 and 24', async () => {
+  it('keeps the process lifecycle diagnostic manual and scoped to Windows Node 24', async () => {
     const { jobs } = await workflow()
     const job = jobs['windows-process-narrow-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-process-narrow'))
     expect(job.needs).toBe('pr-context')
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       build_command: 'pnpm exec turbo run build --filter=weapp-ide-cli...',
@@ -137,7 +137,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.needs).toBe('pr-context')
     expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
@@ -164,7 +164,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['windows-startup-fallback-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-startup-fallback'))
-    expect(job.strategy?.matrix).toEqual({ 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [24] })
     expect(job.with?.main_command).toContain('WEAPP_VITE_E2E_RUNTIME_PROVIDER=headless WEAPP_VITE_E2E_DOM_ACCEPTANCE=1')
     expect(job.with?.main_command).toContain('WEAPP_VITE_E2E_DEV_SHUTDOWN_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE_DIR=.tmp/windows-startup-fallback/dev-process')
     expect(job.with?.main_command).toContain('-c e2e/vitest.e2e.headless.config.ts e2e/ide/hmr-startup-fallback.runtime.test.ts')
@@ -186,8 +186,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({
       include: [
-        { 'node-version': 22, 'shard': 3 },
-        { 'node-version': 22, 'shard': 1 },
+        { 'node-version': 24, 'shard': 3 },
         { 'node-version': 24, 'shard': 1 },
       ],
     })
@@ -211,7 +210,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.if).toBe(diagnosticCondition('plugin-watch-readiness'))
     expect(job.needs).toBe('pr-context')
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [24] })
     expect(job.with).toMatchObject({
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/test/vite-plugin-project.test.ts --reporter=default --reporter=json --outputFile=.tmp/plugin-watch-readiness-report.json',
@@ -225,7 +224,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['lifecycle-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('lifecycle'))
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [24] })
     const commands = String(job.with?.main_command).trim().split('\n')
     expect(commands).toHaveLength(2)
     expect(commands[0]).toContain('snapshotBuild.integration.test.ts')
@@ -244,7 +243,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['runtime-publication-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('runtime-publication'))
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [22, 24] })
+    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [24] })
     const commands = String(job.with?.main_command)
     for (const file of ['scripts/utils/atomicRename.test.ts', 'scripts/editSequence/buildSources.test.ts', 'scripts/editSequence/frameworkSources.test.ts', 'devBuildCompletion.test.ts', 'hmrOutputDiagnostics.test.ts', 'statefulArtifactMeasurement.deadline.test.ts', 'auto-import-vue-sfc.test.ts', 'external-linked-vue-component.hmr.test.ts', 'issue-1134-native-topology.runtime.test.ts', 'script-setup-external-src.runtime.test.ts', 'issue-1015-css-hmr.runtime.test.ts', 'issue-1140-mode-cache.runtime.test.ts', 'issue-1058-template-tags.runtime.test.ts']) {
       expect(commands).toContain(file)
@@ -258,7 +257,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const child = readWorkflowFixture('reusable-miniapp-platform.yml')
     expect(child.jobs.miniapp.strategy.matrix).toEqual({ shard: [1, 2, 3, 4] })
-    const expected = systems.flatMap(os => [22, 24].map(node => `${os}/${node}`)).sort()
+    const expected = systems.flatMap(os => [24].map(node => `${os}/${node}`)).sort()
     const baseline = readVerificationTopologyVariant() === 'baseline'
     if (baseline) {
       expect(jobs['miniapp-e2e-ci-full']?.strategy?.matrix).toEqual({ 'os': systems, 'node-version': [22, 24], 'shard': [1, 2, 3, 4] })

@@ -35,14 +35,6 @@ on:
           - ubuntu-latest
           - windows-latest
           - macos-15
-      node-version:
-        description: target Node.js version when full matrix is disabled
-        required: false
-        default: '24'
-        type: choice
-        options:
-          - '22'
-          - '24'
       templates:
         description: comma-separated template list
         required: false
@@ -95,7 +87,6 @@ jobs:
       source: ${{ inputs.source || 'published' }}
       full-matrix: ${{ inputs.full-matrix || false }}
       os: ${{ inputs.os || 'ubuntu-latest' }}
-      node-version: ${{ inputs.node-version || '24' }}
       templates: ${{ inputs.templates || 'default,wevu,tailwindcss' }}
       scenarios: ${{ inputs.scenarios || 'pnpm' }}
       registries: ${{ inputs.registries || 'npmjs,npmmirror' }}

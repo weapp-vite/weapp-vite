@@ -63,7 +63,7 @@ jobs:
       - name: Set up Node.js
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '22'
+          node-version: '24'
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 

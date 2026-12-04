@@ -18,7 +18,7 @@ describe('CI toolchain policy', () => {
       { id: 'win32-arm64-msvc', runner: 'windows-11-arm' },
       { id: 'win32-x64-msvc', runner: 'windows-latest' },
     ])
-    expect(policy.node.supportMajors).toEqual([22, 24, 26])
+    expect(policy.node.supportMajors).toEqual([24, 26])
     expect(policy.bun.matrix).toEqual(['1.4.2', 'latest'])
     expect(policy.parallel).toEqual({ default: 4, macos: 2 })
   })
@@ -27,6 +27,19 @@ describe('CI toolchain policy', () => {
     const policy = structuredClone(readCiToolchain())
     policy.runners.macos = 'macos-latest'
     expect(() => validateCiToolchain(policy)).toThrow('pinned runner label')
+  })
+
+  it('rejects support majors that break the positional wave order', () => {
+    const policy = structuredClone(readCiToolchain())
+    policy.node.supportMajors = [26, 24]
+    expect(() => validateCiToolchain(policy)).toThrow('strictly ascending')
+  })
+
+  it('rejects version policy for a major that no CI wave runs', () => {
+    const policy = structuredClone(readCiToolchain())
+    policy.node.preferred[22] = '22.23.5'
+    policy.node.minimum[22] = '22.23.4'
+    expect(() => validateCiToolchain(policy)).toThrow('Node 22 policy is not a support major')
   })
 
   it('rejects incomplete native target runner coverage', () => {

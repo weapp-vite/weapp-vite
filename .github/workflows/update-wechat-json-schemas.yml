@@ -30,7 +30,7 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Build shared runtime dependency
         run: pnpm --filter @weapp-core/shared build

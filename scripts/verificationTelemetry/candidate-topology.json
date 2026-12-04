@@ -19,7 +19,7 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
+              "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
               "run_types": false,
@@ -35,7 +35,7 @@
             },
             {
               "os": "windows-latest",
-              "node-version": 22,
+              "node-version": 24,
               "build_command": "pnpm build:ci:windows",
               "lint_command": "",
               "run_types": false,
@@ -77,14 +77,6 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "ubuntu-latest",
               "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
@@ -120,25 +112,9 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "ubuntu-latest",
               "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "windows-latest",
-              "node-version": 22,
-              "build_command": "pnpm build:ci:windows",
-              "lint_command": "pnpm lint:ci:windows",
               "run_types": false,
               "run_coverage": true
             },
@@ -153,14 +129,6 @@
             {
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
               "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
-              "build_command": "pnpm build:ci:macos",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}",
               "build_command": "pnpm build:ci:macos",
               "lint_command": "pnpm lint",
               "run_types": false,
@@ -215,7 +183,6 @@
         "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -296,12 +263,8 @@
         "matrix": {
           "include": [
             {
-              "node-version": 22,
+              "node-version": 24,
               "shard": 3
-            },
-            {
-              "node-version": 22,
-              "shard": 1
             },
             {
               "node-version": 24,
@@ -342,7 +305,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -377,7 +339,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -413,7 +374,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -456,7 +416,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -497,7 +456,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -540,7 +498,6 @@
             "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
           ],
           "node-version": [
-            22,
             24
           ]
         }
@@ -577,7 +534,6 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -644,7 +600,7 @@
     "miniapp-platform-build-gate": {
       "needs": "pr-context",
       "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
-      "name": "Miniapp Platform Build Gate (Ubuntu / Node 22)",
+      "name": "Miniapp Platform Build Gate (Ubuntu / Node 24)",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
@@ -658,7 +614,7 @@
         "base_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "22",
+        "node_version": "24",
         "timeout_minutes": 30,
         "build_command": "pnpm build:pkgs:ci",
         "main_command": "pnpm e2e:platform:build"
@@ -668,7 +624,7 @@
     "bun-build-diagnostic": {
       "needs": "pr-context",
       "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')) }}",
-      "name": "Bun Build Artifact (${{ matrix.os }} / Node 22)",
+      "name": "Bun Build Artifact (${{ matrix.os }} / Node 24)",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -701,12 +657,12 @@
         "base_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "22",
+        "node_version": "24",
         "timeout_minutes": 40,
         "build_command": "${{ matrix.build-command }}",
         "e2e_native_tools": true,
         "main_command": "node -e \"console.log('Bun workspace build artifact ready')\"",
-        "build_artifact_name": "miniapp-${{ matrix.os }}-node-22-weapp-build"
+        "build_artifact_name": "miniapp-${{ matrix.os }}-node-24-weapp-build"
       },
       "secrets": "inherit"
     },
@@ -852,7 +808,6 @@
         "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node-version": [
-            22,
             24
           ]
         }
@@ -892,19 +847,19 @@
               "platform": "weapp",
               "os": "ubuntu-latest",
               "build-command": "pnpm build:pkgs:ci",
-              "node-version": 22
+              "node-version": 24
             },
             {
               "platform": "weapp",
               "os": "windows-latest",
               "build-command": "pnpm build:pkgs:ci:windows",
-              "node-version": 22
+              "node-version": 24
             },
             {
               "platform": "weapp",
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
               "build-command": "pnpm build:pkgs:ci:macos",
-              "node-version": 22
+              "node-version": 24
             }
           ]
         }
@@ -930,24 +885,6 @@
         "fail-fast": false,
         "matrix": {
           "include": [
-            {
-              "platform": "weapp",
-              "os": "ubuntu-latest",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci"
-            },
-            {
-              "platform": "weapp",
-              "os": "windows-latest",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci:windows"
-            },
-            {
-              "platform": "weapp",
-              "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": 22,
-              "build-command": "pnpm build:pkgs:ci:macos"
-            },
             {
               "platform": "weapp",
               "os": "ubuntu-latest",
@@ -1013,10 +950,10 @@
         "base_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "22",
+        "node_version": "24",
         "bun_version": "${{ matrix.bun-version }}",
         "timeout_minutes": 15,
-        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-22-weapp-build",
+        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-24-weapp-build",
         "e2e_native_tools": true,
         "main_command": "bun --version\npnpm e2e:bun\n",
         "artifact_name": "bun-cli-${{ matrix.os }}-${{ matrix.bun-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
@@ -1066,13 +1003,15 @@
       "outputs": {
         "node_version": "${{ steps.toolchain.outputs.node-version }}",
         "node_support_matrix": "${{ steps.node-support-plan.outputs.matrix }}",
+        "node_support_matrix_26": "${{ steps.node-support-plan.outputs.matrix_26 }}",
+        "node_support_matrix_24": "${{ steps.node-support-plan.outputs.matrix_24 }}",
         "consumer_batch_matrix": "${{ steps.consumer-batch-plan.outputs.matrix }}"
       },
       "env": {
         "WEAPP_VITE_VERIFICATION_TOPOLOGY": "${{ inputs.verification_topology }}",
         "TURBO_TOKEN": "${{ inputs.pr_number == '' && secrets.TURBO_TOKEN || '' }}",
         "TURBO_TEAM": "${{ vars.TURBO_TEAM }}",
-        "BUILD_ARTIFACT_EXPECTED_NODE_MAJOR": "${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '22') && '22' || startsWith(inputs.node_version, '26') && '26' || '24') }}",
+        "BUILD_ARTIFACT_EXPECTED_NODE_MAJOR": "${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '26') && '26' || '24') }}",
         "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ inputs.checkout_ref || github.sha }}",
         "PR_BASE_SHA": "${{ inputs.base_sha }}",
         "PR_HEAD_REF": "${{ inputs.head_ref }}",
@@ -1300,15 +1239,6 @@
           "run": "if [[ '${{ inputs.increase_ulimit && runner.os != 'Windows' }}' == 'true' ]]; then\n  ulimit -n 65536 || true\n  printf 'Effective file descriptor limit: '\n  ulimit -n || true\nfi\nnode .github/scripts/ci-timing.mjs start main\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish main \"$phase_exit\"; exit \"$phase_exit\"' EXIT\nif [[ -n \"$PR_BASE_SHA\" ]]; then\n  export GITHUB_BASE_REF=\"$PR_BASE_SHA\"\n  export GITHUB_HEAD_REF=\"$PR_HEAD_REF\"\nfi\n${{ inputs.main_command }}\n"
         },
         {
-          "name": "Resolve floating Node 22 support version",
-          "uses": "./.github/actions/setup-node",
-          "id": "support-latest-22",
-          "if": "inputs.resolve_node_support",
-          "with": {
-            "node-version": "22"
-          }
-        },
-        {
           "name": "Resolve floating Node 24 support version",
           "uses": "./.github/actions/setup-node",
           "id": "support-latest-24",
@@ -1340,11 +1270,10 @@
           "id": "node-support-plan",
           "shell": "bash",
           "env": {
-            "SUPPORT_LATEST_22": "${{ steps.support-latest-22.outputs.node-version }}",
             "SUPPORT_LATEST_24": "${{ steps.support-latest-24.outputs.node-version }}",
             "SUPPORT_LATEST_26": "${{ steps.support-latest-26.outputs.node-version }}"
           },
-          "run": "node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json \"$SUPPORT_LATEST_22\" \"$SUPPORT_LATEST_24\" \"$SUPPORT_LATEST_26\""
+          "run": "node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json \"$SUPPORT_LATEST_24\" \"$SUPPORT_LATEST_26\""
         },
         {
           "name": "Freeze all consumer scenarios into four deterministic batches",
@@ -2169,7 +2098,7 @@
       "secrets": "inherit"
     },
     "bun-cli": {
-      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && (inputs.node_version == '22') }}",
+      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}",
       "needs": [
         "pr-context",
         "build"
@@ -2337,12 +2266,8 @@
         "max-parallel": "${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "node": [
-            "${{ fromJSON(inputs.ci_toolchain).node.minimum['22'] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}",
             "${{ fromJSON(inputs.ci_toolchain).node.minimum['26'] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}",
-            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[2] }}"
+            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}"
           ]
         }
       },
@@ -2350,96 +2275,55 @@
       "timeout-minutes": 40,
       "steps": [
         {
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "uses": "./.github/actions/run-consumer-node-support",
           "with": {
-            "ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-            "persist-credentials": false
+            "pr_context": "${{ inputs.pr_context }}",
+            "verification_topology": "${{ inputs.verification_topology }}",
+            "builder_node": "${{ fromJSON(inputs.ci_toolchain).node.ci }}",
+            "checkout_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+            "runs_on": "${{ inputs.runs_on }}",
+            "node_version": "${{ matrix.node }}"
           }
-        },
+        }
+      ],
+      "env": {
+        "WEAPP_VITE_VERIFICATION_TOPOLOGY": "${{ inputs.verification_topology }}",
+        "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+        "BUILD_ARTIFACT_EXPECTED_NODE_MAJOR": "24",
+        "BUILD_ARTIFACT_EXPECTED_SCOPE": "packages/weapp-vite,packages-runtime/wevu",
+        "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs"
+      }
+    },
+    "node-support-node-24": {
+      "if": "${{ inputs.verification_topology != 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' }}",
+      "needs": [
+        "pr-context",
+        "prepare",
+        "node-support"
+      ],
+      "name": "Published Node support (${{ matrix.node }})",
+      "strategy": {
+        "fail-fast": false,
+        "max-parallel": "${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}",
+        "matrix": {
+          "node": [
+            "${{ fromJSON(inputs.ci_toolchain).node.minimum['24'] }}",
+            "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}"
+          ]
+        }
+      },
+      "runs-on": "${{ inputs.runs_on }}",
+      "timeout-minutes": 40,
+      "steps": [
         {
-          "name": "Validate frozen identity in the executing job",
-          "if": "inputs.verification_topology == 'optimized-v2'",
-          "uses": "./.github/actions/verify-frozen-job-context",
+          "uses": "./.github/actions/run-consumer-node-support",
           "with": {
-            "context": "${{ inputs.pr_context }}",
-            "profile": "ci-vite-host-consumer"
-          }
-        },
-        {
-          "uses": "./.github/actions/setup-node-pnpm",
-          "with": {
-            "node-version": "${{ fromJSON(inputs.ci_toolchain).node.ci }}"
-          }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "consumer-${{ inputs.runs_on }}-node-24-build",
-            "path": "."
-          }
-        },
-        {
-          "name": "Verify builder identity and refresh workspace links",
-          "shell": "bash",
-          "run": "pnpm install --frozen-lockfile --ignore-scripts\nnode scripts/verify-build-artifact-manifest.mjs"
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "consumer-tarballs-${{ inputs.runs_on }}",
-            "path": ".cache/node-support-tarballs"
-          }
-        },
-        {
-          "name": "Verify immutable candidate archives",
-          "run": "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs"
-        },
-        {
-          "name": "Install browser and system dependencies for published Web consumption",
-          "if": "runner.os == 'Linux'",
-          "run": "if [ -f /etc/apt/apt-mirrors.txt ]; then\n  sudo sed -i '\\#azure.archive.ubuntu.com#d' /etc/apt/apt-mirrors.txt\nfi\npnpm exec playwright install --with-deps chromium\n"
-        },
-        {
-          "name": "Install browser for published Web consumption",
-          "if": "runner.os != 'Linux'",
-          "run": "pnpm exec playwright install chromium"
-        },
-        {
-          "uses": "./.github/actions/setup-node",
-          "with": {
-            "node-version": "${{ matrix.node }}"
-          }
-        },
-        {
-          "name": "Record actual consumer Node version",
-          "shell": "bash",
-          "run": "node -e \"process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\\n')\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "Verify packed Dashboard public types without mini-program ambient globals",
-          "run": "node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs",
-          "env": {
-            "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
-            "WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE": ".cache/dashboard-public-types.json"
-          }
-        },
-        {
-          "name": "Install and verify published native, SFC, Tailwind and Web consumers",
-          "run": "node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv",
-          "env": {
-            "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
-            "WEAPP_VITE_CONSUMER_WEB": "1",
-            "WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS": "1",
-            "WEAPP_VITE_CONSUMER_EVIDENCE": ".cache/consumer-evidence.json",
-            "WEAPP_VITE_CONSUMER_DEPENDENCIES": "1"
-          }
-        },
-        {
-          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-          "if": "${{ !cancelled() }}",
-          "with": {
-            "name": "consumer-evidence-${{ inputs.runs_on }}-${{ matrix.node }}",
-            "path": ".cache/consumer-evidence.json\n.cache/dashboard-public-types.json\n.cache/web-consumer-diagnostic/wv.json\n"
+            "pr_context": "${{ inputs.pr_context }}",
+            "verification_topology": "${{ inputs.verification_topology }}",
+            "builder_node": "${{ fromJSON(inputs.ci_toolchain).node.ci }}",
+            "checkout_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+            "runs_on": "${{ inputs.runs_on }}",
+            "node_version": "${{ matrix.node }}"
           }
         }
       ],
@@ -3042,118 +2926,58 @@
       "strategy": {
         "fail-fast": false,
         "matrix": {
-          "include": "${{ fromJSON(needs.prepare.outputs.node_support_matrix) }}"
+          "include": "${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}"
         }
       },
       "runs-on": "${{ inputs.runs_on }}",
       "timeout-minutes": 40,
       "steps": [
         {
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "uses": "./.github/actions/run-consumer-node-support-v2",
           "with": {
-            "ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-            "persist-credentials": false
+            "pr_context": "${{ inputs.pr_context }}",
+            "verification_topology": "${{ inputs.verification_topology }}",
+            "builder_node": "${{ needs.prepare.outputs.node_version }}",
+            "checkout_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+            "runs_on": "${{ inputs.runs_on }}",
+            "node_version": "${{ matrix.node }}"
           }
-        },
+        }
+      ],
+      "env": {
+        "WEAPP_VITE_VERIFICATION_TOPOLOGY": "${{ inputs.verification_topology }}",
+        "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+        "BUILD_ARTIFACT_EXPECTED_NODE_MAJOR": "24",
+        "BUILD_ARTIFACT_EXPECTED_SCOPE": "packages/weapp-vite,packages-runtime/wevu",
+        "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs"
+      }
+    },
+    "node-support-v2-node-24": {
+      "if": "${{ inputs.verification_topology == 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' }}",
+      "needs": [
+        "pr-context",
+        "prepare",
+        "node-support-v2"
+      ],
+      "name": "Published Node support (${{ matrix.node }})",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}"
+        }
+      },
+      "runs-on": "${{ inputs.runs_on }}",
+      "timeout-minutes": 40,
+      "steps": [
         {
-          "name": "Validate frozen identity in the executing job",
-          "if": "inputs.verification_topology == 'optimized-v2'",
-          "uses": "./.github/actions/verify-frozen-job-context",
+          "uses": "./.github/actions/run-consumer-node-support-v2",
           "with": {
-            "context": "${{ inputs.pr_context }}",
-            "profile": "ci-vite-host-consumer"
-          }
-        },
-        {
-          "uses": "./.github/actions/setup-node-pnpm",
-          "with": {
-            "node-version": "${{ needs.prepare.outputs.node_version }}",
-            "install-dependencies": "false"
-          }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "consumer-${{ inputs.runs_on }}-node-24-build",
-            "path": "."
-          }
-        },
-        {
-          "uses": "./.github/actions/install-workspace-deps"
-        },
-        {
-          "name": "Verify immutable builder identity after the single complete install",
-          "shell": "bash",
-          "run": "node scripts/verify-build-artifact-manifest.mjs"
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "consumer-tarballs-${{ inputs.runs_on }}",
-            "path": ".cache/node-support-tarballs"
-          }
-        },
-        {
-          "name": "Verify immutable candidate archives",
-          "run": "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs"
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "consumer-plans-${{ inputs.runs_on }}",
-            "path": ".tmp/consumer-plan"
-          }
-        },
-        {
-          "uses": "./.github/actions/setup-playwright-browsers",
-          "with": {
-            "browsers": "chromium"
-          }
-        },
-        {
-          "uses": "./.github/actions/setup-node",
-          "with": {
-            "node-version": "${{ matrix.node }}"
-          }
-        },
-        {
-          "name": "Record actual consumer Node version",
-          "shell": "bash",
-          "run": "node -e \"process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\\n')\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "Verify packed Dashboard public types without mini-program ambient globals",
-          "run": "node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs",
-          "env": {
-            "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
-            "WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE": ".cache/dashboard-public-types.json"
-          }
-        },
-        {
-          "name": "Install and verify published native, SFC, Tailwind and Web consumers",
-          "run": "node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv",
-          "env": {
-            "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
-            "WEAPP_VITE_CONSUMER_WEB": "1",
-            "WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS": "1",
-            "WEAPP_VITE_CONSUMER_EVIDENCE": ".cache/consumer-evidence.json",
-            "WEAPP_VITE_CONSUMER_DEPENDENCIES": "1"
-          }
-        },
-        {
-          "name": "Require consumer and public type evidence for every resolved Node role",
-          "shell": "bash",
-          "env": {
-            "SUPPORT_NODE": "${{ matrix.node }}"
-          },
-          "run": "node scripts/nodeSupport/index.mjs record .tmp/consumer-plan/node-support.json \"$SUPPORT_NODE\" .cache/consumer-evidence.json .cache/dashboard-public-types.json .cache/node-support.json"
-        },
-        {
-          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-          "if": "${{ !cancelled() }}",
-          "with": {
-            "name": "node-support-v2-${{ inputs.runs_on }}-${{ matrix.node }}",
-            "path": ".cache/consumer-evidence.json\n.cache/node-support.json\n.cache/dashboard-public-types.json\n.cache/web-consumer-diagnostic/wv.json\n"
+            "pr_context": "${{ inputs.pr_context }}",
+            "verification_topology": "${{ inputs.verification_topology }}",
+            "builder_node": "${{ needs.prepare.outputs.node_version }}",
+            "checkout_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
+            "runs_on": "${{ inputs.runs_on }}",
+            "node_version": "${{ matrix.node }}"
           }
         }
       ],
@@ -3213,7 +3037,8 @@
       "needs": [
         "pr-context",
         "prepare",
-        "node-support-v2"
+        "node-support-v2",
+        "node-support-v2-node-24"
       ],
       "runs-on": "${{ inputs.runs_on }}",
       "timeout-minutes": 5,
@@ -3337,5 +3162,209 @@
         }
       ]
     }
+  },
+  ".github/actions/run-consumer-node-support/action.yml": {
+    "using": "composite",
+    "steps": [
+      {
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {
+          "ref": "${{ inputs.checkout_ref }}",
+          "persist-credentials": false
+        }
+      },
+      {
+        "name": "Validate frozen identity in the executing job",
+        "if": "inputs.verification_topology == 'optimized-v2'",
+        "uses": "./.github/actions/verify-frozen-job-context",
+        "with": {
+          "context": "${{ inputs.pr_context }}",
+          "profile": "ci-vite-host-consumer"
+        }
+      },
+      {
+        "uses": "./.github/actions/setup-node-pnpm",
+        "with": {
+          "node-version": "${{ inputs.builder_node }}"
+        }
+      },
+      {
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "consumer-${{ inputs.runs_on }}-node-24-build",
+          "path": "."
+        }
+      },
+      {
+        "name": "Verify builder identity and refresh workspace links",
+        "shell": "bash",
+        "run": "pnpm install --frozen-lockfile --ignore-scripts\nnode scripts/verify-build-artifact-manifest.mjs"
+      },
+      {
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "consumer-tarballs-${{ inputs.runs_on }}",
+          "path": ".cache/node-support-tarballs"
+        }
+      },
+      {
+        "name": "Verify immutable candidate archives",
+        "shell": "bash",
+        "run": "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs"
+      },
+      {
+        "name": "Install browser and system dependencies for published Web consumption",
+        "if": "runner.os == 'Linux'",
+        "shell": "bash",
+        "run": "if [ -f /etc/apt/apt-mirrors.txt ]; then\n  sudo sed -i '\\#azure.archive.ubuntu.com#d' /etc/apt/apt-mirrors.txt\nfi\npnpm exec playwright install --with-deps chromium\n"
+      },
+      {
+        "name": "Install browser for published Web consumption",
+        "if": "runner.os != 'Linux'",
+        "shell": "bash",
+        "run": "pnpm exec playwright install chromium"
+      },
+      {
+        "uses": "./.github/actions/verify-consumer-node-support",
+        "with": {
+          "node_version": "${{ inputs.node_version }}"
+        }
+      },
+      {
+        "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "if": "${{ !cancelled() }}",
+        "with": {
+          "name": "consumer-evidence-${{ inputs.runs_on }}-${{ inputs.node_version }}",
+          "path": ".cache/consumer-evidence.json\n.cache/dashboard-public-types.json\n.cache/web-consumer-diagnostic/wv.json\n"
+        }
+      }
+    ]
+  },
+  ".github/actions/run-consumer-node-support-v2/action.yml": {
+    "using": "composite",
+    "steps": [
+      {
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {
+          "ref": "${{ inputs.checkout_ref }}",
+          "persist-credentials": false
+        }
+      },
+      {
+        "name": "Validate frozen identity in the executing job",
+        "if": "inputs.verification_topology == 'optimized-v2'",
+        "uses": "./.github/actions/verify-frozen-job-context",
+        "with": {
+          "context": "${{ inputs.pr_context }}",
+          "profile": "ci-vite-host-consumer"
+        }
+      },
+      {
+        "uses": "./.github/actions/setup-node-pnpm",
+        "with": {
+          "node-version": "${{ inputs.builder_node }}",
+          "install-dependencies": "false"
+        }
+      },
+      {
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "consumer-${{ inputs.runs_on }}-node-24-build",
+          "path": "."
+        }
+      },
+      {
+        "uses": "./.github/actions/install-workspace-deps"
+      },
+      {
+        "name": "Verify immutable builder identity after the single complete install",
+        "shell": "bash",
+        "run": "node scripts/verify-build-artifact-manifest.mjs"
+      },
+      {
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "consumer-tarballs-${{ inputs.runs_on }}",
+          "path": ".cache/node-support-tarballs"
+        }
+      },
+      {
+        "name": "Verify immutable candidate archives",
+        "shell": "bash",
+        "run": "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs"
+      },
+      {
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "with": {
+          "name": "consumer-plans-${{ inputs.runs_on }}",
+          "path": ".tmp/consumer-plan"
+        }
+      },
+      {
+        "uses": "./.github/actions/setup-playwright-browsers",
+        "with": {
+          "browsers": "chromium"
+        }
+      },
+      {
+        "uses": "./.github/actions/verify-consumer-node-support",
+        "with": {
+          "node_version": "${{ inputs.node_version }}"
+        }
+      },
+      {
+        "name": "Require consumer and public type evidence for every resolved Node role",
+        "shell": "bash",
+        "env": {
+          "SUPPORT_NODE": "${{ inputs.node_version }}"
+        },
+        "run": "node scripts/nodeSupport/index.mjs record .tmp/consumer-plan/node-support.json \"$SUPPORT_NODE\" .cache/consumer-evidence.json .cache/dashboard-public-types.json .cache/node-support.json"
+      },
+      {
+        "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+        "if": "${{ !cancelled() }}",
+        "with": {
+          "name": "node-support-v2-${{ inputs.runs_on }}-${{ inputs.node_version }}",
+          "path": ".cache/consumer-evidence.json\n.cache/node-support.json\n.cache/dashboard-public-types.json\n.cache/web-consumer-diagnostic/wv.json\n"
+        }
+      }
+    ]
+  },
+  ".github/actions/verify-consumer-node-support/action.yml": {
+    "using": "composite",
+    "steps": [
+      {
+        "uses": "./.github/actions/setup-node",
+        "with": {
+          "node-version": "${{ inputs.node_version }}"
+        }
+      },
+      {
+        "name": "Record actual consumer Node version",
+        "shell": "bash",
+        "run": "node -e \"process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\\n')\" >> \"$GITHUB_ENV\""
+      },
+      {
+        "name": "Verify packed Dashboard public types without mini-program ambient globals",
+        "shell": "bash",
+        "run": "node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs",
+        "env": {
+          "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
+          "WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE": ".cache/dashboard-public-types.json"
+        }
+      },
+      {
+        "name": "Install and verify published native, SFC, Tailwind and Web consumers",
+        "shell": "bash",
+        "run": "node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv",
+        "env": {
+          "WEAPP_VITE_CONSUMER_TARBALLS": ".cache/node-support-tarballs",
+          "WEAPP_VITE_CONSUMER_WEB": "1",
+          "WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS": "1",
+          "WEAPP_VITE_CONSUMER_EVIDENCE": ".cache/consumer-evidence.json",
+          "WEAPP_VITE_CONSUMER_DEPENDENCIES": "1"
+        }
+      }
+    ]
   }
 }

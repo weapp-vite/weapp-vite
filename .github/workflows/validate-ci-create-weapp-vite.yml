@@ -28,10 +28,6 @@ on:
         type: string
         required: false
         default: ubuntu-latest
-      node-version:
-        type: string
-        required: false
-        default: '24'
       templates:
         type: string
         required: false
@@ -60,7 +56,7 @@ jobs:
   source-network-regression:
     if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-create-weapp-vite'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
     needs: pr-context
-    name: Scaffold Network Regression (${{ matrix.os }} / Node 22)
+    name: Scaffold Network Regression (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
@@ -81,7 +77,7 @@ jobs:
       head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
       base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ matrix.os }}
-      node_version: '22'
+      node_version: '24'
       timeout_minutes: 45
       build_command: ${{ matrix.os == 'windows-latest' && 'pnpm build:pkgs:ci:windows' || matrix.os == fromJSON(inputs.ci_toolchain).runners.macos && 'pnpm build:pkgs:ci:macos' || 'pnpm build:pkgs:ci' }}
       main_command: |
@@ -146,19 +142,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_FULL_MATRIX: ${{ github.event.inputs['full-matrix'] || 'false' }}
           INPUT_OS: ${{ github.event.inputs.os || 'ubuntu-latest' }}
-          INPUT_NODE_VERSION: ${{ github.event.inputs['node-version'] || '24' }}
         run: |
           full_matrix='{"include":[
-            {"os":"ubuntu-latest","node-version":"22","scope":"core"},
-            {"os":"windows-latest","node-version":"22","scope":"core"},
-            {"os":"${{ fromJSON(inputs.ci_toolchain).runners.macos }}","node-version":"22","scope":"core"},
             {"os":"ubuntu-latest","node-version":"24","scope":"core"},
             {"os":"windows-latest","node-version":"24","scope":"core"},
             {"os":"${{ fromJSON(inputs.ci_toolchain).runners.macos }}","node-version":"24","scope":"core"},
             {"os":"ubuntu-latest","node-version":"24","scope":"all-templates","templates":"default,multi-platform,multi-platform-sfc,plugin,lib,wevu,wevu-varo,react,wevu-tdesign,tailwindcss,tdesign,vant"}
           ]}'
 
-          single_matrix="$(printf '{"include":[{"os":"%s","node-version":"%s","scope":"core"}]}' "${INPUT_OS}" "${INPUT_NODE_VERSION}")"
+          single_matrix="$(printf '{"include":[{"os":"%s","node-version":"24","scope":"core"}]}' "${INPUT_OS}")"
 
           if [[ "${EVENT_NAME}" == "schedule" || "${INPUT_FULL_MATRIX}" == "true" ]]; then
             matrix="${full_matrix}"

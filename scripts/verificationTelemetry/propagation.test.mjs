@@ -69,7 +69,9 @@ function assertTopologyGraph(workflows, selection, fixedEntry = false) {
 it('transports the ordinary optimized default through every nested workflow and native execution job', () => {
   expect(assertTopologyGraph(actual, 'optimized-v1')).toEqual([
     'reusable-consumer-platform:node-support',
+    'reusable-consumer-platform:node-support-node-24',
     'reusable-consumer-platform:node-support-v2',
+    'reusable-consumer-platform:node-support-v2-node-24',
     'reusable-consumer-platform:node-support-aggregate-v2',
     'reusable-consumer-platform:consumer-aggregate-v2',
     'reusable-miniapp-platform:aggregate',
@@ -86,7 +88,7 @@ it.each(['optimized-v1', 'optimized-v2', 'legacy-v1'])('keeps an explicit %s ide
 
 it('freezes the derived baseline as explicit legacy while the candidate inherits the optimized default', () => {
   expect(assertTopologyGraph(graphWithJobs(snapshots.baseline), 'legacy-v1', true)).toHaveLength(7)
-  expect(assertTopologyGraph(graphWithJobs(snapshots.candidate), 'optimized-v1')).toHaveLength(9)
+  expect(assertTopologyGraph(graphWithJobs(snapshots.candidate), 'optimized-v1')).toHaveLength(11)
 })
 
 const transports = files.flatMap(file => Object.entries(actual[file].jobs).flatMap(([id, job]) => {
