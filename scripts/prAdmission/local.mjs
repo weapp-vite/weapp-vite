@@ -139,6 +139,8 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   add('冻结目标等待审批', ['approval'], list(plan.needs))
   add('冻结目标不覆盖默认依赖条件', undefined, plan.if)
   checkVerdictAdmission(jobs.verdict ?? {}, profiles, add)
+  const orderedCheck = 'ci-dimina'
+  const orderedDependencies = sorted(['plan', 'documentation', ...Object.keys(profiles).filter(name => name !== orderedCheck)])
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'verdict') {
       continue
@@ -147,13 +149,21 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     if (name === 'approval' || name === 'plan') {
       continue
     }
-    add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
+    if (name === orderedCheck) {
+      add('ci-dimina 等待全部其他检查', orderedDependencies, sorted(list(job.needs)))
+      add('ci-dimina 仅在全部其他检查成功后执行', expression(`needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && fromJSON(needs.plan.outputs.pr_context).selections['${orderedCheck}']`), expression(job.if))
+    }
+    else {
+      add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
+    }
     if (name === 'documentation') {
       checkDocumentationAdmission(pr, job, add, expression)
       continue
     }
     add(`${name} 使用登记的验证流程`, `./.github/workflows/validate-${name}.yml`, job.uses)
-    add(`${name} 使用冻结的检查选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+    if (name !== orderedCheck) {
+      add(`${name} 使用冻结的检查选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+    }
     add(`${name} 验证流程存在`, true, Boolean(workflows[`validate-${name}.yml`]?.on?.workflow_call))
   }
   add('完整性能验收不纳入 PR 审批', [], Object.entries(jobs)

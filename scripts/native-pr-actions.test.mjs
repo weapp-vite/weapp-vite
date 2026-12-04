@@ -265,7 +265,15 @@ describe('native approval workflow graph', () => {
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
     expect(verdict.name).toBe(admissionPolicy.mergeProtection.requiredStatusCheck)
     for (const [name, check] of Object.entries(checks)) {
-      expect(check.needs).toBe('plan')
+      if (name === 'ci-dimina') {
+        expect([...check.needs].sort()).toEqual(['plan', 'documentation', ...Object.keys(checks).filter(id => id !== name)].sort())
+        expect(check.if).toContain('needs.plan.result == \'success\'')
+        expect(check.if).toContain('!contains(needs.*.result, \'failure\')')
+        expect(check.if).toContain('!contains(needs.*.result, \'cancelled\')')
+      }
+      else {
+        expect(check.needs).toBe('plan')
+      }
       expect(check.if).toContain(`selections['${name}']`)
       expect(check.with).toEqual({
         pr_context: '${{ needs.plan.outputs.pr_context }}',

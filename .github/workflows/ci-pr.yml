@@ -120,8 +120,23 @@ jobs:
       ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
   ci-dimina:
     name: Dimina Web Experiment
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.pr_context).selections['ci-dimina'] }}
+    needs:
+      - plan
+      - ci
+      - ci-policy
+      - ci-e2e
+      - ci-create-weapp-vite
+      - ci-acceptance-http
+      - ci-acceptance
+      - ci-vite-host-consumer
+      - ci-vscode-extension
+      - ci-tutorial-e2e
+      - deploy-website
+      - native-addon-correctness
+      - ci-performance
+      - wevu-runtime-size
+      - documentation
+    if: ${{ needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && fromJSON(needs.plan.outputs.pr_context).selections['ci-dimina'] }}
     uses: ./.github/workflows/validate-ci-dimina.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}

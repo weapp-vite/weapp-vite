@@ -66,7 +66,13 @@ describe('PR resource admission before allocating runners', () => {
         continue
       }
       if (name !== 'approval' && name !== 'plan') {
-        expect(job.needs).toBe('plan')
+        if (name === 'ci-dimina') {
+          expect([...job.needs].sort()).toEqual(['plan', ...Object.keys(workflow.jobs).filter(id => !['approval', 'plan', 'verdict', name].includes(id))].sort())
+          expect(job.if).toContain('needs.plan.result == \'success\'')
+        }
+        else {
+          expect(job.needs).toBe('plan')
+        }
       }
       expect(job.if ?? '').not.toMatch(/always\(|cancelled\(|failure\(/u)
     }
