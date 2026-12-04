@@ -13,8 +13,8 @@ const ROUTE = '/pages/slots/index'
 
 function outlets(provided: string[]) {
   return ['a1', 'a2', 'a3', 'a4'].map(name => ({
-    selector: `//*[@data-outlet="${name}"]`,
-    query: 'xpath' as const,
+    selector: `#outlet-${name}`,
+    scope: ['#slot-outlets'],
     text: provided.includes(name) ? name : '',
   }))
 }

@@ -5,6 +5,7 @@ import { assertAuthorIssueOutputs, prepareAuthorIssueFixture } from '../utils/au
 import { launchAutomator } from '../utils/automator'
 import { createDomAcceptance } from '../utils/domAcceptance'
 import { buildIssueRegressionProject } from '../utils/issueRegressionProject'
+import { resolveRuntimeProviderName } from '../utils/runtimeProvider'
 import { cleanupTemporaryRuntimeProject } from '../utils/temporaryRuntimeProject'
 
 const FIXTURE = 'e2e-apps/github-issues/fixtures/native-form-reset'
@@ -88,7 +89,14 @@ describe('issue #1441 native form reset', () => {
       if (!button) {
         throw new Error(`Native form button ${selector} was not found`)
       }
-      await button.tap()
+      // DevTools 的 Element.tap 不执行按钮的原生表单默认动作。
+      if (resolveRuntimeProviderName() === 'devtools') {
+        await button.touchstart()
+        await button.touchend()
+      }
+      else {
+        await button.tap()
+      }
     }
 
     await acceptance.act('first-submit', async () => {
