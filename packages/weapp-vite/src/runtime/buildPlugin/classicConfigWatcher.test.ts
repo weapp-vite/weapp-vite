@@ -1,20 +1,19 @@
-import { EventEmitter } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { createClassicConfigWatcher } from './classicConfigWatcher'
 
 const mocks = vi.hoisted(() => ({ watch: vi.fn() }))
-vi.mock('chokidar', () => ({ default: { watch: mocks.watch } }))
+vi.mock('../watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../watch/fileWatcher')>(),
+  createFileWatcher: mocks.watch,
+}))
 
 function createWatcher(ready = true) {
-  const watcher = Object.assign(new EventEmitter(), {
-    add: vi.fn(),
-    unwatch: vi.fn(async () => {}),
-    close: vi.fn(async () => { watcher.removeAllListeners() }),
-  })
+  const watcher = createMockFileWatcher({ autoReady: ready })
   mocks.watch.mockReturnValueOnce(watcher)
-  if (ready) {
-    setImmediate(() => watcher.emit('ready'))
-  }
   return watcher
 }
 
@@ -29,29 +28,28 @@ describe('classic session config watcher', () => {
       await owner.updateDependencies()
       const first = vi.fn()
       const releaseFirst = owner.subscribe(first)
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       expect(first).toHaveBeenCalledOnce()
       releaseFirst()
       // 停旧代、load 和启动新代期间没有通知丢失，也没有旧代回调继续交付。
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       const second = vi.fn()
       const releaseSecond = owner.subscribe(second)
       expect(second).toHaveBeenCalledOnce()
       releaseFirst()
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       expect(second).toHaveBeenCalledTimes(2)
       config.configFileDependencies = ['/project/config/mini.ts']
-      const replacement = createWatcher()
       await owner.reload(async () => {}, () => false)
       expect(owner.hasPendingChanges).toBe(false)
-      expect(watcher.add).not.toHaveBeenCalled()
-      expect(mocks.watch).toHaveBeenLastCalledWith(['/project/config/mini.ts'], expect.any(Object))
-      expect(watcher.close).toHaveBeenCalledOnce()
-      watcher.emit('change', '/project/vite.config.ts')
+      expect(watcher.addedTargets).toContainEqual(['/project/config/mini.ts'])
+      expect(watcher.updatedTargets).toContainEqual(['/project/config/mini.ts'])
+      expect(watcher.close).not.toHaveBeenCalled()
+      watcher.send({ event: 'update', file: '/project/vite.config.ts', kind: 'file' })
       expect(second).toHaveBeenCalledTimes(2)
-      replacement.emit('change', '/project/config/mini.ts')
+      watcher.send({ event: 'update', file: '/project/config/mini.ts', kind: 'file' })
       expect(second).toHaveBeenCalledTimes(3)
-      expect(mocks.watch).toHaveBeenCalledTimes(2)
+      expect(mocks.watch).toHaveBeenCalledOnce()
       releaseSecond()
     }
     finally {
@@ -77,17 +75,17 @@ describe('classic session config watcher', () => {
     })
     try {
       await owner.updateDependencies()
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       const reloading = owner.reload(load, () => false)
       await entered.promise
       source = 'CONFIG-B'
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       release.resolve()
       await reloading
       expect(load).toHaveBeenCalledTimes(2)
       expect(effective).toBe('CONFIG-B')
       expect(owner.hasPendingChanges).toBe(false)
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       expect(owner.hasPendingChanges).toBe(true)
     }
     finally {
@@ -116,13 +114,13 @@ describe('classic session config watcher', () => {
       await entered.promise
       const closing = owner.close()
       expect(owner.close()).toBe(closing)
-      watcher.emit('change', config.configFileDependencies[0])
+      watcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       release.resolve()
       await Promise.all([closing, reloading])
       expect(load).toHaveBeenCalledOnce()
       expect(otherWatcher.close).not.toHaveBeenCalled()
       expect(otherRequest).not.toHaveBeenCalled()
-      otherWatcher.emit('change', config.configFileDependencies[0])
+      otherWatcher.send({ event: 'update', file: config.configFileDependencies[0], kind: 'file' })
       expect(otherRequest).toHaveBeenCalledOnce()
     }
     finally {
@@ -142,7 +140,7 @@ describe('classic session config watcher', () => {
     const starting = owner.updateDependencies()
     const rejected = expect(starting).rejects.toBe(startupError)
     await Promise.resolve()
-    watcher.emit('error', startupError)
+    watcher.fail(startupError)
     await rejected
     expect(onError).not.toHaveBeenCalled()
     const closing = owner.close()
@@ -150,7 +148,6 @@ describe('classic session config watcher', () => {
     await expect(closing).rejects.toBe(cleanupError)
     expect(owner.close()).toBe(closing)
     expect(watcher.close).toHaveBeenCalledOnce()
-    expect(watcher.listenerCount('ready')).toBe(0)
   })
 
   it('retains a runtime watcher failure together with shutdown failure', async () => {
@@ -162,7 +159,7 @@ describe('classic session config watcher', () => {
     const cleanupError = new Error('configuration watcher cleanup failed')
     await owner.updateDependencies()
     watcher.close.mockRejectedValue(cleanupError)
-    watcher.emit('error', runtimeError)
+    watcher.fail(runtimeError)
     expect(onError).toHaveBeenCalledWith(runtimeError)
     await expect(owner.close()).rejects.toMatchObject({ errors: [runtimeError, cleanupError] })
   })
@@ -183,27 +180,25 @@ describe('classic session config watcher', () => {
       const request = vi.fn()
       owner.subscribe(request)
       config.configFileDependencies = [entry, imported]
-      const added = createWatcher(false)
+      first.deferNextAdd()
       const reloading = owner.reload(load, () => false)
-      await vi.waitFor(() => expect(mocks.watch).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(first.addedTargets).toContainEqual([imported]))
       expect(load).toHaveBeenCalledOnce()
       expect(first.close).not.toHaveBeenCalled()
       // 新文件监听尚未安装，保存不会产生事件；必须在 ready 之后重新读取它。
       source = 'CONFIG-B'
-      first.emit('change', entry)
+      first.send({ event: 'update', file: entry, kind: 'file' })
       expect(request).toHaveBeenCalledOnce()
-      added.emit('ready')
+      first.emit('ready')
       await reloading
       expect(load).toHaveBeenCalledTimes(2)
       expect(effective).toBe('CONFIG-B')
       expect(owner.hasPendingChanges).toBe(false)
-      first.emit('change', imported)
-      added.emit('change', entry)
-      expect(request).toHaveBeenCalledOnce()
-      added.emit('change', imported)
+      expect(first.updatedTargets).toContainEqual([entry, imported])
+      first.send({ event: 'update', file: imported, kind: 'file' })
       expect(request).toHaveBeenCalledTimes(2)
-      expect(first.add).not.toHaveBeenCalled()
-      expect(added.add).not.toHaveBeenCalled()
+      first.send({ event: 'update', file: entry, kind: 'file' })
+      expect(request).toHaveBeenCalledTimes(3)
     }
     finally {
       await owner.close()
@@ -221,22 +216,20 @@ describe('classic session config watcher', () => {
     try {
       await owner.updateDependencies()
       config.configFileDependencies = [retained, added]
-      const second = createWatcher()
       await owner.reload(async () => {}, () => false)
-      expect(first.unwatch).toHaveBeenCalledExactlyOnceWith([removed])
+      expect(first.updatedTargets).toContainEqual([retained, added])
       expect(first.close).not.toHaveBeenCalled()
       const request = vi.fn()
       owner.subscribe(request)
-      first.emit('change', removed)
-      second.emit('change', retained)
-      expect(request).not.toHaveBeenCalled()
-      first.emit('change', retained)
-      second.emit('change', added)
+      first.send({ event: 'update', file: removed, kind: 'file' })
+      first.send({ event: 'update', file: retained, kind: 'file' })
+      expect(request).toHaveBeenCalledOnce()
+      first.send({ event: 'update', file: added, kind: 'file' })
       expect(request).toHaveBeenCalledTimes(2)
       config.configFileDependencies = []
       await owner.updateDependencies()
-      expect(first.close).toHaveBeenCalledOnce()
-      expect(second.close).toHaveBeenCalledOnce()
+      expect(first.updatedTargets.at(-1)).toEqual([])
+      expect(first.close).not.toHaveBeenCalled()
     }
     finally {
       await owner.close()
@@ -251,19 +244,17 @@ describe('classic session config watcher', () => {
     const owner = createClassicConfigWatcher(config, vi.fn())
     await owner.updateDependencies()
     config.configFileDependencies = [entry, '/project/config/mini.ts']
-    const added = createWatcher(false)
+    first.deferNextAdd()
     const load = vi.fn(async () => {})
     const reloading = owner.reload(load, () => false)
-    await vi.waitFor(() => expect(mocks.watch).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(first.addedTargets).toContainEqual(['/project/config/mini.ts']))
     const queuedUpdate = owner.updateDependencies()
     const closing = owner.close()
     expect(owner.close()).toBe(closing)
     await Promise.all([closing, reloading, queuedUpdate])
     expect(load).toHaveBeenCalledOnce()
     expect(first.close).toHaveBeenCalledOnce()
-    expect(added.close).toHaveBeenCalledOnce()
-    expect(added.listenerCount('ready')).toBe(0)
-    expect(mocks.watch).toHaveBeenCalledTimes(2)
+    expect(mocks.watch).toHaveBeenCalledOnce()
   })
 
   it('reloads after a ready dependency group is created following an empty configuration', async () => {
@@ -274,16 +265,61 @@ describe('classic session config watcher', () => {
       await owner.updateDependencies()
       config.configFileDependencies = []
       await owner.updateDependencies()
-      expect(initial.close).toHaveBeenCalledOnce()
+      expect(initial.updatedTargets.at(-1)).toEqual([])
+      expect(initial.close).not.toHaveBeenCalled()
       config.configFileDependencies = ['/project/config/mini.ts']
-      createWatcher()
       const load = vi.fn(async () => {})
       await owner.reload(load, () => false)
       expect(load).toHaveBeenCalledTimes(2)
+      expect(initial.updatedTargets.at(-1)).toEqual(['/project/config/mini.ts'])
       expect(owner.hasPendingChanges).toBe(false)
     }
     finally {
       await owner.close()
     }
+  })
+
+  it('uses the host native bridge and reconciles saves made before provider registration', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'classic-config-native-'))
+    const configFile = path.join(directory, 'vite.config.ts')
+    await writeFile(configFile, 'CONFIG-A')
+    const config = { inlineConfig: {}, configFileDependencies: [configFile] }
+    const listeners = new Set<(change: { event: 'create' | 'update' | 'delete', file: string }) => void>()
+    const registration = { ready: Promise.resolve('registered' as const), cancel: vi.fn(), close: vi.fn(async () => {}) }
+    const bridge = {
+      addTargets: vi.fn(),
+      subscribe: vi.fn((listener: (change: { event: 'create' | 'update' | 'delete', file: string }) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }),
+      createRegistration: vi.fn(() => registration),
+    }
+    const owner = createClassicConfigWatcher(config, vi.fn(), () => bridge as never)
+    try {
+      await owner.prepareDependencies()
+      // 模拟 provider 创建期间的配置保存。
+      await writeFile(configFile, 'CONFIG-B-extended')
+      await owner.updateDependencies()
+      expect(owner.hasPendingChanges).toBe(true)
+      expect(registration.close).toHaveBeenCalledOnce()
+      expect(bridge.addTargets).toHaveBeenCalledWith([expect.stringContaining('vite.config.ts')])
+      const listener = vi.fn()
+      owner.subscribe(listener)
+      // 指纹漂移已标记待重载，订阅时先回放一次。
+      expect(listener).toHaveBeenCalledOnce()
+      for (const current of [...listeners]) {
+        current({ event: 'update', file: configFile })
+        current({ event: 'update', file: path.join(directory, 'unrelated.ts') })
+      }
+      expect(listener).toHaveBeenCalledTimes(2)
+      await owner.reload(async () => {}, () => false)
+      expect(owner.hasPendingChanges).toBe(false)
+      expect(mocks.watch).not.toHaveBeenCalled()
+    }
+    finally {
+      await owner.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+    expect(listeners.size).toBe(0)
   })
 })

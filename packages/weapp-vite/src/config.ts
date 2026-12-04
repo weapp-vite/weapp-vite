@@ -1,6 +1,5 @@
 // 参考：https://github.com/vitest-dev/vitest/blob/main/packages/vitest/src/node/types/vite.ts
 // 参考：https://github.com/vitest-dev/vitest/blob/main/packages/vitest/src/public/config.ts
-import type { ChokidarOptions } from 'chokidar'
 import type { ConfigEnv, UserConfig as ViteUserConfig } from 'vite'
 import type { WeappI18nConfig, WeappViteConfig, WxmlRemoveAttrRule, WxmlRemoveOptions } from './types'
 
@@ -31,14 +30,20 @@ export type UserConfigExport<T extends UserConfig = UserConfig>
     | UserConfigFnPromise<T>
     | UserConfigFn<T>
 
-// 兼容入口仅配置 weapp-vite 自有 sidecar watcher；Rolldown 原生 watcher 使用 watcher。
+/** 兼容入口：interval 系列同时控制 Vite 宿主 watcher 与自有轮询 sidecar 的节奏。 */
+interface SidecarWatchRuntimeOptions {
+  backend?: 'auto' | 'native' | 'native-recursive' | 'polling'
+  pollingInterval?: number
+  pollingBinaryInterval?: number
+  usePolling?: boolean
+  interval?: number
+  binaryInterval?: number
+}
+
 declare module 'rolldown' {
   interface WatcherOptions {
-    /** weapp-vite 自有 sidecar watcher 的 backend 与轮询选项。 */
-    chokidar?: Pick<
-      ChokidarOptions,
-      'backend' | 'pollingInterval' | 'pollingBinaryInterval' | 'usePolling' | 'interval' | 'binaryInterval'
-    >
+    /** @deprecated 历史选项名；仅 interval 系列仍被轮询实现读取，backend/usePolling 传给 Vite 宿主。 */
+    chokidar?: SidecarWatchRuntimeOptions
   }
 }
 

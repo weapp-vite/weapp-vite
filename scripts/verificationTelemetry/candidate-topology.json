@@ -250,45 +250,6 @@
         "profile": "ci-e2e"
       }
     },
-    "watcher-comparison-diagnostic": {
-      "needs": "pr-context",
-      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'watcher-comparison')) }}",
-      "name": "Watcher Backend Comparison (${{ matrix.os }} / Node 24)",
-      "strategy": {
-        "fail-fast": false,
-        "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.macos }}",
-        "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.ci_toolchain).runners.macos }}"
-          ]
-        }
-      },
-      "uses": "./.github/workflows/reusable-node-command.yml",
-      "with": {
-        "pr_context": "${{ inputs.pr_context }}",
-        "pr_profile": "ci-e2e",
-        "verification_topology": "${{ inputs.verification_topology }}",
-        "checkout_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-        "base_sha": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}",
-        "head_sha": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}",
-        "pr_number": "${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}",
-        "head_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}",
-        "base_ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}",
-        "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
-        "runs_on": "${{ matrix.os }}",
-        "node_version": "24",
-        "timeout_minutes": 20,
-        "build_command": "pnpm exec turbo run build --filter=weapp-vite...",
-        "e2e_native_tools": true,
-        "test_command": "pnpm test:watcher-comparison --report .tmp/watcher-comparison/report.json",
-        "main_command": "pnpm vitest run -c e2e/vitest.e2e.ci.config.ts e2e/ci/snapshot-sidecar.hmr.test.ts",
-        "artifact_name": "watcher-comparison-${{ matrix.os }}-node-24-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-        "artifact_path": ".tmp/watcher-comparison/report.json"
-      },
-      "secrets": "inherit"
-    },
     "native-compiler-batch-diagnostic": {
       "needs": "pr-context",
       "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch')) }}",
@@ -1074,130 +1035,10 @@
         "profile": "ci-vite-host-consumer"
       }
     },
-    "chokidar-delivery-windows": {
-      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vite-host-consumer'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}",
-      "needs": "pr-context",
-      "name": "Chokidar delivery (Windows / ordinary npm)",
-      "runs-on": "windows-latest",
-      "timeout-minutes": 90,
-      "env": {
-        "WEAPP_VITE_VERIFICATION_TOPOLOGY": "${{ inputs.verification_topology }}",
-        "CHOKIDAR_ORIGINAL_BASELINE_SHA": "80d58727ec11fccfc71f1f06edfc993e9ba264aa"
-      },
-      "steps": [
-        {
-          "name": "Check out frozen candidate",
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {
-            "ref": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "Validate frozen identity in the executing job",
-          "if": "inputs.verification_topology == 'optimized-v2'",
-          "uses": "./.github/actions/verify-frozen-job-context",
-          "with": {
-            "context": "${{ inputs.pr_context }}",
-            "profile": "ci-vite-host-consumer"
-          }
-        },
-        {
-          "uses": "./.github/actions/setup-node-pnpm",
-          "with": {
-            "node-version": "default"
-          }
-        },
-        {
-          "name": "Rebuild candidate dependency closure",
-          "uses": "./.github/actions/refresh-workspace-deps",
-          "with": {
-            "build-command": "pnpm exec turbo run build --filter=weapp-vite... --filter=rolldown-require... --force"
-          }
-        },
-        {
-          "name": "Pack candidate dependency closure",
-          "run": "node packages/weapp-vite/scripts/consumerTarballs.mjs .cache/chokidar-delivery/candidate-tarballs"
-        },
-        {
-          "name": "Record candidate archive provenance",
-          "run": "node scripts/chokidar-delivery-provenance.mjs candidate . .cache/chokidar-delivery/candidate-tarballs .cache/chokidar-delivery/candidate-provenance.json",
-          "env": {
-            "WEAPP_VITE_DELIVERY_EXPECTED_SHA": "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}"
-          }
-        },
-        {
-          "name": "Check out original unmodified source",
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {
-            "ref": "${{ env.CHOKIDAR_ORIGINAL_BASELINE_SHA }}",
-            "path": ".cache/chokidar-delivery/original-source",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "Install original dependency closure independently",
-          "working-directory": ".cache/chokidar-delivery/original-source",
-          "run": "pnpm install --frozen-lockfile",
-          "env": {
-            "PNPM_CONFIG_STORE_DIR": "${{ github.workspace }}/.cache/chokidar-delivery/original-store",
-            "PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE": "false"
-          }
-        },
-        {
-          "name": "Rebuild original dependency closure independently",
-          "uses": "./.github/actions/refresh-workspace-deps",
-          "with": {
-            "working-directory": ".cache/chokidar-delivery/original-source",
-            "build-command": "pnpm exec turbo run build --filter=weapp-vite... --filter=rolldown-require... --force"
-          },
-          "env": {
-            "PNPM_CONFIG_STORE_DIR": "${{ github.workspace }}/.cache/chokidar-delivery/original-store",
-            "PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE": "false"
-          }
-        },
-        {
-          "name": "Pack original dependency closure without rewriting it",
-          "working-directory": ".cache/chokidar-delivery/original-source",
-          "shell": "bash",
-          "run": "node packages/weapp-vite/scripts/consumerTarballs.mjs \"$DELIVERY_ORIGINAL_TARBALLS\"",
-          "env": {
-            "DELIVERY_ORIGINAL_TARBALLS": "${{ github.workspace }}/.cache/chokidar-delivery/original-tarballs",
-            "PNPM_CONFIG_STORE_DIR": "${{ github.workspace }}/.cache/chokidar-delivery/original-store",
-            "PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE": "false"
-          }
-        },
-        {
-          "name": "Record original archive provenance",
-          "run": "node scripts/chokidar-delivery-provenance.mjs baseline .cache/chokidar-delivery/original-source .cache/chokidar-delivery/original-tarballs .cache/chokidar-delivery/original-provenance.json",
-          "env": {
-            "WEAPP_VITE_DELIVERY_EXPECTED_SHA": "${{ env.CHOKIDAR_ORIGINAL_BASELINE_SHA }}"
-          }
-        },
-        {
-          "name": "Verify ordinary npm delivery and original negative control under the machine lease",
-          "env": {
-            "WEAPP_VITE_DELIVERY_TRACE": "${{ inputs.chokidar_delivery_diagnostic && '1' || '0' }}"
-          },
-          "run": "node --import tsx e2e/scripts/run-e2e-commands.ts node --import tsx packages/weapp-vite/scripts/chokidarDelivery/index.mjs --tarballs .cache/chokidar-delivery/candidate-tarballs --baseline-tarballs .cache/chokidar-delivery/original-tarballs --report .cache/chokidar-delivery/report.json"
-        },
-        {
-          "name": "Preserve delivery report and independent archive provenance",
-          "if": "${{ !cancelled() }}",
-          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-          "with": {
-            "name": "chokidar-delivery-windows-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}",
-            "include-hidden-files": true,
-            "path": ".cache/chokidar-delivery/report.json\n.cache/chokidar-delivery/*-provenance.json\n.cache/chokidar-delivery/candidate-tarballs/**\n.cache/chokidar-delivery/original-tarballs/**\n",
-            "if-no-files-found": "warn"
-          }
-        }
-      ]
-    },
     "consumer-platform": {
       "name": "Consumer (${{ matrix.os }})",
       "needs": "pr-context",
-      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vite-host-consumer'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && !inputs.chokidar_delivery_diagnostic) }}",
+      "if": "${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vite-host-consumer'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {

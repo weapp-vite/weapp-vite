@@ -1,24 +1,12 @@
 import type { HotUpdateOptions, Plugin, PluginContext, ResolvedConfig, ViteDevServer } from 'vite'
-import { EventEmitter } from 'node:events'
-import chokidar from 'chokidar'
 import path from 'pathe'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const chokidarWatchMock = vi.hoisted(() => vi.fn(() => {
-  const events = new EventEmitter()
-  void Promise.resolve().then(() => events.emit('ready'))
-  return {
-    add: vi.fn(),
-    on: vi.fn(events.on.bind(events)),
-    once: vi.fn(events.once.bind(events)),
-    off: vi.fn(events.off.bind(events)),
-    close: vi.fn(async () => {
-      events.removeAllListeners()
-    }),
-  }
-}))
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
+createFileWatcherMock.mockImplementation(() => createMockFileWatcher())
 
 const loggerMock = vi.hoisted(() => ({
   error: vi.fn(),
@@ -29,10 +17,9 @@ vi.mock('../context/shared', () => ({
   logger: loggerMock,
 }))
 
-vi.mock('chokidar', () => ({
-  default: {
-    watch: chokidarWatchMock,
-  },
+vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
+  createFileWatcher: createFileWatcherMock,
 }))
 
 function createPlugin(overrides: Record<string, unknown> = {}) {
@@ -167,7 +154,7 @@ describe('auto-routes plugin alias fallback', () => {
       code: 'export const pages = ["pages/home/index"]',
       map: { mappings: '' },
     })
-    expect(chokidar.watch).toHaveBeenCalledTimes(1)
+    expect(createFileWatcherMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not initialize a replacement Web host from an in-flight previous virtual module load', async () => {
@@ -192,9 +179,8 @@ describe('auto-routes plugin alias fallback', () => {
       plugin.configureServer?.(server(send))
       refresh.resolve()
       await loading
-      const watcher = chokidarWatchMock.mock.results.at(-1)!.value
-      const add = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')![1]
-      add(source)
+      const watcher = createFileWatcherMock.mock.results.at(-1)!.value
+      watcher.send({ event: 'create', file: source, kind: 'file' })
       await vi.advanceTimersByTimeAsync(80)
       expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'full-reload' })
     }
@@ -242,9 +228,8 @@ describe('auto-routes plugin alias fallback', () => {
       await load()
       refresh.resolve()
       await update
-      const watcher = chokidarWatchMock.mock.results.at(-1)!.value
-      const add = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')![1]
-      add(source)
+      const watcher = createFileWatcherMock.mock.results.at(-1)!.value
+      watcher.send({ event: 'create', file: source, kind: 'file' })
       await vi.advanceTimersByTimeAsync(80)
       expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'full-reload' })
     }
@@ -410,7 +395,7 @@ describe('auto-routes plugin alias fallback', () => {
     expect(started).toBeInstanceOf(Promise)
     expect(ensureFresh).not.toHaveBeenCalled()
     expect(addWatchFile).not.toHaveBeenCalled()
-    expect(chokidar.watch).toHaveBeenCalledTimes(1)
+    expect(createFileWatcherMock).toHaveBeenCalledTimes(1)
     expect(setPageDeclarationSourceResolver).not.toHaveBeenCalled()
     expect(resolve).not.toHaveBeenCalled()
     await started
@@ -463,7 +448,7 @@ describe('auto-routes plugin alias fallback', () => {
         },
       },
     })
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.configResolved?.({
       command: 'serve',
@@ -474,7 +459,7 @@ describe('auto-routes plugin alias fallback', () => {
       code: 'export const pages = ["pages/home/index"]',
       map: { mappings: '' },
     })
-    expect(chokidarWatchMock).not.toHaveBeenCalled()
+    expect(createFileWatcherMock).not.toHaveBeenCalled()
   })
 
   it('supports custom include roots for watcher startup and change detection', async () => {
@@ -497,7 +482,7 @@ describe('auto-routes plugin alias fallback', () => {
         },
       },
     })
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.configResolved?.({
       command: 'serve',
@@ -505,7 +490,8 @@ describe('auto-routes plugin alias fallback', () => {
 
     await plugin.load?.call({ addWatchFile: vi.fn() } as any, path.resolve('/virtual/weapp-vite', 'src/auto-routes.ts'))
 
-    expect(chokidarWatchMock).toHaveBeenCalledWith(
+    expect(createFileWatcherMock).toHaveBeenCalledWith(
+      expect.anything(),
       expect.arrayContaining([
         '/virtual/project/src',
       ]),
@@ -533,7 +519,7 @@ describe('auto-routes plugin alias fallback', () => {
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(appEntry, { id: appEntry })
     ctx.runtimeState.build.hmr.appEntryAutoRoutesSignature = 'old-routes'
     const emit = vi.fn()
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.configResolved?.({
       command: 'serve',
@@ -552,17 +538,14 @@ describe('auto-routes plugin alias fallback', () => {
     } as any)
 
     await plugin.load?.call({ addWatchFile: vi.fn() } as any, path.resolve('/virtual/weapp-vite', 'src/auto-routes.ts'))
-    const watcher = chokidarWatchMock.mock.results[0]?.value
-    const addHandler = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')?.[1]
-    expect(addHandler).toBeTypeOf('function')
-
-    addHandler('/virtual/project/src/pages/logs/hmr-added.vue')
+    const watcher = createFileWatcherMock.mock.results[0]?.value
+    watcher.send({ event: 'create', file: '/virtual/project/src/pages/logs/hmr-added.vue', kind: 'file' })
     await vi.waitFor(() => {
       expect(emit).toHaveBeenCalledWith('change', appEntry)
     })
 
     emit.mockClear()
-    addHandler('/virtual/project/src/pages/logs/native-added.ts')
+    watcher.send({ event: 'create', file: '/virtual/project/src/pages/logs/native-added.ts', kind: 'file' })
     await vi.waitFor(() => {
       expect(emit).toHaveBeenCalledWith('change', appEntry)
     })
@@ -599,7 +582,7 @@ describe('auto-routes plugin alias fallback', () => {
     const invalidateModule = vi.fn()
     const emit = vi.fn()
     const send = vi.fn()
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.configResolved?.({
       command: 'serve',
@@ -619,11 +602,8 @@ describe('auto-routes plugin alias fallback', () => {
 
     const pluginContext = { addWatchFile: vi.fn() } as unknown as PluginContext
     await plugin.load?.call(pluginContext, path.resolve('/virtual/weapp-vite', 'src/auto-routes.ts'))
-    const watcher = chokidarWatchMock.mock.results[0]?.value
-    const addHandler = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')?.[1]
-    expect(addHandler).toBeTypeOf('function')
-
-    addHandler(invalidPage)
+    const watcher = createFileWatcherMock.mock.results[0]?.value
+    watcher.send({ event: 'create', file: invalidPage, kind: 'file' })
     await vi.waitFor(() => {
       expect(send).toHaveBeenCalledWith({
         type: 'error',
@@ -641,7 +621,7 @@ describe('auto-routes plugin alias fallback', () => {
     expect(ctx.runtimeState.build.hmr.appEntryAutoRoutesSignature).toBe('old-routes')
     expect(ctx.runtimeState.build.hmr.dirtyEntrySet.has(appEntry)).toBe(false)
 
-    addHandler(recoveredPage)
+    watcher.send({ event: 'create', file: recoveredPage, kind: 'file' })
     await vi.waitFor(() => {
       expect(emit).toHaveBeenCalledWith('change', appEntry)
     })
@@ -655,14 +635,11 @@ describe('auto-routes plugin alias fallback', () => {
     const deletedPage = '/virtual/project/src/pages/deleted/index.vue'
     const { plugin, handleFileChange } = createPlugin()
     handleFileChange.mockRejectedValueOnce(new Error('页面声明无效'))
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.buildStart?.call({} as unknown as PluginContext)
-    const watcher = chokidarWatchMock.mock.results[0]?.value
-    const unlinkHandler = watcher.on.mock.calls.find(([event]: [string]) => event === 'unlink')?.[1]
-    expect(unlinkHandler).toBeTypeOf('function')
-
-    unlinkHandler(deletedPage)
+    const watcher = createFileWatcherMock.mock.results[0]?.value
+    watcher.send({ event: 'delete', file: deletedPage, kind: 'file' })
     await vi.waitFor(() => {
       expect(loggerMock.error).toHaveBeenCalledTimes(1)
     })
@@ -725,7 +702,7 @@ describe('auto-routes plugin alias fallback', () => {
       await webPlugin.watchChange?.(id, change)
       await webScan
     })
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     nativePlugin.configResolved?.({
       command: 'build',
@@ -774,20 +751,17 @@ describe('auto-routes plugin alias fallback', () => {
     const pluginContext = {} as unknown as PluginContext
     await nativePlugin.buildStart?.call(pluginContext)
     const [sharedWatcher] = ctx.runtimeState.watcher.sidecarWatcherMap.values()
+    const watcher = createFileWatcherMock.mock.results[0]?.value
     getWatchDirectories.mockReturnValue([externalDirectory])
     await webPlugin.buildStart?.call(pluginContext)
     await vi.waitFor(() => {
-      expect(chokidarWatchMock).toHaveBeenLastCalledWith(expect.arrayContaining([externalDirectory]), expect.any(Object))
+      expect(watcher.addedTargets.flat()).toContain(externalDirectory)
     })
-    expect(chokidarWatchMock).toHaveBeenCalledTimes(2)
+    expect(createFileWatcherMock).toHaveBeenCalledTimes(1)
     expect([...ctx.runtimeState.watcher.sidecarWatcherMap.values()]).toEqual([sharedWatcher])
 
-    const watcher = chokidarWatchMock.mock.results[0]?.value
-    // 未覆盖的新根由同一逻辑 watcher 构造新的物理订阅，事件必须从该订阅交付。
-    const externalWatcher = chokidarWatchMock.mock.results[1]?.value
-    const addHandler = externalWatcher.on.mock.calls.find(([event]: [string]) => event === 'add')?.[1]
-    expect(addHandler).toBeTypeOf('function')
-    addHandler(externalPageScript)
+    // 新根由同一逻辑 watcher 接管，事件仍从该 watcher 交付。
+    watcher.send({ event: 'create', file: externalPageScript, kind: 'file' })
 
     try {
       await vi.waitFor(() => {
@@ -821,7 +795,6 @@ describe('auto-routes plugin alias fallback', () => {
 
       await webPlugin.closeBundle?.()
       expect(watcher.close).not.toHaveBeenCalled()
-      expect(externalWatcher.close).not.toHaveBeenCalled()
       expect(ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(1)
 
       const [registeredWatcher] = ctx.runtimeState.watcher.sidecarWatcherMap.values()
@@ -830,7 +803,6 @@ describe('auto-routes plugin alias fallback', () => {
       }
       await registeredWatcher.close()
       expect(watcher.close).toHaveBeenCalledTimes(1)
-      expect(externalWatcher.close).toHaveBeenCalledTimes(1)
       expect(ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(0)
     }
     finally {
@@ -843,7 +815,7 @@ describe('auto-routes plugin alias fallback', () => {
 
   it('closes the shared watcher when the sole Web subscriber exits', async () => {
     const { plugin, ctx } = createPlugin()
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
     plugin.configResolved?.({
       command: 'serve',
       weappVite: {
@@ -854,7 +826,7 @@ describe('auto-routes plugin alias fallback', () => {
     } as unknown as ResolvedConfig)
 
     plugin.buildStart?.call({} as unknown as PluginContext)
-    const watcher = chokidarWatchMock.mock.results[0]?.value
+    const watcher = createFileWatcherMock.mock.results[0]?.value
     expect(ctx.runtimeState.watcher.sidecarWatcherMap.size).toBe(1)
 
     await plugin.closeBundle?.()
@@ -912,7 +884,7 @@ describe('auto-routes plugin alias fallback', () => {
     })
     ctx.runtimeState.build.hmr.appEntryAutoRoutesSignature = 'old-routes'
     const emit = vi.fn()
-    chokidarWatchMock.mockClear()
+    createFileWatcherMock.mockClear()
 
     plugin.configResolved?.({
       command: 'serve',
@@ -931,11 +903,8 @@ describe('auto-routes plugin alias fallback', () => {
     } as any)
 
     await plugin.load?.call({ addWatchFile: vi.fn() } as any, path.resolve('/virtual/weapp-vite', 'src/auto-routes.ts'))
-    const watcher = chokidarWatchMock.mock.results[0]?.value
-    const addHandler = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')?.[1]
-    expect(addHandler).toBeTypeOf('function')
-
-    addHandler('/virtual/project/src/pages/logs/hmr-added.vue')
+    const watcher = createFileWatcherMock.mock.results[0]?.value
+    watcher.send({ event: 'create', file: '/virtual/project/src/pages/logs/hmr-added.vue', kind: 'file' })
     await vi.waitFor(() => {
       expect(emit).toHaveBeenCalledWith('change', appEntry)
     })
@@ -1079,8 +1048,7 @@ describe('auto-routes plugin alias fallback', () => {
     plugin.configResolved?.({ command: 'serve', weappVite: { runtime: 'web' } } as any)
     plugin.configureServer?.(server as any)
     await plugin.buildStart?.call({ meta: { watchMode: true }, addWatchFile: vi.fn() } as any)
-    const watcher = chokidarWatchMock.mock.results.at(-1)!.value
-    const addHandler = watcher.on.mock.calls.find(([event]: [string]) => event === 'add')![1]
+    const watcher = createFileWatcherMock.mock.results.at(-1)!.value
     try {
       for (let publication = 0; publication < 2; publication++) {
         expect(isRouteFile(createdPage)).toBe(false)
@@ -1093,7 +1061,7 @@ describe('auto-routes plugin alias fallback', () => {
         })).toEqual([])
         expect(handleFileChange).toHaveBeenCalledTimes(publication)
 
-        addHandler(createdPage)
+        watcher.send({ event: 'create', file: createdPage, kind: 'file' })
         await vi.waitFor(() => expect(publicationResumes).toHaveLength(publication + 1))
         expect(watchChange).toHaveBeenNthCalledWith(publication + 1, createdPage, { event: 'create' })
         expect(handleFileChange).toHaveBeenCalledTimes(publication + 1)

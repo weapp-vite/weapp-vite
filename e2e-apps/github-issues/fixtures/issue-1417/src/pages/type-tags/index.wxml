@@ -1,0 +1,4 @@
+<wxs module="classes" src="./classes.wxs" />
+<view id="tag">{{ classes.tag(variants) }}</view>
+<view id="modifier">{{ classes.buttonClass(variants) }}</view>
+<button id="change" bindtap="change">Change</button>

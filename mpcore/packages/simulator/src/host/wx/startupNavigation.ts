@@ -24,7 +24,7 @@ export class StartupNavigationQueue {
     }
   }
 
-  run<TOption extends HeadlessWxCallbackOption>(option: TOption | undefined, operation: (option: TOption | undefined) => unknown) {
+  run<TOption extends HeadlessWxCallbackOption<never>>(option: TOption | undefined, operation: (option: TOption | undefined) => unknown) {
     if (!this.collecting) {
       const submitted = option && { ...option }
       // 先退出当前调用栈再提交宿主任务，让当前页面的 ready 与路由完成先交付。
@@ -35,8 +35,8 @@ export class StartupNavigationQueue {
     }
     // 队列已保证退出 App 启动栈；提交导航时直接交付回调，先于目标页的 ready。
     const scheduler = this.scheduler
-    const isolate = <T extends (...args: any[]) => void>(callback: T | undefined) => callback
-      ? function (this: unknown, ...args: Parameters<T>) {
+    const isolate = <TArgs extends unknown[]>(callback: ((...args: TArgs) => void) | undefined) => callback
+      ? function (this: unknown, ...args: TArgs) {
         try {
           callback.apply(this, args)
         }
@@ -73,7 +73,7 @@ export function bindStartupNavigation<T extends object>(driver: T, queue: Startu
   return driver
 }
 
-export function runNavigationApi<TOption extends HeadlessWxCallbackOption>(
+export function runNavigationApi<TOption extends HeadlessWxCallbackOption<never>>(
   driver: object,
   option: TOption | undefined,
   operation: (option: TOption | undefined) => unknown,

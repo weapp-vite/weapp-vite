@@ -2,6 +2,7 @@ import type { RolldownWatcher } from 'rolldown'
 import type { MutableCompilerContext } from '../../context'
 import path from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { createRuntimeState } from '../runtimeState'
 import { createWatcherServicePlugin } from '../watcherPlugin'
@@ -21,7 +22,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('vite', () => ({ build: mocks.build }))
-vi.mock('chokidar', () => ({ default: { watch: mocks.watch } }))
+vi.mock('../watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../watch/fileWatcher')>(),
+  createFileWatcher: mocks.watch,
+}))
 vi.mock('../../moduleGraph/devProvider', () => ({ createDevModuleGraphProvider: mocks.provider }))
 vi.mock('../watch/assets', () => ({ watchAssetSources: mocks.assets }))
 vi.mock('../../context/shared', () => ({ debug: vi.fn(), logger: mocks.logger }))
@@ -78,6 +82,8 @@ vi.mock('./pluginProject', () => ({
 }))
 vi.mock('../statefulHmr/session', () => ({
   prepareStatefulClassicHandoff: vi.fn(),
+  prepareStatefulHmrHost: vi.fn(async () => {}),
+  disposePreparedStatefulHmrHost: vi.fn(async () => {}),
   runStatefulHmrDev: mocks.stateful,
 }))
 vi.mock('../statefulHmr/snapshotBuild', () => ({
@@ -154,7 +160,11 @@ describe('stateful classic handoff shutdown ownership', () => {
     const assetClose = vi.fn(async () => {})
     mocks.stateful.mockResolvedValue({ close: statefulClose })
     mocks.provider.mockResolvedValue({ close: providerClose })
-    mocks.watch.mockReturnValue({ add: vi.fn(), on: vi.fn(), close: sidecarClose })
+    mocks.watch.mockImplementation(() => {
+      const watcher = createMockFileWatcher()
+      watcher.close = sidecarClose
+      return watcher
+    })
     mocks.assets.mockReturnValue({ ready: Promise.resolve(), close: assetClose })
     mocks.build.mockImplementation(async () => {
       publication.resolve()

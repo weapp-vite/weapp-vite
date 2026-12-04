@@ -351,6 +351,7 @@ function createAutoImportPlugin(state: AutoImportState): Plugin {
     if (!sidecarWatcherMap) {
       return
     }
+    const nativeWatch = ctx.runtimeState?.watcher?.nativeWatch
 
     const watchTargets = registerAutoImportWatchTargets(state, globs, undefined, {
       includeSrcRoot: false,
@@ -385,16 +386,18 @@ function createAutoImportPlugin(state: AutoImportState): Plugin {
         reportError(error)
       })
     }
-    const watcher = createFileWatcher(configService, sidecarPlan.roots, {
-      ignoreInitial: true,
-      ignored: sidecarPlan.ignored,
-      persistent: true,
-      stability: {
-        threshold: 80,
-        interval: 20,
-      },
-    })
-    watcher.onError(reportError)
+    const watcher = nativeWatch
+      ? undefined
+      : createFileWatcher(configService, sidecarPlan.roots, {
+          ignoreInitial: true,
+          ignored: sidecarPlan.ignored,
+          persistent: true,
+          stability: {
+            threshold: 80,
+            interval: 20,
+          },
+        })
+    watcher?.onError(reportError)
 
     const registerAndRefreshComponent = (rawFilePath: string, action: '新增' | '变更') => {
       const filePath = toPosixPath(rawFilePath)
@@ -414,22 +417,63 @@ function createAutoImportPlugin(state: AutoImportState): Plugin {
       })())
     }
 
-    watcher.onChange((changes) => {
+    const applyChange = (change: { event: 'create' | 'update' | 'delete', file: string }) => {
+      if (closed) {
+        return
+      }
+      if (change.event !== 'delete') {
+        registerAndRefreshComponent(change.file, change.event === 'create' ? '新增' : '变更')
+        return
+      }
+      const filePath = toPosixPath(change.file)
+      if (!getAutoImportCandidateKind(filePath) || !matchesAutoImportGlobs(ctx, filePath)) {
+        return
+      }
+      logger.info(`[auto-import:watch] 删除组件文件 ${configService.relativeCwd(filePath)}`)
+      autoImportService.removePotentialComponent(filePath)
+      observe(refreshAutoImportImporters(ctx, filePath, () => !closed))
+    }
+
+    if (nativeWatch) {
+      // 宿主 watcher 已递归观察项目根；这里只补充计划根并消费原生事件。
+      if (sidecarPlan.roots.length) {
+        nativeWatch.addTargets(sidecarPlan.roots)
+      }
+      const unsubscribe = nativeWatch.subscribe((change) => {
+        if (closed || sidecarPlan.ignored(toPosixPath(change.file))) {
+          return
+        }
+        applyChange(change)
+      })
+      sidecarWatcherMap.set(AUTO_IMPORT_WATCHER_KEY, {
+        close() {
+          if (!closing) {
+            closed = true
+            closing = (async () => {
+              unsubscribe()
+              const results = await Promise.allSettled([...pending])
+              for (const result of results) {
+                if (result.status === 'rejected') {
+                  failures.add(result.reason)
+                }
+              }
+              if (failures.size) {
+                const errors = [...failures]
+                throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Auto-import watcher cleanup failed', { cause: errors[0] })
+              }
+            })()
+          }
+          return closing
+        },
+      })
+      return
+    }
+
+    watcher!.onChange((changes) => {
       for (const change of changes) {
-        if (closed || change.kind !== 'file') {
-          continue
+        if (change.kind === 'file') {
+          applyChange(change)
         }
-        if (change.event !== 'delete') {
-          registerAndRefreshComponent(change.file, change.event === 'create' ? '新增' : '变更')
-          continue
-        }
-        const filePath = toPosixPath(change.file)
-        if (!getAutoImportCandidateKind(filePath) || !matchesAutoImportGlobs(ctx, filePath)) {
-          continue
-        }
-        logger.info(`[auto-import:watch] 删除组件文件 ${configService.relativeCwd(filePath)}`)
-        autoImportService.removePotentialComponent(filePath)
-        observe(refreshAutoImportImporters(ctx, filePath, () => !closed))
       }
     })
 
@@ -439,7 +483,7 @@ function createAutoImportPlugin(state: AutoImportState): Plugin {
           closed = true
           closing = (async () => {
             const results = await Promise.allSettled([
-              watcher.close(),
+              watcher!.close(),
               ...pending,
             ])
             for (const result of results) {
@@ -456,7 +500,7 @@ function createAutoImportPlugin(state: AutoImportState): Plugin {
         return closing
       },
     })
-    await watcher.ready
+    await watcher!.ready
   }
 
   return {

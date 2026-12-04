@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { createServer } from 'vite'
-import { bounded, deferred, installNativeInstrumentation } from '../chokidar/support.mjs'
+import { bounded, deferred, installNativeInstrumentation } from '../support/support.mjs'
 import { assertPollingFixtureRoot, resolvePollingFixtureRoot } from './pollingFixture.mjs'
 
 /** 通过真实 Vite server 观察两个 owner 和另一个原生副本的 polling 归属。 */

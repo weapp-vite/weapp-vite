@@ -3,7 +3,7 @@ import { resolveTsconfig, TsconfigCache } from 'rolldown/experimental'
 import { glob } from 'tinyglobby'
 import { loadConfigFromFile, mergeConfig } from 'vite'
 import { describe, expect, it, vi } from 'vitest'
-import { createFastTestIncludes, nativeWatchContractTests, parallelFixtureTests, serialFixtureTestIncludes } from '../packages/weapp-vite/vitest/partition'
+import { createFastTestIncludes, parallelFixtureTests, serialFixtureTestIncludes } from '../packages/weapp-vite/vitest/partition'
 import { useIsolatedTopologyTestEnvironment } from './verification/topologyTestFixture.ts'
 
 useIsolatedTopologyTestEnvironment()
@@ -43,7 +43,7 @@ describe('compiler test project partition', () => {
     }
   })
 
-  it('assigns the complete file set once across unit projects and the explicit native watcher entry', async () => {
+  it('assigns the complete file set once across unit projects', async () => {
     const cwd = path.resolve(import.meta.dirname, '../packages/weapp-vite')
     const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, path.join(cwd, 'vitest.config.ts'))
     const config = loaded!.config as { test: { projects: Array<{ test: { name: string, include: string[], exclude: string[], fileParallelism?: boolean } }> } }
@@ -54,20 +54,13 @@ describe('compiler test project partition', () => {
     }
     const fast = discovered.get('weapp-vite-fast')!
     const serial = discovered.get('weapp-vite-serial')!
-    const nativeConfig = await loadConfigFromFile({ command: 'serve', mode: 'test' }, path.join(cwd, 'vitest.watch-native.config.ts'))
-    const nativeOptions = nativeConfig!.config.test as { include: string[], globalSetup: string[], pool: string, maxWorkers: number, fileParallelism: boolean, sequence: { concurrent: boolean, shuffle: boolean }, allowOnly: boolean }
-    const native = new Set(await glob(nativeOptions.include, { cwd }))
     expect([...fast].filter(file => serial.has(file))).toEqual([])
-    expect([...native].sort()).toEqual([...nativeWatchContractTests].sort())
-    expect([...native].filter(file => fast.has(file) || serial.has(file))).toEqual([])
-    expect(nativeOptions).toMatchObject({ pool: 'forks', maxWorkers: 1, fileParallelism: false, sequence: { concurrent: false, shuffle: false }, allowOnly: false })
-    expect(nativeOptions.globalSetup).toEqual([path.resolve(cwd, '../../e2e/vitest.e2e.machine-lease.global-setup.ts')])
 
     const expected = await glob(['bin/**/*.{test,spec}.ts', 'src/**/*.{test,spec}.ts', 'test/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts'], {
       cwd,
       ignore: ['**/node_modules/**', '**/dist/**', '**/dist-*/**', '**/.weapp-vite/**', '**/coverage/**'],
     })
-    expect([...new Set([...fast, ...serial, ...native])].sort()).toEqual(expected.sort())
+    expect([...new Set([...fast, ...serial])].sort()).toEqual(expected.sort())
     expect(config.test.projects.find(project => project.test.name === 'weapp-vite-serial')?.test.fileParallelism).toBe(false)
     for (const file of expected.filter(file => file.startsWith('bin/'))) {
       expect(fast.has(file), `${file} must retain cold bootstrap coverage`).toBe(true)
@@ -84,12 +77,6 @@ describe('compiler test project partition', () => {
     expect(serial.has('src/plugins/core/lifecycle/watch.test.ts')).toBe(true)
     expect(serial.has('src/plugins/wxs.loading.test.ts')).toBe(true)
     expect(fast.has('src/plugins/wxs.loading.test.ts')).toBe(false)
-    expect(fast.has('scripts/watcherComparison/fileWatcher.lifecycle.test.ts')).toBe(true)
-    expect(fast.has('scripts/watcherComparison/fileWatcher.targets.test.ts')).toBe(true)
-    expect(fast.has('scripts/watcherComparison/state.test.ts')).toBe(true)
-    expect(native.has('scripts/watcherComparison/fileWatcher.contract.test.ts')).toBe(true)
-    expect(fast.has('scripts/chokidarDelivery/validation.test.ts')).toBe(true)
-    expect(serial.has('scripts/chokidarDelivery/validation.test.ts')).toBe(false)
   })
 })
 
@@ -118,7 +105,6 @@ it('keeps the complete discovered fixture union and final setup placement in eve
       expect(fast.files).toContain('bin/bootstrap.test.ts')
       expect(fast.files).toContain('bin/nodeVersionWarning.test.ts')
       expect(serial.files.some(file => file.startsWith('bin/'))).toBe(false)
-      expect(nativeWatchContractTests.every(file => !fast.files.includes(file) && !serial.files.includes(file))).toBe(true)
       expect(parallelFixtureTests.every(file => topology === 'legacy-v1' ? serial.files.includes(file) && !fast.files.includes(file) : fast.files.includes(file) && !serial.files.includes(file))).toBe(true)
       inventories.push([...fast.files, ...serial.files].sort())
       setups.push(projects.map(project => project.globalSetup ?? []))

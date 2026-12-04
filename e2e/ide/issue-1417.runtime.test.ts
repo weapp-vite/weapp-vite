@@ -8,15 +8,16 @@ import { cleanupTemporaryRuntimeProject } from '../utils/temporaryRuntimeProject
 
 const FIXTURE = 'e2e-apps/github-issues/fixtures/issue-1417'
 const ROUTE = '/pages/index/index'
+const TYPE_TAG_ROUTE = '/pages/type-tags/index'
 
-describe('issue #1417 WXS Number conversion', () => {
+describe('WXS runtime compatibility: #1417 and #1426', () => {
   let project: string | undefined
   let host: Awaited<ReturnType<typeof launchAutomator>> | undefined
 
   beforeAll(async () => {
     project = await prepareAuthorIssueFixture(FIXTURE)
     const output = await buildAuthorIssueFixture(project, 'default')
-    await assertAuthorIssueOutputs(output, ['pages/index/index'])
+    await assertAuthorIssueOutputs(output, [ROUTE.slice(1), TYPE_TAG_ROUTE.slice(1)])
     const wxs = await readFile(path.join(output, 'pages/index/number.wxs'), 'utf8')
     expect(wxs).toContain('+value.toFixed(2)')
     expect(wxs).toContain('+parts[2]')
@@ -36,7 +37,7 @@ describe('issue #1417 WXS Number conversion', () => {
     })
   })
 
-  it('renders converted numbers on first mount and reentry', async (context) => {
+  it('renders converted numbers across reentry and preserves type tags after an update', async (context) => {
     const acceptance = createDomAcceptance(context, FIXTURE, [
       {
         id: 'initial',
@@ -58,8 +59,26 @@ describe('issue #1417 WXS Number conversion', () => {
           { selector: '#parsed', text: '4.25' },
         ],
       },
+      {
+        id: 'type-tag',
+        route: TYPE_TAG_ROUTE,
+        action: '通过 WXS 类型名识别数组并生成按钮修饰类',
+        nodes: [{ selector: '#tag', text: 'Array' }, { selector: '#modifier', text: 'van-button--primary' }],
+      },
+      {
+        id: 'updated-type-tag',
+        route: TYPE_TAG_ROUTE,
+        action: '替换数组后仍能识别类型和新的按钮修饰类',
+        nodes: [{ selector: '#tag', text: 'Array' }, { selector: '#modifier', text: 'van-button--danger' }],
+      },
     ])
     await acceptance.check('initial', host!, (await host!.currentPage())!)
     await acceptance.check('reentry', host!, await host!.reLaunch(ROUTE))
+    const page = await host!.reLaunch(TYPE_TAG_ROUTE)
+    await acceptance.check('type-tag', host!, page)
+    const change = await page.$('#change')
+    expect(change).toBeTruthy()
+    await change!.tap()
+    await acceptance.check('updated-type-tag', host!, page)
   })
 })

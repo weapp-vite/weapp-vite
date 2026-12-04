@@ -1,7 +1,9 @@
 import type { HeadlessWxBeforePageUnloadEvent, HeadlessWxRouteDoneEvent, HeadlessWxRouteEvent } from '../host/wx/api'
-import type { HeadlessWxCallbackOption } from '../host/wx/core'
+import type { HeadlessWxNavigateToOption } from '../host/wx/core'
+import type { NavigationEventChannel } from './navigationEventChannel'
 import type { HeadlessPageInstance } from './pageInstance'
 import { createHeadlessUniEventBus } from '../host/wx/eventBus'
+import { createNavigationEventChannel } from './navigationEventChannel'
 
 interface RouteEventMap {
   beforeAppRoute: HeadlessWxRouteEvent
@@ -17,13 +19,15 @@ interface PageRouteState {
   committed: boolean
   completed: boolean
   canceled?: Error
-  callbacks?: HeadlessWxCallbackOption
+  settle?: (error?: Error) => void
 }
 
 /** 两种模拟器共用路由身份与监听状态，完成事件由页面就绪和宿主提交驱动。 */
 export class HeadlessRouteEvents {
   private readonly bus = createHeadlessUniEventBus()
   private readonly pages = new WeakMap<HeadlessPageInstance, PageRouteState>()
+  // 返回已有页面会替换路由记录，但其来源通道仍属于同一页面实例。
+  private readonly openers = new WeakMap<HeadlessPageInstance, NavigationEventChannel>()
   private nextRouteId = 0
   private nextWebviewId = 0
   private activeEvent: HeadlessWxRouteEvent | undefined
@@ -67,31 +71,57 @@ export class HeadlessRouteEvents {
 
   attach(page: HeadlessPageInstance, event: HeadlessWxRouteEvent) {
     const state = this.pages.get(page)
-    const next = { webviewId: event.webviewId, ready: state?.ready ?? false, event, committed: false, completed: false }
+    const next: PageRouteState = { webviewId: event.webviewId, ready: state?.ready ?? false, event, committed: false, completed: false }
     this.pages.set(page, next)
     if (this.activeEvent === event) {
       this.activeState = next
     }
+    else {
+      next.canceled = new Error('navigateTo:fail navigation was superseded')
+    }
+  }
+
+  bindOpener(page: HeadlessPageInstance, opener = createNavigationEventChannel()) {
+    this.openers.set(page, opener)
+    page.getOpenerEventChannel = () => opener.eventChannel
+    return this.pages.get(page)
   }
 
   /** 原生 navigateTo 的回调属于本次路由记录，不能以当前页面或提交栈代替完成。 */
-  navigateTo(operation: () => HeadlessPageInstance, callbacks?: HeadlessWxCallbackOption) {
+  navigateTo(operation: (bindPage: (page: HeadlessPageInstance) => void) => void, option: HeadlessWxNavigateToOption) {
+    const opener = createNavigationEventChannel(option.events)
+    const settle = (error?: Error) => {
+      try {
+        if (error) {
+          opener.close()
+          option.fail?.(error)
+        }
+        else {
+          option.success?.({ errMsg: 'navigateTo:ok', eventChannel: opener.eventChannel })
+        }
+      }
+      finally {
+        option.complete?.()
+      }
+    }
     let state: PageRouteState | undefined
     try {
-      state = this.pages.get(operation())
+      operation((page) => {
+        state = this.bindOpener(page, opener)
+      })
     }
     catch (error) {
-      this.settle(callbacks, error as Error)
+      settle(error as Error)
       return
     }
     if (!state || state.canceled) {
-      this.settle(callbacks, state?.canceled ?? new Error('navigateTo:fail target page was unloaded'))
+      settle(state?.canceled ?? new Error('navigateTo:fail target page was unloaded'))
     }
     else if (state.completed) {
-      this.settle(callbacks)
+      settle()
     }
     else {
-      state.callbacks = callbacks
+      state.settle = settle
     }
   }
 
@@ -124,8 +154,8 @@ export class HeadlessRouteEvents {
         return
       }
       state.completed = true
-      const callbacks = state.callbacks
-      state.callbacks = undefined
+      const settle = state.settle
+      state.settle = undefined
       try {
         const event = state.event
         this.bus.$emit('appRouteDone', {
@@ -138,23 +168,9 @@ export class HeadlessRouteEvents {
         } satisfies HeadlessWxRouteDoneEvent)
       }
       finally {
-        this.settle(callbacks)
+        settle?.()
       }
     })
-  }
-
-  private settle(callbacks?: HeadlessWxCallbackOption, error?: Error) {
-    try {
-      if (error) {
-        callbacks?.fail?.(error)
-      }
-      else {
-        callbacks?.success?.()
-      }
-    }
-    finally {
-      callbacks?.complete?.()
-    }
   }
 
   private cancel(state: PageRouteState | undefined, error: Error) {
@@ -162,9 +178,9 @@ export class HeadlessRouteEvents {
       return
     }
     state.canceled = error
-    const callbacks = state.callbacks
-    state.callbacks = undefined
-    this.settle(callbacks, error)
+    const settle = state.settle
+    state.settle = undefined
+    settle?.(error)
   }
 
   beforeUnload(page: HeadlessPageInstance, event?: HeadlessWxRouteEvent) {
@@ -181,6 +197,41 @@ export class HeadlessRouteEvents {
     }
     this.cancel(state, new Error('navigateTo:fail target page was unloaded'))
     this.pages.delete(page)
+  }
+
+  unloaded(page: HeadlessPageInstance) {
+    this.openers.get(page)?.close()
+    this.openers.delete(page)
+  }
+
+  finishSwitchTab(
+    event: HeadlessWxRouteEvent,
+    removed: HeadlessPageInstance[],
+    showTab: () => HeadlessPageInstance,
+    unload: (page: HeadlessPageInstance) => void,
+  ) {
+    // 此时非 tab 页已离栈。显示目标或卸载旧页抛错时，不再执行后续生命周期，但要关闭所有已移除页的通道。
+    const afterRemoval = <T>(operation: () => T) => {
+      try {
+        return operation()
+      }
+      catch (error) {
+        for (const page of removed) {
+          this.unloaded(page)
+        }
+        throw error
+      }
+    }
+    const target = afterRemoval(showTab)
+    return () => {
+      afterRemoval(() => {
+        for (const page of removed) {
+          unload(page)
+          this.unloaded(page)
+        }
+      })
+      this.commit(target, event)
+    }
   }
 
   close() {

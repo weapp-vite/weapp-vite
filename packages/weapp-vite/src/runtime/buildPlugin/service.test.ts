@@ -6,7 +6,6 @@ import type { CompilerContext } from '../../context'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import type { CorePluginState } from '../../plugins/core/helpers'
 import type { DevBuildWatcherController } from './devBuildWatcher'
-import { EventEmitter } from 'node:events'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import nodePath from 'node:path'
@@ -16,6 +15,7 @@ import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveVueSfcHmrSignatures } from 'wevu/compiler'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { attachDevModuleGraphHost } from '../../moduleGraph/host'
 import { createModuleGraphService } from '../../moduleGraph/service'
 import { getSupportedMiniProgramPlatforms } from '../../platform'
@@ -85,6 +85,17 @@ const watchAssetSourcesMock = vi.hoisted(() => vi.fn((_config: unknown, _options
   ready: Promise.resolve(),
   close: vi.fn(async () => {}),
 })))
+const createAssetSourceSessionMock = vi.hoisted(() => vi.fn(() => ({
+  ready: Promise.resolve('ready' as const),
+  claims: vi.fn(() => true),
+  watchTargets: [] as string[],
+  shouldIgnore: vi.fn(() => false),
+  push: vi.fn(),
+  start: vi.fn(),
+  cancel: vi.fn(),
+  fail: vi.fn(),
+  close: vi.fn(async () => {}),
+})))
 const chokidarWatchMock = vi.hoisted(() => vi.fn())
 const syncProjectSupportFilesMock = vi.hoisted(() => vi.fn(async () => ({
   managedTsconfigChanged: false,
@@ -140,11 +151,11 @@ vi.mock('vite', () => ({
 }))
 
 vi.mock('../watch/assets', () => ({ watchAssetSources: watchAssetSourcesMock }))
+vi.mock('../watch/assetSession', () => ({ createAssetSourceSession: createAssetSourceSessionMock }))
 
-vi.mock('chokidar', () => ({
-  default: {
-    watch: chokidarWatchMock,
-  },
+vi.mock('../watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../watch/fileWatcher')>(),
+  createFileWatcher: chokidarWatchMock,
 }))
 
 vi.mock('./outputs', async importOriginal => ({
@@ -176,6 +187,8 @@ vi.mock('../supportFiles', () => ({
 
 vi.mock('../statefulHmr/session', () => ({
   prepareStatefulClassicHandoff: prepareStatefulClassicHandoffMock,
+  prepareStatefulHmrHost: vi.fn(async () => {}),
+  disposePreparedStatefulHmrHost: vi.fn(async () => {}),
   runStatefulHmrDev: runStatefulHmrDevMock,
 }))
 
@@ -283,34 +296,7 @@ function createManualWatcher() {
 }
 
 function createManualSidecarWatcher(manualReady = false) {
-  const events = new EventEmitter()
-  const watcher: any = {
-    add: vi.fn(),
-    unwatch: vi.fn(async () => {}),
-    on: vi.fn(events.on.bind(events)),
-    once: vi.fn((event: string, callback: (...args: unknown[]) => void) => {
-      events.once(event, callback)
-      if (event === 'ready' && !manualReady) {
-        void Promise.resolve().then(() => events.emit('ready'))
-      }
-      return watcher
-    }),
-    off: vi.fn(events.off.bind(events)),
-    emit(event: string, id?: string) {
-      events.emit(event, id)
-      if (event !== 'ready' && event !== 'error') {
-        events.emit('all', event, id)
-      }
-    },
-    close: vi.fn(async () => { events.removeAllListeners() }),
-  }
-  return watcher
-}
-
-function createScanningSidecarWatcher() {
-  const watcher = createManualSidecarWatcher(true)
-  watcher.ready = () => watcher.emit('ready')
-  return watcher
+  return createMockFileWatcher({ autoReady: !manualReady })
 }
 
 function createMockContext(overrides: Record<string, unknown> = {}) {
@@ -553,7 +539,7 @@ async function emitSharedChunkSnapshot(
 function createSourceChangeEmitter() {
   const providerChange = moduleGraphProviderChange.handler
   const sidecar = chokidarWatchMock.mock.results.at(-1)?.value
-  const watched = chokidarWatchMock.mock.calls.at(-1)?.[0]
+  const watched = chokidarWatchMock.mock.calls.at(-1)?.[1]
   const roots = (Array.isArray(watched) ? watched : [watched]).filter((root): root is string => typeof root === 'string')
   return (change: { event: 'create' | 'update' | 'delete', file: string }) => {
     providerChange?.(change)
@@ -1365,17 +1351,7 @@ describe('runtime buildPlugin service', () => {
       devBuildWatcherQueue.push(controller as any)
       return { ...controller, closed }
     })
-    const sidecars = Array.from({ length: 3 }, () => {
-      const events = new EventEmitter()
-      return Object.assign(events, {
-        add: vi.fn(),
-        unwatch: vi.fn(async () => {}),
-        on: vi.fn(events.on.bind(events)),
-        once: vi.fn(events.once.bind(events)),
-        off: vi.fn(events.off.bind(events)),
-        close: vi.fn(async () => {}),
-      })
-    })
+    const sidecars = Array.from({ length: 3 }, () => createMockFileWatcher({ autoReady: false }))
     for (const sidecar of sidecars) {
       chokidarWatchMock.mockImplementationOnce(() => {
         // 模拟真实扫描在监听器登记后完成，配置 watcher 与每代 sidecar 都须等待 ready。
@@ -3230,7 +3206,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    expect(chokidarWatchMock.mock.calls[0]?.[0]).toContain('/project/src')
+    expect(chokidarWatchMock.mock.calls[0]?.[1]).toContain('/project/src')
     sidecarWatcher.emit('change', file)
     await waitForMockCalls(buildMock, 2)
     expect(independentInvalidateMock).toHaveBeenCalledWith('independent')
@@ -3692,34 +3668,105 @@ describe('runtime buildPlugin service', () => {
     expect(buildMock).toHaveBeenCalledTimes(3)
   })
 
-  it('establishes snapshot scanning before starting the provider or first publication', async () => {
+  it('creates the provider before snapshot scanning while deferring first publication', async () => {
     const watcher = createManualWatcher()
-    const sidecarWatcher = createScanningSidecarWatcher()
+    const sidecarWatcher = createManualSidecarWatcher(true)
     chokidarWatchMock.mockReturnValueOnce(sidecarWatcher)
     buildMock.mockResolvedValue({ output: [] })
     const ctx = createMockContext()
     const firstBuild = createBuildService(ctx).build({ skipNpm: true })
     try {
-      await waitForMockCalls(chokidarWatchMock, 1)
+      await waitForMockCalls(createDevModuleGraphProviderMock, 1)
       expect(chokidarWatchMock).toHaveBeenCalledOnce()
-      expect(createDevModuleGraphProviderMock).not.toHaveBeenCalled()
       expect(buildMock).not.toHaveBeenCalled()
-      sidecarWatcher.ready()
+      // 快照登记完成前的 provider 事件不会提前触发发布。
+      moduleGraphProviderChange.handler?.({ event: 'update', file: '/project/src/pages/logs/index.wxss' })
+      expect(buildMock).not.toHaveBeenCalled()
+      sidecarWatcher.emit('ready')
       await watcher.subscribed
       watcher.emit('START')
       watcher.emit('END')
       await firstBuild
-      expect(createDevModuleGraphProviderMock).toHaveBeenCalledOnce()
       expect(buildMock).toHaveBeenCalledOnce()
     }
     finally {
-      sidecarWatcher.ready()
-      // 旧顺序在首构 END 后才创建 sidecar 扫描；RED 也须完成本次模拟会话。
+      sidecarWatcher.emit('ready')
       await flushAsyncTasks()
       watcher.emit('START')
       watcher.emit('END')
       await flushAsyncTasks()
-      sidecarWatcher.ready()
+      sidecarWatcher.emit('ready')
+      const active = await firstBuild
+      await active.close()
+    }
+  })
+
+  it('routes provider asset changes into the native asset session', async () => {
+    const watcher = createManualWatcher()
+    buildMock.mockResolvedValue({ output: [] })
+    const ctx = createMockContext()
+    createAssetSourceSessionMock.mockClear()
+    watchAssetSourcesMock.mockClear()
+    createDevModuleGraphProviderMock.mockImplementationOnce(async (_ctx, _config, onChange) => {
+      moduleGraphProviderChange.handler = onChange
+      return {
+        close: vi.fn(async () => {}),
+        addWatchTargets: vi.fn(),
+        createInputRegistration: vi.fn(() => ({
+          ready: Promise.resolve('registered' as const),
+          cancel: vi.fn(),
+          close: vi.fn(async () => {}),
+        })),
+      }
+    })
+    const firstBuild = createBuildService(ctx).build({ skipNpm: true })
+    try {
+      await watcher.subscribed
+      watcher.emit('START')
+      watcher.emit('END')
+      await firstBuild
+      expect(watchAssetSourcesMock).not.toHaveBeenCalled()
+      expect(createAssetSourceSessionMock).toHaveBeenCalledOnce()
+      const session = createAssetSourceSessionMock.mock.results.at(-1)!.value
+      expect(session.start).toHaveBeenCalledOnce()
+      moduleGraphProviderChange.handler?.({ event: 'update', file: '/project/src/logo.png' })
+      expect(session.push).toHaveBeenCalledWith([{ file: '/project/src/logo.png', event: 'update' }])
+    }
+    finally {
+      const active = await firstBuild
+      await active.close()
+    }
+  })
+
+  it('routes native sidecar creates and deletes into the snapshot scheduler', async () => {
+    const watcher = createManualWatcher()
+    buildMock.mockResolvedValue({ output: [] })
+    const ctx = createMockContext()
+    createDevModuleGraphProviderMock.mockImplementationOnce(async (_ctx, _config, onChange) => {
+      moduleGraphProviderChange.handler = onChange
+      return {
+        close: vi.fn(async () => {}),
+        addWatchTargets: vi.fn(),
+        createInputRegistration: vi.fn(() => ({
+          ready: Promise.resolve('registered' as const),
+          cancel: vi.fn(),
+          close: vi.fn(async () => {}),
+        })),
+      }
+    })
+    const firstBuild = createBuildService(ctx).build({ skipNpm: true })
+    try {
+      await watcher.subscribed
+      watcher.emit('START')
+      watcher.emit('END')
+      await firstBuild
+      expect(buildMock).toHaveBeenCalledTimes(1)
+      moduleGraphProviderChange.handler?.({ event: 'create', file: '/project/src/pages/logs/index.wxml' })
+      await waitForMockCalls(buildMock, 2)
+      moduleGraphProviderChange.handler?.({ event: 'delete', file: '/project/src/pages/logs/index.wxml' })
+      await waitForMockCalls(buildMock, 3)
+    }
+    finally {
       const active = await firstBuild
       await active.close()
     }
@@ -3887,7 +3934,7 @@ describe('runtime buildPlugin service', () => {
       expect(buildMock).toHaveBeenCalledTimes(2)
       expect(independentInvalidateMock).toHaveBeenCalledWith('independent')
       expect(ctx.scanService.markIndependentDirty).toHaveBeenCalledWith('independent')
-      expect(chokidarWatchMock.mock.calls[0]?.[0]).not.toContain(dependency)
+      expect(chokidarWatchMock.mock.calls[0]?.[1]).not.toContain(dependency)
       expect(sidecarWatcher.add.mock.calls.flat()).not.toContainEqual([dependency])
       sidecarWatcher.emit(event === 'delete' ? 'unlink' : event === 'create' ? 'add' : 'change', dependency)
       await waitForTimers()
@@ -4149,7 +4196,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    const [patterns] = chokidarWatchMock.mock.calls[0]!
+    const [, patterns] = chokidarWatchMock.mock.calls[0]!
     expect(patterns).toContain(nodePath.resolve('/workspace/packages/shared').replaceAll('\\', '/'))
 
     sidecarWatcher.emit('change', '/workspace/packages/shared/message.ts')
@@ -4461,7 +4508,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    const [patterns, options] = chokidarWatchMock.mock.calls[0]!
+    const [, patterns, options] = chokidarWatchMock.mock.calls[0]!
     expect(patterns).toEqual(['/project'])
     expect(options.ignored('/project/node_modules/tdesign-miniprogram/miniprogram_dist/button/button.wxml')).toBe(true)
     expect(options.ignored('/project/dist/pages/index/index.wxml')).toBe(true)

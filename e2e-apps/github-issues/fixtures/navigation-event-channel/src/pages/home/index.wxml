@@ -1,0 +1,1 @@
+<view><button id="open" bindtap="open">打开第一层</button><text id="reply">{{reply}}</text><text id="sender">{{sender}}</text></view>

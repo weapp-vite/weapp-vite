@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { finished } from 'node:stream/promises'
 import { expect, it } from 'vitest'
+import { createDevViteServer } from './vite'
 
 const factoryUrl = new URL('./vite.ts', import.meta.url).href
 const scopeUrl = new URL('./shutdown.ts', import.meta.url).href
@@ -255,3 +256,34 @@ it('reloads config on ordinary and forced native restarts without turning local 
     await rm(root, { recursive: true, force: true })
   }
 }, 15_000)
+
+it('waits for the polling baseline before a native restart returns', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-owned-vite-ready-')))
+  const source = path.join(root, 'page.ts')
+  await writeFile(source, 'export default 1\n')
+  const server = await createDevViteServer({
+    root,
+    configFile: false,
+    appType: 'custom',
+    publicDir: false,
+    logLevel: 'silent',
+    optimizeDeps: { noDiscovery: true, include: [], entries: [] },
+    server: { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 800 } },
+  })
+  try {
+    await server.restart()
+    const changes: string[] = []
+    server.watcher.on('change', (file) => {
+      if (path.resolve(file) === path.resolve(source)) {
+        changes.push(file)
+      }
+    })
+    // 重启返回后立即保存必须仍进入新代 watcher 的轮询基线，而不是落在初扫窗口。
+    await writeFile(source, 'export default 2\n')
+    await expect.poll(() => changes.length, { timeout: 10_000 }).toBeGreaterThan(0)
+  }
+  finally {
+    await server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30_000)

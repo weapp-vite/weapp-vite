@@ -935,19 +935,6 @@
         "profile": "ci-vite-host-consumer"
       }
     },
-    "chokidar-delivery-windows": {
-      "runs-on": "windows-latest",
-      "needs": "pr-context",
-      "if": "needs.pr-context.outputs.should_run == 'true'",
-      "commands": [
-        "node packages/weapp-vite/scripts/consumerTarballs.mjs .cache/chokidar-delivery/candidate-tarballs",
-        "node scripts/chokidar-delivery-provenance.mjs candidate . .cache/chokidar-delivery/candidate-tarballs .cache/chokidar-delivery/candidate-provenance.json",
-        "pnpm install --frozen-lockfile",
-        "node packages/weapp-vite/scripts/consumerTarballs.mjs \"$DELIVERY_ORIGINAL_TARBALLS\"",
-        "node scripts/chokidar-delivery-provenance.mjs baseline .cache/chokidar-delivery/original-source .cache/chokidar-delivery/original-tarballs .cache/chokidar-delivery/original-provenance.json",
-        "node --import tsx e2e/scripts/run-e2e-commands.ts node --import tsx packages/weapp-vite/scripts/chokidarDelivery/index.mjs --tarballs .cache/chokidar-delivery/candidate-tarballs --baseline-tarballs .cache/chokidar-delivery/original-tarballs --report .cache/chokidar-delivery/report.json"
-      ]
-    },
     "consumer-platform": {
       "uses": "./.github/workflows/reusable-consumer-platform.yml",
       "needs": "pr-context",
@@ -967,7 +954,7 @@
         "runs_on": "${{ matrix.os }}",
         "ci_toolchain": "${{ inputs.ci_toolchain }}"
       },
-      "if": "needs.pr-context.outputs.should_run == 'true' && !inputs.chokidar_delivery_diagnostic"
+      "if": "needs.pr-context.outputs.should_run == 'true'"
     }
   },
   ".github/workflows/reusable-node-command.yml": {

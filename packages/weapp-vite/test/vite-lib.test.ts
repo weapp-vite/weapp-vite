@@ -4,9 +4,9 @@ import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import chokidar from 'chokidar'
 import { build, createServer, resolveConfig } from 'vite'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as fileWatcherModule from '../src/runtime/watch/fileWatcher'
 import { weapp } from '../src/vite'
 import { WeappBuildSession } from '../src/vite/session'
 
@@ -188,18 +188,21 @@ it.each([false, true])('updates library templates through an aliased root with p
     name: 'test:lib-alias-watch-timeline',
     hotUpdate({ type, file }) { record('hotUpdate', file, type) },
   })
-  const originalWatch = chokidar.watch
+  const originalWatch = fileWatcherModule.createFileWatcher
   let sidecarSequence = 0
-  const watchObserver = vi.spyOn(chokidar, 'watch').mockImplementation(function (this: typeof chokidar, ...args) {
+  const watchObserver = vi.spyOn(fileWatcherModule, 'createFileWatcher').mockImplementation(function (this: typeof fileWatcherModule, ...args) {
     const watcher = originalWatch.apply(this, args)
-    const owner = `chokidar6:${++sidecarSequence}`
-    const targets = Array.isArray(args[0]) ? args[0] : [args[0]]
+    const owner = `sidecar:${++sidecarSequence}`
+    const targets = Array.isArray(args[1]) ? args[1] : [args[1]]
     for (const target of targets) {
-      record(`${owner}:watch`, target, watcher.options.backend)
+      record(`${owner}:watch`, target)
     }
-    watcher.on('ready', () => record(`${owner}:ready`))
-    watcher.on('raw', (event, file, details) => record(`${owner}:raw`, String(file), event, details?.watchedPath))
-    watcher.on('all', (event, file) => record(`${owner}:all`, file, event))
+    void watcher.ready.then(() => record(`${owner}:ready`))
+    watcher.onChange((changes) => {
+      for (const change of changes) {
+        record(`${owner}:${change.source === 'rename' ? 'raw' : 'all'}`, change.file, change.event)
+      }
+    })
     return watcher
   })
   let server: ViteDevServer | undefined

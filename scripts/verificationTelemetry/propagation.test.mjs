@@ -77,7 +77,6 @@ it('transports the ordinary optimized default through every nested workflow and 
     'reusable-miniapp-platform:plan',
     'reusable-node-command:run',
     'reusable-quality-platform:coverage-merge',
-    'validate-ci-vite-host-consumer:chokidar-delivery-windows',
   ].map(label => label.replace(':', '.yml:')).map(label => `.github/workflows/${label}`).sort())
 })
 
@@ -87,7 +86,7 @@ it.each(['optimized-v1', 'optimized-v2', 'legacy-v1'])('keeps an explicit %s ide
 
 it('freezes the derived baseline as explicit legacy while the candidate inherits the optimized default', () => {
   expect(assertTopologyGraph(graphWithJobs(snapshots.baseline), 'legacy-v1', true)).toHaveLength(7)
-  expect(assertTopologyGraph(graphWithJobs(snapshots.candidate), 'optimized-v1')).toHaveLength(10)
+  expect(assertTopologyGraph(graphWithJobs(snapshots.candidate), 'optimized-v1')).toHaveLength(9)
 })
 
 const transports = files.flatMap(file => Object.entries(actual[file].jobs).flatMap(([id, job]) => {

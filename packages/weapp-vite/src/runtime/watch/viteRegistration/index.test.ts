@@ -1,6 +1,6 @@
 import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -67,6 +67,20 @@ it('preserves cwd-relative getWatched paths', async () => {
   await writeFile(path.join(root, 'entry.js'), 'export {}')
   watched['.'] = ['entry.js']
   await expect(start(server, [root]).ready).resolves.toBe('registered')
+})
+
+it.each([false, true])('uses the watcher path identity with preserveSymlinks=%s', async (preserveSymlinks) => {
+  const { root, watched, server } = await setup()
+  const alias = `${root}-alias`
+  cleanups.push(() => rm(alias, { force: true }))
+  await symlink(root, alias, 'junction')
+  await writeFile(path.join(root, 'entry.js'), 'export {}')
+  server.config.root = alias
+  server.config.resolve = { preserveSymlinks } as typeof server.config.resolve
+
+  const watchedRoot = preserveSymlinks ? alias : await realpath(alias)
+  watched[watchedRoot] = ['entry.js']
+  await expect(start(server, [alias]).ready).resolves.toBe('registered')
 })
 
 it('cancels pending registration on generation close and preserves watcher error identity', async () => {

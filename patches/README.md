@@ -1,10 +1,9 @@
 # 依赖补丁与发布维护
 
-当前 `patchedDependencies` 登记两份补丁：
+当前 `patchedDependencies` 登记一份补丁：
 
 | 依赖 | 用途 | 发布交付范围 |
 | --- | --- | --- |
-| `chokidar@6.0.0` | 修正文件监听的异步提交、目录恢复和资源关闭边界 | `weapp-vite` 通过 `alwaysBundle` 将修补代码打入 `dist`，普通 npm 消费者也使用该实现 |
 | `vite@8.4.1` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
@@ -115,39 +114,6 @@ Release 无论成功或失败均尝试保存 `npm-publish-summary-<run_attempt>`
 
 上述发布工具升级仅影响仓库发布维护，不改变对外包行为，不添加 changeset，也不联动
 `create-weapp-vite` 版本。
-
-## Chokidar 6 监听生命周期
-
-`chokidar@6.0.0.patch` 对发行版的异步提交边界作局部修正：
-
-- 同步目录注册的 Windows `EPERM/watch` 仅在路径严格等价、大小写一致，且 `lstat` 确认已消失时进入缺失路径恢复。Windows extended namespace 与普通路径可等价匹配；其他错误保留原 Error。
-- native reconciliation、目录扫描和异步子项添加捕获原 `TreeState.DirEntry` 身份，原目录已删除或重建后不再提交旧结果。unwatch/add 的 root 代同样约束成功及失败读取。
-- 延迟返回的缺失结果在提交删除前再次确认目标仍然缺失；目标已重建时复用成功 stat 继续正常协调，避免旧 ENOENT 移除另一个 owner 已观察的新 inode。
-- `readdirp` 的扫描根 `warn(ENOENT)` 复用本轮目录缺失确认，并在异步确认后复核原目录身份；子项 warning、权限错误、缺少路径以及仍存在的根目录不能触发根清理，原 warning 仍供监听者读取。
-- 目录自身注册失败时，释放先前为它取得的 root-parent closer；不泄漏半完成的订阅。
-- macOS 目录监听拓扑变化后，在同一恢复批次协调仍存活的 owner；初扫、恢复和关闭各自保留归属，旧拓扑代不能提交结果，迟到的重复观察不重复发布文件变化。
-
-Chokidar 6 的原生文件由父目录资源协调，删除使用 tree membership，polling 使用共享 scheduler 与异步 stat。这些流程由上游负责，不沿用 v5 的文件句柄重绑、remove throttle 或 StatWatcher 修补。新旧版的共同公开契约继续由仓库 29 场景验证，观测机制说明见[依赖契约](../scripts/dependencyContracts/chokidar/README.md)。
-
-`packages/weapp-vite/tsdown.config.ts` 通过 `alwaysBundle: ['chokidar', 'readdirp']` 将修补后的 Chokidar 与 `readdirp@5.1.1` 打包到 JavaScript 产物，消费发布包时使用相同实现；类型声明继续引用公开依赖类型。完整 MIT 许可证随包保存在 `packages/weapp-vite/THIRD_PARTY_NOTICES.md`。
-
-更新或移除补丁前，在目标 Windows、macOS、Linux 环境保留依赖契约报告：
-
-```sh
-node --import tsx scripts/dependencyContracts/chokidar/run.mjs --report .tmp/dependency-contracts/chokidar.json
-```
-
-macOS 上模拟 Windows 分类只证明该分支，不能代替真实 Windows。发布前还须确认打包产物包含修补实现，并通过下游 dev/HMR 回归。发布消费合同通过普通 npm 安装实际 tarball，从 `weapp-vite/test` 与 `weapp-vite/vite` 两个公开入口验证监听、幸存 owner 和精确关闭：
-
-```sh
-node --import tsx e2e/scripts/run-e2e-commands.ts node --import tsx packages/weapp-vite/scripts/chokidarDelivery/index.mjs --report .tmp/chokidar-delivery.json
-```
-
-执行细节见[发布消费合同说明](../packages/weapp-vite/scripts/chokidarDelivery/README.md)。Windows 正恢复及原始 tarball 反例必须由真实 Windows 执行；不适用或未运行的反例保留各自状态。
-
-只有上游发布版本覆盖上述生命周期合同，且移除补丁后的跨平台合同和发布产物回归均通过时，
-才可移除补丁与配套打包策略，并同步检查第三方软件声明。补丁涉及的上游发行文件原本超过
-300 行；保留发行结构能让差分直接对应上游，便于审查和升级，因此不为本地补丁拆分模块。
 
 ## 官方 Vite/Rolldown 与产品监听
 
