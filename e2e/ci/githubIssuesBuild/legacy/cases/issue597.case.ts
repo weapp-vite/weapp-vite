@@ -1,7 +1,7 @@
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
 import { expect, it } from 'vitest'
-import { createHeadlessSession } from '../../../../../mpcore/packages/simulator/src/runtime'
+import { assertIssue597ConditionalSlots } from '../../../../utils/issue597ConditionalSlots'
 import { runBuild } from '../builders/standard'
 import { APP_ROOT, DIST_ROOT } from '../constants'
 import { stripGeneratedScopeAttrs } from '../helpers'
@@ -26,16 +26,6 @@ export function registerGithubIssuesBuildCase() {
     expect(pageWxml).not.toContain('<text slot="header" class="issue597-header-b" data-issue597-branch="else" />\n</issue597-card>')
     expect(componentWxml).toContain('<slot name="header" />')
 
-    const session = createHeadlessSession({ projectPath: APP_ROOT })
-    try {
-      const page = session.reLaunch('/pages/issue-597/index')
-      const observe = () => ({ branch: page.data.abc, slots: session.selectComponent('issue597-card')?.properties.vueSlots })
-      await expect.poll(observe).toEqual({ branch: true, slots: { header: true } })
-      page._runE2E('toggle')
-      await expect.poll(observe).toEqual({ branch: false, slots: { header: true } })
-    }
-    finally {
-      session.close()
-    }
+    await assertIssue597ConditionalSlots(APP_ROOT)
   })
 }
