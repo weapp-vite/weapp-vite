@@ -216,19 +216,6 @@ describe('workspace HMR output snapshot races', () => {
     }
   })
 
-  it('ignores atomic output staging files instead of listing or statting them', async () => {
-    const root = await createOutput()
-    const staging = path.join(root, 'common.js.weapp-vite-output-staging.tmp')
-    await writeFile(staging, 'staged output')
-    const statted: string[] = []
-    fsHooks.beforeStat = async (candidate) => {
-      statted.push(candidate)
-    }
-    const snapshot = await snapshotDist(root)
-    expect([...snapshot.keys()]).toEqual(['app.json'])
-    expect(statted.some(file => file.includes('.weapp-vite-output-'))).toBe(false)
-  })
-
   it.each(['node_modules/library/index.js', 'miniprogram_npm/library/index.js'])('rejects a listed npm file disappearing during the complete snapshot: %s', async (file) => {
     const root = await createOutput()
     const filename = path.join(root, file)
@@ -300,6 +287,23 @@ describe('workspace HMR output snapshot races', () => {
     expect(scans).toBe(4)
     expect([...snapshot.keys()]).toEqual(['app.json', 'index.wxss'])
     expect(snapshot.get('index.wxss')).toEqual({ hash: createHash('sha256').update(published).digest('hex'), size: Buffer.byteLength(published) })
+  })
+
+  it('ignores an atomic publication staging file in the snapshot inventory', async () => {
+    const root = await createOutput()
+    const staged = path.join(root, 'common.js.weapp-vite-output-6369f9e4-4639-4dde-999b-8c260d646697.tmp')
+    await writeFile(path.join(root, 'common.js'), 'module.exports = {};')
+    await writeFile(staged, 'module.exports = {};')
+    fsHooks.beforeStat = async (filename) => {
+      if (filename === staged) {
+        await rm(staged)
+      }
+    }
+
+    const snapshot = await snapshotDist(root)
+
+    expect(snapshot.has('common.js')).toBe(true)
+    expect(snapshot.has(path.basename(staged))).toBe(false)
   })
 
   it('bounds simultaneous reads and preserves sorted inventory when files finish out of order', async () => {

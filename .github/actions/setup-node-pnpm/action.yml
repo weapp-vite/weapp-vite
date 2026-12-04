@@ -43,7 +43,23 @@ runs:
       if: runner.os == 'Windows'
       shell: bash
       run: git config --system core.longpaths true
+    - name: Configure package registry retries
+      shell: bash
+      run: |
+        {
+          printf 'npm_config_fetch_retries=5\n'
+          printf 'npm_config_fetch_retry_factor=2\n'
+          printf 'npm_config_fetch_retry_mintimeout=1000\n'
+          printf 'npm_config_fetch_retry_maxtimeout=60000\n'
+          printf 'npm_config_fetch_timeout=120000\n'
+        } >> "$GITHUB_ENV"
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      env:
+        npm_config_fetch_retries: '5'
+        npm_config_fetch_retry_factor: '2'
+        npm_config_fetch_retry_mintimeout: '1000'
+        npm_config_fetch_retry_maxtimeout: '60000'
+        npm_config_fetch_timeout: '120000'
       with:
         package_json_file: ${{ inputs.package-json-file }}
     - name: Resolve Node selector

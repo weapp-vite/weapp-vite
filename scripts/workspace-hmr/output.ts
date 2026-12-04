@@ -18,8 +18,7 @@ function isReplacedOutput(error: unknown) {
 }
 
 const sourceExcludedDirectories = new Set(['node_modules', 'dist', '.weapp-vite', '.turbo', '.tmp'])
-/** 原子发布先在同目录写入暂存文件，再单次 rename；暂存名不属于发布集合，列举后也不再 stat。 */
-const atomicOutputStaging = /\.weapp-vite-output-[^\\/]+\.tmp$/
+const publicationStagingFile = /\.weapp-vite-output-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/u
 
 async function walkFiles(root: string, allowMissingRoot: boolean, excludedDirectories: ReadonlySet<string>): Promise<string[]> {
   try {
@@ -41,7 +40,7 @@ async function walkFiles(root: string, allowMissingRoot: boolean, excludedDirect
       }
       result.push(...await walkFiles(filePath, false, excludedDirectories))
     }
-    else if (entry.isFile() && !atomicOutputStaging.test(entry.name)) {
+    else if (entry.isFile()) {
       result.push(filePath)
     }
   }
@@ -54,7 +53,7 @@ export async function listFiles(root: string, allowMissingRoot = true): Promise<
 }
 
 export async function snapshotDist(distRoot: string) {
-  const files = await walkFiles(distRoot, false, new Set())
+  const files = (await walkFiles(distRoot, false, new Set())).filter(file => !publicationStagingFile.test(path.basename(file)))
   const entries = Array.from<[string, DistFileSnapshot] | undefined>({ length: files.length })
   let nextIndex = 0
   let failure: { error: unknown } | undefined
