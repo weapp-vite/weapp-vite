@@ -1,7 +1,11 @@
 import { WEVU_NOOP_HANDLER } from '@weapp-core/constants'
 
-export const SCRIPTLESS_COMPONENT_STUB = 'Component({})'
-export const SLOT_HOST_SCRIPTLESS_COMPONENT_STUB = `Component({properties:{vueSlots:{type:null,value:null},__wvSlotOwnerId:{type:String,value:""},__wvSlotScope:{type:null,value:null}},methods:{${WEVU_NOOP_HANDLER}(){}}})`
+const noopMethod = `${WEVU_NOOP_HANDLER}(){}`
+const noopMethods = `methods:{${noopMethod}}`
+
+export const SCRIPTLESS_PAGE_STUB = `Page({${noopMethod}})`
+export const SCRIPTLESS_COMPONENT_STUB = `Component({${noopMethods}})`
+export const SLOT_HOST_SCRIPTLESS_COMPONENT_STUB = `Component({properties:{vueSlots:{type:null,value:null},__wvSlotOwnerId:{type:String,value:""},__wvSlotScope:{type:null,value:null}},${noopMethods}})`
 
 /**
  * 统一生成无脚本组件的脚本产物文件名。
