@@ -26,6 +26,13 @@ export interface LoadConfigFactoryOptions {
   readProjectConfigFile?: (file: string) => Promise<string>
 }
 
+function matchesAliasKey(find: string | RegExp, aliasKey: string) {
+  if (typeof find === 'string') {
+    return find === aliasKey
+  }
+  return new RegExp(find.source, find.flags.replace(/[gy]/g, '')).test(`${aliasKey}/__weapp_vite_alias_probe__`)
+}
+
 function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: string) {
   if (!srcRoot) {
     return
@@ -42,7 +49,10 @@ function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: strin
       : []
 
   const hasAtAlias = aliasArray.some((entry) => {
-    return typeof entry.find === 'string' && entry.find === '@'
+    if (typeof entry.find === 'string') {
+      return entry.find === '@'
+    }
+    return entry.find instanceof RegExp && matchesAliasKey(entry.find, '@')
   })
   if (hasAtAlias) {
     resolve.alias = aliasArray
@@ -81,7 +91,8 @@ function injectResolvedAliases(
       : entry.find
     const aliasFindSource = aliasFind instanceof RegExp ? aliasFind.source : undefined
     if (aliasArray.some((existing) => {
-      return existing.find === entry.find
+      return matchesAliasKey(existing.find, entry.find)
+        || (typeof existing.find === 'string' && aliasFind instanceof RegExp && matchesAliasKey(aliasFind, existing.find))
         || (aliasFindSource && existing.find instanceof RegExp && existing.find.source === aliasFindSource)
     })) {
       continue

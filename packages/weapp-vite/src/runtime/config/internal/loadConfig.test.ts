@@ -1253,6 +1253,10 @@ describe('runtime config internal loadConfig', () => {
       { find: /^@\/(.*)$/, replacement: '/project/$1' },
       { find: /^@shared\/(.*)$/, replacement: '/project/shared/$1' },
     ]))
+    expect(result.config.resolve?.alias).not.toContainEqual(expect.objectContaining({
+      find: '@',
+      replacement: '/project/miniprogram',
+    }))
   })
 
   it('does not use tsconfig paths as default json aliases', async () => {
