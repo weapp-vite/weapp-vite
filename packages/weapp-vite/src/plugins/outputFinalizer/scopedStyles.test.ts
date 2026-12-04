@@ -104,6 +104,23 @@ describe('Class-based platform scoped styles', () => {
       .toBe('<jds><view class="data-v-real" data-v-real/></jds>')
   })
 
+  it.each([
+    ['.panel', '.panel'],
+    ['[data-v-owner]', '.data-v-owner'],
+  ])('normalizes emitted WXSS bytes for %s without touching unrelated assets', (input, output) => {
+    const filename = 'pages/index/index.wxss'
+    const declarations = '{content:\'中文 @charset "UTF-8";\'}'
+    const bytes = new TextEncoder().encode(`@CHARSET "UTF-8";\r\n@charset "UTF-8";\r\n${input}${declarations}`)
+    const style = { type: 'asset', fileName: filename, source: bytes }
+    const other = { type: 'asset', fileName: 'other.css', source: bytes }
+    const bundle = { [filename]: style, 'other.css': other } as unknown as OutputBundle
+
+    normalizeClassScopedAssets(bundle, { wxml: 'wxml', wxss: 'wxss' }, 'weapp')
+
+    expect(style.source).toBe(`${output}${declarations}`)
+    expect(other.source).toBe(bytes)
+  })
+
   it.each(['alipay', 'weapp', 'tt'])('normalizes final output, including style-only updates (%s)', async (platform) => {
     const styleExt = platform === 'alipay' ? 'acss' : platform === 'tt' ? 'ttss' : 'wxss'
     const filename = `pages/index/index.${styleExt}`

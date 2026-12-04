@@ -1,27 +1,16 @@
 import fs from 'node:fs'
 import { discoverPackageSkills } from '../../skills/scripts/package-skills.mjs'
 
-export const CLAUDE_SKILLS_FILE = 'CLAUDE.md'
 export const SKILLS_GUIDE_FILE = 'website/guide/skills.md'
 
 type Markers = readonly [string, string]
 
-const BLOCKS = {
-  claude: ['<!-- package-skills:start -->', '<!-- package-skills:end -->'],
-  guide: ['<!-- package-install-table:start -->', '<!-- package-install-table:end -->'],
-} as const satisfies Record<string, Markers>
+const INSTALL_TABLE_MARKERS: Markers = ['<!-- package-install-table:start -->', '<!-- package-install-table:end -->']
 
 interface PackageSkillOwner {
   name: string
   directory: string
   skills: string[]
-}
-
-/** 与 AGENTS 的 `{{ PACKAGE_SKILLS }}` 共用 discovery 输出与顺序，避免两份手工清单。 */
-export function renderPackageSkillList(packages: PackageSkillOwner[]) {
-  return packages
-    .map(pkg => `- \`${pkg.directory}/skills/\`: ${pkg.skills.map(skill => `\`${skill}\``).join(', ')}`)
-    .join('\n')
 }
 
 /** 随依赖安装表完全来自 discovery，新增包技能不再手写表格行。 */
@@ -43,15 +32,7 @@ export function replaceGeneratedBlock(file: string, content: string, [startMarke
   return `${content.slice(0, start + startMarker.length)}\n${block}\n${content.slice(end)}`
 }
 
-async function expectedDocument(file: string, markers: Markers, render: (packages: PackageSkillOwner[]) => string) {
-  const content = fs.readFileSync(file, 'utf8')
-  return replaceGeneratedBlock(file, content, markers, render(await discoverPackageSkills()))
-}
-
-export async function expectedClaudeSkillsDocument() {
-  return expectedDocument(CLAUDE_SKILLS_FILE, BLOCKS.claude, renderPackageSkillList)
-}
-
 export async function expectedSkillsGuideDocument() {
-  return expectedDocument(SKILLS_GUIDE_FILE, BLOCKS.guide, renderInstallTable)
+  const content = fs.readFileSync(SKILLS_GUIDE_FILE, 'utf8')
+  return replaceGeneratedBlock(SKILLS_GUIDE_FILE, content, INSTALL_TABLE_MARKERS, renderInstallTable(await discoverPackageSkills()))
 }

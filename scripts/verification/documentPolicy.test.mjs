@@ -79,8 +79,7 @@ it('routes a skill-only change to lightweight checks and admits a skill owner ma
 
 it('retains only applicable generated document and public skill contracts', () => {
   expect(requiredDocumentContracts(['CONTRIBUTING.md', 'AGENTS.local.md', 'README.md', 'LICENSE'])).toEqual([])
-  expect(requiredDocumentContracts(['AGENTS.md'])).toEqual(['agents', 'skills'])
-  expect(requiredDocumentContracts(['CLAUDE.md'])).toEqual(['skills'])
+  expect(requiredDocumentContracts(['AGENTS.md', 'CLAUDE.md'])).toEqual(['agents'])
   expect(requiredDocumentContracts(['packages/weapp-vite/AGENTS.md', 'scripts/agents/content/root-intro.md'])).toEqual(['agents'])
   expect(requiredDocumentContracts(['skills/example/SKILL.md', 'skills/scripts/check-public-skill-sync.mjs'])).toEqual(['skills'])
   expect(requiredDocumentContracts([
@@ -101,7 +100,7 @@ it.each([
 
 it('adds release note and quality gates to lightweight skill changes only', () => {
   expect(requiredLightweightContracts(['CONTRIBUTING.md'])).toEqual([])
-  expect(requiredLightweightContracts(['AGENTS.md'])).toEqual(['agents', 'skills'])
+  expect(requiredLightweightContracts(['AGENTS.md'])).toEqual(['agents'])
   expect(requiredLightweightContracts(['skills/skill-trigger-regression-checklist.md', '.changeset/common-package-skills.md'])).toEqual(['skills'])
   expect(requiredLightweightContracts(['mpcore/packages/test/skills/mpcore-test/SKILL.md', 'AGENTS.md'])).toEqual(['agents', 'skills', 'changeset'])
   expect(requiredLightweightContracts(['website/guide/skills.md', 'website/packages/mpcore-test.md'])).toEqual(['skills', 'seo'])
@@ -113,7 +112,7 @@ it('checks deleted or renamed generated targets even when no lint path survives'
     calls.push({ command, args })
   }
   await verifyFrozenDocumentation([], requiredDocumentContracts(['AGENTS.md']), run)
-  expect(calls.map(call => call.args)).toEqual([['run', 'agents:check'], ['run', 'skills:check']])
+  expect(calls.map(call => call.args)).toEqual([['run', 'agents:check']])
   calls.length = 0
   await verifyFrozenDocumentation([], [], run)
   expect(calls).toEqual([])
