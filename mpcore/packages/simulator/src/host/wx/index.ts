@@ -111,7 +111,7 @@ export function createHeadlessWx(driver: HeadlessWxDriver, runtimeConsole: Pick<
     hideToast: true,
     downloadFile: true,
     navigateBack: true,
-    navigateTo: true,
+    navigateTo: { object: { events: true }, success: { eventChannel: true, errMsg: true } },
     nextTick: true,
     offBeforeAppRoute: true,
     offBeforePageUnload: true,

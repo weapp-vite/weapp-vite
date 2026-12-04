@@ -1,4 +1,4 @@
-import type { HeadlessPageDefinition, HeadlessWxMediaQueryObserver } from '../host'
+import type { HeadlessPageDefinition, HeadlessWxEmptyEventChannel, HeadlessWxEventChannel, HeadlessWxMediaQueryObserver } from '../host'
 import type { HeadlessBackgroundSnapshot, HeadlessBackgroundTextStyle, HeadlessNavigationBarSnapshot } from '../project/pageConfig'
 import type { HeadlessComponentInstance } from './componentInstance'
 import { synchronizeAttachmentBindings } from '../host/attachmentBindingUpdates'
@@ -25,6 +25,7 @@ export interface HeadlessPageInstance extends Record<string, any> {
   route: string
   createIntersectionObserver?: (options?: Record<string, any>) => any
   createMediaQueryObserver?: () => HeadlessWxMediaQueryObserver
+  getOpenerEventChannel: () => HeadlessWxEventChannel | HeadlessWxEmptyEventChannel
   getTabBar?: () => HeadlessComponentInstance | null
   selectAllComponents?: (selector: string) => any[]
   selectComponent?: (selector: string) => any
@@ -141,6 +142,7 @@ export function createPageInstance(
     properties: { ...data },
     options: { ...options },
     route: normalizedRoute,
+    getOpenerEventChannel: () => ({}),
     setData(patch, callback) {
       instance.__lastChangedKeys__ = Object.keys(patch)
       recordNativeDataCommit(instance, instance.__lastChangedKeys__)
@@ -162,8 +164,8 @@ export function createPageInstance(
   }
 
   for (const [key, value] of Object.entries(definition)) {
-    // options 保存导航参数，properties 是实例数据视图，不能被定义对象覆盖。
-    if (key === 'data' || key === 'options' || key === 'properties') {
+    // 导航参数、实例数据视图与宿主提供的通道不由页面定义覆盖。
+    if (key === 'data' || key === 'options' || key === 'properties' || key === 'getOpenerEventChannel') {
       continue
     }
     bindFunction(instance, key, value)

@@ -341,7 +341,7 @@ export class HeadlessSession {
         getNetworkType: () => this.wxState.getNetworkType(),
         login: option => this.wxState.login(option),
         navigateBack: option => this.navigateBack(option?.delta),
-        navigateTo: option => this.routeEvents.navigateTo(() => this.navigateTo(option.url), option),
+        navigateTo: option => this.routeEvents.navigateTo(bind => this.pushPage(option.url, bind), option),
         pageScrollTo: option => this.pageScrollTo(option),
         openDocument: option => this.wxState.openDocument(option),
         clearStorageSync: () => this.wxState.clearStorageSync(),
@@ -1153,16 +1153,15 @@ export class HeadlessSession {
     }
   }
 
-  private bootstrapNavigation(launchOptions = createAppLaunchOptions('', {})): HeadlessPageInstance | null {
+  private bootstrapNavigation(target?: ResolvedNavigationTarget, bindOpener?: (page: HeadlessPageInstance) => void): HeadlessPageInstance | null {
     if (this.appInstance) {
       return null
     }
     this.startupNavigation.capture(() => {
-      this.bootstrap(launchOptions)
+      this.bootstrap(target && createAppLaunchOptions(target.normalizedRoute, target.query))
     })
-    if (launchOptions.path) {
-      const query = new URLSearchParams(launchOptions.query).toString()
-      this.reLaunch(`/${launchOptions.path}${query ? `?${query}` : ''}`)
+    if (target) {
+      this.replacePageStack(target, bindOpener)
     }
     this.startupNavigation.flush()
     return this.currentPageInstance
@@ -1170,13 +1169,18 @@ export class HeadlessSession {
 
   reLaunch(url: string) {
     const target = this.resolveNavigationTarget(url)
-    const launchedPage = this.bootstrapNavigation(createAppLaunchOptions(target.normalizedRoute, target.query))
-    if (launchedPage) {
-      return launchedPage
-    }
+    return this.bootstrapNavigation(target) ?? this.replacePageStack(target)
+  }
+
+  private replacePageStack(target: ResolvedNavigationTarget, bindOpener?: (page: HeadlessPageInstance) => void) {
     const event = this.beginRoute(target, 'reLaunch')
     this.unloadAllPages(event)
+    return this.appendFreshPage(target, event, bindOpener)
+  }
+
+  private appendFreshPage(target: ResolvedNavigationTarget, event: HeadlessWxRouteEvent, bindOpener?: (page: HeadlessPageInstance) => void) {
     const pageInstance = this.createFreshPage(target, event)
+    bindOpener?.(pageInstance)
     this.pages.push(pageInstance)
     this.currentPageInstance = pageInstance
     this.runInitialPageLifecycles(pageInstance, target.query)
@@ -1185,8 +1189,12 @@ export class HeadlessSession {
   }
 
   navigateTo(url: string) {
+    return this.pushPage(url, this.currentPageInstance ? page => this.routeEvents.bindOpener(page) : undefined)
+  }
+
+  private pushPage(url: string, bindOpener?: (page: HeadlessPageInstance) => void) {
     const target = this.resolveNavigationTarget(url)
-    const launchedPage = this.bootstrapNavigation(createAppLaunchOptions(target.normalizedRoute, target.query))
+    const launchedPage = this.bootstrapNavigation(target, bindOpener)
     if (launchedPage) {
       return launchedPage
     }
@@ -1203,17 +1211,12 @@ export class HeadlessSession {
     if (this.currentPageInstance) {
       this.runPageComponentLifetime(this.currentPageInstance.route, 'hide')
     }
-    const pageInstance = this.createFreshPage(target, event)
-    this.pages.push(pageInstance)
-    this.currentPageInstance = pageInstance
-    this.runInitialPageLifecycles(pageInstance, target.query)
-    this.routeEvents.commit(pageInstance, event)
-    return pageInstance
+    return this.appendFreshPage(target, event, bindOpener)
   }
 
   redirectTo(url: string) {
     const target = this.resolveNavigationTarget(url)
-    const launchedPage = this.bootstrapNavigation(createAppLaunchOptions(target.normalizedRoute, target.query))
+    const launchedPage = this.bootstrapNavigation(target)
     if (launchedPage) {
       return launchedPage
     }
@@ -1226,14 +1229,10 @@ export class HeadlessSession {
     if (current) {
       this.unloadPage(current, event)
       this.pages.pop()
+      this.routeEvents.unloaded(current)
     }
 
-    const pageInstance = this.createFreshPage(target, event)
-    this.pages.push(pageInstance)
-    this.currentPageInstance = pageInstance
-    this.runInitialPageLifecycles(pageInstance, target.query)
-    this.routeEvents.commit(pageInstance, event)
-    return pageInstance
+    return this.appendFreshPage(target, event)
   }
 
   navigateBack(delta = 1) {
@@ -1251,8 +1250,10 @@ export class HeadlessSession {
     const event = this.routeEvents.begin(nextPage.route, nextPage.options, 'navigateBack', undefined, nextPage)
     this.routeEvents.attach(nextPage, event)
     for (let index = 0; index < removableCount; index++) {
-      this.unloadPage(this.pages.at(-1)!, event)
+      const page = this.pages.at(-1)!
+      this.unloadPage(page, event)
       this.pages.pop()
+      this.routeEvents.unloaded(page)
     }
 
     this.currentPageInstance = nextPage
@@ -1278,7 +1279,7 @@ export class HeadlessSession {
     if (!this.isTabBarRoute(target.routeRecord.route)) {
       throw new Error(`wx.switchTab() can only open a tabBar page in headless runtime: ${url}`)
     }
-    const launchedPage = this.bootstrapNavigation(createAppLaunchOptions(target.normalizedRoute, target.query))
+    const launchedPage = this.bootstrapNavigation(target)
     if (launchedPage) {
       return () => () => {}
     }
@@ -1310,31 +1311,20 @@ export class HeadlessSession {
       this.removePageInstance(page)
     }
 
-    let nextPage = cachedTarget
-    let shouldRunInitialLifecycles = false
-    if (!nextPage) {
-      nextPage = this.createFreshPage(target, event)
-      this.tabPages.set(target.routeRecord.route, nextPage)
-      shouldRunInitialLifecycles = true
-    }
-
-    this.pages.length = 0
-    this.pages.push(nextPage)
-    this.currentPageInstance = nextPage
-    if (shouldRunInitialLifecycles) {
-      this.runInitialPageLifecycles(nextPage, target.query)
-    }
-    else if (current !== nextPage) {
-      nextPage.onShow?.()
-      this.runPageComponentLifetime(nextPage.route, 'show')
-    }
-
-    return () => {
-      for (const page of pagesToUnload) {
-        this.unloadPage(page, event)
+    return this.routeEvents.finishSwitchTab(event, pagesToUnload, () => {
+      const nextPage = cachedTarget ?? this.createFreshPage(target, event)
+      this.pages.length = 0
+      this.pages.push(nextPage)
+      this.currentPageInstance = nextPage
+      if (!cachedTarget) {
+        this.runInitialPageLifecycles(nextPage, target.query)
       }
-      this.routeEvents.commit(nextPage, event)
-    }
+      else if (current !== nextPage) {
+        nextPage.onShow?.()
+        this.runPageComponentLifetime(nextPage.route, 'show')
+      }
+      return nextPage
+    }, page => this.unloadPage(page, event))
   }
 
   pageScrollTo(option: {
@@ -1591,6 +1581,9 @@ export class HeadlessSession {
       }
     }
     this.pages.length = 0
+    for (const page of pagesToUnload) {
+      this.routeEvents.unloaded(page)
+    }
     this.tabPages.clear()
     this.componentCache.clear()
     this.componentScopes.clear()

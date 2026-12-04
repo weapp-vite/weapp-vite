@@ -4,10 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { createReleasePullRequest, releaseCi, repairReleaseNotes } from 'repoctl'
-import { execSync } from 'tinyexec'
 import { vi } from 'vitest'
+import { firstReleaseVersion } from './firstReleaseVersion'
 
 export type NoteCategory = 'breaking' | 'features' | 'fixes' | 'performance' | 'maintenance' | 'docs' | 'other'
 
@@ -110,14 +109,12 @@ export async function createClassificationFixture(options: ClassificationOptions
   const publishCalls: string[][] = []
   const gitCommands: string[][] = []
   const release: GitHubRelease = { id: 1, html_url: 'https://example.test/releases/library', tag_name: `${classificationPackage}@${newVersion}`, body: '' }
+  const version = options.realVersion ? await firstReleaseVersion(cwd, classificationPackage) : undefined
   const spawn = ((command: string, args: string[]) => {
     if (command === 'pnpm' && args[0] === 'version') {
       versionCalls.push(args)
-      if (options.realVersion) {
-        const result = execSync('pnpm', ['--config.manage-package-manager-versions=false', ...args], {
-          nodeOptions: { cwd, env: { ...process.env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0' } },
-          timeout: 20_000,
-        })
+      if (version) {
+        const result = version(args)
         return { status: result.exitCode ?? 1, stdout: result.stdout, stderr: result.stderr }
       }
       writeFileSync(manifestPath, JSON.stringify({ name: classificationPackage, version: newVersion }))

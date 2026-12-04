@@ -1,0 +1,1 @@
+<view><text id="message">{{message}}</text><text id="reply">{{reply}}</text><button id="next" bindtap="openNext">打开下一层</button><button id="back" bindtap="replyAndBack">回复并返回</button></view>
