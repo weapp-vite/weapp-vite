@@ -1,5 +1,5 @@
 import type { OutputBundle, OutputChunk } from 'rolldown'
-import type { RuntimeChunkDuplicatePayload, SharedChunkDuplicatePayload } from '../../../../runtime/chunkStrategy'
+import type { RuntimeChunkDuplicatePayload, SharedChunkDuplicatePayload, VendorChunkLocalizationDetail } from '../../../../runtime/chunkStrategy'
 import type { SubPackageMetaValue } from '../../../../types'
 import type { CorePluginState } from '../../helpers'
 import type { BundleChunkSnapshot } from '../../helpers/bundle'
@@ -9,7 +9,7 @@ import { resolveAstEngine } from '../../../../ast'
 import logger from '../../../../logger'
 import { parseLogicalEntryId } from '../../../../moduleGraph/protocol'
 import { shouldRewriteBundleNpmImports } from '../../../../platform'
-import { applyRuntimeChunkLocalization, applySharedChunkStrategy, DEFAULT_SHARED_CHUNK_STRATEGY } from '../../../../runtime/chunkStrategy'
+import { applyRuntimeChunkLocalization, applySharedChunkStrategy, applyVendorChunkLocalization, DEFAULT_SHARED_CHUNK_STRATEGY } from '../../../../runtime/chunkStrategy'
 import { resolveRequestRuntimeOptions } from '../../../../runtime/config/internal/injectRequestGlobals'
 import { getHmrRuntimeSession } from '../../../../runtime/hmrRuntimeSession'
 import { resolveNpmBuildCandidateDependencyRecordSync } from '../../../../runtime/npmPlugin/service'
@@ -748,6 +748,22 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
               }
             : undefined,
         })
+
+        if (!configService.isDev) {
+          // 只有完整产物才能判定入口可达集合；局部 HMR 产物可能暂时缺少主包引用者。
+          applyVendorChunkLocalization.call(this, rolldownBundle, {
+            onEmitChunk: analysisChunks
+              ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
+              : undefined,
+            subPackageRoots,
+            onLocalize: ({ sourceFileName, targetFileName, subPackageRoot }: VendorChunkLocalizationDetail) => {
+              analysisChunks?.delete(sourceFileName)
+              if (shouldLogChunks) {
+                logger.info(`[分包] 分包 ${subPackageRoot} 已本地化构建依赖 ${sourceFileName} → ${targetFileName}。`)
+              }
+            },
+          })
+        }
 
         if (!nativeDevBundle) {
           // 共享转换依赖完整 importer 图；先统一最终路径，再按本代发布计划裁剪。
