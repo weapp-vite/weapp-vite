@@ -1918,6 +1918,9 @@ importers:
       '@weapp-vite/volar':
         specifier: workspace:*
         version: link:../../packages/volar
+      '@wevu/graphics':
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu-graphics
       miniprogram-api-typings:
         specifier: catalog:latest
         version: 5.3.1
@@ -3270,6 +3273,15 @@ importers:
       vue:
         specifier: 'catalog:'
         version: 3.5.47(typescript@6.0.3)
+
+  packages-runtime/wevu-graphics:
+    devDependencies:
+      miniprogram-api-typings:
+        specifier: 'catalog:'
+        version: 5.3.1
+      playwright:
+        specifier: ^1.65.2
+        version: 1.65.2
 
   packages-runtime/wevu-query:
     dependencies:

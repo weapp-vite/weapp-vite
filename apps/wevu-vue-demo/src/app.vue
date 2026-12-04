@@ -23,6 +23,7 @@ defineAppJson({
     'pages/api-demos/file/index',
     'pages/api-demos/location/index',
     'pages/api-demos/canvas/index',
+    'pages/api-demos/graphics/index',
     'pages/api-demos/wxml/index',
     'pages/api-demos/route/index',
     'pages/api-demos/navigate/index',

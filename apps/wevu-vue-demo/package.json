@@ -17,6 +17,7 @@
     "@weapp-core/schematics": "workspace:*",
     "@weapp-vite/dashboard": "workspace:*",
     "@weapp-vite/volar": "workspace:*",
+    "@wevu/graphics": "workspace:*",
     "miniprogram-api-typings": "catalog:latest",
     "typescript": "catalog:latest",
     "weapp-vite": "workspace:*",

@@ -78,6 +78,7 @@ const packages: readonly (readonly [directory: string, build: string, check: str
   ['packages-runtime/web-apis', '', standardContracts, true, true],
   ['packages-runtime/wevu', 'build:types', wevuContracts, false, true, true],
   ['packages-runtime/wevu-compiler', 'build', standardContracts],
+  ['packages-runtime/wevu-graphics', 'build', standardContracts],
   ['packages-runtime/wevu-query', 'build', jsxContracts],
   ['packages-runtime/wevu-test-utils', 'build', standardContracts],
   ['mpcore/packages/simulator', 'build', standardContracts],

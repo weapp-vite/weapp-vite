@@ -150,6 +150,13 @@
           "scene": null
         },
         {
+          "name": "pages/api-demos/graphics/index",
+          "pathName": "pages/api-demos/graphics/index",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
           "name": "pages/api-demos/wxml/index",
           "pathName": "pages/api-demos/wxml/index",
           "query": "",
