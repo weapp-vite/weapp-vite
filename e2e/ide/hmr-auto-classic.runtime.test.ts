@@ -167,6 +167,10 @@ for (const host of hosts) {
       if (host === 'wv') {
         await devProcess.waitForInitialBuild()
       }
+      else {
+        const ready = host.endsWith('-watch') ? /built in \d+ms/ : '[weapp-vite] 小程序开发产物已就绪 (classic)'
+        await devProcess.waitForOutput(ready, `${host} initial mini-program build completion`)
+      }
       await devProcess.waitFor(
         waitForFileContains(DIST_NATIVE_JS, 'STATEFUL-NATIVE-BASE'),
         'classic HMR initial page output',

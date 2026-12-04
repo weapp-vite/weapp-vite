@@ -31,11 +31,14 @@ describe('WXS template modules', () => {
       const session = createSession(provider)
       try {
         const page = session.reLaunch('/pages/index/index')
-        for (const platform of ['weapp', 'updated']) {
-          page.setData({ platform })
+        for (const [platform, variant] of [['weapp', 'primary'], ['updated', 'danger']]) {
+          page.setData({ platform, variants: [variant] })
           const rendered = session.renderCurrentPage()
           const root = new HeadlessTestingNodeHandle(rendered.root)
           expect(await (await root.$('#platform-marker'))?.text()).toBe(`MP_PLATFORM=${platform}`)
+          const tagged = await root.$('#tagged')
+          expect.soft(await tagged?.attr('class')).toBe(`van-button van-button--${variant}`)
+          expect.soft(await tagged?.text()).toBe('Array,Object,String,Number,Boolean,Date,RegExp,Function')
           expect(await (await root.$('#local'))?.text()).toBe(platform)
           expect(await (await root.$('#imported'))?.text()).toBe(`imported:${platform}`)
           expect(await (await root.$('#component'))?.text()).toBe(`component:${platform}`)
@@ -43,7 +46,7 @@ describe('WXS template modules', () => {
           expect(await (await root.$('#component-leak'))?.text()).toBe('')
           expect(await (await root.$('#inline'))?.text()).toBe('undefined:undefined')
           expect(await (await root.$('#payload'))?.text()).toBe('wxs-copy')
-          expect(await (await root.$('#literal'))?.text()).toBe('<tag></script>')
+          expect(await (await root.$('#literal'))?.text()).toBe('<tag></script> value.constructor')
           expect(await Promise.all((await root.$$('.loop')).map(node => node.text()))).toEqual([platform, 'second'])
           expect(rendered.wxml).not.toContain('<wxs')
           expect(rendered.wxml).not.toContain('module.exports')
@@ -51,6 +54,31 @@ describe('WXS template modules', () => {
           expect(page.data.platformTools).toBe('page-data')
           expect(page.data).not.toHaveProperty('inlineTools')
         }
+      }
+      finally {
+        session.close()
+      }
+    })
+
+    it(`treats constructor text as data and rejects constructing a WXS type name with ${provider}`, async () => {
+      const files = wxsFiles.map(([file, source]): [string, string] => {
+        if (file === 'pages/index/format.wxs') {
+          return [file, `exports.label = function() { return 'value.constructor' }`]
+        }
+        if (file === 'pages/index/modifiers.wxs') {
+          return [file, `exports.buttonClass = function(value) {
+            try { new value.constructor(); return 'constructed' }
+            catch (error) { return error.name }
+          }`]
+        }
+        return [file, source]
+      })
+      const session = createSession(provider, files)
+      try {
+        session.reLaunch('/pages/index/index')
+        const root = new HeadlessTestingNodeHandle(session.renderCurrentPage().root)
+        expect(await (await root.$('#platform-marker'))?.text()).toBe('MP_PLATFORM=value.constructor')
+        expect(await (await root.$('#tagged'))?.attr('class')).toBe('TypeError')
       }
       finally {
         session.close()

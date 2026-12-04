@@ -1,0 +1,7 @@
+function tag(value) {
+  return typeof value.constructor === 'string' ? value.constructor : 'not-a-type-name';
+}
+function buttonClass(modifiers) {
+  return modifiers.constructor === 'Array' ? 'van-button--' + modifiers[0] : 'van-button';
+}
+module.exports = { tag: tag, buttonClass: buttonClass };
