@@ -1,0 +1,4 @@
+<view wx:for="{{rows}}" wx:key="id" class="probe" id="{{item.id}}" data-item-id="{{item.itemId}}" data-position="{{item.position}}">{{item.itemId}}</view>
+<button id="measure" bindtap="measure">Read rectangles</button>
+<button id="update" bindtap="updateRows">Reorder and update rows</button>
+<view id="summary">{{summary}}</view>

@@ -1,5 +1,6 @@
 import { parseDocument } from 'htmlparser2'
 import { describe, expect, it } from 'vitest'
+import { executeSelectorQueryRequests } from './selectorQuery'
 import { querySelectorAll } from './selectors'
 
 describe('attribute selectors', () => {
@@ -30,4 +31,47 @@ describe('attribute selectors', () => {
     expect(querySelectorAll(component, '.label')).toHaveLength(1)
     expect(querySelectorAll(page, 'view:not(custom-card)')).toHaveLength(2)
   })
+})
+
+it('keeps quoted and escaped > literal in wx SelectorQuery, including beside a deep combinator', () => {
+  const root = parseDocument('<page id="root"><view id="quoted" title="a&gt;&gt;&gt;b"></view><view id="a&gt;&gt;&gt;b"></view><view id="other" title="a&gt;b"></view></page>')
+  const selectors = [
+    '[title="a>>>b"]',
+    String.raw`[title=a\>\>\>b]`,
+    String.raw`#root >>> [title="a>>>b"], #a\>\>\>b`,
+  ]
+
+  expect(executeSelectorQueryRequests(selectors.map(selector => ({
+    target: 'selector',
+    selector,
+    fields: { id: true },
+    single: false,
+  })), { root, page: {} as never, windowInfo: {} as never })).toEqual([
+    [{ id: 'quoted' }],
+    [{ id: 'quoted' }],
+    [{ id: 'quoted' }, { id: 'a>>>b' }],
+  ])
+})
+
+it('does not recheck shared ancestors when several deep steps miss their first match', () => {
+  const depth = 12
+  const root = parseDocument(`${'<view class="item">'.repeat(depth)}${'</view>'.repeat(depth)}`)
+  let idReads = 0
+  for (let item = root.firstChild; item?.type === 'tag'; item = item.firstChild) {
+    Object.defineProperty(item.attribs, 'id', {
+      get() {
+        idReads++
+        return 'present'
+      },
+    })
+  }
+
+  expect(executeSelectorQueryRequests([{
+    target: 'selector',
+    selector: '#missing >>> .item >>> .item >>> .item >>> .item',
+    fields: { id: true },
+    single: false,
+  }], { root, page: {} as never, windowInfo: {} as never })).toEqual([[]])
+  expect(idReads).toBeGreaterThan(0)
+  expect(idReads).toBeLessThanOrEqual(depth)
 })

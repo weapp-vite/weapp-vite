@@ -4,25 +4,17 @@ import type {
   HeadlessWxWindowInfoResult,
 } from '../host'
 import type { HeadlessPageInstance } from '../runtime'
-import { getInspectionChildren } from './inspectionTree'
+import type { DomNodeLike } from '../runtime/render/types'
+import type { SelectorQueryNode } from './selectorQueryTree'
 import { getNativeScrollOffset } from './nativeNode'
 import { collectNodeDataset } from './nodeDataset'
 import { parseStyleDeclarations, resolveRect } from './nodeGeometry'
-import { querySelectorAll } from './selectors'
-
-interface DomNodeLike {
-  attribs?: Record<string, string>
-  children?: DomNodeLike[]
-  data?: string
-  dataset?: Record<string, unknown>
-  name?: string
-  parent?: DomNodeLike | null
-  type?: string
-}
+import { createSelectorQueryRoot, findSelectorQueryScope } from './selectorQueryTree'
+import { querySelectorAll, queryWxSelectorTree } from './selectors'
 
 export interface HeadlessSelectorQueryResolverOptions {
   page: HeadlessPageInstance
-  resolveContext?: (node: DomNodeLike) => unknown
+  resolveContext?: (node: DomNodeLike, scopeId?: string) => unknown
   root: DomNodeLike
   scopeId?: string | null
   windowInfo: HeadlessWxWindowInfoResult
@@ -59,14 +51,13 @@ function createScopedRoot(node: DomNodeLike): DomNodeLike {
   }
 }
 
-function findNodeByScopeId(root: DomNodeLike, scopeId: string, includeUnprojected = false): DomNodeLike | null {
+function findNodeByScopeId(root: DomNodeLike, scopeId: string): DomNodeLike | null {
   if (root.attribs?.['data-sim-scope'] === scopeId) {
     return root
   }
 
-  const children = includeUnprojected ? getInspectionChildren(root) : root.children ?? []
-  for (const child of children) {
-    const match = findNodeByScopeId(child, scopeId, includeUnprojected)
+  for (const child of root.children ?? []) {
+    const match = findNodeByScopeId(child, scopeId)
     if (match) {
       return match
     }
@@ -121,7 +112,7 @@ function pickComputedStyle(node: DomNodeLike, propertyNames: string[]) {
 }
 
 function resolveFieldsResult(
-  node: DomNodeLike,
+  node: SelectorQueryNode,
   fields: HeadlessWxSelectorQueryFieldsOption,
   options: ResolvedSelectorQueryOptions,
 ) {
@@ -139,7 +130,7 @@ function resolveFieldsResult(
   if (fields.rect || fields.size) {
     const rect = options.unprojected
       ? { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0 }
-      : resolveRect(node, options.root.name === 'page' ? options.windowInfo : undefined)
+      : resolveRect(node.rendered, !node.scope && options.root.name === 'page' ? options.windowInfo : undefined)
     if (fields.rect) {
       Object.assign(result, rect)
     }
@@ -149,7 +140,7 @@ function resolveFieldsResult(
     }
   }
   if (fields.scrollOffset) {
-    Object.assign(result, getNativeScrollOffset(options.page, node))
+    Object.assign(result, getNativeScrollOffset(options.page, node.rendered))
   }
   if (Array.isArray(fields.properties) && fields.properties.length > 0) {
     Object.assign(result, pickProperties(node, fields.properties))
@@ -157,21 +148,16 @@ function resolveFieldsResult(
   if (Array.isArray(fields.computedStyle) && fields.computedStyle.length > 0) {
     Object.assign(result, pickComputedStyle(node, fields.computedStyle))
   }
-  if (fields.context) {
-    result.context = options.resolveContext?.(node) ?? {
-      type: 'unsupported-context',
+  if (fields.context || fields.node) {
+    const context = options.resolveContext?.(node.rendered, node.scope?.scopeId)
+    if (fields.context) {
+      result.context = context ?? { type: 'unsupported-context' }
     }
-  }
-  if (fields.node) {
-    const context = options.resolveContext?.(node)
-    result.node = node.name === 'canvas' && context
-      ? {
-          getContext: () => context,
-          type: 'canvas',
-        }
-      : {
-          type: node.name ?? 'unknown',
-        }
+    if (fields.node) {
+      result.node = node.name === 'canvas' && context
+        ? { getContext: () => context, type: 'canvas' }
+        : { type: node.name ?? 'unknown' }
+    }
   }
 
   return result
@@ -212,12 +198,13 @@ function resolveViewportResult(
 function resolveRequestResult(
   request: HeadlessWxSelectorQueryRequest,
   options: ResolvedSelectorQueryOptions,
+  root: SelectorQueryNode | undefined,
 ) {
   if (request.target === 'viewport') {
     return resolveViewportResult(request.fields, options)
   }
 
-  const matches = querySelectorAll(options.root, request.selector ?? '')
+  const matches = root ? queryWxSelectorTree(root, request.selector ?? '', request.single) : []
   if (!request.single) {
     return matches.map(node => resolveFieldsResult(node, request.fields, options))
   }
@@ -230,17 +217,14 @@ export function executeSelectorQueryRequests(
   requests: HeadlessWxSelectorQueryRequest[],
   options: HeadlessSelectorQueryResolverOptions,
 ) {
-  let resolved: ResolvedSelectorQueryOptions = options
-  if (options.scopeId) {
-    const projected = findNodeByScopeId(options.root, options.scopeId)
-    const declared = projected ?? findNodeByScopeId(options.root, options.scopeId, true)
-    resolved = {
-      ...options,
-      root: declared ? createScopedRoot(declared) : { type: 'root', children: [] },
-      unprojected: !projected,
-    }
+  if (!requests.some(request => request.target === 'selector')) {
+    return requests.map(request => resolveViewportResult(request.fields, options))
   }
-  return requests.map(request => resolveRequestResult(request, resolved))
+  const projected = options.scopeId ? findSelectorQueryScope(options.root, options.scopeId) : options.root
+  const declared = projected ?? (options.scopeId ? findSelectorQueryScope(options.root, options.scopeId, true) : undefined)
+  const root = declared ? createSelectorQueryRoot(declared, options.scopeId) : undefined
+  const resolved = projected ? options : { ...options, unprojected: true }
+  return requests.map(request => resolveRequestResult(request, resolved, root))
 }
 
 export function resolveSelectorQueryScopeRoot(root: DomNodeLike, scopeId?: string | null) {

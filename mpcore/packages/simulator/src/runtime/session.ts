@@ -10,6 +10,7 @@ import type {
 } from '../host'
 import type { RuntimeDiagnosticEntry } from '../kernel'
 import type { HeadlessProjectDescriptor, HeadlessRouteRecord } from '../project'
+import type { SelectorCanvasTarget } from '../view/canvasContext'
 import type { HeadlessNativeNode } from '../view/nativeNode'
 import type { HeadlessTestingNodeEventInit } from '../view/nodeEvents'
 import type { HeadlessAppInstance } from './appInstance'
@@ -620,7 +621,7 @@ export class HeadlessSession {
         }
       })
     }
-    syncNativeScrollViews(current, rendered.root, emitNativeEvent)
+    syncNativeScrollViews(current, rendered.root, this.systemInfo.windowWidth, emitNativeEvent)
     syncNativeRefreshers(current, rendered.root, { scheduler: this.kernel.scheduler, emit: emitNativeEvent })
     const componentScopePrefix = `page:${stripLeadingSlash(current.route)}`
     for (const [scopeId, instance] of this.componentCache.entries()) {
@@ -1426,47 +1427,26 @@ export class HeadlessSession {
       }
       throw new Error('wx.createSelectorQuery().in(component) received an unknown scope in headless runtime.')
     }
-    if (staleScope) {
-      return executeSelectorQueryRequests(requests, {
-        page: staleScope.snapshot.page,
-        resolveContext: (node) => {
-          if (node.name !== 'canvas') {
-            return {
-              type: 'unsupported-context',
-            }
-          }
-          const canvasId = node.attribs?.['canvas-id']
-          return typeof canvasId === 'string' && canvasId
-            ? this.createCanvasContext(canvasId, staleScope.nativeScope)
-            : {
-                type: 'unsupported-context',
-              }
-        },
-        root: staleScope.snapshot.root,
-        scopeId: staleScope.snapshot.scopeId,
-        windowInfo: this.getWindowInfo(),
-      })
-    }
-    const scopeId = nativeScope && nativeScope !== current
+    const scopeId = staleScope?.snapshot.scopeId ?? (nativeScope && nativeScope !== current
       ? this.getComponentScopeId(nativeScope as HeadlessComponentInstance)
-      : null
-    const rendered = this.renderCurrentPage()
+      : null)
+    const root = staleScope?.snapshot.root ?? this.renderCurrentPage().root
+    const page = staleScope?.snapshot.page ?? current
     return executeSelectorQueryRequests(requests, {
-      page: current,
-      resolveContext: (node) => {
-        if (node.name !== 'canvas') {
-          return {
-            type: 'unsupported-context',
-          }
-        }
+      page,
+      resolveContext: (node, ownerScopeId) => {
         const canvasId = node.attribs?.['canvas-id']
-        return typeof canvasId === 'string' && canvasId
-          ? this.createCanvasContext(canvasId, nativeScope ?? undefined)
-          : {
-              type: 'unsupported-context',
-            }
+        if (node.name !== 'canvas' || !canvasId) {
+          return undefined
+        }
+        const owner = staleScope && ownerScopeId === staleScope.snapshot.scopeId
+          ? staleScope.nativeScope
+          : ownerScopeId ? this.componentCache.get(ownerScopeId) : undefined
+        return !ownerScopeId || owner
+          ? this.createCanvasContext(canvasId, owner, { nodeKey: node.attribs?.['data-sim-node'], page })
+          : undefined
       },
-      root: rendered.root,
+      root,
       scopeId,
       windowInfo: this.getWindowInfo(),
     })
@@ -1799,12 +1779,15 @@ export class HeadlessSession {
     return scopeId ? `component:${scopeId}` : 'missing'
   }
 
-  private createCanvasContext(canvasId: string, scope?: Record<string, any>) {
+  private createCanvasContext(canvasId: string, scope?: Record<string, any>, selectorTarget?: SelectorCanvasTarget) {
     const context = createHeadlessCanvasContext(
       {
         renderCurrentPage: () => this.renderCurrentPage(),
         resolveScope: (value) => {
           const current = this.currentPageInstance
+          if (selectorTarget && selectorTarget.page !== current) {
+            return { kind: 'missing' as const }
+          }
           if (!value || value === current) {
             return {
               kind: 'page' as const,
@@ -1824,6 +1807,7 @@ export class HeadlessSession {
       },
       canvasId,
       scope,
+      selectorTarget?.nodeKey,
     )
     this.canvasContexts.set(`${this.resolveCanvasScopeKey(scope)}:${canvasId}`, context)
     return context

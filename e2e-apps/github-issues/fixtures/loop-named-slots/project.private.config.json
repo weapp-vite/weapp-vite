@@ -1,0 +1,14 @@
+{
+  "setting": { "urlCheck": false },
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "Loop-scoped named slots",
+          "pathName": "pages/slots/index",
+          "launchMode": "default"
+        }
+      ]
+    }
+  }
+}

@@ -544,6 +544,8 @@ describe('page event alignment', () => {
     ])
     await expect.poll(() => page.data.scopedComponentRect).not.toBe('')
     expect(JSON.parse(page.data.scopedComponentRect)).toEqual({
+      id: '',
+      dataset: {},
       bottom: 21,
       height: 14,
       left: 4,

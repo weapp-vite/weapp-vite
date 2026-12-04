@@ -1,0 +1,13 @@
+<view>
+  <scroll-view id="horizontal" scroll-x enable-flex scroll-left="{{left}}" style="width: 100px; height: 80px" bind:scroll="horizontal">
+    <view style="width: 400px; height: 40px">横向内容</view>
+  </scroll-view>
+  <scroll-view id="vertical" scroll-y scroll-top="{{top}}" style="width: 100px; height: 80px" bind:scroll="vertical">
+    <view style="width: 100px; height: 380px">纵向内容</view>
+  </scroll-view>
+  <button id="pixels" bind:tap="pixels">使用 px</button>
+  <button id="responsive" bind:tap="responsive">使用 rpx</button>
+  <button id="measure" bind:tap="measure">读取偏移</button>
+  <text id="offset">{{offset}}</text>
+  <text id="event">{{eventX}},{{eventY}}</text>
+</view>

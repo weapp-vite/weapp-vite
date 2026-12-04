@@ -1,0 +1,8 @@
+<view id="page-root">
+  <view id="public" class="probe" style="width: 20px; height: 20px">Page</view>
+  <query-panel id="panel" />
+  <button id="query" bind:tap="query">读取节点</button>
+  <text id="page-result">{{pageResult}}</text>
+  <text id="panel-result">{{panelResult}}</text>
+  <text id="deep-result">{{deepResult}}</text>
+</view>

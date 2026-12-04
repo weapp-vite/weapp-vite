@@ -1,0 +1,5 @@
+{
+  "usingComponents": {
+    "query-panel": "/components/panel/index"
+  }
+}

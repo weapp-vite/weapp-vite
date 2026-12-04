@@ -31,6 +31,7 @@ import { omitUnsupportedDynamicDirectiveNames } from '../directives'
 import { transformBindDirective } from '../directives/bind'
 import { transformOnDirective } from '../directives/on'
 import { normalizeWxmlExpressionWithContext } from '../expression'
+import { registerRuntimeBindingExpression, shouldFallbackToRuntimeBinding } from '../expression/runtimeBinding'
 import { renderMustache } from '../mustache'
 import { nativeSlotParentAttribute, usesNativeDeclarationContext } from '../nativeDeclaration'
 import { buildScopedSlotComponentScript } from '../scopedSlotScript'
@@ -43,6 +44,7 @@ import {
   withSlotProps,
 } from './helpers'
 import { collectSlotBindingExpression, parseSlotPropsExpression } from './slotProps'
+import { transformForElement } from './tag-structural'
 
 export type SlotNameInfo = { type: 'default' } | { type: 'static', value: string } | { type: 'dynamic', exp: string, loc: SourceLocation }
 
@@ -50,6 +52,7 @@ export interface ScopedSlotDeclaration {
   name: SlotNameInfo
   props: Record<string, string>
   children: any[]
+  forTemplate?: ElementNode
   implicitDefault?: boolean
   conditionKind?: 'if' | 'else-if' | 'else'
   condition?: string
@@ -120,15 +123,14 @@ export function resolveSlotKey(context: TransformContext, info: SlotNameInfo): s
   return key
 }
 
-export function stringifySlotName(info: SlotNameInfo, context: TransformContext): string {
+export function stringifySlotName(info: SlotNameInfo): string {
   if (info.type === 'default') {
     return '\'default\''
   }
   if (info.type === 'static') {
     return info.value === 'default' ? '\'default\'' : `'${info.value}'`
   }
-  const normalized = normalizeWxmlExpressionWithContext(info.exp, context)
-  return normalized
+  return info.exp
 }
 
 function resolveSlotStaticName(info: SlotNameInfo): string | undefined {
@@ -597,13 +599,17 @@ export function renderSlotFallback(
   context: TransformContext,
   transformNode: TransformNode,
   options?: {
+    loopNameGroups?: string[]
     component?: string
     componentName?: string
     wrapper?: SlotFallbackWrapperResolveContext['local']
   },
 ): string {
-  // eslint-disable-next-line ts/no-use-before-define
-  return withBindingCondition(context, decl.bindingCondition, () => renderSlotFallbackContent(decl, context, transformNode, options))
+  return withBindingCondition(context, decl.bindingCondition, () => {
+    // eslint-disable-next-line ts/no-use-before-define
+    const render = (loopAttrs?: string[]) => renderSlotFallbackContent(decl, context, transformNode, options, loopAttrs)
+    return decl.forTemplate ? transformForElement(decl.forTemplate, context, transformNode, render) : render()
+  })
 }
 
 function renderSlotFallbackContent(
@@ -611,8 +617,23 @@ function renderSlotFallbackContent(
   context: TransformContext,
   transformNode: TransformNode,
   options: Parameters<typeof renderSlotFallback>[3],
+  loopAttrs?: string[],
 ): string {
-  const slotAttr = renderSlotNameAttribute(decl.name, context, 'slot')
+  let slotAttr: string | undefined
+  const needsNameBinding = loopAttrs && decl.name.type === 'dynamic' && shouldFallbackToRuntimeBinding(decl.name.exp, context.templateSafeCallNames, context)
+  if (loopAttrs && (options?.loopNameGroups || needsNameBinding)) {
+    const expression = decl.name.type === 'dynamic' ? decl.name.exp : JSON.stringify(resolveSlotStaticName(decl.name))
+    const nameRef = registerRuntimeBindingExpression(expression, context, { hint: 'v-for 插槽名' })
+    if (nameRef) {
+      // 属性绑定按当前循环项取值，宿主的存在性映射消费同一组名称，不取最内层下标。
+      options?.loopNameGroups?.push(nameRef.slice(0, nameRef.lastIndexOf('[')))
+      recordBindingExpression(context, { kind: 'component-prop', expression, outputPath: nameRef.split('[')[0] })
+      if (needsNameBinding) {
+        slotAttr = `slot="${renderMustache(nameRef, context)}"`
+      }
+    }
+  }
+  slotAttr ??= renderSlotNameAttribute(decl.name, context, 'slot')
   const wrapCondition = (content: string) => {
     if (decl.conditionKind === 'else') {
       return context.platform.wrapElse(content)
@@ -633,7 +654,7 @@ function renderSlotFallbackContent(
     if (!rawContent) {
       return ''
     }
-    return wrapCondition(rawContent)
+    return wrapCondition(loopAttrs ? `<block ${loopAttrs.join(' ')}>${rawContent}</block>` : rawContent)
   }
 
   const renderableChildren = decl.children.filter(isRenderableFallbackChild)
@@ -653,7 +674,8 @@ function renderSlotFallbackContent(
     },
   })
   const wrapperAttrs = renderSlotFallbackWrapperAttrs(wrapper, context)
-  const wrapperAttrString = wrapperAttrs.length ? ` ${wrapperAttrs.join(' ')}` : ''
+  const attrs = loopAttrs ? [...loopAttrs, ...wrapperAttrs] : wrapperAttrs
+  const wrapperAttrString = attrs.length ? ` ${attrs.join(' ')}` : ''
 
   if (!wrapper.singleRootNoWrapper) {
     const rawContent = decl.children
@@ -668,10 +690,16 @@ function renderSlotFallbackContent(
   if (renderableChildren.length === 1) {
     const child = renderableChildren[0]!
     let projected: string | null = null
-    if (canInjectSlotAttributeIntoFallbackChild(child)) {
-      projected = child.type === NodeTypes.ELEMENT && isStructuralDirective(child as ElementNode).type
+    const structuralChild = child.type === NodeTypes.ELEMENT && isStructuralDirective(child as ElementNode).type
+    const directives = context.platform.directives
+    const nativeStructuralChild = loopAttrs && child.type === NodeTypes.ELEMENT && (child as ElementNode).props.some(prop =>
+      prop.type === NodeTypes.ATTRIBUTE && (prop.name === directives.forAttr || prop.name === directives.ifAttr || prop.name === directives.elifAttr || prop.name === directives.elseAttr),
+    )
+    // 子节点已有结构指令时不能在同一节点叠加两个循环；保留真实投影容器。
+    if (canInjectSlotAttributeIntoFallbackChild(child) && !(loopAttrs && (structuralChild || nativeStructuralChild || child.tag === 'template'))) {
+      projected = structuralChild
         ? injectSlotAttributeIntoElementNode(child, slotAttr, wrapperAttrs, transformNode, context)
-        : injectAttributesIntoOpeningTag(transformNode(child, context), [slotAttr, ...wrapperAttrs])
+        : injectAttributesIntoOpeningTag(transformNode(child, context), [slotAttr, ...attrs])
     }
     if (projected) {
       const content = context.preserveComments

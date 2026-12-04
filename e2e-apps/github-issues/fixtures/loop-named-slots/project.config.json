@@ -1,0 +1,11 @@
+{
+  "appid": "wx6ffee4673b257014",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "projectname": "loop-named-slots",
+  "libVersion": "3.17.4",
+  "setting": {
+    "es6": false,
+    "enhance": false
+  }
+}

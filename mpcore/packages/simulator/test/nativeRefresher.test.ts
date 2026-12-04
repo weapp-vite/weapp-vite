@@ -209,7 +209,7 @@ describe.each(['node', 'browser'] as const)('%s native refresher contract', (pro
     session.dispatchNativeNodeEvent(node(), 'scroll', { detail: { scrollTop: 40 } })
     await pull(110)
     expect(types()).toEqual([])
-    expect(page.measure()).toEqual({ scrollTop: 40, scrollLeft: 0 })
+    expect(page.measure()).toEqual({ id: 'primary', dataset: {}, scrollTop: 40, scrollLeft: 0 })
     session.dispatchNativeNodeEvent(node(), 'scroll', { detail: { scrollTop: 0 } })
     touch('touchstart', 10)
     touch('touchmove', 30, '#primary', 120)
@@ -224,7 +224,7 @@ describe.each(['node', 'browser'] as const)('%s native refresher contract', (pro
     expect(types()).toEqual([])
     await pull(110)
     expect(types()).toEqual(['refresherpulling', 'refresherrefresh'])
-    expect(page.measure()).toEqual({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure()).toEqual({ id: 'primary', dataset: {}, scrollTop: 0, scrollLeft: 0 })
   })
 
   it('silently cancels pending refreshes on disable, removal, and session close', async () => {

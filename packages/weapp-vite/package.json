@@ -292,6 +292,8 @@
     "@swc/types": "catalog:",
     "@vitejs/devtools": "catalog:",
     "@vitejs/devtools-kit": "catalog:",
+    "glass-easel": "^1.2.0",
+    "glass-easel-template-compiler": "1.2.2",
     "htmlparser2": "catalog:",
     "oxc-parser": "catalog:",
     "oxc-walker": "catalog:",
