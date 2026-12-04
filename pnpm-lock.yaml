@@ -1776,6 +1776,30 @@ importers:
         specifier: workspace:*
         version: link:../../packages/weapp-vite
 
+  apps/wevu-bargain-activity:
+    devDependencies:
+      '@weapp-vite/web':
+        specifier: workspace:*
+        version: link:../../packages-runtime/web
+      '@wevu/graphics':
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu-graphics
+      miniprogram-api-typings:
+        specifier: catalog:latest
+        version: 5.3.1
+      typescript:
+        specifier: catalog:latest
+        version: 6.0.3
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 3.3.14(typescript@6.0.3)
+      weapp-vite:
+        specifier: workspace:*
+        version: link:../../packages/weapp-vite
+      wevu:
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu
+
   apps/wevu-bug:
     devDependencies:
       '@weapp-vite/dashboard':

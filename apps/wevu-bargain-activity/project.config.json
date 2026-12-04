@@ -1,0 +1,12 @@
+{
+  "appid": "touristappid",
+  "projectname": "砍价小铺",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/weapp/",
+  "libVersion": "latest",
+  "setting": {
+    "es6": false,
+    "enhance": false,
+    "urlCheck": true
+  }
+}
