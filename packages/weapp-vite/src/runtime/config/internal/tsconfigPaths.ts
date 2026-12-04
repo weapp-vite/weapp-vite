@@ -4,6 +4,12 @@ import { parse as parseJson } from 'comment-json'
 import { createPathsMatcher, parseTsconfig } from 'get-tsconfig'
 import path from 'pathe'
 
+interface TsconfigPathAlias {
+  find: string
+  replacement: string
+  wildcard?: boolean
+}
+
 function resolveReferencePath(baseDir: string, referencePath: string) {
   const resolved = path.resolve(baseDir, referencePath)
   if (path.extname(resolved)) {
@@ -16,8 +22,8 @@ export interface TsconfigPathsUsage {
   enabled: boolean
   root: boolean
   references: boolean
-  aliases: Array<{ find: string, replacement: string }>
-  referenceAliases: Array<{ find: string, replacement: string }>
+  aliases: TsconfigPathAlias[]
+  referenceAliases: TsconfigPathAlias[]
 }
 
 function normalizePathAliasKey(key: string) {
@@ -28,7 +34,7 @@ function normalizePathAliasKey(key: string) {
 }
 
 function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
-  const aliases: Array<{ find: string, replacement: string }> = []
+  const aliases: TsconfigPathAlias[] = []
   const options = config?.compilerOptions
   if (!options?.paths || typeof options.paths !== 'object' || Array.isArray(options.paths)) {
     return aliases
@@ -55,15 +61,19 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
     }
     const replacement = match?.(key.endsWith('/*') ? `${find}/` : find)[0]
     if (replacement) {
-      aliases.push({ find, replacement: path.resolve(replacement) })
+      aliases.push({
+        find,
+        replacement: path.resolve(replacement),
+        ...(key.endsWith('/*') ? { wildcard: true } : {}),
+      })
     }
   }
   return aliases
 }
 
 function mergeAliases(
-  current: Array<{ find: string, replacement: string }>,
-  incoming: Array<{ find: string, replacement: string }>,
+  current: TsconfigPathAlias[],
+  incoming: TsconfigPathAlias[],
 ) {
   const merged = [...current]
   for (const entry of incoming) {
@@ -81,7 +91,7 @@ async function inspectTsconfigPathsState(
 ): Promise<{
   root: boolean
   references: boolean
-  aliases: Array<{ find: string, replacement: string }>
+  aliases: TsconfigPathAlias[]
 }> {
   if (visited.has(filePath)) {
     return {
@@ -168,7 +178,7 @@ export async function inspectTsconfigPathsUsage(cwd: string): Promise<TsconfigPa
 
   let root = false
   let references = false
-  let referenceAliases: Array<{ find: string, replacement: string }> = []
+  let referenceAliases: TsconfigPathAlias[] = []
 
   for (const filePath of candidates) {
     const state = await inspectTsconfigPathsState(filePath, new Set())
