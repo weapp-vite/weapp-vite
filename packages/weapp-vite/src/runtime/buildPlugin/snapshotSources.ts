@@ -65,9 +65,10 @@ export async function refreshSnapshotSources(
   const missingSources = new Set<string>()
   for (const [file, event] of changedFiles) {
     invalidateFileCache(file)
-    const exists = await fs.pathExists(file)
-    if ((event === 'delete' || event === 'create') && !exists) {
-      missingSources.add(file)
+    if (event === 'delete' || event === 'create') {
+      if (!await fs.pathExists(file)) {
+        missingSources.add(file)
+      }
     }
   }
   const entryTopologyChanged = await hasEntryTopologyChange(ctx, changedFiles.keys(), emittedEntryTopology, missingSources)
