@@ -6,7 +6,6 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createServer } from 'vite'
 import { createDevViteServer } from '../../src/devLifecycle/vite'
-import { adapterRegistrationReady } from '../../src/runtime/watch/viteAdapter'
 import { createViteInputRegistration } from '../../src/runtime/watch/viteRegistration'
 import { closeServers, event, fixture, serverConfig, waitFor } from './support'
 
@@ -91,7 +90,9 @@ export async function watcherIgnored() {
           assert.equal(registered(server, input), false, 'Initially pruned directory must not register its child')
           assert.equal(server.watcher.add(input), server.watcher)
           if (selection === 'literal-directory') {
-            await adapterRegistrationReady(server)
+            const added = createViteInputRegistration(server, [input])
+            await waitFor(() => added.ready, state => state === 'registered', 'Explicitly added ignored directory must complete registration')
+            await added.close()
             assert.equal(registered(server, input), false, 'Literal ignored directory must still exclude an explicitly added child')
             observations.push({ host, selection, initialChildIgnored: true, explicitChildIgnored: true })
           }

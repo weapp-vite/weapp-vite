@@ -1,39 +1,22 @@
 import type { ResolvedConfig } from 'vite'
 import type { CompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { autoImport } from './autoImport'
 
 const chokidarWatchMock = vi.hoisted(() => vi.fn())
 
-vi.mock('chokidar', () => ({
-  default: {
-    watch: chokidarWatchMock,
-  },
+vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
+  createFileWatcher: chokidarWatchMock,
 }))
 
 describe('autoImport plugin', () => {
   function createMockSidecarWatcher(options: { nativeReady?: boolean } = {}) {
-    const events = new EventEmitter()
-    const watcher = {
-      on: vi.fn(events.on.bind(events)),
-      once: vi.fn((event: string, handler: (filePath?: string) => void) => {
-        events.once(event, handler)
-        if (event === 'ready' && !options.nativeReady) {
-          queueMicrotask(() => watcher.emit('ready'))
-        }
-        return watcher
-      }),
-      off: vi.fn(events.off.bind(events)),
-      close: vi.fn(async () => { events.removeAllListeners() }),
-      emit(event: 'add' | 'change' | 'unlink' | 'ready', filePath?: string) {
-        events.emit(event, filePath)
-      },
-    }
-
-    return watcher
+    return createMockFileWatcher({ autoReady: !options.nativeReady })
   }
 
   beforeEach(() => {
@@ -497,7 +480,7 @@ describe('autoImport plugin', () => {
     await plugin.buildStart?.call({ addWatchFile: vi.fn() } as any)
 
     expect(chokidarWatchMock).toHaveBeenCalledOnce()
-    const ignored = chokidarWatchMock.mock.calls[0]?.[1].ignored
+    const ignored = chokidarWatchMock.mock.calls[0]?.[2].ignored
     expect(ignored('/project/src')).toBe(false)
     expect(ignored('/project/src/components/Card.vue')).toBe(false)
     expect(ignored('/project/src/packages')).toBe(false)
@@ -666,9 +649,13 @@ describe('autoImport plugin', () => {
         finished = true
       })
 
+    let ready = false
+    void sidecarWatcher.ready.then(() => {
+      ready = true
+    })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(finished).toBe(false)
-    expect(sidecarWatcher.once).toHaveBeenCalledWith('ready', expect.any(Function))
+    expect(ready).toBe(false)
 
     sidecarWatcher.emit('ready')
     await buildStart
@@ -822,6 +809,8 @@ describe('autoImport plugin', () => {
 
       registerPotentialComponent.mockClear()
       const initialPageStat = await fs.stat(pageVueFile)
+      // 触碰时间依赖文件系统时间戳粒度；与创建同毫秒时严格更新断言会不稳定。
+      await delay(20)
 
       sidecarWatcher.emit('add', hotCardFile)
 

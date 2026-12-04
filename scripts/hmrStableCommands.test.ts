@@ -45,8 +45,6 @@ it('includes the host startup admission contract in the formal unit inventory', 
     'packages/weapp-vite/src/cli/commands/serve/shutdown.integration.test.ts',
     'packages/weapp-vite/src/plugins/css/shared/sourceDependencies.test.ts',
     'packages/weapp-vite/src/plugins/css/shared/sourceDependencies.integration.test.ts',
-    'scripts/dependencyContracts/chokidar/removeCooldown.test.ts',
-    'scripts/dependencyContracts/chokidar/registration.test.ts',
     'scripts/workspace-hmr',
   ]))
 })

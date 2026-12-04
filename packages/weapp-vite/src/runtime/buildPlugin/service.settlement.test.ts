@@ -1,9 +1,9 @@
 import type { RolldownWatcher } from 'rolldown'
 import type { MutableCompilerContext } from '../../context'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
-import { EventEmitter } from 'node:events'
 import { WEAPP_VITE_CLASSIC_SETTLEMENT_KEY } from '@weapp-core/constants'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { createContext, mocks } from './serviceRestart/fixture'
 
 const { createBuildService } = await import('./service')
@@ -29,15 +29,7 @@ async function createFixture() {
   let onChange: (change: DevModuleGraphChange) => void = () => {
     throw new Error('Provider not connected')
   }
-  mocks.watch.mockImplementation(() => {
-    const watcher = Object.assign(new EventEmitter(), {
-      add: vi.fn(),
-      unwatch: vi.fn(async () => {}),
-      close: vi.fn(async () => { watcher.removeAllListeners() }),
-    })
-    setImmediate(() => watcher.emit('ready'))
-    return watcher
-  })
+  mocks.watch.mockImplementation(() => createMockFileWatcher())
   mocks.provider.mockImplementation(async (_ctx: unknown, _options: unknown, change: (change: DevModuleGraphChange) => void) => {
     onChange = change
     return { close: vi.fn(async () => {}) }

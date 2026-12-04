@@ -184,7 +184,8 @@ describe('dev module graph provider', () => {
       expect(isIgnored(file)).toBe(true)
       expect(isIgnored('/project/dist/app.js')).toBe(true)
       expect(isIgnored('/project/src/input.user-ignored')).toBe(true)
-      expect(isIgnored('/project/.weapp-vite/user-config.json')).toBe(false)
+      // 生成的支持文件与租约整体不属于源码输入，宿主 watcher 对整个内部目录静默。
+      expect(isIgnored('/project/.weapp-vite/user-config.json')).toBe(true)
       const read = vi.fn(async () => '{}')
       for (const type of ['create', 'update', 'delete']) {
         await (plugin.hotUpdate as any).call({ environment: { name: 'client' } }, { type, file, read })
@@ -193,7 +194,8 @@ describe('dev module graph provider', () => {
       expect(onChange).not.toHaveBeenCalled()
 
       ctx.configService.weappViteConfig.hmr.profileJson = false
-      expect(isIgnored(file)).toBe(false)
+      // 宿主 watcher 仍排除内部目录；profile 归属继续约束通过 hotUpdate 直达的事件。
+      expect(isIgnored(file)).toBe(true)
       await (plugin.hotUpdate as any).call({ environment: { name: 'client' } }, { type: 'update', file, read })
       expect(read).toHaveBeenCalledOnce()
       expect(onChange).toHaveBeenCalledExactlyOnceWith({ event: 'update', file })

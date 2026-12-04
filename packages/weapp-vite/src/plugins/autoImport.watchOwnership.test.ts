@@ -205,6 +205,8 @@ describe('auto import topology ownership', () => {
     const addWatchFile = vi.fn()
     try {
       await hook(auto.plugin.buildStart).call({ addWatchFile } as any, {} as any)
+      // 侧车 ready 后轮询 watcher 仍需完成父目录的系统注册，等待后再创建候选文件。
+      await delay(100)
       const component = path.join(root, 'components/nested/Card.vue')
       await mkdir(path.dirname(component), { recursive: true })
       await writeFile(component, '<template><view>new</view></template>')
@@ -216,6 +218,42 @@ describe('auto import topology ownership', () => {
       await writeFile(component, '<template><view>restored</view></template>')
       await vi.waitFor(() => expect(auto.register).toHaveBeenCalledWith(component), { timeout: 5_000, interval: 20 })
       expect(addWatchFile).not.toHaveBeenCalled()
+    }
+    finally {
+      await auto.close()
+      await cleanup()
+    }
+  })
+
+  it('consumes host native watch events instead of creating a private sidecar watcher', async () => {
+    const { root, cleanup } = await createSourceFixture('auto-import-native-bridge-')
+    const auto = fixture(root, { globs: ['components/**/*.vue'] })
+    const listeners = new Set<(change: { event: 'create' | 'update' | 'delete', file: string }) => void>()
+    const bridge = {
+      addTargets: vi.fn(),
+      subscribe: vi.fn((listener: (change: { event: 'create' | 'update' | 'delete', file: string }) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }),
+    }
+    auto.ctx.runtimeState.watcher.nativeWatch = bridge as unknown as NonNullable<typeof auto.ctx.runtimeState.watcher.nativeWatch>
+    try {
+      await hook(auto.plugin.buildStart).call({ addWatchFile: vi.fn() } as any, {} as any)
+      expect(bridge.addTargets).toHaveBeenCalledWith(expect.arrayContaining([root]))
+      const component = path.join(root, 'components/nested/Card.vue')
+      await mkdir(path.dirname(component), { recursive: true })
+      await writeFile(component, '<template><view>native</view></template>')
+      for (const listener of [...listeners]) {
+        listener({ event: 'create', file: component })
+      }
+      await vi.waitFor(() => expect(auto.register).toHaveBeenCalledWith(component), { timeout: 5_000, interval: 20 })
+      await rm(component)
+      for (const listener of [...listeners]) {
+        listener({ event: 'delete', file: component })
+      }
+      await vi.waitFor(() => expect(auto.remove).toHaveBeenCalledWith(component), { timeout: 5_000, interval: 20 })
+      await auto.close()
+      expect(listeners.size).toBe(0)
     }
     finally {
       await auto.close()

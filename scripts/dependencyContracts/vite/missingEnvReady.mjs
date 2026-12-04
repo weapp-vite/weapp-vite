@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { bounded, deferred, installNativeInstrumentation, turn } from '../chokidar/support.mjs'
+import { bounded, deferred, installNativeInstrumentation, turn } from '../support/support.mjs'
 import { resolvePollingFixtureRoot } from './pollingFixture.mjs'
 
 const timeoutMs = 8000

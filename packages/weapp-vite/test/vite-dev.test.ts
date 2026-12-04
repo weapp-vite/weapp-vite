@@ -34,14 +34,15 @@ async function fixture(plugins: Plugin[] = [], initialScript = 'Page({ data: { m
     await writeFile(path.join(root, file), content)
   }
   const overrides = await setup?.(root)
+  const { server: serverOverrides, ...restOverrides } = overrides ?? {}
   const server = await createServer({
     root,
     configFile: false,
     plugins: [weapp(), ...plugins],
     logLevel: 'silent',
-    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 } },
+    server: { middlewareMode: true, watch: { usePolling: true, interval: 50, binaryInterval: 50 }, ...serverOverrides },
     weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'classic' } },
-    ...overrides,
+    ...restOverrides,
   })
   servers.push(server)
   return { root, server, read: (file: string) => readFile(path.join(root, 'dist', file), 'utf8') }
@@ -163,6 +164,14 @@ it('keeps a recoverable host after an initial syntax failure', async () => {
   const { root, read } = await fixture([], 'Page({ syntax error')
   await writeFile(path.join(root, 'src/pages/home/index.ts'), 'Page({ data: { message: "fixed-initial-error" } })')
   await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('fixed-initial-error')
+}, 30_000)
+
+it('rebuilds an immediate save after stateful polling startup', async () => {
+  const { root, read } = await fixture([], undefined, async () => ({
+    weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' } },
+  }))
+  await writeFile(path.join(root, 'src/pages/home/index.ts'), 'Page({ data: { message: "stateful-immediate-save" } })')
+  await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('stateful-immediate-save')
 }, 30_000)
 
 it.each([
@@ -308,4 +317,35 @@ it('keeps two active hosts isolated when one closes', async () => {
   await writeFile(path.join(second.root, 'src/pages/home/index.ts'), 'Page({ data: { message: "second-survives" } })')
   await expect.poll(() => second.read('pages/home/index.js'), { timeout: 10_000 }).toContain('second-survives')
   expect(await first.read('pages/home/index.js')).toContain('initial-message')
+}, 30_000)
+
+it('updates copied public files and new source assets when server.hmr is disabled', async () => {
+  const { root, read } = await fixture([], undefined, async (projectRoot) => {
+    await mkdir(path.join(projectRoot, 'public'), { recursive: true })
+    await writeFile(path.join(projectRoot, 'public/existing.txt'), 'public-initial')
+    return { server: { hmr: false } }
+  })
+  expect(await read('existing.txt')).toBe('public-initial')
+  // 关闭 HMR 后 Vite 不再调用 hotUpdate，资产复制仍须收到同一个宿主 watcher 的 change/add。
+  await writeFile(path.join(root, 'public/existing.txt'), 'public-updated')
+  await expect.poll(() => read('existing.txt'), { timeout: 10_000 }).toBe('public-updated')
+  await writeFile(path.join(root, 'src/added.svg'), '<svg>added-source</svg>')
+  await expect.poll(() => read('added.svg'), { timeout: 10_000 }).toContain('added-source')
+}, 30_000)
+
+it('copies a root-outside public directory created after startup', async () => {
+  let publicDir = ''
+  const { root, read } = await fixture([], undefined, async (projectRoot) => {
+    const outside = path.join(path.dirname(projectRoot), `weapp-vite-dev-outside-${path.basename(projectRoot)}`)
+    roots.push(outside)
+    await mkdir(outside, { recursive: true })
+    publicDir = path.join(outside, 'static')
+    return { publicDir, server: { hmr: false } }
+  })
+  // 启动时目录缺失：宿主先登记最近存在的父目录，目录随后创建时不能落入 ignoreInitial 窗口。
+  await mkdir(publicDir, { recursive: true })
+  await writeFile(path.join(publicDir, 'example.data'), 'outside-public')
+  await expect.poll(() => read('example.data'), { timeout: 10_000 }).toBe('outside-public')
+  await writeFile(path.join(root, 'src/after-public.svg'), '<svg>after-public</svg>')
+  await expect.poll(() => read('after-public.svg'), { timeout: 10_000 }).toContain('after-public')
 }, 30_000)

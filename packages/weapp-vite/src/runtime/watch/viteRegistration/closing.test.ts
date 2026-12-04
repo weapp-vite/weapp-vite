@@ -9,11 +9,17 @@ vi.mock('node:fs/promises', () => mocks)
 
 it('waits for an admitted scan and preserves its original read error after cancellation', async () => {
   const read = Promise.withResolvers<never>()
+  // 本用例验证取消语义，路径身份解析保持原样即可。
+  mocks.realpath.mockImplementation(async (file: string) => file)
   mocks.lstat.mockReturnValue(read.promise)
   const root = path.resolve('registration-fixture')
   const watcher = Object.assign(new EventEmitter(), { options: {}, getWatched: () => ({}) })
   const server = { watcher, config: { root, server: { watch: {} }, experimental: {} } } as unknown as ViteDevServer
   const registration = createViteInputRegistration(server, [root])
+  // 启动扫描在读取目录前还有一次 realpath 等待；先确认读取已受理，取消才需要等待并保留该错误。
+  await vi.waitFor(() => {
+    expect(mocks.lstat).toHaveBeenCalled()
+  })
   const closing = registration.close()
   let closed = false
   void closing.then(() => {

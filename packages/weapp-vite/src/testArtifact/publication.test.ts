@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
   builds: 0,
   buildInputs: [] as string[],
   gate: undefined as PublicationGate | undefined,
-  handlers: new Map<string, (file: string) => void>(),
   outputRoots: new Set<string>(),
 }))
 
@@ -66,26 +65,6 @@ vi.mock('../runtime/compilerSession', () => ({
   },
 }))
 
-vi.mock('chokidar', () => ({
-  default: {
-    watch: () => ({
-      add() {},
-      async close() {},
-      async unwatch() {},
-      once(event: string, callback: () => void) {
-        if (event === 'ready') {
-          callback()
-        }
-        return this
-      },
-      on(event: string, callback: (file: string) => void) {
-        state.handlers.set(event, callback)
-        return this
-      },
-    }),
-  },
-}))
-
 const projects: string[] = []
 const watchers: Array<{ close: () => Promise<void> }> = []
 
@@ -93,7 +72,6 @@ beforeEach(() => {
   state.builds = 0
   state.buildInputs.length = 0
   state.gate = undefined
-  state.handlers.clear()
   state.outputRoots.clear()
 })
 
@@ -149,7 +127,6 @@ describe('test artifact fingerprint publication', () => {
   })
 
   it('continues a dirty rebuild when another edit arrives during fingerprint publication', async () => {
-    vi.useFakeTimers()
     const { isTestArtifactCurrent, watchTestArtifact } = await import('../testArtifact')
     const project = await createProject()
     const onRebuilt = vi.fn()
@@ -158,22 +135,17 @@ describe('test artifact fingerprint publication', () => {
     const gate = pausePublication(2)
 
     await fs.writeFile(project.source, 'first-edit')
-    state.handlers.get('change')!(project.source)
-    await vi.advanceTimersByTimeAsync(20)
     await gate.entered.promise
     expect(await fs.readFile(project.output, 'utf8')).toBe('first-edit')
 
     await fs.writeFile(project.source, 'second-edit')
-    state.handlers.get('change')!(project.source)
-    // 发布仍被 barrier 阻塞时运行第二次防抖，确保 dirty 已在活动构建中登记。
-    await vi.advanceTimersByTimeAsync(20)
     gate.released.resolve()
 
     await vi.waitFor(() => {
       expect(onRebuilt).toHaveBeenCalledTimes(2)
       expect(state.buildInputs).toEqual(['initial', 'first-edit', 'second-edit'])
-    }, { timeout: 1000, interval: 10 })
+    }, { timeout: 10_000, interval: 50 })
     expect(await fs.readFile(project.output, 'utf8')).toBe('second-edit')
     expect(await isTestArtifactCurrent(watcher.artifact)).toBe(true)
-  })
+  }, 20_000)
 })

@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events'
+import type { FileWatcher } from '../watch/fileWatcher/types'
 import { rm } from 'node:fs/promises'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 const harness = vi.hoisted(() => ({
   build: vi.fn(),
   change: undefined as ((change: { event: 'update' | 'create', file: string }) => void) | undefined,
-  sidecars: [] as EventEmitter[],
+  sidecars: [] as Array<FileWatcher & { targets: string[] }>,
 }))
 vi.mock('vite', async importOriginal => ({ ...await importOriginal<typeof import('vite')>(), build: harness.build }))
 vi.mock('../../moduleGraph/devProvider', () => ({
@@ -17,28 +17,22 @@ vi.mock('../../moduleGraph/devProvider', () => ({
     return { close: vi.fn(async () => {}) }
   }),
 }))
-vi.mock('chokidar', () => ({
-  default: {
-    watch: vi.fn(() => {
-      let closed = false
-      const watcher = Object.assign(new EventEmitter(), {
-        add: vi.fn(),
-        unwatch: vi.fn(),
-        close: async () => {
-          closed = true
-          watcher.removeAllListeners()
-        },
-      })
-      harness.sidecars.push(watcher)
+vi.mock('../watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher: vi.fn((_config: unknown, targets: string | string[]) => {
+      const watcher = createMockFileWatcher({ autoReady: false })
+      Object.assign(watcher, { targets: Array.isArray(targets) ? targets : [targets] })
+      harness.sidecars.push(watcher as never)
       setImmediate(() => {
-        if (!closed) {
-          watcher.emit('ready')
-        }
+        watcher.emit('ready')
       })
       return watcher
     }),
-  },
-}))
+  }
+})
 
 const cleanups: Array<() => Promise<void>> = []
 beforeEach(() => {

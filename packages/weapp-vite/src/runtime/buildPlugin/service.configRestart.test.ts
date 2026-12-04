@@ -1,8 +1,8 @@
 import type { RolldownWatcher } from 'rolldown'
 import type { MutableCompilerContext } from '../../context'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
-import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { createContext, mocks } from './serviceRestart/fixture'
 
 // 共享夹具先登记 mock，再加载生产模块；不经重导出提前求值。
@@ -19,14 +19,10 @@ async function waitForConfigurationLoad(entered: Promise<void>) {
 }
 
 function installWatchers() {
-  const sidecars: Array<EventEmitter & { add: ReturnType<typeof vi.fn>, unwatch: ReturnType<typeof vi.fn>, close: ReturnType<typeof vi.fn> }> = []
+  const sidecars: Array<ReturnType<typeof createMockFileWatcher>> = []
   const providers: Array<{ change: (change: DevModuleGraphChange) => void, close: ReturnType<typeof vi.fn> }> = []
   mocks.watch.mockImplementation(() => {
-    const watcher = Object.assign(new EventEmitter(), {
-      add: vi.fn(),
-      unwatch: vi.fn(async () => {}),
-      close: vi.fn(async () => { watcher.removeAllListeners() }),
-    })
+    const watcher = createMockFileWatcher({ autoReady: false })
     sidecars.push(watcher)
     setImmediate(() => watcher.emit('ready'))
     return watcher
@@ -59,9 +55,9 @@ describe('classic direct configuration generation restart', () => {
     const { sidecars } = installWatchers()
     const createWatcher = mocks.watch.getMockImplementation()!
     mocks.watch.mockImplementation((...args: unknown[]) => {
-      const watcher = createWatcher(...args) as EventEmitter
+      const watcher = createWatcher(...args) as ReturnType<typeof createMockFileWatcher>
       if (sidecars.length === 1) {
-        queueMicrotask(() => watcher.emit('change', configFile))
+        queueMicrotask(() => watcher.send({ event: 'update', file: configFile, kind: 'file' }))
       }
       return watcher
     })
@@ -95,17 +91,21 @@ describe('classic direct configuration generation restart', () => {
   it('does not publish or start a replacement after shutdown before configuration watcher readiness', async () => {
     const ctx = createContext()
     ctx.configService.configFileDependencies = ['/project/vite.config.ts']
-    const sidecar = Object.assign(new EventEmitter(), {
-      add: vi.fn(),
-      unwatch: vi.fn(async () => {}),
-      close: vi.fn(async () => { sidecar.removeAllListeners() }),
-    })
+    const sidecar = createMockFileWatcher({ autoReady: false })
     mocks.watch.mockReturnValue(sidecar)
+    const providers: Array<{ close: ReturnType<typeof vi.fn> }> = []
+    mocks.provider.mockImplementation(async (_ctx: unknown, _options: unknown, change: (change: DevModuleGraphChange) => void) => {
+      const provider = { change, close: vi.fn(async () => {}) }
+      providers.push(provider)
+      return provider
+    })
     const starting = createBuildService(ctx as unknown as MutableCompilerContext).build({ skipNpm: true })
     await vi.waitFor(() => expect(mocks.watch).toHaveBeenCalledOnce())
     await Promise.all([starting, ctx.watcherService.closeAll()])
     expect(mocks.build).not.toHaveBeenCalled()
-    expect(mocks.provider).not.toHaveBeenCalled()
+    // provider 是原生 watcher 的宿主；关闭前允许创建，但不得开始发布。
+    expect(providers).toHaveLength(1)
+    expect(providers[0]!.close).toHaveBeenCalledOnce()
     expect(sidecar.close).toHaveBeenCalledOnce()
     expect(ctx.watcherService.sidecarWatcherMap.size).toBe(0)
     expect(ctx.watcherService.rollupWatcherMap.size).toBe(0)
@@ -143,16 +143,16 @@ describe('classic direct configuration generation restart', () => {
       watcher = await createBuildService(ctx as unknown as MutableCompilerContext).build({ skipNpm: true }) as RolldownWatcher
       providers[0]!.change({ event: 'update', file: sourceFile })
       config = 'CONFIG-B'
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       // 同一配置保存即便经过其他 watcher，也不能先发布旧的有效配置。
-      sidecars[1]!.emit('change', configFile)
+      sidecars[1]!.send({ event: 'update', file: configFile, kind: 'file' })
       providers[0]!.change({ event: 'update', file: configFile })
       await waitForConfigurationLoad(entered.promise)
       expect(publications).toEqual([{ config: 'CONFIG-A', source: 'SOURCE-A' }])
       expect(sidecars[0]!.close).not.toHaveBeenCalled()
       config = 'CONFIG-C'
       source = 'SOURCE-C'
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       providers[0]!.change({ event: 'update', file: sourceFile })
       release.resolve()
       await vi.waitFor(() => expect(publications).toHaveLength(2))
@@ -167,7 +167,7 @@ describe('classic direct configuration generation restart', () => {
       expect(sidecars[1]!.close).toHaveBeenCalledOnce()
       expect(sidecars[0]!.close).not.toHaveBeenCalled()
       config = 'CONFIG-D'
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       await vi.waitFor(() => expect(publications).toHaveLength(3))
       await Promise.all(mocks.restarts)
       expect(publications[2]).toEqual({ config: 'CONFIG-D', source: 'SOURCE-C' })
@@ -202,13 +202,13 @@ describe('classic direct configuration generation restart', () => {
     let watcher: RolldownWatcher | undefined
     try {
       watcher = await createBuildService(ctx as unknown as MutableCompilerContext).build({ skipNpm: true }) as RolldownWatcher
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       await waitForConfigurationLoad(entered.promise)
       let closed = false
       const closing = watcher.close()
       expect(watcher.close()).toBe(closing)
       void closing.then(() => closed = true)
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       await Promise.resolve()
       expect(closed).toBe(false)
       release.resolve()
@@ -253,7 +253,7 @@ describe('classic direct configuration generation restart', () => {
       watcher = await createBuildService(ctx as unknown as MutableCompilerContext).build({ skipNpm: true }) as RolldownWatcher
       providers[0]!.change({ event: 'update', file: sourceFile })
       await entered.promise
-      sidecars[0]!.emit('change', configFile)
+      sidecars[0]!.send({ event: 'update', file: configFile, kind: 'file' })
       await Promise.resolve()
       expect(ctx.configService.load).not.toHaveBeenCalled()
       expect(providers[0]!.close).not.toHaveBeenCalled()
@@ -278,23 +278,26 @@ describe('classic direct configuration generation restart', () => {
     ctx.configService.configFileDependencies = ['/project/vite.config.ts']
     const startupError = new Error('configuration watch readiness failed')
     const cleanupError = new Error('configuration watch close failed')
-    const sidecar = Object.assign(new EventEmitter(), {
-      add: vi.fn(),
-      unwatch: vi.fn(async () => {}),
-      close: vi.fn(async () => {
-        sidecar.removeAllListeners()
-        throw cleanupError
-      }),
+    const sidecar = createMockFileWatcher({ autoReady: false })
+    sidecar.close.mockImplementation(async () => {
+      throw cleanupError
     })
     mocks.watch.mockReturnValue(sidecar)
-    setImmediate(() => sidecar.emit('error', startupError))
+    const providers: Array<{ close: ReturnType<typeof vi.fn> }> = []
+    mocks.provider.mockImplementation(async (_ctx: unknown, _options: unknown, change: (change: DevModuleGraphChange) => void) => {
+      const provider = { change, close: vi.fn(async () => {}) }
+      providers.push(provider)
+      return provider
+    })
+    sidecar.fail(startupError)
     const result = createBuildService(ctx as unknown as MutableCompilerContext).build({ skipNpm: true })
     const leafErrors = (error: unknown): unknown[] => error instanceof AggregateError ? error.errors.flatMap(leafErrors) : [error]
     const failure = await result.then(() => undefined, error => error)
     expect(leafErrors(failure)).toEqual([startupError, cleanupError])
     expect(sidecar.close).toHaveBeenCalledOnce()
     expect(mocks.build).not.toHaveBeenCalled()
-    expect(mocks.provider).not.toHaveBeenCalled()
+    expect(providers).toHaveLength(1)
+    expect(providers[0]!.close).toHaveBeenCalledOnce()
     expect(ctx.watcherService.sidecarWatcherMap.size).toBe(0)
     expect(ctx.watcherService.rollupWatcherMap.size).toBe(0)
     expect(mocks.forbiddenIo).not.toHaveBeenCalled()

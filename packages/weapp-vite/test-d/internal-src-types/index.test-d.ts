@@ -1,37 +1,8 @@
 import type { PackageJson } from 'pkg-types'
-import type { ChokidarWatchOptions, RequestGlobalBindingTarget, WeappInjectRequestGlobalsTarget } from '.'
+import type { RequestGlobalBindingTarget, WeappInjectRequestGlobalsTarget } from '.'
 import process from 'node:process'
 import { expectAssignable, expectError, expectType } from 'tsd'
-import { createRequestGlobalsPassiveBindingsCode, createSidecarWatchOptions, loadViteConfigFile, resolveInjectRequestGlobalsOptions, resolvePersistentCacheBaseDir, resolveRequestGlobalsBindingTargets, resolveTypedRouterOutputPath } from '.'
-
-const watchOptions = createSidecarWatchOptions({
-  inlineConfig: {
-    build: {
-      watch: {
-        chokidar: {
-          usePolling: true,
-          interval: 120,
-        },
-      },
-    },
-    server: {
-      watch: {
-        binaryInterval: 240,
-      },
-    },
-  },
-} as any, {
-  ignoreInitial: true,
-  persistent: true,
-  ignored: ['**/dist/**'],
-  awaitWriteFinish: {
-    stabilityThreshold: 80,
-    pollInterval: 20,
-  },
-})
-
-expectAssignable<ChokidarWatchOptions>(watchOptions)
-expectType<ChokidarWatchOptions['ignored']>(watchOptions.ignored)
+import { createRequestGlobalsPassiveBindingsCode, loadViteConfigFile, resolveInjectRequestGlobalsOptions, resolvePersistentCacheBaseDir, resolveRequestGlobalsBindingTargets, resolveTypedRouterOutputPath } from '.'
 
 const packageJson: PackageJson = {
   dependencies: {

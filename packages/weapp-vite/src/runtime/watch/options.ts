@@ -1,4 +1,3 @@
-import type chokidar from 'chokidar'
 import type { Matcher } from 'vite'
 import type { ConfigService } from '../config/types'
 import process from 'node:process'
@@ -6,7 +5,6 @@ import path from 'pathe'
 import { isPathInside } from '../../utils/path'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 
-type ChokidarWatchOptions = NonNullable<Parameters<typeof chokidar.watch>[1]>
 type MatcherPattern = Exclude<Matcher, unknown[]>
 interface WatchConfigShape {
   build?: { watch?: unknown }
@@ -23,16 +21,6 @@ function normalizeMatchers(matcher: Matcher | undefined): MatcherPattern[] {
   return Array.isArray(matcher)
     ? matcher.flatMap(item => normalizeMatchers(item))
     : [matcher]
-}
-
-interface SidecarWatchOptionsInput {
-  persistent?: boolean
-  ignoreInitial?: boolean
-  ignored?: ChokidarWatchOptions['ignored']
-  awaitWriteFinish?: {
-    stabilityThreshold?: number
-    pollInterval?: number
-  }
 }
 
 /**
@@ -97,20 +85,6 @@ export function resolvePollingWatchOptions(configService: WatchConfigService) {
   }
 }
 
-export function createSidecarWatchOptions(
-  configService: WatchConfigService,
-  input: SidecarWatchOptionsInput,
-) {
-  const polling = resolveWatchBackend(configService)
-
-  return {
-    ...input,
-    ...(polling.backend !== undefined ? { backend: polling.backend } : {}),
-    ...(typeof polling.interval === 'number' ? { pollingInterval: polling.interval } : {}),
-    ...(typeof polling.binaryInterval === 'number' ? { pollingBinaryInterval: polling.binaryInterval } : {}),
-  } as ChokidarWatchOptions
-}
-
 /**
  * 合并用户配置并排除 Vite 开发服务器不应监听的构建输出目录。
  */
@@ -173,6 +147,15 @@ export function isDevConfigWatchFile(configService: DevConfigWatchService, file:
     .some(dependency => normalizeFsResolvedId(dependency) === normalizedFile)
 }
 
+/** 开发期生成的支持文件和租约不属于源码输入，宿主 watcher 不能把它们投递给 HMR。 */
+function createDevInternalIgnored(root: string) {
+  const internal = normalizeFsResolvedId(path.join(root, '.weapp-vite'))
+  return (file: string) => {
+    const normalized = normalizeFsResolvedId(path.isAbsolute(file) ? file : path.resolve(root, file))
+    return isPathInside(internal, normalized)
+  }
+}
+
 export function createDevWatchIgnored(
   root: string,
   outDir: string | undefined,
@@ -181,7 +164,8 @@ export function createDevWatchIgnored(
 ): MatcherPattern[] {
   const [primaryOutDir, ...otherOutDirs] = [outDir, ...additionalOutDirs]
     .filter((directory): directory is string => Boolean(directory))
-  return primaryOutDir
+  const patterns = primaryOutDir
     ? createViteWatchIgnored(root, primaryOutDir, ignored, otherOutDirs)
     : normalizeMatchers(ignored)
+  return [...patterns, createDevInternalIgnored(root)]
 }
