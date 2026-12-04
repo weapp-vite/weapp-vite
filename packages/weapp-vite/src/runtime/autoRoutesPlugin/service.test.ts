@@ -299,6 +299,17 @@ describe('createAutoRoutesService branch coverage', () => {
     expect(scanRoutesMock).toHaveBeenCalledTimes(1)
   })
 
+  it('rescans route topology for a newly created route directory', async () => {
+    const ctx = createContext({ autoRoutes: true })
+    const service = createAutoRoutesService(ctx)
+
+    await expect(service.handleFileChange('/project/src/pages/added', 'rename')).resolves.toBe(true)
+
+    expect(matchesRouteFileMock).not.toHaveBeenCalled()
+    expect(updateCandidateFromFileMock).not.toHaveBeenCalled()
+    expect(scanRoutesMock).toHaveBeenCalledOnce()
+  })
+
   it('restores ordinary routes from persistent cache with a plugin resolver registered', async () => {
     pathExistsMock.mockImplementation(async (filePath: string) => filePath.endsWith('auto-routes.cache.json'))
     readJsonMock.mockResolvedValue({
