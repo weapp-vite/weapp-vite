@@ -11,7 +11,7 @@ const nativeBooleanValues = new WeakMap<object, Map<string, NativeBooleanValue>>
 
 /** 保留原始布尔属性值，避免 null/undefined 在属性序列化后退化为裸属性。 */
 export function setNativeBooleanValue(node: HeadlessNativeNode, name: string, value: unknown, valueless = false) {
-  if (name !== 'checked' && name !== 'disabled') {
+  if (name !== 'checked' && name !== 'disabled' && name !== 'enable-flex') {
     return
   }
   let values = nativeBooleanValues.get(node)

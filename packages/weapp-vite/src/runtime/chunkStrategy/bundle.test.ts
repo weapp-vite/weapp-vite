@@ -209,11 +209,17 @@ describe('chunkStrategy bundle', () => {
     expect(sameChunk.dynamicImports).toEqual([])
   })
 
-  it('preserves importer mappings when rewriting a shared chunk path', () => {
+  it('rewrites runtime calls without changing data or importer mappings', () => {
     const source = 'src/pages/home.ts'
     const code = [
-      'const dep = require("../chunks/shared.js")',
-      'Page({})',
+      'const dep = require("../chunks/shared.js"); Page({})',
+      'exports.label = "../chunks/shared.js";',
+      'exports.backup = "../chunks/shared.js.backup";',
+      String.raw`exports.escaped = "../chunks/sh\x61red.js";`,
+      '// require("../chunks/shared.js")',
+      'function local(require) { require("../chunks/shared.js"); require.async("../chunks/shared.js"); }',
+      'loader.require("../chunks/shared.js");',
+      'require[method]("../chunks/shared.js");',
     ].join('\n')
     const importerChunk = createChunk('pages/home.js', {
       code,
@@ -243,12 +249,24 @@ describe('chunkStrategy bundle', () => {
       column: generatedLines[generatedLines.length - 1]?.length ?? 0,
       line: generatedLines.length,
     })
-    expect(importerChunk.code).toContain('../chunks/shared.copy.js')
+    expect(importerChunk.code).toBe(code.replace(
+      'const dep = require("../chunks/shared.js")',
+      'const dep = require("../chunks/shared.copy.js")',
+    ))
     expect(originalPosition).toMatchObject({
       source,
-      line: 2,
-      column: 0,
+      line: 1,
+      column: code.indexOf('Page({})'),
     })
+  })
+
+  it('does not retarget a bare dependency in a chunk with only a matching metadata edge', () => {
+    const code = 'const dependency = require("common.js"); exports.label = "./common.js";'
+    const importer = createChunk('pkg/page.js', { code, imports: ['pkg/common.js'] })
+    const bundle: OutputBundle = { 'pkg/page.js': importer }
+    updateImporters(bundle, new Map([['pkg/page.js', 'pkg/common.copy.js']]), 'pkg/common.js')
+    expect(importer.code).toBe(code)
+    expect(importer.imports).toEqual(['pkg/common.copy.js'])
   })
 
   it('keeps a reused importer index in sync after importer updates', () => {
@@ -332,13 +350,19 @@ describe('chunkStrategy bundle', () => {
     }
   })
 
-  it('keeps code importer index in sync after importer updates', () => {
+  it('keeps code-only importers in sync for ESM and escaped CommonJS specifiers', () => {
+    const home = createChunk('pages/home.js', {
+      code: 'import "../chunks/shared.js"; export { value } from "../chunks/shared.js";',
+    })
+    const admin = createChunk('pages/admin.js', {
+      code: String.raw`const label = "📦"; import( /* load */ "../chunks/sh\x61red.js"); require.async("../chunks/sh\x61red.js");`,
+    })
     const bundle: OutputBundle = {
-      'pages/home.js': createChunk('pages/home.js', {
-        code: 'import "../chunks/shared.js";',
-      }),
-      'pages/admin.js': createChunk('pages/admin.js', {
-        code: 'import("../chunks/shared.js");',
+      'pages/home.js': home,
+      'pages/admin.js': admin,
+      'pages/ordinary.js': createChunk('pages/ordinary.js', {
+        code: `export const text = 'require("../chunks/shared.js")'; // import "../chunks/shared.js"
+function local(require) { return require("../chunks/shared.js"); }`,
       }),
       'chunks/shared.js': createChunk('chunks/shared.js'),
       'chunks/shared.copy.js': createChunk('chunks/shared.copy.js'),
@@ -360,6 +384,8 @@ describe('chunkStrategy bundle', () => {
       index,
     )
 
+    expect(home.code).toBe('import "../chunks/shared.copy.js"; export { value } from "../chunks/shared.copy.js";')
+    expect(admin.code).toBe('const label = "📦"; import( /* load */ "../chunks/shared.copy.js"); require.async("../chunks/shared.copy.js");')
     expect(findChunkImporters(bundle, 'chunks/shared.js', index)).toEqual([])
     expect(new Set(findChunkImporters(bundle, 'chunks/shared.copy.js', index))).toEqual(new Set([
       'pages/home.js',

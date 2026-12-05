@@ -600,7 +600,14 @@ describe('chunkStrategy apply helpers more branches', () => {
 
     const orderCommonChunk = createChunk(
       'pages/order/common.js',
-      'const root = require("../../common.js"); exports.b = () => root;',
+      [
+        'const root = require("../../common.js");',
+        String.raw`exports.load = () => require.async("../../com\x6don.js");`,
+        'exports.b = () => root;',
+        'exports.label = "../../common.js";',
+        'exports.backup = "../../common.js.backup";',
+        '// require("../../common.js")',
+      ].join('\n'),
       ['common.js'],
     )
     orderCommonChunk.isEntry = false
@@ -630,7 +637,14 @@ describe('chunkStrategy apply helpers more branches', () => {
     })
     expect(emitted).toContainEqual({
       fileName: 'pages/user/weapp-shared/pages_order.common.js',
-      source: 'const root = require("../../../common.js"); exports.b = () => root;',
+      source: [
+        'const root = require("../../../common.js");',
+        'exports.load = () => require.async("../../../common.js");',
+        'exports.b = () => root;',
+        'exports.label = "../../common.js";',
+        'exports.backup = "../../common.js.backup";',
+        '// require("../../common.js")',
+      ].join('\n'),
     })
   })
 })

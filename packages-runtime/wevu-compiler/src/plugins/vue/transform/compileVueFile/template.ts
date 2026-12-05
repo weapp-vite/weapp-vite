@@ -168,9 +168,6 @@ export function compileTemplatePhase(
   }
   result.meta ??= {}
   result.meta.templateTags = templateCompiled.sourceTags
-  if (templateCompiled.diagnostics.length) {
-    result.diagnostics = templateCompiled.diagnostics
-  }
   if (templateCompiled.scopedSlotComponents?.length) {
     result.scopedSlotComponents = templateCompiled.scopedSlotComponents
   }

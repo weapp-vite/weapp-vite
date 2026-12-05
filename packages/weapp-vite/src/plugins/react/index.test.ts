@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { parse } from '@weapp-vite/wxml'
+import { parse, walk } from '@weapp-vite/wxml'
 import { describe, expect, it, vi } from 'vitest'
 import { createReactPlugin, isReactStaticTemplateSource, resolveReactConfigValue } from './index'
 
@@ -84,12 +84,14 @@ describe('react plugin', () => {
         continue
       }
       const name = template.attributes.find(attr => attr.name === 'name')?.value
-      for (const host of template.children) {
-        if (host.kind === 'element' && host.attributes.some(attr => attr.name.endsWith('tap'))) {
-          expect(host.attributes).toContainEqual(expect.objectContaining({ name: 'bind:tap' }))
-          tapDelegates.push(`${name}:${host.name}`)
-        }
-      }
+      walk(template.children, {
+        enter(host) {
+          if (host.kind === 'element' && host.attributes.some(attr => attr.name.endsWith('tap'))) {
+            expect(host.attributes).toContainEqual(expect.objectContaining({ name: 'bind:tap' }))
+            tapDelegates.push(`${name}:${host.name}`)
+          }
+        },
+      })
     }
     expect(tapDelegates.sort()).toEqual(['react_node_0:button', 'react_node_0:input', 'react_node_0:text', 'react_node_0:view'])
   })

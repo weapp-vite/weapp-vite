@@ -1,4 +1,5 @@
 import type { HeadlessWxRect, HeadlessWxWindowInfoResult } from '../host'
+import { getNativeBooleanValue } from './nativeBoolean'
 
 interface GeometryNode {
   attribs?: Record<string, string>
@@ -10,7 +11,8 @@ interface GeometryNode {
 }
 
 const NUMERIC_LIKE_VALUE_RE = /-?\d+(?:\.\d+)?/
-const PIXEL_LENGTH_RE = /^\d+(?:\.\d+)?px$|^0$/
+const SCROLL_BOX_LENGTH_RE = /^(\d+(?:\.\d+)?|\.\d+)(r?px)$/
+const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|border|box-sizing|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
 
 export function parseStyleDeclarations(styleValue?: string) {
   const declarations: Record<string, string> = {}
@@ -65,47 +67,62 @@ export function resolveRect(node: GeometryNode, windowInfo?: HeadlessWxWindowInf
   }
 }
 
-/** 仅支持显式 px 视口和单个 view 内容盒；未知样式布局不作为已测量滚动范围。 */
-export function resolveNativeScrollBounds(node: GeometryNode) {
+function scrollBoxLength(value: string | undefined, windowWidth: number) {
+  if (value === '0') {
+    return 0
+  }
+  const match = value?.match(SCROLL_BOX_LENGTH_RE)
+  if (!match) {
+    return undefined
+  }
+  const size = Number(match[1])
+  const pixels = match[2] === 'rpx' ? size * windowWidth / 750 : size
+  return Number.isFinite(pixels) ? pixels : undefined
+}
+
+/** 仅测量显式尺寸的块级盒或不缩小、不换行的 flex 行；不猜测未知布局。 */
+export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: number) {
   const viewport = parseStyleDeclarations(node.attribs?.style)
-  let content: GeometryNode | undefined
+  const row = viewport.display === 'flex' && getNativeBooleanValue(node, 'enable-flex')
+    && (!viewport['flex-direction'] || viewport['flex-direction'] === 'row')
+  const empty = { maxTop: 0, maxLeft: 0 }
+  if ((!row && viewport.display) || Object.keys(viewport).some(key => UNSUPPORTED_SCROLL_STYLE_RE.test(key))) {
+    return empty
+  }
+  let width: number | undefined = 0
+  let height: number | undefined = 0
   const visit = (parent: GeometryNode): boolean => {
     for (const child of parent.children ?? []) {
       if (child.type === 'comment' || (child.type === 'text' && !child.data?.trim())) {
         continue
       }
-      // WXML block 只控制逻辑分组，不生成参与布局的内容盒。
       if (child.name === 'block') {
         if (!visit(child)) {
           return false
         }
+        continue
       }
-      else {
-        if (content || child.name !== 'view') {
-          return false
-        }
-        content = child
+      if (child.name !== 'view') {
+        return false
       }
+      const box = parseStyleDeclarations(child.attribs?.style)
+      if (box.display || Object.keys(box).some(key => UNSUPPORTED_SCROLL_STYLE_RE.test(key))
+        || (row && (box['flex-shrink'] !== '0' || box.flex || box['flex-basis'] || box['flex-grow']))) {
+        return false
+      }
+      const boxWidth = scrollBoxLength(box.width, windowWidth)
+      const boxHeight = scrollBoxLength(box.height, windowWidth)
+      width = width === undefined || boxWidth === undefined ? undefined : row ? width + boxWidth : Math.max(width, boxWidth)
+      height = height === undefined || boxHeight === undefined ? undefined : row ? Math.max(height, boxHeight) : height + boxHeight
     }
     return true
   }
   if (!visit(node)) {
-    return { maxTop: 0, maxLeft: 0 }
+    return empty
   }
-  const box = parseStyleDeclarations(content?.attribs?.style)
-  const supported = content && !viewport.display && !box.display && !box.position && !box.transform
-  const extent = (dimension: 'width' | 'height') => {
-    const viewportValue = viewport[dimension]
-    const contentValue = box[dimension]
-    if (!supported || !viewportValue || !contentValue
-      || !PIXEL_LENGTH_RE.test(viewportValue) || !PIXEL_LENGTH_RE.test(contentValue)) {
-      return 0
-    }
-    const size = parseNumericLikeValue(viewportValue)
-    const contentSize = parseNumericLikeValue(contentValue)
-    return size > 0 && Number.isFinite(size) && Number.isFinite(contentSize)
-      ? Math.max(0, contentSize - size)
-      : 0
+  const extent = (value: string | undefined, content: number | undefined) => {
+    const dimension = scrollBoxLength(value, windowWidth)
+    return dimension && content !== undefined && Number.isFinite(content) ? Math.max(0, content - dimension) : 0
   }
-  return { maxTop: extent('height'), maxLeft: extent('width') }
+  return { maxTop: extent(viewport.height, height), maxLeft: extent(viewport.width, width) }
 }

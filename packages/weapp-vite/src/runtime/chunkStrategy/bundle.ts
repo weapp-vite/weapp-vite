@@ -1,6 +1,7 @@
 import type { OutputBundle, OutputChunk } from 'rolldown'
 import { posix as path } from 'pathe'
-import { replaceOutputChunkCode } from '../../utils/outputChunk'
+import { applyMagicStringChunkRewrite } from '../../utils/outputChunk'
+import { collectChunkImportSpecifiers, rewriteChunkImportRanges } from './importSpecifiers'
 import { createRelativeImport } from './utils'
 
 export interface ChunkImporterIndex {
@@ -9,35 +10,7 @@ export interface ChunkImporterIndex {
   chunks: Map<string, OutputChunk>
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function replaceChunkCodeAll(chunk: OutputChunk, searchValue: string, replaceValue: string) {
-  if (!searchValue) {
-    return false
-  }
-  const replaceExact = () => replaceOutputChunkCode(
-    chunk,
-    new RegExp(escapeRegExp(searchValue), 'g'),
-    () => replaceValue,
-  )
-  if (chunk.code.includes(searchValue)) {
-    return replaceExact()
-  }
-  if (searchValue.startsWith('./') && replaceValue.startsWith('./')) {
-    const trimmedSearch = searchValue.slice(2)
-    const trimmedReplace = replaceValue.slice(2)
-    if (trimmedSearch && chunk.code.includes(trimmedSearch)) {
-      return replaceOutputChunkCode(
-        chunk,
-        new RegExp(escapeRegExp(trimmedSearch), 'g'),
-        () => trimmedReplace,
-      )
-    }
-  }
-  return false
-}
+const RELATIVE_IMPORT_LITERAL_RE = /['"`][.\\]/
 
 type BundleEntry = [string, OutputBundle[string]]
 
@@ -96,181 +69,20 @@ function addCollectionImporters(
   }
 }
 
-function isIdentifierChar(char: string | undefined) {
-  if (!char) {
-    return false
-  }
-  const code = char.charCodeAt(0)
-  return (
-    code === 36
-    || code === 95
-    || (code >= 48 && code <= 57)
-    || (code >= 65 && code <= 90)
-    || (code >= 97 && code <= 122)
-  )
-}
-
-function readQuotedSpecifier(code: string, fromIndex: number) {
-  let index = fromIndex
-  while (index < code.length && /\s/.test(code[index])) {
-    index += 1
-  }
-
-  const quote = code[index]
-  if (quote !== '\'' && quote !== '"' && quote !== '`') {
-    return undefined
-  }
-
-  let endIndex = index + 1
-  while (endIndex < code.length) {
-    const char = code[endIndex]
-    if (char === quote && code[endIndex - 1] !== '\\') {
-      return code.slice(index + 1, endIndex)
-    }
-    endIndex += 1
-  }
-  return undefined
-}
-
-function collectBareImportTargets(code: string, targets: Set<string>) {
-  let searchIndex = 0
-  while (searchIndex < code.length) {
-    const importIndex = code.indexOf('import', searchIndex)
-    if (importIndex === -1) {
-      return
-    }
-    if (isIdentifierChar(code[importIndex - 1])) {
-      searchIndex = importIndex + 'import'.length
-      continue
-    }
-
-    const specifier = readQuotedSpecifier(code, importIndex + 'import'.length)
-    if (specifier) {
-      targets.add(specifier)
-    }
-
-    searchIndex = importIndex + 'import'.length
-  }
-}
-
-function collectImportFromTargets(code: string, targets: Set<string>) {
-  let searchIndex = 0
-  while (searchIndex < code.length) {
-    const importIndex = code.indexOf('import', searchIndex)
-    if (importIndex === -1) {
-      return
-    }
-    if (isIdentifierChar(code[importIndex - 1])) {
-      searchIndex = importIndex + 'import'.length
-      continue
-    }
-
-    const fromIndex = code.indexOf('from', importIndex + 'import'.length)
-    if (fromIndex !== -1) {
-      const specifier = readQuotedSpecifier(code, fromIndex + 4)
-      if (specifier) {
-        targets.add(specifier)
-      }
-    }
-
-    searchIndex = importIndex + 'import'.length
-  }
-}
-
-function collectExportFromTargets(code: string, targets: Set<string>) {
-  let searchIndex = 0
-  while (searchIndex < code.length) {
-    const exportIndex = code.indexOf('export', searchIndex)
-    if (exportIndex === -1) {
-      return
-    }
-    if (isIdentifierChar(code[exportIndex - 1])) {
-      searchIndex = exportIndex + 'export'.length
-      continue
-    }
-
-    const fromIndex = code.indexOf('from', exportIndex + 'export'.length)
-    if (fromIndex !== -1) {
-      const specifier = readQuotedSpecifier(code, fromIndex + 4)
-      if (specifier) {
-        targets.add(specifier)
-      }
-    }
-
-    searchIndex = exportIndex + 'export'.length
-  }
-}
-
-function collectRequireTargets(code: string, targets: Set<string>) {
-  let searchIndex = 0
-  while (searchIndex < code.length) {
-    const requireIndex = code.indexOf('require', searchIndex)
-    if (requireIndex === -1) {
-      return
-    }
-    if (isIdentifierChar(code[requireIndex - 1])) {
-      searchIndex = requireIndex + 'require'.length
-      continue
-    }
-
-    const openParenIndex = code.indexOf('(', requireIndex + 'require'.length)
-    if (openParenIndex !== -1) {
-      const specifier = readQuotedSpecifier(code, openParenIndex + 1)
-      if (specifier) {
-        targets.add(specifier)
-      }
-    }
-
-    searchIndex = requireIndex + 'require'.length
-  }
-}
-
-function collectDynamicImportTargets(code: string, targets: Set<string>) {
-  let searchIndex = 0
-  while (searchIndex < code.length) {
-    const importIndex = code.indexOf('import(', searchIndex)
-    if (importIndex === -1) {
-      return
-    }
-    if (isIdentifierChar(code[importIndex - 1])) {
-      searchIndex = importIndex + 'import('.length
-      continue
-    }
-
-    const specifier = readQuotedSpecifier(code, importIndex + 'import('.length)
-    if (specifier) {
-      targets.add(specifier)
-    }
-
-    searchIndex = importIndex + 'import('.length
-  }
-}
-
-function collectCodeImportTargets(code: string, targets: Set<string>) {
-  collectBareImportTargets(code, targets)
-  collectImportFromTargets(code, targets)
-  collectExportFromTargets(code, targets)
-  collectRequireTargets(code, targets)
-  collectDynamicImportTargets(code, targets)
-}
-
 function addCodeImporters(
   codeImporters: Map<string, Set<string>>,
   code: string | undefined,
   importer: string,
 ) {
-  if (!code) {
+  if (!code || !RELATIVE_IMPORT_LITERAL_RE.test(code)) {
     return
   }
 
-  const targets = new Set<string>()
-  collectCodeImportTargets(code, targets)
-
-  for (const target of targets) {
-    if (!target || !target.startsWith('.')) {
+  for (const { value } of collectChunkImportSpecifiers(code)) {
+    if (!value.startsWith('.')) {
       continue
     }
-    const imported = path.normalize(path.join(path.dirname(importer), target))
+    const imported = path.normalize(path.join(path.dirname(importer), value))
     addDirectImporter(codeImporters, imported, importer)
   }
 }
@@ -484,14 +296,15 @@ export function updateImporters(
     const importerChunk = importer as OutputChunk
     const newImportPath = createRelativeImport(importerFile, newChunkFile)
 
-    let codeUpdated = false
+    const replacements = new Map<string, string>()
     for (const originalFileName of originalFileNames) {
       const originalImportPath = createRelativeImport(importerFile, originalFileName)
-      if (originalImportPath === newImportPath) {
-        continue
+      if (originalImportPath !== newImportPath) {
+        replacements.set(originalImportPath, newImportPath)
       }
-      codeUpdated = replaceChunkCodeAll(importerChunk, originalImportPath, newImportPath) || codeUpdated
     }
+    const rewrite = rewriteChunkImportRanges(importerChunk.code, replacements)
+    const codeUpdated = rewrite ? applyMagicStringChunkRewrite(importerChunk, rewrite) : false
 
     importerChunk.imports = replaceInArray(importerChunk.imports, originalFileNames, newChunkFile, codeUpdated)
     importerChunk.dynamicImports = replaceInArray(importerChunk.dynamicImports, originalFileNames, newChunkFile, codeUpdated)
