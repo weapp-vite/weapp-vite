@@ -1,11 +1,11 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { MiniGameEntry, MiniGameViewport } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGameEntry, MiniGameViewport } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { startMiniGame } from '@wevu/pixijs/game'
+import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 declare const canvas: WechatMiniprogram.Canvas
@@ -14,6 +14,13 @@ declare const component: WechatMiniprogram.Component.TrivialInstance
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery(), '#scene'))
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery().in(component), '#scene'))
 expectAssignable<CanvasTarget>(canvas)
+expectAssignable<CanvasCaptureTarget>(canvas)
+expectType<Promise<string>>(captureCanvas(canvas, {
+  viewport: { width: 360, height: 720 },
+  frame: { x: 20, y: 30, width: 280, height: 200 },
+  output: { width: 500, height: 400 },
+}))
+expectError(captureCanvas(canvas, { format: 'webp' }))
 expectAssignable<CanvasTarget>(document.createElement('canvas'))
 
 const flat = createRenderer2D(canvas)

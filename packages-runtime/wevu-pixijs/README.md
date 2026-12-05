@@ -56,6 +56,12 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 菜单何时可用由项目用 [`wx.showShareMenu()`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.showShareMenu.html) 决定。库基于微信 [`onShareAppMessage`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.onShareAppMessage.html) 注册可选监听，停止时只移除自己的回调，不主动发消息，也不改已有菜单设置。已有分享接入时可省略 `share`。
 
+小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出当前画面，得到本地临时图片路径。底层用微信 [`Canvas.toTempFilePath()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)，不会自动重绘、转发或保存到相册。
+
+- `frame` 是裁剪区；传入 `viewport` 时使用游戏逻辑坐标，不传时使用画布像素。可通过 `format` 和 `quality` 选择输出格式及 JPEG 画质。
+- 不传 `output` 时保留裁剪区的像素尺寸；传入尺寸默认居中裁剪、不拉伸，指定 `fit: 'stretch'` 则按目标尺寸拉伸指定裁剪区。
+- 在已有可读画面的时机调用。WebGL 未保留绘图缓冲时，应在渲染后同一帧导出。库不会改变渲染器的上下文选项。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)生成 5:4 的棋盘预览，导出失败时保留普通转发卡片。
+
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。

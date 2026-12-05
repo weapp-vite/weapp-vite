@@ -10,6 +10,8 @@ import { createGameInput } from './gameInput'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 
+export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
+export { captureCanvas } from './canvasCapture'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase } from './gameInput'

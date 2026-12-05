@@ -1,6 +1,7 @@
 import type { Image2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
-import type { CanvasTarget, Game, GameSnapshot } from '../types'
+import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
+import { captureCanvas } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
 const MAP = [
@@ -20,6 +21,8 @@ const EMBERS = 10
 
 export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
+  let view: Viewport
+  let hasDrawnBoard = false
   let left = 0
   let top = 0
   let tile = 0
@@ -52,8 +55,25 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
 
   return {
     frameMode: 'on-demand',
+    share() {
+      const card = { title: '火把地牢 · 带着火光找到出口' }
+      if (!hasDrawnBoard) {
+        return card
+      }
+      const span = tile * GRID
+      return {
+        ...card,
+        promise: captureCanvas(canvas, {
+          viewport: view,
+          frame: { x: left, y: top, width: span, height: span },
+          output: { width: 500, height: 400 },
+        }).then(imageUrl => ({ ...card, imageUrl }), () => card),
+      }
+    },
     resize(viewport) {
       board.resize(viewport)
+      hasDrawnBoard = false
+      view = viewport
       top = viewport.topInset + 116
       const available = viewport.height - viewport.bottomInset - top - 106
       tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
@@ -144,6 +164,7 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
         board.button('再闯一次', left, restartY, span, 50, '#815032')
       }
       board.end(drawTorch)
+      hasDrawnBoard = true
     },
     snapshot: () => ({ phase, score }),
   }

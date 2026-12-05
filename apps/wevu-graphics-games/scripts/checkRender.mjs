@@ -8,6 +8,7 @@ import { chromium } from 'playwright'
 import { build } from 'vite'
 import games from '../games.json' with { type: 'json' }
 import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
+import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
 import { assertDormantGame, verifyDeferredTorch } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
@@ -55,6 +56,7 @@ try {
   const failures = []
   page.on('pageerror', error => failures.push(error.message))
   await page.addInitScript(installAudioHarness)
+  await page.addInitScript(installCanvasCaptureHarness)
   await page.addInitScript((viewport) => {
     let time = 0
     Date.now = () => time
@@ -92,9 +94,14 @@ try {
     }
     window.hideGame = () => hide.forEach(callback => callback())
     window.showGame = entry => show.forEach(callback => callback(entry))
+    window.resizeGame = (width) => {
+      viewport.width = width
+      layout.forEach(callback => callback())
+    }
     window.wx = {
       createCanvas() {
         const canvas = document.createElement('canvas')
+        window.attachGameCanvasCapture(canvas)
         canvas.style.width = `${viewport.width}px`
         canvas.style.height = `${viewport.height}px`
         document.body.append(canvas)
@@ -371,6 +378,8 @@ try {
         releaseImage()
         imageGate = undefined
       }
+      await verifyDungeonCapture(page)
+      console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')
     }
     if (id === 'training') {
       const [first, second, ...remaining] = play
