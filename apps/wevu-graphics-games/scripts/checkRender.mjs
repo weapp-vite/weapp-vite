@@ -67,6 +67,9 @@ try {
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
+    const shareCards = new Set()
+    let shareMenuVisible = false
+    window.readGameShareCard = () => shareMenuVisible ? [...shareCards][0]?.() : undefined
     window.requestAnimationFrame = (callback) => {
       const id = ++nextId
       frames.set(id, callback)
@@ -137,6 +140,14 @@ try {
       offHide: callback => hide.delete(callback),
       onWindowResize: callback => layout.add(callback),
       offWindowResize: callback => layout.delete(callback),
+      onShareAppMessage: callback => shareCards.add(callback),
+      offShareAppMessage: callback => shareCards.delete(callback),
+      showShareMenu() {
+        shareMenuVisible = true
+      },
+      shareAppMessage() {
+        throw new Error('the game must not initiate sending a challenge')
+      },
       showModal: ({ content }) => { throw new Error(content) },
     }
     function forward(event, callbacks) {
@@ -328,7 +339,7 @@ try {
     if (id === 'monument') {
       await verifyMonumentEntry({ page, play, restart, drive, frame: captureFrame, firstFrame: initialMonument, winningFrame })
       assert.deepEqual(failures, [], 'monument: native-style entries do not throw')
-      console.log('monument: cold checkpoint entry, ordinary resume, invalid options and warm re-entry passed')
+      console.log('monument: native menu produces the current bridge challenge; receiver can play it')
     }
     if (id === 'dungeon') {
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 32, 'bundled torch decoded')

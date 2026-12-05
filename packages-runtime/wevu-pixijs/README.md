@@ -52,6 +52,10 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 库不解析 `query`、不注册路由，也不重置游戏进度。[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)只识别 `bridge=1` 或 `bridge=2`，普通回前台或参数无效都保留当前玩法状态；从第二座桥进入后重玩也留在这个起点。
 
+要自定义微信右上角的转发卡片，可在游戏对象上定义 `share: () => ({ title, query: { bridge: 2 } })`。库只在玩家点击原生转发时请求最新卡片，自动编码键值对象；也可传原生 `query` 字符串、`imageUrl`、`imageUrlId`、`path` 或原生异步 `promise`。`enter` 仍由游戏自行解释参数。
+
+菜单何时可用由项目用 [`wx.showShareMenu()`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.showShareMenu.html) 决定。库基于微信 [`onShareAppMessage`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.onShareAppMessage.html) 注册可选监听，停止时只移除自己的回调，不主动发消息，也不改已有菜单设置。已有分享接入时可省略 `share`。
+
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。

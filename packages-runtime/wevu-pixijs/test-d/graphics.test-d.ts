@@ -72,6 +72,11 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<string | undefined>(entry?.query?.bridge)
     expectType<unknown>(entry?.referrerInfo?.extraData)
   },
+  share: () => ({
+    title: '挑战下一座桥',
+    query: { bridge: 2, hard: false },
+    promise: Promise.resolve({ query: 'bridge=2', imageUrl: 'assets/challenge.png' }),
+  }),
   input: (kind, x, y, pointerId) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)

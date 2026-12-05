@@ -86,6 +86,10 @@ export function createGame(canvas: CanvasTarget): Game {
         restart()
       }
     },
+    share() {
+      const bridge = Math.min(spans.length, score + 1)
+      return { title: `浮阶谜径 · 来试第 ${bridge} 座桥`, query: { bridge } }
+    },
     resize(viewport) {
       world.resize(viewport)
       dirty = true

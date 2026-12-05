@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameOptions, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameNativeShareCard, MiniGameOptions, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -134,6 +134,49 @@ describe('startMiniGame', () => {
     })).toThrow(failure)
     expect(readListeners?.()).toBe(0)
     expect(disposed).toBe(1)
+  })
+
+  it('creates live menu cards only while visible and removes only its own native share listener', () => {
+    const external = () => ({ title: 'another feature' })
+    const listeners = new Set<() => MiniGameNativeShareCard>([external])
+    let activeBridge = 1
+    let reads = 0
+    const game = fixture({}, undefined, (host, game) => {
+      host.onShareAppMessage = listener => listeners.add(listener)
+      host.offShareAppMessage = listener => listeners.delete(listener)
+      game.share = () => {
+        reads++
+        return { query: { bridge: activeBridge } }
+      }
+    })
+    expect(reads).toBe(0)
+    const share = [...listeners][1]
+    expect(share()).toEqual({ query: 'bridge=1' })
+    activeBridge = 2
+    game.hide()
+    expect(share()).toEqual({})
+    game.show()
+    expect(share()).toEqual({ query: 'bridge=2' })
+    game.stop()
+    game.stop()
+    expect([...listeners]).toEqual([external])
+    expect(share()).toEqual({})
+    expect(reads).toBe(2)
+  })
+
+  it('removes its own share handler if native startup fails after registering it', () => {
+    const external = () => ({ title: 'another feature' })
+    const active = new Set<() => MiniGameNativeShareCard>([external])
+    const error = new Error('window listener unavailable')
+    expect(() => fixture({}, undefined, (host, game) => {
+      host.onShareAppMessage = listener => active.add(listener)
+      host.offShareAppMessage = listener => active.delete(listener)
+      host.onWindowResize = () => {
+        throw error
+      }
+      game.share = () => ({ title: 'challenge' })
+    })).toThrow(error)
+    expect([...active]).toEqual([external])
   })
 
   it('applies the most recent native entry once before the first frame and forwards fresh entries on resume', () => {

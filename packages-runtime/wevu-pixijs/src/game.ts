@@ -3,15 +3,18 @@ import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
 import type { GameTouch, MiniGameInputPhase } from './gameInput'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
+import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import { createGameAudio } from './gameAudio'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
+import { createGameShare } from './gameShare'
 
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase } from './gameInput'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
+export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 
 /** 游戏逻辑坐标与对应的画布像素倍率。 */
 export interface MiniGameViewport {
@@ -43,6 +46,8 @@ export interface MiniGame {
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number) => void
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
+  /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
+  share?: () => MiniGameShareCard | undefined
   frame: (seconds: number) => void
   dispose?: () => void
 }
@@ -62,7 +67,7 @@ type TouchCallback = (event: GameTouch) => void
 type ShowCallback = (entry?: MiniGameEntry) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost {
+export interface MiniGameHost extends MiniGameShareHost {
   /** 已提供屏幕画布的宿主可省略。 */
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
@@ -209,6 +214,7 @@ export function startMiniGame(create: CreateMiniGame, {
     getScale: () => scale,
     emit: game.input.bind(game),
   })
+  const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
 
   function readViewport(): MiniGameViewport {
     const info = host.getWindowInfo()
@@ -287,6 +293,7 @@ export function startMiniGame(create: CreateMiniGame, {
       host.offWindowResize?.(resize)
     }
     input?.detach()
+    share?.detach()
     host.offHide(onHide)
     host.offShow(onShow)
     game.dispose?.()
@@ -296,6 +303,7 @@ export function startMiniGame(create: CreateMiniGame, {
     host.onShow(onShow)
     host.onHide(onHide)
     input?.attach()
+    share?.attach()
     if (watchResize) {
       host.onWindowResize?.(resize)
     }

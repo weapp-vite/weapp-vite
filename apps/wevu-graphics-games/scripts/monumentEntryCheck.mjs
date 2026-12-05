@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 
 export async function verifyMonumentEntry({ page, play, restart, drive, frame, firstFrame, winningFrame }) {
   const secondBridge = play.slice(-3)
-  await page.goto('http://games.test/monument?bridge=2')
+  await page.goto('http://games.test/monument')
+  await frame()
+  assert.equal((await page.evaluate(() => window.readGameShareCard()))?.query, 'bridge=1', 'monument: native menu initially shares the first bridge')
+  await drive(play.slice(0, -3))
+  const card = await page.evaluate(() => window.readGameShareCard())
+  assert.match(card?.title ?? '', /第 2 座桥/u)
+  assert.equal(card.query, 'bridge=2', 'monument: the menu card reads live checkpoint state')
+  await page.goto(`http://games.test/monument?${card.query}`)
   const checkpoint = await frame()
   assert.notEqual(checkpoint, firstFrame, 'monument: starts with the walker at the second bridge')
   await drive(secondBridge)
