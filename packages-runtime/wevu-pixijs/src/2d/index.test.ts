@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Container2D, createRenderer2D, Rect2D, Sprite2D } from './index'
 
-function testRenderer() {
+function testRenderer(throwOnDraw = true) {
   const frame: { color: string, alpha: number }[] = []
   const stack: { globalAlpha: number, fillStyle: string, globalCompositeOperation: string }[] = []
   const drawError = new Error('Native image drawing failed')
@@ -23,9 +23,11 @@ function testRenderer() {
     fillRect() {
       frame.push({ color: this.fillStyle, alpha: this.globalAlpha })
     },
-    drawImage() {
-      throw drawError
-    },
+    drawImage: vi.fn(() => {
+      if (throwOnDraw) {
+        throw drawError
+      }
+    }),
   }
   const renderer = createRenderer2D({ width: 16, height: 16, getContext: () => context })
   return { renderer, context, frame, stack, drawError }
@@ -84,6 +86,26 @@ describe('createRenderer2D', () => {
     nested.addChild(rect)
     renderer.render()
     expect(frame).toEqual([{ color: 'red', alpha: 0.25 }])
+  })
+
+  it('draws only the requested image region and uses the same region for default hits', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 32, height: 24 }
+    const sprite = renderer.stage.sprite(image, { frame: { x: 10, y: 2, width: 8, height: 6 } })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 10, 2, 8, 6, 0, 0, 8, 6)
+    expect(renderer.stage.hitTest(7, 5)).toBe(sprite)
+    expect(renderer.stage.hitTest(8, 5)).toBeUndefined()
+
+    sprite.width = 12
+    sprite.height = 3
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 10, 2, 8, 6, 0, 0, 12, 3)
+    expect(renderer.stage.hitTest(11, 2)).toBe(sprite)
+    sprite.frame = { x: 30, y: 0, width: 8, height: 6 }
+    expect(renderer.stage.hitTest(1, 1)).toBeUndefined()
+    renderer.render()
+    expect(context.drawImage).toHaveBeenCalledTimes(2)
   })
 
   it('picks the top visible object through nested rotation and negative scale', () => {

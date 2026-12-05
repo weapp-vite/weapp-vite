@@ -17,3 +17,15 @@ export async function verifyDeferredTorch(page, clip, release, waitForImage) {
   assert.notDeepEqual(await page.screenshot({ clip }), fallback, 'dungeon: that frame paints the decoded image')
   await assertDormantGame(page, 'dungeon with a decoded image')
 }
+
+export async function verifyTorchFlicker(page, [x, y]) {
+  const clip = { x: x - 22, y: y - 22, width: 44, height: 44 }
+  await page.mouse.click(x, y)
+  await page.evaluate(() => window.advanceGame(1, 0))
+  const idleLight = await page.screenshot({ clip })
+  await page.evaluate(() => window.advanceGame(2))
+  assert.notDeepEqual(await page.screenshot({ clip }), idleLight, 'dungeon: the same tile shows a different atlas frame while moving')
+  await page.evaluate(() => window.advanceGame(8))
+  assert.deepEqual(await page.screenshot({ clip }), idleLight, 'dungeon: the one-shot flicker returns to its resting light')
+  await assertDormantGame(page, 'dungeon after a completed sprite animation')
+}

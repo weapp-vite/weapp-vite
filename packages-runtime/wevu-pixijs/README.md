@@ -44,6 +44,20 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
 
+精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域；如果不指定显示宽高，绘制和拾取都用裁剪后的尺寸。传完整图片的精灵不受影响。
+
+```ts
+const torch = stage.sprite(image)
+const flicker = createSpriteAnimation(torch, sliceSpriteSheet(image, 4), { fps: 16, loop: false })
+flicker.play(0)
+// 在已有的 frame(seconds) 中推进，按需渲染只在播放期间请求下一帧。
+flicker.update(seconds)
+```
+
+`sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)用一张四帧图集实现走格火光，播放结束后停止请求帧。
+
+画布缩放时会对图集采样。图集帧边缘留透明间隔，或在自定义 `frame` 外扩展边缘像素，可避免把相邻帧的颜色带进来。
+
 ## 在微信小游戏中使用
 
 在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，不会再创建一个离屏画布，也不指定用 2D、WebGL 还是自定义渲染器。

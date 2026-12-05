@@ -1,9 +1,9 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D } from '@wevu/pixijs/2d'
+import type { Container2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGameEntry, MiniGameViewport } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
-import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/pixijs/2d'
+import { createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
@@ -45,6 +45,14 @@ expectError(space.render([flat.stage]))
 
 expectType<Rect2D>(flat.stage.group({ x: 50 }).rect({ width: 20, height: 10, color: '#fff' }))
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { alpha: 0.5 }))
+const atlas = canvas.createImage()
+const atlasSprite = flat.stage.sprite(atlas, { frame: { x: 32, y: 0, width: 32, height: 32 } })
+const flipbook = createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { fps: 16, loop: false })
+expectType<SpriteAnimation2D>(flipbook)
+expectType<boolean>(flipbook.update(0.06))
+expectType<void>(flipbook.play(1))
+expectError(flipbook.seek('last'))
+expectError(createSpriteAnimation(atlasSprite, [{ duration: 'fast' }]))
 expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(10, 10))
 const scene = createScene3D(canvas)
 expectType<Mesh3D>(scene.box({ color: 0x123456, size: [1, 2, 3] }))

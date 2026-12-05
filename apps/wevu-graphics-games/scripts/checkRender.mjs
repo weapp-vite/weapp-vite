@@ -9,7 +9,7 @@ import { build } from 'vite'
 import games from '../games.json' with { type: 'json' }
 import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
-import { assertDormantGame, verifyDeferredTorch } from './frameDemandCheck.mjs'
+import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
@@ -349,7 +349,7 @@ try {
       console.log('monument: native menu produces the current bridge challenge; receiver can play it')
     }
     if (id === 'dungeon') {
-      assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 32, 'bundled torch decoded')
+      assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
       failImage = true
       try {
         await page.reload()
@@ -378,6 +378,8 @@ try {
         releaseImage()
         imageGate = undefined
       }
+      await verifyTorchFlicker(page, play[0])
+      console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')
     }

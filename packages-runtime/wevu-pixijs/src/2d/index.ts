@@ -1,6 +1,9 @@
 import type { CanvasTarget } from '../canvas'
 import { resizeCanvas } from '../canvas'
 
+export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
+export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
+
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')
 
@@ -25,11 +28,19 @@ export type Node2D = Container2D | Rect2D | Sprite2D
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color'>
-export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height'>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame'>
 
 export interface Image2D {
   width: number
   height: number
+}
+
+/** 原图中的矩形区域，坐标和尺寸以图片像素计。 */
+export interface SpriteFrame2D {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
 }
 
 function getParent(node: Transform2D) {
@@ -47,9 +58,17 @@ export class Rect2D extends Transform2D {
 }
 
 export class Sprite2D extends Transform2D {
+  frame?: SpriteFrame2D
+
   constructor(public image: Image2D, public width?: number, public height?: number) {
     super()
   }
+}
+
+function hasSpriteSource({ image, frame }: Sprite2D): boolean {
+  return image.width > 0 && image.height > 0 && (!frame
+    || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
+      && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height))
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
@@ -73,11 +92,11 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
     }
     return undefined
   }
-  if (node instanceof Sprite2D && !(node.image.width > 0 && node.image.height > 0)) {
+  if (node instanceof Sprite2D && !hasSpriteSource(node)) {
     return
   }
-  const width = node instanceof Sprite2D ? node.width ?? node.image.width : node.width
-  const height = node instanceof Sprite2D ? node.height ?? node.image.height : node.height
+  const width = node instanceof Sprite2D ? node.width ?? node.frame?.width ?? node.image.width : node.width
+  const height = node instanceof Sprite2D ? node.height ?? node.frame?.height ?? node.image.height : node.height
   if (x >= Math.min(0, width) && y >= Math.min(0, height) && x < Math.max(0, width) && y < Math.max(0, height)) {
     return node
   }
@@ -96,7 +115,7 @@ export class Container2D extends Transform2D {
     return this.append(Object.assign(new Rect2D(width, height, color), transform))
   }
 
-  /** 创建精灵并添加到当前容器，省略宽高时使用图片尺寸。 */
+  /** 创建精灵；省略显示宽高时，使用帧区域或整张图片的尺寸。 */
   sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
     return this.append(Object.assign(new Sprite2D(image), options))
   }
@@ -189,12 +208,17 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       context.fillStyle = node.color
       context.fillRect(0, 0, node.width, node.height)
     }
-    else {
-      const { width: sourceWidth, height: sourceHeight } = node.image
-      const width = node.width ?? sourceWidth
-      const height = node.height ?? sourceHeight
-      if (sourceWidth > 0 && sourceHeight > 0 && width > 0 && height > 0) {
-        context.drawImage(node.image as CanvasImageSource, 0, 0, width, height)
+    else if (hasSpriteSource(node)) {
+      const { image, frame } = node
+      const width = node.width ?? frame?.width ?? image.width
+      const height = node.height ?? frame?.height ?? image.height
+      if (width > 0 && height > 0) {
+        if (frame) {
+          context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, width, height)
+        }
+        else {
+          context.drawImage(image as CanvasImageSource, 0, 0, width, height)
+        }
       }
     }
   }

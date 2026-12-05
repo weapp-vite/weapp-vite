@@ -1,3 +1,4 @@
+import type { Container2D, Image2D, Sprite2DOptions } from '@wevu/pixijs/2d'
 import type { CanvasTarget, Viewport } from './types'
 import { createRenderer2D, Rect2D } from '@wevu/pixijs/2d'
 
@@ -28,13 +29,15 @@ export function createBoard(canvas: CanvasTarget) {
   let shapeCount = 0
   let labelCount = 0
   let viewport: Viewport
+  let rectangleLayer = render.stage
+  let spriteLayer: Container2D | undefined
 
   function rect(x: number, y: number, width: number, height: number, color: string) {
     let shape = rectangles[shapeCount]
     if (!shape) {
       shape = new Rect2D(width, height, color)
       rectangles.push(shape)
-      render.stage.addChild(shape)
+      rectangleLayer.addChild(shape)
     }
     shapeCount++
     shape.visible = width > 0 && height > 0
@@ -73,12 +76,23 @@ export function createBoard(canvas: CanvasTarget) {
       text(subtitle, 18, topInset + 45, subtitleStyle)
     },
     rect,
+    sprite(image: Image2D, options?: Sprite2DOptions) {
+      if (!spriteLayer) {
+        // 首次用到精灵时才分层，保证图块位于精灵后方。
+        rectangleLayer = render.stage.group()
+        for (const shape of rectangles) {
+          rectangleLayer.addChild(shape)
+        }
+        spriteLayer = render.stage.group()
+      }
+      return spriteLayer.sprite(image, options)
+    },
     text,
     button(label: string, x: number, y: number, width: number, height: number, color = '#a9a4ff') {
       rect(x, y, width, height, color)
       text(label, x + width / 2, y + height / 2, buttonStyle)
     },
-    end(drawOverlay?: (context: CanvasRenderingContext2D) => void) {
+    end() {
       for (let i = shapeCount; i < rectangles.length; i++) {
         rectangles[i].visible = false
       }
@@ -86,7 +100,6 @@ export function createBoard(canvas: CanvasTarget) {
       context.save()
       try {
         context.setTransform(canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0)
-        drawOverlay?.(context)
         context.textBaseline = 'middle'
         for (let i = 0; i < labelCount; i++) {
           const { value, x, y, style } = labels[i]

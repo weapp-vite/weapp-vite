@@ -1,6 +1,7 @@
-import type { Image2D } from '@wevu/pixijs/2d'
+import type { Sprite2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
+import { createSpriteAnimation, sliceSpriteSheet } from '@wevu/pixijs/2d'
 import { captureCanvas } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
@@ -34,23 +35,23 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
   let score = 0
   let phase: GameSnapshot['phase'] = 'playing'
   let note = '先找火盆，绕路也要留足火光'
-  let torchImage: Readonly<Image2D> | undefined
+  let torchSprite: Sprite2D | undefined
+  let flicker: SpriteAnimation2D | undefined
   let imageUnavailable = false
 
   void loadImage('assets/torch.png').then((image) => {
-    torchImage = image
+    const frames = sliceSpriteSheet(image, 4)
+    torchSprite = board.sprite(image)
+    flicker = createSpriteAnimation(torchSprite, frames, { fps: 16, loop: false })
     invalidate()
-  }, () => {
+  }).catch(() => {
     imageUnavailable = true
     invalidate()
   })
 
-  function drawTorch(context: CanvasRenderingContext2D) {
-    if (torchImage) {
-      const size = tile * 0.72
-      const centered = (tile - size) / 2
-      context.drawImage(torchImage as CanvasImageSource, left + column * tile + centered, top + row * tile + centered, size, size)
-    }
+  function lightStep() {
+    flicker?.play(0)
+    invalidate()
   }
 
   return {
@@ -92,7 +93,7 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
           score = 0
           phase = 'playing'
           note = '先找火盆，绕路也要留足火光'
-          invalidate()
+          lightStep()
         }
         return
       }
@@ -125,9 +126,17 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
         phase = 'lost'
         note = '火把熄灭，迷失在地牢中'
       }
-      invalidate()
+      lightStep()
     },
-    frame() {
+    frame(seconds) {
+      flicker?.update(seconds)
+      if (torchSprite) {
+        const size = tile * 0.72
+        const inset = (tile - size) / 2
+        torchSprite.x = left + column * tile + inset
+        torchSprite.y = top + row * tile + inset
+        torchSprite.width = torchSprite.height = size
+      }
       const span = tile * GRID
       board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
       board.text(`火光 ${Math.max(0, torch)}/${MAX_TORCH}`, left, top - 34, { color: '#ffcd7c', size: 16 })
@@ -145,7 +154,7 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
           const floor = cell === '~' ? '#56394c' : lit ? '#625044' : '#372d31'
           board.rect(x + 1, y + 1, tile - 2, tile - 2, cell === '#' ? '#202330' : floor)
           if (c === column && r === row) {
-            if (!torchImage) {
+            if (!torchSprite) {
               board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')
               board.rect(x + tile * 0.4, y + tile * 0.23, tile * 0.2, tile * 0.31, '#ffdf9a')
             }
@@ -163,8 +172,11 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
       else {
         board.button('再闯一次', left, restartY, span, 50, '#815032')
       }
-      board.end(drawTorch)
+      board.end()
       hasDrawnBoard = true
+      if (flicker?.playing) {
+        invalidate()
+      }
     },
     snapshot: () => ({ phase, score }),
   }
