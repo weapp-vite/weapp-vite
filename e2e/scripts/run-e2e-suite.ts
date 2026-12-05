@@ -221,7 +221,6 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     stopOnTaskFailure: !allowFailures && shouldStopIdeSuiteAfterTaskFailure(tasks),
     reportContext: {
       ...(reportPlan ? { runId: reportPlan.runId, commitSha: reportPlan.commitSha, workingTreeDirty: reportPlan.workingTreeDirty } : createAcceptanceIdentity()),
-      executionTopology,
       taskDefinitions: Object.fromEntries(plannedTasks.map(task => [task.label, taskDefinitionHash(task)])),
       strict: isStrictDomAcceptanceSuite(mode),
       partial: Boolean(filter || from || shardIndex || shardTotal || process.env.WEAPP_VITE_E2E_TEMPLATE),
