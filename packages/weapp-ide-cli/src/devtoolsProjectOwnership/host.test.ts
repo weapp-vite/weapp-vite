@@ -53,6 +53,8 @@ describe('managed host startup identities', () => {
     expect(await readManagedProcessIdentity(123, 'win32')).toBeUndefined()
     inspect.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ ProcessId: 123, Started: 'same-time' }) })
     await expect(readManagedProcessIdentity(123, 'win32')).rejects.toThrow('could not be verified')
+    inspect.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ ProcessId: 123, ExecutablePath: executable, Started: '' }) })
+    await expect(readManagedProcessIdentity(123, 'win32')).rejects.toThrow('could not be verified')
   })
 
   it('fails closed with diagnostic details when Windows inspection exhausts its budget', async () => {

@@ -6,7 +6,7 @@ import process from 'node:process'
 // eslint-disable-next-line e18e/ban-dependencies
 import { execa } from 'execa'
 import { withPowerShellUtf8Output } from '../utils/powershell'
-import { resolveWechatInspectionTimeout } from './inspection'
+import { resolveWechatInspectionTimeout, WINDOWS_PROCESS_STARTED_PROJECTION } from './inspection'
 
 export interface WechatDevtoolsHostInspectionOptions {
   platform?: NodeJS.Platform
@@ -21,6 +21,7 @@ export interface WechatDevtoolsWindowsProcess {
 }
 
 // 安装包在中文系统上使用本地化进程名，英文旧名仍需兼容；两边共用同一清单。
+// 跨安装宿主只能按名称预筛选，未列出的新渠道命名会漏检，新增渠道时需同步。
 const WINDOWS_DEVTOOLS_PROCESS_NAMES = [
   'wechatdevtools.exe',
   'wechatwebdevtools.exe',
@@ -138,7 +139,7 @@ async function readWindowsProcesses(script: string, options: WechatDevtoolsHostI
 
 /** 枚举全部已安装渠道的宿主进程；本地化进程名与英文旧名共用同一清单。 */
 export async function listWindowsWechatDevtoolsProcesses(options: WechatDevtoolsHostInspectionOptions = {}): Promise<WechatDevtoolsWindowsProcess[]> {
-  return readWindowsProcesses(`$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter "${windowsDevtoolsProcessFilter()}" | Select-Object ProcessId,ExecutablePath,@{Name='Started';Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {''}}}) | ConvertTo-Json -Compress`, options)
+  return readWindowsProcesses(`$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter "${windowsDevtoolsProcessFilter()}" | Select-Object ProcessId,ExecutablePath,${WINDOWS_PROCESS_STARTED_PROJECTION}) | ConvertTo-Json -Compress`, options)
 }
 
 /** 启动前验证共享宿主身份；无活跃宿主可以继续，其他安装不得被隐式接管。 */

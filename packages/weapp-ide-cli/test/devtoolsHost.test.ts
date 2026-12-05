@@ -153,6 +153,18 @@ describe('DevTools host ownership', () => {
     expect(script).toContain('Name=\'wechatwebdevtools.exe\'')
     expect(script).toContain('Name=\'微信开发者工具.exe\'')
     expect(script.startsWith('[Console]::OutputEncoding=')).toBe(true)
+    expect(script).toContain('CreationDate.ToUniversalTime().ToString(\'o\')')
+  })
+
+  it('rejects a non-string Windows started time but accepts a process row without one', async () => {
+    execute.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify([{ ProcessId: 123, ExecutablePath: 'C:\\Tencent\\wechatdevtools.exe', Started: null }]) })
+    await expect(listWindowsWechatDevtoolsProcesses({ platform: 'win32' })).rejects.toMatchObject({
+      code: 'WECHAT_DEVTOOLS_HOST_IDENTITY_MISMATCH',
+      message: 'Windows could not read a complete DevTools process identity.',
+    })
+
+    execute.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify([{ ProcessId: 123, ExecutablePath: 'C:\\Tencent\\wechatdevtools.exe' }]) })
+    await expect(listWindowsWechatDevtoolsProcesses({ platform: 'win32' })).resolves.toEqual([{ pid: 123, executable: 'C:\\Tencent\\wechatdevtools.exe' }])
   })
 
   it('classifies localized Windows executables against the selected installation', () => {
