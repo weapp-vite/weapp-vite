@@ -1,5 +1,49 @@
 # @wevu/web-apis
 
+## 1.6.1
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @vitejs/plugin-vue, @wot-ui/ui, ai, stylelint, tailwind-merge, tsdown, vite, vue-eslint-parser, vue-router, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/openai, @babel/core, @babel/generator, @babel/parser, @babel/preset-env, @babel/preset-typescript, @babel/traverse, @babel/types, @vue/compiler-core, @vue/compiler-dom, @vue/reactivity, @vue/runtime-core, @vue/shared, ai, axios, vite-plus, vue。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/simulator：dependencies.css-what
+  - @wevu/a2ui：dependencies.@a2ui/web_core
+  - @weapp-vite/glass-easel-web-adapter：devDependencies.playwright
+  - @weapp-vite/ast-native：Rust Oxc 0.161 AST API 迁移
+  - weapp-vite：dependencies.rolldown-plugin-dts、dependencies.vite-tsconfig-paths
+  - socket-io-chat 与 website：通过 workspace overrides 修复 engine.io、Wrangler/miniflare 与 ws 高危依赖
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @weapp-vite/volar：dependencies.@vue/compiler-sfc
+  - weapp-vite：dependencies.@babel/plugin-transform-dynamic-import、dependencies.@babel/plugin-transform-modules-commonjs
+  - @weapp-vite/wxml：devDependencies.dom-serializer
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- fix(react): 修复嵌套节点的一次点击重复触发祖先处理函数的问题。子节点调用 `stopPropagation()` 后，即使随即移除自身，也不会再触发 React 祖先的点击处理函数。
+
+  静态原生组件同时声明 `onTap` 和 `onTapCapture` 时仍保留两个原生绑定，以接收只捕获或只冒泡的自定义 `tap`；同时经过两个阶段的点击在该组件上仍可能重复触发。
+
+- fix(wevu): 修复 Vue 模板中未指定处理函数的 `@click.stop` 等事件绑定被忽略，导致点击仍向父节点冒泡的问题。
+
+  无 `<script>` 的 Vue 页面和组件也会注册拦截所需的方法，不再生成指向缺失方法的事件绑定。
+
+  修复继承配置中的 TypeScript 通配路径在消费者构建中无法解析的问题。
+
+- Updated dependencies:
+  - @weapp-core/api@0.4.9
+  - @weapp-core/constants@0.6.5
+  - @weapp-core/shared@3.6.1
+  - @wevu/api@0.4.9
+
 ## 1.6.0
 
 ### Minor Changes
