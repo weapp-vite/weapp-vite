@@ -89,7 +89,7 @@ export const TEMPLATE_CATALOG = {
   'vite-plus': '1.9.0',
   'vue-eslint-parser': '^10.5.1',
   'vue-router': '5.6.1',
-  'vue-tsc': '^3.3.14',
+  'vue-tsc': '~3.3.0',
   'weapp-tailwindcss': '5.8.0',
   ai: '7.0.188',
   autoprefixer: '^10.7.1',
