@@ -11,7 +11,8 @@ import { createStatefulHmrServerState, transitionStatefulHmrServer } from './ser
 
 const endpointPath = '/__weapp_vite_stateful_hmr__'
 const pollTimeout = 25_000
-const classicReloadTimeout = 30_000
+// 真实 DevTools 在高内存占用时可能需要一个完整的页面重载预算来确认旧产物。
+const classicReloadTimeout = 90_000
 
 interface ClientReport {
   action: 'ack' | 'poll' | 'rebuild' | 'register'
