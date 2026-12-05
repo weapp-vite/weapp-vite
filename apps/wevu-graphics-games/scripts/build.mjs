@@ -22,7 +22,7 @@ for (const id of selected.length ? new Set(selected) : Object.keys(games)) {
   await build({
     root,
     configFile: false,
-    publicDir: false,
+    publicDir: path.join(root, 'public', id),
     logLevel: 'warn',
     plugins: [{
       name: 'wevu-minigame-entry',

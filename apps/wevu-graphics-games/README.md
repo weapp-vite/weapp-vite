@@ -1,6 +1,6 @@
 # Wevu Graphics 微信小游戏集
 
-12 个独立小游戏，复用 `@wevu/graphics`。每款有自己的 `game.js`，由小游戏宿主通过 `wx.createCanvas()`、触摸事件和帧循环运行；不需要小程序页面、DOM 适配层、服务器或第三方素材。
+12 个独立小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由小游戏宿主通过 `wx.createCanvas()`、触摸事件和帧循环运行；不需要小程序页面、DOM 适配层、服务器或第三方素材。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@
 | [小丑牌](https://v9z4yl6jxyagf.space.mcode.cn) | 章鱼牌 | `joker` · 2D | 保留、换牌、提交牌型，在有限手数内达标。 |
 | [饥荒](https://3ucnkzwf0yxo5.space.mcode.cn) | 荒野入夜 | `survival` · 2D | 采浆果和木柴，吃饱、生火，熬到天亮。 |
 | [DNF](https://t1s8ki9ejttuy.space.mcode.cn) | 旧日地下城 | `dnf` · 2D | 左右移动，在攻击范围内清完两波敌人。 |
-| [CS](https://8uwxf5lpdsnk3.space.mcode.cn) | 靶场对抗 | `training` · 2D | 命中亮起的靶格，管理能量和换装时间。 |
+| [CS](https://8uwxf5lpdsnk3.space.mcode.cn) | 靶场对抗 | `training` · 2D | 同时点多个亮靶会独立计分并播放音效；结算时保存最高纪录。 |
 | [中式建筑](https://18mk0v09gq0cf.space.mcode.cn) | 榫卯营造 | `architecture` · WebGL | 按正确顺序放置构件，搭完楼阁。 |
 
 这是各自可玩的一局玩法示例，不是原作移植；没有联机、商业化、真实交易或账号功能。
@@ -22,7 +22,7 @@
 ## 构建和导入
 
 ```sh
-pnpm --filter @wevu/graphics build
+pnpm --filter @wevu/pixijs build
 pnpm --filter wevu-graphics-games build
 ```
 
@@ -36,11 +36,13 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 
 只构建单款时，将入口加在命令末尾，例如 `pnpm --filter wevu-graphics-games build monument`。
 
+需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
+
 ## 验证
 
 ```sh
 pnpm --filter wevu-graphics-games typecheck
-pnpm --filter @wevu/graphics test
+pnpm --filter @wevu/pixijs test
 pnpm --filter wevu-graphics-games exec playwright install chromium
 pnpm --filter wevu-graphics-games test:render
 ```

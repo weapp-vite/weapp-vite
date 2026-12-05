@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { Container2D } from '@wevu/graphics/2d'
-import type { Mesh3D, Scene3D } from '@wevu/graphics/3d'
-import { createGraphicsPage } from '@wevu/graphics'
-import { createRenderer2D } from '@wevu/graphics/2d'
-import { createScene3D } from '@wevu/graphics/3d'
-import { onHide, onReady, onResize, onShow, onUnload, ref } from 'wevu'
+import type { Container2D } from '@wevu/pixijs/2d'
+import type { Mesh3D, Scene3D } from '@wevu/pixijs/3d'
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createScene3D } from '@wevu/pixijs/3d'
+import { ref } from 'wevu'
 
 definePageJson({ navigationBarTitleText: 'Wevu 2D / 3D' })
 
@@ -12,7 +12,7 @@ const status2D = ref('正在读取画布')
 const status3D = ref('正在读取画布')
 const ready2D = ref(false)
 const ready3D = ref(false)
-const graphics = createGraphicsPage({ onReady, onShow, onHide, onUnload, onResize })
+const graphics = useGraphicsPage()
 let group: Container2D | undefined
 let stage: Container2D | undefined
 let space: Scene3D | undefined

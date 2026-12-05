@@ -1,0 +1,20 @@
+{
+  "name": "wevu-graphics-particles",
+  "type": "module",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "wv build -p weapp",
+    "build:web": "wv build -p web",
+    "typecheck": "wv prepare && vue-tsc --noEmit -p .weapp-vite/tsconfig.app.json"
+  },
+  "devDependencies": {
+    "@weapp-vite/web": "workspace:*",
+    "@wevu/pixijs": "workspace:*",
+    "miniprogram-api-typings": "catalog:latest",
+    "typescript": "catalog:latest",
+    "vue-tsc": "catalog:",
+    "weapp-vite": "workspace:*",
+    "wevu": "workspace:*"
+  }
+}

@@ -225,6 +225,8 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     },
     /** 以毫秒指定时长，回调收到 0 到 1 的进度；返回取消函数。 */
     animate: timeline.animate,
+    /** 重复播放，进度在 0（含）和 1（不含）之间循环；返回停止函数。 */
+    loop: timeline.loop,
     refresh,
   }
 }

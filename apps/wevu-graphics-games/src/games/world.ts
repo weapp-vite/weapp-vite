@@ -1,6 +1,6 @@
-import type { Camera3D } from '@wevu/graphics/3d'
+import type { Camera3D } from '@wevu/pixijs/3d'
 import type { CanvasTarget, Viewport } from '../types'
-import { createRenderer3D } from '@wevu/graphics/3d'
+import { createRenderer3D } from '@wevu/pixijs/3d'
 
 type Point = [number, number, number]
 const faceShade = [0.81, 0.72, 0.89, 0.68, 1, 0.57]

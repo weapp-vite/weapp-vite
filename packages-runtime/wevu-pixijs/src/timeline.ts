@@ -1,13 +1,14 @@
 interface Motion {
   readonly id: number
   readonly duration: number
+  readonly repeat: boolean
   readonly update: (progress: number) => void
   readonly complete?: () => void
   elapsed: number
   previous: number
 }
 
-/** 一个页面的有限动画共享时钟，静止或隐藏时不申请下一帧。 */
+/** 一个页面的动画共享时钟，静止或隐藏时不申请下一帧。 */
 export function createTimeline(render: () => void) {
   const motions = new Set<Motion>()
   let timeout: ReturnType<typeof setTimeout> | undefined
@@ -39,7 +40,10 @@ export function createTimeline(render: () => void) {
         }
         motion.elapsed += Math.max(0, now - motion.previous)
         motion.previous = now
-        const done = motion.elapsed >= motion.duration
+        if (motion.repeat) {
+          motion.elapsed %= motion.duration
+        }
+        const done = !motion.repeat && motion.elapsed >= motion.duration
         try {
           motion.update(done ? 1 : motion.elapsed / motion.duration)
         }
@@ -60,41 +64,50 @@ export function createTimeline(render: () => void) {
     }
   }
 
-  return {
-    animate(duration: number, update: Motion['update'], complete?: Motion['complete']) {
-      if (disposed) {
-        return () => {}
-      }
-      if (!(duration >= 0 && Number.isFinite(duration))) {
-        throw new RangeError('Animation duration must be a finite nonnegative number')
-      }
-      if (duration === 0) {
-        update(1)
-        complete?.()
-        if (active) {
-          render()
-        }
-        return () => {}
-      }
-      const motion: Motion = { id: ++nextId, duration, elapsed: 0, previous: Date.now(), update, complete }
-      motions.add(motion)
-      try {
-        update(0)
-      }
-      catch (error) {
-        motions.delete(motion)
-        throw error
-      }
+  function start(duration: number, update: Motion['update'], complete?: Motion['complete'], repeat = false) {
+    if (disposed) {
+      return () => {}
+    }
+    if (!Number.isFinite(duration) || duration < 0 || (repeat && duration === 0)) {
+      throw new RangeError(repeat
+        ? 'Animation period must be a finite positive number'
+        : 'Animation duration must be a finite nonnegative number')
+    }
+    if (duration === 0) {
+      update(1)
+      complete?.()
       if (active) {
         render()
-        schedule(tick)
       }
-      return () => {
-        motions.delete(motion)
-        if (!motions.size) {
-          cancelFrame()
-        }
+      return () => {}
+    }
+    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: Date.now(), update, complete }
+    motions.add(motion)
+    try {
+      update(0)
+    }
+    catch (error) {
+      motions.delete(motion)
+      throw error
+    }
+    if (active) {
+      render()
+      schedule(tick)
+    }
+    return () => {
+      motions.delete(motion)
+      if (!motions.size) {
+        cancelFrame()
       }
+    }
+  }
+
+  return {
+    animate(duration: number, update: Motion['update'], complete?: Motion['complete']) {
+      return start(duration, update, complete)
+    },
+    loop(period: number, update: Motion['update']) {
+      return start(period, update, undefined, true)
     },
     resume() {
       if (!active && !disposed) {

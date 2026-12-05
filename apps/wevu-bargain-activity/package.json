@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@weapp-vite/web": "workspace:*",
-    "@wevu/graphics": "workspace:*",
+    "@wevu/pixijs": "workspace:*",
     "miniprogram-api-typings": "catalog:latest",
     "typescript": "catalog:latest",
     "vue-tsc": "catalog:",

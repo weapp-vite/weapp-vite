@@ -1,7 +1,7 @@
-import type { MiniGame } from '@wevu/graphics/game'
+import type { MiniGame } from '@wevu/pixijs/game'
 
-export type { CanvasTarget } from '@wevu/graphics'
-export type { MiniGameViewport as Viewport } from '@wevu/graphics/game'
+export type { CanvasTarget } from '@wevu/pixijs'
+export type { MiniGameViewport as Viewport } from '@wevu/pixijs/game'
 
 export interface GameSnapshot {
   phase: 'ready' | 'playing' | 'won' | 'lost'

@@ -1,0 +1,295 @@
+<script setup lang="ts">
+import type { FlatEffect } from './flatEffects'
+import type { SpaceEffect } from './spaceEffects'
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+import { computed, onReady, ref } from 'wevu'
+import { createFlatEffects } from './flatEffects'
+import { createSpaceEffects } from './spaceEffects'
+import { createStudioBackdrop } from './studioBackdrop'
+
+const modes = [
+  { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '对比同一束粒子在重力和阻力下的轨迹。' },
+  { id: 'helix', name: '双螺旋', type: 'WebGL 3D', description: '点按舞台，从另一侧观察两股上升的粒子流。' },
+  { id: 'campfire', name: '篝火烟雾', type: 'Canvas 2D', description: '火星聚拢上升，烟雾散开后淡出。' },
+  { id: 'burst', name: '点击爆发', type: 'Canvas 2D', description: '点按舞台，火花从触点向四周扩散。' },
+] as const
+
+type Mode = FlatEffect | SpaceEffect
+const active = ref<Mode>('fountain')
+const current = computed(() => modes.find(mode => mode.id === active.value)!)
+const isSpace = computed(() => active.value === 'fountain' || active.value === 'helix')
+const paused = ref(import.meta.env.PLATFORM === 'web' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+const density = ref(80)
+const gravity = ref(95)
+const drag = ref(65)
+const guides = ref(true)
+const controlsOpen = ref(false)
+const native = import.meta.env.PLATFORM === 'weapp'
+const chromeInset = ref(0)
+onReady(() => {
+  if (native) {
+    chromeInset.value = wx.getMenuButtonBoundingClientRect().bottom
+  }
+})
+const error3D = ref(false)
+const error2D = ref(false)
+const graphics = useGraphicsPage()
+let backdrop: ReturnType<typeof createStudioBackdrop> | undefined
+let space: ReturnType<typeof createSpaceEffects> | undefined
+let flat: ReturnType<typeof createFlatEffects> | undefined
+let cancel: (() => void) | undefined
+let phase = 0.24
+
+function updateBackdrop() {
+  backdrop?.update(isSpace.value ? space?.project : undefined, active.value === 'fountain' && guides.value, gravity.value / 10, drag.value / 100)
+}
+
+function paint() {
+  const effect = active.value
+  if (effect === 'fountain' || effect === 'helix') {
+    space?.paint(effect, phase, density.value / 100, gravity.value / 10, drag.value / 100)
+  }
+  else {
+    flat?.paint(effect, phase)
+  }
+}
+
+function runLoop() {
+  const start = phase
+  cancel = graphics.loop(7800, (progress) => {
+    phase = (start + progress) % 1
+    paint()
+  })
+}
+
+function changeMode(mode: Mode) {
+  if (active.value === mode || ((mode === 'fountain' || mode === 'helix') ? error3D.value : error2D.value)) {
+    return
+  }
+  cancel?.()
+  active.value = mode
+  phase = mode === 'burst' ? 1 : 0.24
+  controlsOpen.value = false
+  updateBackdrop()
+  if (mode !== 'burst' && !paused.value) {
+    runLoop()
+  }
+  else {
+    graphics.update(paint)
+  }
+}
+
+function toggleAnimation() {
+  paused.value = !paused.value
+  if (paused.value) {
+    cancel?.()
+  }
+  else if (active.value !== 'burst') {
+    runLoop()
+  }
+}
+
+function fire(x?: number, y?: number) {
+  if (!flat) {
+    return
+  }
+  cancel?.()
+  if (x !== undefined && y !== undefined) {
+    flat.aim(x, y)
+  }
+  else {
+    flat.resetAim()
+  }
+  if (paused.value) {
+    phase = 0.34
+    graphics.update(paint)
+  }
+  else {
+    cancel = graphics.animate(1150, (progress) => {
+      phase = progress
+      paint()
+    })
+  }
+}
+
+function renderLayer(isActive: () => boolean, draw: (active: boolean) => void) {
+  let presented = false
+  return () => {
+    const active = isActive()
+    // 微信画布可能仍合成上一帧；切出时先提交一次透明帧。
+    if (active || presented) {
+      draw(active)
+      presented = active
+    }
+  }
+}
+
+graphics.mount('#studio-surface', createStudioBackdrop, (layer) => {
+  backdrop = layer
+  updateBackdrop()
+}, () => {
+  backdrop = undefined
+})
+
+const flatSurface = graphics.mount('#flat-surface', (canvas) => {
+  const renderer = createRenderer2D(canvas)
+  return {
+    ...renderer,
+    render: renderLayer(() => !isSpace.value, (active) => {
+      renderer.stage.visible = active
+      renderer.render()
+    }),
+  }
+}, ({ stage }) => {
+  const layer = flat = createFlatEffects(stage)
+  return (size) => {
+    layer.resize(size)
+    paint()
+  }
+}, () => {
+  flat = undefined
+  error2D.value = true
+})
+
+graphics.mount('#space-surface', (canvas) => {
+  const scene = createSpaceEffects(canvas)
+  return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
+}, ({ scene }) => {
+  space = scene
+  if (!paused.value && isSpace.value && !cancel) {
+    runLoop()
+  }
+  return () => graphics.update(() => {
+    updateBackdrop()
+    paint()
+  })
+}, () => {
+  space = undefined
+  error3D.value = true
+  updateBackdrop()
+  if (isSpace.value && !error2D.value) {
+    changeMode('campfire')
+  }
+})
+
+function orbit() {
+  graphics.update(() => {
+    space?.orbit(Math.PI / 5)
+    updateBackdrop()
+    paint()
+  })
+}
+
+function touchStage(event: WechatMiniprogram.TouchEvent) {
+  if (active.value === 'burst') {
+    const point = flatSurface.point(event)
+    if (point) {
+      fire(point.x, point.y)
+    }
+  }
+  else if (isSpace.value) {
+    orbit()
+  }
+}
+
+function changeDensity(event: { detail: { value: number } }) {
+  density.value = event.detail.value
+  graphics.update(paint)
+}
+
+function changeGravity(event: { detail: { value: number } }) {
+  gravity.value = event.detail.value
+  graphics.update(() => {
+    updateBackdrop()
+    paint()
+  })
+}
+
+function changeDrag(event: { detail: { value: number } }) {
+  drag.value = event.detail.value
+  graphics.update(() => {
+    updateBackdrop()
+    paint()
+  })
+}
+
+function toggleGuides() {
+  guides.value = !guides.value
+  graphics.update(updateBackdrop)
+}
+</script>
+
+<template>
+  <view class="lab" :class="{ native }" :style="{ '--chrome-inset': `${chromeInset}px` }">
+    <view class="stage">
+      <canvas id="studio-surface" type="2d" class="surface backdrop" aria-hidden="true" />
+      <canvas id="flat-surface" type="2d" class="surface" :class="{ hidden: isSpace }" @touchend="touchStage" />
+      <canvas id="space-surface" type="webgl" class="surface" :class="{ hidden: !isSpace }" @touchend="touchStage" />
+    </view>
+
+    <view class="chrome">
+      <view class="masthead">
+        <view>
+          <text class="wordmark">WEVU / MOTION STUDIES</text>
+          <text class="title">粒子实验台</text>
+        </view>
+        <view class="stage-label">
+          <text class="badge">{{ current.type }}</text>
+          <text v-if="paused" class="paused">静帧</text>
+        </view>
+      </view>
+      <view class="tabs">
+        <button
+          v-for="(mode, index) in modes"
+          :key="mode.id"
+          class="tab"
+          :class="{ selected: active === mode.id, unavailable: index < 2 ? error3D : error2D }"
+          :disabled="index < 2 ? error3D : error2D"
+          :aria-pressed="active === mode.id"
+          @tap="changeMode(mode.id)"
+        >
+          {{ mode.name }}
+        </button>
+      </view>
+    </view>
+
+    <view class="panel">
+      <view class="panel-head">
+        <view class="panel-name">
+          <text class="effect-title">{{ current.name }}</text>
+          <text class="description">{{ current.description }}</text>
+        </view>
+        <button v-if="active === 'fountain'" class="control primary settings" :aria-expanded="controlsOpen" @tap="controlsOpen = !controlsOpen">
+          {{ controlsOpen ? '收起参数' : '调节参数' }}
+        </button>
+      </view>
+      <view v-if="active === 'fountain' && controlsOpen" class="sliders">
+        <view class="field">
+          <view class="field-label"><text>发射密度</text><text>{{ density }}%</text></view>
+          <slider class="range" :value="density" :min="20" :max="100" :step="5" active-color="#8263b1" background-color="#ebe3f3" block-color="#fff" :block-size="16" aria-label="发射密度" @change="changeDensity" />
+        </view>
+        <view class="field">
+          <view class="field-label"><text>重力</text><text>{{ gravity }}%</text></view>
+          <slider class="range" :value="gravity" :min="70" :max="145" :step="5" active-color="#8263b1" background-color="#ebe3f3" block-color="#fff" :block-size="16" aria-label="重力" @change="changeGravity" />
+        </view>
+        <view class="field">
+          <view class="field-label"><text>阻力</text><text>{{ drag }}%</text></view>
+          <slider class="range" :value="drag" :min="0" :max="100" :step="5" active-color="#8263b1" background-color="#ebe3f3" block-color="#fff" :block-size="16" aria-label="阻力" @change="changeDrag" />
+        </view>
+      </view>
+      <text v-if="error3D || error2D" class="notice">
+        {{ error3D ? '此设备未能启动 WebGL，仍可体验可用的 2D 效果。' : '此设备未能启动 Canvas 2D。' }}
+      </text>
+      <view class="actions">
+        <button v-if="active === 'burst'" class="control primary" @tap="fire()">中央发射</button>
+        <button v-else class="control" @tap="toggleAnimation">{{ paused ? '播放动画' : '暂停动画' }}</button>
+        <button v-if="active === 'helix'" class="control" @tap="orbit">旋转视角</button>
+        <button v-if="active === 'fountain'" class="control" :aria-pressed="guides" @tap="toggleGuides">{{ guides ? '隐藏标注' : '显示标注' }}</button>
+        <button v-if="active === 'burst'" class="control" @tap="toggleAnimation">{{ paused ? '启用动画' : '使用静帧' }}</button>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style src="./lab.css"></style>

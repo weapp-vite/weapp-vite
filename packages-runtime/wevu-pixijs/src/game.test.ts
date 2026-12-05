@@ -1,0 +1,496 @@
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameOptions, MiniGameViewport } from './game'
+import { describe, expect, it } from 'vitest'
+import { startMiniGame } from './game'
+
+function fixture(
+  options: Pick<MiniGameOptions, 'canvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> = {},
+  onFrame?: () => void,
+  beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
+) {
+  const frames = new Map<number, () => void>()
+  const viewports: MiniGameViewport[] = []
+  const seconds: number[] = []
+  const touches: [MiniGameInputPhase, number, number, number][] = []
+  const listeners = {
+    show: new Set<() => void>(),
+    hide: new Set<() => void>(),
+    start: new Set<Parameters<MiniGameHost['onTouchStart']>[0]>(),
+    move: new Set<Parameters<MiniGameHost['onTouchMove']>[0]>(),
+    end: new Set<Parameters<MiniGameHost['onTouchEnd']>[0]>(),
+    cancel: new Set<Parameters<MiniGameHost['onTouchCancel']>[0]>(),
+    resize: new Set<() => void>(),
+  }
+  let width = 360
+  let sequence = 0
+  let now = 0
+  let height = 720
+  let disposed = 0
+  const game: MiniGame = {
+    resize: viewport => viewports.push(viewport),
+    input: (kind, x, y, id) => touches.push([kind, x, y, id]),
+    frame: (elapsed) => {
+      seconds.push(elapsed)
+      onFrame?.()
+    },
+    dispose: () => { disposed++ },
+  }
+  const host: MiniGameHost = {
+    createCanvas: () => ({ width: 0, height: 0, getContext: () => null }),
+    getWindowInfo: () => ({ windowWidth: width, windowHeight: height, pixelRatio: 3, screenTop: 16, safeArea: { top: 42, bottom: height + 2 } }),
+    getMenuButtonBoundingClientRect: () => ({ bottom: 74 }),
+    onTouchStart: handler => listeners.start.add(handler),
+    offTouchStart: handler => listeners.start.delete(handler),
+    onTouchMove: handler => listeners.move.add(handler),
+    offTouchMove: handler => listeners.move.delete(handler),
+    onTouchEnd: handler => listeners.end.add(handler),
+    offTouchEnd: handler => listeners.end.delete(handler),
+    onTouchCancel: handler => listeners.cancel.add(handler),
+    offTouchCancel: handler => listeners.cancel.delete(handler),
+    onShow: handler => listeners.show.add(handler),
+    offShow: handler => listeners.show.delete(handler),
+    onHide: handler => listeners.hide.add(handler),
+    offHide: handler => listeners.hide.delete(handler),
+    onWindowResize: handler => listeners.resize.add(handler),
+    offWindowResize: handler => listeners.resize.delete(handler),
+  }
+  const listenerCount = () => Object.values(listeners).reduce((total, handlers) => total + handlers.size, 0)
+  beforeStart?.(host, game, listenerCount)
+  let assets!: MiniGameContext
+  let screen!: NonNullable<MiniGameOptions['canvas']>
+  const stop = startMiniGame((canvas, gameAssets) => {
+    screen = canvas
+    assets = gameAssets
+    return game
+  }, {
+    ...options,
+    host,
+    clock: {
+      now: () => now,
+      request: (callback) => {
+        frames.set(++sequence, callback)
+        return sequence
+      },
+      cancel: id => frames.delete(id),
+    },
+  })
+
+  function dispatch(kind: MiniGameInputPhase, ...changedTouches: Parameters<Parameters<MiniGameHost['onTouchStart']>[0]>[0]['changedTouches']) {
+    const event = { touches: [{ identifier: 99, clientX: 310, clientY: 300 }, ...changedTouches], changedTouches }
+    listeners[kind].forEach(handler => handler(event))
+  }
+
+  function touch(kind: MiniGameInputPhase, x: number, y: number, identifier = 1) {
+    dispatch(kind, { identifier, clientX: x, clientY: y })
+  }
+
+  return {
+    assets,
+    screen,
+    viewports,
+    seconds,
+    touches,
+    draw(time: number) {
+      now = time
+      for (const [id, frame] of [...frames]) {
+        if (frames.delete(id)) {
+          frame()
+        }
+      }
+    },
+    changeWidth(next: number) {
+      width = next
+      listeners.resize.forEach(handler => handler())
+    },
+    changeHeight(next: number) {
+      height = next
+      listeners.resize.forEach(handler => handler())
+    },
+    tap: (x = 45, y = 625) => touch('start', x, y),
+    move: (x: number, y: number) => touch('move', x, y),
+    touch,
+    dispatch,
+    hide: () => listeners.hide.forEach(handler => handler()),
+    show: () => listeners.show.forEach(handler => handler()),
+    stop,
+    disposed: () => disposed,
+    pendingFrames: () => frames.size,
+    activeListeners: listenerCount,
+  }
+}
+
+describe('startMiniGame', () => {
+  it('rolls back already registered host listeners when startup fails', () => {
+    const failure = new Error('native listener registration failed')
+    let readListeners: (() => number) | undefined
+    let disposed = 0
+    expect(() => fixture({}, undefined, (host, game, count) => {
+      readListeners = count
+      game.dispose = () => {
+        disposed++
+      }
+      host.onTouchCancel = () => {
+        throw failure
+      }
+    })).toThrow(failure)
+    expect(readListeners?.()).toBe(0)
+    expect(disposed).toBe(1)
+  })
+
+  it('pauses simulation and prevents hidden input without advancing the clock on resume', () => {
+    const host = fixture()
+    host.draw(30)
+    host.draw(550)
+    host.hide()
+    expect(host.pendingFrames()).toBe(0)
+    host.tap()
+    host.move(60, 610)
+    host.draw(10_000)
+    host.show()
+    host.show()
+    host.draw(10_010)
+    host.tap()
+    host.move(60, 610)
+    host.draw(10_030)
+    expect(host.seconds).toEqual([0, 0.05, 0, 0.02])
+    expect(host.touches).toEqual([['start', 45, 625, 1], ['move', 60, 610, 1]])
+    expect(host.viewports).toEqual([{ width: 360, height: 720, pixelRatio: 2, topInset: 66, bottomInset: 14 }])
+  })
+
+  it('keeps one touch identity until its own release, including in a batched move', () => {
+    const game = fixture()
+    game.touch('start', 30, 40)
+    game.touch('start', 80, 90, 2)
+    game.dispatch('move', { identifier: 2, clientX: 100, clientY: 110 }, { identifier: 1, clientX: 50, clientY: 60 })
+    game.touch('end', 110, 120, 2)
+    game.touch('end', 55, 65)
+    game.touch('move', 80, 90, 2)
+    game.touch('start', 70, 80, 2)
+    expect(game.touches).toEqual([
+      ['start', 30, 40, 1],
+      ['move', 50, 60, 1],
+      ['end', 55, 65, 1],
+      ['start', 70, 80, 2],
+    ])
+  })
+
+  it('cancels native and background-interrupted gestures once, ignoring delayed releases', () => {
+    const game = fixture()
+    game.touch('start', 40, 50)
+    game.touch('cancel', 100, 110, 2)
+    game.dispatch('cancel')
+    game.touch('cancel', 41, 51)
+    game.touch('start', 60, 70, 2)
+    game.touch('move', 61, 71, 2)
+    game.hide()
+    game.hide()
+    game.show()
+    game.touch('end', 62, 72, 2)
+    game.touch('start', 80, 90, 3)
+    game.touch('cancel', 81, 91, 3)
+    expect(game.touches).toEqual([
+      ['start', 40, 50, 1],
+      ['cancel', 40, 50, 1],
+      ['start', 60, 70, 2],
+      ['move', 61, 71, 2],
+      ['cancel', 61, 71, 2],
+      ['start', 80, 90, 3],
+      ['cancel', 81, 91, 3],
+    ])
+  })
+
+  it('ends a drag when logical coordinates change, but not on a duplicate resize callback', () => {
+    const game = fixture()
+    game.touch('start', 50, 100)
+    game.changeHeight(720)
+    game.touch('move', 55, 105)
+    game.changeHeight(440)
+    game.touch('move', 60, 110)
+    game.touch('end', 60, 110)
+    expect(game.touches).toEqual([
+      ['start', 50, 100, 1],
+      ['move', 55, 105, 1],
+      ['cancel', 55, 105, 1],
+    ])
+  })
+
+  it('lets two touches move and release independently and cancels all still active on resize or hide', () => {
+    const game = fixture({}, undefined, (_host, game) => {
+      game.multiTouch = true
+    })
+    const first = { identifier: 0, clientX: 30, clientY: 40 }
+    const second = { identifier: 2, clientX: 80, clientY: 90 }
+    game.dispatch('start', first, second, first)
+    game.touch('move', 140, 150, 3)
+    game.dispatch('move', { ...second, clientY: 110 }, { ...first, clientX: 60 })
+    game.touch('end', 60, 40, 0)
+    game.touch('start', 140, 150, 3)
+    game.changeWidth(380)
+    game.touch('end', 80, 110, 2)
+    game.touch('start', 60, 40, 0)
+    game.touch('start', 80, 110, 2)
+    game.hide()
+    game.show()
+    game.dispatch('cancel')
+    expect(game.touches).toEqual([
+      ['start', 30, 40, 0],
+      ['start', 80, 90, 2],
+      ['move', 80, 110, 2],
+      ['move', 60, 40, 0],
+      ['end', 60, 40, 0],
+      ['start', 140, 150, 3],
+      ['cancel', 80, 110, 2],
+      ['cancel', 140, 150, 3],
+      ['start', 60, 40, 0],
+      ['start', 80, 110, 2],
+      ['cancel', 60, 40, 0],
+      ['cancel', 80, 110, 2],
+    ])
+  })
+
+  it('does not deliver the rest of a multi-touch packet after the game stops', () => {
+    const received: number[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.multiTouch = true
+      game.input = (_kind, _x, _y, id) => {
+        received.push(id)
+        session.stop()
+      }
+    })
+    session.dispatch('start', { identifier: 1, clientX: 30, clientY: 40 }, { identifier: 2, clientX: 80, clientY: 90 })
+    expect(received).toEqual([1])
+    expect(session.pendingFrames()).toBe(0)
+  })
+
+  it('lets animation-only games run without registering or removing native touch listeners', () => {
+    const session = fixture({}, undefined, (host, game) => {
+      delete game.input
+      host.onTouchStart = host.offTouchStart = () => {
+        throw new Error('game owns its input')
+      }
+    })
+    session.draw(10)
+    session.draw(40)
+    session.stop()
+    expect(session.seconds).toEqual([0, 0.03])
+    expect(session.activeListeners()).toBe(0)
+  })
+
+  it('reuses a provided screen without allocating another host canvas', () => {
+    const canvas = { width: 0, height: 0, getContext: () => null }
+    const session = fixture({ canvas }, undefined, (host) => {
+      host.createCanvas = () => {
+        throw new Error('the screen has already been created')
+      }
+    })
+    expect(session.screen).toBe(canvas)
+    expect(session.viewports[0].width).toBe(360)
+    expect(() => fixture({}, undefined, (host) => {
+      delete host.createCanvas
+    })).toThrow('requires a screen canvas')
+  })
+
+  it('releases a pending native image when stopping the game, without starting another load', async () => {
+    const image: MiniGameImage = { width: 32, height: 32, src: '' }
+    const game = fixture({}, undefined, (host) => {
+      host.createImage = () => image
+    })
+    const loading = game.assets.loadImage('assets/torch.png')
+    const failure = expect(loading).rejects.toThrow('Game stopped before loading image')
+    game.stop()
+    await failure
+    expect(image.onload).toBeNull()
+    expect(image.onerror).toBeNull()
+    await expect(game.assets.loadImage('assets/gate.png')).rejects.toThrow('game stops')
+  })
+
+  it('ends active sounds on hide and stop without starting or resuming audio in the background', () => {
+    const output: string[] = []
+    const game = fixture({}, undefined, (host) => {
+      host.createInnerAudioContext = () => ({
+        src: '',
+        loop: false,
+        volume: 1,
+        play(this: MiniGameAudio) { output.push(`play:${this.src}`) },
+        stop: () => {},
+        destroy(this: MiniGameAudio) { output.push(`destroy:${this.src}`) },
+        onEnded: () => {},
+        onError: () => {},
+      })
+    })
+    game.assets.playSound('shot.wav')
+    game.assets.playSound('alarm.wav', { loop: true })
+    game.hide()
+    expect(game.assets.playSound('hidden.wav')).toBeUndefined()
+    game.show()
+    expect(output).toEqual(['play:shot.wav', 'play:alarm.wav', 'destroy:shot.wav', 'destroy:alarm.wav'])
+    const stopSound = game.assets.playSound('resumed.wav')
+    game.stop()
+    stopSound?.()
+    expect(game.assets.playSound('stopped.wav')).toBeUndefined()
+    expect(output.slice(4)).toEqual(['play:resumed.wav', 'destroy:resumed.wav'])
+  })
+
+  it('keeps native saves across game instances and lets custom storage replace only persistence', () => {
+    const native = new Map<string, unknown>()
+    const custom = new Map<string, unknown>()
+    function configureNative(host: MiniGameHost) {
+      host.getStorageSync = key => native.get(key)
+      host.setStorageSync = (key, value) => native.set(key, value)
+      host.removeStorageSync = key => native.delete(key)
+    }
+    const options = { decode: (value: unknown) => typeof value === 'number' ? value : undefined }
+    const first = fixture({}, undefined, configureNative)
+    expect(first.assets.createSave('record', options).write(120)).toBe(true)
+    first.stop()
+
+    const second = fixture({}, undefined, configureNative)
+    expect(second.assets.createSave('record', options).read()).toBe(120)
+    const isolated = fixture({
+      storage: {
+        get: key => custom.get(key),
+        set: (key, value) => custom.set(key, value),
+        remove: key => custom.delete(key),
+      },
+    }, undefined, configureNative)
+    const ownRecord = isolated.assets.createSave('record', options)
+    expect(ownRecord.read()).toBeUndefined()
+    expect(ownRecord.write(60)).toBe(true)
+    expect(ownRecord.read()).toBe(60)
+    expect(second.assets.createSave('record', options).read()).toBe(120)
+    isolated.stop()
+    second.stop()
+  })
+
+  it('resizes only when the viewport changes and releases all host resources on repeated stop', () => {
+    const host = fixture()
+    host.changeWidth(360)
+    host.changeWidth(400)
+    host.draw(100)
+    host.stop()
+    host.stop()
+    expect(host.pendingFrames()).toBe(0)
+    expect(host.activeListeners()).toBe(0)
+    host.show()
+    host.changeWidth(420)
+    host.tap()
+    host.draw(200)
+    expect(host.viewports.map(viewport => viewport.width)).toEqual([360, 400])
+    expect(host.seconds).toEqual([0])
+    expect(host.touches).toEqual([])
+    expect(host.disposed()).toBe(1)
+  })
+
+  it('does not queue a new frame after the game stops from its own frame callback', () => {
+    let stop: () => void
+    const host = fixture({}, () => stop())
+    stop = host.stop
+    host.draw(100)
+    expect(host.seconds).toEqual([0])
+    expect(host.pendingFrames()).toBe(0)
+    expect(host.disposed()).toBe(1)
+  })
+
+  it('merges frame requests from async work and only redraws on actual viewport changes', async () => {
+    const host = fixture({}, undefined, (_host, game) => {
+      game.frameMode = 'on-demand'
+    })
+    host.draw(100)
+    host.changeWidth(360)
+    host.draw(300)
+    expect(host.seconds).toEqual([0])
+    expect(host.pendingFrames()).toBe(0)
+
+    await Promise.resolve().then(host.assets.invalidate)
+    host.assets.invalidate()
+    host.changeWidth(400)
+    expect(host.pendingFrames()).toBe(1)
+    host.draw(8000)
+    expect(host.viewports.at(-1)?.width).toBe(400)
+    expect(host.seconds).toEqual([0, 0])
+    expect(host.pendingFrames()).toBe(0)
+  })
+
+  it('can chain on-demand animation frames without passing idle time into the next frame', () => {
+    let requestNext = true
+    const host = fixture({}, () => {
+      if (requestNext) {
+        host.assets.invalidate()
+        requestNext = false
+      }
+    }, (_host, game) => {
+      game.frameMode = 'on-demand'
+    })
+    host.draw(100)
+    host.draw(120)
+    expect(host.pendingFrames()).toBe(0)
+    host.assets.invalidate()
+    host.draw(5200)
+    expect(host.seconds).toEqual([0, 0.02, 0])
+  })
+
+  it('cancels a queued redraw on hide, redraws once on show and ignores late calls after stop', () => {
+    const host = fixture({}, undefined, (_host, game) => {
+      game.frameMode = 'on-demand'
+    })
+    host.draw(100)
+    host.assets.invalidate()
+    host.hide()
+    host.changeHeight(660)
+    host.assets.invalidate()
+    host.draw(200)
+    expect(host.seconds).toEqual([0])
+    expect(host.pendingFrames()).toBe(0)
+    host.show()
+    host.show()
+    expect(host.pendingFrames()).toBe(1)
+    host.draw(330)
+    expect(host.seconds).toEqual([0, 0])
+    host.assets.invalidate()
+    host.stop()
+    host.assets.invalidate()
+    host.draw(350)
+    expect(host.seconds).toEqual([0, 0])
+    expect(host.pendingFrames()).toBe(0)
+  })
+
+  it('propagates a failing frame without leaving its follow-up queued', () => {
+    const failure = new Error('draw failed')
+    let failOnce = true
+    const host = fixture({}, () => {
+      if (failOnce) {
+        failOnce = false
+        host.assets.invalidate()
+        throw failure
+      }
+    }, (_host, game) => {
+      game.frameMode = 'on-demand'
+    })
+    expect(() => host.draw(100)).toThrow(failure)
+    expect(host.pendingFrames()).toBe(0)
+    host.assets.invalidate()
+    host.draw(118)
+    expect(host.seconds).toEqual([0, 0])
+    expect(host.pendingFrames()).toBe(0)
+  })
+
+  it('preserves raster size and maps touch coordinates on a compact screen', () => {
+    const host = fixture()
+    host.changeHeight(440)
+    const viewport = host.viewports[1]
+    expect(viewport.height - viewport.topInset - viewport.bottomInset).toBeCloseTo(480)
+    expect(viewport.height * viewport.pixelRatio).toBeCloseTo(880)
+    expect(viewport.width * viewport.pixelRatio).toBeCloseTo(720)
+    host.tap(90, 350)
+    expect(host.touches[0][1]).toBeCloseTo(viewport.width / 4)
+    expect(host.touches[0][2]).toBeCloseTo(350 * viewport.height / 440)
+  })
+
+  it('uses custom logical height and raster density limits independently', () => {
+    const host = fixture({ minContentHeight: 600, maxPixelRatio: 1.5 })
+    host.changeHeight(440)
+    const viewport = host.viewports[1]
+    expect(viewport.height - viewport.topInset - viewport.bottomInset).toBeCloseTo(600)
+    expect(viewport.height * viewport.pixelRatio).toBeCloseTo(660)
+    expect(viewport.width * viewport.pixelRatio).toBeCloseTo(540)
+  })
+})

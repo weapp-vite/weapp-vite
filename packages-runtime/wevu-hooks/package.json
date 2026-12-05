@@ -1,34 +1,33 @@
 {
-  "name": "@wevu/graphics",
+  "name": "@wevu/hooks",
   "type": "module",
-  "version": "0.0.0",
-  "description": "Wevu 微信小程序 Canvas 2D 与 WebGL 3D 渲染",
+  "version": "0.1.0",
+  "description": "面向 Wevu 小程序的响应式组合式函数",
   "license": "MIT",
+  "homepage": "https://github.com/weapp-vite/weapp-vite#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/weapp-vite/weapp-vite.git",
-    "directory": "packages-runtime/wevu-graphics"
+    "directory": "packages-runtime/wevu-hooks"
   },
+  "bugs": {
+    "url": "https://github.com/weapp-vite/weapp-vite/issues"
+  },
+  "keywords": [
+    "wevu",
+    "weapp",
+    "mini-program",
+    "composables"
+  ],
   "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
-    },
-    "./2d": {
-      "types": "./dist/2d.d.mts",
-      "import": "./dist/2d.mjs"
-    },
-    "./3d": {
-      "types": "./dist/3d.d.mts",
-      "import": "./dist/3d.mjs"
-    },
-    "./game": {
-      "types": "./dist/game.d.mts",
-      "import": "./dist/game.mjs"
     }
   },
   "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "files": [
     "dist"
@@ -38,22 +37,26 @@
   },
   "scripts": {
     "build": "tsdown",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "test:render": "node scripts/checkRender.mjs",
+    "test": "vitest run src",
     "test:types": "pnpm build && pnpm run test:types:check",
     "test:types:check": "tsd --files \"test-d/**/*.test-d.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "wevu": "workspace:*"
+  },
+  "dependencies": {
+    "@weapp-core/api": "workspace:*"
   },
   "devDependencies": {
-    "miniprogram-api-typings": "catalog:",
-    "playwright": "^1.65.2"
+    "@wevu/test-utils": "workspace:*",
+    "wevu": "workspace:*"
   },
   "tsd": {
     "compilerOptions": {
       "module": "NodeNext",
       "moduleResolution": "NodeNext",
-      "types": ["miniprogram-api-typings"],
       "paths": {}
     }
   },

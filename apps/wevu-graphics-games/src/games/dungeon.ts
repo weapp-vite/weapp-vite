@@ -1,3 +1,5 @@
+import type { Image2D } from '@wevu/pixijs/2d'
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createBoard } from '../board'
 
@@ -16,7 +18,7 @@ const START_TORCH = 10
 const SHADOW_COST = 4
 const EMBERS = 10
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   let left = 0
   let top = 0
@@ -29,9 +31,27 @@ export function createGame(canvas: CanvasTarget): Game {
   let score = 0
   let phase: GameSnapshot['phase'] = 'playing'
   let note = '先找火盆，绕路也要留足火光'
-  let dirty = true
+  let torchImage: Readonly<Image2D> | undefined
+  let imageUnavailable = false
+
+  void loadImage('assets/torch.png').then((image) => {
+    torchImage = image
+    invalidate()
+  }, () => {
+    imageUnavailable = true
+    invalidate()
+  })
+
+  function drawTorch(context: CanvasRenderingContext2D) {
+    if (torchImage) {
+      const size = tile * 0.72
+      const centered = (tile - size) / 2
+      context.drawImage(torchImage as CanvasImageSource, left + column * tile + centered, top + row * tile + centered, size, size)
+    }
+  }
 
   return {
+    frameMode: 'on-demand',
     resize(viewport) {
       board.resize(viewport)
       top = viewport.topInset + 116
@@ -39,7 +59,6 @@ export function createGame(canvas: CanvasTarget): Game {
       tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
       left = (viewport.width - GRID * tile) / 2
       restartY = top + GRID * tile + 52
-      dirty = true
     },
     input(kind, x, y) {
       if (kind !== 'start') {
@@ -53,7 +72,7 @@ export function createGame(canvas: CanvasTarget): Game {
           score = 0
           phase = 'playing'
           note = '先找火盆，绕路也要留足火光'
-          dirty = true
+          invalidate()
         }
         return
       }
@@ -86,15 +105,11 @@ export function createGame(canvas: CanvasTarget): Game {
         phase = 'lost'
         note = '火把熄灭，迷失在地牢中'
       }
-      dirty = true
+      invalidate()
     },
-    frame(seconds) {
-      if (seconds !== 0 && !dirty) {
-        return
-      }
-      dirty = false
+    frame() {
       const span = tile * GRID
-      board.begin('火把地牢', '点相邻地砖，带着火光找到出口')
+      board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
       board.text(`火光 ${Math.max(0, torch)}/${MAX_TORCH}`, left, top - 34, { color: '#ffcd7c', size: 16 })
       board.text(`得分 ${score}`, left + span, top - 34, { align: 'right', color: '#f7e7d2', size: 16 })
       const segment = span / MAX_TORCH
@@ -110,8 +125,10 @@ export function createGame(canvas: CanvasTarget): Game {
           const floor = cell === '~' ? '#56394c' : lit ? '#625044' : '#372d31'
           board.rect(x + 1, y + 1, tile - 2, tile - 2, cell === '#' ? '#202330' : floor)
           if (c === column && r === row) {
-            board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')
-            board.rect(x + tile * 0.4, y + tile * 0.23, tile * 0.2, tile * 0.31, '#ffdf9a')
+            if (!torchImage) {
+              board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')
+              board.rect(x + tile * 0.4, y + tile * 0.23, tile * 0.2, tile * 0.31, '#ffdf9a')
+            }
           }
           else if (cell === 'E' || cell === '~' || (cell === '+' && !taken)) {
             const label = cell === 'E' ? '出口' : cell === '~' ? '影' : '火盆'
@@ -126,7 +143,7 @@ export function createGame(canvas: CanvasTarget): Game {
       else {
         board.button('再闯一次', left, restartY, span, 50, '#815032')
       }
-      board.end()
+      board.end(drawTorch)
     },
     snapshot: () => ({ phase, score }),
   }

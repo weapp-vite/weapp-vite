@@ -1,5 +1,5 @@
 import type { CanvasTarget, Viewport } from './types'
-import { createRenderer2D, Rect2D } from '@wevu/graphics/2d'
+import { createRenderer2D, Rect2D } from '@wevu/pixijs/2d'
 
 interface TextStyle {
   color?: string
@@ -78,7 +78,7 @@ export function createBoard(canvas: CanvasTarget) {
       rect(x, y, width, height, color)
       text(label, x + width / 2, y + height / 2, buttonStyle)
     },
-    end() {
+    end(drawOverlay?: (context: CanvasRenderingContext2D) => void) {
       for (let i = shapeCount; i < rectangles.length; i++) {
         rectangles[i].visible = false
       }
@@ -86,6 +86,7 @@ export function createBoard(canvas: CanvasTarget) {
       context.save()
       try {
         context.setTransform(canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0)
+        drawOverlay?.(context)
         context.textBaseline = 'middle'
         for (let i = 0; i < labelCount; i++) {
           const { value, x, y, style } = labels[i]

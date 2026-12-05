@@ -1,4 +1,4 @@
-import type { Mesh3D } from '@wevu/graphics/3d'
+import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 

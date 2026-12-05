@@ -1,3 +1,4 @@
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createBoard } from '../board'
 
@@ -6,8 +7,9 @@ const GRID = 3
 const CHARGES = 3
 const WAVE_TIME = 7
 const RECHARGE = 0.6
+export const trainingBestScoreKey = 'training:best-score'
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { playSound, createSave }: MiniGameContext): Game {
   const board = createBoard(canvas)
   const left = 16
   let width = 0
@@ -22,11 +24,29 @@ export function createGame(canvas: CanvasTarget): Game {
   let time = WAVE_TIME
   let reload = 0
   let score = 0
+  let storageAvailable = true
+  const record = createSave<number>(trainingBestScoreKey, {
+    decode: value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined,
+    onError: () => {
+      storageAvailable = false
+    },
+  })
+  let best = record.read() ?? 0
   let phase: GameSnapshot['phase'] = 'ready'
   let note = '点亮靶开始计时'
   let dirty = true
 
+  function saveRecord() {
+    if (score > best) {
+      best = score
+      if (storageAvailable) {
+        record.write(best)
+      }
+    }
+  }
+
   return {
+    multiTouch: true,
     resize(viewport) {
       board.resize(viewport)
       top = viewport.topInset + 128
@@ -71,10 +91,12 @@ export function createGame(canvas: CanvasTarget): Game {
       }
       score += 100
       targets &= ~target
+      playSound('assets/hit.wav', { volume: 0.35 })
       note = '命中 · +100'
       if (targets === 0) {
         if (wave + 1 === WAVES.length) {
           phase = 'won'
+          saveRecord()
           note = '三波光靶全部清除'
           dirty = true
         }
@@ -102,10 +124,12 @@ export function createGame(canvas: CanvasTarget): Game {
         }
         if (time === 0) {
           phase = 'lost'
+          saveRecord()
           note = '本波超时，光靶仍未清完'
         }
       }
-      board.begin('靶场对抗', '点亮着的光靶，能量用完要补充')
+      board.begin('靶场对抗', '可同时点亮多个光靶，能量用完要补充')
+      board.text(`${storageAvailable ? '最高纪录' : '本次纪录'} ${best}`, left + width, top - 112, { align: 'right', color: '#99f2d8', size: 13 })
       board.text(`第 ${wave + 1}/${WAVES.length} 波 · ${score} 分`, left, top - 48, { color: '#def4f1', size: 16 })
       board.text(`能量 ${ammo}/${CHARGES}`, left + width, top - 48, { align: 'right', color: '#99f2d8', size: 16 })
       board.rect(left, top - 25, width, 6, '#2b3e4f')

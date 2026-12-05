@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { createGraphicsPage } from '@wevu/graphics'
-import { createRenderer2D } from '@wevu/graphics/2d'
-import { createScene3D } from '@wevu/graphics/3d'
-import { computed, onHide, onReady, onResize, onShow, onUnload, ref } from 'wevu'
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createScene3D } from '@wevu/pixijs/3d'
+import { computed, onHide, ref } from 'wevu'
 import { createCutEffects } from './cutEffects'
 import { mountTicket, ticketCamera } from './ticket'
 
@@ -38,7 +38,7 @@ let ticket: ReturnType<typeof mountTicket> | undefined
 let effects: ReturnType<typeof createCutEffects>['draw'] | undefined
 let cancelAnimation: (() => void) | undefined
 let progressFrame = 1
-const graphics = createGraphicsPage({ onReady, onShow, onHide, onUnload, onResize })
+const graphics = useGraphicsPage()
 
 function paint(phase: number) {
   progressFrame = phase

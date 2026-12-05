@@ -1,4 +1,4 @@
-import type { Mesh3D } from '@wevu/graphics/3d'
+import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 
@@ -98,6 +98,7 @@ export function createGame(canvas: CanvasTarget): Game {
   let lateral = 0
   let lane = 0
   let controlTop = 0
+  let steering = false
   let dirty = true
 
   return {
@@ -107,7 +108,14 @@ export function createGame(canvas: CanvasTarget): Game {
       dirty = true
     },
     input(kind, x, y) {
-      if (y < controlTop) {
+      if (kind === 'end' || kind === 'cancel') {
+        if (steering) {
+          steering = false
+          dirty = true
+        }
+        return
+      }
+      if (y < controlTop || (kind === 'move' && !steering)) {
         return
       }
       if (phase === 'lost' || phase === 'won') {
@@ -118,9 +126,7 @@ export function createGame(canvas: CanvasTarget): Game {
         distance = lateral = lane = 0
       }
       else {
-        if (phase === 'ready' && kind !== 'start') {
-          return
-        }
+        steering = true
         phase = 'playing'
         let nearest = Infinity
         for (let i = 0; i < controlPads.length; i++) {
@@ -168,6 +174,7 @@ export function createGame(canvas: CanvasTarget): Game {
           control.mesh.position[2] = 5.3 - distance + control.z
         }
         selected.position[0] = x + lane * laneWidth
+        selected.position[1] = steering ? 0.2 : 0.085
         selected.position[2] = 5.3 - distance
         for (const mark of warning) {
           mark.position[0] = x

@@ -1,6 +1,6 @@
-import type { SceneSize } from '@wevu/graphics'
-import type { Container2D } from '@wevu/graphics/2d'
-import { Rect2D } from '@wevu/graphics/2d'
+import type { SceneSize } from '@wevu/pixijs'
+import type { Container2D } from '@wevu/pixijs/2d'
+import { Rect2D } from '@wevu/pixijs/2d'
 
 /** 复用切痕和碎片节点，绘制单刀反馈或最后一刀的散射。 */
 export function createCutEffects(stage: Container2D) {

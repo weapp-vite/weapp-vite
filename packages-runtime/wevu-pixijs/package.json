@@ -1,0 +1,73 @@
+{
+  "name": "@wevu/pixijs",
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Wevu 微信小程序 Canvas 2D 与 WebGL 3D 渲染",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-vite/weapp-vite.git",
+    "directory": "packages-runtime/wevu-pixijs"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./2d": {
+      "types": "./dist/2d.d.mts",
+      "import": "./dist/2d.mjs"
+    },
+    "./3d": {
+      "types": "./dist/3d.d.mts",
+      "import": "./dist/3d.mjs"
+    },
+    "./game": {
+      "types": "./dist/game.d.mts",
+      "import": "./dist/game.mjs"
+    }
+  },
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:render": "node scripts/checkRender.mjs",
+    "test:types": "pnpm build && pnpm run test:types:check",
+    "test:types:check": "tsd --files \"test-d/**/*.test-d.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "wevu": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "wevu": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "catalog:",
+    "playwright": "^1.65.2",
+    "wevu": "workspace:*"
+  },
+  "tsd": {
+    "compilerOptions": {
+      "module": "NodeNext",
+      "moduleResolution": "NodeNext",
+      "types": ["miniprogram-api-typings"],
+      "paths": {}
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}

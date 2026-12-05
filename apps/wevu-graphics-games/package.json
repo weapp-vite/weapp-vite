@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@wevu/graphics": "workspace:*",
+    "@wevu/pixijs": "workspace:*",
     "playwright": "^1.65.2",
     "vite": "catalog:"
   }

@@ -7,8 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { build } from 'vite'
 import games from '../games.json' with { type: 'json' }
+import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
+import { assertDormantGame, verifyDeferredTorch } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
+import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
 
+const torchImagePath = '/assets/torch.png'
+const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entries = Object.entries(games)
 const viewport = { width: 360, height: 720, pixelRatio: 2, topInset: 64, bottomInset: 20 }
@@ -24,6 +29,7 @@ const built = await build({
     resolveId: id => id === qaEntry ? `\0${qaEntry}` : undefined,
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
+export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
   }],
@@ -47,6 +53,7 @@ try {
   const page = await browser.newPage({ viewport })
   const failures = []
   page.on('pageerror', error => failures.push(error.message))
+  await page.addInitScript(installAudioHarness)
   await page.addInitScript((viewport) => {
     let time = 0
     Date.now = () => time
@@ -54,6 +61,8 @@ try {
     const frames = new Map()
     const start = new Set()
     const move = new Set()
+    const end = new Set()
+    const cancel = new Set()
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
@@ -63,15 +72,19 @@ try {
       return id
     }
     window.cancelAnimationFrame = id => frames.delete(id)
+    window.pendingGameFrames = () => frames.size
     window.advanceGame = (steps, milliseconds = 50) => {
+      let executed = 0
       for (let i = 0; i < steps; i++) {
         time += milliseconds
         for (const [id, callback] of [...frames]) {
           if (frames.delete(id)) {
             callback(time)
+            executed++
           }
         }
       }
+      return executed
     }
     window.wx = {
       createCanvas() {
@@ -81,6 +94,25 @@ try {
         document.body.append(canvas)
         return canvas
       },
+      createImage() {
+        const image = new Image()
+        window.gameImage = image
+        return image
+      },
+      createInnerAudioContext: () => window.createNativeGameAudio(),
+      getStorageSync(key) {
+        if (new URLSearchParams(location.search).has('storage-read-blocked')) {
+          throw new DOMException('Storage is not readable', 'SecurityError')
+        }
+        return JSON.parse(localStorage.getItem(key) ?? '""')
+      },
+      setStorageSync(key, value) {
+        if (new URLSearchParams(location.search).has('storage-write-blocked')) {
+          throw new DOMException('Storage is full', 'QuotaExceededError')
+        }
+        localStorage.setItem(key, JSON.stringify(value))
+      },
+      removeStorageSync: key => localStorage.removeItem(key),
       getWindowInfo: () => ({
         windowWidth: viewport.width,
         windowHeight: viewport.height,
@@ -91,6 +123,10 @@ try {
       offTouchStart: callback => start.delete(callback),
       onTouchMove: callback => move.add(callback),
       offTouchMove: callback => move.delete(callback),
+      onTouchEnd: callback => end.add(callback),
+      offTouchEnd: callback => end.delete(callback),
+      onTouchCancel: callback => cancel.add(callback),
+      offTouchCancel: callback => cancel.delete(callback),
       onShow: callback => show.add(callback),
       offShow: callback => show.delete(callback),
       onHide: callback => hide.add(callback),
@@ -101,17 +137,35 @@ try {
     }
     function forward(event, callbacks) {
       for (const callback of callbacks) {
-        const touches = [{ clientX: event.clientX, clientY: event.clientY }]
-        callback({ touches, changedTouches: touches })
+        const changedTouches = [{ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY }]
+        callback({ touches: event.buttons ? changedTouches : [], changedTouches })
       }
     }
     window.addEventListener('pointerdown', event => forward(event, start))
     window.addEventListener('pointermove', event => event.buttons && forward(event, move))
+    window.addEventListener('pointerup', event => forward(event, end))
+    window.addEventListener('pointercancel', event => forward(event, cancel))
   }, viewport)
 
   let source = ''
+  let failImage = false
+  let imageGate
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
+    if (pathname === torchImagePath) {
+      await imageGate
+      if (failImage) {
+        await route.fulfill({ status: 404 })
+      }
+      else {
+        await route.fulfill({ path: path.join(root, 'dist', 'dungeon', 'assets', 'torch.png') })
+      }
+      return
+    }
+    if (pathname === '/assets/hit.wav') {
+      await route.fulfill({ path: path.join(root, 'dist', 'training', 'assets', 'hit.wav'), contentType: 'audio/wav' })
+      return
+    }
     if (pathname === '/qa.mjs' || pathname === '/game.js') {
       await route.fulfill({ body: pathname === '/qa.mjs' ? qa : source, contentType: 'text/javascript' })
     }
@@ -140,6 +194,12 @@ try {
   }
 
   assert.deepEqual(Object.keys(journeys).sort(), Object.keys(games).sort(), 'all games have a gameplay journey')
+  async function waitForGameImage(id) {
+    if (id === 'dungeon') {
+      await page.waitForFunction(() => window.gameImage?.getAttribute('src') && window.gameImage.complete, undefined, { polling: 20 })
+    }
+  }
+
   for (const [id, title] of entries) {
     const folder = path.join(root, 'dist', id)
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
@@ -150,7 +210,10 @@ try {
     assert.equal(JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8')).deviceOrientation, 'portrait')
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
+    await waitForGameImage(id)
     await page.evaluate(() => window.advanceGame(1))
+    const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
+    const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
     const screen = page.locator('canvas')
     assert.equal(await screen.count(), 1, `${id}: exactly one native screen canvas`)
     const before = await page.screenshot()
@@ -158,6 +221,10 @@ try {
     await drive(play.slice(0, firstActionCount))
     const after = await page.screenshot(captures ? { path: path.join(captures, `${id}.png`) } : undefined)
     assert.notDeepEqual(after, before, `${id}: gameplay input or time changes the emitted screen`)
+    if (id === 'tavern') {
+      await assertDormantGame(page, title)
+      console.log('tavern: action changed the screen with zero additional idle frame callbacks')
+    }
     await drive(play.slice(firstActionCount))
     const winningFrame = await captureFrame()
     await drive([restart])
@@ -166,20 +233,41 @@ try {
     const winReplayFrame = await captureFrame()
 
     await page.reload()
+    await waitForGameImage(id)
     await page.evaluate(() => window.advanceGame(1))
+    if (recordKey) {
+      assert.equal(await captureFrame(), restartFrame, 'training: a fresh launch renders the saved record before playing')
+    }
     await drive(alternate.play)
     const losingFrame = await captureFrame()
+    if (recordKey) {
+      assert.equal(await readTrainingRecord(page, recordKey), expected.score, 'training: a lower score does not overwrite the stored record')
+    }
     await drive([restart])
     const lossRestartFrame = await captureFrame()
     await drive(play)
     const lossReplayFrame = await captureFrame()
     assert.deepEqual(failures, [], `${id}: runtime errors`)
 
-    const result = await page.evaluate(async ({ id, viewport, play, restart, alternate }) => {
+    const result = await page.evaluate(async ({ id, viewport, play, restart, alternate, expected }) => {
       const { games } = await import('/qa.mjs')
-      function exercise(actions, restartAt, size = viewport) {
+      async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
-        const game = games[id](canvas)
+        let value = savedRecord
+        const game = games[id](canvas, {
+          loadImage: () => Promise.resolve(window.gameImage),
+          playSound: () => undefined,
+          // 源码对照会直接调用 frame；这里只比较玩法和绘制结果。
+          invalidate: () => {},
+          createSave: (_key, { decode }) => ({
+            read: () => decode(value),
+            write: (next) => {
+              value = next
+              return true
+            },
+          }),
+        })
+        await Promise.resolve()
         try {
           game.resize(size)
           const initial = game.snapshot()
@@ -191,7 +279,8 @@ try {
               }
             }
             else {
-              game.input('start', ...action)
+              game.input('start', ...action, 1)
+              game.input('end', ...action, 1)
               game.frame(0)
             }
           }
@@ -199,7 +288,8 @@ try {
           game.frame(0)
           const outcomeFrame = canvas.toDataURL()
           if (restartAt) {
-            game.input('start', ...restartAt)
+            game.input('start', ...restartAt, 1)
+            game.input('end', ...restartAt, 1)
             game.frame(0)
           }
           return { initial, outcome, outcomeFrame, restarted: game.snapshot(), restartedFrame: canvas.toDataURL() }
@@ -209,10 +299,14 @@ try {
         }
       }
       const wideKart = id === 'kart'
-        ? exercise([[260, 850], 32], undefined, { ...viewport, width: 768, height: 1024 }).outcome
+        ? (await exercise([[260, 850], 32], undefined, { ...viewport, width: 768, height: 1024 })).outcome
         : null
-      return { main: exercise(play, restart), alternate: exercise(alternate.play, restart), wideKart }
-    }, { id, viewport, play, restart, alternate })
+      return {
+        main: await exercise(play, restart),
+        alternate: await exercise(alternate.play, restart, viewport, id === 'training' ? expected.score : undefined),
+        wideKart,
+      }
+    }, { id, viewport, play, restart, alternate, expected })
     assert.notDeepEqual(result.main.outcome, result.main.initial, `${id}: winning journey makes progress`)
     assert.deepEqual(result.main.outcome, expected, `${id}: gameplay outcome`)
     assert.deepEqual(result.alternate.outcome, alternate.expected, `${id}: alternate gameplay path`)
@@ -226,8 +320,76 @@ try {
     assert.ok(lossRestartFrame === result.alternate.restartedFrame, `${id}: emitted game restarts after a loss`)
     assert.ok(winReplayFrame === winningFrame, `${id}: replay after a win reaches the same winning state`)
     assert.ok(lossReplayFrame === winningFrame, `${id}: replay after a loss reaches the same winning state`)
+    if (id === 'dungeon') {
+      assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 32, 'bundled torch decoded')
+      failImage = true
+      try {
+        await page.reload()
+        await waitForGameImage(id)
+        assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 0, 'missing sprite fails to decode')
+        await captureFrame()
+        assert.notDeepEqual(await page.screenshot({ clip: torchClip }), readyTorch, 'missing sprite uses a distinct vector torch in the player tile')
+        await drive(play)
+        const fallbackVictory = await captureFrame()
+        await drive([restart])
+        assert.notEqual(await captureFrame(), fallbackVictory, 'dungeon with a missing sprite still ends and can restart')
+        assert.deepEqual(failures, [], 'asset failure is handled by the emitted game')
+      }
+      finally {
+        failImage = false
+      }
+      let releaseImage
+      imageGate = new Promise((resolve) => {
+        releaseImage = resolve
+      })
+      try {
+        await verifyDeferredTorch(page, torchClip, releaseImage, () => waitForGameImage(id))
+        console.log('dungeon: idle ran no frames; late image woke one frame and updated the player tile')
+      }
+      finally {
+        releaseImage()
+        imageGate = undefined
+      }
+    }
+    if (id === 'training') {
+      const [first, second, ...remaining] = play
+      await page.reload()
+      await page.evaluate(() => window.advanceGame(1))
+      const cdp = await page.context().newCDPSession(page)
+      try {
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 })
+        const touchPoints = [first, second].map(([x, y], id) => ({ x, y, id }))
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      }
+      finally {
+        await cdp.detach()
+      }
+      await waitForHitAudio(page, 2)
+      await drive(remaining.slice(0, 1))
+      await waitForHitAudio(page, 3)
+      await drive(remaining.slice(1))
+      assert.equal(await captureFrame(), winningFrame, 'training: two simultaneous touches clear both targets and reach the same victory')
+      assert.deepEqual(failures, [], 'training: multi-touch does not throw')
+      await verifyUnavailableTrainingSave({ page, key: recordKey, play, drive, restart, render: captureFrame })
+      assert.deepEqual(failures, [], 'training: unavailable storage does not throw out of gameplay')
+      console.log('training: record restored after reload; write failure keeps gameplay intact; read failure preserves an unread record')
+      console.log('training: simultaneous hits played, the third reused a decoded sound, and full replay passed')
+    }
     if (id === 'kart') {
       assert.deepEqual(result.wideKart, { phase: 'playing', score: 20 }, 'wide layout: tapping the rendered left arrow avoids the center barrier')
+      await page.reload()
+      await page.evaluate(() => window.advanceGame(1, 0))
+      const [x, y] = play.find(Array.isArray)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      const held = await captureFrame()
+      await page.mouse.up()
+      const released = await captureFrame()
+      assert.notEqual(held, released, 'kart: releasing a live steering touch clears its pressed feedback')
+      await page.mouse.move(x + 80, y)
+      assert.equal(await captureFrame(), released, 'kart: movement after release does not steer')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

@@ -257,7 +257,10 @@
       "path": "./packages-runtime/wevu-compiler"
     },
     {
-      "path": "./packages-runtime/wevu-graphics"
+      "path": "./packages-runtime/wevu-pixijs"
+    },
+    {
+      "path": "./packages-runtime/wevu-hooks"
     },
     {
       "path": "./packages-runtime/wevu-query"

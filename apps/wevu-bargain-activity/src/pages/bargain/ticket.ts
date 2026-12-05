@@ -1,4 +1,4 @@
-import type { Camera3D, Scene3D } from '@wevu/graphics/3d'
+import type { Camera3D, Scene3D } from '@wevu/pixijs/3d'
 
 export const ticketCamera: Camera3D = { position: [0, 0.35, 5.4], target: [0, 0, 0] }
 const faceShade = [1, 0.73, 0.76, 0.81, 0.93, 0.64]

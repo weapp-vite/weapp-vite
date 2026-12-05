@@ -1780,9 +1780,9 @@ importers:
       '@weapp-vite/web':
         specifier: workspace:*
         version: link:../../packages-runtime/web
-      '@wevu/graphics':
+      '@wevu/pixijs':
         specifier: workspace:*
-        version: link:../../packages-runtime/wevu-graphics
+        version: link:../../packages-runtime/wevu-pixijs
       miniprogram-api-typings:
         specifier: catalog:latest
         version: 5.3.1
@@ -1853,15 +1853,39 @@ importers:
 
   apps/wevu-graphics-games:
     devDependencies:
-      '@wevu/graphics':
+      '@wevu/pixijs':
         specifier: workspace:*
-        version: link:../../packages-runtime/wevu-graphics
+        version: link:../../packages-runtime/wevu-pixijs
       playwright:
         specifier: ^1.65.2
         version: 1.65.2
       vite:
         specifier: 'catalog:'
         version: 8.4.1(patch_hash=511ad16ce9006bb1a919933c1d88033dc61c1c95e5f143a04d42776c27068092)(@types/node@26.6.11)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1)
+
+  apps/wevu-graphics-particles:
+    devDependencies:
+      '@weapp-vite/web':
+        specifier: workspace:*
+        version: link:../../packages-runtime/web
+      '@wevu/pixijs':
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu-pixijs
+      miniprogram-api-typings:
+        specifier: catalog:latest
+        version: 5.3.1
+      typescript:
+        specifier: catalog:latest
+        version: 6.0.3
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 3.3.14(typescript@6.0.3)
+      weapp-vite:
+        specifier: workspace:*
+        version: link:../../packages/weapp-vite
+      wevu:
+        specifier: workspace:*
+        version: link:../../packages-runtime/wevu
 
   apps/wevu-json-render-demo:
     dependencies:
@@ -1953,9 +1977,9 @@ importers:
       '@weapp-vite/volar':
         specifier: workspace:*
         version: link:../../packages/volar
-      '@wevu/graphics':
+      '@wevu/pixijs':
         specifier: workspace:*
-        version: link:../../packages-runtime/wevu-graphics
+        version: link:../../packages-runtime/wevu-pixijs
       miniprogram-api-typings:
         specifier: catalog:latest
         version: 5.3.1
@@ -3309,7 +3333,20 @@ importers:
         specifier: 'catalog:'
         version: 3.5.47(typescript@6.0.3)
 
-  packages-runtime/wevu-graphics:
+  packages-runtime/wevu-hooks:
+    dependencies:
+      '@weapp-core/api':
+        specifier: workspace:*
+        version: link:../../@weapp-core/api
+    devDependencies:
+      '@wevu/test-utils':
+        specifier: workspace:*
+        version: link:../wevu-test-utils
+      wevu:
+        specifier: workspace:*
+        version: link:../wevu
+
+  packages-runtime/wevu-pixijs:
     devDependencies:
       miniprogram-api-typings:
         specifier: 'catalog:'
@@ -3317,6 +3354,9 @@ importers:
       playwright:
         specifier: ^1.65.2
         version: 1.65.2
+      wevu:
+        specifier: workspace:*
+        version: link:../wevu
 
   packages-runtime/wevu-query:
     dependencies:

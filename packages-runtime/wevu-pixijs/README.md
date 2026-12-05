@@ -1,0 +1,109 @@
+# @wevu/pixijs
+
+给 Wevu 页面和微信小游戏用的独立图形库，灵感来自 [PixiJS 示例](https://pixijs.com/8.x/examples)。它不是 PixiJS 官方包，不依赖 PixiJS，也不提供 PixiJS API 兼容层。
+
+先按场景选入口：Wevu 页面用 `useGraphicsPage()` 自动管理画布和页面生命周期；小游戏直接用 `startMiniGame`。业务代码负责场景对象、动画和游戏规则，库负责画布尺寸、坐标换算、渲染和资源释放。
+
+| 入口 | 常用 API |
+| --- | --- |
+| `@wevu/pixijs` | `useGraphicsPage()`：在同步 `setup` 中挂载画布，不用手动传入生命周期钩子 |
+| `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
+| `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
+| `@wevu/pixijs/game` | `startMiniGame`：启动原生小游戏，统一帧时间、触摸坐标和安全区 |
+
+## 在 Wevu 页面中使用
+
+在模板中声明 `<canvas id="scene-2d" type="2d" />` 和 `<canvas id="scene-3d" type="webgl" />`，用 CSS 设置非零宽高。在同步 setup 中注册：
+
+```ts
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createScene3D } from '@wevu/pixijs/3d'
+
+const graphics = useGraphicsPage()
+graphics.mount('#scene-2d', createRenderer2D, ({ stage }) => {
+  const card = stage.rect({ width: 80, height: 48, color: '#4655cc' })
+  return ({ width, height }) => {
+    card.x = (width - card.width) / 2
+    card.y = (height - card.height) / 2
+  }
+})
+graphics.mount('#scene-3d', createScene3D, (scene) => {
+  const cube = scene.box({ color: 0xFFB350, rotation: [0.3, 0, 0] })
+  graphics.animate(600, (progress) => {
+    cube.rotation[1] = progress * Math.PI / 2
+  })
+})
+```
+
+页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
+
+将 `mount` 返回的 `point(event)` 用于 `@touchend`，即可把触点交给 `stage.hitTest(x, y)` 或 `scene.pick(x, y)`。坐标都是画布逻辑像素，不乘像素比。2D 拾取按形状边界和绘制顺序，不逐像素测试图片透明度；3D 拾取只检查场景创建的可见盒子，返回射线上最近的一个。节点和网格应保留原始对象，不要放进响应式代理。
+
+完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
+
+粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
+
+## 在微信小游戏中使用
+
+在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，不会再创建一个离屏画布，也不指定用 2D、WebGL 还是自定义渲染器。
+
+`input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
+
+切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
+
+连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
+
+[雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
+
+`startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts) 用此接口加载包内图片，图片不可用时使用简版火把。
+
+短音效直接在玩家操作时调用 `playSound('assets/hit.wav')`，它与 `loadImage` 一起由启动回调的第二个参数提供。同一个音效可以重叠，顺序重复播放时可以复用已结束的原生实例；可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。未启动、切后台和已停止时不会新建音频；切后台和退出会释放所有实例，回前台不重播旧音效。用 `onError` 接收错误，否则记录警告。
+
+底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
+
+小型本地存档从启动回调中取 `createSave`。键名由游戏定义，`decode` 校验读取的原始数据，也可把旧格式转换为新格式；`encode` 可选，用来控制写入格式。
+
+```ts
+let canSave = true
+const record = createSave('training:best-score', {
+  decode: value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined,
+  onError: () => {
+    canSave = false
+  },
+})
+let best = record.read() ?? 0
+
+function finish(score: number) {
+  if (score > best) {
+    best = score
+    if (canSave) {
+      record.write(best)
+    }
+  }
+}
+```
+
+默认使用微信[本地缓存](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/storage.html)，不会创建全局缓存或自动覆写旧数据；`remove()` 仅删除当前键。读取异常返回 `undefined`，写入或删除失败返回 `false`，可通过 `onError` 获取原始错误和操作。可在 `startMiniGame(createGame, { storage })` 里独立替换存储后端，也可不用这套接口。
+
+示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
+
+## 底层和兼容范围
+
+- 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
+- 独立使用 `/2d`、`/3d` 或 `/game` 入口不需要安装 `wevu`。
+- `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。没有 PixiJS `Assets.load`、SVG 栅格化或纹理图集加载器。
+- `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
+- 微信小程序需支持现代 Canvas 节点，3D 依赖 `getContext('webgl')`。不包含 WebGPU、灯光、材质、模型加载、物理或骨骼动画。WebGL 上下文丢失后需重建；其他小程序宿主不在支持范围。
+
+## 本地验证
+
+```sh
+pnpm --filter @wevu/pixijs test:types
+pnpm --filter @wevu/pixijs test
+pnpm --filter @wevu/pixijs exec playwright install chromium
+pnpm --filter @wevu/pixijs test:render
+pnpm --filter wevu-vue-demo build -p weapp
+```
+
+像素检查使用 Chromium，不能替代微信宿主验收。在微信开发者工具中打开 `apps/wevu-vue-demo`，进入 `pages/api-demos/graphics/index`，点击图形或旋转按钮观察两个画布。

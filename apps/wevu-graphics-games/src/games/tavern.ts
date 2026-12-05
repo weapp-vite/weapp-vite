@@ -1,3 +1,4 @@
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createBoard } from '../board'
 
@@ -16,12 +17,11 @@ const target = 3
 const margin = 20
 const gap = 8
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   let width: number
   let top: number
   let cardW: number
-  let dirty = true
   let phase: GameSnapshot['phase'] = 'playing'
   let round = 0
   let score = 0
@@ -44,11 +44,12 @@ export function createGame(canvas: CanvasTarget): Game {
       hidden = ''
       feedback = turn.challenge ? '他很警觉，会质疑你打出的牌。' : '他放松了警惕，不会质疑。'
     }
+    invalidate()
   }
   deal()
 
   function settle(playerPoint: boolean, rivalPoint: boolean, message: string) {
-    dirty = settled = true
+    settled = true
     if (playerPoint) {
       score++
     }
@@ -62,15 +63,16 @@ export function createGame(canvas: CanvasTarget): Game {
     else if (rival === target || round === turns.length - 1) {
       phase = 'lost'
     }
+    invalidate()
   }
 
   return {
+    frameMode: 'on-demand',
     resize(viewport) {
       board.resize(viewport)
       width = viewport.width
       top = viewport.topInset + 72
       cardW = (width - margin * 2 - gap * 2) / 3
-      dirty = true
     },
     input(kind, x, y) {
       if (kind !== 'start' || x < margin || x >= width - margin) {
@@ -87,7 +89,6 @@ export function createGame(canvas: CanvasTarget): Game {
             round = score = rival = 0
           }
           deal()
-          dirty = true
         }
         else if (turn.kind === 'judge') {
           if (x < width / 2 - 5) {
@@ -117,11 +118,7 @@ export function createGame(canvas: CanvasTarget): Game {
         }
       }
     },
-    frame(seconds) {
-      if (!dirty && seconds !== 0) {
-        return
-      }
-      dirty = false
+    frame() {
       const turn = turns[round]
       const center = width / 2
       const field = width - margin * 2

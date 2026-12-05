@@ -1,5 +1,5 @@
-import type { CreateMiniGame } from '@wevu/graphics/game'
-import { startMiniGame } from '@wevu/graphics/game'
+import type { CreateMiniGame } from '@wevu/pixijs/game'
+import { startMiniGame } from '@wevu/pixijs/game'
 
 declare const wx: {
   showModal: (options: { title: string, content: string, showCancel: boolean }) => void

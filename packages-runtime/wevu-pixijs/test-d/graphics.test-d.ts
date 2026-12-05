@@ -1,11 +1,11 @@
-import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/graphics'
-import type { Container2D } from '@wevu/graphics/2d'
-import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/graphics/3d'
-import type { MiniGameViewport } from '@wevu/graphics/game'
-import { createGraphicsPage, getWeappCanvas } from '@wevu/graphics'
-import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/graphics/2d'
-import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/graphics/3d'
-import { startMiniGame } from '@wevu/graphics/game'
+import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
+import type { Container2D } from '@wevu/pixijs/2d'
+import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { MiniGameViewport } from '@wevu/pixijs/game'
+import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/pixijs/2d'
+import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
+import { startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 declare const canvas: WechatMiniprogram.Canvas
@@ -56,12 +56,49 @@ const surface = page.mount('#space', createScene3D, (scene) => {
 })
 expectType<{ x: number, y: number } | undefined>(surface.point(touch))
 expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
-expectType<() => void>(startMiniGame(canvas => ({
+const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
+expectType<typeof page>(wevuPage)
+expectType<typeof page>(useGraphicsPage())
+expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
+expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
+expectType<() => void>(startMiniGame((canvas, assets) => ({
+  multiTouch: true,
+  frameMode: 'on-demand',
   resize: viewport => expectType<MiniGameViewport>(viewport),
   frame: seconds => expectType<number>(seconds),
-  input: (kind, x) => {
-    expectType<'start' | 'move'>(kind)
+  input: (kind, x, y, pointerId) => {
+    expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)
+    expectType<number>(y)
+    expectType<number>(pointerId)
+    expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
+    expectError(assets.loadImage(1))
+    expectType<(() => void) | undefined>(assets.playSound('assets/hit.wav', {
+      volume: 0.35,
+      loop: false,
+      onError: error => expectType<unknown>(error),
+    }))
+    expectError(assets.playSound('assets/hit.wav', { volume: 'quiet' }))
+    const score = assets.createSave('best-score', {
+      decode: value => typeof value === 'number' ? value : undefined,
+    })
+    expectType<number | undefined>(score.read())
+    expectType<boolean>(score.write(0))
+    expectType<boolean>(score.remove())
+    expectError(score.write('1200'))
+    expectType<void>(assets.invalidate())
     expectAssignable<CanvasTarget>(canvas)
   },
+})))
+
+declare const screenCanvas: CanvasTarget
+expectType<() => void>(startMiniGame(() => ({
+  resize: () => {},
+  frame: () => {},
+}), { canvas: screenCanvas }))
+
+expectError(startMiniGame(() => ({
+  frameMode: 'sporadic',
+  resize: () => {},
+  frame: () => {},
 })))
