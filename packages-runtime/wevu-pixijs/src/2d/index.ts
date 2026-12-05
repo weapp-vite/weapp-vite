@@ -1,0 +1,287 @@
+import type { CanvasTarget } from '../canvas'
+import { resizeCanvas } from '../canvas'
+
+export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
+export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
+
+const parents = new WeakMap<Transform2D, Container2D | null>()
+const children = Symbol('children')
+
+class Transform2D {
+  x = 0
+  y = 0
+  /** 绕节点局部原点旋转，单位为弧度。 */
+  rotation = 0
+  scaleX = 1
+  scaleY = 1
+  /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
+  alpha = 1
+  visible = true
+
+  constructor() {
+    parents.set(this, null)
+  }
+}
+
+export type Node2D = Container2D | Rect2D | Sprite2D
+
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
+
+export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color'>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame'>
+
+export interface Image2D {
+  width: number
+  height: number
+}
+
+/** 原图中的矩形区域，坐标和尺寸以图片像素计。 */
+export interface SpriteFrame2D {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+function getParent(node: Transform2D) {
+  const parent = parents.get(node)
+  if (parent === undefined) {
+    throw new TypeError('Use the original 2D node instead of a reactive proxy')
+  }
+  return parent
+}
+
+export class Rect2D extends Transform2D {
+  constructor(public width: number, public height: number, public color: string) {
+    super()
+  }
+}
+
+export class Sprite2D extends Transform2D {
+  frame?: SpriteFrame2D
+
+  constructor(public image: Image2D, public width?: number, public height?: number) {
+    super()
+  }
+}
+
+function hasSpriteSource({ image, frame }: Sprite2D): boolean {
+  return image.width > 0 && image.height > 0 && (!frame
+    || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
+      && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height))
+}
+
+function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
+  if (!node.visible || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+    return
+  }
+  const dx = parentX - node.x
+  const dy = parentY - node.y
+  const cos = Math.cos(node.rotation)
+  const sin = Math.sin(node.rotation)
+  const x = (cos * dx + sin * dy) / node.scaleX
+  const y = (cos * dy - sin * dx) / node.scaleY
+
+  if (children in node) {
+    const list = node[children]
+    for (let i = list.length - 1; i >= 0; i--) {
+      const hit = hitNode(list[i]!, x, y)
+      if (hit) {
+        return hit
+      }
+    }
+    return undefined
+  }
+  if (node instanceof Sprite2D && !hasSpriteSource(node)) {
+    return
+  }
+  const width = node instanceof Sprite2D ? node.width ?? node.frame?.width ?? node.image.width : node.width
+  const height = node instanceof Sprite2D ? node.height ?? node.frame?.height ?? node.image.height : node.height
+  if (x >= Math.min(0, width) && y >= Math.min(0, height) && x < Math.max(0, width) && y < Math.max(0, height)) {
+    return node
+  }
+}
+
+export class Container2D extends Transform2D {
+  readonly [children]: Node2D[] = []
+
+  /** 创建子容器，内部节点使用容器的局部坐标。 */
+  group(options?: Transform2DOptions): Container2D {
+    return this.append(Object.assign(new Container2D(), options))
+  }
+
+  /** 创建矩形并添加到当前容器。 */
+  rect({ width, height, color, ...transform }: Rect2DOptions): Rect2D {
+    return this.append(Object.assign(new Rect2D(width, height, color), transform))
+  }
+
+  /** 创建精灵；省略显示宽高时，使用帧区域或整张图片的尺寸。 */
+  sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
+    return this.append(Object.assign(new Sprite2D(image), options))
+  }
+
+  private append<T extends Node2D>(node: T): T {
+    this.addChild(node)
+    return node
+  }
+
+  /** 将节点移至末尾；形成循环时抛出错误，原有父子关系保持不变。 */
+  addChild(node: Node2D): void {
+    getParent(this)
+    const previous = getParent(node)
+    if (node instanceof Container2D && this.isWithin(node)) {
+      throw new Error('Cannot add a container to itself or one of its descendants')
+    }
+    previous?.detachChild(node)
+    this[children].push(node)
+    parents.set(node, this)
+  }
+
+  removeChild(node: Node2D): void {
+    getParent(this)
+    if (getParent(node) === this) {
+      this.detachChild(node)
+    }
+  }
+
+  /** 命中给定画布坐标下最上层的可见矩形或精灵，考虑父子变换。 */
+  hitTest(x: number, y: number): Rect2D | Sprite2D | undefined {
+    getParent(this)
+    return hitNode(this, x, y)
+  }
+
+  private detachChild(node: Node2D): void {
+    const siblings = this[children]
+    siblings.splice(siblings.indexOf(node), 1)
+    parents.set(node, null)
+  }
+
+  private isWithin(container: Container2D): boolean {
+    if (this === container) {
+      return true
+    }
+    for (let ancestor = parents.get(this); ancestor; ancestor = parents.get(ancestor)) {
+      if (ancestor === container) {
+        return true
+      }
+    }
+    return false
+  }
+}
+
+export interface Renderer2D {
+  readonly stage: Container2D
+  resize: (width: number, height: number, pixelRatio?: number) => void
+  render: () => void
+}
+
+function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha: number): void {
+  if (!node.visible) {
+    return
+  }
+  const alpha = parentAlpha * Math.min(1, node.alpha)
+  if (!(alpha > 0)) {
+    return
+  }
+
+  context.save()
+  try {
+    if (node.x !== 0 || node.y !== 0) {
+      context.translate(node.x, node.y)
+    }
+    if (node.rotation !== 0) {
+      context.rotate(node.rotation)
+    }
+    if (node.scaleX !== 1 || node.scaleY !== 1) {
+      context.scale(node.scaleX, node.scaleY)
+    }
+    if (alpha !== parentAlpha) {
+      context.globalAlpha = alpha
+    }
+
+    if (node instanceof Container2D) {
+      for (const child of node[children]) {
+        renderNode(context, child, alpha)
+      }
+    }
+    else if (node instanceof Rect2D) {
+      context.fillStyle = node.color
+      context.fillRect(0, 0, node.width, node.height)
+    }
+    else if (hasSpriteSource(node)) {
+      const { image, frame } = node
+      const width = node.width ?? frame?.width ?? image.width
+      const height = node.height ?? frame?.height ?? image.height
+      if (width > 0 && height > 0) {
+        if (frame) {
+          context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, width, height)
+        }
+        else {
+          context.drawImage(image as CanvasImageSource, 0, 0, width, height)
+        }
+      }
+    }
+  }
+  finally {
+    context.restore()
+  }
+}
+
+export function createRenderer2D(canvas: CanvasTarget): Renderer2D {
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | null | undefined
+  if (!context) {
+    throw new Error('Canvas 2D context is unavailable')
+  }
+
+  const stage = new Container2D()
+  let logicalWidth: number | undefined
+  let logicalHeight: number | undefined
+  return {
+    stage,
+    resize(width, height, pixelRatio) {
+      resizeCanvas(canvas, width, height, pixelRatio)
+      logicalWidth = width
+      logicalHeight = height
+    },
+    render() {
+      const { width, height } = canvas
+      context.save()
+      try {
+        context.setTransform(1, 0, 0, 1, 0, 0)
+        context.clearRect(0, 0, width, height)
+        const scaleX = logicalWidth === undefined ? 1 : width / logicalWidth
+        const scaleY = logicalHeight === undefined ? 1 : height / logicalHeight
+        if (scaleX !== 1 || scaleY !== 1) {
+          context.scale(scaleX, scaleY)
+        }
+        context.globalAlpha = 1
+        context.globalCompositeOperation = 'source-over'
+        renderNode(context, stage, 1)
+      }
+      finally {
+        context.restore()
+      }
+    },
+  }
+}
+
+/** 独立的 2D 场景；渲染结果可作为普通精灵加入另一个场景。 */
+export interface RasterLayer2D extends Renderer2D {
+  readonly sprite: Sprite2D
+}
+
+/** 使用调用者提供的离屏画布。尺寸按逻辑像素指定；调用 render 后才会更新精灵的内容。 */
+export function createRasterLayer2D(canvas: CanvasTarget): RasterLayer2D {
+  const renderer = createRenderer2D(canvas)
+  const sprite = new Sprite2D(canvas)
+  return {
+    stage: renderer.stage,
+    sprite,
+    resize(width, height, pixelRatio) {
+      renderer.resize(width, height, pixelRatio)
+      sprite.width = width
+      sprite.height = height
+    },
+    render: renderer.render,
+  }
+}

@@ -1,0 +1,173 @@
+import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
+import type { Container2D, RasterLayer2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport } from '@wevu/pixijs/game'
+import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
+import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
+import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
+import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
+import { expectAssignable, expectError, expectType } from 'tsd'
+
+declare const canvas: WechatMiniprogram.Canvas
+declare const component: WechatMiniprogram.Component.TrivialInstance
+
+expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery(), '#scene'))
+expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery().in(component), '#scene'))
+expectAssignable<CanvasTarget>(canvas)
+const raster = createRasterLayer2D(canvas)
+expectType<RasterLayer2D>(raster)
+expectType<Sprite2D>(raster.sprite)
+expectType<Container2D>(raster.stage)
+expectAssignable<CanvasCaptureTarget>(canvas)
+expectType<Promise<string>>(captureCanvas(canvas, {
+  viewport: { width: 360, height: 720 },
+  frame: { x: 20, y: 30, width: 280, height: 200 },
+  output: { width: 500, height: 400 },
+}))
+expectError(captureCanvas(canvas, { format: 'webp' }))
+expectAssignable<CanvasTarget>(document.createElement('canvas'))
+
+const flat = createRenderer2D(canvas)
+expectType<Container2D>(flat.stage)
+flat.stage.addChild(new Rect2D(20, 10, '#eee'))
+flat.stage.addChild(new Sprite2D(canvas.createImage()))
+expectError(flat.stage.addChild({ x: 1, y: 2 }))
+
+getWeappCanvas(wx.createSelectorQuery(), '#scene').then(({ node }) => {
+  const image = node.createImage()
+  image.onload = () => flat.stage.addChild(new Sprite2D(image))
+  image.src = '/assets/icon.png'
+})
+
+const space = createRenderer3D(canvas)
+const mesh = space.createMesh(createBoxGeometry())
+expectType<Mesh3D>(mesh)
+expectAssignable<Camera3D>({ position: [0, 0, 5], target: [0, 0, 0] })
+space.render([mesh], { position: [0, 3, 5] })
+expectError(space.createMesh([0, 0, 0]))
+expectError(space.render([flat.stage]))
+const nativeTexture = canvas.createImage()
+const textured = space.createMesh(createBoxGeometry(), { uvs: new Float32Array(72), texture: nativeTexture })
+textured.texture = undefined
+textured.texture = nativeTexture
+expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))
+expectError(space.createBox({ texture: 'assets/roof.png' }))
+
+expectType<Rect2D>(flat.stage.group({ x: 50 }).rect({ width: 20, height: 10, color: '#fff' }))
+expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { alpha: 0.5 }))
+const atlas = canvas.createImage()
+const atlasSprite = flat.stage.sprite(atlas, { frame: { x: 32, y: 0, width: 32, height: 32 } })
+const flipbook = createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { fps: 16, loop: false })
+expectType<SpriteAnimation2D>(flipbook)
+expectType<boolean>(flipbook.update(0.06))
+expectType<void>(flipbook.play(1))
+expectError(flipbook.seek('last'))
+expectError(createSpriteAnimation(atlasSprite, [{ duration: 'fast' }]))
+expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(10, 10))
+const scene = createScene3D(canvas)
+expectType<Mesh3D>(scene.box({ color: 0x123456, size: [1, 2, 3] }))
+expectType<Mesh3D>(scene.box({ color: 0xFFFFFF, texture: nativeTexture }))
+expectError(scene.box({ size: [1, 2] }))
+expectType<ScreenPoint3D | null>(scene.project([1, 2, 3]))
+expectType<Mesh3D | undefined>(scene.pick(10, 10))
+
+declare const register: (callback: () => void) => void
+declare const touch: WechatMiniprogram.TouchEvent
+const page = createGraphicsPage({ onReady: register, onShow: register, onHide: register, onUnload: register }, {
+  query: () => wx.createSelectorQuery().in(component),
+})
+const surface = page.mount('#space', createScene3D, (scene) => {
+  scene.box()
+  return size => expectType<SceneSize>(size)
+})
+expectType<{ x: number, y: number } | undefined>(surface.point(touch))
+expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
+const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
+expectType<typeof page>(wevuPage)
+expectType<typeof page>(useGraphicsPage())
+expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
+expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
+expectType<() => void>(startMiniGame((canvas, assets) => ({
+  multiTouch: true,
+  frameMode: 'on-demand',
+  resize: viewport => expectType<MiniGameViewport>(viewport),
+  frame: seconds => expectType<number>(seconds),
+  enter: (entry, reason) => {
+    expectType<MiniGameEntry | undefined>(entry)
+    expectType<'start' | 'resume'>(reason)
+    expectType<string | undefined>(entry?.query?.bridge)
+    expectType<unknown>(entry?.referrerInfo?.extraData)
+  },
+  share: () => ({
+    title: '挑战下一座桥',
+    query: { bridge: 2, hard: false },
+    promise: Promise.resolve({ query: 'bridge=2', imageUrl: 'assets/challenge.png' }),
+  }),
+  memoryWarning: ({ level }) => {
+    expectType<number | undefined>(level)
+    expectType<number>(assets.clearImageCache())
+    expectType<number>(assets.clearImageCache('assets/optional.png'))
+    expectError(assets.clearImageCache(123))
+  },
+  keyInput: (kind, event) => {
+    expectType<'down' | 'up' | 'cancel'>(kind)
+    expectType<string>(event.code)
+    expectType<string>(event.key)
+    expectType<boolean>(event.repeat)
+    expectType<number | undefined>(event.timeStamp)
+    expectType<boolean | string | undefined>(event.shiftKey)
+  },
+  input: (kind, x, y, pointerId, touch) => {
+    expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
+    expectType<number>(x)
+    expectType<number>(y)
+    expectType<number>(pointerId)
+    expectType<MiniGameTouchDetails | undefined>(touch)
+    expectType<number | undefined>(touch?.deltaX)
+    expectType<number | undefined>(touch?.timeStamp)
+    expectType<number | undefined>(touch?.force)
+    expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
+    expectError(assets.loadImage(1))
+    expectType<Promise<void>>(assets.loadSubpackage('roof', {
+      onProgress: (event) => {
+        expectType<number>(event.progress)
+        expectType<number>(event.totalBytesWritten)
+        expectType<number>(event.totalBytesExpectedToWrite)
+      },
+    }))
+    expectError(assets.loadSubpackage(1))
+    expectError(assets.loadSubpackage('roof', { onProgress: 'loading' }))
+    expectType<(() => void) | undefined>(assets.playSound('assets/hit.wav', {
+      volume: 0.35,
+      loop: false,
+      onError: error => expectType<unknown>(error),
+    }))
+    expectError(assets.playSound('assets/hit.wav', { volume: 'quiet' }))
+    expectType<Promise<boolean>>(assets.vibrate())
+    expectType<Promise<boolean>>(assets.vibrate('heavy'))
+    expectType<Promise<boolean>>(assets.vibrate('long'))
+    expectError(assets.vibrate(400))
+    const score = assets.createSave('best-score', {
+      decode: value => typeof value === 'number' ? value : undefined,
+    })
+    expectType<number | undefined>(score.read())
+    expectType<boolean>(score.write(0))
+    expectType<boolean>(score.remove())
+    expectError(score.write('1200'))
+    expectType<void>(assets.invalidate())
+    expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas())
+    expectAssignable<CanvasTarget>(canvas)
+  },
+})))
+
+declare const screenCanvas: CanvasTarget
+expectType<() => void>(startMiniGame(() => ({
+  resize: () => {},
+  frame: () => {},
+}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1) }))
+
+expectError(startMiniGame(() => ({
+  frameMode: 'sporadic',
+  resize: () => {},
+  frame: () => {},
+})))

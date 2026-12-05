@@ -1,0 +1,132 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Container2D, createRenderer2D, Rect2D, Sprite2D } from './index'
+
+function testRenderer(throwOnDraw = true) {
+  const frame: { color: string, alpha: number }[] = []
+  const stack: { globalAlpha: number, fillStyle: string, globalCompositeOperation: string }[] = []
+  const drawError = new Error('Native image drawing failed')
+  const context = {
+    globalAlpha: 0.25,
+    fillStyle: 'black',
+    globalCompositeOperation: 'copy',
+    save() {
+      const { globalAlpha, fillStyle, globalCompositeOperation } = this
+      stack.push({ globalAlpha, fillStyle, globalCompositeOperation })
+    },
+    restore() {
+      Object.assign(this, stack.pop())
+    },
+    setTransform: vi.fn(),
+    clearRect() {
+      frame.length = 0
+    },
+    fillRect() {
+      frame.push({ color: this.fillStyle, alpha: this.globalAlpha })
+    },
+    drawImage: vi.fn(() => {
+      if (throwOnDraw) {
+        throw drawError
+      }
+    }),
+  }
+  const renderer = createRenderer2D({ width: 16, height: 16, getContext: () => context })
+  return { renderer, context, frame, stack, drawError }
+}
+
+describe('createRenderer2D', () => {
+  it('rejects cycles without detaching the existing tree, then reparents and appends children', () => {
+    const { renderer, frame } = testRenderer()
+    const first = new Container2D()
+    const second = new Container2D()
+    const nested = new Container2D()
+    const blue = new Rect2D(1, 1, 'blue')
+    renderer.stage.addChild(first)
+    renderer.stage.addChild(second)
+    first.addChild(nested)
+    nested.addChild(new Rect2D(1, 1, 'red'))
+    first.addChild(new Rect2D(1, 1, 'green'))
+    second.addChild(blue)
+
+    expect(() => nested.addChild(first)).toThrow()
+    expect(() => nested.addChild(nested)).toThrow()
+    const proxy = new Proxy(nested, {})
+    expect(() => nested.addChild(proxy)).toThrow('reactive proxy')
+    expect(() => first.removeChild(proxy)).toThrow('reactive proxy')
+    expect(() => proxy.addChild(blue)).toThrow('reactive proxy')
+    renderer.render()
+    expect(frame.map(draw => draw.color)).toEqual(['red', 'green', 'blue'])
+
+    second.addChild(nested)
+    first.removeChild(nested)
+    second.addChild(blue)
+    renderer.render()
+    expect(frame.map(draw => draw.color)).toEqual(['green', 'red', 'blue'])
+
+    second.removeChild(nested)
+    renderer.render()
+    expect(frame.map(draw => draw.color)).toEqual(['green', 'blue'])
+  })
+
+  it('propagates a native draw error without leaking any scene or frame state', () => {
+    const { renderer, context, frame, stack, drawError } = testRenderer()
+    const nested = new Container2D()
+    nested.alpha = 0.5
+    renderer.stage.addChild(nested)
+    const sprite = new Sprite2D({ width: 2, height: 2 })
+    sprite.alpha = 0.5
+    nested.addChild(sprite)
+
+    expect(() => renderer.render()).toThrow(drawError)
+    expect(stack).toEqual([])
+    expect(context).toMatchObject({ globalAlpha: 0.25, fillStyle: 'black', globalCompositeOperation: 'copy' })
+
+    nested.removeChild(sprite)
+    const rect = new Rect2D(1, 1, 'red')
+    rect.alpha = 0.5
+    nested.addChild(rect)
+    renderer.render()
+    expect(frame).toEqual([{ color: 'red', alpha: 0.25 }])
+  })
+
+  it('draws only the requested image region and uses the same region for default hits', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 32, height: 24 }
+    const sprite = renderer.stage.sprite(image, { frame: { x: 10, y: 2, width: 8, height: 6 } })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 10, 2, 8, 6, 0, 0, 8, 6)
+    expect(renderer.stage.hitTest(7, 5)).toBe(sprite)
+    expect(renderer.stage.hitTest(8, 5)).toBeUndefined()
+
+    sprite.width = 12
+    sprite.height = 3
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 10, 2, 8, 6, 0, 0, 12, 3)
+    expect(renderer.stage.hitTest(11, 2)).toBe(sprite)
+    sprite.frame = { x: 30, y: 0, width: 8, height: 6 }
+    expect(renderer.stage.hitTest(1, 1)).toBeUndefined()
+    renderer.render()
+    expect(context.drawImage).toHaveBeenCalledTimes(2)
+  })
+
+  it('picks the top visible object through nested rotation and negative scale', () => {
+    const stage = new Container2D()
+    const background = new Rect2D(60, 60, 'blue')
+    const rotated = new Container2D()
+    rotated.x = 30
+    rotated.y = 20
+    rotated.rotation = Math.PI / 2
+    rotated.scaleX = -2
+    const foreground = new Rect2D(10, 10, 'red')
+    const unloaded = new Sprite2D({ width: 0, height: 0 }, 10, 10)
+    stage.addChild(background)
+    stage.addChild(rotated)
+    rotated.addChild(foreground)
+    rotated.addChild(unloaded)
+
+    expect(stage.hitTest(25, 10)).toBe(foreground)
+    expect(stage.hitTest(35, 10)).toBe(background)
+    rotated.alpha = 0
+    expect(stage.hitTest(25, 10)).toBe(background)
+    expect(stage.hitTest(61, 61)).toBeUndefined()
+  })
+})

@@ -1,0 +1,205 @@
+# @wevu/pixijs
+
+给 Wevu 页面和微信小游戏用的独立图形库，灵感来自 [PixiJS 示例](https://pixijs.com/8.x/examples)。它不是 PixiJS 官方包，不依赖 PixiJS，也不提供 PixiJS API 兼容层。
+
+先按场景选入口：Wevu 页面用 `useGraphicsPage()` 自动管理画布和页面生命周期；小游戏直接用 `startMiniGame`。业务代码负责场景对象、动画和游戏规则，库负责画布尺寸、坐标换算、渲染和资源释放。
+
+| 入口 | 常用 API |
+| --- | --- |
+| `@wevu/pixijs` | `useGraphicsPage()`：在同步 `setup` 中挂载画布，不用手动传入生命周期钩子 |
+| `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
+| `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
+| `@wevu/pixijs/game` | `startMiniGame`：启动原生小游戏，统一帧时间、触摸坐标和安全区 |
+
+## 在 Wevu 页面中使用
+
+在模板中声明 `<canvas id="scene-2d" type="2d" />` 和 `<canvas id="scene-3d" type="webgl" />`，用 CSS 设置非零宽高。在同步 setup 中注册：
+
+```ts
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createScene3D } from '@wevu/pixijs/3d'
+
+const graphics = useGraphicsPage()
+graphics.mount('#scene-2d', createRenderer2D, ({ stage }) => {
+  const card = stage.rect({ width: 80, height: 48, color: '#4655cc' })
+  return ({ width, height }) => {
+    card.x = (width - card.width) / 2
+    card.y = (height - card.height) / 2
+  }
+})
+graphics.mount('#scene-3d', createScene3D, (scene) => {
+  const cube = scene.box({ color: 0xFFB350, rotation: [0.3, 0, 0] })
+  graphics.animate(600, (progress) => {
+    cube.rotation[1] = progress * Math.PI / 2
+  })
+})
+```
+
+页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
+
+将 `mount` 返回的 `point(event)` 用于 `@touchend`，即可把触点交给 `stage.hitTest(x, y)` 或 `scene.pick(x, y)`。坐标都是画布逻辑像素，不乘像素比。2D 拾取按形状边界和绘制顺序，不逐像素测试图片透明度；3D 拾取只检查场景创建的可见盒子，返回射线上最近的一个。节点和网格应保留原始对象，不要放进响应式代理。
+
+完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
+
+粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
+
+精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域；如果不指定显示宽高，绘制和拾取都用裁剪后的尺寸。传完整图片的精灵不受影响。
+
+```ts
+const torch = stage.sprite(image)
+const flicker = createSpriteAnimation(torch, sliceSpriteSheet(image, 4), { fps: 16, loop: false })
+flicker.play(0)
+// 在已有的 frame(seconds) 中推进，按需渲染只在播放期间请求下一帧。
+flicker.update(seconds)
+```
+
+`sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)用一张四帧图集实现走格火光，播放结束后停止请求帧。
+
+画布缩放时会对图集采样。图集帧边缘留透明间隔，或在自定义 `frame` 外扩展边缘像素，可避免把相邻帧的颜色带进来。
+
+## 在微信小游戏中使用
+
+在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，也不指定用 2D、WebGL 还是自定义渲染器。
+
+需要接入分享卡片、游戏入口或其他宿主场景时，在游戏对象上实现 `enter(entry, reason)`。`start` 在初始化布局后、首帧前调用，优先读取 [`wx.getEnterOptionsSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.getEnterOptionsSync.html)，旧宿主可回退到 `wx.getLaunchOptionsSync()`。`resume` 只在从后台回到前台时接收本次 [`wx.onShow`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onShow.html) 的参数，不重读上次启动参数。宿主未提供数据时 `entry` 为 `undefined`，未实现 `enter` 时不查询启动参数。
+
+库不解析 `query`、不注册路由，也不重置游戏进度。[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)只识别 `bridge=1` 或 `bridge=2`，普通回前台或参数无效都保留当前玩法状态；从第二座桥进入后重玩也留在这个起点。
+
+要自定义微信右上角的转发卡片，可在游戏对象上定义 `share: () => ({ title, query: { bridge: 2 } })`。库只在玩家点击原生转发时请求最新卡片，自动编码键值对象；也可传原生 `query` 字符串、`imageUrl`、`imageUrlId`、`path` 或原生异步 `promise`。`enter` 仍由游戏自行解释参数。
+
+菜单何时可用由项目用 [`wx.showShareMenu()`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.showShareMenu.html) 决定。库基于微信 [`onShareAppMessage`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.onShareAppMessage.html) 注册可选监听，停止时只移除自己的回调，不主动发消息，也不改已有菜单设置。已有分享接入时可省略 `share`。
+
+小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出当前画面，得到本地临时图片路径。底层用微信 [`Canvas.toTempFilePath()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)，不会自动重绘、转发或保存到相册。
+
+- `frame` 是裁剪区；传入 `viewport` 时使用游戏逻辑坐标，不传时使用画布像素。可通过 `format` 和 `quality` 选择输出格式及 JPEG 画质。
+- 不传 `output` 时保留裁剪区的像素尺寸；传入尺寸默认居中裁剪、不拉伸，指定 `fit: 'stretch'` 则按目标尺寸拉伸指定裁剪区。
+- 在已有可读画面的时机调用。WebGL 未保留绘图缓冲时，应在渲染后同一帧导出。库不会改变渲染器的上下文选项。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)生成 5:4 的棋盘预览，导出失败时保留普通转发卡片。
+
+`input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
+
+需要拖动或压力输入时，`input(kind, x, y, pointerId, touch)` 的第五个参数包含 `startX/startY`（按下位置）、`deltaX/deltaY`（自上次事件的移动量）和微信原生的 `timeStamp`、`force`。宿主未上报的字段会省略，不把缺失值当作 `0`；`startMiniGame` 总是传入详情，手动调用 `input` 时可省略。赛车用按下时的高度定位方向控制区，拖离按钮也能继续转向。手势、阈值与拾取仍由应用决定。
+
+切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
+
+支持 PC 实体键盘时，可实现 `keyInput(kind, event)`。库桥接微信 [`wx.onKeyDown`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyDown.html) / [`wx.onKeyUp`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyUp.html)（基础库 3.6.0+），保留 `code`、`key` 和原生修饰键。`down` 可以多次触发，`event.repeat` 区分长按；切后台时对仍按住的键发送 `cancel`。按键映射、重复策略和组合键玩法由游戏决定，库不拦截系统按键。自定义宿主的按下和松开若提供时间戳，应使用同一时钟，以便识别迟到的松开事件。未实现回调或宿主缺少完整的注册、解绑接口时不监听，不影响触控。
+
+微信 PC 只会在游戏窗口处于前台且玩家已操作（如先点一下窗口）后发出按键；系统快捷键和输入框焦点仍按微信规则处理。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)支持左右和上方向键或 A/W/D 换道，结算时按 Enter 重开。
+
+连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
+
+[雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
+
+`startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts) 用此接口加载包内图片，图片不可用时使用简版火把。
+
+收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
+
+`clearImageCache(path?)` 只移除当前游戏已解码的缓存项，返回移除数，不取消排队中的加载，也不改变已交付给场景的图片。需要释放 GPU 纹理时，由游戏先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》在收到告警后用纯色屋顶继续当前游戏，保留进度；不使用内存告警的游戏无需改动。
+
+短音效直接在玩家操作时调用 `playSound('assets/hit.wav')`，它与 `loadImage` 一起由启动回调的第二个参数提供。同一个音效可以重叠，顺序重复播放时可以复用已结束的原生实例；可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。未启动、切后台和已停止时不会新建音频；切后台和退出会释放所有实例，回前台不重播旧音效。用 `onError` 接收错误，否则记录警告。
+
+底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
+
+触感用 `void vibrate('light')`，参数省略时同样为轻振。`light`、`medium`、`heavy` 对应微信 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 的强度（强度参数需基础库 2.13.0+），`long` 显式调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。如需显示降级提示，可 `await` 返回值；`true` 表示宿主确认，不表示一定能感受到，后台、宿主不支持或请求失败时返回 `false`。不会自动触发、改变强度、把短振换成长振或恢复前台后补播。
+
+开发者决定在哪个玩法节点调用、是否读取玩家的触感偏好，也可以替换 `host.vibrateShort` / `host.vibrateLong`。自定义宿主可以调用 `success` / `fail`，或返回 Promise；两者都提供时以首次完成为准。已发给系统的振动不会因为停止游戏而中断。《榫卯营造》仅在构件装到正确位置时给出反馈，触感失败不影响拼装。
+
+小型本地存档从启动回调中取 `createSave`。键名由游戏定义，`decode` 校验读取的原始数据，也可把旧格式转换为新格式；`encode` 可选，用来控制写入格式。
+
+```ts
+let canSave = true
+const record = createSave('training:best-score', {
+  decode: value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined,
+  onError: () => {
+    canSave = false
+  },
+})
+let best = record.read() ?? 0
+
+function finish(score: number) {
+  if (score > best) {
+    best = score
+    if (canSave) {
+      record.write(best)
+    }
+  }
+}
+```
+
+默认使用微信[本地缓存](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/storage.html)，不会创建全局缓存或自动覆写旧数据；`remove()` 仅删除当前键。读取异常返回 `undefined`，写入或删除失败返回 `false`，可通过 `onError` 获取原始错误和操作。可在 `startMiniGame(createGame, { storage })` 里独立替换存储后端，也可不用这套接口。
+
+示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
+
+## 缓存 2D 静态图层
+
+像 PixiJS 的 [`cacheAsTexture`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/container/container-mixins/cacheAsTextureMixin.ts) 一样，可以只在内容变化时重绘静态背景、地图或装饰。小游戏的 `createOffscreenCanvas()` 只在显式调用时分配；微信的第一张画布为屏幕，后续调用创建离屏画布。由调用者提供 `{ canvas }` 时，库无法确认屏幕画布是否由微信创建，因此不再调用 `wx.createCanvas()`。若已确认微信屏幕画布已经创建，可以再传入 `{ createOffscreenCanvas: () => wx.createCanvas() }`，也可用自己的工厂。
+
+```ts
+import { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d'
+
+const renderer = createRenderer2D(canvas)
+renderer.resize(320, 180, 2)
+
+const surface = createOffscreenCanvas()
+const background = surface && createRasterLayer2D(surface)
+const stage = background?.stage ?? renderer.stage
+stage.rect({ width: 320, height: 180, color: '#202330' })
+if (background) {
+  background.resize(320, 180, 2)
+  background.render()
+  renderer.stage.addChild(background.sprite)
+}
+renderer.render()
+```
+
+`sprite` 是普通精灵，可移动、缩放、换层或移除。修改了内部场景或画布尺寸时，显式调用图层的 `render()` 再绘制主场景；按需帧游戏仍由应用决定何时 `invalidate()`。图层不绑定小游戏，任何能被目标 2D 上下文用作图像源的离屏画布都可传入；没有自动缓存、逐帧刷新、事件转发或子节点拾取。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)仅缓存静态墙面，火光和火把仍实时绘制。
+
+工厂不可用或分配失败会返回 `undefined`。如果宿主返回的画布无法取得 2D 上下文或无法设置尺寸，[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)则改用主场景直接绘制；业务可自行决定何时降级。
+
+## 按需加载小游戏分包
+
+在微信小游戏的 [`game.json` 中声明 `subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html)，再用 `startMiniGame` 提供的 `loadSubpackage`：
+
+```ts
+async function prepareLevel() {
+  await loadSubpackage('level2', {
+    onProgress: ({ progress }) => updateLoadingBar(progress),
+  })
+  return loadImage('level2/images/map.png')
+}
+```
+
+`loadSubpackage` 接受微信声明的 `name` 或 `root`，由原生 [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) 下载并执行分包。同一实例、同一参数共享加载结果；宿主错误原样传出，失败不缓存。进度保留微信的 0–100 百分比和字节数，不代表分包就绪；用 Promise 判断。停止游戏会停止接收进度并拒绝未完成的 Promise，不会取消微信系统下载。
+
+加载时机、进度界面、失败后的处理及分包目录由项目决定。自定义宿主可提供 `host.loadSubpackage`；没有这个 API 时，调用会明确拒绝，不阻止游戏启动。旧基础库如需整包兼容，可在自己的宿主适配器里执行对应入口。
+
+## 底层和兼容范围
+
+- 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
+- 独立使用 `/2d`、`/3d` 或 `/game` 入口不需要安装 `wevu`。
+- `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。没有 PixiJS `Assets.load`、SVG 栅格化或纹理图集加载器。
+- `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
+- 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色，透明度不参与混合。
+- `image` 使用小游戏 `await loadImage('assets/roof.png')`，也可以用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html) 或小程序 `canvas.createImage()` 解码后的原生图片。可以先创建纯色网格，加载后再赋值 `mesh.texture = image`；赋值 `undefined` 恢复顶点色。按需渲染时赋值后调用 `invalidate()`；加载和出错策略由应用决定。同一个渲染器中，使用相同图片对象的网格共享 GPU 纹理，最后一个引用移除时释放。换内容请用新的图片对象。
+- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。提供基础不透明纹理，不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。WebGL 上下文丢失后需重建；其他小程序宿主不在支持范围。
+
+在 `startMiniGame` 回调中用原生图片加载器；普通小程序页面可以使用 `canvas.createImage()`：
+
+```ts
+const box = scene.box({ color: 0xFFFFFF })
+const image = await loadImage('assets/roof.png')
+box.texture = image
+invalidate()
+```
+
+## 本地验证
+
+```sh
+pnpm --filter @wevu/pixijs test:types
+pnpm --filter @wevu/pixijs test
+pnpm --filter @wevu/pixijs exec playwright install chromium
+pnpm --filter @wevu/pixijs test:render
+pnpm --filter wevu-vue-demo build -p weapp
+```
+
+像素检查使用 Chromium，不能替代微信宿主验收。在微信开发者工具中打开 `apps/wevu-vue-demo`，进入 `pages/api-demos/graphics/index`，点击图形或旋转按钮观察两个画布。

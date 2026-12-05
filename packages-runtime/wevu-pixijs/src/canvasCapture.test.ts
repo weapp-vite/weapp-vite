@@ -1,0 +1,56 @@
+import type { CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
+import { expect, it, vi } from 'vitest'
+import { captureCanvas } from './canvasCapture'
+
+function nativeCanvas(width = 200, height = 100) {
+  const toTempFilePath = vi.fn<(options: CanvasFileOptions) => void>()
+  const canvas: CanvasCaptureTarget = { width, height, toTempFilePath }
+  return { canvas, toTempFilePath }
+}
+
+it('defaults to the current backing-store size and waits for the native file', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  const capture = captureCanvas(canvas)
+  const request = toTempFilePath.mock.calls[0][0]
+  expect(toTempFilePath.mock.contexts[0]).toBe(canvas)
+  expect(request).toMatchObject({ x: 0, y: 0, width: 200, height: 100, destWidth: 200, destHeight: 100 })
+  request.success({ tempFilePath: 'wxfile://tmp/frame.png' })
+  await expect(capture).resolves.toBe('wxfile://tmp/frame.png')
+})
+
+it('maps fractional logical coordinates to backing-store edges without resizing the canvas', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas(603, 301)
+  const capture = captureCanvas(canvas, {
+    viewport: { width: 240, height: 120 },
+    frame: { x: 10.25, y: 4.25, width: 100.5, height: 90 },
+    format: 'jpg',
+    quality: 0.65,
+  })
+  const request = toTempFilePath.mock.calls[0][0]
+  expect(request).toMatchObject({ x: 25, y: 10, width: 254, height: 227, destWidth: 254, destHeight: 227, fileType: 'jpg', quality: 0.65 })
+  expect(canvas).toMatchObject({ width: 603, height: 301 })
+  request.success({ tempFilePath: 'frame.jpg' })
+  await expect(capture).resolves.toBe('frame.jpg')
+})
+
+it('center-crops to the export aspect by default and allows explicit stretching', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  toTempFilePath.mockImplementation(options => options.success({ tempFilePath: 'frame.png' }))
+  await captureCanvas(canvas, { output: { width: 50, height: 50 } })
+  await captureCanvas(canvas, { output: { width: 50, height: 50, fit: 'stretch' } })
+  expect(toTempFilePath.mock.calls[0][0]).toMatchObject({ x: 50, y: 0, width: 100, height: 100, destWidth: 50, destHeight: 50 })
+  expect(toTempFilePath.mock.calls[1][0]).toMatchObject({ x: 0, y: 0, width: 200, height: 100, destWidth: 50, destHeight: 50 })
+})
+
+it('rejects unsupported or invalid requests before native work and passes through native failures', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  await expect(captureCanvas({ width: 100, height: 100 })).rejects.toThrow('toTempFilePath')
+  await expect(captureCanvas(canvas, { frame: { x: 190, y: 0, width: 20, height: 40 } })).rejects.toThrow(RangeError)
+  await expect(captureCanvas(canvas, { output: { width: 0, height: 20 } })).rejects.toThrow(RangeError)
+  expect(toTempFilePath).not.toHaveBeenCalled()
+  const nativeFailure = { errMsg: 'canvas snapshot unavailable' }
+  toTempFilePath.mockImplementationOnce(options => options.fail(nativeFailure))
+  await expect(captureCanvas(canvas)).rejects.toBe(nativeFailure)
+  toTempFilePath.mockImplementationOnce(options => options.success({ tempFilePath: '' }))
+  await expect(captureCanvas(canvas)).rejects.toThrow('temporary file path')
+})
