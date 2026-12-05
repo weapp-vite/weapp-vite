@@ -294,6 +294,22 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     expect(events.at(-1)!.detail.value).toEqual({ a: 'Ada', b: '' })
   })
 
+  it.each([
+    { kind: 'a replacement', result: 'initial', submitted: 'initial' },
+    { kind: 'an empty replacement', result: '', submitted: '' },
+    { kind: 'a non-string', result: 42, submitted: 'edited' },
+    { kind: 'a promise', result: Promise.resolve('async replacement'), submitted: 'edited' },
+  ])('submits the native input value when bindinput returns $kind', async ({ result, submitted }) => {
+    const { page, events, handle } = await createSession()
+    page.onInput = () => result
+
+    await handle('#input').input('edited')
+    await handle('#submit').tap()
+
+    expect(page.data.inputValue).toBe('initial')
+    expect(events.at(-1)!.detail.value.text).toBe(submitted)
+  })
+
   it('collects updated rendered field bindings rather than unrelated page data', async () => {
     const { page, events, handle } = await createSession()
     await handle('#input').input('edited')

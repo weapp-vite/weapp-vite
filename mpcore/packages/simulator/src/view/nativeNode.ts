@@ -188,7 +188,8 @@ export function dispatchNativeNodeEvent(
     return true
   }
   if (eventName !== 'tap') {
-    if (!updateNativeFormControl(page, node, eventName, event.detail)) {
+    const edit = updateNativeFormControl(page, node, eventName, event.detail)
+    if (!edit) {
       return false
     }
     const owner = getNativeNodeOwner(node) ?? { target: node, scopeId: node.attribs?.['data-sim-scope'] ?? null }
@@ -196,6 +197,9 @@ export function dispatchNativeNodeEvent(
     const result = binding?.method
       ? resolveMethod(owner.scopeId, binding.method)(createMiniProgramEventPayload(owner.target, eventName, event))
       : undefined
+    if (eventName === 'input' && node.name === 'input' && typeof result === 'string') {
+      edit.value = result
+    }
     onHandlerResult?.(result)
     return true
   }

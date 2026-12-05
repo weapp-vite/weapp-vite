@@ -71,16 +71,16 @@ export function isNativeFormValueEvent(node: HeadlessNativeNode, eventName: stri
     || (eventName === 'change' && node.name === 'picker')
 }
 
-/** 接收原生字段交互，即使节点没有绑定事件处理函数。 */
+/** 保存原生字段编辑，并返回本次编辑，供同步输入处理函数替换其值。 */
 export function updateNativeFormControl(page: HeadlessPageInstance, node: HeadlessNativeNode, eventName: string, detail: unknown) {
   if (!isNativeFormValueEvent(node, eventName) || !detail || typeof detail !== 'object' || !('value' in detail)) {
-    return false
+    return
   }
   const raw = detail.value
   const owner = nativeOwner(node).target
   const id = node.attribs?.['data-sim-node']
   if (!id || getNativeBooleanValue(owner, 'disabled')) {
-    return false
+    return
   }
   let value: FormControlValue
   if (eventName === 'input' && typeof raw === 'string') {
@@ -98,17 +98,18 @@ export function updateNativeFormControl(page: HeadlessPageInstance, node: Headle
       value = raw
     }
     else {
-      return false
+      return
     }
   }
   else {
-    return false
+    return
   }
   const fields = editedFields.get(page) ?? new Map()
   editedFields.set(page, fields)
   const bound = boundValue(node, owner.attribs)
-  fields.set(id, { nodeName: node.name, mode: owner.attribs?.mode, bound: Array.isArray(bound) ? bound.slice() : bound, value })
-  return true
+  const edit = { nodeName: node.name, mode: owner.attribs?.mode, bound: Array.isArray(bound) ? bound.slice() : bound, value }
+  fields.set(id, edit)
+  return edit
 }
 
 /** 原生编辑跨无关重渲染保留；移除控件或修改其 value 绑定即失效。 */
