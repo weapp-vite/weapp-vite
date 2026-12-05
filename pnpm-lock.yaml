@@ -568,7 +568,7 @@ catalogs:
       specifier: 5.6.1
       version: 5.6.1
     vue-tsc:
-      specifier: ^3.3.14
+      specifier: ~3.3.0
       version: 3.3.14
     weapp-tailwindcss:
       specifier: 5.8.0
