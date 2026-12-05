@@ -244,9 +244,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const child = readWorkflowFixture('reusable-miniapp-platform.yml')
     expect(child.jobs.miniapp.strategy.matrix).toEqual({ shard: [1, 2, 3, 4] })
     const expected = systems.flatMap(os => [24].map(node => `${os}/${node}`)).sort()
-    for (const name of ['miniapp-platform-full']) {
-      expect(jobs[name]?.strategy?.matrix.include?.map(row => `${row.os}/${row['node-version']}`).sort()).toEqual(expected)
-    }
+    expect(jobs['miniapp-platform']?.strategy?.matrix.include?.map(row => `${row.os}/${row['node-version']}`).sort()).toEqual(expected)
     for (const [name, job] of Object.entries(jobs)) {
       if (['pr-context', 'shared-layout-windows-diagnostic', 'lifecycle-diagnostic', 'runtime-publication-diagnostic', 'plugin-watch-readiness-diagnostic', 'windows-process-narrow-diagnostic', 'windows-native-runtime-cleanup-diagnostic', 'windows-startup-fallback-diagnostic', 'windows-dev-cleanup-diagnostic', 'native-compiler-batch-diagnostic', 'bun-build-diagnostic'].includes(name)) {
         continue

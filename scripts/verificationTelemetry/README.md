@@ -10,9 +10,9 @@
 
 ## 当前 workflow 快照
 
-`candidate-topology.json` 是当前 workflow 的预期测试契约。它以文件路径为键，整份冻结七个 workflow 的 `jobs`，以及两个 Node support composite action 的 `runs`（步骤、环境、条件、失败策略），命令守卫因此覆盖原生步骤、环境、失败策略、matrix 和依赖。测试运行时不会自动重写预期值。
+`candidate-topology.json` 是当前 workflow 的预期测试契约。它以文件路径为键，整份冻结七个 workflow 的 `jobs`，以及三个 composite action 的 `runs`（步骤、环境、条件、失败策略），命令守卫因此覆盖原生步骤、环境、失败策略、matrix 和依赖。测试运行时不会自动重写预期值。
 
-`topology.test.mjs` 把每个文件的当前内容与快照逐项比较，任何一项差异都会失败。它同时要求 `validate-ci.yml` 的 `build-pr`、`build-release-pr`、`build-full` 三个质量入口都调用 `reusable-quality-platform.yml`；未知或混合入口直接失败，不会因为跳过守卫而当作通过。该测试还扫描全部 workflow 与 action，拒绝重新引入拓扑开关，并确认退役的 topology 文件和 v1 composite 不存在。
+`topology.test.mjs` 把每个文件的当前内容与快照逐项比较，任何一项差异都会失败。它同时要求 `validate-ci.yml` 的 `build`、`build-release-pr` 两个质量入口都调用 `reusable-quality-platform.yml`；未知或混合入口直接失败，不会因为跳过守卫而当作通过。该测试还扫描全部 workflow 与 action，拒绝重新引入拓扑开关，并确认退役的 topology 文件和 v1 composite 不存在。
 
 变更已审阅的 workflow 后，用 `topology.mjs` 的同一读取函数（`workflowTopology`）重新生成对应条目并提交。
 

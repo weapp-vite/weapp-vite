@@ -34,15 +34,11 @@ jobs:
         with:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-acceptance
-      - name: Setup Node and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 

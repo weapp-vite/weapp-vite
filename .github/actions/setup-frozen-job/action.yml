@@ -1,0 +1,44 @@
+name: Setup frozen job
+description: Validate the frozen PR identity and install the frozen Node and pnpm toolchain after checkout.
+
+inputs:
+  context:
+    required: true
+    description: Frozen PR context from the approved plan
+  profile:
+    required: true
+    description: Selected check profile
+  node-version:
+    required: false
+    default: default
+  package-json-file:
+    required: false
+    default: package.json
+  cache:
+    required: false
+    default: pnpm
+  cache-dependency-path:
+    required: false
+    default: pnpm-lock.yaml
+  freeze-toolchain:
+    required: false
+    default: 'true'
+  install-dependencies:
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/verify-frozen-job-context
+      with:
+        context: ${{ inputs.context }}
+        profile: ${{ inputs.profile }}
+    - uses: ./.github/actions/setup-node-pnpm
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-json-file: ${{ inputs.package-json-file }}
+        cache: ${{ inputs.cache }}
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        freeze-toolchain: ${{ inputs.freeze-toolchain }}
+        install-dependencies: ${{ inputs.install-dependencies }}

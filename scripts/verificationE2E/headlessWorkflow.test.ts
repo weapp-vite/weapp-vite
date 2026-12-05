@@ -14,7 +14,7 @@ interface WorkflowJob {
   needs?: string[]
   if?: string
   env?: Record<string, string>
-  strategy?: { 'fail-fast': boolean, 'max-parallel'?: string, 'matrix': { shard: number[] } }
+  strategy?: { 'fail-fast': boolean, 'max-parallel'?: string, 'matrix': { shard?: number[], include?: Record<string, unknown>[] } }
   with?: Record<string, unknown>
   steps?: WorkflowStep[]
 }
@@ -89,21 +89,28 @@ describe('complete headless DOM workflow sharding', () => {
 
   it('requires strict aggregation of the frozen bundle after ordinary failures', () => {
     const { jobs } = workflow()
-    const job = jobs['ide-dom-headless-aggregate']!
-    expect(job.needs).toEqual(['build', 'plan', 'ide-dom-headless'])
+    const job = jobs.aggregate!
+    expect(job.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(job.if).toBe('${{ !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
     expect(job.env).toEqual({ BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout })
+    expect(job.strategy!.matrix.include!.find(row => row.plan === 'ide-dom-headless.json')).toMatchObject({
+      bundle: 'headless-runner',
+      reports: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*',
+      reports_path: '.tmp/ide-dom-headless-reports',
+      output: '.tmp/ide-dom-headless-aggregate/report.json',
+      artifact_path: '.tmp/ide-dom-headless-aggregate',
+    })
     const downloads = job.steps!.filter(step => step.uses?.startsWith('actions/download-artifact@'))
     expect(downloads.map(step => step.with)).toEqual([
       { name: jobs['ide-dom-headless']!.with!.consume_aux_artifact, path: '.tmp/verification-plan' },
-      { pattern: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*', path: '.tmp/ide-dom-headless-reports' },
+      { pattern: '${{ matrix.reports }}', path: '${{ matrix.reports_path }}' },
     ])
     const bundled = job.steps!.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')!
     expect(bundled.if).toBeUndefined()
-    expect(bundled.run).toBe('node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/headless-runner --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
-    expect(job.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!.with!['install-dependencies']).toBe('false')
-    const upload = job.steps!.find(step => step.name === 'Upload complete headless DOM verdict')!
+    expect(bundled.run).toBe('node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
+    expect(job.steps!.find(step => step.uses === './.github/actions/setup-frozen-job')!.with!['install-dependencies']).toBe('false')
+    const upload = job.steps!.find(step => step.name === 'Upload complete ${{ matrix.verdict }} verdict')!
     expect(upload.if).toBe('${{ !cancelled() }}')
-    expect(upload.with).toMatchObject({ 'path': '.tmp/ide-dom-headless-aggregate', 'if-no-files-found': 'error' })
+    expect(upload.with).toMatchObject({ 'path': '${{ matrix.artifact_path }}', 'if-no-files-found': 'error' })
   })
 })

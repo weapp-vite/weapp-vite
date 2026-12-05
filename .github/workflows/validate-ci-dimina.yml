@@ -40,13 +40,10 @@ jobs:
         with:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-dimina
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
           node-version: ${{ matrix.node }}
       - uses: ./.github/actions/refresh-workspace-deps
         with:

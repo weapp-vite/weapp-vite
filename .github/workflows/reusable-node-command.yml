@@ -306,19 +306,19 @@ jobs:
             export GITHUB_HEAD_REF="$PR_HEAD_REF"
           fi
           ${{ inputs.main_command }}
-      - name: Resolve floating Node 24 support version
+      - name: Resolve floating LTS-1 support version
         uses: ./.github/actions/setup-node
         id: support-latest-24
         if: inputs.resolve_node_support
         with:
-          node-version: '24'
+          node-version: lts-1
 
-      - name: Resolve floating Node 26 support version
+      - name: Resolve floating LTS support version
         uses: ./.github/actions/setup-node
         id: support-latest-26
         if: inputs.resolve_node_support
         with:
-          node-version: '26'
+          node-version: lts
 
       - name: Restore the immutable artifact builder Node
         uses: ./.github/actions/setup-node

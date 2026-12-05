@@ -28,14 +28,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: deploy-website
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: '24'
+          node-version: lts-1
 
       - name: Test and build website with channel assertions
         run: pnpm docs:build

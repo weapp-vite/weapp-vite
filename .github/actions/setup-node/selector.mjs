@@ -10,6 +10,20 @@ export function resolveNodeSelector(requested = '', fixed = readFileSync(new URL
   if (!selector || selector === 'default') {
     return { version: fixed, checkLatest: false }
   }
+  // lts/lts-1 指策略支持线中最高和次高的 major，不依赖远端 LTS 命名或当前时间。
+  const ltsOffset = selector === 'lts' || selector === 'lts/*'
+    ? 1
+    : selector === 'lts-1' || selector === 'lts/-1'
+      ? 2
+      : 0
+  if (ltsOffset > 0) {
+    const supportMajors = [...(policy.node.supportMajors ?? [])].sort((left, right) => Number(left) - Number(right))
+    const major = String(supportMajors.at(-ltsOffset))
+    if (!Object.hasOwn(preferred, major)) {
+      throw new Error(`Node.js selector ${selector} has no supported LTS lane`)
+    }
+    return { version: `^${preferred[major]}`, checkLatest: true }
+  }
   if (Object.hasOwn(preferred, selector)) {
     return { version: `^${preferred[selector]}`, checkLatest: true }
   }

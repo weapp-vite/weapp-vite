@@ -3,7 +3,7 @@ description: Resolve the shared CI Node policy and install Node without pnpm, de
 
 inputs:
   node-version:
-    description: Exact version, floating supported major, or default for the exact .node-version
+    description: Exact version, floating supported major, lts/lts-1 support-line alias, or default for the exact .node-version
     required: false
     default: default
 

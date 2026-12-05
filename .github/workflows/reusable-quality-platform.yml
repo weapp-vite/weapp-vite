@@ -183,13 +183,10 @@ jobs:
         with:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
           node-version: ${{ needs.build.outputs.node_version }}
           install-dependencies: 'false'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

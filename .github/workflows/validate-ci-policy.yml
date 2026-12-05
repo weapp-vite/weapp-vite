@@ -14,52 +14,13 @@ permissions:
 
 jobs:
 
-  policy-pr:
-    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr) }}
-    name: Policy Checks (Node 24)
-    uses: ./.github/workflows/reusable-node-command.yml
-    with:
-      pr_context: ${{ inputs.pr_context }}
-      pr_profile: ci-policy
-      fetch_base: true
-      runs_on: ubuntu-latest
-      node_version: '24'
-      timeout_minutes: 10
-      build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
-      main_command: |
-        pnpm test:release
-        if [[ -f scripts/manual-pr-actions.test.mjs ]]; then
-          pnpm test:pr-actions
-        fi
-        pnpm check:changeset:frontmatter
-        pnpm agents:check
-        pnpm check:create-weapp-vite-changeset
-        pnpm check:publishable-workspace-changeset
-        pnpm check:publishable-workspace-dependency-protocols
-        pnpm check:weapp-core-constants-changeset
-        pnpm check:weapp-core-constants-dependency-range
-        pnpm check:rolldown:single-version
-        pnpm check:vscode-extension-changeset
-        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
-          pnpm seo:quality:strict -- --git-diff-base "${{ (fromJSON(inputs.pr_context).baseSha) }}"
-        elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-          pnpm seo:quality:strict -- --git-diff-base "HEAD~1"
-        else
-          pnpm seo:quality:strict
-        fi
-        pnpm audit --audit-level=moderate || true
-    secrets: inherit
-
-  policy-full:
-    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr) }}
+  policy:
     name: Policy Checks (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
-        node-version:
-          - 24
-          - 26
+        node-version: ${{ fromJSON(fromJSON(inputs.pr_context).isPr && '["lts-1"]' || '["lts-1","lts"]') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}

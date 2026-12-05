@@ -36,7 +36,7 @@ export function checkDocumentationAdmission(workflow, job, add, expression) {
     'persist-credentials': false,
   }, step('checkout').with)
   add('documentation 校验冻结身份', { context, profile: 'documentation' }, step('identity').with)
-  add('documentation 安装固定工具链且只安装一次', { 'node-version': '24', 'install-dependencies': 'false' }, step('setup').with)
+  add('documentation 安装固定工具链且只安装一次', { 'node-version': 'lts-1', 'install-dependencies': 'false' }, step('setup').with)
   add('documentation 冻结安装不执行生命周期', { 'ignore-scripts': 'true' }, step('install').with)
   for (const name of ['checkout', 'identity', 'verify']) {
     add(`documentation ${name} 不跳过必需验证`, undefined, step(name).if)

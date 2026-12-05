@@ -471,9 +471,9 @@ jobs:
         .tmp/uview-plus-compat/web/**
         .tmp/wot-ui-compat/web/**
     secrets: inherit
-  miniapp-platform-pr:
+  miniapp-platform:
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     strategy:
       fail-fast: false
       matrix:
@@ -497,36 +497,7 @@ jobs:
       runs_on: ${{ matrix.os }}
       node_version: ${{ format('{0}', matrix.node-version) }}
       build_command: ${{ matrix.build-command }}
-      mode: pr
-      exclude_projects: ${{ inputs.exclude-e2e-projects }}
-    secrets: inherit
-  miniapp-platform-full:
-    name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: weapp
-            os: ubuntu-latest
-            node-version: 24
-            build-command: pnpm build:pkgs:ci
-          - platform: weapp
-            os: windows-latest
-            node-version: 24
-            build-command: pnpm build:pkgs:ci:windows
-          - platform: weapp
-            os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: 24
-            build-command: pnpm build:pkgs:ci:macos
-    uses: ./.github/workflows/reusable-miniapp-platform.yml
-    with:
-      pr_context: ${{ inputs.pr_context }}
-      ci_toolchain: ${{ inputs.ci_toolchain }}
-      runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
-      build_command: ${{ matrix.build-command }}
-      mode: full
+      mode: ${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}
       exclude_projects: ${{ inputs.exclude-e2e-projects }}
     secrets: inherit
   bun-cli:

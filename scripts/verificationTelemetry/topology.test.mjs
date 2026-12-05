@@ -16,13 +16,13 @@ it('preserves every job, command, matrix and dependency of the current workflow 
 })
 
 it('rejects unknown or mixed quality platform entries instead of omitting a guard', () => {
-  const workflow = uses => ({ jobs: Object.fromEntries(['build-pr', 'build-release-pr', 'build-full'].map(id => [id, { uses }])) })
+  const workflow = uses => ({ jobs: Object.fromEntries(['build', 'build-release-pr'].map(id => [id, { uses }])) })
   expect(() => assertQualityPlatformEntries(workflow('./.github/workflows/reusable-quality-platform.yml'))).not.toThrow()
   expect(() => assertQualityPlatformEntries(workflow('./.github/workflows/unknown.yml'))).toThrow('Unknown or mixed')
   const mixed = workflow('./.github/workflows/reusable-quality-platform.yml')
-  mixed.jobs['build-full'].uses = './.github/workflows/reusable-node-command.yml'
+  mixed.jobs['build-release-pr'].uses = './.github/workflows/reusable-node-command.yml'
   expect(() => assertQualityPlatformEntries(mixed)).toThrow('Unknown or mixed')
-  delete mixed.jobs['build-pr']
+  delete mixed.jobs.build
   expect(() => assertQualityPlatformEntries(mixed)).toThrow('Unknown or mixed')
 })
 

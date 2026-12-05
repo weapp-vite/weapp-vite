@@ -42,18 +42,26 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const quality = read('reusable-quality-platform.yml')
     expect(quality.jobs.build.with.node_version).toBe(`\${{ inputs.node_version }}`)
     expect(quality.jobs.coverage.with.node_version).toBe(`\${{ needs.build.outputs.node_version }}`)
-    const mergeSetup = quality.jobs['coverage-merge'].steps.find(step => step.uses === './.github/actions/setup-node-pnpm')
+    const mergeSetup = quality.jobs['coverage-merge'].steps.find(step => step.uses === './.github/actions/setup-frozen-job')
     expect(mergeSetup.with['node-version']).toBe(`\${{ needs.build.outputs.node_version }}`)
+    expect(mergeSetup.with['install-dependencies']).toBe('false')
   })
 
   it('preserves quality matrices, lint/type coverage and all four coverage shards', () => {
     const quality = read('validate-ci.yml')
-    expect(quality.jobs['build-pr'].strategy.matrix.include.map(row => [row.os, row['node-version'], row.run_types, row.run_coverage])).toEqual([
-      ['ubuntu-latest', 24, true, true],
-      ['windows-latest', 24, false, false],
-      [systems[2], 24, false, false],
-    ])
-    expect(quality.jobs['build-pr'].strategy.matrix.include[0].build_command).toBe('pnpm build:ci')
+    const build = quality.jobs.build
+    const rows = build.strategy.matrix.include
+    expect(rows.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
+    expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.default || fromJSON(inputs.ci_toolchain).parallel.macos`))
+    expect(rows[0]).toMatchObject({ build_command: 'pnpm build:ci', lint_command: 'pnpm lint', run_coverage: true })
+    expect(rows[0].run_types).toBe(expression('fromJSON(inputs.pr_context).isPr'))
+    expect(rows[1]).toMatchObject({ build_command: 'pnpm build:ci:windows', run_types: false })
+    expect(rows[1].lint_command).toBe(expression(`!fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || ''`))
+    expect(rows[1].run_coverage).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
+    expect(rows[2]).toMatchObject({ build_command: 'pnpm build:ci:macos', run_types: false })
+    expect(rows[2].lint_command).toBe(expression(`!fromJSON(inputs.pr_context).isPr && 'pnpm lint' || ''`))
+    expect(rows[2].run_coverage).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
@@ -63,8 +71,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       run_types: false,
       run_coverage: true,
     })
-    expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(3)
-    expect(quality.jobs['build-full'].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
+    expect(build.with).toMatchObject({ run_types: expression('matrix.run_types'), run_coverage: expression('matrix.run_coverage') })
     const child = read('reusable-quality-platform.yml')
     expect(child.jobs.contracts.with.main_command).toContain('scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts')
     expect(child.jobs.lint.if).toContain('inputs.lint_command != \'\'')
@@ -119,8 +126,8 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('lets each OS consume its own build immediately and requires every planned miniapp shard', () => {
     const outer = read('validate-ci-e2e.yml')
-    expect(outer.jobs['miniapp-platform-pr'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
-    expect(outer.jobs['miniapp-platform-full'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(outer.jobs['miniapp-platform'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(outer.jobs['miniapp-platform'].with.mode).toBe(`\${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}`)
     const child = read('reusable-miniapp-platform.yml')
     expect(child.jobs.plan.needs).toBeUndefined()
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
@@ -132,7 +139,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
     expect(child.jobs['ide-dom-headless'].with).not.toHaveProperty('checkout_ref')
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
-    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'miniapp'])
+    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
     expect(child.jobs.aggregate.steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence').run).toContain('run-verification-aggregate.mjs --bundle=')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.runs_on')
@@ -143,7 +150,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
     const child = read('reusable-consumer-platform.yml')
-    expect(child.jobs.prepare.with.node_version).toBe('24')
+    expect(child.jobs.prepare.with.node_version).toBe('lts-1')
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
@@ -184,13 +191,18 @@ describe('independent CI preparation with unchanged validation scope', () => {
     }
     const miniapp = read('reusable-miniapp-platform.yml')
     expect(miniapp.jobs.plan.steps.find(step => step.name === 'Freeze dependency-free aggregate runners tied to each plan').run.match(/aggregateBundle\.ts/gu)).toHaveLength(2)
-    for (const name of ['aggregate', 'ide-dom-headless-aggregate']) {
-      const steps = miniapp.jobs[name].steps
-      expect(steps.find(step => step.uses === './.github/actions/setup-node-pnpm').with['install-dependencies']).toBe('false')
-      const aggregate = steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')
-      expect(aggregate.run).toContain('run-verification-aggregate.mjs')
-      expect(aggregate.run).toContain('--sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
-    }
+    const aggregateJob = miniapp.jobs.aggregate
+    expect(aggregateJob.strategy.matrix.include.map(row => [row.label, row.plan, row.artifact_path])).toEqual([
+      ['miniapp task', 'plan.json', '.tmp/verification-aggregate'],
+      ['headless DOM case', 'ide-dom-headless.json', '.tmp/ide-dom-headless-aggregate'],
+    ])
+    const aggregateSteps = aggregateJob.steps
+    expect(aggregateSteps.find(step => step.uses === './.github/actions/setup-frozen-job').with['install-dependencies']).toBe('false')
+    const aggregate = aggregateSteps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')
+    expect(aggregate.run).toContain('run-verification-aggregate.mjs')
+    expect(aggregate.run).toContain(`--bundle=.tmp/verification-plan/\${{ matrix.bundle }}`)
+    expect(aggregate.run).toContain(`--plan=.tmp/verification-plan/\${{ matrix.plan }}`)
+    expect(aggregate.run).toContain('--sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
   })
 
   it('verifies identical consumer provenance after either local packing or artifact restore', () => {

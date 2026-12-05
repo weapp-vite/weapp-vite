@@ -261,9 +261,10 @@ describe('public type tests in CI', () => {
     const manifest = await readManifest(root)
     expect(manifest.scripts['test:types']).toBe('turbo run test:types:check --filter=./packages/* --filter=./packages-runtime/* --filter=./mpcore/packages/* --filter=./@weapp-core/* --filter=weapp-vite-lib-mode-e2e --filter=!@weapp-vite/dashboard')
     const workflow = readWorkflowFixture('ci.yml') as Workflow
-    const job = workflow.jobs['build-pr']
-    expect(job?.if).toBe(`$${'{{'} !cancelled() && fromJSON(inputs.pr_context).isPr && !startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}`)
-    expect(job?.strategy?.matrix?.include?.filter(entry => entry.run_types)).toHaveLength(1)
+    const job = workflow.jobs.build
+    expect(job?.if).toBe(`$${'{{'} !cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version')) }}`)
+    // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
+    expect(job?.strategy?.matrix?.include?.filter(entry => entry.run_types === '${{ fromJSON(inputs.pr_context).isPr }}')).toHaveLength(1)
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
     expect(job?.with?.run_types).toBe('${{ matrix.run_types }}')
     const platform = readWorkflowFixture('reusable-quality-platform.yml') as Workflow

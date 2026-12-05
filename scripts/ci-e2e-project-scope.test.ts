@@ -30,7 +30,7 @@ describe('manual CI E2E project scope', () => {
     expect(platform.on.workflow_call?.inputs.e2e_exclude_projects).toMatchObject({ default: '', required: false, type: 'string' })
     expect(wrapper.jobs.validation?.with?.['exclude-e2e-projects']).toBe('${{ inputs.exclude-e2e-projects || \'\' }}')
     const qualityJobs = Object.values(shared.jobs).filter(job => job.uses === './.github/workflows/reusable-quality-platform.yml')
-    expect(qualityJobs).toHaveLength(3)
+    expect(qualityJobs).toHaveLength(2)
     for (const job of qualityJobs) {
       expect(job.with?.e2e_exclude_projects).toBe('${{ inputs.exclude-e2e-projects }}')
     }
@@ -87,9 +87,7 @@ describe('manual CI E2E project scope', () => {
     for (const [name, job] of jobs) {
       expect(job.with?.e2e_exclude_projects, name).toBe('${{ inputs.exclude-e2e-projects }}')
     }
-    for (const name of ['miniapp-platform-pr', 'miniapp-platform-full']) {
-      expect(shared.jobs[name]?.with?.exclude_projects).toBe('${{ inputs.exclude-e2e-projects }}')
-    }
+    expect(shared.jobs['miniapp-platform']?.with?.exclude_projects).toBe('${{ inputs.exclude-e2e-projects }}')
     const child = await readWorkflow('reusable-miniapp-platform.yml')
     for (const [name, job] of Object.entries(child.jobs).filter(([, job]) => job.uses === './.github/workflows/reusable-node-command.yml')) {
       expect(job.with?.e2e_exclude_projects, name).toBe('${{ inputs.exclude_projects }}')

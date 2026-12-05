@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: '24'
+          node-version: lts-1
 
       - id: context
         env:
@@ -211,7 +211,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
         if: fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
       - uses: ./.github/actions/install-workspace-deps
         if: fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null
@@ -256,7 +256,7 @@ jobs:
       - uses: ./.github/actions/setup-node
         if: ${{ success() && !cancelled() && needs.approval.result == 'success' && needs.plan.result == 'success' }}
         with:
-          node-version: '24'
+          node-version: lts-1
       - id: snapshot
         name: Check frozen snapshot results
         if: ${{ success() && !cancelled() && needs.approval.result == 'success' && needs.plan.result == 'success' }}

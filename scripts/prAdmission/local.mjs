@@ -82,7 +82,7 @@ function checkVerdictAdmission(job, profiles, add) {
   add('verdict 不接受额外执行配置', sorted(['name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps']), sorted(Object.keys(job)))
   add('verdict 仅执行静态裁决脚本', [
     { uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', if: candidate, with: { 'ref': '${{ github.sha }}', 'persist-credentials': false } },
-    { uses: './.github/actions/setup-node', if: candidate, with: { 'node-version': '24' } },
+    { uses: './.github/actions/setup-node', if: candidate, with: { 'node-version': 'lts-1' } },
     {
       id: 'snapshot',
       name: 'Check frozen snapshot results',

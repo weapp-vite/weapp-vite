@@ -19,7 +19,7 @@ jobs:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
       runs_on: ${{ inputs.runs_on }}
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 30
       build_command: pnpm exec turbo run build --filter=weapp-vite... --filter=@weapp-vite/react... --filter=rolldown-require... --filter=@mpcore/simulator...
       main_command: node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs
@@ -41,7 +41,7 @@ jobs:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
       runs_on: ${{ inputs.runs_on }}
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 30
       consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
@@ -67,7 +67,7 @@ jobs:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
       runs_on: ${{ inputs.runs_on }}
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 30
       build_command: ''
       main_command: pnpm exec cross-env WEAPP_VITE_DEPENDENCY_EVIDENCE=.cache/dependency-compatibility.json node packages/weapp-vite/scripts/verify-dependency-install.mjs ${{ matrix.manager }}

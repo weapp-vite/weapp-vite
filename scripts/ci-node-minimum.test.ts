@@ -94,6 +94,14 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(() => resolveNodeSelector('24\ncheck-latest=true')).toThrow('one line')
   })
 
+  it('maps LTS support-line aliases to the frozen supported majors', () => {
+    const sorted = [...policy.node.supportMajors].map(String).sort((left, right) => Number(left) - Number(right))
+    for (const [alias, offset] of [['lts', -1], ['lts/*', -1], ['lts-1', -2], ['lts/-1', -2]] as const) {
+      expect(resolveNodeSelector(alias)).toEqual(resolveNodeSelector(sorted.at(offset)!))
+    }
+    expect(resolveNodeSelector('lts/iron')).toEqual({ version: 'lts/iron', checkLatest: false })
+  })
+
   it('keeps floating majors independent when the default moves to another major', () => {
     for (const major of supportMajors) {
       expect(minVersion(resolveNodeSelector(major, '28.0.0').version)!.major).toBe(Number(major))
@@ -156,7 +164,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
         expect(workflow('reusable-consumer-platform.yml').jobs[job]!.steps).toEqual([{ uses: `./.github/actions/${composite}`, with: expect.objectContaining({ node_version: '${{ matrix.node }}' }) }])
       }
     }
-    const scaffold = workflow('validate-ci-create-weapp-vite.yml').jobs.smoke!.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!
+    const scaffold = workflow('validate-ci-create-weapp-vite.yml').jobs.smoke!.steps!.find(step => step.uses === './.github/actions/setup-frozen-job')!
     expect(scaffold.with).toMatchObject({ 'node-version': '${{ matrix.node-version }}', 'cache': '', 'install-dependencies': 'false', 'freeze-toolchain': 'false' })
   })
 
@@ -171,7 +179,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
   it('resolves floating support versions before freezing the exact v2 matrix and builder runtime', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
-    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: '24', resolve_node_support: true })
+    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: 'lts-1', resolve_node_support: true })
     expect(run.outputs).toMatchObject({
       node_version: '${{ steps.toolchain.outputs.node-version }}',
       node_support_matrix: '${{ steps.node-support-plan.outputs.matrix }}',
@@ -183,11 +191,11 @@ describe('ordinary CI Node setup before candidate installation', () => {
     // 高版本 major 的整波结束后才开始低版本；同一 major 的最低版与最新版仍可并行。
     expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['prepare', 'node-support-v2'])
     expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
-    for (const major of ['24', '26']) {
+    for (const [major, selector] of [['24', 'lts-1'], ['26', 'lts']] as const) {
       const resolver = run.steps!.find(step => step.id === `support-latest-${major}`)!
       expect(resolver.if).toBe('inputs.resolve_node_support')
       expect(resolver.uses).toBe('./.github/actions/setup-node')
-      expect(resolver.with).toEqual({ 'node-version': major })
+      expect(resolver.with).toEqual({ 'node-version': selector })
     }
     expect(run.steps!.some(step => step.id === 'support-latest-22')).toBe(false)
     expect(run.steps!.find(step => step.id === 'node-support-plan')).toMatchObject({

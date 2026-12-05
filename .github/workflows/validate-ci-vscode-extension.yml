@@ -15,13 +15,13 @@ permissions:
 jobs:
 
   vscode-extension:
-    name: VSCode Extension Checks (Node 24)
+    name: VSCode Extension Checks (Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vscode-extension
       runs_on: ubuntu-latest
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 10
       main_command: |
         pnpm --dir extensions/vscode run check:publish
@@ -29,7 +29,7 @@ jobs:
 
   vscode-extension-package:
     if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' }}
-    name: VSCode Extension Package Dry Run (Node 24)
+    name: VSCode Extension Package Dry Run (Node LTS-1)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs:
@@ -43,14 +43,11 @@ jobs:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
+          node-version: lts-1
 
       - name: Build VSIX dry run
         run: pnpm --dir extensions/vscode run package:dry-run
@@ -65,7 +62,7 @@ jobs:
 
   vscode-extension-host-smoke:
     if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
-    name: VSCode Extension Host Smoke (Node 24)
+    name: VSCode Extension Host Smoke (Node LTS-1)
     runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
     timeout-minutes: 15
     needs: [vscode-extension]
@@ -76,21 +73,18 @@ jobs:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
+          node-version: lts-1
 
       - name: Run VS Code host smoke test
         run: pnpm --dir extensions/vscode run test:host:smoke
 
   vscode-extension-vsix-e2e:
     if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
-    name: VSCode Extension VSIX E2E (Node 24)
+    name: VSCode Extension VSIX E2E (Node LTS-1)
     runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
     timeout-minutes: 20
     needs: [vscode-extension, vscode-extension-host-smoke]
@@ -101,14 +95,11 @@ jobs:
           ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
+          node-version: lts-1
 
       - name: Run VSIX install-mode e2e
         run: pnpm --dir extensions/vscode run test:vsix:e2e

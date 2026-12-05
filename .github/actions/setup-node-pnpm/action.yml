@@ -3,7 +3,7 @@ description: Enable pnpm, setup Node.js cache, and install dependencies after ch
 
 inputs:
   node-version:
-    description: Exact version, floating supported major, or default for the exact .node-version
+    description: Exact version, floating supported major, lts/lts-1 support-line alias, or default for the exact .node-version
     required: false
     default: default
   package-json-file:

@@ -16,32 +16,32 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
-  build-pr:
-    if: ${{ !cancelled() && fromJSON(inputs.pr_context).isPr && !startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}
+  build:
+    if: ${{ !cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version')) }}
     name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.default || fromJSON(inputs.ci_toolchain).parallel.macos }}
       matrix:
         include:
           - os: ubuntu-latest
             node-version: 24
             build_command: pnpm build:ci
             lint_command: pnpm lint
-            run_types: true
+            run_types: ${{ fromJSON(inputs.pr_context).isPr }}
             run_coverage: true
           - os: windows-latest
             node-version: 24
             build_command: pnpm build:ci:windows
-            lint_command: ''
+            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || '' }}
             run_types: false
-            run_coverage: false
+            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
           - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
             node-version: 24
             build_command: pnpm build:ci:macos
-            lint_command: ''
+            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint' || '' }}
             run_types: false
-            run_coverage: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
     uses: ./.github/workflows/reusable-quality-platform.yml
     with:
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
@@ -67,51 +67,14 @@ jobs:
       run_types: false
       run_coverage: true
     secrets: inherit
-  build-full:
-    if: ${{ !cancelled() && !fromJSON(inputs.pr_context).isPr }}
-    name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
-      matrix:
-        include:
-          - os: ubuntu-latest
-            node-version: 24
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: windows-latest
-            node-version: 24
-            build_command: pnpm build:ci:windows
-            lint_command: pnpm lint:ci:windows
-            run_types: false
-            run_coverage: true
-          - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: 24
-            build_command: pnpm build:ci:macos
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-    uses: ./.github/workflows/reusable-quality-platform.yml
-    with:
-      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      pr_context: ${{ inputs.pr_context }}
-      runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
-      build_command: ${{ matrix.build_command }}
-      lint_command: ${{ matrix.lint_command }}
-      run_types: ${{ matrix.run_types }}
-      run_coverage: ${{ matrix.run_coverage }}
-    secrets: inherit
   weapi-compat:
-    name: Weapi Compatibility Guard (Node 24)
+    name: Weapi Compatibility Guard (Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
       runs_on: ubuntu-latest
-      node_version: 24
+      node_version: lts-1
       timeout_minutes: 15
       build_command: pnpm exec turbo run build --filter=@weapp-core/types...
       main_command: |
