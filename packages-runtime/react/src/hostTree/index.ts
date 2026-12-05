@@ -49,10 +49,14 @@ export class HostRoot {
     if (child === before && parent.children.includes(child)) {
       return
     }
-    if (child.parent) {
-      const previousIndex = child.parent.children.indexOf(child)
+    const previousParent = child.parent
+    if (previousParent) {
+      const previousIndex = previousParent.children.indexOf(child)
       if (previousIndex >= 0) {
-        child.parent.children.splice(previousIndex, 1)
+        previousParent.children.splice(previousIndex, 1)
+        if (notify && previousParent !== parent) {
+          this.markStructure(previousParent)
+        }
       }
     }
     child.parent = parent
@@ -284,6 +288,9 @@ export class HostRoot {
 
     const payload: Record<string, unknown> = {}
     for (const parent of this.dirtyStructures) {
+      if (parent instanceof HostElement && this.hasStructuralAncestor(parent)) {
+        continue
+      }
       const path = this.pathOf(parent)
       if (path) {
         payload[`${path}.cn`] = parent.children.map(child => child.serialize())

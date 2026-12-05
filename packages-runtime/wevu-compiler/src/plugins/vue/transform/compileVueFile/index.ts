@@ -194,15 +194,15 @@ export async function compileVueFile(
       const diagnostic = {
         code: 'WV1011',
         severity: 'warning',
-        message: `autoSetDataPick 已启用，但 ${filename} 未生成 setData.pick。绑定清单不完整，原因：${incompleteReasons.map(reason => reasonMessages[reason]).join('，')}。编译器已保留完整数据快照以保证正确性。`,
+        message: `autoSetDataPick 已启用，但 ${filename} 未生成 setData.pick 自动计划。绑定清单不完整，原因：${incompleteReasons.map(reason => reasonMessages[reason]).join('，')}。手动配置的 setData.pick 不受影响。`,
         filename,
         source: 'template',
       } as const
       templateCompiled.diagnostics.push(diagnostic)
-      result.diagnostics = [...(result.diagnostics ?? []), diagnostic]
     }
   }
   if (templateCompiled?.diagnostics.length) {
+    result.diagnostics = templateCompiled.diagnostics
     let fatalDiagnostic: CompilerDiagnostic | undefined
     for (const diagnostic of templateCompiled.diagnostics) {
       options?.warn?.(diagnostic.message)

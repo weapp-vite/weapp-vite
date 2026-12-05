@@ -1,3 +1,4 @@
+import type { HeadlessPageInstance } from '../runtime/pageInstance'
 import type { HeadlessNativeNode } from './nativeNode'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
 import { cloneProtocolValue } from '../testing/sessionHandle/shared'
@@ -25,6 +26,121 @@ export function setNativePickerValue(node: HeadlessNativeNode, value: unknown) {
   }
 }
 
+type FormControlValue = string | number | readonly (string | number)[]
+interface EditedFormControl {
+  nodeName: string | undefined
+  mode: string | undefined
+  bound: FormControlValue
+  value: FormControlValue
+}
+
+const editedFields = new WeakMap<HeadlessPageInstance, Map<string, EditedFormControl>>()
+
+function boundValue(node: HeadlessNativeNode, attrs: HeadlessNativeNode['attribs']): FormControlValue {
+  if (node.name !== 'picker') {
+    return attrs?.value ?? ''
+  }
+  switch (attrs?.mode) {
+    case 'multiSelector':
+    case 'region': {
+      const value = pickerValues.get(node)
+      return Array.isArray(value) ? value : []
+    }
+    case undefined:
+    case 'selector':
+      return Number(attrs?.value ?? 0)
+    default:
+      return attrs?.value ?? ''
+  }
+}
+
+function nativeOwner(node: HeadlessNativeNode) {
+  return getNativeNodeOwner(node) ?? { scopeId: node.attribs?.['data-sim-scope'] ?? null, target: node }
+}
+
+function matchesBoundState(edit: EditedFormControl, node: HeadlessNativeNode) {
+  const attrs = nativeOwner(node).target.attribs
+  const value = boundValue(node, attrs)
+  return edit.nodeName === node.name && edit.mode === attrs?.mode
+    && (Object.is(edit.bound, value) || (Array.isArray(edit.bound) && Array.isArray(value)
+      && edit.bound.length === value.length && edit.bound.every((entry, index) => Object.is(entry, value[index]))))
+}
+
+export function isNativeFormValueEvent(node: HeadlessNativeNode, eventName: string) {
+  return (eventName === 'input' && (node.name === 'input' || node.name === 'textarea'))
+    || (eventName === 'change' && node.name === 'picker')
+}
+
+/** 接收原生字段交互，即使节点没有绑定事件处理函数。 */
+export function updateNativeFormControl(page: HeadlessPageInstance, node: HeadlessNativeNode, eventName: string, detail: unknown) {
+  if (!isNativeFormValueEvent(node, eventName) || !detail || typeof detail !== 'object' || !('value' in detail)) {
+    return false
+  }
+  const raw = detail.value
+  const owner = nativeOwner(node).target
+  const id = node.attribs?.['data-sim-node']
+  if (!id || getNativeBooleanValue(owner, 'disabled')) {
+    return false
+  }
+  let value: FormControlValue
+  if (eventName === 'input' && typeof raw === 'string') {
+    value = raw
+  }
+  else if (eventName === 'change') {
+    const mode = owner.attribs?.mode
+    if ((mode === 'multiSelector' || mode === 'region') && Array.isArray(raw)) {
+      value = raw.slice()
+    }
+    else if ((mode === undefined || mode === 'selector') && (typeof raw === 'number' || typeof raw === 'string')) {
+      value = Number(raw)
+    }
+    else if ((mode === 'time' || mode === 'date') && typeof raw === 'string') {
+      value = raw
+    }
+    else {
+      return false
+    }
+  }
+  else {
+    return false
+  }
+  const fields = editedFields.get(page) ?? new Map()
+  editedFields.set(page, fields)
+  const bound = boundValue(node, owner.attribs)
+  fields.set(id, { nodeName: node.name, mode: owner.attribs?.mode, bound: Array.isArray(bound) ? bound.slice() : bound, value })
+  return true
+}
+
+/** 原生编辑跨无关重渲染保留；移除控件或修改其 value 绑定即失效。 */
+export function syncNativeFormControls(page: HeadlessPageInstance, root: HeadlessNativeNode) {
+  const fields = editedFields.get(page)
+  if (!fields?.size) {
+    return
+  }
+  const remaining = new Set(fields.keys())
+  const visit = (node: HeadlessNativeNode) => {
+    const id = node.attribs?.['data-sim-node']
+    if (id && remaining.delete(id) && !matchesBoundState(fields.get(id)!, node)) {
+      fields.delete(id)
+    }
+    for (const child of node.children ?? []) {
+      if (remaining.size) {
+        visit(child)
+      }
+    }
+  }
+  visit(root)
+  for (const id of remaining) {
+    fields.delete(id)
+  }
+}
+
+function controlValue(node: HeadlessNativeNode, attrs: HeadlessNativeNode['attribs'], page: HeadlessPageInstance) {
+  const edit = editedFields.get(page)?.get(node.attribs?.['data-sim-node'] ?? '')
+  const value = edit?.value ?? boundValue(node, attrs)
+  return Array.isArray(value) ? value.slice() : value
+}
+
 function includesBehavior(definition: { behaviors?: unknown }, name: string, visited = new Set<object>()): boolean {
   if (visited.has(definition)) {
     return false
@@ -32,10 +148,6 @@ function includesBehavior(definition: { behaviors?: unknown }, name: string, vis
   visited.add(definition)
   return Array.isArray(definition.behaviors) && definition.behaviors.some(behavior => behavior === name
     || (behavior !== null && typeof behavior === 'object' && includesBehavior(behavior, name, visited)))
-}
-
-function nativeOwner(node: HeadlessNativeNode) {
-  return getNativeNodeOwner(node) ?? { scopeId: node.attribs?.['data-sim-scope'] ?? null, target: node }
 }
 
 function participatingScopes(formScope: string | null, pageScope: string, resolveComponent?: ResolveNativeFormComponent) {
@@ -126,7 +238,8 @@ function choiceValues(group: HeadlessNativeNode, pageScope: string, resolveCompo
   return values
 }
 
-function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string | null>, pageScope: string, resolveComponent?: ResolveNativeFormComponent) {
+function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string | null>, page: HeadlessPageInstance, resolveComponent?: ResolveNativeFormComponent) {
+  const pageScope = `page:${page.route}`
   const values: Record<string, unknown> = Object.create(null)
   const visit = (node: HeadlessNativeNode) => {
     if (node.name === 'form') {
@@ -146,7 +259,7 @@ function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string 
       switch (node.name) {
         case 'input':
         case 'textarea':
-          values[name] = attributes.value ?? ''
+          values[name] = controlValue(node, attributes, page)
           break
         case 'switch':
           values[name] = checked(owner.target, 'checked')
@@ -154,17 +267,9 @@ function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string 
         case 'slider':
           values[name] = Number(attributes.value ?? 0)
           break
-        case 'picker': {
-          const mode = attributes.mode ?? 'selector'
-          if (mode === 'multiSelector' || mode === 'region') {
-            const value = pickerValues.get(node)
-            values[name] = Array.isArray(value) ? value.slice() : []
-          }
-          else {
-            values[name] = mode === 'selector' ? Number(attributes.value ?? 0) : attributes.value ?? ''
-          }
+        case 'picker':
+          values[name] = controlValue(node, attributes, page)
           break
-        }
         case 'radio-group':
           values[name] = choiceValues(node, pageScope, resolveComponent)[0] ?? ''
           break
@@ -183,10 +288,28 @@ function collectFormValues(form: HeadlessNativeNode, scopes: ReadonlySet<string 
   return values
 }
 
+function resetFormControls(form: HeadlessNativeNode, scopes: ReadonlySet<string | null>, page: HeadlessPageInstance, resolveComponent?: ResolveNativeFormComponent) {
+  const fields = editedFields.get(page)
+  if (!fields?.size) {
+    return
+  }
+  const visit = (node: HeadlessNativeNode) => {
+    if (node.name === 'form') {
+      return
+    }
+    const id = node.attribs?.['data-sim-node']
+    if (id && fields.has(id) && participates(nativeOwner(node).scopeId, scopes, 'wx://form-field-group', resolveComponent)) {
+      fields.delete(id)
+    }
+    node.children?.forEach(visit)
+  }
+  form.children?.forEach(visit)
+}
+
 /** 点击回调可能改写组件树，先固定表单事件的接收者及提交快照。 */
 export function prepareNativeFormAction(
   button: HeadlessNativeNode,
-  pageScope: string,
+  page: HeadlessPageInstance,
   event: HeadlessTestingNodeEventInit,
   resolveMethod: ResolveMethod,
   resolveComponent?: ResolveNativeFormComponent,
@@ -204,15 +327,16 @@ export function prepareNativeFormAction(
     return undefined
   }
   const formOwner = nativeOwner(form)
-  const scopes = participatingScopes(formOwner.scopeId, pageScope, resolveComponent)
+  const scopes = participatingScopes(formOwner.scopeId, `page:${page.route}`, resolveComponent)
   if (!participates(owner.scopeId, scopes, 'wx://form-field-button', resolveComponent)) {
     return undefined
   }
   const binding = resolveMiniProgramEventBinding(formOwner.target.attribs, action)
   return {
     call: binding?.method ? resolveMethod(formOwner.scopeId, binding.method) : undefined,
+    reset: action === 'reset' ? () => resetFormControls(form, scopes, page, resolveComponent) : undefined,
     event: createMiniProgramEventPayload(formOwner.target, action, {
-      detail: action === 'submit' ? { value: collectFormValues(form, scopes, pageScope, resolveComponent) } : {},
+      detail: action === 'submit' ? { value: collectFormValues(form, scopes, page, resolveComponent) } : {},
       mark: event.mark,
     }),
   }

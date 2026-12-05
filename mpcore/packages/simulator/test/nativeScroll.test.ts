@@ -82,6 +82,18 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     ]))
   })
 
+  it('clamps offsets in rpx block stacks and fixed-width flex rows', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: '800rpx', left: '600rpx' })
+    expect(page.measure('#stack')).toMatchObject({ scrollTop: 204, scrollLeft: 60 })
+    expect(page.measure('#flex-row')).toMatchObject({ scrollTop: 0, scrollLeft: 180 })
+    expect(page.measure('#flex-off')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#flex-wrap')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
+    await setDataAndCommit(page, { flexEnabled: null })
+    expect(page.measure('#flex-row')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
+  })
+
   it('does not replay a bound position when only its unit changes', async () => {
     const { session, page } = await createSession()
     session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })

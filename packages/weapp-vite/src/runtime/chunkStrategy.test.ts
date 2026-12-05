@@ -200,6 +200,43 @@ describe('resolveSharedChunkName', () => {
     expect(result).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/packageA+packageB/common`)
   })
 
+  it.each([
+    { left: ['pkg/a', 'other'], right: ['pkg_a', 'other'] },
+    { left: ['a', 'b+c'], right: ['a+b', 'c'] },
+    { left: ['a_b', 'c'], right: ['a', 'b_c'] },
+    { left: ['pkg/a', 'other'], right: ['pkg~002fa', 'other'] },
+  ])('distinguishes consumer roots $left from $right regardless of importer order', ({ left, right }) => {
+    const subPackageRoots = [...new Set([...left, ...right])]
+    const resolveName = (module: string, consumerRoots: string[], take = false) => {
+      const id = `${ROOT}/${module}.ts`
+      const importers = consumerRoots.map(root => `${ROOT}/${root}/page.ts`)
+      if (take) {
+        for (const importer of importers) {
+          markTakeModuleImporter(id, importer)
+        }
+      }
+      return resolveSharedChunkName({
+        id,
+        ctx: createCtx({ [id]: importers }),
+        relativeAbsoluteSrcRoot,
+        subPackageRoots,
+        strategy: take ? 'hoist' : 'duplicate',
+      })
+    }
+
+    const leftName = resolveName('left', left)
+    const rightName = resolveName('right', right)
+
+    expect(leftName).toMatch(/^weapp_shared_virtual\/.+\/common$/)
+    expect(rightName).toMatch(/^weapp_shared_virtual\/.+\/common$/)
+    expect(leftName).not.toBe(rightName)
+    // Rolldown 会将 `+` 转成 `_`，但不能让原来不同的组名在转换后重合。
+    expect(leftName?.replaceAll('+', '_')).not.toBe(rightName?.replaceAll('+', '_'))
+    expect(resolveName('leftReordered', [...left].reverse())).toBe(leftName)
+    expect(resolveName('takeLeft', left, true)).toBe(leftName)
+    expect(resolveName('takeRight', right, true)).toBe(rightName)
+  })
+
   it('forceDuplicatePatterns allow overriding missing importer graphs', () => {
     const graph: ImportGraph = {
       [`${ROOT}/utils.ts`]: [

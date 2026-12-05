@@ -1,18 +1,20 @@
 import { h, renderSlot } from '@vue/runtime-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref, watch } from '../reactivity'
+import { createRouter } from '../router/createRouter'
+import { clearActiveRouter } from '../router/instance'
 import { createWevuComponent } from '../runtime/define'
-import { onBeforeUpdate, onLoad, onMounted, onUnmounted, onUpdated } from '../runtime/hooks'
-import { registerInitialNavigationLifecycle } from '../runtime/navigationLifecycle'
+import { onBeforeUpdate, onHide, onLoad, onMounted, onShow, onUnmounted, onUpdated } from '../runtime/hooks'
 import { inject, provide } from '../runtime/provide'
 import { nextTick } from '../scheduler'
 import { FakeNode } from './fake.testHelper'
+import * as nativeHost from './host'
 import { withNativeDom } from './registration'
 
 function runtime() {
   const container = new FakeNode('#document')
   const native = vi.fn((type: string) => new FakeNode(type))
-  vi.stubGlobal('tt', {
+  const tt = {
     getRenderMode: () => 2,
     appDocument: {
       createElement: (type: string) => new FakeNode(type),
@@ -20,8 +22,9 @@ function runtime() {
       createTextNode: (text: string) => Object.assign(new FakeNode('#text'), { nodeValue: text }),
       getPageDocumentById: (id: number) => id === 42 ? container : undefined,
     },
-  })
-  return { container, native }
+  }
+  vi.stubGlobal('tt', tt)
+  return { container, native, tt }
 }
 
 function register(options: Record<string, any>, render: (...args: any[]) => any, mode: 'auto' | 'native-dom' = 'native-dom') {
@@ -39,7 +42,9 @@ function register(options: Record<string, any>, render: (...args: any[]) => any,
 const text = (node: FakeNode): string => node.nodeValue ?? node.children.map(text).join('')
 afterEach(() => {
   vi.unstubAllGlobals()
-  registerInitialNavigationLifecycle({ ensure: () => undefined, cancel: () => {} })
+  clearActiveRouter()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('Wevu TT native DOM', () => {
@@ -74,6 +79,49 @@ describe('Wevu TT native DOM', () => {
     count.value++
     await nextTick()
     expect(events.at(-1)).toBe('unmounted')
+  })
+
+  it('分别派发 TT pageLifetimes 回调与页面 onShow/onHide hooks', () => {
+    runtime()
+    const show = vi.fn()
+    const hide = vi.fn()
+    const resize = vi.fn()
+    const setupShow = vi.fn(() => 'ignored')
+    const setupHide = vi.fn(() => 'ignored')
+    const pageShow = vi.fn()
+    const pageHide = vi.fn()
+    const page = register({
+      pageLifetimes: { show, hide, resize },
+      onShow: pageShow,
+      onHide: pageHide,
+      setup() {
+        onShow(setupShow)
+        onHide(setupHide)
+      },
+    }, () => h('view'))
+    page.load()
+
+    const visibility = { showFrom: 10 }
+    const size = { windowWidth: 360, windowHeight: 640, screenRatio: 0.75, interactive: true }
+    page.definition.pageLifetimes.show.call(page.host, visibility)
+    expect(setupShow).not.toHaveBeenCalled()
+    expect(pageShow).not.toHaveBeenCalled()
+    page.definition.onShow.call(page.host)
+    page.definition.pageLifetimes.resize.call(page.host, size)
+    page.definition.pageLifetimes.hide.call(page.host)
+    expect(setupHide).not.toHaveBeenCalled()
+    expect(pageHide).not.toHaveBeenCalled()
+    page.definition.onHide.call(page.host)
+
+    expect(show).toHaveBeenCalledExactlyOnceWith(visibility)
+    expect(show.mock.contexts).toEqual([page.host])
+    expect(resize).toHaveBeenCalledExactlyOnceWith(size)
+    expect(hide).toHaveBeenCalledExactlyOnceWith()
+    expect(setupShow).toHaveBeenCalledExactlyOnceWith()
+    expect(setupHide).toHaveBeenCalledExactlyOnceWith()
+    expect(pageShow).toHaveBeenCalledExactlyOnceWith()
+    expect(pageHide).toHaveBeenCalledExactlyOnceWith()
+    page.unload()
   })
 
   it('保留 keyed 节点身份，增删排序、清空属性/style，并释放捕获与冒泡监听', async () => {
@@ -180,35 +228,67 @@ describe('Wevu TT native DOM', () => {
     expect(container.children).toEqual([])
   })
 
-  it.each([true, false, 'unload'] as const)('首航守卫完成前不执行 setup，完成状态为 %s', async (result) => {
-    const { container } = runtime()
-    let finish!: (value: boolean) => void
-    const cancelled = vi.fn()
-    registerInitialNavigationLifecycle({
-      ensure: (_host, _query, options) => new Promise<boolean>((resolve) => {
-        finish = (value) => {
-          options?.onComplete?.(value)
-          resolve(value)
-        }
-      }),
-      cancel: cancelled,
+  it.each(['allowed', 'aborted', 'rejected', 'timed-out', 'unload'] as const)('首航守卫完成前不执行 setup，完成状态为 %s', async (result) => {
+    const { container, tt } = runtime()
+    const createHost = nativeHost.createHost
+    const cleanup = vi.fn()
+    vi.spyOn(nativeHost, 'createHost').mockImplementation((selection) => {
+      const host = createHost(selection)
+      return { ...host, cleanup: cleanup.mockImplementation(host.cleanup) }
     })
     const show = vi.fn()
+    const pageLifetimeShow = vi.fn()
     const setup = vi.fn(() => ({}))
-    const page = register({ setup, onShow: show }, () => h('text', {}, 'mounted'))
+    const page = register({ setup, onShow: show, pageLifetimes: { show: pageLifetimeShow } }, () => h('text', {}, 'mounted'))
+    Object.assign(page.host, { route: 'pages/index/index' })
+    vi.stubGlobal('getCurrentPages', () => [page.host])
+    Object.assign(tt, {
+      navigateTo: vi.fn(),
+      navigateBack: vi.fn(),
+      redirectTo: vi.fn(),
+      reLaunch: vi.fn(),
+      switchTab: vi.fn(),
+    })
+    vi.useFakeTimers()
+    if (result === 'timed-out') {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+    }
+    const guard = Promise.withResolvers<boolean | undefined>()
+    const entered = Promise.withResolvers<void>()
+    const router = createRouter({ initialNavigationMode: 'blocking', initialNavigationTimeout: 100 })
+    router.beforeEach(() => {
+      entered.resolve()
+      return guard.promise
+    })
     const pending = page.load()
+    const visibility = { showFrom: 10 }
+    page.definition.pageLifetimes.show.call(page.host, visibility)
     page.definition.onShow.call(page.host)
+    await entered.promise
     expect(setup).not.toHaveBeenCalled()
     expect(show).not.toHaveBeenCalled()
+    expect(pageLifetimeShow).not.toHaveBeenCalled()
     if (result === 'unload') {
       page.unload()
     }
-    finish(result !== false)
-    await pending
-    expect(setup).toHaveBeenCalledTimes(result === true ? 1 : 0)
-    expect(show).toHaveBeenCalledTimes(result === true ? 1 : 0)
-    expect(text(container)).toBe(result === true ? 'mounted' : '')
+    if (result === 'timed-out') {
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    if (result === 'rejected') {
+      guard.reject(new Error('guard failed'))
+    }
+    else {
+      guard.resolve(result === 'aborted' ? false : undefined)
+    }
+    const shouldMount = result === 'allowed' || result === 'timed-out'
+    await expect(pending).resolves.toBe(shouldMount)
+    expect(setup).toHaveBeenCalledTimes(shouldMount ? 1 : 0)
+    expect(show).toHaveBeenCalledTimes(shouldMount ? 1 : 0)
+    expect(pageLifetimeShow.mock.calls).toEqual(shouldMount ? [[visibility]] : [])
+    expect(text(container)).toBe(shouldMount ? 'mounted' : '')
+    expect(cleanup).toHaveBeenCalledTimes(shouldMount ? 0 : 1)
     page.unload()
-    expect(cancelled).toHaveBeenCalledTimes(result === false ? 0 : 1)
+    page.definition.lifetimes.detached.call(page.host)
+    expect(cleanup).toHaveBeenCalledOnce()
   })
 })

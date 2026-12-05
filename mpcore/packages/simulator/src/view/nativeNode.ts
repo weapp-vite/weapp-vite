@@ -3,9 +3,9 @@ import type { HeadlessPageInstance } from '../runtime/pageInstance'
 import type { ResolveNativeFormComponent } from './nativeForm'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
 import { getNativeNodeOwner } from './componentEvent'
-import { resolveMiniProgramEventBinding } from './eventBinding'
+import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
 import { getNativeBooleanValue } from './nativeBoolean'
-import { prepareNativeFormAction } from './nativeForm'
+import { prepareNativeFormAction, updateNativeFormControl } from './nativeForm'
 import { dispatchNativeRefresherEvent } from './nativeRefresher'
 import { collectNativeTap } from './nativeTap'
 import { collectNodeDataset } from './nodeDataset'
@@ -94,7 +94,7 @@ export function syncNativeScrollViews(
       }
       const boundTop = scrollCoordinate(node.attribs?.['scroll-top'], windowWidth)
       const boundLeft = scrollCoordinate(node.attribs?.['scroll-left'], windowWidth)
-      const bounds = resolveNativeScrollBounds(node)
+      const bounds = resolveNativeScrollBounds(node, windowWidth)
       const scrollY = node.attribs?.['scroll-y']
       const scrollX = node.attribs?.['scroll-x']
       const maxTop = scrollY !== undefined && scrollY !== 'false' && scrollY !== '0' ? bounds.maxTop : 0
@@ -188,7 +188,16 @@ export function dispatchNativeNodeEvent(
     return true
   }
   if (eventName !== 'tap') {
-    return false
+    if (!updateNativeFormControl(page, node, eventName, event.detail)) {
+      return false
+    }
+    const owner = getNativeNodeOwner(node) ?? { target: node, scopeId: node.attribs?.['data-sim-scope'] ?? null }
+    const binding = resolveMiniProgramEventBinding(owner.target.attribs, eventName)
+    const result = binding?.method
+      ? resolveMethod(owner.scopeId, binding.method)(createMiniProgramEventPayload(owner.target, eventName, event))
+      : undefined
+    onHandlerResult?.(result)
+    return true
   }
   let eligibility: HeadlessNativeNode | null | undefined = node
   while (eligibility) {
@@ -205,7 +214,7 @@ export function dispatchNativeNodeEvent(
   let handled = stopped || Boolean(captureHandlers || bubbleHandlers)
   // 先固定可达路径及其所有者，再执行可能移除组件或同步导航的回调。
   const formAction = button
-    ? prepareNativeFormAction(button, `page:${page.route}`, event, resolveMethod, resolveComponent)
+    ? prepareNativeFormAction(button, page, event, resolveMethod, resolveComponent)
     : undefined
   if (captureHandlers) {
     for (let index = captureHandlers.length - 1; index >= 0; index--) {
@@ -222,6 +231,7 @@ export function dispatchNativeNodeEvent(
   }
   if (formAction) {
     handled = true
+    formAction.reset?.()
     if (formAction.call) {
       const result = formAction.call(formAction.event)
       onHandlerResult?.(result)
