@@ -9,6 +9,7 @@ import {
 } from '@weapp-core/constants'
 import { devtoolsTemplateCacheSource } from './devtoolsTemplateCache'
 import { nativeInstanceDefaultsSource } from './nativeInstanceDefaults'
+import { nativePageHandoffSource } from './nativePageHandoff'
 import { nativeRegistrationSource } from './nativeRegistrationSource'
 import { statefulHmrUpdatePropagationSource } from './updatePropagationSource'
 
@@ -138,6 +139,7 @@ const nativeRegistrations = {};
 ${nativeRegistrationSource}
 ${devtoolsTemplateCacheSource}
 ${nativeInstanceDefaultsSource}
+${nativePageHandoffSource}
 function getInstances(moduleId) {
   let values = instances.get(moduleId);
   if (!values) instances.set(moduleId, values = new Set());
@@ -171,12 +173,12 @@ function trackInstance(instance, moduleId) {
 }
 function trackWevuPageInstance(instance, moduleId) {
   const values = getInstances(moduleId);
-  const pageId = instance.__wxWebviewId__ ?? instance.__webviewId__;
+  const pageId = pageViewId(instance);
   if (!values.has(instance) && typeof pageId === 'number' && wevuRefreshGenerations.has(moduleId)) {
     // DevTools 可能在补丁结束后、旧页面卸载前，用同一个 WebView 创建新的页面实例。
     // 只有同模块、同 WebView 的存活页面可以交接状态，正常导航的新 WebView 仍从默认值开始。
     for (const previous of values) {
-      if ((previous.route || previous.is) !== instance.is || (previous.__wxWebviewId__ ?? previous.__webviewId__) !== pageId) continue;
+      if (pageRoute(previous) !== instance.is || pageViewId(previous) !== pageId) continue;
       rememberInstanceState(previous, moduleId);
       const snapshot = instanceSnapshots.get(previous);
       if (snapshot) instanceSnapshots.set(instance, snapshot);
@@ -270,10 +272,12 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
     const onUnload = result.onUnload;
     result.onLoad = function (...args) {
       initializeNativeInstanceDefaults(this, moduleId, true, true);
+      restoreNativePageHandoff(this, moduleId);
       trackInstance(this, moduleId);
       return onLoad?.apply(this, args);
     };
     result.onUnload = function (...args) {
+      preserveNativePageHandoff(this, moduleId);
       try {
         return onUnload?.apply(this, args);
       } finally {
@@ -392,6 +396,7 @@ function registerDefinition(name, definition, nativeRegistration) {
   if (!wevuRefreshes.has(moduleId)) assertNativeRegistrationShape(moduleId, definition);
   if (!wevuRefreshes.has(moduleId)) definitions.set(moduleId, definition);
   if (registered.has(moduleId)) {
+    if (name === 'Page' && runtime.applyingPatch) captureNativePageHandoffs(moduleId);
     return;
   }
   nativeInitialDefinitions.set(moduleId, definition);
