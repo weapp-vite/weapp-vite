@@ -390,6 +390,7 @@ describe('e2e suite manifest', () => {
     'ide/issue-1278-classic-lease-recovery.runtime.test.ts',
     'ide/issue-1295-props-projection.runtime.test.ts',
     'ide/issue-1299-slot-owner.runtime.test.ts',
+    'ide/wevu-handlerless-stop.runtime.test.ts',
     'ide/issue-1313-reactive-inline.runtime.test.ts',
     'ide/issue-1316-root-watch.runtime.test.ts',
     'ide/react-keyed-order.runtime.test.ts',
