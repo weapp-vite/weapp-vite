@@ -33,6 +33,7 @@ const readFileMock = vi.hoisted(() => vi.fn(async () => 'globalThis.__probe = (g
 const transformWithOxcMock = vi.hoisted(() => vi.fn(async (code: string) => ({ code })))
 const applySharedChunkStrategyMock = vi.hoisted(() => vi.fn())
 const applyRuntimeChunkLocalizationMock = vi.hoisted(() => vi.fn())
+const applyVendorChunkLocalizationMock = vi.hoisted(() => vi.fn())
 const emitWxmlAssetsWithCacheMock = vi.hoisted(() => vi.fn())
 const emitJsonAssetsMock = vi.hoisted(() => vi.fn())
 const createBundleChunkSnapshotMock = vi.hoisted(() => vi.fn((bundle: Record<string, any>) => ({
@@ -58,6 +59,7 @@ vi.mock('../../../runtime/chunkStrategy', () => ({
   DEFAULT_SHARED_CHUNK_STRATEGY: 'copy',
   applySharedChunkStrategy: applySharedChunkStrategyMock,
   applyRuntimeChunkLocalization: applyRuntimeChunkLocalizationMock,
+  applyVendorChunkLocalization: applyVendorChunkLocalizationMock,
 }))
 
 vi.mock('node:fs/promises', () => ({

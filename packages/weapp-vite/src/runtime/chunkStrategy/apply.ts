@@ -16,3 +16,10 @@ export type {
   SharedChunkFallbackPayload,
   SharedChunkFallbackReason,
 } from './apply/shared'
+export {
+  applyVendorChunkLocalization,
+} from './apply/vendor'
+export type {
+  ApplyVendorChunkLocalizationOptions,
+  VendorChunkLocalizationDetail,
+} from './apply/vendor'

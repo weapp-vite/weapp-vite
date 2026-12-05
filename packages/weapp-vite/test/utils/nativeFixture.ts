@@ -16,9 +16,15 @@ export interface FixtureOptions {
   appPreludeSource?: string
   axios?: boolean
   inject?: Record<string, string | [string, string]>
+  injectWeapi?: boolean | { enabled?: boolean, replaceWx?: boolean, globalName?: string }
   globalTargets?: WeappInjectWebRuntimeGlobalsTarget[]
   networkDefaults?: MiniProgramNetworkDefaults
+  normalSubPackage?: boolean
   pageSource?: string
+  sourceMap?: boolean
+  stableVendor?: boolean
+  subPackagePageSource?: string
+  subPackagePlatformVendor?: boolean
   targets?: WeappInjectWebRuntimeGlobalsTarget[]
   vue?: boolean
   webRuntimeEnabled?: boolean
@@ -32,7 +38,8 @@ export const streamPageSource = `import { probe, ready } from 'eventsource-parse
   Page({ data: { ready } });`
 
 export async function writeFixture(root: string, options: FixtureOptions = {}) {
-  const { independent, appSource, appPreludeMode, appPreludeSource, axios, pageSource, vue } = options
+  const { independent, appSource, appPreludeMode, appPreludeSource, axios, normalSubPackage, pageSource, stableVendor, subPackagePageSource, subPackagePlatformVendor, vue } = options
+  const hasSubPackage = Boolean(independent || normalSubPackage)
   const files = {
     'package.json': JSON.stringify({
       name: 'stream-global-order-fixture',
@@ -40,6 +47,8 @@ export async function writeFixture(root: string, options: FixtureOptions = {}) {
       dependencies: {
         'eventsource-parser': '*',
         ...(axios ? { axios: '*' } : {}),
+        ...(stableVendor ? { 'acme-runtime': '*' } : {}),
+        ...(subPackagePlatformVendor ? { 'wx-probe': '*' } : {}),
       },
     }),
     'project.config.json': JSON.stringify({ appid: 'wxb3d842a4a7e3440d', compileType: 'miniprogram', miniprogramRoot: 'dist/', srcMiniprogramRoot: 'src/' }),
@@ -52,7 +61,9 @@ export async function writeFixture(root: string, options: FixtureOptions = {}) {
       : {}),
     'src/app.json': JSON.stringify({
       pages: ['pages/index/index'],
-      ...(independent ? { subPackages: [{ root: 'pkg', pages: ['pages/index/index'], independent: true }] } : {}),
+      ...(hasSubPackage
+        ? { subPackages: [{ root: 'pkg', pages: ['pages/index/index'], ...(independent ? { independent: true } : {}) }] }
+        : {}),
     }),
     [`src/pages/index/index.${vue ? 'vue' : 'ts'}`]: pageSource ?? streamPageSource,
     'src/pages/index/index.json': '{}',
@@ -77,9 +88,21 @@ export async function writeFixture(root: string, options: FixtureOptions = {}) {
             export default axios`,
         }
       : {}),
-    ...(independent
+    ...(stableVendor
       ? {
-          'src/pkg/pages/index/index.ts': streamPageSource,
+          'node_modules/acme-runtime/package.json': JSON.stringify({ name: 'acme-runtime', version: '0.0.0', type: 'module', exports: './dist/index-abcdef.js' }),
+          'node_modules/acme-runtime/dist/index-abcdef.js': `export const acmeProbe = 'acme-runtime'`,
+        }
+      : {}),
+    ...(subPackagePlatformVendor
+      ? {
+          'node_modules/wx-probe/package.json': JSON.stringify({ name: 'wx-probe', version: '0.0.0', main: './dist/index-abcdef.js' }),
+          'node_modules/wx-probe/dist/index-abcdef.js': `exports.platform = wx.getSystemInfoSync().platform`,
+        }
+      : {}),
+    ...(hasSubPackage
+      ? {
+          'src/pkg/pages/index/index.ts': subPackagePageSource ?? streamPageSource,
           'src/pkg/pages/index/index.json': '{}',
           'src/pkg/pages/index/index.wxml': '<view>{{ready}}</view>',
         }
@@ -169,7 +192,7 @@ export async function buildFixture(
   chunks: NativeChunk[],
   fixtureOptions: FixtureOptions = {},
 ) {
-  const { appPreludeMode, globalTargets, inject, networkDefaults, targets, vue, webRuntimeEnabled, webRuntimeScope = 'top-level' } = fixtureOptions
+  const { appPreludeMode, globalTargets, inject, injectWeapi, networkDefaults, sourceMap, targets, vue, webRuntimeEnabled, webRuntimeScope = 'top-level' } = fixtureOptions
   const webRuntimeConfig = {
     enabled: webRuntimeEnabled ?? true,
     ...(targets ? { targets } : {}),
@@ -191,6 +214,7 @@ export async function buildFixture(
       logLevel: 'silent',
       build: {
         minify,
+        ...(sourceMap ? { sourcemap: true } : {}),
         ...(inject ? { rolldownOptions: { transform: { inject } } } : {}),
       },
       weapp: {
@@ -198,6 +222,7 @@ export async function buildFixture(
         autoRoutes: false,
         vue: { enable: vue ?? false },
         npm: { enable: false },
+        ...(injectWeapi ? { injectWeapi } : {}),
         appPrelude: appPreludeConfig,
         ...(webRuntimeScope === 'top-level' ? { injectWebRuntimeGlobals: webRuntimeConfig } : {}),
       },

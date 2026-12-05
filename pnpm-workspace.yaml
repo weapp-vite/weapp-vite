@@ -167,7 +167,7 @@ catalog:
   vue: ^3.5.47
   vue-eslint-parser: ^10.5.1
   vue-router: 5.6.1
-  vue-tsc: ^3.3.14
+  vue-tsc: ~3.3.0
   weapp-tailwindcss: 5.8.0
   yaml: ^2.9.1
   zod: ^4.6.7
