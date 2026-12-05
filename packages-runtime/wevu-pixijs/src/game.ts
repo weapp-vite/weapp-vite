@@ -72,8 +72,10 @@ export interface MiniGame {
   dispose?: () => void
 }
 
-/** 游戏实例的素材、音效、触感与本地存档服务。 */
+/** 游戏实例的画布、素材、音效、触感与本地存档服务。 */
 export interface MiniGameContext extends MiniGameAssets {
+  /** 按需创建离屏画布；不可用、分配失败或游戏已停止时返回 undefined。 */
+  createOffscreenCanvas: () => CanvasTarget | undefined
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
@@ -92,7 +94,7 @@ type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
 export interface MiniGameHost extends MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
-  /** 已提供屏幕画布的宿主可省略。 */
+  /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
   createImage?: () => MiniGameImage
@@ -141,8 +143,10 @@ export interface MiniGameClock {
 export interface MiniGameOptions {
   /** 默认使用微信小游戏的 wx 接口。 */
   host?: MiniGameHost
-  /** 复用由调用方创建的屏幕画布，不再调用宿主的 createCanvas。 */
+  /** 复用调用方创建的屏幕画布；默认不再调用宿主的 createCanvas。 */
   canvas?: CanvasTarget
+  /** 自定义离屏画布工厂；传入 canvas 时也可单独提供。 */
+  createOffscreenCanvas?: MiniGameContext['createOffscreenCanvas']
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
   storage?: MiniGameStorage
   /** 默认使用小游戏宿主的动画帧与 Date.now。 */
@@ -165,6 +169,7 @@ const nativeClock: MiniGameClock = {
 export function startMiniGame(create: CreateMiniGame, {
   host = wx,
   canvas,
+  createOffscreenCanvas,
   storage,
   clock = nativeClock,
   minContentHeight = 480,
@@ -231,6 +236,20 @@ export function startMiniGame(create: CreateMiniGame, {
       throw new Error('Mini-game requires a screen canvas; supply one or provide host.createCanvas')
     }
     game = create(screenCanvas, {
+      createOffscreenCanvas() {
+        if (state === 'stopped') {
+          return
+        }
+        try {
+          const offscreen = createOffscreenCanvas
+            ? createOffscreenCanvas()
+            : canvas === undefined ? host.createCanvas?.() : undefined
+          return offscreen === screenCanvas ? undefined : offscreen
+        }
+        catch {
+          return undefined
+        }
+      },
       ...images.assets,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
@@ -240,6 +259,7 @@ export function startMiniGame(create: CreateMiniGame, {
     })
   }
   catch (error) {
+    state = 'stopped'
     disposeAssets()
     throw error
   }

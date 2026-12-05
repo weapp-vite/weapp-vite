@@ -60,7 +60,7 @@ flicker.update(seconds)
 
 ## 在微信小游戏中使用
 
-在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，不会再创建一个离屏画布，也不指定用 2D、WebGL 还是自定义渲染器。
+在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，也不指定用 2D、WebGL 还是自定义渲染器。
 
 需要接入分享卡片、游戏入口或其他宿主场景时，在游戏对象上实现 `enter(entry, reason)`。`start` 在初始化布局后、首帧前调用，优先读取 [`wx.getEnterOptionsSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.getEnterOptionsSync.html)，旧宿主可回退到 `wx.getLaunchOptionsSync()`。`resume` 只在从后台回到前台时接收本次 [`wx.onShow`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onShow.html) 的参数，不重读上次启动参数。宿主未提供数据时 `entry` 为 `undefined`，未实现 `enter` 时不查询启动参数。
 
@@ -129,6 +129,32 @@ function finish(score: number) {
 默认使用微信[本地缓存](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/storage.html)，不会创建全局缓存或自动覆写旧数据；`remove()` 仅删除当前键。读取异常返回 `undefined`，写入或删除失败返回 `false`，可通过 `onError` 获取原始错误和操作。可在 `startMiniGame(createGame, { storage })` 里独立替换存储后端，也可不用这套接口。
 
 示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
+
+## 缓存 2D 静态图层
+
+像 PixiJS 的 [`cacheAsTexture`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/container/container-mixins/cacheAsTextureMixin.ts) 一样，可以只在内容变化时重绘静态背景、地图或装饰。小游戏的 `createOffscreenCanvas()` 只在显式调用时分配；微信的第一张画布为屏幕，后续调用创建离屏画布。由调用者提供 `{ canvas }` 时，库无法确认屏幕画布是否由微信创建，因此不再调用 `wx.createCanvas()`。若已确认微信屏幕画布已经创建，可以再传入 `{ createOffscreenCanvas: () => wx.createCanvas() }`，也可用自己的工厂。
+
+```ts
+import { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d'
+
+const renderer = createRenderer2D(canvas)
+renderer.resize(320, 180, 2)
+
+const surface = createOffscreenCanvas()
+const background = surface && createRasterLayer2D(surface)
+const stage = background?.stage ?? renderer.stage
+stage.rect({ width: 320, height: 180, color: '#202330' })
+if (background) {
+  background.resize(320, 180, 2)
+  background.render()
+  renderer.stage.addChild(background.sprite)
+}
+renderer.render()
+```
+
+`sprite` 是普通精灵，可移动、缩放、换层或移除。修改了内部场景或画布尺寸时，显式调用图层的 `render()` 再绘制主场景；按需帧游戏仍由应用决定何时 `invalidate()`。图层不绑定小游戏，任何能被目标 2D 上下文用作图像源的离屏画布都可传入；没有自动缓存、逐帧刷新、事件转发或子节点拾取。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)仅缓存静态墙面，火光和火把仍实时绘制。
+
+工厂不可用或分配失败会返回 `undefined`。如果宿主返回的画布无法取得 2D 上下文或无法设置尺寸，[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)则改用主场景直接绘制；业务可自行决定何时降级。
 
 ## 按需加载小游戏分包
 

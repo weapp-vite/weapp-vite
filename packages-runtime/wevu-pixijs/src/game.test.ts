@@ -1,9 +1,10 @@
+import type { CanvasTarget } from './canvas'
 import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -127,6 +128,59 @@ function fixture(
 }
 
 describe('startMiniGame', () => {
+  it('allocates native offscreen canvases only on request and never after stopping', () => {
+    const makeCanvas = (): CanvasTarget => ({ width: 1, height: 1, getContext: () => null })
+    const screen = makeCanvas()
+    const firstLayer = makeCanvas()
+    const secondLayer = makeCanvas()
+    const notRequested = makeCanvas()
+    const allocations = [screen, firstLayer, secondLayer, notRequested]
+    const session = fixture({}, undefined, (host) => {
+      host.createCanvas = () => allocations.shift()!
+    })
+    expect(session.screen).toBe(screen)
+    expect(allocations).toEqual([firstLayer, secondLayer, notRequested])
+    expect(session.assets.createOffscreenCanvas()).toBe(firstLayer)
+    expect(session.assets.createOffscreenCanvas()).toBe(secondLayer)
+    session.stop()
+    expect(session.assets.createOffscreenCanvas()).toBeUndefined()
+    expect(allocations).toEqual([notRequested])
+  })
+
+  it('keeps a caller-owned screen out of offscreen allocation and allows an independent factory', () => {
+    const screen = { width: 360, height: 720, getContext: () => null }
+    const layer = { width: 1, height: 1, getContext: () => null }
+    let nativeCalls = 0
+    const useHost = (host: MiniGameHost) => {
+      host.createCanvas = () => {
+        nativeCalls++
+        return layer
+      }
+    }
+    const provided = fixture({ canvas: screen }, undefined, useHost)
+    expect(provided.assets.createOffscreenCanvas()).toBeUndefined()
+    provided.stop()
+
+    let next = 0
+    const values = [layer, screen, undefined]
+    const custom = fixture({
+      canvas: screen,
+      createOffscreenCanvas() {
+        if (next === values.length) {
+          throw new Error('Canvas allocation failed')
+        }
+        return values[next++]
+      },
+    }, undefined, useHost)
+    expect(custom.screen).toBe(screen)
+    expect(custom.assets.createOffscreenCanvas()).toBe(layer)
+    expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
+    expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
+    expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
+    expect(nativeCalls).toBe(0)
+    custom.stop()
+  })
+
   it('rolls back already registered host listeners when startup fails', () => {
     const failure = new Error('native listener registration failed')
     let readListeners: (() => number) | undefined

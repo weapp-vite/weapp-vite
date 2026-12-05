@@ -1,7 +1,7 @@
-import type { Sprite2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
-import { createSpriteAnimation, sliceSpriteSheet } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createSpriteAnimation, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { captureCanvas } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
@@ -15,12 +15,26 @@ const MAP = [
   '#######',
 ]
 const GRID = MAP.length
+const WALL_COLOR = '#202330'
 const MAX_TORCH = 12
 const START_TORCH = 10
 const SHADOW_COST = 4
 const EMBERS = 10
 
-export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: MiniGameContext): Game {
+interface WallTile {
+  shape: Rect2D
+  x: number
+  y: number
+}
+
+interface WallCache {
+  layer: RasterLayer2D
+  tiles: WallTile[]
+  size: number
+  ratio: number
+}
+
+export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   let view: Viewport
   let hasDrawnBoard = false
@@ -38,10 +52,81 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
   let torchSprite: Sprite2D | undefined
   let flicker: SpriteAnimation2D | undefined
   let imageUnavailable = false
+  let wallCache: WallCache | null | undefined
+
+  function createWallCache(): WallCache | undefined {
+    const surface = createOffscreenCanvas()
+    if (!surface) {
+      return
+    }
+    const layer = createRasterLayer2D(surface)
+    const tiles: WallTile[] = []
+    for (let y = 0; y < GRID; y++) {
+      for (let x = 0; x < GRID; x++) {
+        if (MAP[y][x] === '#') {
+          tiles.push({ x, y, shape: layer.stage.rect({ width: 0, height: 0, color: WALL_COLOR }) })
+        }
+      }
+    }
+    return { layer, tiles, size: 0, ratio: 0 }
+  }
+
+  function layoutWalls(viewport: Viewport) {
+    const { width, height, pixelRatio } = viewport
+    // 仅在源图与屏幕像素一一对应时复用，避免分数缩放改变像素边缘。
+    const pixelAligned = tile > 2
+      && canvas.width === width * pixelRatio && canvas.height === height * pixelRatio
+      && Number.isInteger(left * pixelRatio) && Number.isInteger(top * pixelRatio)
+      && Number.isInteger(tile * pixelRatio)
+    const current = wallCache
+    if (!pixelAligned) {
+      if (current) {
+        current.layer.sprite.visible = false
+      }
+      return
+    }
+    if (current === null) {
+      return
+    }
+    let next: WallCache | undefined
+    try {
+      next = current ?? createWallCache()
+      if (next && (next.size !== tile || next.ratio !== pixelRatio)) {
+        next.layer.resize(tile * GRID, tile * GRID, pixelRatio)
+        for (const { shape, x, y } of next.tiles) {
+          shape.x = x * tile + 1
+          shape.y = y * tile + 1
+          shape.width = shape.height = tile - 2
+        }
+        next.layer.render()
+        next.size = tile
+        next.ratio = pixelRatio
+      }
+    }
+    catch {
+      // 离屏缓冲区分配或绘制失败时移除旧缓存，正常绘制主画面。
+      if (current) {
+        board.removeSprite(current.layer.sprite)
+      }
+      wallCache = null
+      return
+    }
+    wallCache = next ?? null
+    if (next) {
+      const { sprite } = next.layer
+      sprite.x = left
+      sprite.y = top
+      sprite.visible = true
+      if (!current) {
+        board.addSprite(sprite)
+      }
+    }
+  }
 
   void loadImage('assets/torch.png').then((image) => {
     const frames = sliceSpriteSheet(image, 4)
-    torchSprite = board.sprite(image)
+    torchSprite = new Sprite2D(image)
+    board.addSprite(torchSprite)
     flicker = createSpriteAnimation(torchSprite, frames, { fps: 16, loop: false })
     invalidate()
   }).catch(() => {
@@ -80,6 +165,7 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
       tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
       left = (viewport.width - GRID * tile) / 2
       restartY = top + GRID * tile + 52
+      layoutWalls(viewport)
     },
     input(kind, x, y) {
       if (kind !== 'start') {
@@ -145,14 +231,21 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
       for (let i = 0; i < MAX_TORCH; i++) {
         board.rect(left + i * segment, top - 19, segment - 3, 6, i < torch ? '#f9a74a' : '#493a38')
       }
+      const drawWalls = !wallCache?.layer.sprite.visible
       for (let r = 0; r < GRID; r++) {
         for (let c = 0; c < GRID; c++) {
           const cell = MAP[r][c]
+          if (cell === '#') {
+            if (drawWalls) {
+              board.rect(left + c * tile + 1, top + r * tile + 1, tile - 2, tile - 2, WALL_COLOR)
+            }
+            continue
+          }
           const x = left + c * tile
           const y = top + r * tile
           const lit = Math.abs(c - column) + Math.abs(r - row) <= (torch > 3 ? 2 : 1)
           const floor = cell === '~' ? '#56394c' : lit ? '#625044' : '#372d31'
-          board.rect(x + 1, y + 1, tile - 2, tile - 2, cell === '#' ? '#202330' : floor)
+          board.rect(x + 1, y + 1, tile - 2, tile - 2, floor)
           if (c === column && r === row) {
             if (!torchSprite) {
               board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')

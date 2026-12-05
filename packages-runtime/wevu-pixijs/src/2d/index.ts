@@ -264,3 +264,24 @@ export function createRenderer2D(canvas: CanvasTarget): Renderer2D {
     },
   }
 }
+
+/** 独立的 2D 场景；渲染结果可作为普通精灵加入另一个场景。 */
+export interface RasterLayer2D extends Renderer2D {
+  readonly sprite: Sprite2D
+}
+
+/** 使用调用者提供的离屏画布。尺寸按逻辑像素指定；调用 render 后才会更新精灵的内容。 */
+export function createRasterLayer2D(canvas: CanvasTarget): RasterLayer2D {
+  const renderer = createRenderer2D(canvas)
+  const sprite = new Sprite2D(canvas)
+  return {
+    stage: renderer.stage,
+    sprite,
+    resize(width, height, pixelRatio) {
+      renderer.resize(width, height, pixelRatio)
+      sprite.width = width
+      sprite.height = height
+    },
+    render: renderer.render,
+  }
+}

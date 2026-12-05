@@ -1,9 +1,9 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { Container2D, RasterLayer2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
-import { createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
@@ -14,6 +14,10 @@ declare const component: WechatMiniprogram.Component.TrivialInstance
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery(), '#scene'))
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery().in(component), '#scene'))
 expectAssignable<CanvasTarget>(canvas)
+const raster = createRasterLayer2D(canvas)
+expectType<RasterLayer2D>(raster)
+expectType<Sprite2D>(raster.sprite)
+expectType<Container2D>(raster.stage)
 expectAssignable<CanvasCaptureTarget>(canvas)
 expectType<Promise<string>>(captureCanvas(canvas, {
   viewport: { width: 360, height: 720 },
@@ -151,6 +155,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<boolean>(score.remove())
     expectError(score.write('1200'))
     expectType<void>(assets.invalidate())
+    expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas())
     expectAssignable<CanvasTarget>(canvas)
   },
 })))
@@ -159,7 +164,7 @@ declare const screenCanvas: CanvasTarget
 expectType<() => void>(startMiniGame(() => ({
   resize: () => {},
   frame: () => {},
-}), { canvas: screenCanvas }))
+}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1) }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

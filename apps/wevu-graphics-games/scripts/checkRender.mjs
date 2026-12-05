@@ -33,6 +33,7 @@ const built = await build({
     resolveId: id => id === qaEntry ? `\0${qaEntry}` : undefined,
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
+export { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
@@ -82,6 +83,14 @@ try {
     const layout = new Set()
     const memory = new Set()
     const shareCards = new Set()
+    const offscreenMode = new URLSearchParams(location.search).get('offscreen')
+    let screen
+    let offscreenPaints = 0
+    let rejectOffscreenResize = offscreenMode === 'no-backing'
+    window.rejectOffscreenResize = () => {
+      rejectOffscreenResize = true
+    }
+    window.readOffscreenPaints = () => offscreenPaints
     const hapticsMode = new URLSearchParams(location.search).get('haptics')
     const pulses = []
     window.readHapticRequests = () => pulses
@@ -110,13 +119,43 @@ try {
     window.hideGame = () => hide.forEach(callback => callback())
     window.warnGameMemory = level => memory.forEach(callback => callback({ level }))
     window.showGame = entry => show.forEach(callback => callback(entry))
-    window.resizeGame = (width) => {
+    window.resizeGame = (width, pixelRatio = viewport.pixelRatio) => {
       viewport.width = width
+      viewport.pixelRatio = pixelRatio
       layout.forEach(callback => callback())
     }
     window.wx = {
       createCanvas() {
         const canvas = document.createElement('canvas')
+        if (screen) {
+          if (offscreenMode === 'unavailable') {
+            throw new Error('Canvas allocation unavailable')
+          }
+          if (offscreenMode === 'no-context') {
+            canvas.getContext = () => null
+            return canvas
+          }
+          const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')
+          Object.defineProperty(canvas, 'width', {
+            configurable: width.configurable,
+            enumerable: width.enumerable,
+            get: width.get,
+            set(value) {
+              if (rejectOffscreenResize) {
+                throw new Error('Offscreen backing store unavailable')
+              }
+              width.set.call(this, value)
+            },
+          })
+          const context = canvas.getContext('2d')
+          const clear = context.clearRect.bind(context)
+          context.clearRect = (...args) => {
+            offscreenPaints++
+            clear(...args)
+          }
+          return canvas
+        }
+        screen = canvas
         const getContext = canvas.getContext.bind(canvas)
         // 保留浏览器 WebGL 缓冲，允许在下一次自动化调用中对比已绘制的帧。
         canvas.getContext = (kind, options) => getContext(kind, kind === 'webgl' ? { ...options, preserveDrawingBuffer: true } : options)
@@ -355,6 +394,7 @@ try {
             })
           : undefined
         const game = games[id](canvas, {
+          createOffscreenCanvas: () => undefined,
           loadSubpackage: name => new Promise((success, fail) => window.loadGameSubpackage({ name, success, fail })),
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
@@ -428,6 +468,61 @@ try {
       console.log('monument: native menu produces the current bridge challenge; receiver can play it')
     }
     if (id === 'dungeon') {
+      assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 1, 'dungeon: the wall layer is painted once across play and restart')
+      await page.evaluate(() => window.resizeGame(300))
+      const resized = await captureFrame()
+      assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 2, 'dungeon: tile size changes repaint the layer')
+      await page.evaluate(() => window.resizeGame(301, 1.5))
+      const fractional = await captureFrame()
+      assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 2, 'dungeon: fractional backing resolution uses direct drawing')
+      await page.evaluate(() => {
+        window.rejectOffscreenResize()
+        window.resizeGame(360, 2)
+      })
+      assert.equal(await captureFrame(), winningFrame, 'dungeon: backing failure after successful caching keeps victory pixels')
+      await page.evaluate(() => window.resizeGame(300))
+      assert.equal(await captureFrame(), resized, 'dungeon: subsequent frames use direct drawing after backing failure')
+      assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 2, 'dungeon: no repaint after the cache is discarded')
+      for (const mode of ['unavailable', 'no-context', 'no-backing']) {
+        await page.goto(`http://games.test/?offscreen=${mode}`)
+        await waitForGameImage(id)
+        await page.evaluate(() => window.advanceGame(1))
+        assert.ok((await page.screenshot()).equals(before), `dungeon: ${mode} preserves the initial frame`)
+        await drive(play)
+        assert.equal(await captureFrame(), winningFrame, `dungeon: ${mode} preserves winning pixels`)
+        await page.evaluate(() => window.resizeGame(300))
+        assert.equal(await captureFrame(), resized, `dungeon: ${mode} matches resized pixels`)
+        await page.evaluate(() => window.resizeGame(301, 1.5))
+        assert.equal(await captureFrame(), fractional, `dungeon: ${mode} matches fractional pixels`)
+        assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 0, `dungeon: ${mode} uses direct drawing`)
+      }
+      await page.goto('http://games.test/')
+      await waitForGameImage(id)
+      assert.deepEqual(failures, [], 'dungeon: offscreen failures do not escape gameplay')
+      console.log('dungeon: cached and direct rendering match at start, victory, and resized viewports')
+      const rasterPixels = await page.evaluate(async () => {
+        const { createRasterLayer2D, createRenderer2D } = await import('/qa.mjs')
+        const display = document.createElement('canvas')
+        const renderer = createRenderer2D(display)
+        renderer.resize(24, 12, 2)
+        const layer = createRasterLayer2D(new OffscreenCanvas(1, 1))
+        layer.resize(10, 8, 2)
+        const block = layer.stage.rect({ width: 10, height: 8, color: '#ff0000' })
+        layer.sprite.x = 4
+        renderer.stage.addChild(layer.sprite)
+        const context = display.getContext('2d')
+        const sample = (x, y) => [...context.getImageData(x * 2, y * 2, 1, 1).data]
+        layer.render()
+        renderer.render()
+        const first = [sample(13, 7), sample(14, 7)]
+        block.color = '#0000ff'
+        renderer.render()
+        const beforeRefresh = sample(13, 7)
+        layer.render()
+        renderer.render()
+        return [first, beforeRefresh, sample(13, 7)]
+      })
+      assert.deepEqual(rasterPixels, [[[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen layers keep logical sprite bounds and update only after explicit rendering')
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
       failImage = true
       try {
