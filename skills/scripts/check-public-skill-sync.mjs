@@ -102,7 +102,7 @@ async function validateSkill(source, issues) {
     }
   }
 
-  if (!interfaceConfig?.default_prompt?.startsWith(`Use $${source.name}`)) {
+  if (typeof interfaceConfig?.default_prompt !== 'string' || /^Use \$([\w-]+)(?=$|[\s.,:;!?])/u.exec(interfaceConfig.default_prompt)?.[1] !== source.name) {
     issues.push(`${path.relative(process.cwd(), agentFile)}: default_prompt must start with "Use $${source.name}"`)
   }
   if (agent?.policy?.allow_implicit_invocation !== true) {

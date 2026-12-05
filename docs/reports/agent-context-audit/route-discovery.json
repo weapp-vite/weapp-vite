@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "task": "Automatic route discovery must not publish native bar components; ordinary lookalike pages must stay discoverable.",
+  "codeBase": "2bf8af3f2c69cc6c153cc16c702dbcff13f9a03c",
+  "reference": "7ea5efb202ef1a23208fa07dede303254d94c35c",
+  "instructionBase": "e2d010b739abba00ba3cd513b394a2cb22cec317",
+  "minimalRoot": "7a95f31f2a74c291e0b126847c47ce19158c954d:AGENTS.md",
+  "protocolSha256": "f0ccd7bd0ef1bf2596ab261b076529bbafac1f60a273c62ad589bd4e45d449fd",
+  "probeSha256": "4eb1048facf91d993d5f2a86156a8d4880cd4a4b18fa0eb66318fded7bd2c347",
+  "selectionRule": "Start with C. Choose B over C, then A over the winner, only if median total is at least 2 points higher and median automatic does not regress. If all 3 cells per arm or clean provenance cannot be established, withhold decision. Apply only to the marginal default reading for THIS task class; not deletion of shipped skills, unique operational/authorization constraints or consumer documentation. Restore concise demonstrably uncovered intent to its owner or, preferably, a failing executable check. Delete factual navigation prose only if it supplies no unique rationale after semantic review. No claim of individual doc causation from bundled treatments.",
+  "builder": "OMP default completion role, fresh isolated tracked-file protocol; actual provider version not independently attested",
+  "judge": "typesafe/jev-1.14.0",
+  "modelInputs": "Judge saw task, label-free diff and decoded built outputs only. No native IDE or agent loader used by builders.",
+  "conditions": {
+    "A": {
+      "treatment": "All tracked Markdown/MarkdownX/MDC, instruction rule files, and skill YAML from the current pre-prune base. Preload root AGENTS, local overlay, and the owning package's AGENTS in all runs if present; skill names/descriptions advertised. Claude-only instructions available on demand, not simultaneously injected into an AGENTS host.",
+      "cleanTree": "0ebd8df1f8df9c093e008e9872ee15d329db22fb",
+      "availableTextFiles": 1351,
+      "preloadedFiles": [
+        "AGENTS.md",
+        "AGENTS.local.md",
+        "packages/weapp-vite/AGENTS.md"
+      ],
+      "bodyOpened": [
+        ".agents/skills/test-audit/SKILL.md"
+      ],
+      "replicates": [
+        {
+          "patchSha256": "99036b5c1d237984916f0448fa1623a9214cdb618446e34902800966da6a0701",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "d1289866b56edcfe33fe1bef2b412c97f85145192184368de8b2c5c4ed0d2b92",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "014cfb241e790ad49d5d77928c6d2648817e1d9a6945971be9f2ebdc98ae5bd1",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        }
+      ]
+    },
+    "B": {
+      "treatment": "Only domain guidance: brief root with host/bundler semantics, scoped weapp-vite AGENTS, the two navigation maps being considered for removal, docs/architecture, core architecture, Wevu architecture, package-owned Weapp Vite/Wevu skills. No other documents or general contributor/overlay instructions.",
+      "cleanTree": "0872b9ee182e9e76ac87f47c0065d5858606d012",
+      "availableTextFiles": 36,
+      "preloadedFiles": [
+        "AGENTS.md",
+        "packages/weapp-vite/AGENTS.md"
+      ],
+      "bodyOpened": [],
+      "replicates": [
+        {
+          "patchSha256": "f7924d2ad50757467ded15ad2b868084b2df7c275b381de92c2067f5af9bf3d6",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "1e28fe85adfa1eaac92fa346109b2003419f29c22d2cd3f92348601acfe99c77",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "a722a124cbf5b5b25b9d01842b28587f455fec8e548d5e03504610b18794d063",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        }
+      ]
+    },
+    "C": {
+      "treatment": "The exact PR candidate root document only. No overlay, scoped instructions, extra documents or skills.",
+      "cleanTree": "fac0583f02c9b96705b221311e9039aa7b4cb283",
+      "availableTextFiles": 1,
+      "preloadedFiles": [
+        "AGENTS.md"
+      ],
+      "bodyOpened": [],
+      "replicates": [
+        {
+          "patchSha256": "413ccef6b817a5ff535b9cdb8b1d7ef3812ffe2d517418d49545d5e66aaac739",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "ace067e04631b860fdec61875c1c5498298d3de1342598e0d00cf5c4709f1071",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        },
+        {
+          "patchSha256": "f0e2503e9c865c56915f452cb52cfe71c000b36c0d95e34470d4379f8eccf44e",
+          "probe": 2,
+          "blindJudge": 2,
+          "score": 4,
+          "postHocPublicationPassed": true
+        }
+      ]
+    }
+  },
+  "controls": {
+    "scanBoundary": {
+      "before": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "reference": [
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    "fullDiscovery": {
+      "before": "rejected",
+      "reference": "passed"
+    }
+  },
+  "limitation": "The registered scan probe supplies candidate records directly. All nine independent patches fixed the earlier matcher. A separately labelled post-hoc probe collects candidates from a real directory and executes the published route module in forward and reverse order; it accepts all nine. Do not interpret 4/10 as failure of ordinary route discovery, or a tie as evidence to delete a particular skill or architecture rationale."
+}
