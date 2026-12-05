@@ -1,11 +1,22 @@
+export const POSITION_ATTRIBUTE = 0
+export const COLOR_ATTRIBUTE = 1
+export const UV_ATTRIBUTE = 2
+
 const VERTEX_SOURCE = `
 attribute vec3 aPosition;
 attribute vec3 aColor;
 uniform mat4 uModelViewProjection;
 varying mediump vec3 vColor;
+#ifdef TEXTURED
+attribute vec2 aUV;
+varying mediump vec2 vUV;
+#endif
 
 void main() {
   vColor = aColor;
+  #ifdef TEXTURED
+  vUV = aUV;
+  #endif
   gl_Position = uModelViewProjection * vec4(aPosition, 1.0);
 }
 `
@@ -13,16 +24,22 @@ void main() {
 const FRAGMENT_SOURCE = `
 precision mediump float;
 varying mediump vec3 vColor;
+#ifdef TEXTURED
+varying mediump vec2 vUV;
+uniform sampler2D uTexture;
+#endif
 
 void main() {
+  #ifdef TEXTURED
+  gl_FragColor = vec4(vColor * texture2D(uTexture, vUV).rgb, 1.0);
+  #else
   gl_FragColor = vec4(vColor, 1.0);
+  #endif
 }
 `
 
 export interface MeshProgram {
   handle: WebGLProgram
-  position: number
-  color: number
   matrix: WebGLUniformLocation
 }
 
@@ -48,12 +65,13 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   }
 }
 
-export function createMeshProgram(gl: WebGLRenderingContext): MeshProgram {
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SOURCE)
+export function createMeshProgram(gl: WebGLRenderingContext, textured = false): MeshProgram {
+  const define = textured ? '#define TEXTURED\n' : ''
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, define + VERTEX_SOURCE)
   let fragment: WebGLShader | null = null
   let handle: WebGLProgram | null = null
   try {
-    fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SOURCE)
+    fragment = compileShader(gl, gl.FRAGMENT_SHADER, define + FRAGMENT_SOURCE)
     handle = gl.createProgram()
     if (!handle) {
       throw new Error('Could not create WebGL program')
@@ -61,22 +79,25 @@ export function createMeshProgram(gl: WebGLRenderingContext): MeshProgram {
 
     gl.attachShader(handle, vertex)
     gl.attachShader(handle, fragment)
+    gl.bindAttribLocation(handle, POSITION_ATTRIBUTE, 'aPosition')
+    gl.bindAttribLocation(handle, COLOR_ATTRIBUTE, 'aColor')
+    if (textured) {
+      gl.bindAttribLocation(handle, UV_ATTRIBUTE, 'aUV')
+    }
     gl.linkProgram(handle)
     if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
       const log = gl.getProgramInfoLog(handle)
       throw new Error(`Could not link WebGL program${log ? `: ${log}` : ''}`)
     }
 
-    const position = gl.getAttribLocation(handle, 'aPosition')
-    const color = gl.getAttribLocation(handle, 'aColor')
     const matrix = gl.getUniformLocation(handle, 'uModelViewProjection')
-    if (position < 0 || color < 0 || matrix === null) {
-      throw new Error('Could not locate WebGL mesh shader attributes and uniform')
+    if (matrix === null) {
+      throw new Error('Could not locate WebGL mesh transform uniform')
     }
 
     gl.detachShader(handle, vertex)
     gl.detachShader(handle, fragment)
-    return { handle, position, color, matrix }
+    return { handle, matrix }
   }
   catch (error) {
     if (handle) {

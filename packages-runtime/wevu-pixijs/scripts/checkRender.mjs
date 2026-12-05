@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
+import { verifyMeshTextures } from './textureCheck.mjs'
 
 const fixtures = new Map([['/', '<main><canvas id="flat"></canvas><canvas id="space"></canvas></main>']])
 const dist = new URL('../dist/', import.meta.url)
@@ -176,6 +177,7 @@ try {
     disposedScene: true,
     pixel: [255, 0, 0, 255],
   }, 'logical picking agrees with WebGL depth and transformed box geometry at DPR 2')
+  await verifyMeshTextures(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }
 finally {

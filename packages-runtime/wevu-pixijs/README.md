@@ -122,7 +122,18 @@ function finish(score: number) {
 - 独立使用 `/2d`、`/3d` 或 `/game` 入口不需要安装 `wevu`。
 - `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。没有 PixiJS `Assets.load`、SVG 栅格化或纹理图集加载器。
 - `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
-- 微信小程序需支持现代 Canvas 节点，3D 依赖 `getContext('webgl')`。不包含 WebGPU、灯光、材质、模型加载、物理或骨骼动画。WebGL 上下文丢失后需重建；其他小程序宿主不在支持范围。
+- 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色，透明度不参与混合。
+- `image` 使用小游戏 `await loadImage('assets/roof.png')`，也可以用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html) 或小程序 `canvas.createImage()` 解码后的原生图片。可以先创建纯色网格，加载后再赋值 `mesh.texture = image`；赋值 `undefined` 恢复顶点色。按需渲染时赋值后调用 `invalidate()`；加载和出错策略由应用决定。同一个渲染器中，使用相同图片对象的网格共享 GPU 纹理，最后一个引用移除时释放。换内容请用新的图片对象。
+- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。提供基础不透明纹理，不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。WebGL 上下文丢失后需重建；其他小程序宿主不在支持范围。
+
+在 `startMiniGame` 回调中用原生图片加载器；普通小程序页面可以使用 `canvas.createImage()`：
+
+```ts
+const box = scene.box({ color: 0xFFFFFF })
+const image = await loadImage('assets/roof.png')
+box.texture = image
+invalidate()
+```
 
 ## 本地验证
 

@@ -40,6 +40,18 @@ export function buildBoxGeometry(
   return vertices
 }
 
+export function createBoxUVs(): Float32Array {
+  const uvs = new Float32Array(BOX_FACES.length * QUAD_CORNERS.length * 2)
+  let i = 0
+  for (let face = 0; face < BOX_FACES.length; face++) {
+    for (const corner of QUAD_CORNERS) {
+      uvs[i++] = Number(corner === 1 || corner === 2)
+      uvs[i++] = Number(corner < 2)
+    }
+  }
+  return uvs
+}
+
 /** 创建以原点为中心、六面颜色各异的立方体顶点。 */
 export function createBoxGeometry(size = 1): Float32Array {
   const half = Math.fround(size / 2)

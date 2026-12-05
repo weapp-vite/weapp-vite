@@ -1,22 +1,30 @@
+import type { Image2D } from '../2d'
 import type { CanvasTarget } from '../canvas'
 import type { MeshProgram } from './program'
-import type { Box3DOptions, Mesh3D, Renderer3D } from './types'
+import type { MeshTexture } from './textures'
+import type { Box3DOptions, Mesh3D, Mesh3DOptions, Renderer3D } from './types'
 import { resizeCanvas } from '../canvas'
-import { buildBoxGeometry, FLOATS_PER_VERTEX } from './geometry'
+import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX } from './geometry'
 import { multiplyLeft, projectPoint, writeModel, writeViewProjection } from './matrices'
-import { createMeshProgram } from './program'
+import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
+import { createTextureStore } from './textures'
 
 type GL = WebGLRenderingContext
 
 interface MeshBuffer {
   buffer: WebGLBuffer
   vertexCount: number
+  uvs?: WebGLBuffer
+  texture?: MeshTexture
 }
 
 interface RendererState {
   canvas: CanvasTarget
   gl: GL
   program: MeshProgram
+  texturedProgram?: MeshProgram
+  textures?: ReturnType<typeof createTextureStore>
+  boxUVs?: WebGLBuffer
   buffers: Map<Mesh3D, MeshBuffer>
   viewProjection: Float32Array
   transform: Float32Array
@@ -87,21 +95,36 @@ function uploadVertices(gl: GL, vertices: Float32Array): WebGLBuffer {
   }
 }
 
-function registerMesh(live: RendererState, vertices: Float32Array, release: (mesh: Mesh3D) => void, options?: Box3DOptions): Mesh3D {
-  const { gl, buffers } = live
-  const position = options?.position
-  const rotation = options?.rotation
-  const size = options?.size
-  const mesh: Mesh3D = {
-    position: position ? [...position] : [0, 0, 0],
-    rotation: rotation ? [...rotation] : [0, 0, 0],
-    scale: size ? [...size] : [1, 1, 1],
-    visible: true,
-    dispose: () => release(mesh),
+function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | undefined, isBox: boolean): void {
+  const previous = data.texture
+  if (previous?.image === image) {
+    return
   }
-  const buffer = uploadVertices(gl, vertices)
-  buffers.set(mesh, { buffer, vertexCount: vertices.length / FLOATS_PER_VERTEX })
-  return mesh
+  if (image) {
+    if (isBox) {
+      live.boxUVs ??= uploadVertices(live.gl, createBoxUVs())
+    }
+    else if (!data.uvs) {
+      throw new Error('Mesh textures require UV coordinates')
+    }
+    live.texturedProgram ??= createMeshProgram(live.gl, true)
+  }
+  // 先上传新图片；上传失败时原有纹理仍可绘制。
+  data.texture = image ? (live.textures ??= createTextureStore(live.gl)).acquire(image) : undefined
+  if (previous) {
+    live.textures!.release(previous)
+  }
+}
+
+function disposeMesh(live: RendererState, data: MeshBuffer): void {
+  live.gl.deleteBuffer(data.buffer)
+  if (data.uvs) {
+    live.gl.deleteBuffer(data.uvs)
+  }
+  if (data.texture) {
+    live.textures!.release(data.texture)
+    data.texture = undefined
+  }
 }
 
 /** 在支持深度缓冲的画布上创建同步 WebGL1 渲染器。 */
@@ -119,7 +142,48 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
     const data = state?.buffers.get(mesh)
     if (state && data) {
       state.buffers.delete(mesh)
-      state.gl.deleteBuffer(data.buffer)
+      disposeMesh(state, data)
+    }
+  }
+
+  function registerMesh(live: RendererState, vertices: Float32Array, options?: Mesh3DOptions, box?: Box3DOptions): Mesh3D {
+    const { gl, buffers } = live
+    const position = box?.position
+    const rotation = box?.rotation
+    const size = box?.size
+    const isBox = box !== undefined
+    const data: MeshBuffer = { buffer: uploadVertices(gl, vertices), vertexCount: vertices.length / FLOATS_PER_VERTEX }
+    const mesh: Mesh3D = {
+      position: position ? [...position] : [0, 0, 0],
+      rotation: rotation ? [...rotation] : [0, 0, 0],
+      scale: size ? [...size] : [1, 1, 1],
+      visible: true,
+      get texture() {
+        return data.texture?.image
+      },
+      set texture(image) {
+        const current = requireLive()
+        if (!current.buffers.has(mesh)) {
+          throw new Error('Mesh has been disposed')
+        }
+        assignTexture(current, data, image, isBox)
+      },
+      dispose: () => releaseMesh(mesh),
+    }
+    try {
+      if (options) {
+        data.uvs = uploadVertices(gl, options.uvs)
+      }
+      const image = box?.texture ?? options?.texture
+      if (image) {
+        assignTexture(live, data, image, isBox)
+      }
+      buffers.set(mesh, data)
+      return mesh
+    }
+    catch (error) {
+      disposeMesh(live, data)
+      throw error
     }
   }
 
@@ -130,18 +194,21 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
       live.width = width
       live.height = height
     },
-    createMesh(vertices) {
+    createMesh(vertices, options) {
       const live = requireLive()
       if (vertices.length === 0 || vertices.length % (3 * FLOATS_PER_VERTEX) !== 0) {
         throw new RangeError('Mesh vertices must contain complete XYZRGB triangles (18 floats each)')
       }
 
-      return registerMesh(live, vertices, releaseMesh)
+      if (options && options.uvs.length !== vertices.length / FLOATS_PER_VERTEX * 2) {
+        throw new RangeError('Mesh UVs must contain one UV pair per vertex')
+      }
+      return registerMesh(live, vertices, options)
     },
-    createBox(options) {
+    createBox(options = {}) {
       const live = requireLive()
-      live.boxVertices = buildBoxGeometry(0.5, options?.color, options?.faceShade, live.boxVertices)
-      return registerMesh(live, live.boxVertices, releaseMesh, options)
+      live.boxVertices = buildBoxGeometry(0.5, options.color, options.faceShade, live.boxVertices)
+      return registerMesh(live, live.boxVertices, undefined, options)
     },
     project(point, camera, out) {
       const live = requireLive()
@@ -180,21 +247,42 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
 
       gl.enable(gl.DEPTH_TEST)
       gl.depthFunc(gl.LESS)
-      gl.useProgram(program.handle)
-      gl.enableVertexAttribArray(program.position)
-      gl.enableVertexAttribArray(program.color)
+      gl.enableVertexAttribArray(POSITION_ATTRIBUTE)
+      gl.enableVertexAttribArray(COLOR_ATTRIBUTE)
+      let boundProgram: MeshProgram | undefined
+      let boundTexture: WebGLTexture | undefined
       for (let i = 0; i < count; i++) {
         const mesh = meshes[i]
         if (!mesh.visible) {
           continue
         }
-        const { buffer, vertexCount } = buffers.get(mesh)!
+        const { buffer, vertexCount, uvs, texture } = buffers.get(mesh)!
+        const nextProgram = texture ? live.texturedProgram! : program
+        if (boundProgram !== nextProgram) {
+          gl.useProgram(nextProgram.handle)
+          if (texture) {
+            gl.enableVertexAttribArray(UV_ATTRIBUTE)
+          }
+          else if (live.texturedProgram) {
+            gl.disableVertexAttribArray(UV_ATTRIBUTE)
+          }
+          boundProgram = nextProgram
+        }
+        if (texture) {
+          if (boundTexture !== texture.handle) {
+            gl.activeTexture(gl.TEXTURE0)
+            gl.bindTexture(gl.TEXTURE_2D, texture.handle)
+            boundTexture = texture.handle
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? live.boxUVs!)
+          gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, 0)
+        }
         writeModel(transform, mesh)
         multiplyLeft(transform, viewProjection)
-        gl.uniformMatrix4fv(program.matrix, false, transform)
+        gl.uniformMatrix4fv(nextProgram.matrix, false, transform)
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-        gl.vertexAttribPointer(program.position, 3, gl.FLOAT, false, STRIDE, 0)
-        gl.vertexAttribPointer(program.color, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
+        gl.vertexAttribPointer(POSITION_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, 0)
+        gl.vertexAttribPointer(COLOR_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
         gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
       }
     },
@@ -202,17 +290,28 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
       if (!state) {
         return
       }
-      const { gl, program, buffers } = state
+      const live = state
+      const { gl, program, texturedProgram, boxUVs, buffers } = live
       state = undefined
-      if (gl.getParameter(gl.CURRENT_PROGRAM) === program.handle) {
-        gl.disableVertexAttribArray(program.position)
-        gl.disableVertexAttribArray(program.color)
+      const current = gl.getParameter(gl.CURRENT_PROGRAM)
+      if (current === program.handle || (texturedProgram && current === texturedProgram.handle)) {
+        gl.disableVertexAttribArray(POSITION_ATTRIBUTE)
+        gl.disableVertexAttribArray(COLOR_ATTRIBUTE)
+        if (texturedProgram) {
+          gl.disableVertexAttribArray(UV_ATTRIBUTE)
+        }
         gl.useProgram(null)
       }
-      for (const { buffer } of buffers.values()) {
-        gl.deleteBuffer(buffer)
+      for (const data of buffers.values()) {
+        disposeMesh(live, data)
       }
       buffers.clear()
+      if (boxUVs) {
+        gl.deleteBuffer(boxUVs)
+      }
+      if (texturedProgram) {
+        gl.deleteProgram(texturedProgram.handle)
+      }
       gl.deleteProgram(program.handle)
       activeContexts.delete(gl)
     },

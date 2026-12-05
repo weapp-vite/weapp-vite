@@ -38,6 +38,8 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
+《榫卯营造》用包内 `assets/roof-tiles.png` 给两层歇山屋面加瓦纹，共用一张纹理并通过 UV 贴合各坡面。图片不可用时仍显示纯色屋顶，不影响拼装。
+
 ## 验证
 
 ```sh

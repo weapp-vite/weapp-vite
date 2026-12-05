@@ -1,4 +1,5 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 
@@ -19,10 +20,13 @@ function hip(width: number, depth: number, rise: number, color: number) {
     [-width * 0.49, rise, -depth * 0.16],
   ]
   const vertices = new Float32Array(5 * 6 * 6)
+  const uvs = new Float32Array(5 * 6 * 2)
+  let uv = 0
   let i = 0
   for (let face = 0; face < 5; face++) {
     const next = (face + 1) % 4
-    const corners = face === 4 ? [4, 5, 6, 7] : [face, next, next + 4, face + 4]
+    const ridge = face === 4
+    const corners = ridge ? [4, 5, 6, 7] : [face, next, next + 4, face + 4]
     const shade = [0.95, 0.78, 0.86, 0.68, 1][face] / 255
     for (const corner of [0, 1, 2, 0, 2, 3]) {
       const [x, y, z] = profile[corners[corner]]
@@ -32,16 +36,22 @@ function hip(width: number, depth: number, rise: number, color: number) {
       vertices[i++] = (color >> 16) * shade
       vertices[i++] = ((color >> 8) & 255) * shade
       vertices[i++] = (color & 255) * shade
+      // 纵向瓦垄从屋脊落到檐边；瓦当沿檐口排列。
+      uvs[uv++] = Number(corner === 1 || corner === 2)
+      uvs[uv++] = ridge ? 0 : Number(corner < 2)
     }
   }
-  return vertices
+  return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
+  const roofs: Mesh3D[] = []
   function roof(width: number, depth: number, rise: number, color: number, y: number) {
-    const mesh = renderer.createMesh(hip(width, depth, rise, color))
+    const { vertices, uvs } = hip(width, depth, rise, color)
+    const mesh = renderer.createMesh(vertices, { uvs })
+    roofs.push(mesh)
     mesh.position[1] = y
     return mesh
   }
@@ -105,13 +115,22 @@ export function createGame(canvas: CanvasTarget): Game {
   let phase: GameSnapshot['phase'] = 'playing'
   let score = 0
   let misses = 0
-  let dirty = true
+  let disposed = false
+
+  void loadImage('assets/roof-tiles.png').then((image) => {
+    if (!disposed) {
+      for (const roof of roofs) {
+        roof.texture = image
+      }
+      invalidate()
+    }
+  }).catch(() => {
+    // 贴图未加载或宿主不支持该图片时仍可用纯色屋顶玩完整局。
+  })
 
   return {
-    resize(viewport) {
-      world.resize(viewport)
-      dirty = true
-    },
+    frameMode: 'on-demand',
+    resize: world.resize,
     input(kind, x, y) {
       if (kind !== 'start') {
         return
@@ -142,41 +161,38 @@ export function createGame(canvas: CanvasTarget): Game {
           phase = 'lost'
         }
       }
-      dirty = true
+      invalidate()
     },
-    frame(seconds) {
-      if (!dirty && seconds !== 0) {
-        return
+    frame() {
+      for (let i = 0; i < parts.length; i++) {
+        const { at, floor, pieces } = parts[i]
+        const installed = i < score
+        const factor = installed ? 1 : 0.31
+        for (const { mesh, position, scale } of pieces) {
+          mesh.position[0] = installed ? position[0] : at[0] + position[0] * factor
+          mesh.position[1] = installed ? position[1] : -0.61 + (position[1] - floor) * factor
+          mesh.position[2] = installed ? position[2] : at[2] + position[2] * factor
+          mesh.scale[0] = scale[0] * factor
+          mesh.scale[1] = scale[1] * factor
+          mesh.scale[2] = scale[2] * factor
+        }
       }
-      if (dirty) {
-        for (let i = 0; i < parts.length; i++) {
-          const { at, floor, pieces } = parts[i]
-          const installed = i < score
-          const factor = installed ? 1 : 0.31
-          for (const { mesh, position, scale } of pieces) {
-            mesh.position[0] = installed ? position[0] : at[0] + position[0] * factor
-            mesh.position[1] = installed ? position[1] : -0.61 + (position[1] - floor) * factor
-            mesh.position[2] = installed ? position[2] : at[2] + position[2] * factor
-            mesh.scale[0] = scale[0] * factor
-            mesh.scale[1] = scale[1] * factor
-            mesh.scale[2] = scale[2] * factor
-          }
-        }
-        scene.length = worldCount
-        if (phase === 'playing') {
-          scene.push(...joints[score])
-        }
-        if (phase === 'lost') {
-          scene.push(...warning)
-        }
-        for (let i = misses; i < pegs.length; i++) {
-          scene.push(pegs[i])
-        }
+      scene.length = worldCount
+      if (phase === 'playing') {
+        scene.push(...joints[score])
+      }
+      if (phase === 'lost') {
+        scene.push(...warning)
+      }
+      for (let i = misses; i < pegs.length; i++) {
+        scene.push(pegs[i])
       }
       renderer.render(scene, world.camera)
-      dirty = false
     },
     snapshot: () => ({ phase, score }),
-    dispose: renderer.dispose,
+    dispose() {
+      disposed = true
+      renderer.dispose()
+    },
   }
 }
