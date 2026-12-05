@@ -569,11 +569,12 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         entriesMap: state.entriesMap,
       })
       syncChunkImportsFromRequireCalls(rolldownBundle)
+      const subPackageRoots = [...scanService.subPackageMap.keys()].filter(Boolean)
+      const shouldLogChunks = configService.weappViteConfig?.chunks?.logOptimization ?? true
+      const analysisChunks = ctx.runtimeState?.build?.output?.analysisChunks
       let activeImportedChunkIds: Set<string> | undefined
       if (!subPackageMeta) {
         const sharedStrategy = configService.weappViteConfig?.chunks?.sharedStrategy ?? DEFAULT_SHARED_CHUNK_STRATEGY
-        const shouldLogChunks = configService.weappViteConfig?.chunks?.logOptimization ?? true
-        const subPackageRoots = [...scanService.subPackageMap.keys()].filter(Boolean)
         const duplicateWarningBytes = Number(configService.weappViteConfig?.chunks?.duplicateWarningBytes ?? 0)
         const shouldWarnOnDuplicate = Number.isFinite(duplicateWarningBytes) && duplicateWarningBytes > 0
         let redundantBytesTotal = 0
@@ -688,7 +689,6 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
           }
         }
 
-        const analysisChunks = ctx.runtimeState?.build?.output?.analysisChunks
         applySharedChunkStrategy.call(this, rolldownBundle, {
           onEmitChunk: analysisChunks
             ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
@@ -748,22 +748,6 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
               }
             : undefined,
         })
-
-        if (!configService.isDev) {
-          // 只有完整产物才能判定入口可达集合；局部 HMR 产物可能暂时缺少主包引用者。
-          applyVendorChunkLocalization.call(this, rolldownBundle, {
-            onEmitChunk: analysisChunks
-              ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
-              : undefined,
-            subPackageRoots,
-            onLocalize: ({ sourceFileName, targetFileName, subPackageRoot }: VendorChunkLocalizationDetail) => {
-              analysisChunks?.delete(sourceFileName)
-              if (shouldLogChunks) {
-                logger.info(`[分包] 分包 ${subPackageRoot} 已本地化构建依赖 ${sourceFileName} → ${targetFileName}。`)
-              }
-            },
-          })
-        }
 
         if (!nativeDevBundle) {
           // 共享转换依赖完整 importer 图；先统一最终路径，再按本代发布计划裁剪。
@@ -848,6 +832,23 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
       }
       rewriteBundleDynamicGlobalResolution(rewriteBundle)
       checkpointRewrite('generateRewritePlatformMs')
+
+      if (!subPackageMeta && !configService.isDev) {
+        // 先完成平台 API、动态全局与 npm 导入等 bundle 级脚本改写，搬迁后的 vendor 才能保留原有行为。
+        // 只有完整产物才能判定入口可达集合；局部 HMR 产物可能暂时缺少主包引用者。
+        applyVendorChunkLocalization.call(this, rolldownBundle, {
+          onEmitChunk: analysisChunks
+            ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
+            : undefined,
+          subPackageRoots,
+          onLocalize: ({ sourceFileName, targetFileName, subPackageRoot }: VendorChunkLocalizationDetail) => {
+            analysisChunks?.delete(sourceFileName)
+            if (shouldLogChunks) {
+              logger.info(`[分包] 分包 ${subPackageRoot} 已本地化构建依赖 ${sourceFileName} → ${targetFileName}。`)
+            }
+          },
+        })
+      }
 
       const appPreludePath = scanService.appEntry?.preludePath
       const appPreludeOptions = resolveAppPreludeOptions(state)

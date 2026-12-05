@@ -1,7 +1,10 @@
 /* eslint-disable ts/no-use-before-define */
 import type { OutputBundle, OutputChunk, PluginContext } from 'rolldown'
+import type { SourceLike } from '../sourcemap'
+import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
 import { applyMagicStringChunkRewrite } from '../../../utils/outputChunk'
+import { normalizeEncodedSourceMapLike } from '../../../utils/sourcemap'
 import { WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME } from '../../config/internal/injectRequestGlobals/nativeInject'
 import { createChunkImporterIndex, findChunkImporters, updateImporters } from '../bundle'
 import { resolveSubPackagePrefix } from '../collector'
@@ -9,6 +12,7 @@ import {
   cloneSourceLike,
   collectSourceMapKeys,
   findSourceMapAsset,
+  rebaseSourceMapLocation,
   resolveEncodedSourceMap,
   resolveSourceMapSource,
 } from '../sourcemap'
@@ -131,6 +135,7 @@ export function applyVendorChunkLocalization(
       : undefined
     if (sourceMapFileName) {
       localizedChunk.sourcemapFileName = sourceMapFileName
+      rewriteLocalizedSourceMapReference(localizedChunk, sourceMapFileName)
     }
 
     this.emitFile({
@@ -141,17 +146,18 @@ export function applyVendorChunkLocalization(
     options.onEmitChunk?.(targetFileName, localizedChunk)
 
     if (localizedChunk.map) {
+      const localizedSourceMap = normalizeEncodedSourceMapLike(localizedChunk.map)
       this.emitFile({
         type: 'asset',
         fileName: sourceMapFileName!,
-        source: JSON.stringify(localizedChunk.map),
+        source: JSON.stringify(rebaseSourceMapLocation(localizedSourceMap, sourceFileName, sourceMapFileName!) ?? localizedChunk.map),
       })
     }
     else if (unchangedSourceMap) {
       this.emitFile({
         type: 'asset',
         fileName: sourceMapFileName!,
-        source: cloneSourceLike(unchangedSourceMap),
+        source: rebaseSourceMapSource(unchangedSourceMap, sourceFileName, sourceMapFileName!),
       })
     }
   }
@@ -283,6 +289,29 @@ function resolveMovableCandidates(
     }
   }
   return movable
+}
+
+const SOURCE_MAPPING_URL_RE = /(\/\/[#@]\s*sourceMappingURL=)(?!data:)(\S+)\s*$/u
+
+function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileName: string) {
+  if (!chunk.code.includes('sourceMappingURL=')) {
+    return
+  }
+  chunk.code = chunk.code.replace(SOURCE_MAPPING_URL_RE, `$1${path.basename(sourceMapFileName)}`)
+}
+
+function rebaseSourceMapSource(source: SourceLike, sourceFileName: string, targetFileName: string) {
+  const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  }
+  catch {
+    return cloneSourceLike(source)
+  }
+  const map = normalizeEncodedSourceMapLike(parsed)
+  const rebased = rebaseSourceMapLocation(map, sourceFileName, targetFileName)
+  return rebased ? JSON.stringify(rebased) : cloneSourceLike(source)
 }
 
 function rewriteLocalizedChunk(

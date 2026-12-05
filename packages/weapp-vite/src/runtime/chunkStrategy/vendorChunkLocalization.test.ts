@@ -268,7 +268,12 @@ describe('applyVendorChunkLocalization', () => {
     const sourceMap: OutputAsset = {
       type: 'asset',
       fileName: `${VENDOR_RUNTIME}.map`,
-      source: JSON.stringify({ version: 3, sources: [], mappings: '' }),
+      source: JSON.stringify({
+        version: 3,
+        names: [],
+        sources: ['../../node_modules/acme-runtime/dist/index.js'],
+        mappings: '',
+      }),
       names: [],
       originalFileNames: [],
     }
@@ -286,5 +291,8 @@ describe('applyVendorChunkLocalization', () => {
       `pkg/${VENDOR_RUNTIME}.map`,
     ])
     expect(result.chunks[0]?.chunk.sourcemapFileName).toBe(`pkg/${VENDOR_RUNTIME}.map`)
+
+    const emittedMap = JSON.parse(result.emitted.find(file => file.fileName === `pkg/${VENDOR_RUNTIME}.map`)!.source)
+    expect(emittedMap.sources).toEqual(['../../../node_modules/acme-runtime/dist/index.js'])
   })
 })
