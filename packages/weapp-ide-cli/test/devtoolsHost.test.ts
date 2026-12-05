@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertWechatDevtoolsHost, assertWechatDevtoolsPort, resolveWechatDevtoolsInstallationRoot } from '../src/devtoolsTarget/host'
+import { assertWechatDevtoolsHost, assertWechatDevtoolsPort, isWechatDevtoolsTargetExecutable, listWindowsWechatDevtoolsProcesses, resolveWechatDevtoolsInstallationRoot } from '../src/devtoolsTarget/host'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('execa', () => ({ execa: execute }))
@@ -141,6 +141,24 @@ describe('DevTools host ownership', () => {
     }
     execute.mockResolvedValue({ exitCode: 0, stdout: JSON.stringify([{ ProcessId: 124, ExecutablePath: 'C:\\另一工具\\WeChat\\wechatdevtools.exe' }]) })
     await expect(assertWechatDevtoolsHost(selected, { platform: 'win32' })).rejects.toMatchObject({ code: 'WECHAT_DEVTOOLS_HOST_IDENTITY_MISMATCH' })
+  })
+
+  it('enumerates localized Windows DevTools process names through the shared inventory', async () => {
+    const pathname = 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\微信开发者工具.exe'
+    const started = '2026-12-05T10:22:09.2866930Z'
+    execute.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify([{ ProcessId: 123, ExecutablePath: pathname, Started: started }]) })
+    await expect(listWindowsWechatDevtoolsProcesses({ platform: 'win32' })).resolves.toEqual([{ pid: 123, executable: pathname, started }])
+    const script = execute.mock.calls[0]![1]![3] as string
+    expect(script).toContain('Name=\'wechatdevtools.exe\'')
+    expect(script).toContain('Name=\'wechatwebdevtools.exe\'')
+    expect(script).toContain('Name=\'微信开发者工具.exe\'')
+    expect(script.startsWith('[Console]::OutputEncoding=')).toBe(true)
+  })
+
+  it('classifies localized Windows executables against the selected installation', () => {
+    const selected = { ...target(), cliPath: 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\cli.bat', appPath: 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具\\resources\\app.asar' }
+    expect(isWechatDevtoolsTargetExecutable(selected, 'c:\\program files (x86)\\tencent\\微信web开发者工具\\微信开发者工具.exe', 'win32')).toBe(true)
+    expect(isWechatDevtoolsTargetExecutable(selected, 'C:\\Program Files (x86)\\Tencent\\微信web开发者工具2\\微信开发者工具.exe', 'win32')).toBe(false)
   })
 
   it.each([0, -1, Number.NaN])('rejects an invalid inspection budget %s before launching a process', async (timeout) => {

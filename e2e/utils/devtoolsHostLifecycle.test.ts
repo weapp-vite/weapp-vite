@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   inspectExited: vi.fn(),
   sleep: vi.fn(),
   stateDirectory: vi.fn(),
+  windowsProcesses: vi.fn(),
 }))
 vi.mock('node:timers/promises', () => ({ setTimeout: mocks.sleep }))
 vi.mock('../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/host', () => ({
@@ -20,7 +21,10 @@ vi.mock('../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/host', () => 
   sameManagedProcess: (first: { pid: number, started: string, executable: string }, second: { pid: number, started: string, executable: string }) => first.pid === second.pid && first.started === second.started && first.executable === second.executable,
 }))
 vi.mock('../../packages/weapp-ide-cli/src/devtoolsTarget', () => ({ resolveWechatDevtoolsTarget: mocks.resolve }))
-vi.mock('../../packages/weapp-ide-cli/src/devtoolsTarget/host', () => ({ resolveWechatDevtoolsInstallationRoot: () => '/tmp/selected.app' }))
+vi.mock('../../packages/weapp-ide-cli/src/devtoolsTarget/host', () => ({
+  listWindowsWechatDevtoolsProcesses: mocks.windowsProcesses,
+  isWechatDevtoolsTargetExecutable: (_target: unknown, executable: string) => executable.replaceAll('\\', '/').startsWith('/tmp/selected.app/'),
+}))
 vi.mock('../../packages/weapp-ide-cli/src/cli/wechatDevtoolsSettings', () => ({ detectWechatDevtoolsServicePort: mocks.servicePort }))
 vi.mock('../../packages/weapp-ide-cli/src/cli/run-wechat-cli', () => ({ runWechatCliCommand: mocks.quit }))
 vi.mock('../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/installationExit/processes', () => ({ inspectExitedWechatInstallation: mocks.inspectExited }))
@@ -81,6 +85,22 @@ describe('DevTools host lifecycle ownership', () => {
     await lock('host-42')
     mocks.identity.mockResolvedValue({ pid: 42, executable: '/tmp/selected.app/Contents/MacOS/Electron', started: 'first' })
     await expect(claimDevtoolsHost(cliPath)).rejects.toThrow('selected')
+  })
+
+  it('classifies the Windows host from the shared DevTools process inventory', async () => {
+    const { inspectDevtoolsHost } = await import('./devtoolsHostLifecycle')
+    const localized = { pid: 42, executable: '/tmp/selected.app/微信开发者工具.exe', started: 'first' }
+    mocks.windowsProcesses.mockResolvedValueOnce([localized])
+    await expect(inspectDevtoolsHost(target, 'win32')).resolves.toEqual({ state: 'selected', identities: [localized] })
+
+    mocks.windowsProcesses.mockResolvedValueOnce([{ pid: 42, executable: '/tmp/other.app/微信开发者工具.exe', started: 'first' }])
+    await expect(inspectDevtoolsHost(target, 'win32')).resolves.toMatchObject({ state: 'foreign' })
+
+    mocks.windowsProcesses.mockResolvedValueOnce([{ pid: 42, executable: localized.executable, started: '' }])
+    await expect(inspectDevtoolsHost(target, 'win32')).resolves.toEqual({ state: 'unknown', identities: [] })
+
+    mocks.windowsProcesses.mockRejectedValueOnce(new Error('process inspection failed'))
+    await expect(inspectDevtoolsHost(target, 'win32')).resolves.toEqual({ state: 'unknown', identities: [] })
   })
 
   it('recovers a selected host only when its persisted task receipt matches the full installation and process identity', async () => {
