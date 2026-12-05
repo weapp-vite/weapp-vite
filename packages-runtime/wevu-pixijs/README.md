@@ -88,6 +88,10 @@ flicker.update(seconds)
 
 `startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts) 用此接口加载包内图片，图片不可用时使用简版火把。
 
+收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
+
+`clearImageCache(path?)` 只移除当前游戏已解码的缓存项，返回移除数，不取消排队中的加载，也不改变已交付给场景的图片。需要释放 GPU 纹理时，由游戏先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》在收到告警后用纯色屋顶继续当前游戏，保留进度；不使用内存告警的游戏无需改动。
+
 短音效直接在玩家操作时调用 `playSound('assets/hit.wav')`，它与 `loadImage` 一起由启动回调的第二个参数提供。同一个音效可以重叠，顺序重复播放时可以复用已结束的原生实例；可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。未启动、切后台和已停止时不会新建音频；切后台和退出会释放所有实例，回前台不重播旧音效。用 `onError` 接收错误，否则记录警告。
 
 底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。

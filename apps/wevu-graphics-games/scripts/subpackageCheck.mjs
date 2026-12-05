@@ -16,6 +16,7 @@ export function installSubpackageHarness() {
     script.src = file
     script.onload = () => {
       if (modules.has(file)) {
+        window.gameSubpackageReady = name
         success()
       }
       else {

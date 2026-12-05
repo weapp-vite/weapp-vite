@@ -9,6 +9,8 @@ export interface MiniGameImage extends Image2D {
 export interface MiniGameAssets {
   /** 加载游戏包内图片或宿主支持的 URL；返回的图像可直接交给精灵。 */
   loadImage: (src: string) => Promise<Readonly<Image2D>>
+  /** 从缓存移除已加载的图片；不传路径时清除所有已加载项。返回移除数量，不取消加载或销毁图片。 */
+  clearImageCache: (src?: string) => number
 }
 
 interface LoadingImage {
@@ -83,6 +85,24 @@ export function createGameImages(createImage: (src: string) => MiniGameImage) {
     return promise
   }
 
+  function clearImageCache(src?: string): number {
+    if (!images) {
+      return 0
+    }
+    if (src !== undefined) {
+      const entry = images.get(src)
+      return entry && !entry.cancel && images.delete(src) ? 1 : 0
+    }
+    let cleared = 0
+    for (const [path, entry] of images) {
+      if (!entry.cancel) {
+        images.delete(path)
+        cleared++
+      }
+    }
+    return cleared
+  }
+
   function dispose() {
     stopped = true
     if (images) {
@@ -93,5 +113,5 @@ export function createGameImages(createImage: (src: string) => MiniGameImage) {
     }
   }
 
-  return { assets: { loadImage } satisfies MiniGameAssets, dispose }
+  return { assets: { loadImage, clearImageCache } satisfies MiniGameAssets, dispose }
 }

@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameMemoryWarning, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -647,6 +647,43 @@ describe('startMiniGame', () => {
     const rejected = expect(pending).rejects.toThrow('Game stopped before loading subpackage: roof')
     game.stop()
     await rejected
+  })
+
+  it('delivers warnings while hidden and unregisters only its own listener on stop', () => {
+    type Listener = Parameters<NonNullable<MiniGameHost['onMemoryWarning']>>[0]
+    const unrelated: Listener = () => {}
+    const listeners = new Set([unrelated])
+    let owned!: Listener
+    const levels: (number | undefined)[] = []
+    const session = fixture({}, undefined, (host, game) => {
+      game.memoryWarning = ({ level }) => levels.push(level)
+      host.onMemoryWarning = (listener) => {
+        owned = listener
+        listeners.add(listener)
+        listener({ level: 10 })
+      }
+      host.offMemoryWarning = listener => listeners.delete(listener)
+    })
+    listeners.forEach(listener => listener({ level: 15 }))
+    session.hide()
+    listeners.forEach(listener => listener())
+    expect(session.pendingFrames()).toBe(0)
+    session.stop()
+    owned({ level: 5 })
+    expect(levels).toEqual([10, 15, undefined])
+    expect([...listeners]).toEqual([unrelated])
+  })
+
+  it('does not register a listener on an older host that cannot remove it', () => {
+    const session = fixture({}, undefined, (host, game) => {
+      game.memoryWarning = (_warning: MiniGameMemoryWarning) => {}
+      host.onMemoryWarning = () => {
+        throw new Error('No safe unsubscribe on this host')
+      }
+    })
+    session.draw(10)
+    session.stop()
+    expect(session.seconds).toEqual([0])
   })
 
   it('preserves raster size and maps touch coordinates on a compact screen', () => {

@@ -40,6 +40,11 @@ export interface MiniGameEntry {
   readonly referrerInfo?: { readonly appId?: string, readonly extraData?: unknown }
 }
 
+/** 宿主内存告警。微信仅在 Android 上报告等级；其他宿主可省略。 */
+export interface MiniGameMemoryWarning {
+  readonly level?: number
+}
+
 /** 由宿主驱动的小游戏，不包含玩法或存档约定。 */
 export interface MiniGame {
   /** 默认为单主触点；开启后每个触点独立派发。 */
@@ -53,6 +58,8 @@ export interface MiniGame {
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
   share?: () => MiniGameShareCard | undefined
+  /** 可在前台和后台收到；资源降级由游戏自行决定。 */
+  memoryWarning?: (warning: MiniGameMemoryWarning) => void
   frame: (seconds: number) => void
   dispose?: () => void
 }
@@ -72,6 +79,7 @@ export type CreateMiniGame = (canvas: CanvasTarget, context: MiniGameContext) =>
 
 type TouchCallback = (event: GameTouch) => void
 type ShowCallback = (entry?: MiniGameEntry) => void
+type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
 export interface MiniGameHost extends MiniGameShareHost, MiniGameSubpackageHost {
@@ -109,6 +117,9 @@ export interface MiniGameHost extends MiniGameShareHost, MiniGameSubpackageHost 
   offHide: (callback: () => void) => void
   onWindowResize?: (callback: () => void) => void
   offWindowResize?: (callback: () => void) => void
+  /** 成对提供；缺少移除接口时不会注册内存告警。 */
+  onMemoryWarning?: (callback: MemoryWarningCallback) => void
+  offMemoryWarning?: (callback: MemoryWarningCallback) => void
 }
 
 /** 毫秒时钟，以及异步、可取消的单次动画帧调度。 */
@@ -233,6 +244,12 @@ export function startMiniGame(create: CreateMiniGame, {
     emit: game.input.bind(game),
   })
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
+  let watchingMemory = false
+  function onMemoryWarning(warning?: MiniGameMemoryWarning) {
+    if (state === 'running' || state === 'hidden') {
+      game.memoryWarning?.(warning ?? {})
+    }
+  }
 
   function readViewport(): MiniGameViewport {
     const info = host.getWindowInfo()
@@ -310,6 +327,9 @@ export function startMiniGame(create: CreateMiniGame, {
     if (watchResize) {
       host.offWindowResize?.(resize)
     }
+    if (watchingMemory) {
+      host.offMemoryWarning?.(onMemoryWarning)
+    }
     input?.detach()
     share?.detach()
     host.offHide(onHide)
@@ -329,6 +349,10 @@ export function startMiniGame(create: CreateMiniGame, {
     startupEntry = undefined
     state = 'hidden'
     activate('start', entry)
+    if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {
+      watchingMemory = true
+      host.onMemoryWarning(onMemoryWarning)
+    }
     return stop
   }
   catch (error) {

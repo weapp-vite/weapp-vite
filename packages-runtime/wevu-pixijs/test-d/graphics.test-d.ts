@@ -99,6 +99,12 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     query: { bridge: 2, hard: false },
     promise: Promise.resolve({ query: 'bridge=2', imageUrl: 'assets/challenge.png' }),
   }),
+  memoryWarning: ({ level }) => {
+    expectType<number | undefined>(level)
+    expectType<number>(assets.clearImageCache())
+    expectType<number>(assets.clearImageCache('assets/optional.png'))
+    expectError(assets.clearImageCache(123))
+  },
   input: (kind, x, y, pointerId, touch) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)

@@ -78,6 +78,7 @@ try {
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
+    const memory = new Set()
     const shareCards = new Set()
     let shareMenuVisible = false
     window.readGameShareCard = () => shareMenuVisible ? [...shareCards][0]?.() : undefined
@@ -102,6 +103,7 @@ try {
       return executed
     }
     window.hideGame = () => hide.forEach(callback => callback())
+    window.warnGameMemory = level => memory.forEach(callback => callback({ level }))
     window.showGame = entry => show.forEach(callback => callback(entry))
     window.resizeGame = (width) => {
       viewport.width = width
@@ -160,6 +162,13 @@ try {
       offHide: callback => hide.delete(callback),
       onWindowResize: callback => layout.add(callback),
       offWindowResize: callback => layout.delete(callback),
+      onMemoryWarning(callback) {
+        memory.add(callback)
+        if (new URLSearchParams(location.search).has('startup-memory-warning')) {
+          callback({ level: 15 })
+        }
+      },
+      offMemoryWarning: callback => memory.delete(callback),
       onShareAppMessage: callback => shareCards.add(callback),
       offShareAppMessage: callback => shareCards.delete(callback),
       showShareMenu() {
@@ -322,6 +331,7 @@ try {
         const game = games[id](canvas, {
           loadSubpackage: name => new Promise((success, fail) => window.loadGameSubpackage({ name, success, fail })),
           loadImage: () => Promise.resolve(window.gameImage),
+          clearImageCache: () => 0,
           playSound: () => undefined,
           invalidate: () => imageReady?.(),
           createSave: (_key, { decode }) => ({
@@ -446,11 +456,53 @@ try {
         releaseSubpackage()
         subpackageGate = undefined
       }
+      await drive([restart, play[0]])
+      const textured = await captureFrame()
+      const released = await page.evaluate(() => {
+        const gl = document.querySelector('canvas').getContext('webgl')
+        const texture = gl.getParameter(gl.TEXTURE_BINDING_2D)
+        window.warnGameMemory(15)
+        return texture !== null && !gl.isTexture(texture)
+      })
+      assert.equal(released, true, 'architecture: memory warning releases the shared roof GPU texture')
+      assert.notEqual(await captureFrame(), textured, 'architecture: solid roof is drawn after the warning')
+      await assertDormantGame(page, title)
+      await page.evaluate(() => window.warnGameMemory(15))
+      await assertDormantGame(page, title)
+      await drive(play.slice(1))
+      const lowMemoryVictory = await captureFrame()
+      let releaseImage
+      imageGate = new Promise((resolve) => {
+        releaseImage = resolve
+      })
+      try {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        const pendingRoof = await captureFrame()
+        await page.waitForFunction(() => window.gameImage?.getAttribute('src'), undefined, { polling: 20 })
+        await page.evaluate(() => window.warnGameMemory(15))
+        await assertDormantGame(page, title)
+        releaseImage()
+        await waitForGameImage(id)
+        await page.waitForFunction(() => window.gameImage.onload === null, undefined, { polling: 20 })
+        assert.equal(await captureFrame(), pendingRoof, 'architecture: a late image does not restore the dropped texture')
+        await assertDormantGame(page, title)
+        await drive(play)
+        assert.equal(await captureFrame(), lowMemoryVictory, 'architecture: a warning during image loading still allows completion')
+      }
+      finally {
+        releaseImage()
+        imageGate = undefined
+      }
+      await page.goto('http://games.test/architecture?startup-memory-warning', { waitUntil: 'domcontentloaded' })
+      await page.waitForFunction(() => window.gameSubpackageReady === 'roof', undefined, { polling: 20 })
+      assert.equal(await page.evaluate(() => window.gameImage), undefined, 'architecture: an initial warning prevents the roof image from loading')
+      await drive(play)
+      assert.equal(await captureFrame(), lowMemoryVictory, 'architecture: an initial warning still allows completion')
       for (const missing of ['package', 'image']) {
         failSubpackage = missing === 'package'
         failImage = missing === 'image'
         try {
-          await page.reload()
+          await page.goto('http://games.test/architecture')
           if (failSubpackage) {
             await page.waitForFunction(() => window.gameSubpackageFailed === 'roof', undefined, { polling: 20 })
             assert.equal(await page.evaluate(() => window.gameImage), undefined, 'failed package never requests its image')
@@ -462,6 +514,7 @@ try {
           const fallbackStart = await captureFrame()
           await drive(play)
           const fallbackVictory = await captureFrame()
+          assert.equal(lowMemoryVictory, fallbackVictory, 'memory warning preserves the same completed building as a pure-color run')
           assert.notEqual(fallbackVictory, fallbackStart, `${missing} failure: building still completes`)
           await drive([restart])
           assert.equal(await captureFrame(), fallbackStart, `${missing} failure: the untextured game still restarts`)
@@ -471,6 +524,7 @@ try {
           failSubpackage = failImage = false
         }
       }
+      console.log('architecture: memory warning releases the roof texture; warnings before and during decode preserve victory')
       console.log('architecture: built the first part before the subpackage arrived; package and image failures still allow completion')
     }
     if (id === 'training') {

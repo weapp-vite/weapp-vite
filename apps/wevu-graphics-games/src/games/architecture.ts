@@ -47,7 +47,7 @@ function hip(width: number, depth: number, rise: number, color: number) {
   return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, clearImageCache, invalidate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
   const roofs: Mesh3D[] = []
@@ -119,11 +119,19 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, in
   let score = 0
   let misses = 0
   let disposed = false
+  let lowMemory = false
 
   async function applyRoofTexture() {
     await loadSubpackage('roof')
-    const image = await loadImage(require('./roof/game.js').texture)
-    if (!disposed) {
+    if (disposed || lowMemory) {
+      return
+    }
+    const path = require('./roof/game.js').texture
+    const image = await loadImage(path)
+    if (lowMemory) {
+      clearImageCache(path)
+    }
+    else if (!disposed) {
       for (const roof of roofs) {
         roof.texture = image
       }
@@ -137,6 +145,19 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, in
   return {
     frameMode: 'on-demand',
     resize: world.resize,
+    memoryWarning() {
+      if (lowMemory) {
+        return
+      }
+      lowMemory = true
+      if (roofs.some(roof => roof.texture !== undefined)) {
+        for (const roof of roofs) {
+          roof.texture = undefined
+        }
+        invalidate()
+      }
+      clearImageCache()
+    },
     input(kind, x, y) {
       if (kind !== 'start') {
         return

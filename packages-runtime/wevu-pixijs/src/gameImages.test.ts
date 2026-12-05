@@ -33,6 +33,30 @@ describe('game images', () => {
     expect(loader.pending[0]?.onerror).toBeNull()
   })
 
+  it('drops only decoded cache entries and leaves previously handed-out images intact', async () => {
+    const loader = fixture()
+    const gate = 'assets/gate.png'
+    const first = loader.assets.loadImage(sprite)
+    const pending = loader.assets.loadImage(gate)
+    loader.pending[0].onload?.()
+    const original = await first
+    expect(loader.assets.clearImageCache(gate)).toBe(0)
+    expect(loader.assets.clearImageCache(sprite)).toBe(1)
+    expect(loader.assets.clearImageCache(sprite)).toBe(0)
+    expect(loader.assets.loadImage(gate)).toBe(pending)
+    const next = loader.assets.loadImage(sprite)
+    loader.pending[1].onload?.()
+    expect(loader.assets.clearImageCache()).toBe(1)
+    expect(loader.assets.loadImage(sprite)).toBe(next)
+    loader.pending[2].onload?.()
+    await expect(next).resolves.not.toBe(original)
+    await expect(pending).resolves.toBe(loader.pending[1])
+    expect(original).toMatchObject({ width: 32, height: 32, src: sprite })
+    expect(loader.assets.clearImageCache()).toBe(1)
+    loader.dispose()
+    expect(loader.assets.clearImageCache()).toBe(0)
+  })
+
   it('evicts failures and does not let a late signal from the first request replace a successful retry', async () => {
     const loader = fixture()
     const first = loader.assets.loadImage(sprite)
