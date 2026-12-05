@@ -9,11 +9,11 @@ import { createAutoImportService } from '../runtime/autoImport/service'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoImport } from './autoImport'
 
-const chokidarWatchMock = vi.hoisted(() => vi.fn())
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
   ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
-  createFileWatcher: chokidarWatchMock,
+  createFileWatcher: createFileWatcherMock,
 }))
 
 function hook<T extends (...args: never[]) => unknown>(value: T | { handler: T } | undefined): T {
@@ -28,7 +28,7 @@ describe('auto import component path identity', () => {
     const root = path.normalize(await realpath(await mkdtemp(path.join(tmpdir(), 'auto-import-path-'))))
     const component = path.join(root, 'components/Card.vue')
     const watcher = createMockFileWatcher()
-    chokidarWatchMock.mockReturnValue(watcher)
+    createFileWatcherMock.mockReturnValue(watcher)
     // 使用真实注册表，只补齐当前插件与服务访问的编译上下文字段。
     const ctx = {
       configService: {
