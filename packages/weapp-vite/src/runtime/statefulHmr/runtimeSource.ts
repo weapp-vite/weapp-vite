@@ -169,6 +169,22 @@ function trackInstance(instance, moduleId) {
     rememberInstanceState(instance, moduleId);
   }
 }
+function trackWevuPageInstance(instance, moduleId) {
+  const values = getInstances(moduleId);
+  const pageId = instance.__wxWebviewId__ ?? instance.__webviewId__;
+  if (!values.has(instance) && typeof pageId === 'number' && wevuRefreshGenerations.has(moduleId)) {
+    // DevTools 可能在补丁结束后、旧页面卸载前，用同一个 WebView 创建新的页面实例。
+    // 只有同模块、同 WebView 的存活页面可以交接状态，正常导航的新 WebView 仍从默认值开始。
+    for (const previous of values) {
+      if ((previous.route || previous.is) !== instance.is || (previous.__wxWebviewId__ ?? previous.__webviewId__) !== pageId) continue;
+      rememberInstanceState(previous, moduleId);
+      const snapshot = instanceSnapshots.get(previous);
+      if (snapshot) instanceSnapshots.set(instance, snapshot);
+      break;
+    }
+  }
+  trackInstance(instance, moduleId);
+}
 function forgetInstance(instance, moduleId) {
   getInstances(moduleId).delete(instance);
   instanceSnapshots.delete(instance);
@@ -298,6 +314,7 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
 }
 function decorateWevuComponent(definition, moduleId) {
   const result = { ...definition };
+  const track = typeof definition.onLoad === 'function' ? trackWevuPageInstance : trackInstance;
   const resolveWevuDefinition = () => definitions.get(moduleId) || definition;
   const callLatestWevuFunction = (instance, path, fallback, args) => {
     const segments = path.split('.');
@@ -342,7 +359,7 @@ function decorateWevuComponent(definition, moduleId) {
     if (typeof fallback !== 'function' && name !== 'attached' && name !== 'detached') continue;
     lifetimes[name] = function (...args) {
       if (name === 'created' || name === 'attached') {
-        trackInstance(this, moduleId);
+        track(this, moduleId);
         refreshWevuInstance(this, moduleId);
       }
       try {
