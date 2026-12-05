@@ -89,6 +89,55 @@ async function createFixture() {
 }
 
 describe('snapshot source diagnostics', () => {
+  it.each(['delete', 'create'] as const)('removes nested entries and WXML tokens when a source directory is missing after a %s event', async (event) => {
+    const runtimeState = createRuntimeState()
+    const deletedDirectory = '/project/src/pages/removed'
+    const deletedEntry = `${deletedDirectory}/index.vue`
+    const deletedChildEntry = `${deletedDirectory}/components/card.vue`
+    const retainedEntry = '/project/src/pages/removed-extra/index.vue'
+    const hmr = runtimeState.build.hmr
+
+    for (const entry of [deletedEntry, deletedChildEntry, retainedEntry]) {
+      hmr.resolvedEntryMap.set(entry, { id: entry })
+      hmr.loadedEntrySet.add(entry)
+      hmr.vueEntryHasTemplate.set(entry, true)
+      hmr.vueEntrySfcSignatures.set(entry, {} as any)
+      hmr.vueEntryStyleBindings.set(entry, {} as any)
+      hmr.vueEntryTailwindContentSignatures.set(entry, 'content')
+      hmr.vueEntryTailwindTemplateContentSignatures.set(entry, 'template')
+      hmr.vueEntryTailwindScriptContentSignatures.set(entry, 'script')
+      runtimeState.wxml.tokenMap.set(entry, scanWxml('<view />'))
+    }
+    hmr.entriesMap.set('removed-page', { type: 'page', path: deletedEntry } as any)
+    hmr.entriesMap.set('removed-child', { type: 'component', path: deletedChildEntry } as any)
+    hmr.entriesMap.set('retained-page', { type: 'page', path: retainedEntry } as any)
+
+    const ctx = {
+      runtimeState,
+      configService: {
+        absoluteSrcRoot: '/project/src',
+        relativeAbsoluteSrcRoot: (file: string) => path.relative('/project/src', file),
+      },
+    } as unknown as CompilerContext
+
+    await refreshSnapshotSources(ctx, [{ file: deletedDirectory, event }], undefined)
+
+    for (const entry of [deletedEntry, deletedChildEntry]) {
+      expect(hmr.resolvedEntryMap.has(entry)).toBe(false)
+      expect(hmr.loadedEntrySet.has(entry)).toBe(false)
+      expect(hmr.vueEntryHasTemplate.has(entry)).toBe(false)
+      expect(hmr.vueEntrySfcSignatures.has(entry)).toBe(false)
+      expect(hmr.vueEntryStyleBindings.has(entry)).toBe(false)
+      expect(hmr.vueEntryTailwindContentSignatures.has(entry)).toBe(false)
+      expect(hmr.vueEntryTailwindTemplateContentSignatures.has(entry)).toBe(false)
+      expect(hmr.vueEntryTailwindScriptContentSignatures.has(entry)).toBe(false)
+      expect(runtimeState.wxml.tokenMap.has(entry)).toBe(false)
+    }
+    expect([...hmr.entriesMap.values()].map(entry => entry?.path)).toEqual([retainedEntry])
+    expect(hmr.resolvedEntryMap.has(retainedEntry)).toBe(true)
+    expect(runtimeState.wxml.tokenMap.has(retainedEntry)).toBe(true)
+  })
+
   it.each(['create', 'delete'] as const)('refreshes route topology before resolving entries when a sidecar arrives first (%s)', async (event) => {
     let signature = 'before'
     const markDirty = vi.fn()

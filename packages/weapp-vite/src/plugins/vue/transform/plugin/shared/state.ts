@@ -5,6 +5,7 @@ import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { normalizeFsResolvedId } from '../../../../../utils/resolvedId'
 import { toAbsoluteId } from '../../../../../utils/toAbsoluteId'
+import { SCRIPTLESS_COMPONENT_STUB, SCRIPTLESS_PAGE_STUB } from '../../../../utils/scriptlessComponent'
 import { mayNeedWevuPageFeatureAnalysis } from '../../../../wevuPageFeatureHints'
 import { isVueLikeFile } from '../../shared'
 
@@ -23,7 +24,7 @@ interface VueTransformCacheEntry {
 }
 
 export function resolveScriptlessVueEntryStub(isPage: boolean) {
-  return isPage ? 'Page({})' : 'Component({})'
+  return isPage ? SCRIPTLESS_PAGE_STUB : SCRIPTLESS_COMPONENT_STUB
 }
 
 export function isAppEntry(filename: string) {

@@ -155,11 +155,19 @@ export interface NativeWatchChange {
   file: string
 }
 
+export interface NativeWatchCreate {
+  event: 'create'
+  file: string
+  kind: 'file' | 'directory'
+}
+
 export interface NativeWatchBridge {
   /** 补充根外目标，由宿主 Vite watcher 登记。 */
   addTargets: (targets: string[]) => void
   /** 订阅宿主 watcher 的原始变化；返回注销器。 */
   subscribe: (listener: (change: NativeWatchChange) => void) => () => void
+  /** 订阅没有经过 module-graph hotUpdate 的新增文件。 */
+  subscribeNewInputs: (listener: (change: NativeWatchCreate) => void) => () => void
   /** 等待目标内现存输入已由宿主 watcher 登记；用于替代私有 watcher 的 ready。 */
   createRegistration?: (roots: string[]) => ReturnType<typeof createViteInputRegistration>
 }
@@ -168,6 +176,7 @@ export interface NativeWatchBridge {
 export function createNativeWatchBridge(provider: {
   addWatchTargets?: (targets: string[]) => void
   createInputRegistration?: (roots: string[]) => ReturnType<typeof createViteInputRegistration>
+  subscribeNewInputs?: (listener: (change: NativeWatchCreate) => void) => () => void
 }) {
   const listeners = new Set<(change: NativeWatchChange) => void>()
   return {
@@ -181,6 +190,20 @@ export function createNativeWatchBridge(provider: {
         listeners.add(listener)
         return () => {
           listeners.delete(listener)
+        }
+      },
+      subscribeNewInputs(listener: (change: NativeWatchCreate) => void) {
+        if (provider.subscribeNewInputs) {
+          return provider.subscribeNewInputs(listener)
+        }
+        const fallback = (change: NativeWatchChange) => {
+          if (change.event === 'create') {
+            listener({ event: 'create', file: change.file, kind: 'file' })
+          }
+        }
+        listeners.add(fallback)
+        return () => {
+          listeners.delete(fallback)
         }
       },
       ...(provider.createInputRegistration
@@ -198,9 +221,17 @@ export function createNativeWatchBridge(provider: {
 /** 直接从 Vite 宿主 watcher 提供事件桥（stateful 等无 provider 的宿主）。 */
 export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & Pick<ViteDevServer, 'config'>) {
   const listeners = new Set<(change: NativeWatchChange) => void>()
+  const newInputListeners = new Set<(change: NativeWatchCreate) => void>()
   const registeredTargets = new Set<string>()
+  let subscribed = false
   const onAll = (event: string, file?: string) => {
     if (!file) {
+      return
+    }
+    if (event === 'addDir') {
+      for (const listener of [...newInputListeners]) {
+        listener({ event: 'create', file, kind: 'directory' })
+      }
       return
     }
     const mapped = event === 'add' ? 'create' : event === 'unlink' ? 'delete' : event === 'change' ? 'update' : undefined
@@ -210,24 +241,54 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
     for (const listener of [...listeners]) {
       listener({ event: mapped, file })
     }
+    if (event === 'add') {
+      for (const listener of [...newInputListeners]) {
+        listener({ event: 'create', file, kind: 'file' })
+      }
+    }
   }
-  server.watcher.on('all', onAll)
+  const ensureSubscribed = () => {
+    if (!subscribed) {
+      subscribed = true
+      server.watcher.on('all', onAll)
+    }
+  }
+  const releaseIfIdle = () => {
+    if (subscribed && listeners.size === 0 && newInputListeners.size === 0) {
+      subscribed = false
+      server.watcher.off('all', onAll)
+    }
+  }
   return {
     bridge: {
       addTargets(targets: string[]) {
         addUnregisteredTargets(server.watcher, targets, registeredTargets, getHostWatchCoverage(server))
       },
       subscribe(listener: (change: NativeWatchChange) => void) {
+        ensureSubscribed()
         listeners.add(listener)
         return () => {
           listeners.delete(listener)
+          releaseIfIdle()
+        }
+      },
+      subscribeNewInputs(listener: (change: NativeWatchCreate) => void) {
+        ensureSubscribed()
+        newInputListeners.add(listener)
+        return () => {
+          newInputListeners.delete(listener)
+          releaseIfIdle()
         }
       },
       createRegistration: (roots: string[]) => registerViteInputs(server as ViteDevServer, roots),
     } satisfies NativeWatchBridge,
     dispose() {
-      server.watcher.off('all', onAll)
+      if (subscribed) {
+        subscribed = false
+        server.watcher.off('all', onAll)
+      }
       listeners.clear()
+      newInputListeners.clear()
       registeredTargets.clear()
     },
   }

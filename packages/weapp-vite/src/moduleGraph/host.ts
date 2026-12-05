@@ -2,7 +2,7 @@ import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../context'
 import type { DevModuleGraphChange, DevModuleGraphObserver, DevModuleGraphProvider } from './devProvider'
 import type { DevModuleGraphSourceObservation } from './sourceObservation'
-import { createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
+import { createViteWatchBridge, createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { getDevModuleGraphSourceObservation, retireDevModuleGraphSourceObservation } from './sourceObservation'
 
@@ -59,6 +59,7 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
   host.sourceObservation.bind(observe)
   const release = context.moduleGraphService.bindDevServer(host.server)
   const rawWatch = createWatchTargetRawObserver(host.server.watcher, onChange, host.server)
+  const watchBridge = createViteWatchBridge(host.server)
   for (const change of host.pending.splice(0)) {
     onChange(change)
   }
@@ -70,6 +71,7 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
       }
       closed = true
       rawWatch.dispose()
+      watchBridge.dispose()
       if (host.onChange === onChange) {
         host.onChange = undefined
       }
@@ -80,6 +82,9 @@ export function connectDevModuleGraphHost(context: HostContext, onChange: NonNul
     },
     createInputRegistration(roots) {
       return createViteInputRegistration(host.server, roots)
+    },
+    subscribeNewInputs(listener) {
+      return watchBridge.bridge.subscribeNewInputs(listener)
     },
   }
 }

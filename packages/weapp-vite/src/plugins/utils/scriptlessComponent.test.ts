@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm'
+import { WEVU_NOOP_HANDLER } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
 import {
   emitScriptlessComponentAsset,
@@ -8,12 +10,12 @@ import {
 } from './scriptlessComponent'
 
 describe('scriptless component helpers', () => {
-  it('exposes the shared scriptless component stub', () => {
-    expect(SCRIPTLESS_COMPONENT_STUB).toBe('Component({})')
-  })
-
-  it('exposes the slot host scriptless component stub', () => {
-    expect(SLOT_HOST_SCRIPTLESS_COMPONENT_STUB).toBe('Component({properties:{vueSlots:{type:null,value:null},__wvSlotOwnerId:{type:String,value:""},__wvSlotScope:{type:null,value:null}}})')
+  it('registers slot properties and a callable catch method on scriptless hosts', () => {
+    const register = vi.fn<(definition: Record<string, any>) => void>()
+    runInNewContext(SLOT_HOST_SCRIPTLESS_COMPONENT_STUB, { Component: register })
+    const { properties, methods } = register.mock.calls[0]![0]
+    expect(properties.vueSlots.value).toBeNull()
+    expect(methods[WEVU_NOOP_HANDLER]()).toBeUndefined()
   })
 
   it('resolves the shared scriptless component file name', () => {
@@ -28,7 +30,7 @@ describe('scriptless component helpers', () => {
     expect(emitFile).toHaveBeenCalledWith({
       type: 'asset',
       fileName: 'layouts/default.js',
-      source: 'Component({})',
+      source: SCRIPTLESS_COMPONENT_STUB,
     })
   })
 
@@ -47,7 +49,7 @@ describe('scriptless component helpers', () => {
     expect(emitFile).toHaveBeenCalledWith({
       type: 'asset',
       fileName: 'layouts/default/index.js',
-      source: 'Component({})',
+      source: SCRIPTLESS_COMPONENT_STUB,
     })
   })
 
@@ -68,7 +70,7 @@ describe('scriptless component helpers', () => {
     )
 
     expect(fileName).toBe('layouts/default/index.js')
-    expect(bundle['layouts/default/index.js'].source).toBe('Component({})')
+    expect(bundle['layouts/default/index.js'].source).toBe(SCRIPTLESS_COMPONENT_STUB)
     expect(emitFile).not.toHaveBeenCalled()
   })
 })

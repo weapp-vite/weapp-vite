@@ -3,6 +3,7 @@ import type { TransformContext } from '../types'
 import { NodeTypes } from '@vue/compiler-core'
 import {
   WEVU_INLINE_HANDLER,
+  WEVU_NOOP_HANDLER,
   WEVU_OWNER_HANDLER,
 } from '@weapp-core/constants'
 import { escapeWxmlAttribute } from '@weapp-core/shared'
@@ -99,27 +100,30 @@ export function transformOnDirective(
     return null
   }
   const argValue = arg.type === NodeTypes.SIMPLE_EXPRESSION ? arg.content : ''
-  if (!exp) {
-    return null
-  }
-  const rawExpValue = exp.type === NodeTypes.SIMPLE_EXPRESSION ? exp.content.trim() : ''
-  const useDetailPayload = shouldUseDetailPayload(options)
-  const shouldBridgeSimpleHandler = useDetailPayload || isScriptSetupHandlerBinding(rawExpValue, context)
-  const inlineSource = shouldBridgeSimpleHandler && isSimpleHandler(rawExpValue)
-    ? `${rawExpValue}($event)`
-    : rawExpValue
-  const isInlineExpression = inlineSource && !isSimpleHandler(inlineSource)
-  const inlineExpression = isInlineExpression ? registerInlineExpression(inlineSource, context) : null
-
   const mappedEvent = options?.isComponent === true
     ? argValue
     : context.platform.mapEventName(argValue)
-  const eventSuffix = normalizeEventDatasetSuffix(mappedEvent)
   const eventPrefix = resolveEventPrefix(node.modifiers)
   const bindAttr = eventPrefix === 'bind' && options?.isComponent !== true
     ? context.platform.eventBindingAlias?.(argValue, options?.tagName)
     ?? context.platform.eventBindingAttr(`${eventPrefix}:${mappedEvent}`)
     : context.platform.eventBindingAttr(`${eventPrefix}:${mappedEvent}`)
+  const rawExpValue = exp?.type === NodeTypes.SIMPLE_EXPRESSION ? exp.content.trim() : ''
+  if (!rawExpValue) {
+    // 空处理函数会禁用绑定；需要拦截事件时绑定一个真实方法。
+    return eventPrefix === 'catch' || eventPrefix === 'capture-catch'
+      ? `${bindAttr}="${WEVU_NOOP_HANDLER}"`
+      : null
+  }
+
+  const eventSuffix = normalizeEventDatasetSuffix(mappedEvent)
+  const useDetailPayload = shouldUseDetailPayload(options)
+  const shouldBridgeSimpleHandler = useDetailPayload || isScriptSetupHandlerBinding(rawExpValue, context)
+  const inlineSource = shouldBridgeSimpleHandler && isSimpleHandler(rawExpValue)
+    ? `${rawExpValue}($event)`
+    : rawExpValue
+  const isInlineExpression = !isSimpleHandler(inlineSource)
+  const inlineExpression = isInlineExpression ? registerInlineExpression(inlineSource, context) : null
   const detailAttr = useDetailPayload ? `data-${INLINE_EVENT_DETAIL_KEY}-${eventSuffix}="1"` : ''
   if (context.rewriteScopedSlot) {
     if (inlineExpression) {
@@ -133,13 +137,11 @@ export function transformOnDirective(
         `${bindAttr}="${WEVU_OWNER_HANDLER}"`,
       ].filter(Boolean).join(' ')
     }
-    if (!isInlineExpression && rawExpValue) {
+    if (!isInlineExpression) {
       return [detailAttr, `data-${INLINE_HANDLER_KEY}-${eventSuffix}="${rawExpValue}"`, `${bindAttr}="${WEVU_OWNER_HANDLER}"`].filter(Boolean).join(' ')
     }
-    if (isInlineExpression) {
-      warn(context, '作用域插槽的事件处理解析失败，请使用简单的方法引用。', node.loc, 'expression')
-      return [detailAttr, `${bindAttr}="${WEVU_OWNER_HANDLER}"`].filter(Boolean).join(' ')
-    }
+    warn(context, '作用域插槽的事件处理解析失败，请使用简单的方法引用。', node.loc, 'expression')
+    return [detailAttr, `${bindAttr}="${WEVU_OWNER_HANDLER}"`].filter(Boolean).join(' ')
   }
   const expValue = normalizeWxmlExpressionWithContext(rawExpValue, context)
   if (inlineExpression) {

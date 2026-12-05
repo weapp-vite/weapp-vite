@@ -1,0 +1,10 @@
+{
+  "appid": "wx6ffee4673b257014",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "projectname": "wevu-handlerless-stop",
+  "setting": {
+    "enhance": false,
+    "es6": false
+  }
+}
