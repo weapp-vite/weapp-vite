@@ -39,7 +39,7 @@
 | `skills/skill-trigger-regression-checklist.md`      | 用例清单、边界用例与冲突场景；评分脚本从本清单派生用例清单 |
 | `website/guide/skills.md`                           | 对外 skill 索引与任务路由                           |
 | `website/.vitepress/data/packageSkills.data.mjs`    | 构建期按 discovery 生成 `/ai` 页面清单       |
-| `CLAUDE.md` 与脚手架 `AGENTS.md` 模板               | AI 客户端默认可见清单；包列表由 `pnpm agents:generate` 生成 |
+| 脚手架 `AGENTS.md` 模板                              | 根据模板元数据生成推荐的 consumer skills |
 
 用例编号按出现顺序派生；新增主/边界或冲突用例时追加在对应列表末尾，避免重排既有编号。新增 skill 的完整步骤见 `website/guide/skills.md` 的「新增 skill 的最小步骤」；缺失项由 `skills:check` 指出具体技能与文件。
 

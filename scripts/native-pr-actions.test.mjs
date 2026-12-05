@@ -94,9 +94,9 @@ describe('native PR approval context', () => {
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'removed' }]
     expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: [] })
     state.files = [{ filename: 'AGENTS.md', status: 'removed' }]
-    expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: [], documentationChecks: ['agents', 'skills'] })
+    expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: [], documentationChecks: ['agents'] })
     state.files = [{ filename: 'CONTRIBUTING.md', previous_filename: 'AGENTS.md', status: 'renamed' }]
-    expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: ['agents', 'skills'] })
+    expect(await resolveNativePrContext(options, get)).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: ['agents'] })
   })
 
   it('routes skill-only changes to lightweight checks with release note and quality gates', async () => {

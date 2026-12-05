@@ -3,7 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { discoverAgentFiles } from './discover'
-import { CLAUDE_SKILLS_FILE, expectedClaudeSkillsDocument, expectedSkillsGuideDocument, SKILLS_GUIDE_FILE } from './generatedDocs'
+import { expectedSkillsGuideDocument, SKILLS_GUIDE_FILE } from './generatedDocs'
 import { agentManifest } from './manifest'
 import { renderAgentDocument } from './render'
 import { resolveDocument, resolveLayer, validateManifest } from './resolve'
@@ -48,8 +48,8 @@ async function expectedFiles(options: { target?: string, profile?: string } = {}
     // eslint-disable-next-line ts/no-use-before-define
     content: await renderGeneratedTemplateSource(),
   })
-  if (!options.profile && (!options.target || options.target === CLAUDE_SKILLS_FILE)) {
-    files.push({ path: CLAUDE_SKILLS_FILE, content: await expectedClaudeSkillsDocument() })
+  if (!options.profile) {
+    files.push({ path: 'CLAUDE.md', content: '@AGENTS.md\n' })
   }
   if (!options.profile && (!options.target || options.target === SKILLS_GUIDE_FILE)) {
     files.push({ path: SKILLS_GUIDE_FILE, content: await expectedSkillsGuideDocument() })

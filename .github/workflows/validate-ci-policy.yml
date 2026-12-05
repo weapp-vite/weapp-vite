@@ -37,6 +37,7 @@ jobs:
         fi
         pnpm check:changeset:frontmatter
         pnpm agents:check
+        pnpm test:repository-policy
         pnpm check:create-weapp-vite-changeset
         pnpm check:publishable-workspace-changeset
         pnpm check:publishable-workspace-dependency-protocols

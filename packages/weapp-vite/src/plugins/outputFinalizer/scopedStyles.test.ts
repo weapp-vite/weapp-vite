@@ -1,4 +1,5 @@
 import type { OutputBundle } from 'rolldown'
+import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
 import { createRuntimeState } from '../../runtime/runtimeState'
 import { createOutputFinalizerPlugin } from '../outputFinalizer'
@@ -102,6 +103,24 @@ describe('Class-based platform scoped styles', () => {
       .toBe(`${script}<view class="data-v-real" data-v-real/>`)
     expect(normalizeClassScopedTemplate('<jds><view data-v-real/></jds>', 'weapp'))
       .toBe('<jds><view class="data-v-real" data-v-real/></jds>')
+  })
+
+  it.each([
+    ['.panel', '.panel'],
+    ['[data-v-owner]', '.data-v-owner'],
+  ])('normalizes emitted WXSS bytes for %s without touching unrelated assets', (input, output) => {
+    const filename = 'pages/index/index.wxss'
+    const declarations = '{content:\'中文 @charset "UTF-8";\'}'
+    const original = `@CHARSET "UTF-8";\r\n@charset "UTF-8";\r\n${input}${declarations}`
+    const bytes = Buffer.from(original)
+    const style = { type: 'asset', fileName: filename, source: bytes }
+    const other = { type: 'asset', fileName: 'other.css', source: bytes }
+    const bundle = { [filename]: style, 'other.css': other } as unknown as OutputBundle
+
+    normalizeClassScopedAssets(bundle, { wxml: 'wxml', wxss: 'wxss' }, 'weapp')
+
+    expect(Buffer.from(style.source)).toEqual(Buffer.from(`${output}${declarations}`))
+    expect(Buffer.from(other.source)).toEqual(Buffer.from(original))
   })
 
   it.each(['alipay', 'weapp', 'tt'])('normalizes final output, including style-only updates (%s)', async (platform) => {
