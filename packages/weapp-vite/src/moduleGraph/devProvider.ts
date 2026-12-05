@@ -1,5 +1,6 @@
 import type { HotUpdateOptions, InlineConfig, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { CompilerContext, MutableCompilerContext } from '../context'
+import type { NativeWatchCreate } from '../runtime/watch/nativeWatch'
 import type { HmrProfileSourceEvent } from '../utils/hmrProfile/provenance'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -17,7 +18,7 @@ import {
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
-import { createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
+import { createViteWatchBridge, createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, isDevConfigWatchFile, resolvePollingWatchOptions } from '../runtime/watch/options'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
@@ -50,6 +51,8 @@ export interface DevModuleGraphProvider {
   close: () => Promise<void>
   /** 补充根外输入目标，由宿主 Vite watcher 原生接管。 */
   addWatchTargets?: (targets: string[]) => void
+  /** 订阅宿主 watcher 未经 module-graph hotUpdate 交付的新建输入。 */
+  subscribeNewInputs?: (listener: (change: NativeWatchCreate) => void) => () => void
   /** 等待目标内现存输入已由宿主 watcher 登记；用于替代私有 sidecar 的就绪屏障。 */
   createInputRegistration?: (roots: string[]) => ReturnType<typeof createViteInputRegistration>
 }
@@ -354,10 +357,12 @@ export async function createDevModuleGraphProvider(
     },
   })
   const releaseServer = ctx.moduleGraphService.bindDevServer(server)
+  const watchBridge = createViteWatchBridge(server)
   let unobserveWxml: ReturnType<typeof bindWxmlDependencyWatch> | undefined
   const closeResources = async (priorFailures: unknown[] = []) => {
     const results = await Promise.allSettled([
       async () => rawWatch?.dispose(),
+      async () => watchBridge?.dispose(),
       async () => await unobserveWxml?.(),
       async () => await server.close(),
     ].map(async close => await close()))
@@ -404,6 +409,9 @@ export async function createDevModuleGraphProvider(
     },
     createInputRegistration(roots) {
       return createViteInputRegistration(server, roots)
+    },
+    subscribeNewInputs(listener) {
+      return watchBridge!.bridge.subscribeNewInputs(listener)
     },
   }
 }

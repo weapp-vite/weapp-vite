@@ -80,6 +80,24 @@ describe('tsconfigPaths', () => {
     })
   })
 
+  it('normalizes wildcard alias roots returned by newer get-tsconfig versions', async () => {
+    await fs.mkdir(path.join(tempRoot, 'compat-src/shared'), { recursive: true })
+    await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        paths: {
+          '@value/*': ['compat-src/shared/*'],
+        },
+      },
+    }, null, 2))
+
+    await expect(inspectTsconfigPathsUsage(tempRoot)).resolves.toMatchObject({
+      enabled: true,
+      aliases: [
+        { find: '@value', replacement: normalizePath(path.join(tempRoot, 'compat-src/shared')) },
+      ],
+    })
+  })
+
   it('normalizes a wildcard alias target when the paths matcher preserves its wildcard', async () => {
     await fs.mkdir(path.join(tempRoot, 'configs'), { recursive: true })
     await fs.mkdir(path.join(tempRoot, 'compat-src/shared'), { recursive: true })

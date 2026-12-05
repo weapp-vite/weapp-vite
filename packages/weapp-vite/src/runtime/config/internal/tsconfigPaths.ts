@@ -48,6 +48,8 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+const pathAliasProbeSegment = '__weapp_vite_path__'
+
 function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
   const aliases: TsconfigPathAlias[] = []
   const options = config?.compilerOptions
@@ -75,7 +77,7 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
     if (!keyPattern || !target || !targetPattern) {
       continue
     }
-    const marker = '__weapp_vite_alias_probe__'
+    const marker = pathAliasProbeSegment
     const replacement = match?.(keyPattern.wildcard ? key.replace('*', marker) : key)[0]
     if (replacement) {
       const resolvedReplacement = path.resolve(replacement)
@@ -89,6 +91,27 @@ function extractPathAliases(filePath: string, config: TsConfigJsonResolved) {
 
       const markerIndex = resolvedReplacement.indexOf(marker)
       if (targetPattern.wildcard && markerIndex === -1) {
+        const replacementSuffix = targetPattern.suffix && resolvedReplacement.endsWith(targetPattern.suffix)
+          ? targetPattern.suffix
+          : ''
+        if (targetPattern.suffix && !replacementSuffix) {
+          continue
+        }
+        const replacementPrefix = replacementSuffix
+          ? resolvedReplacement.slice(0, -replacementSuffix.length)
+          : resolvedReplacement
+        if (keyPattern.suffix === '' && keyPattern.prefix.endsWith('/') && targetPattern.suffix === '') {
+          aliases.push({
+            find: keyPattern.prefix.slice(0, -1),
+            replacement: replacementPrefix.endsWith('/') ? replacementPrefix.slice(0, -1) : replacementPrefix,
+            wildcard: true,
+          })
+          continue
+        }
+        aliases.push({
+          find: new RegExp(`^${escapeRegExp(keyPattern.prefix)}(.*)${escapeRegExp(keyPattern.suffix)}$`),
+          replacement: `${replacementPrefix}$1${replacementSuffix}`,
+        })
         continue
       }
       if (!targetPattern.wildcard) {

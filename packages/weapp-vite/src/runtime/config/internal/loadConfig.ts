@@ -266,13 +266,15 @@ export function createLoadConfig(options: LoadConfigFactoryOptions) {
       ? tsconfigUsageAliases
       : tsconfigReferenceAliases
     const usesAdvancedTsconfigPathsOptions = typeof tsconfigPathsOptions === 'object' && tsconfigPathsOptions !== null
-    const shouldDelegateToNativeTsconfigPaths = tsconfigPathsOptions === true && tsconfigAliases.length === 0
+    const shouldDelegateToNativeTsconfigPaths = tsconfigPathsOptions === true
     if (!tsconfigPathsUsage.enabled) {
       injectDefaultSrcAlias(config, cwd, srcRoot)
     }
-    else if (!shouldDelegateToNativeTsconfigPaths) {
+    else {
       injectResolvedAliases(config, tsconfigAliases)
-      injectDefaultSrcAlias(config, cwd, srcRoot)
+      if (!shouldDelegateToNativeTsconfigPaths) {
+        injectDefaultSrcAlias(config, cwd, srcRoot)
+      }
     }
     const resolvedLibConfig = libEntryConfigured
       ? resolveWeappLibConfig({ cwd, srcRoot, config: rawLibConfig })

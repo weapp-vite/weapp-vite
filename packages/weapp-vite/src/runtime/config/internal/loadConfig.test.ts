@@ -1117,7 +1117,24 @@ describe('runtime config internal loadConfig', () => {
     ]))
   })
 
-  it('enables native resolve.tsconfigPaths when weapp.tsconfigPaths is true', async () => {
+  it('combines static aliases with native resolve.tsconfigPaths when explicitly enabled', async () => {
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [
+        {
+          find: '@shared',
+          replacement: '/project/shared',
+        },
+      ],
+      referenceAliases: [
+        {
+          find: '@shared',
+          replacement: '/project/shared',
+        },
+      ],
+    })
     loadViteConfigFileMock.mockResolvedValueOnce({
       config: {
         weapp: {
@@ -1140,6 +1157,12 @@ describe('runtime config internal loadConfig', () => {
     } as any)
 
     expect(result.config.resolve?.tsconfigPaths).toBe(true)
+    expect(result.config.resolve?.alias).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        find: '@shared',
+        replacement: '/project/shared',
+      }),
+    ]))
     expect(result.config.plugins?.some((plugin: any) => plugin?.name === 'tsconfig-paths')).toBe(false)
     expect(tsconfigPathsMock).not.toHaveBeenCalled()
   })
@@ -1172,7 +1195,7 @@ describe('runtime config internal loadConfig', () => {
       configFile: '/project/vite.config.ts',
     } as any)
 
-    expect(result.config.resolve?.tsconfigPaths).toBeUndefined()
+    expect(result.config.resolve?.tsconfigPaths).toBe(true)
     const wildcardAlias = (result.config.resolve?.alias as Array<{ find: string | RegExp, replacement: string }>).find(({ find }) => {
       return find instanceof RegExp && find.test('@shared/value')
     })
@@ -1213,7 +1236,7 @@ describe('runtime config internal loadConfig', () => {
     } as any)
 
     expect(result.config.resolve?.alias).toContainEqual(patternAlias)
-    expect(result.config.resolve?.tsconfigPaths).toBeUndefined()
+    expect(result.config.resolve?.tsconfigPaths).toBe(true)
     expect(tsconfigPathsMock).not.toHaveBeenCalled()
   })
 
