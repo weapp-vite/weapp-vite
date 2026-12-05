@@ -30,7 +30,7 @@ PID 与创建时间精确一致，路径却被替换字符改变。独立的合�
 
 ## Provider 清理的定向复现
 
-同一 workflow 的 `Provider cleanup query` 在 Windows Node 24 上运行原有
+同一 workflow 的 `Provider cleanup query` 在 Windows Node `lts-1` 上运行原有
 `e2e/ci/issue-1065-provider.test.ts`，保留构建、连续 watch 更新、dispose 和重复
 stop 的全部断言与原查询预算。`WEAPP_VITE_E2E_CLEANUP_TRACE=1` 分别记录 Node
 清理阶段及 PowerShell 的脚本入口、CIM 查询与序列化阶段；超时仍失败并保留已收到的
@@ -44,7 +44,7 @@ marker，不重试身份查询，也不授权清理未核验进程。
 和首个脚本标记是否出现，区分无输出与标记格式未被解析；不保存原始查询输出。
 
 如果单文件通过而完整分片仍失败，手动选择 `CI E2E` 的 `windows-dev-cleanup`
-入口。它在同一次矩阵中运行 Node 24 的分片 3 与分片 1；每个 job
+入口。它在同一次矩阵中运行 Node `lts-1` 的分片 3 与分片 1；每个 job
 先构建包及 E2E 应用，再按原顺序运行完整分片。阶段日志保留前置任务的进程查询上下文，
 分片报告只覆盖选中的 task，不能计为四分片合并的完整 CI 验收。
 
@@ -59,7 +59,7 @@ stdin 对照运行中，两种方式均在 Node 22 分片 3 超时；关闭 stdi
 
 ## 当前 journal writer 的首次调用检查
 
-`writer-full` scope 使用正式 Windows Node 24 构建产物，在独立 job 运行完整
+`writer-full` scope 使用正式 Windows Node `lts-1` 构建产物，在独立 job 运行完整
 `ide-dom-headless` 清单，保留 strict DOM 策略、原查询十秒预算与原 workflow 三十分钟
 期限。通过 `NODE_DEBUG=weapp-ide-journal-writer` 记录 Node 启动回执、PowerShell
 入口、两次 lookup/StartTime、模块路径、代次与退出核验、序列化和释放阶段。默认查询
@@ -74,7 +74,7 @@ stdin 对照运行中，两种方式均在 Node 22 分片 3 超时；关闭 stdi
 node --import tsx scripts/windowsProcessIdentityProbe/checkSelfWriter.ts
 ```
 
-在独立 Windows Node 24 runner 上运行该入口。它只派发一次新 Node 进程，第一项主动身份查询为生产 journal writer 自查；随后核对缓存，并通过旧 CIM 读取器验证双向精确身份。报告位于 `.tmp/windows-journal-self-writer/report.json`，不保存原始可执行路径，不启动 IDE，不清理任何宿主。外层三十秒 supervisor 包含模块加载、首次自查和后续 CIM 对照；每个生产查询的预算仍为十秒，不能覆盖或扩大。
+在独立 Windows Node `lts-1` runner 上运行该入口。它只派发一次新 Node 进程，第一项主动身份查询为生产 journal writer 自查；随后核对缓存，并通过旧 CIM 读取器验证双向精确身份。报告位于 `.tmp/windows-journal-self-writer/report.json`，不保存原始可执行路径，不启动 IDE，不清理任何宿主。外层三十秒 supervisor 包含模块加载、首次自查和后续 CIM 对照；每个生产查询的预算仍为十秒，不能覆盖或扩大。
 
 直接创建真实子 journal 的 E2E 初始化钩子同样使用三十秒外层监督预算，为十秒身份查询及前后初始化保留独立的监督期限。这不放宽生产查询，也不将真实查询超时判为通过；修改钩子后仍须通过对应 Windows CI 场景，独立诊断不能替代。
 
@@ -86,7 +86,7 @@ node --import tsx scripts/windowsProcessIdentityProbe/checkSelfWriter.ts
 
 ## 首次样本和后续样本
 
-手动运行 `Windows Process Identity Probe` workflow。矩阵只含 Node 24，并分别创建 `cim` 与 `candidate` 优先的独立 Windows runner job。各组安装和构建步骤相同，artifact 名包含 Node 版本、首个 provider 与提交 SHA。
+手动运行 `Windows Process Identity Probe` workflow。矩阵只含 Node `lts-1`，并分别创建 `cim` 与 `candidate` 优先的独立 Windows runner job。各组安装和构建步骤相同，artifact 名包含 Node 版本、首个 provider 与提交 SHA。
 
 每个 job 只把本脚本发出的第一条 PowerShell 查询标为 `first-script-powershell-query`。新 runner 不证明操作系统、runner 服务或前面的安装步骤从未使用 PowerShell/CIM；报告明确保留这个限制。
 

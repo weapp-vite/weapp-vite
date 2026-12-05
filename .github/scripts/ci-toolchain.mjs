@@ -113,9 +113,6 @@ export function validateCiToolchain(policy) {
       throw new Error(`Node ${major} policy is outside package engine`)
     }
   }
-  if (!majors.includes(Number(policy.node?.ci))) {
-    throw new Error('CI Node major must be one of the support majors')
-  }
   if (!Array.isArray(policy.bun?.matrix) || policy.bun.matrix.length !== 2 || new Set(policy.bun.matrix).size !== 2) {
     throw new Error('Bun matrix must contain two unique entries')
   }
