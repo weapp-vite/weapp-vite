@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { assertConsumerEvidence, assertConsumerExecutionIdentity, freezeConsumerIdentity } from '../consumerBatches/identity.mjs'
-import { assertNodeSupportPlan, createNodeSupportPlan, minimumNodeVersions, normalizedNodeVersion } from './contracts.mjs'
+import { assertNodeSupportPlan, createNodeSupportPlan, minimumNodeVersions, nodeSupportMajors, normalizedNodeVersion } from './contracts.mjs'
 
 async function writeJson(output, value) {
   await mkdir(path.dirname(output), { recursive: true })
@@ -35,16 +35,16 @@ export async function recordNodeSupport(plan, version, consumerFile, dashboardFi
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...args] = process.argv.slice(2)
   if (command === 'plan') {
-    const [provenanceFile, output, latest24, latest26] = args
+    const [provenanceFile, output, ...latestVersions] = args
     const provenance = JSON.parse(await readFile(provenanceFile, 'utf8'))
     const manifest = JSON.parse(await readFile('package.json', 'utf8'))
-    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node), { 24: latest24, 26: latest26 })
+    const latest = Object.fromEntries(nodeSupportMajors.map((major, index) => [major, latestVersions[index]]))
+    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node), latest)
     await writeJson(output, plan)
     if (process.env.GITHUB_OUTPUT) {
       const wave = major => plan.matrix.filter(row => row.node.split('.')[0] === String(major))
       await appendFile(process.env.GITHUB_OUTPUT, [
-        `matrix_26=${JSON.stringify(wave(26))}`,
-        `matrix_24=${JSON.stringify(wave(24))}`,
+        ...nodeSupportMajors.map(major => `matrix_${major}=${JSON.stringify(wave(major))}`),
         '',
       ].join('\n'))
     }

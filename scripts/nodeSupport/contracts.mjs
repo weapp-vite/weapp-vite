@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { assertFrozenConsumerIdentity } from '../consumerBatches/identity.mjs'
 
 export const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -18,7 +19,8 @@ export function minimumNodeVersions(engines) {
   return Object.fromEntries(values.map(value => [value.split('.')[0], value]))
 }
 
-export const nodeSupportMajors = [24, 26]
+/** 支持的 Node major 以 CI 工具链策略为唯一来源。 */
+export const nodeSupportMajors = readCiToolchain().node.supportMajors
 
 export function createNodeSupportPlan(identity, minimums, latest) {
   assertFrozenConsumerIdentity(identity)

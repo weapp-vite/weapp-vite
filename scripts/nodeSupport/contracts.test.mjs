@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { aggregateNodeSupport, createNodeSupportPlan, minimumNodeVersions } from './contracts.mjs'
+import { aggregateNodeSupport, createNodeSupportPlan, minimumNodeVersions, nodeSupportMajors } from './contracts.mjs'
 
 const identity = { commit: 'a'.repeat(40), repository: 'example/project', runId: '123', runAttempt: 1, os: 'linux', arch: 'x64', builderNode: '24.22.1', packageManager: 'pnpm@11.0.0' }
 const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }
@@ -24,6 +29,37 @@ describe('complete Node support contracts with exact-version deduplication', () 
     expect(() => createNodeSupportPlan(identity, minimums, { 24: '24' })).toThrow('stable Node')
     expect(() => createNodeSupportPlan(identity, minimums, { 24: '24.23.0', 26: '26.10.0' })).toThrow('below')
     expect(() => createNodeSupportPlan(identity, minimums, { 24: '24.22.0', 26: '26.13.1' })).toThrow('below')
+  })
+
+  it('derives the plan waves and GitHub outputs from the CI toolchain majors', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const directory = mkdtempSync(join(tmpdir(), 'node-support-plan-'))
+    try {
+      const provenance = join(directory, 'provenance.json')
+      const planFile = join(directory, 'plan.json')
+      const githubOutput = join(directory, 'output')
+      writeFileSync(provenance, JSON.stringify({ identity: { commit: 'a'.repeat(40), os: 'linux', arch: 'x64', packageManager: 'pnpm@11.0.0' } }))
+      execFileSync(process.execPath, [join(root, 'scripts/nodeSupport/index.mjs'), 'plan', provenance, planFile, '24.23.0', '26.13.1'], {
+        cwd: root,
+        env: { ...process.env, GITHUB_REPOSITORY: 'example/project', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: githubOutput },
+      })
+      const plan = JSON.parse(readFileSync(planFile, 'utf8'))
+      expect(plan.roles.map(role => role.id)).toEqual([
+        ...nodeSupportMajors.map(major => `minimum-${major}`),
+        ...nodeSupportMajors.map(major => `latest-${major}`),
+      ])
+      const waves = Object.fromEntries(readFileSync(githubOutput, 'utf8').trim().split('\n').map((line) => {
+        const separator = line.indexOf('=')
+        return [line.slice(0, separator), JSON.parse(line.slice(separator + 1))]
+      }))
+      expect(Object.keys(waves)).toEqual(nodeSupportMajors.map(major => `matrix_${major}`))
+      for (const major of nodeSupportMajors) {
+        expect(waves[`matrix_${major}`].map(row => row.node)).toEqual(plan.matrix.filter(row => row.node.split('.')[0] === String(major)).map(row => row.node))
+      }
+    }
+    finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('rejects omitted roles, duplicates, foreign plans and missing executions', () => {
