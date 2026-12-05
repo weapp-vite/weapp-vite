@@ -1,0 +1,8 @@
+{
+  "appid": "wx6ffee4673b257014",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "libVersion": "3.17.4",
+  "projectname": "upstream-selector-rect-dataset",
+  "setting": { "urlCheck": false }
+}

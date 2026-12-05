@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { createBrowserHeadlessSession, createBrowserVirtualFiles } from '../src/browser'
 import { HeadlessTestingNodeHandle } from '../src/view/nodeHandle'
+import { nativeScrollFiles } from '../test/helpers/nativeScroll'
 import { renderedSelectorsFiles } from '../test/helpers/renderedSelectors'
+import { assertSelectorMeasurements } from '../test/helpers/selectorMeasurements'
 
 describe('rendered selector parity in the browser', () => {
+  it('returns rendered scroll-view IDs and typed datasets in measurement callbacks', async () => {
+    const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles(nativeScrollFiles) })
+    try {
+      const page = session.reLaunch('/pages/index/index')
+      const commit = Promise.withResolvers<void>()
+      page.setData({ top: 50 }, commit.resolve)
+      await commit.promise
+      assertSelectorMeasurements(await page.measureNodes())
+    }
+    finally {
+      session.close()
+    }
+  })
+
   it('queries style attributes and structural selectors after a page update', async () => {
     const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles([
       ['app.json', '{"pages":["pages/index/index"]}'],

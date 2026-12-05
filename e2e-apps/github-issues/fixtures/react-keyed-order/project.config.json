@@ -1,0 +1,12 @@
+{
+  "appid": "wx6ffee4673b257014",
+  "projectname": "react-keyed-order",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "libVersion": "3.17.4",
+  "setting": {
+    "es6": false,
+    "minified": false,
+    "urlCheck": false
+  }
+}

@@ -4,6 +4,7 @@ import type { LoadWxsModule } from '../../view/wxs'
 import type { BrowserVirtualFiles } from '../virtualFiles'
 import type { BrowserRenderScope, DomNodeLike } from './types'
 import { dirname, join, normalize } from 'pathe'
+import { setNativeEventMark } from '../../view/componentEvent'
 import { resolveNativeAttributeValue } from '../../view/nativeBindings'
 import { createNativeLoopData } from '../../view/nativeBindings/scopes'
 import { getNativeBooleanValue, setNativeBooleanValue } from '../../view/nativeBoolean'
@@ -198,6 +199,9 @@ export function applyNodeBindings(node: DomNodeLike, scope: BrowserRenderScope, 
     if (isDatasetAttribute(key)) {
       dataset ??= {}
       dataset[toDatasetKey(key)] = resolvedValue
+    }
+    else if (key.startsWith('mark:')) {
+      setNativeEventMark(node, key, resolvedValue)
     }
   }
   node.dataset = dataset

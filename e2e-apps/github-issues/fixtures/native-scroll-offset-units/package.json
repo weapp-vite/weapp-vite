@@ -1,0 +1,11 @@
+{
+  "name": "native-scroll-offset-units",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build"
+  },
+  "devDependencies": {
+    "weapp-vite": "7.13.0"
+  }
+}

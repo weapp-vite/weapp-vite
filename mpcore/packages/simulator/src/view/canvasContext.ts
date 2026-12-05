@@ -3,6 +3,7 @@ import type {
   HeadlessWxCanvasDrawCall,
   HeadlessWxCanvasSnapshot,
 } from '../host'
+import type { HeadlessPageInstance } from '../runtime/pageInstance'
 import { resolveSelectorQueryScopeRoot } from './selectorQuery'
 
 interface DomNodeLike {
@@ -24,13 +25,19 @@ export interface HeadlessCanvasContextDriver {
   resolveScope: (scope?: Record<string, any>) => HeadlessCanvasContextScopeResolution
 }
 
-function findCanvasNode(root: DomNodeLike, canvasId: string): DomNodeLike | null {
-  if (root.type === 'tag' && root.name === 'canvas' && root.attribs?.['canvas-id'] === canvasId) {
+export interface SelectorCanvasTarget {
+  nodeKey?: string
+  page: HeadlessPageInstance
+}
+
+function findCanvasNode(root: DomNodeLike, canvasId: string, nodeKey?: string): DomNodeLike | null {
+  if (root.type === 'tag' && root.name === 'canvas' && root.attribs?.['canvas-id'] === canvasId
+    && (nodeKey === undefined || root.attribs['data-sim-node'] === nodeKey)) {
     return root
   }
 
   for (const child of root.children ?? []) {
-    const match = findCanvasNode(child, canvasId)
+    const match = findCanvasNode(child, canvasId, nodeKey)
     if (match) {
       return match
     }
@@ -50,6 +57,7 @@ export function createHeadlessCanvasContext(
   driver: HeadlessCanvasContextDriver,
   canvasId: string,
   scope?: Record<string, any>,
+  nodeKey?: string,
 ): HeadlessWxCanvasContext {
   const defaultState = {
     fillStyle: '#000000',
@@ -106,7 +114,7 @@ export function createHeadlessCanvasContext(
     const root = scopeResolution.kind === 'component'
       ? resolveSelectorQueryScopeRoot(rendered.root, scopeResolution.scopeId)
       : rendered.root
-    return root ? findCanvasNode(root, canvasId) : null
+    return findCanvasNode(root, canvasId, nodeKey)
   }
 
   const ensureCanvas = () => {

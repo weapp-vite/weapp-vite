@@ -1,0 +1,14 @@
+{
+  "name": "wevu-handlerless-stop",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "wv build"
+  },
+  "dependencies": {
+    "wevu": "7.13.0"
+  },
+  "devDependencies": {
+    "weapp-vite": "7.13.0"
+  }
+}

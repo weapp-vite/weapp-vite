@@ -1038,6 +1038,8 @@ describe('simulator browser e2e', { concurrent: false }, () => {
       'change:4g:true',
     ])
     expect(parseJsonString(pageData.scopedComponentRect)).toEqual({
+      id: '',
+      dataset: {},
       bottom: 29,
       height: 20,
       left: 6,

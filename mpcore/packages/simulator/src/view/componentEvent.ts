@@ -6,6 +6,7 @@ import type { NativeBooleanSnapshot } from './nativeBoolean'
 import { collectEventBindings, resolveEventBindingPhases } from './eventBindingParser'
 import { getNativeBooleanSnapshot } from './nativeBoolean'
 import { collectNodeDataset } from './nodeDataset'
+import { isValuelessTemplateAttribute } from './templateAttributes'
 
 interface ComponentEventTarget extends Pick<DomNodeLike, 'attribs' | 'dataset'> {
   nativeBooleanValues?: NativeBooleanSnapshot
@@ -14,6 +15,8 @@ interface ComponentEventTarget extends Pick<DomNodeLike, 'attribs' | 'dataset'> 
 interface ComponentEventNode {
   scope: RuntimeRenderScope
   target: ComponentEventTarget
+  slotTarget?: ComponentEventTarget
+  marks?: Record<string, unknown>
   hosts?: DomNodeLike[]
   bindings?: Pick<RuntimeRenderScope, 'eventBindings' | 'captureEventBindings'>
 }
@@ -26,38 +29,39 @@ export function getNativeNodeOwner(node: DomNodeLike) {
   return entry ? { scopeId: entry.scope.getScopeId(), target: entry.target } : undefined
 }
 
-/** 原生冒泡包含折叠的宿主绑定；catch 只截断其后的绑定和祖先。 */
-export function visitNativeNodeEventBindings(
-  node: DomNodeLike,
-  eventName: string,
-  visit: (scopeId: string | null, target: Pick<DomNodeLike, 'attribs' | 'dataset'>, binding: MiniProgramEventBinding) => void,
-) {
-  const collect = (entry: ComponentEventNode) => {
-    const binding = entry.bindings
-      ? entry.bindings.eventBindings?.get(eventName)
-      : resolveEventBindingPhases(entry.target.attribs, eventName, false)?.bubble
-    if (binding) {
-      visit(entry.scope.getScopeId(), entry.target, binding)
-    }
-    return binding?.stopAfter ?? false
+/** 选择器恢复折叠前的宿主和模板属性，不改写渲染树或事件父链。 */
+export function getFoldedComponentRoot(node: DomNodeLike) {
+  const entry = eventNodes.get(node)
+  if (entry?.hosts) {
+    return { hosts: entry.hosts, scopeId: entry.scope.getScopeId(), target: entry.target }
   }
+}
+
+/** 展开折叠的宿主；没有绑定的声明节点也决定本作用域的 target 和 mark。 */
+export type NativeTapTargetVisitor = (scopeId: string | null, target: ComponentEventTarget, marks?: Record<string, unknown>, bindings?: ComponentEventNode['bindings']) => void
+
+export function visitNativeTapTargets(node: DomNodeLike, visit: NativeTapTargetVisitor) {
   const entry = eventNodes.get(node)
   if (!entry) {
-    const binding = resolveEventBindingPhases(node.attribs, eventName, false)?.bubble
-    if (binding) {
-      visit(node.attribs?.['data-sim-scope'] ?? null, node, binding)
-    }
-    return binding?.stopAfter ?? false
+    visit(node.attribs?.['data-sim-scope'] ?? null, node)
+    return
   }
-  if (collect(entry)) {
-    return true
-  }
-  for (const host of entry.hosts ?? []) {
-    if (collect(eventNodes.get(host)!)) {
-      return true
+  visit(entry.scope.getScopeId(), entry.slotTarget ?? entry.target, entry.marks, entry.bindings)
+  if (entry.hosts) {
+    for (const host of entry.hosts) {
+      const owner = eventNodes.get(host)!
+      visit(owner.scope.getScopeId(), owner.target, owner.marks, owner.bindings)
     }
   }
-  return false
+}
+
+/** mark 键保留原始拼写，值保留 WXML 求值类型；block 本身不是事件节点。 */
+export function setNativeEventMark(node: DomNodeLike, attribute: string, value: unknown) {
+  if (node.name !== 'block') {
+    const entry = eventNodes.get(node)!
+    const marks = entry.marks ??= Object.create(null)
+    marks[attribute.slice(5)] = isValuelessTemplateAttribute(node, attribute) ? true : value
+  }
 }
 
 /** 在构造子树之前建立父链，created/observer 中的事件也能访问声明树。 */
@@ -71,6 +75,20 @@ export function bindComponentEventHost(node: DomNodeLike) {
   const bindings = collectEventBindings(node.attribs)
   eventNodes.get(node)!.bindings = bindings
   return bindings
+}
+
+/** slot 随后会变成透明 block；仅保留原生事件可见的插槽声明，不改变渲染树。 */
+export function bindSlotEventNode(node: DomNodeLike, applyBindings: (node: DomNodeLike, scope: RuntimeRenderScope) => void) {
+  const bindings = bindComponentEventHost(node)
+  // 单独的 name、结构指令和 dataset 不会让宿主编译器为 slot 生成属性初始化。
+  if (bindings.eventBindings.size || bindings.captureEventBindings?.size || Object.keys(node.attribs ?? {}).some(key =>
+    key.startsWith('mark:') || key.startsWith('slot:') || (!key.includes(':') && key !== 'name' && !key.startsWith('data-')),
+  )) {
+    const entry = eventNodes.get(node)!
+    applyBindings(node, entry.scope)
+    entry.slotTarget = { attribs: node.attribs, dataset: node.dataset }
+    node.dataset = undefined
+  }
 }
 
 /** 渲染会把宿主折叠进模板根；事件仍保留两层独立的绑定和声明所有者。 */
