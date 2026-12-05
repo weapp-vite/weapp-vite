@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
+import { readWorkflowFixture } from './workflowFixture.mjs'
 
 const workflows = [
   'ci.yml',
@@ -126,13 +126,16 @@ describe('manual PR workflow entry points', () => {
 
   it('preserves PR profiles while standalone checks keep their existing matrices', async () => {
     const ci = readWorkflowFixture('ci.yml')
-    expect(ci.jobs['build-pr'].if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr == \'true\'', 'ci'))
-    expect(ci.jobs['build-pr'].strategy.matrix.include).toHaveLength(4)
-    expect(ci.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(2)
-    expect(ci.jobs['build-full'].if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr != \'true\'', 'ci'))
-    expect(ci.jobs['build-full'].strategy.matrix.include).toHaveLength(6)
+    const build = ci.jobs.build
+    expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
+    expect(build.strategy.matrix.include).toHaveLength(3)
+    expect(build.strategy.matrix.include.map(row => row.run_coverage)).toEqual([true, expression('!fromJSON(inputs.pr_context).isPr'), expression('!fromJSON(inputs.pr_context).isPr')])
+    expect(ci.jobs['build-release-pr'].strategy).toBeUndefined()
+    expect(ci.jobs['build-release-pr'].with).toMatchObject({ run_types: false, run_coverage: true })
+    expect(ci.jobs['build-pr']).toBeUndefined()
+    expect(ci.jobs['build-full']).toBeUndefined()
     const tutorial = readWorkflowFixture('ci-tutorial-e2e.yml')
-    expect(tutorial.jobs['tutorial-e2e'].strategy.matrix.source).toContain(frozenWorkflowText(`needs.pr-context.outputs.is_pr == 'true' && '["workspace"]'`, 'ci-tutorial-e2e'))
+    expect(tutorial.jobs['tutorial-e2e'].strategy.matrix.source).toContain(`fromJSON(fromJSON(inputs.pr_context).isPr && '["workspace"]'`)
   })
 
   it('keeps manual and PR website validation free of deployment credentials', async () => {
@@ -144,30 +147,27 @@ describe('manual PR workflow entry points', () => {
       .toBe('pnpm --filter website-weapp-vite deploy:preview:dry-run')
   })
 
-  it('uses candidate artifact identity and exports frozen base after runner environment setup', async () => {
+  it('resolves candidate identity from the frozen context before using it', async () => {
     const reusable = await readWorkflow('reusable-node-command.yml')
     const job = reusable.jobs.run
-    expect(job.env.BUILD_ARTIFACT_EXPECTED_COMMIT).toBe(expression('inputs.checkout_ref || github.sha'))
+    expect(job.env.BUILD_ARTIFACT_EXPECTED_COMMIT).toBe(expression(`fromJSON(inputs.pr_context || '{}').checkoutSha || github.sha`))
     expect(job.env).not.toHaveProperty('GITHUB_BASE_REF')
-    expect(job.env.TURBO_TOKEN).toBe(expression('inputs.pr_number == \'\' && secrets.TURBO_TOKEN || \'\''))
+    expect(job.env.TURBO_TOKEN).toBe(expression(`format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') == '' && secrets.TURBO_TOKEN || ''`))
+    expect(job.env.PR_BASE_SHA).toBe(expression(`fromJSON(inputs.pr_context || '{}').baseSha`))
+    expect(job.env.PR_HEAD_REF).toBe(expression(`fromJSON(inputs.pr_context || '{}').headRef`))
+    expect(job.env.RESOLVED_PR_NUMBER).toBe(expression(`format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '')`))
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'))
-    expect(checkout.with.ref).toBe(expression('inputs.checkout_ref || github.sha'))
-    expect(checkout.with['fetch-depth']).toBe(expression('inputs.verification_topology != \'optimized-v2\' && inputs.pr_number != \'\' && \'0\' || inputs.require_history && \'0\' || inputs.fetch_depth'))
+    expect(checkout.with.ref).toBe(expression('env.BUILD_ARTIFACT_EXPECTED_COMMIT'))
+    expect(checkout.with['fetch-depth']).toBe(expression('inputs.fetch_depth'))
     const base = job.steps.find(step => step.name === 'Fetch frozen PR base')
-    expect(base.if).toBe('inputs.base_sha != \'\' && (inputs.verification_topology != \'optimized-v2\' || inputs.fetch_base)')
+    expect(base.if).toBe(`env.PR_BASE_SHA != '' && inputs.fetch_base`)
     const validate = job.steps.find(step => step.name === 'Validate frozen identity in the executing job')
-    expect(validate.if).toBe('inputs.verification_topology == \'optimized-v2\'')
+    expect(validate.if).toBeUndefined()
     expect(validate.with).toEqual({ context: expression('inputs.pr_context'), profile: expression('inputs.pr_profile') })
     const command = job.steps.find(step => step.name === 'Run command').run
     expect(command).toContain('export GITHUB_BASE_REF="$PR_BASE_SHA"')
     expect(command.indexOf('export GITHUB_BASE_REF')).toBeLessThan(command.indexOf(expression('inputs.main_command')))
-    const coverage = job.steps.find(step => step.name === 'Upload coverage reports to Codecov')
-    expect(coverage.with).toEqual({
-      override_commit: expression('inputs.head_sha || inputs.checkout_ref || github.sha'),
-      override_pr: expression('inputs.pr_number'),
-      override_branch: expression('inputs.head_ref || github.ref_name'),
-    })
-    expect(coverage.env.CODECOV_TOKEN).toBe(expression('inputs.pr_number == \'\' && secrets.CODECOV_TOKEN || \'\''))
+    expect(job.steps.find(step => step.uses?.startsWith('codecov/'))).toBeUndefined()
     const manifest = job.steps.find(step => step.name === 'Create workspace build artifact manifest')
     expect(manifest.shell).toBe('bash')
     expect(manifest.run).toContain('export GITHUB_SHA="$BUILD_ARTIFACT_EXPECTED_COMMIT"')

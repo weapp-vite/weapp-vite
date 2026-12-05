@@ -1,21 +1,12 @@
 {
   "ci": {
-    "name": "CI",
-    "paths": [],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+    "name": "CI"
   },
   "ci-policy": {
-    "name": "CI Policy",
-    "paths": [],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+    "name": "CI Policy"
   },
   "ci-e2e": {
-    "name": "CI E2E",
-    "paths": [],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+    "name": "CI E2E"
   },
   "ci-create-weapp-vite": {
     "name": "Create Weapp Vite Smoke",
@@ -24,47 +15,19 @@
       "scripts/createWeappViteSmoke/**",
       "scripts/create-weapp-vite-smoke.mjs",
       "scripts/merge-create-weapp-vite-smoke-reports.mjs",
-      ".github/workflows/ci-create-weapp-vite.yml",
       "templates/**",
       "package.json",
-      "pnpm-lock.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-create-weapp-vite.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-lock.yaml"
+    ]
   },
   "ci-acceptance-http": {
     "name": "Acceptance HTTP",
     "paths": [
-      ".github/workflows/ci-acceptance-http.yml",
       "packages/acceptance/**",
       "packages/mcp/**",
       "packages/agent-core/**",
-      "pnpm-lock.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-acceptance-http.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-lock.yaml"
+    ]
   },
   "ci-acceptance": {
     "name": "Acceptance and Agent",
@@ -78,28 +41,13 @@
       "packages/agent-cli/**",
       "scripts/weapp-agent/**",
       "skills/weapp-acceptance/**",
-      "pnpm-lock.yaml",
-      ".github/workflows/ci-acceptance.yml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-acceptance.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-lock.yaml"
+    ]
   },
   "ci-dimina": {
     "name": "Dimina Web Experiment",
     "paths": [
       ".gitattributes",
-      ".github/workflows/ci-dimina.yml",
       ".github/actions/**",
       "packages-private/dimina-playground/**",
       "packages/weapp-vite/**",
@@ -111,26 +59,12 @@
       "scripts/dimina-*.test.ts",
       "package.json",
       "pnpm-lock.yaml",
-      "pnpm-workspace.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-dimina.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-workspace.yaml"
+    ]
   },
   "ci-vite-host-consumer": {
     "name": "Vite Host Consumer",
     "paths": [
-      ".github/workflows/ci-vite-host-consumer.yml",
       ".github/workflows/reusable-node-command.yml",
       ".github/workflows/reusable-consumer-platform.yml",
       ".github/actions/install-workspace-deps/**",
@@ -175,51 +109,23 @@
       "@weapp-core/**",
       "package.json",
       "pnpm-lock.yaml",
-      "pnpm-workspace.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-vite-host-consumer.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-workspace.yaml"
+    ]
   },
   "ci-vscode-extension": {
     "name": "VSCode Extension CI",
     "paths": [
       "extensions/vscode/**",
-      ".github/workflows/ci-vscode-extension.yml",
       ".github/workflows/release.yml",
       ".github/workflows/reusable-node-command.yml",
       ".github/actions/setup-node-pnpm/**",
       ".github/actions/setup-node/**",
-      ".github/actions/refresh-workspace-deps/**",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-vscode-extension.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      ".github/actions/refresh-workspace-deps/**"
+    ]
   },
   "ci-tutorial-e2e": {
     "name": "Tutorial E2E",
     "paths": [
-      ".github/workflows/ci-tutorial-e2e.yml",
       "e2e/tutorials/**",
       "packages/create-weapp-vite/**",
       "packages/weapp-vite/**",
@@ -231,29 +137,14 @@
       "website/snippets/tutorial-e2e/**",
       "scripts/project-lifecycle.mjs",
       "package.json",
-      "pnpm-lock.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-ci-tutorial-e2e.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-lock.yaml"
+    ]
   },
   "deploy-website": {
     "name": "Deploy Website",
-    "paths": [],
     "baseBranches": [
       "main"
-    ],
-    "checkoutMode": "merge"
+    ]
   },
   "native-addon-correctness": {
     "name": "Native Addon Correctness",
@@ -264,33 +155,15 @@
       "packages-runtime/wevu-compiler/**",
       "scripts/verify-native-addon-correctness*",
       "scripts/nativeAddonCorrectness/**",
-      ".github/workflows/native-addon-correctness.yml",
-      "pnpm-lock.yaml",
-      ".github/workflows/ci-pr.yml",
-      ".github/workflows/reusable-frozen-pr-context.yml",
-      ".github/scripts/native-pr-context.mjs",
-      ".github/scripts/native-pr-snapshot.mjs",
-      ".github/scripts/native-pr-verdict.mjs",
-      ".github/scripts/native-pr-workload.mjs",
-      ".github/scripts/native-pr-refresh.mjs",
-      ".github/scripts/native-pr-refresh-fork.mjs",
-      ".github/verification-workload.json",
-      ".github/pr-checks.json",
-      ".github/workflows/validate-native-addon-correctness.yml"
-    ],
-    "baseBranches": [],
-    "checkoutMode": "merge"
+      "pnpm-lock.yaml"
+    ]
   },
   "ci-performance": {
     "name": "Performance Smoke",
-    "paths": [],
-    "baseBranches": [],
     "checkoutMode": "head"
   },
   "wevu-runtime-size": {
     "name": "Wevu Runtime Size",
-    "paths": [],
-    "baseBranches": [],
     "checkoutMode": "head"
   }
 }

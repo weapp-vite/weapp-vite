@@ -168,6 +168,23 @@ describe('offline PR admission contract', () => {
     })).toContainEqual(expect.objectContaining({ name: `${job} 不绕过跳过或取消的依赖` }))
   })
 
+  it('requires Dimina to wait for every other frozen check before running', () => {
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].jobs['ci-dimina'].needs = 'plan'
+    })).toContainEqual(expect.objectContaining({ name: 'ci-dimina 等待全部其他检查' }))
+  })
+
+  it.each([
+    ['failed', condition => condition.replace('!contains(needs.*.result, \'failure\') && ', '')],
+    ['cancelled', condition => condition.replace('!contains(needs.*.result, \'cancelled\') && ', '')],
+    ['plan', condition => condition.replace('needs.plan.result == \'success\' && ', '')],
+  ])('rejects a Dimina condition that ignores %s dependency results', (_, change) => {
+    expect(failures(({ workflows }) => {
+      const job = workflows['ci-pr.yml'].jobs['ci-dimina']
+      job.if = change(job.if)
+    })).toContainEqual(expect.objectContaining({ name: 'ci-dimina 仅在全部其他检查成功后执行' }))
+  })
+
   it('requires the exact terminal verdict node rather than another named always job', () => {
     expect(failures(({ workflows }) => {
       delete workflows['ci-pr.yml'].jobs.verdict
@@ -340,7 +357,7 @@ describe('offline PR admission contract', () => {
   it.each([
     ['selection', 'documentation 使用冻结的文档选择'],
     ['checkout', 'documentation 使用冻结的 merge checkout'],
-    ['identity', 'documentation 校验冻结身份及拓扑'],
+    ['identity', 'documentation 校验冻结身份'],
     ['permissions', 'documentation 仅使用只读权限'],
     ['extra-step', 'documentation 验证步骤及顺序'],
     ['skip-identity', 'documentation identity 不跳过必需验证'],

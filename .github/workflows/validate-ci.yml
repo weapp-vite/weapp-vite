@@ -6,10 +6,6 @@ on:
         required: false
         type: string
         default: ''
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
         required: true
         type: string
@@ -20,50 +16,35 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci
-  build-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && !startsWith((inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref), 'release/pnpm-version'))) }}
+  build:
+    if: ${{ !cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version')) }}
     name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
         include:
           - os: ubuntu-latest
-            node-version: 22
+            node-version: lts-1
             build_command: pnpm build:ci
             lint_command: pnpm lint
-            run_types: false
+            run_types: ${{ fromJSON(inputs.pr_context).isPr }}
             run_coverage: true
-          - os: ubuntu-latest
-            node-version: 24
-            build_command: pnpm build:pkgs:ci
-            lint_command: ''
-            run_types: true
-            run_coverage: false
           - os: windows-latest
-            node-version: 22
+            node-version: lts-1
             build_command: pnpm build:ci:windows
-            lint_command: ''
+            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || '' }}
             run_types: false
-            run_coverage: false
+            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
           - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
+            node-version: lts-1
             build_command: pnpm build:ci:macos
-            lint_command: ''
+            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint' || '' }}
             run_types: false
-            run_coverage: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
     uses: ./.github/workflows/reusable-quality-platform.yml
     with:
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
       runs_on: ${{ matrix.os }}
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -73,164 +54,27 @@ jobs:
       run_coverage: ${{ matrix.run_coverage }}
     secrets: inherit
   build-release-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && startsWith((inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref), 'release/pnpm-version'))) }}
-    name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            node-version: 22
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ubuntu-latest
-            node-version: 24
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
+    if: ${{ !cancelled() && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}
+    name: Build and Test (ubuntu-latest / Node LTS-1)
     uses: ./.github/workflows/reusable-quality-platform.yml
     with:
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
-      runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
-      build_command: ${{ matrix.build_command }}
-      lint_command: ${{ matrix.lint_command }}
-      run_types: ${{ matrix.run_types }}
-      run_coverage: ${{ matrix.run_coverage }}
+      runs_on: ubuntu-latest
+      node_version: lts-1
+      build_command: pnpm build:ci
+      lint_command: pnpm lint
+      run_types: false
+      run_coverage: true
     secrets: inherit
-  build-full:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true')) }}
-    name: Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
-      matrix:
-        include:
-          - os: ubuntu-latest
-            node-version: 22
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ubuntu-latest
-            node-version: 24
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: windows-latest
-            node-version: 22
-            build_command: pnpm build:ci:windows
-            lint_command: pnpm lint:ci:windows
-            run_types: false
-            run_coverage: true
-          - os: windows-latest
-            node-version: 24
-            build_command: pnpm build:ci:windows
-            lint_command: pnpm lint:ci:windows
-            run_types: false
-            run_coverage: true
-          - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
-            build_command: pnpm build:ci:macos
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-          - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}
-            build_command: pnpm build:ci:macos
-            lint_command: pnpm lint
-            run_types: false
-            run_coverage: true
-    uses: ./.github/workflows/reusable-quality-platform.yml
-    with:
-      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
-      build_command: ${{ matrix.build_command }}
-      lint_command: ${{ matrix.lint_command }}
-      run_types: ${{ matrix.run_types }}
-      run_coverage: ${{ matrix.run_coverage }}
-    secrets: inherit
-  weapi-compat-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true')) }}
-    name: Weapi Compatibility Guard (Node 24)
+  weapi-compat:
+    name: Weapi Compatibility Guard (Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ubuntu-latest
-      node_version: '24'
-      timeout_minutes: 15
-      build_command: pnpm exec turbo run build --filter=@weapp-core/types...
-      main_command: |
-        pnpm --filter @weapp-core/api catalog:check
-        pnpm --filter @weapp-core/api docs:check
-        pnpm --filter @weapp-core/api lint
-        pnpm --filter @weapp-core/api typecheck
-        pnpm --filter @weapp-core/api typecheck:test
-        pnpm --filter @weapp-core/api structure:check
-        pnpm --filter @weapp-core/api strict-alias:check
-        pnpm --filter @weapp-core/api coverage:check
-        pnpm --filter @weapp-core/api test
-        pnpm --filter @weapp-core/api test:types
-        pnpm --filter @weapp-core/api report:api
-        pnpm --filter @wevu/api lint
-        pnpm --filter @wevu/api typecheck
-        pnpm --filter @wevu/api typecheck:test
-        pnpm --filter @wevu/api test
-        pnpm --filter @wevu/api test:types
-        git diff --exit-code -- \
-          @weapp-core/api/README.md \
-          @weapp-core/api/src/core/apiCatalog.ts \
-          @weapp-core/api/src/core/types.ts \
-          @weapp-core/api/src/index.ts \
-          @weapp-core/api/types/index.d.ts \
-          @weapp-core/api/reports/api-compat \
-          packages-runtime/weapi/types/index.d.ts
-    secrets: inherit
-  weapi-compat-full:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true')) }}
-    name: Weapi Compatibility Guard (Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
-      matrix:
-        node-version:
-          - 22
-          - 24
-    uses: ./.github/workflows/reusable-node-command.yml
-    with:
-      pr_context: ${{ inputs.pr_context }}
-      pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
-      runs_on: ubuntu-latest
-      node_version: ${{ matrix.node-version }}
+      node_version: lts-1
       timeout_minutes: 15
       build_command: pnpm exec turbo run build --filter=@weapp-core/types...
       main_command: |

@@ -122,7 +122,7 @@ describe('repoctl release preparation integration', () => {
 
   it('keeps the package completeness check inside the existing gated policy jobs', () => {
     const workflow = readWorkflowFixture('validate-ci-policy.yml') as { jobs: Record<string, { with?: { main_command?: string } }> }
-    for (const job of ['policy-pr', 'policy-full']) {
+    for (const job of ['policy']) {
       expect(workflow.jobs[job]!.with?.main_command).toContain('pnpm check:publishable-workspace-changeset')
     }
   })

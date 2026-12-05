@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { glob } from 'tinyglobby'
 import { describe, expect, it } from 'vitest'
-import { readVerificationTopologyVariant, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
+import { readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 type WorkflowStep = {
   name?: string
@@ -16,7 +16,7 @@ type WorkflowStep = {
 
 interface Workflow {
   on?: { workflow_call?: { inputs?: Record<string, unknown> } }
-  jobs: Record<string, { steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
+  jobs: Record<string, { needs?: string | string[], steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
 }
 
 async function readWorkflow(name: string) {
@@ -30,7 +30,7 @@ function splitPatterns(value: unknown) {
 
 describe('CI artifact coverage', () => {
   it('prepares imported fixture support files after restoring package artifacts and before internal tests', async () => {
-    const workflow = await readWorkflow(readVerificationTopologyVariant() === 'baseline' ? 'validate-ci-e2e.yml' : 'reusable-miniapp-platform.yml')
+    const workflow = await readWorkflow('reusable-miniapp-platform.yml')
     const job = workflow.jobs['ide-dom-acceptance-internal']
     expect(job.with?.consume_build_artifact).toBeTruthy()
     const commands = splitPatterns(job.with?.main_command)
@@ -43,14 +43,40 @@ describe('CI artifact coverage', () => {
     }
   })
 
+  it('builds the shared E2E workspace once per OS and restores it in every matching consumer', async () => {
+    const workflow = await readWorkflow('validate-ci-e2e.yml')
+    const producers = [
+      ['e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
+      ['e2e-workspace-build-macos', 'e2e-workspace-macos-node-lts-1-weapp-build'],
+    ] as const
+    for (const [jobName, artifact] of producers) {
+      const job = workflow.jobs[jobName]
+      expect(job.with?.build_artifact_name, jobName).toBe(artifact)
+      expect(job.with?.main_command, jobName).toBe('node --version')
+    }
+    const consumers = [
+      ['miniapp-platform-build-gate', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
+      ['web-project-builds', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
+      ['web-browser-smoke', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
+      ['workspace-hmr-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-lts-1-weapp-build'],
+      ['web-e2e-baseline-pr', 'e2e-workspace-build-macos', 'e2e-workspace-macos-node-lts-1-weapp-build'],
+    ] as const
+    for (const [jobName, dependency, artifact] of consumers) {
+      const job = workflow.jobs[jobName]
+      expect(job.needs, jobName).toBe(dependency)
+      expect(job.with?.consume_build_artifact, jobName).toBe(artifact)
+      expect(job.with?.build_command, jobName).toBeUndefined()
+    }
+  })
+
   it('generates and checks the current source inventory before tests and uploads both reports', async () => {
-    const workflow = await readWorkflow(readVerificationTopologyVariant() === 'baseline' ? 'validate-ci-e2e.yml' : 'reusable-miniapp-platform.yml')
+    const workflow = await readWorkflow('reusable-miniapp-platform.yml')
     const job = workflow.jobs['ide-dom-acceptance-internal']
     const commands = splitPatterns(job.with?.main_command)
     const inventoryIndex = commands.indexOf('node --import tsx e2e/scripts/domAcceptanceReport/inventory.ts --write --check')
     expect(inventoryIndex).toBeGreaterThanOrEqual(0)
     expect(inventoryIndex).toBeLessThan(commands.findIndex(command => command.includes('vitest.e2e.internal.config.ts')))
-    expect(job.with?.artifact_name).toContain('needs.pr-context.outputs.checkout_sha')
+    expect(job.with?.artifact_name).toContain('fromJSON(inputs.pr_context).checkoutSha')
     expect(splitPatterns(job.with?.artifact_path)).toEqual([
       'e2e/dom-acceptance-inventory.json',
       'e2e/dom-acceptance-inventory.md',
@@ -78,7 +104,6 @@ describe('CI artifact coverage', () => {
       '.cache/e2e-native/windows-kernel-inspector/snapshot.exe',
       '.cache/e2e-native/windows-kernel-inspector/manifest.json',
       '.tmp/build-artifact-manifest.json',
-      '.tmp/verification-telemetry/plans/**',
     ])
   })
 
@@ -110,7 +135,7 @@ describe('CI artifact coverage', () => {
     expect(job.env?.BUILD_ARTIFACT_EXPECTED_E2E_NATIVE_TOOLS).toBeUndefined()
     const requirementIndex = steps.findIndex(step => step.name === 'Configure private Windows E2E artifact requirement')
     expect(requirementIndex).toBeGreaterThanOrEqual(0)
-    for (const name of ['Download workspace build artifact', 'Refresh workspace links after artifact restore', 'Verify restored workspace artifact identity', 'Create workspace build artifact manifest']) {
+    for (const name of ['Download workspace build artifact', 'Install once after restoring immutable workspace artifacts', 'Verify restored workspace artifact identity', 'Create workspace build artifact manifest']) {
       expect(requirementIndex).toBeLessThan(steps.findIndex(step => step.name === name))
     }
     // eslint-disable-next-line no-template-curly-in-string -- GitHub Actions 表达式只能在支持 runner 上下文的步骤环境中求值。

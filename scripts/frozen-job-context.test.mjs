@@ -45,10 +45,9 @@ describe('frozen context inside actual jobs', () => {
     expect(() => assertFrozenJobContext(context, { checkoutMode: 'merge' }, 'ci', checkout, environment)).toThrow()
   })
 
-  it('checks documentation and topology without treating all skipped product profiles as selected', () => {
-    const docs = { ...context, documentationOnly: true, verificationTopology: 'optimized-v1' }
-    expect(assertFrozenJobContext(docs, undefined, 'documentation', sha('c'), { ...env, PR_TOPOLOGY: 'optimized-v1' }).shouldRun).toBe(true)
-    expect(() => assertFrozenJobContext(docs, undefined, 'documentation', sha('c'), { ...env, PR_TOPOLOGY: 'optimized-v2' })).toThrow('topology')
+  it('checks documentation without treating all skipped product profiles as selected', () => {
+    const docs = { ...context, documentationOnly: true }
+    expect(assertFrozenJobContext(docs, undefined, 'documentation', sha('c'), env).shouldRun).toBe(true)
     expect(() => assertFrozenJobContext(context, undefined, 'documentation', sha('c'), env)).toThrow('Unselected')
   })
 
@@ -83,9 +82,9 @@ it('validates an older PR head without loading the validator from that head', as
     await execute('git', ['-c', 'user.name=Contract', '-c', 'user.email=contract@example.test', 'commit', '--quiet', '-m', 'Initial fixture'], { cwd: directory })
     const { stdout } = await execute('git', ['rev-parse', 'HEAD'], { cwd: directory })
     const headSha = stdout.trim()
-    const frozen = { ...context, headSha, verificationTopology: 'optimized-v2', selections: { 'ci-performance': true } }
+    const frozen = { ...context, headSha, selections: { 'ci-performance': true } }
     const helper = fileURLToPath(new URL('../.github/scripts/validate-job-pr-context.mjs', import.meta.url))
-    const result = await execute(process.execPath, [helper], { cwd: directory, env: { ...process.env, ...env, PR_PROFILE: 'ci-performance', PR_TOPOLOGY: 'optimized-v2', PR_FROZEN_CONTEXT: JSON.stringify(frozen) } })
+    const result = await execute(process.execPath, [helper], { cwd: directory, env: { ...process.env, ...env, PR_PROFILE: 'ci-performance', PR_FROZEN_CONTEXT: JSON.stringify(frozen) } })
     expect(result.stderr).toBe('')
   }
   finally {

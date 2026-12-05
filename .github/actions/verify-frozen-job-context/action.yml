@@ -7,10 +7,6 @@ inputs:
   profile:
     required: true
     description: Selected check profile
-  verification-topology:
-    required: false
-    default: optimized-v2
-    description: Exact selected execution topology
   working-directory:
     required: false
     default: .
@@ -23,6 +19,5 @@ runs:
       env:
         PR_FROZEN_CONTEXT: ${{ inputs.context }}
         PR_VALIDATOR_ROOT: ${{ github.action_path }}/../../..
-        PR_TOPOLOGY: ${{ inputs.verification-topology }}
         PR_PROFILE: ${{ inputs.profile }}
       run: node "$PR_VALIDATOR_ROOT/.github/scripts/validate-job-pr-context.mjs"

@@ -11,8 +11,6 @@
   "schemaVersion": 1,
   "id": "baseline-1",
   "variant": "baseline",
-  "comparisonProtocol": "same-main-topology-v1",
-  "topology": "legacy-v1",
   "mode": "full",
   "base": "origin/main",
   "jobs": 4,
@@ -21,15 +19,15 @@
 }
 ```
 
-必须先提交并合入全部共同源码，完整本地与真实 IDE 采样均遵守“干净主工作区、main、HEAD 与 origin/main 一致”的约束。`same-main-topology-v1` 比较合并后同一个最终 main 的重建拓扑；它不能重建已经错过的历史基线，也不能称为历史提交的实测。两侧必须保持相同 revision、sourceFingerprint、输入、完整逻辑范围、实际工具链、资源和缓存过程，各串行至少三轮成功样本。记录执行顺序，不能回切旧提交、改写远端引用或把顺序采样称为交替采样。最新稳定 IDE、登录和机器租约要求保持完整；缺失条件保留非成功样本，不能用于提速验收。
+必须先提交并合入全部共同源码，完整本地与真实 IDE 采样均遵守“干净主工作区、main、HEAD 与 origin/main 一致”的约束。两侧都运行合并后的同一个最终 main，不存在按侧切换拓扑的输入。两侧必须保持相同 revision、sourceFingerprint、输入、完整逻辑范围、实际工具链、资源和缓存过程，各串行至少三轮成功样本。记录执行顺序，不能回切旧提交、改写远端引用或把顺序采样称为交替采样。最新稳定 IDE、登录和机器租约要求保持完整；缺失条件保留非成功样本，不能用于提速验收。
 
-正式配置必须显式设置 `comparisonProtocol: "same-main-topology-v1"`，baseline 只能为 `topology: "legacy-v1"`，candidate 只能为 `topology: "optimized-v1"`。策略不属于资源 profile 或逻辑 scope；versioned policy digest 和独立 executionTopology 贯穿计划、实际 child 环境、任务 receipt、suite execution 与样本。未知策略、继承冲突、缺失身份或混合策略均拒绝。历史通用比较格式继续兼容，但不能作为此新协议的样本。
+验证拓扑只有冻结的 `optimized-v2`。策略不属于资源 profile 或逻辑 scope；versioned policy digest 和独立 executionTopology 贯穿计划、实际 child 环境、任务 receipt、suite execution 与样本。未知策略、继承冲突或缺失身份均拒绝，样本携带的其他拓扑同样被验证器拒绝，因此比较双方天然共享同一拓扑。比较本身只要求输入、scope 与资源 profile 一致；不同拓扑或缺失身份的样本无法参与比较。
 
 本地采集的 `frozen.json` 与 runtime 输出旁的 `.frozen.json` 在启动前保存完整任务定义、拓扑身份和实际命令，仅记录两项拓扑环境变量；采集后回读其摘要并由样本引用。所有正式 child suite（包括嵌套 HMR）必须报告启动前冻结的 task definition hash，缺失 hash 不得按兼容默认值视为通过。保存原始输入、frozen receipt、全部报告和样本，不能覆盖已有正式轮次。
 
 采集 API 在启动前以独占写入保留每个输出的 `.capture.json` 轮次声明，并把路径、摘要和 run ID 绑定到样本；结束时再次核验摘要。runtime 每轮归档四个路径：样本、`.inputs.json`、`.frozen.json` 和 `.capture.json`。任一路径已存在时立即拒绝，后续输入、冻结回执与最终样本也各自独占写入，防止并发覆盖。本地采集同样独占输出及 `.capture.json`，原始输入、冻结回执和日志在独占创建的 run ID 目录中保留。失败后不删除声明或已有证据，重试必须选择新的输出；这项输出保护不替代 E2E 机器租约。输出名不能使用 `.inputs.json`、`.frozen.json`、`.capture.json` 这些保留后缀。
 
-仅有两个成对切点：legacy 全部 fixture 串行且 exhaustive TDesign 四个源文件分别执行；optimized 只把已审阅十四个隔离 fixture 文件移入 fast，TDesign 使用一个 aggregate child。最终 globalSetup 的 body/placement、完整 full 任务、调度器、owner/清理和观察器两侧共同，不恢复固定等待。完整任务清单只允许精确 TD4→1 展开，其他任务、非适用项、case 与 checkpoint 不得消失。这两个切点不保证全链路必达 30%；未达标时依据本轮实际 phase 定位，不能添加基线等待。
+已审阅的十四个隔离 fixture 文件进入 fast、exhaustive TDesign 四个源文件聚合为一个 child，属于当前拓扑的调度，不是比较差异。构建任务按真实 Turbo 图分层，Ubuntu 短消费者场景分批，Node 支持与 headless 聚合打包各由一个 job 汇总，见「PR 验证拓扑」。最终 globalSetup 的 body/placement、完整 full 任务、调度器、owner/清理和观察器保持不变，不恢复固定等待。完整任务清单只允许精确 TD4→1 展开，其他任务、非适用项、case 与 checkpoint 不得消失。调度收益不保证全链路必达 30%；未达标时依据本轮实际 phase 定位，不能添加基线等待。
 
 `cachePolicy` 是本轮实际遵守的缓存准备策略名称，采集器不会清理共享缓存。示例策略在每侧合入 main 后先执行一次相同的 `pnpm build:pkgs`，随后连续完成三轮；只预热包构建，不声称全链路已经预热。若要比较全链路热缓存，每侧先额外执行一轮完整验证并排除该预热轮。保留原始 Turbo 实际执行与缓存命中证据，不清理其他任务的共享缓存。两侧共同使用相同 CPU、worker、构建预算及内存可用量探针；共同资源修正不计入被测提速。
 
@@ -106,7 +104,7 @@ artifact 的全量 API 清单保留在 `artifactInventory`。先核对全量身�
 
 版本化动态报告引用可使用 `{ "artifact": "…", "filePattern": "**/*-suite-report/index.json", "expectedCount": 1 }`；DOM 报告允许同一个引用精确展开多份。只支持 `*`/`**`，限定 artifact 临时目录并拒绝 symlink；缺少、重复或多出的文件都会失败，不能任取最新报告。
 
-准备结果始终带 `draft: true`，采集器拒绝将其当作正式契约。审阅全部输入策略、实际 job 全图与逻辑范围，补齐每类执行证据后，通过 `node scripts/verificationTelemetry/contractCli.mjs finalize-contract --preparation=<preparation.json> --expected-ids=<已审计精确 ID 数组.json> --output=.github/verification-benchmark.json` 生成非草稿合约，并提交到正式采样分支。缺失 coverage、runtime 或 task-suite 任一层、存在证据缺口或 ID 清单不符时拒绝生成。discovery 不计入三轮。当前尚未完成 CI 基线/候选各三轮实测；历史成功 baseline 没有上传完整 coverage inventory、原生执行 blob 与原阈值 verdict，不能追补为完整样本。必须在两侧加入相同的附加证据采集，保留各自原执行命令及阈值，再开始六轮完整运行。普通 `ci-pr`/`ci-full` 有意使用非严格 DOM 模式，通过独立 `task-suite` 证据验证 frozen plan、所有实际 shard 及 aggregate，范围明确为 task 全集与定义，不声称 DOM case/checkpoint 完整；缺失任一实际报告继续留在 `gaps`，不能由准备演算得出提速结论。部分重跑若复用旧 attempt artifact，也不能计作完整轮次。
+准备结果始终带 `draft: true`，采集器拒绝将其当作正式契约。审阅全部输入策略、实际 job 全图与逻辑范围，补齐每类执行证据后，通过 `node scripts/verificationTelemetry/contractCli.mjs finalize-contract --preparation=<preparation.json> --expected-ids=<已审计精确 ID 数组.json> --output=.github/verification-benchmark.json` 生成非草稿合约，并提交到正式采样分支。缺失 coverage、runtime 或 task-suite 任一层、存在证据缺口或 ID 清单不符时拒绝生成。discovery 不计入三轮。当前尚未完成 CI 基线/候选各三轮实测；缺少完整 coverage inventory、原生执行 blob 与原阈值 verdict 的历史运行不能追补为完整样本。普通 `ci-pr`/`ci-full` 有意使用非严格 DOM 模式，通过独立 `task-suite` 证据验证 frozen plan、所有实际 shard 及 aggregate，范围明确为 task 全集与定义，不声称 DOM case/checkpoint 完整；缺失任一实际报告继续留在 `gaps`，不能由准备演算得出提速结论。部分重跑若复用旧 attempt artifact，也不能计作完整轮次。
 
 ## CI 执行证据
 
@@ -120,7 +118,7 @@ artifact 的全量 API 清单保留在 `artifactInventory`。先核对全量身�
 
 原覆盖率布局与阈值定义 `vitest.coverage.ts` 同时进入两侧框架输入摘要，逐字节绑定；不能只依靠每侧不同配置各自的 `configHash` 声称阈值相同。
 
-`task-suite` 引用包含 `scopeLevel: "tasks"`、冻结计划 `plan`、逐 shard 报告 `shards`、完整汇总 `aggregate` 和构建 manifest `toolchain`。它只接受非 strict 计划，复用仓库的 `aggregateVerificationReports` 逐一核验 task 分配、definitionHash、身份、退出码和结果，再核对实际 aggregate 全部执行字段；基线原四分片不增加汇总 job，显式使用 `aggregateMode: "verified-shards"` 从全部实际分片生成并保留 aggregate receipt，不能同时声明上传的 aggregate。缺片、重复、失配、失败、dirty 状态或实际 Node/pnpm/OS/arch 不符均不产生样本。预期 `scope` 为排序后的 `[taskLabel, definitionHash, outOfScopeReason|null]`，不把 task 范围提升为 DOM 验收范围。
+`task-suite` 引用包含 `scopeLevel: "tasks"`、冻结计划 `plan`、逐 shard 报告 `shards`、完整汇总 `aggregate` 和构建 manifest `toolchain`。它只接受非 strict 计划，复用仓库的 `aggregateVerificationReports` 逐一核验 task 分配、definitionHash、身份、退出码和结果，再核对实际 aggregate 全部执行字段，不声明其他聚合模式。缺片、重复、失配、失败、dirty 状态或实际 Node/pnpm/OS/arch 不符均不产生样本。预期 `scope` 为排序后的 `[taskLabel, definitionHash, outOfScopeReason|null]`，不把 task 范围提升为 DOM 验收范围。
 
 runtime 引用使用 `kind: "runtime"`、完整 suite 报告引用 `suite`、DOM 验收报告引用数组 `acceptance`、对应构建工具链 manifest 引用 `toolchain` 和逻辑 case/checkpoint 集合 `scope`。严格 DOM 验收及实际 Node 版本均须匹配。资源身份从实际证据提取，工具链同时绑定完整 Node 与 pnpm，不能用配置中的 Node major 冒充实际环境。版本化配置只能证明预期；缺少实际完整证据时输出 `sample: null` 的原始时间报告及 `incompleteReason`，不能用于中位数验收。证据齐全时直接输出比较器可读的 sample。
 
@@ -165,8 +163,6 @@ await writeFile('.tmp/runtime-toolchain.json', `${JSON.stringify(manifest, null,
   "schemaVersion": 1,
   "id": "baseline-1",
   "variant": "baseline",
-  "comparisonProtocol": "same-main-topology-v1",
-  "topology": "legacy-v1",
   "suite": "ide-full:exhaustive",
   "cachePolicy": "warm",
   "toolchain": ".tmp/runtime-toolchain.json",
@@ -186,21 +182,21 @@ await writeFile('.tmp/runtime-toolchain.json', `${JSON.stringify(manifest, null,
 每轮使用唯一 run ID，读取本轮标记对应的 suite 报告及其全部 DOM invocation，保留原始报告路径和摘要。资源身份取自实际工具链及 case 证据，包含完整 Node/pnpm、OS/arch、真实 IDE 和各 fixture 基础库版本；基线与候选必须一致。失败、取消及缺失证据只生成非成功样本，不能进入成功中位数。两侧至少各三轮完整成功采样后，使用前述比较命令验收；单个聚合任务的局部加速不代表完整 suite 已达到目标。
 
 
-## PR 验证第二轮拓扑
+## PR 验证拓扑
 
-`optimized-v1` 继续是默认值。`optimized-v2` 是待验收候选，不能凭离线估算、单台机器的构建 smoke 或本地成功回执切换默认。两侧都运行最终相同源码，使用 `comparisonProtocol: "same-main-topology-v2"`，baseline 显式选择 `optimized-v1`，candidate 显式选择 `optimized-v2`。策略摘要各自冻结；比较身份按 baseline/candidate 固定顺序绑定两侧摘要。普通测试保持隔离，类型、覆盖率和 runtime 检查实际执行。
+验证链路只有冻结的 `optimized-v2` 拓扑。它不能凭离线估算、单台机器的构建 smoke 或本地成功回执宣称提速；正式结论仍要求两侧至少各三轮完整成功样本，且共享同一源码、输入、scope 与资源身份。策略摘要冻结在计划与样本中，普通测试保持隔离，类型、覆盖率和 runtime 检查实际执行。
 
-候选 PR 通过受审查的 `.github/verification-workload.json` 中可选 `verificationTopology` 选择，只作用于清单明确列出的 PR；缺省仍为 `optimized-v1`。每轮必须通过原生 `pr-ci-approval` 审批，并绑定当前 PR head/base/merge 和 run attempt。不要用手动调度绕过准入。源码 PR 的逻辑测试、平台和 Node 合同不缩减。
+每轮必须通过原生 `pr-ci-approval` 审批，并绑定当前 PR head/base/merge 和 run attempt。不要用手动调度绕过准入。源码 PR 的逻辑测试、平台和 Node 合同不缩减。
 
-- 构建覆盖保留 99 个 case；v2 将它们分为 24 个真实任务，其中 74 个标准产物只读 case 共用一次构建，3 个 sourcemap case 共用一次对应构建。四个 runner 内仍串行执行，真实报告保留实际文件名。
-- Ubuntu 的 32 个短消费者场景进入四个独立批次；每个场景继续使用自己的安装目录和原验证入口。每个完整 Node 版本物理运行一次，报告记录其覆盖的 minimum/latest 全部逻辑角色。
+- 构建覆盖按真实 Turbo dry graph 分层执行：同层节点合并为一次 `--only` 任务，CLI 在已构建上游之后单独执行一次 dist sync；冻结原图 hash，真实报告保留实际文件名。
+- Ubuntu 的短消费者场景进入独立批次；每个场景继续使用自己的安装目录和原验证入口。每个完整 Node 版本物理运行一次，报告记录其覆盖的 minimum/latest 全部逻辑角色。
 - miniapp/headless 的计划生产者通过 Rolldown 生成 `aggregate.mjs`，manifest 绑定代码摘要、计划、checkout、工具版本和运行平台。聚合 job 仅需固定 Node 与下载的执行包；与 workspace 入口共用严格验收实现。覆盖率合并仍安装 Vitest 并执行原阈值检查。
 - 普通和 headless 耗时历史分别匹配 provider；任何一个 provider 的损坏、缺失、过期报告都不能作为权重来源，也不能让另一个有效 provider 的报告丢失。
 
-CI non-strict task-suite 对照合同可显式声明 `scopeLevel: "logical-tasks-v2"` 和 `comparisonProtocol: "same-main-topology-v2"`，scope 使用 `taskSuiteScope(plan, 'logical-tasks-v2')` 生成。它仅归一化登记的物理任务，要求全部 24 个构建分组完整且元数据一致。每一侧仍先核验所有物理 task 的 definitionHash、分片分配和实际结果，再比较逻辑 scope；不能把 task 覆盖写成 DOM/case 验收。discovery 默认生成旧 `tasks` 草稿，正式使用此接口须审查并冻结完整合同。
+CI non-strict task-suite 对照合同固定声明 `scopeLevel: "tasks"`，scope 使用 `taskSuiteScope(plan)` 生成，覆盖全部物理 task 的 label、definitionHash 与范围外原因。每一侧仍先核验所有物理 task 的 definitionHash、分片分配和实际结果，再比较 scope；不能把 task 覆盖写成 DOM/case 验收。discovery 先生成草稿，正式使用此接口须审查并冻结完整合同。
 
-正式 CI 采集配置和冻结合同的顶层还须同时设置 `comparisonProtocol: "same-main-topology-v2"`。采集器从原始 workload 清单复算当前 attempt 的拓扑，再核对 baseline/candidate 角色及实际 suite 拓扑；样本自动标记 `measurement: "ci"`。同一最终提交可在已审阅清单中设置 `verificationTopologyByAttempt`，例如 `{"1":"optimized-v1","2":"optimized-v2","3":"optimized-v1","4":"optimized-v2","5":"optimized-v1","6":"optimized-v2"}`；使用完整的 Re-run all，每轮仍独立审批。冷、热缓存分别使用各自真实策略和轮次，不能把重复运行自动称为冷缓存。
+正式 CI 采集配置和冻结合同绑定冻结 `executionTopology`；采集器从原始 workload 清单复算当前 attempt 的共同 profile，再核对 baseline/candidate 角色及实际 suite 拓扑；样本自动标记 `measurement: "ci"`。每轮使用完整的 Re-run all 并独立审批，不能用空提交或局部重跑刷新轮次；冷、热缓存分别使用各自真实策略和轮次，不能把重复运行自动称为冷缓存。
 
-CI 报告同时保留 `executionMs`（纯执行关键路径）和 `approvalToCompletionMs`（本轮审批 queued 到最后适用 job 完成，包含排队）。正式 v2 CI 比较的 `reductionMetric` 必须是 `approvalToCompletionMs`；本地样本继续比较 `executionMs`。原始 job/step 时间及安装、构建和链接刷新计时保留在证据中，供分解工具链、安装、恢复、执行和尾部聚合耗时。
+CI 报告同时保留 `executionMs`（纯执行关键路径）和 `approvalToCompletionMs`（本轮审批 queued 到最后适用 job 完成，包含排队）。正式 CI 比较的 `reductionMetric` 必须是 `approvalToCompletionMs`；本地样本继续比较 `executionMs`。原始 job/step 时间及安装、构建和链接刷新计时保留在证据中，供分解工具链、安装、恢复、执行和尾部聚合耗时。
 
 验收分别收集冷、热缓存的 baseline/candidate 各三轮完整成功样本。分别保存审批等待、排队、工具链/安装/恢复准备、实际执行和聚合阶段；同一轮只指定一个监控者，完整分页读取全部 jobs/checks。保留失败、取消和 partial 样本，但不纳入成功中位数。候选审批后完成耗时中位数至少下降 30%，同时累计 job 时长不得增加；比较器会同时检查 runner 时长增长。根文档热缓存本地快检目标约一分钟，本地推送回执仅证明同一提交和工具链的 quick 重试，不进入 CI 完整验收样本。

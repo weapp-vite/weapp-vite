@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
-import { verificationTopologyVariant } from './verificationTelemetry/topology.mjs'
 
 /** 从实际包装入口追踪共用验证主体，保留原入口参数和调度策略供契约测试核验。 */
 export function readWorkflowFixture(name) {
@@ -28,21 +27,16 @@ export function readWorkflowGraph(name, workflows = new Map()) {
   return workflows
 }
 
-/** 从实际质量入口读取拓扑，未知配置不能隐式省略另一侧断言。 */
-export function readVerificationTopologyVariant() {
-  return verificationTopologyVariant(readWorkflowFixture('validate-ci.yml'))
-}
-
-/** 从旧断言的语义构造双拓扑预期值，实际 workflow 不做投影或删减。 */
+/** 从旧断言的语义构造冻结 PR 上下文预期值，实际 workflow 只读取单一冻结计划。 */
 export function frozenWorkflowText(value, profile) {
   const fields = { checkout_sha: 'checkoutSha', base_sha: 'baseSha', head_sha: 'headSha', head_ref: 'headRef', base_ref: 'baseRef', head_repository: 'headRepository' }
-  return value.replace(/needs\.pr-context\.outputs\.([a-z_]+)/gu, (original, output) => {
+  const normalized = value
+    .replace(/needs\.pr-context\.outputs\.is_pr == 'true'/gu, '(fromJSON(inputs.pr_context).isPr)')
+    .replace(/needs\.pr-context\.outputs\.is_pr != 'true'/gu, '!fromJSON(inputs.pr_context).isPr')
+  return normalized.replace(/needs\.pr-context\.outputs\.([a-z_]+)/gu, (original, output) => {
     let selected
     if (output === 'should_run') {
       selected = `((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['${profile}'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')`
-    }
-    else if (output === 'is_pr') {
-      selected = '(fromJSON(inputs.pr_context).isPr && \'true\' || \'false\')'
     }
     else if (output === 'pr_number') {
       selected = 'format(\'{0}\', fromJSON(inputs.pr_context).prNumber || \'\')'
@@ -56,7 +50,7 @@ export function frozenWorkflowText(value, profile) {
       }
       selected = `fromJSON(inputs.pr_context).${fields[output]}`
     }
-    return `(inputs.verification_topology == 'optimized-v2' && ${selected} || ${original})`
+    return `(${selected})`
   })
 }
 
@@ -66,6 +60,6 @@ export function frozenJobCondition(condition, profile, dependencies = ['pr-conte
   if (['!cancelled()', 'always()', 'success()', 'failure()'].some(status => condition.includes(status))) {
     return projected
   }
-  const terms = ['!cancelled()', '(inputs.verification_topology == \'optimized-v2\' || needs.pr-context.result == \'success\')', ...dependencies.filter(name => name !== 'pr-context').map(name => `needs.${name}.result == 'success'`), `(${projected})`]
+  const terms = ['!cancelled()', ...dependencies.filter(name => name !== 'pr-context').map(name => `needs.${name}.result == 'success'`), `(${projected})`]
   return `$${'{{'} ${terms.join(' && ')} }}`
 }

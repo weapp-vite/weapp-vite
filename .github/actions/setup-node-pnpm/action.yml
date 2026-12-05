@@ -3,7 +3,7 @@ description: Enable pnpm, setup Node.js cache, and install dependencies after ch
 
 inputs:
   node-version:
-    description: Exact version, floating supported major, or default for the exact .node-version
+    description: Exact version, floating supported major, lts/lts-1 support-line alias, or default for the exact .node-version
     required: false
     default: default
   package-json-file:
@@ -35,6 +35,9 @@ outputs:
   node-version:
     description: Actual full Node.js version installed for this job
     value: ${{ steps.toolchain.outputs.node-version }}
+  node-major:
+    description: Actual Node.js major installed for this job
+    value: ${{ steps.toolchain.outputs.node-major }}
 
 runs:
   using: composite
@@ -80,7 +83,7 @@ runs:
     - name: Record actual Node version
       id: toolchain
       shell: bash
-      run: node -e "process.stdout.write('node-version=' + process.versions.node + '\n')" >> "$GITHUB_OUTPUT"
+      run: node -e "process.stdout.write('node-version=' + process.versions.node + '\nnode-major=' + process.versions.node.split('.')[0] + '\n')" >> "$GITHUB_OUTPUT"
     - name: Freeze actual toolchain identity
       if: inputs.freeze-toolchain == 'true'
       shell: bash

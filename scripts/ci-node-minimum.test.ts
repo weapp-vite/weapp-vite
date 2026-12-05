@@ -37,18 +37,25 @@ function action(name: string) {
 
 const manifest = JSON.parse(readFileSync(new URL('../packages/weapp-vite/package.json', import.meta.url), 'utf8')) as { engines: { node: string } }
 const engine = manifest.engines.node
-const engineMinimums = engine.split(' || ').map((range) => {
-  const minimum = minVersion(range)!
-  return { major: String(minimum.major), minimum: minimum.version }
-})
+const policy = JSON.parse(readFileSync(new URL('../.github/ci-toolchain.json', import.meta.url), 'utf8')) as { node: { supportMajors: number[], minimum: Record<string, string> } }
+const supportMajors = policy.node.supportMajors.map(String)
+const supportMinimums = supportMajors.map(major => policy.node.minimum[major]!)
 const fixedNodeVersion = readFileSync(new URL('../.node-version', import.meta.url), 'utf8').trim()
-const preferredSelectors = engineMinimums.map(({ major }) => ({ major, selector: resolveNodeSelector(major).version }))
+const preferredSelectors = supportMajors.map(major => ({ major, selector: resolveNodeSelector(major).version }))
 const frozenSetupSources = new Map([
-  ['reusable-consumer-platform.yml/node-support-v2', '${{ matrix.node }}'],
+  ['verify-consumer-node-support', '${{ inputs.node_version }}'],
   ['reusable-consumer-platform.yml/node-support-aggregate-v2', '${{ needs.prepare.outputs.node_version }}'],
   ['reusable-consumer-platform.yml/consumer-aggregate-v2', '${{ needs.prepare.outputs.node_version }}'],
   ['reusable-node-command.yml/run', '${{ steps.toolchain.outputs.node-version }}'],
 ])
+
+function setupNodeSteps(target: string): SetupStep[] {
+  if (target.includes('/')) {
+    const [file, job] = target.split('/')
+    return workflow(file!).jobs[job!]!.steps ?? []
+  }
+  return action(target).runs.steps
+}
 
 describe('ordinary CI Node setup before candidate installation', () => {
   it.each(preferredSelectors)('excludes an obsolete cached Node $major and retains latest-major lookup', ({ major, selector }) => {
@@ -75,7 +82,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(satisfies(latest, engine)).toBe(true)
   })
 
-  it.each(engineMinimums)('preserves the independent exact $minimum lane', ({ minimum }) => {
+  it.each(supportMinimums)('preserves the independent exact %s lane', (minimum) => {
     expect(resolveNodeSelector(minimum)).toEqual({ version: minimum, checkLatest: false })
   })
 
@@ -87,8 +94,16 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(() => resolveNodeSelector('24\ncheck-latest=true')).toThrow('one line')
   })
 
+  it('maps LTS support-line aliases to the frozen supported majors', () => {
+    const sorted = [...policy.node.supportMajors].map(String).sort((left, right) => Number(left) - Number(right))
+    for (const [alias, offset] of [['lts', -1], ['lts/*', -1], ['lts-1', -2], ['lts/-1', -2]] as const) {
+      expect(resolveNodeSelector(alias)).toEqual(resolveNodeSelector(sorted.at(offset)!))
+    }
+    expect(resolveNodeSelector('lts/iron')).toEqual({ version: 'lts/iron', checkLatest: false })
+  })
+
   it('keeps floating majors independent when the default moves to another major', () => {
-    for (const major of ['22', '24', '26']) {
+    for (const major of supportMajors) {
       expect(minVersion(resolveNodeSelector(major, '28.0.0').version)!.major).toBe(Number(major))
     }
     expect(resolveNodeSelector('default', '28.0.0')).toEqual({ version: '28.0.0', checkLatest: false })
@@ -140,8 +155,16 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(pnpm.outputs['node-version']!.value).toBe('${{ steps.toolchain.outputs.node-version }}')
     expect(pnpm.runs.steps.find(step => step.name === 'Freeze actual toolchain identity')!.if).toBe('inputs.freeze-toolchain == \'true\'')
     expect(pnpm.runs.steps.find(step => step.uses?.startsWith('pnpm/action-setup@'))!.with).toEqual({ package_json_file: '${{ inputs.package-json-file }}' })
-    expect(workflow('reusable-consumer-platform.yml').jobs['node-support']!.steps!.find(step => step.uses === './.github/actions/setup-node')!.with).toEqual({ 'node-version': '${{ matrix.node }}' })
-    const scaffold = workflow('validate-ci-create-weapp-vite.yml').jobs.smoke!.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!
+    // 同一 Node 分波的两个作业共用一份 composite，波次先后只由 needs 保证。
+    for (const [composite, jobs] of [
+      ['run-consumer-node-support-v2', ['node-support-v2', 'node-support-v2-node-24']],
+    ] as const) {
+      expect(setupNodeSteps(composite).find(step => step.uses === './.github/actions/verify-consumer-node-support')!.with).toEqual({ node_version: '${{ inputs.node_version }}' })
+      for (const job of jobs) {
+        expect(workflow('reusable-consumer-platform.yml').jobs[job]!.steps).toEqual([{ uses: `./.github/actions/${composite}`, with: expect.objectContaining({ node_version: '${{ matrix.node }}' }) }])
+      }
+    }
+    const scaffold = workflow('validate-ci-create-weapp-vite.yml').jobs.smoke!.steps!.find(step => step.uses === './.github/actions/setup-frozen-job')!
     expect(scaffold.with).toMatchObject({ 'node-version': '${{ matrix.node-version }}', 'cache': '', 'install-dependencies': 'false', 'freeze-toolchain': 'false' })
   })
 
@@ -156,23 +179,31 @@ describe('ordinary CI Node setup before candidate installation', () => {
   it('resolves floating support versions before freezing the exact v2 matrix and builder runtime', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
-    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: `\${{ fromJSON(inputs.ci_toolchain).node.ci }}`, resolve_node_support: '${{ inputs.verification_topology == \'optimized-v2\' }}' })
-    expect(run.outputs).toMatchObject({ node_version: '${{ steps.toolchain.outputs.node-version }}', node_support_matrix: '${{ steps.node-support-plan.outputs.matrix }}' })
-    expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix) }}' })
-    for (const major of ['22', '24', '26']) {
+    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: 'lts-1', resolve_node_support: true })
+    expect(run.outputs).toMatchObject({
+      node_version: '${{ steps.toolchain.outputs.node-version }}',
+      node_support_matrix_26: '${{ steps.node-support-plan.outputs.matrix_26 }}',
+      node_support_matrix_24: '${{ steps.node-support-plan.outputs.matrix_24 }}',
+    })
+    expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}' })
+    expect(consumer.jobs['node-support-v2-node-24']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}' })
+    // 高版本 major 的整波结束后才开始低版本；同一 major 的最低版与最新版仍可并行。
+    expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['prepare', 'node-support-v2'])
+    expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    for (const [major, selector] of [['24', 'lts-1'], ['26', 'lts']] as const) {
       const resolver = run.steps!.find(step => step.id === `support-latest-${major}`)!
       expect(resolver.if).toBe('inputs.resolve_node_support')
       expect(resolver.uses).toBe('./.github/actions/setup-node')
-      expect(resolver.with).toEqual({ 'node-version': major })
+      expect(resolver.with).toEqual({ 'node-version': selector })
     }
+    expect(run.steps!.some(step => step.id === 'support-latest-22')).toBe(false)
     expect(run.steps!.find(step => step.id === 'node-support-plan')).toMatchObject({
       if: 'inputs.resolve_node_support',
-      env: { SUPPORT_LATEST_22: '${{ steps.support-latest-22.outputs.node-version }}', SUPPORT_LATEST_24: '${{ steps.support-latest-24.outputs.node-version }}', SUPPORT_LATEST_26: '${{ steps.support-latest-26.outputs.node-version }}' },
-      run: 'node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json "$SUPPORT_LATEST_22" "$SUPPORT_LATEST_24" "$SUPPORT_LATEST_26"',
+      env: { SUPPORT_LATEST_24: '${{ steps.support-latest-24.outputs.node-version }}', SUPPORT_LATEST_26: '${{ steps.support-latest-26.outputs.node-version }}' },
+      run: 'node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json "$SUPPORT_LATEST_24" "$SUPPORT_LATEST_26"',
     })
     for (const [source, version] of frozenSetupSources) {
-      const [file, job] = source.split('/')
-      expect(workflow(file!).jobs[job!]!.steps!.some(step => step.uses === './.github/actions/setup-node' && step.with?.['node-version'] === version)).toBe(true)
+      expect(setupNodeSteps(source).some(step => step.uses === './.github/actions/setup-node' && step.with?.['node-version'] === version)).toBe(true)
     }
   })
 
@@ -217,7 +248,13 @@ describe('ordinary CI Node setup before candidate installation', () => {
             continue
           }
           expect(`${name}/${jobName}`).toBeOneOf(['release.yml/bootstrap-publish', 'release.yml/bootstrap-verify', 'validate-ci-create-weapp-vite.yml/prepare'])
-          const minimum = minVersion(String(step.with?.['node-version']))!
+          const selector = String(step.with?.['node-version'])
+          // prepare 在 checkout 之前运行，无法使用本地 composite，只能由官方 action 解析 LTS 别名。
+          if (selector === 'lts/*') {
+            expect(`${name}/${jobName}`).toBe('validate-ci-create-weapp-vite.yml/prepare')
+            continue
+          }
+          const minimum = minVersion(selector)!
           expect(satisfies(minimum, engine)).toBe(true)
         }
       }

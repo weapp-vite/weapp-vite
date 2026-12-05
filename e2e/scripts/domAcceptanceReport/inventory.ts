@@ -81,11 +81,11 @@ export function readTaskCases(root: string, label: string, templates?: string[])
   return createTaskCaseReader(root)(label, templates)
 }
 
-export function createDomAcceptanceInventory(root = ACCEPTANCE_ROOT, topology?: string) {
-  const executionTopology = resolveVerificationTopology(topology)
+export function createDomAcceptanceInventory(root = ACCEPTANCE_ROOT) {
+  const executionTopology = resolveVerificationTopology()
   const headlessLabels = new Set(getIdeHeadlessTasks().map(task => task.label))
   const readCases = createTaskCaseReader(root)
-  const tasks = getIdeExhaustiveTasks({ topology: executionTopology.id }).map((task) => {
+  const tasks = getIdeExhaustiveTasks().map((task) => {
     const acceptanceSource = task.acceptanceSource ?? task.label
     const cases = readCases(acceptanceSource, task.acceptanceTemplates)
     const selected = readSelectedAcceptanceCases({ ...process.env, ...task.env })

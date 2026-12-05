@@ -7,7 +7,7 @@ import { validateNativeContextShape, validateNativeRunIdentity } from './native-
 import { isNativePrContext, resolveNativeRefreshContext } from './native-pr-refresh.mjs'
 import { readNativeSnapshotFiles, resolveNativeSnapshotContext } from './native-pr-snapshot.mjs'
 import { readNativePrWorkload, selectNativePrWorkload } from './native-pr-workload.mjs'
-import { matchesFilters } from './pr-context.mjs'
+import { matchesFilters, profilePaths } from './pr-context.mjs'
 import { samePullIdentity } from './pr-target-identity.mjs'
 
 /** 原生 PR 运行绑定触发事件中的提交，审批等待不能把旧运行改测新提交。 */
@@ -21,7 +21,7 @@ export function validateNativePrContext(context, run, repository, defaultBranch)
 }
 
 /** 路径和分支过滤只在统一入口计算一次，所有子流程共享同一轮冻结身份。 */
-export async function resolveNativePrContext({ repository, runId, runAttempt = 1, driverSha, event, profiles, eventName = 'pull_request', refName }, get) {
+export async function resolveNativePrContext({ repository, runId, runAttempt = 1, driverSha, event, profiles, alwaysPaths = [], eventName = 'pull_request', refName }, get) {
   let context
   let identities
   if (eventName === 'workflow_dispatch') {
@@ -40,8 +40,8 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
   // 根政策文档与 skill 专属改动共用轻量任务；截断或基准 PR 保留完整选择。
   const documentationPaths = truncated || workload.value.pullRequests.includes(context.prNumber) ? null : lightweightChanges(files)
   const documentationOnly = documentationPaths !== null
-  const pathSelections = Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, matchesFilters([context.baseRef], profile.baseBranches)
-    && !documentationOnly && (truncated || matchesFilters(paths, profile.paths))]))
+  const pathSelections = Object.fromEntries(Object.entries(profiles).map(([name, profile]) => [name, matchesFilters([context.baseRef], profile.baseBranches ?? [])
+    && !documentationOnly && (truncated || matchesFilters(paths, profilePaths(name, profile, alwaysPaths)))]))
   const selection = selectNativePrWorkload(context, profiles, pathSelections, workload)
   const current = await get(`/pulls/${context.prNumber}`)
   if (!samePullIdentity(current, context, identities)) {
@@ -54,14 +54,6 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
       && mergeRef.object?.sha === context.checkoutSha, 'PR changed while selecting checks; approve the new run')
   }
   return { ...context, ...selection, documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
-}
-
-/** 拓扑选择与审批后冻结上下文一致，调用层不能把候选偷偷改回默认。 */
-export function assertPrTopology(context, topology) {
-  assert(['legacy-v1', 'optimized-v1', 'optimized-v2'].includes(topology), 'Unsupported verification topology')
-  if (isNativePrContext(context)) {
-    assert.equal(topology, context.verificationTopology ?? 'optimized-v1', 'Frozen verification topology mismatch')
-  }
 }
 
 /** 子流程只投影固定上下文，不重新请求 PR，也不重复发布 artifact 或提交状态。 */
@@ -101,12 +93,7 @@ async function outputs(context) {
 
 async function main() {
   const profiles = JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8'))
-  if (process.env.PR_FROZEN_CONTEXT) {
-    const context = JSON.parse(process.env.PR_FROZEN_CONTEXT)
-    assertPrTopology(context, process.env.PR_VERIFICATION_TOPOLOGY ?? 'optimized-v1')
-    await outputs(projectPrContext(context, profiles[process.env.PR_PROFILE], process.env.PR_PROFILE))
-    return
-  }
+  const alwaysPaths = JSON.parse(await readFile(new URL('../pr-check-always-paths.json', import.meta.url), 'utf8'))
   if (!['pull_request', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)) {
     throw new Error('Native PR planning requires pull_request or protected refresh')
   }
@@ -122,7 +109,7 @@ async function main() {
     }
     return response.json()
   }
-  const context = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
+  const context = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, alwaysPaths, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
   await mkdir('.tmp/pr-context', { recursive: true })
   await writeFile('.tmp/pr-context/context.json', `${JSON.stringify(context, null, 2)}\n`)
   await outputs(context)
@@ -133,7 +120,7 @@ async function main() {
   const scope = context.event === 'pull_request'
     ? 'This run validates only the approved immutable snapshot. A strict required status check must enforce up-to-date branches before merge.'
     : 'This run validates its independently approved pinned refresh target.'
-  await appendFile(process.env.GITHUB_STEP_SUMMARY, `## Approved PR #${context.prNumber}\n\n${scope}\n\nTopology: \`${context.verificationTopology}\`\n\nHEAD: \`${context.headSha}\`\n\nBASE: \`${context.baseSha}\`\n\nMERGE: \`${context.checkoutSha}\`${receipt}\n\n| Check | Selection | Source |\n| --- | --- | --- |\n${rows.join('\n')}\n`)
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, `## Approved PR #${context.prNumber}\n\n${scope}\n\nHEAD: \`${context.headSha}\`\n\nBASE: \`${context.baseSha}\`\n\nMERGE: \`${context.checkoutSha}\`${receipt}\n\n| Check | Selection | Source |\n| --- | --- | --- |\n${rows.join('\n')}\n`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

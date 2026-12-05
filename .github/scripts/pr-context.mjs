@@ -36,6 +36,13 @@ export function matchesFilters(values, filters) {
   })
 }
 
+/** 公共触发路径只对已有路径过滤的 profile 生效；包装与共享验证入口按 profile 名约定派生，空列表仍表示始终运行。 */
+export function profilePaths(name, profile, alwaysPaths = []) {
+  return profile.paths?.length
+    ? [...alwaysPaths, `.github/workflows/${name}.yml`, `.github/workflows/validate-${name}.yml`, ...profile.paths]
+    : []
+}
+
 /** 手动 PR 验证只读解析一次目标，后续任务消费固定的提交信息。 */
 export async function resolvePrContext({ repository, runId, runAttempt = 1, driverSha, refName, prNumber = '', paths = [], baseBranches = [], checkoutMode = 'merge' }, get) {
   if (!['head', 'merge'].includes(checkoutMode)) {
@@ -168,6 +175,7 @@ async function main() {
   let context
   try {
     const profiles = JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8'))
+    const alwaysPaths = JSON.parse(await readFile(new URL('../pr-check-always-paths.json', import.meta.url), 'utf8'))
     const profile = process.env.PR_PROFILE ? profiles[process.env.PR_PROFILE] : undefined
     if (process.env.PR_PROFILE && !profile) {
       throw new Error('Unknown PR validation profile')
@@ -179,9 +187,9 @@ async function main() {
       driverSha: process.env.GITHUB_SHA,
       refName: process.env.GITHUB_REF_NAME,
       prNumber: process.env.PR_NUMBER,
-      paths: profile?.paths ?? process.env.PR_PATHS,
-      baseBranches: profile?.baseBranches ?? process.env.PR_BASE_BRANCHES,
-      checkoutMode: profile?.checkoutMode ?? process.env.PR_CHECKOUT_MODE ?? 'merge',
+      paths: profile ? profilePaths(process.env.PR_PROFILE, profile, alwaysPaths) : process.env.PR_PATHS,
+      baseBranches: profile ? (profile.baseBranches ?? []) : process.env.PR_BASE_BRANCHES,
+      checkoutMode: profile ? (profile.checkoutMode ?? 'merge') : process.env.PR_CHECKOUT_MODE ?? 'merge',
     }, get)
   }
   catch (error) {

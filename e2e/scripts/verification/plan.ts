@@ -79,9 +79,9 @@ export function verificationSourceDigest(tasks: SuiteTask[]) {
   return verificationHash({ sources: collectInventorySources(ACCEPTANCE_ROOT, files), hmrCapabilities: HMR_ACCEPTANCE_CAPABILITIES })
 }
 
-export async function resolveVerificationTasks(suite: string, topology?: string) {
+export async function resolveVerificationTasks(suite: string) {
   const excluded = excludedE2EProjects()
-  const tasks = (await getSuiteTasks(suite, { topology })).map(task => isExcludedE2EProject(task.label, excluded)
+  const tasks = (await getSuiteTasks(suite)).map(task => isExcludedE2EProject(task.label, excluded)
     ? { ...task, outOfScopeReason: 'Excluded by WEAPP_VITE_E2E_EXCLUDE_PROJECTS' }
     : task)
   if (!tasks.length || new Set(tasks.map(task => task.label)).size !== tasks.length) {
@@ -100,13 +100,13 @@ export function fallbackTaskDuration(label: string) {
   return label.includes('platform') || label.includes('template') ? 40_000 : 20_000
 }
 
-export function assertVerificationPlan(plan: VerificationPlan, options?: { suite: string, profile: VerificationProfile, tasks: SuiteTask[], identity: ReturnType<typeof createAcceptanceIdentity>, topology?: string }) {
+export function assertVerificationPlan(plan: VerificationPlan, options?: { suite: string, profile: VerificationProfile, tasks: SuiteTask[], identity: ReturnType<typeof createAcceptanceIdentity> }) {
   assertVerificationPlanContract(plan)
   if (!options) {
     return
   }
   assertVerificationProfile(plan.profile, options.profile)
-  if (verificationHash(plan.executionTopology) !== verificationHash(resolveVerificationTopology(options.topology))) {
+  if (verificationHash(plan.executionTopology) !== verificationHash(resolveVerificationTopology())) {
     throw new Error('Frozen verification plan topology mismatch')
   }
   const definitions = options.tasks.map(task => [task.label, taskDefinitionHash(task)] as const)
@@ -152,7 +152,6 @@ export function assertVerificationPlan(plan: VerificationPlan, options?: { suite
 
 export async function createVerificationPlan(options: {
   suite: string
-  topology?: string
   shards: number
   profile: VerificationProfile
   history?: DurationHistory
@@ -178,8 +177,8 @@ export async function createVerificationPlan(options: {
       throw new Error('Duration history is expired or has an invalid timestamp')
     }
   }
-  const executionTopology = resolveVerificationTopology(options.topology)
-  const tasks = options.tasks ?? await resolveVerificationTasks(options.suite, executionTopology.id)
+  const executionTopology = resolveVerificationTopology()
+  const tasks = options.tasks ?? await resolveVerificationTasks(options.suite)
   if (!tasks.length || new Set(tasks.map(task => task.label)).size !== tasks.length) {
     throw new Error('Cannot freeze an empty or duplicate task inventory')
   }

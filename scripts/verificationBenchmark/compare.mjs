@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { assertVerificationTopology, comparisonTopology, TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../verification/topology.ts'
+import { assertVerificationTopology } from '../verification/topology.ts'
 
 const outcomes = ['passed', 'failed', 'partial', 'cancelled', 'blocked']
 const profiles = ['os', 'node', 'provider', 'platform', 'runnerClass', 'cachePolicy']
@@ -18,21 +18,11 @@ export function validateSample(sample) {
     || !outcomes.includes(sample.outcome) || !sample.id || !sample.revision) {
     throw new Error('Invalid benchmark sample identity')
   }
-  if (sample.comparisonProtocol !== undefined && ![TOPOLOGY_COMPARISON_PROTOCOL, TOPOLOGY_V2_COMPARISON_PROTOCOL].includes(sample.comparisonProtocol)) {
-    throw new Error('Unknown benchmark comparison protocol')
-  }
   if (sample.measurement !== undefined && !['ci', 'local'].includes(sample.measurement)) {
     throw new Error('Unknown benchmark measurement kind')
   }
-  if (sample.comparisonProtocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && sample.profile?.runnerClass !== 'local' && sample.measurement !== 'ci') {
-    throw new Error('Formal v2 CI samples require an explicit CI measurement kind')
-  }
-  if (sample.executionTopology !== undefined || sample.comparisonProtocol) {
+  if (sample.executionTopology !== undefined) {
     assertVerificationTopology(sample.executionTopology)
-  }
-  if (sample.comparisonProtocol
-    && sample.executionTopology.id !== comparisonTopology(sample.comparisonProtocol, sample.variant)) {
-    throw new Error('Benchmark cohort has the wrong reviewed topology')
   }
   for (const key of ['inputDigest', 'scopeDigest', 'sourceFingerprint']) {
     if (!/^[a-f\d]{64}$/u.test(sample[key])) {
@@ -52,8 +42,7 @@ export function validateSample(sample) {
   for (const key of metrics) {
     positive(sample.metrics?.[key], key)
   }
-  if (sample.metrics?.approvalToCompletionMs !== undefined
-    || (sample.comparisonProtocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && sample.measurement === 'ci')) {
+  if (sample.metrics?.approvalToCompletionMs !== undefined || sample.measurement === 'ci') {
     positive(sample.metrics?.approvalToCompletionMs, 'approvalToCompletionMs', false)
   }
   if (sample.outcome === 'passed') {
@@ -104,17 +93,10 @@ export function compareSamples(samples, { minimumSamples = 3, targetReduction = 
     scope = sample.scopeDigest
   }
   const successful = samples.filter(sample => sample.outcome === 'passed')
-  const protocol = samples.find(sample => sample.comparisonProtocol)?.comparisonProtocol
-  if (protocol && (samples.some(sample => sample.comparisonProtocol !== protocol)
-    || new Set(successful.map(sample => `${sample.revision}:${sample.sourceFingerprint}`)).size !== 1
-    || new Set(successful.filter(sample => sample.variant === 'baseline').map(sample => sample.executionTopology.policyDigest)).size !== 1
-    || new Set(successful.filter(sample => sample.variant === 'candidate').map(sample => sample.executionTopology.policyDigest)).size !== 1)) {
-    throw new Error('Topology comparison requires one final revision, source and reviewed policy on both sides')
+  if (new Set(successful.map(sample => sample.measurement ?? 'local')).size > 1) {
+    throw new Error('Benchmark cannot mix CI and local measurements')
   }
-  if (protocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && new Set(samples.map(sample => sample.measurement ?? 'local')).size !== 1) {
-    throw new Error('Formal v2 comparison cannot mix CI and local measurements')
-  }
-  const ciComparison = protocol === TOPOLOGY_V2_COMPARISON_PROTOCOL && successful[0]?.measurement === 'ci'
+  const ciComparison = successful[0]?.measurement === 'ci'
   const comparisonMetrics = ciComparison ? [...metrics, 'approvalToCompletionMs'] : metrics
   const reductionMetric = ciComparison ? 'approvalToCompletionMs' : 'executionMs'
   const cohorts = Object.fromEntries(['baseline', 'candidate'].map((variant) => {
@@ -127,18 +109,15 @@ export function compareSamples(samples, { minimumSamples = 3, targetReduction = 
     }
     return [variant, {
       revision: cohort[0].revision,
-      ...(protocol ? { executionTopology: cohort[0].executionTopology } : {}),
       samples: cohort.map(sample => sample.id),
       medians: Object.fromEntries(comparisonMetrics.map(key => [key, median(cohort.map(sample => sample.metrics[key]))])),
     }]
   }))
-  const policies = protocol ? ['baseline', 'candidate'].map(variant => cohorts[variant].executionTopology.policyDigest) : []
   const reduction = 1 - cohorts.candidate.medians[reductionMetric] / cohorts.baseline.medians[reductionMetric]
   return {
     schemaVersion: 1,
-    ...(protocol ? { comparisonProtocol: protocol } : {}),
     ...(ciComparison ? { measurement: 'ci', reductionMetric } : {}),
-    identityDigest: createHash('sha256').update(`${identity}:${scope}${protocol ? `:${protocol}:${JSON.stringify(policies)}` : ''}${ciComparison ? ':ci:approvalToCompletionMs' : ''}`).digest('hex'),
+    identityDigest: createHash('sha256').update(`${identity}:${scope}${ciComparison ? ':ci:approvalToCompletionMs' : ''}`).digest('hex'),
     inputDigest: successful[0].inputDigest,
     scopeDigest: scope,
     profile: successful[0].profile,

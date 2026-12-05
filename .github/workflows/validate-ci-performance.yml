@@ -2,14 +2,7 @@ name: Validate Performance Smoke
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
 permissions:
@@ -17,27 +10,17 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-performance
 
   smoke:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-performance'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr) }}
     name: Performance Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRepository || needs.pr-context.outputs.head_repository) }}
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
+          repository: ${{ (fromJSON(inputs.pr_context).headRepository) }}
+          ref: ${{ (fromJSON(inputs.pr_context).headSha) }}
           persist-credentials: false
       - name: Check out trusted scope driver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,7 +34,6 @@ jobs:
             .node-version
           persist-credentials: false
       - name: Validate frozen head using the approved merge driver
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.tmp/pr-driver/.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -66,7 +48,7 @@ jobs:
         uses: ./.tmp/pr-driver/.github/actions/setup-node-pnpm
         if: steps.scope.outputs.needed == 'true'
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -83,8 +65,8 @@ jobs:
         if: steps.scope.outputs.needed == 'true'
         env:
           PERFORMANCE_PURPOSE: smoke
-          PERFORMANCE_PR_NUMBER: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-          PERFORMANCE_HEAD_SHA: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
+          PERFORMANCE_PR_NUMBER: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+          PERFORMANCE_HEAD_SHA: ${{ (fromJSON(inputs.pr_context).headSha) }}
           TEMPLATES_PERF_OPTIMIZED_DIR: ${{ github.workspace }}
           TEMPLATES_PERF_REPORT_DIR: ${{ runner.temp }}/performance-smoke
         run: pnpm exec tsx scripts/performanceGate/smoke.ts

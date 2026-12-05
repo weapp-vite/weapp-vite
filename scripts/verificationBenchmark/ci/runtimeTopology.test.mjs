@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { evaluateAcceptanceCase, summarizeAcceptanceCases } from '../../../e2e/scripts/domAcceptanceReport/helpers.ts'
-import { resolveVerificationTopology, TOPOLOGY_V2_COMPARISON_PROTOCOL } from '../../verification/topology.ts'
+import { resolveVerificationTopology } from '../../verification/topology.ts'
 import { collectCiEvidence } from '../ci.mjs'
 import { runtimeScope } from '../evidence.mjs'
 import { fixture, time } from './fixture.mjs'
@@ -45,7 +45,7 @@ function runtimeFixture() {
     strict: true,
     coverage: 'complete',
     acceptance: 'passed',
-    execution: { scope: 'full', status: 'passed', executionTopology: resolveVerificationTopology('optimized-v1', {}), profile: { provider: 'headless', os: 'linux', arch: 'x64', nodeMajor: 24 }, assignedTasks: ['runtime'] },
+    execution: { scope: 'full', status: 'passed', executionTopology: resolveVerificationTopology(), profile: { provider: 'headless', os: 'linux', arch: 'x64', nodeMajor: 24 }, assignedTasks: ['runtime'] },
     tasks: [{ label: 'runtime', status: 'passed', exitCode: 0, durationMs: 2000, artifacts: [{ kind: 'dom-acceptance-report' }] }],
   }
   value.files.runtime = {
@@ -65,34 +65,20 @@ function runtimeFixture() {
   return { ...value, report, acceptance }
 }
 
-function formalize(value) {
-  value.context.verificationTopology = 'optimized-v1'
-  value.contract.comparisonProtocol = TOPOLOGY_V2_COMPARISON_PROTOCOL
-  value.configuration.comparisonProtocol = TOPOLOGY_V2_COMPARISON_PROTOCOL
-}
-
-it('requires actual runtime topology for formal v2 CI while retaining old contract compatibility', async () => {
+it('accepts runtime evidence bound to the frozen topology and provider', async () => {
   const value = runtimeFixture()
-  delete value.report.execution.executionTopology
-  expect((await collectCiEvidence(value.repository, 123, value.configuration, value.execute)).sample?.complete).toBe(true)
-  formalize(value)
-  const missing = await collectCiEvidence(value.repository, 123, value.configuration, value.execute)
-  expect(missing.sample).toBeNull()
-  expect(missing.incompleteReason).toMatch(/topology/iu)
-  value.report.execution.executionTopology = resolveVerificationTopology('optimized-v1', {})
-  const valid = await collectCiEvidence(value.repository, 123, value.configuration, value.execute)
-  expect(valid.sample?.complete).toBe(true)
-  expect(valid.evidence.execution.inventories.find(entry => entry.id === 'runtime').comparisonScope).toMatchObject({ provider: 'headless' })
+  const result = await collectCiEvidence(value.repository, 123, value.configuration, value.execute)
+  expect(result.sample?.complete).toBe(true)
+  expect(result.evidence.execution.inventories.find(entry => entry.id === 'runtime').scope).toEqual(runtimeScope(value.report, [value.acceptance]))
 })
 
 it.each([
-  ['other reviewed topology', value => value.report.execution.executionTopology = resolveVerificationTopology('optimized-v2', {}), 'Actual execution topology differs from the frozen CI context'],
+  ['missing actual topology', value => delete value.report.execution.executionTopology, 'Missing or invalid frozen verification topology'],
   ['changed policy', value => value.report.execution.executionTopology.policyDigest = 'f'.repeat(64), 'Missing or invalid frozen verification topology'],
   ['different actual provider', value => value.contract.profile.provider = 'devtools', 'Actual runtime provider differs from the frozen benchmark contract'],
   ['mixed acceptance provider', value => value.acceptance.provider = 'devtools', 'DOM acceptance metadata incomplete: Missing observed DevTools or base library version in mounted'],
-])('retains only raw timing for formal v2 runtime %s', async (_, mutate, expected) => {
+])('retains only raw timing for runtime evidence with %s', async (_, mutate, expected) => {
   const value = runtimeFixture()
-  formalize(value)
   mutate(value)
   const result = await collectCiEvidence(value.repository, 123, value.configuration, value.execute)
   expect(result.sample).toBeNull()

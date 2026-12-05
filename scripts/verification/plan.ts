@@ -31,7 +31,6 @@ export interface PlanOptions {
   mode: VerificationMode
   partial?: boolean
   selection?: SelectionMode
-  topology?: string
 }
 
 function task(id: string, kind: VerificationTask['kind'], args: string[], reason: string, dependencies: string[] = []): VerificationTask {
@@ -61,7 +60,7 @@ async function nearbyTests(root: string, files: string[]): Promise<string[]> {
 /** 将变更分成可并行静态检查、共享构建与受管 runtime 阶段。 */
 export async function createVerificationPlan(options: PlanOptions): Promise<VerificationPlan> {
   const { root, changes, packages, resources, mode } = options
-  const executionTopology = resolveVerificationTopology(options.topology)
+  const executionTopology = resolveVerificationTopology()
   const selection = options.selection ?? DEFAULT_SELECTION
   const global = changes.fallback || mode === 'full' || changes.files.some(file => GLOBAL_INPUTS.includes(file) || GLOBAL_PREFIXES.some(prefix => file.startsWith(prefix)))
   const unknown = changes.files.filter(file => !ownerOf(file, packages)
