@@ -11,7 +11,6 @@ describe('E2E suite arguments', () => {
       ...option('roll-from', '3'),
       ...option('shard-index', '1'),
       ...option('shard-total', '2'),
-      ...option('topology', 'optimized-v2'),
       ...option('plan', 'fixture-plan.json'),
       ...option('expected-plan-hash', 'fixture-hash'),
       ...option('cli-path', 'fixture-cli'),
@@ -26,7 +25,6 @@ describe('E2E suite arguments', () => {
       rollFrom: '3',
       shardIndex: '1',
       shardTotal: '2',
-      topology: 'optimized-v2',
       planFile: 'fixture-plan.json',
       expectedPlanHash: 'fixture-hash',
       selection: { cliPath: 'fixture-cli', devtoolsChannel: 'stable', devtoolsVersion: '2.02.2609240', requireOfficialLatest: false },
@@ -54,7 +52,7 @@ describe('E2E suite arguments', () => {
       .toMatchObject({ filter: 'explicit', from: '1', rollFrom: '2', shardIndex: '1', shardTotal: '3' })
   })
 
-  it.each(['filter', 'from', 'roll-from', 'shard-index', 'shard-total', 'topology', 'plan', 'expected-plan-hash', 'cli-path', 'devtools-channel', 'devtools-version'])(
+  it.each(['filter', 'from', 'roll-from', 'shard-index', 'shard-total', 'plan', 'expected-plan-hash', 'cli-path', 'devtools-channel', 'devtools-version'])(
     'rejects missing and empty --%s instead of inheriting a broader selection',
     (name) => {
       for (const args of [[`--${name}`], [`--${name}=`], [`--${name}= `], [`--${name}`, '--allow-failures']]) {
@@ -67,6 +65,7 @@ describe('E2E suite arguments', () => {
     ['--fitler=runtime'],
     ['--filter-name', 'runtime'],
     ['-f', 'runtime'],
+    ['--topology', 'optimized-v2'],
     ['ide-full', 'unexpected'],
     [''],
   ])('rejects unknown options and extra positional arguments: %j', (...args) => {

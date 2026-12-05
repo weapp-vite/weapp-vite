@@ -5,7 +5,7 @@
       "name": "Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
-        "max-parallel": "${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.default || fromJSON(inputs.ci_toolchain).parallel.macos }}",
+        "max-parallel": "${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}",
         "matrix": {
           "include": [
             {

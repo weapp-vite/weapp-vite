@@ -53,7 +53,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const rows = build.strategy.matrix.include
     expect(rows.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
     expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
-    expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.default || fromJSON(inputs.ci_toolchain).parallel.macos`))
+    expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default`))
     expect(rows[0]).toMatchObject({ build_command: 'pnpm build:ci', lint_command: 'pnpm lint', run_coverage: true })
     expect(rows[0].run_types).toBe(expression('fromJSON(inputs.pr_context).isPr'))
     expect(rows[1]).toMatchObject({ build_command: 'pnpm build:ci:windows', run_types: false })
