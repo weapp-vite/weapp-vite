@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -70,7 +70,10 @@ function fixture(
         frames.set(++sequence, callback)
         return sequence
       },
-      cancel: id => frames.delete(id),
+      cancel(id) {
+        frames.delete(id)
+        options.onCancelFrame?.()
+      },
     },
   })
 
@@ -582,6 +585,25 @@ describe('startMiniGame', () => {
     host.draw(118)
     expect(host.seconds).toEqual([0, 0])
     expect(host.pendingFrames()).toBe(0)
+  })
+
+  it('supports custom hosts without subpackages and closes pending loads when the game stops', async () => {
+    const custom = fixture()
+    await expect(custom.assets.loadSubpackage('roof')).rejects.toThrow('host does not provide loadSubpackage')
+    custom.draw(100)
+    expect(custom.seconds).toEqual([0])
+    custom.stop()
+
+    let reportSuccess: (() => void) | undefined
+    const game = fixture({ onCancelFrame: () => reportSuccess?.() }, undefined, (host) => {
+      host.loadSubpackage = ({ success }) => {
+        reportSuccess = success
+      }
+    })
+    const pending = game.assets.loadSubpackage('roof')
+    const rejected = expect(pending).rejects.toThrow('Game stopped before loading subpackage: roof')
+    game.stop()
+    await rejected
   })
 
   it('preserves raster size and maps touch coordinates on a compact screen', () => {

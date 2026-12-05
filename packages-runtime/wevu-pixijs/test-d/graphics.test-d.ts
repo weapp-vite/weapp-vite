@@ -106,6 +106,15 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number>(pointerId)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectError(assets.loadImage(1))
+    expectType<Promise<void>>(assets.loadSubpackage('roof', {
+      onProgress: (event) => {
+        expectType<number>(event.progress)
+        expectType<number>(event.totalBytesWritten)
+        expectType<number>(event.totalBytesExpectedToWrite)
+      },
+    }))
+    expectError(assets.loadSubpackage(1))
+    expectError(assets.loadSubpackage('roof', { onProgress: 'loading' }))
     expectType<(() => void) | undefined>(assets.playSound('assets/hit.wav', {
       volume: 0.35,
       loop: false,

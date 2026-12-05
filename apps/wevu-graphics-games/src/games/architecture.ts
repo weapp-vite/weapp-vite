@@ -3,6 +3,9 @@ import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 
+// 微信在分包加载成功后提供该入口的 CommonJS 导出。
+declare const require: (path: './roof/game.js') => { texture: string }
+
 type Point = Mesh3D['position']
 const bronze = 0xE8AB58
 const cinnabar = 0xBC4937
@@ -44,7 +47,7 @@ function hip(width: number, depth: number, rise: number, color: number) {
   return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, invalidate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
   const roofs: Mesh3D[] = []
@@ -117,15 +120,18 @@ export function createGame(canvas: CanvasTarget, { loadImage, invalidate }: Mini
   let misses = 0
   let disposed = false
 
-  void loadImage('assets/roof-tiles.png').then((image) => {
+  async function applyRoofTexture() {
+    await loadSubpackage('roof')
+    const image = await loadImage(require('./roof/game.js').texture)
     if (!disposed) {
       for (const roof of roofs) {
         roof.texture = image
       }
       invalidate()
     }
-  }).catch(() => {
-    // 贴图未加载或宿主不支持该图片时仍可用纯色屋顶玩完整局。
+  }
+  void applyRoofTexture().catch(() => {
+    // 分包、图片或纹理上传不可用时仍可用纯色屋顶玩完整局。
   })
 
   return {

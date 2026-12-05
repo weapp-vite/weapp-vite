@@ -38,7 +38,10 @@ startWeChatGame(createGame);`
       },
       generateBundle() {
         const configs = {
-          'game.json': { deviceOrientation: 'portrait' },
+          'game.json': {
+            deviceOrientation: 'portrait',
+            ...(id === 'architecture' && { subpackages: [{ name: 'roof', root: 'roof/' }] }),
+          },
           'project.config.json': {
             appid,
             projectname: games[id],
@@ -58,7 +61,10 @@ startWeChatGame(createGame);`
       emptyOutDir: true,
       rolldownOptions: {
         input: 'virtual:wevu-wechat-game',
-        output: { format: 'iife', entryFileNames: 'game.js', codeSplitting: false },
+        external: id === 'architecture' ? ['./roof/game.js'] : undefined,
+        // 分包入口相对于构建后的 game.js，而不是源码文件。
+        makeAbsoluteExternalsRelative: id === 'architecture' ? false : undefined,
+        output: { format: id === 'architecture' ? 'cjs' : 'iife', entryFileNames: 'game.js', codeSplitting: false },
       },
     },
   })

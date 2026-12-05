@@ -38,7 +38,7 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
-《榫卯营造》用包内 `assets/roof-tiles.png` 给两层歇山屋面加瓦纹，共用一张纹理并通过 UV 贴合各坡面。图片不可用时仍显示纯色屋顶，不影响拼装。
+《榫卯营造》的瓦纹随 `roof/` 原生分包发布，`roof/game.js` 导出图片在游戏包中的路径。主包不等分包就能绘制并开始拼装；加载完成后两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
 
 ## 验证
 

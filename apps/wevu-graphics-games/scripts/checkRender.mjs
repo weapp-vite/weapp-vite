@@ -12,9 +12,11 @@ import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCapt
 import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
+import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
 
-const gameImages = { dungeon: '/assets/torch.png', architecture: '/assets/roof-tiles.png' }
+const gameImages = { dungeon: '/assets/torch.png', architecture: '/roof/roof-tiles.png' }
+const roofEntry = '/roof/game.js'
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entries = Object.entries(games)
@@ -38,7 +40,13 @@ export const games = { ${entries.map(([key]) => key).join(', ')} };`
   build: {
     write: false,
     minify: false,
-    rolldownOptions: { input: qaEntry, preserveEntrySignatures: 'strict', output: { format: 'es', codeSplitting: false } },
+    rolldownOptions: {
+      input: qaEntry,
+      external: ['./roof/game.js'],
+      makeAbsoluteExternalsRelative: false,
+      preserveEntrySignatures: 'strict',
+      output: { format: 'es', codeSplitting: false },
+    },
   },
 })
 const qa = built.output[0].code
@@ -57,6 +65,7 @@ try {
   page.on('pageerror', error => failures.push(error.message))
   await page.addInitScript(installAudioHarness)
   await page.addInitScript(installCanvasCaptureHarness)
+  await page.addInitScript(installSubpackageHarness)
   await page.addInitScript((viewport) => {
     let time = 0
     Date.now = () => time
@@ -112,6 +121,7 @@ try {
         window.gameImage = image
         return image
       },
+      loadSubpackage: options => window.loadGameSubpackage(options),
       createInnerAudioContext: () => window.createNativeGameAudio(),
       getStorageSync(key) {
         if (new URLSearchParams(location.search).has('storage-read-blocked')) {
@@ -172,8 +182,28 @@ try {
   let source = ''
   let failImage = false
   let imageGate
+  let failSubpackage = false
+  let subpackageGate
+  const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
+    if (pathname === roofEntry) {
+      await subpackageGate
+      if (failSubpackage) {
+        await route.fulfill({ status: 503 })
+      }
+      else {
+        await route.fulfill({
+          body: `(() => {
+  const module = { exports: {} };
+  ${roofSource}
+  window.registerGameSubpackage(${JSON.stringify(`.${roofEntry}`)}, module.exports);
+})();`,
+          contentType: 'text/javascript',
+        })
+      }
+      return
+    }
     const imageGame = Object.keys(gameImages).find(id => gameImages[id] === pathname)
     if (imageGame) {
       await imageGate
@@ -230,7 +260,9 @@ try {
     const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
     assert.equal(config.compileType, 'game')
     assert.equal(config.projectname, title)
-    assert.equal(JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8')).deviceOrientation, 'portrait')
+    const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
+    assert.equal(gameConfig.deviceOrientation, 'portrait')
+    assert.deepEqual(gameConfig.subpackages, id === 'architecture' ? [{ name: 'roof', root: 'roof/' }] : undefined)
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
@@ -273,16 +305,22 @@ try {
     const lossReplayFrame = await captureFrame()
     assert.deepEqual(failures, [], `${id}: runtime errors`)
 
-    const result = await page.evaluate(async ({ id, viewport, play, restart, alternate, expected }) => {
+    const result = await page.evaluate(async ({ id, hasImage, viewport, play, restart, alternate, expected }) => {
       const { games } = await import('/qa.mjs')
       async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
         let value = savedRecord
+        let imageReady
+        const ready = hasImage
+          ? new Promise((resolve) => {
+              imageReady = resolve
+            })
+          : undefined
         const game = games[id](canvas, {
+          loadSubpackage: name => new Promise((success, fail) => window.loadGameSubpackage({ name, success, fail })),
           loadImage: () => Promise.resolve(window.gameImage),
           playSound: () => undefined,
-          // 源码对照会直接调用 frame；这里只比较玩法和绘制结果。
-          invalidate: () => {},
+          invalidate: () => imageReady?.(),
           createSave: (_key, { decode }) => ({
             read: () => decode(value),
             write: (next) => {
@@ -291,7 +329,7 @@ try {
             },
           }),
         })
-        await Promise.resolve()
+        await ready
         try {
           game.resize(size)
           const initial = game.snapshot()
@@ -330,7 +368,7 @@ try {
         alternate: await exercise(alternate.play, restart, viewport, id === 'training' ? expected.score : undefined),
         wideKart,
       }
-    }, { id, viewport, play, restart, alternate, expected })
+    }, { id, hasImage: id in gameImages, viewport, play, restart, alternate, expected })
     assert.notDeepEqual(result.main.outcome, result.main.initial, `${id}: winning journey makes progress`)
     assert.deepEqual(result.main.outcome, expected, `${id}: gameplay outcome`)
     assert.deepEqual(result.alternate.outcome, alternate.expected, `${id}: alternate gameplay path`)
@@ -385,47 +423,52 @@ try {
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')
     }
     if (id === 'architecture') {
-      await assertDormantGame(page, title)
-      let releaseImage
-      imageGate = new Promise((resolve) => {
-        releaseImage = resolve
+      let releaseSubpackage
+      subpackageGate = new Promise((resolve) => {
+        releaseSubpackage = resolve
       })
       try {
-        await page.reload({ waitUntil: 'domcontentloaded' })
-        await page.evaluate(() => window.advanceGame(1))
-        await assertDormantGame(page, title)
-        const pending = await page.screenshot()
-        releaseImage()
-        await waitForGameImage(id)
-        await page.waitForFunction(() => window.pendingGameFrames() === 1, undefined, { polling: 20 })
-        await page.evaluate(() => window.advanceGame(1))
-        const ready = await page.screenshot(captures ? { path: path.join(captures, 'architecture-textured.png') } : undefined)
-        assert.notDeepEqual(ready, pending, 'a late roof texture changes the actual game screen')
-        await assertDormantGame(page, title)
-        await drive(play)
-        assert.equal(await captureFrame(), winningFrame, 'late texture preserves the complete building journey')
+        await verifyDeferredRoof({
+          page,
+          release: releaseSubpackage,
+          waitForImage: () => waitForGameImage(id),
+          drive,
+          play,
+          frame: captureFrame,
+          winningFrame,
+          screenshot: captures && path.join(captures, 'architecture-textured.png'),
+        })
       }
       finally {
-        releaseImage()
-        imageGate = undefined
+        releaseSubpackage()
+        subpackageGate = undefined
       }
-      failImage = true
-      try {
-        await page.reload()
-        await waitForGameImage(id)
-        assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 0, 'missing roof image fails to decode')
-        const fallbackStart = await captureFrame()
-        await drive(play)
-        const fallbackVictory = await captureFrame()
-        assert.notEqual(fallbackVictory, fallbackStart, 'building is still drawn and playable without a texture')
-        await drive([restart])
-        assert.equal(await captureFrame(), fallbackStart, 'the untextured game still restarts')
-        assert.deepEqual(failures, [], 'roof image failures never stall or crash the emitted game')
+      for (const missing of ['package', 'image']) {
+        failSubpackage = missing === 'package'
+        failImage = missing === 'image'
+        try {
+          await page.reload()
+          if (failSubpackage) {
+            await page.waitForFunction(() => window.gameSubpackageFailed === 'roof', undefined, { polling: 20 })
+            assert.equal(await page.evaluate(() => window.gameImage), undefined, 'failed package never requests its image')
+          }
+          else {
+            await waitForGameImage(id)
+            assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 0, 'missing roof image fails to decode')
+          }
+          const fallbackStart = await captureFrame()
+          await drive(play)
+          const fallbackVictory = await captureFrame()
+          assert.notEqual(fallbackVictory, fallbackStart, `${missing} failure: building still completes`)
+          await drive([restart])
+          assert.equal(await captureFrame(), fallbackStart, `${missing} failure: the untextured game still restarts`)
+          assert.deepEqual(failures, [], 'roof failures never stall or crash the emitted game')
+        }
+        finally {
+          failSubpackage = failImage = false
+        }
       }
-      finally {
-        failImage = false
-      }
-      console.log('architecture: late roof texture wakes one frame, and missing textures still allow victory and restart')
+      console.log('architecture: built the first part before the subpackage arrived; package and image failures still allow completion')
     }
     if (id === 'training') {
       const [first, second, ...remaining] = play

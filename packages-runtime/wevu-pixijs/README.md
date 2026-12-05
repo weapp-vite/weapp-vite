@@ -116,6 +116,23 @@ function finish(score: number) {
 
 示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
 
+## 按需加载小游戏分包
+
+在微信小游戏的 [`game.json` 中声明 `subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html)，再用 `startMiniGame` 提供的 `loadSubpackage`：
+
+```ts
+async function prepareLevel() {
+  await loadSubpackage('level2', {
+    onProgress: ({ progress }) => updateLoadingBar(progress),
+  })
+  return loadImage('level2/images/map.png')
+}
+```
+
+`loadSubpackage` 接受微信声明的 `name` 或 `root`，由原生 [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) 下载并执行分包。同一实例、同一参数共享加载结果；宿主错误原样传出，失败不缓存。进度保留微信的 0–100 百分比和字节数，不代表分包就绪；用 Promise 判断。停止游戏会停止接收进度并拒绝未完成的 Promise，不会取消微信系统下载。
+
+加载时机、进度界面、失败后的处理及分包目录由项目决定。自定义宿主可提供 `host.loadSubpackage`；没有这个 API 时，调用会明确拒绝，不阻止游戏启动。旧基础库如需整包兼容，可在自己的宿主适配器里执行对应入口。
+
 ## 底层和兼容范围
 
 - 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
