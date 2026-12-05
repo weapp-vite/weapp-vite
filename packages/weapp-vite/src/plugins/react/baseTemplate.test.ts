@@ -34,7 +34,7 @@ it('renders diagnostics only where the dynamic base template omits content', () 
   const space = new ComponentSpace()
   const emptyLeaf = { nn: 'text', sid: 'empty', p: { id: 'empty' } }
   const deepestText = { nn: 'text', sid: 'deepest', cn: [{ nn: '#text', sid: 'deepest-content', v: 'Deepest visible text' }] }
-  const image = { nn: 'image', sid: 'image', cn: [{ nn: '#text', sid: 'image-child', v: 'Unreachable image child' }] }
+  const image = { nn: 'image', sid: 'image', p: { id: 'image' }, cn: [{ nn: '#text', sid: 'image-child', v: 'Unreachable image child' }] }
   const input = { nn: 'input', sid: 'input', p: { id: 'input' } }
   const page = space.define('page').definition({
     data: { root: { cn: [nestInViews(emptyLeaf, 4), nestInViews(deepestText, 3), image, input] } },
@@ -51,10 +51,22 @@ it('renders diagnostics only where the dynamic base template omits content', () 
     'root.cn[0].cn[0].cn[0].cn[0].cn[0].cn': [{ nn: '#text', sid: 'over-limit', v: 'Unreachable text' }],
     'root.cn[3].cn': [{ nn: '#text', sid: 'input-child', v: 'Unreachable input child' }],
   })
-  expect(renderedText(root)).toEqual([
+  const visibleDiagnostics = [
     '[React] Children omitted: maximum template depth (4)',
     'Deepest visible text',
     '[React] Unsupported host: image',
     '[React] Children omitted: input does not render children',
-  ])
+  ]
+  expect(renderedText(root)).toEqual(visibleDiagnostics)
+
+  const visibilityPaths = [
+    'root.cn[0].cn[0].cn[0].cn[0].cn[0].p.hidden',
+    'root.cn[2].p.hidden',
+    'root.cn[3].p.hidden',
+  ]
+  instance.setData(Object.fromEntries(visibilityPaths.map(path => [path, true])))
+  expect(renderedText(root)).toEqual(['Deepest visible text'])
+
+  instance.setData(Object.fromEntries(visibilityPaths.map(path => [path, false])))
+  expect(renderedText(root)).toEqual(visibleDiagnostics)
 })

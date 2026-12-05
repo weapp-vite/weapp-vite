@@ -15,7 +15,7 @@ function renderHostAttributes(tag: TemplateHost) {
 }
 
 function renderOmittedChildren(reason: string) {
-  return `<text wx:if="{{i.cn && i.cn.length}}">[React] Children omitted: ${reason}</text>`
+  return `<text wx:if="{{!i.p.hidden && i.cn && i.cn.length}}">[React] Children omitted: ${reason}</text>`
 }
 
 function renderHost(tag: TemplateHost, depth: number) {
@@ -52,7 +52,7 @@ function renderNodeTemplate(depth: number) {
     renderHost('text', depth),
     renderHost('button', depth),
     renderHost('input', depth),
-    '  <text wx:else>[React] Unsupported host: {{i.nn}}</text>',
+    '  <text wx:elif="{{!i.p.hidden}}">[React] Unsupported host: {{i.nn}}</text>',
     '</template>',
   ].join('\n')
 }
