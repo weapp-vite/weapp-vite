@@ -3,7 +3,7 @@ import type { OutputBundle, OutputChunk, PluginContext } from 'rolldown'
 import type { SourceLike } from '../sourcemap'
 import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
-import { applyMagicStringChunkRewrite } from '../../../utils/outputChunk'
+import { applyMagicStringChunkRewrite, replaceOutputChunkCode } from '../../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../../utils/sourcemap'
 import { WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME } from '../../config/internal/injectRequestGlobals/nativeInject'
 import { createChunkImporterIndex, findChunkImporters, updateImporters } from '../bundle'
@@ -297,7 +297,11 @@ function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileNam
   if (!chunk.code.includes('sourceMappingURL=')) {
     return
   }
-  chunk.code = chunk.code.replace(SOURCE_MAPPING_URL_RE, `$1${path.basename(sourceMapFileName)}`)
+  replaceOutputChunkCode(
+    chunk,
+    SOURCE_MAPPING_URL_RE,
+    match => `${match[1]}${path.basename(sourceMapFileName)}`,
+  )
 }
 
 function rebaseSourceMapSource(source: SourceLike, sourceFileName: string, targetFileName: string) {

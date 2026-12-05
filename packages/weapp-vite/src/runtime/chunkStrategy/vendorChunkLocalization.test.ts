@@ -1,4 +1,5 @@
 import type { OutputAsset, OutputBundle, OutputChunk, PluginContext } from 'rolldown'
+import MagicString from 'magic-string'
 import { posix as path } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { applyVendorChunkLocalization } from './index'
@@ -260,7 +261,8 @@ describe('applyVendorChunkLocalization', () => {
   })
 
   it('moves the source map asset with the localised chunk', () => {
-    const vendor = createChunk(VENDOR_RUNTIME, 'export const fetch = 1')
+    const vendorCode = `export const fetch = 1\n//# sourceMappingURL=${VENDOR_RUNTIME}.map`
+    const vendor = createChunk(VENDOR_RUNTIME, vendorCode)
     const pkgPage = createChunk(PKG_PAGE, `require("../../../${VENDOR_RUNTIME}")`, {
       imports: [VENDOR_RUNTIME],
       isEntry: true,
@@ -268,12 +270,11 @@ describe('applyVendorChunkLocalization', () => {
     const sourceMap: OutputAsset = {
       type: 'asset',
       fileName: `${VENDOR_RUNTIME}.map`,
-      source: JSON.stringify({
-        version: 3,
-        names: [],
-        sources: ['../../node_modules/acme-runtime/dist/index.js'],
-        mappings: '',
-      }),
+      source: JSON.stringify(new MagicString(vendorCode).generateMap({
+        hires: true,
+        includeContent: true,
+        source: '../../node_modules/acme-runtime/dist/index.js',
+      })),
       names: [],
       originalFileNames: [],
     }
@@ -294,5 +295,9 @@ describe('applyVendorChunkLocalization', () => {
 
     const emittedMap = JSON.parse(result.emitted.find(file => file.fileName === `pkg/${VENDOR_RUNTIME}.map`)!.source)
     expect(emittedMap.sources).toEqual(['../../../node_modules/acme-runtime/dist/index.js'])
+
+    const localizedCode = result.emitted.find(file => file.fileName === `pkg/${VENDOR_RUNTIME}`)!.source
+    expect(localizedCode).toContain('//# sourceMappingURL=request-globals-web-apis-runtime.js.map')
+    expect(localizedCode).not.toContain('sourceMappingURL=weapp-vendors/')
   })
 })
