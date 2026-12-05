@@ -51,7 +51,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const quality = read('validate-ci.yml')
     const build = quality.jobs.build
     const rows = build.strategy.matrix.include
-    expect(rows.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(rows.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 'lts-1']))
     expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
     expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default`))
     expect(rows[0]).toMatchObject({ build_command: 'pnpm build:ci', lint_command: 'pnpm lint', run_coverage: true })
@@ -65,7 +65,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
-      node_version: '24',
+      node_version: 'lts-1',
       build_command: 'pnpm build:ci',
       lint_command: 'pnpm lint',
       run_types: false,
@@ -93,7 +93,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const job = read('reusable-quality-platform.yml').jobs['template-corpus']
     expect(job.needs).toEqual(['build'])
     expect(job.if).toContain('inputs.runs_on == \'ubuntu-latest\'')
-    expect(job.if).toContain('inputs.node_version == \'24\'')
+    expect(job.if).not.toContain('inputs.node_version')
     expect(job.with.install_playwright).toBe(true)
     expect(job.with.build_artifact_scope).toBe('packages/wxml')
     expect(job.with.main_command.trim().split('\n')).toEqual([
@@ -126,7 +126,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('lets each OS consume its own build immediately and requires every planned miniapp shard', () => {
     const outer = read('validate-ci-e2e.yml')
-    expect(outer.jobs['miniapp-platform'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 24]))
+    expect(outer.jobs['miniapp-platform'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 'lts-1']))
     expect(outer.jobs['miniapp-platform'].with.mode).toBe(`\${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}`)
     const child = read('reusable-miniapp-platform.yml')
     expect(child.jobs.plan.needs).toBeUndefined()
@@ -146,7 +146,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.node_version')
   })
 
-  it('packs once per OS on Node24 and retains every consumer host, profile and supported Node version', () => {
+  it('packs once per OS on Node LTS-1 and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
     const child = read('reusable-consumer-platform.yml')

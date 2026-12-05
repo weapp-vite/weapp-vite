@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [lts-1]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}

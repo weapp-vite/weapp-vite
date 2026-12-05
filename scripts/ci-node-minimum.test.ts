@@ -249,7 +249,13 @@ describe('ordinary CI Node setup before candidate installation', () => {
             continue
           }
           expect(`${name}/${jobName}`).toBeOneOf(['release.yml/bootstrap-publish', 'release.yml/bootstrap-verify', 'validate-ci-create-weapp-vite.yml/prepare'])
-          const minimum = minVersion(String(step.with?.['node-version']))!
+          const selector = String(step.with?.['node-version'])
+          // prepare 在 checkout 之前运行，无法使用本地 composite，只能由官方 action 解析 LTS 别名。
+          if (selector === 'lts/*') {
+            expect(`${name}/${jobName}`).toBe('validate-ci-create-weapp-vite.yml/prepare')
+            continue
+          }
+          const minimum = minVersion(selector)!
           expect(satisfies(minimum, engine)).toBe(true)
         }
       }

@@ -48,7 +48,7 @@ jobs:
         uses: ./.tmp/pr-driver/.github/actions/setup-node-pnpm
         if: steps.scope.outputs.needed == 'true'
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 

@@ -13,7 +13,7 @@ jobs:
 
   measure:
     if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
-    name: Runtime Size (Ubuntu / Node 24)
+    name: Runtime Size (Ubuntu / Node LTS-1)
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -53,7 +53,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.tmp/pr-validation-driver/.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
           package-json-file: head/package.json

@@ -83,7 +83,7 @@ jobs:
       consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       main_command: |-
         pnpm test:dependency-contracts
-        if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' && '${{ inputs.node_version }}' == '24' ]]; then
+        if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then
           pnpm exec vitest run --config scripts/vitest.config.mjs scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts scripts/ci-timing.test.mjs scripts/ci-topology.test.mjs scripts/verification-history.test.mjs scripts/verificationBenchmark/ci/archive.test.mjs scripts/ci-types.test.mjs
         fi
       artifact_name: dependency-contracts-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
@@ -114,7 +114,7 @@ jobs:
     name: Frozen template corpus, fuzz and source coverage
     needs:
       - build
-    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' && inputs.node_version == '24' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
@@ -176,7 +176,7 @@ jobs:
     timeout-minutes: 15
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.node_version }}
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.build.outputs.node_major }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

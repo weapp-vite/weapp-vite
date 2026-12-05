@@ -11,6 +11,9 @@ outputs:
   node-version:
     description: Actual full Node.js version installed for this job
     value: ${{ steps.setup.outputs.node-version }}
+  node-major:
+    description: Actual Node.js major installed for this job
+    value: ${{ steps.major.outputs.node-major }}
 
 runs:
   using: composite
@@ -27,3 +30,7 @@ runs:
       with:
         node-version: ${{ steps.selector.outputs.node-version }}
         check-latest: ${{ steps.selector.outputs.check-latest == 'true' }}
+    - name: Record actual Node major
+      id: major
+      shell: bash
+      run: node -e "process.stdout.write('node-major=' + process.versions.node.split('.')[0] + '\n')" >> "$GITHUB_OUTPUT"

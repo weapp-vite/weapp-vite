@@ -26,7 +26,7 @@ jobs:
       resolve_node_support: true
       prepare_consumer_batches: ${{ inputs.runs_on == 'ubuntu-latest' }}
       plan_artifact_name: ${{ format('consumer-plans-{0}', inputs.runs_on) || '' }}
-      build_artifact_name: consumer-${{ inputs.runs_on }}-node-24-build
+      build_artifact_name: consumer-${{ inputs.runs_on }}-node-lts-1-build
       artifact_name: consumer-tarballs-${{ inputs.runs_on }}
       artifact_path: .cache/node-support-tarballs
       timing_artifact_name: timing-consumer-prepare-${{ inputs.runs_on }}
@@ -43,7 +43,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: lts-1
       timeout_minutes: 30
-      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
+      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-lts-1-build
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs
@@ -73,7 +73,7 @@ jobs:
       main_command: pnpm exec cross-env WEAPP_VITE_DEPENDENCY_EVIDENCE=.cache/dependency-compatibility.json node packages/weapp-vite/scripts/verify-dependency-install.mjs ${{ matrix.manager }}
       artifact_name: dependency-compatibility-${{ inputs.runs_on }}-${{ matrix.manager }}
       artifact_path: .cache/dependency-compatibility.json
-      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
+      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-lts-1-build
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs
@@ -100,7 +100,7 @@ jobs:
           node_version: ${{ matrix.node }}
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: '24'
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.prepare.outputs.node_major }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
       WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
   node-support-v2-node-24:
@@ -124,7 +124,7 @@ jobs:
           node_version: ${{ matrix.node }}
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: '24'
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.prepare.outputs.node_major }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
       WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
   consumer-batches-v2:
@@ -142,7 +142,7 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ needs.prepare.outputs.node_version }}
       timeout_minutes: 75
-      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
+      consume_build_artifact: consumer-${{ inputs.runs_on }}-node-lts-1-build
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs

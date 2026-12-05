@@ -40,7 +40,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(diagnostic.strategy.matrix.include.map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
   expect(diagnostic.with.build_artifact_name).toBe(job.with.consume_build_artifact)
   expect(job).not.toHaveProperty('continue-on-error')
-  expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-24-weapp-build`)
+  expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-lts-1-weapp-build`)
   expect(job.with).not.toHaveProperty('checkout_ref')
   expect(job.with.bun_version).toBe(expression('matrix.bun-version'))
   expect(job.with.main_command).toContain('pnpm e2e:bun')
@@ -48,14 +48,14 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(job.with.artifact_path).toContain('.tmp/bun-cli/**')
   const platform = readWorkflowFixture('reusable-miniapp-platform.yml')
   const standard = platform.jobs['bun-cli']
-  // 所有系统固定 Node 24 后，bun-cli 只依赖构建成功，不再按 Node 版本筛选。
+  // 所有系统固定 Node LTS-1 后，bun-cli 只依赖构建成功，不再按 Node 版本筛选。
   expect(standard.if).toBe(expression('!cancelled() && needs.build.result == \'success\''))
   expect(standard.needs).toEqual(['build'])
   expect(standard.strategy.matrix).toEqual({ 'bun-version': bunMatrix })
   expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
   expect(standard.with.main_command).toContain('pnpm e2e:bun')
   const platforms = workflow.jobs['miniapp-platform'].strategy.matrix.include
-  expect(platforms.filter((row: { 'node-version'?: number }) => (row['node-version'] ?? 24) === 24).map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
+  expect(platforms.filter((row: { 'node-version'?: string }) => row['node-version'] === 'lts-1').map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
   const reusable = parse(await readFile(path.join(ROOT, '.github/workflows/reusable-node-command.yml'), 'utf8'))
   expect(reusable.on.workflow_call.inputs.bun_version.default).toBe('')
   const install = reusable.jobs.run.steps.find((step: { name?: string }) => step.name === 'Install Bun runtime')

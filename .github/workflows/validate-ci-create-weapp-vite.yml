@@ -82,7 +82,7 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ^24.22.2
+          node-version: lts/*
           check-latest: true
 
       - name: Resolve workflow inputs
@@ -121,13 +121,13 @@ jobs:
           INPUT_OS: ${{ github.event.inputs.os || 'ubuntu-latest' }}
         run: |
           full_matrix='{"include":[
-            {"os":"ubuntu-latest","node-version":"24","scope":"core"},
-            {"os":"windows-latest","node-version":"24","scope":"core"},
-            {"os":"${{ fromJSON(inputs.ci_toolchain).runners.macos }}","node-version":"24","scope":"core"},
-            {"os":"ubuntu-latest","node-version":"24","scope":"all-templates","templates":"default,multi-platform,multi-platform-sfc,plugin,lib,wevu,wevu-varo,react,wevu-tdesign,tailwindcss,tdesign,vant"}
+            {"os":"ubuntu-latest","node-version":"lts-1","scope":"core"},
+            {"os":"windows-latest","node-version":"lts-1","scope":"core"},
+            {"os":"${{ fromJSON(inputs.ci_toolchain).runners.macos }}","node-version":"lts-1","scope":"core"},
+            {"os":"ubuntu-latest","node-version":"lts-1","scope":"all-templates","templates":"default,multi-platform,multi-platform-sfc,plugin,lib,wevu,wevu-varo,react,wevu-tdesign,tailwindcss,tdesign,vant"}
           ]}'
 
-          single_matrix="$(printf '{"include":[{"os":"%s","node-version":"24","scope":"core"}]}' "${INPUT_OS}")"
+          single_matrix="$(printf '{"include":[{"os":"%s","node-version":"lts-1","scope":"core"}]}' "${INPUT_OS}")"
 
           if [[ "${EVENT_NAME}" == "schedule" || "${INPUT_FULL_MATRIX}" == "true" ]]; then
             matrix="${full_matrix}"

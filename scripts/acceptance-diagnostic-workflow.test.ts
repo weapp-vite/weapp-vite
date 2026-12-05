@@ -7,7 +7,7 @@ interface Workflow {
   concurrency: { group: string }
   jobs: Record<string, {
     if: string
-    strategy: { 'fail-fast': boolean, 'matrix': { 'node-version': number[] } }
+    strategy: { 'fail-fast': boolean, 'matrix': { 'node-version': string[] } }
     uses: string
     with: Record<string, string | number>
   }>
@@ -25,10 +25,10 @@ it('isolates manual Windows acceptance diagnostics from the complete compatibili
   expect(workflow.jobs['windows-runtime-diagnostic']?.if).toBe(frozenJobCondition('github.event_name == \'workflow_dispatch\' && inputs.scope == \'windows-runtime-diagnostic\'', 'ci-acceptance'))
 })
 
-it('rebuilds dependencies and retains coverage and the original test timeout on both Windows Node versions', () => {
+it('rebuilds dependencies and retains coverage and the original test timeout on Windows Node LTS-1', () => {
   const job = workflow.jobs['windows-runtime-diagnostic']!
   expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
-  expect(job.strategy).toMatchObject({ 'fail-fast': false, 'matrix': { 'node-version': [24] } })
+  expect(job.strategy).toMatchObject({ 'fail-fast': false, 'matrix': { 'node-version': ['lts-1'] } })
   expect(job.with).toMatchObject({
     runs_on: 'windows-latest',
     node_version: '${{ matrix.node-version }}',

@@ -27,7 +27,7 @@ runs:
         install-dependencies: 'false'
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
-        name: consumer-${{ inputs.runs_on }}-node-24-build
+        name: consumer-${{ inputs.runs_on }}-node-lts-1-build
         path: .
     - uses: ./.github/actions/install-workspace-deps
     - name: Verify immutable builder identity after the single complete install

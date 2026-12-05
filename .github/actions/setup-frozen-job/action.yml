@@ -27,6 +27,14 @@ inputs:
     required: false
     default: 'true'
 
+outputs:
+  node-version:
+    description: Actual full Node.js version installed for this job
+    value: ${{ steps.toolchain.outputs.node-version }}
+  node-major:
+    description: Actual Node.js major installed for this job
+    value: ${{ steps.toolchain.outputs.node-major }}
+
 runs:
   using: composite
   steps:
@@ -34,7 +42,9 @@ runs:
       with:
         context: ${{ inputs.context }}
         profile: ${{ inputs.profile }}
-    - uses: ./.github/actions/setup-node-pnpm
+    - name: Setup Node and pnpm
+      id: toolchain
+      uses: ./.github/actions/setup-node-pnpm
       with:
         node-version: ${{ inputs.node-version }}
         package-json-file: ${{ inputs.package-json-file }}

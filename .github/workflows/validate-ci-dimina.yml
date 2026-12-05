@@ -30,11 +30,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node: '24'
+            node: lts-1
           - os: windows-latest
-            node: '24'
+            node: lts-1
           - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node: '24'
+            node: lts-1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
