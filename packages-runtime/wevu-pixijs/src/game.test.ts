@@ -763,6 +763,106 @@ describe('startMiniGame', () => {
     expect(session.seconds).toEqual([0])
   })
 
+  it('uses the requested native haptic only in the foreground and awaits host acknowledgement', async () => {
+    const effects: string[] = []
+    let acknowledge!: () => void
+    const session = fixture({}, undefined, (host) => {
+      host.vibrateShort = function (this: MiniGameHost, { type, success }) {
+        expect(this).toBe(host)
+        effects.push(type)
+        acknowledge = success
+      }
+      host.vibrateLong = ({ success }) => {
+        effects.push('long')
+        success()
+      }
+    })
+    const first = session.assets.vibrate()
+    let completed = false
+    void first.then((result) => {
+      completed = result
+    })
+    await Promise.resolve()
+    expect(completed).toBe(false)
+    acknowledge()
+    await expect(first).resolves.toBe(true)
+    session.hide()
+    await expect(session.assets.vibrate('heavy')).resolves.toBe(false)
+    session.show()
+    await expect(session.assets.vibrate('long')).resolves.toBe(true)
+    session.stop()
+    await expect(session.assets.vibrate()).resolves.toBe(false)
+    expect(effects).toEqual(['light', 'long'])
+  })
+
+  it('handles unsupported strengths or rejected requests without substituting a longer haptic', async () => {
+    const observed: string[] = []
+    const session = fixture({}, undefined, (host) => {
+      host.vibrateLong = ({ success }) => {
+        observed.push('unexpected long effect')
+        success()
+      }
+      host.vibrateShort = ({ type, fail }) => {
+        observed.push(type)
+        if (type === 'heavy') {
+          throw new Error('driver not present')
+        }
+        fail({ errMsg: 'style is not support' })
+      }
+    })
+    await expect(session.assets.vibrate('medium')).resolves.toBe(false)
+    await expect(session.assets.vibrate('heavy')).resolves.toBe(false)
+    session.stop()
+    expect(observed).toEqual(['medium', 'heavy'])
+    const unsupported = fixture()
+    await expect(unsupported.assets.vibrate('long')).resolves.toBe(false)
+    await expect(unsupported.assets.vibrate()).resolves.toBe(false)
+    unsupported.stop()
+  })
+
+  it('adapts promise-only vibration hosts and keeps the first result of a hybrid driver', async () => {
+    const session = fixture({}, undefined, (host) => {
+      host.vibrateShort = ({ type, success }) => {
+        if (type === 'light') {
+          success()
+          return Promise.reject(new Error('duplicate completion from the driver'))
+        }
+        return Promise.resolve()
+      }
+      host.vibrateLong = () => Promise.reject(new Error('unsupported'))
+    })
+    await expect(session.assets.vibrate('medium')).resolves.toBe(true)
+    await expect(session.assets.vibrate('long')).resolves.toBe(false)
+    await expect(session.assets.vibrate('light')).resolves.toBe(true)
+    session.stop()
+  })
+
+  it('does not reject if a lazy vibration driver is unavailable, or dispatch after its lookup hides the game', async () => {
+    let requests = 0
+    const session = fixture({}, undefined, (host) => {
+      Object.defineProperties(host, {
+        vibrateShort: {
+          get() {
+            throw new Error('bridge not ready')
+          },
+        },
+        vibrateLong: {
+          get(): MiniGameHost['vibrateLong'] {
+            session.hide()
+            return ({ success }) => {
+              requests++
+              success()
+            }
+          },
+        },
+      })
+    })
+    await expect(session.assets.vibrate()).resolves.toBe(false)
+    await expect(session.assets.vibrate('long')).resolves.toBe(false)
+    expect(requests).toBe(0)
+    session.stop()
+  })
+
   it('preserves raster size and maps touch coordinates on a compact screen', () => {
     const host = fixture()
     host.changeHeight(440)

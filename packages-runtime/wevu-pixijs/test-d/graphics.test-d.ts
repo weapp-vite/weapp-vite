@@ -139,6 +139,10 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
       onError: error => expectType<unknown>(error),
     }))
     expectError(assets.playSound('assets/hit.wav', { volume: 'quiet' }))
+    expectType<Promise<boolean>>(assets.vibrate())
+    expectType<Promise<boolean>>(assets.vibrate('heavy'))
+    expectType<Promise<boolean>>(assets.vibrate('long'))
+    expectError(assets.vibrate(400))
     const score = assets.createSave('best-score', {
       decode: value => typeof value === 'number' ? value : undefined,
     })

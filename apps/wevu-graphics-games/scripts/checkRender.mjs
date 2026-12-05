@@ -82,6 +82,9 @@ try {
     const layout = new Set()
     const memory = new Set()
     const shareCards = new Set()
+    const hapticsMode = new URLSearchParams(location.search).get('haptics')
+    const pulses = []
+    window.readHapticRequests = () => pulses
     let shareMenuVisible = false
     window.readGameShareCard = () => shareMenuVisible ? [...shareCards][0]?.() : undefined
     window.requestAnimationFrame = (callback) => {
@@ -185,6 +188,17 @@ try {
       },
       showModal: ({ content }) => { throw new Error(content) },
     }
+    if (hapticsMode !== 'unavailable') {
+      window.wx.vibrateShort = ({ type, success, fail }) => {
+        pulses.push(type)
+        if (hapticsMode === 'failure') {
+          fail({ errMsg: 'style is not support' })
+        }
+        else {
+          success()
+        }
+      }
+    }
     function forward(event, callbacks) {
       for (const callback of callbacks) {
         const changedTouches = [{ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY }]
@@ -287,6 +301,7 @@ try {
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
     await page.evaluate(() => window.advanceGame(1))
+    assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
@@ -303,6 +318,9 @@ try {
     }
     await drive(play.slice(firstActionCount))
     const winningFrame = await captureFrame()
+    if (id === 'architecture') {
+      assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), ['light', 'light', 'medium'], 'architecture: exactly one haptic per successful part')
+    }
     await drive([restart])
     const restartFrame = await captureFrame()
     await drive(play)
@@ -341,6 +359,7 @@ try {
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
           playSound: () => undefined,
+          vibrate: async () => false,
           invalidate: () => imageReady?.(),
           createSave: (_key, { decode }) => ({
             read: () => decode(value),
@@ -534,6 +553,17 @@ try {
       }
       console.log('architecture: memory warning releases the roof texture; warnings before and during decode preserve victory')
       console.log('architecture: built the first part before the subpackage arrived; package and image failures still allow completion')
+      for (const hapticsMode of ['failure', 'unavailable']) {
+        await page.goto(`http://games.test/architecture?haptics=${hapticsMode}`)
+        await waitForGameImage(id)
+        await captureFrame()
+        await drive(play)
+        assert.equal(await captureFrame(), winningFrame, `${hapticsMode}: assembly victory is independent of the vibration driver`)
+        const requested = await page.evaluate(() => window.readHapticRequests())
+        assert.deepEqual(requested, hapticsMode === 'unavailable' ? [] : ['light', 'light', 'medium'])
+        assert.deepEqual(failures, [], `${hapticsMode}: no unhandled haptic error`)
+      }
+      console.log('architecture: two light requests then a medium; failed or unavailable haptics do not change victory')
     }
     if (id === 'training') {
       const [first, second, ...remaining] = play

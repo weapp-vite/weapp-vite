@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
+import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
@@ -7,6 +8,7 @@ import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import { createGameAudio } from './gameAudio'
+import { createGameHaptics } from './gameHaptics'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
 import { createGameKeys } from './gameKeys'
@@ -17,6 +19,7 @@ import { createGameSubpackages } from './gameSubpackages'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
+export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
@@ -69,11 +72,12 @@ export interface MiniGame {
   dispose?: () => void
 }
 
-/** 游戏实例的素材、音效与本地存档服务。 */
+/** 游戏实例的素材、音效、触感与本地存档服务。 */
 export interface MiniGameContext extends MiniGameAssets {
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
+  vibrate: VibrateMiniGame
   createSave: CreateMiniGameSave
   /** 请求下一帧；一帧内多次调用只排队一次。 */
   invalidate: () => void
@@ -87,7 +91,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 已提供屏幕画布的宿主可省略。 */
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
@@ -230,6 +234,7 @@ export function startMiniGame(create: CreateMiniGame, {
       ...images.assets,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
+      vibrate: createGameHaptics(host, () => state === 'running'),
       createSave,
       invalidate: frames.invalidate,
     })

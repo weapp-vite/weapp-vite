@@ -47,7 +47,7 @@ function hip(width: number, depth: number, rise: number, color: number) {
   return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, clearImageCache, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, clearImageCache, invalidate, vibrate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
   const roofs: Mesh3D[] = []
@@ -183,6 +183,7 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
           if (++score === parts.length) {
             phase = 'won'
           }
+          void vibrate(phase === 'won' ? 'medium' : 'light')
         }
         else if (++misses === pegs.length) {
           phase = 'lost'

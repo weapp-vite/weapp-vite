@@ -100,6 +100,10 @@ flicker.update(seconds)
 
 底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
 
+触感用 `void vibrate('light')`，参数省略时同样为轻振。`light`、`medium`、`heavy` 对应微信 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 的强度（强度参数需基础库 2.13.0+），`long` 显式调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。如需显示降级提示，可 `await` 返回值；`true` 表示宿主确认，不表示一定能感受到，后台、宿主不支持或请求失败时返回 `false`。不会自动触发、改变强度、把短振换成长振或恢复前台后补播。
+
+开发者决定在哪个玩法节点调用、是否读取玩家的触感偏好，也可以替换 `host.vibrateShort` / `host.vibrateLong`。自定义宿主可以调用 `success` / `fail`，或返回 Promise；两者都提供时以首次完成为准。已发给系统的振动不会因为停止游戏而中断。《榫卯营造》仅在构件装到正确位置时给出反馈，触感失败不影响拼装。
+
 小型本地存档从启动回调中取 `createSave`。键名由游戏定义，`decode` 校验读取的原始数据，也可把旧格式转换为新格式；`encode` 可选，用来控制写入格式。
 
 ```ts
