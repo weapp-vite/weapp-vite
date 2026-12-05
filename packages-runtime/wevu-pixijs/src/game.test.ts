@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameNativeShareCard, MiniGameOptions, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -77,9 +77,13 @@ function fixture(
     },
   })
 
+  function nativeTouch(kind: MiniGameInputPhase, event: Parameters<Parameters<MiniGameHost['onTouchStart']>[0]>[0]) {
+    listeners[kind].forEach(handler => handler(event))
+  }
+
   function dispatch(kind: MiniGameInputPhase, ...changedTouches: Parameters<Parameters<MiniGameHost['onTouchStart']>[0]>[0]['changedTouches']) {
     const event = { touches: [{ identifier: 99, clientX: 310, clientY: 300 }, ...changedTouches], changedTouches }
-    listeners[kind].forEach(handler => handler(event))
+    nativeTouch(kind, event)
   }
 
   function touch(kind: MiniGameInputPhase, x: number, y: number, identifier = 1) {
@@ -112,6 +116,7 @@ function fixture(
     move: (x: number, y: number) => touch('move', x, y),
     touch,
     dispatch,
+    nativeTouch,
     hide: () => listeners.hide.forEach(handler => handler()),
     show: (entry?: MiniGameEntry) => listeners.show.forEach(handler => handler(entry)),
     stop,
@@ -325,6 +330,44 @@ describe('startMiniGame', () => {
       ['move', 55, 105, 1],
       ['cancel', 55, 105, 1],
     ])
+  })
+
+  it('preserves each touch origin, logical displacement, and optional native metadata', () => {
+    const events: (MiniGameTouchDetails | undefined)[] = []
+    const session = fixture({ minContentHeight: 720 }, undefined, (_host, game) => {
+      game.multiTouch = true
+      game.input = (_kind, _x, _y, _id, touch) => events.push(touch)
+    })
+    session.changeHeight(440)
+    const a = { identifier: 0, clientX: 30, clientY: 60, force: 0 }
+    const b = { identifier: 3, clientX: 90, clientY: 100 }
+    session.nativeTouch('start', { touches: [a, b], changedTouches: [a, b], timeStamp: 0 })
+    const moved = { ...a, clientX: 48, clientY: 51, force: 0.75 }
+    session.nativeTouch('move', { touches: [moved, b], changedTouches: [moved], timeStamp: 19 })
+    const end = { ...moved, clientX: 51, force: undefined }
+    session.nativeTouch('end', { touches: [b], changedTouches: [end], timeStamp: 20 })
+    session.changeHeight(720)
+    session.touch('move', 80, 96, b.identifier)
+    session.touch('start', 80, 96, b.identifier)
+    session.nativeTouch('cancel', { touches: [], changedTouches: [], timeStamp: 30 })
+    session.touch('start', 40, 80, a.identifier)
+    session.nativeTouch('cancel', {
+      touches: [],
+      changedTouches: [{ ...a, clientX: 48, clientY: 72 }],
+      timeStamp: 31,
+    })
+    expect(events).toStrictEqual([
+      { startX: 60, startY: 120, deltaX: 0, deltaY: 0, timeStamp: 0, force: 0 },
+      { startX: 180, startY: 200, deltaX: 0, deltaY: 0, timeStamp: 0 },
+      { startX: 60, startY: 120, deltaX: 36, deltaY: -18, timeStamp: 19, force: 0.75 },
+      { startX: 60, startY: 120, deltaX: 6, deltaY: 0, timeStamp: 20 },
+      { startX: 180, startY: 200, deltaX: 0, deltaY: 0 },
+      { startX: 90, startY: 108, deltaX: 0, deltaY: 0 },
+      { startX: 90, startY: 108, deltaX: 0, deltaY: 0, timeStamp: 30 },
+      { startX: 45, startY: 90, deltaX: 0, deltaY: 0 },
+      { startX: 45, startY: 90, deltaX: 9, deltaY: -9, timeStamp: 31, force: 0 },
+    ])
+    session.stop()
   })
 
   it('lets two touches move and release independently and cancels all still active on resize or hide', () => {

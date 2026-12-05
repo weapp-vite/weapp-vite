@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGameEntry, MiniGameViewport } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -99,11 +99,15 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     query: { bridge: 2, hard: false },
     promise: Promise.resolve({ query: 'bridge=2', imageUrl: 'assets/challenge.png' }),
   }),
-  input: (kind, x, y, pointerId) => {
+  input: (kind, x, y, pointerId, touch) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)
     expectType<number>(y)
     expectType<number>(pointerId)
+    expectType<MiniGameTouchDetails | undefined>(touch)
+    expectType<number | undefined>(touch?.deltaX)
+    expectType<number | undefined>(touch?.timeStamp)
+    expectType<number | undefined>(touch?.force)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectError(assets.loadImage(1))
     expectType<Promise<void>>(assets.loadSubpackage('roof', {

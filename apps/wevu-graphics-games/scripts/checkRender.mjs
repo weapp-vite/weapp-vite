@@ -110,6 +110,9 @@ try {
     window.wx = {
       createCanvas() {
         const canvas = document.createElement('canvas')
+        const getContext = canvas.getContext.bind(canvas)
+        // 保留浏览器 WebGL 缓冲，允许在下一次自动化调用中对比已绘制的帧。
+        canvas.getContext = (kind, options) => getContext(kind, kind === 'webgl' ? { ...options, preserveDrawingBuffer: true } : options)
         window.attachGameCanvasCapture(canvas)
         canvas.style.width = `${viewport.width}px`
         canvas.style.height = `${viewport.height}px`
@@ -509,6 +512,28 @@ try {
       assert.notEqual(held, released, 'kart: releasing a live steering touch clears its pressed feedback')
       await page.mouse.move(x + 80, y)
       assert.equal(await captureFrame(), released, 'kart: movement after release does not steer')
+      await page.reload()
+      const cdp = await page.context().newCDPSession(page)
+      async function dragTouch(fromX, fromY, toX, toY) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fromX, y: fromY, id: 1 }] })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: toX, y: toY, id: 1 }] })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
+      try {
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+        const ready = await captureFrame()
+        await dragTouch(x, 80, x, y)
+        await page.evaluate(() => window.advanceGame(32))
+        assert.equal(await captureFrame(), ready, 'kart: a drag starting above the pad cannot start the race')
+        await dragTouch(restart[0], y, x, 80)
+      }
+      finally {
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+        await cdp.detach()
+      }
+      await page.evaluate(() => window.advanceGame(1, 0))
+      await drive(play.slice(1))
+      assert.equal(await captureFrame(), winningFrame, 'kart: dragging from the center pad outside the control row steers into the left lane and wins')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

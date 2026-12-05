@@ -78,6 +78,8 @@ flicker.update(seconds)
 
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 
+需要拖动或压力输入时，`input(kind, x, y, pointerId, touch)` 的第五个参数包含 `startX/startY`（按下位置）、`deltaX/deltaY`（自上次事件的移动量）和微信原生的 `timeStamp`、`force`。宿主未上报的字段会省略，不把缺失值当作 `0`；`startMiniGame` 总是传入详情，手动调用 `input` 时可省略。赛车用按下时的高度定位方向控制区，拖离按钮也能继续转向。手势、阈值与拾取仍由应用决定。
+
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 
 连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。

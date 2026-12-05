@@ -1,7 +1,7 @@
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
-import type { GameTouch, MiniGameInputPhase } from './gameInput'
+import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
@@ -16,7 +16,7 @@ export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } fro
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
-export type { MiniGameInputPhase } from './gameInput'
+export type { MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 export type { LoadMiniGameSubpackage, MiniGameSubpackageHost, MiniGameSubpackageOptions, MiniGameSubpackageProgress } from './gameSubpackages'
@@ -47,8 +47,8 @@ export interface MiniGame {
   /** 默认持续更新；无动画时可按需请求下一帧。 */
   frameMode?: 'continuous' | 'on-demand'
   resize: (viewport: MiniGameViewport) => void
-  /** 坐标为游戏逻辑像素；省略此回调时不会注册触摸监听。 */
-  input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number) => void
+  /** 由宿主传入逻辑坐标及触点详情；省略此回调时不会注册触摸监听。 */
+  input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */

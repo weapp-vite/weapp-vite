@@ -107,7 +107,7 @@ export function createGame(canvas: CanvasTarget): Game {
       world.resize(viewport)
       dirty = true
     },
-    input(kind, x, y) {
+    input(kind, x, y, _id, touch) {
       if (kind === 'end' || kind === 'cancel') {
         if (steering) {
           steering = false
@@ -115,7 +115,7 @@ export function createGame(canvas: CanvasTarget): Game {
         }
         return
       }
-      if (y < controlTop || (kind === 'move' && !steering)) {
+      if (kind === 'move' ? !steering : y < controlTop) {
         return
       }
       if (phase === 'lost' || phase === 'won') {
@@ -130,7 +130,8 @@ export function createGame(canvas: CanvasTarget): Game {
         phase = 'playing'
         let nearest = Infinity
         for (let i = 0; i < controlPads.length; i++) {
-          const hit = world.distanceTo(controlPads[i].position, x, y)
+          // 拖动按起点所在的控制区高度选择，只随手指横向移动。
+          const hit = world.distanceTo(controlPads[i].position, x, touch?.startY ?? y)
           if (hit < nearest) {
             nearest = hit
             lane = i - 1
