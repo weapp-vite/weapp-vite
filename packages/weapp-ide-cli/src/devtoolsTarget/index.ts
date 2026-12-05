@@ -8,7 +8,7 @@ import { inspectWechatDevtoolsInstallation } from './installation'
 import { assertOfficialWechatDevtoolsVersion } from './official'
 
 export { compareWechatDevtoolsVersions, listWechatDevtoolsInstallations } from './discovery'
-export { assertWechatDevtoolsHost, assertWechatDevtoolsPort, type WechatDevtoolsHostInspectionOptions } from './host'
+export { assertWechatDevtoolsHost, assertWechatDevtoolsPort, isWechatDevtoolsTargetExecutable, listWindowsWechatDevtoolsProcesses, type WechatDevtoolsHostInspectionOptions, type WechatDevtoolsWindowsProcess } from './host'
 export { assertOfficialWechatDevtoolsVersion, readOfficialWechatDevtoolsVersion, WECHAT_DEVTOOLS_OFFICIAL_CHANNELS_URL } from './official'
 export { registerWechatDevtoolsInstallation, unregisterWechatDevtoolsInstallation } from './registry'
 export type * from './types'

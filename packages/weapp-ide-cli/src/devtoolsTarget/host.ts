@@ -14,6 +14,23 @@ export interface WechatDevtoolsHostInspectionOptions {
   timeout?: number
 }
 
+export interface WechatDevtoolsWindowsProcess {
+  pid: number
+  executable: string
+  started?: string
+}
+
+// 安装包在中文系统上使用本地化进程名，英文旧名仍需兼容；两边共用同一清单。
+const WINDOWS_DEVTOOLS_PROCESS_NAMES = [
+  'wechatdevtools.exe',
+  'wechatwebdevtools.exe',
+  '微信开发者工具.exe',
+] as const
+
+function windowsDevtoolsProcessFilter() {
+  return WINDOWS_DEVTOOLS_PROCESS_NAMES.map(name => `Name='${name}'`).join(' OR ')
+}
+
 function ownershipError(message: string) {
   return Object.assign(new Error(message), { code: 'WECHAT_DEVTOOLS_HOST_IDENTITY_MISMATCH' })
 }
@@ -35,10 +52,15 @@ export function resolveWechatDevtoolsInstallationRoot(target: ResolvedWechatDevt
     : appPath.replace(/\/(?:resources\/)?(?:app\.asar|app|package\.nw)$/, '')
 }
 
-function assertExecutable(target: ResolvedWechatDevtoolsTarget, executable: string, platform: NodeJS.Platform) {
+/** 宿主归属的单一判断规则；e2e 快照与产品断言共用，不能在调用方各写一份。 */
+export function isWechatDevtoolsTargetExecutable(target: ResolvedWechatDevtoolsTarget, executable: string, platform: NodeJS.Platform = process.platform) {
   const root = resolveWechatDevtoolsInstallationRoot(target, platform)
   const selected = normalize(executable.trim(), platform)
-  if (!root || !selected.startsWith(`${root}/`)) {
+  return Boolean(root) && selected.startsWith(`${root}/`)
+}
+
+function assertExecutable(target: ResolvedWechatDevtoolsTarget, executable: string, platform: NodeJS.Platform) {
+  if (!isWechatDevtoolsTargetExecutable(target, executable, platform)) {
     throw ownershipError('The running WeChat DevTools host belongs to a different installation. Keep the selected installation running and retry; no host was stopped.')
   }
 }
@@ -83,7 +105,7 @@ async function readUnixExecutable(pid: number, options: WechatDevtoolsHostInspec
   return result.stdout.trim()
 }
 
-async function readWindowsProcesses(script: string, options: WechatDevtoolsHostInspectionOptions): Promise<{ pid: number, executable: string }[]> {
+async function readWindowsProcesses(script: string, options: WechatDevtoolsHostInspectionOptions): Promise<WechatDevtoolsWindowsProcess[]> {
   const result = await runInspection('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', withPowerShellUtf8Output(script)], options)
   if (result.exitCode !== 0) {
     throw ownershipError('Windows could not verify the WeChat DevTools process identity.')
@@ -100,13 +122,23 @@ async function readWindowsProcesses(script: string, options: WechatDevtoolsHostI
     if (!value || typeof value !== 'object') {
       throw ownershipError('Windows returned an invalid DevTools process identity.')
     }
-    const entry = value as { ProcessId?: unknown, ExecutablePath?: unknown }
+    const entry = value as { ProcessId?: unknown, ExecutablePath?: unknown, Started?: unknown }
     if (typeof entry.ProcessId !== 'number' || !Number.isInteger(entry.ProcessId) || entry.ProcessId <= 0
-      || typeof entry.ExecutablePath !== 'string' || !entry.ExecutablePath) {
+      || typeof entry.ExecutablePath !== 'string' || !entry.ExecutablePath
+      || ('Started' in entry && typeof entry.Started !== 'string')) {
       throw ownershipError('Windows could not read the DevTools executable path.')
     }
-    return { pid: entry.ProcessId, executable: entry.ExecutablePath }
+    return {
+      pid: entry.ProcessId,
+      executable: entry.ExecutablePath,
+      ...(typeof entry.Started === 'string' ? { started: entry.Started } : {}),
+    }
   })
+}
+
+/** 枚举全部已安装渠道的宿主进程；本地化进程名与英文旧名共用同一清单。 */
+export async function listWindowsWechatDevtoolsProcesses(options: WechatDevtoolsHostInspectionOptions = {}): Promise<WechatDevtoolsWindowsProcess[]> {
+  return readWindowsProcesses(`$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter "${windowsDevtoolsProcessFilter()}" | Select-Object ProcessId,ExecutablePath,@{Name='Started';Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {''}}}) | ConvertTo-Json -Compress`, options)
 }
 
 /** 启动前验证共享宿主身份；无活跃宿主可以继续，其他安装不得被隐式接管。 */
@@ -114,7 +146,7 @@ export async function assertWechatDevtoolsHost(target: ResolvedWechatDevtoolsTar
   options.signal?.throwIfAborted()
   const platform = options.platform ?? process.platform
   if (platform === 'win32') {
-    const entries = await readWindowsProcesses('@(Get-CimInstance Win32_Process -Filter "Name=\'wechatdevtools.exe\' OR Name=\'wechatwebdevtools.exe\'" | Select-Object ProcessId,ExecutablePath) | ConvertTo-Json -Compress', options)
+    const entries = await listWindowsWechatDevtoolsProcesses(options)
     for (const entry of entries) {
       assertExecutable(target, entry.executable, platform)
     }
