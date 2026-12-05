@@ -82,6 +82,7 @@ vi.mock('../../../platform', async () => {
 vi.mock('../../../utils', () => ({
   TYPELESS_PACKAGE_JSON_WARNING_CODE: 'MODULE_TYPELESS_PACKAGE_JSON',
   createCjsConfigLoadError: createCjsConfigLoadErrorMock,
+  getDefaultViteConfigLoader: () => 'native',
   getAliasEntries: getAliasEntriesMock,
   getProjectConfig: getProjectConfigMock,
   getProjectPrivateConfig: getProjectPrivateConfigMock,
@@ -255,6 +256,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: true,
       mode: 'development',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: undefined,
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('cjs wrapped')
@@ -275,6 +277,30 @@ describe('runtime config internal loadConfig', () => {
 
     expect(loadViteConfigFileMock).toHaveBeenCalledWith(
       { command: 'build', mode: 'development' },
+      '/project/vite.config.ts',
+      '/project',
+      undefined,
+      undefined,
+      'native',
+      ['MODULE_TYPELESS_PACKAGE_JSON'],
+      'silent',
+    )
+  })
+
+  it('uses native config loading by default and suppresses typeless warnings', async () => {
+    const loadConfig = createFactory()
+
+    await loadConfig({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: undefined,
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(loadViteConfigFileMock).toHaveBeenCalledWith(
+      { command: 'serve', mode: 'development' },
       '/project/vite.config.ts',
       '/project',
       undefined,
@@ -343,6 +369,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: true,
       mode: 'development',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: undefined,
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('raw boom')
@@ -1597,6 +1624,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: false,
       mode: 'production',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: 'weapp',
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('weapp wrapped')

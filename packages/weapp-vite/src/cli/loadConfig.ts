@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { defu } from '@weapp-core/shared'
 import path from 'pathe'
-import { createCjsConfigLoadError, loadViteConfigFile, resolveWeappConfigFile } from '../utils'
+import { createCjsConfigLoadError, getDefaultViteConfigLoader, loadViteConfigFile, resolveWeappConfigFile } from '../utils'
 
 export async function loadConfig(configFile?: string) {
   const cwd = process.cwd()
@@ -14,10 +14,11 @@ export async function loadConfig(configFile?: string) {
     command: 'serve' as const,
     mode: 'development',
   }
+  const configLoader = getDefaultViteConfigLoader()
 
   let loaded: Awaited<ReturnType<typeof loadViteConfigFile>> | undefined
   try {
-    loaded = await loadViteConfigFile(configEnv, resolvedConfigFile, cwd, undefined, undefined, 'runner')
+    loaded = await loadViteConfigFile(configEnv, resolvedConfigFile, cwd, undefined, undefined, configLoader)
   }
   catch (error) {
     const cjsError = createCjsConfigLoadError({
@@ -44,7 +45,7 @@ export async function loadConfig(configFile?: string) {
     }
     else {
       try {
-        weappLoaded = await loadViteConfigFile(configEnv, weappConfigFilePath, cwd, undefined, undefined, 'runner')
+        weappLoaded = await loadViteConfigFile(configEnv, weappConfigFilePath, cwd, undefined, undefined, configLoader)
       }
       catch (error) {
         const cjsError = createCjsConfigLoadError({
