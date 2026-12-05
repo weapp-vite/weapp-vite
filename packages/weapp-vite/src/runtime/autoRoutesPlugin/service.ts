@@ -3,6 +3,7 @@ import type { AutoRoutes } from '../../types/routes'
 import type { CandidateEntry } from './candidates'
 import type { ScanRoutesOptions } from './routes'
 import type { AutoRoutesFileEvent } from './watch'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fs } from '@weapp-core/shared/fs'
 import { mayContainPageDeclaration } from 'wevu/compiler'
 import { resolveWeappAutoRoutesConfig } from '../../autoRoutesConfig'
@@ -26,6 +27,16 @@ import { getAutoRoutesSubPackageRoots } from './subPackageRoots'
 import { matchesRouteFile, updateCandidateFromFile } from './watch'
 
 type PageDeclarationSourceResolver = NonNullable<ScanRoutesOptions['resolvePageDeclarationSource']>
+
+const TRANSIENT_SCAN_RETRIES = 2
+const TRANSIENT_SCAN_RETRY_DELAY_MS = 40
+
+function isTransientScanInputError(error: unknown) {
+  const code = error && typeof error === 'object'
+    ? (error as NodeJS.ErrnoException).code
+    : undefined
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
 
 export interface AutoRoutesService {
   /** 活动构建解析器只参与本次刷新，不替换服务持有的长期解析器。 */
@@ -151,6 +162,32 @@ export function createAutoRoutesService(ctx: MutableCompilerContext): AutoRoutes
     return true
   }
 
+  async function scanRouteSnapshot(
+    versionSnapshot: number,
+    pageDeclarationResolver: PageDeclarationSourceResolver | undefined,
+  ) {
+    let retries = 0
+    while (true) {
+      try {
+        return await scanRoutes(
+          ctx,
+          state.candidates as Map<string, CandidateEntry>,
+          { resolvePageDeclarationSource: pageDeclarationResolver },
+        )
+      }
+      catch (error) {
+        if (mutationVersion !== versionSnapshot || !isTransientScanInputError(error) || retries >= TRANSIENT_SCAN_RETRIES) {
+          throw error
+        }
+        retries += 1
+        // 结构事件可能先于入口文件写完或在下一次删除后才完成扫描。
+        markNeedsFullRescan()
+        await ensureCandidateRegistry()
+        await delay(TRANSIENT_SCAN_RETRY_DELAY_MS)
+      }
+    }
+  }
+
   async function refresh(pageDeclarationResolver = resolvePageDeclarationSource) {
     if (!isEnabled()) {
       if (
@@ -226,11 +263,7 @@ export function createAutoRoutesService(ctx: MutableCompilerContext): AutoRoutes
     while (state.dirty) {
       if (!pendingScan) {
         const versionSnapshot = mutationVersion
-        pendingScan = scanRoutes(
-          ctx,
-          state.candidates as Map<string, CandidateEntry>,
-          { resolvePageDeclarationSource: pageDeclarationResolver },
-        )
+        pendingScan = scanRouteSnapshot(versionSnapshot, pageDeclarationResolver)
           .then((result) => {
             if (mutationVersion !== versionSnapshot) {
               return

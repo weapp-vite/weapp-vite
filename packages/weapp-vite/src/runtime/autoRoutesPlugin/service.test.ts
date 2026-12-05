@@ -211,6 +211,28 @@ describe('createAutoRoutesService branch coverage', () => {
     expect(scanRoutesMock.mock.calls[1]?.[2]?.resolvePageDeclarationSource).toBe(ownedResolver)
   })
 
+  it('rebuilds candidates when a structural scan briefly loses an input file', async () => {
+    const transient = Object.assign(new Error('input disappeared during scan'), { code: 'ENOENT' })
+    scanRoutesMock.mockRejectedValueOnce(transient)
+    const service = createAutoRoutesService(createContext({ autoRoutes: true }))
+
+    await expect(service.ensureFresh()).resolves.toBeUndefined()
+
+    expect(scanRoutesMock).toHaveBeenCalledTimes(2)
+    expect(collectCandidatesMock).toHaveBeenCalledTimes(2)
+    expect(service.isInitialized()).toBe(true)
+  })
+
+  it('keeps reporting a persistent missing input after bounded recovery', async () => {
+    const transient = Object.assign(new Error('input remains missing'), { code: 'ENOENT' })
+    scanRoutesMock.mockRejectedValueOnce(transient).mockRejectedValueOnce(transient).mockRejectedValueOnce(transient)
+    const service = createAutoRoutesService(createContext({ autoRoutes: true }))
+
+    await expect(service.ensureFresh()).rejects.toBe(transient)
+
+    expect(scanRoutesMock).toHaveBeenCalledTimes(3)
+  })
+
   it('does not rewrite typed definition when disk content is already current', async () => {
     pathExistsMock.mockImplementation(async (filePath: string) => filePath.endsWith('typed-router.d.ts'))
     readFileMock.mockResolvedValue('type TypedRouter = []')
