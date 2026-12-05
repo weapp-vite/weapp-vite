@@ -48,11 +48,11 @@ describe('tsconfigPaths', () => {
       root: true,
       references: false,
       aliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
         { find: '@shared', replacement: normalizePath(path.join(tempRoot, 'shared/index.ts')) },
       ],
       referenceAliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
         { find: '@shared', replacement: normalizePath(path.join(tempRoot, 'shared/index.ts')) },
       ],
     })
@@ -72,10 +72,10 @@ describe('tsconfigPaths', () => {
       root: true,
       references: false,
       aliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
       ],
     })
   })
@@ -117,11 +117,41 @@ describe('tsconfigPaths', () => {
       root: true,
       references: false,
       aliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')) },
+        { find: '@', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
       ],
+    })
+  })
+
+  it('extracts wildcard mappings with target and key suffixes', async () => {
+    await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        baseUrl: '.',
+        paths: {
+          '@value/*': ['./compat-src/shared/*/value'],
+          '@pattern/*/data': ['./compat-src/shared/*/data'],
+        },
+      },
+    }, null, 2))
+
+    const aliases = [
+      {
+        find: /^@value\/(.*)$/,
+        replacement: `${normalizePath(path.join(tempRoot, 'compat-src/shared'))}/$1/value`,
+      },
+      {
+        find: /^@pattern\/(.*)\/data$/,
+        replacement: `${normalizePath(path.join(tempRoot, 'compat-src/shared'))}/$1/data`,
+      },
+    ]
+    await expect(inspectTsconfigPathsUsage(tempRoot)).resolves.toEqual({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases,
+      referenceAliases: aliases,
     })
   })
 
@@ -143,10 +173,10 @@ describe('tsconfigPaths', () => {
       root: true,
       references: false,
       aliases: [
-        { find: '@base', replacement: normalizePath(path.join(tempRoot, 'configs/base-src')) },
+        { find: '@base', replacement: normalizePath(path.join(tempRoot, 'configs/base-src')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@base', replacement: normalizePath(path.join(tempRoot, 'configs/base-src')) },
+        { find: '@base', replacement: normalizePath(path.join(tempRoot, 'configs/base-src')), wildcard: true },
       ],
     })
   })
@@ -157,7 +187,7 @@ describe('tsconfigPaths', () => {
     await fs.writeFile(path.join(tempRoot, 'configs/last.json'), JSON.stringify({ compilerOptions: { paths: { '@shared/*': ['./last/*'] } } }))
     await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({ extends: ['./configs/first.json', './configs/last.json'] }))
     expect((await inspectTsconfigPathsUsage(tempRoot)).aliases).toEqual([
-      { find: '@shared', replacement: normalizePath(path.join(tempRoot, 'configs/last')) },
+      { find: '@shared', replacement: normalizePath(path.join(tempRoot, 'configs/last')), wildcard: true },
     ])
   })
 
@@ -168,7 +198,7 @@ describe('tsconfigPaths', () => {
     await fs.writeFile(path.join(configRoot, 'base.json'), JSON.stringify({ compilerOptions: { paths: { '@package/*': ['./source/*'] } } }))
     await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({ extends: '@probe/tsconfig' }))
     expect((await inspectTsconfigPathsUsage(tempRoot)).aliases).toEqual([
-      { find: '@package', replacement: normalizePath(path.join(configRoot, 'source')) },
+      { find: '@package', replacement: normalizePath(path.join(configRoot, 'source')), wildcard: true },
     ])
   })
 
@@ -176,7 +206,7 @@ describe('tsconfigPaths', () => {
     await fs.writeFile(path.join(tempRoot, 'base.json'), JSON.stringify({ compilerOptions: { paths: { '@obsolete/*': ['./old/*'] } } }))
     await fs.writeFile(path.join(tempRoot, 'tsconfig.json'), JSON.stringify({ extends: './base.json', compilerOptions: { paths: { '@current/*': ['./src/*'] } } }))
     expect((await inspectTsconfigPathsUsage(tempRoot)).aliases).toEqual([
-      { find: '@current', replacement: normalizePath(path.join(tempRoot, 'src')) },
+      { find: '@current', replacement: normalizePath(path.join(tempRoot, 'src')), wildcard: true },
     ])
   })
 
@@ -194,7 +224,7 @@ describe('tsconfigPaths', () => {
     const resolved = ts.resolveModuleName('@shared/value', importer, config.options, ts.sys).resolvedModule
     expect(resolved?.resolvedFileName).toBe(normalizePath(target))
     expect((await inspectTsconfigPathsUsage(tempRoot)).aliases).toEqual([
-      { find: '@shared', replacement: normalizePath(path.dirname(target)) },
+      { find: '@shared', replacement: normalizePath(path.dirname(target)), wildcard: true },
     ])
   })
 
@@ -218,10 +248,10 @@ describe('tsconfigPaths', () => {
       root: false,
       references: true,
       aliases: [
-        { find: '@pkg-a', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/src')) },
+        { find: '@pkg-a', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/src')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@pkg-a', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/src')) },
+        { find: '@pkg-a', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/src')), wildcard: true },
       ],
     })
   })
@@ -261,12 +291,12 @@ describe('tsconfigPaths', () => {
       root: true,
       references: true,
       aliases: [
-        { find: '@dup', replacement: normalizePath(path.join(tempRoot, 'root-src')) },
-        { find: '@ref', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/ref-only')) },
+        { find: '@dup', replacement: normalizePath(path.join(tempRoot, 'root-src')), wildcard: true },
+        { find: '@ref', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/ref-only')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@dup', replacement: normalizePath(path.join(tempRoot, 'root-src')) },
-        { find: '@ref', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/ref-only')) },
+        { find: '@dup', replacement: normalizePath(path.join(tempRoot, 'root-src')), wildcard: true },
+        { find: '@ref', replacement: normalizePath(path.join(tempRoot, 'packages/pkg-a/ref-only')), wildcard: true },
       ],
     })
   })
@@ -301,10 +331,10 @@ describe('tsconfigPaths', () => {
       root: false,
       references: true,
       aliases: [
-        { find: '@b', replacement: normalizePath(path.join(tempRoot, 'b/src')) },
+        { find: '@b', replacement: normalizePath(path.join(tempRoot, 'b/src')), wildcard: true },
       ],
       referenceAliases: [
-        { find: '@b', replacement: normalizePath(path.join(tempRoot, 'b/src')) },
+        { find: '@b', replacement: normalizePath(path.join(tempRoot, 'b/src')), wildcard: true },
       ],
     })
   })

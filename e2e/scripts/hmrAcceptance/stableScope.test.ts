@@ -28,17 +28,17 @@ useIsolatedTopologyTestEnvironment()
 
 describe('supported WeChat startup classic inventory', () => {
   it.each([
-    ['hmr-build', 3],
-    ['ide-hmr-headless', 15],
-    ['ide-hmr', 20],
-    ['ide-full:exhaustive', 23],
-    ['ide-dom-headless', 15],
-    ['ide-headless-full', 15],
-  ] as const)('preserves the complete %s task inventory and explicit experimental exclusions', async (suite, excluded) => {
+    ['hmr-build', 45, 3],
+    ['ide-hmr-headless', 29, 15],
+    ['ide-hmr', 35, 20],
+    ['ide-full:exhaustive', 210, 23],
+    ['ide-dom-headless', 129, 15],
+    ['ide-headless-full', 146, 15],
+  ] as const)('preserves the complete %s task inventory and explicit experimental exclusions', async (suite, total, excluded) => {
     const original = await getSuiteTasks(suite, { topology: 'optimized-v1' })
     const supported = await getSuiteTasks(`${suite}:classic`, { topology: 'optimized-v1' })
-    expect(original.length).toBeGreaterThan(excluded)
-    expect(new Set(original.map(task => task.label)).size).toBe(original.length)
+    expect(original).toHaveLength(total)
+    expect(new Set(original.map(task => task.label)).size).toBe(total)
     expect(supported.map(task => task.label)).toEqual(original.map(task => task.label))
     expect(supported.filter(task => task.outOfScopeReason)).toHaveLength(excluded)
     expect(supported).toEqual(original.map(applyClassicSupportScope))
