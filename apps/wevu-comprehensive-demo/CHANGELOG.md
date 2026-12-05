@@ -1,5 +1,12 @@
 # wevu-comprehensive-demo
 
+## 0.0.190
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.14.0
+
 ## 0.0.189
 
 ### Patch Changes

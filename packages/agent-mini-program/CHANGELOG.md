@@ -1,5 +1,14 @@
 # @weapp-agent/mini-program
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/acceptance@0.3.1
+  - @weapp-vite/mcp@2.2.10
+  - weapp-ide-cli@6.4.9
+
 ## 0.0.12
 
 ### Patch Changes

@@ -1,5 +1,97 @@
 # create-weapp-vite
 
+## 3.9.0
+
+### Minor Changes
+
+- perf(weapp-vite): classic 开发快照监听改由宿主 Vite watcher 接管，根内物理输入直接进入现有快照路由并由原生登记屏障确认就绪，根外目标按需补充；资产重扫会话、根外 WXML、自动导入组件发现、自动路由增删发现、classic 配置重载与 invalidateEntry 侧车也复用宿主 watcher 事件（配置窗口由指纹核对补齐），移除替换 Vite watcher 的适配器，并将测试产物监听改为内容指纹轮询；stateful 引擎在初始快照前准备宿主 watcher 与 nativeWatch 桥，插件侧车与资产重扫从首构起即走原生事件。classic 独立分包与 worker 的源码及资产在原生接管后仍同时投递 snapshot sidecar，避免子产物停留旧版本；新增/删除缺失的 env 文件仍会通过宿主 watcher 触发 Vite 重启；无宿主 watcher 的 plugin/兼容宿主改由内置轮询后端实现同一 `FileWatcher` 契约（目录身份传播、全局并发窗口与并行遍历降低回退路径扫描成本），删除 Chokidar 自有适配器、Parcel/Chokidar 实验脚本、工作区 `chokidar@6` 补丁及其 vendor 契约，以及 `weapp-vite` 的直接 `chokidar` 依赖；Vite/Rolldown 宿主自身的 Chokidar 补丁与 vendor 契约保持不变。
+
+### Patch Changes
+
+- fix(weapp-vite): 修复宿主 watcher 下自动路由新增目录的 HMR 发现
+
+  自动路由在开发监听由 Vite 宿主接管时，会继续接收新增目录和文件事件。新建或移动页面时若文件尚未写完，服务会短暂重读配置并刷新候选，避免中间态扫描变成构建错误。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @vitejs/plugin-vue, @wot-ui/ui, ai, stylelint, tailwind-merge, tsdown, vite, vue-eslint-parser, vue-router, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/openai, @babel/core, @babel/generator, @babel/parser, @babel/preset-env, @babel/preset-typescript, @babel/traverse, @babel/types, @vue/compiler-core, @vue/compiler-dom, @vue/reactivity, @vue/runtime-core, @vue/shared, ai, axios, vite-plus, vue。命名 catalog 变更键：无。
+
+- fix(weapp-vite): 修复 classic HMR 页面脚本重载
+
+  开发服务器在 classic HMR 构建完成后原子重发本轮更新的页面脚本，确保微信开发者工具重新加载新产物。
+
+- fix(weapp-vite): 避免分包内共享 chunk 吞并跨分包模块并修正复制诊断
+
+  只被同一分包多个页面引用的模块会得到 `<分包>/common` 名称；Rolldown 分组默认收集依赖，会把它依赖的跨分包共享模块一并收进该分包 chunk，覆盖其已解析的共享名称，其他分包随后只能整块复制这个分包 chunk。现在由更高优先级的分组先认领不属于单个分包的共享名称，分包内分组不再抢走它们。
+
+  分包 chunk 被其他分包引用并复制时，诊断不再误报「同时被主包引用，因此仍保留在主包 common.js」，改为说明来源分包与复制目标。
+
+  分析报告中的 runtime 字节估算受物理文件大小约束，避免浮点舍入导致估算略超出实际产物。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/simulator：dependencies.css-what
+  - @wevu/a2ui：dependencies.@a2ui/web_core
+  - @weapp-vite/glass-easel-web-adapter：devDependencies.playwright
+  - @weapp-vite/ast-native：Rust Oxc 0.161 AST API 迁移
+  - weapp-vite：dependencies.rolldown-plugin-dts、dependencies.vite-tsconfig-paths
+  - socket-io-chat 与 website：通过 workspace overrides 修复 engine.io、Wrangler/miniflare 与 ws 高危依赖
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @weapp-vite/volar：dependencies.@vue/compiler-sfc
+  - weapp-vite：dependencies.@babel/plugin-transform-dynamic-import、dependencies.@babel/plugin-transform-modules-commonjs
+  - @weapp-vite/wxml：devDependencies.dom-serializer
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- fix(weapp-vite): 修复纯样式更新重复发布页面脚本
+
+  纯 CSS 更新只刷新样式产物，不再触碰未变化的页面脚本时间戳。
+
+- fix(weapp-vite): 修复 WXS 编译产物保留 `Number(...)` 导致微信解析失败。
+
+- fix(weapp-vite): 默认使用原生配置加载器并修复 Bun 与路径别名兼容性
+
+  开发和 CLI 配置读取默认使用 Vite 的 native loader，Bun 使用可重复求值的 bundle loader，保留显式 loader 配置和 native 加载失败时的兼容回退。修复 TypeScript 路径别名匹配器保留通配符时的发布构建失败。
+
+- fix(wevu): 为自动 setData.pick 降级补充绑定清单原因诊断。
+
+- fix(react): 修复页面模板可能误用同一 TSX 模块内其他组件的问题。将私有行组件写在页面前面，不再让整页只剩下行组件的 WXML。
+
+  静态模板的视图模块应导出唯一可识别的页面函数。模块可包含私有辅助组件、类型导出和指向同一函数的导出别名；无法确定根时，`auto` 对无原生 bridge 的视图使用动态模板，`static` 则给出诊断。
+
+- fix(react): 修复嵌套节点的一次点击重复触发祖先处理函数的问题。子节点调用 `stopPropagation()` 后，即使随即移除自身，也不会再触发 React 祖先的点击处理函数。
+
+  静态原生组件同时声明 `onTap` 和 `onTapCapture` 时仍保留两个原生绑定，以接收只捕获或只冒泡的自定义 `tap`；同时经过两个阶段的点击在该组件上仍可能重复触发。
+
+- fix(runtime): 修复删除 Vue 入口时旧快照刷新失败
+
+  完整入口扫描期间，已从当前入口图退休且源文件已删除的 Vue 入口继续复用旧代编译缓存，等待后续构建代次完成产物裁剪。
+
+- fix(weapp-vite): 兼容新版 get-tsconfig 的通配符路径映射
+
+  使用 TypeScript 路径映射时，通过占位路径解析别名根目录，避免新版 get-tsconfig 返回字面量通配符导致消费者构建失败。
+
+- fix(weapp-vite): 修复 Windows 下原生 tsconfig 路径映射
+
+  显式启用原生 tsconfig 路径解析时，同时注入已解析的静态别名，避免 Windows 将扩展配置中的通配符作为字面路径处理。
+
+- fix(wevu): 修复 Vue 模板中未指定处理函数的 `@click.stop` 等事件绑定被忽略，导致点击仍向父节点冒泡的问题。
+
+  无 `<script>` 的 Vue 页面和组件也会注册拦截所需的方法，不再生成指向缺失方法的事件绑定。
+
+  修复继承配置中的 TypeScript 通配路径在消费者构建中无法解析的问题。
+
+- Updated dependencies:
+  - @weapp-core/init@6.1.9
+  - @weapp-core/logger@3.2.9
+  - @weapp-core/shared@3.6.1
+  - @weapp-vite/language-service@0.1.10
+
 ## 3.8.0
 
 ### Minor Changes

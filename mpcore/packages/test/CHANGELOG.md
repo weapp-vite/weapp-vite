@@ -1,5 +1,40 @@
 # @mpcore/test
 
+## 1.3.0
+
+### Minor Changes
+
+- feat(skills): 为 `@mpcore/test` 增加随 npm 包分发的 `mpcore-test` 实践 skill，覆盖真实编译产物的页面与组件渲染、查询、交互、事件、更新、语义快照和资源清理。技能直接维护在 owner 包内，并同步公开索引、触发回归、候选维护用例与发布归属。
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @vitejs/plugin-vue, @wot-ui/ui, ai, stylelint, tailwind-merge, tsdown, vite, vue-eslint-parser, vue-router, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/openai, @babel/core, @babel/generator, @babel/parser, @babel/preset-env, @babel/preset-typescript, @babel/traverse, @babel/types, @vue/compiler-core, @vue/compiler-dom, @vue/reactivity, @vue/runtime-core, @vue/shared, ai, axios, vite-plus, vue。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/simulator：dependencies.css-what
+  - @wevu/a2ui：dependencies.@a2ui/web_core
+  - @weapp-vite/glass-easel-web-adapter：devDependencies.playwright
+  - @weapp-vite/ast-native：Rust Oxc 0.161 AST API 迁移
+  - weapp-vite：dependencies.rolldown-plugin-dts、dependencies.vite-tsconfig-paths
+  - socket-io-chat 与 website：通过 workspace overrides 修复 engine.io、Wrangler/miniflare 与 ws 高危依赖
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @weapp-vite/volar：dependencies.@vue/compiler-sfc
+  - weapp-vite：dependencies.@babel/plugin-transform-dynamic-import、dependencies.@babel/plugin-transform-modules-commonjs
+  - @weapp-vite/wxml：devDependencies.dom-serializer
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- Updated dependencies:
+  - @mpcore/simulator@1.3.9
+
 ## 1.2.9
 
 ### Patch Changes
