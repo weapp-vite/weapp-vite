@@ -47,6 +47,7 @@ export function createGame(canvas: CanvasTarget): Game {
 
   let phase: GameSnapshot['phase'] = 'playing'
   let score = 0
+  let checkpoint = 0
   let motion: { elapsed: number, connected: boolean } | undefined
   let dirty = true
   const angles = [quarterTurn, 0]
@@ -67,15 +68,24 @@ export function createGame(canvas: CanvasTarget): Game {
   }
   function restart() {
     phase = 'playing'
-    score = 0
-    angles[0] = spans[0].rotation[1] = quarterTurn
+    motion = undefined
+    score = checkpoint
+    angles[0] = spans[0].rotation[1] = checkpoint === 0 ? quarterTurn : 0
     angles[1] = spans[1].rotation[1] = 0
-    walker(...stations[0], 0)
+    const [x, z] = stations[checkpoint]
+    walker(x, z, 0)
     cues()
     dirty = true
   }
 
   return {
+    enter(entry) {
+      const bridge = entry?.query?.bridge
+      if (bridge === '1' || bridge === '2') {
+        checkpoint = bridge === '2' ? 1 : 0
+        restart()
+      }
+    },
     resize(viewport) {
       world.resize(viewport)
       dirty = true

@@ -22,6 +22,16 @@ export interface MiniGameViewport {
   bottomInset: number
 }
 
+/** 微信小游戏原生进入参数；宿主支持的字段直接传给游戏。 */
+export interface MiniGameEntry {
+  readonly path?: string
+  readonly scene?: number
+  readonly query?: Readonly<Record<string, string>>
+  readonly shareTicket?: string
+  readonly chatType?: number
+  readonly referrerInfo?: { readonly appId?: string, readonly extraData?: unknown }
+}
+
 /** 由宿主驱动的小游戏，不包含玩法或存档约定。 */
 export interface MiniGame {
   /** 默认为单主触点；开启后每个触点独立派发。 */
@@ -31,6 +41,8 @@ export interface MiniGame {
   resize: (viewport: MiniGameViewport) => void
   /** 坐标为游戏逻辑像素；省略此回调时不会注册触摸监听。 */
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number) => void
+  /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
+  enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   frame: (seconds: number) => void
   dispose?: () => void
 }
@@ -47,6 +59,7 @@ export interface MiniGameContext extends MiniGameAssets {
 export type CreateMiniGame = (canvas: CanvasTarget, context: MiniGameContext) => MiniGame
 
 type TouchCallback = (event: GameTouch) => void
+type ShowCallback = (entry?: MiniGameEntry) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
 export interface MiniGameHost {
@@ -76,8 +89,10 @@ export interface MiniGameHost {
   offTouchEnd: (callback: TouchCallback) => void
   onTouchCancel: (callback: TouchCallback) => void
   offTouchCancel: (callback: TouchCallback) => void
-  onShow: (callback: () => void) => void
-  offShow: (callback: () => void) => void
+  getEnterOptionsSync?: () => MiniGameEntry | undefined
+  getLaunchOptionsSync?: () => MiniGameEntry | undefined
+  onShow: (callback: ShowCallback) => void
+  offShow: (callback: ShowCallback) => void
   onHide: (callback: () => void) => void
   offHide: (callback: () => void) => void
   onWindowResize?: (callback: () => void) => void
@@ -129,7 +144,8 @@ export function startMiniGame(create: CreateMiniGame, {
     }
     return host.createImage()
   })
-  let state: 'hidden' | 'running' | 'stopped' = 'hidden'
+  let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
+  let startupEntry: MiniGameEntry | undefined
   let frameId: number | undefined
   let lastFrame: number | undefined
   const audio = createGameAudio(() => host.createInnerAudioContext?.(), () => state === 'running')
@@ -232,11 +248,21 @@ export function startMiniGame(create: CreateMiniGame, {
     frames.invalidate()
   }
 
-  function onShow() {
+  function activate(reason: 'start' | 'resume', entry?: MiniGameEntry) {
     if (state === 'hidden') {
       state = 'running'
       resize()
+      game.enter?.(entry, reason)
       frames.invalidate()
+    }
+  }
+
+  function onShow(entry?: MiniGameEntry) {
+    if (state === 'starting') {
+      startupEntry = entry
+    }
+    else {
+      activate('resume', entry)
     }
   }
 
@@ -273,7 +299,10 @@ export function startMiniGame(create: CreateMiniGame, {
     if (watchResize) {
       host.onWindowResize?.(resize)
     }
-    onShow()
+    const entry = game.enter ? host.getEnterOptionsSync?.() ?? startupEntry ?? host.getLaunchOptionsSync?.() : undefined
+    startupEntry = undefined
+    state = 'hidden'
+    activate('start', entry)
     return stop
   }
   catch (error) {

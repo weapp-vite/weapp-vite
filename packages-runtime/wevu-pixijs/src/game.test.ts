@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameOptions, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameOptions, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -12,7 +12,7 @@ function fixture(
   const seconds: number[] = []
   const touches: [MiniGameInputPhase, number, number, number][] = []
   const listeners = {
-    show: new Set<() => void>(),
+    show: new Set<Parameters<MiniGameHost['onShow']>[0]>(),
     hide: new Set<() => void>(),
     start: new Set<Parameters<MiniGameHost['onTouchStart']>[0]>(),
     move: new Set<Parameters<MiniGameHost['onTouchMove']>[0]>(),
@@ -110,7 +110,7 @@ function fixture(
     touch,
     dispatch,
     hide: () => listeners.hide.forEach(handler => handler()),
-    show: () => listeners.show.forEach(handler => handler()),
+    show: (entry?: MiniGameEntry) => listeners.show.forEach(handler => handler(entry)),
     stop,
     disposed: () => disposed,
     pendingFrames: () => frames.size,
@@ -134,6 +134,74 @@ describe('startMiniGame', () => {
     })).toThrow(failure)
     expect(readListeners?.()).toBe(0)
     expect(disposed).toBe(1)
+  })
+
+  it('applies the most recent native entry once before the first frame and forwards fresh entries on resume', () => {
+    const launch = { scene: 1036, query: { level: 'entry' }, referrerInfo: { appId: 'partner', extraData: { mode: 'challenge' } } }
+    const incoming = { scene: 1037, query: { level: 'second' } }
+    const order: string[] = []
+    const host = fixture({}, () => order.push('frame'), (host, game) => {
+      host.getEnterOptionsSync = () => launch
+      host.getLaunchOptionsSync = () => {
+        throw new Error('should use the current entry instead of the original launch')
+      }
+      const resize = game.resize
+      game.resize = (viewport) => {
+        resize(viewport)
+        order.push('resize')
+      }
+      game.enter = (entry, reason) => {
+        if (reason === 'start') {
+          expect(entry).toBe(launch)
+        }
+        order.push(`${reason}:${entry?.query?.level ?? ''}`)
+      }
+    })
+    host.show(incoming)
+    host.draw(100)
+    host.hide()
+    host.show(incoming)
+    host.show(incoming)
+    host.draw(200)
+    host.hide()
+    host.show()
+    host.draw(300)
+    host.stop()
+    host.show(incoming)
+    expect(order).toEqual(['resize', 'start:entry', 'frame', 'resume:second', 'frame', 'resume:', 'frame'])
+  })
+
+  it('uses a synchronous initial show payload on custom hosts and falls back to cold launch data', () => {
+    const early = { query: { checkpoint: 'second' } }
+    const legacy = { query: { checkpoint: 'first' } }
+    const entries: Array<MiniGameEntry | undefined> = []
+    const custom = fixture({}, undefined, (host, game) => {
+      const onShow = host.onShow
+      host.onShow = (callback) => {
+        onShow(callback)
+        callback(early)
+      }
+      host.getLaunchOptionsSync = () => legacy
+      game.enter = entry => entries.push(entry)
+    })
+    custom.stop()
+    const oldHost = fixture({}, undefined, (host, game) => {
+      host.getLaunchOptionsSync = () => legacy
+      game.enter = entry => entries.push(entry)
+    })
+    oldHost.stop()
+    expect(entries).toEqual([early, legacy])
+  })
+
+  it('does not read native launch options when the game does not use them', () => {
+    const host = fixture({}, undefined, (host) => {
+      host.getEnterOptionsSync = host.getLaunchOptionsSync = () => {
+        throw new Error('ordinary games should not need launch data')
+      }
+    })
+    host.draw(50)
+    expect(host.seconds).toEqual([0])
+    host.stop()
   })
 
   it('pauses simulation and prevents hidden input without advancing the clock on resume', () => {

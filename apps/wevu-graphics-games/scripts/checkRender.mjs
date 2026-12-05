@@ -10,6 +10,7 @@ import games from '../games.json' with { type: 'json' }
 import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { assertDormantGame, verifyDeferredTorch } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
+import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
 
 const torchImagePath = '/assets/torch.png'
@@ -86,6 +87,8 @@ try {
       }
       return executed
     }
+    window.hideGame = () => hide.forEach(callback => callback())
+    window.showGame = entry => show.forEach(callback => callback(entry))
     window.wx = {
       createCanvas() {
         const canvas = document.createElement('canvas')
@@ -113,6 +116,7 @@ try {
         localStorage.setItem(key, JSON.stringify(value))
       },
       removeStorageSync: key => localStorage.removeItem(key),
+      getEnterOptionsSync: () => ({ query: Object.fromEntries(new URL(location.href).searchParams) }),
       getWindowInfo: () => ({
         windowWidth: viewport.width,
         windowHeight: viewport.height,
@@ -212,6 +216,7 @@ try {
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
     await page.evaluate(() => window.advanceGame(1))
+    const initialMonument = id === 'monument' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
     const screen = page.locator('canvas')
@@ -320,6 +325,11 @@ try {
     assert.ok(lossRestartFrame === result.alternate.restartedFrame, `${id}: emitted game restarts after a loss`)
     assert.ok(winReplayFrame === winningFrame, `${id}: replay after a win reaches the same winning state`)
     assert.ok(lossReplayFrame === winningFrame, `${id}: replay after a loss reaches the same winning state`)
+    if (id === 'monument') {
+      await verifyMonumentEntry({ page, play, restart, drive, frame: captureFrame, firstFrame: initialMonument, winningFrame })
+      assert.deepEqual(failures, [], 'monument: native-style entries do not throw')
+      console.log('monument: cold checkpoint entry, ordinary resume, invalid options and warm re-entry passed')
+    }
     if (id === 'dungeon') {
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 32, 'bundled torch decoded')
       failImage = true

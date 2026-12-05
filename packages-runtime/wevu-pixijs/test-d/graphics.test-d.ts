@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { MiniGameViewport } from '@wevu/pixijs/game'
+import type { MiniGameEntry, MiniGameViewport } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D, Rect2D, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -66,6 +66,12 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
   frameMode: 'on-demand',
   resize: viewport => expectType<MiniGameViewport>(viewport),
   frame: seconds => expectType<number>(seconds),
+  enter: (entry, reason) => {
+    expectType<MiniGameEntry | undefined>(entry)
+    expectType<'start' | 'resume'>(reason)
+    expectType<string | undefined>(entry?.query?.bridge)
+    expectType<unknown>(entry?.referrerInfo?.extraData)
+  },
   input: (kind, x, y, pointerId) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)
