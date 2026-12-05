@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { consumerEntryPackages, createConsumerArtifact, verifyConsumerArtifact } from './manifest.mjs'
+import { consumerBuilderNodeMajor, consumerEntryPackages, createConsumerArtifact, verifyConsumerArtifact } from './manifest.mjs'
 
 const packConsumerTarballs = vi.hoisted(() => vi.fn())
 const environment = vi.hoisted(() => ({ nodeVersion: '24.22.1' }))
@@ -29,7 +29,7 @@ afterEach(() => {
 it('binds every candidate archive to the builder identity and detects tampering', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'consumer-artifact-'))
   try {
-    const identity = { commit: 'a'.repeat(40), os: process.platform, arch: process.arch, builderNodeMajor: '24', packageManager: 'pnpm', lockfileHash: 'digest' }
+    const identity = { commit: 'a'.repeat(40), os: process.platform, arch: process.arch, builderNodeMajor: consumerBuilderNodeMajor, packageManager: 'pnpm', lockfileHash: 'digest' }
     const expectedPackages = { 'weapp-vite': '1', 'wevu': '1', '@weapp-vite/react': '1' }
     await writeFile(path.join(directory, 'consumer-tarballs.json'), JSON.stringify({ schemaVersion: 1, packages: { 'weapp-vite': { file: 'vite.tgz', version: '1' }, 'wevu': { file: 'wevu.tgz', version: '1' }, '@weapp-vite/react': { file: 'react.tgz', version: '1' } } }))
     await writeFile(path.join(directory, 'vite.tgz'), 'candidate')
@@ -51,7 +51,7 @@ it('binds every candidate archive to the builder identity and detects tampering'
 it('packs every declared consumer entry package before validating the closure', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'consumer-artifact-pack-'))
   try {
-    const identity = { commit: 'a'.repeat(40), os: process.platform, arch: process.arch, builderNodeMajor: '24', packageManager: 'pnpm', lockfileHash: 'digest' }
+    const identity = { commit: 'a'.repeat(40), os: process.platform, arch: process.arch, builderNodeMajor: consumerBuilderNodeMajor, packageManager: 'pnpm', lockfileHash: 'digest' }
     const expectedPackages = { 'weapp-vite': '1', 'wevu': '1', '@weapp-vite/react': '1' }
     packConsumerTarballs.mockImplementationOnce(async (_root, directory, entries) => {
       expect(entries).toEqual(consumerEntryPackages)
@@ -72,6 +72,6 @@ it('packs every declared consumer entry package before validating the closure', 
 
 it.each(['22.23.4', '26.13.1'])('rejects packing on Node %s before creating archives', async (nodeVersion) => {
   environment.nodeVersion = nodeVersion
-  await expect(createConsumerArtifact('unused-root', 'unused-output')).rejects.toThrow('Consumer artifacts must be built on Node 24')
+  await expect(createConsumerArtifact('unused-root', 'unused-output')).rejects.toThrow(`Consumer artifacts must be built on Node ${consumerBuilderNodeMajor}`)
   expect(packConsumerTarballs).not.toHaveBeenCalled()
 })

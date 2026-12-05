@@ -22,6 +22,13 @@ describe('complete Node support contracts with exact-version deduplication', () 
     expect(aggregateNodeSupport(plan, reports(plan), identity.commit).logicalRoles).toHaveLength(4)
   })
 
+  it('requires every support major in engines without fixing the range count', () => {
+    expect(minimumNodeVersions(`^22.23.4 || ^24.22.1 || >=26.12.1 || >=${nodeSupportMajors.at(-1) + 2}.0.0`)).toMatchObject(minimums)
+    expect(() => minimumNodeVersions('^22.23.4 || ^24.22.1')).toThrow(`Missing Node engines minimum for support major ${nodeSupportMajors.at(-1)}`)
+    expect(() => minimumNodeVersions('^24.22.1 || ^24.22.1 || >=26.12.1')).toThrow('Duplicate Node major')
+    expect(() => minimumNodeVersions('^24.22.1 || next')).toThrow('Unsupported Node engines contract')
+  })
+
   it('keeps different minimum/latest versions as distinct executions', () => {
     const plan = createNodeSupportPlan(identity, minimums, { 22: '22.24.0', 24: '24.23.0', 26: '26.13.1' })
     expect(plan.matrix).toHaveLength(4)

@@ -48,6 +48,20 @@ describe('CI toolchain policy', () => {
     expect(() => validateCiToolchain(policy)).toThrow('cover every supported target')
   })
 
+  it('keeps the reusable Node waves aligned with every support major', () => {
+    const read = file => readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8')
+    const workflow = read('reusable-node-command.yml')
+    const consumer = read('reusable-consumer-platform.yml')
+    const majors = readCiToolchain().node.supportMajors
+    const declared = [...workflow.matchAll(/^\s+node_support_matrix_(\d+):$/gmu)].map(match => Number(match[1])).sort((left, right) => left - right)
+    expect(declared).toEqual([...majors].sort((left, right) => left - right))
+    for (const major of majors) {
+      expect(workflow).toContain(`steps.node-support-plan.outputs.matrix_${major}`)
+      expect(workflow).toContain(`SUPPORT_LATEST_${major}`)
+      expect(consumer).toContain(`needs.prepare.outputs.node_support_matrix_${major}`)
+    }
+  })
+
   it('keeps the policy source in the repository', () => {
     expect(JSON.parse(readFileSync(new URL('../.github/ci-toolchain.json', import.meta.url), 'utf8')).version).toBe(1)
   })
