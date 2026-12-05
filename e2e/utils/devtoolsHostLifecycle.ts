@@ -63,11 +63,11 @@ async function inspectWindowsDevtoolsHost(target: ResolvedWechatDevtoolsTarget, 
     return { state: 'unknown', identities: [] }
   }
   const identities: ManagedWechatHostIdentity[] = []
-  for (const process of processes) {
-    if (!process.started) {
+  for (const record of processes) {
+    if (!record.started) {
       return { state: 'unknown', identities }
     }
-    const identity = { pid: process.pid, executable: process.executable, started: process.started }
+    const identity = { pid: record.pid, executable: record.executable, started: record.started }
     identities.push(identity)
     if (!isWechatDevtoolsTargetExecutable(target, identity.executable, platform)) {
       return { state: 'foreign', identities }

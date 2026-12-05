@@ -126,7 +126,7 @@ async function readWindowsProcesses(script: string, options: WechatDevtoolsHostI
     if (typeof entry.ProcessId !== 'number' || !Number.isInteger(entry.ProcessId) || entry.ProcessId <= 0
       || typeof entry.ExecutablePath !== 'string' || !entry.ExecutablePath
       || ('Started' in entry && typeof entry.Started !== 'string')) {
-      throw ownershipError('Windows could not read the DevTools executable path.')
+      throw ownershipError('Windows could not read a complete DevTools process identity.')
     }
     return {
       pid: entry.ProcessId,
