@@ -1,0 +1,5 @@
+---
+'@wevu/echarts': minor
+---
+
+feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静态模块分析，支持按需裁剪 ECharts 生产产物。

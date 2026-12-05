@@ -1,0 +1,5 @@
+export { default, default as ECharts } from '../components/echarts/index.vue'
+export * from './core'
+export * from './injection'
+export * from './platform'
+export * from './types'

@@ -1,0 +1,5 @@
+export { adaptLegacyContext, createCanvasAdapter, flushLegacyCanvas } from './canvas'
+export type { CanvasNodeLike, EChartsCanvasLike, LegacyCanvasContext } from './canvas'
+export { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from './echarts'
+export { dispatchMouseEvent, dispatchTouch } from './events'
+export type { EChartsTouchEvent } from './events'

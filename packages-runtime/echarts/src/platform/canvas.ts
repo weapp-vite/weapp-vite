@@ -1,0 +1,240 @@
+export interface LegacyCanvasContext {
+  [key: string]: unknown
+  draw?: (reserve?: boolean) => void
+  drawImage?: (...args: unknown[]) => void
+  setFillStyle?: (value: unknown) => void
+  setStrokeStyle?: (value: unknown) => void
+  setFontSize?: (value: number) => void
+  setLineWidth?: (value: number) => void
+  setLineCap?: (value: string) => void
+  setLineJoin?: (value: string) => void
+  setMiterLimit?: (value: number) => void
+  setGlobalAlpha?: (value: number) => void
+  setShadow?: (x: number, y: number, blur: number, color: string) => void
+  setTextAlign?: (value: string) => void
+  setTextBaseline?: (value: string) => void
+  setLineDash?: (segments: number[], offset?: number) => void
+  createLinearGradient?: (x: number, y: number, x2: number, y2: number) => LegacyGradient
+  createCircularGradient?: (x: number, y: number, radius: number) => LegacyGradient
+  measureText?: (text: string) => { width: number }
+}
+
+export interface LegacyGradient {
+  addColorStop: (offset: number, color: string) => void
+}
+
+export interface CanvasNodeLike {
+  width: number
+  height: number
+  getContext: (type: '2d') => CanvasRenderingContext2D
+  requestAnimationFrame?: (callback: FrameRequestCallback) => number
+  cancelAnimationFrame?: (id: number) => void
+  createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
+}
+
+export interface EChartsCanvasLike {
+  readonly tagName: 'canvas'
+  readonly style: Record<string, string>
+  width: number
+  height: number
+  getContext: (type: '2d') => CanvasRenderingContext2D | LegacyCanvasContext
+  setAttribute: (name: string, value: string | number) => void
+  getAttribute: (name: string) => string | number | undefined
+  addEventListener: (name: string, listener: EventListener) => void
+  removeEventListener: (name: string, listener: EventListener) => void
+  dispatchEvent: (event: Event) => boolean
+  requestAnimationFrame: (callback: FrameRequestCallback) => number
+  cancelAnimationFrame: (id: number) => void
+  createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
+}
+
+let nextCanvasId = 0
+
+export function createEChartsCanvasId(): string {
+  return `wevu-echarts-${++nextCanvasId}`
+}
+
+const styleSetters: Record<string, keyof LegacyCanvasContext> = {
+  fillStyle: 'setFillStyle',
+  strokeStyle: 'setStrokeStyle',
+  lineWidth: 'setLineWidth',
+  lineCap: 'setLineCap',
+  lineJoin: 'setLineJoin',
+  miterLimit: 'setMiterLimit',
+  globalAlpha: 'setGlobalAlpha',
+  textAlign: 'setTextAlign',
+  textBaseline: 'setTextBaseline',
+}
+
+export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderingContext2D {
+  const shadow = { x: 0, y: 0, blur: 0, color: '#000000' }
+  const target: Record<string, unknown> = {}
+  const methods = [
+    'arc',
+    'arcTo',
+    'beginPath',
+    'bezierCurveTo',
+    'clearRect',
+    'clip',
+    'closePath',
+    'drawImage',
+    'fill',
+    'fillRect',
+    'fillText',
+    'lineTo',
+    'moveTo',
+    'quadraticCurveTo',
+    'rect',
+    'restore',
+    'rotate',
+    'save',
+    'scale',
+    'setTransform',
+    'stroke',
+    'strokeRect',
+    'strokeText',
+    'transform',
+    'translate',
+  ]
+
+  for (const method of methods) {
+    const legacyMethod = context[method]
+    if (typeof legacyMethod === 'function') {
+      target[method] = (...args: unknown[]) => {
+        if (method === 'drawImage' && args[0] && typeof args[0] === 'object' && 'src' in args[0]) {
+          args[0] = (args[0] as { src: string }).src
+        }
+        return (legacyMethod as (...values: unknown[]) => unknown).apply(context, args)
+      }
+    }
+  }
+
+  if (typeof context.createLinearGradient === 'function') {
+    target.createLinearGradient = (...args: number[]) => context.createLinearGradient!(args[0] ?? 0, args[1] ?? 0, args[2] ?? 0, args[3] ?? 0)
+  }
+  if (typeof context.createCircularGradient === 'function') {
+    target.createRadialGradient = (...args: number[]) => context.createCircularGradient!(args[args.length - 3] ?? 0, args[args.length - 2] ?? 0, args[args.length - 1] ?? 0)
+  }
+  if (typeof context.setLineDash === 'function') {
+    target.setLineDash = (segments: number[]) => context.setLineDash!(segments)
+  }
+  target.measureText = (text: string) => context.measureText?.(text) ?? { width: text.length * 7 }
+  target.createLinearGradient ??= () => ({ addColorStop() {} })
+  target.createPattern = () => null
+  target.getImageData = () => ({ data: new Uint8ClampedArray(), width: 0, height: 0 })
+  target.putImageData = () => {}
+  target.canvas = undefined
+
+  return new Proxy(target, {
+    get(object, key) {
+      if (key in object) {
+        return object[key as string]
+      }
+      return (context as Record<string, unknown>)[key as string]
+    },
+    set(object, key, value) {
+      const name = String(key)
+      if (name.startsWith('shadow')) {
+        if (name === 'shadowColor') {
+          shadow.color = String(value)
+          context.setShadow?.(shadow.x, shadow.y, shadow.blur, shadow.color)
+        }
+        else {
+          const field = name.slice(6).toLowerCase() as 'x' | 'y' | 'blur'
+          shadow[field] = Number(value)
+          context.setShadow?.(shadow.x, shadow.y, shadow.blur, shadow.color)
+        }
+        return true
+      }
+      const setter = styleSetters[name]
+      if (setter && typeof context[setter] === 'function') {
+        ;(context[setter] as (next: unknown) => void)(value)
+        return true
+      }
+      if (name === 'font' && typeof context.setFontSize === 'function') {
+        const size = /([\d.]+)px/.exec(String(value))?.[1]
+        if (size) {
+          context.setFontSize(Number(size))
+        }
+        return true
+      }
+      object[name] = value
+      return true
+    },
+  }) as unknown as CanvasRenderingContext2D
+}
+
+export function createCanvasAdapter(options: {
+  id: string
+  width: number
+  height: number
+  node?: CanvasNodeLike
+  legacyContext?: LegacyCanvasContext
+  createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
+}): EChartsCanvasLike {
+  const attrs = new Map<string, string | number>([['id', options.id]])
+  const style: Record<string, string> = {}
+  const legacyContext = options.legacyContext
+  const context = options.node?.getContext('2d') ?? (legacyContext ? adaptLegacyContext(legacyContext) : undefined)
+  if (!context) {
+    throw new Error('ECharts canvas context is not available.')
+  }
+  const schedule = options.node?.requestAnimationFrame?.bind(options.node)
+    ?? globalThis.requestAnimationFrame?.bind(globalThis)
+    ?? ((callback: FrameRequestCallback) => globalThis.setTimeout(() => callback(Date.now()), 16) as unknown as number)
+  const cancel = options.node?.cancelAnimationFrame?.bind(options.node)
+    ?? globalThis.cancelAnimationFrame?.bind(globalThis)
+    ?? ((id: number) => globalThis.clearTimeout(id))
+
+  const canvas: EChartsCanvasLike = {
+    tagName: 'canvas',
+    style,
+    width: options.width,
+    height: options.height,
+    getContext: () => context,
+    setAttribute(name, value) {
+      attrs.set(name, value)
+    },
+    getAttribute(name) {
+      return attrs.get(name)
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {
+      return true
+    },
+    requestAnimationFrame: schedule,
+    cancelAnimationFrame: cancel,
+    createImage: options.createImage ?? options.node?.createImage?.bind(options.node),
+  }
+  Object.defineProperties(canvas, {
+    width: {
+      get: () => options.node?.width ?? options.width,
+      set: (value: number) => {
+        options.width = value
+        if (options.node) {
+          options.node.width = value
+        }
+      },
+    },
+    height: {
+      get: () => options.node?.height ?? options.height,
+      set: (value: number) => {
+        options.height = value
+        if (options.node) {
+          options.node.height = value
+        }
+      },
+    },
+  })
+
+  if (legacyContext) {
+    legacyContext.draw?.(false)
+  }
+
+  return canvas
+}
+
+export function flushLegacyCanvas(context: LegacyCanvasContext | undefined): void {
+  context?.draw?.(false)
+}

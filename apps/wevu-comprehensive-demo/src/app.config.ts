@@ -20,6 +20,7 @@ export const extraPages = [
   'pages/layouts/set-page-layout-demo/index',
   'pages/subpackage-scenarios/index',
   'pages/basic/index',
+  'pages/echarts/index',
   'pages/computed/index',
   'pages/watch/index',
   'pages/lifecycle/index',

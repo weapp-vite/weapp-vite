@@ -1,0 +1,184 @@
+import type { EChartsModuleName } from '../modules'
+import { echartsModuleGroupByName, echartsModuleGroups, optionKeyToModules, seriesTypeToModule } from '../modules'
+
+interface AstNode {
+  type?: string
+  name?: string
+  value?: string | number | boolean | null
+  source?: AstNode
+  imported?: AstNode
+  local?: AstNode
+  specifiers?: AstNode[]
+  body?: AstNode[]
+  callee?: AstNode
+  arguments?: AstNode[]
+  properties?: AstNode[]
+  key?: AstNode
+  computed?: boolean
+  elements?: AstNode[]
+  expression?: AstNode
+  object?: AstNode
+  property?: AstNode
+  declaration?: AstNode
+  declarations?: AstNode[]
+  init?: AstNode
+  id?: AstNode
+  [key: string]: unknown
+}
+
+function propertyName(node: AstNode | undefined): string | undefined {
+  if (!node) {
+    return undefined
+  }
+  if (node.type === 'Identifier') {
+    return node.name
+  }
+  if (node.type === 'Literal' || node.type === 'StringLiteral') {
+    return String(node.value)
+  }
+  return undefined
+}
+
+function objectProperties(node: AstNode): AstNode[] {
+  return node.type === 'ObjectExpression' ? node.properties ?? [] : []
+}
+
+function propertyValue(node: AstNode, name: string): AstNode | undefined {
+  return objectProperties(node).find(property => propertyName(property.key) === name)?.value as AstNode | undefined
+}
+
+function readStaticString(node: AstNode | undefined): string | undefined {
+  if (node?.type === 'Literal' || node?.type === 'StringLiteral') {
+    return typeof node.value === 'string' ? node.value : undefined
+  }
+  return undefined
+}
+
+function walk(node: unknown, visit: (value: AstNode) => void): void {
+  if (!node || typeof node !== 'object') {
+    return
+  }
+  const value = node as AstNode
+  if (typeof value.type === 'string') {
+    visit(value)
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'loc' || key === 'span' || key === 'leadingComments' || key === 'trailingComments') {
+      continue
+    }
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        walk(item, visit)
+      }
+    }
+    else if (child && typeof child === 'object') {
+      walk(child, visit)
+    }
+  }
+}
+
+export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[] } {
+  const modules = new Set<EChartsModuleName>(['CanvasRenderer'])
+  const unknownSeries = new Set<string>()
+  const addSeries = (node: AstNode) => {
+    const type = readStaticString(propertyValue(node, 'type'))
+    if (!type) {
+      return
+    }
+    const module = seriesTypeToModule[type as keyof typeof seriesTypeToModule]
+    if (module) {
+      modules.add(module)
+    }
+    else {
+      unknownSeries.add(type)
+    }
+  }
+
+  const readSeries = (node: AstNode | undefined) => {
+    if (node?.type === 'ArrayExpression') {
+      for (const element of node.elements ?? []) {
+        if (element?.type === 'ObjectExpression') {
+          addSeries(element)
+        }
+      }
+    }
+    else if (node?.type === 'ObjectExpression') {
+      addSeries(node)
+    }
+  }
+
+  readSeries(propertyValue(option, 'series'))
+  walk(option, (node) => {
+    if (node.type !== 'ObjectExpression') {
+      return
+    }
+    for (const property of objectProperties(node)) {
+      const name = propertyName(property.key)
+      if (name && name in optionKeyToModules) {
+        for (const module of optionKeyToModules[name as keyof typeof optionKeyToModules]) {
+          modules.add(module)
+        }
+      }
+    }
+  })
+
+  return { modules: [...modules].sort(), unknownSeries: [...unknownSeries].sort() }
+}
+
+export function validateEChartsModules(names: readonly string[]): EChartsModuleName[] {
+  const available = new Set(Object.values(echartsModuleGroups).flat())
+  const unknown = names.filter(name => !available.has(name as EChartsModuleName))
+  if (unknown.length) {
+    throw new Error(`Unknown ECharts module name(s): ${unknown.join(', ')}.`)
+  }
+  return [...new Set(names as EChartsModuleName[])].sort()
+}
+
+export function getModuleImports(modules: readonly EChartsModuleName[]) {
+  const imports = new Map<string, EChartsModuleName[]>()
+  for (const name of modules) {
+    const group = echartsModuleGroupByName[name]
+    const values = imports.get(group) ?? []
+    values.push(name)
+    imports.set(group, values)
+  }
+  return imports
+}
+
+export function isStaticOption(node: AstNode | undefined): node is AstNode {
+  return node?.type === 'ObjectExpression'
+}
+
+export function getHelperNames(program: AstNode): Set<string> {
+  const names = new Set<string>()
+  for (const statement of program.body ?? []) {
+    if (statement.type !== 'ImportDeclaration' || readStaticString(statement.source) !== '@wevu/echarts') {
+      continue
+    }
+    for (const specifier of statement.specifiers ?? []) {
+      if (
+        specifier.type === 'ImportSpecifier'
+        && propertyName(specifier.imported) === 'defineEChartsOptions'
+        && specifier.local?.name
+      ) {
+        names.add(specifier.local.name)
+      }
+    }
+  }
+  return names
+}
+
+export function findOptionCalls(program: AstNode, helperNames: ReadonlySet<string>): AstNode[] {
+  const calls: AstNode[] = []
+  walk(program, (node) => {
+    if (
+      node.type === 'CallExpression'
+      && node.callee?.type === 'Identifier'
+      && helperNames.has(node.callee.name ?? '')
+      && node.arguments?.[0]
+    ) {
+      calls.push(node.arguments[0])
+    }
+  })
+  return calls
+}
