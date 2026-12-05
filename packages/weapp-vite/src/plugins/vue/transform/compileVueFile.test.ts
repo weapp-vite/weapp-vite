@@ -1,13 +1,15 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { runInNewContext } from 'node:vm'
+import { WEVU_NOOP_HANDLER } from '@weapp-core/constants'
 import * as t from '@weapp-vite/ast/babelTypes'
 import path from 'pathe'
 import { describe, expect, it, vi } from 'vitest'
-import { compileVueFile } from 'wevu/compiler'
+import { compileVueFile, compileVueTemplateToWxml } from 'wevu/compiler'
 import { ref, unref } from 'wevu/internal-reactivity'
 import { getWxmlDirectivePrefix } from '../../../platform'
 import { generate, parse, traverse } from '../../../utils/babel'
+import { finalizeTransformEntryCode } from './plugin/shared'
 
 async function createTempProject() {
   return await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-compile-vue-'))
@@ -66,6 +68,20 @@ function evaluateInlineEntries(script: string, template: string) {
     return entry
   })
 }
+
+it.each([false, true])('registers the template catch handler in the scriptless entry fallback (page: %s)', (isPage) => {
+  const filename = isPage ? '/project/src/pages/guard/index.vue' : '/project/src/components/guard/index.vue'
+  const { code: template } = compileVueTemplateToWxml('<view @click.stop>Guard</view>', filename)
+  expect(template).toContain(`catchtap="${WEVU_NOOP_HANDLER}"`)
+
+  const { code } = finalizeTransformEntryCode({ result: { template }, filename, isPage, isApp: false, isDev: false })
+  const register = vi.fn<(definition: Record<string, any>) => void>()
+  runInNewContext(code, { [isPage ? 'Page' : 'Component']: register })
+  const definition = register.mock.calls[0]?.[0]
+  const handler = (isPage ? definition : definition?.methods)?.[WEVU_NOOP_HANDLER]
+  expect(handler).toBeTypeOf('function')
+  expect(handler()).toBeUndefined()
+})
 
 describe('compileVueFile - auto import tags', () => {
   it('collects PascalCase tags for autoImportTags', async () => {

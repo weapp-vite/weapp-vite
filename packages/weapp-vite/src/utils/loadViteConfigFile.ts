@@ -17,6 +17,11 @@ const DEFAULT_VITE_CONFIG_FILE_SET = new Set<string>(DEFAULT_VITE_CONFIG_FILES)
 export const TYPELESS_PACKAGE_JSON_WARNING_CODE = 'MODULE_TYPELESS_PACKAGE_JSON'
 export type ViteConfigLoader = 'bundle' | 'runner' | 'native'
 
+/** 选择默认配置加载器；Bun 的原生 ESM 缓存不会为配置重载建立新的求值代次。 */
+export function getDefaultViteConfigLoader(): Exclude<ViteConfigLoader, 'runner'> {
+  return process.versions.bun ? 'bundle' : 'native'
+}
+
 function resolveWarningCode(
   warning: string | Error,
   typeOrOptions?: string | { code?: string },

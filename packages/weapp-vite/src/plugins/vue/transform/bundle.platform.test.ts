@@ -11,7 +11,7 @@ import { createRuntimeState } from '../../../runtime/runtimeState'
 import { scanWxml } from '../../../wxml'
 import * as wxmlHandleModule from '../../../wxml/handle'
 import { collectNativeEntryAssetOwners } from '../../utils/nativeEntryAssetOwners'
-import { SLOT_HOST_SCRIPTLESS_COMPONENT_STUB } from '../../utils/scriptlessComponent'
+import { SCRIPTLESS_COMPONENT_STUB, SLOT_HOST_SCRIPTLESS_COMPONENT_STUB } from '../../utils/scriptlessComponent'
 import { emitVueBundleAssets } from './bundle'
 import {
   emitAlipayGenericPlaceholderAssets,
@@ -1264,7 +1264,7 @@ export default {
       classStyleRuntimeWarned: { value: false },
     })
 
-    expect(bundle['components/Updater/__weapp_vite_generic_component.js'].source).toBe('Component({})')
+    expect(bundle['components/Updater/__weapp_vite_generic_component.js'].source).toBe(SCRIPTLESS_COMPONENT_STUB)
   })
 
   it('emits class-style wxs in fallback page compilation flow', async () => {
@@ -1743,7 +1743,7 @@ export default {
     expect(JSON.parse(assets.get('layouts/default.json')!)).toEqual({
       component: true,
     })
-    expect(assets.get('layouts/default.js')).toBe('Component({})')
+    expect(assets.get('layouts/default.js')).toBe(SCRIPTLESS_COMPONENT_STUB)
   })
 
   it('registers routeRules layout defaults for compiler-wrapped pages', async () => {

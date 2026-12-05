@@ -10,6 +10,12 @@ import { ReactStaticTemplateUnsupportedError } from './staticTemplate/types'
 const baseline = 'export function View() { return <view>baseline</view> }'
 const unsupportedSources = [
   ['arrow component', 'export const View = () => <view />'],
+  ['wrapped export', 'function Row() { return <button /> }; export default memo(Row)'],
+  ['re-export', 'function View() { return <button /> }; export { View } from "./screen"'],
+  ['ambiguous exports', 'export function Row() { return <button /> }; export default () => <view />'],
+  ['star export', 'export function Row() { return <button /> }; export * from "./views"'],
+  ['reassigned export', 'export function View() { return <button /> }; View = () => <view />'],
+  ['missing export', 'function Row() { return <button /> }'],
   ['member tag', 'export function View() { return <UI.View /> }'],
   ['dynamic component', 'export function View() { return <Custom /> }'],
   ['spread attributes', 'export function View(props) { return <view {...props} /> }'],
@@ -88,9 +94,10 @@ describe.each(['transform', 'watchChange'] as const)('React %s error boundaries'
     expect(emitted.has('runtime/base.wxml')).toBe(true)
   })
 
-  it('keeps explicit static mode strict for otherwise valid unsupported JSX', async () => {
+  it('keeps explicit static mode strict when a private helper hides an unsupported root', async () => {
     const fixture = await createFixture('static')
-    await expect(fixture.apply(hook, unsupportedSources[0][1])).rejects.toThrow(ReactStaticTemplateUnsupportedError)
+    const source = `function Row() { return <button /> }; ${unsupportedSources[0][1]}`
+    await expect(fixture.apply(hook, source)).rejects.toThrow(ReactStaticTemplateUnsupportedError)
     expect(fixture.warn).not.toHaveBeenCalled()
     expect(fixture.emitted().get('pages/home/index.wxml')).toBe('<view>baseline</view>')
   })

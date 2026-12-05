@@ -5,22 +5,6 @@ import { serializeProps, serializeStyle } from './serialization'
 export type HostParent = HostElement | HostRoot
 export type HostNode = HostElement | HostText
 
-function attach(parent: HostParent, child: HostNode, index?: number) {
-  if (child.parent) {
-    const previousIndex = child.parent.children.indexOf(child)
-    if (previousIndex >= 0) {
-      child.parent.children.splice(previousIndex, 1)
-    }
-  }
-  child.parent = parent
-  if (index === undefined) {
-    parent.children.push(child)
-  }
-  else {
-    parent.children.splice(index, 0, child)
-  }
-}
-
 export class HostText {
   parent: HostParent | null = null
   readonly nativeNode: object | undefined
@@ -83,23 +67,11 @@ export class HostElement {
   }
 
   append(child: HostNode, notify = true) {
-    attach(this, child)
-    this.root.appendNativeChild(this, child)
-    if (notify) {
-      this.root.markStructure(this)
-    }
+    this.root.attachChild(this, child, undefined, notify)
   }
 
   insertBefore(child: HostNode, before: HostNode) {
-    const index = this.children.indexOf(before)
-    attach(this, child, index < 0 ? undefined : index)
-    if (index < 0) {
-      this.root.appendNativeChild(this, child)
-    }
-    else {
-      this.root.insertNativeChild(this, child, before)
-    }
-    this.root.markStructure(this)
+    this.root.attachChild(this, child, before)
   }
 
   remove(child: HostNode) {
@@ -145,8 +117,4 @@ export class HostElement {
       this.root.markElementProps(this, previous, props)
     }
   }
-}
-
-export function attachHostNode(parent: HostParent, child: HostNode, index?: number) {
-  attach(parent, child, index)
 }

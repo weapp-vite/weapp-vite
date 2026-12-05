@@ -1,4 +1,4 @@
-import type { DirectiveNode, TemplateChildNode } from '@vue/compiler-core'
+import type { DirectiveNode, ElementNode, SourceLocation, TemplateChildNode } from '@vue/compiler-core'
 import type { TransformContext } from './types'
 import { NodeTypes } from '@vue/compiler-core'
 import { recordBindingExpression } from './bindingManifest'
@@ -8,8 +8,15 @@ import { normalizeWxmlExpressionWithContext } from './expression/scopedSlot'
 
 const predecessors = new WeakMap<DirectiveNode, DirectiveNode[]>()
 const resolvedConditions = new WeakMap<DirectiveNode, string>()
+const slotLoopScopes = new WeakSet<SourceLocation>()
 
-export function collectConditionalBranches(children: TemplateChildNode[]) {
+export function sharesSlotLoopScope(node: ElementNode): boolean {
+  return slotLoopScopes.has(node.loc)
+}
+
+/** 一次遍历记录条件前驱和原生投影涉及的循环；结构指令克隆保留 loc。 */
+export function collectTemplateStructure(children: TemplateChildNode[], nativeForAttr: string, inSlotLoop = false): boolean {
+  let containsSlotLoop = false
   let branches: DirectiveNode[] = []
   for (const child of children) {
     if (child.type === NodeTypes.COMMENT || (child.type === NodeTypes.TEXT && !child.content.trim())) {
@@ -31,8 +38,18 @@ export function collectConditionalBranches(children: TemplateChildNode[]) {
     else {
       branches = []
     }
-    collectConditionalBranches(child.children)
+    const loop = child.props.find(prop => prop.type === NodeTypes.DIRECTIVE ? prop.name === 'for' : prop.name === nativeForAttr)
+    const projectsSlot = inSlotLoop || Boolean(loop?.type === NodeTypes.DIRECTIVE && child.tag === 'template'
+      && child.props.some(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'slot'))
+    const nestedSlot = collectTemplateStructure(child.children, nativeForAttr, projectsSlot)
+    if (projectsSlot || nestedSlot) {
+      containsSlotLoop = true
+      if (loop) {
+        slotLoopScopes.add(child.loc)
+      }
+    }
   }
+  return containsSlotLoop
 }
 
 function rememberCondition(directive: DirectiveNode, expression: string) {
@@ -87,7 +104,10 @@ export function resolveConditionalBranch(directive: DirectiveNode, context: Tran
       : null
   })
   const condition = runtimeExpression ?? normalizeWxmlExpressionWithContext(rawExpression, context)
-  const bindingExpression = runtimeExpression ?? rawExpression
+  // 模板引用用 wx:for-index，计算属性中的对象循环则必须以 key（而非 ordinal）读同一结果。
+  const bindingExpression = runtimeExpression && context.forStack.some(info => info.key)
+    ? runtimeExpression.split('[')[0] + context.forStack.map(info => `[${info.key ?? info.index ?? 'index'}]`).join('')
+    : runtimeExpression ?? rawExpression
   if (condition) {
     rememberCondition(directive, bindingExpression)
     recordBindingExpression(context, {

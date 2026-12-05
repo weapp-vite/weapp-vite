@@ -220,9 +220,8 @@ it.each(['create', 'delete'] as const)('hands atomic route-directory %s and an i
     await expectClassic()
     await expectRoutes(event === 'create', 'classic-handoff')
     await expect.poll(() => project.read('pages/home/index.js')).toContain('saved-with-route-topology')
-    expect(project.runtime().fallback?.files).toEqual(expect.arrayContaining([
-      path.join(project.root, 'src/pages/added/index.js').replaceAll('\\', '/'),
-    ]))
+    const addedRouteDirectory = path.join(project.root, 'src/pages/added').replaceAll('\\', '/')
+    expect(project.runtime().fallback?.files?.some(file => file === addedRouteDirectory || file.startsWith(`${addedRouteDirectory}/`))).toBe(true)
     expect(project.hosts).toHaveLength(2)
     expect(project.hosts[0]!.watcherCloseCalls()).toBe(1)
     expect(project.hosts[0]!.wsCloseCalls()).toBe(1)

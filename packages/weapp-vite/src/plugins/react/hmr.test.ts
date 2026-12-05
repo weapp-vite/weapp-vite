@@ -4,7 +4,7 @@ import * as compiler from './staticTemplate'
 
 const file = '/project/src/pages/index/view.tsx'
 const staticSource = 'export function View() { return <view>hello</view> }'
-const dynamicSource = 'export const View = ({ items }) => <view>{items.map(item => <text>{item}</text>)}</view>'
+const dynamicSource = 'function Row() { return <button /> }; export const View = ({ items }) => <view>{items.map(item => <Row key={item} />)}</view>'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -25,7 +25,7 @@ describe('React template HMR capability', () => {
 
   it('preserves syntax errors and strict static compilation failures', () => {
     expect(() => resolveReactTemplateHmrCapability(true, file, 'export const View = () => <view>')).toThrow(SyntaxError)
-    expect(() => resolveReactTemplateHmrCapability({ renderMode: 'static' }, file, dynamicSource)).toThrow('未找到直接 return JSX')
+    expect(() => resolveReactTemplateHmrCapability({ renderMode: 'static' }, file, dynamicSource)).toThrow('无法确定静态模板根组件')
   })
 
   it('does not turn an unexpected compiler error into a supported dynamic island', () => {

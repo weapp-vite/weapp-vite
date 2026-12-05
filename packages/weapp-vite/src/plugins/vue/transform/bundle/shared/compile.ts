@@ -7,6 +7,7 @@ import { resolveVueEntryTopologySignature } from '../../../../../runtime/buildPl
 import { storeVueSfcHmrSignatures } from '../../../../../runtime/storeVueSfcHmrSignatures'
 import { recordHmrProfileOperation } from '../../../../../utils/hmrProfile'
 import { normalizeFsResolvedId } from '../../../../../utils/resolvedId'
+import { compilerSourceId } from '../../../../compilerPlugin/hmr'
 import { UniAppCompatibilityTransformError } from '../../../../uniApp'
 import { registerResolvedPageLayoutDependencies } from '../../../../utils/pageLayout'
 import { readAndParseSfc } from '../../../../utils/vueSfc'
@@ -21,6 +22,14 @@ import { refreshStyleOnlyVueTransformResult } from '../../styleOnly'
 import { isWevuMinifyEnabled } from '../../wevuPreset'
 import { getEntryBaseName, isAppVueLikeFile } from './layout'
 import { setVueBundlePageLayoutPlan } from './types'
+
+function isMissingVueCompilerInputError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false
+  }
+  return (('code' in error) && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+    || error.message.startsWith('Source removed from compiler snapshot:')
+}
 
 export async function compileVueLikeFile(options: {
   source: string
@@ -157,6 +166,10 @@ export async function refreshCompiledVueEntryCacheInDev(options: {
   const isAppShellUnchanged = (cached.appShellSignature ?? 'null') === appShellSignature
   const dirtyVueEntryIds = ctx.runtimeState?.build?.hmr?.dirtyVueEntryIds
   const dirtyEntryId = resolveDirtyVueEntryId(dirtyVueEntryIds, filename)
+  const hmr = ctx.runtimeState?.build?.hmr
+  const isRetiredFullEntry = hmr?.fullEntryScan === true
+    && !hmr.resolvedEntryMap.has(compilerSourceId(filename))
+  const isOutputOnlySnapshot = hmr?.fullSnapshotOutput === true && hmr.fullEntryScan !== true
   // transform 已使用本代输入及依赖完成校验；不重复读取同一快照，也不复用上一代的校验标记。
   if (
     !isApp
@@ -170,8 +183,19 @@ export async function refreshCompiledVueEntryCacheInDev(options: {
     return cached.result
   }
 
-  // 输入缺失或快照失效必须交给发布事务保留旧代，不能把读取失败解释成可复用编译结果。
-  const { rawSource, source: preparedSource } = await readVueLikeCompilerInput(configService, filename)
+  // 完整入口扫描会先退休当前入口，再由后续代次裁剪输出；旧代刷新期间继续使用其缓存。
+  let rawSource: string
+  let preparedSource: string
+  try {
+    ({ rawSource, source: preparedSource } = await readVueLikeCompilerInput(configService, filename))
+  }
+  catch (error) {
+    if ((isRetiredFullEntry || isOutputOnlySnapshot) && isMissingVueCompilerInputError(error)) {
+      recordHmrProfileOperation(profile, 'vueBundleCacheHitCount')
+      return cached.result
+    }
+    throw error
+  }
   try {
     const transformed = isApp
       ? await resolveTransformAutoRoutesSource({

@@ -137,6 +137,68 @@ describe('auto routes topology delivery', () => {
     }
   })
 
+  it('uses the structural host subscription for new route inputs', async () => {
+    vi.useFakeTimers()
+    const { ctx, start, handleFileChange } = setup()
+    let onNewInput: ((change: { event: 'create', file: string, kind: 'file' | 'directory' }) => void) | undefined
+    const subscribe = vi.fn(() => {
+      throw new Error('auto-routes must not consume ordinary updates for structural discovery')
+    })
+    ctx.runtimeState.watcher.nativeWatch = {
+      addTargets: vi.fn(),
+      subscribe,
+      subscribeNewInputs(listener) {
+        onNewInput = listener
+        return vi.fn()
+      },
+    }
+    const consume = vi.fn()
+    const release = subscribeAutoRoutesTopology(ctx, consume)
+    try {
+      start()
+      await vi.waitFor(() => expect(onNewInput).toBeTypeOf('function'))
+      onNewInput!({ event: 'create', file: '/project/src/pages/added', kind: 'directory' })
+      await vi.advanceTimersByTimeAsync(80)
+      expect(handleFileChange).toHaveBeenCalledExactlyOnceWith('/project/src/pages/added', 'rename')
+      expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        file: '/project/src/pages/added',
+        event: 'create',
+        topologyChanged: true,
+      }))
+      expect(subscribe).not.toHaveBeenCalled()
+      expect(createFileWatcherMock).toHaveBeenCalledOnce()
+    }
+    finally {
+      release()
+      await ctx.runtimeState.watcher.sidecarWatcherMap.get('__auto-routes-source-watcher__')?.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('discovers route topology when the sidecar reports a new page directory', async () => {
+    const { ctx, start, handleFileChange } = setup()
+    const consume = vi.fn()
+    const release = subscribeAutoRoutesTopology(ctx, consume)
+    try {
+      start()
+      createFileWatcherMock.mock.results[0]!.value.send({
+        event: 'create',
+        file: '/project/src/pages/added',
+        kind: 'directory',
+      })
+      await vi.waitFor(() => expect(handleFileChange).toHaveBeenCalledExactlyOnceWith('/project/src/pages/added', 'rename'))
+      await vi.waitFor(() => expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        file: '/project/src/pages/added',
+        event: 'create',
+        topologyChanged: true,
+      })))
+    }
+    finally {
+      release()
+      await ctx.runtimeState.watcher.sidecarWatcherMap.get('__auto-routes-source-watcher__')?.close()
+    }
+  })
+
   it('keeps Web refresh while avoiding a second native App notification', async () => {
     const { ctx, start, event, handleFileChange, changeSignature } = setup()
     const consume = vi.fn()

@@ -13,7 +13,6 @@ import {
 } from './expression'
 import { parseBabelExpression } from './expression/parse'
 import { renderMustache } from './mustache'
-import { usesNativeDeclarationContext } from './nativeDeclaration'
 
 const BACKSLASH_RE = /\\/g
 const SINGLE_QUOTE_RE = /'/g
@@ -337,9 +336,7 @@ export function renderStyleAttribute(
 
 /** 在已建立的循环体作用域内重写原生属性，循环列表仍由节点入口按外层作用域处理。 */
 export function normalizeNativeAttributeValue(value: string, context: TransformContext): string {
-  if (!usesNativeDeclarationContext(context)
-    || !value.includes('{{')
-    || !context.forStack.some(info => info.itemAliases || info.itemAccess)) {
+  if (!value.includes('{{') || !context.forStack.some(info => info.itemAliases || info.itemAccess || info.key)) {
     return value
   }
   return value.replace(/\{\{([\s\S]+?)\}\}/g, (_match, expression: string) => {

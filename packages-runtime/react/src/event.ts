@@ -1,5 +1,5 @@
 import type { HostEventHandler, MiniProgramEventLike } from './types'
-import { WEAPP_REACT_EVENT_DATASET_KEY } from '@weapp-core/constants'
+import { WEAPP_REACT_EVENT_DATASET_KEY, WEAPP_REACT_TAP_OWNER_KEY } from '@weapp-core/constants'
 import { HostElement } from './hostTree'
 
 interface EventHostRoot {
@@ -27,9 +27,24 @@ function findEventProp(props: Record<string, unknown>, type: string, capture: bo
 }
 
 export function dispatchHostEvent(root: EventHostRoot, nativeEvent: MiniProgramEventLike) {
-  const rawSid = nativeEvent.currentTarget?.dataset?.[WEAPP_REACT_EVENT_DATASET_KEY]
-  if (typeof rawSid !== 'string') {
+  const receiver = nativeEvent.currentTarget?.dataset?.[WEAPP_REACT_EVENT_DATASET_KEY]
+  if (typeof receiver !== 'string') {
     return
+  }
+  let rawSid = receiver
+  if (nativeEvent.type === 'tap') {
+    const origin = nativeEvent.target as MiniProgramEventLike['currentTarget']
+    const dataset = origin?.dataset
+    // Static hosts can also emit non-bubbling taps. Their nearest binding is fixed by
+    // WXML, even if a handler removes a node before a later native callback arrives.
+    const owner = nativeEvent.mark?.[WEAPP_REACT_TAP_OWNER_KEY] ?? dataset?.[WEAPP_REACT_TAP_OWNER_KEY]
+    if (owner !== undefined && owner !== receiver) {
+      return
+    }
+    const sid = dataset?.[WEAPP_REACT_EVENT_DATASET_KEY]
+    if (typeof sid === 'string') {
+      rawSid = sid
+    }
   }
 
   const target = root.getNode(rawSid)
@@ -56,7 +71,8 @@ export function dispatchHostEvent(root: EventHostRoot, nativeEvent: MiniProgramE
     target,
     type: nativeEvent.type,
   }
-  for (const node of path.slice().reverse()) {
+  for (let index = path.length - 1; index >= 0; index--) {
+    const node = path[index]!
     const propName = findEventProp(node.props, nativeEvent.type, true)
     if (!propName) {
       continue

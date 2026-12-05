@@ -30,9 +30,9 @@ description: 面向 weapp-vite 仓库的 WeChat DevTools 与 mpcore headless run
 ## 核心流程
 
 1. 先确认没有其他仓库级 e2e、automator、watch 或本地验证服务占用测试资源；保留手动打开或归属未知的 DevTools，再确认环境前提：
-   - 默认解析本机已安装的最新 Stable，核对实际元数据与连接宿主；RC/nightly 仅按明确选择执行，官方查询仅用于提示和报告，`--require-official-latest` 才严格检查
+   - 默认解析本机已安装的最新 Stable，核对实际元数据与连接宿主；RC/nightly 仅按明确选择执行。用户可以明确授权官方最新 RC 作为 Stable 等效验收目标，报告必须保留 `selectedChannel=rc`、Stable/RC 官方版本、查询时间和授权说明，不能把 RC 结果改写成 Stable 原生结果。官方查询仅用于提示和报告，`--require-official-latest` 才严格检查
    - 自动固定本轮 CLI，也可通过 `WEAPP_VITE_E2E_DEVTOOLS_CLI_PATH` 或渠道/版本参数显式选择；入口将其传入本轮进程的 `WEAPP_IDE_CLI_PATH`，预检、公共 CLI、MCP 子调用、启动、构建和恢复共用同一安装，不改写用户全局 CLI 配置
-   - 日常开发与 E2E 复用同一个已登录 Stable 宿主和一个微信账号；多个项目可以共用该宿主，账号正常过期时重新登录，不同步不同安装的登录票据
+   - 日常开发与 E2E 复用本轮已选渠道的已登录宿主和同一微信账号；默认使用 Stable，用户明确授权 RC 等效验收时使用官方最新 RC。多个项目可以共用该宿主，账号正常过期时按所选安装的正常登录流程处理，不同步不同安装的登录票据
    - 服务端口已开启
    - 目标 app 使用真实 AppID
 2. 同一个 `e2e-app` 在同一 suite 只启动一次 automator，并在 `describe` 级别共享。
@@ -61,7 +61,7 @@ description: 面向 weapp-vite 仓库的 WeChat DevTools 与 mpcore headless run
 - 安装版本读取应用自身元数据，不能用 Electron 版本代替；连接时复核实际宿主的安装身份、监听端口归属以及 `toolInfo()` 返回的 IDE/基础库版本。显式指定端口也必须核对归属，不按其他安装最近写入的端口文件猜测目标。
 - 共享连接和持久化会话必须匹配安装身份。旧记录缺少身份或目标不匹配时停止复用并诊断，保留未知归属资源；测试不得自动安装、换版、退出账号、复制凭据或清登录缓存。诊断只记录安装、版本、端口归属与登录布尔状态，不输出账号票据或租约 token。
 - 默认使用本机已安装的最新 Stable；从[官方渠道](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)查询更新提示和报告证据，仅显式严格模式要求匹配官方最新版本，不把默认安装路径、已登录状态或较大版本号当作渠道证明。报告记录查询时间、来源、实际 IDE 及基础库版本；不要长期硬编码某个版本为“最新”。
-- 没有用户明确指定，不切换 RC、nightly、开发版或旧稳定版，即使当前测试失败。所选本地安装缺失或未登录时报告未完成；官方查询失败只阻塞显式严格模式，不静默回退、不绕过登录；固定性能运行仍按已批准目标执行，不重新采样。
+- 没有用户明确指定，不切换 RC、nightly、开发版或旧稳定版，即使当前测试失败。用户明确接受 RC 等效验收后，仍需固定官方 RC 安装并独立记录 Stable 与 RC 版本，所选本地安装缺失或未登录时报告未完成；官方查询失败只阻塞显式严格模式，不静默回退、不绕过登录；固定性能运行仍按已批准目标执行，不重新采样。
 - 清理回归至少证明：本任务资源被释放，手动实例、另一项目及另一安装版本仍保留；重复 close/recovery 只释放一次。根因与复盘见 `docs/plans/2026-09-30-devtools-process-ownership.md`。
 - OS-only 失败先输出 `cross-platform suspect: checking command launch, path normalization, line endings, and filesystem assumptions before product logic`，并检查 workflow -> script -> Node wrapper -> child process 的最早分歧。
 - 跨平台进程启动优先使用 `execa`；原始 `spawn` 必须处理 Windows `.cmd`、quoting 和必要的 shell 边界。

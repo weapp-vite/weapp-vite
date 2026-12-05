@@ -50,6 +50,22 @@ afterEach(() => {
 })
 
 describe('generated capability scripts with the internal runtime', () => {
+  it('binds a real catch method without a script or inline event metadata', async () => {
+    const runtime = await import('../../../../../wevu/src/internal-runtime')
+    const result = await compileVueFile('<template><view @click.stop /></template>', 'src/components/silent.vue')
+    const method = /catchtap="([^"]+)"/.exec(result.template!)?.[1]
+    if (!method) {
+      throw new Error('Expected a nonempty catchtap binding')
+    }
+    const register = vi.fn<(definition: Record<string, any>) => void>()
+    vi.stubGlobal('Component', register)
+    executeRuntimeScript(result.script!, { [WE_VU_COMPILER_RUNTIME_MODULE_ID]: runtime })
+    const { methods } = register.mock.calls[0]![0]
+    const unexpected = vi.fn()
+    methods[method].call({ unexpected }, { type: 'tap', currentTarget: { dataset: { wvHandler: 'unexpected' } } })
+    expect(unexpected).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['scriptless', ''],
     ['JSON-only', '<script setup>defineComponentJson({ options: { virtualHost: true } })</script>'],

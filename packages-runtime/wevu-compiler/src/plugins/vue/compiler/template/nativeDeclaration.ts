@@ -22,8 +22,8 @@ export function usesNativeDeclarationContext(context: Pick<TransformContext, 'pl
 }
 
 /** 避免循环参数遮蔽祖先或编译器内建标识符，源码引用通过已有别名重写处理。 */
-export function normalizeNativeForAliases(info: ForParseResult, context: TransformContext) {
-  if (!usesNativeDeclarationContext(context) || !(context.nativeSlotContextTags ?? context.wevuComponentTags)?.size) {
+export function normalizeNativeForAliases(info: ForParseResult, context: TransformContext, projectedSlot = false) {
+  if (!projectedSlot && (!usesNativeDeclarationContext(context) || !(context.nativeSlotContextTags ?? context.wevuComponentTags)?.size)) {
     return
   }
   const outerNames = new Set(context.forStack.flatMap(scope => [scope.item, scope.index, scope.key, ...Object.keys(scope.itemAliases ?? {})]))

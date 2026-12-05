@@ -26,6 +26,13 @@ export interface LoadConfigFactoryOptions {
   readProjectConfigFile?: (file: string) => Promise<string>
 }
 
+function matchesAliasKey(find: string | RegExp, aliasKey: string) {
+  if (typeof find === 'string') {
+    return find === aliasKey
+  }
+  return new RegExp(find.source, find.flags.replace(/[gy]/g, '')).test(`${aliasKey}/__weapp_vite_alias_probe__`)
+}
+
 function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: string) {
   if (!srcRoot) {
     return
@@ -42,7 +49,10 @@ function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: strin
       : []
 
   const hasAtAlias = aliasArray.some((entry) => {
-    return typeof entry.find === 'string' && entry.find === '@'
+    if (typeof entry.find === 'string') {
+      return entry.find === '@'
+    }
+    return entry.find instanceof RegExp && matchesAliasKey(entry.find, '@')
   })
   if (hasAtAlias) {
     resolve.alias = aliasArray
@@ -58,7 +68,7 @@ function injectDefaultSrcAlias(config: InlineConfig, cwd: string, srcRoot: strin
 
 function injectResolvedAliases(
   config: InlineConfig,
-  aliases: Array<{ find: string, replacement: string }>,
+  aliases: Array<{ find: string | RegExp, replacement: string, wildcard?: boolean }>,
 ) {
   if (aliases.length === 0) {
     return
@@ -75,10 +85,27 @@ function injectResolvedAliases(
       : []
 
   for (const entry of aliases) {
-    if (aliasArray.some(existing => typeof existing.find === 'string' && existing.find === entry.find)) {
+    const escapedFind = typeof entry.find === 'string'
+      ? entry.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      : undefined
+    const aliasFind = entry.find instanceof RegExp
+      ? entry.find
+      : entry.wildcard
+        ? new RegExp(`^${escapedFind}/(.*)$`)
+        : entry.find
+    const aliasFindSource = aliasFind instanceof RegExp ? aliasFind.source : undefined
+    if (aliasArray.some((existing) => {
+      return existing.find === entry.find
+        || (existing.find instanceof RegExp && typeof entry.find === 'string' && matchesAliasKey(existing.find, entry.find))
+        || (typeof existing.find === 'string' && aliasFind instanceof RegExp && matchesAliasKey(aliasFind, existing.find))
+        || (aliasFindSource && existing.find instanceof RegExp && existing.find.source === aliasFindSource)
+    })) {
       continue
     }
-    aliasArray.unshift(entry)
+    aliasArray.unshift({
+      find: aliasFind,
+      replacement: entry.wildcard ? `${entry.replacement}/$1` : entry.replacement,
+    })
   }
 
   resolve.alias = aliasArray
@@ -112,7 +139,7 @@ function collectManagedTsconfigAliases(config: InlineConfig, cwd: string) {
     weappTypeScript?.shared?.compilerOptions?.paths,
     weappTypeScript?.app?.compilerOptions?.paths,
   ]
-  const aliasMap = new Map<string, string>()
+  const aliasMap = new Map<string, { replacement: string, wildcard: boolean }>()
 
   for (const pathsConfig of pathSources) {
     if (!pathsConfig || typeof pathsConfig !== 'object') {
@@ -126,14 +153,11 @@ function collectManagedTsconfigAliases(config: InlineConfig, cwd: string) {
       if (!find || !normalizedTarget) {
         continue
       }
-      aliasMap.set(find, path.resolve(cwd, normalizedTarget))
+      aliasMap.set(find, { replacement: path.resolve(cwd, normalizedTarget), wildcard: key.endsWith('/*') })
     }
   }
 
-  return Array.from(aliasMap, ([find, replacement]) => ({
-    find,
-    replacement,
-  }))
+  return Array.from(aliasMap, ([find, alias]) => ({ find, ...alias }))
 }
 
 export function createLoadConfig(options: LoadConfigFactoryOptions) {
@@ -241,13 +265,16 @@ export function createLoadConfig(options: LoadConfigFactoryOptions) {
     const tsconfigAliases = tsconfigUsageAliases.length > 0
       ? tsconfigUsageAliases
       : tsconfigReferenceAliases
+    const usesAdvancedTsconfigPathsOptions = typeof tsconfigPathsOptions === 'object' && tsconfigPathsOptions !== null
     const shouldDelegateToNativeTsconfigPaths = tsconfigPathsOptions === true
     if (!tsconfigPathsUsage.enabled) {
       injectDefaultSrcAlias(config, cwd, srcRoot)
     }
-    else if (!shouldDelegateToNativeTsconfigPaths) {
+    else {
       injectResolvedAliases(config, tsconfigAliases)
-      injectDefaultSrcAlias(config, cwd, srcRoot)
+      if (!shouldDelegateToNativeTsconfigPaths) {
+        injectDefaultSrcAlias(config, cwd, srcRoot)
+      }
     }
     const resolvedLibConfig = libEntryConfigured
       ? resolveWeappLibConfig({ cwd, srcRoot, config: rawLibConfig })
@@ -297,7 +324,6 @@ export function createLoadConfig(options: LoadConfigFactoryOptions) {
 
     config.plugins ??= []
     if (tsconfigPathsOptions !== false) {
-      const usesAdvancedTsconfigPathsOptions = typeof tsconfigPathsOptions === 'object' && tsconfigPathsOptions !== null
       if (usesAdvancedTsconfigPathsOptions) {
         const { default: tsconfigPaths } = await import('vite-tsconfig-paths')
         config.plugins = [...config.plugins, markOwnedPlugin(tsconfigPaths(tsconfigPathsOptions))]

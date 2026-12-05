@@ -2,11 +2,13 @@ import type { CompilerContext, MutableCompilerContext } from '../../context'
 import type { ChangeEvent } from '../../types'
 import { WEVU_AUTO_ROUTES_RESOLVED_MODULE_ID } from '@weapp-core/constants'
 import { fs } from '@weapp-core/shared/fs'
+import path from 'pathe'
 import { invalidateGlassEaselSource } from '../../analyze/glassEasel'
 import { resolveAutoRoutesWatchChangeEvent, RESOLVED_VIRTUAL_ID } from '../../plugins/autoRoutes.shared'
 import { invalidateFileCache } from '../../plugins/utils/cache'
 import { configSuffixes } from '../../plugins/utils/invalidateEntry/shared'
 import { isTemplate } from '../../utils'
+import { isPathInside } from '../../utils/path'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { resolveScanAppBasename } from '../scanPlugin/service'
 import { hasEntryTopologyChange } from './entryTopology'
@@ -15,6 +17,38 @@ function isAppConfigSource(ctx: MutableCompilerContext, file: string) {
   const appBasename = normalizeFsResolvedId(resolveScanAppBasename(ctx.configService!.absoluteSrcRoot))
   const normalizedFile = normalizeFsResolvedId(file)
   return configSuffixes.some(suffix => normalizedFile === `${appBasename}${suffix}`)
+}
+
+function removeDeletedEntries(ctx: MutableCompilerContext, deletedPath: string) {
+  const hmr = ctx.runtimeState.build.hmr
+  const deletedSource = normalizeFsResolvedId(deletedPath)
+  for (const entryId of hmr.resolvedEntryMap.keys()) {
+    const normalizedEntry = normalizeFsResolvedId(entryId)
+    if (!isPathInside(deletedSource, normalizedEntry)) {
+      continue
+    }
+    hmr.resolvedEntryMap.delete(entryId)
+    hmr.loadedEntrySet.delete(entryId)
+    hmr.vueEntryHasTemplate.delete(entryId)
+    hmr.vueEntrySfcSignatures.delete(entryId)
+    hmr.vueEntryStyleBindings.delete(entryId)
+    hmr.vueEntryContentSignatures?.delete(entryId)
+    hmr.vueEntryTemplateContentSignatures?.delete(entryId)
+    hmr.vueEntryScriptContentSignatures?.delete(entryId)
+    hmr.vueEntryTailwindContentSignatures.delete(entryId)
+    hmr.vueEntryTailwindTemplateContentSignatures.delete(entryId)
+    hmr.vueEntryTailwindScriptContentSignatures.delete(entryId)
+  }
+  for (const [entryKey, entry] of hmr.entriesMap) {
+    if (entry && isPathInside(deletedSource, normalizeFsResolvedId(entry.path))) {
+      hmr.entriesMap.delete(entryKey)
+    }
+  }
+  for (const tokenId of ctx.runtimeState.wxml.tokenMap.keys()) {
+    if (isPathInside(deletedSource, normalizeFsResolvedId(tokenId))) {
+      ctx.runtimeState.wxml.tokenMap.delete(tokenId)
+    }
+  }
 }
 
 /** 一次性 snapshot 不经过 watchChange，构建前必须刷新整个批次的真实源状态。 */
@@ -28,14 +62,16 @@ export async function refreshSnapshotSources(
   for (const change of changes) {
     changedFiles.set(normalizeFsResolvedId(change.file), change.event)
   }
-  const deletedFiles = new Set<string>()
+  const missingSources = new Set<string>()
   for (const [file, event] of changedFiles) {
     invalidateFileCache(file)
-    if (event === 'delete' && !await fs.pathExists(file)) {
-      deletedFiles.add(file)
+    if (event === 'delete' || event === 'create') {
+      if (!await fs.pathExists(file)) {
+        missingSources.add(file)
+      }
     }
   }
-  const entryTopologyChanged = await hasEntryTopologyChange(ctx, changedFiles.keys(), emittedEntryTopology, deletedFiles)
+  const entryTopologyChanged = await hasEntryTopologyChange(ctx, changedFiles.keys(), emittedEntryTopology, missingSources)
   if (entryTopologyChanged) {
     // options 钩子先于 buildStart 读取页面 input，必须先撤销扫描快照。
     ctx.scanService?.markDirty()
@@ -48,11 +84,10 @@ export async function refreshSnapshotSources(
       ctx.scanService?.markDirty()
     }
     await ctx.autoRoutesService?.handleFileChange(file, resolveAutoRoutesWatchChangeEvent(event) ?? event)
-    if (deletedFiles.has(file)) {
-      // 完整 snapshot 不再从入口缓存重新发射已经删除的源文件。
-      ctx.runtimeState.build.hmr.resolvedEntryMap.delete(file)
-      ctx.runtimeState.build.hmr.loadedEntrySet.delete(file)
-      ctx.runtimeState.wxml.tokenMap.delete(file)
+    const isDirectoryCreate = event === 'create' && path.extname(file) === ''
+    if (missingSources.has(file) || isDirectoryCreate) {
+      // 按当前真实文件状态退休入口；create 事件也可能在对应路径被移除后才处理。
+      removeDeletedEntries(ctx, file)
       // snapshot 在构建服务完成上下文初始化后执行。
       const compilerContext = ctx as CompilerContext
       invalidateGlassEaselSource(compilerContext, file)

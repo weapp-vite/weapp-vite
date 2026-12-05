@@ -96,6 +96,43 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     expect(events.filter(event => event.type === 'submit')).toHaveLength(1)
   })
 
+  it('resets only the owning form after an enabled reset tap and does not submit', async () => {
+    const { events, handle, tap } = await createSession()
+    await handle('#input').input('edited')
+    tap('#disabled-reset')
+    tap('#outside-reset')
+    expect(events.map(event => [event.type, event.currentTarget])).toEqual([['tap', 'outside-reset']])
+
+    tap('#submit')
+    expect(events.at(-1)).toMatchObject({ type: 'submit', detail: { value: { text: 'edited', checks: ['a', 'c'] } } })
+
+    const beforeReset = events.length
+    tap('#reset')
+    expect(events.slice(beforeReset).map(event => [event.type, event.target, event.currentTarget])).toEqual([
+      ['tap', 'reset', 'reset'],
+      ['tap', 'reset', 'raw-form'],
+      ['reset', 'raw-form', 'raw-form'],
+    ])
+
+    tap('#submit')
+    tap('#projected-submit')
+    expect(events.filter(event => event.type === 'submit').slice(1).map(event => [event.target, event.detail.value])).toEqual([
+      ['raw-form', { ...nativeFormValue, text: '', checks: [] }],
+      ['boundary-form', { outside: 'public', grouped: 'group value', projected: 'slot value' }],
+    ])
+  })
+
+  it('resets the component form through a wx://form-field-button even when tap removes the form', async () => {
+    const { page, events, tap } = await createSession()
+    await setDataAndCommit(page, { action: 'remove-and-render' })
+    tap('#slotted-reset-label')
+    expect(page.data.visible).toBe(false)
+    expect(events).toEqual([
+      { owner: 'button-component', type: 'tap', target: 'slotted-reset-label', currentTarget: 'slotted-reset-button' },
+      { owner: 'form-component', identity: 1, type: 'reset', target: 'component-form', currentTarget: 'component-form' },
+    ])
+  })
+
   it('handles an unbound native submit default without demanding a tap binding', async () => {
     const { handle, events } = await createSession()
     await expect(handle('#unbound-submit').tap()).resolves.toBeUndefined()
@@ -146,8 +183,8 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     tap('#encapsulated-label')
     expect(events).toEqual([
       { owner: 'button-component', type: 'tap', target: 'encapsulated-label', currentTarget: 'encapsulated-button' },
-      { owner: 'shell-component', type: 'tap', target: 'encapsulated-label', currentTarget: 'inner-host' },
-      { owner: 'page-host', type: 'tap', target: 'encapsulated-label', currentTarget: 'shell-host' },
+      { owner: 'shell-component', type: 'tap', target: 'inner-host', currentTarget: 'inner-host' },
+      { owner: 'page-host', type: 'tap', target: 'shell-host', currentTarget: 'shell-host' },
     ])
   })
 

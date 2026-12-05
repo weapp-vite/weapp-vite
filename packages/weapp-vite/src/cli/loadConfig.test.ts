@@ -10,6 +10,7 @@ const createCjsConfigLoadErrorMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../utils', () => ({
   createCjsConfigLoadError: createCjsConfigLoadErrorMock,
+  getDefaultViteConfigLoader: () => 'native',
   loadViteConfigFile: loadViteConfigFileMock,
   resolveWeappConfigFile: resolveWeappConfigFileMock,
 }))
@@ -63,7 +64,7 @@ describe('loadConfig', () => {
       process.cwd(),
       undefined,
       undefined,
-      'runner',
+      'native',
     )
   })
 
