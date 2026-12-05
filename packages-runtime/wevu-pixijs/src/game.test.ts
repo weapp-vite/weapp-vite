@@ -1,4 +1,4 @@
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameMemoryWarning, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -416,6 +416,83 @@ describe('startMiniGame', () => {
     session.dispatch('start', { identifier: 1, clientX: 30, clientY: 40 }, { identifier: 2, clientX: 80, clientY: 90 })
     expect(received).toEqual([1])
     expect(session.pendingFrames()).toBe(0)
+  })
+
+  it('keeps physical keys independent and cancels held keys on hide without replaying stale events', () => {
+    type Listener = (event: MiniGameNativeKeyEvent) => void
+    const unrelatedDown: Listener = () => {}
+    const unrelatedUp: Listener = () => {}
+    const downs = new Set([unrelatedDown])
+    const ups = new Set([unrelatedUp])
+    const events: [MiniGameKeyPhase, MiniGameKeyEvent][] = []
+    const session = fixture({}, undefined, (host, game) => {
+      game.keyInput = (kind, event) => events.push([kind, event])
+      host.onKeyDown = listener => downs.add(listener)
+      host.offKeyDown = listener => downs.delete(listener)
+      host.onKeyUp = listener => ups.add(listener)
+      host.offKeyUp = listener => ups.delete(listener)
+    })
+    const a = { key: 'A', code: 'KeyA', shiftKey: true, timeStamp: 0 }
+    const lowered = { key: 'a', code: 'KeyA' }
+    const b = { key: 'ArrowRight', code: 'ArrowRight', altKey: 'true', timeStamp: 10 }
+    downs.forEach(listener => listener(a))
+    downs.forEach(listener => listener(Object.create(lowered)))
+    downs.forEach(listener => listener(b))
+    ups.forEach(listener => listener(lowered))
+    session.hide()
+    downs.forEach(listener => listener(lowered))
+    session.show()
+    ups.forEach(listener => listener(b))
+    downs.forEach(listener => listener({ ...b, repeat: true }))
+    downs.forEach(listener => listener({ ...b, timeStamp: 30 }))
+    ups.forEach(listener => listener({ ...b, timeStamp: 20 }))
+    ups.forEach(listener => listener({ ...b, timeStamp: 40 }))
+    session.stop()
+    expect(events).toStrictEqual([
+      ['down', { ...a, repeat: false }],
+      ['down', { ...lowered, repeat: true }],
+      ['down', { ...b, repeat: false }],
+      ['up', { ...lowered, repeat: false }],
+      ['cancel', { key: b.key, code: b.code, altKey: b.altKey, repeat: false }],
+      ['down', { ...b, timeStamp: 30, repeat: false }],
+      ['up', { ...b, timeStamp: 40, repeat: false }],
+    ])
+    expect([...downs]).toEqual([unrelatedDown])
+    expect([...ups]).toEqual([unrelatedUp])
+  })
+
+  it('only attaches keyboard when the game opts in and the host can release both listeners', () => {
+    const unexpected = () => {
+      throw new Error('keyboard should not attach')
+    }
+    const optedOut = fixture({}, undefined, (host) => {
+      host.onKeyDown = host.onKeyUp = host.offKeyDown = host.offKeyUp = unexpected
+    })
+    optedOut.stop()
+    const partial = fixture({}, undefined, (host, game) => {
+      game.keyInput = unexpected
+      host.onKeyDown = host.onKeyUp = host.offKeyUp = unexpected
+    })
+    partial.draw(10)
+    expect(partial.seconds).toEqual([0])
+    partial.stop()
+  })
+
+  it('removes the already-registered key listener if the second registration fails', () => {
+    type Listener = (event: MiniGameNativeKeyEvent) => void
+    const unrelated: Listener = () => {}
+    const downs = new Set([unrelated])
+    const failure = new Error('key-up registration failed')
+    expect(() => fixture({}, undefined, (host, game) => {
+      game.keyInput = () => {}
+      host.onKeyDown = listener => downs.add(listener)
+      host.offKeyDown = listener => downs.delete(listener)
+      host.onKeyUp = () => {
+        throw failure
+      }
+      host.offKeyUp = () => {}
+    })).toThrow(failure)
+    expect([...downs]).toEqual([unrelated])
   })
 
   it('lets animation-only games run without registering or removing native touch listeners', () => {

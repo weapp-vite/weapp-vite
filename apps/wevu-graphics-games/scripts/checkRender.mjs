@@ -75,6 +75,8 @@ try {
     const move = new Set()
     const end = new Set()
     const cancel = new Set()
+    const keyDown = new Set()
+    const keyUp = new Set()
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
@@ -156,6 +158,10 @@ try {
       offTouchEnd: callback => end.delete(callback),
       onTouchCancel: callback => cancel.add(callback),
       offTouchCancel: callback => cancel.delete(callback),
+      onKeyDown: callback => keyDown.add(callback),
+      offKeyDown: callback => keyDown.delete(callback),
+      onKeyUp: callback => keyUp.add(callback),
+      offKeyUp: callback => keyUp.delete(callback),
       onShow: callback => show.add(callback),
       offShow: callback => show.delete(callback),
       onHide: callback => hide.add(callback),
@@ -189,6 +195,8 @@ try {
     window.addEventListener('pointermove', event => event.buttons && forward(event, move))
     window.addEventListener('pointerup', event => forward(event, end))
     window.addEventListener('pointercancel', event => forward(event, cancel))
+    window.addEventListener('keydown', event => keyDown.forEach(callback => callback(event)))
+    window.addEventListener('keyup', event => keyUp.forEach(callback => callback(event)))
   }, viewport)
 
   let source = ''
@@ -588,6 +596,42 @@ try {
       await page.evaluate(() => window.advanceGame(1, 0))
       await drive(play.slice(1))
       assert.equal(await captureFrame(), winningFrame, 'kart: dragging from the center pad outside the control row steers into the left lane and wins')
+      await page.reload()
+      await page.mouse.click(x, 80)
+      await page.keyboard.down('a')
+      const heldKey = await captureFrame()
+      await page.evaluate(() => window.hideGame())
+      await page.keyboard.press('ArrowRight')
+      await page.evaluate(() => window.showGame())
+      const resumed = await captureFrame()
+      assert.notEqual(resumed, heldKey, 'kart: hiding clears pressed key feedback without changing the selected lane')
+      await page.keyboard.up('a')
+      assert.equal(await captureFrame(), resumed, 'kart: late key-up after resume does not change the race')
+      const keyboardRoute = [play[1], 'ArrowRight', play[3], 'w', play[5], 'd', play[7]]
+      for (const action of keyboardRoute) {
+        if (typeof action === 'number') {
+          await page.evaluate(steps => window.advanceGame(steps), action)
+        }
+        else {
+          await page.keyboard.press(action)
+          await page.evaluate(() => window.advanceGame(1, 0))
+        }
+      }
+      assert.equal(await captureFrame(), winningFrame, 'kart: keyboard controls complete the entire race after pause')
+      await page.keyboard.press('Enter')
+      assert.equal(await captureFrame(), restartFrame, 'kart: keyboard can restart a completed game')
+      await page.mouse.move(restart[0], y)
+      await page.mouse.down()
+      await page.evaluate(() => window.advanceGame(32))
+      assert.equal(await captureFrame(), losingFrame, 'kart: holding center without steering reaches the known crash')
+      await page.keyboard.press('Enter')
+      await page.evaluate(() => window.advanceGame(1, 0))
+      await page.mouse.move(x, 80)
+      await page.mouse.up()
+      await page.evaluate(() => window.advanceGame(1, 0))
+      await drive(play.slice(1))
+      assert.equal(await captureFrame(), winningFrame, 'kart: Enter restart preserves an active pointer drag')
+      console.log('kart: physical keyboard route wins, backgrounds safely, and restarts')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

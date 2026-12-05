@@ -98,8 +98,21 @@ export function createGame(canvas: CanvasTarget): Game {
   let lateral = 0
   let lane = 0
   let controlTop = 0
-  let steering = false
+  let touchSteering = false
+  let steeringKey: string | undefined
   let dirty = true
+
+  function restart() {
+    phase = 'ready'
+    distance = lateral = lane = 0
+    dirty = true
+  }
+
+  function steerTo(nextLane: number) {
+    lane = nextLane
+    phase = 'playing'
+    dirty = true
+  }
 
   return {
     resize(viewport) {
@@ -109,36 +122,61 @@ export function createGame(canvas: CanvasTarget): Game {
     },
     input(kind, x, y, _id, touch) {
       if (kind === 'end' || kind === 'cancel') {
-        if (steering) {
-          steering = false
+        if (touchSteering) {
+          touchSteering = false
           dirty = true
         }
         return
       }
-      if (kind === 'move' ? !steering : y < controlTop) {
+      if (kind === 'move' ? !touchSteering : y < controlTop) {
         return
       }
       if (phase === 'lost' || phase === 'won') {
-        if (kind !== 'start') {
-          return
+        if (kind === 'start') {
+          restart()
         }
-        phase = 'ready'
-        distance = lateral = lane = 0
+        return
       }
-      else {
-        steering = true
-        phase = 'playing'
-        let nearest = Infinity
-        for (let i = 0; i < controlPads.length; i++) {
-          // 拖动按起点所在的控制区高度选择，只随手指横向移动。
-          const hit = world.distanceTo(controlPads[i].position, x, touch?.startY ?? y)
-          if (hit < nearest) {
-            nearest = hit
-            lane = i - 1
-          }
+      touchSteering = true
+      let nearest = Infinity
+      let nextLane = lane
+      const controlY = touch?.startY ?? y
+      for (let i = 0; i < controlPads.length; i++) {
+        const hit = world.distanceTo(controlPads[i].position, x, controlY)
+        if (hit < nearest) {
+          nearest = hit
+          nextLane = i - 1
         }
       }
-      dirty = true
+      steerTo(nextLane)
+    },
+    keyInput(kind, { code, key, repeat }) {
+      const id = code || key
+      if (kind !== 'down') {
+        if (id === steeringKey) {
+          steeringKey = undefined
+          dirty = true
+        }
+        return
+      }
+      if (repeat) {
+        return
+      }
+      if (phase === 'lost' || phase === 'won') {
+        if (id === 'Enter') {
+          restart()
+        }
+        return
+      }
+      const nextLane = id === 'ArrowLeft' || id === 'KeyA'
+        ? -1
+        : id === 'ArrowUp' || id === 'KeyW'
+          ? 0
+          : id === 'ArrowRight' || id === 'KeyD' ? 1 : undefined
+      if (nextLane !== undefined) {
+        steeringKey = id
+        steerTo(nextLane)
+      }
     },
     frame(seconds) {
       const dt = Math.min(0.05, Math.max(0, seconds))
@@ -175,7 +213,7 @@ export function createGame(canvas: CanvasTarget): Game {
           control.mesh.position[2] = 5.3 - distance + control.z
         }
         selected.position[0] = x + lane * laneWidth
-        selected.position[1] = steering ? 0.2 : 0.085
+        selected.position[1] = touchSteering || steeringKey !== undefined ? 0.2 : 0.085
         selected.position[2] = 5.3 - distance
         for (const mark of warning) {
           mark.position[0] = x

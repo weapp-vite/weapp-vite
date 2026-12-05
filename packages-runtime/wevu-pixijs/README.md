@@ -82,6 +82,10 @@ flicker.update(seconds)
 
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 
+支持 PC 实体键盘时，可实现 `keyInput(kind, event)`。库桥接微信 [`wx.onKeyDown`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyDown.html) / [`wx.onKeyUp`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyUp.html)（基础库 3.6.0+），保留 `code`、`key` 和原生修饰键。`down` 可以多次触发，`event.repeat` 区分长按；切后台时对仍按住的键发送 `cancel`。按键映射、重复策略和组合键玩法由游戏决定，库不拦截系统按键。自定义宿主的按下和松开若提供时间戳，应使用同一时钟，以便识别迟到的松开事件。未实现回调或宿主缺少完整的注册、解绑接口时不监听，不影响触控。
+
+微信 PC 只会在游戏窗口处于前台且玩家已操作（如先点一下窗口）后发出按键；系统快捷键和输入框焦点仍按微信规则处理。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)支持左右和上方向键或 A/W/D 换道，结算时按 Enter 重开。
+
 连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
 
 [雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。

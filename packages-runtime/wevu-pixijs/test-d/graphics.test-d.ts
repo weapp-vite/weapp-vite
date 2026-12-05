@@ -105,6 +105,14 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number>(assets.clearImageCache('assets/optional.png'))
     expectError(assets.clearImageCache(123))
   },
+  keyInput: (kind, event) => {
+    expectType<'down' | 'up' | 'cancel'>(kind)
+    expectType<string>(event.code)
+    expectType<string>(event.key)
+    expectType<boolean>(event.repeat)
+    expectType<number | undefined>(event.timeStamp)
+    expectType<boolean | string | undefined>(event.shiftKey)
+  },
   input: (kind, x, y, pointerId, touch) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
     expectType<number>(x)

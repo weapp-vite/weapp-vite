@@ -2,12 +2,14 @@ import type { CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import { createGameAudio } from './gameAudio'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
+import { createGameKeys } from './gameKeys'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
@@ -17,6 +19,7 @@ export { captureCanvas } from './canvasCapture'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 export type { LoadMiniGameSubpackage, MiniGameSubpackageHost, MiniGameSubpackageOptions, MiniGameSubpackageProgress } from './gameSubpackages'
@@ -54,6 +57,8 @@ export interface MiniGame {
   resize: (viewport: MiniGameViewport) => void
   /** 由宿主传入逻辑坐标及触点详情；省略此回调时不会注册触摸监听。 */
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
+  /** 可选 PC 物理键盘输入；切后台会取消仍按住的键。 */
+  keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
@@ -82,7 +87,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 已提供屏幕画布的宿主可省略。 */
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
@@ -243,6 +248,7 @@ export function startMiniGame(create: CreateMiniGame, {
     getScale: () => scale,
     emit: game.input.bind(game),
   })
+  const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
   let watchingMemory = false
   function onMemoryWarning(warning?: MiniGameMemoryWarning) {
@@ -312,7 +318,12 @@ export function startMiniGame(create: CreateMiniGame, {
       state = 'hidden'
       frames.cancel()
       audio.stopAll()
-      input?.cancel()
+      try {
+        input?.cancel()
+      }
+      finally {
+        keys?.cancel()
+      }
     }
   }
 
@@ -331,6 +342,7 @@ export function startMiniGame(create: CreateMiniGame, {
       host.offMemoryWarning?.(onMemoryWarning)
     }
     input?.detach()
+    keys?.detach()
     share?.detach()
     host.offHide(onHide)
     host.offShow(onShow)
@@ -349,6 +361,7 @@ export function startMiniGame(create: CreateMiniGame, {
     startupEntry = undefined
     state = 'hidden'
     activate('start', entry)
+    keys?.attach()
     if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {
       watchingMemory = true
       host.onMemoryWarning(onMemoryWarning)
