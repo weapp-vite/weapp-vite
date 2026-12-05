@@ -182,7 +182,6 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: 'lts-1', resolve_node_support: true })
     expect(run.outputs).toMatchObject({
       node_version: '${{ steps.toolchain.outputs.node-version }}',
-      node_support_matrix: '${{ steps.node-support-plan.outputs.matrix }}',
       node_support_matrix_26: '${{ steps.node-support-plan.outputs.matrix_26 }}',
       node_support_matrix_24: '${{ steps.node-support-plan.outputs.matrix_24 }}',
     })

@@ -696,7 +696,6 @@
       "outputs": {
         "node_version": "${{ steps.toolchain.outputs.node-version }}",
         "node_major": "${{ steps.toolchain.outputs.node-major }}",
-        "node_support_matrix": "${{ steps.node-support-plan.outputs.matrix }}",
         "node_support_matrix_26": "${{ steps.node-support-plan.outputs.matrix_26 }}",
         "node_support_matrix_24": "${{ steps.node-support-plan.outputs.matrix_24 }}",
         "consumer_batch_matrix": "${{ steps.consumer-batch-plan.outputs.matrix }}"

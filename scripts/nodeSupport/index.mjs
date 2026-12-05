@@ -43,7 +43,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (process.env.GITHUB_OUTPUT) {
       const wave = major => plan.matrix.filter(row => row.node.split('.')[0] === String(major))
       await appendFile(process.env.GITHUB_OUTPUT, [
-        `matrix=${JSON.stringify(plan.matrix)}`,
         `matrix_26=${JSON.stringify(wave(26))}`,
         `matrix_24=${JSON.stringify(wave(24))}`,
         '',
