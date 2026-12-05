@@ -247,6 +247,10 @@ export function isReleaseWorthyWorkspaceFile(file: string, packageDir: string) {
   if (NON_RELEASE_PREFIXES.some(prefix => lowerRelativePath.startsWith(prefix))) {
     return false
   }
+  // 仅排除包根的仓库代理指引，保留随包发布的 skills 中同名文件。
+  if (lowerRelativePath === 'agents.md' || lowerRelativePath === 'claude.md') {
+    return false
+  }
   // 只排除包根目录的 Vitest 变体配置，避免把 src 内同名源码当作测试基础设施。
   if (/^vitest(?:\.[a-z0-9-]+)+\.config\.[cm]?[jt]s$/u.test(lowerRelativePath)) {
     return false

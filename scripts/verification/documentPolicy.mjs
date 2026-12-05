@@ -12,8 +12,6 @@ export const DOCUMENT_CONTRACTS = {
 
 const PACKAGE_SKILL_PATH = /^(?:apps|packages|packages-private|packages-runtime|e2e-apps|templates|benchmarks|mpcore\/(?:packages|demos)|@weapp-core|extensions)\/[^/]+\/skills\//u
 const PUBLIC_SKILL_CONTRACT_FILES = new Set([
-  'AGENTS.md',
-  'CLAUDE.md',
   'packages/create-weapp-vite/src/agents.ts',
   'website/.vitepress/components/AiLearningPage.vue',
   'website/guide/ai-workflows.md',
@@ -35,7 +33,7 @@ export function isSkillOnlyFile(file) {
 export function requiredDocumentContracts(files) {
   const checks = new Set()
   for (const file of files) {
-    if (/(?:^|\/)AGENTS\.md$/u.test(file) || file.startsWith('scripts/agents/')
+    if (/(?:^|\/)AGENTS\.md$/u.test(file) || file === 'CLAUDE.md' || file.startsWith('scripts/agents/')
       || file === 'packages/create-weapp-vite/src/generated/agents.ts') {
       checks.add('agents')
     }

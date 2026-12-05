@@ -114,8 +114,6 @@ pnpm approve
 5. 包技能添加 changeset。
 6. 运行 `pnpm agents:generate`、`pnpm skills:check` 和相关测试。
 
-“4 主 + 1 边界”与 `ai.md`/`CLAUDE.md` 路由行是质量与评审建议，不是工具门槛；缺失或写错时 `skills:check` 会指出具体技能和文件。
-
 新增、删除或合并 skill 时，需要同步这些入口：
 
 | 入口                                                | 需要同步的内容                                |
@@ -130,7 +128,7 @@ pnpm approve
 | `skills/scripts/check-public-skill-sync.mjs`        | 公开目录、元数据、评分分节、指南表格与生成索引一致性检查 |
 | `website/guide/skills.md`                           | 对外索引、任务路由和关联文档；随依赖表由 `pnpm agents:generate` 生成，速查表人工维护，均由 `skills:check` 校验 |
 | `website/guide/ai.md`                               | 安装方式和公开 skill 清单                     |
-| `CLAUDE.md` / 脚手架 `AGENTS.md` 模板               | AI 客户端可见的默认清单；`CLAUDE.md` 包列表与 `AGENTS.md` 由 `pnpm agents:generate` 生成 |
+| 脚手架 `AGENTS.md` 模板                             | 根据模板元数据生成推荐的 consumer skills       |
 
 包专属技能直接提交并随 owner 包发布，不在根目录维护副本，也不通过构建或 prepack 生成。修改包内技能后，发布归属按包路径自然确定。`/ai` 页面清单在站点构建时按 discovery 自动生成；随依赖表由 `pnpm agents:generate` 生成、速查表需覆盖全部公开 skill，两者由 `skills:check` 校验。本地 dev 新增技能目录需先 `git add` 并重启 dev，未跟踪目录不会出现。
 

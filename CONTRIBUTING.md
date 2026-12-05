@@ -2,8 +2,7 @@
 
 ## 开发环境
 
-仓库源码构建使用 `tsdown@0.23.2`，需要 Node.js `^22.23.4 || ^24.22.1 || >=26.12.1`。
-本地开发使用 `.node-version` 固定的 Node.js 24.22.1 LTS 和 `packageManager` 固定的 pnpm 12.15.0。
+本地 Node.js 使用 [`.node-version`](.node-version)；支持的 Node.js 范围和所用 pnpm 版本以根 [`package.json`](package.json) 为准。
 
 ## PR 合并
 
@@ -29,7 +28,7 @@ PR CI 将仅含上述根政策文档或 skill 专属文件的改动路由到轻�
 
 ### 新增或调整 Skill
 
-按 [Skills 指南](website/guide/skills.md) 的「新增 skill 的最小步骤」补齐技能正文、触发回归用例、`maintainers/skillValidation/cases.json`、changeset 与速查表；随后运行 `pnpm agents:generate`（刷新 `AGENTS.md`、`CLAUDE.md` 包列表与随依赖表）和 `pnpm skills:check`。仅含 skill 内容与相关文档的 PR 会走轻量检查；检查失败会指出缺失的技能、用例或表格行。
+按 [Skills 指南](website/guide/skills.md) 补齐技能正文、触发回归用例、`maintainers/skillValidation/cases.json`、changeset 与速查表；随后运行 `pnpm agents:generate` 刷新随依赖安装表，再运行 `pnpm skills:check`。仅含 skill 内容与相关文档的 PR 会走轻量检查。
 
 同一候选提交、比较基线、工具链、环境和验证策略的推送重试，可以复用本地全部适用 quick 任务成功的精确回执。回执不替代 CI、公开类型、消费者或 runtime 验收。每轮 PR 提交仍须通过原生 CI 审批，完成本轮全部适用检查及其后置汇总；本地 quick 的 `partial` 表示仍有后续验收，不能宣称 PR 已完成验证。不要使用 `--no-verify` 或通用跳过开关作为提速方式。
 
