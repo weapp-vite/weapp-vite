@@ -25,7 +25,7 @@ jobs:
       main_command: node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs
       resolve_node_support: true
       prepare_consumer_batches: ${{ inputs.runs_on == 'ubuntu-latest' }}
-      plan_artifact_name: ${{ format('consumer-plans-{0}', inputs.runs_on) || '' }}
+      plan_artifact_name: ${{ format('consumer-plans-{0}', inputs.runs_on) }}
       build_artifact_name: consumer-${{ inputs.runs_on }}-node-lts-1-build
       artifact_name: consumer-tarballs-${{ inputs.runs_on }}
       artifact_path: .cache/node-support-tarballs

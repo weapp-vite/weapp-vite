@@ -1,6 +1,7 @@
 [
   ".github/workflows/ci-pr.yml",
   ".github/workflows/reusable-pr-context.yml",
+  ".github/actions/setup-frozen-job/**",
   ".github/scripts/native-pr-context.mjs",
   ".github/scripts/native-pr-snapshot.mjs",
   ".github/scripts/native-pr-verdict.mjs",

@@ -281,7 +281,7 @@ describe('native approval workflow graph', () => {
     const profiles = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
     const alwaysPaths = JSON.parse(await readFile(new URL('../.github/pr-check-always-paths.json', import.meta.url), 'utf8'))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
-    expect(alwaysPaths).toEqual(expect.arrayContaining(['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH]))
+    expect(alwaysPaths).toEqual(expect.arrayContaining(['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH, '.github/actions/setup-frozen-job/**']))
     expect(verdict.name).toBe(admissionPolicy.mergeProtection.requiredStatusCheck)
     const withoutToolchain = new Set(['ci-tutorial-e2e', 'deploy-website', 'ci-performance', 'wevu-runtime-size'])
     for (const [name, check] of Object.entries(checks)) {
