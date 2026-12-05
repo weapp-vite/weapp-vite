@@ -11,14 +11,16 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point) 
   const camera: Camera3D = { position, target }
   const screen = { x: 0, y: 0 }
   let scale = 1
+  let zoom = 1
 
   function aim(x: number, y: number, z: number) {
     target[0] = x
     target[1] = y
     target[2] = z
-    position[0] = x + offset[0] * scale
-    position[1] = y + offset[1] * scale
-    position[2] = z + offset[2] * scale
+    const distance = scale / zoom
+    position[0] = x + offset[0] * distance
+    position[1] = y + offset[1] * distance
+    position[2] = z + offset[2] * distance
   }
   aim(...target)
 
@@ -26,6 +28,13 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point) 
     renderer,
     camera,
     aim,
+    get zoom() {
+      return zoom
+    },
+    set zoom(next: number) {
+      zoom = next
+      aim(...target)
+    },
     resize(viewport: Viewport) {
       scale = Math.max(1, viewport.height / (2 * viewport.width))
       aim(...target)

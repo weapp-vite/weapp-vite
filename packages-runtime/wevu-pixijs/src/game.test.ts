@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -128,6 +128,108 @@ function fixture(
 }
 
 describe('startMiniGame', () => {
+  it('maps wheel position using the current layout while preserving the raw deltas', () => {
+    const event = { x: 27, y: 81, deltaX: -0.25, deltaY: 17.5, deltaZ: 2, timeStamp: 41 }
+    const first = { ...event }
+    const captured: MiniGameWheelEvent[] = []
+    const external = () => {}
+    const listeners = new Set<(event: MiniGameWheelEvent) => void>([external])
+    let dispatchOwned!: (event: MiniGameWheelEvent) => void
+    const session = fixture({}, undefined, (host, game) => {
+      game.frameMode = 'on-demand'
+      game.wheelInput = function (wheel) {
+        expect(this).toBe(game)
+        captured.push(wheel)
+      }
+      host.onWheel = (listener) => {
+        dispatchOwned = listener
+        listeners.add(listener)
+      }
+      host.offWheel = listener => listeners.delete(listener)
+    })
+    session.draw(0)
+    dispatchOwned(event)
+    event.deltaY = -6.75
+    event.timeStamp = 42
+    expect(captured).toEqual([first])
+    expect(session.pendingFrames()).toBe(0)
+    session.changeHeight(320)
+    session.draw(10)
+    session.hide()
+    dispatchOwned(event)
+    session.show()
+    dispatchOwned(event)
+    expect(captured).toEqual([first, { ...event, x: 54, y: 162 }])
+    expect(session.touches).toEqual([])
+    session.stop()
+    dispatchOwned(event)
+    expect(captured).toHaveLength(2)
+    expect([...listeners]).toEqual([external])
+  })
+
+  it.each(['no game callback', 'no register', 'no unregister'])('does not subscribe to wheel input with %s', (missing) => {
+    const registrations: string[] = []
+    const session = fixture({}, undefined, (host, game) => {
+      if (missing !== 'no game callback') {
+        game.wheelInput = () => {}
+      }
+      if (missing !== 'no register') {
+        host.onWheel = () => registrations.push('register')
+      }
+      if (missing !== 'no unregister') {
+        host.offWheel = () => registrations.push('unregister')
+      }
+    })
+    session.stop()
+    expect(registrations).toEqual([])
+  })
+
+  it.each([false, true])('rolls back a wheel registration failure (listener was added: %s)', (added) => {
+    type Listener = (event: MiniGameWheelEvent) => void
+    const unrelated: Listener = () => {}
+    const listeners = new Set([unrelated])
+    let activeLifecycleListeners: (() => number) | undefined
+    let disposed = false
+    const failure = new Error('wheel registration failed')
+    expect(() => fixture({}, undefined, (host, game, count) => {
+      activeLifecycleListeners = count
+      game.wheelInput = () => {}
+      game.dispose = () => {
+        disposed = true
+      }
+      host.onWheel = (listener) => {
+        if (added) {
+          listeners.add(listener)
+        }
+        throw failure
+      }
+      host.offWheel = (listener) => {
+        if (!listeners.delete(listener)) {
+          throw new Error('not a registered listener')
+        }
+      }
+    })).toThrow(failure)
+    expect([...listeners]).toEqual([unrelated])
+    expect(activeLifecycleListeners?.()).toBe(0)
+    expect(disposed).toBe(true)
+  })
+
+  it('detaches wheel input even if game disposal fails', () => {
+    type Listener = (event: MiniGameWheelEvent) => void
+    const listeners = new Set<Listener>()
+    const failure = new Error('game disposal failed')
+    const session = fixture({}, undefined, (host, game) => {
+      game.wheelInput = () => {}
+      game.dispose = () => {
+        throw failure
+      }
+      host.onWheel = listener => listeners.add(listener)
+      host.offWheel = listener => listeners.delete(listener)
+    })
+    expect(() => session.stop()).toThrow(failure)
+    expect([...listeners]).toEqual([])
+  })
+
   it('allocates native offscreen canvases only on request and never after stopping', () => {
     const makeCanvas = (): CanvasTarget => ({ width: 1, height: 1, getContext: () => null })
     const screen = makeCanvas()

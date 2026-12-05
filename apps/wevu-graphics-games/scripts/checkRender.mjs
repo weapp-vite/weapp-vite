@@ -78,6 +78,9 @@ try {
     const cancel = new Set()
     const keyDown = new Set()
     const keyUp = new Set()
+    const wheel = new Set()
+    let wheelEvents = 0
+    window.readWheelEvents = () => wheelEvents
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
@@ -204,6 +207,8 @@ try {
       offKeyDown: callback => keyDown.delete(callback),
       onKeyUp: callback => keyUp.add(callback),
       offKeyUp: callback => keyUp.delete(callback),
+      onWheel: callback => wheel.add(callback),
+      offWheel: callback => wheel.delete(callback),
       onShow: callback => show.add(callback),
       offShow: callback => show.delete(callback),
       onHide: callback => hide.add(callback),
@@ -250,6 +255,11 @@ try {
     window.addEventListener('pointercancel', event => forward(event, cancel))
     window.addEventListener('keydown', event => keyDown.forEach(callback => callback(event)))
     window.addEventListener('keyup', event => keyUp.forEach(callback => callback(event)))
+    window.addEventListener('wheel', (event) => {
+      const { clientX: x, clientY: y, deltaX, deltaY, deltaZ, timeStamp } = event
+      wheel.forEach(callback => callback({ x, y, deltaX, deltaY, deltaZ, timeStamp }))
+      wheelEvents++
+    })
   }, viewport)
 
   let source = ''
@@ -359,6 +369,24 @@ try {
     const winningFrame = await captureFrame()
     if (id === 'architecture') {
       assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), ['light', 'light', 'medium'], 'architecture: exactly one haptic per successful part')
+      async function scroll(deltaX, deltaY) {
+        const before = await page.evaluate(() => window.readWheelEvents())
+        await page.mouse.wheel(deltaX, deltaY)
+        await page.waitForFunction(previous => window.readWheelEvents() > previous, before, { polling: 20, timeout: 3000 })
+        return captureFrame()
+      }
+      assert.equal(await scroll(120, 0), winningFrame, 'architecture: horizontal scroll leaves the view alone')
+      const closer = await scroll(0, -120)
+      assert.notEqual(closer, winningFrame, 'architecture: a PC wheel gesture zooms in on the finished pavilion')
+      await page.evaluate(() => window.hideGame())
+      assert.equal(await scroll(0, 120), closer, 'architecture: background wheel input cannot change the camera')
+      await page.evaluate(() => window.showGame())
+      assert.equal(await captureFrame(), closer, 'architecture: returning does not replay background wheel input')
+      const farther = await scroll(0, 800)
+      assert.notEqual(farther, closer, 'architecture: foreground wheel can zoom back out')
+      assert.notEqual(farther, winningFrame, 'architecture: the view is still zoomed before restarting')
+      assert.equal(await scroll(0, 800), farther, 'architecture: repeated input stops at the zoom limit')
+      console.log('architecture: PC wheel inspects the completed pavilion; background wheel does not change the camera')
     }
     await drive([restart])
     const restartFrame = await captureFrame()

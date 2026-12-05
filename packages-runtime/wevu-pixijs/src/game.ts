@@ -51,6 +51,16 @@ export interface MiniGameMemoryWarning {
   readonly level?: number
 }
 
+/** 滚轮位置派发时使用游戏逻辑坐标，滚动量和时间戳保持宿主原值。 */
+export interface MiniGameWheelEvent {
+  readonly x: number
+  readonly y: number
+  readonly deltaX: number
+  readonly deltaY: number
+  readonly deltaZ: number
+  readonly timeStamp: number
+}
+
 /** 由宿主驱动的小游戏，不包含玩法或存档约定。 */
 export interface MiniGame {
   /** 默认为单主触点；开启后每个触点独立派发。 */
@@ -62,6 +72,8 @@ export interface MiniGame {
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
   /** 可选 PC 物理键盘输入；切后台会取消仍按住的键。 */
   keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
+  /** 可选 PC 滚轮输入；不合成触点或决定缩放、滚动等行为。 */
+  wheelInput?: (event: MiniGameWheelEvent) => void
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
@@ -120,6 +132,9 @@ export interface MiniGameHost extends MiniGameHapticsHost, MiniGameKeyboardHost,
   offTouchEnd: (callback: TouchCallback) => void
   onTouchCancel: (callback: TouchCallback) => void
   offTouchCancel: (callback: TouchCallback) => void
+  /** 成对提供；宿主以窗口坐标上报原生滚轮位置。 */
+  onWheel?: (listener: (event: MiniGameWheelEvent) => void) => void
+  offWheel?: (listener: (event: MiniGameWheelEvent) => void) => void
   getEnterOptionsSync?: () => MiniGameEntry | undefined
   getLaunchOptionsSync?: () => MiniGameEntry | undefined
   onShow: (callback: ShowCallback) => void
@@ -275,6 +290,16 @@ export function startMiniGame(create: CreateMiniGame, {
   })
   const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
+  const wheelInput = game.wheelInput?.bind(game)
+  let detachWheel: (() => void) | undefined
+  function onWheel(event: MiniGameWheelEvent) {
+    if (state !== 'running' || !wheelInput) {
+      return
+    }
+    const { x, y, deltaX, deltaY, deltaZ, timeStamp } = event
+    wheelInput({ x: x / scale, y: y / scale, deltaX, deltaY, deltaZ, timeStamp })
+  }
+
   let watchingMemory = false
   function onMemoryWarning(warning?: MiniGameMemoryWarning) {
     if (state === 'running' || state === 'hidden') {
@@ -371,7 +396,12 @@ export function startMiniGame(create: CreateMiniGame, {
     share?.detach()
     host.offHide(onHide)
     host.offShow(onShow)
-    game.dispose?.()
+    try {
+      game.dispose?.()
+    }
+    finally {
+      detachWheel?.()
+    }
   }
 
   try {
@@ -390,6 +420,25 @@ export function startMiniGame(create: CreateMiniGame, {
     if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {
       watchingMemory = true
       host.onMemoryWarning(onMemoryWarning)
+    }
+    if (wheelInput) {
+      const { onWheel: register, offWheel: unregister } = host
+      if (register && unregister) {
+        const detach = () => unregister.call(host, onWheel)
+        try {
+          register.call(host, onWheel)
+        }
+        catch (error) {
+          try {
+            detach()
+          }
+          catch {
+            // 注册可能尚未添加回调；解绑失败不替换注册错误或阻止其余清理。
+          }
+          throw error
+        }
+        detachWheel = detach
+      }
     }
     return stop
   }

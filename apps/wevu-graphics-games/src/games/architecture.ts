@@ -158,12 +158,22 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
       }
       clearImageCache()
     },
+    wheelInput({ deltaY }) {
+      if (phase === 'won' && deltaY) {
+        const zoom = Math.min(1.35, Math.max(0.9, world.zoom - deltaY / 800))
+        if (zoom !== world.zoom) {
+          world.zoom = zoom
+          invalidate()
+        }
+      }
+    },
     input(kind, x, y) {
       if (kind !== 'start') {
         return
       }
       if (phase !== 'playing') {
         score = misses = 0
+        world.zoom = 1
         phase = 'playing'
       }
       else {

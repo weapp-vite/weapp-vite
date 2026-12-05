@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D, RasterLayer2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -116,6 +116,12 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<boolean>(event.repeat)
     expectType<number | undefined>(event.timeStamp)
     expectType<boolean | string | undefined>(event.shiftKey)
+  },
+  wheelInput: (event) => {
+    expectType<MiniGameWheelEvent>(event)
+    expectType<number>(event.x)
+    expectType<number>(event.deltaY)
+    expectType<number>(event.timeStamp)
   },
   input: (kind, x, y, pointerId, touch) => {
     expectType<'start' | 'move' | 'end' | 'cancel'>(kind)
