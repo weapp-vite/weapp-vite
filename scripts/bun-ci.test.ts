@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { readCiToolchain } from '../.github/scripts/ci-toolchain.mjs'
-import { frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
+import { readWorkflowFixture } from './workflowFixture.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const expression = (value: string) => `$${'{{'} ${value} }}`
@@ -34,7 +34,6 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
     'bun-version': bunMatrix,
   })
   expect(job.needs).toEqual(['bun-build-diagnostic'])
-  expect(job.if).toContain(frozenWorkflowText('needs.pr-context.outputs.should_run == \'true\'', 'ci-e2e'))
   expect(job.if).toContain('needs.bun-build-diagnostic.result == \'success\'')
   const diagnostic = workflow.jobs['bun-build-diagnostic']
   expect(diagnostic.if).toContain('inputs.hmr-diagnostic == \'bun-cli\'')
@@ -42,7 +41,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(diagnostic.with.build_artifact_name).toBe(job.with.consume_build_artifact)
   expect(job).not.toHaveProperty('continue-on-error')
   expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-24-weapp-build`)
-  expect(job.with.checkout_ref).toBe(frozenWorkflowText(expression('needs.pr-context.outputs.checkout_sha'), 'ci-e2e'))
+  expect(job.with).not.toHaveProperty('checkout_ref')
   expect(job.with.bun_version).toBe(expression('matrix.bun-version'))
   expect(job.with.main_command).toContain('pnpm e2e:bun')
   expect(job.with.artifact_name).toContain('fromJSON(inputs.pr_context).checkoutSha')

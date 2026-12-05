@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
-import { matchesFilters, resolvePrContext, validatePrContext } from '../.github/scripts/pr-context.mjs'
+import { matchesFilters, profilePaths, resolvePrContext, validatePrContext } from '../.github/scripts/pr-context.mjs'
 
 const driverSha = 'a'.repeat(40)
 const headSha = 'b'.repeat(40)
@@ -166,6 +166,16 @@ describe('manual PR target resolution', () => {
     expect(matchesFilters(['packages/agent-core/src/index.ts'], ['packages/agent-*/**'])).toBe(true)
     expect(matchesFilters(['packages/core/test/example.ts'], ['packages/**', '!packages/**/test/**'])).toBe(false)
     expect(matchesFilters(['packages/core/test/public.ts'], ['packages/**', '!packages/**/test/**', 'packages/**/test/public.ts'])).toBe(true)
+  })
+
+  it('applies shared trigger paths and derived entrypoints only when the profile has its own path filter', () => {
+    expect(profilePaths('ci', { paths: [] }, ['.github/workflows/ci-pr.yml'])).toEqual([])
+    expect(profilePaths('ci', { paths: ['packages/**'] }, ['.github/workflows/ci-pr.yml'])).toEqual([
+      '.github/workflows/ci-pr.yml',
+      '.github/workflows/ci.yml',
+      '.github/workflows/validate-ci.yml',
+      'packages/**',
+    ])
   })
 })
 

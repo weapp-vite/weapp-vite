@@ -39,7 +39,7 @@ export function selectNativePrWorkload(context, profiles, pathSelections, worklo
   if (active) {
     assert(context.baseRef === workload.value.baseBranch, `Benchmark workload requires base ${workload.value.baseBranch}; retarget the PR and approve the new run`)
     for (const name of workload.value.profiles) {
-      assert(matchesFilters([context.baseRef], profiles[name].baseBranches), `Benchmark workload profile ${name} does not apply to base ${context.baseRef}; retarget the PR to an applicable base and approve the new run`)
+      assert(matchesFilters([context.baseRef], profiles[name].baseBranches ?? []), `Benchmark workload profile ${name} does not apply to base ${context.baseRef}; retarget the PR to an applicable base and approve the new run`)
     }
   }
   const sources = Object.fromEntries(Object.entries(pathSelections).map(([name, selected]) => {

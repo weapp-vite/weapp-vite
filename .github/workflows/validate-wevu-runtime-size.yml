@@ -5,9 +5,6 @@ on:
       pr_context:
         required: true
         type: string
-      ci_toolchain:
-        required: true
-        type: string
 permissions:
   contents: read
   pull-requests: read
@@ -15,12 +12,11 @@ permissions:
 jobs:
 
   measure:
-    if: ${{ !cancelled() && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['wevu-runtime-size'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
     name: Runtime Size (Ubuntu / Node 24)
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    env:
     steps:
       - name: Check out head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

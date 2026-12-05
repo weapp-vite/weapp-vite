@@ -5,9 +5,6 @@ on:
       pr_context:
         type: string
         required: true
-      ci_toolchain:
-        type: string
-        required: true
       runs_on:
         type: string
         required: true
@@ -16,20 +13,13 @@ permissions:
   pull-requests: read
 jobs:
   prepare:
-    if: ${{ !cancelled() }}
     name: Build and pack consumer candidates
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: '24'
       timeout_minutes: 30
       build_command: pnpm exec turbo run build --filter=weapp-vite... --filter=@weapp-vite/react... --filter=rolldown-require... --filter=@mpcore/simulator...
       main_command: node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs
@@ -50,17 +40,10 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: '24'
       timeout_minutes: 30
       consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
-      build_artifact_node_major: '24'
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs
@@ -83,21 +66,14 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: '24'
       timeout_minutes: 30
       build_command: ''
       main_command: pnpm exec cross-env WEAPP_VITE_DEPENDENCY_EVIDENCE=.cache/dependency-compatibility.json node packages/weapp-vite/scripts/verify-dependency-install.mjs ${{ matrix.manager }}
       artifact_name: dependency-compatibility-${{ inputs.runs_on }}-${{ matrix.manager }}
       artifact_path: .cache/dependency-compatibility.json
       consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
-      build_artifact_node_major: '24'
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs
@@ -120,7 +96,6 @@ jobs:
         with:
           pr_context: ${{ inputs.pr_context }}
           builder_node: ${{ needs.prepare.outputs.node_version }}
-          checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           runs_on: ${{ inputs.runs_on }}
           node_version: ${{ matrix.node }}
     env:
@@ -145,7 +120,6 @@ jobs:
         with:
           pr_context: ${{ inputs.pr_context }}
           builder_node: ${{ needs.prepare.outputs.node_version }}
-          checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           runs_on: ${{ inputs.runs_on }}
           node_version: ${{ matrix.node }}
     env:
@@ -165,17 +139,10 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vite-host-consumer
-      pr_number: ${{ format('{0}', fromJSON(inputs.pr_context).prNumber || '') }}
-      base_sha: ${{ fromJSON(inputs.pr_context).baseSha }}
-      head_sha: ${{ fromJSON(inputs.pr_context).headSha }}
-      head_ref: ${{ fromJSON(inputs.pr_context).headRef }}
-      base_ref: ${{ fromJSON(inputs.pr_context).baseRef }}
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ needs.prepare.outputs.node_version }}
       timeout_minutes: 75
       consume_build_artifact: consumer-${{ inputs.runs_on }}-node-24-build
-      build_artifact_node_major: '24'
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
       consume_aux_artifact: consumer-tarballs-${{ inputs.runs_on }}
       aux_artifact_path: .cache/node-support-tarballs

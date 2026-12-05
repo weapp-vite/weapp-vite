@@ -21,8 +21,8 @@ it('isolates manual Windows acceptance diagnostics from the complete compatibili
     options: ['full', 'windows-runtime-diagnostic'],
   })
   expect(workflow.concurrency.group).toBe('acceptance-${{ inputs.scope || \'full\' }}-${{ inputs.pr-number || github.ref }}')
-  expect(workflow.jobs.compatibility?.if).toBe(frozenJobCondition('needs.pr-context.outputs.should_run == \'true\' && (github.event_name != \'workflow_dispatch\' || inputs.scope == \'full\')', 'ci-acceptance'))
-  expect(workflow.jobs['windows-runtime-diagnostic']?.if).toBe(frozenJobCondition('needs.pr-context.outputs.should_run == \'true\' && (github.event_name == \'workflow_dispatch\' && inputs.scope == \'windows-runtime-diagnostic\')', 'ci-acceptance'))
+  expect(workflow.jobs.compatibility?.if).toBe(frozenJobCondition('github.event_name != \'workflow_dispatch\' || inputs.scope == \'full\'', 'ci-acceptance'))
+  expect(workflow.jobs['windows-runtime-diagnostic']?.if).toBe(frozenJobCondition('github.event_name == \'workflow_dispatch\' && inputs.scope == \'windows-runtime-diagnostic\'', 'ci-acceptance'))
 })
 
 it('rebuilds dependencies and retains coverage and the original test timeout on both Windows Node versions', () => {
@@ -33,7 +33,6 @@ it('rebuilds dependencies and retains coverage and the original test timeout on 
     runs_on: 'windows-latest',
     node_version: '${{ matrix.node-version }}',
     build_command: 'pnpm exec turbo run build --filter=@weapp-agent/mini-program...',
-    checkout_ref: frozenWorkflowText('${{ needs.pr-context.outputs.checkout_sha }}', 'ci-acceptance'),
     artifact_name: frozenWorkflowText('acceptance-runtime-windows-node-${{ matrix.node-version }}-${{ needs.pr-context.outputs.checkout_sha }}', 'ci-acceptance'),
     artifact_path: '.tmp/acceptance-runtime-report.json',
   })

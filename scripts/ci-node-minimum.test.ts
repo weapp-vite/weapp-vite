@@ -171,7 +171,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
   it('resolves floating support versions before freezing the exact v2 matrix and builder runtime', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
-    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: `\${{ fromJSON(inputs.ci_toolchain).node.ci }}`, resolve_node_support: true })
+    expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: '24', resolve_node_support: true })
     expect(run.outputs).toMatchObject({
       node_version: '${{ steps.toolchain.outputs.node-version }}',
       node_support_matrix: '${{ steps.node-support-plan.outputs.matrix }}',

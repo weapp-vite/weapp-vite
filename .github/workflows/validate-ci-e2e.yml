@@ -26,7 +26,7 @@ permissions:
   actions: read
 jobs:
   native-compiler-batch-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch') }}
     name: Native Compiler Batch Diagnostic (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
@@ -40,12 +40,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: '24'
@@ -56,7 +50,7 @@ jobs:
       artifact_path: .tmp/native-compiler-batch-report.json
     secrets: inherit
   windows-dev-cleanup-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup') }}
     name: Dev Process Cleanup Shard Diagnostic (Windows / Node ${{ matrix.node-version }} / shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -70,12 +64,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -88,7 +76,7 @@ jobs:
       artifact_path: docs/reports/*-e2e-ci-full-*-suite-report/**
     secrets: inherit
   windows-process-narrow-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow') }}
     name: Suite Runner Process Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -99,12 +87,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -115,7 +97,7 @@ jobs:
       artifact_path: .tmp/windows-process-narrow-report.json
     secrets: inherit
   windows-native-runtime-cleanup-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup') }}
     name: Native Runtime Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -126,12 +108,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -143,7 +119,7 @@ jobs:
       artifact_path: .tmp/windows-native-runtime-cleanup/**
     secrets: inherit
   windows-startup-fallback-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback') }}
     name: Startup Fallback Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -153,12 +129,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -173,7 +143,7 @@ jobs:
         docs/reports/dom-acceptance/**
     secrets: inherit
   plugin-watch-readiness-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness') }}
     name: Plugin Watch Readiness (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -189,12 +159,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -205,7 +169,7 @@ jobs:
       artifact_path: .tmp/plugin-watch-readiness-report.json
     secrets: inherit
   runtime-publication-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication') }}
     name: Runtime Publication Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -221,12 +185,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -243,7 +201,7 @@ jobs:
       artifact_path: docs/reports/dom-acceptance/**
     secrets: inherit
   lifecycle-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle') }}
     name: HMR Lifecycle Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -259,12 +217,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -279,7 +231,7 @@ jobs:
       artifact_path: .tmp/hmr-lifecycle-report.json
     secrets: inherit
   shared-layout-windows-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows') }}
     name: Shared Layout HMR Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -290,12 +242,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -306,7 +252,7 @@ jobs:
       e2e_platform: weapp
     secrets: inherit
   shared-compiler-hosts:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && ((fromJSON(inputs.pr_context).isPr || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Shared Compiler Hosts (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
@@ -319,12 +265,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: '24'
@@ -342,28 +282,53 @@ jobs:
         docs/reports/dom-acceptance/**
         .tmp/shared-hosts/artifacts.json
     secrets: inherit
-  miniapp-platform-build-gate:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Miniapp Platform Build Gate (Ubuntu / Node 24)
+  e2e-workspace-build-ubuntu:
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}
+    name: Shared Workspace Build (Ubuntu / Node 24)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
+      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
+      runs_on: ubuntu-latest
+      node_version: '24'
+      timeout_minutes: 40
+      build_command: pnpm build:pkgs:ci
+      main_command: node --version
+      build_artifact_name: e2e-workspace-ubuntu-node-24-weapp-build
+    secrets: inherit
+  e2e-workspace-build-macos:
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Shared Workspace Build (macOS / Node 24)
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      pr_profile: ci-e2e
+      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
+      runs_on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+      node_version: '24'
+      timeout_minutes: 40
+      build_command: pnpm build:pkgs:ci
+      main_command: node --version
+      build_artifact_name: e2e-workspace-macos-node-24-weapp-build
+    secrets: inherit
+  miniapp-platform-build-gate:
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Miniapp Platform Build Gate (Ubuntu / Node 24)
+    needs: e2e-workspace-build-ubuntu
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      pr_profile: ci-e2e
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
       node_version: '24'
       timeout_minutes: 30
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-24-weapp-build
       main_command: pnpm e2e:platform:build
     secrets: inherit
   bun-build-diagnostic:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli') }}
     name: Bun Build Artifact (${{ matrix.os }} / Node 24)
     strategy:
       fail-fast: false
@@ -379,12 +344,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: '24'
@@ -395,23 +354,18 @@ jobs:
       build_artifact_name: miniapp-${{ matrix.os }}-node-24-weapp-build
     secrets: inherit
   web-e2e-baseline-pr:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node 24)
+    needs: e2e-workspace-build-macos
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
       node_version: '24'
       timeout_minutes: 35
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-macos-node-24-weapp-build
       main_command: pnpm e2e:web
       install_playwright: true
       artifact_name: web-runtime-visual-pr
@@ -422,84 +376,63 @@ jobs:
         .tmp/wot-ui-compat/web/**
     secrets: inherit
   web-project-builds:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web Project Builds (Node 24)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
       node_version: '24'
       timeout_minutes: 45
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-24-weapp-build
       main_command: pnpm e2e:web:build-projects
     secrets: inherit
   web-browser-smoke:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web Browser Smoke (Firefox / WebKit / Node 24)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
       node_version: '24'
       timeout_minutes: 45
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-24-weapp-build
       main_command: pnpm e2e:web:browser-smoke
       install_playwright: true
       playwright_browsers: firefox webkit
     secrets: inherit
   workspace-hmr-pr:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version'))) }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
     name: Workspace HMR Changed Projects (Node 24)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
       node_version: '24'
       timeout_minutes: 60
       fetch_depth: 0
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-24-weapp-build
       main_command: pnpm audit:hmr:changed
       increase_ulimit: true
       artifact_name: workspace-hmr-pr
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   workspace-hmr-nightly:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr'))) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}
     name: ${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node 24)' || 'Workspace HMR Nightly Full (Node 24)' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
       node_version: '24'
@@ -512,7 +445,7 @@ jobs:
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   web-e2e-baseline-full:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
@@ -524,12 +457,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
       node_version: ${{ format('{0}', matrix.node-version) }}
@@ -546,7 +473,7 @@ jobs:
     secrets: inherit
   miniapp-platform-pr:
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -575,7 +502,7 @@ jobs:
     secrets: inherit
   miniapp-platform-full:
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -603,7 +530,7 @@ jobs:
       exclude_projects: ${{ inputs.exclude-e2e-projects }}
     secrets: inherit
   bun-cli:
-    if: ${{ !cancelled() && (((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && needs.bun-build-diagnostic.result == 'success' }}
+    if: ${{ !cancelled() && needs.bun-build-diagnostic.result == 'success' }}
     needs:
       - bun-build-diagnostic
     name: Bun CLI (${{ matrix.os }} / Bun ${{ matrix.bun-version }})
@@ -619,12 +546,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
       node_version: '24'

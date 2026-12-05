@@ -35,19 +35,12 @@ permissions:
   pull-requests: read
 jobs:
   build:
-    if: ${{ !cancelled() }}
     name: Build packages and fixtures
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
       timeout_minutes: 40
@@ -67,12 +60,6 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
       timeout_minutes: 40
@@ -90,12 +77,6 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
       timeout_minutes: 40
@@ -119,12 +100,6 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
       timeout_minutes: 40
@@ -145,12 +120,6 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
       timeout_minutes: 60
@@ -183,12 +152,6 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ needs.build.outputs.node_version }}
       timeout_minutes: 40
@@ -253,7 +216,7 @@ jobs:
           override_pr: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
           override_branch: ${{ (fromJSON(inputs.pr_context).headRef) }}
         env:
-          CODECOV_TOKEN: ${{ ((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && secrets.CODECOV_TOKEN || '' }}
+          CODECOV_TOKEN: ${{ !fromJSON(inputs.pr_context).isPr && secrets.CODECOV_TOKEN || '' }}
       - name: Upload complete coverage verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

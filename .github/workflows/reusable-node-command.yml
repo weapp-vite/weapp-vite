@@ -27,10 +27,6 @@ on:
         required: false
         type: string
         default: ''
-      require_history:
-        required: false
-        type: boolean
-        default: false
       fetch_base:
         required: false
         type: boolean
@@ -68,30 +64,6 @@ on:
         required: false
         type: number
         default: 2
-      checkout_ref:
-        required: false
-        type: string
-        default: ''
-      pr_number:
-        required: false
-        type: string
-        default: ''
-      base_sha:
-        required: false
-        type: string
-        default: ''
-      head_sha:
-        required: false
-        type: string
-        default: ''
-      head_ref:
-        required: false
-        type: string
-        default: ''
-      base_ref:
-        required: false
-        type: string
-        default: ''
       build_command:
         required: false
         type: string
@@ -123,10 +95,6 @@ on:
         required: false
         type: boolean
         default: false
-      upload_codecov:
-        required: false
-        type: boolean
-        default: false
       artifact_name:
         required: false
         type: string
@@ -144,14 +112,6 @@ on:
         type: string
         default: ''
       lint_command:
-        required: false
-        type: string
-        default: ''
-      test_command:
-        required: false
-        type: string
-        default: ''
-      contracts_command:
         required: false
         type: string
         default: ''
@@ -194,12 +154,13 @@ jobs:
       node_support_matrix_24: ${{ steps.node-support-plan.outputs.matrix_24 }}
       consumer_batch_matrix: ${{ steps.consumer-batch-plan.outputs.matrix }}
     env:
-      TURBO_TOKEN: ${{ inputs.pr_number == '' && secrets.TURBO_TOKEN || '' }}
+      TURBO_TOKEN: ${{ format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') == '' && secrets.TURBO_TOKEN || '' }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '26') && '26' || '24') }}
-      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ inputs.checkout_ref || github.sha }}
-      PR_BASE_SHA: ${{ inputs.base_sha }}
-      PR_HEAD_REF: ${{ inputs.head_ref }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ fromJSON(inputs.pr_context || '{}').checkoutSha || github.sha }}
+      PR_BASE_SHA: ${{ fromJSON(inputs.pr_context || '{}').baseSha }}
+      PR_HEAD_REF: ${{ fromJSON(inputs.pr_context || '{}').headRef }}
+      RESOLVED_PR_NUMBER: ${{ format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') }}
       WEAPP_VITE_E2E_EXCLUDE_PROJECTS: ${{ inputs.e2e_exclude_projects }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: ${{ inputs.build_artifact_scope }}
       WEAPP_VITE_CONSUMER_TARBALLS: ${{ inputs.consumer_tarballs }}
@@ -217,8 +178,8 @@ jobs:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
-          fetch-depth: ${{ inputs.require_history && '0' || inputs.fetch_depth }}
+          ref: ${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}
+          fetch-depth: ${{ inputs.fetch_depth }}
           persist-credentials: false
       - name: Validate frozen identity in the executing job
         uses: ./.github/actions/verify-frozen-job-context
@@ -226,10 +187,8 @@ jobs:
           context: ${{ inputs.pr_context }}
           profile: ${{ inputs.pr_profile }}
       - name: Fetch frozen PR base
-        if: inputs.base_sha != '' && inputs.fetch_base
+        if: env.PR_BASE_SHA != '' && inputs.fetch_base
         shell: bash
-        env:
-          PR_BASE_SHA: ${{ inputs.base_sha }}
         run: git fetch --no-tags origin "$PR_BASE_SHA"
       - uses: ./.github/actions/setup-node-pnpm
         id: toolchain
@@ -245,7 +204,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ inputs.checkout_ref || github.sha }}
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}
           restore-keys: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
       - name: Install Bun runtime
         if: inputs.bun_version != ''
@@ -330,24 +289,6 @@ jobs:
           node .github/scripts/ci-timing.mjs start lint
           trap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish lint "$phase_exit"; exit "$phase_exit"' EXIT
           ${{ inputs.lint_command }}
-      - name: Run test phase
-        if: inputs.test_command != ''
-        shell: bash
-        env:
-          E2E_PLATFORM: ${{ inputs.e2e_platform }}
-        run: |-
-          node .github/scripts/ci-timing.mjs start test
-          trap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish test "$phase_exit"; exit "$phase_exit"' EXIT
-          ${{ inputs.test_command }}
-      - name: Run contracts phase
-        if: inputs.contracts_command != ''
-        shell: bash
-        env:
-          E2E_PLATFORM: ${{ inputs.e2e_platform }}
-        run: |-
-          node .github/scripts/ci-timing.mjs start contracts
-          trap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish contracts "$phase_exit"; exit "$phase_exit"' EXIT
-          ${{ inputs.contracts_command }}
       - name: Run command
         shell: bash
         env:
@@ -397,15 +338,6 @@ jobs:
         if: inputs.prepare_consumer_batches
         id: consumer-batch-plan
         run: node scripts/consumerBatches/plan.mjs .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/scenarios.json
-      - name: Upload coverage reports to Codecov
-        if: inputs.upload_codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          override_commit: ${{ inputs.head_sha || inputs.checkout_ref || github.sha }}
-          override_pr: ${{ inputs.pr_number }}
-          override_branch: ${{ inputs.head_ref || github.ref_name }}
-        env:
-          CODECOV_TOKEN: ${{ inputs.pr_number == '' && secrets.CODECOV_TOKEN || '' }}
       - name: Upload artifact
         if: ${{ !cancelled() && inputs.artifact_name != '' && inputs.artifact_path != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -460,11 +392,11 @@ jobs:
           path: .tmp/runner-metadata.json
           if-no-files-found: error
       - name: Save trusted workspace task cache
-        if: ${{ success() && inputs.pr_number == '' && github.ref_name == github.event.repository.default_branch }}
+        if: ${{ success() && env.RESOLVED_PR_NUMBER == '' && github.ref_name == github.event.repository.default_branch }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ inputs.checkout_ref || github.sha }}
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}
       - name: Save trusted Playwright browser revisions
         if: ${{ success() && inputs.install_playwright && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

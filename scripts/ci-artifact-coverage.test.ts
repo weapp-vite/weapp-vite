@@ -16,7 +16,7 @@ type WorkflowStep = {
 
 interface Workflow {
   on?: { workflow_call?: { inputs?: Record<string, unknown> } }
-  jobs: Record<string, { steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
+  jobs: Record<string, { needs?: string | string[], steps?: WorkflowStep[], with?: Record<string, unknown>, env?: Record<string, unknown> }>
 }
 
 async function readWorkflow(name: string) {
@@ -40,6 +40,32 @@ describe('CI artifact coverage', () => {
       const prepareIndex = commands.indexOf(`node packages/weapp-vite/bin/weapp-vite.js prepare e2e-apps/${fixture} --platform weapp`)
       expect(prepareIndex).toBeGreaterThanOrEqual(0)
       expect(prepareIndex).toBeLessThan(testIndex)
+    }
+  })
+
+  it('builds the shared E2E workspace once per OS and restores it in every matching consumer', async () => {
+    const workflow = await readWorkflow('validate-ci-e2e.yml')
+    const producers = [
+      ['e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-24-weapp-build'],
+      ['e2e-workspace-build-macos', 'e2e-workspace-macos-node-24-weapp-build'],
+    ] as const
+    for (const [jobName, artifact] of producers) {
+      const job = workflow.jobs[jobName]
+      expect(job.with?.build_artifact_name, jobName).toBe(artifact)
+      expect(job.with?.main_command, jobName).toBe('node --version')
+    }
+    const consumers = [
+      ['miniapp-platform-build-gate', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-24-weapp-build'],
+      ['web-project-builds', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-24-weapp-build'],
+      ['web-browser-smoke', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-24-weapp-build'],
+      ['workspace-hmr-pr', 'e2e-workspace-build-ubuntu', 'e2e-workspace-ubuntu-node-24-weapp-build'],
+      ['web-e2e-baseline-pr', 'e2e-workspace-build-macos', 'e2e-workspace-macos-node-24-weapp-build'],
+    ] as const
+    for (const [jobName, dependency, artifact] of consumers) {
+      const job = workflow.jobs[jobName]
+      expect(job.needs, jobName).toBe(dependency)
+      expect(job.with?.consume_build_artifact, jobName).toBe(artifact)
+      expect(job.with?.build_command, jobName).toBeUndefined()
     }
   })
 

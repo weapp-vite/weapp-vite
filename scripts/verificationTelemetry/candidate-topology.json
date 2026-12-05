@@ -1,7 +1,7 @@
 {
   ".github/workflows/validate-ci.yml": {
     "build-pr": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version'))) }}",
+      "if": "${{ !cancelled() && fromJSON(inputs.pr_context).isPr && !startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}",
       "name": "Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -12,16 +12,8 @@
               "node-version": 24,
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            },
-            {
-              "os": "ubuntu-latest",
-              "node-version": 24,
-              "build_command": "pnpm build:pkgs:ci",
-              "lint_command": "",
               "run_types": true,
-              "run_coverage": false
+              "run_coverage": true
             },
             {
               "os": "windows-latest",
@@ -33,7 +25,7 @@
             },
             {
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
+              "node-version": 24,
               "build_command": "pnpm build:ci:macos",
               "lint_command": "",
               "run_types": false,
@@ -57,39 +49,23 @@
       "secrets": "inherit"
     },
     "build-release-pr": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version'))) }}",
-      "name": "Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "os": "ubuntu-latest",
-              "node-version": 24,
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": false,
-              "run_coverage": true
-            }
-          ]
-        },
-        "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}"
-      },
+      "if": "${{ !cancelled() && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}",
+      "name": "Build and Test (ubuntu-latest / Node 24)",
       "uses": "./.github/workflows/reusable-quality-platform.yml",
       "with": {
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "pr_context": "${{ inputs.pr_context }}",
-        "runs_on": "${{ matrix.os }}",
-        "node_version": "${{ format('{0}', matrix.node-version) }}",
-        "build_command": "${{ matrix.build_command }}",
-        "lint_command": "${{ matrix.lint_command }}",
-        "run_types": "${{ matrix.run_types }}",
-        "run_coverage": "${{ matrix.run_coverage }}"
+        "runs_on": "ubuntu-latest",
+        "node_version": "24",
+        "build_command": "pnpm build:ci",
+        "lint_command": "pnpm lint",
+        "run_types": false,
+        "run_coverage": true
       },
       "secrets": "inherit"
     },
     "build-full": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true')) }}",
+      "if": "${{ !cancelled() && !fromJSON(inputs.pr_context).isPr }}",
       "name": "Build and Test (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -114,7 +90,7 @@
             },
             {
               "os": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
-              "node-version": "${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}",
+              "node-version": 24,
               "build_command": "pnpm build:ci:macos",
               "lint_command": "pnpm lint",
               "run_types": false,
@@ -136,51 +112,14 @@
       },
       "secrets": "inherit"
     },
-    "weapi-compat-pr": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true')) }}",
+    "weapi-compat": {
       "name": "Weapi Compatibility Guard (Node 24)",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "24",
-        "timeout_minutes": 15,
-        "build_command": "pnpm exec turbo run build --filter=@weapp-core/types...",
-        "main_command": "pnpm --filter @weapp-core/api catalog:check\npnpm --filter @weapp-core/api docs:check\npnpm --filter @weapp-core/api lint\npnpm --filter @weapp-core/api typecheck\npnpm --filter @weapp-core/api typecheck:test\npnpm --filter @weapp-core/api structure:check\npnpm --filter @weapp-core/api strict-alias:check\npnpm --filter @weapp-core/api coverage:check\npnpm --filter @weapp-core/api test\npnpm --filter @weapp-core/api test:types\npnpm --filter @weapp-core/api report:api\npnpm --filter @wevu/api lint\npnpm --filter @wevu/api typecheck\npnpm --filter @wevu/api typecheck:test\npnpm --filter @wevu/api test\npnpm --filter @wevu/api test:types\ngit diff --exit-code -- \\\n  @weapp-core/api/README.md \\\n  @weapp-core/api/src/core/apiCatalog.ts \\\n  @weapp-core/api/src/core/types.ts \\\n  @weapp-core/api/src/index.ts \\\n  @weapp-core/api/types/index.d.ts \\\n  @weapp-core/api/reports/api-compat \\\n  packages-runtime/weapi/types/index.d.ts\n"
-      },
-      "secrets": "inherit"
-    },
-    "weapi-compat-full": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true')) }}",
-      "name": "Weapi Compatibility Guard (Node ${{ matrix.node-version }})",
-      "strategy": {
-        "fail-fast": false,
-        "max-parallel": "${{ fromJSON(inputs.ci_toolchain).parallel.default }}",
-        "matrix": {
-          "node-version": [
-            24
-          ]
-        }
-      },
-      "uses": "./.github/workflows/reusable-node-command.yml",
-      "with": {
-        "pr_context": "${{ inputs.pr_context }}",
-        "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
-        "runs_on": "ubuntu-latest",
-        "node_version": "${{ matrix.node-version }}",
+        "node_version": 24,
         "timeout_minutes": 15,
         "build_command": "pnpm exec turbo run build --filter=@weapp-core/types...",
         "main_command": "pnpm --filter @weapp-core/api catalog:check\npnpm --filter @weapp-core/api docs:check\npnpm --filter @weapp-core/api lint\npnpm --filter @weapp-core/api typecheck\npnpm --filter @weapp-core/api typecheck:test\npnpm --filter @weapp-core/api structure:check\npnpm --filter @weapp-core/api strict-alias:check\npnpm --filter @weapp-core/api coverage:check\npnpm --filter @weapp-core/api test\npnpm --filter @weapp-core/api test:types\npnpm --filter @weapp-core/api report:api\npnpm --filter @wevu/api lint\npnpm --filter @wevu/api typecheck\npnpm --filter @wevu/api typecheck:test\npnpm --filter @wevu/api test\npnpm --filter @wevu/api test:types\ngit diff --exit-code -- \\\n  @weapp-core/api/README.md \\\n  @weapp-core/api/src/core/apiCatalog.ts \\\n  @weapp-core/api/src/core/types.ts \\\n  @weapp-core/api/src/index.ts \\\n  @weapp-core/api/types/index.d.ts \\\n  @weapp-core/api/reports/api-compat \\\n  packages-runtime/weapi/types/index.d.ts\n"
@@ -190,7 +129,7 @@
   },
   ".github/workflows/validate-ci-e2e.yml": {
     "native-compiler-batch-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch') }}",
       "name": "Native Compiler Batch Diagnostic (${{ matrix.os }} / Node 24)",
       "strategy": {
         "fail-fast": false,
@@ -207,12 +146,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "24",
@@ -225,7 +158,7 @@
       "secrets": "inherit"
     },
     "windows-dev-cleanup-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup') }}",
       "name": "Dev Process Cleanup Shard Diagnostic (Windows / Node ${{ matrix.node-version }} / shard ${{ matrix.shard }})",
       "strategy": {
         "fail-fast": false,
@@ -246,12 +179,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -266,7 +193,7 @@
       "secrets": "inherit"
     },
     "windows-process-narrow-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow') }}",
       "name": "Suite Runner Process Diagnostic (Windows / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -280,12 +207,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -298,7 +219,7 @@
       "secrets": "inherit"
     },
     "windows-native-runtime-cleanup-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup') }}",
       "name": "Native Runtime Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -312,12 +233,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -331,7 +246,7 @@
       "secrets": "inherit"
     },
     "windows-startup-fallback-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback') }}",
       "name": "Startup Fallback Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -345,12 +260,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -365,7 +274,7 @@
       "secrets": "inherit"
     },
     "plugin-watch-readiness-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness') }}",
       "name": "Plugin Watch Readiness (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -385,12 +294,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -403,7 +306,7 @@
       "secrets": "inherit"
     },
     "runtime-publication-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication') }}",
       "name": "Runtime Publication Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -423,12 +326,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -443,7 +340,7 @@
       "secrets": "inherit"
     },
     "lifecycle-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle') }}",
       "name": "HMR Lifecycle Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -463,12 +360,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -483,7 +374,7 @@
       "secrets": "inherit"
     },
     "shared-layout-windows-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows') }}",
       "name": "Shared Layout HMR Diagnostic (Windows / Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -497,12 +388,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -515,7 +400,7 @@
       "secrets": "inherit"
     },
     "shared-compiler-hosts": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && ((fromJSON(inputs.pr_context).isPr || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Shared Compiler Hosts (${{ matrix.os }} / Node 24)",
       "strategy": {
         "fail-fast": false,
@@ -531,12 +416,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "24",
@@ -549,30 +428,59 @@
       },
       "secrets": "inherit"
     },
-    "miniapp-platform-build-gate": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
-      "name": "Miniapp Platform Build Gate (Ubuntu / Node 24)",
+    "e2e-workspace-build-ubuntu": {
+      "if": "${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}",
+      "name": "Shared Workspace Build (Ubuntu / Node 24)",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
+        "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
+        "runs_on": "ubuntu-latest",
+        "node_version": "24",
+        "timeout_minutes": 40,
+        "build_command": "pnpm build:pkgs:ci",
+        "main_command": "node --version",
+        "build_artifact_name": "e2e-workspace-ubuntu-node-24-weapp-build"
+      },
+      "secrets": "inherit"
+    },
+    "e2e-workspace-build-macos": {
+      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "name": "Shared Workspace Build (macOS / Node 24)",
+      "uses": "./.github/workflows/reusable-node-command.yml",
+      "with": {
+        "pr_context": "${{ inputs.pr_context }}",
+        "pr_profile": "ci-e2e",
+        "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
+        "runs_on": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
+        "node_version": "24",
+        "timeout_minutes": 40,
+        "build_command": "pnpm build:pkgs:ci",
+        "main_command": "node --version",
+        "build_artifact_name": "e2e-workspace-macos-node-24-weapp-build"
+      },
+      "secrets": "inherit"
+    },
+    "miniapp-platform-build-gate": {
+      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "name": "Miniapp Platform Build Gate (Ubuntu / Node 24)",
+      "needs": "e2e-workspace-build-ubuntu",
+      "uses": "./.github/workflows/reusable-node-command.yml",
+      "with": {
+        "pr_context": "${{ inputs.pr_context }}",
+        "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
         "node_version": "24",
         "timeout_minutes": 30,
-        "build_command": "pnpm build:pkgs:ci",
+        "consume_build_artifact": "e2e-workspace-ubuntu-node-24-weapp-build",
         "main_command": "pnpm e2e:platform:build"
       },
       "secrets": "inherit"
     },
     "bun-build-diagnostic": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')) }}",
+      "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli') }}",
       "name": "Bun Build Artifact (${{ matrix.os }} / Node 24)",
       "strategy": {
         "fail-fast": false,
@@ -597,12 +505,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "24",
@@ -615,23 +517,18 @@
       "secrets": "inherit"
     },
     "web-e2e-baseline-pr": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web E2E Baseline (Node 24)",
+      "needs": "e2e-workspace-build-macos",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
         "node_version": "24",
         "timeout_minutes": 35,
-        "build_command": "pnpm build:pkgs:ci",
+        "consume_build_artifact": "e2e-workspace-macos-node-24-weapp-build",
         "main_command": "pnpm e2e:web",
         "install_playwright": true,
         "artifact_name": "web-runtime-visual-pr",
@@ -640,45 +537,35 @@
       "secrets": "inherit"
     },
     "web-project-builds": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web Project Builds (Node 24)",
+      "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
         "node_version": "24",
         "timeout_minutes": 45,
-        "build_command": "pnpm build:pkgs:ci",
+        "consume_build_artifact": "e2e-workspace-ubuntu-node-24-weapp-build",
         "main_command": "pnpm e2e:web:build-projects"
       },
       "secrets": "inherit"
     },
     "web-browser-smoke": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web Browser Smoke (Firefox / WebKit / Node 24)",
+      "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
         "node_version": "24",
         "timeout_minutes": 45,
-        "build_command": "pnpm build:pkgs:ci",
+        "consume_build_artifact": "e2e-workspace-ubuntu-node-24-weapp-build",
         "main_command": "pnpm e2e:web:browser-smoke",
         "install_playwright": true,
         "playwright_browsers": "firefox webkit"
@@ -686,24 +573,19 @@
       "secrets": "inherit"
     },
     "workspace-hmr-pr": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version'))) }}",
+      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}",
       "name": "Workspace HMR Changed Projects (Node 24)",
+      "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
         "node_version": "24",
         "timeout_minutes": 60,
         "fetch_depth": 0,
-        "build_command": "pnpm build:pkgs:ci",
+        "consume_build_artifact": "e2e-workspace-ubuntu-node-24-weapp-build",
         "main_command": "pnpm audit:hmr:changed",
         "increase_ulimit": true,
         "artifact_name": "workspace-hmr-pr",
@@ -712,18 +594,12 @@
       "secrets": "inherit"
     },
     "workspace-hmr-nightly": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr'))) }}",
+      "if": "${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}",
       "name": "${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node 24)' || 'Workspace HMR Nightly Full (Node 24)' }}",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
         "node_version": "24",
@@ -738,7 +614,7 @@
       "secrets": "inherit"
     },
     "web-e2e-baseline-full": {
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web E2E Baseline (Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -753,12 +629,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ fromJSON(inputs.ci_toolchain).runners.macos }}",
         "node_version": "${{ format('{0}', matrix.node-version) }}",
@@ -773,7 +643,7 @@
     },
     "miniapp-platform-pr": {
       "name": "Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})",
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -813,7 +683,7 @@
     },
     "miniapp-platform-full": {
       "name": "Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})",
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}",
+      "if": "${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -852,7 +722,7 @@
       "secrets": "inherit"
     },
     "bun-cli": {
-      "if": "${{ !cancelled() && (((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && needs.bun-build-diagnostic.result == 'success' }}",
+      "if": "${{ !cancelled() && needs.bun-build-diagnostic.result == 'success' }}",
       "needs": [
         "bun-build-diagnostic"
       ],
@@ -872,12 +742,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
         "node_version": "24",
@@ -895,7 +759,6 @@
   ".github/workflows/validate-ci-vite-host-consumer.yml": {
     "consumer-platform": {
       "name": "Consumer (${{ matrix.os }})",
-      "if": "${{ !cancelled() && ((((contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vite-host-consumer'] || !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -909,7 +772,6 @@
       "uses": "./.github/workflows/reusable-consumer-platform.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
-        "ci_toolchain": "${{ inputs.ci_toolchain }}",
         "runs_on": "${{ matrix.os }}"
       },
       "secrets": "inherit"
@@ -927,12 +789,13 @@
         "consumer_batch_matrix": "${{ steps.consumer-batch-plan.outputs.matrix }}"
       },
       "env": {
-        "TURBO_TOKEN": "${{ inputs.pr_number == '' && secrets.TURBO_TOKEN || '' }}",
+        "TURBO_TOKEN": "${{ format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') == '' && secrets.TURBO_TOKEN || '' }}",
         "TURBO_TEAM": "${{ vars.TURBO_TEAM }}",
         "BUILD_ARTIFACT_EXPECTED_NODE_MAJOR": "${{ inputs.build_artifact_node_major || (startsWith(inputs.node_version, '26') && '26' || '24') }}",
-        "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ inputs.checkout_ref || github.sha }}",
-        "PR_BASE_SHA": "${{ inputs.base_sha }}",
-        "PR_HEAD_REF": "${{ inputs.head_ref }}",
+        "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ fromJSON(inputs.pr_context || '{}').checkoutSha || github.sha }}",
+        "PR_BASE_SHA": "${{ fromJSON(inputs.pr_context || '{}').baseSha }}",
+        "PR_HEAD_REF": "${{ fromJSON(inputs.pr_context || '{}').headRef }}",
+        "RESOLVED_PR_NUMBER": "${{ format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') }}",
         "WEAPP_VITE_E2E_EXCLUDE_PROJECTS": "${{ inputs.e2e_exclude_projects }}",
         "BUILD_ARTIFACT_EXPECTED_SCOPE": "${{ inputs.build_artifact_scope }}",
         "WEAPP_VITE_CONSUMER_TARBALLS": "${{ inputs.consumer_tarballs }}"
@@ -956,8 +819,8 @@
           "name": "Check out code",
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
-            "ref": "${{ inputs.checkout_ref || github.sha }}",
-            "fetch-depth": "${{ inputs.require_history && '0' || inputs.fetch_depth }}",
+            "ref": "${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}",
+            "fetch-depth": "${{ inputs.fetch_depth }}",
             "persist-credentials": false
           }
         },
@@ -971,11 +834,8 @@
         },
         {
           "name": "Fetch frozen PR base",
-          "if": "inputs.base_sha != '' && inputs.fetch_base",
+          "if": "env.PR_BASE_SHA != '' && inputs.fetch_base",
           "shell": "bash",
-          "env": {
-            "PR_BASE_SHA": "${{ inputs.base_sha }}"
-          },
           "run": "git fetch --no-tags origin \"$PR_BASE_SHA\""
         },
         {
@@ -997,7 +857,7 @@
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
             "path": ".turbo",
-            "key": "turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ inputs.checkout_ref || github.sha }}",
+            "key": "turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}",
             "restore-keys": "turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-"
           }
         },
@@ -1118,24 +978,6 @@
           "run": "node .github/scripts/ci-timing.mjs start lint\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish lint \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.lint_command }}"
         },
         {
-          "name": "Run test phase",
-          "if": "inputs.test_command != ''",
-          "shell": "bash",
-          "env": {
-            "E2E_PLATFORM": "${{ inputs.e2e_platform }}"
-          },
-          "run": "node .github/scripts/ci-timing.mjs start test\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish test \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.test_command }}"
-        },
-        {
-          "name": "Run contracts phase",
-          "if": "inputs.contracts_command != ''",
-          "shell": "bash",
-          "env": {
-            "E2E_PLATFORM": "${{ inputs.e2e_platform }}"
-          },
-          "run": "node .github/scripts/ci-timing.mjs start contracts\ntrap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish contracts \"$phase_exit\"; exit \"$phase_exit\"' EXIT\n${{ inputs.contracts_command }}"
-        },
-        {
           "name": "Run command",
           "shell": "bash",
           "env": {
@@ -1185,19 +1027,6 @@
           "if": "inputs.prepare_consumer_batches",
           "id": "consumer-batch-plan",
           "run": "node scripts/consumerBatches/plan.mjs .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/scenarios.json"
-        },
-        {
-          "name": "Upload coverage reports to Codecov",
-          "if": "inputs.upload_codecov",
-          "uses": "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
-          "with": {
-            "override_commit": "${{ inputs.head_sha || inputs.checkout_ref || github.sha }}",
-            "override_pr": "${{ inputs.pr_number }}",
-            "override_branch": "${{ inputs.head_ref || github.ref_name }}"
-          },
-          "env": {
-            "CODECOV_TOKEN": "${{ inputs.pr_number == '' && secrets.CODECOV_TOKEN || '' }}"
-          }
         },
         {
           "name": "Upload artifact",
@@ -1255,11 +1084,11 @@
         },
         {
           "name": "Save trusted workspace task cache",
-          "if": "${{ success() && inputs.pr_number == '' && github.ref_name == github.event.repository.default_branch }}",
+          "if": "${{ success() && env.RESOLVED_PR_NUMBER == '' && github.ref_name == github.event.repository.default_branch }}",
           "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
             "path": ".turbo",
-            "key": "turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ inputs.checkout_ref || github.sha }}"
+            "key": "turbo-${{ runner.os }}-${{ runner.arch }}-${{ env.REPOCTL_RELEASE_NODE_VERSION }}-${{ env.REPOCTL_RELEASE_PNPM_VERSION }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ env.BUILD_ARTIFACT_EXPECTED_COMMIT }}"
           }
         },
         {
@@ -1276,19 +1105,12 @@
   },
   ".github/workflows/reusable-quality-platform.yml": {
     "build": {
-      "if": "${{ !cancelled() }}",
       "name": "Build packages and fixtures",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 40,
@@ -1310,12 +1132,6 @@
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 40,
@@ -1336,12 +1152,6 @@
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 40,
@@ -1364,12 +1174,6 @@
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 40,
@@ -1393,12 +1197,6 @@
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
         "timeout_minutes": 60,
@@ -1434,12 +1232,6 @@
         "e2e_exclude_projects": "${{ inputs.e2e_exclude_projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ needs.build.outputs.node_version }}",
         "timeout_minutes": 40,
@@ -1532,7 +1324,7 @@
             "override_branch": "${{ (fromJSON(inputs.pr_context).headRef) }}"
           },
           "env": {
-            "CODECOV_TOKEN": "${{ ((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true' && secrets.CODECOV_TOKEN || '' }}"
+            "CODECOV_TOKEN": "${{ !fromJSON(inputs.pr_context).isPr && secrets.CODECOV_TOKEN || '' }}"
           }
         },
         {
@@ -1550,18 +1342,11 @@
   },
   ".github/workflows/reusable-miniapp-platform.yml": {
     "build": {
-      "if": "${{ !cancelled() }}",
       "name": "Build and freeze suite plan",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1575,7 +1360,6 @@
       "secrets": "inherit"
     },
     "plan": {
-      "if": "${{ !cancelled() }}",
       "name": "Freeze complete suite plan",
       "runs-on": "${{ inputs.runs_on }}",
       "timeout-minutes": 15,
@@ -1650,12 +1434,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1691,12 +1469,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1790,12 +1562,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1833,12 +1599,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1867,12 +1627,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1904,12 +1658,6 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "e2e_exclude_projects": "${{ inputs.exclude_projects }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ inputs.node_version }}",
@@ -1995,20 +1743,13 @@
   },
   ".github/workflows/reusable-consumer-platform.yml": {
     "prepare": {
-      "if": "${{ !cancelled() }}",
       "name": "Build and pack consumer candidates",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
-        "node_version": "${{ fromJSON(inputs.ci_toolchain).node.ci }}",
+        "node_version": "24",
         "timeout_minutes": 30,
         "build_command": "pnpm exec turbo run build --filter=weapp-vite... --filter=@weapp-vite/react... --filter=rolldown-require... --filter=@mpcore/simulator...",
         "main_command": "node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs",
@@ -2032,17 +1773,10 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
-        "node_version": "${{ fromJSON(inputs.ci_toolchain).node.ci }}",
+        "node_version": "24",
         "timeout_minutes": 30,
         "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-24-build",
-        "build_artifact_node_major": "24",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -2071,21 +1805,14 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
-        "base_sha": "${{ (fromJSON(inputs.pr_context).baseSha) }}",
-        "head_sha": "${{ (fromJSON(inputs.pr_context).headSha) }}",
-        "pr_number": "${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}",
-        "head_ref": "${{ (fromJSON(inputs.pr_context).headRef) }}",
-        "base_ref": "${{ (fromJSON(inputs.pr_context).baseRef) }}",
         "runs_on": "${{ inputs.runs_on }}",
-        "node_version": "${{ fromJSON(inputs.ci_toolchain).node.ci }}",
+        "node_version": "24",
         "timeout_minutes": 30,
         "build_command": "",
         "main_command": "pnpm exec cross-env WEAPP_VITE_DEPENDENCY_EVIDENCE=.cache/dependency-compatibility.json node packages/weapp-vite/scripts/verify-dependency-install.mjs ${{ matrix.manager }}",
         "artifact_name": "dependency-compatibility-${{ inputs.runs_on }}-${{ matrix.manager }}",
         "artifact_path": ".cache/dependency-compatibility.json",
         "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-24-build",
-        "build_artifact_node_major": "24",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -2114,7 +1841,6 @@
           "with": {
             "pr_context": "${{ inputs.pr_context }}",
             "builder_node": "${{ needs.prepare.outputs.node_version }}",
-            "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
             "runs_on": "${{ inputs.runs_on }}",
             "node_version": "${{ matrix.node }}"
           }
@@ -2148,7 +1874,6 @@
           "with": {
             "pr_context": "${{ inputs.pr_context }}",
             "builder_node": "${{ needs.prepare.outputs.node_version }}",
-            "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
             "runs_on": "${{ inputs.runs_on }}",
             "node_version": "${{ matrix.node }}"
           }
@@ -2177,17 +1902,10 @@
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
-        "pr_number": "${{ format('{0}', fromJSON(inputs.pr_context).prNumber || '') }}",
-        "base_sha": "${{ fromJSON(inputs.pr_context).baseSha }}",
-        "head_sha": "${{ fromJSON(inputs.pr_context).headSha }}",
-        "head_ref": "${{ fromJSON(inputs.pr_context).headRef }}",
-        "base_ref": "${{ fromJSON(inputs.pr_context).baseRef }}",
-        "checkout_ref": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
         "runs_on": "${{ inputs.runs_on }}",
         "node_version": "${{ needs.prepare.outputs.node_version }}",
         "timeout_minutes": 75,
         "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-24-build",
-        "build_artifact_node_major": "24",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -2335,7 +2053,7 @@
       {
         "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
         "with": {
-          "ref": "${{ inputs.checkout_ref }}",
+          "ref": "${{ fromJSON(inputs.pr_context).checkoutSha }}",
           "persist-credentials": false
         }
       },

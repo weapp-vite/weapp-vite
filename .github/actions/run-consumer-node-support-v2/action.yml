@@ -5,8 +5,6 @@ inputs:
     required: true
   builder_node:
     required: true
-  checkout_ref:
-    required: true
   runs_on:
     required: true
   node_version:
@@ -16,7 +14,7 @@ runs:
   steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ inputs.checkout_ref }}
+        ref: ${{ fromJSON(inputs.pr_context).checkoutSha }}
         persist-credentials: false
     - name: Validate frozen identity in the executing job
       uses: ./.github/actions/verify-frozen-job-context

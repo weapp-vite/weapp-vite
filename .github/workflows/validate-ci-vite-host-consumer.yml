@@ -14,7 +14,6 @@ permissions:
 jobs:
   consumer-platform:
     name: Consumer (${{ matrix.os }})
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vite-host-consumer'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +24,5 @@ jobs:
     uses: ./.github/workflows/reusable-consumer-platform.yml
     with:
       pr_context: ${{ inputs.pr_context }}
-      ci_toolchain: ${{ inputs.ci_toolchain }}
       runs_on: ${{ matrix.os }}
     secrets: inherit

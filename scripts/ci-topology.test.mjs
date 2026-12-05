@@ -8,8 +8,6 @@ import { readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 const ciToolchain = readCiToolchain()
 const expression = value => `\${{ ${value} }}`
 const systems = [ciToolchain.runners.ubuntu, ciToolchain.runners.windows, expression('fromJSON(inputs.ci_toolchain).runners.macos')]
-const ciNode = expression('fromJSON(inputs.ci_toolchain).node.ci')
-const supportMajors = ciToolchain.node.supportMajors.map((_, index) => expression(`fromJSON(inputs.ci_toolchain).node.supportMajors[${index}]`))
 const read = name => readWorkflowFixture(name)
 
 describe('independent CI preparation with unchanged validation scope', () => {
@@ -51,17 +49,22 @@ describe('independent CI preparation with unchanged validation scope', () => {
   it('preserves quality matrices, lint/type coverage and all four coverage shards', () => {
     const quality = read('validate-ci.yml')
     expect(quality.jobs['build-pr'].strategy.matrix.include.map(row => [row.os, row['node-version'], row.run_types, row.run_coverage])).toEqual([
-      ['ubuntu-latest', 24, false, true],
-      ['ubuntu-latest', 24, true, false],
+      ['ubuntu-latest', 24, true, true],
       ['windows-latest', 24, false, false],
-      [systems[2], supportMajors[0], false, false],
+      [systems[2], 24, false, false],
     ])
-    expect(quality.jobs['build-pr'].strategy.matrix.include[1].build_command).toBe('pnpm build:pkgs:ci')
-    expect(quality.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(1)
+    expect(quality.jobs['build-pr'].strategy.matrix.include[0].build_command).toBe('pnpm build:ci')
+    expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
+    expect(quality.jobs['build-release-pr'].with).toMatchObject({
+      runs_on: 'ubuntu-latest',
+      node_version: '24',
+      build_command: 'pnpm build:ci',
+      lint_command: 'pnpm lint',
+      run_types: false,
+      run_coverage: true,
+    })
     expect(quality.jobs['build-full'].strategy.matrix.include).toHaveLength(3)
-    for (const name of ['build-release-pr', 'build-full']) {
-      expect(quality.jobs[name].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
-    }
+    expect(quality.jobs['build-full'].strategy.matrix.include.every(row => row.run_coverage && row.lint_command)).toBe(true)
     const child = read('reusable-quality-platform.yml')
     expect(child.jobs.contracts.with.main_command).toContain('scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts')
     expect(child.jobs.lint.if).toContain('inputs.lint_command != \'\'')
@@ -96,15 +99,13 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('prepares platform type declarations before every standalone Weapi compatibility guard', () => {
     const quality = read('validate-ci.yml')
-    for (const name of ['weapi-compat-pr', 'weapi-compat-full']) {
-      const guard = quality.jobs[name]
-      expect(guard.uses).toBe('./.github/workflows/reusable-node-command.yml')
-      expect(guard.with.build_command).toBe('pnpm exec turbo run build --filter=@weapp-core/types...')
-      expect(guard.with.consume_build_artifact ?? '').toBe('')
-      for (const packageName of ['@weapp-core/api', '@wevu/api']) {
-        expect(guard.with.main_command).toContain(`pnpm --filter ${packageName} typecheck`)
-        expect(guard.with.main_command).toContain(`pnpm --filter ${packageName} test:types`)
-      }
+    const guard = quality.jobs['weapi-compat']
+    expect(guard.uses).toBe('./.github/workflows/reusable-node-command.yml')
+    expect(guard.with.build_command).toBe('pnpm exec turbo run build --filter=@weapp-core/types...')
+    expect(guard.with.consume_build_artifact ?? '').toBe('')
+    for (const packageName of ['@weapp-core/api', '@wevu/api']) {
+      expect(guard.with.main_command).toContain(`pnpm --filter ${packageName} typecheck`)
+      expect(guard.with.main_command).toContain(`pnpm --filter ${packageName} test:types`)
     }
 
     const steps = read('reusable-node-command.yml').jobs.run.steps
@@ -129,7 +130,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
-    expect(child.jobs['ide-dom-headless'].with.checkout_ref).toBe(expression('(fromJSON(inputs.pr_context).checkoutSha)'))
+    expect(child.jobs['ide-dom-headless'].with).not.toHaveProperty('checkout_ref')
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
     expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
@@ -142,7 +143,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
     const child = read('reusable-consumer-platform.yml')
-    expect(child.jobs.prepare.with.node_version).toBe(ciNode)
+    expect(child.jobs.prepare.with.node_version).toBe('24')
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)

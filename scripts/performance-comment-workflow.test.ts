@@ -177,7 +177,7 @@ describe('performance reporting workflows', () => {
     const workflow = readWorkflowFixture('wevu-runtime-size.yml')
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
     expect(workflow.jobs.measure.needs).toBeUndefined()
-    expect(workflow.jobs.measure.if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr == \'true\'', 'wevu-runtime-size'))
+    expect(workflow.jobs.measure.if).toContain('!cancelled() && (fromJSON(inputs.pr_context).isPr && !startsWith(')
     expect(workflow.jobs.measure.steps[0].with.ref).toContain('fromJSON(inputs.pr_context).headSha')
     expect(workflow.jobs.measure.steps[1].with.ref).toContain('fromJSON(inputs.pr_context).baseSha')
     const driver = workflow.jobs.measure.steps.find((step: { name?: string }) => step.name === 'Check out frozen validation driver independently of the PR head')

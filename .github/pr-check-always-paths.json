@@ -1,0 +1,13 @@
+[
+  ".github/workflows/ci-pr.yml",
+  ".github/workflows/reusable-pr-context.yml",
+  ".github/scripts/native-pr-context.mjs",
+  ".github/scripts/native-pr-snapshot.mjs",
+  ".github/scripts/native-pr-verdict.mjs",
+  ".github/scripts/native-pr-workload.mjs",
+  ".github/scripts/native-pr-refresh.mjs",
+  ".github/scripts/native-pr-refresh-fork.mjs",
+  ".github/verification-workload.json",
+  ".github/pr-checks.json",
+  ".github/pr-check-always-paths.json"
+]

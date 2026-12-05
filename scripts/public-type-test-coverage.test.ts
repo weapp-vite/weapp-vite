@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { collectContracts, readManifest } from './publicTypeTestCoverage/contracts'
 import { workspaceTypeTestPackages } from './turboCacheContract/fixture'
-import { frozenJobCondition, frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
+import { frozenJobCondition, readWorkflowFixture } from './workflowFixture.mjs'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -262,7 +262,7 @@ describe('public type tests in CI', () => {
     expect(manifest.scripts['test:types']).toBe('turbo run test:types:check --filter=./packages/* --filter=./packages-runtime/* --filter=./mpcore/packages/* --filter=./@weapp-core/* --filter=weapp-vite-lib-mode-e2e --filter=!@weapp-vite/dashboard')
     const workflow = readWorkflowFixture('ci.yml') as Workflow
     const job = workflow.jobs['build-pr']
-    expect(job?.if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr == \'true\'', 'ci'))
+    expect(job?.if).toBe(`$${'{{'} !cancelled() && fromJSON(inputs.pr_context).isPr && !startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}`)
     expect(job?.strategy?.matrix?.include?.filter(entry => entry.run_types)).toHaveLength(1)
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
     expect(job?.with?.run_types).toBe('${{ matrix.run_types }}')

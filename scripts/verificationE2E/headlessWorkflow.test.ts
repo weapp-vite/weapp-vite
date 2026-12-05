@@ -52,7 +52,6 @@ describe('complete headless DOM workflow sharding', () => {
     expect(job.strategy).toEqual({ 'fail-fast': false, 'max-parallel': macosParallel, 'matrix': { shard: [1, 2] } })
     expect(job.with).toMatchObject({
       timeout_minutes: 30,
-      checkout_ref: frozenCheckout,
       e2e_exclude_projects: '${{ inputs.exclude_projects }}',
       consume_build_artifact: jobs.build!.with!.build_artifact_name,
       consume_aux_artifact: 'miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}',

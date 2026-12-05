@@ -15,7 +15,6 @@ permissions:
 jobs:
 
   acceptance-http:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-acceptance-http'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     name: Acceptance HTTP (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -28,12 +27,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-acceptance-http
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ${{ matrix.os }}
       node_version: default
       timeout_minutes: 20

@@ -67,6 +67,23 @@ describe('native PR approval context', () => {
     expect(context.checkoutSha).toBe(driverSha)
   })
 
+  it('treats omitted profile defaults as empty filters and merge checkout', async () => {
+    const { options, get, state } = fixture()
+    const bare = {}
+    state.files = [{ filename: 'packages/source.ts', status: 'modified' }]
+    state.workload = { ...workload, pullRequests: [42], profiles: ['bare'] }
+    const context = await resolveNativePrContext({ ...options, profiles: { bare } }, get)
+    expect(context.selectionSources).toEqual({ bare: 'path+workload' })
+    expect(projectPrContext(context, bare, 'bare')).toMatchObject({ shouldRun: true, checkoutMode: 'merge', checkoutSha: driverSha })
+  })
+
+  it('selects filtered profiles for shared workflow changes', async () => {
+    const { options, get, state } = fixture()
+    options.alwaysPaths = ['.github/workflows/ci-pr.yml']
+    state.files = [{ filename: '.github/workflows/ci-pr.yml', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).selections).toEqual({ ci: true, smoke: true, excluded: false })
+  })
+
   it('routes root policy documentation to the frozen lint paths without scheduling product checks', async () => {
     const { options, get, state } = fixture()
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'modified' }]
@@ -262,8 +279,11 @@ describe('native approval workflow graph', () => {
     expect(plan.steps.find(step => step.uses?.startsWith('actions/checkout@')).with).toMatchObject({ 'ref': '${{ github.sha }}', 'persist-credentials': false })
     expect(plan.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.name)).toEqual(['pr-context'])
     const profiles = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+    const alwaysPaths = JSON.parse(await readFile(new URL('../.github/pr-check-always-paths.json', import.meta.url), 'utf8'))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
+    expect(alwaysPaths).toEqual(expect.arrayContaining(['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH]))
     expect(verdict.name).toBe(admissionPolicy.mergeProtection.requiredStatusCheck)
+    const withoutToolchain = new Set(['ci-tutorial-e2e', 'deploy-website', 'ci-performance', 'wevu-runtime-size'])
     for (const [name, check] of Object.entries(checks)) {
       if (name === 'ci-dimina') {
         expect([...check.needs].sort()).toEqual(['plan', 'documentation', ...Object.keys(checks).filter(id => id !== name)].sort())
@@ -275,10 +295,9 @@ describe('native approval workflow graph', () => {
         expect(check.needs).toBe('plan')
       }
       expect(check.if).toContain(`selections['${name}']`)
-      expect(check.with).toEqual({
-        pr_context: '${{ needs.plan.outputs.pr_context }}',
-        ci_toolchain: '${{ needs.plan.outputs.ci_toolchain }}',
-      })
+      expect(check.with).toEqual(withoutToolchain.has(name)
+        ? { pr_context: '${{ needs.plan.outputs.pr_context }}' }
+        : { pr_context: '${{ needs.plan.outputs.pr_context }}', ci_toolchain: '${{ needs.plan.outputs.ci_toolchain }}' })
       expect(check.secrets).toBeUndefined()
       const shared = await read(`validate-${name}.yml`)
       expect(shared.on.workflow_call.inputs.pr_context).toEqual({ type: 'string', required: true })
@@ -287,9 +306,6 @@ describe('native approval workflow graph', () => {
       const wrapper = await read(`${name}.yml`)
       expect(wrapper.jobs.validation.uses).toBe(check.uses)
       expect(wrapper.jobs['pr-context'].with.profile).toBe(name)
-      if (profiles[name].paths.length) {
-        expect(profiles[name].paths).toEqual(expect.arrayContaining(['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH]))
-      }
     }
     expect(checks['nightly-performance']).toBeUndefined()
     expect(documentation.needs).toBe('plan')

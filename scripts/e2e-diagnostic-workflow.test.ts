@@ -26,7 +26,7 @@ async function workflow() {
 }
 
 function diagnosticCondition(diagnostic: string) {
-  return frozenJobCondition(`needs.pr-context.outputs.should_run == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == '${diagnostic}')`, 'ci-e2e')
+  return frozenJobCondition(`github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == '${diagnostic}'`, 'ci-e2e')
 }
 
 describe('bounded HMR workflow diagnosis', () => {
@@ -95,12 +95,6 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
-      checkout_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.checkout_sha }}`, 'ci-e2e'),
-      base_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_sha }}`, 'ci-e2e'),
-      head_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_sha }}`, 'ci-e2e'),
-      pr_number: frozenWorkflowText(`\${{ needs.pr-context.outputs.pr_number }}`, 'ci-e2e'),
-      head_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_ref }}`, 'ci-e2e'),
-      base_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_ref }}`, 'ci-e2e'),
       runs_on: `\${{ matrix.os }}`,
       node_version: '24',
       e2e_exclude_projects: `\${{ inputs.exclude-e2e-projects }}`,
@@ -140,12 +134,6 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
-      checkout_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.checkout_sha }}`, 'ci-e2e'),
-      base_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_sha }}`, 'ci-e2e'),
-      head_sha: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_sha }}`, 'ci-e2e'),
-      pr_number: frozenWorkflowText(`\${{ needs.pr-context.outputs.pr_number }}`, 'ci-e2e'),
-      head_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.head_ref }}`, 'ci-e2e'),
-      base_ref: frozenWorkflowText(`\${{ needs.pr-context.outputs.base_ref }}`, 'ci-e2e'),
       e2e_exclude_projects: `\${{ inputs.exclude-e2e-projects }}`,
       runs_on: 'windows-latest',
       node_version: `\${{ format('{0}', matrix.node-version) }}`,

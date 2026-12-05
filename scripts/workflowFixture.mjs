@@ -30,13 +30,13 @@ export function readWorkflowGraph(name, workflows = new Map()) {
 /** 从旧断言的语义构造冻结 PR 上下文预期值，实际 workflow 只读取单一冻结计划。 */
 export function frozenWorkflowText(value, profile) {
   const fields = { checkout_sha: 'checkoutSha', base_sha: 'baseSha', head_sha: 'headSha', head_ref: 'headRef', base_ref: 'baseRef', head_repository: 'headRepository' }
-  return value.replace(/needs\.pr-context\.outputs\.([a-z_]+)/gu, (original, output) => {
+  const normalized = value
+    .replace(/needs\.pr-context\.outputs\.is_pr == 'true'/gu, '(fromJSON(inputs.pr_context).isPr)')
+    .replace(/needs\.pr-context\.outputs\.is_pr != 'true'/gu, '!fromJSON(inputs.pr_context).isPr')
+  return normalized.replace(/needs\.pr-context\.outputs\.([a-z_]+)/gu, (original, output) => {
     let selected
     if (output === 'should_run') {
       selected = `((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['${profile}'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')`
-    }
-    else if (output === 'is_pr') {
-      selected = '(fromJSON(inputs.pr_context).isPr && \'true\' || \'false\')'
     }
     else if (output === 'pr_number') {
       selected = 'format(\'{0}\', fromJSON(inputs.pr_context).prNumber || \'\')'

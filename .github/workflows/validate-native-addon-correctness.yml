@@ -15,7 +15,6 @@ permissions:
 jobs:
 
   actual-addon:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['native-addon-correctness'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     name: Actual N-API Addon (${{ matrix.id }} / default Node)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25

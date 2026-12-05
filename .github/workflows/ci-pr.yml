@@ -164,7 +164,6 @@ jobs:
     uses: ./.github/workflows/validate-ci-tutorial-e2e.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
-      ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
   deploy-website:
     name: Deploy Website
     needs: plan
@@ -172,7 +171,6 @@ jobs:
     uses: ./.github/workflows/validate-deploy-website.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
-      ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
   native-addon-correctness:
     name: Native Addon Correctness
     needs: plan
@@ -188,7 +186,6 @@ jobs:
     uses: ./.github/workflows/validate-ci-performance.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
-      ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
   wevu-runtime-size:
     name: Wevu Runtime Size
     needs: plan
@@ -196,7 +193,6 @@ jobs:
     uses: ./.github/workflows/validate-wevu-runtime-size.yml
     with:
       pr_context: ${{ needs.plan.outputs.pr_context }}
-      ci_toolchain: ${{ needs.plan.outputs.ci_toolchain }}
   documentation:
     name: Documentation and skill policy
     needs: plan

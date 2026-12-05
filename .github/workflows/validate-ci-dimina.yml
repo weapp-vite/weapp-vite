@@ -22,7 +22,6 @@ defaults:
 jobs:
 
   web:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-dimina'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     name: Dimina (${{ matrix.os }} / Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -36,7 +35,6 @@ jobs:
             node: '24'
           - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
             node: '24'
-    env:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

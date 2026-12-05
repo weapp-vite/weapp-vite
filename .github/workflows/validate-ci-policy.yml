@@ -15,21 +15,15 @@ permissions:
 jobs:
 
   policy-pr:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-policy'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true')) }}
-    name: Policy Checks (Node ${{ fromJSON(inputs.ci_toolchain).node.ci }})
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr) }}
+    name: Policy Checks (Node 24)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-policy
       fetch_base: true
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ubuntu-latest
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: '24'
       timeout_minutes: 10
       build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
       main_command: |
@@ -46,7 +40,7 @@ jobs:
         pnpm check:weapp-core-constants-dependency-range
         pnpm check:rolldown:single-version
         pnpm check:vscode-extension-changeset
-        if [[ "${{ ((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) }}" == "true" ]]; then
+        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
           pnpm seo:quality:strict -- --git-diff-base "${{ (fromJSON(inputs.pr_context).baseSha) }}"
         elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
           pnpm seo:quality:strict -- --git-diff-base "HEAD~1"
@@ -57,26 +51,20 @@ jobs:
     secrets: inherit
 
   policy-full:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-policy'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true' && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) != 'true')) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr) }}
     name: Policy Checks (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
       matrix:
         node-version:
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}
+          - 24
+          - 26
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-policy
       fetch_base: true
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ubuntu-latest
       node_version: '${{ matrix.node-version }}'
       timeout_minutes: 10
@@ -95,7 +83,7 @@ jobs:
         pnpm check:weapp-core-constants-dependency-range
         pnpm check:rolldown:single-version
         pnpm check:vscode-extension-changeset
-        if [[ "${{ ((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) }}" == "true" ]]; then
+        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
           pnpm seo:quality:strict -- --git-diff-base "${{ (fromJSON(inputs.pr_context).baseSha) }}"
         elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
           pnpm seo:quality:strict -- --git-diff-base "HEAD~1"

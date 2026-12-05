@@ -15,27 +15,20 @@ permissions:
 jobs:
 
   vscode-extension:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     name: VSCode Extension Checks (Node 24)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vscode-extension
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       runs_on: ubuntu-latest
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: '24'
       timeout_minutes: 10
       main_command: |
         pnpm --dir extensions/vscode run check:publish
     secrets: inherit
 
   vscode-extension-package:
-    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' }}
     name: VSCode Extension Package Dry Run (Node 24)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -43,7 +36,6 @@ jobs:
       - vscode-extension
       - vscode-extension-host-smoke
       - vscode-extension-vsix-e2e
-    env:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,12 +64,11 @@ jobs:
           include-hidden-files: true
 
   vscode-extension-host-smoke:
-    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
     name: VSCode Extension Host Smoke (Node 24)
     runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
     timeout-minutes: 15
     needs: [vscode-extension]
-    env:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,18 +83,17 @@ jobs:
           profile: ci-vscode-extension
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          node-version: 24
 
       - name: Run VS Code host smoke test
         run: pnpm --dir extensions/vscode run test:host:smoke
 
   vscode-extension-vsix-e2e:
-    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
     name: VSCode Extension VSIX E2E (Node 24)
     runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
     timeout-minutes: 20
     needs: [vscode-extension, vscode-extension-host-smoke]
-    env:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +108,7 @@ jobs:
           profile: ci-vscode-extension
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          node-version: 24
 
       - name: Run VSIX install-mode e2e
         run: pnpm --dir extensions/vscode run test:vsix:e2e

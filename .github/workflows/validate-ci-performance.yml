@@ -5,9 +5,6 @@ on:
       pr_context:
         required: true
         type: string
-      ci_toolchain:
-        required: true
-        type: string
 permissions:
   contents: read
   pull-requests: read
@@ -15,11 +12,10 @@ permissions:
 jobs:
 
   smoke:
-    if: ${{ !cancelled() && (((fromJSON(inputs.pr_context).isPr && 'true' || 'false')) == 'true' && (((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-performance'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr) }}
     name: Performance Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

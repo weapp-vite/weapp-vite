@@ -30,18 +30,11 @@ permissions:
   actions: read
 jobs:
   build:
-    if: ${{ !cancelled() }}
     name: Build and freeze suite plan
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -53,7 +46,6 @@ jobs:
       timing_artifact_name: timing-miniapp-build-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   plan:
-    if: ${{ !cancelled() }}
     name: Freeze complete suite plan
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
@@ -110,12 +102,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -145,12 +131,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -224,12 +204,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -268,12 +242,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -299,12 +267,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}
@@ -331,12 +293,6 @@ jobs:
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      checkout_ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
-      base_sha: ${{ (fromJSON(inputs.pr_context).baseSha) }}
-      head_sha: ${{ (fromJSON(inputs.pr_context).headSha) }}
-      pr_number: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
-      head_ref: ${{ (fromJSON(inputs.pr_context).headRef) }}
-      base_ref: ${{ (fromJSON(inputs.pr_context).baseRef) }}
       e2e_exclude_projects: ${{ inputs.exclude_projects }}
       runs_on: ${{ inputs.runs_on }}
       node_version: ${{ inputs.node_version }}

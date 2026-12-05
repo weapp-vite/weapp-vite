@@ -5,9 +5,6 @@ on:
       pr_context:
         required: true
         type: string
-      ci_toolchain:
-        required: true
-        type: string
 permissions:
   contents: read
   pull-requests: read
@@ -18,7 +15,6 @@ env:
 jobs:
 
   website:
-    if: ${{ !cancelled() && ((((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['deploy-website'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false')) == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
