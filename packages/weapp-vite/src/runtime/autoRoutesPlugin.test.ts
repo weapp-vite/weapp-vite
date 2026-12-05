@@ -306,6 +306,21 @@ page({ name: 'cached-home', meta: { cached: true } })
     })
   })
 
+  it('publishes ordinary lookalike pages but not native bar components under broad include rules', async () => {
+    const pages = ['app-bar/index-card', 'custom-tab-bar/list', 'pages/app-bar/index', 'pages/index/index']
+    for (const entry of [...pages, 'custom-tab-bar/index', 'app-bar/index']) {
+      await fs.outputFile(path.join(srcRoot, `${entry}.wxml`), '<view/>')
+    }
+    const service = createAutoRoutesService(createContext({ enabled: true, include: ['**'] }))
+    await service.ensureFresh()
+
+    // 导入本次扫描生成的模块，避免只断言内部候选列表。
+    const url = `data:text/javascript,${encodeURIComponent(service.getModuleCode())}`
+    const published = await import(/* @vite-ignore */ url)
+    expect([...published.pages].sort()).toEqual(pages)
+    expect([...published.entries].sort()).toEqual(pages)
+  })
+
   it('does not treat nested components pages directory as default route root', async () => {
     await fs.ensureDir(path.join(srcRoot, 'components', 'pages', 'card'))
     await fs.writeFile(path.join(srcRoot, 'components', 'pages', 'card', 'index.ts'), '// component', 'utf8')

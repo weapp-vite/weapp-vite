@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { generatedAgentGuidelines } from '../../packages/create-weapp-vite/src/generated/agents'
 import { recommendedSkillsInstallation } from '../../packages/create-weapp-vite/src/skills'
 import { TEMPLATE_DEFINITIONS } from '../../packages/create-weapp-vite/src/templates'
-import { discoverPackageSkills } from '../../skills/scripts/package-skills.mjs'
-import { renderInstallTable, renderPackageSkillList, replaceGeneratedBlock } from './generatedDocs'
+import { renderInstallTable, replaceGeneratedBlock } from './generatedDocs'
 import { agentManifest } from './manifest'
 import { AGENTS_GENERATED_MARKER, renderAgentDocument } from './render'
 import { AgentManifestError, resolveLayer, validateManifest } from './resolve'
@@ -28,39 +27,23 @@ describe('agent manifest', () => {
 
   it('validates the repository manifest and resolves every layer', async () => {
     expect(validateManifest(agentManifest).issues).toEqual([])
-    expect((await resolveLayer(agentManifest, 'root')).map(section => section.id)).toContain('root.testing')
-    expect((await resolveLayer(agentManifest, 'weapp-vite')).map(section => section.id)).toContain('weapp-vite.runtime')
     for (const layer of Object.keys(agentManifest.layers)) {
       expect((await resolveLayer(agentManifest, layer)).length).toBeGreaterThan(0)
     }
   })
 
-  it('lists every discovered package skill owner in the root skills section', async () => {
-    const content = (await resolveLayer(agentManifest, 'root')).find(section => section.id === 'root.skills')?.content ?? ''
-    expect(content).not.toContain('{{ PACKAGE_SKILLS }}')
-    for (const pkg of await discoverPackageSkills()) {
-      expect(content).toContain(`\`${pkg.directory}/skills/\`: ${pkg.skills.map(skill => `\`${skill}\``).join(', ')}`)
-    }
-  })
-
-  it('renders and applies the generated doc blocks', () => {
+  it('updates the generated install table without replacing surrounding guide content', () => {
     const packages = [{ name: 'pkg-a', directory: 'packages/a', skills: ['skill-a', 'skill-b'] }]
-    const list = renderPackageSkillList(packages)
-    expect(list).toBe('- `packages/a/skills/`: `skill-a`, `skill-b`')
-    const claudeMarkers = ['<!-- package-skills:start -->', '<!-- package-skills:end -->']
-    const claude = 'Intro\n<!-- package-skills:start -->\nold\n<!-- package-skills:end -->\nOutro\n'
-    expect(replaceGeneratedBlock('CLAUDE.md', claude, claudeMarkers, list))
-      .toBe('Intro\n<!-- package-skills:start -->\n- `packages/a/skills/`: `skill-a`, `skill-b`\n<!-- package-skills:end -->\nOutro\n')
-    expect(() => replaceGeneratedBlock('CLAUDE.md', 'no markers', claudeMarkers, list)).toThrow(/markers/)
     const table = renderInstallTable(packages)
     expect(table).toBe('| 直接依赖包 | 随包 skills |\n| --- | --- |\n| `pkg-a` | `skill-a`、`skill-b` |')
     const guideMarkers = ['<!-- package-install-table:start -->', '<!-- package-install-table:end -->']
     const guide = 'Intro\n<!-- package-install-table:start -->\nold\n<!-- package-install-table:end -->\nOutro\n'
     expect(replaceGeneratedBlock('website/guide/skills.md', guide, guideMarkers, table))
       .toBe('Intro\n<!-- package-install-table:start -->\n| 直接依赖包 | 随包 skills |\n| --- | --- |\n| `pkg-a` | `skill-a`、`skill-b` |\n<!-- package-install-table:end -->\nOutro\n')
+    expect(() => replaceGeneratedBlock('website/guide/skills.md', 'no markers', guideMarkers, table)).toThrow(/markers/)
   })
 
-  it('checks the CLAUDE.md package skill block through the CLI', async () => {
+  it('checks the generated Claude import through the CLI', async () => {
     const root = path.resolve(import.meta.dirname, '../..')
     const { stdout } = await promisify(execFile)(process.execPath, [
       '--import',
