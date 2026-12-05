@@ -45,17 +45,32 @@ export class HostRoot {
     return parent instanceof HostRoot ? this.backend?.container : parent.nativeNode
   }
 
+  private isAncestor(ancestor: HostParent, descendant: HostParent) {
+    let current: HostParent | null = descendant
+    while (current instanceof HostElement) {
+      current = current.parent
+      if (current === ancestor) {
+        return true
+      }
+    }
+    return false
+  }
+
   attachChild(parent: HostParent, child: HostNode, before?: HostNode, notify = true) {
     if (child === before && parent.children.includes(child)) {
       return
     }
     const previousParent = child.parent
+    let destinationCovered = false
     if (previousParent) {
       const previousIndex = previousParent.children.indexOf(child)
       if (previousIndex >= 0) {
         previousParent.children.splice(previousIndex, 1)
         if (notify && previousParent !== parent) {
-          this.markStructure(previousParent)
+          destinationCovered = this.isAncestor(previousParent, parent)
+          if (!this.isAncestor(parent, previousParent)) {
+            this.markStructure(previousParent)
+          }
         }
       }
     }
@@ -74,7 +89,7 @@ export class HostRoot {
         this.backend?.appendChild(nativeParent, child.nativeNode)
       }
     }
-    if (notify) {
+    if (notify && !destinationCovered) {
       this.markStructure(parent)
     }
   }
@@ -288,9 +303,6 @@ export class HostRoot {
 
     const payload: Record<string, unknown> = {}
     for (const parent of this.dirtyStructures) {
-      if (parent instanceof HostElement && this.hasStructuralAncestor(parent)) {
-        continue
-      }
       const path = this.pathOf(parent)
       if (path) {
         payload[`${path}.cn`] = parent.children.map(child => child.serialize())
