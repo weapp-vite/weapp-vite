@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import process from 'node:process'
 // eslint-disable-next-line e18e/ban-dependencies -- 身份检查只依赖 Node 与跨平台进程封装，准备构建前也可加载。
 import { execa } from 'execa'
-import { resolveWechatInspectionTimeout } from '../devtoolsTarget/inspection'
+import { resolveWechatInspectionTimeout, WINDOWS_PROCESS_STARTED_PROJECTION } from '../devtoolsTarget/inspection'
 import { withPowerShellUtf8Output } from '../utils/powershell'
 import { readDarwinManagedProcessIdentities } from './darwinProcessIdentity'
 
@@ -26,7 +26,7 @@ export async function readManagedProcessIdentity(pid: number, platform = process
     return (await readDarwinManagedProcessIdentities([pid])).get(pid)
   }
   if (platform === 'win32') {
-    const result = await execa('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', withPowerShellUtf8Output(`$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object ProcessId,ExecutablePath,@{Name='Started';Expression={$_.CreationDate.ToUniversalTime().ToString('o')}} | ConvertTo-Json -Compress`)], windowsInspectionOptions)
+    const result = await execa('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', withPowerShellUtf8Output(`$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object ProcessId,ExecutablePath,${WINDOWS_PROCESS_STARTED_PROJECTION} | ConvertTo-Json -Compress`)], windowsInspectionOptions)
     if (result.exitCode !== 0) {
       throw invalidIdentity(result, windowsInspectionOptions.timeout)
     }

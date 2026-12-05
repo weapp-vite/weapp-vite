@@ -6,3 +6,6 @@ export function resolveWechatInspectionTimeout(platform: NodeJS.Platform, timeou
   const maximum = platform === 'win32' ? 30_000 : 3_000
   return Math.min(timeout ?? maximum, maximum)
 }
+
+/** CIM 启动时间投影；宿主清单与收据身份共用，格式漂移会让同一进程的所有权比对失效。 */
+export const WINDOWS_PROCESS_STARTED_PROJECTION = `@{Name='Started';Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {''}}}`
