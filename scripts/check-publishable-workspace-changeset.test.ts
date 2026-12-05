@@ -129,6 +129,27 @@ it('isReleaseWorthyWorkspaceFile ignores test and docs noise', () => {
   assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/vitest.config.ts', 'packages/demo'), false)
 })
 
+it('requires a changeset for packaged skill instructions but not package-root contributor instructions', () => {
+  const packages = [
+    { dir: 'packages/dashboard', name: '@weapp-vite/dashboard', localWorkspaceDependencies: [] },
+    { dir: 'packages/weapp-vite', name: 'weapp-vite', localWorkspaceDependencies: [] },
+  ]
+  const agentGuides = ['packages/dashboard/AGENTS.md', 'packages/weapp-vite/AGENTS.md', 'packages/weapp-vite/CLAUDE.md']
+  const changesetPackages = new Set<string>()
+  assert.deepEqual(collectPublishableWorkspaceChangesetIssues({
+    packages,
+    changedFiles: agentGuides,
+    changesetPackages,
+  }), [])
+  const issues = collectPublishableWorkspaceChangesetIssues({
+    packages,
+    changedFiles: [...agentGuides, 'packages/weapp-vite/skills/demo/AGENTS.md'],
+    changesetPackages,
+  })
+  assert.equal(issues.length, 1)
+  assert.match(issues[0]!, /Missing in changesets: weapp-vite$/)
+})
+
 it('isReleaseWorthyWorkspaceFile excludes package-root Vitest variant configs without hiding source or build config changes', () => {
   for (const file of [
     'vitest.e2e.config.ts',
