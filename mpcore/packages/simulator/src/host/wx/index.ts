@@ -2,8 +2,10 @@ import type { HeadlessWx, HeadlessWxDriver } from './api'
 import type {
   HeadlessWxCallbackOption,
   HeadlessWxSelectorQuery,
+  HeadlessWxSelectorQueryFieldsOption,
   HeadlessWxSelectorQueryNode,
   HeadlessWxSelectorQueryRequest,
+  HeadlessWxSelectorQuerySelection,
 } from './core'
 import type { HeadlessWorkerApis } from './workers'
 import { WEVU_PAGE_SCROLL_EVENT_CONTRACT_KEY, WEVU_ROUTE_EVENT_CONTRACT_KEY } from '@weapp-core/constants'
@@ -111,7 +113,7 @@ export function createHeadlessWx(driver: HeadlessWxDriver, runtimeConsole: Pick<
     hideToast: true,
     downloadFile: true,
     navigateBack: true,
-    navigateTo: true,
+    navigateTo: { object: { events: true }, success: { eventChannel: true, errMsg: true } },
     nextTick: true,
     offBeforeAppRoute: true,
     offBeforePageUnload: true,
@@ -205,28 +207,20 @@ export function createHeadlessWx(driver: HeadlessWxDriver, runtimeConsole: Pick<
       const callbacks: Array<((result: any) => void) | undefined> = []
       let query!: HeadlessWxSelectorQuery
 
-      const createNode = (target: HeadlessWxSelectorQueryRequest['target'], selector?: string, single = true): HeadlessWxSelectorQueryNode => ({
-        boundingClientRect: (callback) => {
-          requests.push({ fields: { rect: true, size: true }, selector, single, target })
+      const createNode = <Selection extends HeadlessWxSelectorQuerySelection>(selection: Selection, selector?: string): HeadlessWxSelectorQueryNode<Selection> => {
+        const isNode = selection !== 'viewport'
+        const enqueue = <Result>(fields: HeadlessWxSelectorQueryFieldsOption, callback?: (result: Result) => void) => {
+          requests.push({ fields, selector, single: selection !== 'all', target: isNode ? 'selector' : 'viewport' })
           callbacks.push(callback)
           return query
-        },
-        fields: (fields, callback) => {
-          requests.push({ fields: { ...fields }, selector, single, target })
-          callbacks.push(callback)
-          return query
-        },
-        node: (callback) => {
-          requests.push({ fields: { node: true }, selector, single, target })
-          callbacks.push(callback)
-          return query
-        },
-        scrollOffset: (callback) => {
-          requests.push({ fields: { scrollOffset: true }, selector, single, target })
-          callbacks.push(callback)
-          return query
-        },
-      })
+        }
+        return {
+          boundingClientRect: callback => enqueue({ id: isNode, dataset: isNode, rect: true, size: true }, callback),
+          fields: (fields, callback) => enqueue({ ...fields }, callback),
+          node: callback => enqueue({ node: true }, callback),
+          scrollOffset: callback => enqueue({ id: isNode, dataset: isNode, scrollOffset: true }, callback),
+        }
+      }
 
       query = {
         exec: (callback) => {
@@ -245,9 +239,9 @@ export function createHeadlessWx(driver: HeadlessWxDriver, runtimeConsole: Pick<
           scope = component
           return query
         },
-        select: selector => createNode('selector', selector, true),
-        selectAll: selector => createNode('selector', selector, false),
-        selectViewport: () => createNode('viewport', undefined, true),
+        select: selector => createNode('single', selector),
+        selectAll: selector => createNode('all', selector),
+        selectViewport: () => createNode('viewport'),
       }
 
       return query

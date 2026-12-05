@@ -1,6 +1,6 @@
-import type { File, FunctionDeclaration, JSXElement, JSXFragment } from '@weapp-vite/ast/babelTypes'
+import type { File, FunctionDeclaration } from '@weapp-vite/ast/babelTypes'
 import type { StaticTemplateCompileResult, StaticTemplateRoot } from './types'
-import { BABEL_TS_MODULE_PARSER_OPTIONS, generate, parse } from '@weapp-vite/ast'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, generate, parse, traverse } from '@weapp-vite/ast'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { renderStaticTemplate } from './render'
 import { ReactStaticTemplateUnsupportedError } from './types'
@@ -73,20 +73,65 @@ export function hasNativeComponentBridge(source: string) {
   return collectNativeBridgeContext(ast).nativeComponentTags.size > 0
 }
 
-function findFunctionDeclaration(ast: File, componentName: string): FunctionDeclaration | undefined {
-  for (const statement of ast.program.body) {
-    if (t.isFunctionDeclaration(statement) && statement.id?.name === componentName) {
-      return statement
-    }
-    if (
-      t.isExportNamedDeclaration(statement)
-      && t.isFunctionDeclaration(statement.declaration)
-      && statement.declaration.id?.name === componentName
-    ) {
-      return statement.declaration
-    }
+function resolveViewComponent(ast: File, filename: string, componentName?: string): FunctionDeclaration {
+  const unsupported = () => new ReactStaticTemplateUnsupportedError(`[react] ${filename} 无法确定静态模板根组件；视图模块的值导出必须指向同一个本地函数声明`)
+  let component: FunctionDeclaration | undefined
+  traverse(ast, {
+    Program(path) {
+      function select(node: t.Node) {
+        const id = t.isFunctionDeclaration(node) ? node.id : node
+        if (t.isIdentifier(id)) {
+          const binding = path.scope.getBinding(id.name)
+          if (!binding?.constant) {
+            throw unsupported()
+          }
+          node = binding.path.node
+        }
+        if (!t.isFunctionDeclaration(node) || (component && component !== node)) {
+          throw unsupported()
+        }
+        component = node
+      }
+
+      if (componentName !== undefined) {
+        const binding = path.scope.getOwnBinding(componentName)
+        if (!binding?.constant || !t.isFunctionDeclaration(binding.path.node)) {
+          throw unsupported()
+        }
+        component = binding.path.node
+        path.stop()
+        return
+      }
+      // 原生入口从视图模块导入组件；多个别名可以指向同一函数，但不能猜入口导入了哪一个值。
+      for (const statement of path.node.body) {
+        if (t.isExportDefaultDeclaration(statement) && !t.isTSInterfaceDeclaration(statement.declaration)) {
+          select(statement.declaration)
+        }
+        else if (t.isExportNamedDeclaration(statement) && statement.exportKind !== 'type') {
+          if (statement.declaration && !t.isTSDeclareFunction(statement.declaration)) {
+            select(statement.declaration)
+          }
+          for (const specifier of statement.specifiers) {
+            if (t.isExportSpecifier(specifier) && specifier.exportKind === 'type') {
+              continue
+            }
+            if (statement.source || !t.isExportSpecifier(specifier)) {
+              throw unsupported()
+            }
+            select(specifier.local)
+          }
+        }
+        else if ((t.isExportAllDeclaration(statement) && statement.exportKind !== 'type') || t.isTSExportAssignment(statement)) {
+          throw unsupported()
+        }
+      }
+      path.stop()
+    },
+  })
+  if (!component) {
+    throw unsupported()
   }
-  return undefined
+  return component
 }
 
 function findReturnedTemplate(component: FunctionDeclaration): StaticTemplateRoot | undefined {
@@ -95,21 +140,7 @@ function findReturnedTemplate(component: FunctionDeclaration): StaticTemplateRoo
       continue
     }
     if (t.isJSXElement(statement.argument) || t.isJSXFragment(statement.argument)) {
-      return statement.argument as JSXElement | JSXFragment
-    }
-  }
-  return undefined
-}
-
-function findFirstFunctionDeclaration(ast: File): FunctionDeclaration | undefined {
-  for (const statement of ast.program.body) {
-    const candidate = t.isFunctionDeclaration(statement)
-      ? statement
-      : t.isExportNamedDeclaration(statement) && t.isFunctionDeclaration(statement.declaration)
-        ? statement.declaration
-        : undefined
-    if (candidate?.id && findReturnedTemplate(candidate)) {
-      return candidate
+      return statement.argument
     }
   }
   return undefined
@@ -123,15 +154,10 @@ export function compileStaticReactPage(
   const ast = parse(source, BABEL_TS_MODULE_PARSER_OPTIONS) as File
   const bridgeContext = collectNativeBridgeContext(ast)
   try {
-    const component = componentName
-      ? findFunctionDeclaration(ast, componentName)
-      : findFirstFunctionDeclaration(ast)
-    if (!component) {
-      throw new ReactStaticTemplateUnsupportedError(`未找到直接 return JSX 的 static template 组件${componentName ? ` ${componentName}` : ''}`)
-    }
+    const component = resolveViewComponent(ast, filename, componentName)
     const root = findReturnedTemplate(component)
     if (!root) {
-      throw new ReactStaticTemplateUnsupportedError(`static template 组件 ${componentName ?? component.id?.name ?? ''} 必须直接 return JSX`)
+      throw new ReactStaticTemplateUnsupportedError(`static template 组件 ${component.id?.name ?? 'default'} 必须直接 return JSX`)
     }
 
     const context = {

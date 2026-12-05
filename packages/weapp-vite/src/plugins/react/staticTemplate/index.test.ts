@@ -1,3 +1,4 @@
+import { parse } from '@weapp-vite/wxml'
 import { describe, expect, it } from 'vitest'
 import { compileStaticReactPage } from './index'
 
@@ -24,7 +25,7 @@ describe('static React template compiler', () => {
 
     expect(result.template).toContain('<view class="{{slots.s0.className}}" style="padding:16px">')
     expect(result.template).toContain('<text id="count">{{slots.s1.text}}</text>')
-    expect(result.template).toContain('<button id="increment" bindtap="__weapp_vite_react_event" data-sid="s2">increment</button>')
+    expect(result.template).toContain('<button id="increment" bind:tap="__weapp_vite_react_event" data-sid="s2"')
     expect(result.template).toContain('<input id="name" value="{{slots.s3.value}}" bindinput="__weapp_vite_react_event" data-sid="s3" />')
     expect(result.template).not.toContain('react_node_')
     expect(result.code).toContain('__slot="s0"')
@@ -35,6 +36,59 @@ describe('static React template compiler', () => {
       { bindings: [], id: 's2', tag: 'button' },
       { bindings: ['value'], id: 's3', tag: 'input' },
     ])
+  })
+
+  it('assigns one tap receiver per origin without moving native component bindings to ancestors', () => {
+    const { template } = compileStaticReactPage(`
+      import { createNativeComponent, Slot } from '@weapp-vite/react'
+      const Card = createNativeComponent('native-card')
+      export function Page({ tap }) {
+        return <>
+          <view onTapCapture={tap} onTap={tap}>
+            <><button onTap={tap}><text>label</text></button></>
+            <Card onTap={tap} onTapCapture={tap}><Slot /></Card>
+          </view>
+          <input onTap={tap} onInput={tap} />
+        </>
+      }
+    `, 'tap.tsx')
+
+    const bindings = parse(template).tokens.flatMap((tag) => {
+      if (tag.kind !== 'tag' || tag.closing) {
+        return []
+      }
+      const attrs = Object.fromEntries(tag.attributes.map(attr => [attr.name, attr.value]))
+      return [[tag.name, attrs['data-sid'], attrs['data-react-tap-owner'], attrs['mark:reactTapOwner'], ...Object.keys(attrs).filter(name => name.endsWith('tap'))]]
+    })
+    expect(bindings).toEqual([
+      ['view', 's0', 's0', 's0', 'bind:tap'],
+      ['button', 's1', 's1', 's1', 'bind:tap'],
+      ['text', 's2', 's1', undefined],
+      ['native-card', 's3', 's3', 's3', 'capture-bind:tap', 'bind:tap'],
+      ['slot', 's4', 's3', 's3'],
+      ['input', 's5', 's5', 's5', 'bind:tap'],
+    ])
+  })
+
+  it.each([
+    'export function Page() { return <text>page</text> }',
+    'export default function Page() { return <text>page</text> }',
+    'export default function () { return <text>page</text> }',
+    'function Page() { return <text>page</text> }; export default Page',
+    'export { Page as Screen, Page as default }; function Page() { return <text>page</text> }',
+  ])('compiles the exported view rather than a private JSX helper: %s', (view) => {
+    const result = compileStaticReactPage(`
+      function Row() { return <button>private</button> }
+      export type Props = { id: string }
+      ${view}
+    `, 'view.tsx')
+    expect(result.template).toBe('<text>page</text>')
+  })
+
+  it('honors an explicitly selected local component without guessing from exports', () => {
+    const module = 'export function A() { return <text>A</text> }; function B() { return <button>B</button> }'
+    expect(compileStaticReactPage(module, 'views.tsx', 'B').template).toBe('<button>B</button>')
+    expect(() => compileStaticReactPage(module, 'views.tsx', 'Missing')).toThrow('无法确定静态模板根组件')
   })
 
   it('serializes static output for both exparser and glass-easel', () => {
@@ -104,6 +158,7 @@ describe('static React template compiler', () => {
     expect(() => compileStaticReactPage(`
       import { createNativeComponent } from '@weapp-vite/react'
       const NativeCard = createNativeComponent('native-card')
+      function Row() { return <button>private</button> }
       export const InteropView = () => <NativeCard />
     `, 'interop-arrow.tsx')).toThrow('原生组件 bridge，组件结构必须可静态分析')
   })

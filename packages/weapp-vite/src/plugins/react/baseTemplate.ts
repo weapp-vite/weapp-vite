@@ -5,16 +5,18 @@ const MAX_TEMPLATE_DEPTH = 4
 function renderHostAttributes(tag: 'button' | 'input' | 'text' | 'view') {
   const common = 'id="{{i.p.id}}" class="{{i.cl}}" style="{{i.st}}" data-sid="{{i.sid}}"'
   if (tag === 'button') {
-    return `${common} disabled="{{i.p.disabled}}" bindtap="${WEAPP_REACT_EVENT_METHOD_NAME}"`
+    return `${common} disabled="{{i.p.disabled}}"`
   }
   if (tag === 'input') {
     return `${common} value="{{i.p.value}}" type="{{i.p.type}}" checked="{{i.p.checked}}" disabled="{{i.p.disabled}}" placeholder="{{i.p.placeholder}}" bindinput="${WEAPP_REACT_EVENT_METHOD_NAME}" bindchange="${WEAPP_REACT_EVENT_METHOD_NAME}"`
   }
-  return `${common} hidden="{{i.p.hidden}}" bindtap="${WEAPP_REACT_EVENT_METHOD_NAME}"`
+  return `${common} hidden="{{i.p.hidden}}"`
 }
 
 function renderHost(tag: 'button' | 'input' | 'text' | 'view', depth: number) {
-  const attributes = renderHostAttributes(tag)
+  // Each top-level host delegates taps for its subtree; React owns both synthetic phases.
+  const tap = depth === 0 ? ` bind:tap="${WEAPP_REACT_EVENT_METHOD_NAME}"` : ''
+  const attributes = renderHostAttributes(tag) + tap
   if (tag === 'input' || depth === MAX_TEMPLATE_DEPTH) {
     return `  <${tag} wx:elif="{{i.nn === '${tag}'}}" ${attributes} />`
   }

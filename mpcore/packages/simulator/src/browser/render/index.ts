@@ -2,7 +2,7 @@ import type { HeadlessComponentInstance } from '../../runtime/componentInstance'
 import type { HeadlessPageInstance } from '../../runtime/pageInstance'
 import type { RenderPass } from '../../view/renderPass'
 import type { TemplateRenderState } from '../../view/templateRuntime'
-import type { BrowserRenderedPageTree, BrowserRendererContext, BrowserRenderScope, BrowserSlotContent, DomNodeLike } from './types'
+import type { BrowserRenderedPageTree, BrowserRendererContext, BrowserRenderScope, DomNodeLike } from './types'
 import { join } from 'pathe'
 import { bindAttachmentBindingScope, runWithAttachmentBindingUpdates } from '../../host/attachmentBindingUpdates'
 import { attachComponentPage, isComponentPageAttaching } from '../../host/componentPageAttachment'
@@ -13,14 +13,15 @@ import { flushDiscardedComponentReady } from '../../runtime/componentInstance/di
 import { syncComponentProperties } from '../../runtime/componentInstance/propertyBindings'
 import { reconcileRemovedComponents } from '../../runtime/componentInstance/reconcileRemoved'
 import { isPageBeforeReady } from '../../runtime/pageLifecycle'
-import { bindComponentEventHost, mergeComponentEventRoot, orderComponentAttachmentScopes, registerComponentEventNode } from '../../view/componentEvent'
+import { bindSlotEventNode, mergeComponentEventRoot, orderComponentAttachmentScopes, registerComponentEventNode } from '../../view/componentEvent'
+import { collectComponentSlots, slotNameInScope } from '../../view/componentSlots'
 import { selectConditionalChildren } from '../../view/conditionalChildren'
 import { customTabBarHostScope, customTabBarScopeId, hasCustomTabBar } from '../../view/customTabBar'
 import { registerInspectionTrees } from '../../view/inspectionTree'
 import { resolveLoopEntries, resolveLoopInstanceSuffix } from '../../view/loopEntries'
 import { resolveNativeScopeValue, resolveNativeTemplateData } from '../../view/nativeBindings/scopes'
 import { linkRenderedParents } from '../../view/renderedTree'
-import { createPageRenderPass, createRenderPass, isRenderPassStale, markPageTreeConstructed, registerSlotDeclarations } from '../../view/renderPass'
+import { createPageRenderPass, createRenderPass, isRenderPassStale, markPageTreeConstructed, recordProjectedSlot, registerSlotDeclarations } from '../../view/renderPass'
 import { isTemplateDefinition, resolveTemplateCall, resolveTemplateData } from '../../view/templateRuntime'
 import { wxsScopeData } from '../../view/wxs'
 import { resolveBrowserPageStyles } from '../styles'
@@ -135,51 +136,6 @@ function renderChildren(
   return renderedChildren
 }
 
-function collectComponentSlots(
-  componentNode: DomNodeLike,
-  scope: BrowserRenderScope,
-  ownerJsonPath: string,
-  ownerFilePath: string,
-  instancePath: string,
-  templateRenderState: TemplateRenderState<DomNodeLike>,
-) {
-  const slots = new Map<string, BrowserSlotContent[]>()
-  ;(componentNode.children ?? []).forEach((node, index) => {
-    const slotName = isTagNode(node) && typeof node.attribs?.slot === 'string' && node.attribs.slot.trim()
-      ? node.attribs.slot.trim()
-      : 'default'
-    const entries = slots.get(slotName) ?? []
-    entries.push({
-      instancePath: `${instancePath}/slot-${slotName}/node-${index}`,
-      node,
-      ownerFilePath,
-      ownerJsonPath,
-      scope,
-      templateRenderState,
-    })
-    slots.set(slotName, entries)
-  })
-  for (const key of Object.keys(componentNode.attribs ?? {})) {
-    const prefix = 'generic:scoped-slots-'
-    if (!key.startsWith(prefix)) {
-      continue
-    }
-    const slotName = key.slice(prefix.length)
-    const inherited = scope.slots?.get(slotName)
-    if (slotName && inherited?.length && !slots.has(slotName)) {
-      slots.set(slotName, inherited)
-    }
-  }
-  if (componentNode.name?.startsWith('scoped-slots-') && !slots.has('default')) {
-    const slotName = componentNode.name.slice('scoped-slots-'.length)
-    const inherited = scope.slots?.get(slotName)
-    if (inherited?.length) {
-      slots.set('default', inherited)
-    }
-  }
-  return slots
-}
-
 function reconcileSlotDeclarations(context: BrowserRendererContext, renderPass: RenderPass) {
   // 实际投影优先建立事件路径；未投影的声明仍参与实例生命周期，但不加入可见树。
   for (const [entries, { parent, scopeId }] of renderPass.slotDeclarations) {
@@ -189,14 +145,10 @@ function reconcileSlotDeclarations(context: BrowserRendererContext, renderPass: 
     if (isComponentConstructing(context.componentCache.get(scopeId))) {
       continue
     }
-    for (const { index } of selectConditionalChildren(
-      entries.map(entry => entry.node),
-      (node, index) => evaluateConditionalBranch(node, entries[index]!.scope),
-    )) {
+    for (const entry of entries) {
       if (isRenderPassStale(renderPass)) {
         return
       }
-      const entry = entries[index]!
       if (renderPass.renderedSlots.has(entry)) {
         continue
       }
@@ -274,10 +226,10 @@ function renderNodeTree(
   }
 
   if (clonedNode.name === 'slot') {
-    const slotName = clonedNode.attribs?.name?.trim() || 'default'
+    const slotName = slotNameInScope(clonedNode.attribs?.name, scope)
     const projected = scope.slots?.get(slotName) ?? []
     const fallbackChildren = clonedNode.children ?? []
-    bindComponentEventHost(clonedNode)
+    bindSlotEventNode(clonedNode, applyNodeBindings)
     clonedNode.name = 'block'
     clonedNode.attribs = {
       'data-sim-scope': scope.getScopeId(),
@@ -288,11 +240,7 @@ function renderNodeTree(
       return clonedNode
     }
     clonedNode.children = projected.length
-      ? selectConditionalChildren(
-          projected.map(entry => entry.node),
-          (node, index) => evaluateConditionalBranch(node, projected[index]!.scope),
-        ).flatMap(({ index }) => {
-          const entry = projected[index]!
+      ? projected.flatMap((entry) => {
           const nodes = renderNodeVariants(
             entry.node,
             entry.scope,
@@ -304,7 +252,7 @@ function renderNodeTree(
             entry.templateRenderState,
             clonedNode,
           )
-          renderPass.renderedSlots.set(entry, nodes)
+          recordProjectedSlot(renderPass, projected, entry, nodes)
           return nodes
         })
       : renderChildren(
@@ -348,6 +296,8 @@ function renderNodeTree(
       ownerFilePath,
       componentScopeId,
       templateRenderState,
+      expandNodeByFor,
+      evaluateConditionalBranch,
     )
     registerSlotDeclarations(renderPass, slots, clonedNode, componentScopeId)
     applyNodeBindings(clonedNode, scope)

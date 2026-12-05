@@ -198,10 +198,13 @@ describe('simulator browser e2e', { concurrent: false }, () => {
     document.body.append(preview)
     try {
       const page = session.reLaunch('/pages/index/index')
-      for (const platform of ['weapp', 'updated']) {
-        page.setData({ platform })
+      for (const [platform, variant] of [['weapp', 'primary'], ['updated', 'danger']]) {
+        page.setData({ platform, variants: [variant] })
         preview.innerHTML = session.renderCurrentPage().wxml
         expect(preview.querySelector('#platform-marker')?.textContent).toBe(`MP_PLATFORM=${platform}`)
+        const tagged = preview.querySelector('#tagged')
+        expect(tagged?.className).toBe(`van-button van-button--${variant}`)
+        expect(tagged?.textContent).toBe('Array,Object,String,Number,Boolean,Date,RegExp,Function')
         expect(preview.querySelector('#local')?.textContent).toBe(platform)
         expect(preview.querySelector('#imported')?.textContent).toBe(`imported:${platform}`)
         expect(preview.querySelector('#component')?.textContent).toBe(`component:${platform}`)
@@ -209,7 +212,7 @@ describe('simulator browser e2e', { concurrent: false }, () => {
         expect(preview.querySelector('#component-leak')?.textContent).toBe('')
         expect(preview.querySelector('#inline')?.textContent).toBe('undefined:undefined')
         expect(preview.querySelector('#payload')?.textContent).toBe('wxs-copy')
-        expect(preview.querySelector('#literal')?.textContent).toBe('<tag></script>')
+        expect(preview.querySelector('#literal')?.textContent).toBe('<tag></script> value.constructor')
         expect([...preview.querySelectorAll('.loop')].map(node => node.textContent)).toEqual([platform, 'second'])
         expect(preview.querySelector('wxs')).toBeNull()
         expect(page.data.payload).toEqual({ label: 'original' })
@@ -1035,6 +1038,8 @@ describe('simulator browser e2e', { concurrent: false }, () => {
       'change:4g:true',
     ])
     expect(parseJsonString(pageData.scopedComponentRect)).toEqual({
+      id: '',
+      dataset: {},
       bottom: 29,
       height: 20,
       left: 6,

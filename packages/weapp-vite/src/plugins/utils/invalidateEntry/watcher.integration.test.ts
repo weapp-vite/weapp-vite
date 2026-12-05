@@ -1,11 +1,9 @@
-import type { FSWatcher } from 'chokidar'
 import type { CompilerContext } from '../../../context'
-import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import chokidar from 'chokidar'
+import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ensureSidecarWatcher } from './watcher'
 
@@ -24,7 +22,7 @@ afterEach(async () => {
 })
 
 const sidecarWatchModes = process.platform === 'darwin' ? [true] as const : [true, false] as const
-it.each(sidecarWatchModes)('discovers existing and newly created sidecars with the installed Chokidar (polling: %s)', async (usePolling) => {
+it.each(sidecarWatchModes)('discovers existing and newly created sidecars with the default backend (polling: %s)', async (usePolling) => {
   vi.stubEnv('VITEST', '')
   vi.stubEnv('NODE_ENV', 'development')
   vi.stubEnv('WEAPP_VITE_DISABLE_SIDECAR_WATCH', '0')
@@ -37,15 +35,14 @@ it.each(sidecarWatchModes)('discovers existing and newly created sidecars with t
   await Promise.all([nested, output, modules].map(directory => mkdir(directory, { recursive: true })))
   const existing = path.join(nested, 'sitemap.json')
   await writeFile(existing, '{"desc":"initial"}')
-  await writeFile(path.join(nested, 'unrelated.js'), 'export {}')
-  await writeFile(path.join(output, 'generated.json'), '{}')
-  await writeFile(path.join(modules, 'dependency.json'), '{}')
-  let watcher: FSWatcher | undefined
-  const watch = chokidar.watch
-  vi.spyOn(chokidar, 'watch').mockImplementation((...args) => {
-    watcher = watch(...args)
-    return watcher
-  })
+  const unrelated = path.join(nested, 'unrelated.js')
+  const generated = path.join(output, 'generated.json')
+  const dependency = path.join(modules, 'dependency.json')
+  await Promise.all([
+    writeFile(unrelated, 'export {}'),
+    writeFile(generated, '{}'),
+    writeFile(dependency, '{}'),
+  ])
   const owners = new Map<string, { close: () => Promise<void> | void }>()
   const context = {
     configService: {
@@ -64,16 +61,25 @@ it.each(sidecarWatchModes)('discovers existing and newly created sidecars with t
       await owner.close()
     }
   })
-  expect(watcher).toBeDefined()
-  await once(watcher!, 'ready', { signal: AbortSignal.timeout(10_000) })
-  expect(watcher!.getWatched()[nested]).toContain('sitemap.json')
-  expect(watcher!.getWatched()[nested]).not.toContain('unrelated.js')
-  expect(watcher!.getWatched()[output]).toBeUndefined()
-  expect(watcher!.getWatched()[modules]).toBeUndefined()
-  invalidate.mockClear()
+  expect(owners.size).toBe(1)
   const eventPath = (file: string) => file.replaceAll('\\', '/')
-  await writeFile(existing, '{"desc":"changed"}')
-  await expect.poll(() => invalidate.mock.calls).toContainEqual([context, eventPath(existing), 'update', expect.objectContaining({ isActive: expect.any(Function) })])
+  // 初始扫描与首次写入可能竞争：重复保存直到观察到稳定的 update 通知。
+  await expect.poll(async () => {
+    await writeFile(existing, `{"desc":"changed-${invalidate.mock.calls.length}"}`)
+    return invalidate.mock.calls.length
+  }, { interval: 300, timeout: 15_000 }).toBeGreaterThan(0)
+  expect(invalidate.mock.calls).toContainEqual([context, eventPath(existing), 'update', expect.objectContaining({ isActive: expect.any(Function) })])
+  invalidate.mockClear()
+  await Promise.all([
+    writeFile(unrelated, 'export default 1'),
+    writeFile(generated, '{"changed":true}'),
+    writeFile(dependency, '{"changed":true}'),
+  ])
+  await delay(300)
+  const touched = invalidate.mock.calls.map(call => String(call[1]))
+  expect(touched).not.toContain(eventPath(unrelated))
+  expect(touched).not.toContain(eventPath(generated))
+  expect(touched).not.toContain(eventPath(dependency))
   const created = path.join(nested, 'new-page.axml')
   await writeFile(created, '<view>new native page</view>')
   await expect.poll(() => invalidate.mock.calls).toContainEqual([context, eventPath(created), 'create', expect.objectContaining({ isActive: expect.any(Function) })])

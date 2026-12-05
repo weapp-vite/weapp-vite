@@ -1,9 +1,9 @@
 import type { RolldownWatcher } from 'rolldown'
 import type { MutableCompilerContext } from '../../context'
 import type { DevModuleGraphObserver } from '../../moduleGraph/devProvider'
-import { EventEmitter } from 'node:events'
 import path from 'pathe'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../../test/helpers/mockFileWatcher'
 import { attachDevModuleGraphHost, connectDevModuleGraphHost, notifyDevModuleGraphHost } from '../../moduleGraph/host'
 import { getDevModuleGraphSourceObservation } from '../../moduleGraph/sourceObservation'
 import { compilerSourceId } from '../../plugins/compilerPlugin/hmr'
@@ -22,15 +22,7 @@ const { createBuildService } = await import('./service')
 
 beforeEach(() => {
   vi.stubEnv('WEAPP_VITE_HMR_PROFILE_JSON', '')
-  mocks.watch.mockImplementation(() => {
-    const watcher = Object.assign(new EventEmitter(), {
-      add: vi.fn(),
-      unwatch: vi.fn(async () => {}),
-      close: vi.fn(async () => { watcher.removeAllListeners() }),
-    })
-    setImmediate(() => watcher.emit('ready'))
-    return watcher
-  })
+  mocks.watch.mockImplementation(() => createMockFileWatcher())
   mocks.assets.mockImplementation(() => ({ ready: Promise.resolve(), close: vi.fn(async () => {}) }))
   mocks.provider.mockImplementation(async (...args) => {
     const [context, , onChange] = args

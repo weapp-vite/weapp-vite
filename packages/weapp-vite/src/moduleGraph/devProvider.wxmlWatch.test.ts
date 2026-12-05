@@ -6,29 +6,25 @@ import { beginWxmlDependencies } from '../wxml/processing/dependencies'
 import { createDevModuleGraphProvider } from './devProvider'
 import { createModuleGraphService } from './service'
 
-const { createServerMock, watchMock } = vi.hoisted(() => ({
+const { createServerMock } = vi.hoisted(() => ({
   createServerMock: vi.fn(),
-  watchMock: vi.fn(),
 }))
 
 vi.mock('vite', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vite')>()
   return { ...actual, createServer: createServerMock }
 })
-vi.mock('chokidar', () => ({ default: { watch: watchMock } }))
 
-it('subscribes external WXML inputs to the provider and releases only its listener', async () => {
-  const externalWatcher = Object.assign(new EventEmitter(), {
+it('registers external WXML inputs on the host watcher and releases only its listener', async () => {
+  const hostWatcher = Object.assign(new EventEmitter(), {
     add: vi.fn(),
-    close: vi.fn(async () => { externalWatcher.removeAllListeners() }),
-  })
-  watchMock.mockImplementation(() => {
-    queueMicrotask(() => externalWatcher.emit('ready'))
-    return externalWatcher
+    unwatch: vi.fn(),
+    getWatched: vi.fn(() => ({})),
+    options: {},
   })
   const server = {
-    config: { root: '/project', server: { watch: {} }, logger: { error: vi.fn() } },
-    watcher: { add: vi.fn() },
+    config: { root: '/project', server: { watch: {} }, experimental: {}, logger: { error: vi.fn() } },
+    watcher: hostWatcher,
     moduleGraph: {},
     close: vi.fn(async () => {}),
   }
@@ -49,9 +45,9 @@ it('subscribes external WXML inputs to the provider and releases only its listen
   initial.commit()
   const provider = await createDevModuleGraphProvider(ctx, {}, onChange)
   try {
-    expect(watchMock).toHaveBeenCalledExactlyOnceWith(['/external'], expect.any(Object))
+    expect(hostWatcher.add).toHaveBeenCalledWith(['/external'])
     expect(runtimeState.wxmlProcessing.listeners.size).toBe(2)
-    externalWatcher.emit('change', dependency)
+    hostWatcher.emit('all', 'change', dependency)
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ event: 'update', file: dependency })
     const plugin = createServerMock.mock.calls[0]![0].plugins[0] as Plugin
     const read = vi.fn(async () => '{}')
@@ -61,23 +57,22 @@ it('subscribes external WXML inputs to the provider and releases only its listen
     const replacement = beginWxmlDependencies(ctx, 'main', false)
     replacement.template('late.wxml')(lateDependency)
     replacement.commit()
-    externalWatcher.emit('change', dependency)
-    externalWatcher.emit('add', lateDependency)
+    hostWatcher.emit('all', 'change', dependency)
+    hostWatcher.emit('all', 'add', lateDependency)
     expect(onChange.mock.calls.map(([change]) => change)).toEqual([
       { event: 'update', file: dependency },
       { event: 'create', file: lateDependency },
     ])
-    // 同一根外父目录只注册一次，根内文件和根外文件均不重复注册到 Vite。
-    expect(externalWatcher.add).not.toHaveBeenCalled()
-    expect(server.watcher.add).not.toHaveBeenCalled()
+    // 同一根外父目录只注册一次；根内文件不进入宿主补充目标。
+    expect(hostWatcher.add.mock.calls.map(([targets]) => targets)).toEqual([['/external']])
   }
   finally {
     await provider.close()
   }
   await provider.close()
   expect(runtimeState.wxmlProcessing.listeners).toEqual(new Set([unrelated]))
-  expect(externalWatcher.close).toHaveBeenCalledOnce()
+  expect(hostWatcher.unwatch).toHaveBeenCalledWith(['/external'])
   expect(server.close).toHaveBeenCalledOnce()
-  externalWatcher.emit('change', lateDependency)
+  hostWatcher.emit('all', 'change', lateDependency)
   expect(onChange).toHaveBeenCalledTimes(2)
 })

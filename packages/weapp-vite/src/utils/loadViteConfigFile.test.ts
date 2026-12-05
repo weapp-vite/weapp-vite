@@ -5,7 +5,7 @@ import process from 'node:process'
 import { normalize } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { loadViteConfigFile, TYPELESS_PACKAGE_JSON_WARNING_CODE } from './loadViteConfigFile'
+import { getDefaultViteConfigLoader, loadViteConfigFile, TYPELESS_PACKAGE_JSON_WARNING_CODE } from './loadViteConfigFile'
 
 const loadConfigFromFileMock = vi.hoisted(() => vi.fn())
 
@@ -19,6 +19,10 @@ describe('loadViteConfigFile', () => {
   afterEach(async () => {
     loadConfigFromFileMock.mockReset()
     await Promise.all(tempDirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })))
+  })
+
+  it('uses native loading by default on Node', () => {
+    expect(getDefaultViteConfigLoader()).toBe('native')
   })
 
   it('does not rewrite weapp-vite subpath imports to workspace dist files', async () => {

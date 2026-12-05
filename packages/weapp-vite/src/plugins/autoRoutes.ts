@@ -404,6 +404,9 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
   }
 
   function scheduleRouteStructureChange(filePath: string, event: 'create' | 'delete', controller: AutoRoutesWatcherController) {
+    if (pendingRouteStructureChanges.some(change => change.filePath === filePath && change.event === event && change.controller === controller)) {
+      return
+    }
     const receivedAtMs = performance.now()
     pendingRouteStructureChanges.push({ filePath, event, controller, receivedAtMs })
     clearTimeout(routeStructureChangeTimer)
@@ -480,7 +483,9 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
 
     const watchDirectories = createAutoRoutesWatchDirectoryRegistry()
     // 源目录作为持久锚点，页面根目录整体删除后仍能观察其恢复。
-    const watcher = createFileWatcher(configService, watchDirectories.add([...watchDirs, configService.absoluteSrcRoot]), {
+    const nativeWatch = ctx.runtimeState.watcher.nativeWatch
+    const initialTargets = watchDirectories.add([...watchDirs, configService.absoluteSrcRoot])
+    const watcher = createFileWatcher(configService, initialTargets, {
       ignoreInitial: true,
       persistent: true,
       stability: {
@@ -488,11 +493,16 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
         interval: 20,
       },
     })
+    let releaseNativeWatch: (() => void) | undefined
     const sidecarWatcher = createAutoRoutesSidecarWatcher(watcher)
     watcher.onError(error => logger.error(error))
-    const ownsTopologyFile = (filePath: string) => {
+    const ownsTopologyFile = (filePath: string, kind: 'file' | 'directory' = 'file') => {
       const { autoRoutesConfig: currentConfig, matcher } = resolveAutoRoutesMatcherContext(ctx)
       const resolved = resolveAutoRoutesPath(filePath, configService)
+      if (kind === 'directory') {
+        return currentConfig.enabled && currentConfig.watch && service.isEnabled()
+          && Boolean(resolved && isPagesRelatedPath(filePath) && matcher.matches(removeExtensionDeep(resolved.relativePath)))
+      }
       const matchesRoute = service.isPageDeclarationSource(filePath)
         || Boolean(resolved && isPagesRelatedPath(filePath) && matcher.matches(removeExtensionDeep(resolved.relativePath)))
       return currentConfig.enabled && currentConfig.watch && service.isEnabled() && isAutoRoutesWatchFile(
@@ -509,6 +519,9 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
       addWatchTargets(paths) {
         const additions = watchDirectories.add(paths)
         if (additions.length > 0) {
+          if (nativeWatch) {
+            nativeWatch.addTargets(additions)
+          }
           void watcher.add(additions).catch(error => logger.error(error))
         }
       },
@@ -528,19 +541,32 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
         }
         controller.subscribers.clear()
         controller.servingSubscribers.clear()
+        releaseNativeWatch?.()
+        releaseNativeWatch = undefined
         await sidecarWatcher.close()
       },
     }
 
+    const handleRouteChange = (change: { event: 'create' | 'update' | 'delete', file: string, kind?: 'file' | 'directory' }) => {
+      if (change.event === 'update'
+        || !isCurrentRouteWatcher(controller) || !ownsTopologyFile(change.file, change.kind)) {
+        return
+      }
+      const action = change.event === 'create' ? '新增' : '删除'
+      logger.info(`[auto-routes:watch] ${action}路由文件 ${configService.relativeCwd(change.file)}`)
+      scheduleRouteStructureChange(change.file, change.event, controller)
+    }
+
+    if (nativeWatch) {
+      // host watcher 交付文件新增，sidecar 保留目录拓扑兜底与启动期重扫。
+      nativeWatch.addTargets(initialTargets)
+      releaseNativeWatch = nativeWatch.subscribeNewInputs(handleRouteChange)
+    }
     watcher.onChange((changes) => {
       for (const change of changes) {
-        if (change.kind !== 'file' || change.event === 'update'
-          || !isCurrentRouteWatcher(controller) || !ownsTopologyFile(change.file)) {
-          continue
+        if (change.kind === 'directory' || (!nativeWatch && change.kind === 'file')) {
+          handleRouteChange(change)
         }
-        const action = change.event === 'create' ? '新增' : '删除'
-        logger.info(`[auto-routes:watch] ${action}路由文件 ${configService.relativeCwd(change.file)}`)
-        scheduleRouteStructureChange(change.file, change.event, controller)
       }
     })
 
@@ -582,9 +608,7 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
             // 原生 watcher 按真实路径登记目录；符号链接根目录不能漏掉新增文件。
             directories: await Promise.all([...service.getWatchDirectories()].map(dir => realpath(dir).catch(() => dir))),
           })
-          if (resolvedConfig?.command === 'serve' && resolvedConfig.weappVite?.runtime === 'web') {
-            await startRouteFileWatcher()
-          }
+          await startRouteFileWatcher()
         })
       }
       await startRouteFileWatcher()

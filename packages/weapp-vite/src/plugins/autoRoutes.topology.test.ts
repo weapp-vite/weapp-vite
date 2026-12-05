@@ -1,26 +1,18 @@
 import type { Plugin, PluginContext, ResolvedConfig, ViteDevServer } from 'vite'
 import type { MutableCompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { logger } from '../context/shared'
 import { ownsAutoRoutesTopologyChange, subscribeAutoRoutesTopology } from '../runtime/autoRoutesPlugin/topology'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const watch = vi.hoisted(() => vi.fn(() => {
-  const events = new EventEmitter()
-  void Promise.resolve().then(() => events.emit('ready'))
-  return {
-    add: vi.fn(),
-    on: vi.fn(events.on.bind(events)),
-    once: vi.fn(events.once.bind(events)),
-    off: vi.fn(events.off.bind(events)),
-    close: vi.fn(async () => {
-      events.removeAllListeners()
-    }),
-  }
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
+createFileWatcherMock.mockImplementation(() => createMockFileWatcher())
+vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
+  createFileWatcher: createFileWatcherMock,
 }))
-vi.mock('chokidar', () => ({ default: { watch } }))
 vi.mock('../context/shared', () => ({ logger: { info: vi.fn(), error: vi.fn() } }))
 
 const appEntry = '/project/src/app.vue'
@@ -78,8 +70,13 @@ function setup() {
     plugin.buildStart?.call({} as PluginContext)
     return plugin
   }
-  const event = (name: string, watcherIndex = 0) => watch.mock.results[watcherIndex]!.value.on.mock.calls
-    .find(([registered]) => registered === name)?.[1] as (file: string) => void
+  const event = (name: 'add' | 'unlink', watcherIndex = 0) => (file: string) => {
+    createFileWatcherMock.mock.results[watcherIndex]!.value.send({
+      event: name === 'add' ? 'create' : 'delete',
+      file,
+      kind: 'file',
+    })
+  }
   return {
     ctx,
     handleFileChange,
@@ -132,11 +129,73 @@ describe('auto routes topology delivery', () => {
         expect(consume).toHaveBeenLastCalledWith({ file: newPage, event: type, topologyChanged: true, receivedAtMs: expect.any(Number) })
         await snapshot.closeBundle?.()
       }
-      expect(watch).toHaveBeenCalledTimes(1)
+      expect(createFileWatcherMock).toHaveBeenCalledTimes(1)
       expect(consume).toHaveBeenCalledTimes(3)
     }
     finally {
       release()
+    }
+  })
+
+  it('uses the structural host subscription for new route inputs', async () => {
+    vi.useFakeTimers()
+    const { ctx, start, handleFileChange } = setup()
+    let onNewInput: ((change: { event: 'create', file: string, kind: 'file' | 'directory' }) => void) | undefined
+    const subscribe = vi.fn(() => {
+      throw new Error('auto-routes must not consume ordinary updates for structural discovery')
+    })
+    ctx.runtimeState.watcher.nativeWatch = {
+      addTargets: vi.fn(),
+      subscribe,
+      subscribeNewInputs(listener) {
+        onNewInput = listener
+        return vi.fn()
+      },
+    }
+    const consume = vi.fn()
+    const release = subscribeAutoRoutesTopology(ctx, consume)
+    try {
+      start()
+      await vi.waitFor(() => expect(onNewInput).toBeTypeOf('function'))
+      onNewInput!({ event: 'create', file: '/project/src/pages/added', kind: 'directory' })
+      await vi.advanceTimersByTimeAsync(80)
+      expect(handleFileChange).toHaveBeenCalledExactlyOnceWith('/project/src/pages/added', 'rename')
+      expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        file: '/project/src/pages/added',
+        event: 'create',
+        topologyChanged: true,
+      }))
+      expect(subscribe).not.toHaveBeenCalled()
+      expect(createFileWatcherMock).toHaveBeenCalledOnce()
+    }
+    finally {
+      release()
+      await ctx.runtimeState.watcher.sidecarWatcherMap.get('__auto-routes-source-watcher__')?.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('discovers route topology when the sidecar reports a new page directory', async () => {
+    const { ctx, start, handleFileChange } = setup()
+    const consume = vi.fn()
+    const release = subscribeAutoRoutesTopology(ctx, consume)
+    try {
+      start()
+      createFileWatcherMock.mock.results[0]!.value.send({
+        event: 'create',
+        file: '/project/src/pages/added',
+        kind: 'directory',
+      })
+      await vi.waitFor(() => expect(handleFileChange).toHaveBeenCalledExactlyOnceWith('/project/src/pages/added', 'rename'))
+      await vi.waitFor(() => expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        file: '/project/src/pages/added',
+        event: 'create',
+        topologyChanged: true,
+      })))
+    }
+    finally {
+      release()
+      await ctx.runtimeState.watcher.sidecarWatcherMap.get('__auto-routes-source-watcher__')?.close()
     }
   })
 
@@ -198,7 +257,7 @@ describe('auto routes topology delivery', () => {
     for (let index = 0; index < snapshots; index += 1) {
       await start(runtime).closeBundle?.()
     }
-    const sourceWatcher = watch.mock.results[0]!.value
+    const sourceWatcher = createFileWatcherMock.mock.results[0]!.value
     expect(sourceWatcher.close).not.toHaveBeenCalled()
     await serving.closeBundle?.()
     expect(sourceWatcher.close).toHaveBeenCalledOnce()
@@ -217,7 +276,7 @@ describe('auto routes topology delivery', () => {
     const web = start('web', webEmit, { send: webSend })
     await start().closeBundle?.()
     await start('web').closeBundle?.()
-    const sourceWatcher = watch.mock.results[0]!.value
+    const sourceWatcher = createFileWatcherMock.mock.results[0]!.value
     await native.closeBundle?.()
     await native.closeBundle?.()
     expect(sourceWatcher.close).not.toHaveBeenCalled()
@@ -237,7 +296,7 @@ describe('auto routes topology delivery', () => {
     const emit = vi.fn()
     const current = start('miniprogram', emit)
     await start().closeBundle?.()
-    const firstWatcher = watch.mock.results[0]!.value
+    const firstWatcher = createFileWatcherMock.mock.results[0]!.value
     await previous.closeBundle?.()
     expect(firstWatcher.close).not.toHaveBeenCalled()
     event('add')(newPage)
@@ -246,7 +305,7 @@ describe('auto routes topology delivery', () => {
     expect(firstWatcher.close).toHaveBeenCalledOnce()
 
     const replacement = start('miniprogram', vi.fn())
-    const secondWatcher = watch.mock.results[1]!.value
+    const secondWatcher = createFileWatcherMock.mock.results[1]!.value
     await previous.closeBundle?.()
     await current.closeBundle?.()
     expect(secondWatcher.close).not.toHaveBeenCalled()
@@ -714,7 +773,7 @@ describe('auto routes topology delivery', () => {
       await new Promise<void>(resolve => setImmediate(resolve))
       expect(oldConsume).not.toHaveBeenCalled()
       expect(currentConsume).not.toHaveBeenCalled()
-      expect(watch.mock.results[0]!.value.add).not.toHaveBeenCalled()
+      expect(createFileWatcherMock.mock.results[0]!.value.add).not.toHaveBeenCalled()
       expect(ctx.scanService!.markDirty).not.toHaveBeenCalled()
       expect(logger.error).not.toHaveBeenCalled()
       event('add')(newPage)

@@ -173,4 +173,21 @@ describe('runtime/jsonPlugin', () => {
     })
     expect(ctx.runtimeState.json.cache.get(entry)).toEqual(result)
   })
+
+  it('retries a native JSON read while an editor is still writing the file', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-json-plugin-'))
+    tempRoots.push(root)
+    const entry = path.join(root, 'pages/index/index.json')
+    await fs.ensureDir(path.dirname(entry))
+    await fs.writeFile(entry, '', 'utf8')
+    const restore = setTimeout(() => {
+      void fs.writeFile(entry, JSON.stringify({ navigationBarTitleText: 'ready' }), 'utf8')
+    }, 20)
+
+    const ctx = createTestContext(root)
+    const result = await ctx.jsonService.read(entry)
+    clearTimeout(restore)
+
+    expect(result).toEqual({ navigationBarTitleText: 'ready' })
+  })
 })

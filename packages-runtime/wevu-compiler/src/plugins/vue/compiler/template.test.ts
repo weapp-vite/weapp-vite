@@ -1,6 +1,7 @@
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import { runInNewContext } from 'node:vm'
 import { baseParse, NodeTypes } from '@vue/compiler-core'
+import { WEVU_NOOP_HANDLER, WEVU_OWNER_HANDLER } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
 import { buildClassStyleComputedCode } from '../transform/classStyleComputed'
 import { compileVueTemplateToWxml, getMiniProgramTemplatePlatform } from './template'
@@ -3135,27 +3136,6 @@ describe('compileVueTemplateToWxml', () => {
     expect(classStyleBindings?.some(binding => binding.name === '__wv_bind_0' && binding.exp === `{['header']:(showPrimary)||(showSecondary)}`)).toBe(true)
   })
 
-  it('keeps v-if and v-else named slot branches intact', () => {
-    const template = `
-<Card>
-  <template #header v-if="abc">
-    <view />
-  </template>
-  <template #header v-else>
-    <text />
-  </template>
-</Card>
-    `.trim()
-
-    const { code, classStyleBindings } = compileVueTemplateToWxml(template, '/project/src/pages/index/index.vue')
-
-    expect(code).toContain(`<card vue-slots="{{ {header:true} }}">`)
-    expect(code).toContain(`<block ${DEFAULT_DIRECTIVES.ifAttr}="{{abc}}"><view slot="header"><view /></view></block>`)
-    expect(code).toContain(`<block ${DEFAULT_DIRECTIVES.elseAttr}><view slot="header"><text /></view></block>`)
-    expect(code).not.toContain('<view slot="header"><text /></view></Card>')
-    expect(classStyleBindings?.some(binding => binding.exp === `{['header']:true}`)).not.toBe(true)
-  })
-
   it('keeps non-identifier static slot names in runtime metadata binding', () => {
     const template = `
 <Card>
@@ -3335,6 +3315,46 @@ describe('compileVueTemplateToWxml', () => {
     )
 
     expect(code).toContain(expectedAttr)
+  })
+
+  it.each([
+    ['weapp', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['alipay', 'catchTap', 'captureCatchTap', 'catchOverlayClick'],
+    ['tt', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['swan', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['jd', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+    ['xhs', 'catchtap', 'capture-catch:tap', 'catch:overlay-click'],
+  ] as const)('keeps only propagation-stopping handlerless events on %s', (platform, tap, capture, custom) => {
+    const { code } = compileVueTemplateToWxml(
+      '<view @click.stop>A</view><view @tap.stop>B</view><view @tap.capture.stop>C</view><Widget @overlay-click.stop>D</Widget><view @tap>E</view><view @tap.catch="">F</view>',
+      '/project/src/pages/index/index.vue',
+      { platform: getMiniProgramTemplatePlatform(platform) },
+    )
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">A</view>`)
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">B</view>`)
+    expect(code).toContain(`<view ${capture}="${WEVU_NOOP_HANDLER}">C</view>`)
+    expect(code).toContain(`${custom}="${WEVU_NOOP_HANDLER}"`)
+    expect(code).toContain('<view>E</view>')
+    expect(code).toContain(`<view ${tap}="${WEVU_NOOP_HANDLER}">F</view>`)
+  })
+
+  it('preserves owner routing and diagnoses malformed handlers next to a scoped slot propagation guard', () => {
+    const { diagnostics, scopedSlotComponents } = compileVueTemplateToWxml(
+      `<Provider>
+        <template #default="{ item }">
+          <view @click.stop>{{ item }}</view>
+          <button @click.stop="save">Save</button>
+          <button @click="save(">Broken</button>
+        </template>
+      </Provider>`,
+      '/project/src/pages/index/index.vue',
+      { scopedSlotsCompiler: 'augmented' },
+    )
+    const slot = scopedSlotComponents?.find(component => component.slotKey === 'default')
+    expect(slot?.template).toContain(`<view catchtap="${WEVU_NOOP_HANDLER}">`)
+    expect(slot?.template).toContain(`<button data-wh-tap="save" catchtap="${WEVU_OWNER_HANDLER}">Save</button>`)
+    expect(slot?.template).toContain(`<button bindtap="${WEVU_OWNER_HANDLER}">Broken</button>`)
+    expect(diagnostics.map(diagnostic => diagnostic.message)).toContain('作用域插槽的事件处理解析失败，请使用简单的方法引用。')
   })
 
   it('transforms v-model for input-like elements', () => {

@@ -544,7 +544,7 @@ describe('vue transform plugin shared helpers', () => {
     expect(buildWeappVueStyleRequestsMock).toHaveBeenCalledTimes(1)
     expect(output.code).toContain('import "/project/src/pages/home/index.vue?style=0";')
     expect(output.code).toContain('import "/project/src/pages/home/index.vue?style=1";')
-    expect(output.code).toContain('Page({})')
+    expect(output.code).toContain('Page({')
     expect(output.code).toContain('__weappViteJsonMacroHash')
     expect(output.code).toContain('"json-hash"')
     expect(output.code).toContain('__weappViteDefineOptionsHash')

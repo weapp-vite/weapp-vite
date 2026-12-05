@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/static/index", "pages/list/index"],
+  "window": { "navigationBarTitleText": "React page root selection" }
+}

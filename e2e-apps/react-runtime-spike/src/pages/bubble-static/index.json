@@ -1,0 +1,6 @@
+{
+  "usingComponents": {
+    "native-leaf": "/components/native-leaf/index",
+    "react-leaf": "/components/react-leaf/index"
+  }
+}

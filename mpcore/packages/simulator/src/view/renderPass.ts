@@ -11,6 +11,7 @@ interface SlotDeclarationGroup {
 type ComponentCache = ReadonlyMap<string, HeadlessComponentInstance>
 
 const initializedPages = new WeakMap<ComponentCache, WeakSet<HeadlessPageInstance>>()
+const projectedSlotParents = new WeakMap<DomNodeLike, { index: number, parent: DomNodeLike }>()
 
 export interface RenderPass {
   seenComponentScopes: Set<string>
@@ -63,4 +64,20 @@ export function registerSlotDeclarations(pass: RenderPass, slots: Map<string, Ru
       pass.slotDeclarations.set(entries, { parent, scopeId })
     }
   }
+}
+
+/** 可见投影保留声明父节点；声明所在模板与实际渲染位置可能不同。 */
+export function recordProjectedSlot(pass: RenderPass, entries: RuntimeSlotContent[], entry: RuntimeSlotContent, nodes: DomNodeLike[]) {
+  pass.renderedSlots.set(entry, nodes)
+  const declaration = pass.slotDeclarations.get(entries)
+  if (declaration && nodes.length) {
+    const parent = { index: entry.declarationIndex, parent: declaration.parent }
+    for (const node of nodes) {
+      projectedSlotParents.set(node, parent)
+    }
+  }
+}
+
+export function getProjectedSlotParent(node: DomNodeLike) {
+  return projectedSlotParents.get(node)
 }

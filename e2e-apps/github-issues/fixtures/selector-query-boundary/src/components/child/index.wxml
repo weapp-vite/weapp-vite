@@ -1,0 +1,1 @@
+<view><view id="private-child" class="probe" style="width: 40px; height: 40px">Child</view></view>

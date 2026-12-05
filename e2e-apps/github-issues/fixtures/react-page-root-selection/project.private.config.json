@@ -1,0 +1,22 @@
+{
+  "libVersion": "3.17.3",
+  "setting": { "urlCheck": false },
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "Static counter",
+          "pathName": "pages/static/index",
+          "query": "",
+          "launchMode": "default"
+        },
+        {
+          "name": "Dynamic list",
+          "pathName": "pages/list/index",
+          "query": "",
+          "launchMode": "default"
+        }
+      ]
+    }
+  }
+}

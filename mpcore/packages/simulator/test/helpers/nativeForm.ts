@@ -19,7 +19,7 @@ export const nativeFormFiles: Array<[string, string]> = [
     'nested-field': '/components/nested-field',
   } })],
   ['pages/index/index.js', `Page({
-    data: { visible: true, action: '', inputValue: 'initial', customObject: { nested: true }, customBoolean: false, customZero: 0, customNull: null, submissions: 0, taps: 0 },
+    data: { visible: true, action: '', inputValue: 'initial', checksEnabled: true, customObject: { nested: true }, customBoolean: false, customZero: 0, customNull: null, submissions: 0, taps: 0 },
     onLoad() { this.identity = ++getApp().globalData.nextPage },
     onTap(event) {
       getApp().globalData.events.push({ owner: 'page', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id })
@@ -41,6 +41,10 @@ export const nativeFormFiles: Array<[string, string]> = [
       this.setData({ submissions: this.data.submissions + 1 })
       return 'submit-result'
     },
+    onReset(event) {
+      getApp().globalData.events.push({ owner: 'page', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id })
+      this.setData({ inputValue: '', checksEnabled: false })
+    },
     onRemove() {
       this.setData({ visible: false })
       if (this.data.action === 'remove-and-render') {
@@ -54,7 +58,7 @@ export const nativeFormFiles: Array<[string, string]> = [
   ['pages/index/index.wxml', `
     <view>
       <text id="status">{{taps}}/{{submissions}}</text>
-      <form id="raw-form" data-kind="raw" bindsubmit="onSubmit" bindtap="onAncestor">
+      <form id="raw-form" data-kind="raw" bindsubmit="onSubmit" bind:reset="onReset" bindtap="onAncestor">
         <input id="input" name="text" value="{{inputValue}}" bindinput="onInput" />
         <textarea name="notes" value="memo" />
         <switch name="enabled" checked="{{true}}" />
@@ -67,11 +71,13 @@ export const nativeFormFiles: Array<[string, string]> = [
         <picker name="columns" mode="multiSelector" value="{{[1, 2]}}" />
         <picker name="region" mode="region" value="{{['Province, North', 'City', 'District']}}" />
         <radio-group name="radio"><radio value="a" /><view><radio value="b" checked /></view></radio-group>
-        <checkbox-group name="checks"><checkbox value="a" checked /><checkbox value="b" /><view><checkbox value="c" checked="{{true}}" /></view></checkbox-group>
+        <checkbox-group name="checks"><checkbox value="a" checked="{{checksEnabled}}" /><checkbox value="b" /><view><checkbox value="c" checked="{{checksEnabled}}" /></view></checkbox-group>
         <checkbox-group name="emptyChecks"><checkbox value="no" /></checkbox-group>
         <input value="unnamed" /><view name="notAField" value="ignored" />
         <input name="__proto__" value="safe" />
         <button id="submit" form-type="submit" bindtap="onTap"><text id="nested">send</text></button>
+        <button id="reset" form-type="reset" bind:tap="onTap">reset form</button>
+        <button id="disabled-reset" form-type="reset" disabled bind:tap="onTap">disabled reset</button>
         <button id="disabled" form-type="submit" disabled="{{true}}" bindtap="onTap">disabled</button>
         <button id="disabled-caught" form-type="submit" disabled="{{true}}"><text id="disabled-caught-child" catchtap="onTap">disabled child</text></button>
         <button id="disabled-null" form-type="submit" disabled="{{customNull}}" bindtap="onTap">null disabled</button>
@@ -84,8 +90,9 @@ export const nativeFormFiles: Array<[string, string]> = [
         <form id="inner-form" bindsubmit="onSubmit"><input name="inner" value="only" /><button id="inner-submit" form-type="submit">inner</button></form>
       </form>
       <button id="orphan" form-type="submit" bindtap="onTap">orphan</button>
+      <button id="outside-reset" form-type="reset" bind:tap="onTap">outside reset</button>
       <form id="unbound-form"><button id="unbound-submit" form-type="submit">no listener</button></form>
-      <form id="boundary-form" bindsubmit="onSubmit">
+      <form id="boundary-form" bindsubmit="onSubmit" bind:reset="onReset">
         <input name="outside" value="public" />
         <private-field />
         <field-group />
@@ -111,6 +118,7 @@ export const nativeFormFiles: Array<[string, string]> = [
       <native-form wx:if="{{visible}}" id="wrapped-form" bindremove="onRemove" action="{{action}}">
         <input name="slotted" value="in form slot" />
         <submit-button label="slotted" />
+        <submit-button label="slotted-reset" form-type="reset" />
       </native-form>
     </view>
   `],
@@ -126,13 +134,16 @@ export const nativeFormFiles: Array<[string, string]> = [
         getApp().globalData.events.push({ owner: 'form-component', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id, detail: event.detail })
         return 'component-submit-result'
       },
+      onReset(event) {
+        getApp().globalData.events.push({ owner: 'form-component', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id })
+      },
     },
   })`],
-  ['components/native-form.wxml', '<form id="component-form" bindtap="onTap" bindsubmit="onSubmit"><slot /></form>'],
+  ['components/native-form.wxml', '<form id="component-form" bindtap="onTap" bindsubmit="onSubmit" bind:reset="onReset"><slot /></form>'],
   ['components/submit-button.json', componentConfig],
   ['components/submit-button.js', `Component({
     behaviors: [Behavior({ behaviors: ['wx://form-field-button'] })],
-    properties: { label: String },
+    properties: { label: String, formType: { type: String, value: 'submit' } },
     methods: {
       onTap(event) {
         getApp().globalData.events.push({ owner: 'button-component', type: event.type, target: event.target.id, currentTarget: event.currentTarget.id })
@@ -140,7 +151,7 @@ export const nativeFormFiles: Array<[string, string]> = [
       },
     },
   })`],
-  ['components/submit-button.wxml', '<button id="{{label + \'-button\'}}" form-type="submit" bindtap="onTap"><text id="{{label + \'-label\'}}">submit</text></button>'],
+  ['components/submit-button.wxml', '<button id="{{label + \'-button\'}}" form-type="{{formType}}" bindtap="onTap"><text id="{{label + \'-label\'}}">{{formType}}</text></button>'],
   ['components/private-button.json', componentConfig],
   ['components/private-button.js', 'Component({})'],
   ['components/private-button.wxml', '<button id="private-button" form-type="submit">private</button>'],

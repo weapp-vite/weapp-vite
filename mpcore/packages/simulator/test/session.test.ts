@@ -3411,6 +3411,8 @@ Page({
       .exec()
 
     expect(result).toEqual([{
+      id: 'card-trigger',
+      dataset: {},
       bottom: 0,
       height: 0,
       left: 0,
@@ -3446,6 +3448,8 @@ Page({
 
     page.inspectScopedQuery()
     await expect.poll(() => page.data.scopedRect).toEqual({
+      id: 'card-trigger',
+      dataset: {},
       bottom: 0,
       height: 0,
       left: 0,

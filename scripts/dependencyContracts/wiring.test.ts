@@ -11,7 +11,6 @@ it('runs public product entries from the required gate and preserves explicit di
   const gate = manifest.scripts['test:dependency-contracts']!
   expect(gate).toContain('scripts/dependencyContracts/vite/product/required.mjs')
   expect(gate).toContain('scripts/dependencyContracts/rolldown/product/run.mjs')
-  expect(gate).toContain('scripts/dependencyContracts/chokidar/run.mjs')
   expect(gate).not.toContain('--expose-gc')
   expect(gate).not.toContain('scripts/dependencyContracts/vite/run.mjs')
   expect(gate).not.toContain('scripts/dependencyContracts/rolldown/run.mjs')

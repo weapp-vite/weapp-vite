@@ -173,6 +173,42 @@ describe('react runtime spike (weapp e2e)', { concurrent: false }, () => {
     await dom.check('input-updated', app, page)
   })
 
+  it('delivers each nested React tap once and stops propagation across unmount', async (context) => {
+    const tree = '/pages/bubble/index'
+    const fixed = '/pages/bubble-static/index'
+    const normal = 'normal|middle|outer'
+    const stopped = `${normal}|stop`
+    const passive = `ready|${stopped}|middle|outer`
+    const bridge = `${passive}|bridge|middle|outer`
+    const dom = createDomAcceptance(context, REACT_FIXTURE, [
+      { id: 'tree-normal', route: tree, action: '一次点击按顺序触发子、中、外三层', nodes: [{ selector: '#summary', text: normal }] },
+      { id: 'tree-stop', route: tree, action: '子节点阻止向祖先传播', nodes: [{ selector: '#summary', text: stopped }] },
+      { id: 'tree-remove', route: tree, action: '子节点停止传播并卸载', nodes: [{ selector: '#summary', text: `${stopped}|remove` }, { selector: '#remove', count: 0 }] },
+      { id: 'static-normal', route: fixed, action: '静态嵌套按顺序分发一次', nodes: [{ selector: '#summary', text: `ready|${normal}` }] },
+      { id: 'static-stop', route: fixed, action: '静态子节点停止传播', nodes: [{ selector: '#summary', text: `ready|${stopped}` }] },
+      { id: 'static-passive', route: fixed, action: '无监听子节点仍通知祖先', nodes: [{ selector: '#summary', text: passive }] },
+      { id: 'native-bridge', route: fixed, action: '原生子组件的捕获监听先执行，随后祖先各接收一次', nodes: [{ selector: '#summary', text: bridge }] },
+      { id: 'nested-root', route: fixed, action: '内部 React 根接收一次，外层根可在边界阻止继续冒泡', nodes: [{ selector: '#summary', text: `${bridge}|nested` }, { selector: '#inner-clicks', text: '1' }] },
+    ])
+    const app = getMiniProgram()
+    for (const [route, steps] of [
+      [tree, [['normal', 'tree-normal'], ['stop', 'tree-stop'], ['remove', 'tree-remove']]],
+      [fixed, [['normal', 'static-normal'], ['stop', 'static-stop'], ['passive', 'static-passive']]],
+    ] as const) {
+      const page = await app.reLaunch(route)
+      for (const [id, checkpoint] of steps) {
+        await (await reactControl(page, `#${id}`)).tap()
+        await dom.check(checkpoint, app, page)
+      }
+      if (route === fixed) {
+        await (await reactControl(page, '#native-leaf-action', ['#native-bridge'])).tap()
+        await dom.check('native-bridge', app, page)
+        await (await reactControl(page, '#react-leaf-action', ['#nested-root'])).tap()
+        await dom.check('nested-root', app, page)
+      }
+    }
+  })
+
   it('renders the compiled native WXML page with binding-only payloads', async (context) => {
     const dom = createDomAcceptance(context, REACT_FIXTURE, [
       counterCheckpoint({ id: 'initial', action: '首屏显示静态绑定的 counter 和问候', mode: 'static', count: 0 }),

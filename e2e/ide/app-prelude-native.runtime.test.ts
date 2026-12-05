@@ -149,6 +149,26 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       id: 'main-lazy-prelude',
       route: ROUTES[0]!.route,
       action: 'load the main package after the independent package and inspect reference-driven bindings',
+      expectedErrors: [
+        {
+          source: 'runtime',
+          level: 'error',
+          channel: 'runtime',
+          text: 'routeDone with a webviewId {webviewId} is not found',
+          dynamicIdentifier: 'webviewId',
+          optional: true,
+          count: 1,
+        },
+        {
+          source: 'runtime',
+          level: 'error',
+          channel: 'runtime',
+          text: 'Error: SystemError (appServiceSDKScriptError) | "[Page route 错误(system error)] routeDone with a webviewId {webviewId} is not found"',
+          dynamicIdentifier: 'webviewId',
+          optional: true,
+          count: 1,
+        },
+      ],
       nodes: [
         { selector: '#route', text: 'main' },
         { selector: '#prelude-log-count', text: '1' },
@@ -217,7 +237,11 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
     }))
     expect(await independentPage.data('requestRuntime')).toEqual(NATIVE_REQUEST_RUNTIME)
 
-    const mainPage = await miniProgram.reLaunch(ROUTES[0]!.route)
+    // 独立分包冷启动后，reLaunch 销毁旧 webview 可能让 DevTools 延迟投递 routeDone 到已不存在的页面。
+    let mainPage!: Awaited<ReturnType<typeof miniProgram.navigateTo>>
+    await acceptance.act('main-lazy-prelude', async () => {
+      mainPage = await miniProgram.navigateTo(ROUTES[0]!.route)
+    })
     await acceptance.check('main-lazy-prelude', miniProgram, mainPage)
     expect(await mainPage.data('requestRuntime')).toEqual(NATIVE_REQUEST_RUNTIME)
     expect(await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
@@ -225,12 +249,12 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       __appPreludeIndependentPageLoads__?: number
     }).__appPreludeMainPageLoads__)).toBe(1)
 
-    const normalPage = await miniProgram.reLaunch(ROUTES[1]!.route)
+    const normalPage = await miniProgram.navigateTo(ROUTES[1]!.route)
     await acceptance.check('normal-subpackage', miniProgram, normalPage)
 
     if (options.network && server) {
       const requestCountsBefore = { ...server.requestCounts }
-      const apiPage = await miniProgram.reLaunch(`${NATIVE_API_ROUTE}?baseUrl=${encodeURIComponent(server.baseUrl)}`)
+      const apiPage = await miniProgram.navigateTo(`${NATIVE_API_ROUTE}?baseUrl=${encodeURIComponent(server.baseUrl)}`)
       await acceptance.check('native-api', miniProgram, apiPage, 30_000)
       expect(server.requestCounts.fetch).toBeGreaterThan(requestCountsBefore.fetch)
       expect(server.requestCounts.axios).toBeGreaterThan(requestCountsBefore.axios)
@@ -256,7 +280,7 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       })
     }
 
-    const vuePage = await miniProgram.reLaunch(NATIVE_VUE_ROUTE)
+    const vuePage = await miniProgram.navigateTo(NATIVE_VUE_ROUTE)
     await acceptance.check('native-vue', miniProgram, vuePage)
   }
   finally {

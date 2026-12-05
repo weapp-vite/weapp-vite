@@ -1,6 +1,6 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { MutableCompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
+import type { FileWatcher } from '../runtime/watch/fileWatcher/types'
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
@@ -13,31 +13,21 @@ import { createAutoRoutesService } from '../runtime/autoRoutesPlugin/service'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoRoutes } from './autoRoutes'
 
-const sidecarHandlers = vi.hoisted(() => new Map<string, (file: string) => void>())
-vi.mock('chokidar', () => ({
-  default: {
-    watch() {
-      const events = new EventEmitter()
-      void Promise.resolve().then(() => events.emit('ready'))
-      return {
-        add() {},
-        on(event: string, handler: (file: string) => void) {
-          sidecarHandlers.set(event, handler)
-          return events.on(event, handler)
-        },
-        once: events.once.bind(events),
-        off: events.off.bind(events),
-        close() {
-          sidecarHandlers.clear()
-          events.removeAllListeners()
-        },
-      }
+const latestWatcher = vi.hoisted(() => ({ current: undefined as undefined | FileWatcher }))
+vi.mock('../runtime/watch/fileWatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../runtime/watch/fileWatcher')>()
+  const { createMockFileWatcher } = await import('../../test/helpers/mockFileWatcher')
+  return {
+    ...actual,
+    createFileWatcher() {
+      const watcher = createMockFileWatcher()
+      latestWatcher.current = watcher
+      return watcher
     },
-  },
-}))
+  }
+})
 
 it('publishes a physical rename once when add arrives after the completed unlink publication', async () => {
-  sidecarHandlers.clear()
   const root = path.normalize(await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-route-rename-'))))
   const srcRoot = path.join(root, 'src')
   const app = path.join(srcRoot, 'app.vue')
@@ -73,8 +63,8 @@ it('publishes a physical rename once when add arrives after the completed unlink
   const service = createAutoRoutesService(ctx)
   ctx.autoRoutesService = service
   const notify = (file: string, event: 'add' | 'unlink') => notifications.source(file, event, () => {
-    expect(sidecarHandlers.get(event)).toBeTypeOf('function')
-    sidecarHandlers.get(event)!(file)
+    expect(latestWatcher.current).toBeDefined()
+    latestWatcher.current!.send({ event: event === 'add' ? 'create' : 'delete', file, kind: 'file' })
   })
   try {
     await mkdir(path.dirname(previous), { recursive: true })

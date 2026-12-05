@@ -1,13 +1,15 @@
 import type { DirectiveNode, ElementNode } from '@vue/compiler-core'
 import type { ForParseResult, TransformContext, TransformNode } from '../types'
 import { NodeTypes } from '@vue/compiler-core'
+import * as t from '@weapp-vite/ast/babelTypes'
 import { recordBindingExpression } from '../bindingManifest'
-import { resolveConditionalBranch, withBindingCondition } from '../conditions'
+import { resolveConditionalBranch, sharesSlotLoopScope, withBindingCondition } from '../conditions'
 import { warn } from '../diagnostics'
 import { transformBindDirective } from '../directives/bind'
 import { createForKeyProjection, resolveNativeForKeyValue } from '../directives/forKey'
 import { normalizeJsExpressionWithContext, normalizeWxmlExpressionWithContext } from '../expression'
-import { normalizeRuntimeBindingReference, registerRuntimeBindingExpression, shouldFallbackToRuntimeBinding } from '../expression/runtimeBinding'
+import { normalizeRuntimeBindingReference, registerRuntimeBindingAst, registerRuntimeBindingExpression, shouldFallbackToRuntimeBinding } from '../expression/runtimeBinding'
+import { setWxmlForCoordinates } from '../expression/scopedSlot'
 import { resolveTemplateTagName } from '../htmlTagMapping'
 import { renderMustache } from '../mustache'
 import { normalizeNativeForAliases, usesNativeDeclarationContext, withNativeDeclarationScope } from '../nativeDeclaration'
@@ -92,7 +94,12 @@ export function transformIfElement(node: ElementNode, context: TransformContext,
   return conditionKind === 'else' ? context.platform.wrapElse(content) : content
 }
 
-export function transformForElement(node: ElementNode, context: TransformContext, transformNode: TransformNode): string {
+export function transformForElement(
+  node: ElementNode,
+  context: TransformContext,
+  transformNode: TransformNode,
+  renderProjection?: (loopAttrs: string[]) => string,
+): string {
   const renderTemplateMustache = (exp: string) => renderMustache(exp, context)
   const forDirective = node.props.find(
     (prop): prop is DirectiveNode =>
@@ -127,7 +134,8 @@ export function transformForElement(node: ElementNode, context: TransformContext
       )
     }
   }
-  if ((context.classStyleRuntime === 'js' || usesNativeDeclarationContext(context) || requiresRuntimeForKeyProjection(node, context)) && !forInfo.index) {
+  const sharesSlotScope = sharesSlotLoopScope(node)
+  if (!forInfo.index && (sharesSlotScope || context.classStyleRuntime === 'js' || usesNativeDeclarationContext(context) || requiresRuntimeForKeyProjection(node, context))) {
     forInfo.index = `__wv_index_${context.forIndexSeed++}`
   }
   const rawListExp = forInfo.listExp?.trim()
@@ -165,7 +173,9 @@ export function transformForElement(node: ElementNode, context: TransformContext
   })
   const rawKeyExp = keyDirective ? getBindDirectiveExpression(keyDirective).trim() : ''
   const nativeKeyValue = rawKeyExp ? resolveNativeForKeyValue(rawKeyExp, forInfo, context.platform.keyThisValue) : null
-  normalizeNativeForAliases(forInfo, context)
+  const sourceKey = forInfo.key
+  const sourceOrdinal = forInfo.index
+  normalizeNativeForAliases(forInfo, context, sharesSlotScope)
   const scopedForInfo: ForParseResult = listExp
     ? { ...forInfo, listExp, rawListExp, listExpAst: listExpAst ?? undefined, rawListExpAst: rawListExpAst ?? undefined }
     : { ...forInfo, rawListExp, listExpAst: listExpAst ?? undefined, rawListExpAst: rawListExpAst ?? undefined }
@@ -179,7 +189,7 @@ export function transformForElement(node: ElementNode, context: TransformContext
   return withForScope(context, scopedForInfo, () => withScope(context, scopeNames, () => {
     const otherProps = node.props.filter(prop => prop !== forDirective)
     const elementWithoutFor: ElementNode = { ...node, props: otherProps }
-    const nativeContext = usesNativeDeclarationContext(context)
+    const emitResolvedKey = sharesSlotScope || usesNativeDeclarationContext(context)
     const keyProjection = keyDirective
       ? createForKeyProjection(keyDirective, scopedForInfo, context, nativeKeyValue)
       : null
@@ -218,8 +228,14 @@ export function transformForElement(node: ElementNode, context: TransformContext
     const currentForInfo = context.forStack[context.forStack.length - 1]
     if (currentForInfo) {
       currentForInfo.effectiveNativeKey = scopedForInfo.effectiveNativeKey
+      if (sharesSlotScope && sourceKey && sourceOrdinal && forInfo.index) {
+        // WXML 只有一个原生下标：对象循环中它是 key，Vue 的第三个参数则是数字序号。
+        const ordinal = registerRuntimeBindingAst(sourceOrdinal, t.identifier(forInfo.index), context)
+        setWxmlForCoordinates(currentForInfo, sourceKey, sourceOrdinal, ordinal)
+        recordBindingExpression(context, { kind: 'for', expression: sourceOrdinal, outputPath: ordinal.split('[')[0] })
+      }
     }
-    const renderElement: ElementNode = keyProjection || (nativeContext && keyDirective)
+    const renderElement: ElementNode = keyProjection || (emitResolvedKey && keyDirective)
       ? {
           ...elementWithoutFor,
           props: otherProps.filter(prop => prop !== keyDirective),
@@ -232,7 +248,7 @@ export function transformForElement(node: ElementNode, context: TransformContext
     if (keyProjection) {
       extraAttrs.push(keyProjection.keyAttr)
     }
-    else if (nativeContext && rawKeyExp && effectiveKey) {
+    else if (emitResolvedKey && rawKeyExp && effectiveKey) {
       extraAttrs.push(context.platform.keyAttr(effectiveKey))
       if (!nativeKeyValue && keyDirective) {
         warn(context, `v-for :key "${rawKeyExp}" 无法生成运行时 key 投影，已降级为 ${context.platform.keyAttr(effectiveKey)}。`
@@ -240,19 +256,22 @@ export function transformForElement(node: ElementNode, context: TransformContext
       }
     }
 
-    if (renderElement.tag === 'slot') {
-      const slotKeyDirective = keyProjection || nativeContext ? undefined : keyDirective
-      const slotElementWithoutForKey: ElementNode = {
-        ...renderElement,
-        props: renderElement.props.filter(prop => prop !== slotKeyDirective),
-      }
-      const content = transformSlotElement(slotElementWithoutForKey, context, transformNode)
+    if (renderProjection || renderElement.tag === 'slot') {
+      const slotKeyDirective = keyProjection || emitResolvedKey ? undefined : keyDirective
       const keyAttr = slotKeyDirective
         ? transformBindDirective(slotKeyDirective, context, scopedForInfo)
         : null
       if (keyAttr) {
         extraAttrs.push(keyAttr)
       }
+      if (renderProjection) {
+        return renderProjection(extraAttrs)
+      }
+      const slotElementWithoutForKey: ElementNode = {
+        ...renderElement,
+        props: renderElement.props.filter(prop => prop !== slotKeyDirective),
+      }
+      const content = transformSlotElement(slotElementWithoutForKey, context, transformNode)
       const attrString = extraAttrs.length ? ` ${extraAttrs.join(' ')}` : ''
       return attrString ? `<block${attrString}>${content}</block>` : content
     }

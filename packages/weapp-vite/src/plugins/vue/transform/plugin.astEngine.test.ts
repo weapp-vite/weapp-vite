@@ -1,4 +1,6 @@
 import type * as ResolvedIdModule from '../../../utils/resolvedId'
+import { runInNewContext } from 'node:vm'
+import { WEVU_NOOP_HANDLER } from '@weapp-core/constants'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createModuleGraphService } from '../../../moduleGraph'
 
@@ -251,9 +253,9 @@ describe('createVueTransformPlugin ast engine smoke', () => {
       addWatchFile: vi.fn(),
     } as any, '<template><view /></template>', '/project/src/components/empty-shell.vue')
 
-    expect(result).toMatchObject({
-      code: 'Component({})',
-    })
+    const register = vi.fn<(definition: { methods: Record<string, () => unknown> }) => void>()
+    runInNewContext(result!.code, { Component: register })
+    expect(register.mock.calls[0]?.[0].methods[WEVU_NOOP_HANDLER]).toBeTypeOf('function')
     expect(result?.map).toBeTruthy()
     expect(result?.map?.sources).toEqual(['empty-shell.vue'])
     expect(readAndParseSfcMock).not.toHaveBeenCalled()

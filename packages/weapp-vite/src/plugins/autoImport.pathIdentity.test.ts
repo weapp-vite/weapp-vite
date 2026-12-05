@@ -1,18 +1,19 @@
 import type { ResolvedConfig } from 'vite'
 import type { CompilerContext } from '../context'
-import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
 import { describe, expect, it, vi } from 'vitest'
+import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { createAutoImportService } from '../runtime/autoImport/service'
 import { createRuntimeState } from '../runtime/runtimeState'
 import { autoImport } from './autoImport'
 
 const chokidarWatchMock = vi.hoisted(() => vi.fn())
 
-vi.mock('chokidar', () => ({
-  default: { watch: chokidarWatchMock },
+vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
+  ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
+  createFileWatcher: chokidarWatchMock,
 }))
 
 function hook<T extends (...args: never[]) => unknown>(value: T | { handler: T } | undefined): T {
@@ -26,13 +27,8 @@ describe('auto import component path identity', () => {
   it.each(['sidecar', 'native'] as const)('keeps scan and %s events fresh across path separators and unchanged mtimes', async (owner) => {
     const root = path.normalize(await realpath(await mkdtemp(path.join(tmpdir(), 'auto-import-path-'))))
     const component = path.join(root, 'components/Card.vue')
-    const watcher = Object.assign(new EventEmitter(), {
-      close: vi.fn(async () => watcher.removeAllListeners()),
-    })
-    chokidarWatchMock.mockImplementation(() => {
-      queueMicrotask(() => watcher.emit('ready'))
-      return watcher
-    })
+    const watcher = createMockFileWatcher()
+    chokidarWatchMock.mockReturnValue(watcher)
     // 使用真实注册表，只补齐当前插件与服务访问的编译上下文字段。
     const ctx = {
       configService: {

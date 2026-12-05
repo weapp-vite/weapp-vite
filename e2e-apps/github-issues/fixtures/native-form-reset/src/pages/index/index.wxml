@@ -1,0 +1,16 @@
+<view>
+  <form id="form" bind:submit="submit" bind:reset="reset">
+    <input id="name" name="name" value="{{name}}" bind:input="edit" />
+    <field-group id="group" />
+    <checkbox-group name="choices"><checkbox value="a" checked="{{checked}}">A</checkbox></checkbox-group>
+    <button id="submit" form-type="submit">提交</button>
+    <button id="reset" form-type="reset" bind:tap="tapReset">重置</button>
+    <button id="disabled" form-type="reset" disabled>禁用重置</button>
+  </form>
+  <button id="clear" bind:tap="clear">清空选项</button>
+  <button id="outside" form-type="reset">表单外重置</button>
+  <text id="submits">{{submits}}</text>
+  <text id="reset-events">{{resetEvents}}</text>
+  <text id="reset-taps">{{resetTaps}}</text>
+  <text id="result">{{result}}</text>
+</view>

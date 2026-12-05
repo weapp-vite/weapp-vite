@@ -2,7 +2,7 @@ import type { HostProps, MiniProgramPageAdapter } from '../types'
 import type { HostRendererBackend } from './backend'
 import type { HostNode, HostParent } from './nodes'
 import { WEAPP_REACT_ROOT_DATA_KEY, WEAPP_REACT_SLOTS_DATA_KEY } from '@weapp-core/constants'
-import { attachHostNode, HostElement } from './nodes'
+import { HostElement } from './nodes'
 import { hasSerializedPropChanges } from './serialization'
 import { hasStaticBindingChanges, readStaticSlot, StaticBindingState } from './staticBindings'
 
@@ -45,17 +45,33 @@ export class HostRoot {
     return parent instanceof HostRoot ? this.backend?.container : parent.nativeNode
   }
 
-  appendNativeChild(parent: HostParent, child: HostNode) {
-    const nativeParent = this.nativeParent(parent)
-    if (nativeParent && child.nativeNode) {
-      this.backend?.appendChild(nativeParent, child.nativeNode)
+  attachChild(parent: HostParent, child: HostNode, before?: HostNode, notify = true) {
+    if (child === before && parent.children.includes(child)) {
+      return
     }
-  }
-
-  insertNativeChild(parent: HostParent, child: HostNode, before: HostNode) {
+    if (child.parent) {
+      const previousIndex = child.parent.children.indexOf(child)
+      if (previousIndex >= 0) {
+        child.parent.children.splice(previousIndex, 1)
+      }
+    }
+    child.parent = parent
+    const index = before ? parent.children.indexOf(before) : -1
     const nativeParent = this.nativeParent(parent)
-    if (nativeParent && child.nativeNode && before.nativeNode) {
-      this.backend?.insertBefore(nativeParent, child.nativeNode, before.nativeNode)
+    if (before && index >= 0) {
+      parent.children.splice(index, 0, child)
+      if (nativeParent && child.nativeNode && before.nativeNode) {
+        this.backend?.insertBefore(nativeParent, child.nativeNode, before.nativeNode)
+      }
+    }
+    else {
+      parent.children.push(child)
+      if (nativeParent && child.nativeNode) {
+        this.backend?.appendChild(nativeParent, child.nativeNode)
+      }
+    }
+    if (notify) {
+      this.markStructure(parent)
     }
   }
 
@@ -110,21 +126,11 @@ export class HostRoot {
   }
 
   append(child: HostNode) {
-    attachHostNode(this, child)
-    this.appendNativeChild(this, child)
-    this.markStructure(this)
+    this.attachChild(this, child)
   }
 
   insertBefore(child: HostNode, before: HostNode) {
-    const index = this.children.indexOf(before)
-    attachHostNode(this, child, index < 0 ? undefined : index)
-    if (index < 0) {
-      this.appendNativeChild(this, child)
-    }
-    else {
-      this.insertNativeChild(this, child, before)
-    }
-    this.markStructure(this)
+    this.attachChild(this, child, before)
   }
 
   remove(child: HostNode) {

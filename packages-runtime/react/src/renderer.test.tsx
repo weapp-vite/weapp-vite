@@ -1,4 +1,4 @@
-import type { HostProps, SerializedHostNode } from './types'
+import type { HostEventHandler, HostProps, SerializedHostNode } from './types'
 import { createElement, startTransition, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { Button, createNativeComponent, Slot, Text, View } from './components'
@@ -18,6 +18,86 @@ function findNode(nodes: SerializedHostNode[], predicate: (node: SerializedHostN
 }
 
 describe('react runtime spike renderer', () => {
+  it('keeps static tap ownership local to each root and accepts non-bubbling native taps', () => {
+    const calls: string[] = []
+    const Card = createNativeComponent('native-card')
+    const createRoot = (name: string) => {
+      const root = createReactMiniProgramRoot({ setData() {} }, { renderMode: 'static-bindings' })
+      root.render(createElement('view', { __slot: 's0', onTap: () => calls.push(`${name}:outer`) }, createElement(Card, {
+        __slot: 's1',
+        onTap: () => calls.push(`${name}:native`),
+      })))
+      return root
+    }
+    const first = createRoot('first')
+    const second = createRoot('second')
+    const inner = { dataset: { sid: 's1', reactTapOwner: 's1' } }
+    const outer = { dataset: { sid: 's0' } }
+    first.dispatchEvent({ currentTarget: inner, target: inner, type: 'tap' })
+    expect(calls).toEqual(['first:native', 'first:outer'])
+    first.dispatchEvent({ currentTarget: outer, target: inner, type: 'tap' })
+    expect(calls).toEqual(['first:native', 'first:outer'])
+    first.unmount()
+
+    // WeChat marks also identify the closest receiver for opaque native targets.
+    const opaque = { mark: { reactTapOwner: 's1' }, target: { dataset: {} }, type: 'tap' }
+    second.dispatchEvent({ ...opaque, currentTarget: inner })
+    second.dispatchEvent({ ...opaque, currentTarget: outer })
+    expect(calls).toEqual(['first:native', 'first:outer', 'second:native', 'second:outer'])
+    second.unmount()
+  })
+
+  it('dispatches a delegated tap from the original target, not the binding', () => {
+    const calls: string[] = []
+    let tapped = ''
+    const handle = (phase: string): HostEventHandler => (event) => {
+      expect(event.target).toMatchObject({ props: { id: tapped } })
+      expect(event.currentTarget).toMatchObject({ props: { id: phase === 'capture' ? 'outer' : phase } })
+      calls.push(phase)
+    }
+    const root = createReactMiniProgramRoot({ setData() {} })
+    function Removable() {
+      const [visible, setVisible] = useState(true)
+      const remove: HostEventHandler = (event) => {
+        calls.push('remove')
+        event.stopPropagation()
+        setVisible(false)
+      }
+      return visible ? <Text id="remove" onTap={remove} /> : null
+    }
+    const stop: HostEventHandler = (event) => {
+      calls.push('stopped')
+      event.stopPropagation()
+    }
+    root.render(
+      <View id="outer" onTap={handle('outer')} onTapCapture={handle('capture')}>
+        <Button id="inner" onTap={handle('inner')}><Text id="label">tap</Text></Button>
+        <Text id="sibling" onTapCapture={stop} />
+        <Removable />
+      </View>,
+    )
+    const nodes = root.getSnapshot().cn
+    const currentTarget = { dataset: { sid: nodes[0]!.sid } }
+    const tap = (id: string) => {
+      tapped = id
+      root.dispatchEvent({
+        currentTarget,
+        target: { dataset: { sid: findNode(nodes, node => node.p?.id === id)!.sid } },
+        type: 'tap',
+      })
+    }
+    tap('label')
+    tap('label')
+    tap('sibling')
+    expect(calls).toEqual(['capture', 'inner', 'outer', 'capture', 'inner', 'outer', 'capture', 'stopped'])
+    tap('remove')
+    expect(findNode(root.getSnapshot().cn, node => node.p?.id === 'remove')).toBeUndefined()
+    expect(calls.slice(8)).toEqual(['capture', 'remove'])
+    root.unmount()
+    tap('label')
+    expect(calls).toHaveLength(10)
+  })
+
   it('represents native component bridges and default slots as host nodes', () => {
     const NativeCard = createNativeComponent<{ label: string }>('native-card')
     const root = createReactMiniProgramRoot({ setData() {} })
@@ -177,6 +257,52 @@ describe('react runtime spike renderer', () => {
 
     expect(Object.keys(calls[1]!)).toEqual(['root.cn[0].cn'])
     expect((calls[1]!['root.cn[0].cn'] as SerializedHostNode[])[0]?.cn?.[0]?.v).toBe('a')
+  })
+
+  it.each(['element', 'root fragment'])('keeps keyed state and sibling order under a %s', (parent) => {
+    const calls: Record<string, unknown>[] = []
+    const root = createReactMiniProgramRoot({ setData: payload => calls.push(payload) })
+
+    function Row({ id }: { id: string }) {
+      const [count, setCount] = useState(0)
+      return <Button id={id} onTap={() => setCount(value => value + 1)}>{String(count)}</Button>
+    }
+    function render(ids: string[]) {
+      const list = (
+        <>
+          {ids.map(id => <Row key={id} id={id} />)}
+          <Text id="solo" />
+        </>
+      )
+      root.render(parent === 'element' ? <View>{list}</View> : list)
+    }
+    function children() {
+      const { cn } = root.getSnapshot()
+      return parent === 'element' ? cn[0]!.cn! : cn
+    }
+
+    render(['a', 'b', 'c'])
+    const sid = children()[1]!.sid
+    const tap = (targetSid: string) => root.dispatchEvent({ currentTarget: { dataset: { sid: targetSid } }, type: 'tap' })
+    tap(children()[0]!.sid)
+    tap(sid)
+    const [a, b, c, solo] = children()
+    expect(a?.cn?.[0]?.v).toBe('1')
+
+    render(['c', 'b', 'a'])
+    expect(children()).toEqual([c, b, a, solo])
+    expect(calls.at(-1)).toEqual({ [parent === 'element' ? 'root.cn[0].cn' : 'root.cn']: [c, b, a, solo] })
+    tap(sid)
+    expect(children()[1]?.cn?.[0]?.v).toBe('2')
+
+    render(['c', 'a'])
+    expect(children()).toEqual([c, a, solo])
+    render(['c', 'b', 'a'])
+    const [nextC, nextB, nextA, nextSolo] = children()
+    expect([nextC, nextA, nextSolo]).toEqual([c, a, solo])
+    expect(nextB?.sid).not.toBe(sid)
+    expect(nextB).toMatchObject({ p: { id: 'b' }, cn: [{ v: '0' }] })
+    root.unmount()
   })
 
   it('persists only compiled binding fields in static template mode', () => {

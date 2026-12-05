@@ -4,12 +4,15 @@ import {
   WEVU_INLINE_MAP_KEY,
   WEVU_MODEL_HANDLER,
   WEVU_NATIVE_INSTANCE_KEY,
+  WEVU_NOOP_HANDLER,
   WEVU_OWNER_HANDLER,
   WEVU_RESERVED_METHOD_PREFIX,
   WEVU_RUNTIME_KEY,
 } from '@weapp-core/constants'
 import { requireRuntimeCapability, runtimeCapabilityRegistry } from '../../capabilities'
 import { parseModelEventValue } from '../../internal'
+
+function noop() {}
 
 export function createComponentMethods(options: {
   userMethods: Record<string, (...args: any[]) => any>
@@ -18,6 +21,7 @@ export function createComponentMethods(options: {
   const { userMethods, runtimeMethods } = options
   const finalMethods: Record<string, (...args: any[]) => any> = {
     ...userMethods,
+    [WEVU_NOOP_HANDLER]: noop,
   }
 
   const runtimeMethodRecord = (runtimeMethods ?? {}) as Record<string, unknown>

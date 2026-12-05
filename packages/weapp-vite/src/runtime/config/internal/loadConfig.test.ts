@@ -82,6 +82,7 @@ vi.mock('../../../platform', async () => {
 vi.mock('../../../utils', () => ({
   TYPELESS_PACKAGE_JSON_WARNING_CODE: 'MODULE_TYPELESS_PACKAGE_JSON',
   createCjsConfigLoadError: createCjsConfigLoadErrorMock,
+  getDefaultViteConfigLoader: () => 'native',
   getAliasEntries: getAliasEntriesMock,
   getProjectConfig: getProjectConfigMock,
   getProjectPrivateConfig: getProjectPrivateConfigMock,
@@ -255,6 +256,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: true,
       mode: 'development',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: undefined,
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('cjs wrapped')
@@ -275,6 +277,30 @@ describe('runtime config internal loadConfig', () => {
 
     expect(loadViteConfigFileMock).toHaveBeenCalledWith(
       { command: 'build', mode: 'development' },
+      '/project/vite.config.ts',
+      '/project',
+      undefined,
+      undefined,
+      'native',
+      ['MODULE_TYPELESS_PACKAGE_JSON'],
+      'silent',
+    )
+  })
+
+  it('uses native config loading by default and suppresses typeless warnings', async () => {
+    const loadConfig = createFactory()
+
+    await loadConfig({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: undefined,
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(loadViteConfigFileMock).toHaveBeenCalledWith(
+      { command: 'serve', mode: 'development' },
       '/project/vite.config.ts',
       '/project',
       undefined,
@@ -343,6 +369,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: true,
       mode: 'development',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: undefined,
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('raw boom')
@@ -1090,7 +1117,24 @@ describe('runtime config internal loadConfig', () => {
     ]))
   })
 
-  it('enables native resolve.tsconfigPaths when weapp.tsconfigPaths is true', async () => {
+  it('combines static aliases with native resolve.tsconfigPaths when explicitly enabled', async () => {
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [
+        {
+          find: '@shared',
+          replacement: '/project/shared',
+        },
+      ],
+      referenceAliases: [
+        {
+          find: '@shared',
+          replacement: '/project/shared',
+        },
+      ],
+    })
     loadViteConfigFileMock.mockResolvedValueOnce({
       config: {
         weapp: {
@@ -1113,7 +1157,86 @@ describe('runtime config internal loadConfig', () => {
     } as any)
 
     expect(result.config.resolve?.tsconfigPaths).toBe(true)
+    expect(result.config.resolve?.alias).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        find: '@shared',
+        replacement: '/project/shared',
+      }),
+    ]))
     expect(result.config.plugins?.some((plugin: any) => plugin?.name === 'tsconfig-paths')).toBe(false)
+    expect(tsconfigPathsMock).not.toHaveBeenCalled()
+  })
+
+  it('uses extracted aliases when native tsconfig paths have inherited mappings', async () => {
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [{ find: '@shared', replacement: '/project/shared', wildcard: true }],
+      referenceAliases: [{ find: '@shared', replacement: '/project/shared', wildcard: true }],
+    })
+    loadViteConfigFileMock.mockResolvedValueOnce({
+      config: {
+        weapp: {
+          platform: 'weapp',
+          tsconfigPaths: true,
+        },
+      },
+      path: '/project/vite.config.ts',
+    })
+    hasLibEntryMock.mockReturnValueOnce(false)
+
+    const result = await createFactory()({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: 'weapp',
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(result.config.resolve?.tsconfigPaths).toBe(true)
+    const wildcardAlias = (result.config.resolve?.alias as Array<{ find: string | RegExp, replacement: string }>).find(({ find }) => {
+      return find instanceof RegExp && find.test('@shared/value')
+    })
+    expect(wildcardAlias).toEqual({ find: /^@shared\/(.*)$/, replacement: '/project/shared/$1' })
+    expect(tsconfigPathsMock).not.toHaveBeenCalled()
+  })
+
+  it('preserves extracted regular-expression aliases', async () => {
+    const patternAlias = {
+      find: /^@pattern\/(.*)\/data$/,
+      replacement: '/project/shared/$1/data',
+    }
+    inspectTsconfigPathsUsageMock.mockResolvedValueOnce({
+      enabled: true,
+      root: true,
+      references: false,
+      aliases: [patternAlias],
+      referenceAliases: [patternAlias],
+    })
+    loadViteConfigFileMock.mockResolvedValueOnce({
+      config: {
+        weapp: {
+          platform: 'weapp',
+          tsconfigPaths: true,
+        },
+      },
+      path: '/project/vite.config.ts',
+    })
+    hasLibEntryMock.mockReturnValueOnce(false)
+
+    const result = await createFactory()({
+      cwd: '/project',
+      isDev: true,
+      mode: 'development',
+      inlineConfig: {},
+      cliPlatform: 'weapp',
+      configFile: '/project/vite.config.ts',
+    } as any)
+
+    expect(result.config.resolve?.alias).toContainEqual(patternAlias)
+    expect(result.config.resolve?.tsconfigPaths).toBe(true)
     expect(tsconfigPathsMock).not.toHaveBeenCalled()
   })
 
@@ -1214,15 +1337,13 @@ describe('runtime config internal loadConfig', () => {
     } as any)
 
     expect(result.config.resolve?.alias).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        find: '@',
-        replacement: '/project',
-      }),
-      expect.objectContaining({
-        find: '@shared',
-        replacement: '/project/shared',
-      }),
+      { find: /^@\/(.*)$/, replacement: '/project/$1' },
+      { find: /^@shared\/(.*)$/, replacement: '/project/shared/$1' },
     ]))
+    expect(result.config.resolve?.alias).not.toContainEqual(expect.objectContaining({
+      find: '@',
+      replacement: '/project/miniprogram',
+    }))
   })
 
   it('does not use tsconfig paths as default json aliases', async () => {
@@ -1503,6 +1624,7 @@ describe('runtime config internal loadConfig', () => {
       isDev: false,
       mode: 'production',
       inlineConfig: {},
+      configLoader: 'bundle',
       cliPlatform: 'weapp',
       configFile: '/project/vite.config.ts',
     } as any)).rejects.toThrow('weapp wrapped')

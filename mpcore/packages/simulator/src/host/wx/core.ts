@@ -1,3 +1,5 @@
+import type { HeadlessUniEventHandler } from './eventBus'
+
 export interface HeadlessWxCallbackOption<TResult = void> {
   complete?: (result?: TResult) => void
   fail?: (error: Error) => void
@@ -17,7 +19,31 @@ export interface HeadlessWxLoadFontFaceOption extends HeadlessWxCallbackOption<H
 }
 
 export interface HeadlessWxNavigateOption extends HeadlessWxCallbackOption {
+  // 无结果的导航可忽略回调参数，也保留过去显式接收 void 的写法。
+  success?: {
+    (): void
+    (result: void): void
+  }
   url: string
+}
+
+export interface HeadlessWxEventChannel {
+  emit: (name: string, ...args: unknown[]) => void
+  off: (name: string, listener?: HeadlessUniEventHandler) => void
+  on: (name: string, listener: HeadlessUniEventHandler) => void
+  once: (name: string, listener: HeadlessUniEventHandler) => void
+}
+
+export type HeadlessWxEmptyEventChannel = { [K in keyof HeadlessWxEventChannel]?: never }
+
+export interface HeadlessWxNavigateToSuccessResult {
+  errMsg: string
+  eventChannel: HeadlessWxEventChannel
+}
+
+export interface HeadlessWxNavigateToOption extends Omit<HeadlessWxNavigateOption, 'success'> {
+  events?: Record<string, HeadlessUniEventHandler>
+  success?: (result: HeadlessWxNavigateToSuccessResult) => void
 }
 
 export interface HeadlessWxNavigateBackOption extends HeadlessWxCallbackOption {
@@ -161,12 +187,12 @@ export interface HeadlessWxIntersectionObserverMargins {
 }
 
 export interface HeadlessWxIntersectionObserverObserveAllResult {
-  boundingClientRect: HeadlessWxSelectorQueryBoundingClientRectResult
+  boundingClientRect: HeadlessWxRect
   dataset: Record<string, unknown>
   id: string
   intersectionRatio: number
-  intersectionRect: HeadlessWxSelectorQueryBoundingClientRectResult
-  relativeRect: HeadlessWxSelectorQueryBoundingClientRectResult
+  intersectionRect: HeadlessWxRect
+  relativeRect: HeadlessWxRect
 }
 
 export interface HeadlessWxIntersectionObserver {
@@ -202,7 +228,7 @@ export interface HeadlessWxMediaQueryObserver {
   ) => void
 }
 
-export interface HeadlessWxSelectorQueryBoundingClientRectResult {
+export interface HeadlessWxRect {
   bottom: number
   height: number
   left: number
@@ -211,7 +237,14 @@ export interface HeadlessWxSelectorQueryBoundingClientRectResult {
   width: number
 }
 
-export interface HeadlessWxSelectorQueryScrollOffsetResult {
+interface SelectorQueryNodeInfo {
+  id: string
+  dataset: Record<string, unknown>
+}
+
+export interface HeadlessWxSelectorQueryBoundingClientRectResult extends HeadlessWxRect, SelectorQueryNodeInfo {}
+
+export interface HeadlessWxSelectorQueryScrollOffsetResult extends SelectorQueryNodeInfo {
   scrollLeft: number
   scrollTop: number
 }
@@ -236,22 +269,29 @@ export interface HeadlessWxSelectorQueryRequest {
   target: 'selector' | 'viewport'
 }
 
-export interface HeadlessWxSelectorQueryNode {
-  boundingClientRect: (callback?: (result: HeadlessWxSelectorQueryBoundingClientRectResult | HeadlessWxSelectorQueryBoundingClientRectResult[] | null) => void) => HeadlessWxSelectorQuery
+export type HeadlessWxSelectorQuerySelection = 'single' | 'all' | 'viewport'
+
+type SelectorQueryMeasurement<Selection, Result extends SelectorQueryNodeInfo>
+  = Selection extends 'all' ? Result[]
+    : Selection extends 'single' ? Result | null
+      : Omit<Result, keyof SelectorQueryNodeInfo>
+
+export interface HeadlessWxSelectorQueryNode<Selection extends HeadlessWxSelectorQuerySelection = HeadlessWxSelectorQuerySelection> {
+  boundingClientRect: (callback?: (result: SelectorQueryMeasurement<Selection, HeadlessWxSelectorQueryBoundingClientRectResult>) => void) => HeadlessWxSelectorQuery
   fields: (
     fields: HeadlessWxSelectorQueryFieldsOption,
     callback?: (result: Record<string, any> | Record<string, any>[] | null) => void,
   ) => HeadlessWxSelectorQuery
   node: (callback?: (result: Record<string, any> | Record<string, any>[] | null) => void) => HeadlessWxSelectorQuery
-  scrollOffset: (callback?: (result: HeadlessWxSelectorQueryScrollOffsetResult | HeadlessWxSelectorQueryScrollOffsetResult[] | null) => void) => HeadlessWxSelectorQuery
+  scrollOffset: (callback?: (result: SelectorQueryMeasurement<Selection, HeadlessWxSelectorQueryScrollOffsetResult>) => void) => HeadlessWxSelectorQuery
 }
 
 export interface HeadlessWxSelectorQuery {
   exec: (callback?: (result: unknown[]) => void) => unknown[]
   in: (component: Record<string, any>) => HeadlessWxSelectorQuery
-  select: (selector: string) => HeadlessWxSelectorQueryNode
-  selectAll: (selector: string) => HeadlessWxSelectorQueryNode
-  selectViewport: () => HeadlessWxSelectorQueryNode
+  select: (selector: string) => HeadlessWxSelectorQueryNode<'single'>
+  selectAll: (selector: string) => HeadlessWxSelectorQueryNode<'all'>
+  selectViewport: () => HeadlessWxSelectorQueryNode<'viewport'>
 }
 
 export interface HeadlessWxStorageResult {
