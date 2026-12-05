@@ -7,7 +7,7 @@ import { createRenderer } from '@vue/runtime-core'
 import { WEVU_INLINE_MAP_KEY, WEVU_LEGACY_RENDERER_KEY, WEVU_NATIVE_DOM_COMPONENT_KEY } from '@weapp-core/constants'
 import { selectNativeDom } from '@weapp-core/shared/native-dom'
 import { createWevuComponent, createWevuComponentDefinition, getWevuComponentLifecycleDefinition } from '../runtime/define'
-import { callHookList, callHookReturn } from '../runtime/hooks/base'
+import { callHookReturn } from '../runtime/hooks/base'
 import { cancelInitialNavigation, ensureInitialNavigation } from '../runtime/navigationLifecycle'
 import { markNoSetData } from '../runtime/noSetData'
 import { registerNativeComponentDefinition } from '../runtime/register/component/registerNativeDefinition'
@@ -76,7 +76,7 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
     }
     return session
   }
-  const dispatch = (host: PageHost, name: string, args: any[], fallback?: (...args: any[]) => any, pageLifetime = false) => {
+  const dispatch = (host: PageHost, name: string, args: any[], fallback?: (...args: any[]) => any) => {
     const session = sessionFor(host)
     if (session.closed) {
       return
@@ -87,11 +87,11 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
       return
     }
     if (session.loading && name !== 'onUnload' && name !== 'detached') {
-      session.pending.push(() => dispatch(host, name, args, fallback, pageLifetime))
+      session.pending.push(() => dispatch(host, name, args, fallback))
       return
     }
     if (!session.mode && name !== 'onLoad') {
-      session.pending.push(() => dispatch(host, name, args, fallback, pageLifetime))
+      session.pending.push(() => dispatch(host, name, args, fallback))
       return
     }
     if (!session.mode) {
@@ -104,19 +104,11 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
         session.app = app
         app.config.throwUnhandledErrorInProduction = true
         const context: NativePageContext = { host: host as any, query: args[0] ?? {}, cleanups: new Set() }
-        const disposeHost = () => {
+        session.cleanup = () => {
           for (const dispose of context.cleanups) {
             dispose()
           }
           cleanup()
-        }
-        session.cleanup = disposeHost
-        const discard = () => {
-          session.closed = true
-          session.pending.length = 0
-          session.app = undefined
-          session.cleanup = undefined
-          disposeHost()
         }
         app.provide(nativePageContextKey, context)
         const mount = (shouldMount: boolean) => {
@@ -125,7 +117,10 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
           }
           session.loading = false
           if (!shouldMount) {
-            discard()
+            session.closed = true
+            session.pending.length = 0
+            session.cleanup?.()
+            session.app = undefined
             return
           }
           try {
@@ -133,7 +128,10 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
             session.target = getNativeTarget(app._instance)
           }
           catch (error) {
-            discard()
+            session.closed = true
+            session.pending.length = 0
+            session.cleanup?.()
+            session.app = undefined
             throw error
           }
           for (const replay of session.pending.splice(0)) {
@@ -142,13 +140,7 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
         }
         const navigation = ensureInitialNavigation(host, args[0], { onComplete: mount })
         if (navigation) {
-          // 首航取消或拦截只结算 Promise，不触发挂载订阅。
-          return navigation.then((shouldMount) => {
-            if (!shouldMount) {
-              mount(false)
-            }
-            return shouldMount
-          })
+          return navigation
         }
         mount(true)
       }
@@ -182,41 +174,31 @@ function register(component: ComponentOptions, options: WevuOptions, config: Nat
       return
     }
     if (session.target) {
-      // TT 分别通知组件与页面，组件的 pageLifetimes 不应重复触发页面 hook。
-      const userHook = pageLifetime ? options.pageLifetimes?.[name] : options[name]
-      if (!pageLifetime && (name === 'onShow' || name === 'onHide')) {
-        callHookList(session.target, name, args)
-      }
-      else if (!pageLifetime) {
-        const result = callHookReturn(session.target, name, args)
-        if (result != null) {
-          return result
-        }
-      }
-      return typeof userHook === 'function' ? userHook.apply(host, args) : undefined
+      const result = callHookReturn(session.target, name, args)
+      const userHook = options[name]
+      return result ?? (typeof userHook === 'function' ? userHook.apply(host, args) : undefined)
     }
   }
-  const wrap = (record: Record<string, any> | undefined, kind?: 'page-hooks' | 'page-lifetimes') => {
+  const wrap = (record: Record<string, any> | undefined, onlyPageHooks = false) => {
     const result: Record<string, any> = {}
     for (const [name, value] of Object.entries(record ?? {})) {
-      if (kind === 'page-hooks' && !name.startsWith('on')) {
+      if (onlyPageHooks && !name.startsWith('on')) {
         continue
       }
-      const pageLifetime = kind === 'page-lifetimes' && (name === 'show' || name === 'hide' || name === 'resize')
       result[name] = typeof value === 'function'
-        ? function (this: PageHost, ...args: unknown[]) { return dispatch(this, name, args, value, pageLifetime) }
+        ? function (this: PageHost, ...args: any[]) { return dispatch(this, name, args, value) }
         : value
     }
     return result
   }
   const definition = {
     ...legacy,
-    ...wrap(legacy, 'page-hooks'),
+    ...wrap(legacy, true),
     data: { ...legacy.data, [WEVU_LEGACY_RENDERER_KEY]: false },
     lifetimes: wrap(legacy.lifetimes),
-    pageLifetimes: wrap(legacy.pageLifetimes, 'page-lifetimes'),
+    pageLifetimes: wrap(legacy.pageLifetimes),
     observers: wrap(legacy.observers),
-    methods: { ...legacy.methods, ...wrap(legacy.methods, 'page-hooks') },
+    methods: { ...legacy.methods, ...wrap(legacy.methods, true) },
   }
   registerNativeComponentDefinition(definition, true)
 }
