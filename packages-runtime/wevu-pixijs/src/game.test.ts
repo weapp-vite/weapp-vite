@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -126,6 +126,158 @@ function fixture(
     activeListeners: listenerCount,
   }
 }
+
+function sensorFixture(optIn = true, canDetach = true, duringRegistration?: (listener: (sample: MiniGameAcceleration) => void) => void) {
+  const starts: Parameters<NonNullable<MiniGameHost['startAccelerometer']>>[0][] = []
+  const stops: Parameters<NonNullable<MiniGameHost['stopAccelerometer']>>[0][] = []
+  const listeners = new Set<Parameters<NonNullable<MiniGameHost['onAccelerometerChange']>>[0]>()
+  const samples: MiniGameAcceleration[] = []
+  const game = fixture({}, undefined, (host, game) => {
+    host.startAccelerometer = options => starts.push(options)
+    host.stopAccelerometer = options => stops.push(options)
+    host.onAccelerometerChange = (listener) => {
+      listeners.add(listener)
+      duringRegistration?.(listener)
+    }
+    if (canDetach) {
+      host.offAccelerometerChange = listener => listeners.delete(listener)
+    }
+    if (optIn) {
+      game.accelerometer = { interval: 'ui', onSample: sample => samples.push(sample) }
+    }
+  })
+  return { ...game, starts, stops, listeners, samples }
+}
+
+describe('mini-game accelerometer input', () => {
+  it.each([[false, true], [true, false]])('leaves touch active without opt-in and a complete host (%s, %s)', (optIn, canDetach) => {
+    const session = sensorFixture(optIn, canDetach)
+    session.tap()
+    session.hide()
+    session.show()
+    session.stop()
+    expect(session.touches[0]?.[0]).toBe('start')
+    expect(session.starts).toHaveLength(0)
+    expect(session.stops).toHaveLength(0)
+    expect(session.listeners.size).toBe(0)
+  })
+
+  it('preserves the three axes and ignores queued samples across pause, resume and stop', async () => {
+    const session = sensorFixture()
+    expect(session.starts.map(({ interval }) => interval)).toEqual(['ui'])
+    session.starts[0]!.success()
+    await Promise.resolve()
+    const first = [...session.listeners][0]!
+    const reused = { x: 0.2, y: -0.7, z: 1.3 }
+    first(reused)
+    reused.x = 0.9
+    session.hide()
+    first(reused)
+    expect(session.listeners.size).toBe(0)
+    expect(session.samples).toEqual([{ x: 0.2, y: -0.7, z: 1.3 }])
+    session.show()
+    expect(session.starts).toHaveLength(1)
+    session.stops[0]!.success()
+    await Promise.resolve()
+    session.starts[1]!.success()
+    await Promise.resolve()
+    const resumed = [...session.listeners][0]!
+    first({ x: 2, y: 2, z: 2 })
+    resumed(reused)
+    session.stop()
+    resumed({ x: 3, y: 3, z: 3 })
+    expect(session.samples).toEqual([{ x: 0.2, y: -0.7, z: 1.3 }, reused])
+    expect(session.listeners.size).toBe(0)
+    expect(session.stops).toHaveLength(2)
+    session.stops[1]!.success()
+    await Promise.resolve()
+    expect(session.starts).toHaveLength(2)
+  })
+
+  it('stops a late hardware start without subscribing after disposal', async () => {
+    const session = sensorFixture()
+    session.stop()
+    session.starts[0]!.success()
+    await Promise.resolve()
+    expect(session.disposed()).toBe(1)
+    expect(session.listeners.size).toBe(0)
+    expect(session.stops).toHaveLength(1)
+    session.stops[0]!.success()
+    await Promise.resolve()
+    expect(session.starts).toHaveLength(1)
+  })
+
+  it('leaves the game playable after a rejected start and retries only on the next foreground entry', async () => {
+    const session = sensorFixture()
+    session.starts[0]!.fail()
+    await Promise.resolve()
+    session.tap()
+    session.draw(0)
+    expect(session.touches[0]?.[0]).toBe('start')
+    expect(session.seconds).toEqual([0])
+    expect(session.listeners.size).toBe(0)
+    expect(session.starts).toHaveLength(1)
+    session.hide()
+    expect(session.stops).toHaveLength(0)
+    session.show()
+    expect(session.starts).toHaveLength(2)
+    session.stop()
+    session.starts[1]!.fail()
+  })
+
+  it('gives a new foreground entry one start attempt when failure settles on the same turn', async () => {
+    const session = sensorFixture()
+    session.hide()
+    session.starts[0]!.fail()
+    session.show()
+    expect(session.starts).toHaveLength(1)
+    await Promise.resolve()
+    expect(session.starts).toHaveLength(2)
+    session.starts[1]!.fail()
+    await Promise.resolve()
+    expect(session.starts).toHaveLength(2)
+    expect(session.listeners.size).toBe(0)
+    session.stop()
+  })
+
+  it.each([true, false])('makes one serialized final stop after the pause stop failed (dispose first: %s)', async (disposeFirst) => {
+    const session = sensorFixture()
+    session.starts[0]!.success()
+    await Promise.resolve()
+    session.hide()
+    if (disposeFirst) {
+      session.stop()
+      expect(session.stops).toHaveLength(1)
+    }
+    session.stops[0]!.fail()
+    await Promise.resolve()
+    if (!disposeFirst) {
+      expect(session.stops).toHaveLength(1)
+      session.stop()
+    }
+    expect(session.listeners.size).toBe(0)
+    expect(session.stops).toHaveLength(2)
+    session.stops[1]!.fail()
+    await Promise.resolve()
+    expect(session.stops).toHaveLength(2)
+  })
+
+  it('delivers a synchronous initial sample and respects a pause triggered during registration', async () => {
+    const initial = { x: 0.74, y: 0, z: 1 }
+    const session = sensorFixture(true, true, (listener) => {
+      listener(initial)
+      session.hide()
+      listener({ x: 9, y: 8, z: 7 })
+    })
+    session.starts[0]!.success()
+    await Promise.resolve()
+    expect(session.samples).toEqual([initial])
+    expect(session.listeners.size).toBe(0)
+    expect(session.stops).toHaveLength(1)
+    session.stops[0]!.success()
+    session.stop()
+  })
+})
 
 describe('startMiniGame', () => {
   it('does not ask the host for new paths after stop', () => {

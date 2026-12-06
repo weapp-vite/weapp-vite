@@ -1,4 +1,5 @@
 import type { CanvasPath2D, CanvasTarget } from './canvas'
+import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
@@ -9,6 +10,7 @@ import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from '.
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
+import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAudio } from './gameAudio'
 import { createGameFonts } from './gameFonts'
 import { createGameHaptics } from './gameHaptics'
@@ -22,6 +24,7 @@ import { createGameSubpackages } from './gameSubpackages'
 
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
+export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
@@ -86,6 +89,8 @@ export interface MiniGame {
   keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
   /** 可选 PC 滚轮输入；不合成触点或决定缩放、滚动等行为。 */
   wheelInput?: (event: MiniGameWheelEvent) => void
+  /** 可选三轴加速度；仅在前台采样，不自动驱动动画或合成触摸。 */
+  accelerometer?: MiniGameAccelerometerOptions
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
@@ -121,7 +126,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -325,6 +330,7 @@ export function startMiniGame(create: CreateMiniGame, {
       })
     : undefined
   const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
+  const accelerometer = game.accelerometer && createGameAccelerometer(host, game.accelerometer)
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
   const wheelInput = game.wheelInput?.bind(game)
   let detachWheel: (() => void) | undefined
@@ -386,6 +392,7 @@ export function startMiniGame(create: CreateMiniGame, {
       state = 'running'
       resize()
       game.enter?.(entry, reason)
+      accelerometer?.setActive(state === 'running')
       frames.invalidate()
     }
   }
@@ -402,6 +409,7 @@ export function startMiniGame(create: CreateMiniGame, {
   function onHide() {
     if (state === 'running') {
       state = 'hidden'
+      accelerometer?.setActive(false)
       frames.cancel()
       audio.stopAll()
       try {
@@ -418,6 +426,7 @@ export function startMiniGame(create: CreateMiniGame, {
       return
     }
     state = 'stopped'
+    accelerometer?.dispose()
     disposeAssets()
     frames.cancel()
     audio.stopAll()

@@ -10,7 +10,7 @@
 | [杀戮尖塔](https://xiikkqf10i7ug.space.mcode.cn) | 余烬尖塔 | `spire` · 2D | 用能量打出攻击和格挡牌，击败守灵。 |
 | [炉石传说](https://is66ab09u5kbm.space.mcode.cn) | 炉边对决 | `hearth` · 2D | 选牌、部署到三路、结束回合，攻破对方炉火。 |
 | [骗子酒馆](https://cg7xa5px3xa0z.space.mcode.cn) | 雾杯酒馆 | `tavern` · 2D | 扣牌或质疑对手；只有质疑才揭牌。 |
-| [跑跑卡丁车](https://e2qa0iq2onzzx.space.mcode.cn) | 弯道冲线 | `kart` · WebGL | 触摸按钮换道；微信 PC 支持方向键或 A/W/D 换道、Enter 重开。 |
+| [跑跑卡丁车](https://e2qa0iq2onzzx.space.mcode.cn) | 弯道冲线 | `kart` · WebGL | 触摸按钮开赛和换道；支持加速度计的手机开赛后可左右倾斜换道；微信 PC 支持方向键或 A/W/D、Enter 重开。 |
 | [小丑牌](https://v9z4yl6jxyagf.space.mcode.cn) | 章鱼牌 | `joker` · 2D | 保留、换牌、提交牌型，在有限手数内达标。 |
 | [饥荒](https://3ucnkzwf0yxo5.space.mcode.cn) | 荒野入夜 | `survival` · 2D | 采浆果和木柴，吃饱、生火，熬到天亮。 |
 | [DNF](https://t1s8ki9ejttuy.space.mcode.cn) | 旧日地下城 | `dnf` · 2D | 左右移动，在攻击范围内清完两波敌人。 |

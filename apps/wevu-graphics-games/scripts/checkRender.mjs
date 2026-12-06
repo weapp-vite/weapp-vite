@@ -85,6 +85,11 @@ try {
     const keyDown = new Set()
     const keyUp = new Set()
     const wheel = new Set()
+    const acceleration = new Set()
+    let accelerationStarts = 0
+    let accelerationStops = 0
+    window.readAcceleration = () => ({ starts: accelerationStarts, stops: accelerationStops, listeners: acceleration.size })
+    window.tiltGame = x => acceleration.forEach(callback => callback({ x, y: 0, z: 1 }))
     let wheelEvents = 0
     window.readWheelEvents = () => wheelEvents
     const show = new Set()
@@ -246,6 +251,16 @@ try {
       offKeyUp: callback => keyUp.delete(callback),
       onWheel: callback => wheel.add(callback),
       offWheel: callback => wheel.delete(callback),
+      startAccelerometer({ success }) {
+        accelerationStarts++
+        success()
+      },
+      stopAccelerometer({ success }) {
+        accelerationStops++
+        success()
+      },
+      onAccelerometerChange: callback => acceleration.add(callback),
+      offAccelerometerChange: callback => acceleration.delete(callback),
       onShow: callback => show.add(callback),
       offShow: callback => show.delete(callback),
       onHide: callback => hide.add(callback),
@@ -271,6 +286,9 @@ try {
     }
     if (new URLSearchParams(location.search).has('no-path')) {
       delete window.wx.createPath2D
+    }
+    if (new URLSearchParams(location.search).has('no-accelerometer')) {
+      delete window.wx.offAccelerometerChange
     }
     if (hapticsMode !== 'unavailable') {
       window.wx.vibrateShort = ({ type, success, fail }) => {
@@ -452,6 +470,7 @@ try {
       await waitForMarket()
     }
     await page.evaluate(() => window.advanceGame(1))
+    assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: id === 'kart' ? 1 : 0, stops: 0, listeners: id === 'kart' ? 1 : 0 }, `${id}: only games that opt in enable acceleration`)
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
     const initialDungeon = id === 'dungeon' ? await captureFrame() : undefined
@@ -1150,6 +1169,61 @@ try {
       await drive(play.slice(1))
       assert.equal(await captureFrame(), winningFrame, 'kart: Enter restart preserves an active pointer drag')
       console.log('kart: physical keyboard route wins, backgrounds safely, and restarts')
+      await page.reload()
+      const tiltReady = await captureFrame()
+      await page.evaluate(() => {
+        window.tiltGame(-0.5)
+        window.advanceGame(8)
+      })
+      assert.equal(await captureFrame(), tiltReady, 'kart: a tilted phone does not start the race by itself')
+      await page.mouse.move(restart[0], y)
+      await page.mouse.down()
+      const manualCenter = await captureFrame()
+      await page.evaluate(() => window.tiltGame(0.5))
+      assert.equal(await captureFrame(), manualCenter, 'kart: a held touch takes precedence over a tilt sample')
+      await page.mouse.up()
+      const manualReleased = await captureFrame()
+      await page.evaluate(() => window.tiltGame(0.5))
+      assert.equal(await captureFrame(), manualReleased, 'kart: a tilt already sampled during manual steering does not take over on release')
+      await page.evaluate(() => window.tiltGame(-0.5))
+      const tiltLeft = await captureFrame()
+      await page.evaluate(() => {
+        window.tiltGame(-0.2)
+        window.hideGame()
+        window.tiltGame(0.5)
+      })
+      assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: 1, stops: 1, listeners: 0 }, 'kart: hiding releases the listener and stops the sensor')
+      await page.evaluate(() => window.showGame())
+      assert.equal(await captureFrame(), tiltLeft, 'kart: hysteresis and a hidden tilt preserve the selected lane')
+      assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: 2, stops: 1, listeners: 1 }, 'kart: resume opens one new subscription')
+      const tiltRoute = [play[1], 0.5, play[3], 0, play[5], 0.5, play[7]]
+      for (const [index, action] of tiltRoute.entries()) {
+        await page.evaluate(({ advance, value }) => {
+          if (advance) {
+            window.advanceGame(value)
+          }
+          else {
+            window.tiltGame(value)
+            window.advanceGame(1, 0)
+          }
+        }, { advance: index % 2 === 0, value: action })
+      }
+      assert.equal(await captureFrame(), winningFrame, 'kart: tilting left, right, neutral and right wins the race')
+      await drive([restart])
+      assert.equal(await captureFrame(), restartFrame, 'kart: touch can restart a tilt-driven race')
+      await page.keyboard.down('a')
+      await page.keyboard.down('d')
+      const overlappingKeys = await captureFrame()
+      await page.keyboard.up('d')
+      await page.evaluate(() => window.tiltGame(-0.5))
+      assert.equal(await captureFrame(), overlappingKeys, 'kart: releasing the second key does not give tilt control while the first is still held')
+      await page.keyboard.up('a')
+      await page.goto('http://games.test/?no-accelerometer')
+      await captureFrame()
+      assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: 0, stops: 0, listeners: 0 }, 'kart: incomplete sensor API is not started')
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, 'kart: a host without the full sensor API still wins by touch')
+      console.log('kart: native-shaped tilt avoids barriers, respects manual steering and pauses without affecting the touch fallback')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

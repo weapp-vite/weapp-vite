@@ -120,6 +120,10 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16,
 
 微信 PC 只会在游戏窗口处于前台且玩家已操作（如先点一下窗口）后发出按键；系统快捷键和输入框焦点仍按微信规则处理。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)支持左右和上方向键或 A/W/D 换道，结算时按 Enter 重开。
 
+倾斜、平衡或体感玩法可在返回对象中声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。库接入微信 [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 和 [`wx.onAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.onAccelerometerChange.html)，仅在前台采样；返回前台时重新监听，后台和停止时解绑并停止。要求宿主同时具备启动、停止和监听对（微信 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html) 从基础库 2.9.3 起提供）。不声明、宿主不完整或启动被拒时，触摸与键盘仍正常工作。
+
+可选频率为 `game`、`ui`、`normal`（默认由微信决定）；采样回调接收原始轴值的快照，不做归一化、滤波、轴交换或动画调度。玩法自行决定校准和映射，按需绘制时自行调用 `invalidate()`。小游戏宿主的传感器是共享资源；如果应用已自己管理原生采样，不声明 `accelerometer` 即可保留自己的管理方式。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)开赛后可左右倾斜换道，按住触屏或键盘时优先使用手动控制；松开后改变倾斜方向才重新接管。
+
 PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入微信 [`wx.onWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.onWheel.html) / [`wx.offWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.offWheel.html)：`x`、`y` 与触控使用同一逻辑坐标系，`deltaX`、`deltaY`、`deltaZ` 和 `timeStamp` 保留本次宿主事件的值，不假设滚轮刻度或单位。后台不派发、不补发，也不模拟触摸或自动请求下一帧。未实现回调，或自定义 `host` 缺少完整监听对时，不注册。
 
 [《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)通关后可滚动查看建筑细节，重新开局恢复默认镜头。缩放范围、灵敏度与如何处理横向滚动由游戏决定。

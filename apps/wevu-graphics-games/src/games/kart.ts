@@ -5,6 +5,8 @@ import { createWorld } from './world'
 const finish = 96
 const speed = 12
 const laneWidth = 2.25
+const tiltEnter = 0.26
+const tiltNeutral = 0.14
 const barriers = [[18, 0], [39, -1], [59, 1], [80, 0], [80, -1]] as const
 const center = (distance: number) => 3.8 * Math.sin(distance * 0.078) + 1.55 * Math.sin(distance * 0.163)
 
@@ -99,12 +101,13 @@ export function createGame(canvas: CanvasTarget): Game {
   let lane = 0
   let controlTop = 0
   let touchSteering = false
-  let steeringKey: string | undefined
+  const steeringKeys = new Set<string>()
+  let tiltLane = 0
   let dirty = true
 
   function restart() {
     phase = 'ready'
-    distance = lateral = lane = 0
+    distance = lateral = lane = tiltLane = 0
     dirty = true
   }
 
@@ -153,8 +156,7 @@ export function createGame(canvas: CanvasTarget): Game {
     keyInput(kind, { code, key, repeat }) {
       const id = code || key
       if (kind !== 'down') {
-        if (id === steeringKey) {
-          steeringKey = undefined
+        if (steeringKeys.delete(id) && steeringKeys.size === 0) {
           dirty = true
         }
         return
@@ -174,9 +176,24 @@ export function createGame(canvas: CanvasTarget): Game {
           ? 0
           : id === 'ArrowRight' || id === 'KeyD' ? 1 : undefined
       if (nextLane !== undefined) {
-        steeringKey = id
+        steeringKeys.add(id)
         steerTo(nextLane)
       }
+    },
+    accelerometer: {
+      interval: 'game',
+      onSample({ x }) {
+        if (phase !== 'playing') {
+          return
+        }
+        const nextLane = x < -tiltEnter ? -1 : x > tiltEnter ? 1 : Math.abs(x) < tiltNeutral ? 0 : tiltLane
+        if (nextLane !== tiltLane) {
+          tiltLane = nextLane
+          if (!touchSteering && steeringKeys.size === 0) {
+            steerTo(nextLane)
+          }
+        }
+      },
     },
     frame(seconds) {
       const dt = Math.min(0.05, Math.max(0, seconds))
@@ -213,7 +230,7 @@ export function createGame(canvas: CanvasTarget): Game {
           control.mesh.position[2] = 5.3 - distance + control.z
         }
         selected.position[0] = x + lane * laneWidth
-        selected.position[1] = touchSteering || steeringKey !== undefined ? 0.2 : 0.085
+        selected.position[1] = touchSteering || steeringKeys.size > 0 ? 0.2 : 0.085
         selected.position[2] = 5.3 - distance
         for (const mark of warning) {
           mark.position[0] = x
