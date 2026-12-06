@@ -133,6 +133,10 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 [雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
 
+希望原生小游戏降低绘制频率时，用 `startMiniGame(createGame, { preferredFrameRate: 30 })`。使用默认时钟且宿主支持时，启动后调用一次微信 [`wx.setPreferredFramesPerSecond`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/wx.setPreferredFramesPerSecond.html)，有效范围 1–60。它改变宿主的动画帧回调频率，不保证设备实际达到指定帧率；宿主不支持时仍按原有频率运行。该设置作用于宿主，不随单个游戏停止自动重置；项目已管理帧率时不要传这个选项，或传自己的 `clock`，库不会改动宿主。
+
+`frame(seconds)` 仍接收实测时间差，不根据目标帧率伪造时间。长帧默认最多计入 0.05 秒；设定较低的 `preferredFrameRate` 后，上限至少容纳一个预期帧间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断），不会绕过首帧、回前台和按需唤醒的零时间差。
+
 `startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。
 
 游戏初始化时从上下文调用 `createPath2D()`，默认走 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`；可继续用本来的游戏循环或按需 `invalidate()`。不支持时返回 `undefined`，开发者可用精灵、矩形或自己的降级方案；自定义 `host.createPath2D` 可以为目标 Canvas 提供路径。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图片和图集加载，旧宿主仍使用简版火把。

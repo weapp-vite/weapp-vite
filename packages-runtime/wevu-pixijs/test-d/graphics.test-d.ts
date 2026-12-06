@@ -287,11 +287,15 @@ expectType<() => void>(startMiniGame(() => ({
 }), { canvas: screenCanvas, createOffscreenCanvas: (width = 1, height = 1) => new OffscreenCanvas(width, height), readAssetText: async path => JSON.stringify(path), manageAudioInterruption: false }))
 expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
   canvas: screenCanvas,
+  preferredFrameRate: 15,
+  maxFrameDelta: 0.1,
   offscreenCanvasFactory(options) {
     expectType<OffscreenCanvasOptions | undefined>(options)
     return new OffscreenCanvas(options?.width ?? 1, options?.height ?? 1)
   },
 }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { preferredFrameRate: '15' }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { maxFrameDelta: '0.1' }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

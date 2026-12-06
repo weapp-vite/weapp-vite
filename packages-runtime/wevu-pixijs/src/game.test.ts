@@ -1,10 +1,13 @@
 import type { CanvasTarget } from './canvas'
 import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'offscreenCanvasFactory' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+    onCancelFrame?: () => void
+    onCreate?: (assets: MiniGameContext) => void
+  } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -61,9 +64,9 @@ function fixture(
   const stop = startMiniGame((canvas, gameAssets) => {
     screen = canvas
     assets = gameAssets
+    options.onCreate?.(gameAssets)
     return game
   }, {
-    ...options,
     host,
     clock: {
       now: () => now,
@@ -76,6 +79,7 @@ function fixture(
         options.onCancelFrame?.()
       },
     },
+    ...options,
   })
 
   function nativeTouch(kind: MiniGameInputPhase, event: Parameters<Parameters<MiniGameHost['onTouchStart']>[0]>[0]) {
@@ -846,6 +850,146 @@ describe('startMiniGame', () => {
     expect(host.seconds).toEqual([0, 0.05, 0, 0.02])
     expect(host.touches).toEqual([['start', 45, 625, 1], ['move', 60, 610, 1]])
     expect(host.viewports).toEqual([{ width: 360, height: 720, pixelRatio: 2, topInset: 66, bottomInset: 14 }])
+  })
+
+  it('does not lose simulation time at 15 FPS on a millisecond-resolution clock', () => {
+    const game = fixture({ preferredFrameRate: 15 })
+    for (const time of [0, 67, 134, 200, 1500]) {
+      game.draw(time)
+    }
+    expect(game.seconds).toEqual([0, 0.067, 0.067, 0.066, 0.067])
+    game.stop()
+  })
+
+  it.each([false, true])('preserves the native frame-rate failure and releases startup resources (image cleanup throws: %s)', (failCleanup) => {
+    const failure = new Error('native frame-rate request failed')
+    const cleanupFailure = new Error('pending image cleanup failed')
+    const cancel = vi.fn()
+    const dispose = vi.fn()
+    let listenerCount: (() => number) | undefined
+    vi.stubGlobal('requestAnimationFrame', () => 7)
+    vi.stubGlobal('cancelAnimationFrame', cancel)
+    try {
+      expect(() => fixture({
+        clock: undefined,
+        preferredFrameRate: 30,
+        onCreate(assets) {
+          if (failCleanup) {
+            void assets.loadImage('pending.png')
+          }
+        },
+      }, undefined, (host, game, listeners) => {
+        listenerCount = listeners
+        game.dispose = dispose
+        if (failCleanup) {
+          host.createImage = () => ({
+            width: 1,
+            height: 1,
+            src: '',
+            get onload() {
+              return null
+            },
+            set onload(listener: MiniGameImage['onload']) {
+              if (listener === null) {
+                throw cleanupFailure
+              }
+            },
+          })
+        }
+        host.setPreferredFramesPerSecond = () => {
+          throw failure
+        }
+      })).toThrow(failure)
+      expect(listenerCount?.()).toBe(0)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(7)
+      expect(dispose).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('requests the preferred rate once with the native clock, without resetting a shared host on hide or stop', () => {
+    const requested: number[] = []
+    const request = vi.fn(() => 1)
+    const cancel = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', request)
+    vi.stubGlobal('cancelAnimationFrame', cancel)
+    try {
+      const attachRate = (host: MiniGameHost) => {
+        host.setPreferredFramesPerSecond = function (fps) {
+          expect(this).toBe(host)
+          requested.push(fps)
+        }
+      }
+      const game = fixture({ clock: undefined, preferredFrameRate: 15 }, undefined, attachRate)
+      game.hide()
+      game.show()
+      game.stop()
+      const defaultGame = fixture({ clock: undefined }, undefined, attachRate)
+      defaultGame.stop()
+      const unsupported = fixture({ clock: undefined, preferredFrameRate: 30 })
+      unsupported.stop()
+      expect(requested).toEqual([15])
+      expect(request).toHaveBeenCalledTimes(4)
+      expect(cancel).toHaveBeenCalledTimes(4)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps low-rate deltas with a custom clock, without changing the host or catching up after hiding', () => {
+    const nativeCalls: number[] = []
+    const game = fixture({ preferredFrameRate: 10 }, undefined, (host) => {
+      host.setPreferredFramesPerSecond = fps => nativeCalls.push(fps)
+    })
+    game.draw(100)
+    game.draw(200)
+    game.draw(700)
+    game.hide()
+    game.show()
+    game.draw(10_000)
+    game.draw(10_100)
+    expect(game.seconds).toEqual([0, 0.1, 0.1, 0, 0.1])
+    expect(nativeCalls).toEqual([])
+    game.stop()
+  })
+
+  it.each([0.025, Infinity])('respects the explicit delta limit %s in a chain of requested frames', (maxFrameDelta) => {
+    let invalidate: (() => void) | undefined
+    let frames = 0
+    const game = fixture({ preferredFrameRate: 10, maxFrameDelta }, () => {
+      if (++frames < 3) {
+        invalidate?.()
+      }
+    }, (_host, game) => { game.frameMode = 'on-demand' })
+    invalidate = game.assets.invalidate
+    game.draw(100)
+    game.draw(300)
+    game.draw(290)
+    expect(game.pendingFrames()).toBe(0)
+    game.assets.invalidate()
+    game.draw(1000)
+    expect(game.seconds).toEqual([0, Math.min(maxFrameDelta, 0.2), 0, 0])
+    game.stop()
+  })
+
+  it.each([
+    [{ preferredFrameRate: 0 }, /preferredFrameRate/],
+    [{ preferredFrameRate: 61 }, /preferredFrameRate/],
+    [{ preferredFrameRate: NaN }, /preferredFrameRate/],
+    [{ maxFrameDelta: -1 }, /maxFrameDelta/],
+    [{ maxFrameDelta: NaN }, /maxFrameDelta/],
+  ] as const)('rejects invalid frame configuration before creating game resources: %j', (options, error) => {
+    let createCanvasCalled = false
+    expect(() => fixture(options, undefined, (host) => {
+      host.createCanvas = () => {
+        createCanvasCalled = true
+        throw new Error('canvas creation must not happen')
+      }
+    })).toThrow(error)
+    expect(createCanvasCalled).toBe(false)
   })
 
   it('keeps one touch identity until its own release, including in a batched move', () => {

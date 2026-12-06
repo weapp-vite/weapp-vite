@@ -133,6 +133,8 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
   createPath2D?: MiniGameContext['createPath2D']
+  /** 微信小游戏的宿主级渲染帧率设置，可省略。 */
+  setPreferredFramesPerSecond?: (fps: number) => void
   /** 不加载图片的宿主可省略。 */
   createImage?: () => MiniGameImage
   /** 微信小游戏的本地字体加载器。自定义宿主也可以异步返回字体名。 */
@@ -199,6 +201,10 @@ export interface MiniGameOptions {
   storage?: MiniGameStorage
   /** 默认使用小游戏宿主的动画帧与 Date.now。 */
   clock?: MiniGameClock
+  /** 使用原生时钟时向宿主请求的帧率（1–60）；默认不改动宿主。 */
+  preferredFrameRate?: number
+  /** 传给 frame 的秒数上限；默认 0.05，并容纳低帧率下的一帧。Infinity 表示不截断。 */
+  maxFrameDelta?: number
   /** 是否自动处理 playSound 的系统音频中断。默认开启；自管音频时可关闭。 */
   manageAudioInterruption?: boolean
   /** 安全区内的最小逻辑高度，默认 480；设为 0 不放大逻辑坐标。 */
@@ -225,10 +231,20 @@ export function startMiniGame(create: CreateMiniGame, {
   loadFont,
   storage,
   clock = nativeClock,
+  preferredFrameRate,
+  maxFrameDelta,
   manageAudioInterruption = true,
   minContentHeight = 480,
   maxPixelRatio = 2,
 }: MiniGameOptions = {}): () => void {
+  if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
+    throw new RangeError('preferredFrameRate must be between 1 and 60')
+  }
+  const frameInterval = preferredFrameRate === undefined ? 0 : Math.ceil(1000 / preferredFrameRate) / 1000
+  const deltaLimit = maxFrameDelta ?? Math.max(0.05, frameInterval)
+  if (!(deltaLimit > 0)) {
+    throw new RangeError('maxFrameDelta must be positive')
+  }
   const images = createGameImages((src) => {
     if (!host.createImage) {
       throw new Error(`Mini-game host does not provide createImage: ${src}`)
@@ -268,7 +284,7 @@ export function startMiniGame(create: CreateMiniGame, {
         return
       }
       const now = clock.now()
-      const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(0.05, (now - lastFrame) / 1000))
+      const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
       lastFrame = now
       try {
         game.frame(seconds)
@@ -339,7 +355,12 @@ export function startMiniGame(create: CreateMiniGame, {
   }
   catch (error) {
     state = 'stopped'
-    disposeAssets()
+    try {
+      disposeAssets()
+    }
+    catch {
+      // 清理失败不替换创建游戏时的原始错误。
+    }
     throw error
   }
   const watchResize = Boolean(host.onWindowResize && host.offWindowResize)
@@ -452,30 +473,34 @@ export function startMiniGame(create: CreateMiniGame, {
       return
     }
     state = 'stopped'
-    accelerometer?.dispose()
     try {
       disposeAssets()
-      frames.cancel()
     }
     finally {
-      audio.dispose()
-    }
-    if (watchResize) {
-      host.offWindowResize?.(resize)
-    }
-    if (watchingMemory) {
-      host.offMemoryWarning?.(onMemoryWarning)
-    }
-    input?.detach()
-    keys?.detach()
-    share?.detach()
-    host.offHide(onHide)
-    host.offShow(onShow)
-    try {
-      game.dispose?.()
-    }
-    finally {
-      detachWheel?.()
+      accelerometer?.dispose()
+      try {
+        frames.cancel()
+      }
+      finally {
+        audio.dispose()
+      }
+      if (watchResize) {
+        host.offWindowResize?.(resize)
+      }
+      if (watchingMemory) {
+        host.offMemoryWarning?.(onMemoryWarning)
+      }
+      input?.detach()
+      keys?.detach()
+      share?.detach()
+      host.offHide(onHide)
+      host.offShow(onShow)
+      try {
+        game.dispose?.()
+      }
+      finally {
+        detachWheel?.()
+      }
     }
   }
 
@@ -516,10 +541,18 @@ export function startMiniGame(create: CreateMiniGame, {
         detachWheel = detach
       }
     }
+    if (preferredFrameRate !== undefined && clock === nativeClock) {
+      host.setPreferredFramesPerSecond?.(preferredFrameRate)
+    }
     return stop
   }
   catch (error) {
-    stop()
+    try {
+      stop()
+    }
+    catch {
+      // 保留阻止启动的原始错误，而不是随后的清理错误。
+    }
     throw error
   }
 }
