@@ -7,6 +7,7 @@ import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameI
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
 import type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
+import type { MiniGameMouseHost, MiniGameMouseInput, MiniGameWheelEvent } from './gameMouse'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
@@ -20,6 +21,7 @@ import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
 import { createGameJson, readNativeGameAssetText } from './gameJson'
 import { createGameKeys } from './gameKeys'
+import { createGameMouse } from './gameMouse'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
@@ -38,6 +40,7 @@ export type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameI
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
 export type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
+export type { MiniGameMouseButtonEvent, MiniGameMouseHost, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameWheelEvent } from './gameMouse'
 export type { PinchGestureOptions } from './gamePinch'
 export { createPinchGesture } from './gamePinch'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
@@ -60,16 +63,6 @@ export interface MiniGameMemoryWarning {
   readonly level?: number
 }
 
-/** 滚轮位置派发时使用游戏逻辑坐标，滚动量和时间戳保持宿主原值。 */
-export interface MiniGameWheelEvent {
-  readonly x: number
-  readonly y: number
-  readonly deltaX: number
-  readonly deltaY: number
-  readonly deltaZ: number
-  readonly timeStamp: number
-}
-
 /** 由宿主驱动的小游戏，不包含玩法或存档约定。 */
 export interface MiniGame {
   /** 默认为单主触点；开启后每个触点独立派发。 */
@@ -83,6 +76,8 @@ export interface MiniGame {
   touchInput?: (frame: MiniGameTouchFrame) => void
   /** 可选 PC 物理键盘输入；切后台会取消仍按住的键。 */
   keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
+  /** 可选 PC 鼠标回调，可单独监听移动、按下或松开。 */
+  mouseInput?: MiniGameMouseInput
   /** 可选 PC 滚轮输入；不合成触点或决定缩放、滚动等行为。 */
   wheelInput?: (event: MiniGameWheelEvent) => void
   /** 可选三轴加速度；仅在前台采样，不自动驱动动画或合成触摸。 */
@@ -122,7 +117,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -148,9 +143,6 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   offTouchEnd: (callback: TouchCallback) => void
   onTouchCancel: (callback: TouchCallback) => void
   offTouchCancel: (callback: TouchCallback) => void
-  /** 成对提供；宿主以窗口坐标上报原生滚轮位置。 */
-  onWheel?: (listener: (event: MiniGameWheelEvent) => void) => void
-  offWheel?: (listener: (event: MiniGameWheelEvent) => void) => void
   getEnterOptionsSync?: () => MiniGameEntry | undefined
   getLaunchOptionsSync?: () => MiniGameEntry | undefined
   onShow: (callback: ShowCallback) => void
@@ -361,12 +353,13 @@ export function startMiniGame(create: CreateMiniGame, {
   let resizing = false
   let resizeQueued = false
   const canDeliverPosition = () => state === 'running' && !resizing
+  const getScale = () => viewport?.scale ?? 1
   const input = game.input || game.touchInput
     ? createGameInput({
         host,
         multiTouch: game.multiTouch ?? false,
         isRunning: canDeliverPosition,
-        getScale: () => viewport?.scale ?? 1,
+        getScale,
         emit: game.input?.bind(game),
         emitTouch: game.touchInput?.bind(game),
       })
@@ -374,16 +367,8 @@ export function startMiniGame(create: CreateMiniGame, {
   const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
   const accelerometer = game.accelerometer && createGameAccelerometer(host, game.accelerometer)
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
-  const wheelInput = game.wheelInput?.bind(game)
-  let detachWheel: (() => void) | undefined
-  function onWheel(event: MiniGameWheelEvent) {
-    if (!canDeliverPosition() || !wheelInput) {
-      return
-    }
-    const { x, y, deltaX, deltaY, deltaZ, timeStamp } = event
-    const scale = viewport?.scale ?? 1
-    wheelInput({ x: x / scale, y: y / scale, deltaX, deltaY, deltaZ, timeStamp })
-  }
+  const mouse = (game.mouseInput || game.wheelInput)
+    && createGameMouse(host, game.mouseInput, game.wheelInput?.bind(game), canDeliverPosition, getScale)
 
   let watchingMemory = false
   function onMemoryWarning(warning?: MiniGameMemoryWarning) {
@@ -475,6 +460,14 @@ export function startMiniGame(create: CreateMiniGame, {
       return
     }
     state = 'stopped'
+    let mouseFailure: { error: unknown } | undefined
+    try {
+      // 游戏的 dispose 可能关闭承载鼠标事件的自定义宿主。
+      mouse?.detach()
+    }
+    catch (error) {
+      mouseFailure = { error }
+    }
     try {
       disposeAssets()
     }
@@ -497,12 +490,10 @@ export function startMiniGame(create: CreateMiniGame, {
       share?.detach()
       host.offHide(onHide)
       host.offShow(onShow)
-      try {
-        game.dispose?.()
-      }
-      finally {
-        detachWheel?.()
-      }
+      game.dispose?.()
+    }
+    if (mouseFailure) {
+      throw mouseFailure.error
     }
   }
 
@@ -524,25 +515,7 @@ export function startMiniGame(create: CreateMiniGame, {
       watchingMemory = true
       host.onMemoryWarning(onMemoryWarning)
     }
-    if (wheelInput) {
-      const { onWheel: register, offWheel: unregister } = host
-      if (register && unregister) {
-        const detach = () => unregister.call(host, onWheel)
-        try {
-          register.call(host, onWheel)
-        }
-        catch (error) {
-          try {
-            detach()
-          }
-          catch {
-            // 注册可能尚未添加回调；解绑失败不替换注册错误或阻止其余清理。
-          }
-          throw error
-        }
-        detachWheel = detach
-      }
-    }
+    mouse?.attach()
     if (preferredFrameRate !== undefined && clock === nativeClock) {
       host.setPreferredFramesPerSecond?.(preferredFrameRate)
     }

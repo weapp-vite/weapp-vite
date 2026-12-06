@@ -118,10 +118,32 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
   const worldCount = scene.length
   let phase: GameSnapshot['phase'] = 'playing'
   let assemblyPointer: number | undefined
+  let hovered = false
+  let highlightedPad: Mesh3D | undefined
   let score = 0
   let misses = 0
   let disposed = false
   let lowMemory = false
+
+  function findPart(x: number, y: number) {
+    let pick = -1
+    let distance = 57
+    for (let i = 0; i < parts.length; i++) {
+      const hit = world.distanceTo(parts[i].at, x, y)
+      if (hit < distance) {
+        pick = i
+        distance = hit
+      }
+    }
+    return pick
+  }
+
+  function setHover(next: boolean) {
+    if (hovered !== next) {
+      hovered = next
+      invalidate()
+    }
+  }
 
   function restart() {
     score = misses = 0
@@ -182,7 +204,18 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
   return {
     frameMode: 'on-demand',
     multiTouch: true,
-    resize: world.resize,
+    resize(viewport) {
+      hovered = false
+      world.resize(viewport)
+    },
+    enter() {
+      setHover(false)
+    },
+    mouseInput: {
+      move({ x, y }) {
+        setHover(phase === 'playing' && assemblyPointer === undefined && findPart(x, y) === score)
+      },
+    },
     memoryWarning() {
       if (lowMemory) {
         return
@@ -215,19 +248,12 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
       }
       const { x, y } = first
       assemblyPointer = first.pointerId
+      setHover(false)
       if (phase === 'lost') {
         restart()
         return
       }
-      let pick = -1
-      let distance = 57
-      for (let i = 0; i < parts.length; i++) {
-        const hit = world.distanceTo(parts[i].at, x, y)
-        if (hit < distance) {
-          pick = i
-          distance = hit
-        }
-      }
+      const pick = findPart(x, y)
       if (pick < score) {
         return
       }
@@ -259,6 +285,13 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
       scene.length = worldCount
       if (phase === 'playing') {
         scene.push(...joints[score])
+        if (hovered) {
+          highlightedPad ??= box(0xFAD381, [1.63, 0.02, 1.38], [0, -0.6, 0], Math.atan2(5.7, 14.2))
+          const { at } = parts[score]
+          highlightedPad.position[0] = at[0]
+          highlightedPad.position[2] = at[2]
+          scene.push(highlightedPad)
+        }
       }
       if (phase === 'lost') {
         scene.push(...warning)

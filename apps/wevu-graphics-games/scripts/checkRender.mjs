@@ -85,6 +85,7 @@ try {
     const cancel = new Set()
     const keyDown = new Set()
     const keyUp = new Set()
+    const mouseMove = new Set()
     const wheel = new Set()
     const acceleration = new Set()
     let accelerationStarts = 0
@@ -93,6 +94,7 @@ try {
     window.tiltGame = x => acceleration.forEach(callback => callback({ x, y: 0, z: 1 }))
     let wheelEvents = 0
     window.readWheelEvents = () => wheelEvents
+    window.readMouseMoveListeners = () => mouseMove.size
     const audioBegin = new Set()
     const audioEnd = new Set()
     window.beginGameAudioInterruption = () => audioBegin.forEach(callback => callback())
@@ -266,6 +268,8 @@ try {
       offKeyDown: callback => keyDown.delete(callback),
       onKeyUp: callback => keyUp.add(callback),
       offKeyUp: callback => keyUp.delete(callback),
+      onMouseMove: callback => mouseMove.add(callback),
+      offMouseMove: callback => mouseMove.delete(callback),
       onWheel: callback => wheel.add(callback),
       offWheel: callback => wheel.delete(callback),
       startAccelerometer({ success }) {
@@ -307,6 +311,9 @@ try {
     if (new URLSearchParams(location.search).has('no-accelerometer')) {
       delete window.wx.offAccelerometerChange
     }
+    if (new URLSearchParams(location.search).has('no-mouse')) {
+      delete window.wx.offMouseMove
+    }
     if (hapticsMode !== 'unavailable') {
       window.wx.vibrateShort = ({ type, success, fail }) => {
         pulses.push(type)
@@ -328,7 +335,15 @@ try {
       }
     }
     window.addEventListener('pointerdown', event => forward(event, start))
-    window.addEventListener('pointermove', event => event.buttons && forward(event, move))
+    window.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'mouse') {
+        const { clientX: x, clientY: y, movementX, movementY, timeStamp } = event
+        mouseMove.forEach(callback => callback({ x, y, movementX, movementY, timeStamp }))
+      }
+      if (event.buttons) {
+        forward(event, move)
+      }
+    })
     window.addEventListener('pointerup', event => forward(event, end))
     window.addEventListener('pointercancel', event => forward(event, cancel))
     const asTouch = ({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force })
@@ -489,14 +504,25 @@ try {
     await page.evaluate(() => window.advanceGame(1))
     assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: id === 'kart' ? 1 : 0, stops: 0, listeners: id === 'kart' ? 1 : 0 }, `${id}: only games that opt in enable acceleration`)
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
+    assert.equal(await page.evaluate(() => window.readMouseMoveListeners()), id === 'architecture' ? 1 : 0, `${id}: only mouse consumers register native movement`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
     const initialDungeon = id === 'dungeon' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
     const screen = page.locator('canvas')
     assert.equal(await screen.count(), 1, `${id}: exactly one native screen canvas`)
-    const before = await page.screenshot()
     const { play, expected, firstActionCount = 1, restart, restartPhase = 'playing', alternate } = journeys[id]
+    if (id === 'architecture') {
+      const unmarked = await captureFrame()
+      const [x, y] = play[0]
+      await page.mouse.move(x, y)
+      assert.notEqual(await captureFrame(), unmarked, 'architecture: PC mouse hover highlights the first part without a click')
+      await page.mouse.move(x + 1, y)
+      await assertDormantGame(page, 'architecture: moving within the highlighted part')
+      await page.mouse.move(5, 5)
+      assert.equal(await captureFrame(), unmarked, 'architecture: moving away clears the hover without installing anything')
+    }
+    const before = await page.screenshot()
     await drive(play.slice(0, firstActionCount))
     const after = await page.screenshot(captures ? { path: path.join(captures, `${id}.png`) } : undefined)
     assert.notDeepEqual(after, before, `${id}: gameplay input or time changes the emitted screen`)
@@ -1104,6 +1130,16 @@ try {
         assert.deepEqual(failures, [], `${hapticsMode}: no unhandled haptic error`)
       }
       console.log('architecture: two light requests then a medium; failed or unavailable haptics do not change victory')
+      await page.goto('http://games.test/architecture?no-mouse')
+      await waitForGameImage(id)
+      const noMouseStart = await captureFrame()
+      await page.mouse.move(...play[0])
+      assert.equal(await page.evaluate(() => window.readMouseMoveListeners()), 0, 'architecture: an incomplete native mouse pair is not registered')
+      assert.equal(await captureFrame(), noMouseStart, 'architecture: no mouse API leaves the original unmarked view')
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, 'architecture: assembly works without native mouse input')
+      assert.deepEqual(failures, [], 'architecture: an incomplete mouse API does not break touch')
+      console.log('architecture: native-shaped mouse hover changes the part highlight, and touch still wins without a mouse API')
     }
     if (id === 'training') {
       const [first, second, ...remaining] = play

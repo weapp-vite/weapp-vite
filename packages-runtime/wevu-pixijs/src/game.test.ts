@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -541,6 +541,133 @@ describe('startMiniGame', () => {
     expect([...listeners]).toEqual([external])
   })
 
+  it('maps native mouse position independently of touch, keeping raw buttons, movement and timestamps', () => {
+    const moves: MiniGameMouseMoveEvent[] = []
+    const buttons: [string, MiniGameMouseButtonEvent][] = []
+    const external = () => {}
+    const owned = new Set<(event: MiniGameMouseMoveEvent) => void>([external])
+    let dispatchMove!: (event: MiniGameMouseMoveEvent) => void
+    let dispatchDown!: (event: MiniGameMouseButtonEvent) => void
+    let dispatchUp!: (event: MiniGameMouseButtonEvent) => void
+    let detachButtons = 0
+    const mouse: MiniGameMouseInput = {
+      move(event) {
+        expect(this).toBe(mouse)
+        moves.push(event)
+      },
+      down: event => buttons.push(['down', event]),
+      up: event => buttons.push(['up', event]),
+    }
+    const session = fixture({ layout: window => ({ scale: window.windowHeight > 400 ? 0.5 : 1.5 }) }, undefined, (host, game) => {
+      game.frameMode = 'on-demand'
+      game.mouseInput = mouse
+      host.onMouseMove = function (listener) {
+        expect(this).toBe(host)
+        dispatchMove = listener
+        owned.add(listener)
+      }
+      host.offMouseMove = function (listener) {
+        expect(this).toBe(host)
+        owned.delete(listener)
+      }
+      host.onMouseDown = (listener) => {
+        dispatchDown = listener
+      }
+      host.offMouseDown = (listener) => {
+        expect(listener).toBe(dispatchDown)
+        detachButtons++
+      }
+      host.onMouseUp = (listener) => {
+        dispatchUp = listener
+      }
+      host.offMouseUp = (listener) => {
+        expect(listener).toBe(dispatchUp)
+        detachButtons++
+      }
+    })
+    const sample = { x: 30, y: 90, movementX: 2.5, movementY: -7, timeStamp: 41 }
+    const button = { x: 30, y: 90, button: 2, timeStamp: 42 }
+    session.draw(0)
+    dispatchMove(sample)
+    dispatchDown(button)
+    session.tap(30, 90)
+    expect(session.pendingFrames()).toBe(0)
+    session.changeHeight(320)
+    session.draw(10)
+    session.hide()
+    dispatchMove(sample)
+    dispatchUp(button)
+    session.show()
+    dispatchMove(sample)
+    dispatchUp({ ...button, button: 4 })
+    session.stop()
+    dispatchMove(sample)
+    dispatchDown(button)
+    expect(moves).toEqual([{ ...sample, x: 60, y: 180 }, { ...sample, x: 20, y: 60 }])
+    expect(buttons).toEqual([['down', { ...button, x: 60, y: 180 }], ['up', { ...button, button: 4, x: 20, y: 60 }]])
+    expect(session.touches).toEqual([['start', 60, 180, 1], ['cancel', 60, 180, 1]])
+    expect([...owned]).toEqual([external])
+    expect(detachButtons).toBe(2)
+  })
+
+  it('keeps each mouse capability independent when other handlers or teardown peers are missing', () => {
+    const onMove = vi.fn()
+    const offMove = vi.fn()
+    const onDown = vi.fn()
+    const onUp = vi.fn()
+    const offUp = vi.fn()
+    const moved = vi.fn()
+    const pressed = vi.fn()
+    const session = fixture({}, undefined, (host, game) => {
+      game.mouseInput = { move: moved, down: pressed }
+      host.onMouseMove = onMove
+      host.offMouseMove = offMove
+      host.onMouseDown = onDown
+      host.onMouseUp = onUp
+      host.offMouseUp = offUp
+    })
+    const event = { x: 42, y: 70, movementX: 2, movementY: -1, timeStamp: 100 }
+    const callback = onMove.mock.calls[0][0]
+    callback(event)
+    expect(moved).toHaveBeenCalledExactlyOnceWith(event)
+    expect(onDown).not.toHaveBeenCalled()
+    expect(onUp).not.toHaveBeenCalled()
+    session.stop()
+    expect(offMove).toHaveBeenCalledExactlyOnceWith(callback)
+    expect(offUp).not.toHaveBeenCalled()
+  })
+
+  it('removes all owned mouse listeners when a later subscription and its removal both throw', () => {
+    const registerFailure = new Error('mousedown registration failed')
+    const external = () => {}
+    const listeners = new Set<(event: MiniGameMouseMoveEvent) => void>([external])
+    const moved = vi.fn()
+    let stale!: (event: MiniGameMouseMoveEvent) => void
+    let count!: () => number
+    expect(() => fixture({}, undefined, (host, game, active) => {
+      count = active
+      game.mouseInput = { move: moved, down() {} }
+      host.onMouseMove = (listener) => {
+        stale = listener
+        listeners.add(listener)
+      }
+      host.offMouseMove = (listener) => {
+        listener({ x: 1, y: 2, movementX: 3, movementY: 4, timeStamp: 5 })
+        listeners.delete(listener)
+      }
+      host.onMouseDown = () => {
+        throw registerFailure
+      }
+      host.offMouseDown = () => {
+        throw new Error('not yet registered')
+      }
+    })).toThrow(registerFailure)
+    stale({ x: 0, y: 0, movementX: 0, movementY: 0, timeStamp: 0 })
+    expect(moved).not.toHaveBeenCalled()
+    expect([...listeners]).toEqual([external])
+    expect(count()).toBe(0)
+  })
+
   it('shares the custom layout between rendering, touch and wheel, and cancels touches in their old coordinates', () => {
     const wheel = { x: 30, y: 90, deltaX: 1, deltaY: -2, deltaZ: 3, timeStamp: 42 }
     let onWheel!: (event: MiniGameWheelEvent) => void
@@ -716,11 +843,13 @@ describe('startMiniGame', () => {
     const listeners = new Set([unrelated])
     let activeLifecycleListeners: (() => number) | undefined
     let disposed = false
+    const order: string[] = []
     const failure = new Error('wheel registration failed')
     expect(() => fixture({}, undefined, (host, game, count) => {
       activeLifecycleListeners = count
       game.wheelInput = () => {}
       game.dispose = () => {
+        order.push('dispose')
         disposed = true
       }
       host.onWheel = (listener) => {
@@ -730,6 +859,10 @@ describe('startMiniGame', () => {
         throw failure
       }
       host.offWheel = (listener) => {
+        order.push('detach')
+        if (disposed) {
+          throw new Error('native event source already closed')
+        }
         if (!listeners.delete(listener)) {
           throw new Error('not a registered listener')
         }
@@ -738,6 +871,7 @@ describe('startMiniGame', () => {
     expect([...listeners]).toEqual([unrelated])
     expect(activeLifecycleListeners?.()).toBe(0)
     expect(disposed).toBe(true)
+    expect(order).toEqual(['detach', 'dispose'])
   })
 
   it('detaches wheel input even if game disposal fails', () => {
@@ -754,6 +888,45 @@ describe('startMiniGame', () => {
     })
     expect(() => session.stop()).toThrow(failure)
     expect([...listeners]).toEqual([])
+  })
+
+  it('returns listeners before a game closes its custom mouse event source', () => {
+    const events = new Set<(event: MiniGameMouseMoveEvent) => void>()
+    let closed = false
+    const session = fixture({}, undefined, (host, game) => {
+      game.mouseInput = { move() {} }
+      host.onMouseMove = callback => events.add(callback)
+      host.offMouseMove = (callback) => {
+        if (closed) {
+          throw new Error('event source already closed')
+        }
+        events.delete(callback)
+      }
+      game.dispose = () => {
+        closed = true
+      }
+    })
+    session.stop()
+    expect(events.size).toBe(0)
+    expect(closed).toBe(true)
+  })
+
+  it('preserves the game shutdown error if native mouse removal also fails', () => {
+    const failure = new Error('game dispose failed')
+    const events = new Set<(event: MiniGameMouseMoveEvent) => void>()
+    const session = fixture({}, undefined, (host, game) => {
+      game.mouseInput = { move() {} }
+      game.dispose = () => {
+        throw failure
+      }
+      host.onMouseMove = callback => events.add(callback)
+      host.offMouseMove = (callback) => {
+        events.delete(callback)
+        throw new Error('native mouse removal also failed')
+      }
+    })
+    expect(() => session.stop()).toThrow(failure)
+    expect(events.size).toBe(0)
   })
 
   it('allocates native offscreen canvases only on request and never after stopping', () => {

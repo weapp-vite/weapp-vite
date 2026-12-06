@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameImageLoader, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -207,6 +207,18 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<boolean>(event.repeat)
     expectType<number | undefined>(event.timeStamp)
     expectType<boolean | string | undefined>(event.shiftKey)
+  },
+  mouseInput: {
+    move(event) {
+      expectType<MiniGameMouseMoveEvent>(event)
+      expectType<number>(event.movementX)
+      expectError(event.button)
+    },
+    up(event) {
+      expectType<MiniGameMouseButtonEvent>(event)
+      expectType<number>(event.button)
+      expectError(event.movementX)
+    },
   },
   wheelInput: (event) => {
     expectType<MiniGameWheelEvent>(event)

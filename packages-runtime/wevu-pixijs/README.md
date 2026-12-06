@@ -137,6 +137,10 @@ startMiniGame(createGame, {
 
 可选频率为 `game`、`ui`、`normal`（默认由微信决定）；采样回调接收原始轴值的快照，不做归一化、滤波、轴交换或动画调度。玩法自行决定校准和映射，按需绘制时自行调用 `invalidate()`。小游戏宿主的传感器是共享资源；如果应用已自己管理原生采样，不声明 `accelerometer` 即可保留自己的管理方式。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)开赛后可左右倾斜换道，按住触屏或键盘时优先使用手动控制；松开后改变倾斜方向才重新接管。
 
+PC 小游戏可在返回对象上声明 `mouseInput: { move({ x, y }) { … } }`，也可单独实现 `down` 或 `up`。库接入微信原生 [`wx.onMouseMove`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseMove.html)、[`wx.onMouseDown`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseDown.html) 和 [`wx.onMouseUp`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseUp.html)，不要求同时支持三种事件。自定义 `host` 只要成对提供对应 `on`/`off` 即可；停止时移除本游戏的监听。
+
+`x`、`y` 和触控共用游戏逻辑坐标；`movementX/Y`、`button` 和 `timeStamp` 原样传递。库不合成触摸、点击或取消事件，不自动重绘；若宿主同时上报触控，应用可以为同一个动作只选择一条路径。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用鼠标移动高亮下一件构件，安装仍由原来的触控处理，不会安装两次。
+
 PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入微信 [`wx.onWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.onWheel.html) / [`wx.offWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.offWheel.html)：`x`、`y` 与触控使用同一逻辑坐标系，`deltaX`、`deltaY`、`deltaZ` 和 `timeStamp` 保留本次宿主事件的值，不假设滚轮刻度或单位。后台不派发、不补发，也不模拟触摸或自动请求下一帧。未实现回调，或自定义 `host` 缺少完整监听对时，不注册。
 
 [《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)通关后可滚动查看建筑细节，重新开局恢复默认镜头。缩放范围、灵敏度与如何处理横向滚动由游戏决定。
