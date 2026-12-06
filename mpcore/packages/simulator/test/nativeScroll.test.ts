@@ -66,6 +66,22 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 300, scrollLeft: 200 }]))
   })
 
+  it.each([
+    ['', '', true],
+    ['margin:0', '', true],
+    ['padding:0', '', true],
+    ['padding:0 0px 0rpx .0px', 'margin-top:0; padding-right:0px; margin-bottom:0; padding-left:0rpx', true],
+    ['margin:0 0 1px 0', '', false],
+    ['', 'margin-left:auto', false],
+    ['', 'margin:4px !important; margin:0', false],
+  ] as const)('measures scroll offsets with viewport "%s" and content "%s"', async (viewportSpacing, contentSpacing, measurable) => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, { top: 900, left: 900, width: 240, height: 300, viewportSpacing, contentSpacing })
+    expect(page.measure('#scroller')).toMatchObject(measurable
+      ? { scrollTop: 200, scrollLeft: 140 }
+      : { scrollTop: 0, scrollLeft: 0 })
+  })
+
   it('resolves px and rpx bindings on both axes using the current window width', async () => {
     const { session, page } = await createSession()
     session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })

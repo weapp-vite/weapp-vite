@@ -13,11 +13,23 @@ interface GeometryNode {
 const NUMERIC_LIKE_VALUE_RE = /-?\d+(?:\.\d+)?/
 const SCROLL_BOX_LENGTH_RE = /^(\d+(?:\.\d+)?|\.\d+)(r?px)$/
 const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|border|box-sizing|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
+const SCROLL_SPACING_SIDE_RE = /^(?:margin|padding)-(?:top|right|bottom|left)$/
+const ZERO_SCROLL_LENGTH_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:r?px)?$/i
 
-export function parseStyleDeclarations(styleValue?: string) {
-  const declarations: Record<string, string> = {}
+function isUnsupportedScrollDeclaration(property: string, value: string) {
+  if (!UNSUPPORTED_SCROLL_STYLE_RE.test(property)) {
+    return false
+  }
+  if (property === 'margin' || property === 'padding') {
+    const sides = value.split(/\s+/, 5)
+    return sides.length > 4 || !sides.every(side => ZERO_SCROLL_LENGTH_RE.test(side))
+  }
+  return !SCROLL_SPACING_SIDE_RE.test(property) || !ZERO_SCROLL_LENGTH_RE.test(value)
+}
+
+function collectStyleDeclarations(styleValue: string | undefined, declarations: Record<string, string>, scrollBox: boolean) {
   if (!styleValue) {
-    return declarations
+    return true
   }
 
   for (const declaration of styleValue.split(';')) {
@@ -26,10 +38,25 @@ export function parseStyleDeclarations(styleValue?: string) {
     if (!property) {
       continue
     }
-    declarations[property] = rawValueParts.join(':').trim()
+    const value = rawValueParts.join(':').trim()
+    if (scrollBox && isUnsupportedScrollDeclaration(property.toLowerCase(), value)) {
+      return false
+    }
+    declarations[property] = value
   }
 
+  return true
+}
+
+export function parseStyleDeclarations(styleValue?: string) {
+  const declarations: Record<string, string> = {}
+  collectStyleDeclarations(styleValue, declarations, false)
   return declarations
+}
+
+function parseScrollBoxStyle(styleValue?: string) {
+  const declarations: Record<string, string> = {}
+  return collectStyleDeclarations(styleValue, declarations, true) ? declarations : undefined
 }
 
 function parseNumericLikeValue(value?: string) {
@@ -82,11 +109,14 @@ function scrollBoxLength(value: string | undefined, windowWidth: number) {
 
 /** 仅测量显式尺寸的块级盒或不缩小、不换行的 flex 行；不猜测未知布局。 */
 export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: number) {
-  const viewport = parseStyleDeclarations(node.attribs?.style)
+  const viewport = parseScrollBoxStyle(node.attribs?.style)
+  const empty = { maxTop: 0, maxLeft: 0 }
+  if (!viewport) {
+    return empty
+  }
   const row = viewport.display === 'flex' && getNativeBooleanValue(node, 'enable-flex')
     && (!viewport['flex-direction'] || viewport['flex-direction'] === 'row')
-  const empty = { maxTop: 0, maxLeft: 0 }
-  if ((!row && viewport.display) || Object.keys(viewport).some(key => UNSUPPORTED_SCROLL_STYLE_RE.test(key))) {
+  if (!row && viewport.display) {
     return empty
   }
   let width: number | undefined = 0
@@ -105,8 +135,8 @@ export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: numbe
       if (child.name !== 'view') {
         return false
       }
-      const box = parseStyleDeclarations(child.attribs?.style)
-      if (box.display || Object.keys(box).some(key => UNSUPPORTED_SCROLL_STYLE_RE.test(key))
+      const box = parseScrollBoxStyle(child.attribs?.style)
+      if (!box || box.display
         || (row && (box['flex-shrink'] !== '0' || box.flex || box['flex-basis'] || box['flex-grow']))) {
         return false
       }

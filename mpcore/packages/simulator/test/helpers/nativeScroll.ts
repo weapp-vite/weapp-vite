@@ -10,7 +10,7 @@ export const nativeScrollFiles: Array<[string, string]> = [
     },
   })`],
   ['pages/index/index.js', `Page({
-    data: { top: 0, left: 0, height: 400, width: 300, content: true, x: true, y: true, flexEnabled: true, scrolls: [], taps: [] },
+    data: { top: 0, left: 0, height: 400, width: 300, viewportSpacing: '', contentSpacing: '', content: true, x: true, y: true, flexEnabled: true, scrolls: [], taps: [] },
     onScroll(event) { this.data.scrolls.push(event.detail) },
     onTap(event) {
       this.data.taps.push({ target: event.target.id, currentTarget: event.currentTarget.id })
@@ -32,8 +32,8 @@ export const nativeScrollFiles: Array<[string, string]> = [
     },
   })`],
   ['pages/index/index.wxml', `
-<scroll-view id="scroller" scroll-y="{{y}}" scroll-x="{{x}}" scroll-top="{{top}}" scroll-left="{{left}}" bindscroll="onScroll" style="height:100px;width:100px">
-  <block wx:if="{{content}}"><block><!-- 逻辑分组不生成布局盒 --><view style="height:{{height}}px;width:{{width}}px">content</view></block></block>
+<scroll-view id="scroller" scroll-y="{{y}}" scroll-x="{{x}}" scroll-top="{{top}}" scroll-left="{{left}}" bindscroll="onScroll" style="height:100px;width:100px;{{viewportSpacing}}">
+  <block wx:if="{{content}}"><block><!-- 逻辑分组不生成布局盒 --><view style="height:{{height}}px;width:{{width}}px;{{contentSpacing}}">content</view></block></block>
 </scroll-view>
 <scroll-view id="empty" data-item-id="alpha" data-index="{{0}}" scroll-y scroll-x scroll-top="{{top}}" scroll-left="{{left}}" style="height:100px;width:100px" />
 <scroll-view id="vertical" data-item-id="beta" data-index="{{1}}" scroll-y scroll-top="{{top}}" style="height:100px"><view style="height:400px">vertical</view></scroll-view>
