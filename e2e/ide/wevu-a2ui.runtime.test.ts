@@ -112,8 +112,9 @@ describe('Wevu A2UI runtime', { concurrent: false }, () => {
     const submit = await element(page, 'button', 'submit')
     await submit.tap()
     await submit.tap()
+    // 动作经异步派发。先等提交被接收，再等待 pending 回落，避免读到提交前的 false。
+    await expect.poll(() => page.data('model.submissions'), replyPoll).toBe(1)
     await expect.poll(() => page.data('model.pending'), replyPoll).toBe(false)
-    expect(await page.data('model.submissions')).toBe(1)
     expect(await page.data('model.delivered')).toBe(2)
     expect(await page.data('model.actionNames')).toEqual(['inspect', 'submit'])
     await expect.poll(async () => (await element(page, 'text', 'status')).text(), replyPoll).toBe('申请已提交，我们会尽快联系你')
