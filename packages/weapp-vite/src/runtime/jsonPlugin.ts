@@ -22,7 +22,7 @@ function isTransientJsonReadError(filepath: string, error: unknown) {
 }
 
 export interface JsonService {
-  read: (filepath: string) => Promise<any>
+  read: (filepath: string, mode?: 'throw-if-missing') => Promise<any>
   resolve: (entry: JsonResolvableEntry) => string | undefined
   cache: FileCache<any>
 }
@@ -30,7 +30,7 @@ export interface JsonService {
 function createJsonService(ctx: MutableCompilerContext): JsonService {
   const cache = ctx.runtimeState.json.cache
 
-  async function read(filepath: string) {
+  async function read(filepath: string, mode?: 'throw-if-missing') {
     const configService = requireConfigService(ctx, '读取 JSON 前必须初始化 configService。')
     let transientRetries = 0
 
@@ -99,6 +99,10 @@ function createJsonService(ctx: MutableCompilerContext): JsonService {
         return resultJson
       }
       catch (error) {
+        const cause = error as NodeJS.ErrnoException | undefined
+        if (mode === 'throw-if-missing' && cause?.code === 'ENOENT' && cause.syscall === 'open' && cause.path === filepath) {
+          throw error
+        }
         if (transientRetries < TRANSIENT_JSON_READ_RETRIES && isTransientJsonReadError(filepath, error)) {
           transientRetries += 1
           await delay(TRANSIENT_JSON_READ_DELAY_MS)
