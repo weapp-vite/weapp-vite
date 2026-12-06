@@ -6,6 +6,7 @@ export function installAudioHarness() {
     window.gameAudioHistory.push(record)
     media.addEventListener('playing', () => {
       record.plays++
+      window.onGameAudioPlaying?.()
     })
     media.addEventListener('ended', () => {
       record.ends++

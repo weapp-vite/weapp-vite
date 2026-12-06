@@ -1,6 +1,6 @@
 import type { CanvasPath2D, CanvasTarget } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
+import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
@@ -25,7 +25,7 @@ import { createGameSubpackages } from './gameSubpackages'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
+export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
 export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
@@ -126,7 +126,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -195,6 +195,8 @@ export interface MiniGameOptions {
   storage?: MiniGameStorage
   /** 默认使用小游戏宿主的动画帧与 Date.now。 */
   clock?: MiniGameClock
+  /** 是否自动处理 playSound 的系统音频中断。默认开启；自管音频时可关闭。 */
+  manageAudioInterruption?: boolean
   /** 安全区内的最小逻辑高度，默认 480；设为 0 不放大逻辑坐标。 */
   minContentHeight?: number
   /** 屏幕画布的最大像素倍率，默认 2。 */
@@ -218,6 +220,7 @@ export function startMiniGame(create: CreateMiniGame, {
   loadFont,
   storage,
   clock = nativeClock,
+  manageAudioInterruption = true,
   minContentHeight = 480,
   maxPixelRatio = 2,
 }: MiniGameOptions = {}): () => void {
@@ -240,7 +243,11 @@ export function startMiniGame(create: CreateMiniGame, {
   let startupEntry: MiniGameEntry | undefined
   let frameId: number | undefined
   let lastFrame: number | undefined
-  const audio = createGameAudio(() => host.createInnerAudioContext?.(), () => state === 'running')
+  const audio = createGameAudio(
+    () => host.createInnerAudioContext?.(),
+    () => state === 'running',
+    manageAudioInterruption && host.createInnerAudioContext ? host : undefined,
+  )
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame
   const frames = {
@@ -427,9 +434,13 @@ export function startMiniGame(create: CreateMiniGame, {
     }
     state = 'stopped'
     accelerometer?.dispose()
-    disposeAssets()
-    frames.cancel()
-    audio.stopAll()
+    try {
+      disposeAssets()
+      frames.cancel()
+    }
+    finally {
+      audio.dispose()
+    }
     if (watchResize) {
       host.offWindowResize?.(resize)
     }
@@ -450,6 +461,7 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   try {
+    audio.attach()
     host.onShow(onShow)
     host.onHide(onHide)
     input?.attach()

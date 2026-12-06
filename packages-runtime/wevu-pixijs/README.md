@@ -148,6 +148,10 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 短音效直接在玩家操作时调用 `playSound('assets/hit.wav')`，它与 `loadImage` 一起由启动回调的第二个参数提供。同一个音效可以重叠，顺序重复播放时可以复用已结束的原生实例；可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。未启动、切后台和已停止时不会新建音频；切后台和退出会释放所有实例，回前台不重播旧音效。用 `onError` 接收错误，否则记录警告。
 
+使用 `playSound()` 不用自己处理来电、闹钟等系统音频中断。宿主具有完整的 [`wx.onAudioInterruptionBegin`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionBegin.html)、[`wx.onAudioInterruptionEnd`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionEnd.html) 和对应解绑接口时，库释放已分配的音效实例，且中断期间的请求直接返回 `undefined`。回到前台不解除仍在进行的中断；收到结束事件后，只有新请求才会播放，循环音效也不会自动重播。不会暂停游戏、修改系统音频设置或操作项目自己的音频实例。自管音频的项目可以用 `startMiniGame(createGame, { manageAudioInterruption: false })` 关闭自动监听。
+
+共用同一 `host` 的运行实例会共享已观察到的中断状态，但各自释放自己的音效；停止其中一个不会解除其他实例的监听。若某次中断发生在库开始监听之前，是否能收到事件取决于宿主。
+
 底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
 
 触感用 `void vibrate('light')`，参数省略时同样为轻振。`light`、`medium`、`heavy` 对应微信 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 的强度（强度参数需基础库 2.13.0+），`long` 显式调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。如需显示降级提示，可 `await` 返回值；`true` 表示宿主确认，不表示一定能感受到，后台、宿主不支持或请求失败时返回 `false`。不会自动触发、改变强度、把短振换成长振或恢复前台后补播。

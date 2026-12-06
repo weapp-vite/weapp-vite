@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -14,6 +14,12 @@ expectAssignable<MiniGameAccelerometerHost>({
   stopAccelerometer: wx.stopAccelerometer,
   onAccelerometerChange: wx.onAccelerometerChange,
   offAccelerometerChange: wx.offAccelerometerChange,
+})
+expectAssignable<MiniGameAudioInterruptionHost>({
+  onAudioInterruptionBegin: wx.onAudioInterruptionBegin,
+  offAudioInterruptionBegin: wx.offAudioInterruptionBegin,
+  onAudioInterruptionEnd: wx.onAudioInterruptionEnd,
+  offAudioInterruptionEnd: wx.offAudioInterruptionEnd,
 })
 expectError<MiniGame['accelerometer']>({ interval: 20, onSample() {} })
 
@@ -252,7 +258,7 @@ declare const screenCanvas: CanvasTarget
 expectType<() => void>(startMiniGame(() => ({
   resize: () => {},
   frame: () => {},
-}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1), readAssetText: async path => JSON.stringify(path) }))
+}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1), readAssetText: async path => JSON.stringify(path), manageAudioInterruption: false }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

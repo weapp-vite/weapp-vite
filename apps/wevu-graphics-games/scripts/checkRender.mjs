@@ -92,6 +92,10 @@ try {
     window.tiltGame = x => acceleration.forEach(callback => callback({ x, y: 0, z: 1 }))
     let wheelEvents = 0
     window.readWheelEvents = () => wheelEvents
+    const audioBegin = new Set()
+    const audioEnd = new Set()
+    window.beginGameAudioInterruption = () => audioBegin.forEach(callback => callback())
+    window.endGameAudioInterruption = () => audioEnd.forEach(callback => callback())
     const show = new Set()
     const hide = new Set()
     const layout = new Set()
@@ -217,6 +221,10 @@ try {
       }),
       loadSubpackage: options => window.loadGameSubpackage(options),
       createInnerAudioContext: () => window.createNativeGameAudio(),
+      onAudioInterruptionBegin: listener => audioBegin.add(listener),
+      offAudioInterruptionBegin: listener => audioBegin.delete(listener),
+      onAudioInterruptionEnd: listener => audioEnd.add(listener),
+      offAudioInterruptionEnd: listener => audioEnd.delete(listener),
       getStorageSync(key) {
         if (new URLSearchParams(location.search).has('storage-read-blocked')) {
           throw new DOMException('Storage is not readable', 'SecurityError')
@@ -1093,6 +1101,25 @@ try {
       await drive(remaining.slice(1))
       assert.equal(await captureFrame(), winningFrame, 'training: two simultaneous touches clear both targets and reach the same victory')
       assert.deepEqual(failures, [], 'training: multi-touch does not throw')
+      await page.reload()
+      await page.evaluate(() => {
+        window.onGameAudioPlaying = () => {
+          window.onGameAudioPlaying = undefined
+          window.beginGameAudioInterruption()
+        }
+      })
+      await drive([first])
+      await page.waitForFunction(() => window.gameAudioHistory[0]?.destroyed, undefined, { polling: 25, timeout: 3000 })
+      assert.deepEqual(await page.evaluate(() => window.gameAudioHistory.map(({ plays, ends }) => [plays, ends])), [[1, 0]], 'training: system audio interruption cuts a playing clip short')
+      await drive([second])
+      await page.evaluate(() => window.endGameAudioInterruption())
+      assert.equal(await page.evaluate(() => window.gameAudioHistory.length), 1, 'training: interrupt-time hits are not queued or replayed')
+      await drive(remaining.slice(0, 1))
+      await page.waitForFunction(() => window.gameAudioHistory[1]?.ends === 1, undefined, { polling: 25, timeout: 3000 })
+      await drive(remaining.slice(1))
+      assert.equal(await captureFrame(), winningFrame, 'training: audio interruption does not stop hit scoring, round progression, or victory')
+      assert.deepEqual(failures, [], 'training: interruption and resumption do not throw during a game')
+      console.log('training: interruption cuts a playing clip, suppresses the next hit sound and resumes only on a new hit')
       await verifyUnavailableTrainingSave({ page, key: recordKey, play, drive, restart, render: captureFrame })
       assert.deepEqual(failures, [], 'training: unavailable storage does not throw out of gameplay')
       console.log('training: record restored after reload; write failure keeps gameplay intact; read failure preserves an unread record')

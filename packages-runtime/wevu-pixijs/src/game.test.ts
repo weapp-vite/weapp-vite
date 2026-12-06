@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -292,19 +292,35 @@ describe('startMiniGame', () => {
     expect(assets.createPath2D()).toBeUndefined()
   })
 
-  it('closes JSON requests even if custom image cleanup throws', async () => {
+  it('closes JSON requests and audio listeners even if custom image cleanup throws', async () => {
     const failure = new Error('image cleanup failed')
     let finishRead!: (text: string) => void
     const text = new Promise<string>((resolve) => {
       finishRead = resolve
     })
     let reads = 0
+    const interruption = new Set<() => void>()
+    let destroyedAudio = 0
     const session = fixture({
       readAssetText() {
         reads++
         return text
       },
     }, undefined, (host) => {
+      host.createInnerAudioContext = () => ({
+        src: '',
+        loop: false,
+        volume: 1,
+        play: () => {},
+        stop: () => {},
+        destroy: () => { destroyedAudio++ },
+        onEnded: () => {},
+        onError: () => {},
+      })
+      host.onAudioInterruptionBegin = listener => interruption.add(listener)
+      host.offAudioInterruptionBegin = listener => interruption.delete(listener)
+      host.onAudioInterruptionEnd = listener => interruption.add(listener)
+      host.offAudioInterruptionEnd = listener => interruption.delete(listener)
       host.createImage = () => ({
         width: 1,
         height: 1,
@@ -319,9 +335,13 @@ describe('startMiniGame', () => {
         },
       })
     })
+    session.assets.playSound('active.wav')
+    expect(interruption.size).toBe(2)
     void session.assets.loadImage('queued.png')
     const stopped = expect(session.assets.loadJson('queued.json')).rejects.toThrow('Game stopped before loading JSON: queued.json')
     expect(() => session.stop()).toThrow(failure)
+    expect(interruption.size).toBe(0)
+    expect(destroyedAudio).toBe(1)
     finishRead('42')
     await stopped
     await expect(session.assets.loadJson('after-stop.json')).rejects.toThrow('after the game stops')
@@ -1241,6 +1261,64 @@ describe('startMiniGame', () => {
     stopSound?.()
     expect(game.assets.playSound('stopped.wav')).toBeUndefined()
     expect(output.slice(4)).toEqual(['play:resumed.wav', 'destroy:resumed.wav'])
+  })
+
+  it.each(['managed', 'manual', 'incomplete'])('keeps audio interruption independent of frames and visibility (%s)', (mode) => {
+    const sound: string[] = []
+    const begin = new Set<() => void>()
+    const end = new Set<() => void>()
+    const game = fixture({ manageAudioInterruption: mode !== 'manual' }, undefined, (host) => {
+      host.createInnerAudioContext = () => ({
+        src: '',
+        loop: false,
+        volume: 1,
+        play(this: MiniGameAudio) { sound.push(`play:${this.src}`) },
+        stop: () => {},
+        destroy(this: MiniGameAudio) { sound.push(`destroy:${this.src}`) },
+        onEnded: () => {},
+        onError: () => {},
+      })
+      host.onAudioInterruptionBegin = listener => begin.add(listener)
+      host.offAudioInterruptionBegin = listener => begin.delete(listener)
+      host.onAudioInterruptionEnd = listener => end.add(listener)
+      if (mode !== 'incomplete') {
+        host.offAudioInterruptionEnd = listener => end.delete(listener)
+      }
+    })
+    game.assets.playSound('first.wav')
+    const queuedBegin = [...begin][0]
+    const queuedEnd = [...end][0]
+    begin.forEach(listener => listener())
+    game.tap()
+    game.draw(0)
+    game.draw(40)
+    expect(game.touches[0]?.[0]).toBe('start')
+    expect(game.seconds).toEqual([0, 0.04])
+    if (mode === 'managed') {
+      expect(sound).toEqual(['play:first.wav', 'destroy:first.wav'])
+      game.hide()
+      game.show()
+      expect(game.assets.playSound('still-interrupted.wav')).toBeUndefined()
+      game.hide()
+      end.forEach(listener => listener())
+      expect(game.assets.playSound('hidden.wav')).toBeUndefined()
+      game.show()
+      expect(sound).toHaveLength(2)
+    }
+    else {
+      expect(sound).toEqual(['play:first.wav'])
+      expect(begin.size).toBe(0)
+      expect(end.size).toBe(0)
+    }
+    const stop = game.assets.playSound('next.wav')
+    expect(sound.at(-1)).toBe('play:next.wav')
+    game.stop()
+    queuedBegin?.()
+    queuedEnd?.()
+    stop?.()
+    expect(sound.filter(entry => entry === 'destroy:next.wav')).toHaveLength(1)
+    expect(begin.size).toBe(0)
+    expect(end.size).toBe(0)
   })
 
   it('keeps native saves across game instances and lets custom storage replace only persistence', () => {
