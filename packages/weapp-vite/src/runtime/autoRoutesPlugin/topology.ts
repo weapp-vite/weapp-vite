@@ -4,6 +4,7 @@ import type { ChangeEvent } from '../../types'
 export interface AutoRoutesTopologySourceChange {
   file: string
   event: 'create' | 'delete'
+  kind?: 'directory'
   receivedAtMs?: number
 }
 
