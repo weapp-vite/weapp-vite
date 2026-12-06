@@ -1,10 +1,10 @@
 import type { CanvasTarget } from './canvas'
-import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameGamepads, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
   } = {},
@@ -294,6 +294,65 @@ describe('startMiniGame', () => {
     expect(() => assets.createPath2D()).toThrow(unavailable)
     stop()
     expect(assets.createPath2D()).toBeUndefined()
+  })
+
+  it('reads native gamepads only on demand while running and preserves raw connected and empty slots', () => {
+    const raw: MiniGameGamepads = [
+      null,
+      { id: 'pad', index: '4', connected: true, axes: [-0.125, 0.75], buttons: [{ pressed: true, value: 0.4 }], timestamp: 12.5 },
+      undefined,
+    ]
+    let reads = 0
+    const session = fixture({
+      onCreate(context) {
+        expect(context.getGamepads()).toEqual([])
+      },
+    }, undefined, (host, game) => {
+      game.frameMode = 'on-demand'
+      host.getGamepads = function () {
+        expect(this).toBe(host)
+        reads++
+        return raw
+      }
+    })
+    session.draw(0)
+    expect(reads).toBe(0)
+    expect(session.assets.getGamepads()).toBe(raw)
+    expect(session.pendingFrames()).toBe(0)
+    session.hide()
+    expect(session.assets.getGamepads()).toEqual([])
+    expect(reads).toBe(1)
+    session.show()
+    expect(session.assets.getGamepads()).toBe(raw)
+    session.stop()
+    expect(session.assets.getGamepads()).toEqual([])
+    expect(reads).toBe(2)
+  })
+
+  it('uses only the supplied gamepad source and drops a read interrupted by a lifecycle change', () => {
+    const raw: MiniGameGamepads = [{ id: 'custom', index: 2, connected: true, axes: [0.7], buttons: [] }]
+    const readGamepads = vi.fn((): MiniGameGamepads | undefined => raw)
+    const session = fixture({ readGamepads }, undefined, (host) => {
+      host.getGamepads = () => {
+        throw new Error('default source should not be called')
+      }
+    })
+    expect(session.assets.getGamepads()).toBe(raw)
+    readGamepads.mockReturnValueOnce(undefined)
+    expect(session.assets.getGamepads()).toEqual([])
+    readGamepads.mockImplementationOnce(() => {
+      session.hide()
+      return raw
+    })
+    expect(session.assets.getGamepads()).toEqual([])
+    expect(session.pendingFrames()).toBe(0)
+    session.show()
+    expect(session.assets.getGamepads()).toBe(raw)
+    session.stop()
+
+    const unavailable = fixture()
+    expect(unavailable.assets.getGamepads()).toEqual([])
+    unavailable.stop()
   })
 
   it('settles pending assets and releases audio even if a native image refuses to detach', async () => {

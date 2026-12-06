@@ -1,4 +1,5 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
+import type { MiniGameContext, MiniGameGamepad } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 
@@ -7,8 +8,24 @@ const speed = 12
 const laneWidth = 2.25
 const tiltEnter = 0.26
 const tiltNeutral = 0.14
+const stickThreshold = 0.35
 const barriers = [[18, 0], [39, -1], [59, 1], [80, 0], [80, -1]] as const
 const center = (distance: number) => 3.8 * Math.sin(distance * 0.078) + 1.55 * Math.sin(distance * 0.163)
+
+function gamepadDirection(pad: MiniGameGamepad, standardButtons: boolean): number | undefined {
+  if (standardButtons) {
+    if (pad.buttons[12]?.pressed) {
+      return 0
+    }
+    const left = pad.buttons[14]?.pressed
+    const right = pad.buttons[15]?.pressed
+    if (left || right) {
+      return left && right ? undefined : left ? -1 : 1
+    }
+  }
+  const stick = pad.axes[0] ?? 0
+  return stick < -stickThreshold ? -1 : stick > stickThreshold ? 1 : undefined
+}
 
 function roadGeometry() {
   const vertices: number[] = []
@@ -40,7 +57,7 @@ function roadGeometry() {
   return new Float32Array(vertices)
 }
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContext): Game {
   let dirty = true
   const world = createWorld(canvas, [0, 0, -10], [0, 7, 24.5], {
     contextRecovery: { onRestored() { dirty = true } },
@@ -103,13 +120,23 @@ export function createGame(canvas: CanvasTarget): Game {
   let lateral = 0
   let lane = 0
   let controlTop = 0
-  let touchSteering = false
+  let touchControl: 'none' | 'steering' | 'restart' = 'none'
   const steeringKeys = new Set<string>()
+  let restartKeyHeld = false
   let tiltLane = 0
+  let gamepadIndex: MiniGameGamepad['index'] | undefined
+  let gamepadId: string | undefined
+  let gamepadLane: number | undefined
+  let gamepadConfirm = false
+  let gamepadSteering = false
+  let rebaseGamepad = false
+
+  const hasManualControl = () => touchControl !== 'none' || steeringKeys.size > 0 || restartKeyHeld
 
   function restart() {
     phase = 'ready'
     distance = lateral = lane = tiltLane = 0
+    gamepadSteering = false
     dirty = true
   }
 
@@ -119,30 +146,82 @@ export function createGame(canvas: CanvasTarget): Game {
     dirty = true
   }
 
+  function pollGamepad() {
+    const pad = getGamepads().find(candidate => candidate?.connected)
+    if (!pad) {
+      gamepadIndex = gamepadLane = undefined
+      gamepadId = undefined
+      gamepadConfirm = false
+      gamepadSteering = false
+      return
+    }
+    const standardButtons = pad.mapping === undefined || pad.mapping === 'standard'
+    const nextLane = gamepadDirection(pad, standardButtons)
+    const confirm = standardButtons && pad.buttons[0]?.pressed === true
+    const samePad = gamepadIndex === pad.index && gamepadId === pad.id
+    const canAct = samePad && !rebaseGamepad && !hasManualControl()
+    const steer = nextLane !== undefined && nextLane !== gamepadLane
+    const confirmPressed = confirm && !gamepadConfirm
+    gamepadIndex = pad.index
+    gamepadId = pad.id
+    gamepadLane = nextLane
+    gamepadConfirm = confirm
+    rebaseGamepad = false
+    if (!canAct || nextLane === undefined) {
+      gamepadSteering = false
+    }
+    if (!canAct) {
+      return
+    }
+    if (phase === 'lost' || phase === 'won') {
+      if (confirmPressed) {
+        restart()
+      }
+      return
+    }
+    if (steer) {
+      gamepadSteering = true
+      steerTo(nextLane)
+    }
+    else if (phase === 'ready' && confirmPressed) {
+      steerTo(0)
+    }
+  }
+
   return {
     resize(viewport) {
       controlTop = viewport.topInset + 56
       world.resize(viewport)
       dirty = true
     },
+    enter() {
+      // 首次连接或回到前台时，把已按下的键作为基准，不自动开赛。
+      gamepadIndex = gamepadLane = undefined
+      gamepadSteering = false
+    },
     input(kind, x, y, _id, touch) {
       if (kind === 'end' || kind === 'cancel') {
-        if (touchSteering) {
-          touchSteering = false
-          dirty = true
+        if (touchControl !== 'none') {
+          dirty ||= touchControl === 'steering'
+          touchControl = 'none'
+          if (!hasManualControl()) {
+            rebaseGamepad = true
+          }
         }
         return
       }
-      if (kind === 'move' ? !touchSteering : y < controlTop) {
+      if (kind === 'move' ? touchControl !== 'steering' : y < controlTop) {
         return
       }
       if (phase === 'lost' || phase === 'won') {
         if (kind === 'start') {
+          touchControl = 'restart'
           restart()
         }
         return
       }
-      touchSteering = true
+      touchControl = 'steering'
+      gamepadSteering = false
       let nearest = Infinity
       let nextLane = lane
       const controlY = touch?.startY ?? y
@@ -158,8 +237,16 @@ export function createGame(canvas: CanvasTarget): Game {
     keyInput(kind, { code, key, repeat }) {
       const id = code || key
       if (kind !== 'down') {
-        if (steeringKeys.delete(id) && steeringKeys.size === 0) {
+        const steeringReleased = steeringKeys.delete(id)
+        const restartReleased = id === 'Enter' && restartKeyHeld
+        if (restartReleased) {
+          restartKeyHeld = false
+        }
+        if (steeringReleased && steeringKeys.size === 0) {
           dirty = true
+        }
+        if ((steeringReleased || restartReleased) && !hasManualControl()) {
+          rebaseGamepad = true
         }
         return
       }
@@ -168,6 +255,7 @@ export function createGame(canvas: CanvasTarget): Game {
       }
       if (phase === 'lost' || phase === 'won') {
         if (id === 'Enter') {
+          restartKeyHeld = true
           restart()
         }
         return
@@ -179,6 +267,7 @@ export function createGame(canvas: CanvasTarget): Game {
           : id === 'ArrowRight' || id === 'KeyD' ? 1 : undefined
       if (nextLane !== undefined) {
         steeringKeys.add(id)
+        gamepadSteering = false
         steerTo(nextLane)
       }
     },
@@ -191,13 +280,14 @@ export function createGame(canvas: CanvasTarget): Game {
         const nextLane = x < -tiltEnter ? -1 : x > tiltEnter ? 1 : Math.abs(x) < tiltNeutral ? 0 : tiltLane
         if (nextLane !== tiltLane) {
           tiltLane = nextLane
-          if (!touchSteering && steeringKeys.size === 0) {
+          if (!hasManualControl() && !gamepadSteering) {
             steerTo(nextLane)
           }
         }
       },
     },
     frame(seconds) {
+      pollGamepad()
       const dt = Math.min(0.05, Math.max(0, seconds))
       if (phase === 'playing' && dt > 0) {
         distance = Math.min(finish, distance + dt * speed)
@@ -232,7 +322,7 @@ export function createGame(canvas: CanvasTarget): Game {
           control.mesh.position[2] = 5.3 - distance + control.z
         }
         selected.position[0] = x + lane * laneWidth
-        selected.position[1] = touchSteering || steeringKeys.size > 0 ? 0.2 : 0.085
+        selected.position[1] = touchControl === 'steering' || steeringKeys.size > 0 ? 0.2 : 0.085
         selected.position[2] = 5.3 - distance
         for (const mark of warning) {
           mark.position[0] = x

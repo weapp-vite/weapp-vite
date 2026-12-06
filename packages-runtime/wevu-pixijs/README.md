@@ -133,6 +133,10 @@ startMiniGame(createGame, {
 
 微信 PC 只会在游戏窗口处于前台且玩家已操作（如先点一下窗口）后发出按键；系统快捷键和输入框焦点仍按微信规则处理。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)支持左右和上方向键或 A/W/D 换道，结算时按 Enter 重开。
 
+PC 小游戏可在 `frame()` 内调用上下文的 `getGamepads()`。默认使用微信 [`wx.getGamepads()`](https://developers.weixin.qq.com/minigame/dev/api/device/gamepad/wx.getGamepads.html)（基础库 3.6.4 起，官方列出 Windows 微信支持）。可通过 `startMiniGame(create, { readGamepads: () => navigator.getGamepads() })` 接入浏览器或自定义来源，不需要换掉整个 `host`。
+
+手柄只在前台、调用时读取。宿主不支持时返回空列表；保留原始槽位、设备编号、摇杆轴和按键值，不自动建立帧循环、不合成键盘或触控，也不限制按键映射。底层可能复用对象，跨帧比较请保存需要的数值。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)用左摇杆或方向键换道，标准布局的确认键开赛或重开；触控和键盘优先，新连接或回到前台时不会把已经按住的方向当作新操作。
+
 倾斜、平衡或体感玩法可在返回对象中声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。库接入微信 [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 和 [`wx.onAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.onAccelerometerChange.html)，仅在前台采样；返回前台时重新监听，后台和停止时解绑并停止。要求宿主同时具备启动、停止和监听对（微信 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html) 从基础库 2.9.3 起提供）。不声明、宿主不完整或启动被拒时，触摸与键盘仍正常工作。
 
 可选频率为 `game`、`ui`、`normal`（默认由微信决定）；采样回调接收原始轴值的快照，不做归一化、滤波、轴交换或动画调度。玩法自行决定校准和映射，按需绘制时自行调用 `invalidate()`。小游戏宿主的传感器是共享资源；如果应用已自己管理原生采样，不声明 `accelerometer` 即可保留自己的管理方式。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)开赛后可左右倾斜换道，按住触屏或键盘时优先使用手动控制；松开后改变倾斜方向才重新接管。

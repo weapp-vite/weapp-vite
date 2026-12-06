@@ -2,6 +2,7 @@ import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canva
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
+import type { MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
@@ -16,6 +17,7 @@ import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAudio } from './gameAudio'
 import { createGameFonts } from './gameFonts'
+import { createGamepadReader } from './gameGamepads'
 import { createGameHaptics } from './gameHaptics'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
@@ -35,6 +37,7 @@ export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
 export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
+export type { MiniGameGamepad, MiniGameGamepadButton, MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
@@ -104,6 +107,8 @@ export interface MiniGameContext extends MiniGameAssets {
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
   vibrate: VibrateMiniGame
+  /** 只在前台按需读取手柄；不支持时返回空数组，不注册事件或建立轮询。 */
+  getGamepads: () => MiniGameGamepads
   createSave: CreateMiniGameSave
   /** 请求下一帧；一帧内多次调用只排队一次。 */
   invalidate: () => void
@@ -117,7 +122,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -174,6 +179,8 @@ export interface MiniGameOptions {
   offscreenCanvasFactory?: MiniGameContext['createOffscreenCanvas']
   /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
+  /** 自定义手柄来源，不改变其它宿主能力。 */
+  readGamepads?: ReadMiniGameGamepads
   /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
   loadImage?: MiniGameImageLoader
   /** 仅覆盖字体加载来源；不改变图片、文本或其他宿主服务。 */
@@ -211,6 +218,7 @@ export function startMiniGame(create: CreateMiniGame, {
   createOffscreenCanvas,
   offscreenCanvasFactory,
   readAssetText = path => readNativeGameAssetText(host, path),
+  readGamepads,
   loadImage,
   loadFont,
   storage,
@@ -334,6 +342,7 @@ export function startMiniGame(create: CreateMiniGame, {
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
       vibrate: createGameHaptics(host, () => state === 'running'),
+      getGamepads: createGamepadReader(() => state === 'running', host, readGamepads),
       createSave,
       invalidate: frames.invalidate,
     })

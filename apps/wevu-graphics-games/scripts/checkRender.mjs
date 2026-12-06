@@ -314,6 +314,24 @@ try {
     if (new URLSearchParams(location.search).has('no-mouse')) {
       delete window.wx.offMouseMove
     }
+    if (new URLSearchParams(location.search).has('gamepad')) {
+      let devices = []
+      let polls = 0
+      window.setGamepad = (axis, pressed, connected) => {
+        devices = [null, {
+          id: 'Fixture gamepad',
+          index: '1',
+          connected,
+          axes: [axis, 0],
+          buttons: Array.from({ length: 16 }, (_, button) => ({ pressed: pressed.includes(button), value: Number(pressed.includes(button)) })),
+        }]
+      }
+      window.readGamepadPolls = () => polls
+      window.wx.getGamepads = () => {
+        polls++
+        return devices
+      }
+    }
     if (hapticsMode !== 'unavailable') {
       window.wx.vibrateShort = ({ type, success, fail }) => {
         pulses.push(type)
@@ -670,6 +688,7 @@ try {
           clearImageCache: () => 0,
           playSound: () => undefined,
           vibrate: async () => false,
+          getGamepads: () => [],
           invalidate: () => imageReady?.(),
           createSave: (_key, { decode }) => ({
             read: () => decode(value),
@@ -1360,6 +1379,96 @@ try {
       assert.equal(resumedWithoutEvents.draws, 1, 'kart: an idle tick redraws once after recovery without DOM events')
       assert.equal(resumedWithoutEvents.frame, readyBeforeLoss, 'kart: a positive-time idle tick restores pixels without DOM events')
       console.log('kart: eventless host restores an idle race by polling only on its existing frame loop')
+      await page.goto('http://games.test/kart?gamepad')
+      const padReady = await captureFrame()
+      function setGamepad(axis, pressed = [], connected = true) {
+        return page.evaluate(({ axis, pressed, connected }) => {
+          window.setGamepad(axis, pressed, connected)
+          window.advanceGame(1, 0)
+        }, { axis, pressed, connected })
+      }
+      for (const transition of ['hotplug', 'resume']) {
+        if (transition === 'resume') {
+          await setGamepad(0)
+        }
+        await page.keyboard.press('w')
+        const centerLane = await captureFrame()
+        if (transition === 'resume') {
+          await page.evaluate(() => window.hideGame())
+        }
+        await setGamepad(0.8)
+        if (transition === 'resume') {
+          await page.evaluate(() => window.showGame())
+        }
+        assert.equal(await captureFrame(), centerLane, `kart: a held stick on ${transition} does not take over the center lane`)
+        await page.evaluate(() => window.tiltGame(-0.5))
+        assert.notEqual(await captureFrame(), centerLane, `kart: a pad baseline on ${transition} does not prevent tilt input`)
+        await page.reload()
+        assert.equal(await captureFrame(), padReady, 'kart: testing controller arbitration does not change the ready scene')
+      }
+      await setGamepad(-0.8)
+      assert.equal(await captureFrame(), padReady, 'kart: connecting with the stick held does not start the race')
+      await setGamepad(-0.1)
+      assert.equal(await captureFrame(), padReady, 'kart: analog stick noise stays inside the dead zone')
+      await setGamepad(-0.8)
+      const padLeft = await captureFrame()
+      assert.notEqual(padLeft, padReady, 'kart: a new stick movement starts and turns the car')
+      await page.keyboard.down('a')
+      const manualLeft = await captureFrame()
+      await setGamepad(0.8)
+      assert.equal(await captureFrame(), manualLeft, 'kart: stick changes do not override a held steering key')
+      await page.evaluate(() => window.setGamepad(0, [12], true))
+      await page.keyboard.up('a')
+      assert.equal(await captureFrame(), padLeft, 'kart: a held stick cannot take over when the key is released')
+      await page.evaluate(() => window.hideGame())
+      const hiddenPolls = await page.evaluate(() => window.readGamepadPolls())
+      await setGamepad(0, [15])
+      assert.equal(await page.evaluate(() => window.readGamepadPolls()), hiddenPolls, 'kart: no gamepad polling in the background')
+      await page.evaluate(() => window.showGame())
+      assert.equal(await captureFrame(), padLeft, 'kart: a direction pressed in the background does not steer on resume')
+      await setGamepad(0)
+      await page.evaluate(steps => window.advanceGame(steps), play[1])
+      await setGamepad(0, [15])
+      await page.evaluate(steps => window.advanceGame(steps), play[3])
+      await setGamepad(0.8, [12])
+      await page.evaluate(steps => window.advanceGame(steps), play[5])
+      await setGamepad(0.8)
+      await page.evaluate(steps => window.advanceGame(steps), play[7])
+      assert.equal(await captureFrame(), winningFrame, 'kart: controller stick and D-pad finish the full race')
+      await setGamepad(0, [0])
+      assert.equal(await captureFrame(), restartFrame, 'kart: controller confirmation can restart a completed race')
+      await page.evaluate(() => window.advanceGame(8))
+      assert.equal(await captureFrame(), restartFrame, 'kart: holding confirmation cannot restart and immediately start a new race')
+      await setGamepad(0)
+      await setGamepad(0, [0])
+      await page.evaluate(() => window.advanceGame(1))
+      assert.notEqual(await captureFrame(), restartFrame, 'kart: a fresh confirmation starts the next race')
+      await setGamepad(0, [], false)
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, 'kart: touch can finish the run after controller disconnects')
+      await setGamepad(0)
+      await page.mouse.move(...restart)
+      await page.mouse.down()
+      assert.equal(await captureFrame(), restartFrame, 'kart: touch restarts the race without advancing it')
+      await setGamepad(0, [0])
+      await page.evaluate(() => window.advanceGame(8))
+      assert.equal(await captureFrame(), restartFrame, 'kart: a held restart touch keeps the next race paused')
+      await page.mouse.up()
+      await page.evaluate(() => window.advanceGame(8))
+      assert.equal(await captureFrame(), restartFrame, 'kart: controller confirmation held at release does not take over')
+      await setGamepad(0)
+      await drive(alternate.play)
+      assert.equal(await captureFrame(), losingFrame, 'kart: controller idle leaves the normal loss route intact')
+      await page.keyboard.down('Enter')
+      assert.equal(await captureFrame(), restartFrame, 'kart: keyboard restarts from a loss with a connected controller')
+      await setGamepad(0, [0])
+      await page.evaluate(() => window.advanceGame(8))
+      assert.equal(await captureFrame(), restartFrame, 'kart: held Enter keeps controller confirmation from starting the next race')
+      await page.keyboard.up('Enter')
+      await page.evaluate(() => window.advanceGame(8))
+      assert.equal(await captureFrame(), restartFrame, 'kart: controller confirmation held at key release does not take over')
+      assert.deepEqual(failures, [], 'kart: no unhandled controller errors')
+      console.log('kart: native-shaped gamepad wins, respects foreground and keyboard, and falls back on disconnect')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

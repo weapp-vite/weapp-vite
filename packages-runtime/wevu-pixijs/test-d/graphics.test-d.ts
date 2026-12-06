@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -306,6 +306,23 @@ expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
     return new OffscreenCanvas(options?.width ?? 1, options?.height ?? 1)
   },
 }))
+expectType<() => void>(startMiniGame((_, { getGamepads }) => ({
+  resize() {},
+  frame() {
+    const pads = getGamepads()
+    expectType<MiniGameGamepads>(pads)
+    expectType<number | string | undefined>(pads[0]?.index)
+    expectType<number | undefined>(pads[0]?.axes[0])
+    expectType<boolean | undefined>(pads[0]?.buttons[0]?.pressed)
+  },
+}), { readGamepads: () => navigator.getGamepads() }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { readGamepads: async () => [] }))
+declare const officialGamepadHost: Omit<MiniGameHost, 'getGamepads'>
+declare function getOfficialGamepads(): Array<{ id: string, index: string, connected: boolean, axes: Record<string, unknown>[], buttons: Record<string, unknown>[] }>
+expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
+  host: { ...officialGamepadHost, getGamepads: getOfficialGamepads },
+}))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { readGamepads: getOfficialGamepads }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { preferredFrameRate: '15' }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { maxFrameDelta: '0.1' }))
 const decodedImageLoader: MiniGameImageLoader = async path => createImageBitmap(await (await fetch(path)).blob())
