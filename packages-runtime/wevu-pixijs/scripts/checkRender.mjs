@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
+import { verifyTextNodes } from './textCheck.mjs'
 import { verifyMeshTextures } from './textureCheck.mjs'
 
 const fixtures = new Map([['/', '<main><canvas id="flat"></canvas><canvas id="space"></canvas></main>']])
@@ -208,6 +209,7 @@ try {
     border: true,
     pixel: [0, 255, 0, 255],
   }, 'direct picking uses live box candidates and the rendered camera at a fractional device pixel ratio')
+  await verifyTextNodes(page)
   await verifyMeshTextures(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }

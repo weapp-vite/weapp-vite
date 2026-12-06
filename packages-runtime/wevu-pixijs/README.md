@@ -44,6 +44,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 矩形和精灵可设置 `hitArea: { contains(x, y) { … } }`，用自己的形状替换默认边界。`contains` 接收节点局部坐标，精灵以锚点为原点；例如 `contains: (x, y) => x * x + y * y <= 24 ** 2` 是以原点为圆心的触控区。它可以超出绘制范围，也可以留空洞：返回 `false` 时会继续拾取下一层，不影响画面。设置 `node.hitArea = undefined` 可恢复默认边界。不可见的节点和未就绪的精灵仍不参与拾取；`contains` 只做几何判断，不修改场景树。
 
+Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px sans-serif', align: 'right', baseline: 'middle' })`。更新 `score.text` 即可换值；文本跟随容器的坐标、旋转和透明度，不挡住下层拾取。`font` 使用宿主 Canvas 简写，也可以使用 `loadFont` 返回的字体名。`maxWidth` 由 Canvas 拟合宽度，不自动换行；不生成文字纹理或启动额外渲染循环。[小游戏画板](../../apps/wevu-graphics-games/src/board.ts)用独立的文本层绘制 HUD。
+
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。

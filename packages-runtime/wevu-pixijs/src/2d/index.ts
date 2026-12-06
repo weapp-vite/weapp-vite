@@ -20,12 +20,13 @@ export interface Point2D {
   y: number
 }
 
-export type Node2D = Container2D | Rect2D | Sprite2D
+export type Node2D = Container2D | Rect2D | Sprite2D | Text2D
 
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
+export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
 
 export interface Image2D {
   width: number
@@ -154,6 +155,21 @@ export class Sprite2D extends Transform2D {
   }
 }
 
+/** 直接用宿主 Canvas 绘制的一行文字，不占用拾取区域。 */
+export class Text2D extends Transform2D {
+  /** Canvas font 简写，可使用宿主或应用加载的字体；默认 16px sans-serif。 */
+  font?: string
+  color?: CanvasRenderingContext2D['fillStyle']
+  align?: CanvasTextAlign
+  baseline?: CanvasTextBaseline
+  /** 交给 Canvas 的可选绘制宽度限制；不会自动换行。 */
+  maxWidth?: number
+
+  constructor(public text: string | number) {
+    super()
+  }
+}
+
 function hasSpriteSource({ image, frame }: Sprite2D): boolean {
   return image.width > 0 && image.height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
@@ -174,7 +190,7 @@ function spriteOrigin(anchor: number, size: number): number {
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
-  if (!node.visible || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+  if (!node.visible || node instanceof Text2D || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
   }
   writeParentToLocal(node, parentX, parentY)
@@ -227,6 +243,11 @@ export class Container2D extends Transform2D {
     sprite.anchorX ??= 0
     sprite.anchorY ??= 0
     return this.append(sprite)
+  }
+
+  /** 创建一行随容器变换的文本；可直接修改返回节点的内容或样式。 */
+  text(value: string | number, options?: Text2DOptions): Text2D {
+    return this.append(Object.assign(new Text2D(value), options))
   }
 
   private append<T extends Node2D>(node: T): T {
@@ -316,6 +337,21 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     else if (node instanceof Rect2D) {
       context.fillStyle = node.color
       context.fillRect(0, 0, node.width, node.height)
+    }
+    else if (node instanceof Text2D) {
+      if (node.text !== '') {
+        context.fillStyle = node.color ?? '#000'
+        context.font = node.font ?? '16px sans-serif'
+        context.textAlign = node.align ?? 'left'
+        context.textBaseline = node.baseline ?? 'alphabetic'
+        const value = String(node.text)
+        if (node.maxWidth === undefined) {
+          context.fillText(value, 0, 0)
+        }
+        else {
+          context.fillText(value, 0, 0, node.maxWidth)
+        }
+      }
     }
     else if (hasSpriteSource(node)) {
       const { image, frame } = node

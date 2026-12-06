@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D, HitArea2D, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D } from '@wevu/pixijs/2d'
+import type { Container2D, HitArea2D, Node2D, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -85,6 +85,12 @@ const area: HitArea2D = { contains: (x, y) => x * x + y * y < 100 }
 expectType<Rect2D>(flat.stage.rect({ width: 20, height: 10, color: '#fff', hitArea: area }))
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { hitArea: area }))
 expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(3, 9))
+const counter = flat.stage.text(0, { font: '20px sans-serif', align: 'right', baseline: 'middle', maxWidth: 100 })
+expectType<Text2D>(counter)
+expectAssignable<Node2D>(counter)
+counter.text = '10'
+flat.stage.removeChild(counter)
+expectError(flat.stage.text('status', { align: 'middle' }))
 expectError(flat.stage.sprite(canvas.createImage(), { hitArea: { contains: () => 'yes' } }))
 const centeredSprite = flat.stage.sprite(canvas.createImage(), { anchorX: 0.5, anchorY: 1 })
 expectType<number>(centeredSprite.anchorX)

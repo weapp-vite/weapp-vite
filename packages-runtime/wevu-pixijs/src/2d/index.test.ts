@@ -24,6 +24,7 @@ function testRenderer(throwOnDraw = true) {
     fillRect() {
       frame.push({ color: this.fillStyle, alpha: this.globalAlpha })
     },
+    fillText: vi.fn(),
     drawImage: vi.fn(() => {
       if (throwOnDraw) {
         throw drawError
@@ -213,6 +214,28 @@ describe('createRenderer2D', () => {
     expect(stage.hitTest(25, 34)).toBeUndefined()
     area.padding = 6
     expect(stage.hitTest(25, 34)).toBe(target)
+  })
+
+  it('draws text without blocking shapes, and does not leave stale glyphs when hidden', () => {
+    const { renderer, context } = testRenderer()
+    const button = renderer.stage.rect({ width: 10, height: 8, color: '#000' })
+    const label = renderer.stage.text(0, { maxWidth: 8 })
+    renderer.render()
+    expect(context.fillText).toHaveBeenCalledExactlyOnceWith('0', 0, 0, 8)
+    expect(renderer.stage.hitTest(1, 1)).toBe(button)
+    label.visible = false
+    renderer.render()
+    expect(context.fillText).toHaveBeenCalledTimes(1)
+    label.visible = true
+    label.text = ''
+    renderer.render()
+    expect(context.fillText).toHaveBeenCalledTimes(1)
+    renderer.stage.removeChild(button)
+    label.text = 'replay'
+    label.maxWidth = undefined
+    renderer.render()
+    expect(context.fillText).toHaveBeenLastCalledWith('replay', 0, 0)
+    expect(renderer.stage.hitTest(1, 1)).toBeUndefined()
   })
 
   it('keeps default positioning when an optional anchor is undefined', () => {
