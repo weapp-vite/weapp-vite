@@ -46,7 +46,7 @@ fork PR 还必须先通过 GitHub 原生外部贡献者 workflow 审核：系统
 
 ## 审批 Environment
 
-启用入口前，在仓库 **Settings → Environments** 配置 `pr-ci-approval`：required reviewers 为 `sonofmagic` 和 `daguanren21`，允许 self review，关闭管理员绕过，不配置 secrets、等待计时器或分支限制。仅创建同名空 Environment 不会强制人工审批，必须核验 required reviewers 保护规则。当前配置任意一位指定维护者批准即可。
+启用入口前，在仓库 **Settings → Environments** 配置 `pr-ci-approval`，将 `sonofmagic`、`daguanren21` 和 `Airkro` 设为 required reviewers。允许 self review，关闭管理员绕过，不配置 secrets、等待计时器或分支限制。仅创建同名空 Environment 不会强制人工审批，必须核验 required reviewers 保护规则。当前配置任意一位指定维护者批准即可。
 
 仓库 **Settings → Actions → General** 的 fork PR 审核策略必须为 `all_external_contributors`（所有外部贡献者均需审核），配置后通过 API 回读核验。已有贡献记录的外部账号也不能通过修改 workflow 直接启动 runner。fork PR 需要先通过 GitHub 原生 workflow 审核，再通过本轮 CI 的 Environment 审批。
 
