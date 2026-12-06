@@ -122,6 +122,27 @@ try {
     catch {
       oldMeshRejected = true
     }
+    reopened.resize(160, 100, 1.5)
+    const camera = { position: [1, 2, 5] }
+    const nearBox = reopened.createBox({ color: 0x00FF00, position: [1, 0.4, 1], size: [0.8, 1, 0.6], rotation: [0.2, 0.5, 0.6] })
+    const farBox = reopened.createBox({ color: 0x0000FF, position: [0.7, -0.08, -0.2], size: [0.9, 1, 0.8] })
+    const tie = reopened.createBox({ position: nearBox.position, size: nearBox.scale, rotation: nearBox.rotation })
+    const nonBox = reopened.createMesh(createBoxGeometry(2))
+    nonBox.position = nearBox.position
+    const touch = reopened.project(nearBox.position, camera)
+    const atTouch = boxes => reopened.pickBox(touch.x, touch.y, boxes, camera)
+    const nearestBox = atTouch([farBox, nearBox]) === nearBox
+    const selectedSubset = atTouch([farBox]) === farBox
+    const tied = atTouch([tie, nearBox]) === tie
+    reopened.render([farBox, nearBox], camera)
+    const boxPixel = new Uint8Array(4)
+    gl.readPixels(Math.floor(touch.x * 1.5), space.height - 1 - Math.floor(touch.y * 1.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, boxPixel)
+    nearBox.visible = false
+    const hiddenBox = atTouch([nearBox, farBox]) === farBox
+    nearBox.visible = true
+    nearBox.dispose()
+    const staleCandidates = atTouch([nearBox, nonBox, cube]) === undefined
+    const border = reopened.pickBox(160, touch.y, [farBox], camera) === undefined
     reopened.dispose()
 
     const scene = createScene3D(space, { camera: { position: [1, 2, 5] } })
@@ -154,6 +175,7 @@ try {
       disposedRendererRejected,
       oldMeshRejected,
       picking: { nearest, hidden, outside, disposedScene, pixel: Array.from(pickedPixel) },
+      rendererPicking: { nearestBox, selectedSubset, tied, hiddenBox, staleCandidates, border, pixel: [...boxPixel] },
     }
   })
 
@@ -177,6 +199,15 @@ try {
     disposedScene: true,
     pixel: [255, 0, 0, 255],
   }, 'logical picking agrees with WebGL depth and transformed box geometry at DPR 2')
+  assert.deepEqual(result.rendererPicking, {
+    nearestBox: true,
+    selectedSubset: true,
+    tied: true,
+    hiddenBox: true,
+    staleCandidates: true,
+    border: true,
+    pixel: [0, 255, 0, 255],
+  }, 'direct picking uses live box candidates and the rendered camera at a fractional device pixel ratio')
   await verifyMeshTextures(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }

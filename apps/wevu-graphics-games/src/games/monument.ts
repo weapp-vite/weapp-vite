@@ -41,8 +41,9 @@ export function createGame(canvas: CanvasTarget): Game {
   const jacket = box(0x6B4FA7, [0.36, 0.44, 0.34], [-4, 0.22, 2])
   const hood = box(0xFFF3DC, [0.26, 0.25, 0.27], [-4, 0.53, 2], Math.PI / 4)
   const scene = [...scenery, ...spans, jacket, hood]
-  const playingScene = [...scene, dial, beacon]
   const wonScene = [...scene, beacon]
+  const controls = [dial, beacon]
+  const playingScene = [...scene, ...controls]
   const lostScene = [...scene, warning]
 
   let phase: GameSnapshot['phase'] = 'playing'
@@ -105,13 +106,18 @@ export function createGame(canvas: CanvasTarget): Game {
       if (motion) {
         return
       }
-      const turn = world.distanceTo(dial.position, x, y)
-      const walk = world.distanceTo(beacon.position, x, y)
-      if (turn <= 48 && turn < walk) {
+      let target = world.renderer.pickBox(x, y, controls, world.camera)
+      if (!target) {
+        // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
+        const turn = world.distanceTo(dial.position, x, y)
+        const walk = world.distanceTo(beacon.position, x, y)
+        target = turn <= 48 && turn < walk ? dial : walk <= 50 ? beacon : undefined
+      }
+      if (target === dial) {
         angles[score] = quarterTurn - angles[score]
         dirty = true
       }
-      else if (walk <= 50) {
+      else if (target === beacon) {
         motion = { elapsed: 0, connected: angles[score] === score * quarterTurn }
         dirty = true
       }

@@ -57,6 +57,12 @@ export interface Renderer3D {
   createBox: (options?: Box3DOptions) => Mesh3D
   /** 将世界坐标投影到画布；不在相机前方时返回 null，不改写 out。 */
   project: (point: Readonly<XYZ>, camera?: Camera3D, out?: ScreenPoint3D) => ScreenPoint3D | null
+  /**
+   * 在调用方指定的候选列表里拾取最近的盒子；坐标使用画布逻辑像素。
+   * 忽略隐藏、已销毁、其他渲染器的网格及自定义几何；同深度时保留列表中第一个。
+   * 盒子的三个轴都需非零尺寸；平面可使用有厚度、但不参与绘制的代理盒子。
+   */
+  pickBox: <T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) => T | undefined
   render: (meshes: readonly Mesh3D[], camera?: Camera3D) => void
   dispose: () => void
 }

@@ -5,7 +5,7 @@ export async function verifyMonumentEntry({ page, play, restart, drive, frame, f
   await page.goto('http://games.test/monument')
   await frame()
   assert.equal((await page.evaluate(() => window.readGameShareCard()))?.query, 'bridge=1', 'monument: native menu initially shares the first bridge')
-  await drive(play.slice(0, -3))
+  await drive([[106, 360], ...play.slice(1, -3)]) // 机关外的触控留白仍可转桥
   const card = await page.evaluate(() => window.readGameShareCard())
   assert.match(card?.title ?? '', /第 2 座桥/u)
   assert.equal(card.query, 'bridge=2', 'monument: the menu card reads live checkpoint state')
@@ -38,4 +38,35 @@ export async function verifyMonumentEntry({ page, play, restart, drive, frame, f
 
   await page.goto('http://games.test/monument?bridge=2oops')
   assert.equal(await frame(), firstFrame, 'monument: malformed cold entry loads the ordinary entry point')
+
+  // 窗口和 backing store 同时变化，触点仍是画布逻辑坐标。
+  await page.evaluate(() => window.resizeGame(300, 1.5))
+  await frame()
+  assert.deepEqual(await page.locator('canvas').evaluate(canvas => [canvas.width, canvas.height]), [450, 1080])
+  await drive([[116, 360], 4, [171, 344], 16, [188, 348], [205, 295], 16])
+  await page.evaluate(() => window.resizeGame(360, 2))
+  assert.equal(await frame(), winningFrame, 'monument: can complete both bridges after a window and DPR change')
+
+  const exactHit = await page.evaluate(async () => {
+    const { games } = await import('/qa.mjs')
+    const game = games.monument(document.createElement('canvas'))
+    try {
+      // 放大逻辑视口但保持实际画布 360×720，使机关边缘离中心超过 48 逻辑像素。
+      game.resize({ width: 5760, height: 11520, pixelRatio: 1 / 16, topInset: 0, bottomInset: 0 })
+      game.frame(0)
+      game.input('start', 2124, 5731, 1)
+      for (let i = 0; i < 4; i++) {
+        game.frame(0.05)
+      }
+      game.input('start', 3284, 5450, 1)
+      for (let i = 0; i < 16; i++) {
+        game.frame(0.05)
+      }
+      return game.snapshot()
+    }
+    finally {
+      game.dispose()
+    }
+  })
+  assert.deepEqual(exactHit, { phase: 'playing', score: 1 }, 'monument: a mesh hit beyond the center-radius fallback still turns the first bridge')
 }

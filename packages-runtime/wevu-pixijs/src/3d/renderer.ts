@@ -1,11 +1,13 @@
 import type { Image2D } from '../2d'
 import type { CanvasTarget } from '../canvas'
+import type { BoxRay } from './boxPicking'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Mesh3D, Mesh3DOptions, Renderer3D } from './types'
+import type { Box3DOptions, Camera3D, Mesh3D, Mesh3DOptions, Renderer3D } from './types'
 import { resizeCanvas } from '../canvas'
+import { intersectBox } from './boxPicking'
 import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX } from './geometry'
-import { multiplyLeft, projectPoint, writeModel, writeViewProjection } from './matrices'
+import { multiplyLeft, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { createTextureStore } from './textures'
 
@@ -14,6 +16,7 @@ type GL = WebGLRenderingContext
 interface MeshBuffer {
   buffer: WebGLBuffer
   vertexCount: number
+  isBox: boolean
   uvs?: WebGLBuffer
   texture?: MeshTexture
 }
@@ -28,6 +31,7 @@ interface RendererState {
   buffers: Map<Mesh3D, MeshBuffer>
   viewProjection: Float32Array
   transform: Float32Array
+  pickRay?: BoxRay
   width?: number
   height?: number
   boxVertices?: Float32Array
@@ -152,7 +156,7 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
     const rotation = box?.rotation
     const size = box?.size
     const isBox = box !== undefined
-    const data: MeshBuffer = { buffer: uploadVertices(gl, vertices), vertexCount: vertices.length / FLOATS_PER_VERTEX }
+    const data: MeshBuffer = { buffer: uploadVertices(gl, vertices), vertexCount: vertices.length / FLOATS_PER_VERTEX, isBox }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
       rotation: rotation ? [...rotation] : [0, 0, 0],
@@ -216,6 +220,34 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
       const width = live.width ?? canvas.width
       const height = live.height ?? canvas.height
       return width > 0 && height > 0 ? projectPoint(live.viewProjection, width, height, point, camera, out) : null
+    },
+    pickBox<T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) {
+      const live = requireLive()
+      const { canvas, buffers, viewProjection, transform } = live
+      const width = live.width ?? canvas.width
+      const height = live.height ?? canvas.height
+      if (!boxes.length || !(x >= 0 && x < width && y >= 0 && y < height)) {
+        return undefined
+      }
+      let ray: BoxRay | undefined
+      let closest = Infinity
+      let result: T | undefined
+      for (const mesh of boxes) {
+        if (!buffers.get(mesh)?.isBox || !mesh.visible) {
+          continue
+        }
+        if (!ray) {
+          ray = live.pickRay ??= { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, near: 0, far: 0 }
+          writeBoxRay(ray, viewProjection, width, height, x, y, camera)
+          closest = ray.far
+        }
+        const depth = intersectBox(ray, mesh, transform, closest)
+        if (depth < closest) {
+          closest = depth
+          result = mesh
+        }
+      }
+      return result
     },
     render(meshes, camera) {
       const live = requireLive()
