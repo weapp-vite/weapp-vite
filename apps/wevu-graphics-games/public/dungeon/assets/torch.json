@@ -1,9 +1,29 @@
 {
   "frames": {
-    "steady": { "frame": { "x": 0, "y": 0, "w": 32, "h": 32 } },
-    "left": { "frame": { "x": 32, "y": 0, "w": 32, "h": 32 } },
-    "bright": { "frame": { "x": 64, "y": 0, "w": 32, "h": 32 } },
-    "right": { "frame": { "x": 96, "y": 0, "w": 32, "h": 32 } }
+    "steady": {
+      "frame": { "x": 7, "y": 1, "w": 21, "h": 31 },
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 7, "y": 1 }
+    },
+    "left": {
+      "frame": { "x": 33, "y": 1, "w": 30, "h": 30 },
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 1, "y": 1 }
+    },
+    "bright": {
+      "frame": { "x": 65, "y": 1, "w": 30, "h": 30 },
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 1, "y": 1 }
+    },
+    "right": {
+      "frame": { "x": 103, "y": 1, "w": 21, "h": 31 },
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 7, "y": 1 }
+    }
   },
   "animations": {
     "step": ["steady", "left", "bright", "right"]

@@ -44,7 +44,7 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
 
-精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域；如果不指定显示宽高，绘制和拾取都用裁剪后的尺寸。传完整图片的精灵不受影响。
+精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域；默认显示和拾取使用该区域的尺寸。帧若包含 `trim`，则改用未裁边的原始尺寸（含透明留白）布局和拾取，只在对应偏移处绘制有效区域。传完整图片的精灵不受影响。
 
 ```ts
 const torch = stage.sprite(image)
@@ -70,9 +70,11 @@ const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
 const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false })
 ```
 
-可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。支持同一张图片中不同大小、位置不规则的帧；坐标是源图像素，不读取 `meta.image` 或按 `meta.scale` 改写尺寸。旋转、裁边和越界帧会明确报错。返回的帧和序列为只读，可复制后自定义；原图及直接编写裁剪区或动画帧的用法不受影响。`createSpriteAtlas` 不加载资源，也不复制图片。
+可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。裁边帧用 `sourceSize: { w, h }` 指定未裁边尺寸，用 `spriteSourceSize: { x, y }` 指定偏移（省略时在左上角）。设置精灵 `width` / `height` 时，偏移和裁剪块跟随各轴的缩放，不必逐帧手工修正。
 
-画布缩放时会对图集采样。图集帧边缘留透明间隔，或在自定义 `frame` 外扩展边缘像素，可避免把相邻帧的颜色带进来。
+自定义数据不必转换成图集 JSON，可以给手写帧加 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。所有坐标均为源图像素；图集不会读取 `meta.image` 或按 `meta.scale` 改写尺寸。旋转帧、越界或不一致的裁边数据会明确报错。图集返回的帧和序列为只读；不加载、不复制原图。
+
+缩放时沿用 Canvas 的采样设置。开启平滑时，完全切掉透明边可能改变轮廓边缘的插值；如需保留这种过渡，可在导出图集时保留透明边再裁。像素风可按需要在自己的 2D 上下文关闭 `imageSmoothingEnabled`；库不会自动改变它。
 
 ## 在微信小游戏中使用
 

@@ -1,5 +1,7 @@
-import type { Image2D, SpriteFrame2D } from './index'
+import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
+import type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
+import { fitsSpriteTrim } from './spriteFrame'
 
 /** 共享同一张原图的命名裁剪区和序列；尺寸使用源图像素。 */
 export interface SpriteAtlas2D {
@@ -19,29 +21,46 @@ function isPixel(value: unknown, minimum: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
 }
 
-function unsupportedLayout(name: string): never {
-  throw new TypeError(`Sprite atlas frame must be unrotated and untrimmed: ${name}`)
+function readTrim(entry: Record<string, unknown>, name: string, width: number, height: number): SpriteFrameTrim2D | undefined {
+  const { trimmed, sourceSize, spriteSourceSize } = entry
+  if (trimmed !== undefined && typeof trimmed !== 'boolean') {
+    throw new TypeError(`Invalid trimmed flag in sprite atlas: ${name}`)
+  }
+  if (trimmed === true && sourceSize === undefined) {
+    throw new TypeError(`Trimmed sprite atlas frame needs its original size: ${name}`)
+  }
+
+  let originalWidth = width
+  let originalHeight = height
+  let offsetX = 0
+  let offsetY = 0
+  if (sourceSize !== undefined) {
+    const { w, h } = readAtlasObject(sourceSize, `source size (${name})`)
+    if (!isPixel(w, 1) || !isPixel(h, 1)) {
+      throw new TypeError(`Invalid original size in sprite atlas: ${name}`)
+    }
+    originalWidth = w
+    originalHeight = h
+  }
+  if (spriteSourceSize !== undefined) {
+    const { x, y, w, h } = readAtlasObject(spriteSourceSize, `source offset (${name})`)
+    if (!isPixel(x, 0) || !isPixel(y, 0) || (w !== undefined && w !== width) || (h !== undefined && h !== height)) {
+      throw new TypeError(`Invalid trim rectangle in sprite atlas: ${name}`)
+    }
+    offsetX = x
+    offsetY = y
+  }
+  if (offsetX === 0 && offsetY === 0 && originalWidth === width && originalHeight === height) {
+    return undefined
+  }
+  const trim = { offsetX, offsetY, originalWidth, originalHeight }
+  if (trimmed === false || !fitsSpriteTrim(width, height, trim)) {
+    throw new RangeError(`Sprite atlas trim does not fit its original frame: ${name}`)
+  }
+  return Object.freeze(trim)
 }
 
-function validateUntrimmed(entry: Record<string, unknown>, name: string, width: number, height: number) {
-  if ((entry.rotated !== undefined && entry.rotated !== false) || (entry.trimmed !== undefined && entry.trimmed !== false)) {
-    unsupportedLayout(name)
-  }
-  if (entry.sourceSize !== undefined) {
-    const { w, h } = readAtlasObject(entry.sourceSize, `source size (${name})`)
-    if (w !== width || h !== height) {
-      unsupportedLayout(name)
-    }
-  }
-  if (entry.spriteSourceSize !== undefined) {
-    const { x, y, w, h } = readAtlasObject(entry.spriteSourceSize, `source offset (${name})`)
-    if (x !== 0 || y !== 0 || (w !== undefined && w !== width) || (h !== undefined && h !== height)) {
-      unsupportedLayout(name)
-    }
-  }
-}
-
-/** 读取 PixiJS/TexturePacker 的对象格式图集；不旋转、补边、复制原图或访问宿主。 */
+/** 读取 PixiJS/TexturePacker 的非旋转对象格式图集，不复制图片或访问宿主。 */
 export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D {
   const metadata = readAtlasObject(data, 'metadata')
   const namedFrames = readAtlasObject(metadata.frames, 'frames')
@@ -52,14 +71,17 @@ export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D 
   const frames = new Map<string, { image: Image2D, frame: SpriteFrame2D }>()
   for (const name of Object.keys(namedFrames)) {
     const entry = readAtlasObject(namedFrames[name], `frame (${name})`)
+    if (entry.rotated !== undefined && entry.rotated !== false) {
+      throw new TypeError(`Rotated sprite atlas frames are not supported: ${name}`)
+    }
     const bounds = readAtlasObject(entry.frame, `rectangle (${name})`)
     const { x, y, w: width, h: height } = bounds
     if (!isPixel(x, 0) || !isPixel(y, 0) || !isPixel(width, 1) || !isPixel(height, 1)
       || width > imageWidth - x || height > imageHeight - y) {
       throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
     }
-    validateUntrimmed(entry, name, width, height)
-    const frame = Object.freeze({ x, y, width, height })
+    const trim = readTrim(entry, name, width, height)
+    const frame = Object.freeze(trim ? { x, y, width, height, trim } : { x, y, width, height })
     frames.set(name, Object.freeze({ image, frame }))
   }
 

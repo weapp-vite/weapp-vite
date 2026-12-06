@@ -9,7 +9,7 @@ import { build } from 'vite'
 import games from '../games.json' with { type: 'json' }
 import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
-import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker } from './frameDemandCheck.mjs'
+import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker, verifyTorchTrim } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
@@ -33,7 +33,7 @@ const built = await build({
     resolveId: id => id === qaEntry ? `\0${qaEntry}` : undefined,
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
-export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas } from '@wevu/pixijs/2d';
+export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, sliceSpriteSheet } from '@wevu/pixijs/2d';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
@@ -740,6 +740,8 @@ try {
         return [large, pixel(1), pixel(3)]
       })
       assert.deepEqual(namedPixels, [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names pick exact sources and preserve differing frame widths')
+      await verifyTorchTrim(page)
+      console.log('dungeon: trimmed atlas preserves every torch frame at integer and fractional scales')
       console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')

@@ -108,6 +108,30 @@ describe('createRenderer2D', () => {
     expect(context.drawImage).toHaveBeenCalledTimes(2)
   })
 
+  it('uses the original trimmed frame bounds for picking and scales the offset per axis', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 32, height: 24 }
+    const trim = { offsetX: 2, offsetY: 1, originalWidth: 6, originalHeight: 5 }
+    const frame = { x: 11, y: 4, width: 2, height: 3, trim }
+    const sprite = renderer.stage.sprite(image, { frame })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 11, 4, 2, 3, 2, 1, 2, 3)
+    expect(renderer.stage.hitTest(5, 0)).toBe(sprite)
+    expect(renderer.stage.hitTest(6, 0)).toBeUndefined()
+
+    sprite.width = 12
+    sprite.height = 15
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 11, 4, 2, 3, 4, 3, 4, 9)
+    expect(renderer.stage.hitTest(11, 14)).toBe(sprite)
+    expect(renderer.stage.hitTest(12, 14)).toBeUndefined()
+
+    sprite.frame = { ...frame, trim: { ...trim, offsetY: 3 } }
+    renderer.render()
+    expect(context.drawImage).toHaveBeenCalledTimes(2)
+    expect(renderer.stage.hitTest(5, 2)).toBeUndefined()
+  })
+
   it('picks the top visible object through nested rotation and negative scale', () => {
     const stage = new Container2D()
     const background = new Rect2D(60, 60, 'blue')

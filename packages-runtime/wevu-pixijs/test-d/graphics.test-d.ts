@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D } from '@wevu/pixijs/2d'
+import type { Container2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -64,6 +64,10 @@ expectType<SpriteAnimation2D>(flipbook)
 const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } })
 expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))
+expectType<SpriteFrameTrim2D | undefined>(namedAtlas.frame('idle').trim)
+expectType<Sprite2D>(flat.stage.sprite(atlas, {
+  frame: { x: 0, y: 0, width: 6, height: 8, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
+}))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
 expectError(namedAtlas.frame = () => ({ x: 0, y: 0, width: 1, height: 1 }))
 expectError(namedAtlas.animation = () => [])

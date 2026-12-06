@@ -1,10 +1,13 @@
 import type { CanvasTarget } from '../canvas'
+import type { SpriteFrame2D } from './spriteFrame'
 import { resizeCanvas } from '../canvas'
+import { fitsSpriteTrim } from './spriteFrame'
 
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
 export type { SpriteAtlas2D } from './spriteAtlas'
 export { createSpriteAtlas } from './spriteAtlas'
+export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')
@@ -37,14 +40,6 @@ export interface Image2D {
   height: number
 }
 
-/** 原图中的矩形区域，坐标和尺寸以图片像素计。 */
-export interface SpriteFrame2D {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
-
 function getParent(node: Transform2D) {
   const parent = parents.get(node)
   if (parent === undefined) {
@@ -70,7 +65,16 @@ export class Sprite2D extends Transform2D {
 function hasSpriteSource({ image, frame }: Sprite2D): boolean {
   return image.width > 0 && image.height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
-      && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height))
+      && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height
+      && (!frame.trim || fitsSpriteTrim(frame.width, frame.height, frame.trim))))
+}
+
+function spriteWidth({ width, frame, image }: Sprite2D): number {
+  return width ?? frame?.trim?.originalWidth ?? frame?.width ?? image.width
+}
+
+function spriteHeight({ height, frame, image }: Sprite2D): number {
+  return height ?? frame?.trim?.originalHeight ?? frame?.height ?? image.height
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
@@ -94,11 +98,12 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
     }
     return undefined
   }
-  if (node instanceof Sprite2D && !hasSpriteSource(node)) {
+  const sprite = node instanceof Sprite2D
+  if (sprite && !hasSpriteSource(node)) {
     return
   }
-  const width = node instanceof Sprite2D ? node.width ?? node.frame?.width ?? node.image.width : node.width
-  const height = node instanceof Sprite2D ? node.height ?? node.frame?.height ?? node.image.height : node.height
+  const width = sprite ? spriteWidth(node) : node.width
+  const height = sprite ? spriteHeight(node) : node.height
   if (x >= Math.min(0, width) && y >= Math.min(0, height) && x < Math.max(0, width) && y < Math.max(0, height)) {
     return node
   }
@@ -117,7 +122,7 @@ export class Container2D extends Transform2D {
     return this.append(Object.assign(new Rect2D(width, height, color), transform))
   }
 
-  /** 创建精灵；省略显示宽高时，使用帧区域或整张图片的尺寸。 */
+  /** 创建精灵；默认使用未裁边尺寸、普通帧区域或整张图片的尺寸。 */
   sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
     return this.append(Object.assign(new Sprite2D(image), options))
   }
@@ -212,10 +217,16 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     }
     else if (hasSpriteSource(node)) {
       const { image, frame } = node
-      const width = node.width ?? frame?.width ?? image.width
-      const height = node.height ?? frame?.height ?? image.height
+      const width = spriteWidth(node)
+      const height = spriteHeight(node)
       if (width > 0 && height > 0) {
-        if (frame) {
+        if (frame?.trim) {
+          const { trim } = frame
+          const scaleX = width / trim.originalWidth
+          const scaleY = height / trim.originalHeight
+          context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, trim.offsetX * scaleX, trim.offsetY * scaleY, frame.width * scaleX, frame.height * scaleY)
+        }
+        else if (frame) {
           context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, width, height)
         }
         else {

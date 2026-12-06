@@ -47,12 +47,33 @@ it('distinguishes authored names from object properties', () => {
 it.each([
   [{ frame: { x: 10, y: 1, w: 3, h: 1 } }, 'invalid bounds'],
   [{ frame: { x: 0, y: 0, w: 1.5, h: 1 } }, 'invalid bounds'],
-  [{ rotated: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'unrotated and untrimmed'],
-  [{ trimmed: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'unrotated and untrimmed'],
-  [{ frame: { x: 0, y: 0, w: 3, h: 1 }, sourceSize: { w: 8, h: 8 } }, 'unrotated and untrimmed'],
-  [{ frame: { x: 0, y: 0, w: 3, h: 1 }, spriteSourceSize: { x: 1, y: 0 } }, 'unrotated and untrimmed'],
+  [{ rotated: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'Rotated sprite atlas frames'],
+  [{ trimmed: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'needs its original size'],
+  [{ frame: { x: 0, y: 0, w: 3, h: 1 }, spriteSourceSize: { x: 1, y: 0 } }, 'does not fit its original frame'],
+  [{ trimmed: false, frame: { x: 0, y: 0, w: 3, h: 1 }, sourceSize: { w: 8, h: 8 } }, 'does not fit its original frame'],
+  [{ frame: { x: 0, y: 0, w: 3, h: 1 }, sourceSize: { w: 6, h: 5 }, spriteSourceSize: { x: 1, y: 0, w: 2 } }, 'Invalid trim rectangle'],
 ])('rejects unsupported or invalid frame metadata %j', (frame, error) => {
   expect(() => createSpriteAtlas({ width: 12, height: 8 }, { frames: { flame: frame } })).toThrow(error)
+})
+
+it('retains implicit trim offsets and allows a known original size with a default top-left offset', () => {
+  const atlas = createSpriteAtlas({ width: 12, height: 8 }, {
+    frames: {
+      implicit: { frame: { x: 1, y: 2, w: 3, h: 2 }, sourceSize: { w: 8, h: 6 }, spriteSourceSize: { x: 2, y: 3, w: 3, h: 2 } },
+      atOrigin: { frame: { x: 8, y: 1, w: 3, h: 1 }, trimmed: true, sourceSize: { w: 8, h: 6 } },
+    },
+    animations: { motion: ['implicit', 'atOrigin'] },
+  })
+  const implicit = atlas.animation('motion')[0].frame
+  expect(implicit).toEqual({
+    x: 1,
+    y: 2,
+    width: 3,
+    height: 2,
+    trim: { offsetX: 2, offsetY: 3, originalWidth: 8, originalHeight: 6 },
+  })
+  expect(atlas.frame('atOrigin').trim).toEqual({ offsetX: 0, offsetY: 0, originalWidth: 8, originalHeight: 6 })
+  expect(() => Object.assign(implicit?.trim ?? {}, { offsetX: 0 })).toThrow(TypeError)
 })
 
 it('rejects animation references to frames absent from the source atlas', () => {
