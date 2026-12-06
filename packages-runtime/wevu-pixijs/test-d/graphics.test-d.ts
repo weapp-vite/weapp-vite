@@ -1,12 +1,14 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D, RasterLayer2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGameEntry, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
+
+expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
 
 declare const canvas: WechatMiniprogram.Canvas
 declare const component: WechatMiniprogram.Component.TrivialInstance
@@ -134,6 +136,12 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number | undefined>(touch?.force)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectError(assets.loadImage(1))
+    expectType<Promise<unknown>>(assets.loadJson('assets/market.json'))
+    expectType<Promise<number>>(assets.loadJson('assets/market.json', async (value) => {
+      expectType<unknown>(value)
+      return Array.isArray(value) ? value.length : 0
+    }))
+    expectError(assets.loadJson<string>('assets/market.json'))
     expectType<Promise<void>>(assets.loadSubpackage('roof', {
       onProgress: (event) => {
         expectType<number>(event.progress)
@@ -170,7 +178,7 @@ declare const screenCanvas: CanvasTarget
 expectType<() => void>(startMiniGame(() => ({
   resize: () => {},
   frame: () => {},
-}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1) }))
+}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1), readAssetText: async path => JSON.stringify(path) }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

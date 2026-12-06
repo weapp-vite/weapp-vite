@@ -1,7 +1,9 @@
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createBoard } from '../board'
 
-const prices = [6, 9, 4, 8, 5, 11]
+const defaultPrices = [6, 9, 4, 8, 5, 11]
+const maxPrice = 12
 const startingCash = 30
 const target = 60
 const capacity = 3
@@ -11,7 +13,15 @@ const buttonHeight = 50
 const opening = '低价买入，高价卖出；收摊会自动卖出余货。'
 const center = { align: 'center', size: 14 } as const
 
-export function createGame(canvas: CanvasTarget): Game {
+function decodePrices(value: unknown): readonly number[] {
+  if (!Array.isArray(value) || value.length !== defaultPrices.length
+    || !value.every(price => Number.isInteger(price) && price > 0 && price <= maxPrice)) {
+    throw new TypeError('Expected six daily market prices between 1 and 12')
+  }
+  return value
+}
+
+export function createGame(canvas: CanvasTarget, { loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   let phase: GameSnapshot['phase'] = 'playing'
   let day = 0
@@ -21,16 +31,28 @@ export function createGame(canvas: CanvasTarget): Game {
   let width = 0
   let top = 0
   let actionsTop = 0
-  let dirty = true
+  let prices: readonly number[] = defaultPrices
+  let nextPrices = prices
+  let roundStarted = false
   const balance = () => cash + stock * prices[day]
 
+  void loadJson('assets/market.json', decodePrices).then((loaded) => {
+    nextPrices = loaded
+    if (!roundStarted) {
+      prices = loaded
+      invalidate()
+    }
+  }, () => {
+    // 包内行情不可用时用默认价格表，继续当前游戏。
+  })
+
   return {
+    frameMode: 'on-demand',
     resize(viewport) {
       board.resize(viewport)
       width = viewport.width
       top = viewport.topInset + 72
       actionsTop = viewport.height - viewport.bottomInset - 16 - 2 * buttonHeight - gap
-      dirty = true
     },
     input(kind, x, y) {
       if (kind !== 'start' || x < margin || x >= width - margin) {
@@ -39,22 +61,27 @@ export function createGame(canvas: CanvasTarget): Game {
       const nextTop = actionsTop + buttonHeight + gap
       if (y >= nextTop && y < nextTop + buttonHeight) {
         if (phase !== 'playing') {
+          prices = nextPrices
+          roundStarted = false
           phase = 'playing'
           day = 0
           cash = startingCash
           stock = 0
           notice = opening
         }
-        else if (++day === prices.length - 1) {
-          cash = balance()
-          stock = 0
-          phase = cash >= target ? 'won' : 'lost'
-          notice = phase === 'won' ? '满载收摊！达成积分目标。' : '收摊积分不足，再试一次吧。'
-        }
         else {
-          notice = prices[day] > prices[day - 1] ? '涨潮：今天的潮珠涨价了。' : '退潮：今天的潮珠降价了。'
+          roundStarted = true
+          if (++day === prices.length - 1) {
+            cash = balance()
+            stock = 0
+            phase = cash >= target ? 'won' : 'lost'
+            notice = phase === 'won' ? '满载收摊！达成积分目标。' : '收摊积分不足，再试一次吧。'
+          }
+          else {
+            notice = prices[day] > prices[day - 1] ? '涨潮：今天的潮珠涨价了。' : '退潮：今天的潮珠降价了。'
+          }
         }
-        dirty = true
+        invalidate()
         return
       }
       if (phase !== 'playing' || y < actionsTop || y >= actionsTop + buttonHeight) {
@@ -71,6 +98,7 @@ export function createGame(canvas: CanvasTarget): Game {
         else {
           cash -= price
           stock++
+          roundStarted = true
           notice = `买入 1 颗潮珠，花费 ${price} 枚贝壳。`
         }
       }
@@ -81,19 +109,16 @@ export function createGame(canvas: CanvasTarget): Game {
         else {
           cash += price
           stock--
+          roundStarted = true
           notice = `卖出 1 颗潮珠，获得 ${price} 枚贝壳。`
         }
       }
       else {
         return
       }
-      dirty = true
+      invalidate()
     },
-    frame(seconds) {
-      if (!dirty && seconds !== 0) {
-        return
-      }
-      dirty = false
+    frame() {
       const span = width - 2 * margin
       const actionWidth = (span - gap) / 2
       const graphTop = top + 110
@@ -123,7 +148,7 @@ export function createGame(canvas: CanvasTarget): Game {
       for (let i = 0; i < prices.length; i++) {
         const x = margin + (span * (i + 0.5)) / prices.length
         if (i <= day) {
-          const bar = (plotBottom - graphTop - 48) * prices[i] / 12
+          const bar = (plotBottom - graphTop - 48) * prices[i] / maxPrice
           board.rect(x - 9, plotBottom - bar, 18, bar, i === day ? '#8cebd8' : '#6d86b2')
           board.text(String(prices[i]), x, plotBottom - bar - 10, center)
         }

@@ -96,6 +96,10 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 `startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts) 用此接口加载包内图片，图片不可用时使用简版火把。
 
+用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；传 `loadJson(path, decode)` 时，由自己的解码器校验（也可异步）并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）；也可传微信给出的本地文件路径。读取、解析和校验错误原样拒绝，不自动请求网络、缓存数据或执行文件。
+
+已有下载器、虚拟文件系统或测试数据时，在 `startMiniGame` 选项提供 `readAssetText(path)`，同步或异步返回文本即可，不影响其他资源。停止游戏会拒绝尚未完成的读取或校验，但不会中止宿主已有的读操作。[《章鱼行情》](../../apps/wevu-graphics-games/src/games/anime.ts)读取包内价格表，读取失败仍可用默认价格玩；首笔成交或切换到下一天后，迟到的价格表留到下一轮采用。
+
 收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
 
 `clearImageCache(path?)` 只移除当前游戏已解码的缓存项，返回移除数，不取消排队中的加载，也不改变已交付给场景的图片。需要释放 GPU 纹理时，由游戏先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》在收到告警后用纯色屋顶继续当前游戏，保留进度；不使用内存告警的游戏无需改动。

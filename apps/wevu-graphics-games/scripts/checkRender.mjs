@@ -173,6 +173,21 @@ try {
         window.gameImage = image
         return image
       },
+      getFileSystemManager: () => ({
+        readFile({ filePath, encoding, success, fail }) {
+          if (encoding !== 'utf8') {
+            throw new Error('Expected native UTF-8 file read')
+          }
+          void fetch(`/${filePath}`).then((response) => {
+            if (!response.ok) {
+              throw new Error(`Asset unavailable: ${filePath}`)
+            }
+            return response.text()
+          }).then(data => success({ data }), fail).then(() => {
+            window.marketReadDone = true
+          })
+        },
+      }),
       loadSubpackage: options => window.loadGameSubpackage(options),
       createInnerAudioContext: () => window.createNativeGameAudio(),
       getStorageSync(key) {
@@ -267,6 +282,8 @@ try {
   let imageGate
   let failSubpackage = false
   let subpackageGate
+  let marketGate
+  let marketResponse
   const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
@@ -285,6 +302,11 @@ try {
           contentType: 'text/javascript',
         })
       }
+      return
+    }
+    if (pathname === '/assets/market.json') {
+      await marketGate
+      await route.fulfill(marketResponse ?? { path: path.join(root, 'dist', 'anime', pathname) })
       return
     }
     const imageGame = Object.keys(gameImages).find(id => gameImages[id] === pathname)
@@ -336,6 +358,10 @@ try {
     }
   }
 
+  function waitForMarket() {
+    return page.waitForFunction(() => window.marketReadDone, undefined, { polling: 20, timeout: 5000 })
+  }
+
   for (const [id, title] of entries) {
     const folder = path.join(root, 'dist', id)
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
@@ -349,6 +375,9 @@ try {
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
+    if (id === 'anime') {
+      await waitForMarket()
+    }
     await page.evaluate(() => window.advanceGame(1))
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
@@ -395,6 +424,9 @@ try {
 
     await page.reload()
     await waitForGameImage(id)
+    if (id === 'anime') {
+      await waitForMarket()
+    }
     await page.evaluate(() => window.advanceGame(1))
     if (recordKey) {
       assert.equal(await captureFrame(), restartFrame, 'training: a fresh launch renders the saved record before playing')
@@ -416,6 +448,7 @@ try {
         const canvas = document.createElement('canvas')
         let value = savedRecord
         let imageReady
+        let jsonRead
         const ready = hasImage
           ? new Promise((resolve) => {
               imageReady = resolve
@@ -423,6 +456,10 @@ try {
           : undefined
         const game = games[id](canvas, {
           createOffscreenCanvas: () => undefined,
+          loadJson(filePath, decode) {
+            jsonRead = fetch(`/${filePath}`).then(response => response.json()).then(decode)
+            return jsonRead
+          },
           loadSubpackage: name => new Promise((success, fail) => window.loadGameSubpackage({ name, success, fail })),
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
@@ -438,6 +475,9 @@ try {
           }),
         })
         await ready
+        if (jsonRead) {
+          await jsonRead.catch(() => {})
+        }
         try {
           game.resize(size)
           const initial = game.snapshot()
@@ -490,6 +530,53 @@ try {
     assert.ok(lossRestartFrame === result.alternate.restartedFrame, `${id}: emitted game restarts after a loss`)
     assert.ok(winReplayFrame === winningFrame, `${id}: replay after a win reaches the same winning state`)
     assert.ok(lossReplayFrame === winningFrame, `${id}: replay after a loss reaches the same winning state`)
+    if (id === 'anime') {
+      async function startBeforeMarket(actions) {
+        let releaseMarket
+        marketGate = new Promise((resolve) => {
+          releaseMarket = resolve
+        })
+        try {
+          await page.reload()
+          await drive(actions)
+          const initial = await captureFrame()
+          await assertDormantGame(page, title)
+          releaseMarket()
+          await waitForMarket()
+          return initial
+        }
+        finally {
+          releaseMarket()
+          marketGate = undefined
+        }
+      }
+      const firstTrade = await startBeforeMarket(play.slice(0, 1))
+      assert.equal(await captureFrame(), firstTrade, 'anime: a late catalog does not change the active round')
+      await drive(play.slice(1))
+      const fallbackVictory = await captureFrame()
+      assert.notEqual(fallbackVictory, winningFrame, 'anime: the active round settles at the original rates')
+      await drive([restart])
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, 'anime: the next round settles at the loaded rates')
+
+      await startBeforeMarket([journeys.anime.emptyBasket])
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, 'anime: a rejected sale does not lock the initial catalog')
+      try {
+        for (const response of [{ status: 404 }, { json: [6, 9, 4, 8, 5, '12'] }]) {
+          marketResponse = response
+          await page.reload()
+          await waitForMarket()
+          await drive(play)
+          assert.equal(await captureFrame(), fallbackVictory, 'anime: a missing or invalid catalog still lets players finish')
+        }
+      }
+      finally {
+        marketResponse = undefined
+      }
+      assert.deepEqual(failures, [], 'anime: late or invalid prices do not escape the game')
+      console.log('anime: packaged market prices affect settlement; late prices wait for the next round')
+    }
     if (id === 'monument') {
       await verifyMonumentEntry({ page, play, restart, drive, frame: captureFrame, firstFrame: initialMonument, winningFrame })
       assert.deepEqual(failures, [], 'monument: native-style entries do not throw')

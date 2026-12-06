@@ -54,10 +54,11 @@ export const journeys = {
     alternate: { play: [[94, 478], [94, 478], [94, 478]], expected: { phase: 'lost', score: 0 } },
   },
   anime: {
+    emptyBasket: sell,
     play: [buy, buy, buy, next, sell, sell, sell, next, buy, buy, buy, next, sell, sell, sell, next, buy, buy, buy, next],
-    expected: { phase: 'won', score: 69 },
+    expected: { phase: 'won', score: 72 },
     restart: next,
-    alternate: { play: [next, buy, buy, buy, next, next, next, next], expected: { phase: 'lost', score: 36 } },
+    alternate: { play: [next, buy, buy, buy, next, next, next, next], expected: { phase: 'lost', score: 39 } },
   },
   dungeon: {
     play: dungeonExit.map(dungeonTile),

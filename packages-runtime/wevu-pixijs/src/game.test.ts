@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -128,6 +128,140 @@ function fixture(
 }
 
 describe('startMiniGame', () => {
+  it('closes JSON requests even if custom image cleanup throws', async () => {
+    const failure = new Error('image cleanup failed')
+    let finishRead!: (text: string) => void
+    const text = new Promise<string>((resolve) => {
+      finishRead = resolve
+    })
+    let reads = 0
+    const session = fixture({
+      readAssetText() {
+        reads++
+        return text
+      },
+    }, undefined, (host) => {
+      host.createImage = () => ({
+        width: 1,
+        height: 1,
+        src: '',
+        get onload() {
+          return null
+        },
+        set onload(listener: MiniGameImage['onload']) {
+          if (listener === null) {
+            throw failure
+          }
+        },
+      })
+    })
+    void session.assets.loadImage('queued.png')
+    const stopped = expect(session.assets.loadJson('queued.json')).rejects.toThrow('Game stopped before loading JSON: queued.json')
+    expect(() => session.stop()).toThrow(failure)
+    finishRead('42')
+    await stopped
+    await expect(session.assets.loadJson('after-stop.json')).rejects.toThrow('after the game stops')
+    expect(reads).toBe(1)
+  })
+
+  it('reads packaged JSON as UTF-8 without touching the filesystem for unused assets or caching editable data', async () => {
+    const reads: [string, string][] = []
+    let managers = 0
+    const session = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => {
+        managers++
+        return {
+          readFile({ filePath, encoding, success }) {
+            reads.push([filePath, encoding])
+            success({ data: reads.length === 1 ? '\uFEFF{"name":"潮珠"}' : 'false' })
+          },
+        }
+      }
+    })
+    expect(managers).toBe(0)
+    await expect(session.assets.loadJson('assets/market.json')).resolves.toEqual({ name: '潮珠' })
+    await expect(session.assets.loadJson('assets/market.json', async value => value === false)).resolves.toBe(true)
+    expect(reads).toEqual([['assets/market.json', 'utf8'], ['assets/market.json', 'utf8']])
+    session.stop()
+  })
+
+  it('preserves native failures and rejects non-text data without invoking the decoder', async () => {
+    const missing = { errCode: 1300002, errMsg: 'no such file or directory' }
+    const session = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({
+        readFile({ filePath, success, fail }) {
+          if (filePath === 'missing.json') {
+            fail(missing)
+          }
+          else {
+            success({ data: new ArrayBuffer(2) })
+          }
+        },
+      })
+    })
+    await expect(session.assets.loadJson('missing.json')).rejects.toBe(missing)
+    await expect(session.assets.loadJson('binary.json', () => 1)).rejects.toThrow('Expected UTF-8 text')
+    session.stop()
+  })
+
+  it('allows custom sources without falling through to native files, including read, parse and decoder errors', async () => {
+    const unavailable = fixture()
+    await expect(unavailable.assets.loadJson('assets/market.json')).rejects.toThrow('getFileSystemManager')
+    unavailable.stop()
+
+    const unreadable = new Error('virtual file unreadable')
+    const invalid = new TypeError('market schema mismatch')
+    let nativeReads = 0
+    const custom = fixture({
+      readAssetText(path) {
+        if (path === 'virtual:unreadable') {
+          throw unreadable
+        }
+        return path === 'virtual:broken' ? '[' : '42'
+      },
+    }, undefined, (host) => {
+      host.getFileSystemManager = () => {
+        nativeReads++
+        throw new Error('unexpected native file read')
+      }
+    })
+    await expect(custom.assets.loadJson('virtual:market', value => typeof value === 'number' ? value * 2 : 0)).resolves.toBe(84)
+    await expect(custom.assets.loadJson('virtual:unreadable')).rejects.toBe(unreadable)
+    await expect(custom.assets.loadJson('virtual:broken')).rejects.toBeInstanceOf(SyntaxError)
+    await expect(custom.assets.loadJson('virtual:market', () => {
+      throw invalid
+    })).rejects.toBe(invalid)
+    expect(nativeReads).toBe(0)
+    custom.stop()
+  })
+
+  it('rejects reads and async decoders still pending when the session stops', async () => {
+    let finishRead!: (text: string) => void
+    let finishDecode!: (value: number) => void
+    let ranAfterStop = false
+    const read = new Promise<string>((resolve) => {
+      finishRead = resolve
+    })
+    const decode = new Promise<number>((resolve) => {
+      finishDecode = resolve
+    })
+    const session = fixture({ readAssetText: path => path === 'queued' ? read : '7' })
+    const reading = session.assets.loadJson('queued', () => {
+      ranAfterStop = true
+    })
+    const decoding = session.assets.loadJson('ready', () => decode)
+    await Promise.resolve()
+    const pending = [reading, decoding].map((result, index) =>
+      expect(result).rejects.toThrow(`Game stopped before loading JSON: ${index === 0 ? 'queued' : 'ready'}`))
+    session.stop()
+    await Promise.all(pending)
+    finishRead('4')
+    finishDecode(21)
+    await Promise.resolve()
+    expect(ranAfterStop).toBe(false)
+    await expect(session.assets.loadJson('late')).rejects.toThrow('after the game stops')
+  })
+
   it('maps wheel position using the current layout while preserving the raw deltas', () => {
     const event = { x: 27, y: 81, deltaX: -0.25, deltaY: 17.5, deltaZ: 2, timeStamp: 41 }
     const first = { ...event }

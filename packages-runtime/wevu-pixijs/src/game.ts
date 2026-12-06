@@ -3,6 +3,7 @@ import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+import type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
@@ -11,6 +12,7 @@ import { createGameAudio } from './gameAudio'
 import { createGameHaptics } from './gameHaptics'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
+import { createGameJson, readNativeGameAssetText } from './gameJson'
 import { createGameKeys } from './gameKeys'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
@@ -22,6 +24,7 @@ export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './g
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+export type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
@@ -88,6 +91,7 @@ export interface MiniGame {
 export interface MiniGameContext extends MiniGameAssets {
   /** 按需创建离屏画布；不可用、分配失败或游戏已停止时返回 undefined。 */
   createOffscreenCanvas: () => CanvasTarget | undefined
+  loadJson: LoadMiniGameJson
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
@@ -105,7 +109,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
@@ -162,6 +166,8 @@ export interface MiniGameOptions {
   canvas?: CanvasTarget
   /** 自定义离屏画布工厂；传入 canvas 时也可单独提供。 */
   createOffscreenCanvas?: MiniGameContext['createOffscreenCanvas']
+  /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
+  readAssetText?: MiniGameReadAssetText
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
   storage?: MiniGameStorage
   /** 默认使用小游戏宿主的动画帧与 Date.now。 */
@@ -185,6 +191,7 @@ export function startMiniGame(create: CreateMiniGame, {
   host = wx,
   canvas,
   createOffscreenCanvas,
+  readAssetText = path => readNativeGameAssetText(host, path),
   storage,
   clock = nativeClock,
   minContentHeight = 480,
@@ -197,7 +204,9 @@ export function startMiniGame(create: CreateMiniGame, {
     return host.createImage()
   })
   const subpackages = createGameSubpackages(host)
+  const json = createGameJson(readAssetText)
   function disposeAssets() {
+    json.dispose()
     subpackages.dispose()
     images.dispose()
   }
@@ -266,6 +275,7 @@ export function startMiniGame(create: CreateMiniGame, {
         }
       },
       ...images.assets,
+      loadJson: json.loadJson,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
       vibrate: createGameHaptics(host, () => state === 'running'),
