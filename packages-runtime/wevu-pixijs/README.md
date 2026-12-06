@@ -123,6 +123,17 @@ startMiniGame(createGame, {
 
 如果同一画布要区分轻点与拖动，可把 `createDragGesture({ threshold: 8, onDrag, onTap })` 返回的函数接到 `@wevu/pixijs/game` 的 `input`。它只跟踪第一个触点，达到阈值后报告位移，正常抬起且未拖动才触发轻点；微信 [`wx.onTouchCancel`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchCancel.html) 等取消事件不会触发动作。库不接管镜头、动画或刷新。
 
+按钮、菜单及棋子等需要等抬起再确认的操作，可把 `createTapGesture()` 接给 `input`：
+
+```ts
+const input = createTapGesture({
+  pick: (x, y) => stage.hitTest(x, y),
+  onTap: target => actions.get(target)?.(),
+})
+```
+
+`pick` 只做命中查询，在按下和有效抬起时调用。返回同一个节点或业务标识才算点击；未命中返回 `undefined`，玩法状态在 `onTap` 中更新。默认任一次移动达到 8 个逻辑像素就放弃本次点击，可调 `threshold`；设为 `Infinity` 只比较目标。启用 `multiTouch` 时各 `pointerId` 独立；取消不会触发。无需绑定 DOM 事件，游戏可以使用自己的拾取规则。每个游戏实例创建自己的手势。
+
 需要同时计算多个触点时，可启用 `multiTouch: true` 并实现 `touchInput({ kind, touches, changedTouches, timeStamp })`。每次微信 [`wx.onTouchMove`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchMove.html) 等原生事件只发一批：`touches` 是更新后的游戏逻辑坐标，`changedTouches` 含这批变动（包括已抬起或取消的触点）。`input` 仍可独立使用，也可同时订阅。正常输入先派发逐指的 `input`，再发整批；切后台、布局变化或宿主未指明取消触点时，整批取消先发，避免旧手势残留。
 
 `createPinchGesture({ onPinch, onPinchStart, singleInput })` 可作为 `touchInput`。`onPinch(scale, centerX, centerY)` 给出相对双指初始距离的倍率和当前中心；如何缩放、平移和刷新都由应用决定。可用 `singleInput: createDragGesture(...)` 组合原有轻点和拖动：第二指接管时会取消单指，全部抬起后才开始下一次单指操作。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)完工后可单指绕看、双指缩放、轻点重开，PC 滚轮仍可缩放。

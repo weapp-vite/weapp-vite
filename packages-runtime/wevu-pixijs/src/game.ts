@@ -56,6 +56,8 @@ export { createPinchGesture } from './gamePinch'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 export type { LoadMiniGameSubpackage, MiniGameSubpackageHost, MiniGameSubpackageOptions, MiniGameSubpackageProgress } from './gameSubpackages'
+export type { TapGestureOptions } from './gameTap'
+export { createTapGesture } from './gameTap'
 export type { MiniGameLayout, MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
 
 /** 微信小游戏原生进入参数；宿主支持的字段直接传给游戏。 */

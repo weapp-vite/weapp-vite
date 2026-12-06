@@ -2,7 +2,7 @@ import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pi
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
 import { createRasterLayer2D, createSpriteAnimation, loadSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
-import { captureCanvas } from '@wevu/pixijs/game'
+import { captureCanvas, createTapGesture } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
 const MAP = [
@@ -172,6 +172,20 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     invalidate()
   }
 
+  const replayTap = createTapGesture({
+    pick: (x, y) => playfield.hitTest(x, y) === replay ? replay : undefined,
+    onTap() {
+      row = column = 1
+      torch = START_TORCH
+      taken = false
+      score = 0
+      phase = 'playing'
+      replay.visible = false
+      note = '先找火盆，绕路也要留足火光'
+      lightStep()
+    },
+  })
+
   return {
     frameMode: 'on-demand',
     share() {
@@ -202,21 +216,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       replay.visible = phase !== 'playing' && replay.width > 0
       layoutWalls(viewport)
     },
-    input(kind, x, y) {
-      if (kind !== 'start') {
+    input(kind, x, y, pointerId) {
+      if (phase !== 'playing') {
+        replayTap(kind, x, y, pointerId)
         return
       }
-      if (phase !== 'playing') {
-        if (playfield.hitTest(x, y) === replay) {
-          row = column = 1
-          torch = START_TORCH
-          taken = false
-          score = 0
-          phase = 'playing'
-          replay.visible = false
-          note = '先找火盆，绕路也要留足火光'
-          lightStep()
-        }
+      if (kind !== 'start') {
         return
       }
       const local = playfield.toLocal(x, y, touchPoint)
