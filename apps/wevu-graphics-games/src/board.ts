@@ -1,4 +1,4 @@
-import type { Container2D, Sprite2D } from '@wevu/pixijs/2d'
+import type { Container2D } from '@wevu/pixijs/2d'
 import type { CanvasTarget, Viewport } from './types'
 import { createRenderer2D, Rect2D } from '@wevu/pixijs/2d'
 
@@ -76,19 +76,16 @@ export function createBoard(canvas: CanvasTarget) {
       text(subtitle, 18, topInset + 45, subtitleStyle)
     },
     rect,
-    addSprite(sprite: Sprite2D) {
+    get overlay(): Container2D {
       if (!spriteLayer) {
-        // 首次用到精灵时才分层，保证图块位于精灵后方。
+        // 首次用到叠加层才分层，保证原画板图块位于其后方。
         rectangleLayer = render.stage.group()
         for (const shape of rectangles) {
           rectangleLayer.addChild(shape)
         }
         spriteLayer = render.stage.group()
       }
-      spriteLayer.addChild(sprite)
-    },
-    removeSprite(sprite: Sprite2D) {
-      spriteLayer?.removeChild(sprite)
+      return spriteLayer
     },
     text,
     button(label: string, x: number, y: number, width: number, height: number, color = '#a9a4ff') {

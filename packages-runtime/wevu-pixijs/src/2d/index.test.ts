@@ -206,4 +206,78 @@ describe('createRenderer2D', () => {
     expect(stage.hitTest(25, 10)).toBe(background)
     expect(stage.hitTest(61, 61)).toBeUndefined()
   })
+
+  it('converts between canvas and node coordinates using current ancestors without rendering', () => {
+    const root = new Container2D()
+    root.x = 100
+    root.y = 50
+    root.scaleX = 3
+    const rotated = root.group({ x: 20, y: 4, rotation: Math.PI / 2, scaleX: -2 })
+    const sprite = rotated.sprite({ width: 10, height: 10 }, { x: 4, y: 5, anchorX: 0.5 })
+    const out = { x: 0, y: 0 }
+    expect(sprite.toGlobal(2, 1, out)).toBe(out)
+    // (2,1) -> (6,6) -> (14,-8) -> (142,42)
+    expect(out.x).toBeCloseTo(142)
+    expect(out.y).toBeCloseTo(42)
+    expect(root.hitTest(out.x, out.y)).toBe(sprite)
+    expect(sprite.toLocal(out.x, out.y, out)).toBe(out)
+    expect(out.x).toBeCloseTo(2)
+    expect(out.y).toBeCloseTo(1)
+
+    const next = root.group({ x: -5, y: 1, visible: false })
+    next.addChild(sprite)
+    expect(sprite.toGlobal(2, 1)).toEqual({ x: 103, y: 57 })
+    expect(sprite.toLocal(103, 57)).toEqual({ x: 2, y: 1 })
+    expect(root.hitTest(103, 57)).toBeUndefined()
+    next.removeChild(sprite)
+    expect(sprite.toGlobal(2, 1)).toEqual({ x: 6, y: 6 })
+  })
+
+  it('writes only final coordinates, even when the output is part of the scene', () => {
+    const root = new Container2D()
+    root.x = 10
+    const child = root.group({ x: 5, y: 4 })
+    const writes: number[] = []
+    const stored = { x: 0, y: 0 }
+    const out = {
+      get x() {
+        return stored.x
+      },
+      set x(value: number) {
+        writes.push(value)
+        stored.x = value
+        expect(root.toLocal(40, 25)).toEqual({ x: 30, y: 25 })
+      },
+      get y() {
+        return stored.y
+      },
+      set y(value: number) {
+        writes.push(value)
+        stored.y = value
+      },
+    }
+    expect(child.toLocal(17, 7, out)).toBe(out)
+    expect(writes).toEqual([2, 3])
+    expect(child.toLocal(17, 7, child)).toBe(child)
+    expect(child.x).toBe(2)
+    expect(child.y).toBe(3)
+  })
+
+  it('does not invert collapsed chains or overwrite their caller-provided output', () => {
+    const root = new Container2D()
+    const parent = root.group({ x: 8, scaleX: 0 })
+    const shape = parent.rect({ x: 12, width: 4, height: 5, color: 'red' })
+    const out = { x: 8, y: 9 }
+    expect(shape.toGlobal(2, 1)).toEqual({ x: 8, y: 1 })
+    expect(shape.toLocal(8, 1, out)).toBeUndefined()
+    expect(out).toEqual({ x: 8, y: 9 })
+    expect(root.hitTest(8, 1)).toBeUndefined()
+    parent.scaleX = 2
+    shape.scaleY = 0
+    expect(shape.toLocal(36, 0, out)).toBeUndefined()
+    expect(out).toEqual({ x: 8, y: 9 })
+    shape.scaleY = -2
+    expect(shape.toLocal(36, -2, out)).toBe(out)
+    expect(out).toEqual({ x: 2, y: 1 })
+  })
 })

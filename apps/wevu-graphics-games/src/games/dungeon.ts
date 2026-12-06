@@ -1,4 +1,4 @@
-import type { RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
 import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
@@ -36,10 +36,10 @@ interface WallCache {
 
 export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
+  const playfield = board.overlay
+  const touchPoint: Point2D = { x: 0, y: 0 }
   let view: Viewport
   let hasDrawnBoard = false
-  let left = 0
-  let top = 0
   let tile = 0
   let restartY = 0
   let column = 1
@@ -76,7 +76,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     // 仅在源图与屏幕像素一一对应时复用，避免分数缩放改变像素边缘。
     const pixelAligned = tile > 2
       && canvas.width === width * pixelRatio && canvas.height === height * pixelRatio
-      && Number.isInteger(left * pixelRatio) && Number.isInteger(top * pixelRatio)
+      && Number.isInteger(playfield.x * pixelRatio) && Number.isInteger(playfield.y * pixelRatio)
       && Number.isInteger(tile * pixelRatio)
     const current = wallCache
     if (!pixelAligned) {
@@ -106,7 +106,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     catch {
       // 离屏缓冲区分配或绘制失败时移除旧缓存，正常绘制主画面。
       if (current) {
-        board.removeSprite(current.layer.sprite)
+        playfield.removeChild(current.layer.sprite)
       }
       wallCache = null
       return
@@ -114,11 +114,9 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     wallCache = next ?? null
     if (next) {
       const { sprite } = next.layer
-      sprite.x = left
-      sprite.y = top
       sprite.visible = true
       if (!current) {
-        board.addSprite(sprite)
+        playfield.addChild(sprite)
       }
     }
   }
@@ -128,7 +126,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     const sprite = new Sprite2D(image)
     sprite.anchorX = sprite.anchorY = 0.5
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
-    board.addSprite(sprite)
+    playfield.addChild(sprite)
     torchSprite = sprite
     flicker = animation
     invalidate()
@@ -154,7 +152,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         ...card,
         promise: captureCanvas(canvas, {
           viewport: view,
-          frame: { x: left, y: top, width: span, height: span },
+          frame: { x: playfield.x, y: playfield.y, width: span, height: span },
           output: { width: 500, height: 400 },
         }).then(imageUrl => ({ ...card, imageUrl }), () => card),
       }
@@ -163,11 +161,11 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       board.resize(viewport)
       hasDrawnBoard = false
       view = viewport
-      top = viewport.topInset + 116
-      const available = viewport.height - viewport.bottomInset - top - 106
+      playfield.y = viewport.topInset + 116
+      const available = viewport.height - viewport.bottomInset - playfield.y - 106
       tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
-      left = (viewport.width - GRID * tile) / 2
-      restartY = top + GRID * tile + 52
+      playfield.x = (viewport.width - GRID * tile) / 2
+      restartY = playfield.y + GRID * tile + 52
       layoutWalls(viewport)
     },
     input(kind, x, y) {
@@ -175,7 +173,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         return
       }
       if (phase !== 'playing') {
-        if (x >= left && x < left + GRID * tile && y >= restartY && y < restartY + 50) {
+        if (x >= playfield.x && x < playfield.x + GRID * tile && y >= restartY && y < restartY + 50) {
           row = column = 1
           torch = START_TORCH
           taken = false
@@ -186,8 +184,12 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         }
         return
       }
-      const nextColumn = Math.floor((x - left) / tile)
-      const nextRow = Math.floor((y - top) / tile)
+      const local = playfield.toLocal(x, y, touchPoint)
+      if (!local) {
+        return
+      }
+      const nextColumn = Math.floor(local.x / tile)
+      const nextRow = Math.floor(local.y / tile)
       if (Math.abs(nextColumn - column) + Math.abs(nextRow - row) !== 1) {
         return
       }
@@ -218,11 +220,12 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       lightStep()
     },
     frame(seconds) {
+      const { x: left, y: top } = playfield
       flicker?.update(seconds)
       if (torchSprite) {
         const size = tile * 0.72
-        torchSprite.x = left + (column + 0.5) * tile
-        torchSprite.y = top + (row + 0.5) * tile
+        torchSprite.x = (column + 0.5) * tile
+        torchSprite.y = (row + 0.5) * tile
         torchSprite.width = torchSprite.height = size
       }
       const span = tile * GRID

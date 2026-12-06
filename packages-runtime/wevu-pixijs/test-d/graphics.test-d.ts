@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D } from '@wevu/pixijs/2d'
+import type { Container2D, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -31,6 +31,10 @@ expectAssignable<CanvasTarget>(document.createElement('canvas'))
 
 const flat = createRenderer2D(canvas)
 expectType<Container2D>(flat.stage)
+const pointOut: Point2D = { x: 0, y: 0 }
+expectType<Point2D | undefined>(flat.stage.toLocal(5, 10, pointOut))
+expectType<Point2D>(flat.stage.toGlobal(5, 10))
+expectError(flat.stage.toLocal(5, 10, { x: 0 }))
 flat.stage.addChild(new Rect2D(20, 10, '#eee'))
 flat.stage.addChild(new Sprite2D(canvas.createImage()))
 expectError(flat.stage.addChild({ x: 1, y: 2 }))

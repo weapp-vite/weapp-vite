@@ -645,6 +645,16 @@ try {
       await waitForGameImage(id)
       assert.deepEqual(failures, [], 'dungeon: offscreen failures do not escape gameplay')
       console.log('dungeon: cached and direct rendering match at start, victory, and resized viewports')
+      await page.evaluate(() => window.resizeGame(301, 1.5))
+      const resizedStart = await captureFrame()
+      await drive([[55, 237]])
+      assert.equal(await captureFrame(), resizedStart, 'dungeon: tapping a neighboring wall after resize does not move the player')
+      await drive(journeys.dungeon.resizedPlay)
+      await page.evaluate(() => window.resizeGame(360, 2))
+      assert.equal(await captureFrame(), winningFrame, 'dungeon: touches at the resized tile centers reach the same victory')
+      console.log('dungeon: resized touch coordinates reject a wall and complete the full route')
+      await page.goto('http://games.test/')
+      await waitForGameImage(id)
       const rasterPixels = await page.evaluate(async () => {
         const { createRasterLayer2D, createRenderer2D } = await import('/qa.mjs')
         const display = document.createElement('canvas')
@@ -669,7 +679,7 @@ try {
       })
       assert.deepEqual(rasterPixels, [[[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen layers keep logical sprite bounds and update only after explicit rendering')
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
-      let vectorTorch
+      let fallbackWithoutImage
       for (const source of ['image', 'atlas']) {
         failImage = source === 'image'
         failAtlas = source === 'atlas'
@@ -677,14 +687,13 @@ try {
           await page.reload()
           await waitForGameImage(id)
           assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), failImage ? 0 : 128, `dungeon: ${source} fails independently`)
-          await captureFrame()
-          const torch = await page.screenshot({ clip: torchClip })
+          const fallback = await captureFrame()
           if (failImage) {
-            assert.notDeepEqual(torch, readyTorch, 'dungeon: a missing image uses a distinct vector torch')
-            vectorTorch = torch
+            assert.notDeepEqual(await page.screenshot({ clip: torchClip }), readyTorch, 'dungeon: a missing image uses a distinct vector torch')
+            fallbackWithoutImage = fallback
           }
           else {
-            assert.ok(torch.equals(vectorTorch), 'dungeon: rejected metadata paints the same fallback pixels')
+            assert.equal(fallback, fallbackWithoutImage, 'dungeon: a missing animation uses the fallback board without painting the raw atlas')
           }
           await drive(play)
           const fallbackVictory = await captureFrame()

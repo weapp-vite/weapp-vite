@@ -11,21 +11,13 @@ export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')
+// 逆变换共用暂存点；递归访问子节点或写入调用方对象之前先取出完整坐标。
+const inversePoint: Point2D = { x: 0, y: 0 }
 
-class Transform2D {
-  x = 0
-  y = 0
-  /** 绕节点局部原点旋转，单位为弧度。 */
-  rotation = 0
-  scaleX = 1
-  scaleY = 1
-  /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
-  alpha = 1
-  visible = true
-
-  constructor() {
-    parents.set(this, null)
-  }
+/** 画布或节点局部坐标中的二维点。 */
+export interface Point2D {
+  x: number
+  y: number
 }
 
 export type Node2D = Container2D | Rect2D | Sprite2D
@@ -46,6 +38,92 @@ function getParent(node: Transform2D) {
     throw new TypeError('Use the original 2D node instead of a reactive proxy')
   }
   return parent
+}
+
+function writeGlobalPoint(node: Transform2D, x: number, y: number, out: Point2D): Point2D {
+  for (let current: Transform2D | null = node; current; current = getParent(current)) {
+    x *= current.scaleX
+    y *= current.scaleY
+    if (current.rotation !== 0) {
+      const cos = Math.cos(current.rotation)
+      const sin = Math.sin(current.rotation)
+      const rotatedX = cos * x - sin * y
+      y = sin * x + cos * y
+      x = rotatedX
+    }
+    x += current.x
+    y += current.y
+  }
+  out.x = x
+  out.y = y
+  return out
+}
+
+function writeParentToLocal(node: Transform2D, x: number, y: number): void {
+  const dx = x - node.x
+  const dy = y - node.y
+  const { rotation, scaleX, scaleY } = node
+  if (rotation === 0) {
+    inversePoint.x = dx / scaleX
+    inversePoint.y = dy / scaleY
+  }
+  else {
+    const cos = Math.cos(rotation)
+    const sin = Math.sin(rotation)
+    inversePoint.x = (cos * dx + sin * dy) / scaleX
+    inversePoint.y = (cos * dy - sin * dx) / scaleY
+  }
+}
+
+function writeLocalPoint(node: Transform2D, x: number, y: number): boolean {
+  const parent = getParent(node)
+  if (node.scaleX === 0 || node.scaleY === 0) {
+    return false
+  }
+  if (parent) {
+    if (!writeLocalPoint(parent, x, y)) {
+      return false
+    }
+    x = inversePoint.x
+    y = inversePoint.y
+  }
+  writeParentToLocal(node, x, y)
+  return true
+}
+
+class Transform2D {
+  x = 0
+  y = 0
+  /** 绕节点局部原点旋转，单位为弧度。 */
+  rotation = 0
+  scaleX = 1
+  scaleY = 1
+  /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
+  alpha = 1
+  visible = true
+
+  constructor() {
+    parents.set(this, null)
+  }
+
+  /** 将节点局部坐标转为画布逻辑坐标，可复用输出点；不计画布像素比。 */
+  toGlobal(x: number, y: number, out: Point2D = { x: 0, y: 0 }): Point2D {
+    return writeGlobalPoint(this, x, y, out)
+  }
+
+  /** 将画布逻辑坐标转为节点局部坐标；节点或祖先缩放为 0 时返回 undefined，不修改输出点。 */
+  toLocal(x: number, y: number, out?: Point2D): Point2D | undefined {
+    if (!writeLocalPoint(this, x, y)) {
+      return undefined
+    }
+    const { x: localX, y: localY } = inversePoint
+    if (!out) {
+      return { x: localX, y: localY }
+    }
+    out.x = localX
+    out.y = localY
+    return out
+  }
 }
 
 export class Rect2D extends Transform2D {
@@ -89,12 +167,8 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
   if (!node.visible || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
   }
-  const dx = parentX - node.x
-  const dy = parentY - node.y
-  const cos = Math.cos(node.rotation)
-  const sin = Math.sin(node.rotation)
-  const x = (cos * dx + sin * dy) / node.scaleX
-  const y = (cos * dy - sin * dx) / node.scaleY
+  writeParentToLocal(node, parentX, parentY)
+  const { x, y } = inversePoint
 
   if (children in node) {
     const list = node[children]
@@ -165,7 +239,7 @@ export class Container2D extends Transform2D {
     }
   }
 
-  /** 命中给定画布坐标下最上层的可见矩形或精灵，考虑父子变换。 */
+  /** 在父级坐标中拾取最上层的可见矩形或精灵；对 stage 传入画布逻辑坐标。 */
   hitTest(x: number, y: number): Rect2D | Sprite2D | undefined {
     getParent(this)
     return hitNode(this, x, y)

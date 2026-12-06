@@ -6,7 +6,7 @@ const eat = [100, 659]
 const wood = [260, 599]
 const fire = [260, 659]
 
-const dungeonTile = ([x, y]) => [48 + x * 44, 202 + y * 44]
+const dungeonTile = (size, left) => ([x, y]) => [left + (x + 0.5) * size, 180 + (y + 0.5) * size]
 const dungeonExit = [[1, 2], [1, 3], [1, 4], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5], [5, 4], [5, 3], [5, 2], [5, 1]]
 const dungeonTrap = [[2, 1], [3, 1], [3, 2], [3, 3], [4, 3], [5, 3], [5, 2]]
 
@@ -61,10 +61,11 @@ export const journeys = {
     alternate: { play: [next, buy, buy, buy, next, next, next, next], expected: { phase: 'lost', score: 39 } },
   },
   dungeon: {
-    play: dungeonExit.map(dungeonTile),
+    play: dungeonExit.map(dungeonTile(44, 26)),
+    resizedPlay: dungeonExit.map(dungeonTile(38, 17.5)),
     expected: { phase: 'won', score: 80 },
     restart: [180, 565],
-    alternate: { play: dungeonTrap.map(dungeonTile), expected: { phase: 'lost', score: 0 } },
+    alternate: { play: dungeonTrap.map(dungeonTile(44, 26)), expected: { phase: 'lost', score: 0 } },
   },
   spire: {
     play: [spireCard(2), spireCard(1), spirePass, spireCard(0), spireCard(1), spireCard(2), spirePass, spireCard(1)],
