@@ -4,13 +4,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-// eslint-disable-next-line e18e/ban-dependencies -- Windows 宿主身份只能通过 PowerShell 的 CIM 进程清单核验。
-import { execa } from 'execa'
 import { runWechatCliCommand } from '../../packages/weapp-ide-cli/src/cli/run-wechat-cli'
 import { detectWechatDevtoolsServicePort } from '../../packages/weapp-ide-cli/src/cli/wechatDevtoolsSettings'
 import { readManagedProcessIdentity, sameManagedProcess } from '../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/host'
 import { resolveWechatDevtoolsTarget } from '../../packages/weapp-ide-cli/src/devtoolsTarget'
-import { resolveWechatDevtoolsInstallationRoot } from '../../packages/weapp-ide-cli/src/devtoolsTarget/host'
+import { isWechatDevtoolsTargetExecutable, listWindowsWechatDevtoolsProcesses } from '../../packages/weapp-ide-cli/src/devtoolsTarget/host'
 import { selectWechatE2EInstallation } from './devtoolsCli'
 import { matchesDevtoolsHostReceipt, removeDevtoolsHostReceipt } from './devtoolsHostReceipt'
 
@@ -56,51 +54,22 @@ function parseLockPid(link: string) {
   return match ? Number(match[1]) : undefined
 }
 
-function belongsToTarget(target: ResolvedWechatDevtoolsTarget, identity: ManagedWechatHostIdentity) {
-  const root = resolveWechatDevtoolsInstallationRoot(target, process.platform)
-  const executable = identity.executable.replaceAll('\\', '/').replace(/\/$/, '')
-  const normalizedRoot = root.replaceAll('\\', '/').replace(/\/$/, '')
-  return executable === normalizedRoot || executable.startsWith(`${normalizedRoot}/`)
-}
-
-async function inspectWindowsDevtoolsHost(target: ResolvedWechatDevtoolsTarget): Promise<DevtoolsHostSnapshot> {
-  let result
+async function inspectWindowsDevtoolsHost(target: ResolvedWechatDevtoolsTarget, platform: NodeJS.Platform): Promise<DevtoolsHostSnapshot> {
+  let processes
   try {
-    result = await execa('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      '$ErrorActionPreference=\'Stop\'; @(Get-CimInstance Win32_Process -Filter "Name=\'wechatdevtools.exe\' OR Name=\'wechatwebdevtools.exe\'" | Select-Object ProcessId,ExecutablePath,@{Name=\'Started\';Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString(\'o\')} else {\'\'}}}) | ConvertTo-Json -Compress',
-    ], { reject: false, windowsHide: true })
+    processes = await listWindowsWechatDevtoolsProcesses()
   }
   catch {
     return { state: 'unknown', identities: [] }
   }
-  if (result.exitCode !== 0) {
-    return { state: 'unknown', identities: [] }
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(result.stdout.trim() || '[]')
-  }
-  catch {
-    return { state: 'unknown', identities: [] }
-  }
-  const entries = Array.isArray(parsed) ? parsed : [parsed]
   const identities: ManagedWechatHostIdentity[] = []
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') {
+  for (const record of processes) {
+    if (!record.started) {
       return { state: 'unknown', identities }
     }
-    const value = entry as { ProcessId?: unknown, ExecutablePath?: unknown, Started?: unknown }
-    if (typeof value.ProcessId !== 'number' || !Number.isSafeInteger(value.ProcessId) || value.ProcessId <= 0
-      || typeof value.ExecutablePath !== 'string' || !value.ExecutablePath
-      || typeof value.Started !== 'string' || !value.Started) {
-      return { state: 'unknown', identities }
-    }
-    const identity = { pid: value.ProcessId, executable: value.ExecutablePath, started: value.Started }
+    const identity = { pid: record.pid, executable: record.executable, started: record.started }
     identities.push(identity)
-    if (!belongsToTarget(target, identity)) {
+    if (!isWechatDevtoolsTargetExecutable(target, identity.executable, platform)) {
       return { state: 'foreign', identities }
     }
   }
@@ -108,9 +77,9 @@ async function inspectWindowsDevtoolsHost(target: ResolvedWechatDevtoolsTarget):
 }
 
 /** 读取共享 SingletonLock；锁缺失才代表可以认领，异常或未知 PID 都必须保守阻断。 */
-export async function inspectDevtoolsHost(target: ResolvedWechatDevtoolsTarget): Promise<DevtoolsHostSnapshot> {
-  if (process.platform === 'win32') {
-    return await inspectWindowsDevtoolsHost(target)
+export async function inspectDevtoolsHost(target: ResolvedWechatDevtoolsTarget, platform: NodeJS.Platform = process.platform): Promise<DevtoolsHostSnapshot> {
+  if (platform === 'win32') {
+    return await inspectWindowsDevtoolsHost(target, platform)
   }
   const identities: ManagedWechatHostIdentity[] = []
   let unknown = false
@@ -138,7 +107,7 @@ export async function inspectDevtoolsHost(target: ResolvedWechatDevtoolsTarget):
       }
       else {
         identities.push(identity)
-        if (!belongsToTarget(target, identity)) {
+        if (!isWechatDevtoolsTargetExecutable(target, identity.executable, platform)) {
           return { state: 'foreign', identities }
         }
       }
