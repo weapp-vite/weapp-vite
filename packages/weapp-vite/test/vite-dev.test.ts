@@ -8,6 +8,7 @@ import process from 'node:process'
 import { createServer } from 'vite'
 import { afterEach, expect, it, vi } from 'vitest'
 import { weapp } from '../src/vite'
+import { observeClassicFallback } from '../src/vite/hmrFallback/settlementProbe'
 
 const roots: string[] = []
 const servers: ViteDevServer[] = []
@@ -226,7 +227,14 @@ it.each([
   await expectFeature(local!)
 
   const mainTemplate = path.join(root, 'src', `${home}.wxml`)
-  await writeFile(mainTemplate, pic)
+  if (runtime === 'stateful-experimental' && style) {
+    const settled = await observeClassicFallback(server, () => writeFile(mainTemplate, pic))
+    expect(settled.phase).toBe('classic')
+    expect(settled.fallback?.code).toBe('stylesheet-output')
+  }
+  else {
+    await writeFile(mainTemplate, pic)
+  }
   await expect.poll(async () => (await outputImage(home)) ?? '', { timeout: 10_000 }).toMatch(/^assets\/image-[^/]+\.png$/)
   const shared = (await outputImage(home))!
   await expect.poll(() => payload(local!).catch(error => error.code), { timeout: 10_000 }).toBe('ENOENT')
