@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
   } = {},
@@ -539,6 +539,158 @@ describe('startMiniGame', () => {
     dispatchOwned(event)
     expect(captured).toHaveLength(2)
     expect([...listeners]).toEqual([external])
+  })
+
+  it('shares the custom layout between rendering, touch and wheel, and cancels touches in their old coordinates', () => {
+    const wheel = { x: 30, y: 90, deltaX: 1, deltaY: -2, deltaZ: 3, timeStamp: 42 }
+    let onWheel!: (event: MiniGameWheelEvent) => void
+    const captured: MiniGameWheelEvent[] = []
+    const session = fixture({
+      layout(window, menu) {
+        return {
+          topInset: window.windowHeight > 400 ? (menu?.bottom ?? 0) - (window.screenTop ?? 0) : 0,
+          bottomInset: 0,
+          leftInset: window.safeArea?.left,
+          rightInset: window.windowWidth - (window.safeArea?.right ?? window.windowWidth),
+          scale: window.foldState === 'folded' ? 0.5 : 1.5,
+          pixelRatio: 2.5,
+        }
+      },
+    }, undefined, (host, game) => {
+      const read = host.getWindowInfo
+      host.getWindowInfo = () => {
+        const window = read()
+        return {
+          ...window,
+          safeArea: { top: 42, bottom: 690, left: 12, right: 330 },
+          foldState: window.windowHeight > 400 ? 'folded' : 'unfolded',
+        }
+      }
+      game.frameMode = 'on-demand'
+      game.wheelInput = event => captured.push(event)
+      host.onWheel = (listener) => {
+        onWheel = listener
+      }
+      host.offWheel = () => {}
+    })
+    expect(session.viewports).toEqual([{ width: 720, height: 1440, pixelRatio: 1.25, topInset: 116, bottomInset: 0, leftInset: 24, rightInset: 60 }])
+    session.draw(0)
+    session.tap(30, 90)
+    session.changeHeight(720)
+    expect(session.pendingFrames()).toBe(0)
+    onWheel(wheel)
+    session.changeHeight(300)
+    session.move(60, 120)
+    session.touch('start', 30, 90)
+    onWheel(wheel)
+    expect(session.viewports.at(-1)).toEqual({ width: 240, height: 200, pixelRatio: 3.75, topInset: 0, bottomInset: 0, leftInset: 8, rightInset: 20 })
+    expect(session.touches).toEqual([['start', 60, 180, 1], ['cancel', 60, 180, 1], ['start', 20, 60, 1]])
+    expect(captured).toEqual([{ ...wheel, x: 60, y: 180 }, { ...wheel, x: 20, y: 60 }])
+    expect(session.pendingFrames()).toBe(1)
+    session.stop()
+  })
+
+  it('applies custom inset changes at the same window size and does not expose mixed input coordinates during nested resize', () => {
+    let topInset = 6
+    let scale = 0.75
+    const wheel = { x: 30, y: 60, deltaX: 0, deltaY: 1, deltaZ: 0, timeStamp: 10 }
+    const wheelEvents: MiniGameWheelEvent[] = []
+    let emitWheel!: (event: MiniGameWheelEvent) => void
+    let emitResize!: () => void
+    let nestedUpdate!: (viewport: MiniGameViewport) => void
+    const session = fixture({ layout: () => ({ topInset, scale }) }, undefined, (host, game) => {
+      const record = game.resize
+      game.resize = (viewport) => {
+        record(viewport)
+        nestedUpdate?.(viewport)
+      }
+      const watch = host.onWindowResize!
+      host.onWindowResize = (listener) => {
+        emitResize = listener
+        watch(listener)
+      }
+      host.onWheel = (listener) => {
+        emitWheel = listener
+      }
+      host.offWheel = () => {}
+      game.wheelInput = point => wheelEvents.push(point)
+    })
+    session.tap(30, 60)
+    topInset = 9
+    nestedUpdate = (viewport) => {
+      if (viewport.topInset === 12) {
+        topInset = 15
+        scale = 1.5
+        session.touch('move', 60, 120)
+        emitWheel(wheel)
+        emitResize()
+      }
+    }
+    emitResize()
+    session.tap(30, 60)
+    emitWheel(wheel)
+    expect(session.viewports.map(view => view.topInset)).toEqual([8, 12, 10])
+    expect(session.touches).toEqual([['start', 40, 80, 1], ['cancel', 40, 80, 1], ['start', 20, 40, 1]])
+    expect(wheelEvents).toEqual([{ ...wheel, x: 20, y: 40 }])
+    session.stop()
+  })
+
+  it('uses the selected insets in the default scale and supports a missing capsule function', () => {
+    const session = fixture({
+      layout(window, capsule) {
+        expect(capsule).toBeUndefined()
+        return window.windowHeight === 300 ? { topInset: 0, bottomInset: 0 } : undefined
+      },
+    }, undefined, (host) => { delete host.getMenuButtonBoundingClientRect })
+    expect(session.viewports.at(-1)).toEqual({ width: 360, height: 720, pixelRatio: 2, topInset: 44, bottomInset: 14 })
+    session.changeHeight(300)
+    expect(session.viewports.at(-1)).toEqual({ width: 576, height: 480, pixelRatio: 1.25, topInset: 0, bottomInset: 0 })
+    session.stop()
+  })
+
+  it.each([
+    [{ scale: 0 }, /scale/],
+    [{ scale: Number.MIN_VALUE }, /viewport/],
+    [{ pixelRatio: Infinity }, /pixelRatio/],
+    [{ pixelRatio: Number.MAX_VALUE }, /viewport/],
+    [{ topInset: -1 }, /topInset/],
+    [{ rightInset: NaN }, /rightInset/],
+  ] as const)('rejects invalid layout without replacing the last usable coordinates: %j', (candidate, reason) => {
+    let override = false
+    const session = fixture({ layout: () => override ? candidate : undefined })
+    override = true
+    expect(() => session.changeHeight(300)).toThrow(reason)
+    session.tap(30, 60)
+    expect(session.touches).toEqual([['start', 30, 60, 1]])
+    expect(session.viewports.at(-1)?.height).toBe(720)
+    session.stop()
+  })
+
+  it('stays paused after an invalid foreground layout and retries a valid show at the same size', () => {
+    let invalid = false
+    const entries: [MiniGameEntry | undefined, string][] = []
+    const session = fixture({ layout: () => invalid ? { scale: 0 } : undefined }, undefined, (_host, game) => {
+      game.frameMode = 'on-demand'
+      game.enter = (entry, reason) => entries.push([entry, reason])
+    })
+    session.draw(0)
+    session.hide()
+    invalid = true
+    expect(() => session.show({ query: { route: 'rejected' } })).toThrow('layout scale')
+    session.tap(30, 60)
+    expect(session.touches).toEqual([])
+    expect(session.pendingFrames()).toBe(0)
+    expect(entries).toEqual([[undefined, 'start']])
+    invalid = false
+    const entry = { query: { route: 'valid' } }
+    session.show(entry)
+    session.tap(30, 60)
+    expect(entries).toEqual([[undefined, 'start'], [entry, 'resume']])
+    expect(session.touches).toEqual([['start', 30, 60, 1]])
+    expect(session.pendingFrames()).toBe(1)
+    session.draw(10_000)
+    expect(session.seconds).toEqual([0, 0])
+    session.stop()
   })
 
   it.each(['no game callback', 'no register', 'no unregister'])('does not subscribe to wheel input with %s', (missing) => {

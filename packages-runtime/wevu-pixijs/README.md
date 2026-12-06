@@ -91,6 +91,18 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16,
 
 在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，也不指定用 2D、WebGL 还是自定义渲染器。
 
+`layout` 可覆盖默认留白和缩放，不用自己重算触摸坐标。例如现有 HUD 自己避让胶囊时：
+
+```ts
+startMiniGame(createGame, {
+  layout: () => ({ scale: 1, topInset: 0 }),
+})
+```
+
+回调接收微信 [`wx.getWindowInfo()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html) 和 [`wx.getMenuButtonBoundingClientRect()`](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html) 的只读数据，启动、回前台和收到 [`wx.onWindowResize()`](https://developers.weixin.qq.com/minigame/dev/api/ui/window/wx.onWindowResize.html) 时计算。回调只计算布局，不主动触发窗口变化。省略字段沿用原规则；可指定四边留白，但库不自动把竖屏 `safeArea` 转成横屏坐标。留白使用窗口逻辑像素，`scale` 是一个游戏单位占用的窗口逻辑像素，`pixelRatio` 可覆盖默认的窗口到画布像素倍率。
+
+渲染器使用 `resize(viewport)` 收到的宽高和倍率；触摸、批量触点、滚轮位置按同一缩放换算。留白仅供游戏摆放视图，不平移画布、不裁剪输入。布局变化会取消旧手势，重复的窗口通知不额外重绘。
+
 需要接入分享卡片、游戏入口或其他宿主场景时，在游戏对象上实现 `enter(entry, reason)`。`start` 在初始化布局后、首帧前调用，优先读取 [`wx.getEnterOptionsSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.getEnterOptionsSync.html)，旧宿主可回退到 `wx.getLaunchOptionsSync()`。`resume` 只在从后台回到前台时接收本次 [`wx.onShow`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onShow.html) 的参数，不重读上次启动参数。宿主未提供数据时 `entry` 为 `undefined`，未实现 `enter` 时不查询启动参数。
 
 库不解析 `query`、不注册路由，也不重置游戏进度。[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)只识别 `bridge=1` 或 `bridge=2`，普通回前台或参数无效都保留当前玩法状态；从第二座桥进入后重玩也留在这个起点。

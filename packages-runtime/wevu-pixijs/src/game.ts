@@ -10,6 +10,7 @@ import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from '.
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
+import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAudio } from './gameAudio'
@@ -22,6 +23,7 @@ import { createGameKeys } from './gameKeys'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
+import { readGameLayout, sameGameLayout, toGameViewport } from './gameViewport'
 
 export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
@@ -41,15 +43,7 @@ export { createPinchGesture } from './gamePinch'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 export type { LoadMiniGameSubpackage, MiniGameSubpackageHost, MiniGameSubpackageOptions, MiniGameSubpackageProgress } from './gameSubpackages'
-
-/** 游戏逻辑坐标与对应的画布像素倍率。 */
-export interface MiniGameViewport {
-  width: number
-  height: number
-  pixelRatio: number
-  topInset: number
-  bottomInset: number
-}
+export type { MiniGameLayout, MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
 
 /** 微信小游戏原生进入参数；宿主支持的字段直接传给游戏。 */
 export interface MiniGameEntry {
@@ -144,15 +138,8 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
   removeStorageSync?: MiniGameStorage['remove']
-  getWindowInfo: () => {
-    windowWidth: number
-    windowHeight: number
-    pixelRatio: number
-    statusBarHeight?: number
-    screenTop?: number
-    safeArea?: { top: number, bottom: number }
-  }
-  getMenuButtonBoundingClientRect?: () => { bottom: number }
+  getWindowInfo: () => MiniGameWindowInfo
+  getMenuButtonBoundingClientRect?: () => MiniGameMenuButtonRect
   onTouchStart: (callback: TouchCallback) => void
   offTouchStart: (callback: TouchCallback) => void
   onTouchMove: (callback: TouchCallback) => void
@@ -211,8 +198,10 @@ export interface MiniGameOptions {
   manageAudioInterruption?: boolean
   /** 安全区内的最小逻辑高度，默认 480；设为 0 不放大逻辑坐标。 */
   minContentHeight?: number
-  /** 屏幕画布的最大像素倍率，默认 2。 */
+  /** 默认窗口到画布的最大像素倍率（默认 2），不含游戏缩放。 */
   maxPixelRatio?: number
+  /** 按窗口和胶囊的位置覆盖布局；不接管相机、画布原点或输入。 */
+  layout?: ResolveMiniGameLayout
 }
 
 declare const wx: MiniGameHost
@@ -239,6 +228,7 @@ export function startMiniGame(create: CreateMiniGame, {
   manageAudioInterruption = true,
   minContentHeight = 480,
   maxPixelRatio = 2,
+  layout,
 }: MiniGameOptions = {}): () => void {
   if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
     throw new RangeError('preferredFrameRate must be between 1 and 60')
@@ -367,14 +357,16 @@ export function startMiniGame(create: CreateMiniGame, {
     throw error
   }
   const watchResize = Boolean(host.onWindowResize && host.offWindowResize)
-  let viewport: MiniGameViewport | undefined
-  let scale = 1
+  let viewport: ReturnType<typeof readGameLayout> | undefined
+  let resizing = false
+  let resizeQueued = false
+  const canDeliverPosition = () => state === 'running' && !resizing
   const input = game.input || game.touchInput
     ? createGameInput({
         host,
         multiTouch: game.multiTouch ?? false,
-        isRunning: () => state === 'running',
-        getScale: () => scale,
+        isRunning: canDeliverPosition,
+        getScale: () => viewport?.scale ?? 1,
         emit: game.input?.bind(game),
         emitTouch: game.touchInput?.bind(game),
       })
@@ -385,10 +377,11 @@ export function startMiniGame(create: CreateMiniGame, {
   const wheelInput = game.wheelInput?.bind(game)
   let detachWheel: (() => void) | undefined
   function onWheel(event: MiniGameWheelEvent) {
-    if (state !== 'running' || !wheelInput) {
+    if (!canDeliverPosition() || !wheelInput) {
       return
     }
     const { x, y, deltaX, deltaY, deltaZ, timeStamp } = event
+    const scale = viewport?.scale ?? 1
     wheelInput({ x: x / scale, y: y / scale, deltaX, deltaY, deltaZ, timeStamp })
   }
 
@@ -399,48 +392,54 @@ export function startMiniGame(create: CreateMiniGame, {
     }
   }
 
-  function readViewport(): MiniGameViewport {
-    const info = host.getWindowInfo()
-    const screenTop = info.screenTop ?? 0
-    const safeBottom = info.safeArea?.bottom ?? screenTop + info.windowHeight
-    return {
-      width: info.windowWidth,
-      height: info.windowHeight,
-      pixelRatio: Math.min(info.pixelRatio, maxPixelRatio),
-      topInset: Math.max(44, (info.safeArea?.top ?? info.statusBarHeight ?? 0) - screenTop, (host.getMenuButtonBoundingClientRect?.().bottom ?? 0) - screenTop + 8),
-      bottomInset: Math.max(12, screenTop + info.windowHeight - safeBottom),
+  function applyLayout() {
+    const next = readGameLayout(host.getWindowInfo(), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
+    if (isStopped() || sameGameLayout(viewport, next)) {
+      return
     }
+    game.resize(toGameViewport(next, layout !== undefined))
+    viewport = next
+    // 旧触点的取消仍使用原位置；新的触点只在布局更新完成后接收。
+    input?.cancel()
+    frames.invalidate()
   }
 
   function resize() {
-    if (state === 'stopped') {
+    if (isStopped()) {
       return
     }
-    const next = readViewport()
-    if (viewport && viewport.width === next.width && viewport.height === next.height
-      && viewport.pixelRatio === next.pixelRatio && viewport.topInset === next.topInset
-      && viewport.bottomInset === next.bottomInset) {
+    if (resizing) {
+      resizeQueued = true
       return
     }
-    // 矮屏上放大逻辑布局，不改变画布的物理像素尺寸。
-    scale = Math.min(1, Math.max(1, next.height - next.topInset - next.bottomInset) / minContentHeight)
-    game.resize({
-      width: next.width / scale,
-      height: next.height / scale,
-      pixelRatio: next.pixelRatio * scale,
-      topInset: next.topInset / scale,
-      bottomInset: next.bottomInset / scale,
-    })
-    viewport = next
-    // 新布局会改变坐标空间；不把上一次触点接到新布局上的拖动。
-    input?.cancel()
-    frames.invalidate()
+    resizing = true
+    try {
+      do {
+        resizeQueued = false
+        applyLayout()
+      } while (resizeQueued && !isStopped())
+    }
+    finally {
+      resizing = false
+    }
   }
 
   function activate(reason: 'start' | 'resume', entry?: MiniGameEntry) {
     if (state === 'hidden') {
       state = 'running'
-      resize()
+      try {
+        resize()
+      }
+      catch (error) {
+        if (state === 'running') {
+          state = 'hidden'
+          frames.cancel()
+        }
+        throw error
+      }
+      if (state !== 'running') {
+        return
+      }
       game.enter?.(entry, reason)
       accelerometer?.setActive(state === 'running')
       frames.invalidate()

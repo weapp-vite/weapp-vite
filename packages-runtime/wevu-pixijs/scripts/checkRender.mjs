@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
+import { verifyGameLayout } from './layoutCheck.mjs'
 import { verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
 import { verifyMeshTextures } from './textureCheck.mjs'
@@ -215,6 +216,7 @@ try {
   await verifyPathNodes(page)
   await verifyMeshTextures(page)
   await verifyContextRecovery(page)
+  await verifyGameLayout(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }
 finally {

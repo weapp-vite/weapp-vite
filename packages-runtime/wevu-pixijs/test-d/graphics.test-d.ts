@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameImageLoader, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameImageLoader, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -299,6 +299,29 @@ expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { maxFrameDelta: 
 const decodedImageLoader: MiniGameImageLoader = async path => createImageBitmap(await (await fetch(path)).blob())
 expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), { loadImage: decodedImageLoader }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { loadImage: () => 'assets/texture.png' }))
+declare const layoutHost: MiniGameHost
+const nativeWindow = layoutHost.getWindowInfo()
+nativeWindow.windowWidth = 800
+if (nativeWindow.safeArea) {
+  nativeWindow.safeArea.top = 12
+}
+const adjustLayout: ResolveMiniGameLayout = (window, capsule) => {
+  expectType<string | undefined>(window.foldState)
+  expectType<number | undefined>(window.safeArea?.left)
+  expectType<number | undefined>(capsule?.right)
+  expectError(window.windowWidth = 800)
+  if (window.safeArea) {
+    expectError(window.safeArea.top = 12)
+  }
+  return { scale: 0.75, leftInset: window.safeArea?.left }
+}
+expectType<() => void>(startMiniGame(() => ({
+  resize(viewport) {
+    expectType<number | undefined>(viewport.leftInset)
+  },
+  frame() {},
+}), { layout: adjustLayout }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { layout: () => ({ scale: 'fit' }) }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',
