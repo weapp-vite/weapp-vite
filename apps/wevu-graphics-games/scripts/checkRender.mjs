@@ -17,6 +17,9 @@ import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSav
 
 const gameImages = { dungeon: '/assets/torch.png', architecture: '/roof/roof-tiles.png' }
 const roofEntry = '/roof/game.js'
+const dungeonFontPath = 'assets/ember-digits.ttf'
+const dungeonBoardClip = { x: 0, y: 166, width: 360, height: 530 }
+const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entries = Object.entries(games)
@@ -179,6 +182,16 @@ try {
         window.gameImage = image
         return image
       },
+      loadFont(filePath) {
+        if (!new URLSearchParams(location.search).has('font')) {
+          return null
+        }
+        const font = new FontFace('Wevu Ember Digits', `url(/${filePath})`)
+        return font.load().then((face) => {
+          document.fonts.add(face)
+          return face.family
+        }, () => null).finally(() => window.gameFilesRead.add(filePath))
+      },
       getFileSystemManager: () => ({
         readFile({ filePath, encoding, success, fail }) {
           if (encoding !== 'utf8') {
@@ -309,9 +322,16 @@ try {
   let marketResponse
   let atlasGate
   let failAtlas = false
+  let fontGate
+  let failFont = false
   const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
+    if (pathname === `/${dungeonFontPath}`) {
+      await fontGate
+      await route.fulfill(failFont ? { status: 404 } : { path: path.join(root, 'dist', 'dungeon', pathname), contentType: 'font/ttf' })
+      return
+    }
     if (pathname === roofEntry) {
       await subpackageGate
       if (failSubpackage) {
@@ -571,6 +591,7 @@ try {
           : undefined
         const game = games[id](canvas, {
           createOffscreenCanvas: () => undefined,
+          loadFont: path => Promise.resolve(window.wx.loadFont(path)),
           loadJson(filePath, decode) {
             jsonRead = fetch(`/${filePath}`).then(response => response.json()).then(decode)
             return jsonRead
@@ -707,6 +728,7 @@ try {
       console.log('monument: native menu produces the current bridge challenge; receiver can play it')
     }
     if (id === 'dungeon') {
+      const winningBoard = await page.screenshot({ clip: dungeonBoardClip })
       assert.equal(await page.evaluate(() => window.readOffscreenPaints()), 1, 'dungeon: the wall layer is painted once across play and restart')
       await page.evaluate(() => window.resizeGame(300))
       const resized = await captureFrame()
@@ -871,6 +893,39 @@ try {
       console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')
+
+      let releaseFont
+      fontGate = new Promise((resolve) => {
+        releaseFont = resolve
+      })
+      try {
+        await page.goto('http://games.test/dungeon?font=local', { waitUntil: 'domcontentloaded' })
+        await waitForGameImage(id)
+        await captureFrame()
+        await assertDormantGame(page, title)
+        const systemDigits = await page.screenshot({ clip: torchNumberClip })
+        releaseFont()
+        await waitForGameFile(dungeonFontPath)
+        assert.equal(await page.evaluate(() => window.advanceGame(1, 0)), 1, 'dungeon: a late font requests one frame')
+        assert.notDeepEqual(await page.screenshot({ clip: torchNumberClip }), systemDigits, 'dungeon: the bundled font changes digit pixels')
+        await assertDormantGame(page, title)
+        await drive(play)
+        assert.deepEqual(await page.screenshot({ clip: dungeonBoardClip }), winningBoard, 'dungeon: the new font does not change the winning board')
+
+        failFont = true
+        await page.reload()
+        await waitForGameImage(id)
+        await waitForGameFile(dungeonFontPath)
+        await captureFrame()
+        assert.deepEqual(await page.screenshot({ clip: torchNumberClip }), systemDigits, 'dungeon: a missing font keeps the system digits')
+        assert.deepEqual(failures, [], 'dungeon: a missing font does not escape the game')
+      }
+      finally {
+        releaseFont()
+        fontGate = undefined
+        failFont = false
+      }
+      console.log('dungeon: packaged font changes the meter on one frame; missing font still shows system digits')
     }
     if (id === 'architecture') {
       let releaseSubpackage

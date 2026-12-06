@@ -179,6 +179,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number | undefined>(touch?.force)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectError(assets.loadImage(1))
+    expectType<Promise<string | null>>(assets.loadFont('assets/ember-digits.ttf'))
+    expectError(assets.loadFont(1))
     expectType<Promise<unknown>>(assets.loadJson('assets/market.json'))
     expectType<Promise<number>>(assets.loadJson('assets/market.json', async (value) => {
       expectType<unknown>(value)

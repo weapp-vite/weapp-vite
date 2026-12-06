@@ -6,6 +6,7 @@ interface TextStyle {
   color?: string
   size?: number
   align?: 'left' | 'center' | 'right'
+  fontFamily?: string
 }
 
 interface Label {
@@ -109,7 +110,7 @@ export function createBoard(canvas: CanvasTarget) {
         for (let i = 0; i < labelCount; i++) {
           const { value, x, y, style } = labels[i]
           context.fillStyle = style.color ?? '#f8fafc'
-          context.font = `${style.size ?? 16}px sans-serif`
+          context.font = `${style.size ?? 16}px ${style.fontFamily ?? 'sans-serif'}`
           context.textAlign = style.align ?? 'left'
           context.fillText(value, x, y)
         }

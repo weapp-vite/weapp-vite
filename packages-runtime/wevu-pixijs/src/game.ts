@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
+import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
@@ -9,6 +10,7 @@ import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import { createGameAudio } from './gameAudio'
+import { createGameFonts } from './gameFonts'
 import { createGameHaptics } from './gameHaptics'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
@@ -23,6 +25,7 @@ export { captureCanvas } from './canvasCapture'
 export type { MiniGameAudio, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
+export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
@@ -98,6 +101,7 @@ export interface MiniGameContext extends MiniGameAssets {
   /** 按需创建离屏画布；不可用、分配失败或游戏已停止时返回 undefined。 */
   createOffscreenCanvas: () => CanvasTarget | undefined
   loadJson: LoadMiniGameJson
+  loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
@@ -120,6 +124,8 @@ export interface MiniGameHost extends MiniGameFileSystemHost, MiniGameHapticsHos
   createCanvas?: () => CanvasTarget
   /** 不加载图片的宿主可省略。 */
   createImage?: () => MiniGameImage
+  /** 微信小游戏的本地字体加载器。自定义宿主也可以异步返回字体名。 */
+  loadFont?: MiniGameFontLoader
   /** 不使用 playSound 的宿主可省略。 */
   createInnerAudioContext?: () => MiniGameAudio
   getStorageSync?: MiniGameStorage['get']
@@ -174,6 +180,8 @@ export interface MiniGameOptions {
   createOffscreenCanvas?: MiniGameContext['createOffscreenCanvas']
   /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
+  /** 仅覆盖字体加载来源；不改变图片、文本或其他宿主服务。 */
+  loadFont?: MiniGameFontLoader
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
   storage?: MiniGameStorage
   /** 默认使用小游戏宿主的动画帧与 Date.now。 */
@@ -198,6 +206,7 @@ export function startMiniGame(create: CreateMiniGame, {
   canvas,
   createOffscreenCanvas,
   readAssetText = path => readNativeGameAssetText(host, path),
+  loadFont,
   storage,
   clock = nativeClock,
   minContentHeight = 480,
@@ -211,7 +220,9 @@ export function startMiniGame(create: CreateMiniGame, {
   })
   const subpackages = createGameSubpackages(host)
   const json = createGameJson(readAssetText)
+  const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
   function disposeAssets() {
+    fonts.dispose()
     json.dispose()
     subpackages.dispose()
     images.dispose()
@@ -282,6 +293,7 @@ export function startMiniGame(create: CreateMiniGame, {
       },
       ...images.assets,
       loadJson: json.loadJson,
+      loadFont: fonts.loadFont,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
       vibrate: createGameHaptics(host, () => state === 'running'),

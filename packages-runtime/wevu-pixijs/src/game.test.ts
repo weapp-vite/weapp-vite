@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -260,6 +260,57 @@ describe('startMiniGame', () => {
     await Promise.resolve()
     expect(ranAfterStop).toBe(false)
     await expect(session.assets.loadJson('late')).rejects.toThrow('after the game stops')
+  })
+
+  it('returns the native font family, shares successful requests and retries missing fonts', async () => {
+    const calls: string[] = []
+    const session = fixture({}, undefined, (host) => {
+      host.loadFont = function (path) {
+        expect(this).toBe(host)
+        calls.push(path)
+        return calls.length === 1 ? null : 'Wevu Ember Digits'
+      }
+    })
+    const path = 'assets/ember-digits.ttf'
+    await expect(session.assets.loadFont(path)).resolves.toBeNull()
+    const retry = session.assets.loadFont(path)
+    expect(session.assets.loadFont(path)).toBe(retry)
+    await expect(retry).resolves.toBe('Wevu Ember Digits')
+    await expect(session.assets.loadFont(path)).resolves.toBe('Wevu Ember Digits')
+    expect(calls).toEqual([path, path])
+    session.stop()
+    await expect(session.assets.loadFont(path)).rejects.toThrow('after the game stops')
+  })
+
+  it('uses a caller-supplied async resolver, preserves loader errors and cancels outstanding loads', async () => {
+    const error = new Error('Font resource unavailable')
+    let retries = 0
+    let complete!: (family: string) => void
+    const source = new Promise<string>((resolve) => {
+      complete = resolve
+    })
+    const session = fixture({
+      loadFont(path) {
+        if (path !== 'virtual:retry') {
+          return source
+        }
+        return retries++ === 0 ? Promise.reject(error) : Promise.resolve('Provided family')
+      },
+    }, undefined, (host) => {
+      host.loadFont = () => 'Native instead of custom'
+    })
+    await expect(session.assets.loadFont('')).rejects.toThrow('must not be empty')
+    await expect(session.assets.loadFont('virtual:retry')).rejects.toBe(error)
+    await expect(session.assets.loadFont('virtual:retry')).resolves.toBe('Provided family')
+    const pending = session.assets.loadFont('virtual:score')
+    expect(session.assets.loadFont('virtual:score')).toBe(pending)
+    const rejected = expect(pending).rejects.toThrow('Game stopped before loading font')
+    session.stop()
+    complete('Too late to use')
+    await rejected
+    const unsupported = fixture()
+    await expect(unsupported.assets.loadFont('assets/score.ttf')).resolves.toBeNull()
+    unsupported.stop()
   })
 
   it('maps wheel position using the current layout while preserving the raw deltas', () => {

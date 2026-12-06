@@ -21,6 +21,7 @@ const START_TORCH = 10
 const SHADOW_COST = 4
 const EMBERS = 10
 const REPLAY_TOUCH_PADDING = 8
+const torchLabelStyle = { color: '#ffcd7c', size: 16 }
 
 interface WallTile {
   shape: Rect2D
@@ -35,8 +36,17 @@ interface WallCache {
   ratio: number
 }
 
-export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, loadJson, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFont, loadImage, loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
+  const torchNumberStyle = { ...torchLabelStyle, fontFamily: 'sans-serif' }
+  void loadFont('assets/ember-digits.ttf').then((family) => {
+    if (family) {
+      torchNumberStyle.fontFamily = `${family}, sans-serif`
+      invalidate()
+    }
+  }).catch(() => {
+    // 字体加载失败不阻塞玩法；用原有系统字体显示读数。
+  })
   const playfield = board.overlay
   const artwork = playfield.group()
   const replay = playfield.rect({ width: 0, height: 50, color: '#815032', visible: false })
@@ -243,7 +253,8 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       }
       const span = tile * GRID
       board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
-      board.text(`火光 ${Math.max(0, torch)}/${MAX_TORCH}`, left, top - 34, { color: '#ffcd7c', size: 16 })
+      board.text('火光', left, top - 34, torchLabelStyle)
+      board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)
       board.text(`得分 ${score}`, left + span, top - 34, { align: 'right', color: '#f7e7d2', size: 16 })
       const segment = span / MAX_TORCH
       for (let i = 0; i < MAX_TORCH; i++) {
