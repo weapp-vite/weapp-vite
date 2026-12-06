@@ -43,7 +43,7 @@ export interface MeshProgram {
   matrix: WebGLUniformLocation
 }
 
-function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
+function compileShader(gl: WebGLRenderingContext, type: number, source: string, isLost?: () => boolean): WebGLShader {
   const stage = type === gl.VERTEX_SHADER ? 'vertex' : 'fragment'
   const shader = gl.createShader(type)
   if (!shader) {
@@ -60,18 +60,20 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
     return shader
   }
   catch (error) {
-    gl.deleteShader(shader)
+    if (!isLost?.()) {
+      gl.deleteShader(shader)
+    }
     throw error
   }
 }
 
-export function createMeshProgram(gl: WebGLRenderingContext, textured = false): MeshProgram {
+export function createMeshProgram(gl: WebGLRenderingContext, textured = false, isLost?: () => boolean): MeshProgram {
   const define = textured ? '#define TEXTURED\n' : ''
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, define + VERTEX_SOURCE)
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, define + VERTEX_SOURCE, isLost)
   let fragment: WebGLShader | null = null
   let handle: WebGLProgram | null = null
   try {
-    fragment = compileShader(gl, gl.FRAGMENT_SHADER, define + FRAGMENT_SOURCE)
+    fragment = compileShader(gl, gl.FRAGMENT_SHADER, define + FRAGMENT_SOURCE, isLost)
     handle = gl.createProgram()
     if (!handle) {
       throw new Error('Could not create WebGL program')
@@ -100,14 +102,16 @@ export function createMeshProgram(gl: WebGLRenderingContext, textured = false): 
     return { handle, matrix }
   }
   catch (error) {
-    if (handle) {
+    if (handle && !isLost?.()) {
       gl.deleteProgram(handle)
     }
     throw error
   }
   finally {
-    gl.deleteShader(vertex)
-    if (fragment) {
+    if (!isLost?.()) {
+      gl.deleteShader(vertex)
+    }
+    if (fragment && !isLost?.()) {
       gl.deleteShader(fragment)
     }
   }

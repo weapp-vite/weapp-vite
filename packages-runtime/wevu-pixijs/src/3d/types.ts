@@ -48,8 +48,22 @@ export interface ScreenPoint3D {
   y: number
 }
 
+export interface ContextRecovery3DOptions {
+  /** 默认监听 Canvas 支持的标准事件；非 DOM 宿主可接入自己的丢失／恢复通知，并返回解绑函数。 */
+  subscribe?: (onLost: () => void, onRestored: () => void) => () => void
+  /** 收到宿主恢复事件时调用；按需渲染的场景可用它请求下一帧。 */
+  onRestored?: () => void
+}
+
+export interface Renderer3DOptions {
+  /** 开启后保留顶点及 UV 快照；宿主恢复同一个 WebGL 上下文时在下一次渲染中重建 GPU 资源。 */
+  contextRecovery?: boolean | ContextRecovery3DOptions
+}
+
 /** 独占 WebGL1 上下文的同步渲染器。 */
 export interface Renderer3D {
+  /** 轮询无事件宿主时，返回是否已恢复上下文且下一帧需要重建资源。 */
+  readonly needsContextRecovery: boolean
   resize: (width: number, height: number, pixelRatio?: number) => void
   /** 上传 XYZRGB 三角形顶点，可独立传入 UV 和原生图片。 */
   createMesh: (vertices: Float32Array, options?: Mesh3DOptions) => Mesh3D
@@ -67,8 +81,8 @@ export interface Renderer3D {
   dispose: () => void
 }
 
-/** 创建场景时使用的透视相机。 */
-export interface Scene3DOptions {
+/** 创建场景时使用的相机与渲染器选项。 */
+export interface Scene3DOptions extends Renderer3DOptions {
   camera?: Camera3D
 }
 

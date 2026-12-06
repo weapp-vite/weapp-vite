@@ -41,7 +41,10 @@ function roadGeometry() {
 }
 
 export function createGame(canvas: CanvasTarget): Game {
-  const world = createWorld(canvas, [0, 0, -10], [0, 7, 24.5])
+  let dirty = true
+  const world = createWorld(canvas, [0, 0, -10], [0, 7, 24.5], {
+    contextRecovery: { onRestored() { dirty = true } },
+  })
   const { box, renderer } = world
   const scenery = [
     box(0x315E58, [44, 0.2, 144], [0, -0.16, -52]),
@@ -103,7 +106,6 @@ export function createGame(canvas: CanvasTarget): Game {
   let touchSteering = false
   const steeringKeys = new Set<string>()
   let tiltLane = 0
-  let dirty = true
 
   function restart() {
     phase = 'ready'
@@ -212,7 +214,7 @@ export function createGame(canvas: CanvasTarget): Game {
         }
         dirty = true
       }
-      if (!dirty && seconds !== 0) {
+      if (!dirty && seconds !== 0 && !renderer.needsContextRecovery) {
         return
       }
       if (dirty) {

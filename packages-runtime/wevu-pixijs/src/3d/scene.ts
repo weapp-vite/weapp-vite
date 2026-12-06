@@ -4,7 +4,7 @@ import { createRenderer3D } from './renderer'
 
 /** 在画布上创建持有网格的同步 3D 场景。 */
 export function createScene3D(canvas: CanvasTarget, options?: Scene3DOptions): Scene3D {
-  const renderer = createRenderer3D(canvas)
+  const renderer = createRenderer3D(canvas, options)
   const camera = options?.camera
   const meshes: Mesh3D[] = []
   return {

@@ -6,10 +6,14 @@ export interface MeshTexture {
   references: number
 }
 
-function uploadTexture(gl: WebGLRenderingContext, image: Image2D): WebGLTexture {
+export function assertTextureImage(image: Image2D): void {
   if (!(image.width > 0 && image.height > 0)) {
     throw new RangeError('WebGL mesh textures require a decoded, non-empty image')
   }
+}
+
+function uploadTexture(gl: WebGLRenderingContext, image: Image2D, isLost?: () => boolean): WebGLTexture {
+  assertTextureImage(image)
   const handle = gl.createTexture()
   if (!handle) {
     throw new Error('Could not create WebGL mesh texture')
@@ -32,12 +36,14 @@ function uploadTexture(gl: WebGLRenderingContext, image: Image2D): WebGLTexture 
     return handle
   }
   catch (error) {
-    gl.deleteTexture(handle)
+    if (!isLost?.()) {
+      gl.deleteTexture(handle)
+    }
     throw error
   }
 }
 
-export function createTextureStore(gl: WebGLRenderingContext) {
+export function createTextureStore(gl: WebGLRenderingContext, isLost?: () => boolean) {
   const textures = new Map<Image2D, MeshTexture>()
   return {
     acquire(image: Image2D) {
@@ -46,14 +52,16 @@ export function createTextureStore(gl: WebGLRenderingContext) {
         cached.references++
         return cached
       }
-      const texture: MeshTexture = { image, handle: uploadTexture(gl, image), references: 1 }
+      const texture: MeshTexture = { image, handle: uploadTexture(gl, image, isLost), references: 1 }
       textures.set(image, texture)
       return texture
     },
     release(texture: MeshTexture) {
       if (--texture.references === 0) {
         textures.delete(texture.image)
-        gl.deleteTexture(texture.handle)
+        if (!isLost?.()) {
+          gl.deleteTexture(texture.handle)
+        }
       }
     },
   }

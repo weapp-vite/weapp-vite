@@ -178,6 +178,14 @@ try {
         const getContext = canvas.getContext.bind(canvas)
         // 保留浏览器 WebGL 缓冲，允许在下一次自动化调用中对比已绘制的帧。
         canvas.getContext = (kind, options) => getContext(kind, kind === 'webgl' ? { ...options, preserveDrawingBuffer: true } : options)
+        if (new URLSearchParams(location.search).get('webgl-events') === 'none') {
+          // 宿主安排恢复，游戏只得到一个没有 DOM 事件接口的画布。
+          canvas.addEventListener('webglcontextlost', event => event.preventDefault())
+          Object.defineProperties(canvas, {
+            addEventListener: { value: undefined },
+            removeEventListener: { value: undefined },
+          })
+        }
         window.attachGameCanvasCapture(canvas)
         canvas.style.width = `${viewport.width}px`
         canvas.style.height = `${viewport.height}px`
@@ -1268,6 +1276,54 @@ try {
       await drive(play)
       assert.equal(await captureFrame(), winningFrame, 'kart: a host without the full sensor API still wins by touch')
       console.log('kart: native-shaped tilt avoids barriers, respects manual steering and pauses without affecting the touch fallback')
+      await page.reload()
+      await drive(play.slice(0, 2))
+      const beforeContextLoss = await captureFrame()
+      const cycleKartContext = elapsed => page.evaluate(async (elapsed) => {
+        const canvas = document.querySelector('canvas')
+        const extension = canvas.getContext('webgl').getExtension('WEBGL_lose_context')
+        const waitFor = (name, trigger) => new Promise((resolve, reject) => {
+          const deadline = setTimeout(() => reject(new Error(`Kart did not emit ${name}`)), 2500)
+          EventTarget.prototype.addEventListener.call(canvas, name, (event) => {
+            clearTimeout(deadline)
+            resolve(event)
+          }, { once: true })
+          trigger()
+        })
+        const event = await waitFor('webglcontextlost', () => extension.loseContext())
+        window.advanceGame(1, elapsed)
+        await waitFor('webglcontextrestored', () => setTimeout(() => extension.restoreContext(), 0))
+        return event.defaultPrevented
+      }, elapsed)
+      const prevented = await cycleKartContext(0)
+      assert.equal(prevented, true, 'kart: recovery permits the host to restore its WebGL context')
+      assert.equal(await captureFrame(), beforeContextLoss, 'kart: restoration preserves the running race and exact pixels')
+      await drive(play.slice(2))
+      assert.equal(await captureFrame(), winningFrame, 'kart: the issued game remains winnable after actual WebGL context loss')
+      assert.deepEqual(failures, [], 'kart: no errors when context is lost and restored in play')
+      console.log('kart: recovered its active race in Chrome after a real WebGL context loss')
+      await page.goto('http://games.test/kart?webgl-events=none')
+      const readyBeforeLoss = await captureFrame()
+      await page.evaluate(() => {
+        const gl = document.querySelector('canvas').getContext('webgl')
+        const clear = gl.clear.bind(gl)
+        let draws = 0
+        gl.clear = (mask) => {
+          draws++
+          clear(mask)
+        }
+        window.readKartClears = () => draws
+        window.advanceGame(2, 50)
+      })
+      assert.equal(await page.evaluate(() => window.readKartClears()), 0, 'kart: healthy idle frame does not draw')
+      await cycleKartContext(50)
+      const resumedWithoutEvents = await page.evaluate(() => {
+        window.advanceGame(1, 50)
+        return { draws: window.readKartClears(), frame: document.querySelector('canvas').toDataURL() }
+      })
+      assert.equal(resumedWithoutEvents.draws, 1, 'kart: an idle tick redraws once after recovery without DOM events')
+      assert.equal(resumedWithoutEvents.frame, readyBeforeLoss, 'kart: a positive-time idle tick restores pixels without DOM events')
+      console.log('kart: eventless host restores an idle race by polling only on its existing frame loop')
     }
     console.log(`${id} · ${title}: ${expected.phase} / ${expected.score}`)
   }

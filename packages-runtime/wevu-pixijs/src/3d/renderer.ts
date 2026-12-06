@@ -3,28 +3,32 @@ import type { CanvasTarget } from '../canvas'
 import type { BoxRay } from './boxPicking'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Camera3D, Mesh3D, Mesh3DOptions, Renderer3D } from './types'
+import type { Box3DOptions, Camera3D, Mesh3D, Mesh3DOptions, Renderer3D, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
 import { intersectBox } from './boxPicking'
+import { watchCanvasContext } from './contextRecovery'
 import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX } from './geometry'
 import { multiplyLeft, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
-import { createTextureStore } from './textures'
+import { assertTextureImage, createTextureStore } from './textures'
 
 type GL = WebGLRenderingContext
 
 interface MeshBuffer {
-  buffer: WebGLBuffer
+  buffer?: WebGLBuffer
   vertexCount: number
   isBox: boolean
   uvs?: WebGLBuffer
   texture?: MeshTexture
+  image?: Image2D
+  source?: { vertices: Float32Array, uvs?: Float32Array }
 }
 
 interface RendererState {
   canvas: CanvasTarget
   gl: GL
-  program: MeshProgram
+  isLost?: () => boolean
+  program?: MeshProgram
   texturedProgram?: MeshProgram
   textures?: ReturnType<typeof createTextureStore>
   boxUVs?: WebGLBuffer
@@ -41,7 +45,18 @@ const activeContexts = new WeakSet<GL>()
 const STRIDE = FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT
 const COLOR_OFFSET = 3 * Float32Array.BYTES_PER_ELEMENT
 
-function createState(canvas: CanvasTarget): RendererState {
+function initializeContext(gl: GL, isLost?: () => boolean): MeshProgram {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.disable(gl.SCISSOR_TEST)
+  gl.disable(gl.BLEND)
+  gl.disable(gl.CULL_FACE)
+  gl.disable(gl.STENCIL_TEST)
+  gl.colorMask(true, true, true, true)
+  gl.depthRange(0, 1)
+  return createMeshProgram(gl, false, isLost)
+}
+
+function createState(canvas: CanvasTarget, waitingForHost?: () => boolean): RendererState {
   const context = canvas.getContext('webgl')
   if (!context) {
     throw new Error('Canvas does not provide a WebGL1 context')
@@ -54,22 +69,17 @@ function createState(canvas: CanvasTarget): RendererState {
     throw new Error('WebGL context must have a depth buffer')
   }
 
+  const isLost = waitingForHost && (() => waitingForHost() || gl.isContextLost?.() === true)
   activeContexts.add(gl)
   try {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.disable(gl.BLEND)
-    gl.disable(gl.CULL_FACE)
-    gl.disable(gl.STENCIL_TEST)
-    gl.colorMask(true, true, true, true)
-    gl.depthRange(0, 1)
     return {
       canvas,
       gl,
+      isLost,
       buffers: new Map(),
       viewProjection: new Float32Array(16),
       transform: new Float32Array(16),
-      program: createMeshProgram(gl),
+      program: initializeContext(gl, isLost),
     }
   }
   catch (error) {
@@ -78,7 +88,7 @@ function createState(canvas: CanvasTarget): RendererState {
   }
 }
 
-function uploadVertices(gl: GL, vertices: Float32Array): WebGLBuffer {
+function uploadVertices(gl: GL, vertices: Float32Array, isLost?: () => boolean): WebGLBuffer {
   const buffer = gl.createBuffer()
   if (!buffer) {
     throw new Error('Could not create WebGL mesh buffer')
@@ -94,7 +104,9 @@ function uploadVertices(gl: GL, vertices: Float32Array): WebGLBuffer {
     return buffer
   }
   catch (error) {
-    gl.deleteBuffer(buffer)
+    if (!isLost?.()) {
+      gl.deleteBuffer(buffer)
+    }
     throw error
   }
 }
@@ -106,34 +118,95 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
   }
   if (image) {
     if (isBox) {
-      live.boxUVs ??= uploadVertices(live.gl, createBoxUVs())
+      live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
     }
     else if (!data.uvs) {
       throw new Error('Mesh textures require UV coordinates')
     }
-    live.texturedProgram ??= createMeshProgram(live.gl, true)
+    live.texturedProgram ??= createMeshProgram(live.gl, true, live.isLost)
   }
   // 先上传新图片；上传失败时原有纹理仍可绘制。
-  data.texture = image ? (live.textures ??= createTextureStore(live.gl)).acquire(image) : undefined
+  data.texture = image ? (live.textures ??= createTextureStore(live.gl, live.isLost)).acquire(image) : undefined
   if (previous) {
     live.textures!.release(previous)
   }
 }
 
-function disposeMesh(live: RendererState, data: MeshBuffer): void {
-  live.gl.deleteBuffer(data.buffer)
-  if (data.uvs) {
+function uploadMesh(live: RendererState, data: MeshBuffer, vertices: Float32Array, uvs?: Float32Array): void {
+  data.buffer = uploadVertices(live.gl, vertices, live.isLost)
+  if (uvs) {
+    data.uvs = uploadVertices(live.gl, uvs, live.isLost)
+  }
+  if (data.image) {
+    assignTexture(live, data, data.image, data.isBox)
+  }
+}
+
+function forgetMeshGpu(data: MeshBuffer): void {
+  data.buffer = undefined
+  data.uvs = undefined
+  data.texture = undefined
+}
+
+function disposeMeshGpu(live: RendererState, data: MeshBuffer): void {
+  if (data.buffer && !live.isLost?.()) {
+    live.gl.deleteBuffer(data.buffer)
+  }
+  if (data.uvs && !live.isLost?.()) {
     live.gl.deleteBuffer(data.uvs)
   }
   if (data.texture) {
     live.textures!.release(data.texture)
-    data.texture = undefined
+  }
+  forgetMeshGpu(data)
+}
+
+function forgetGpu(live: RendererState): void {
+  live.program = undefined
+  live.texturedProgram = undefined
+  live.boxUVs = undefined
+  live.textures = undefined
+  for (const data of live.buffers.values()) {
+    forgetMeshGpu(data)
+  }
+}
+
+function disposeGpu(live: RendererState): void {
+  const { gl, program, texturedProgram, boxUVs, buffers } = live
+  if (!program) {
+    return
+  }
+  const current = gl.getParameter(gl.CURRENT_PROGRAM)
+  if (current === program.handle || (texturedProgram && current === texturedProgram.handle)) {
+    gl.disableVertexAttribArray(POSITION_ATTRIBUTE)
+    gl.disableVertexAttribArray(COLOR_ATTRIBUTE)
+    if (texturedProgram) {
+      gl.disableVertexAttribArray(UV_ATTRIBUTE)
+    }
+    gl.useProgram(null)
+  }
+  for (const data of buffers.values()) {
+    disposeMeshGpu(live, data)
+  }
+  if (boxUVs && !live.isLost?.()) {
+    gl.deleteBuffer(boxUVs)
+  }
+  if (texturedProgram && !live.isLost?.()) {
+    gl.deleteProgram(texturedProgram.handle)
+  }
+  if (!live.isLost?.()) {
+    gl.deleteProgram(program.handle)
   }
 }
 
 /** 在支持深度缓冲的画布上创建同步 WebGL1 渲染器。 */
-export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
-  let state: RendererState | undefined = createState(canvas)
+export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptions): Renderer3D {
+  const recovery = options?.contextRecovery
+  const lifecycle = typeof recovery === 'object' ? recovery : undefined
+  let waitingForHost = false
+  let lossObserved = false
+  let state: RendererState | undefined = createState(canvas, recovery ? () => waitingForHost : undefined)
+  let detachRecovery: (() => void) | undefined
 
   function requireLive(): RendererState {
     if (!state) {
@@ -142,56 +215,146 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
     return state
   }
 
+  function observeContextLoss(live: RendererState): boolean {
+    if (!live.isLost?.()) {
+      return false
+    }
+    lossObserved = true
+    if (live.program) {
+      forgetGpu(live)
+    }
+    return true
+  }
+
+  function canUpload(live: RendererState): boolean {
+    return !observeContextLoss(live) && live.program !== undefined
+  }
+
+  function restoreGpu(live: RendererState, meshes: readonly Mesh3D[]): boolean {
+    try {
+      live.program ??= initializeContext(live.gl, live.isLost)
+      // 尚未请求绘制的网格保留其 CPU 数据，不阻塞当前场景。
+      for (const mesh of meshes) {
+        if (mesh.visible) {
+          const data = live.buffers.get(mesh)!
+          if (!data.buffer) {
+            const source = data.source!
+            uploadMesh(live, data, source.vertices, source.uvs)
+          }
+        }
+      }
+      if (observeContextLoss(live)) {
+        return false
+      }
+      lossObserved = false
+      return true
+    }
+    catch (error) {
+      const lost = live.isLost?.()
+      if (lost) {
+        lossObserved = true
+      }
+      try {
+        if (!lost) {
+          disposeGpu(live)
+        }
+      }
+      finally {
+        forgetGpu(live)
+      }
+      if (!lost) {
+        throw error
+      }
+      return false
+    }
+  }
+
   function releaseMesh(mesh: Mesh3D): void {
     const data = state?.buffers.get(mesh)
     if (state && data) {
+      const canReleaseGpu = canUpload(state)
       state.buffers.delete(mesh)
-      disposeMesh(state, data)
+      if (canReleaseGpu) {
+        disposeMeshGpu(state, data)
+      }
+      data.source = undefined
+      data.image = undefined
     }
   }
 
   function registerMesh(live: RendererState, vertices: Float32Array, options?: Mesh3DOptions, box?: Box3DOptions): Mesh3D {
-    const { gl, buffers } = live
+    const { buffers } = live
     const position = box?.position
     const rotation = box?.rotation
     const size = box?.size
     const isBox = box !== undefined
-    const data: MeshBuffer = { buffer: uploadVertices(gl, vertices), vertexCount: vertices.length / FLOATS_PER_VERTEX, isBox }
+    const data: MeshBuffer = {
+      vertexCount: vertices.length / FLOATS_PER_VERTEX,
+      isBox,
+      image: box?.texture ?? options?.texture,
+    }
+    if (data.image) {
+      assertTextureImage(data.image)
+    }
+    if (recovery) {
+      data.source = { vertices: vertices.slice(), uvs: options?.uvs.slice() }
+    }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
       rotation: rotation ? [...rotation] : [0, 0, 0],
       scale: size ? [...size] : [1, 1, 1],
       visible: true,
       get texture() {
-        return data.texture?.image
+        return data.image
       },
       set texture(image) {
         const current = requireLive()
         if (!current.buffers.has(mesh)) {
           throw new Error('Mesh has been disposed')
         }
-        assignTexture(current, data, image, isBox)
+        if (image && !isBox && !data.uvs && !data.source?.uvs) {
+          throw new Error('Mesh textures require UV coordinates')
+        }
+        if (image && image !== data.image) {
+          assertTextureImage(image)
+        }
+        if (canUpload(current) && data.buffer) {
+          try {
+            assignTexture(current, data, image, isBox)
+          }
+          catch (error) {
+            if (!current.isLost?.()) {
+              throw error
+            }
+            forgetGpu(current)
+          }
+        }
+        data.image = image
       },
       dispose: () => releaseMesh(mesh),
     }
     try {
-      if (options) {
-        data.uvs = uploadVertices(gl, options.uvs)
+      if (canUpload(live)) {
+        uploadMesh(live, data, vertices, options?.uvs)
       }
-      const image = box?.texture ?? options?.texture
-      if (image) {
-        assignTexture(live, data, image, isBox)
-      }
-      buffers.set(mesh, data)
-      return mesh
     }
     catch (error) {
-      disposeMesh(live, data)
-      throw error
+      if (!live.isLost?.()) {
+        disposeMeshGpu(live, data)
+        throw error
+      }
+      forgetGpu(live)
+      forgetMeshGpu(data)
     }
+    buffers.set(mesh, data)
+    return mesh
   }
 
-  return {
+  const renderer: Renderer3D = {
+    get needsContextRecovery() {
+      const live = requireLive()
+      return !!recovery && !observeContextLoss(live) && !live.program
+    },
     resize(width, height, pixelRatio) {
       const live = requireLive()
       resizeCanvas(live.canvas, width, height, pixelRatio)
@@ -251,18 +414,33 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
     },
     render(meshes, camera) {
       const live = requireLive()
-      const { canvas, gl, program, buffers, viewProjection, transform } = live
+      const { canvas, gl, buffers, viewProjection, transform } = live
+      const lost = recovery && observeContextLoss(live)
       const count = meshes.length
       let hasVisibleMesh = false
+      let needsUpload = !live.program
       // Reject invalid mesh lists before clearing the framebuffer or drawing anything.
       for (let i = 0; i < count; i++) {
         const mesh = meshes[i]
-        if (!buffers.has(mesh)) {
+        const data = buffers.get(mesh)
+        if (!data) {
           throw new Error('Mesh does not belong to this renderer or has been disposed')
+        }
+        if (recovery && mesh.visible && !data.buffer) {
+          needsUpload = true
         }
         hasVisibleMesh = hasVisibleMesh || mesh.visible
       }
 
+      if (recovery && (lost || (needsUpload && !restoreGpu(live, meshes)))) {
+        const width = live.width ?? canvas.width
+        const height = live.height ?? canvas.height
+        if (hasVisibleMesh && width > 0 && height > 0) {
+          writeViewProjection(viewProjection, width / height, camera)
+        }
+        return
+      }
+      const program = live.program!
       const { drawingBufferWidth: width, drawingBufferHeight: height } = gl
       const hasDraws = hasVisibleMesh && width > 0 && height > 0
       if (hasDraws) {
@@ -312,7 +490,7 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
         writeModel(transform, mesh)
         multiplyLeft(transform, viewProjection)
         gl.uniformMatrix4fv(nextProgram.matrix, false, transform)
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer!)
         gl.vertexAttribPointer(POSITION_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, 0)
         gl.vertexAttribPointer(COLOR_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
         gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
@@ -323,29 +501,59 @@ export function createRenderer3D(canvas: CanvasTarget): Renderer3D {
         return
       }
       const live = state
-      const { gl, program, texturedProgram, boxUVs, buffers } = live
       state = undefined
-      const current = gl.getParameter(gl.CURRENT_PROGRAM)
-      if (current === program.handle || (texturedProgram && current === texturedProgram.handle)) {
-        gl.disableVertexAttribArray(POSITION_ATTRIBUTE)
-        gl.disableVertexAttribArray(COLOR_ATTRIBUTE)
-        if (texturedProgram) {
-          gl.disableVertexAttribArray(UV_ATTRIBUTE)
+      const detach = detachRecovery
+      detachRecovery = undefined
+      try {
+        detach?.()
+      }
+      finally {
+        try {
+          if (!live.isLost?.()) {
+            disposeGpu(live)
+          }
         }
-        gl.useProgram(null)
+        finally {
+          forgetGpu(live)
+          for (const data of live.buffers.values()) {
+            data.source = undefined
+            data.image = undefined
+          }
+          live.buffers.clear()
+          activeContexts.delete(live.gl)
+        }
       }
-      for (const data of buffers.values()) {
-        disposeMesh(live, data)
-      }
-      buffers.clear()
-      if (boxUVs) {
-        gl.deleteBuffer(boxUVs)
-      }
-      if (texturedProgram) {
-        gl.deleteProgram(texturedProgram.handle)
-      }
-      gl.deleteProgram(program.handle)
-      activeContexts.delete(gl)
     },
   }
+  if (recovery) {
+    const onLost = () => {
+      if (state) {
+        waitingForHost = true
+        lossObserved = true
+        forgetGpu(state)
+      }
+    }
+    const onRestored = () => {
+      if (state && lossObserved) {
+        waitingForHost = false
+        lossObserved = false
+        lifecycle?.onRestored?.()
+      }
+    }
+    try {
+      detachRecovery = lifecycle?.subscribe
+        ? lifecycle.subscribe(onLost, onRestored)
+        : watchCanvasContext(canvas, onLost, onRestored)
+    }
+    catch (error) {
+      try {
+        renderer.dispose()
+      }
+      catch {
+        // 保留订阅失败的原始异常。
+      }
+      throw error
+    }
+  }
+  return renderer
 }

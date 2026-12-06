@@ -236,12 +236,12 @@ async function prepareLevel() {
 
 - 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
 - 独立使用 `/2d`、`/3d` 或 `/game` 入口不需要安装 `wevu`。
-- `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。没有 PixiJS `Assets.load`、SVG 栅格化或纹理图集加载器。
+- `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。图集可用独立的 `loadSpriteAtlas`，无需 PixiJS 全局 `Assets`。不提供 SVG 栅格化。
 - `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
 - 自管渲染列表时，用 `renderer.pickBox(x, y, [dial, beacon], camera)` 只拾取这两个机关，装饰网格不会挡住操作；`scene.pick(x, y)` 则检查场景登记的盒子。传与渲染相同的相机和小游戏 `input` 提供的逻辑坐标，无需自行处理 `pixelRatio`。可随玩法更新候选列表，也可使用不参与绘制的独立盒子作为触控区。自定义三角网格不参加盒子拾取；《浮阶谜径》在没有命中盒子时仍保留原有的触控容错。
 - 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色，透明度不参与混合。
 - `image` 使用小游戏 `await loadImage('assets/roof.png')`，也可以用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html) 或小程序 `canvas.createImage()` 解码后的原生图片。可以先创建纯色网格，加载后再赋值 `mesh.texture = image`；赋值 `undefined` 恢复顶点色。按需渲染时赋值后调用 `invalidate()`；加载和出错策略由应用决定。同一个渲染器中，使用相同图片对象的网格共享 GPU 纹理，最后一个引用移除时释放。换内容请用新的图片对象。
-- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。提供基础不透明纹理，不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。WebGL 上下文丢失后需重建；其他小程序宿主不在支持范围。
+- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。提供基础不透明纹理，不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。其他小程序宿主不在支持范围。
 
 在 `startMiniGame` 回调中用原生图片加载器；普通小程序页面可以使用 `canvas.createImage()`：
 
@@ -251,6 +251,12 @@ const image = await loadImage('assets/roof.png')
 box.texture = image
 invalidate()
 ```
+
+### WebGL 上下文恢复
+
+持续渲染可用 `createRenderer3D(canvas, { contextRecovery: true })` 或 `createScene3D(canvas, { contextRecovery: true })`。开启后保留创建网格时的顶点与 UV 快照；宿主恢复同一 WebGL 上下文后，下次渲染会重建缓冲、着色程序和纹理，原网格、变换及游戏状态保持不变。未开启时不保留额外几何副本。首次创建仍需要可用的 WebGL1 上下文。
+
+对支持标准 Canvas 事件的宿主，库会监听 `webglcontextlost` / `webglcontextrestored`；可传 `contextRecovery: { onRestored: invalidate }` 让按需渲染请求下一帧。微信小游戏的[画布和上下文文档](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)未承诺浏览器的 DOM 事件；没有事件时，渲染会用标准 `isContextLost()` 观察状态。已有帧循环但不每帧绘制的游戏，也可通过 `renderer.needsContextRecovery` 轮询，只在已恢复、需要重画时绘制。非 DOM 宿主可通过 `contextRecovery.subscribe(onLost, onRestored)` 接入自己的通知并返回解绑函数。库不强制宿主恢复、不创建计时器；若宿主没有事件且一帧也没观察到丢失，需要由宿主主动通知。
 
 ## 本地验证
 

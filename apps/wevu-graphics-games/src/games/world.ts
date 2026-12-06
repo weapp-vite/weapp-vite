@@ -1,12 +1,12 @@
-import type { Camera3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Renderer3DOptions } from '@wevu/pixijs/3d'
 import type { CanvasTarget, Viewport } from '../types'
 import { createRenderer3D } from '@wevu/pixijs/3d'
 
 type Point = [number, number, number]
 const faceShade = [0.81, 0.72, 0.89, 0.68, 1, 0.57]
 
-export function createWorld(canvas: CanvasTarget, target: Point, offset: Point) {
-  const renderer = createRenderer3D(canvas)
+export function createWorld(canvas: CanvasTarget, target: Point, offset: Point, options?: Renderer3DOptions) {
+  const renderer = createRenderer3D(canvas, options)
   const position: Point = [0, 0, 0]
   const camera: Camera3D = { position, target }
   const screen = { x: 0, y: 0 }

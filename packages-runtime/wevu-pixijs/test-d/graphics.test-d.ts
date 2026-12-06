@@ -1,6 +1,6 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -106,6 +106,18 @@ textured.texture = undefined
 textured.texture = nativeTexture
 expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))
 expectError(space.createBox({ texture: 'assets/roof.png' }))
+expectType<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
+expectType<Scene3D>(createScene3D(canvas, {
+  contextRecovery: {
+    subscribe(lost, restored) {
+      expectType<() => void>(lost)
+      expectType<() => void>(restored)
+      return () => {}
+    },
+    onRestored() {},
+  },
+}))
+expectError(createRenderer3D(canvas, { contextRecovery: { subscribe() {} } }))
 
 expectType<Rect2D>(flat.stage.group({ x: 50 }).rect({ width: 20, height: 10, color: '#fff' }))
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { alpha: 0.5 }))
