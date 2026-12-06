@@ -1,7 +1,7 @@
 import type { CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import { resizeCanvas } from '../canvas'
-import { fitsSpriteTrim } from './spriteFrame'
+import { fitsSpriteTrim, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
@@ -66,15 +66,15 @@ function hasSpriteSource({ image, frame }: Sprite2D): boolean {
   return image.width > 0 && image.height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
       && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height
-      && (!frame.trim || fitsSpriteTrim(frame.width, frame.height, frame.trim))))
+      && (!frame.trim || fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), frame.trim))))
 }
 
 function spriteWidth({ width, frame, image }: Sprite2D): number {
-  return width ?? frame?.trim?.originalWidth ?? frame?.width ?? image.width
+  return width ?? (frame ? frame.trim?.originalWidth ?? spriteFrameWidth(frame) : image.width)
 }
 
 function spriteHeight({ height, frame, image }: Sprite2D): number {
-  return height ?? frame?.trim?.originalHeight ?? frame?.height ?? image.height
+  return height ?? (frame ? frame.trim?.originalHeight ?? spriteFrameHeight(frame) : image.height)
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
@@ -220,14 +220,28 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       const width = spriteWidth(node)
       const height = spriteHeight(node)
       if (width > 0 && height > 0) {
-        if (frame?.trim) {
+        if (frame) {
           const { trim } = frame
-          const scaleX = width / trim.originalWidth
-          const scaleY = height / trim.originalHeight
-          context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, trim.offsetX * scaleX, trim.offsetY * scaleY, frame.width * scaleX, frame.height * scaleY)
-        }
-        else if (frame) {
-          context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, width, height)
+          let dx = 0
+          let dy = 0
+          let dw = width
+          let dh = height
+          if (trim) {
+            const scaleX = width / trim.originalWidth
+            const scaleY = height / trim.originalHeight
+            dx = trim.offsetX * scaleX
+            dy = trim.offsetY * scaleY
+            dw = spriteFrameWidth(frame) * scaleX
+            dh = spriteFrameHeight(frame) * scaleY
+          }
+          if (frame.rotated === true) {
+            // 在当前节点的 save/restore 范围内反转图集的存放方向。
+            context.transform(0, -1, 1, 0, dx, dy + dh)
+            context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, 0, 0, dh, dw)
+          }
+          else {
+            context.drawImage(image as CanvasImageSource, frame.x, frame.y, frame.width, frame.height, dx, dy, dw, dh)
+          }
         }
         else {
           context.drawImage(image as CanvasImageSource, 0, 0, width, height)

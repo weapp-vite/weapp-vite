@@ -44,7 +44,7 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
 
-精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域；默认显示和拾取使用该区域的尺寸。帧若包含 `trim`，则改用未裁边的原始尺寸（含透明留白）布局和拾取，只在对应偏移处绘制有效区域。传完整图片的精灵不受影响。
+精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。传完整图片的精灵不受影响。
 
 ```ts
 const torch = stage.sprite(image)
@@ -72,7 +72,7 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16,
 
 可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。裁边帧用 `sourceSize: { w, h }` 指定未裁边尺寸，用 `spriteSourceSize: { x, y }` 指定偏移（省略时在左上角）。设置精灵 `width` / `height` 时，偏移和裁剪块跟随各轴的缩放，不必逐帧手工修正。
 
-自定义数据不必转换成图集 JSON，可以给手写帧加 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。所有坐标均为源图像素；图集不会读取 `meta.image` 或按 `meta.scale` 改写尺寸。旋转帧、越界或不一致的裁边数据会明确报错。图集返回的帧和序列为只读；不加载、不复制原图。
+支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。渲染会在 Canvas 2D 中恢复方向，不改变精灵自身旋转或拾取范围。手写 `SpriteFrame2D` 时可设 `rotated: true`，此时 `frame.width/height` 填写源图内旋转后的实际占用尺寸；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。坐标均以源图像素计，不读取 `meta.image` 或按 `meta.scale` 改尺寸；无效标记或越界源矩形会报错。图集数据只读，不加载、不复制原图。
 
 缩放时沿用 Canvas 的采样设置。开启平滑时，完全切掉透明边可能改变轮廓边缘的插值；如需保留这种过渡，可在导出图集时保留透明边再裁。像素风可按需要在自己的 2D 上下文关闭 `imageSmoothingEnabled`；库不会自动改变它。
 

@@ -12,7 +12,17 @@ export interface SpriteFrame2D {
   readonly y: number
   readonly width: number
   readonly height: number
+  /** 源矩形中的像素以顺时针旋转 90° 的方式存放，宽高仍为图集内占用尺寸。 */
+  readonly rotated?: boolean
   readonly trim?: SpriteFrameTrim2D
+}
+
+export function spriteFrameWidth(frame: SpriteFrame2D): number {
+  return frame.rotated === true ? frame.height : frame.width
+}
+
+export function spriteFrameHeight(frame: SpriteFrame2D): number {
+  return frame.rotated === true ? frame.width : frame.height
 }
 
 export function fitsSpriteTrim(width: number, height: number, trim: SpriteFrameTrim2D): boolean {

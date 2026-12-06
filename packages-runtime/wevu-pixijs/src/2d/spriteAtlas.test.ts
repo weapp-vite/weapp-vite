@@ -47,7 +47,8 @@ it('distinguishes authored names from object properties', () => {
 it.each([
   [{ frame: { x: 10, y: 1, w: 3, h: 1 } }, 'invalid bounds'],
   [{ frame: { x: 0, y: 0, w: 1.5, h: 1 } }, 'invalid bounds'],
-  [{ rotated: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'Rotated sprite atlas frames'],
+  [{ rotated: 'yes', frame: { x: 0, y: 0, w: 3, h: 1 } }, 'Invalid rotated flag'],
+  [{ rotated: true, frame: { x: 10, y: 0, w: 2, h: 3 } }, 'invalid bounds'],
   [{ trimmed: true, frame: { x: 0, y: 0, w: 3, h: 1 } }, 'needs its original size'],
   [{ frame: { x: 0, y: 0, w: 3, h: 1 }, spriteSourceSize: { x: 1, y: 0 } }, 'does not fit its original frame'],
   [{ trimmed: false, frame: { x: 0, y: 0, w: 3, h: 1 }, sourceSize: { w: 8, h: 8 } }, 'does not fit its original frame'],
@@ -74,6 +75,31 @@ it('retains implicit trim offsets and allows a known original size with a defaul
   })
   expect(atlas.frame('atOrigin').trim).toEqual({ offsetX: 0, offsetY: 0, originalWidth: 8, originalHeight: 6 })
   expect(() => Object.assign(implicit?.trim ?? {}, { offsetX: 0 })).toThrow(TypeError)
+})
+
+it('swaps packed dimensions but preserves upright trim metadata and valid image edges', () => {
+  const atlas = createSpriteAtlas({ width: 12, height: 8 }, {
+    frames: {
+      edge: { rotated: true, frame: { x: 7, y: 5, w: 3, h: 5 } },
+      trimmed: {
+        rotated: true,
+        trimmed: true,
+        frame: { x: 0, y: 0, w: 3, h: 5 },
+        sourceSize: { w: 8, h: 9 },
+        spriteSourceSize: { x: 2, y: 1, w: 3, h: 5 },
+      },
+    },
+    animations: { turn: ['trimmed', 'edge'] },
+  })
+  expect(atlas.frame('edge')).toEqual({ x: 7, y: 5, width: 5, height: 3, rotated: true })
+  expect(atlas.animation('turn')[0].frame).toEqual({
+    x: 0,
+    y: 0,
+    width: 5,
+    height: 3,
+    rotated: true,
+    trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 },
+  })
 })
 
 it('rejects animation references to frames absent from the source atlas', () => {

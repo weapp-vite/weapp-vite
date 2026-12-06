@@ -66,7 +66,7 @@ expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))
 expectType<SpriteFrameTrim2D | undefined>(namedAtlas.frame('idle').trim)
 expectType<Sprite2D>(flat.stage.sprite(atlas, {
-  frame: { x: 0, y: 0, width: 6, height: 8, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
+  frame: { x: 0, y: 0, width: 8, height: 6, rotated: true, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
 }))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
 expectError(namedAtlas.frame = () => ({ x: 0, y: 0, width: 1, height: 1 }))

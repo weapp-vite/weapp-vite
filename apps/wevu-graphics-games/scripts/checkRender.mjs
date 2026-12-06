@@ -324,6 +324,10 @@ try {
         : { path: path.join(root, 'dist', 'dungeon', pathname) })
       return
     }
+    if (pathname === '/qa/torch-upright.png') {
+      await route.fulfill({ path: path.join(root, 'scripts/fixtures/torch-upright.png') })
+      return
+    }
     const imageGame = Object.keys(gameImages).find(id => gameImages[id] === pathname)
     if (imageGame) {
       await imageGate
@@ -407,6 +411,7 @@ try {
     await page.evaluate(() => window.advanceGame(1))
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
+    const initialDungeon = id === 'dungeon' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
     const screen = page.locator('canvas')
@@ -627,8 +632,7 @@ try {
       for (const mode of ['unavailable', 'no-context', 'no-backing']) {
         await page.goto(`http://games.test/?offscreen=${mode}`)
         await waitForGameImage(id)
-        await page.evaluate(() => window.advanceGame(1))
-        assert.ok((await page.screenshot()).equals(before), `dungeon: ${mode} preserves the initial frame`)
+        assert.equal(await captureFrame(), initialDungeon, `dungeon: ${mode} preserves the initial canvas buffer`)
         await drive(play)
         assert.equal(await captureFrame(), winningFrame, `dungeon: ${mode} preserves winning pixels`)
         await page.evaluate(() => window.resizeGame(300))
@@ -741,7 +745,7 @@ try {
       })
       assert.deepEqual(namedPixels, [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names pick exact sources and preserve differing frame widths')
       await verifyTorchTrim(page)
-      console.log('dungeon: trimmed atlas preserves every torch frame at integer and fractional scales')
+      console.log('dungeon: rotated and trimmed frames match the upright reference at native and stretched sizes')
       console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')

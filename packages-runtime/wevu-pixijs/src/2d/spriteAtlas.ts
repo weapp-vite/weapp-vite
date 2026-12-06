@@ -60,7 +60,7 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
   return Object.freeze(trim)
 }
 
-/** 读取 PixiJS/TexturePacker 的非旋转对象格式图集，不复制图片或访问宿主。 */
+/** 读取 PixiJS/TexturePacker 对象格式图集，不复制图片或访问宿主。 */
 export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D {
   const metadata = readAtlasObject(data, 'metadata')
   const namedFrames = readAtlasObject(metadata.frames, 'frames')
@@ -71,17 +71,23 @@ export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D 
   const frames = new Map<string, { image: Image2D, frame: SpriteFrame2D }>()
   for (const name of Object.keys(namedFrames)) {
     const entry = readAtlasObject(namedFrames[name], `frame (${name})`)
-    if (entry.rotated !== undefined && entry.rotated !== false) {
-      throw new TypeError(`Rotated sprite atlas frames are not supported: ${name}`)
+    const { rotated } = entry
+    if (rotated !== undefined && typeof rotated !== 'boolean') {
+      throw new TypeError(`Invalid rotated flag in sprite atlas: ${name}`)
     }
     const bounds = readAtlasObject(entry.frame, `rectangle (${name})`)
-    const { x, y, w: width, h: height } = bounds
-    if (!isPixel(x, 0) || !isPixel(y, 0) || !isPixel(width, 1) || !isPixel(height, 1)
-      || width > imageWidth - x || height > imageHeight - y) {
+    const { x, y, w, h } = bounds
+    if (!isPixel(x, 0) || !isPixel(y, 0) || !isPixel(w, 1) || !isPixel(h, 1)) {
+      throw new RangeError(`Sprite atlas frame has invalid bounds: ${name}`)
+    }
+    // PixiJS 元数据的 w/h 是转正后的尺寸；源矩形取打包后在图片中的宽高。
+    const width = rotated ? h : w
+    const height = rotated ? w : h
+    if (width > imageWidth - x || height > imageHeight - y) {
       throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
     }
-    const trim = readTrim(entry, name, width, height)
-    const frame = Object.freeze(trim ? { x, y, width, height, trim } : { x, y, width, height })
+    const trim = readTrim(entry, name, w, h)
+    const frame = Object.freeze({ x, y, width, height, ...(rotated && { rotated }), ...(trim && { trim }) })
     frames.set(name, Object.freeze({ image, frame }))
   }
 

@@ -1,7 +1,8 @@
 {
   "frames": {
     "steady": {
-      "frame": { "x": 7, "y": 1, "w": 21, "h": 31 },
+      "frame": { "x": 0, "y": 5, "w": 21, "h": 31 },
+      "rotated": true,
       "trimmed": true,
       "sourceSize": { "w": 32, "h": 32 },
       "spriteSourceSize": { "x": 7, "y": 1 }
@@ -19,7 +20,8 @@
       "spriteSourceSize": { "x": 1, "y": 1 }
     },
     "right": {
-      "frame": { "x": 103, "y": 1, "w": 21, "h": 31 },
+      "frame": { "x": 96, "y": 5, "w": 21, "h": 31 },
+      "rotated": true,
       "trimmed": true,
       "sourceSize": { "w": 32, "h": 32 },
       "spriteSourceSize": { "x": 7, "y": 1 }

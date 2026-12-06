@@ -36,7 +36,10 @@ export async function verifyTorchTrim(page) {
     const { createRenderer2D, createSpriteAtlas, sliceSpriteSheet } = await import('/qa.mjs')
     const image = window.gameImage
     const atlas = createSpriteAtlas(image, await fetch('/assets/torch.json').then(response => response.json()))
-    const grid = sliceSpriteSheet(image, 4)
+    const upright = new Image()
+    upright.src = '/qa/torch-upright.png'
+    await upright.decode()
+    const grid = sliceSpriteSheet(upright, 4)
     const canvas = new OffscreenCanvas(1, 1)
     const render = createRenderer2D(canvas)
     const context = canvas.getContext('2d')
@@ -46,20 +49,41 @@ export async function verifyTorchTrim(page) {
       render.render()
       return context.getImageData(0, 0, canvas.width, canvas.height).data
     }
-    const differences = [1, 2].map((ratio) => {
-      render.resize(48, 48, ratio)
-      sprite.x = ratio === 1 ? 2 : 4.16
-      sprite.y = sprite.x
-      sprite.width = sprite.height = ratio === 1 ? 32 : 31.68
+    const layouts = [
+      { ratio: 1, position: 2, width: 32, height: 32, smoothing: true },
+      { ratio: 2, position: 4.16, width: 31.68, height: 31.68, smoothing: true },
+      { ratio: 1, position: 2, width: 64, height: 96, smoothing: false },
+      { ratio: 3, position: 2, width: 28, height: 42, smoothing: false },
+    ]
+    const differences = layouts.map(({ ratio, position, width, height, smoothing }) => {
+      render.resize(width + 8, height + 8, ratio)
+      sprite.x = sprite.y = position
+      sprite.width = width
+      sprite.height = height
+      context.imageSmoothingEnabled = smoothing
       return atlas.animation('step').map(({ frame }, index) => {
+        sprite.image = upright
         const expected = draw(grid[index].frame)
+        sprite.image = image
         const actual = draw(frame)
         let maxDelta = 0
         for (let byte = 0; byte < actual.length; byte++) {
+          if (actual[byte] === expected[byte]) {
+            continue
+          }
+          // 小数最近邻落在两个 texel 的边界时，反向采样可选择另一侧。
+          if (!smoothing && ratio === 3) {
+            const pixel = byte >> 2
+            const x = (((pixel % canvas.width + 0.5) / ratio - position) * 32) / width
+            const y = (((Math.floor(pixel / canvas.width) + 0.5) / ratio - position) * 32) / height
+            if (Math.abs(x - Math.round(x)) < 1e-8 || Math.abs(y - Math.round(y)) < 1e-8) {
+              continue
+            }
+          }
           const alphaIndex = byte | 3
           // 分数缩放由宿主采样；按预乘通道比较，避免低透明度 RGB 反预乘放大量化差异。
-          const expectedValue = ratio === 1 || byte === alphaIndex ? expected[byte] : Math.round(expected[byte] * expected[alphaIndex] / 255)
-          const actualValue = ratio === 1 || byte === alphaIndex ? actual[byte] : Math.round(actual[byte] * actual[alphaIndex] / 255)
+          const expectedValue = ratio !== 2 || byte === alphaIndex ? expected[byte] : Math.round(expected[byte] * expected[alphaIndex] / 255)
+          const actualValue = ratio !== 2 || byte === alphaIndex ? actual[byte] : Math.round(actual[byte] * actual[alphaIndex] / 255)
           maxDelta = Math.max(maxDelta, Math.abs(actualValue - expectedValue))
         }
         return maxDelta
@@ -93,5 +117,7 @@ export async function verifyTorchTrim(page) {
   })
   assert.deepEqual(differences[0], [0, 0, 0, 0], 'dungeon: every integer-scale pixel matches the original frames')
   assert.ok(differences[1].every(delta => delta <= 1), `dungeon: fractional-scale premultiplied pixels stay within 1 channel level: ${differences[1]}`)
+  assert.deepEqual(differences[2], [0, 0, 0, 0], 'dungeon: non-uniform nearest-neighbor resize keeps every recovered frame upright')
+  assert.deepEqual(differences[3], [0, 0, 0, 0], 'dungeon: fractional nearest-neighbor matches outside exact texel ties')
   assert.deepEqual(sampling, [true, true], 'trim preserves caller sampling, matching padded nearest-neighbor or native smoothed cropping')
 }

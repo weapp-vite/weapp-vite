@@ -17,6 +17,7 @@ function testRenderer(throwOnDraw = true) {
       Object.assign(this, stack.pop())
     },
     setTransform: vi.fn(),
+    transform: vi.fn(),
     clearRect() {
       frame.length = 0
     },
@@ -130,6 +131,27 @@ describe('createRenderer2D', () => {
     renderer.render()
     expect(context.drawImage).toHaveBeenCalledTimes(2)
     expect(renderer.stage.hitTest(5, 2)).toBeUndefined()
+  })
+
+  it('uses upright picker dimensions and reverses packing rotation after scaling a trimmed frame', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 32, height: 24 }
+    const frame = { x: 5, y: 7, width: 5, height: 3, rotated: true }
+    const sprite = renderer.stage.sprite(image, { frame })
+    renderer.render()
+    expect(context.transform).toHaveBeenLastCalledWith(0, -1, 1, 0, 0, 5)
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 5, 7, 5, 3, 0, 0, 5, 3)
+    expect(renderer.stage.hitTest(2, 4)).toBe(sprite)
+    expect(renderer.stage.hitTest(3, 2)).toBeUndefined()
+
+    sprite.frame = { ...frame, trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 } }
+    sprite.width = 16
+    sprite.height = 27
+    renderer.render()
+    expect(context.transform).toHaveBeenLastCalledWith(0, -1, 1, 0, 4, 18)
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 5, 7, 5, 3, 0, 0, 15, 6)
+    expect(renderer.stage.hitTest(15, 26)).toBe(sprite)
+    expect(renderer.stage.hitTest(16, 26)).toBeUndefined()
   })
 
   it('picks the top visible object through nested rotation and negative scale', () => {
