@@ -20,6 +20,7 @@ export interface MiniGameSubpackageHost {
     name: string
     success: () => void
     fail: (error: unknown) => void
+    complete: (result?: unknown) => void
   }) => { onProgressUpdate?: (listener: ProgressListener) => void } | void
 }
 
@@ -66,10 +67,6 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
       }
       return existing.promise
     }
-    if (!host.loadSubpackage) {
-      return Promise.reject(new Error('Mini-game host does not provide loadSubpackage'))
-    }
-
     const cache = entries ??= new Map()
     let resolveLoad!: () => void
     let rejectLoad!: (error: unknown) => void
@@ -96,11 +93,20 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
     cache.set(name, entry)
     let task: ReturnType<NonNullable<MiniGameSubpackageHost['loadSubpackage']>>
     try {
-      task = host.loadSubpackage({
+      const load = host.loadSubpackage
+      if (!entry.finish) {
+        return promise
+      }
+      if (!load) {
+        entry.finish(false, new Error('Mini-game host does not provide loadSubpackage'))
+        return promise
+      }
+      task = Reflect.apply(load, host, [{
         name,
         success: () => entry.finish?.(true),
         fail: error => entry.finish?.(false, error),
-      })
+        complete: result => entry.finish?.(false, result ?? new Error(`Subpackage completed without a load result: ${name}`)),
+      }])
     }
     catch (error) {
       entry.finish?.(false, error)
@@ -108,7 +114,10 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
     }
     try {
       if (entry.finish && task) {
-        task.onProgressUpdate?.(progress => forwardProgress(entry.listeners, progress))
+        const subscribe = task.onProgressUpdate
+        if (entry.finish !== undefined && subscribe) {
+          Reflect.apply(subscribe, task, [progress => forwardProgress(entry.listeners, progress)])
+        }
       }
     }
     catch (error) {

@@ -48,7 +48,7 @@ function hip(width: number, depth: number, rise: number, color: number) {
   return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, clearImageCache, invalidate, vibrate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearImageCache, invalidate, vibrate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
   const roofs: Mesh3D[] = []
@@ -181,12 +181,19 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
   })
 
   async function applyRoofTexture() {
-    await loadSubpackage('roof')
-    if (disposed || lowMemory) {
+    const { tile } = await loadBundle({
+      async tile() {
+        if (disposed || lowMemory) {
+          return undefined
+        }
+        const path = require('./roof/game.js').texture
+        return { path, image: await loadImage(path) }
+      },
+    }, { subpackage: 'roof' })
+    if (!tile) {
       return
     }
-    const path = require('./roof/game.js').texture
-    const image = await loadImage(path)
+    const { path, image } = tile
     if (lowMemory) {
       clearImageCache(path)
     }

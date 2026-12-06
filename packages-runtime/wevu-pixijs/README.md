@@ -263,13 +263,18 @@ renderer.render()
 在微信小游戏的 [`game.json` 中声明 `subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html)，再用 `startMiniGame` 提供的 `loadSubpackage`：
 
 ```ts
-async function prepareLevel() {
-  await loadSubpackage('level2', {
-    onProgress: ({ progress }) => updateLoadingBar(progress),
-  })
-  return loadImage('level2/images/map.png')
-}
+const { map, palette } = await assets.loadBundle({
+  map: () => assets.loadImage('level2/images/map.png'),
+  palette: () => readCustomPalette('level2/palette.bin'),
+}, {
+  subpackage: 'level2',
+  onPackageProgress: ({ progress }) => updateLoadingBar(progress),
+})
 ```
+
+`loadBundle` 先等待指定分包，再并行运行各素材加载器，按原键返回推断出的结果类型。也可不传分包，直接组合包内素材或自己的同步、异步加载器。不注册全局清单、不自动重试或缓存整组结果；单项缓存沿用各加载器的策略。失败原样传出，停止游戏时拒绝未完成的组合加载，不会取消自定义加载器已经开始的工作。
+
+把加载器声明成普通对象的字段；已有类方法可用 `image: () => loader.image()` 直接组合。可选字段为 `undefined` 时视为未提供，加载器主动返回 `undefined` 则仍保留对应键。`then` 如需返回函数，请改用别的键，避免与 JavaScript 的 Promise 协议冲突。
 
 `loadSubpackage` 接受微信声明的 `name` 或 `root`，由原生 [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) 下载并执行分包。同一实例、同一参数共享加载结果；宿主错误原样传出，失败不缓存。进度保留微信的 0–100 百分比和字节数，不代表分包就绪；用 Promise 判断。停止游戏会停止接收进度并拒绝未完成的 Promise，不会取消微信系统下载。
 

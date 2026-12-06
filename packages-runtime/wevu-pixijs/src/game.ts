@@ -2,6 +2,7 @@ import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canva
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
+import type { LoadMiniGameBundle } from './gameBundles'
 import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownloads'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
@@ -18,6 +19,7 @@ import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAssetFiles } from './gameAssetFiles'
 import { createGameAudio } from './gameAudio'
+import { createGameBundles } from './gameBundles'
 import { createGameDownloads } from './gameDownloads'
 import { createGameFonts } from './gameFonts'
 import { createGamepadReader } from './gameGamepads'
@@ -37,6 +39,7 @@ export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
+export type { LoadMiniGameBundle, MiniGameBundleOptions } from './gameBundles'
 export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptions, MiniGameDownloadProgress, MiniGameDownloadSignal } from './gameDownloads'
 export { MiniGameDownloadHttpError } from './gameDownloads'
 export type { DragGestureOptions } from './gameDrag'
@@ -106,6 +109,7 @@ export interface MiniGameContext extends MiniGameAssets {
   /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
   createPath2D: () => CanvasPath2D | undefined
   downloadAsset: DownloadMiniGameAsset
+  loadBundle: LoadMiniGameBundle
   loadBytes: LoadMiniGameBytes
   loadJson: LoadMiniGameJson
   loadFont: LoadMiniGameFont
@@ -256,10 +260,12 @@ export function startMiniGame(create: CreateMiniGame, {
     return host.createImage()
   }, loadImage)
   const subpackages = createGameSubpackages(host)
+  const bundles = createGameBundles(subpackages.loadSubpackage, isStopped)
   const downloads = createGameDownloads(host, isStopped)
   const files = createGameAssetFiles(host, isStopped, readAssetText, readAssetBytes)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
   function disposeAssets() {
+    bundles.dispose()
     files.dispose()
     fonts.dispose()
     subpackages.dispose()
@@ -349,6 +355,7 @@ export function startMiniGame(create: CreateMiniGame, {
       createPath2D: () => isStopped() ? undefined : host.createPath2D?.(),
       ...images.assets,
       downloadAsset: downloads.downloadAsset,
+      loadBundle: bundles.loadBundle,
       loadBytes: files.loadBytes,
       loadJson: files.loadJson,
       loadFont: fonts.loadFont,

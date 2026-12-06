@@ -68,11 +68,13 @@ export async function verifyDownloadedArtwork(page) {
     })
     async function placeSprite(url) {
       const path = await assets.downloadAsset(url)
-      const header = new Uint8Array(await assets.loadBytes(path, { position: 1, length: 3 }))
-      const image = await assets.loadImage(path)
+      const { header, image } = await assets.loadBundle({
+        header: () => assets.loadBytes(path, { position: 1, length: 3 }),
+        image: () => assets.loadImage(path),
+      })
       renderer.stage.sprite(image, { x: 8, y: 8 })
       renderer.render()
-      return [...header]
+      return [...new Uint8Array(header)]
     }
     try {
       const header = await placeSprite(`${origin}/tile.png`)
@@ -97,5 +99,5 @@ export async function verifyDownloadedArtwork(page) {
     imageRequests: 1,
     header: [80, 78, 71],
   }, 'loads HTTP artwork through the public asset service; even valid PNG bytes in a 404 response are not decoded')
-  console.log('Downloaded artwork: native-shaped range read checks PNG magic, sprite pixels match, and HTTP errors preserve the scene')
+  console.log('Downloaded artwork bundle: named header and image loaders render matching pixels; HTTP errors preserve the scene')
 }

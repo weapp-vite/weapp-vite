@@ -584,6 +584,165 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it('starts named asset loaders in parallel once a shared native subpackage is usable', async () => {
+    let finishPackage!: () => void
+    let reportProgress!: (value: { progress: number, totalBytesWritten: number, totalBytesExpectedToWrite: number }) => void
+    const native = vi.fn((success: () => void) => {
+      finishPackage = success
+      return {
+        onProgressUpdate(listener: typeof reportProgress) {
+          reportProgress = listener
+        },
+      }
+    })
+    const game = fixture({}, undefined, (host) => {
+      host.loadSubpackage = ({ success }) => native(success)
+    })
+    const paletteKey = Symbol('palette')
+    const palette = new ArrayBuffer(3)
+    let resolve!: (value: ArrayBuffer) => void
+    const promise = new Promise<ArrayBuffer>((ready) => {
+      resolve = ready
+    })
+    const map = vi.fn(() => 'map from package')
+    const readPalette = vi.fn(() => promise)
+    const onPackageProgress = vi.fn()
+    const loading = game.assets.loadBundle({ map, [paletteKey]: readPalette }, { subpackage: 'roof', onPackageProgress })
+    const alsoUsingRoof = game.assets.loadSubpackage('roof')
+    expect(native).toHaveBeenCalledTimes(1)
+    const progress = { progress: 100, totalBytesWritten: 16, totalBytesExpectedToWrite: 16 }
+    reportProgress(progress)
+    expect(onPackageProgress).toHaveBeenCalledWith(progress)
+    expect(map).not.toHaveBeenCalled()
+    expect(readPalette).not.toHaveBeenCalled()
+    finishPackage()
+    await alsoUsingRoof
+    expect(map).toHaveBeenCalledTimes(1)
+    expect(readPalette).toHaveBeenCalledTimes(1)
+    resolve(palette)
+    const results = await loading
+    expect(results.map).toBe('map from package')
+    expect(results[paletteKey]).toBe(palette)
+    game.stop()
+  })
+
+  it('preserves bundle failure identity and leaves retry and caching up to callers', async () => {
+    const offline = { errMsg: 'subpackage unavailable' }
+    const decodeError = new Error('bad palette')
+    const game = fixture({}, undefined, (host) => {
+      host.loadSubpackage = ({ fail }) => {
+        fail(offline)
+      }
+    })
+    const map = vi.fn(() => 'map')
+    await expect(game.assets.loadBundle({ map }, { subpackage: 'roof' })).rejects.toBe(offline)
+    expect(map).not.toHaveBeenCalled()
+    let calls = 0
+    const loaders = {
+      tile() {
+        if (++calls === 1) {
+          throw decodeError
+        }
+        return calls
+      },
+    }
+    await expect(game.assets.loadBundle(loaders)).rejects.toBe(decodeError)
+    await expect(game.assets.loadBundle(loaders)).resolves.toEqual({ tile: 2 })
+    await expect(game.assets.loadBundle(loaders)).resolves.toEqual({ tile: 3 })
+    const protoKey = '__proto__'
+    const metadata = { source: 'level' }
+    const bundle = await game.assets.loadBundle({ [protoKey]: () => metadata })
+    expect(Object.getPrototypeOf(bundle)).toBe(Object.prototype)
+    expect(Object.keys(bundle)).toEqual([protoKey])
+    expect(bundle[protoKey]).toBe(metadata)
+    const then = vi.fn()
+    await expect(game.assets.loadBundle({ then: () => then })).rejects.toThrow('callable then property')
+    expect(then).not.toHaveBeenCalled()
+    game.stop()
+  })
+
+  it('settles bundles on stop whether they are waiting for the package or a custom loader', async () => {
+    let packageReady!: () => void
+    const session = fixture({}, undefined, (host) => {
+      host.loadSubpackage = ({ success }) => {
+        packageReady = success
+      }
+    })
+    let reject!: (error: unknown) => void
+    const promise = new Promise((_resolve, fail) => {
+      reject = fail
+    })
+    const read = vi.fn(() => promise)
+    const fromPackage = session.assets.loadBundle({ read }, { subpackage: 'roof' })
+    const fromMemory = session.assets.loadBundle({ read })
+    expect(read).toHaveBeenCalledTimes(1)
+    session.stop()
+    packageReady()
+    reject(new Error('late custom failure'))
+    await expect(fromPackage).rejects.toThrow('Game stopped before loading an asset bundle')
+    await expect(fromMemory).rejects.toThrow('Game stopped before loading an asset bundle')
+    await expect(session.assets.loadBundle({ read })).rejects.toThrow('after the game stops')
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not dispatch native or custom work after a reentrant stop from a bundle getter', async () => {
+    const startPackage = vi.fn()
+    const session = fixture({}, undefined, (host) => {
+      host.loadSubpackage = startPackage
+    })
+    const read = vi.fn()
+    await expect(session.assets.loadBundle({ read }, {
+      get subpackage() {
+        session.stop()
+        return 'roof'
+      },
+    })).rejects.toThrow('Game stopped before loading an asset bundle')
+    expect(startPackage).not.toHaveBeenCalled()
+
+    const game = fixture()
+    await expect(game.assets.loadBundle({
+      get first() {
+        game.stop()
+        return read
+      },
+      next: read,
+    })).rejects.toThrow('Game stopped before loading an asset bundle')
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('keeps method receivers and distinguishes omitted loaders from assets returning undefined', async () => {
+    const game = fixture()
+    const loaders: { path: () => string, tile: () => string, absent?: () => string, decoded: () => undefined } = {
+      path: () => 'roof',
+      tile() {
+        return this.path()
+      },
+      absent: undefined,
+      decoded: () => undefined,
+    }
+    Object.defineProperty(loaders.tile, 'call', {
+      get() {
+        game.stop()
+        return Function.prototype.call
+      },
+    })
+    const result = await game.assets.loadBundle(loaders)
+    expect(result.tile).toBe('roof')
+    expect(Object.keys(result)).toEqual(['path', 'tile', 'decoded'])
+    expect(result.decoded).toBeUndefined()
+
+    class PrototypeLoader {
+      tile() {
+        return 'roof'
+      }
+    }
+    await expect(game.assets.loadBundle(new PrototypeLoader())).rejects.toThrow('plain object')
+    const inherited = Object.create({ constructor: Object, tile: () => 'roof' }) as PrototypeLoader
+    await expect(game.assets.loadBundle(inherited)).rejects.toThrow('plain object')
+    await expect(game.assets.loadBundle({ tile: new PrototypeLoader().tile })).resolves.toEqual({ tile: 'roof' })
+    game.stop()
+  })
+
   it('does not invoke a custom byte source when a range getter stops the game', async () => {
     const readAssetBytes = vi.fn(() => new ArrayBuffer(1))
     const game = fixture({ readAssetBytes })

@@ -555,7 +555,7 @@ try {
       const handoff = await page.evaluate(async ({ viewport, point }) => {
         const { games } = await import('/qa.mjs')
         const game = games.architecture(document.createElement('canvas'), {
-          loadSubpackage: () => Promise.reject(new Error('Offline test')),
+          loadBundle: () => Promise.reject(new Error('Offline test')),
           invalidate() {},
           vibrate: async () => false,
         })
@@ -664,7 +664,7 @@ try {
     assert.deepEqual(failures, [], `${id}: runtime errors`)
 
     const result = await page.evaluate(async ({ id, hasImage, viewport, play, restart, alternate, expected }) => {
-      const { games } = await import('/qa.mjs')
+      const { games, startMiniGame } = await import('/qa.mjs')
       async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
         let value = savedRecord
@@ -675,6 +675,15 @@ try {
               imageReady = resolve
             })
           : undefined
+        let loadBundle
+        const stopBundle = id === 'architecture' && startMiniGame((_, context) => {
+          loadBundle = context.loadBundle
+          return { resize() {}, frame() {}, frameMode: 'on-demand' }
+        }, {
+          canvas,
+          host: window.wx,
+          clock: { now: () => 0, request: () => 1, cancel() {} },
+        })
         const game = games[id](canvas, {
           createOffscreenCanvas: () => undefined,
           createPath2D: () => undefined,
@@ -683,7 +692,7 @@ try {
             jsonRead = fetch(`/${filePath}`).then(response => response.json()).then(decode)
             return jsonRead
           },
-          loadSubpackage: name => new Promise((success, fail) => window.loadGameSubpackage({ name, success, fail })),
+          loadBundle,
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
           playSound: () => undefined,
@@ -738,6 +747,9 @@ try {
           return { initial, outcome, outcomeFrame, restarted: game.snapshot(), restartedFrame: canvas.toDataURL() }
         }
         finally {
+          if (stopBundle) {
+            stopBundle()
+          }
           game.dispose?.()
         }
       }

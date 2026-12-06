@@ -147,4 +147,72 @@ describe('mini-game subpackages', () => {
     offline = false
     await game.loadSubpackage('entry.js')
   })
+
+  it('does not start or subscribe to native work when looking up that method stops the game', async () => {
+    const dispatch = vi.fn()
+    const atLookup = createGameSubpackages({
+      get loadSubpackage() {
+        atLookup.dispose()
+        return dispatch
+      },
+    })
+    await expect(atLookup.loadSubpackage('roof')).rejects.toThrow('Game stopped before loading subpackage: roof')
+    expect(dispatch).not.toHaveBeenCalled()
+
+    const subscribe = vi.fn()
+    const atProgress = createGameSubpackages({
+      loadSubpackage: () => ({
+        get onProgressUpdate() {
+          atProgress.dispose()
+          return subscribe
+        },
+      }),
+    })
+    await expect(atProgress.loadSubpackage('roof')).rejects.toThrow('Game stopped before loading subpackage: roof')
+    expect(subscribe).not.toHaveBeenCalled()
+  })
+
+  it('accepts the official completion callback without confusing it with native success', async () => {
+    const unavailable = { errMsg: 'subpackage unavailable' }
+    const game = createGameSubpackages({
+      loadSubpackage({ name, success, complete }) {
+        if (name === 'roof') {
+          success()
+          complete({ errMsg: 'loadSubpackage:ok' })
+        }
+        else {
+          complete(unavailable)
+        }
+      },
+    })
+    await game.loadSubpackage('roof')
+    await expect(game.loadSubpackage('extras')).rejects.toBe(unavailable)
+    game.dispose()
+  })
+
+  it('invokes native methods with their receivers even when their call property is shadowed', async () => {
+    let ready!: () => void
+    const task = {
+      onProgressUpdate(listener: (event: MiniGameSubpackageProgress) => void) {
+        expect(this).toBe(task)
+        listener(finished)
+        ready()
+      },
+    }
+    const host: MiniGameSubpackageHost = {
+      loadSubpackage({ success }) {
+        expect(this).toBe(host)
+        ready = success
+        return task
+      },
+    }
+    for (const handle of [host.loadSubpackage!, task.onProgressUpdate]) {
+      Object.defineProperty(handle, 'call', { value: undefined })
+    }
+    const game = createGameSubpackages(host)
+    const onProgress = vi.fn()
+    await game.loadSubpackage('roof', { onProgress })
+    expect(onProgress).toHaveBeenCalledWith(finished)
+    game.dispose()
+  })
 })
