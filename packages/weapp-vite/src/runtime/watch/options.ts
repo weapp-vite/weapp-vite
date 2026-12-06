@@ -3,7 +3,9 @@ import type { ConfigService } from '../config/types'
 import process from 'node:process'
 import path from 'pathe'
 import { isPathInside } from '../../utils/path'
+import { resolveProjectConfigSyncDirs } from '../../utils/projectConfig'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
+import { resolveBaseDir, WEAPP_VITE_INTERNAL_DIRNAME } from '../autoImport/config/base'
 
 type MatcherPattern = Exclude<Matcher, unknown[]>
 interface WatchConfigShape {
@@ -85,32 +87,66 @@ export function resolvePollingWatchOptions(configService: WatchConfigService) {
   }
 }
 
+type OutputWatchConfig = Pick<ConfigService, 'cwd' | 'multiPlatform' | 'absoluteSrcRoot' | 'projectConfigPath' | 'configFilePath' | 'configFileDependencies' | 'absolutePluginOutputRoot'>
+
+/** 防止输出清理或忽略规则覆盖整个项目。 */
+export function assertDevOutputDirectory(root: string, outDir: string) {
+  if (isPathInside(path.resolve(root, outDir), root)) {
+    throw new Error('[weapp-vite] 输出目录 outDir 不能与项目根目录相同或包含项目根目录，请修改 build.outDir / mpDistRoot 配置。')
+  }
+}
+
+/** 每代宿主与快照共用输出边界；同步目录与输入重叠时只能排除生成配置。 */
+export function createDevOutputMatcher(root: string, outDir?: string, additional: readonly string[] = [], config?: OutputWatchConfig) {
+  const resolve = (id: string) => normalizeFsResolvedId(path.resolve(root, id))
+  const dirs = [resolve(WEAPP_VITE_INTERNAL_DIRNAME)]
+  if (config) {
+    const support = resolve(path.join(resolveBaseDir(config), WEAPP_VITE_INTERNAL_DIRNAME))
+    if (support !== dirs[0]) {
+      dirs.push(support)
+    }
+  }
+  for (const dir of [outDir, config?.absolutePluginOutputRoot, ...additional]) {
+    if (dir) {
+      assertDevOutputDirectory(root, dir)
+      dirs.push(resolve(dir))
+    }
+  }
+  const files = new Set<string>()
+  if (outDir && config?.multiPlatform?.enabled && config.projectConfigPath) {
+    const sync = resolveProjectConfigSyncDirs({ outDir: resolve(outDir), projectConfigPath: resolve(config.projectConfigPath) })
+    if (sync.shouldSync) {
+      const inputs = [root, config.absoluteSrcRoot, sync.resolvedSourceDir, ...(config.configFileDependencies ?? [])]
+      if (inputs.some(input => input && isPathInside(sync.resolvedOutputRoot, resolve(input)))) {
+        for (const name of ['project.config.json', 'project.private.config.json']) {
+          const file = resolve(path.join(sync.resolvedOutputRoot, name))
+          if (!config.configFileDependencies?.some(input => resolve(input) === file)) {
+            files.add(file)
+          }
+        }
+      }
+      else {
+        dirs.push(resolve(sync.resolvedOutputRoot))
+      }
+    }
+  }
+  return (id: string) => {
+    const file = resolve(id)
+    return files.has(file) || dirs.some(dir => isPathInside(dir, file))
+  }
+}
+
 /**
  * 合并用户配置并排除 Vite 开发服务器不应监听的构建输出目录。
  */
 export function createViteWatchIgnored(
   root: string,
-  outDir: string,
+  outDir: string | undefined,
   ignored?: Matcher,
   additionalOutDirs: readonly string[] = [],
+  config?: OutputWatchConfig,
 ): MatcherPattern[] {
-  const normalizedRoot = normalizeFsResolvedId(root)
-  const normalizedOutDirs = [outDir, ...additionalOutDirs]
-    .filter((directory): directory is string => Boolean(directory))
-    .map(directory => normalizeFsResolvedId(
-      path.isAbsolute(directory) ? directory : path.resolve(root, directory),
-    ))
-  const patterns = normalizeMatchers(ignored)
-
-  return [
-    ...patterns,
-    (id: string) => {
-      const normalizedId = normalizeFsResolvedId(
-        path.isAbsolute(id) ? id : path.resolve(normalizedRoot, id),
-      )
-      return normalizedOutDirs.some(directory => isPathInside(directory, normalizedId))
-    },
-  ]
+  return [...normalizeMatchers(ignored), createDevOutputMatcher(root, outDir, additionalOutDirs, config)]
 }
 
 type DevConfigWatchService = Pick<ConfigService, 'cwd' | 'inlineConfig' | 'configFileDependencies' | 'configFilePath'>
@@ -147,25 +183,4 @@ export function isDevConfigWatchFile(configService: DevConfigWatchService, file:
     .some(dependency => normalizeFsResolvedId(dependency) === normalizedFile)
 }
 
-/** 开发期生成的支持文件和租约不属于源码输入，宿主 watcher 不能把它们投递给 HMR。 */
-function createDevInternalIgnored(root: string) {
-  const internal = normalizeFsResolvedId(path.join(root, '.weapp-vite'))
-  return (file: string) => {
-    const normalized = normalizeFsResolvedId(path.isAbsolute(file) ? file : path.resolve(root, file))
-    return isPathInside(internal, normalized)
-  }
-}
-
-export function createDevWatchIgnored(
-  root: string,
-  outDir: string | undefined,
-  ignored: Matcher | undefined,
-  additionalOutDirs: readonly string[] = [],
-): MatcherPattern[] {
-  const [primaryOutDir, ...otherOutDirs] = [outDir, ...additionalOutDirs]
-    .filter((directory): directory is string => Boolean(directory))
-  const patterns = primaryOutDir
-    ? createViteWatchIgnored(root, primaryOutDir, ignored, otherOutDirs)
-    : normalizeMatchers(ignored)
-  return [...patterns, createDevInternalIgnored(root)]
-}
+export { createViteWatchIgnored as createDevWatchIgnored }

@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fsNative from 'node:fs/promises'
 import os from 'node:os'
 import process from 'node:process'
@@ -6,6 +8,7 @@ import path from 'pathe'
 import picomatch from 'picomatch'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ClassicIdeConfigOwner } from '../classicIdeConfig'
+import { ideAssetWatchLeasePath } from '../classicIdeConfig/leases'
 import { installIdeAssetWatch, restoreIdeAssetWatch } from './assetWatch'
 
 const roots: string[] = []
@@ -148,6 +151,52 @@ it('refuses an existing asset lease and removes only its own newly created priva
   await restore()
   expect(await fs.pathExists(options.configPath)).toBe(false)
   await restoreIdeAssetWatch(options.configPath)
+})
+
+it.each(['classic', 'stateful'])('recovers a dead asset owner before %s acquisition without losing user edits', async (mode) => {
+  const options = await fixture('{"user":1}')
+  await fsNative.chmod(options.configPath, 0o600)
+  const originalMode = (await fs.stat(options.configPath)).mode
+  const before = await fsNative.open(options.configPath, 'r')
+  try {
+    await installIdeAssetWatch(options)
+    expect(await before.readFile('utf8')).toBe('{"user":1}')
+  }
+  finally {
+    await before.close()
+  }
+  const journal = ideAssetWatchLeasePath(options.configPath)
+  const saved = await fs.readJSON(journal)
+  expect(saved).toMatchObject({ schemaVersion: 1, pid: process.pid })
+  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+  await once(child, 'exit')
+  await fs.writeJSON(journal, { ...saved, pid: child.pid })
+  const current = await fs.readJSON(options.configPath)
+  current.watchOptions.ignore.push('user/**')
+  await fs.writeJSON(options.configPath, current)
+  if (mode === 'classic') {
+    const classic = new ClassicIdeConfigOwner()
+    await classic.reconcileStale(options.configPath)
+    await classic.activate(options.configPath)
+    await classic.close()
+  }
+  else {
+    const close = await installIdeAssetWatch(options)
+    expect((await fs.readJSON(journal)).owner).not.toBe(saved.owner)
+    await close()
+  }
+  expect(await fs.readJSON(options.configPath)).toEqual({ user: 1, watchOptions: { ignore: ['user/**'] } })
+  expect((await fs.stat(options.configPath)).mode).toBe(originalMode)
+  expect(await fs.pathExists(journal)).toBe(false)
+})
+
+it.each(['{', '{"owner":"legacy"}', '{"schemaVersion":1,"pid":0}'])('leaves a corrupt or unverifiable journal untouched: %s', async (text) => {
+  const options = await fixture('{"user":1}')
+  const journal = ideAssetWatchLeasePath(options.configPath)
+  await fs.outputFile(journal, text)
+  await expect(installIdeAssetWatch(options)).rejects.toMatchObject({ code: 'EEXIST', message: expect.stringContaining('备份') })
+  expect(await fs.readFile(journal, 'utf8')).toBe(text)
+  expect(await fs.readFile(options.configPath, 'utf8')).toBe('{"user":1}')
 })
 
 it('leaves relocated compiler configs intact when their outputs are outside the IDE watch root', async () => {

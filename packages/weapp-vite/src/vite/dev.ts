@@ -9,9 +9,6 @@ import { createDevWatchIgnored, resolvePollingWatchOptions } from '../runtime/wa
 /** 宿主仅提供依赖图和服务生命周期；小程序快照沿用原生构建落盘。 */
 export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineConfig, user: InlineConfig): { plugins: PluginOption[], config: InlineConfig } {
   const ctx = session.context
-  const additionalOutputRoots = ctx.configService.absolutePluginOutputRoot
-    ? [ctx.configService.absolutePluginOutputRoot]
-    : []
   const mergedWatch = merged.server?.watch
   const userWatch = user.server?.watch
   const requestedWatch = userWatch !== undefined ? userWatch : mergedWatch
@@ -45,7 +42,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
           hmr: user.server?.hmr,
           watch: watch && {
             ...watch,
-            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, additionalOutputRoots),
+            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, [], ctx.configService),
           },
         },
         build: { ...merged.build, watch: undefined, write: false },
@@ -65,7 +62,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
       server: {
         watch: watch && {
           ...watch,
-          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, additionalOutputRoots),
+          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, [], ctx.configService),
         },
       },
     } satisfies InlineConfig,

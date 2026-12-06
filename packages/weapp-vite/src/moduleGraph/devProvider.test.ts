@@ -36,6 +36,19 @@ describe('dev module graph provider', () => {
     createServerMock.mockResolvedValue(server)
   })
 
+  it('keeps null watching through provider creation and plugin merging', async () => {
+    const ctx = { moduleGraphService: createModuleGraphService(), runtimeState: createRuntimeState() }
+    const provider = await createDevModuleGraphProvider(ctx, { server: { watch: null } }, vi.fn())
+    try {
+      const options = createServerMock.mock.calls[0]![0]
+      const plugin = options.plugins[0]
+      expect(mergeConfig(options, await plugin.config(options)).server.watch).toBeNull()
+    }
+    finally {
+      await provider.close()
+    }
+  })
+
   it('uses a middleware Vite graph without output and keeps user resolver plugins', async () => {
     const resolver = { name: 'vite-tsconfig-paths' }
     const internal = { name: 'weapp-vite:pre' }
@@ -176,7 +189,7 @@ describe('dev module graph provider', () => {
     try {
       const options = createServerMock.mock.calls[0]![0]
       const plugin = options.plugins[0] as Plugin
-      const merged = mergeConfig(options, await (plugin.config as any)())
+      const merged = mergeConfig(options, await (plugin.config as any)(options))
       const ignored = merged.server.watch.ignored as Array<(file: string) => boolean>
       expect(ignored).toContain(userIgnored)
       const isIgnored = (file: string) => ignored.some(match => match(file))

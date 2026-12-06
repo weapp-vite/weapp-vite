@@ -35,7 +35,6 @@ import { isReactHmrTemplateSource, resolveReactTemplateHmrCapability } from '../
 import { setTailwindStyleOwners } from '../../plugins/tailwindcss/styleOwners'
 import { readCompilerInputSync } from '../../plugins/utils/sourceSnapshot'
 import { resolveOutputExtensions } from '../../utils/outputExtensions'
-import { isPathInside } from '../../utils/path'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { bindHostLifecycle } from '../../vite/lifecycle'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
@@ -47,7 +46,7 @@ import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { watchAssetSources } from '../watch/assets'
 import { createAssetSourceSession } from '../watch/assetSession'
 import { createBuildWatchFilter } from '../watch/buildWatch'
-import { createViteWatchBridge } from '../watch/nativeWatch'
+import { addHostWatchTargets, createViteWatchBridge } from '../watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../watch/options'
 import { installIdeAssetWatch } from './assetWatch'
 import { observeChildSources } from './childSources'
@@ -166,16 +165,13 @@ function createStatefulHostServer(
       hmr: false,
       host: '127.0.0.1',
       port: 0,
-      watch: {
-        ...(buildOptions.server?.watch ?? {}),
-        ...Object.fromEntries(Object.entries(pollingWatchOptions).filter(([, value]) => value !== undefined)),
-        ignored: createDevWatchIgnored(
-          root,
-          configService.outDir,
-          buildOptions.server?.watch?.ignored,
-          configService.absolutePluginOutputRoot ? [configService.absolutePluginOutputRoot] : [],
-        ),
-      },
+      watch: buildOptions.server?.watch === null
+        ? null
+        : {
+            ...buildOptions.server?.watch,
+            ...Object.fromEntries(Object.entries(pollingWatchOptions).filter(([, value]) => value !== undefined)),
+            ignored: createDevWatchIgnored(root, configService.outDir, buildOptions.server?.watch?.ignored, [], configService),
+          },
     },
     build: {
       ...(statefulBuildOptions.build ?? {}),
@@ -280,7 +276,7 @@ export async function runStatefulHmrDev(
   const releaseNativeWatch = prepared?.releaseNativeWatch ?? (() => {})
   try {
     if (!host && buildWatchFilter.targets.length) {
-      server.watcher.add(buildWatchFilter.targets)
+      addHostWatchTargets(server, buildWatchFilter.targets)
     }
     session = new StatefulHmrSession(compilerContext, server, host ? () => host.server.restart() : restart, entryIds, snapshots, {
       compareContentsForPolling: pollingWatchOptions.usePolling === true ? true : undefined,
@@ -527,6 +523,9 @@ class StatefulHmrSession {
   }
 
   async watchAssets(): Promise<void> {
+    if (this.server.config.server?.watch === null) {
+      return
+    }
     const options = {
       publicAssets: {
         publicDir: this.server.config.publicDir,
@@ -543,16 +542,10 @@ class StatefulHmrSession {
       },
     }
     const nativeWatch = this.ctx.runtimeState.watcher.nativeWatch
-    if (nativeWatch) {
-      // 宿主 watcher 已观察项目根；资产会话只做归属重扫，不再另建 chokidar。
+    if (nativeWatch && !this.server.config.experimental?.bundledDev) {
+      // bundledDev 不登记项目根，复制资产必须使用独立的过滤侧车。
       const assetSession = createAssetSourceSession(this.ctx.configService, options)
-      // 与 classic 路径一致：根内目标已由宿主递归监听，重复 add 会重置轮询基线。
-      const hostRoot = path.resolve(this.server.config.root)
-      const targets = [...new Set(assetSession.watchTargets.map(target => path.resolve(target)))]
-        .filter(target => !isPathInside(hostRoot, target))
-      if (targets.length) {
-        nativeWatch.addTargets(targets)
-      }
+      nativeWatch.addTargets(assetSession.watchTargets)
       const unsubscribe = nativeWatch.subscribe((change) => {
         if (assetSession.claims(change.file)) {
           assetSession.push([{ file: change.file, event: change.event }])

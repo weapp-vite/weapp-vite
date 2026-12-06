@@ -18,7 +18,7 @@ import {
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
-import { createViteWatchBridge, createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
+import { addHostWatchTargets, createViteWatchBridge, createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, isDevConfigWatchFile, resolvePollingWatchOptions } from '../runtime/watch/options'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
@@ -132,9 +132,9 @@ export function createDevModuleGraphPlugin(
   return {
     name: 'weapp-vite:module-graph-provider',
     enforce: 'pre',
-    config() {
+    config(config) {
       return {
-        server: { watch: { ignored: [isProfileOutput] } },
+        ...(config.server?.watch === null ? {} : { server: { watch: { ignored: [isProfileOutput] } } }),
         resolve: {
           alias: [
             { find: WEVU_AUTO_ROUTES_MODULE_ID, replacement: WEVU_AUTO_ROUTES_VIRTUAL_MODULE_ID },
@@ -246,7 +246,7 @@ export function createDevModuleGraphPlugin(
             rawWatch.add([target])
           }
           else {
-            server.watcher.add(target)
+            addHostWatchTargets(server, [target])
           }
         }
       }
@@ -323,7 +323,8 @@ export async function createDevModuleGraphProvider(
     root,
     configService?.outDir,
     userWatch?.ignored,
-    configService?.absolutePluginOutputRoot ? [configService.absolutePluginOutputRoot] : [],
+    [],
+    configService,
   )
   let rawWatch: ReturnType<typeof createWatchTargetRawObserver> | undefined
   const server: ViteDevServer = await createServer({
@@ -344,11 +345,13 @@ export async function createDevModuleGraphProvider(
       ...(buildConfig.server ?? {}),
       hmr: true,
       middlewareMode: true,
-      watch: {
-        ...(userWatch ?? {}),
-        ...Object.fromEntries(Object.entries(pollingWatchOptions).filter(([, value]) => value !== undefined)),
-        ...(ignored !== undefined ? { ignored } : {}),
-      },
+      watch: userWatch === null
+        ? null
+        : {
+            ...userWatch,
+            ...Object.fromEntries(Object.entries(pollingWatchOptions).filter(([, value]) => value !== undefined)),
+            ignored,
+          },
     },
     build: {
       ...(buildConfig.build ?? {}),
@@ -382,9 +385,7 @@ export async function createDevModuleGraphProvider(
   }
   try {
     const buildWatchFilter = createBuildWatchFilter(buildWatch, root, alwaysWatch)
-    if (buildWatchFilter.targets.length) {
-      server.watcher.add(buildWatchFilter.targets)
-    }
+    addHostWatchTargets(server, buildWatchFilter.targets)
     unobserveWxml = bindWxmlDependencyWatch(ctx, server, onChange)
     await unobserveWxml.ready
   }
@@ -403,8 +404,8 @@ export async function createDevModuleGraphProvider(
       if (rawWatch) {
         rawWatch.add(targets)
       }
-      else if (targets.length) {
-        server.watcher.add(targets)
+      else {
+        addHostWatchTargets(server, targets)
       }
     },
     createInputRegistration(roots) {

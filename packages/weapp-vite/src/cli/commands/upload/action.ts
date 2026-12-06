@@ -40,7 +40,12 @@ async function buildUploadTarget(cwd: string, platform: UploadPlatform | undefin
     return target
   }
   finally {
-    ctx.watcherService.closeAll()
+    try {
+      await ctx.watcherService.closeAll()
+    }
+    catch (error) {
+      logger.warn('[weapp-vite] 上传构建的监听器清理失败：', error)
+    }
     terminateStaleSassEmbeddedProcess()
   }
 }
