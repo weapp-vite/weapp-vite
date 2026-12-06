@@ -1,4 +1,4 @@
-import type { CanvasPath2D, CanvasTarget } from './canvas'
+import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
@@ -10,6 +10,7 @@ import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from '.
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
+import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAudio } from './gameAudio'
 import { createGameFonts } from './gameFonts'
@@ -22,6 +23,7 @@ import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
 
+export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
@@ -103,8 +105,8 @@ export interface MiniGame {
 
 /** 游戏实例的画布、素材、音效、触感与本地存档服务。 */
 export interface MiniGameContext extends MiniGameAssets {
-  /** 按需创建离屏画布；不可用、分配失败或游戏已停止时返回 undefined。 */
-  createOffscreenCanvas: () => CanvasTarget | undefined
+  /** 按需创建离屏画布；类型只传给自定义工厂。不可用、分配失败或游戏已停止时返回 undefined。 */
+  createOffscreenCanvas: (options?: OffscreenCanvasOptions) => CanvasTarget | undefined
   /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
   createPath2D: () => CanvasPath2D | undefined
   loadJson: LoadMiniGameJson
@@ -185,8 +187,10 @@ export interface MiniGameOptions {
   host?: MiniGameHost
   /** 复用调用方创建的屏幕画布；默认不再调用宿主的 createCanvas。 */
   canvas?: CanvasTarget
-  /** 自定义离屏画布工厂；传入 canvas 时也可单独提供。 */
-  createOffscreenCanvas?: MiniGameContext['createOffscreenCanvas']
+  /** 保留无参调用的离屏画布工厂；传入 canvas 时也可单独提供。 */
+  createOffscreenCanvas?: () => CanvasTarget | undefined
+  /** 接收完整离屏请求的工厂。若同时提供，优先于无参工厂。 */
+  offscreenCanvasFactory?: MiniGameContext['createOffscreenCanvas']
   /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
   /** 仅覆盖字体加载来源；不改变图片、文本或其他宿主服务。 */
@@ -216,6 +220,7 @@ export function startMiniGame(create: CreateMiniGame, {
   host = wx,
   canvas,
   createOffscreenCanvas,
+  offscreenCanvasFactory,
   readAssetText = path => readNativeGameAssetText(host, path),
   loadFont,
   storage,
@@ -243,6 +248,7 @@ export function startMiniGame(create: CreateMiniGame, {
   let startupEntry: MiniGameEntry | undefined
   let frameId: number | undefined
   let lastFrame: number | undefined
+  const isStopped = () => state === 'stopped'
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
     () => state === 'running',
@@ -293,21 +299,34 @@ export function startMiniGame(create: CreateMiniGame, {
       throw new Error('Mini-game requires a screen canvas; supply one or provide host.createCanvas')
     }
     game = create(screenCanvas, {
-      createOffscreenCanvas() {
-        if (state === 'stopped') {
+      createOffscreenCanvas(options) {
+        const width = options?.width
+        const height = options?.height
+        if (isStopped() || !validBackingSize(width, height)) {
           return
         }
         try {
-          const offscreen = createOffscreenCanvas
-            ? createOffscreenCanvas()
-            : canvas === undefined ? host.createCanvas?.() : undefined
-          return offscreen === screenCanvas ? undefined : offscreen
+          let offscreen: CanvasTarget | undefined
+          if (offscreenCanvasFactory) {
+            offscreen = offscreenCanvasFactory(options)
+          }
+          else if (createOffscreenCanvas) {
+            offscreen = createOffscreenCanvas()
+          }
+          else if (canvas === undefined) {
+            offscreen = host.createCanvas?.()
+          }
+          if (!offscreen || offscreen === screenCanvas || isStopped()) {
+            return
+          }
+          const sized = sizeOffscreenCanvas(offscreen, width, height)
+          return isStopped() ? undefined : sized
         }
         catch {
           return undefined
         }
       },
-      createPath2D: () => state === 'stopped' ? undefined : host.createPath2D?.(),
+      createPath2D: () => isStopped() ? undefined : host.createPath2D?.(),
       ...images.assets,
       loadJson: json.loadJson,
       loadFont: fonts.loadFont,

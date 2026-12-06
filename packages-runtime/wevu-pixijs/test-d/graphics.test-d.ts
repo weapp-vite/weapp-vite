@@ -1,8 +1,8 @@
-import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
+import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
-import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions } from '@wevu/pixijs/game'
+import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, createDragGesture, createPinchGesture, startMiniGame } from '@wevu/pixijs/game'
@@ -46,6 +46,13 @@ declare const component: WechatMiniprogram.Component.TrivialInstance
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery(), '#scene'))
 expectType<Promise<WeappCanvasSurface>>(getWeappCanvas(wx.createSelectorQuery().in(component), '#scene'))
 expectAssignable<CanvasTarget>(canvas)
+const weappOffscreen = createWeappOffscreenCanvas({ type: '2d', width: 160, height: 100, compInst: component })
+expectType<WeappCanvasNode | undefined>(weappOffscreen)
+expectError(createWeappOffscreenCanvas({ type: 'webgl2' }))
+if (weappOffscreen) {
+  expectType<RasterLayer2D>(createRasterLayer2D(weappOffscreen))
+  expectType<string>(weappOffscreen.createImage().src)
+}
 const raster = createRasterLayer2D(canvas)
 expectType<RasterLayer2D>(raster)
 expectType<Sprite2D>(raster.sprite)
@@ -254,6 +261,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(score.write('1200'))
     expectType<void>(assets.invalidate())
     expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas())
+    expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas({ type: 'webgl', width: 320, height: 180 }))
+    expectError(assets.createOffscreenCanvas({ width: '320' }))
     expectType<CanvasPath2D | undefined>(assets.createPath2D())
     expectAssignable<CanvasTarget>(canvas)
   },
@@ -263,7 +272,14 @@ declare const screenCanvas: CanvasTarget
 expectType<() => void>(startMiniGame(() => ({
   resize: () => {},
   frame: () => {},
-}), { canvas: screenCanvas, createOffscreenCanvas: () => new OffscreenCanvas(1, 1), readAssetText: async path => JSON.stringify(path), manageAudioInterruption: false }))
+}), { canvas: screenCanvas, createOffscreenCanvas: (width = 1, height = 1) => new OffscreenCanvas(width, height), readAssetText: async path => JSON.stringify(path), manageAudioInterruption: false }))
+expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
+  canvas: screenCanvas,
+  offscreenCanvasFactory(options) {
+    expectType<OffscreenCanvasOptions | undefined>(options)
+    return new OffscreenCanvas(options?.width ?? 1, options?.height ?? 1)
+  },
+}))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

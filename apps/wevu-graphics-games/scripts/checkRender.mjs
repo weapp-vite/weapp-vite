@@ -37,6 +37,7 @@ const built = await build({
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
 export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, sliceSpriteSheet } from '@wevu/pixijs/2d';
+export { startMiniGame } from '@wevu/pixijs/game';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
@@ -825,11 +826,27 @@ try {
       await page.goto('http://games.test/')
       await waitForGameImage(id)
       const rasterPixels = await page.evaluate(async () => {
-        const { createRasterLayer2D, createRenderer2D } = await import('/qa.mjs')
+        const { createRasterLayer2D, createRenderer2D, startMiniGame } = await import('/qa.mjs')
         const display = document.createElement('canvas')
         const renderer = createRenderer2D(display)
         renderer.resize(24, 12, 2)
-        const layer = createRasterLayer2D(new OffscreenCanvas(1, 1))
+        let allocate
+        const stop = startMiniGame((_, assets) => {
+          allocate = assets.createOffscreenCanvas
+          return { resize() {}, frame() {} }
+        }, {
+          canvas: display,
+          offscreenCanvasFactory: options => options?.type === '2d' ? new OffscreenCanvas(1, 1) : undefined,
+        })
+        let surface
+        try {
+          surface = allocate({ type: '2d', width: 20, height: 16 })
+        }
+        finally {
+          stop()
+        }
+        const backingSize = [surface.width, surface.height]
+        const layer = createRasterLayer2D(surface)
         layer.resize(10, 8, 2)
         const block = layer.stage.rect({ width: 10, height: 8, color: '#ff0000' })
         layer.sprite.x = 4
@@ -844,9 +861,9 @@ try {
         const beforeRefresh = sample(13, 7)
         layer.render()
         renderer.render()
-        return [first, beforeRefresh, sample(13, 7)]
+        return [backingSize, first, beforeRefresh, sample(13, 7)]
       })
-      assert.deepEqual(rasterPixels, [[[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen layers keep logical sprite bounds and update only after explicit rendering')
+      assert.deepEqual(rasterPixels, [[20, 16], [[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen requests from a supplied screen set backing size and refresh only when rendered')
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
       let fallbackWithoutImage
       for (const source of ['image', 'atlas']) {

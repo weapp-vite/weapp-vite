@@ -21,6 +21,34 @@ export interface CanvasTarget {
   }
 }
 
+/** 按物理像素请求初始画布大小；仅专用工厂需要在创建时选定上下文类型。 */
+export interface OffscreenCanvasOptions {
+  readonly type?: '2d' | 'webgl'
+  readonly width?: number
+  readonly height?: number
+}
+
+export function validBackingSize(width?: number, height?: number): boolean {
+  return (width === undefined || (Number.isSafeInteger(width) && width >= 0))
+    && (height === undefined || (Number.isSafeInteger(height) && height >= 0))
+}
+
+export function setCanvasBackingSize(canvas: CanvasTarget, width?: number, height?: number): void {
+  if (width !== undefined && canvas.width !== width) {
+    canvas.width = width
+  }
+  if (height !== undefined && canvas.height !== height) {
+    canvas.height = height
+  }
+}
+
+export function sizeOffscreenCanvas<T extends CanvasTarget>(canvas: T, width?: number, height?: number): T | undefined {
+  setCanvasBackingSize(canvas, width, height)
+  if ((width === undefined || canvas.width === width) && (height === undefined || canvas.height === height)) {
+    return canvas
+  }
+}
+
 export function resizeCanvas(canvas: CanvasTarget, width: number, height: number, pixelRatio = 1): void {
   const pixelWidth = width * pixelRatio
   const pixelHeight = height * pixelRatio
@@ -28,12 +56,5 @@ export function resizeCanvas(canvas: CanvasTarget, width: number, height: number
     throw new RangeError('Canvas dimensions and pixel ratio must be positive and finite')
   }
 
-  const nextWidth = Math.max(1, Math.round(pixelWidth))
-  const nextHeight = Math.max(1, Math.round(pixelHeight))
-  if (canvas.width !== nextWidth) {
-    canvas.width = nextWidth
-  }
-  if (canvas.height !== nextHeight) {
-    canvas.height = nextHeight
-  }
+  setCanvasBackingSize(canvas, Math.max(1, Math.round(pixelWidth)), Math.max(1, Math.round(pixelHeight)))
 }

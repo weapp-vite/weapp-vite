@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
+  options: Pick<MiniGameOptions, 'canvas' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'offscreenCanvasFactory' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & { onCancelFrame?: () => void } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
 ) {
@@ -611,8 +611,10 @@ describe('startMiniGame', () => {
     })
     expect(session.screen).toBe(screen)
     expect(allocations).toEqual([firstLayer, secondLayer, notRequested])
-    expect(session.assets.createOffscreenCanvas()).toBe(firstLayer)
+    expect(session.assets.createOffscreenCanvas({ type: 'webgl', width: 20, height: 12 })).toBe(firstLayer)
+    expect([firstLayer.width, firstLayer.height]).toEqual([20, 12])
     expect(session.assets.createOffscreenCanvas()).toBe(secondLayer)
+    expect([secondLayer.width, secondLayer.height]).toEqual([1, 1])
     session.stop()
     expect(session.assets.createOffscreenCanvas()).toBeUndefined()
     expect(allocations).toEqual([notRequested])
@@ -634,9 +636,16 @@ describe('startMiniGame', () => {
 
     let next = 0
     const values = [layer, screen, undefined]
+    const requests: unknown[] = []
+    let legacyCalls = 0
     const custom = fixture({
       canvas: screen,
-      createOffscreenCanvas() {
+      createOffscreenCanvas: () => {
+        legacyCalls++
+        return layer
+      },
+      offscreenCanvasFactory(options) {
+        requests.push(options)
         if (next === values.length) {
           throw new Error('Canvas allocation failed')
         }
@@ -644,12 +653,51 @@ describe('startMiniGame', () => {
       },
     }, undefined, useHost)
     expect(custom.screen).toBe(screen)
-    expect(custom.assets.createOffscreenCanvas()).toBe(layer)
-    expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
+    const requested = { type: 'webgl', width: 120, height: 0 } as const
+    expect(custom.assets.createOffscreenCanvas({ width: 1.5 })).toBeUndefined()
+    expect(custom.assets.createOffscreenCanvas(requested)).toBe(layer)
+    expect(requests[0]).toBe(requested)
+    expect([layer.width, layer.height]).toEqual([120, 0])
+    expect(custom.assets.createOffscreenCanvas({ width: 10, height: 10 })).toBeUndefined()
+    expect([screen.width, screen.height]).toEqual([360, 720])
     expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
     expect(custom.assets.createOffscreenCanvas()).toBeUndefined()
     expect(nativeCalls).toBe(0)
+    expect(legacyCalls).toBe(0)
     custom.stop()
+  })
+
+  it('does not pass an options object to a pre-existing positional offscreen factory', () => {
+    const requests: [number, number][] = []
+    const game = fixture({
+      createOffscreenCanvas(width = 1, height = 2) {
+        requests.push([width, height])
+        return { width, height, getContext: () => null }
+      },
+    })
+    const layer = game.assets.createOffscreenCanvas({ type: '2d', width: 8, height: 6 })
+    expect([layer?.width, layer?.height]).toEqual([8, 6])
+    expect(requests).toEqual([[1, 2]])
+    game.stop()
+  })
+
+  it('does not expose a canvas whose backing size is refused or whose game stopped during allocation', () => {
+    const refusesWidth: CanvasTarget = {
+      get width() { return 1 },
+      set width(_value: number) {},
+      height: 1,
+      getContext: () => null,
+    }
+    let allocate = () => refusesWidth
+    const game = fixture({ createOffscreenCanvas: () => allocate() })
+    expect(game.assets.createOffscreenCanvas({ width: 5 })).toBeUndefined()
+    const unowned = { width: 1, height: 1, getContext: () => null }
+    allocate = () => {
+      game.stop()
+      return unowned
+    }
+    expect(game.assets.createOffscreenCanvas({ width: 3, height: 3 })).toBeUndefined()
+    expect([unowned.width, unowned.height]).toEqual([1, 1])
   })
 
   it('rolls back already registered host listeners when startup fails', () => {

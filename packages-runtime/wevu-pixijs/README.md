@@ -187,7 +187,11 @@ function finish(score: number) {
 
 ## 缓存 2D 静态图层
 
-像 PixiJS 的 [`cacheAsTexture`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/container/container-mixins/cacheAsTextureMixin.ts) 一样，可以只在内容变化时重绘静态背景、地图或装饰。小游戏的 `createOffscreenCanvas()` 只在显式调用时分配；微信的第一张画布为屏幕，后续调用创建离屏画布。由调用者提供 `{ canvas }` 时，库无法确认屏幕画布是否由微信创建，因此不再调用 `wx.createCanvas()`。若已确认微信屏幕画布已经创建，可以再传入 `{ createOffscreenCanvas: () => wx.createCanvas() }`，也可用自己的工厂。
+像 PixiJS 的 [`cacheAsTexture`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/container/container-mixins/cacheAsTextureMixin.ts) 一样，可以只在内容变化时重绘静态背景、地图或装饰。
+
+在普通微信小程序中，用 `createWeappOffscreenCanvas({ type: '2d', width: 640, height: 360 })` 调用专用的 [`wx.createOffscreenCanvas`](https://developers.weixin.qq.com/miniprogram/dev/api/canvas/wx.createOffscreenCanvas.html)（基础库 2.16.1 起的对象签名）。默认请求 2D，也可指定 `webgl`；自定义组件可传 `compInst: this`。返回原生画布，仍可调用它自己的 `createImage()`。宿主不支持时返回 `undefined`，不会转去创建屏幕画布。
+
+微信小游戏则用启动上下文的 `createOffscreenCanvas()`。[`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 第一次创建屏幕、后续才创建离屏画布；传入已有 `{ canvas }` 时，库不会再调用它。已确认小游戏原生屏幕已创建时，可传 `{ createOffscreenCanvas: () => wx.createCanvas() }`；这个旧工厂继续无参调用。新项目需要按类型选择自定义后端时，可传 `offscreenCanvasFactory(options)`，它优先于旧工厂。创建请求的宽高是非负整数物理像素；库不提前调用 `getContext`，无参请求保留初始尺寸。
 
 ```ts
 import { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d'
@@ -195,7 +199,7 @@ import { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d'
 const renderer = createRenderer2D(canvas)
 renderer.resize(320, 180, 2)
 
-const surface = createOffscreenCanvas()
+const surface = createOffscreenCanvas({ type: '2d', width: 640, height: 360 })
 const background = surface && createRasterLayer2D(surface)
 const stage = background?.stage ?? renderer.stage
 stage.rect({ width: 320, height: 180, color: '#202330' })

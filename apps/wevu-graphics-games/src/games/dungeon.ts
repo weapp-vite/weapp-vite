@@ -84,8 +84,8 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   let imageUnavailable = false
   let wallCache: WallCache | null | undefined
 
-  function createWallCache(): WallCache | undefined {
-    const surface = createOffscreenCanvas()
+  function createWallCache(pixelSpan: number): WallCache | undefined {
+    const surface = createOffscreenCanvas({ type: '2d', width: pixelSpan, height: pixelSpan })
     if (!surface) {
       return
     }
@@ -120,7 +120,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     }
     let next: WallCache | undefined
     try {
-      next = current ?? createWallCache()
+      next = current ?? createWallCache(tile * pixelRatio * GRID)
       if (next && (next.size !== tile || next.ratio !== pixelRatio)) {
         next.layer.resize(tile * GRID, tile * GRID, pixelRatio)
         for (const { shape, x, y } of next.tiles) {
