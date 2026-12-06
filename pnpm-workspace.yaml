@@ -87,7 +87,7 @@ catalog:
   '@vue/babel-plugin-jsx': 3.0.0
   '@vue/reactivity': ^3.5.47
   '@vue/runtime-core': ^3.5.47
-  '@vue/language-core': 3.3.14
+  '@vue/language-core': ~3.3.14
   '@weapp-tailwindcss/engine': 0.1.9
   '@wot-ui/ui': 2.5.1
   ai: 7.0.188
