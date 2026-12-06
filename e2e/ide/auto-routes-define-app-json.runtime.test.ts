@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { fs } from '@weapp-core/shared/node'
 import path from 'pathe'
@@ -132,12 +132,23 @@ describe.skipIf(requestedVariant === 'route-links')('classic automatic route top
       diagnostics.record(stage, 'publication-captured')
       try {
         if (present) {
-          await mkdir(directory, { recursive: true })
-          await writeFile(path.join(directory, 'index.json'), '{}\n')
-          await writeFile(path.join(directory, 'index.wxml'), '<view id="topology-result">{{message}}</view>\n')
-          await writeFile(path.join(directory, 'index.js'), `Page({ data: { message: '${stage}' } })\n`)
-          await mkdir(vueDirectory, { recursive: true })
-          await writeFile(path.join(vueDirectory, 'index.vue'), `<template><view id="topology-vue-result">${stage}</view></template>\n`)
+          // 先在项目外完整生成两个路由目录，再一次性 rename，避免目录 watcher 读到半写入的 JSON。
+          const stagingRoot = await mkdtemp(path.join(path.dirname(project), 'issue-1015-topology-stage-'))
+          try {
+            const stagedDirectory = path.join(stagingRoot, 'topology-added')
+            const stagedVueDirectory = path.join(stagingRoot, 'topology-vue')
+            await mkdir(stagedDirectory, { recursive: true })
+            await writeFile(path.join(stagedDirectory, 'index.json'), '{}\n')
+            await writeFile(path.join(stagedDirectory, 'index.wxml'), '<view id="topology-result">{{message}}</view>\n')
+            await writeFile(path.join(stagedDirectory, 'index.js'), `Page({ data: { message: '${stage}' } })\n`)
+            await mkdir(stagedVueDirectory, { recursive: true })
+            await writeFile(path.join(stagedVueDirectory, 'index.vue'), `<template><view id="topology-vue-result">${stage}</view></template>\n`)
+            await rename(stagedDirectory, directory)
+            await rename(stagedVueDirectory, vueDirectory)
+          }
+          finally {
+            await rm(stagingRoot, { recursive: true, force: true })
+          }
         }
         else {
           await rm(directory, { recursive: true })

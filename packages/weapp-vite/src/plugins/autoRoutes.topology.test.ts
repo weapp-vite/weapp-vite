@@ -137,7 +137,7 @@ describe('auto routes topology delivery', () => {
     }
   })
 
-  it('uses the structural host subscription for new route inputs', async () => {
+  it('publishes new route files from the host and directory changes from the sidecar exactly once', async () => {
     vi.useFakeTimers()
     const { ctx, start, handleFileChange } = setup()
     let onNewInput: ((change: { event: 'create', file: string, kind: 'file' | 'directory' }) => void) | undefined
@@ -157,16 +157,72 @@ describe('auto routes topology delivery', () => {
     try {
       start()
       await vi.waitFor(() => expect(onNewInput).toBeTypeOf('function'))
-      onNewInput!({ event: 'create', file: '/project/src/pages/added', kind: 'directory' })
+      const directory = '/project/src/pages/added'
+      onNewInput!({ event: 'create', file: newPage, kind: 'file' })
       await vi.advanceTimersByTimeAsync(80)
-      expect(handleFileChange).toHaveBeenCalledExactlyOnceWith('/project/src/pages/added', 'rename')
       expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        file: '/project/src/pages/added',
+        file: newPage,
         event: 'create',
         topologyChanged: true,
       }))
+      const sidecar = createFileWatcherMock.mock.results[0]!.value
+      for (const event of ['create', 'delete', 'create'] as const) {
+        if (event === 'create') {
+          onNewInput!({ event, file: directory, kind: 'directory' })
+          // 两个 watcher 的轮询周期不一致，重复事件可能在上一次发布后到达。
+          await vi.advanceTimersByTimeAsync(120)
+        }
+        sidecar.send({ event, file: directory, kind: 'directory' })
+        await vi.advanceTimersByTimeAsync(80)
+      }
+      expect(handleFileChange.mock.calls).toEqual([
+        [newPage, 'rename'],
+        [directory, 'rename'],
+        [directory, 'rename'],
+        [directory, 'rename'],
+      ])
+      expect(consume.mock.calls.map(([change]) => [change.file, change.event])).toEqual([
+        [newPage, 'create'],
+        [directory, 'create'],
+        [directory, 'delete'],
+        [directory, 'create'],
+      ])
       expect(subscribe).not.toHaveBeenCalled()
       expect(createFileWatcherMock).toHaveBeenCalledOnce()
+    }
+    finally {
+      release()
+      await ctx.runtimeState.watcher.sidecarWatcherMap.get('__auto-routes-source-watcher__')?.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('forwards the directory event without marking the same route topology dirty again', async () => {
+    vi.useFakeTimers()
+    const { ctx, start, event, handleFileChange } = setup()
+    const consume = vi.fn()
+    const release = subscribeAutoRoutesTopology(ctx, consume)
+    try {
+      start()
+      event('add')(newPage)
+      await vi.advanceTimersByTimeAsync(80)
+      expect(consume).toHaveBeenCalledOnce()
+
+      // 完整目录重扫返回成功，但已发布的路由和候选集没有变化。
+      handleFileChange.mockResolvedValueOnce(true)
+      createFileWatcherMock.mock.results[0]!.value.send({
+        event: 'create',
+        file: '/project/src/pages/added',
+        kind: 'directory',
+      })
+      await vi.advanceTimersByTimeAsync(80)
+      expect(handleFileChange).toHaveBeenLastCalledWith('/project/src/pages/added', 'rename')
+      expect(consume).toHaveBeenCalledTimes(2)
+      expect(consume).toHaveBeenLastCalledWith(expect.objectContaining({
+        file: '/project/src/pages/added',
+        event: 'create',
+        topologyChanged: false,
+      }))
     }
     finally {
       release()
