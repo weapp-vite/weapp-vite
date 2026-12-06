@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
-import type { Container2D, HitArea2D, Node2D, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
+import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -55,6 +55,14 @@ expectError(flat.stage.toLocal(5, 10, { x: 0 }))
 flat.stage.addChild(new Rect2D(20, 10, '#eee'))
 flat.stage.addChild(new Sprite2D(canvas.createImage()))
 expectError(flat.stage.addChild({ x: 1, y: 2 }))
+declare const nativePath: WechatMiniprogram.Path2D
+expectAssignable<CanvasPath2D>(nativePath)
+expectType<Path2DNode>(flat.stage.path(nativePath, { fill: '#fea', fillRule: 'evenodd', lineWidth: 2 }))
+expectType<Path2DNode>(flat.stage.path(new Path2D(), { stroke: '#fff' }))
+expectError(flat.stage.path(nativePath, { fillRule: 'odd' }))
+declare const miniGamePath: WechatMinigame.Path2D
+expectType<Path2DNode>(flat.stage.path(miniGamePath, { stroke: '#fff' }))
+expectError(flat.stage.path({}, { fill: '#fea' }))
 
 getWeappCanvas(wx.createSelectorQuery(), '#scene').then(({ node }) => {
   const image = node.createImage()
@@ -221,6 +229,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(score.write('1200'))
     expectType<void>(assets.invalidate())
     expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas())
+    expectType<CanvasPath2D | undefined>(assets.createPath2D())
     expectAssignable<CanvasTarget>(canvas)
   },
 })))

@@ -1,4 +1,4 @@
-import type { CanvasTarget } from './canvas'
+import type { CanvasPath2D, CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
@@ -100,6 +100,8 @@ export interface MiniGame {
 export interface MiniGameContext extends MiniGameAssets {
   /** 按需创建离屏画布；不可用、分配失败或游戏已停止时返回 undefined。 */
   createOffscreenCanvas: () => CanvasTarget | undefined
+  /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
+  createPath2D: () => CanvasPath2D | undefined
   loadJson: LoadMiniGameJson
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
@@ -122,6 +124,8 @@ type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 export interface MiniGameHost extends MiniGameFileSystemHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
+  /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
+  createPath2D?: MiniGameContext['createPath2D']
   /** 不加载图片的宿主可省略。 */
   createImage?: () => MiniGameImage
   /** 微信小游戏的本地字体加载器。自定义宿主也可以异步返回字体名。 */
@@ -291,6 +295,7 @@ export function startMiniGame(create: CreateMiniGame, {
           return undefined
         }
       },
+      createPath2D: () => state === 'stopped' ? undefined : host.createPath2D?.(),
       ...images.assets,
       loadJson: json.loadJson,
       loadFont: fonts.loadFont,

@@ -1,3 +1,17 @@
+/** 浏览器与微信 Canvas 共有的原生路径绘制接口。路径须由目标 Canvas 的宿主创建。 */
+export interface CanvasPath2D extends Pick<Path2D, 'arc' | 'arcTo' | 'bezierCurveTo' | 'closePath' | 'ellipse' | 'lineTo' | 'moveTo' | 'quadraticCurveTo' | 'rect'> {
+  // eslint-disable-next-line ts/method-signature-style -- 方法参数需兼容微信和浏览器各自的原生路径类型。
+  addPath(path: CanvasPath2D): void
+}
+
+declare global {
+  // eslint-disable-next-line ts/no-namespace -- 合并官方 SDK 的全局类型，不创建运行时命名空间。
+  namespace WechatMinigame {
+    // 官方小游戏 SDK 的 Path2D 是空接口；按运行时公开的路径方法补全类型。
+    interface Path2D extends CanvasPath2D {}
+  }
+}
+
 export interface CanvasTarget {
   width: number
   height: number

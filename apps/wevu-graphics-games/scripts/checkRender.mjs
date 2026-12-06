@@ -182,6 +182,9 @@ try {
         window.gameImage = image
         return image
       },
+      createPath2D() {
+        return new Path2D()
+      },
       loadFont(filePath) {
         if (!new URLSearchParams(location.search).has('font')) {
           return null
@@ -265,6 +268,9 @@ try {
         throw new Error('the game must not initiate sending a challenge')
       },
       showModal: ({ content }) => { throw new Error(content) },
+    }
+    if (new URLSearchParams(location.search).has('no-path')) {
+      delete window.wx.createPath2D
     }
     if (hapticsMode !== 'unavailable') {
       window.wx.vibrateShort = ({ type, success, fail }) => {
@@ -591,6 +597,7 @@ try {
           : undefined
         const game = games[id](canvas, {
           createOffscreenCanvas: () => undefined,
+          createPath2D: () => undefined,
           loadFont: path => Promise.resolve(window.wx.loadFont(path)),
           loadJson(filePath, decode) {
             jsonRead = fetch(`/${filePath}`).then(response => response.json()).then(decode)
@@ -841,6 +848,22 @@ try {
           failAtlas = false
         }
       }
+      try {
+        failImage = true
+        await page.goto('http://games.test/?no-path')
+        await waitForGameImage(id)
+        assert.notEqual(await captureFrame(), fallbackWithoutImage, 'an older host uses the original rectangle flame instead of the curve')
+        await drive(play)
+        const legacyVictory = await captureFrame()
+        await drive([restart])
+        assert.notEqual(await captureFrame(), legacyVictory, 'without wx.createPath2D, Dungeon still wins and restarts')
+        assert.deepEqual(failures, [], 'older host stays playable with no path API and a missing image')
+      }
+      finally {
+        failImage = false
+        await page.goto('http://games.test/')
+      }
+      console.log('dungeon: native path and legacy rectangle both allow victory and restart before the atlas is available')
       for (const source of ['image', 'atlas']) {
         let release
         const gate = new Promise((resolve) => {

@@ -1,8 +1,9 @@
-import type { CanvasTarget } from '../canvas'
+import type { CanvasPath2D, CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import { resizeCanvas } from '../canvas'
 import { fitsSpriteTrim, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 
+export type { CanvasPath2D } from '../canvas'
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
 export type { SpriteAtlas2D } from './spriteAtlas'
@@ -20,13 +21,14 @@ export interface Point2D {
   y: number
 }
 
-export type Node2D = Container2D | Rect2D | Sprite2D | Text2D
+export type Node2D = Container2D | Path2DNode | Rect2D | Sprite2D | Text2D
 
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
+export type Path2DNodeOptions = Transform2DOptions & Pick<Path2DNode, 'fill' | 'fillRule' | 'stroke' | 'lineWidth'>
 
 export interface Image2D {
   width: number
@@ -170,6 +172,18 @@ export class Text2D extends Transform2D {
   }
 }
 
+/** 可在多个节点间共享原生路径，独立设置各节点的变换和样式；不拦截拾取。 */
+export class Path2DNode extends Transform2D {
+  fill?: CanvasRenderingContext2D['fillStyle']
+  fillRule?: CanvasFillRule
+  stroke?: CanvasRenderingContext2D['strokeStyle']
+  lineWidth?: number
+
+  constructor(public path: CanvasPath2D) {
+    super()
+  }
+}
+
 function hasSpriteSource({ image, frame }: Sprite2D): boolean {
   return image.width > 0 && image.height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
@@ -190,7 +204,7 @@ function spriteOrigin(anchor: number, size: number): number {
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
-  if (!node.visible || node instanceof Text2D || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+  if (!node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
   }
   writeParentToLocal(node, parentX, parentY)
@@ -248,6 +262,13 @@ export class Container2D extends Transform2D {
   /** 创建一行随容器变换的文本；可直接修改返回节点的内容或样式。 */
   text(value: string | number, options?: Text2DOptions): Text2D {
     return this.append(Object.assign(new Text2D(value), options))
+  }
+
+  /** 添加已有原生 Canvas 路径，保留原对象，不复制路径。 */
+  path(path: CanvasPath2D, options: Path2DNodeOptions): Path2DNode {
+    const node = Object.assign(new Path2DNode(path), options)
+    node.path = path
+    return this.append(node)
   }
 
   private append<T extends Node2D>(node: T): T {
@@ -351,6 +372,25 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
         else {
           context.fillText(value, 0, 0, node.maxWidth)
         }
+      }
+    }
+    else if (node instanceof Path2DNode) {
+      const { fill, fillRule, stroke, lineWidth } = node
+      // 微信的原生路径缺少部分 DOM 类型成员，但可直接传给宿主的 Canvas 2D。
+      const path = node.path as Path2D
+      if (fill !== undefined) {
+        context.fillStyle = fill
+        if (fillRule === undefined) {
+          context.fill(path)
+        }
+        else {
+          context.fill(path, fillRule)
+        }
+      }
+      if (stroke !== undefined) {
+        context.strokeStyle = stroke
+        context.lineWidth = lineWidth ?? 1
+        context.stroke(path)
       }
     }
     else if (hasSpriteSource(node)) {

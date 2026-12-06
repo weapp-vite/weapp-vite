@@ -36,7 +36,7 @@ interface WallCache {
   ratio: number
 }
 
-export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFont, loadImage, loadJson, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, createPath2D, loadFont, loadImage, loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   const torchNumberStyle = { ...torchLabelStyle, fontFamily: 'sans-serif' }
   void loadFont('assets/ember-digits.ttf').then((family) => {
@@ -49,6 +49,17 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFo
   })
   const playfield = board.overlay
   const artwork = playfield.group()
+  const flame = createPath2D()
+  if (flame) {
+    flame.moveTo(0, -0.32)
+    flame.bezierCurveTo(0.02, -0.14, 0.23, -0.11, 0.23, 0.06)
+    flame.bezierCurveTo(0.23, 0.32, -0.23, 0.32, -0.23, 0.06)
+    flame.quadraticCurveTo(-0.23, -0.09, -0.1, -0.16)
+    flame.quadraticCurveTo(-0.11, -0.02, -0.04, -0.03)
+    flame.quadraticCurveTo(0.02, -0.13, 0, -0.32)
+    flame.closePath()
+  }
+  const fallbackTorch = flame && artwork.path(flame, { fill: '#e89143', stroke: '#ffdf9a', lineWidth: 0.045 })
   const replay = playfield.rect({ width: 0, height: 50, color: '#815032', visible: false })
   replay.hitArea = {
     contains(x, y) {
@@ -146,6 +157,9 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFo
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
     artwork.addChild(sprite)
     torchSprite = sprite
+    if (fallbackTorch) {
+      fallbackTorch.visible = false
+    }
     flicker = animation
     invalidate()
   }).catch(() => {
@@ -245,6 +259,11 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFo
       const { x: left, y: top } = playfield
       const restartY = top + replay.y
       flicker?.update(seconds)
+      if (fallbackTorch?.visible) {
+        fallbackTorch.x = (column + 0.5) * tile
+        fallbackTorch.y = (row + 0.5) * tile
+        fallbackTorch.scaleX = fallbackTorch.scaleY = tile
+      }
       if (torchSprite) {
         const size = tile * 0.72
         torchSprite.x = (column + 0.5) * tile
@@ -276,7 +295,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadFo
           const floor = cell === '~' ? '#56394c' : lit ? '#625044' : '#372d31'
           board.rect(x + 1, y + 1, tile - 2, tile - 2, floor)
           if (c === column && r === row) {
-            if (!torchSprite) {
+            if (!torchSprite && !fallbackTorch) {
               board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')
               board.rect(x + tile * 0.4, y + tile * 0.23, tile * 0.2, tile * 0.31, '#ffdf9a')
             }

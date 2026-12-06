@@ -128,6 +128,18 @@ function fixture(
 }
 
 describe('startMiniGame', () => {
+  it('does not ask the host for new paths after stop', () => {
+    const unavailable = new Error('path allocation failed')
+    const { assets, stop } = fixture({}, undefined, (host) => {
+      host.createPath2D = () => {
+        throw unavailable
+      }
+    })
+    expect(() => assets.createPath2D()).toThrow(unavailable)
+    stop()
+    expect(assets.createPath2D()).toBeUndefined()
+  })
+
   it('closes JSON requests even if custom image cleanup throws', async () => {
     const failure = new Error('image cleanup failed')
     let finishRead!: (text: string) => void

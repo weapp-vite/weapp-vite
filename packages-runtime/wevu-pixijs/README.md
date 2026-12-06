@@ -46,6 +46,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px sans-serif', align: 'right', baseline: 'middle' })`。更新 `score.text` 即可换值；文本跟随容器的坐标、旋转和透明度，不挡住下层拾取。`font` 使用宿主 Canvas 简写，也可以使用 `loadFont` 返回的字体名。`maxWidth` 由 Canvas 拟合宽度，不自动换行；不生成文字纹理或启动额外渲染循环。[小游戏画板](../../apps/wevu-graphics-games/src/board.ts)用独立的文本层绘制 HUD。
 
+`stage.path(path, { fill: '#f49042', stroke: '#ffdf9a', lineWidth: 2 })` 直接绘制已有的 Canvas 路径。不填 `fill` 或 `stroke` 就跳过对应操作；颜色也可用原生渐变或图案。节点继承父容器变换与透明度，不拦截拾取。几何由宿主持有，同一路径可挂到多个节点，各自控制位置和配色；要改几何可编辑共享路径，或替换单个节点的 `path`。浏览器可传 `new Path2D()`，普通小程序可传兼容的 [`Canvas.createPath2D`](https://developers.weixin.qq.com/miniprogram/dev/api/canvas/Canvas.createPath2D.html) 返回值。只接受该 Canvas 宿主能绘制的原生路径，不解析 SVG、不重建纹理。
+
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
@@ -126,7 +128,9 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 [雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
 
-`startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts) 用此接口加载包内图片，图片不可用时使用简版火把。
+`startMiniGame((canvas, { loadImage }) => …)` 的第二个参数由库提供。在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片；返回图片可以直接用于 `stage.sprite(image)`。同一局的相同路径只加载一次，失败的请求不占缓存，可再次调用重试。停止游戏会清理缓存并拒绝尚未完成的加载，不保证中止宿主已开始的下载。
+
+游戏初始化时从上下文调用 `createPath2D()`，默认走 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`；可继续用本来的游戏循环或按需 `invalidate()`。不支持时返回 `undefined`，开发者可用精灵、矩形或自己的降级方案；自定义 `host.createPath2D` 可以为目标 Canvas 提供路径。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图片和图集加载，旧宿主仍使用简版火把。
 
 自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`。成功返回可直接拼入 `ctx.font` 的字体名，无需再次加引号；宿主未加载或不支持时返回 `null`，可继续用系统字体。微信小游戏默认调用 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html)，支持代码包和本地文件路径。自定义宿主可实现 `host.loadFont`，也可传 `startMiniGame(create, { loadFont: loader })` 仅替换字体来源，支持同步或异步返回。相同路径共享成功或进行中的请求，失败不缓存；停止时拒绝未完成的请求，不尝试卸载宿主注册的字体。按需绘制的游戏在替换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它绘制火光读数。
 
