@@ -5,17 +5,18 @@ export async function assertDormantGame(page, title) {
   assert.equal(frames, 0, `${title}: three seconds idle should execute no frame callbacks`)
 }
 
-export async function verifyDeferredTorch(page, clip, release, waitForImage) {
+export async function verifyDeferredTorch(page, clip, waitForFirst, release, waitForTorch) {
   await page.reload({ waitUntil: 'domcontentloaded' })
-  assert.equal(await page.evaluate(() => window.advanceGame(1)), 1, 'dungeon: paints its first board while the image is pending')
+  await waitForFirst()
+  assert.equal(await page.evaluate(() => window.advanceGame(1)), 1, 'dungeon: paints its first board while an asset is pending')
   const fallback = await page.screenshot({ clip })
-  await assertDormantGame(page, 'dungeon with an outstanding image request')
+  await assertDormantGame(page, 'dungeon with an outstanding torch asset')
   release()
   await page.waitForFunction(() => window.pendingGameFrames() === 1, undefined, { polling: 20, timeout: 3000 })
-  await waitForImage()
-  assert.equal(await page.evaluate(() => window.advanceGame(1)), 1, 'dungeon: decoding the image wakes exactly one frame')
-  assert.notDeepEqual(await page.screenshot({ clip }), fallback, 'dungeon: that frame paints the decoded image')
-  await assertDormantGame(page, 'dungeon with a decoded image')
+  await waitForTorch()
+  assert.equal(await page.evaluate(() => window.advanceGame(1)), 1, 'dungeon: completing the atlas wakes exactly one frame')
+  assert.notDeepEqual(await page.screenshot({ clip }), fallback, 'dungeon: that frame paints the named sprite')
+  await assertDormantGame(page, 'dungeon with a ready torch atlas')
 }
 
 export async function verifyTorchFlicker(page, [x, y]) {

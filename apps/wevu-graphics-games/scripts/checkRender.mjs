@@ -33,7 +33,7 @@ const built = await build({
     resolveId: id => id === qaEntry ? `\0${qaEntry}` : undefined,
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
-export { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d';
+export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas } from '@wevu/pixijs/2d';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
@@ -68,6 +68,9 @@ try {
   await page.addInitScript(installCanvasCaptureHarness)
   await page.addInitScript(installSubpackageHarness)
   await page.addInitScript((viewport) => {
+    window.gameFilesRead = new Set()
+    const settledImages = new WeakSet()
+    window.hasGameImageSettled = () => settledImages.has(window.gameImage)
     let time = 0
     Date.now = () => time
     let nextId = 0
@@ -170,6 +173,9 @@ try {
       },
       createImage() {
         const image = new Image()
+        const settle = () => settledImages.add(image)
+        image.addEventListener('load', settle, { once: true })
+        image.addEventListener('error', settle, { once: true })
         window.gameImage = image
         return image
       },
@@ -184,7 +190,7 @@ try {
             }
             return response.text()
           }).then(data => success({ data }), fail).then(() => {
-            window.marketReadDone = true
+            window.gameFilesRead.add(filePath)
           })
         },
       }),
@@ -284,6 +290,8 @@ try {
   let subpackageGate
   let marketGate
   let marketResponse
+  let atlasGate
+  let failAtlas = false
   const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
@@ -307,6 +315,13 @@ try {
     if (pathname === '/assets/market.json') {
       await marketGate
       await route.fulfill(marketResponse ?? { path: path.join(root, 'dist', 'anime', pathname) })
+      return
+    }
+    if (pathname === '/assets/torch.json') {
+      await atlasGate
+      await route.fulfill(failAtlas
+        ? { json: { frames: { steady: { frame: { x: 0, y: 0, w: 32, h: 32 } } } } }
+        : { path: path.join(root, 'dist', 'dungeon', pathname) })
       return
     }
     const imageGame = Object.keys(gameImages).find(id => gameImages[id] === pathname)
@@ -352,14 +367,25 @@ try {
   }
 
   assert.deepEqual(Object.keys(journeys).sort(), Object.keys(games).sort(), 'all games have a gameplay journey')
+  function waitForGameFile(filePath) {
+    return page.waitForFunction(path => window.gameFilesRead.has(path), filePath, { polling: 20, timeout: 5000 })
+  }
+
+  function waitForNativeImage() {
+    return page.waitForFunction(() => window.hasGameImageSettled(), undefined, { polling: 20, timeout: 5000 })
+  }
+
   async function waitForGameImage(id) {
     if (id in gameImages) {
-      await page.waitForFunction(() => window.gameImage?.getAttribute('src') && window.gameImage.complete, undefined, { polling: 20 })
+      await waitForNativeImage()
+    }
+    if (id === 'dungeon') {
+      await waitForGameFile('assets/torch.json')
     }
   }
 
   function waitForMarket() {
-    return page.waitForFunction(() => window.marketReadDone, undefined, { polling: 20, timeout: 5000 })
+    return waitForGameFile('assets/market.json')
   }
 
   for (const [id, title] of entries) {
@@ -639,35 +665,81 @@ try {
       })
       assert.deepEqual(rasterPixels, [[[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen layers keep logical sprite bounds and update only after explicit rendering')
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
-      failImage = true
-      try {
-        await page.reload()
-        await waitForGameImage(id)
-        assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 0, 'missing sprite fails to decode')
-        await captureFrame()
-        assert.notDeepEqual(await page.screenshot({ clip: torchClip }), readyTorch, 'missing sprite uses a distinct vector torch in the player tile')
-        await drive(play)
-        const fallbackVictory = await captureFrame()
-        await drive([restart])
-        assert.notEqual(await captureFrame(), fallbackVictory, 'dungeon with a missing sprite still ends and can restart')
-        assert.deepEqual(failures, [], 'asset failure is handled by the emitted game')
+      let vectorTorch
+      for (const source of ['image', 'atlas']) {
+        failImage = source === 'image'
+        failAtlas = source === 'atlas'
+        try {
+          await page.reload()
+          await waitForGameImage(id)
+          assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), failImage ? 0 : 128, `dungeon: ${source} fails independently`)
+          await captureFrame()
+          const torch = await page.screenshot({ clip: torchClip })
+          if (failImage) {
+            assert.notDeepEqual(torch, readyTorch, 'dungeon: a missing image uses a distinct vector torch')
+            vectorTorch = torch
+          }
+          else {
+            assert.ok(torch.equals(vectorTorch), 'dungeon: rejected metadata paints the same fallback pixels')
+          }
+          await drive(play)
+          const fallbackVictory = await captureFrame()
+          await drive([restart])
+          assert.notEqual(await captureFrame(), fallbackVictory, `dungeon: ${source} failure still allows victory and restart`)
+          assert.deepEqual(failures, [], 'asset failure is handled by the emitted game')
+        }
+        finally {
+          failImage = false
+          failAtlas = false
+        }
       }
-      finally {
-        failImage = false
-      }
-      let releaseImage
-      imageGate = new Promise((resolve) => {
-        releaseImage = resolve
-      })
-      try {
-        await verifyDeferredTorch(page, torchClip, releaseImage, () => waitForGameImage(id))
-        console.log('dungeon: idle ran no frames; late image woke one frame and updated the player tile')
-      }
-      finally {
-        releaseImage()
-        imageGate = undefined
+      for (const source of ['image', 'atlas']) {
+        let release
+        const gate = new Promise((resolve) => {
+          release = resolve
+        })
+        if (source === 'image') {
+          imageGate = gate
+        }
+        else {
+          atlasGate = gate
+        }
+        try {
+          const waitForFirst = source === 'image' ? () => waitForGameFile('assets/torch.json') : waitForNativeImage
+          await verifyDeferredTorch(page, torchClip, waitForFirst, release, () => waitForGameImage(id))
+          console.log(`dungeon: late ${source} wakes exactly one frame with the named sprite`)
+        }
+        finally {
+          release()
+          imageGate = atlasGate = undefined
+        }
       }
       await verifyTorchFlicker(page, play[0])
+      const namedPixels = await page.evaluate(async () => {
+        const { createRenderer2D, createSpriteAnimation, createSpriteAtlas } = await import('/qa.mjs')
+        const image = new OffscreenCanvas(10, 6)
+        const source = image.getContext('2d')
+        source.fillStyle = '#f00'
+        source.fillRect(0, 0, 2, 3)
+        source.fillStyle = '#00f'
+        source.fillRect(5, 1, 4, 4)
+        const atlas = createSpriteAtlas(image, {
+          frames: { tiny: { frame: { x: 0, y: 0, w: 2, h: 3 } }, large: { frame: { x: 5, y: 1, w: 4, h: 4 } } },
+          animations: { play: ['large', 'tiny'] },
+        })
+        const canvas = new OffscreenCanvas(8, 8)
+        const render = createRenderer2D(canvas)
+        const sprite = render.stage.sprite(atlas.image, { frame: atlas.frame('tiny'), x: 1, y: 1 })
+        const animate = createSpriteAnimation(sprite, atlas.animation('play'))
+        const ctx = canvas.getContext('2d')
+        const pixel = x => [...ctx.getImageData(x, 1, 1, 1).data]
+        render.render()
+        const large = pixel(4)
+        animate.seek(1)
+        render.render()
+        return [large, pixel(1), pixel(3)]
+      })
+      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names pick exact sources and preserve differing frame widths')
       console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')

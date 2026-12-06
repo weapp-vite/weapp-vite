@@ -3,6 +3,8 @@ import { resizeCanvas } from '../canvas'
 
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
+export type { SpriteAtlas2D } from './spriteAtlas'
+export { createSpriteAtlas } from './spriteAtlas'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')

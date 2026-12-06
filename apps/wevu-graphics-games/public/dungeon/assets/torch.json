@@ -1,0 +1,11 @@
+{
+  "frames": {
+    "steady": { "frame": { "x": 0, "y": 0, "w": 32, "h": 32 } },
+    "left": { "frame": { "x": 32, "y": 0, "w": 32, "h": 32 } },
+    "bright": { "frame": { "x": 64, "y": 0, "w": 32, "h": 32 } },
+    "right": { "frame": { "x": 96, "y": 0, "w": 32, "h": 32 } }
+  },
+  "animations": {
+    "step": ["steady", "left", "bright", "right"]
+  }
+}

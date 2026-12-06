@@ -1,7 +1,7 @@
 import type { RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
-import { createRasterLayer2D, createSpriteAnimation, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
 import { captureCanvas } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
@@ -34,7 +34,7 @@ interface WallCache {
   ratio: number
 }
 
-export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   let view: Viewport
   let hasDrawnBoard = false
@@ -123,11 +123,13 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     }
   }
 
-  void loadImage('assets/torch.png').then((image) => {
-    const frames = sliceSpriteSheet(image, 4)
-    torchSprite = new Sprite2D(image)
-    board.addSprite(torchSprite)
-    flicker = createSpriteAnimation(torchSprite, frames, { fps: 16, loop: false })
+  void Promise.all([loadImage('assets/torch.png'), loadJson('assets/torch.json')]).then(([image, data]) => {
+    const atlas = createSpriteAtlas(image, data)
+    const sprite = new Sprite2D(image)
+    const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
+    board.addSprite(sprite)
+    torchSprite = sprite
+    flicker = animation
     invalidate()
   }).catch(() => {
     imageUnavailable = true

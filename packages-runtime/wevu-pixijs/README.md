@@ -54,7 +54,23 @@ flicker.play(0)
 flicker.update(seconds)
 ```
 
-`sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)用一张四帧图集实现走格火光，播放结束后停止请求帧。
+`sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。
+
+[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)按名称选择图集动画，不再按列数切分：
+
+```ts
+import { createSpriteAnimation, createSpriteAtlas } from '@wevu/pixijs/2d'
+
+const [image, data] = await Promise.all([
+  loadImage('assets/torch.png'),
+  loadJson('assets/torch.json'),
+])
+const atlas = createSpriteAtlas(image, data)
+const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
+const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false })
+```
+
+可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。支持同一张图片中不同大小、位置不规则的帧；坐标是源图像素，不读取 `meta.image` 或按 `meta.scale` 改写尺寸。旋转、裁边和越界帧会明确报错。返回的帧和序列为只读，可复制后自定义；原图及直接编写裁剪区或动画帧的用法不受影响。`createSpriteAtlas` 不加载资源，也不复制图片。
 
 画布缩放时会对图集采样。图集帧边缘留透明间隔，或在自定义 `frame` 外扩展边缘像素，可避免把相邻帧的颜色带进来。
 
