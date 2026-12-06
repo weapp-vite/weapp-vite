@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, MiniGame, MiniGameEntry, MiniGameFileSystemHo
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, startMiniGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, createPinchGesture, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
@@ -19,6 +19,13 @@ expectAssignable<NonNullable<MiniGame['input']>>(createDragGesture({
   },
 }))
 expectError(createDragGesture({ threshold: '8', onDrag() {} }))
+
+expectAssignable<NonNullable<MiniGame['touchInput']>>(createPinchGesture({
+  singleInput: createDragGesture({ onDrag() {} }),
+  onPinch(scale, centerX, centerY) {
+    expectType<number>(scale + centerX + centerY)
+  },
+}))
 
 declare const canvas: WechatMiniprogram.Canvas
 declare const component: WechatMiniprogram.Component.TrivialInstance

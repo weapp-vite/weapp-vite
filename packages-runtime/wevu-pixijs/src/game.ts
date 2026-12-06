@@ -2,7 +2,7 @@ import type { CanvasTarget } from './canvas'
 import type { MiniGameAudio, PlayMiniGameSound } from './gameAudio'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage } from './gameImages'
-import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
 import type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
@@ -25,9 +25,11 @@ export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage } from './gameImages'
-export type { MiniGameInputPhase, MiniGameTouchDetails } from './gameInput'
+export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
 export type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
+export type { PinchGestureOptions } from './gamePinch'
+export { createPinchGesture } from './gamePinch'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'
 export type { LoadMiniGameSubpackage, MiniGameSubpackageHost, MiniGameSubpackageOptions, MiniGameSubpackageProgress } from './gameSubpackages'
@@ -73,8 +75,10 @@ export interface MiniGame {
   /** 默认持续更新；无动画时可按需请求下一帧。 */
   frameMode?: 'continuous' | 'on-demand'
   resize: (viewport: MiniGameViewport) => void
-  /** 由宿主传入逻辑坐标及触点详情；省略此回调时不会注册触摸监听。 */
+  /** 由宿主逐个传入逻辑坐标及触点详情。 */
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
+  /** 一次收到整批逻辑触点，可与 input 共用同一组宿主监听；开启 multiTouch 接收多个触点。 */
+  touchInput?: (frame: MiniGameTouchFrame) => void
   /** 可选 PC 物理键盘输入；切后台会取消仍按住的键。 */
   keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
   /** 可选 PC 滚轮输入；不合成触点或决定缩放、滚动等行为。 */
@@ -293,13 +297,16 @@ export function startMiniGame(create: CreateMiniGame, {
   const watchResize = Boolean(host.onWindowResize && host.offWindowResize)
   let viewport: MiniGameViewport | undefined
   let scale = 1
-  const input = game.input && createGameInput({
-    host,
-    multiTouch: game.multiTouch ?? false,
-    isRunning: () => state === 'running',
-    getScale: () => scale,
-    emit: game.input.bind(game),
-  })
+  const input = game.input || game.touchInput
+    ? createGameInput({
+        host,
+        multiTouch: game.multiTouch ?? false,
+        isRunning: () => state === 'running',
+        getScale: () => scale,
+        emit: game.input?.bind(game),
+        emitTouch: game.touchInput?.bind(game),
+      })
+    : undefined
   const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
   const wheelInput = game.wheelInput?.bind(game)

@@ -265,8 +265,11 @@ try {
       }
     }
     function forward(event, callbacks) {
+      if (event.pointerType === 'touch') {
+        return
+      }
+      const changedTouches = [{ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY }]
       for (const callback of callbacks) {
-        const changedTouches = [{ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY }]
         callback({ touches: event.buttons ? changedTouches : [], changedTouches })
       }
     }
@@ -274,6 +277,20 @@ try {
     window.addEventListener('pointermove', event => event.buttons && forward(event, move))
     window.addEventListener('pointerup', event => forward(event, end))
     window.addEventListener('pointercancel', event => forward(event, cancel))
+    const asTouch = ({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force })
+    for (const [eventName, callbacks] of [['touchstart', start], ['touchmove', move], ['touchend', end], ['touchcancel', cancel]]) {
+      window.addEventListener(eventName, (event) => {
+        const data = {
+          touches: Array.from(event.touches, asTouch),
+          changedTouches: Array.from(event.changedTouches, asTouch),
+          timeStamp: event.timeStamp,
+        }
+        callbacks.forEach(callback => callback(data))
+        if (eventName === 'touchmove') {
+          window.lastTouchMove = data.touches.map(point => point.clientX).sort((a, b) => a - b)
+        }
+      })
+    }
     window.addEventListener('keydown', event => keyDown.forEach(callback => callback(event)))
     window.addEventListener('keyup', event => keyUp.forEach(callback => callback(event)))
     window.addEventListener('wheel', (event) => {
@@ -428,6 +445,30 @@ try {
     await drive(play.slice(firstActionCount))
     const winningFrame = await captureFrame()
     if (id === 'architecture') {
+      // 第二指在组装时不会接管；先按下的手指离开后，可用新触点正常放置零件。
+      const handoff = await page.evaluate(async ({ viewport, point }) => {
+        const { games } = await import('/qa.mjs')
+        const game = games.architecture(document.createElement('canvas'), {
+          loadSubpackage: () => Promise.reject(new Error('Offline test')),
+          invalidate() {},
+          vibrate: async () => false,
+        })
+        try {
+          game.resize(viewport)
+          const a = { pointerId: 1, x: 15, y: 30 }
+          const b = { pointerId: 2, x: 25, y: 30 }
+          const c = { pointerId: 3, x: point[0], y: point[1] }
+          game.touchInput({ kind: 'start', touches: [a], changedTouches: [a] })
+          game.touchInput({ kind: 'start', touches: [a, b], changedTouches: [b] })
+          game.touchInput({ kind: 'end', touches: [b], changedTouches: [a] })
+          game.touchInput({ kind: 'start', touches: [b, c], changedTouches: [c] })
+          return game.snapshot()
+        }
+        finally {
+          game.dispose()
+        }
+      }, { viewport, point: play[0] })
+      assert.deepEqual(handoff, { phase: 'playing', score: 1 }, 'architecture: a previously ignored finger does not block a fresh assembly tap')
       assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), ['light', 'light', 'medium'], 'architecture: exactly one haptic per successful part')
       async function scroll(deltaX, deltaY) {
         const before = await page.evaluate(() => window.readWheelEvents())
@@ -471,11 +512,25 @@ try {
         assert.notEqual(touchOrbit, orbited, 'architecture: touchscreen input also turns the model')
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         assert.equal(await captureFrame(), touchOrbit, 'architecture: touchscreen release leaves the completed model visible')
+
+        const fingers = (left, right) => [{ x: left, y: 525, id: 1 }, { x: right, y: 525, id: 2 }]
+        async function moveFingers(left, right) {
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(left, right) })
+          await page.waitForFunction(([a, b]) => window.lastTouchMove?.[0] === a && window.lastTouchMove[1] === b, [left, right], { polling: 20, timeout: 3000 })
+        }
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(105, 205) })
+        await moveFingers(130, 230)
+        assert.equal(await captureFrame(), touchOrbit, 'architecture: translating both fingers does not turn or zoom')
+        await moveFingers(85, 275)
+        const pinched = await captureFrame()
+        assert.notEqual(pinched, touchOrbit, 'architecture: spreading two fingers zooms the completed model')
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        assert.equal(await captureFrame(), pinched, 'architecture: releasing both fingers does not replay')
       }
       finally {
         await touch.detach()
       }
-      console.log('architecture: touch-style drag orbits the model without stealing tap-to-restart')
+      console.log('architecture: mouse and touchscreen drag, paired pinch, and tap-to-restart remain distinct')
     }
     await drive([restart])
     const restartFrame = await captureFrame()
@@ -538,6 +593,17 @@ try {
         if (jsonRead) {
           await jsonRead.catch(() => {})
         }
+        function tap([x, y]) {
+          if (game.touchInput) {
+            const changedTouches = [{ pointerId: 1, x, y }]
+            game.touchInput({ kind: 'start', touches: changedTouches, changedTouches })
+            game.touchInput({ kind: 'end', touches: [], changedTouches })
+          }
+          else {
+            game.input('start', x, y, 1)
+            game.input('end', x, y, 1)
+          }
+        }
         try {
           game.resize(size)
           const initial = game.snapshot()
@@ -549,8 +615,7 @@ try {
               }
             }
             else {
-              game.input('start', ...action, 1)
-              game.input('end', ...action, 1)
+              tap(action)
               game.frame(0)
             }
           }
@@ -558,8 +623,7 @@ try {
           game.frame(0)
           const outcomeFrame = canvas.toDataURL()
           if (restartAt) {
-            game.input('start', ...restartAt, 1)
-            game.input('end', ...restartAt, 1)
+            tap(restartAt)
             game.frame(0)
           }
           return { initial, outcome, outcomeFrame, restarted: game.snapshot(), restartedFrame: canvas.toDataURL() }

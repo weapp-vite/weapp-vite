@@ -16,6 +16,21 @@ export interface MiniGameTouchDetails {
   readonly force?: number
 }
 
+/** 一个游戏正在跟踪的触点，坐标为逻辑像素。 */
+export interface MiniGameTouchPoint {
+  readonly pointerId: number
+  readonly x: number
+  readonly y: number
+}
+
+/** 同一宿主触摸事件的快照；已抬起或取消的触点只保留在 changedTouches。 */
+export interface MiniGameTouchFrame {
+  readonly kind: MiniGameInputPhase
+  readonly touches: readonly MiniGameTouchPoint[]
+  readonly changedTouches: readonly MiniGameTouchPoint[]
+  readonly timeStamp?: number
+}
+
 interface TouchPoint { identifier: number, clientX: number, clientY: number, force?: number }
 export interface GameTouch {
   touches: readonly TouchPoint[]
@@ -28,7 +43,8 @@ interface InputOptions {
   multiTouch: boolean
   isRunning: () => boolean
   getScale: () => number
-  emit: NonNullable<MiniGame['input']>
+  emit?: MiniGame['input']
+  emitTouch?: MiniGame['touchInput']
 }
 
 interface ActiveTouch {
@@ -54,21 +70,51 @@ function touchDetails(point: ActiveTouch, x: number, y: number, timeStamp?: numb
   return details
 }
 
-export function createGameInput({ host, multiTouch, isRunning, getScale, emit }: InputOptions) {
+export function createGameInput({ host, multiTouch, isRunning, getScale, emit, emitTouch }: InputOptions) {
   let active: Map<number, ActiveTouch> | undefined
+  let generation = 0
+  let publishedTouches: readonly MiniGameTouchPoint[] | undefined
+  let detached = false
+  let delivering = false
+  let pending: { kind: MiniGameInputPhase, event: GameTouch, generation: number }[] | undefined
 
-  function cancel(timeStamp?: number) {
-    if (!active?.size) {
+  function emitFrame(kind: MiniGameInputPhase, changedTouches: MiniGameTouchPoint[], timeStamp?: number) {
+    const touches = active ? Array.from(active, ([pointerId, { x, y }]) => ({ pointerId, x, y })) : []
+    publishedTouches = touches
+    emitTouch?.({ kind, touches, changedTouches, ...(timeStamp === undefined ? undefined : { timeStamp }) })
+  }
+
+  function cancelActive(timeStamp?: number) {
+    // 即使没有触点，等待派发的原生事件也属于上一个布局或前台周期。
+    generation++
+    const contacts = active
+    const published = publishedTouches
+    if (!contacts?.size && !published?.length) {
       return
     }
+    active = undefined
+    publishedTouches = undefined
     try {
-      for (const [id, point] of active) {
-        active.delete(id)
-        emit('cancel', point.x, point.y, id, touchDetails(point, point.x, point.y, timeStamp))
+      if (emitTouch) {
+        const changes = contacts ? Array.from(contacts, ([pointerId, { x, y }]) => ({ pointerId, x, y })) : []
+        // 原生 end 的逐指回调可能切后台，此时整批订阅者还没收到被移除的触点。
+        for (const point of published ?? []) {
+          if (!contacts?.has(point.pointerId)) {
+            changes.push(point)
+          }
+        }
+        emitFrame('cancel', changes, timeStamp)
       }
     }
     finally {
-      active.clear()
+      if (emit && contacts) {
+        for (const [id, point] of contacts) {
+          if (detached) {
+            break
+          }
+          emit('cancel', point.x, point.y, id, touchDetails(point, point.x, point.y, timeStamp))
+        }
+      }
     }
   }
 
@@ -77,11 +123,13 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit }:
       return
     }
     if (kind === 'cancel' && changedTouches.length === 0) {
-      cancel(timeStamp)
+      cancelActive(timeStamp)
       return
     }
+    const current = generation
+    const changes: MiniGameTouchPoint[] | undefined = emitTouch ? [] : undefined
     for (const touch of changedTouches) {
-      if (!isRunning()) {
+      if (!isRunning() || generation !== current) {
         break
       }
       const id = touch.identifier
@@ -93,7 +141,7 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit }:
       const x = touch.clientX / scale
       const y = touch.clientY / scale
       const contact = point ?? { x, y, startX: x, startY: y }
-      const details = touchDetails(contact, x, y, timeStamp, touch.force)
+      const details = emit && touchDetails(contact, x, y, timeStamp, touch.force)
       if (kind === 'start') {
         active ??= new Map()
         active.set(id, contact)
@@ -105,14 +153,63 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit }:
         contact.x = x
         contact.y = y
       }
-      emit(kind, x, y, id, details)
+      changes?.push({ pointerId: id, x, y })
+      emit?.(kind, x, y, id, details)
+    }
+    if (changes?.length && generation === current && isRunning()) {
+      emitFrame(kind, changes, timeStamp)
     }
   }
 
-  const onStart = (event: GameTouch) => dispatch('start', event)
-  const onMove = (event: GameTouch) => dispatch('move', event)
-  const onEnd = (event: GameTouch) => dispatch('end', event)
-  const onCancel = (event: GameTouch) => dispatch('cancel', event)
+  function drain() {
+    if (pending) {
+      for (const packet of pending) {
+        if (packet.generation === generation) {
+          dispatch(packet.kind, packet.event)
+        }
+      }
+    }
+  }
+
+  function cancel() {
+    if (delivering) {
+      cancelActive()
+      return
+    }
+    delivering = true
+    try {
+      cancelActive()
+      drain()
+    }
+    finally {
+      pending = undefined
+      delivering = false
+    }
+  }
+
+  function receive(kind: MiniGameInputPhase, event: GameTouch) {
+    if (!isRunning()) {
+      return
+    }
+    if (delivering) {
+      (pending ??= []).push({ kind, event, generation })
+      return
+    }
+    delivering = true
+    try {
+      dispatch(kind, event)
+      drain()
+    }
+    finally {
+      pending = undefined
+      delivering = false
+    }
+  }
+
+  const onStart = (event: GameTouch) => receive('start', event)
+  const onMove = (event: GameTouch) => receive('move', event)
+  const onEnd = (event: GameTouch) => receive('end', event)
+  const onCancel = (event: GameTouch) => receive('cancel', event)
   return {
     cancel,
     attach() {
@@ -122,7 +219,10 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit }:
       host.onTouchCancel(onCancel)
     },
     detach() {
+      detached = true
+      generation++
       active?.clear()
+      publishedTouches = undefined
       host.offTouchCancel(onCancel)
       host.offTouchEnd(onEnd)
       host.offTouchMove(onMove)

@@ -1,7 +1,7 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { createDragGesture } from '@wevu/pixijs/game'
+import { createDragGesture, createPinchGesture } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 // 微信在分包加载成功后提供该入口的 CommonJS 导出。
@@ -117,6 +117,7 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
   const scene = [...base, ...columns, ...eaves, ...crown]
   const worldCount = scene.length
   let phase: GameSnapshot['phase'] = 'playing'
+  let assemblyPointer: number | undefined
   let score = 0
   let misses = 0
   let disposed = false
@@ -130,14 +131,31 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
     invalidate()
   }
 
-  const inspect = createDragGesture({
-    onDrag(dx) {
-      if (dx !== 0) {
-        world.yaw = (world.yaw - dx * 0.012) % (2 * Math.PI)
-        invalidate()
-      }
+  function setZoom(value: number) {
+    const zoom = Math.min(1.35, Math.max(0.9, value))
+    if (zoom !== world.zoom) {
+      world.zoom = zoom
+      invalidate()
+    }
+  }
+
+  let pinchZoom = 1
+  const inspect = createPinchGesture({
+    singleInput: createDragGesture({
+      onDrag(dx) {
+        if (dx !== 0) {
+          world.yaw = (world.yaw - dx * 0.012) % (2 * Math.PI)
+          invalidate()
+        }
+      },
+      onTap: restart,
+    }),
+    onPinchStart() {
+      pinchZoom = world.zoom
     },
-    onTap: restart,
+    onPinch(scale) {
+      setZoom(pinchZoom * scale)
+    },
   })
 
   async function applyRoofTexture() {
@@ -163,6 +181,7 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
 
   return {
     frameMode: 'on-demand',
+    multiTouch: true,
     resize: world.resize,
     memoryWarning() {
       if (lowMemory) {
@@ -179,21 +198,23 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
     },
     wheelInput({ deltaY }) {
       if (phase === 'won' && deltaY) {
-        const zoom = Math.min(1.35, Math.max(0.9, world.zoom - deltaY / 800))
-        if (zoom !== world.zoom) {
-          world.zoom = zoom
-          invalidate()
-        }
+        setZoom(world.zoom - deltaY / 800)
       }
     },
-    input(kind, x, y, id) {
+    touchInput(frame) {
+      if ((frame.kind === 'end' || frame.kind === 'cancel') && frame.changedTouches.some(point => point.pointerId === assemblyPointer)) {
+        assemblyPointer = undefined
+      }
       if (phase === 'won') {
-        inspect(kind, x, y, id)
+        inspect(frame)
         return
       }
-      if (kind !== 'start') {
+      const first = frame.changedTouches[0]
+      if (frame.kind !== 'start' || assemblyPointer !== undefined || !first) {
         return
       }
+      const { x, y } = first
+      assemblyPointer = first.pointerId
       if (phase === 'lost') {
         restart()
         return

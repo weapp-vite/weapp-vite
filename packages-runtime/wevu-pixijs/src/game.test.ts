@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGame, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it } from 'vitest'
 import { startMiniGame } from './game'
 
@@ -657,6 +657,180 @@ describe('startMiniGame', () => {
       { startX: 45, startY: 90, deltaX: 0, deltaY: 0 },
       { startX: 45, startY: 90, deltaX: 9, deltaY: -9, timeStamp: 31, force: 0 },
     ])
+    session.stop()
+  })
+
+  it('delivers both updated contacts atomically in logical coordinates, then cancels the old layout', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({ minContentHeight: 720 }, undefined, (_host, game) => {
+      game.multiTouch = true
+      game.input = undefined
+      game.touchInput = frame => frames.push(frame)
+    })
+    session.changeHeight(440)
+    const a = { identifier: 3, clientX: 20, clientY: 40 }
+    const b = { identifier: 6, clientX: 70, clientY: 40 }
+    session.nativeTouch('start', { touches: [a, b], changedTouches: [a, b], timeStamp: 0 })
+    const movedA = { ...a, clientX: 30 }
+    const movedB = { ...b, clientX: 80 }
+    session.nativeTouch('move', { touches: [movedA, movedB], changedTouches: [movedB, movedA], timeStamp: 13 })
+    session.changeHeight(720)
+    session.touch('end', 30, 40, a.identifier)
+    const original = [{ pointerId: 3, x: 40, y: 80 }, { pointerId: 6, x: 140, y: 80 }]
+    const moved = [{ pointerId: 3, x: 60, y: 80 }, { pointerId: 6, x: 160, y: 80 }]
+    expect(frames).toEqual([
+      { kind: 'start', touches: original, changedTouches: original, timeStamp: 0 },
+      { kind: 'move', touches: moved, changedTouches: [moved[1], moved[0]], timeStamp: 13 },
+      { kind: 'cancel', touches: [], changedTouches: moved },
+    ])
+    session.stop()
+  })
+
+  it('drops the rest of a packet when a per-pointer callback changes the layout', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.multiTouch = true
+      game.input = (kind, _x, _y, pointerId) => {
+        if (kind === 'start' && pointerId === 1) {
+          session.changeWidth(300)
+        }
+      }
+      game.touchInput = frame => frames.push(frame)
+    })
+    session.dispatch('start', { identifier: 1, clientX: 50, clientY: 60 }, { identifier: 2, clientX: 80, clientY: 90 })
+    session.touch('end', 80, 90, 2)
+    session.touch('start', 80, 90, 2)
+    expect(frames).toEqual([
+      { kind: 'cancel', touches: [], changedTouches: [{ pointerId: 1, x: 50, y: 60 }] },
+      { kind: 'start', touches: [{ pointerId: 2, x: 80, y: 90 }], changedTouches: [{ pointerId: 2, x: 80, y: 90 }] },
+    ])
+    session.stop()
+  })
+
+  it('cancels the batch contact when the raw end callback hides the game', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.input = (kind) => {
+        if (kind === 'end') {
+          session.hide()
+        }
+      }
+      game.touchInput = frame => frames.push(frame)
+    })
+    session.touch('start', 50, 60)
+    session.touch('end', 55, 60)
+    session.show()
+    session.touch('start', 70, 80, 2)
+    const first = { pointerId: 1, x: 50, y: 60 }
+    const fresh = { pointerId: 2, x: 70, y: 80 }
+    expect(frames).toEqual([
+      { kind: 'start', touches: [first], changedTouches: [first] },
+      { kind: 'cancel', touches: [], changedTouches: [first] },
+      { kind: 'start', touches: [fresh], changedTouches: [fresh] },
+    ])
+    session.stop()
+  })
+
+  it('finishes batch cancellation before a raw cancellation stops the game', () => {
+    const calls: string[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.multiTouch = true
+      game.input = (kind, _x, _y, id) => {
+        if (kind === 'cancel') {
+          calls.push(`raw:${id}`)
+          session.stop()
+        }
+      }
+      game.touchInput = frame => calls.push(`batch:${frame.kind}`)
+      game.dispose = () => calls.push('dispose')
+    })
+    session.dispatch('start', { identifier: 1, clientX: 50, clientY: 60 }, { identifier: 2, clientX: 80, clientY: 90 })
+    session.hide()
+    expect(calls).toEqual(['batch:start', 'batch:cancel', 'raw:1', 'dispose'])
+  })
+
+  it('keeps batch start and end ordered when a raw listener dispatches a nested event', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.input = (kind, x, y, id) => {
+        if (kind === 'start') {
+          session.touch('end', x, y, id)
+        }
+      }
+      game.touchInput = frame => frames.push(frame)
+    })
+    session.touch('start', 50, 60)
+    session.touch('start', 80, 90, 2)
+    const a = { pointerId: 1, x: 50, y: 60 }
+    const b = { pointerId: 2, x: 80, y: 90 }
+    expect(frames).toEqual([
+      { kind: 'start', touches: [a], changedTouches: [a] },
+      { kind: 'end', touches: [], changedTouches: [a] },
+      { kind: 'start', touches: [b], changedTouches: [b] },
+      { kind: 'end', touches: [], changedTouches: [b] },
+    ])
+    session.stop()
+  })
+
+  it('discards a queued old-layout start even after the last contact ends', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.touchInput = (frame) => {
+        frames.push(frame)
+        if (frame.kind === 'end') {
+          session.touch('start', 70, 80, 2)
+          session.changeWidth(300)
+        }
+      }
+    })
+    session.touch('start', 50, 60)
+    session.touch('end', 50, 60)
+    session.touch('start', 90, 100, 3)
+    expect(frames.map(frame => [frame.kind, frame.changedTouches[0]?.pointerId])).toEqual([
+      ['start', 1],
+      ['end', 1],
+      ['start', 3],
+    ])
+    expect(session.touches).toEqual([['start', 50, 60, 1], ['end', 50, 60, 1], ['start', 90, 100, 3]])
+    session.stop()
+  })
+
+  it('does not replay input received while hidden even if a callback resumes immediately', () => {
+    const frames: MiniGameTouchFrame[] = []
+    const session = fixture({}, undefined, (_host, game) => {
+      game.touchInput = (frame) => {
+        frames.push(frame)
+        if (frame.kind === 'cancel') {
+          session.touch('start', 70, 80, 2)
+          session.show()
+        }
+      }
+    })
+    session.touch('start', 50, 60)
+    session.hide()
+    session.touch('start', 90, 100, 3)
+    expect(frames.map(frame => [frame.kind, frame.changedTouches[0]?.pointerId])).toEqual([
+      ['start', 1],
+      ['cancel', 1],
+      ['start', 3],
+    ])
+    expect(session.touches).toEqual([['start', 50, 60, 1], ['cancel', 50, 60, 1], ['start', 90, 100, 3]])
+    session.stop()
+  })
+
+  it('still releases raw contacts when the optional batch cancel handler throws', () => {
+    const session = fixture({}, undefined, (_host, game) => {
+      game.touchInput = ({ kind }) => {
+        if (kind === 'cancel') {
+          throw new Error('batch handler failed')
+        }
+      }
+    })
+    session.touch('start', 50, 60)
+    expect(() => session.hide()).toThrow('batch handler failed')
+    session.show()
+    session.touch('start', 60, 70, 2)
+    expect(session.touches).toEqual([['start', 50, 60, 1], ['cancel', 50, 60, 1], ['start', 60, 70, 2]])
     session.stop()
   })
 
