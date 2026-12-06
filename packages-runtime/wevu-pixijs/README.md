@@ -42,6 +42,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 自定义棋盘、拖动或碰撞时，用 `node.toLocal(x, y)` 将画布触点转成容器、精灵或矩形的局部坐标，用 `node.toGlobal(x, y)` 做反向转换。父级旋转、缩放和位移会自动参与，不需要先渲染或乘像素比；两者都可传第三个参数 `{ x, y }` 复用输出。`toLocal()` 遇到零缩放会返回 `undefined`，不修改输出点。小游戏 `input(kind, x, y)` 已提供逻辑坐标，[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)直接用棋盘容器的局部坐标决定玩家点了哪块地砖。
 
+矩形和精灵可设置 `hitArea: { contains(x, y) { … } }`，用自己的形状替换默认边界。`contains` 接收节点局部坐标，精灵以锚点为原点；例如 `contains: (x, y) => x * x + y * y <= 24 ** 2` 是以原点为圆心的触控区。它可以超出绘制范围，也可以留空洞：返回 `false` 时会继续拾取下一层，不影响画面。设置 `node.hitArea = undefined` 可恢复默认边界。不可见的节点和未就绪的精灵仍不参与拾取；`contains` 只做几何判断，不修改场景树。
+
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。

@@ -175,6 +175,46 @@ describe('createRenderer2D', () => {
     expect(renderer.stage.hitTest(8, -13.5)).toBeUndefined()
   })
 
+  it('replaces sprite bounds in anchor-local coordinates and falls through to the next visible node', () => {
+    const stage = new Container2D()
+    const underlay = stage.rect({ width: 100, height: 100, color: '#f00' })
+    const group = stage.group({ x: 40, y: 40, rotation: Math.PI / 2, scaleX: -2 })
+    const image = { width: 10, height: 10 }
+    const sprite = group.sprite(image, {
+      anchorX: 0.5,
+      anchorY: 0.5,
+      frame: { x: 1, y: 1, width: 2, height: 4, rotated: true, trim: { offsetX: 2, offsetY: 2, originalWidth: 10, originalHeight: 10 } },
+      hitArea: { contains: (x, y) => ((x + 5) / 3) ** 2 + (y / 2) ** 2 <= 1 },
+    })
+
+    expect(stage.hitTest(40, 54)).toBe(sprite) // local (-7, 0), beyond the original sprite bounds
+    expect(stage.hitTest(37, 46)).toBe(underlay) // local (-3, 3), inside the sprite bounds but not the ellipse
+    image.width = 0
+    expect(stage.hitTest(40, 54)).toBe(underlay)
+    image.width = 10
+    group.visible = false
+    expect(stage.hitTest(40, 54)).toBe(underlay)
+    group.visible = true
+    sprite.hitArea = undefined
+    expect(stage.hitTest(40, 54)).toBe(underlay)
+    expect(stage.hitTest(37, 46)).toBe(sprite)
+  })
+
+  it('reads the current hit area of a translated rectangle', () => {
+    const stage = new Container2D()
+    const area = {
+      padding: 4,
+      contains(x: number, y: number) {
+        return x >= -this.padding && x < 20 + this.padding && y >= 0 && y < 10
+      },
+    }
+    const target = stage.rect({ x: 30, y: 30, width: 20, height: 10, color: '#fff', hitArea: area })
+    expect(stage.hitTest(26, 34)).toBe(target)
+    expect(stage.hitTest(25, 34)).toBeUndefined()
+    area.padding = 6
+    expect(stage.hitTest(25, 34)).toBe(target)
+  })
+
   it('keeps default positioning when an optional anchor is undefined', () => {
     const { renderer, context } = testRenderer(false)
     const image = { width: 10, height: 8 }

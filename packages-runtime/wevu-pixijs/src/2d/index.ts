@@ -24,12 +24,17 @@ export type Node2D = Container2D | Rect2D | Sprite2D
 
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
 
-export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color'>
-export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
+export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 
 export interface Image2D {
   width: number
   height: number
+}
+
+/** 自定义拾取区域，输入为节点局部坐标，不参与绘制。 */
+export interface HitArea2D {
+  contains: (x: number, y: number) => boolean
 }
 
 function getParent(node: Transform2D) {
@@ -127,6 +132,9 @@ class Transform2D {
 }
 
 export class Rect2D extends Transform2D {
+  /** 替换默认的矩形拾取范围。 */
+  hitArea?: HitArea2D
+
   constructor(public width: number, public height: number, public color: string) {
     super()
   }
@@ -138,6 +146,8 @@ export class Sprite2D extends Transform2D {
   anchorX = 0
   /** 相对显示高度的垂直原点；0 为顶部，1 为底部。允许超出 0–1。 */
   anchorY = 0
+  /** 相对锚点的拾取范围，不受图集裁边或打包旋转影响。 */
+  hitArea?: HitArea2D
 
   constructor(public image: Image2D, public width?: number, public height?: number) {
     super()
@@ -183,6 +193,10 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
   const sprite = node instanceof Sprite2D
   if (sprite && !hasSpriteSource(node)) {
     return
+  }
+  const { hitArea } = node
+  if (hitArea) {
+    return hitArea.contains(x, y) ? node : undefined
   }
   const width = sprite ? spriteWidth(node) : node.width
   const height = sprite ? spriteHeight(node) : node.height

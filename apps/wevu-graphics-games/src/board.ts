@@ -62,6 +62,10 @@ export function createBoard(canvas: CanvasTarget) {
     labelCount++
   }
 
+  function buttonLabel(label: string, x: number, y: number, width: number, height: number) {
+    text(label, x + width / 2, y + height / 2, buttonStyle)
+  }
+
   return {
     resize(next: Viewport) {
       viewport = next
@@ -88,9 +92,10 @@ export function createBoard(canvas: CanvasTarget) {
       return spriteLayer
     },
     text,
+    buttonLabel,
     button(label: string, x: number, y: number, width: number, height: number, color = '#a9a4ff') {
       rect(x, y, width, height, color)
-      text(label, x + width / 2, y + height / 2, buttonStyle)
+      buttonLabel(label, x, y, width, height)
     },
     end() {
       for (let i = shapeCount; i < rectangles.length; i++) {

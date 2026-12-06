@@ -20,6 +20,7 @@ const MAX_TORCH = 12
 const START_TORCH = 10
 const SHADOW_COST = 4
 const EMBERS = 10
+const REPLAY_TOUCH_PADDING = 8
 
 interface WallTile {
   shape: Rect2D
@@ -37,11 +38,18 @@ interface WallCache {
 export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadImage, loadJson, invalidate }: MiniGameContext): Game {
   const board = createBoard(canvas)
   const playfield = board.overlay
+  const artwork = playfield.group()
+  const replay = playfield.rect({ width: 0, height: 50, color: '#815032', visible: false })
+  replay.hitArea = {
+    contains(x, y) {
+      return x >= -REPLAY_TOUCH_PADDING && x < replay.width + REPLAY_TOUCH_PADDING
+        && y >= -REPLAY_TOUCH_PADDING && y < replay.height + REPLAY_TOUCH_PADDING
+    },
+  }
   const touchPoint: Point2D = { x: 0, y: 0 }
   let view: Viewport
   let hasDrawnBoard = false
   let tile = 0
-  let restartY = 0
   let column = 1
   let row = 1
   let torch = START_TORCH
@@ -106,7 +114,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     catch {
       // 离屏缓冲区分配或绘制失败时移除旧缓存，正常绘制主画面。
       if (current) {
-        playfield.removeChild(current.layer.sprite)
+        artwork.removeChild(current.layer.sprite)
       }
       wallCache = null
       return
@@ -116,7 +124,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       const { sprite } = next.layer
       sprite.visible = true
       if (!current) {
-        playfield.addChild(sprite)
+        artwork.addChild(sprite)
       }
     }
   }
@@ -126,7 +134,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
     const sprite = new Sprite2D(image)
     sprite.anchorX = sprite.anchorY = 0.5
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
-    playfield.addChild(sprite)
+    artwork.addChild(sprite)
     torchSprite = sprite
     flicker = animation
     invalidate()
@@ -165,7 +173,9 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       const available = viewport.height - viewport.bottomInset - playfield.y - 106
       tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
       playfield.x = (viewport.width - GRID * tile) / 2
-      restartY = playfield.y + GRID * tile + 52
+      replay.width = GRID * tile
+      replay.y = replay.width + 52
+      replay.visible = phase !== 'playing' && replay.width > 0
       layoutWalls(viewport)
     },
     input(kind, x, y) {
@@ -173,12 +183,13 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         return
       }
       if (phase !== 'playing') {
-        if (x >= playfield.x && x < playfield.x + GRID * tile && y >= restartY && y < restartY + 50) {
+        if (playfield.hitTest(x, y) === replay) {
           row = column = 1
           torch = START_TORCH
           taken = false
           score = 0
           phase = 'playing'
+          replay.visible = false
           note = '先找火盆，绕路也要留足火光'
           lightStep()
         }
@@ -217,10 +228,12 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         phase = 'lost'
         note = '火把熄灭，迷失在地牢中'
       }
+      replay.visible = phase !== 'playing' && replay.width > 0
       lightStep()
     },
     frame(seconds) {
       const { x: left, y: top } = playfield
+      const restartY = top + replay.y
       flicker?.update(seconds)
       if (torchSprite) {
         const size = tile * 0.72
@@ -268,7 +281,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
         board.text('普通步 −1   暗影 −4   火盆 +10', left + span / 2, restartY + 16, { align: 'center', color: '#c4b4ae', size: 13 })
       }
       else {
-        board.button('再闯一次', left, restartY, span, 50, '#815032')
+        board.buttonLabel('再闯一次', left, restartY, replay.width, replay.height)
       }
       board.end()
       hasDrawnBoard = true
