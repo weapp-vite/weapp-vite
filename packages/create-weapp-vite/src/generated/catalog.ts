@@ -48,7 +48,7 @@ export const TEMPLATE_CATALOG = {
   '@vue/babel-plugin-jsx': '3.0.0',
   '@vue/compiler-core': '^3.5.47',
   '@vue/compiler-dom': '^3.5.47',
-  '@vue/language-core': '^3.3.14',
+  '@vue/language-core': '~3.3.14',
   '@vue/reactivity': '^3.5.47',
   '@vue/runtime-core': '^3.5.47',
   '@vue/shared': '^3.5.47',

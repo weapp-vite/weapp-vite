@@ -158,10 +158,15 @@ describe.each(['classic', 'stateful-experimental'] as const)('issue #1134 native
         },
       ])
       await waitInitialReady()
+      await assertCurrentBatch('BATCH_BASE')
       await (await (await miniProgram!.currentPage()).$('#increment'))!.tap()
+      const readCount = async () => (await (await miniProgram!.currentPage()).$('#increment'))?.text()
+      // 必须先观察到点击提交，才能把补丁后的计数变化归因于状态保留。
+      await expect.poll(readCount).toBe('1')
       const version = await readVersion()
       await saveScript(source.js.replace('this.data.count + 1', 'this.data.count + 2'))
       await expect.poll(readVersion, { timeout: 30_000 }).toBeGreaterThan(version)
+      await expect.poll(readCount).toBe('1')
       await (await (await miniProgram!.currentPage()).$('#increment'))!.tap()
       await dom.check('script-patch', miniProgram!, await miniProgram!.currentPage())
       const patchedVersion = await readVersion()
@@ -239,6 +244,7 @@ describe.each(['classic', 'stateful-experimental'] as const)('issue #1134 native
     if (publication.stateful) {
       await waitInitialReady()
     }
+    await assertCurrentBatch('BATCH_BASE')
     for (const [index, step] of NATIVE_BATCH_STEPS.entries()) {
       if (index) {
         const reload = await captureAppReloadMarker(miniProgram!)
