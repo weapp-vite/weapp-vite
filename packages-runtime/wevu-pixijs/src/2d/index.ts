@@ -23,7 +23,13 @@ export interface Point2D {
 
 export type Node2D = Container2D | Path2DNode | Rect2D | Sprite2D | Text2D
 
-export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
+/** 当前二维拾取器能够命中的节点。 */
+export type HitTarget2D = Rect2D | Sprite2D
+
+/** 决定是否接受已命中的候选；返回 false 则继续查找下一层。 */
+export type HitFilter2D = (node: HitTarget2D) => boolean
+
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible' | 'pickable'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
@@ -109,6 +115,8 @@ class Transform2D {
   /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
   alpha = 1
   visible = true
+  /** 为 false 时跳过本节点和子树的拾取，不影响绘制。 */
+  declare pickable?: boolean
 
   constructor() {
     parents.set(this, null)
@@ -203,8 +211,8 @@ function spriteOrigin(anchor: number, size: number): number {
   return anchor === 0 ? 0 : -anchor * size
 }
 
-function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
-  if (!node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFilter2D): HitTarget2D | undefined {
+  if (node.pickable === false || !node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
   }
   writeParentToLocal(node, parentX, parentY)
@@ -213,7 +221,7 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
   if (children in node) {
     const list = node[children]
     for (let i = list.length - 1; i >= 0; i--) {
-      const hit = hitNode(list[i]!, x, y)
+      const hit = hitNode(list[i]!, x, y, filter)
       if (hit) {
         return hit
       }
@@ -226,16 +234,21 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
   }
   const { hitArea } = node
   if (hitArea) {
-    return hitArea.contains(x, y) ? node : undefined
+    if (!hitArea.contains(x, y)) {
+      return
+    }
   }
-  const width = sprite ? spriteWidth(node) : node.width
-  const height = sprite ? spriteHeight(node) : node.height
-  const left = sprite ? spriteOrigin(node.anchorX, width) : 0
-  const top = sprite ? spriteOrigin(node.anchorY, height) : 0
-  if (x >= left + Math.min(0, width) && y >= top + Math.min(0, height)
-    && x < left + Math.max(0, width) && y < top + Math.max(0, height)) {
-    return node
+  else {
+    const width = sprite ? spriteWidth(node) : node.width
+    const height = sprite ? spriteHeight(node) : node.height
+    const left = sprite ? spriteOrigin(node.anchorX, width) : 0
+    const top = sprite ? spriteOrigin(node.anchorY, height) : 0
+    if (!(x >= left + Math.min(0, width) && y >= top + Math.min(0, height)
+      && x < left + Math.max(0, width) && y < top + Math.max(0, height))) {
+      return
+    }
   }
+  return !filter || filter(node) ? node : undefined
 }
 
 export class Container2D extends Transform2D {
@@ -295,10 +308,13 @@ export class Container2D extends Transform2D {
     }
   }
 
-  /** 在父级坐标中拾取最上层的可见矩形或精灵；对 stage 传入画布逻辑坐标。 */
-  hitTest(x: number, y: number): Rect2D | Sprite2D | undefined {
+  /** 在父级坐标中拾取最上层符合筛选的矩形或精灵；对 stage 传入画布逻辑坐标。 */
+  hitTest(x: number, y: number, filter: HitFilter2D | undefined): HitTarget2D | undefined
+  hitTest(x: number, y: number): HitTarget2D | undefined
+  hitTest(x: number, y: number, filter: HitFilter2D | undefined = undefined): HitTarget2D | undefined {
     getParent(this)
-    return hitNode(this, x, y)
+    // 直接接给小游戏拾取回调时，第三个参数可能是触点编号。
+    return hitNode(this, x, y, typeof filter === 'function' ? filter : undefined)
   }
 
   private detachChild(node: Node2D): void {

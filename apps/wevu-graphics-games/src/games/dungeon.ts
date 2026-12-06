@@ -49,7 +49,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     // 字体加载失败不阻塞玩法；用原有系统字体显示读数。
   })
   const playfield = board.overlay
-  const artwork = playfield.group()
+  const artwork = playfield.group({ pickable: false })
   const flame = createPath2D()
   if (flame) {
     flame.moveTo(0, -0.32)
@@ -173,7 +173,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   }
 
   const replayTap = createTapGesture({
-    pick: (x, y) => playfield.hitTest(x, y) === replay ? replay : undefined,
+    pick: (x, y) => playfield.hitTest(x, y),
     onTap() {
       row = column = 1
       torch = START_TORCH

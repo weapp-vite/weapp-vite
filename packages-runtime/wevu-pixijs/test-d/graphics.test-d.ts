@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
-import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
+import type { CanvasPath2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -143,6 +143,19 @@ const area: HitArea2D = { contains: (x, y) => x * x + y * y < 100 }
 expectType<Rect2D>(flat.stage.rect({ width: 20, height: 10, color: '#fff', hitArea: area }))
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { hitArea: area }))
 expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(3, 9))
+const visibleEffects = flat.stage.group({ pickable: false })
+expectType<boolean | undefined>(visibleEffects.pickable)
+visibleEffects.pickable = true
+expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { pickable: false }))
+const acceptsSprite: HitFilter2D = node => node instanceof Sprite2D
+expectType<HitTarget2D | undefined>(flat.stage.hitTest(3, 9, acceptsSprite))
+const pick2D = flat.stage.hitTest.bind(flat.stage)
+expectAssignable<NonNullable<MiniGame['input']>>(createTapGesture({
+  pick: pick2D,
+  onTap: target => expectType<HitTarget2D>(target),
+}))
+expectError(flat.stage.group({ pickable: 'none' }))
+expectError(flat.stage.hitTest(3, 9, () => 'yes'))
 const counter = flat.stage.text(0, { font: '20px sans-serif', align: 'right', baseline: 'middle', maxWidth: 100 })
 expectType<Text2D>(counter)
 expectAssignable<Node2D>(counter)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 export async function verifyGameLayout(page) {
   const result = await page.evaluate(async () => {
-    const { startMiniGame } = await import('/game.mjs')
+    const { createTapGesture, startMiniGame } = await import('/game.mjs')
     const { createRenderer2D } = await import('/2d.mjs')
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')
@@ -38,6 +38,18 @@ export async function verifyGameLayout(page) {
     const stop = startMiniGame((screen, { invalidate }) => {
       const renderer = createRenderer2D(screen)
       const marker = renderer.stage.rect({ width: 12, height: 10, color: '#f00' })
+      const trim = renderer.stage.group({ pickable: false }).rect({ width: 4, height: 10, color: '#00f' })
+      const prompt = renderer.stage.rect({ width: 4, height: 10, color: '#ff0' })
+      const isMarker = node => node === marker
+      const input = createTapGesture({
+        pick: (x, y) => renderer.stage.hitTest(x, y, prompt.visible ? isMarker : undefined),
+        onTap(node) {
+          if (node === marker) {
+            marker.color = '#0f0'
+            invalidate()
+          }
+        },
+      })
       return {
         frameMode: 'on-demand',
         frame: renderer.render,
@@ -46,13 +58,11 @@ export async function verifyGameLayout(page) {
           marker.x = viewport.leftInset + 4
           marker.y = viewport.topInset + 4
           marker.color = '#f00'
+          trim.x = prompt.x = marker.x
+          trim.y = prompt.y = marker.y
+          prompt.visible = width > 150
         },
-        input(kind, x, y) {
-          if (kind === 'start' && renderer.stage.hitTest(x, y) === marker) {
-            marker.color = '#0f0'
-            invalidate()
-          }
-        },
+        input,
       }
     }, {
       canvas,
@@ -88,26 +98,30 @@ export async function verifyGameLayout(page) {
     paint()
     const firstSize = [canvas.width, canvas.height]
     const firstColor = pixel(23, 17)
-    tap(23, 17)
+    const firstOverlay = pixel(21.5, 17)
+    tap(21.5, 17)
     const firstHit = pixel(23, 17)
     width = 180
     resizeWindow()
     paint()
     const secondSize = [canvas.width, canvas.height]
+    const secondOverlay = pixel(26, 20)
     tap(23, 20)
-    const missed = pixel(26, 20)
+    const missed = pixel(32, 20)
     tap(26, 20)
-    const secondHit = pixel(26, 20)
+    const secondHit = pixel(32, 20)
     stop()
-    return { firstSize, firstColor, firstHit, secondSize, missed, secondHit }
+    return { firstSize, firstColor, firstOverlay, firstHit, secondSize, secondOverlay, missed, secondHit }
   })
   assert.deepEqual(result, {
     firstSize: [240, 160],
     firstColor: [255, 0, 0, 255],
+    firstOverlay: [0, 0, 255, 255],
     firstHit: [0, 255, 0, 255],
     secondSize: [360, 160],
+    secondOverlay: [255, 255, 0, 255],
     missed: [255, 0, 0, 255],
     secondHit: [0, 255, 0, 255],
-  }, 'custom viewport paints the exact touch target at both scales and keeps the backing density')
-  console.log('Custom game layout: rendered pixels and touch picking agree before and after a host resize')
+  }, 'native-shaped touch selects the marker through a visible non-pickable branch or a per-query filter, across scales')
+  console.log('Custom game layout: visible overlays stay painted while touch reaches the intended control at both scales')
 }

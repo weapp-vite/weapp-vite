@@ -1,4 +1,6 @@
+import type { HitTarget2D } from './index'
 import { describe, expect, it, vi } from 'vitest'
+import { createTapGesture } from '../game'
 import { Container2D, createRenderer2D, Rect2D, Sprite2D } from './index'
 
 function testRenderer(throwOnDraw = true) {
@@ -214,6 +216,50 @@ describe('createRenderer2D', () => {
     expect(stage.hitTest(25, 34)).toBeUndefined()
     area.padding = 6
     expect(stage.hitTest(25, 34)).toBe(target)
+  })
+
+  it('lets decorations and nested effect groups pass hits through without changing z order', () => {
+    const stage = new Container2D()
+    const button = stage.rect({ width: 80, height: 80, color: '#246' })
+    const effects = stage.group({ x: 60, y: 20, scaleX: -2, pickable: false })
+    const flash = effects.group().sprite({ width: 10, height: 10 }, {
+      pickable: true,
+      hitArea: { contains: (x, y) => x >= 0 && x < 10 && y >= 0 && y < 10 },
+    })
+    expect(stage.hitTest(56, 22)).toBe(button)
+    effects.pickable = true
+    expect(stage.hitTest(56, 22)).toBe(flash)
+    flash.pickable = false
+    expect(stage.hitTest(56, 22)).toBe(button)
+    flash.pickable = undefined
+    expect(stage.hitTest(56, 22)).toBe(flash)
+  })
+
+  it('filters only geometric matches, from the topmost candidate down', () => {
+    const stage = new Container2D()
+    const button = stage.rect({ width: 20, height: 20, color: '#fff' })
+    const badge = stage.sprite({ width: 20, height: 20 })
+    stage.rect({ width: 20, height: 20, color: '#555', hitArea: { contains: () => false } })
+    stage.rect({ x: 18, width: 3, height: 3, color: '#000' })
+    const seen: HitTarget2D[] = []
+    expect(stage.hitTest(6, 6)).toBe(badge)
+    expect(stage.hitTest(6, 6, (node) => {
+      seen.push(node)
+      return node === button
+    })).toBe(button)
+    expect(seen).toEqual([badge, button])
+    expect(stage.hitTest(6, 6, () => false)).toBeUndefined()
+    expect(stage.hitTest(6, 6, node => node === badge)).toBe(badge)
+  })
+
+  it('allows the bound hit test to be a tap picker without treating the pointer ID as a filter', () => {
+    const stage = new Container2D()
+    const button = stage.rect({ width: 20, height: 20, color: '#fff' })
+    const onTap = vi.fn()
+    const input = createTapGesture({ pick: stage.hitTest.bind(stage), onTap })
+    input('start', 6, 6, 42)
+    input('end', 6, 6, 42)
+    expect(onTap.mock.calls).toEqual([[button, 6, 6, 42]])
   })
 
   it('draws text without blocking shapes, and does not leave stale glyphs when hidden', () => {
