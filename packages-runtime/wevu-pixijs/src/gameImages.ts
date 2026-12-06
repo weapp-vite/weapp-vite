@@ -6,6 +6,9 @@ export interface MiniGameImage extends Image2D {
   onerror?: ((error: unknown) => void) | null
 }
 
+/** 用自己的资源系统提供目标画布可直接绘制的已解码图片。 */
+export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D>
+
 export interface MiniGameAssets {
   /** 加载游戏包内图片或宿主支持的 URL；返回的图像可直接交给精灵。 */
   loadImage: (src: string) => Promise<Readonly<Image2D>>
@@ -18,7 +21,35 @@ interface LoadingImage {
   cancel?: () => void
 }
 
-export function createGameImages(createImage: (src: string) => MiniGameImage) {
+function startNativeImage(
+  image: MiniGameImage,
+  src: string,
+  complete: (loaded: boolean) => void,
+  setDetach: (detach: () => void) => void,
+): void {
+  let notify: typeof complete | undefined = complete
+  setDetach(() => {
+    notify = undefined
+    // 宿主可能不接受 null。先断开游戏回调，再分别尝试解绑两个原生回调。
+    try {
+      image.onload = null
+    }
+    catch {}
+    try {
+      image.onerror = null
+    }
+    catch {}
+  })
+  image.onload = () => notify?.(true)
+  if (notify !== undefined) {
+    image.onerror = () => notify?.(false)
+  }
+  if (notify !== undefined) {
+    image.src = src
+  }
+}
+
+export function createGameImages(createImage: (src: string) => MiniGameImage, loadDecodedImage?: MiniGameImageLoader) {
   let images: Map<string, LoadingImage> | undefined
   let stopped = false
 
@@ -34,16 +65,9 @@ export function createGameImages(createImage: (src: string) => MiniGameImage) {
       return cached.promise
     }
 
-    let image: MiniGameImage
-    try {
-      image = createImage(src)
-    }
-    catch (error) {
-      return Promise.reject(error)
-    }
-    const cache = (images ??= new Map())
-
-    let resolveImage!: (image: MiniGameImage) => void
+    const cache = images ??= new Map()
+    let detach: (() => void) | undefined
+    let resolveImage!: (image: Image2D) => void
     let rejectImage!: (error: unknown) => void
     const promise = new Promise<Readonly<Image2D>>((resolve, reject) => {
       resolveImage = resolve
@@ -56,28 +80,45 @@ export function createGameImages(createImage: (src: string) => MiniGameImage) {
         return false
       }
       entry.cancel = undefined
-      image.onload = null
-      image.onerror = null
       return true
     }
 
-    function fail(error: unknown) {
-      if (finish()) {
+    function succeed(image: Image2D) {
+      if (!stopped && finish()) {
+        resolveImage(image)
+        detach?.()
+      }
+    }
+
+    function fail(error: unknown, fromStop = false) {
+      if ((!stopped || fromStop) && finish()) {
         cache.delete(src)
         rejectImage(error)
+        detach?.()
       }
     }
-    entry.cancel = () => fail(new Error(`Game stopped before loading image: ${src}`))
+    entry.cancel = () => fail(new Error(`Game stopped before loading image: ${src}`), true)
     cache.set(src, entry)
 
-    image.onload = () => {
-      if (finish()) {
-        resolveImage(image)
-      }
-    }
-    image.onerror = () => fail(new Error(`Failed to load game image: ${src}`))
     try {
-      image.src = src
+      if (loadDecodedImage) {
+        void Promise.resolve(loadDecodedImage(src)).then(succeed, fail)
+      }
+      else {
+        const image = createImage(src)
+        if (entry.cancel !== undefined) {
+          startNativeImage(image, src, (loaded) => {
+            if (loaded) {
+              succeed(image)
+            }
+            else {
+              fail(new Error(`Failed to load game image: ${src}`))
+            }
+          }, (dispose) => {
+            detach = dispose
+          })
+        }
+      }
     }
     catch (error) {
       fail(error)

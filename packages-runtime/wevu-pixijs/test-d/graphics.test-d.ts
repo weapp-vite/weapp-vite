@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameImageLoader, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -296,6 +296,9 @@ expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
 }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { preferredFrameRate: '15' }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { maxFrameDelta: '0.1' }))
+const decodedImageLoader: MiniGameImageLoader = async path => createImageBitmap(await (await fetch(path)).blob())
+expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), { loadImage: decodedImageLoader }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { loadImage: () => 'assets/texture.png' }))
 
 expectError(startMiniGame(() => ({
   frameMode: 'sporadic',

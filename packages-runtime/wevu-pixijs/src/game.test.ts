@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'loadFont' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
   } = {},
@@ -296,7 +296,7 @@ describe('startMiniGame', () => {
     expect(assets.createPath2D()).toBeUndefined()
   })
 
-  it('closes JSON requests and audio listeners even if custom image cleanup throws', async () => {
+  it('settles pending assets and releases audio even if a native image refuses to detach', async () => {
     const failure = new Error('image cleanup failed')
     let finishRead!: (text: string) => void
     const text = new Promise<string>((resolve) => {
@@ -341,13 +341,14 @@ describe('startMiniGame', () => {
     })
     session.assets.playSound('active.wav')
     expect(interruption.size).toBe(2)
-    void session.assets.loadImage('queued.png')
+    const pendingImage = expect(session.assets.loadImage('queued.png')).rejects.toThrow('Game stopped before loading image: queued.png')
     const stopped = expect(session.assets.loadJson('queued.json')).rejects.toThrow('Game stopped before loading JSON: queued.json')
-    expect(() => session.stop()).toThrow(failure)
+    session.stop()
     expect(interruption.size).toBe(0)
     expect(destroyedAudio).toBe(1)
     finishRead('42')
     await stopped
+    await pendingImage
     await expect(session.assets.loadJson('after-stop.json')).rejects.toThrow('after the game stops')
     expect(reads).toBe(1)
   })
@@ -861,12 +862,13 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
-  it.each([false, true])('preserves the native frame-rate failure and releases startup resources (image cleanup throws: %s)', (failCleanup) => {
+  it.each([false, true])('preserves the native frame-rate failure and releases startup resources (image refuses detach: %s)', async (failCleanup) => {
     const failure = new Error('native frame-rate request failed')
     const cleanupFailure = new Error('pending image cleanup failed')
     const cancel = vi.fn()
     const dispose = vi.fn()
     let listenerCount: (() => number) | undefined
+    let pending: ReturnType<MiniGameContext['loadImage']> | undefined
     vi.stubGlobal('requestAnimationFrame', () => 7)
     vi.stubGlobal('cancelAnimationFrame', cancel)
     try {
@@ -875,7 +877,7 @@ describe('startMiniGame', () => {
         preferredFrameRate: 30,
         onCreate(assets) {
           if (failCleanup) {
-            void assets.loadImage('pending.png')
+            pending = assets.loadImage('pending.png')
           }
         },
       }, undefined, (host, game, listeners) => {
@@ -903,10 +905,38 @@ describe('startMiniGame', () => {
       expect(listenerCount?.()).toBe(0)
       expect(cancel).toHaveBeenCalledExactlyOnceWith(7)
       expect(dispose).toHaveBeenCalledTimes(1)
+      if (pending) {
+        await expect(pending).rejects.toThrow('Game stopped before loading image: pending.png')
+      }
     }
     finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('uses a supplied image source without native image allocation or touching the returned resource', async () => {
+    const image = Object.freeze({ width: 11, height: 13 })
+    const byPath = vi.fn((path: string) => {
+      if (path === 'cached') {
+        return image
+      }
+      return Promise.resolve(image)
+    })
+    const game = fixture({ loadImage: byPath }, undefined, (host) => {
+      host.createImage = () => {
+        throw new Error('custom image loading must not allocate a native image')
+      }
+    })
+    await expect(game.assets.loadImage('cached')).resolves.toBe(image)
+    const first = game.assets.loadImage('decoded')
+    expect(game.assets.loadImage('decoded')).toBe(first)
+    await expect(first).resolves.toBe(image)
+    expect(byPath.mock.calls).toEqual([['cached'], ['decoded']])
+    expect(game.assets.clearImageCache('decoded')).toBe(1)
+    expect(game.assets.loadImage('decoded')).not.toBe(first)
+    await expect(game.assets.loadImage('decoded')).resolves.toBe(image)
+    game.stop()
+    await expect(game.assets.loadImage('cached')).rejects.toThrow('after the game stops')
   })
 
   it('requests the preferred rate once with the native clock, without resetting a shared host on hide or stop', () => {

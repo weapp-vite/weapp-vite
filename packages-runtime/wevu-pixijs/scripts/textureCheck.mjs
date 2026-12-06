@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 export async function verifyMeshTextures(page) {
   const result = await page.evaluate(async () => {
     const { createRenderer3D } = await import('/3d.mjs')
+    const { createRenderer2D } = await import('/2d.mjs')
+    const { startMiniGame } = await import('/game.mjs')
     const canvas = document.createElement('canvas')
     const gl = canvas.getContext('webgl')
     const renderer = createRenderer3D(canvas)
@@ -22,7 +24,31 @@ export async function verifyMeshTextures(page) {
     ink.fillRect(0, 0, 15, 5)
     ink.fillStyle = '#00f'
     ink.fillRect(0, 5, 15, 5)
-    const image = await decode()
+    let controls
+    const stop = startMiniGame((_, services) => {
+      controls = services
+      return { resize() {}, frame() {}, frameMode: 'on-demand' }
+    }, {
+      canvas,
+      host: {
+        getWindowInfo: () => ({ windowWidth: 100, windowHeight: 80, pixelRatio: 1 }),
+        onShow() {},
+        offShow() {},
+        onHide() {},
+        offHide() {},
+      },
+      loadImage: decode,
+    })
+    const pending = controls.loadImage('art/roof.png')
+    const sharedArtwork = pending === controls.loadImage('art/roof.png')
+    const image = await pending
+    stop()
+    const flat = document.createElement('canvas')
+    const flatRenderer = createRenderer2D(flat)
+    flatRenderer.resize(15, 10)
+    flatRenderer.stage.sprite(image)
+    flatRenderer.render()
+    const spritePixel = Array.from(flat.getContext('2d').getImageData(7, 7, 1, 1).data)
     ink.fillStyle = '#0f0'
     ink.fillRect(0, 0, 15, 10)
     const green = await decode()
@@ -90,6 +116,8 @@ export async function verifyMeshTextures(page) {
     renderer.dispose()
     const disposedReleased = lastHandle !== null && !gl.isTexture(lastHandle)
     return {
+      sharedArtwork,
+      spritePixel,
       plain,
       crop,
       boxTop,
@@ -111,6 +139,8 @@ export async function verifyMeshTextures(page) {
   })
 
   assert.deepEqual(result, {
+    sharedArtwork: true,
+    spritePixel: [0, 0, 255, 255],
     plain: [128, 255, 255, 255],
     crop: [128, 0, 0, 255],
     boxTop: [255, 0, 0, 255],
@@ -128,6 +158,6 @@ export async function verifyMeshTextures(page) {
     removedReleased: true,
     disposedReleased: true,
     error: 0,
-  }, 'non-power-of-two image UVs, mixing color and texture, upload errors, and GPU cleanup')
-  console.log('WebGL mesh texture pixels, sharing, and release passed')
+  }, 'shared custom game image still renders as a sprite and WebGL texture after stop; GPU cleanup')
+  console.log('Custom game image: shared decode renders as a 2D sprite and a WebGL texture after stop')
 }

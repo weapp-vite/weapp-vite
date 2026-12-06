@@ -125,4 +125,144 @@ describe('game images', () => {
     next.pending[0]?.onload?.()
     await expect(second).resolves.toBe(next.pending[0])
   })
+
+  it.each(['load', 'error'] as const)('rejects both images as stopped if the first detach emits the second image event: %s', async (event) => {
+    const second: MiniGameImage = { width: 1, height: 1, src: '' }
+    const first: MiniGameImage = {
+      width: 1,
+      height: 1,
+      src: '',
+      get onload() {
+        return null
+      },
+      set onload(callback: MiniGameImage['onload']) {
+        if (callback === null) {
+          if (event === 'load') {
+            second.onload?.()
+          }
+          else {
+            second.onerror?.(new Error('reentrant decode failure'))
+          }
+        }
+      },
+    }
+    const { assets, dispose } = createGameImages(path => path === sprite ? first : second)
+    const firstRejected = expect(assets.loadImage(sprite)).rejects.toThrow('Game stopped before loading image: assets/torch.png')
+    const secondRejected = expect(assets.loadImage('gate.png')).rejects.toThrow('Game stopped before loading image: gate.png')
+    dispose()
+    await firstRejected
+    await secondRejected
+    expect(second.onload).toBeNull()
+    expect(second.onerror).toBeNull()
+  })
+
+  it.each(['success', 'error', 'stop'] as const)('settles %s and attempts both detachments when the host rejects null callbacks', async (result) => {
+    let loaded: (() => void) | null = null
+    let failed: MiniGameImage['onerror']
+    let detachedErrors = 0
+    const image: MiniGameImage = {
+      width: 1,
+      height: 1,
+      src: '',
+      get onload() {
+        return loaded
+      },
+      set onload(callback: MiniGameImage['onload']) {
+        if (callback == null) {
+          throw new Error('host refused onload detach')
+        }
+        loaded = callback
+      },
+      get onerror() {
+        return failed
+      },
+      set onerror(callback: MiniGameImage['onerror']) {
+        if (callback == null) {
+          detachedErrors++
+        }
+        failed = callback
+      },
+    }
+    const other: MiniGameImage = { width: 1, height: 1, src: '' }
+    const { assets, dispose } = createGameImages(path => path === sprite ? image : other)
+    const target = assets.loadImage(sprite)
+    const lateLoad = image.onload
+    const lateError = image.onerror
+    const otherPending = assets.loadImage('gate.png')
+    const otherRejected = expect(otherPending).rejects.toThrow('Game stopped before loading image: gate.png')
+    if (result === 'success') {
+      lateLoad?.()
+      await expect(target).resolves.toBe(image)
+    }
+    else if (result === 'error') {
+      lateError?.(new Error('decode failure'))
+      await expect(target).rejects.toThrow('Failed to load game image: assets/torch.png')
+    }
+    else {
+      dispose()
+      await expect(target).rejects.toThrow('Game stopped before loading image: assets/torch.png')
+    }
+    lateLoad?.()
+    lateError?.(new Error('late signal'))
+    dispose()
+    await otherRejected
+    expect(detachedErrors).toBe(1)
+    expect(other.onload).toBeNull()
+  })
+
+  it('rejects partial native registration and retries without a stale listener settling the new request', async () => {
+    const error = new Error('registration rejected')
+    const broken: MiniGameImage = {
+      width: 1,
+      height: 1,
+      src: '',
+      get onerror() {
+        return null
+      },
+      set onerror(callback: MiniGameImage['onerror']) {
+        if (callback) {
+          throw error
+        }
+      },
+    }
+    const next: MiniGameImage = { width: 1, height: 1, src: '' }
+    let attempts = 0
+    const { assets, dispose } = createGameImages(() => attempts++ === 0 ? broken : next)
+    await expect(assets.loadImage(sprite)).rejects.toBe(error)
+    expect(broken.onload).toBeNull()
+    const retried = assets.loadImage(sprite)
+    next.onload?.()
+    await expect(retried).resolves.toBe(next)
+    dispose()
+  })
+
+  it('deduplicates reentrant providers, retries failures and ignores late decoded images after stop', async () => {
+    const image = { width: 22, height: 34 }
+    const failed = new Error('decoder unavailable')
+    let attempts = 0
+    let reentrant: Promise<unknown> | undefined
+    let finish!: (result: typeof image) => void
+    const { assets, dispose } = createGameImages(() => {
+      throw new Error('expected the decoded provider')
+    }, (src) => {
+      reentrant = assets.loadImage(src)
+      if (attempts++ === 0) {
+        throw failed
+      }
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    })
+    const first = assets.loadImage(sprite)
+    expect(reentrant).toBe(first)
+    await expect(first).rejects.toBe(failed)
+    const retry = assets.loadImage(sprite)
+    expect(reentrant).toBe(retry)
+    expect(assets.clearImageCache()).toBe(0)
+    dispose()
+    finish(image)
+    await expect(retry).rejects.toThrow('Game stopped before loading image: assets/torch.png')
+    await expect(assets.loadImage(sprite)).rejects.toThrow('after the game stops')
+    expect(attempts).toBe(2)
+  })
 })

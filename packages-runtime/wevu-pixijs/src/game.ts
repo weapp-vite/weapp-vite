@@ -3,7 +3,7 @@ import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
-import type { MiniGameAssets, MiniGameImage } from './gameImages'
+import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
 import type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
@@ -32,7 +32,7 @@ export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
 export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
-export type { MiniGameAssets, MiniGameImage } from './gameImages'
+export type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
 export type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
@@ -195,6 +195,8 @@ export interface MiniGameOptions {
   offscreenCanvasFactory?: MiniGameContext['createOffscreenCanvas']
   /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
+  /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
+  loadImage?: MiniGameImageLoader
   /** 仅覆盖字体加载来源；不改变图片、文本或其他宿主服务。 */
   loadFont?: MiniGameFontLoader
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
@@ -228,6 +230,7 @@ export function startMiniGame(create: CreateMiniGame, {
   createOffscreenCanvas,
   offscreenCanvasFactory,
   readAssetText = path => readNativeGameAssetText(host, path),
+  loadImage,
   loadFont,
   storage,
   clock = nativeClock,
@@ -250,7 +253,7 @@ export function startMiniGame(create: CreateMiniGame, {
       throw new Error(`Mini-game host does not provide createImage: ${src}`)
     }
     return host.createImage()
-  })
+  }, loadImage)
   const subpackages = createGameSubpackages(host)
   const json = createGameJson(readAssetText)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
