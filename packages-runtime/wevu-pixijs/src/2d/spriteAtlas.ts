@@ -10,11 +10,83 @@ export interface SpriteAtlas2D {
   readonly animation: (name: string) => readonly SpriteAnimationFrame2D[]
 }
 
+/** 可使用小游戏上下文、预加载器或自定义资源系统，不依赖 DOM 或微信全局对象。 */
+export interface SpriteAtlasLoaders {
+  loadJson: (path: string) => unknown
+  loadImage: (path: string) => Image2D | PromiseLike<Image2D>
+}
+
+export interface SpriteAtlasLoadOptions {
+  /** 已知的图片路径原样传给加载器并与 JSON 并行读取；也可直接传入已加载图片。 */
+  image?: string | Image2D
+}
+
 function readAtlasObject(value: unknown, label: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError(`Expected a sprite atlas ${label} object`)
   }
   return value as Record<string, unknown>
+}
+
+function atlasImageReference(data: unknown): string {
+  const { meta } = readAtlasObject(data, 'metadata')
+  if (meta !== undefined) {
+    const { image } = readAtlasObject(meta, 'meta')
+    if (typeof image === 'string' && image.trim()) {
+      return image
+    }
+  }
+  throw new TypeError('Sprite atlas needs meta.image or an explicit image option')
+}
+
+const uriScheme = /^[a-z][a-z\d+.-]*:/i
+
+function resolveAtlasImage(source: string, image: string): string {
+  if (image.startsWith('//') || uriScheme.test(image)) {
+    return image
+  }
+  const end = source.search(/[?#]/)
+  const asset = end === -1 ? source : source.slice(0, end)
+  const origin = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/]+/i.exec(asset)?.[0] ?? ''
+  const path = asset.slice(origin.length)
+  const suffixIndex = image.search(/[?#]/)
+  const name = suffixIndex === -1 ? image : image.slice(0, suffixIndex)
+  const suffix = suffixIndex === -1 ? '' : image.slice(suffixIndex)
+  if (!name) {
+    throw new TypeError('Sprite atlas meta.image must include an image path')
+  }
+  const relative = name.startsWith('/') ? name : path.slice(0, path.lastIndexOf('/') + 1) + name
+  const rooted = origin !== '' || relative.startsWith('/')
+  if (!/(?:^|\/)\.{1,2}(?:\/|$)/.test(relative)) {
+    return origin + (origin && !relative.startsWith('/') ? '/' : '') + relative + suffix
+  }
+  // 解析代码包路径中的点段，但不要把 URL 中可能有意义的空段折叠掉。
+  const segments: string[] = []
+  for (const segment of relative.replace(/^\//, '').split('/')) {
+    if (segment === '..') {
+      const previous = segments[segments.length - 1]
+      if (previous !== undefined && previous !== '..') {
+        segments.pop()
+      }
+      else if (!rooted) {
+        segments.push(segment)
+      }
+      else if (!origin) {
+        throw new RangeError(`Sprite atlas image path escapes its root: ${image}`)
+      }
+    }
+    else if (segment !== '.') {
+      segments.push(segment)
+    }
+  }
+  if (/(?:^|\/)\.{1,2}$/.test(relative)) {
+    segments.push('')
+  }
+  const normalized = segments.join('/')
+  if (!origin && (normalized.startsWith('/') || (!rooted && uriScheme.test(normalized)))) {
+    throw new TypeError(`Sprite atlas image path changes its root after normalization; pass an explicit image: ${image}`)
+  }
+  return origin + (rooted ? '/' : '') + normalized + suffix
 }
 
 function isPixel(value: unknown, minimum: number): value is number {
@@ -127,4 +199,27 @@ export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D 
       return sequence
     },
   })
+}
+
+/** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
+export function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'>, options: { image: Image2D }): Promise<SpriteAtlas2D>
+export function loadSpriteAtlas(source: string, loaders: SpriteAtlasLoaders, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
+export async function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'> & Partial<SpriteAtlasLoaders>, { image }: SpriteAtlasLoadOptions = {}): Promise<SpriteAtlas2D> {
+  if (image !== undefined && typeof image !== 'string') {
+    return createSpriteAtlas(image, await loaders.loadJson(source))
+  }
+  const { loadImage } = loaders
+  if (!loadImage) {
+    throw new TypeError('Sprite atlas needs an image loader or an already loaded image')
+  }
+  if (typeof image === 'string') {
+    // 将同步异常也交给 Promise.all，另一项加载出现错误时不会泄露未处理的拒绝。
+    const loadMetadata = async () => loaders.loadJson(source)
+    const loadBitmap = async () => loadImage.call(loaders, image)
+    const [data, bitmap] = await Promise.all([loadMetadata(), loadBitmap()])
+    return createSpriteAtlas(bitmap, data)
+  }
+  const data = await loaders.loadJson(source)
+  const bitmap = await loadImage.call(loaders, resolveAtlasImage(source, atlasImageReference(data)))
+  return createSpriteAtlas(bitmap, data)
 }

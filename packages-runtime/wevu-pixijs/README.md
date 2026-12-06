@@ -69,20 +69,21 @@ flicker.update(seconds)
 [《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)按名称选择图集动画，不再按列数切分：
 
 ```ts
-import { createSpriteAnimation, createSpriteAtlas } from '@wevu/pixijs/2d'
+import { createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 
-const [image, data] = await Promise.all([
-  loadImage('assets/torch.png'),
-  loadJson('assets/torch.json'),
-])
-const atlas = createSpriteAtlas(image, data)
+// assets 是 startMiniGame 回调的第二个参数，也可以传自己的加载器。
+const atlas = await loadSpriteAtlas('assets/torch.json', assets)
 const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
 const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false })
 ```
 
+`loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
+
+知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项保留两份资源独立加载及失败回退。也可以传已经解码的图片对象，或在数据和图片都已就绪时直接调用 `createSpriteAtlas(image, data)`。
+
 可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。裁边帧用 `sourceSize: { w, h }` 指定未裁边尺寸，用 `spriteSourceSize: { x, y }` 指定偏移（省略时在左上角）。设置精灵 `width` / `height` 时，偏移和裁剪块跟随各轴的缩放，不必逐帧手工修正。
 
-支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。渲染会在 Canvas 2D 中恢复方向，不改变精灵自身旋转或拾取范围。手写 `SpriteFrame2D` 时可设 `rotated: true`，此时 `frame.width/height` 填写源图内旋转后的实际占用尺寸；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。坐标均以源图像素计，不读取 `meta.image` 或按 `meta.scale` 改尺寸；无效标记或越界源矩形会报错。图集数据只读，不加载、不复制原图。
+支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。渲染会在 Canvas 2D 中恢复方向，不改变精灵自身旋转或拾取范围。手写 `SpriteFrame2D` 时可设 `rotated: true`，此时 `frame.width/height` 填写源图内旋转后的实际占用尺寸；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。坐标均以源图像素计，不按 `meta.scale` 改尺寸；无效标记或越界源矩形会报错。图集解析不会修改元数据或复制原图。
 
 缩放时沿用 Canvas 的采样设置。开启平滑时，完全切掉透明边可能改变轮廓边缘的插值；如需保留这种过渡，可在导出图集时保留透明边再裁。像素风可按需要在自己的 2D 上下文关闭 `imageSmoothingEnabled`；库不会自动改变它。
 

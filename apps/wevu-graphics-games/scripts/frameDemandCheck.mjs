@@ -33,9 +33,17 @@ export async function verifyTorchFlicker(page, [x, y]) {
 
 export async function verifyTorchTrim(page) {
   const { differences, sampling } = await page.evaluate(async () => {
-    const { createRenderer2D, createSpriteAtlas, sliceSpriteSheet } = await import('/qa.mjs')
-    const image = window.gameImage
-    const atlas = createSpriteAtlas(image, await fetch('/assets/torch.json').then(response => response.json()))
+    const { createRenderer2D, loadSpriteAtlas, sliceSpriteSheet } = await import('/qa.mjs')
+    const atlas = await loadSpriteAtlas('/assets/torch.json', {
+      loadJson: path => fetch(path).then(response => response.json()),
+      async loadImage(path) {
+        const image = new Image()
+        image.src = path
+        await image.decode()
+        return image
+      },
+    })
+    const { image } = atlas
     const upright = new Image()
     upright.src = '/qa/torch-upright.png'
     await upright.decode()

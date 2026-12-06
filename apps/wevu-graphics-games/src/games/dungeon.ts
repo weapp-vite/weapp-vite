@@ -1,7 +1,7 @@
 import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
-import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createSpriteAnimation, loadSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
 import { captureCanvas } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
@@ -36,7 +36,8 @@ interface WallCache {
   ratio: number
 }
 
-export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, createPath2D, loadFont, loadImage, loadJson, invalidate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
+  const { createOffscreenCanvas, createPath2D, loadFont, invalidate } = assets
   const board = createBoard(canvas)
   const torchNumberStyle = { ...torchLabelStyle, fontFamily: 'sans-serif' }
   void loadFont('assets/ember-digits.ttf').then((family) => {
@@ -150,9 +151,8 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, create
     }
   }
 
-  void Promise.all([loadImage('assets/torch.png'), loadJson('assets/torch.json')]).then(([image, data]) => {
-    const atlas = createSpriteAtlas(image, data)
-    const sprite = new Sprite2D(image)
+  void loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' }).then((atlas) => {
+    const sprite = new Sprite2D(atlas.image)
     sprite.anchorX = sprite.anchorY = 0.5
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
     artwork.addChild(sprite)

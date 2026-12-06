@@ -6,8 +6,8 @@ import { fitsSpriteTrim, spriteFrameHeight, spriteFrameWidth } from './spriteFra
 export type { CanvasPath2D } from '../canvas'
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
-export type { SpriteAtlas2D } from './spriteAtlas'
-export { createSpriteAtlas } from './spriteAtlas'
+export type { SpriteAtlas2D, SpriteAtlasLoaders, SpriteAtlasLoadOptions } from './spriteAtlas'
+export { createSpriteAtlas, loadSpriteAtlas } from './spriteAtlas'
 export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()

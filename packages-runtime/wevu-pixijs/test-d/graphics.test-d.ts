@@ -3,7 +3,7 @@ import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D,
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
-import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, createDragGesture, createPinchGesture, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
@@ -212,6 +212,11 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number | undefined>(touch?.timeStamp)
     expectType<number | undefined>(touch?.force)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets, { image: atlas }))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas }))
+    expectError(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }))
+    expectError(loadSpriteAtlas('assets/torch.json', assets, { image: 2 }))
     expectError(assets.loadImage(1))
     expectType<Promise<string | null>>(assets.loadFont('assets/ember-digits.ttf'))
     expectError(assets.loadFont(1))

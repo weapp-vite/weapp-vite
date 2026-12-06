@@ -36,7 +36,7 @@ const built = await build({
     resolveId: id => id === qaEntry ? `\0${qaEntry}` : undefined,
     load: id => id === `\0${qaEntry}`
       ? `${entries.map(([key]) => `import {createGame as ${key}} from '/src/games/${key}.ts'`).join('\n')}
-export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, sliceSpriteSheet } from '@wevu/pixijs/2d';
+export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, sliceSpriteSheet } from '@wevu/pixijs/2d';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
