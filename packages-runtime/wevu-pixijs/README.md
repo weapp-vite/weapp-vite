@@ -161,6 +161,19 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 已接入自己的资源系统时，只在入口替换图片来源：`startMiniGame(createGame, { loadImage: path => assets.loadDecodedImage(path) })`。可同步或异步返回当前画布可绘制的已解码图片，不需要提供 `src` 或加载事件，也不需要改游戏内的 `loadImage(path)` 调用。配置后不再自动调用原生图片工厂。无论使用哪种来源，相同路径都共享加载，失败后可重试；停止时会拒绝尚未完成的加载并清除缓存，但不替应用中止底层请求或销毁已交给调用方的图片。
 
+需要下载远程素材时，显式调用上下文的 `downloadAsset(url)`，再按素材类型处理本地路径：
+
+```ts
+const path = await assets.downloadAsset(textureUrl, { timeout: 8000 })
+const image = await assets.loadImage(path)
+stage.sprite(image)
+```
+
+默认使用微信 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)。项目仍需按[微信网络规则](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/network)配置下载域名。只接受 HTTP 2xx 且返回本地路径的结果；非 2xx 会拒绝 `MiniGameDownloadHttpError`（带 `statusCode`），原生失败不改写。设置 `filePath` 可由项目指定文件位置，省略时使用宿主的临时路径。库不自动保存、删文件、重试或复用请求。
+临时路径由微信管理，不保证能跨启动使用；需要持久保存时由项目决定文件位置和清理时机。
+
+宿主任务同时提供 `onProgressUpdate` 和 `offProgressUpdate` 时，可传 `onProgress` 读取 [`DownloadTask` 原生进度](https://developers.weixin.qq.com/minigame/dev/api/network/download/DownloadTask.onProgressUpdate.html)。传兼容 `AbortSignal` 的 `signal` 可取消单次请求。游戏停止会拒绝未完成的下载，并在宿主提供 `abort()` 时中止任务。自定义宿主可仅实现 `host.downloadFile`，不用接管解码或其它资源能力。
+
 游戏初始化时从上下文调用 `createPath2D()`，默认走 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`；可继续用本来的游戏循环或按需 `invalidate()`。不支持时返回 `undefined`，开发者可用精灵、矩形或自己的降级方案；自定义 `host.createPath2D` 可以为目标 Canvas 提供路径。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图片和图集加载，旧宿主仍使用简版火把。
 
 自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`。成功返回可直接拼入 `ctx.font` 的字体名，无需再次加引号；宿主未加载或不支持时返回 `null`，可继续用系统字体。微信小游戏默认调用 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html)，支持代码包和本地文件路径。自定义宿主可实现 `host.loadFont`，也可传 `startMiniGame(create, { loadFont: loader })` 仅替换字体来源，支持同步或异步返回。相同路径共享成功或进行中的请求，失败不缓存；停止时拒绝未完成的请求，不尝试卸载宿主注册的字体。按需绘制的游戏在替换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它绘制火光读数。

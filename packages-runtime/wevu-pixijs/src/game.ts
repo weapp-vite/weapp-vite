@@ -1,6 +1,7 @@
 import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
+import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownloads'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
@@ -16,6 +17,7 @@ import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, Reso
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAudio } from './gameAudio'
+import { createGameDownloads } from './gameDownloads'
 import { createGameFonts } from './gameFonts'
 import { createGamepadReader } from './gameGamepads'
 import { createGameHaptics } from './gameHaptics'
@@ -34,6 +36,8 @@ export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } fro
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
+export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptions, MiniGameDownloadProgress, MiniGameDownloadSignal } from './gameDownloads'
+export { MiniGameDownloadHttpError } from './gameDownloads'
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
 export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
@@ -101,6 +105,7 @@ export interface MiniGameContext extends MiniGameAssets {
   createOffscreenCanvas: (options?: OffscreenCanvasOptions) => CanvasTarget | undefined
   /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
   createPath2D: () => CanvasPath2D | undefined
+  downloadAsset: DownloadMiniGameAsset
   loadJson: LoadMiniGameJson
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
@@ -122,7 +127,7 @@ type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -238,6 +243,8 @@ export function startMiniGame(create: CreateMiniGame, {
   if (!(deltaLimit > 0)) {
     throw new RangeError('maxFrameDelta must be positive')
   }
+  let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
+  const isStopped = () => state === 'stopped'
   const images = createGameImages((src) => {
     if (!host.createImage) {
       throw new Error(`Mini-game host does not provide createImage: ${src}`)
@@ -245,6 +252,7 @@ export function startMiniGame(create: CreateMiniGame, {
     return host.createImage()
   }, loadImage)
   const subpackages = createGameSubpackages(host)
+  const downloads = createGameDownloads(host, isStopped)
   const json = createGameJson(readAssetText)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
   function disposeAssets() {
@@ -252,12 +260,11 @@ export function startMiniGame(create: CreateMiniGame, {
     json.dispose()
     subpackages.dispose()
     images.dispose()
+    downloads.dispose()
   }
-  let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
   let startupEntry: MiniGameEntry | undefined
   let frameId: number | undefined
   let lastFrame: number | undefined
-  const isStopped = () => state === 'stopped'
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
     () => state === 'running',
@@ -337,6 +344,7 @@ export function startMiniGame(create: CreateMiniGame, {
       },
       createPath2D: () => isStopped() ? undefined : host.createPath2D?.(),
       ...images.assets,
+      downloadAsset: downloads.downloadAsset,
       loadJson: json.loadJson,
       loadFont: fonts.loadFont,
       loadSubpackage: subpackages.loadSubpackage,

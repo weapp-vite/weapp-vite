@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -249,6 +249,15 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }))
     expectError(loadSpriteAtlas('assets/torch.json', assets, { image: 2 }))
     expectError(assets.loadImage(1))
+    expectType<Promise<string>>(assets.downloadAsset('https://assets.example/torch.png', {
+      filePath: 'wxfile://usr/torch.png',
+      header: { 'X-Asset-Version': '2' },
+      signal: new AbortController().signal,
+      onProgress(progress) {
+        expectType<MiniGameDownloadProgress>(progress)
+      },
+    }))
+    expectError(assets.downloadAsset('https://assets.example/torch.png', { signal: { aborted: false } }))
     expectType<Promise<string | null>>(assets.loadFont('assets/ember-digits.ttf'))
     expectError(assets.loadFont(1))
     expectType<Promise<unknown>>(assets.loadJson('assets/market.json'))

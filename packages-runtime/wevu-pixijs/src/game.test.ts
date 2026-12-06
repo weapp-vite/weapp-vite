@@ -296,6 +296,67 @@ describe('startMiniGame', () => {
     expect(assets.createPath2D()).toBeUndefined()
   })
 
+  it.each([false, true])('aborts pending downloads when the game stops or initialization fails (%s)', async (failStart) => {
+    const startupError = new Error('Game creation failed')
+    const abort = vi.fn()
+    let asset!: Promise<string>
+    const start = () => fixture({
+      onCreate(assets) {
+        asset = assets.downloadAsset('https://assets.example/tile.png')
+        if (failStart) {
+          throw startupError
+        }
+      },
+    }, undefined, (host) => {
+      host.downloadFile = () => ({ abort })
+    })
+    if (failStart) {
+      expect(start).toThrow(startupError)
+    }
+    else {
+      const game = start()
+      game.hide()
+      expect(abort).not.toHaveBeenCalled()
+      game.stop()
+    }
+    await expect(asset).rejects.toThrow('Game stopped before finishing the asset download')
+    expect(abort).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects native completion from another asset disposer once the game has stopped', async () => {
+    type Request = Parameters<NonNullable<MiniGameHost['downloadFile']>>[0]
+    let succeed!: Request['success']
+    let lateDownload!: Promise<string>
+    const abort = vi.fn()
+    const game = fixture({}, undefined, (host) => {
+      host.downloadFile = ({ success }) => {
+        succeed = success
+        return { abort }
+      }
+      host.createImage = () => ({
+        width: 1,
+        height: 1,
+        src: '',
+        get onload() {
+          return null
+        },
+        set onload(listener: MiniGameImage['onload']) {
+          if (listener === null) {
+            succeed({ statusCode: 200, tempFilePath: 'wxfile://tmp/late' })
+            lateDownload = game.assets.downloadAsset('https://assets.example/after-stop.png')
+          }
+        },
+      })
+    })
+    const download = game.assets.downloadAsset('https://assets.example/tile.png')
+    const image = game.assets.loadImage('assets/queued.png')
+    game.stop()
+    await expect(download).rejects.toThrow('Game stopped before finishing the asset download')
+    await expect(image).rejects.toThrow('Game stopped before loading image')
+    await expect(lateDownload).rejects.toThrow('after the game stops')
+    expect(abort).toHaveBeenCalledTimes(1)
+  })
+
   it('reads native gamepads only on demand while running and preserves raw connected and empty slots', () => {
     const raw: MiniGameGamepads = [
       null,
