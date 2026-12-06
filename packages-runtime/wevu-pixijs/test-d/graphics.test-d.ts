@@ -57,6 +57,10 @@ expectError(space.createBox({ texture: 'assets/roof.png' }))
 
 expectType<Rect2D>(flat.stage.group({ x: 50 }).rect({ width: 20, height: 10, color: '#fff' }))
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { alpha: 0.5 }))
+const centeredSprite = flat.stage.sprite(canvas.createImage(), { anchorX: 0.5, anchorY: 1 })
+expectType<number>(centeredSprite.anchorX)
+centeredSprite.anchorY = 1.25
+expectError(flat.stage.sprite(canvas.createImage(), { anchorX: 'center' }))
 const atlas = canvas.createImage()
 const atlasSprite = flat.stage.sprite(atlas, { frame: { x: 32, y: 0, width: 32, height: 32 } })
 const flipbook = createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { fps: 16, loop: false })

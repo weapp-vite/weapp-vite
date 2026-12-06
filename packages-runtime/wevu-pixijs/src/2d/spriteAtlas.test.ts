@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createSpriteAnimation, createSpriteAtlas, Sprite2D } from './index'
+import { Container2D, createSpriteAnimation, createSpriteAtlas } from './index'
 
 it('selects non-uniform source rectangles by name and plays the authored order on the same image', () => {
   const image = { width: 12, height: 8 }
@@ -11,15 +11,21 @@ it('selects non-uniform source rectangles by name and plays the authored order o
     animations: { blink: ['lit', 'idle', 'lit'] },
     meta: { scale: '2' },
   })
-  const sprite = new Sprite2D({ width: 1, height: 1 })
+  const stage = new Container2D()
+  const sprite = stage.sprite({ width: 1, height: 1 }, { anchorX: 0.5, anchorY: 1 })
   const blink = createSpriteAnimation(sprite, atlas.animation('blink'), { fps: 4 })
   expect(sprite.image).toBe(image)
   expect(sprite.frame).toEqual({ x: 8, y: 1, width: 3, height: 6 })
+  expect(stage.hitTest(-1.75, -4)).toBeUndefined()
+  expect(stage.hitTest(0, -5.5)).toBe(sprite)
   blink.play()
   blink.update(0.25)
   expect(sprite.frame).toEqual({ x: 1, y: 2, width: 4, height: 5 })
+  expect(stage.hitTest(-1.75, -4)).toBe(sprite)
+  expect(stage.hitTest(0, -5.5)).toBeUndefined()
   blink.update(0.25)
   expect(sprite.frame).toBe(atlas.frame('lit'))
+  expect(stage.hitTest(0, -5.5)).toBe(sprite)
 })
 
 it('keeps shared atlas descriptors unchanged without taking ownership of the native image', () => {

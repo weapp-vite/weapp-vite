@@ -46,6 +46,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。传完整图片的精灵不受影响。
 
+用 `stage.sprite(image, { x, y, anchorX: 0.5, anchorY: 1 })` 把 `(x, y)` 设为精灵底部中心；两轴都为 `0.5` 时定位中心，省略则仍从左上角定位。锚点按显示宽高计算，随显式尺寸和动画帧变化；裁边帧按裁边前尺寸计算。旋转、缩放和 `hitTest()` 共用同一原点。可以运行时修改，也可设为小于 `0` 或大于 `1`，把原点放到图像之外。
+
 ```ts
 const torch = stage.sprite(image)
 const flicker = createSpriteAnimation(torch, sliceSpriteSheet(image, 4), { fps: 16, loop: false })

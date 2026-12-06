@@ -154,6 +154,37 @@ describe('createRenderer2D', () => {
     expect(renderer.stage.hitTest(16, 26)).toBeUndefined()
   })
 
+  it('positions a rotated crop around its anchor and picks using the same untrimmed origin', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 32, height: 24 }
+    const frame = { x: 5, y: 7, width: 5, height: 3, rotated: true, trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 } }
+    const sprite = renderer.stage.sprite(image, { frame, anchorX: 0.5, anchorY: 1, width: 16, height: 27 })
+    renderer.render()
+    expect(context.transform).toHaveBeenLastCalledWith(0, -1, 1, 0, -4, -9)
+    expect(renderer.stage.hitTest(-8, -27)).toBe(sprite)
+    expect(renderer.stage.hitTest(8, -1)).toBeUndefined()
+    expect(renderer.stage.hitTest(0, 0)).toBeUndefined()
+
+    sprite.frame = undefined
+    sprite.anchorX = -0.5
+    sprite.anchorY = 1.5
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 8, -40.5, 16, 27)
+    expect(renderer.stage.hitTest(8, -40.5)).toBe(sprite)
+    expect(renderer.stage.hitTest(7.99, -40.5)).toBeUndefined()
+    expect(renderer.stage.hitTest(8, -13.5)).toBeUndefined()
+  })
+
+  it('keeps default positioning when an optional anchor is undefined', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 10, height: 8 }
+    const sprite = renderer.stage.sprite(image, { anchorX: undefined, anchorY: 0.5 })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 0, -4, 10, 8)
+    expect(renderer.stage.hitTest(9, 3)).toBe(sprite)
+    expect(renderer.stage.hitTest(10, 3)).toBeUndefined()
+  })
+
   it('picks the top visible object through nested rotation and negative scale', () => {
     const stage = new Container2D()
     const background = new Rect2D(60, 60, 'blue')

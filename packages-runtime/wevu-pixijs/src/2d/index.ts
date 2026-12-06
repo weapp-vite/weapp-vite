@@ -33,7 +33,7 @@ export type Node2D = Container2D | Rect2D | Sprite2D
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color'>
-export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame'>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 
 export interface Image2D {
   width: number
@@ -56,6 +56,10 @@ export class Rect2D extends Transform2D {
 
 export class Sprite2D extends Transform2D {
   frame?: SpriteFrame2D
+  /** 相对显示宽度的水平原点；0 为左侧，0.5 为中心。允许超出 0–1。 */
+  anchorX = 0
+  /** 相对显示高度的垂直原点；0 为顶部，1 为底部。允许超出 0–1。 */
+  anchorY = 0
 
   constructor(public image: Image2D, public width?: number, public height?: number) {
     super()
@@ -75,6 +79,10 @@ function spriteWidth({ width, frame, image }: Sprite2D): number {
 
 function spriteHeight({ height, frame, image }: Sprite2D): number {
   return height ?? (frame ? frame.trim?.originalHeight ?? spriteFrameHeight(frame) : image.height)
+}
+
+function spriteOrigin(anchor: number, size: number): number {
+  return anchor === 0 ? 0 : -anchor * size
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprite2D | undefined {
@@ -104,7 +112,10 @@ function hitNode(node: Node2D, parentX: number, parentY: number): Rect2D | Sprit
   }
   const width = sprite ? spriteWidth(node) : node.width
   const height = sprite ? spriteHeight(node) : node.height
-  if (x >= Math.min(0, width) && y >= Math.min(0, height) && x < Math.max(0, width) && y < Math.max(0, height)) {
+  const left = sprite ? spriteOrigin(node.anchorX, width) : 0
+  const top = sprite ? spriteOrigin(node.anchorY, height) : 0
+  if (x >= left + Math.min(0, width) && y >= top + Math.min(0, height)
+    && x < left + Math.max(0, width) && y < top + Math.max(0, height)) {
     return node
   }
 }
@@ -122,9 +133,12 @@ export class Container2D extends Transform2D {
     return this.append(Object.assign(new Rect2D(width, height, color), transform))
   }
 
-  /** 创建精灵；默认使用未裁边尺寸、普通帧区域或整张图片的尺寸。 */
+  /** 创建精灵；默认使用未裁边尺寸、转正后的帧尺寸或整张图片的尺寸。 */
   sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
-    return this.append(Object.assign(new Sprite2D(image), options))
+    const sprite = Object.assign(new Sprite2D(image), options)
+    sprite.anchorX ??= 0
+    sprite.anchorY ??= 0
+    return this.append(sprite)
   }
 
   private append<T extends Node2D>(node: T): T {
@@ -220,17 +234,19 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       const width = spriteWidth(node)
       const height = spriteHeight(node)
       if (width > 0 && height > 0) {
+        const left = spriteOrigin(node.anchorX, width)
+        const top = spriteOrigin(node.anchorY, height)
         if (frame) {
           const { trim } = frame
-          let dx = 0
-          let dy = 0
+          let dx = left
+          let dy = top
           let dw = width
           let dh = height
           if (trim) {
             const scaleX = width / trim.originalWidth
             const scaleY = height / trim.originalHeight
-            dx = trim.offsetX * scaleX
-            dy = trim.offsetY * scaleY
+            dx += trim.offsetX * scaleX
+            dy += trim.offsetY * scaleY
             dw = spriteFrameWidth(frame) * scaleX
             dh = spriteFrameHeight(frame) * scaleY
           }
@@ -244,7 +260,7 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
           }
         }
         else {
-          context.drawImage(image as CanvasImageSource, 0, 0, width, height)
+          context.drawImage(image as CanvasImageSource, left, top, width, height)
         }
       }
     }

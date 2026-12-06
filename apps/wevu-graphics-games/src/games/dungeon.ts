@@ -126,6 +126,7 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
   void Promise.all([loadImage('assets/torch.png'), loadJson('assets/torch.json')]).then(([image, data]) => {
     const atlas = createSpriteAtlas(image, data)
     const sprite = new Sprite2D(image)
+    sprite.anchorX = sprite.anchorY = 0.5
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
     board.addSprite(sprite)
     torchSprite = sprite
@@ -220,9 +221,8 @@ export function createGame(canvas: CanvasTarget, { createOffscreenCanvas, loadIm
       flicker?.update(seconds)
       if (torchSprite) {
         const size = tile * 0.72
-        const inset = (tile - size) / 2
-        torchSprite.x = left + column * tile + inset
-        torchSprite.y = top + row * tile + inset
+        torchSprite.x = left + (column + 0.5) * tile
+        torchSprite.y = top + (row + 0.5) * tile
         torchSprite.width = torchSprite.height = size
       }
       const span = tile * GRID

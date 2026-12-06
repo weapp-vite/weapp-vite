@@ -63,8 +63,13 @@ export async function verifyTorchTrim(page) {
       context.imageSmoothingEnabled = smoothing
       return atlas.animation('step').map(({ frame }, index) => {
         sprite.image = upright
+        sprite.anchorX = sprite.anchorY = 0
+        sprite.x = sprite.y = position
         const expected = draw(grid[index].frame)
         sprite.image = image
+        sprite.anchorX = sprite.anchorY = 0.5
+        sprite.x = position + width / 2
+        sprite.y = position + height / 2
         const actual = draw(frame)
         let maxDelta = 0
         for (let byte = 0; byte < actual.length; byte++) {
@@ -96,6 +101,7 @@ export async function verifyTorchTrim(page) {
     texelContext.fillRect(1, 1, 1, 1)
     render.resize(6, 9)
     sprite.image = texel
+    sprite.anchorX = sprite.anchorY = 0
     sprite.x = sprite.y = 0
     sprite.width = 6
     sprite.height = 9
