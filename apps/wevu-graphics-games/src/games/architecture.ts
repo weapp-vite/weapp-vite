@@ -1,6 +1,7 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
+import { createDragGesture } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 // 微信在分包加载成功后提供该入口的 CommonJS 导出。
@@ -121,6 +122,24 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
   let disposed = false
   let lowMemory = false
 
+  function restart() {
+    score = misses = 0
+    world.zoom = 1
+    world.yaw = 0
+    phase = 'playing'
+    invalidate()
+  }
+
+  const inspect = createDragGesture({
+    onDrag(dx) {
+      if (dx !== 0) {
+        world.yaw = (world.yaw - dx * 0.012) % (2 * Math.PI)
+        invalidate()
+      }
+    },
+    onTap: restart,
+  })
+
   async function applyRoofTexture() {
     await loadSubpackage('roof')
     if (disposed || lowMemory) {
@@ -167,37 +186,38 @@ export function createGame(canvas: CanvasTarget, { loadSubpackage, loadImage, cl
         }
       }
     },
-    input(kind, x, y) {
+    input(kind, x, y, id) {
+      if (phase === 'won') {
+        inspect(kind, x, y, id)
+        return
+      }
       if (kind !== 'start') {
         return
       }
-      if (phase !== 'playing') {
-        score = misses = 0
-        world.zoom = 1
-        phase = 'playing'
+      if (phase === 'lost') {
+        restart()
+        return
       }
-      else {
-        let pick = -1
-        let distance = 57
-        for (let i = 0; i < parts.length; i++) {
-          const hit = world.distanceTo(parts[i].at, x, y)
-          if (hit < distance) {
-            pick = i
-            distance = hit
-          }
+      let pick = -1
+      let distance = 57
+      for (let i = 0; i < parts.length; i++) {
+        const hit = world.distanceTo(parts[i].at, x, y)
+        if (hit < distance) {
+          pick = i
+          distance = hit
         }
-        if (pick < score) {
-          return
+      }
+      if (pick < score) {
+        return
+      }
+      if (pick === score) {
+        if (++score === parts.length) {
+          phase = 'won'
         }
-        if (pick === score) {
-          if (++score === parts.length) {
-            phase = 'won'
-          }
-          void vibrate(phase === 'won' ? 'medium' : 'light')
-        }
-        else if (++misses === pegs.length) {
-          phase = 'lost'
-        }
+        void vibrate(phase === 'won' ? 'medium' : 'light')
+      }
+      else if (++misses === pegs.length) {
+        phase = 'lost'
       }
       invalidate()
     },

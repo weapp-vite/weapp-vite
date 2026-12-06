@@ -12,15 +12,18 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point) 
   const screen = { x: 0, y: 0 }
   let scale = 1
   let zoom = 1
+  let yaw = 0
+  let offsetX = offset[0]
+  let offsetZ = offset[2]
 
   function aim(x: number, y: number, z: number) {
     target[0] = x
     target[1] = y
     target[2] = z
     const distance = scale / zoom
-    position[0] = x + offset[0] * distance
+    position[0] = x + offsetX * distance
     position[1] = y + offset[1] * distance
-    position[2] = z + offset[2] * distance
+    position[2] = z + offsetZ * distance
   }
   aim(...target)
 
@@ -33,6 +36,17 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point) 
     },
     set zoom(next: number) {
       zoom = next
+      aim(...target)
+    },
+    get yaw() {
+      return yaw
+    },
+    set yaw(next: number) {
+      yaw = next
+      const cos = Math.cos(next)
+      const sin = Math.sin(next)
+      offsetX = offset[0] * cos + offset[2] * sin
+      offsetZ = offset[2] * cos - offset[0] * sin
       aim(...target)
     },
     resize(viewport: Viewport) {

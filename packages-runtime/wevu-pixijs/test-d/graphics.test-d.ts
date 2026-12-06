@@ -1,14 +1,24 @@
 import type { CanvasTarget, SceneSize, WeappCanvasSurface } from '@wevu/pixijs'
 import type { Container2D, HitArea2D, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent } from '@wevu/pixijs/game'
 import { createGraphicsPage, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, startMiniGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
+
+expectAssignable<NonNullable<MiniGame['input']>>(createDragGesture({
+  onDrag(dx, dy, pointerId) {
+    expectType<number>(dx + dy + pointerId)
+  },
+  onTap(x, y, pointerId) {
+    expectType<number>(x + y + pointerId)
+  },
+}))
+expectError(createDragGesture({ threshold: '8', onDrag() {} }))
 
 declare const canvas: WechatMiniprogram.Canvas
 declare const component: WechatMiniprogram.Component.TrivialInstance

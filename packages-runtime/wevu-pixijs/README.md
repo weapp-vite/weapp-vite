@@ -104,6 +104,8 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16,
 
 需要拖动或压力输入时，`input(kind, x, y, pointerId, touch)` 的第五个参数包含 `startX/startY`（按下位置）、`deltaX/deltaY`（自上次事件的移动量）和微信原生的 `timeStamp`、`force`。宿主未上报的字段会省略，不把缺失值当作 `0`；`startMiniGame` 总是传入详情，手动调用 `input` 时可省略。赛车用按下时的高度定位方向控制区，拖离按钮也能继续转向。手势、阈值与拾取仍由应用决定。
 
+如果同一画布要区分轻点与拖动，可把 `createDragGesture({ threshold: 8, onDrag, onTap })` 返回的函数接到 `@wevu/pixijs/game` 的 `input`。它只跟踪第一个触点，达到阈值后报告位移，正常抬起且未拖动才触发轻点；微信 [`wx.onTouchCancel`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchCancel.html) 等取消事件不会触发动作。库不接管镜头、动画或刷新。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)只在完工后接入：拖动绕看亭子，轻点重开，PC 滚轮仍可缩放。
+
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，省略 `input`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 
 支持 PC 实体键盘时，可实现 `keyInput(kind, event)`。库桥接微信 [`wx.onKeyDown`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyDown.html) / [`wx.onKeyUp`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyUp.html)（基础库 3.6.0+），保留 `code`、`key` 和原生修饰键。`down` 可以多次触发，`event.repeat` 区分长按；切后台时对仍按住的键发送 `cancel`。按键映射、重复策略和组合键玩法由游戏决定，库不拦截系统按键。自定义宿主的按下和松开若提供时间戳，应使用同一时钟，以便识别迟到的松开事件。未实现回调或宿主缺少完整的注册、解绑接口时不监听，不影响触控。

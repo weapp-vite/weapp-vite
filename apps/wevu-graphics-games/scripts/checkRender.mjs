@@ -447,6 +447,35 @@ try {
       assert.notEqual(farther, winningFrame, 'architecture: the view is still zoomed before restarting')
       assert.equal(await scroll(0, 800), farther, 'architecture: repeated input stops at the zoom limit')
       console.log('architecture: PC wheel inspects the completed pavilion; background wheel does not change the camera')
+      await page.mouse.move(100, 520)
+      await page.mouse.down()
+      await page.mouse.move(104, 521)
+      assert.equal(await captureFrame(), farther, 'architecture: pressing or small movement does not restart or orbit')
+      await page.mouse.move(176, 521)
+      const orbited = await captureFrame()
+      assert.notEqual(orbited, farther, 'architecture: dragging turns the completed model')
+      await page.mouse.up()
+      assert.equal(await captureFrame(), orbited, 'architecture: ending a drag does not restart the round')
+
+      await page.mouse.down()
+      await page.evaluate(() => window.hideGame())
+      await page.evaluate(() => window.showGame())
+      await page.mouse.up()
+      assert.equal(await captureFrame(), orbited, 'architecture: a tap cancelled on hide cannot restart after resume')
+
+      const touch = await page.context().newCDPSession(page)
+      try {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 176, y: 521 }] })
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 232, y: 521 }] })
+        const touchOrbit = await captureFrame()
+        assert.notEqual(touchOrbit, orbited, 'architecture: touchscreen input also turns the model')
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        assert.equal(await captureFrame(), touchOrbit, 'architecture: touchscreen release leaves the completed model visible')
+      }
+      finally {
+        await touch.detach()
+      }
+      console.log('architecture: touch-style drag orbits the model without stealing tap-to-restart')
     }
     await drive([restart])
     const restartFrame = await captureFrame()
