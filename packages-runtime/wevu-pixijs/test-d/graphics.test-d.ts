@@ -1,7 +1,7 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, Container2D, HitArea2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
@@ -9,6 +9,15 @@ import { captureCanvas, createDragGesture, createPinchGesture, startMiniGame } f
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
+declare function legacyTextRead(options: { filePath: string, encoding: 'utf8', success: (result: { data: string | ArrayBuffer }) => void, fail: (error: unknown) => void }): void
+expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: () => ({ readFile: legacyTextRead }) })
+expectAssignable<MiniGameFileSystemHost>({
+  getFileSystemManager: () => ({
+    readFile({ encoding }) {
+      expectType<'utf8'>(encoding)
+    },
+  }),
+})
 expectAssignable<MiniGameAccelerometerHost>({
   startAccelerometer: wx.startAccelerometer,
   stopAccelerometer: wx.stopAccelerometer,
@@ -266,6 +275,10 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
       return Array.isArray(value) ? value.length : 0
     }))
     expectError(assets.loadJson<string>('assets/market.json'))
+    expectType<Promise<ArrayBuffer>>(assets.loadBytes('assets/mesh.bin'))
+    expectType<Promise<ArrayBuffer>>(assets.loadBytes('wxfile://tmp/mesh.bin', { position: 8, length: 16 }))
+    expectError(assets.loadBytes('assets/mesh.bin', { encoding: 'utf8' }))
+    expectError(assets.loadBytes('assets/mesh.bin', { length: '16' }))
     expectType<Promise<void>>(assets.loadSubpackage('roof', {
       onProgress: (event) => {
         expectType<number>(event.progress)
@@ -315,6 +328,14 @@ expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
     return new OffscreenCanvas(options?.width ?? 1, options?.height ?? 1)
   },
 }))
+expectType<() => void>(startMiniGame(() => ({ resize() {}, frame() {} }), {
+  readAssetBytes(path, range) {
+    expectType<string>(path)
+    expectType<MiniGameAssetByteRange | undefined>(range)
+    return Promise.resolve(new ArrayBuffer(range?.length ?? 1))
+  },
+}))
+expectError(startMiniGame(() => ({ resize() {}, frame() {} }), { readAssetBytes: () => 'not bytes' }))
 expectType<() => void>(startMiniGame((_, { getGamepads }) => ({
   resize() {},
   frame() {

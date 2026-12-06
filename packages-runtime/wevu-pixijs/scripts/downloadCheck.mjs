@@ -44,6 +44,17 @@ export async function verifyDownloadedArtwork(page) {
         offShow() {},
         onHide() {},
         offHide() {},
+        getFileSystemManager: () => ({
+          readFile(request) {
+            if ('encoding' in request) {
+              throw new Error('Binary reads must omit encoding')
+            }
+            const { filePath, position = 0, length, success, fail } = request
+            void fetch(filePath).then(response => response.blob()).then((blob) => {
+              return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
+            }).then(data => success({ data }), fail)
+          },
+        }),
         downloadFile({ url, success, fail }) {
           const transport = new AbortController()
           void fetch(url, { signal: transport.signal }).then(async (response) => {
@@ -57,12 +68,14 @@ export async function verifyDownloadedArtwork(page) {
     })
     async function placeSprite(url) {
       const path = await assets.downloadAsset(url)
+      const header = new Uint8Array(await assets.loadBytes(path, { position: 1, length: 3 }))
       const image = await assets.loadImage(path)
       renderer.stage.sprite(image, { x: 8, y: 8 })
       renderer.render()
+      return [...header]
     }
     try {
-      await placeSprite(`${origin}/tile.png`)
+      const header = await placeSprite(`${origin}/tile.png`)
       const context = canvas.getContext('2d')
       const loaded = Array.from(context.getImageData(20, 20, 1, 1).data)
       const missing = await placeSprite(`${origin}/missing.png`).then(
@@ -70,7 +83,7 @@ export async function verifyDownloadedArtwork(page) {
         error => error instanceof MiniGameDownloadHttpError ? error.statusCode : error.message,
       )
       const retained = Array.from(context.getImageData(20, 20, 1, 1).data)
-      return { loaded, missing, retained, imageRequests }
+      return { loaded, missing, retained, imageRequests, header }
     }
     finally {
       stop()
@@ -82,6 +95,7 @@ export async function verifyDownloadedArtwork(page) {
     missing: 404,
     retained: [19, 220, 160, 255],
     imageRequests: 1,
+    header: [80, 78, 71],
   }, 'loads HTTP artwork through the public asset service; even valid PNG bytes in a 404 response are not decoded')
-  console.log('Downloaded artwork: a routed HTTP image renders as a sprite; a non-2xx response preserves the scene')
+  console.log('Downloaded artwork: native-shaped range read checks PNG magic, sprite pixels match, and HTTP errors preserve the scene')
 }

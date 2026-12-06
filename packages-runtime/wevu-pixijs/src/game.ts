@@ -1,5 +1,6 @@
 import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
+import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownloads'
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
@@ -7,7 +8,6 @@ import type { MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
 import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
-import type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { MiniGameMouseHost, MiniGameMouseInput, MiniGameWheelEvent } from './gameMouse'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
@@ -16,6 +16,7 @@ import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpa
 import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
+import { createGameAssetFiles } from './gameAssetFiles'
 import { createGameAudio } from './gameAudio'
 import { createGameDownloads } from './gameDownloads'
 import { createGameFonts } from './gameFonts'
@@ -23,7 +24,6 @@ import { createGamepadReader } from './gameGamepads'
 import { createGameHaptics } from './gameHaptics'
 import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
-import { createGameJson, readNativeGameAssetText } from './gameJson'
 import { createGameKeys } from './gameKeys'
 import { createGameMouse } from './gameMouse'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
@@ -35,6 +35,7 @@ export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
+export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptions, MiniGameDownloadProgress, MiniGameDownloadSignal } from './gameDownloads'
 export { MiniGameDownloadHttpError } from './gameDownloads'
@@ -45,7 +46,6 @@ export type { MiniGameGamepad, MiniGameGamepadButton, MiniGameGamepadHost, MiniG
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'
 export type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
-export type { LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameJson'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
 export type { MiniGameMouseButtonEvent, MiniGameMouseHost, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameWheelEvent } from './gameMouse'
 export type { PinchGestureOptions } from './gamePinch'
@@ -106,6 +106,7 @@ export interface MiniGameContext extends MiniGameAssets {
   /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
   createPath2D: () => CanvasPath2D | undefined
   downloadAsset: DownloadMiniGameAsset
+  loadBytes: LoadMiniGameBytes
   loadJson: LoadMiniGameJson
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
@@ -184,6 +185,8 @@ export interface MiniGameOptions {
   offscreenCanvasFactory?: MiniGameContext['createOffscreenCanvas']
   /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
+  /** 仅替换二进制素材的读取来源，范围仍使用字节。 */
+  readAssetBytes?: MiniGameReadAssetBytes
   /** 自定义手柄来源，不改变其它宿主能力。 */
   readGamepads?: ReadMiniGameGamepads
   /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
@@ -222,7 +225,8 @@ export function startMiniGame(create: CreateMiniGame, {
   canvas,
   createOffscreenCanvas,
   offscreenCanvasFactory,
-  readAssetText = path => readNativeGameAssetText(host, path),
+  readAssetText,
+  readAssetBytes,
   readGamepads,
   loadImage,
   loadFont,
@@ -253,11 +257,11 @@ export function startMiniGame(create: CreateMiniGame, {
   }, loadImage)
   const subpackages = createGameSubpackages(host)
   const downloads = createGameDownloads(host, isStopped)
-  const json = createGameJson(readAssetText)
+  const files = createGameAssetFiles(host, isStopped, readAssetText, readAssetBytes)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
   function disposeAssets() {
+    files.dispose()
     fonts.dispose()
-    json.dispose()
     subpackages.dispose()
     images.dispose()
     downloads.dispose()
@@ -345,7 +349,8 @@ export function startMiniGame(create: CreateMiniGame, {
       createPath2D: () => isStopped() ? undefined : host.createPath2D?.(),
       ...images.assets,
       downloadAsset: downloads.downloadAsset,
-      loadJson: json.loadJson,
+      loadBytes: files.loadBytes,
+      loadJson: files.loadJson,
       loadFont: fonts.loadFont,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,

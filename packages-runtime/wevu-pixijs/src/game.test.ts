@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
   } = {},
@@ -492,6 +492,151 @@ describe('startMiniGame', () => {
     await expect(session.assets.loadJson('assets/market.json', async value => value === false)).resolves.toBe(true)
     expect(reads).toEqual([['assets/market.json', 'utf8'], ['assets/market.json', 'utf8']])
     session.stop()
+  })
+
+  it('preserves JSON already decoded when the game stops in the next microtask', async () => {
+    const session = fixture({ readAssetText: () => '42' })
+    const reading = session.assets.loadJson('assets/market.json')
+    await Promise.resolve()
+    session.stop()
+    await expect(reading).resolves.toBe(42)
+  })
+
+  it('reads native binary ranges without an encoding or a second copy', async () => {
+    const whole = Uint8Array.from([0, 0xFF, 0x81, 0x7F, 0x00]).buffer
+    const portion = whole.slice(1, 4)
+    const reads: { filePath: string, position?: number, length?: number }[] = []
+    const game = fixture({}, undefined, (host) => {
+      const files = {
+        readFile(request: Parameters<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>[0]) {
+          expect(this).toBe(files)
+          expect(request).not.toHaveProperty('encoding')
+          const { filePath, position, length, success } = request
+          reads.push({ filePath, position, length })
+          success({ data: position === undefined ? whole : portion })
+        },
+      }
+      host.getFileSystemManager = function () {
+        expect(this).toBe(host)
+        return files
+      }
+    })
+    expect(reads).toEqual([])
+    await expect(game.assets.loadBytes('assets/mesh.bin')).resolves.toBe(whole)
+    const loaded = await game.assets.loadBytes('wxfile://tmp/mesh.bin', { position: 1, length: 3 })
+    expect(loaded).toBe(portion)
+    expect([...new Uint8Array(loaded)]).toEqual([0xFF, 0x81, 0x7F])
+    expect(reads).toEqual([
+      { filePath: 'assets/mesh.bin', position: undefined, length: undefined },
+      { filePath: 'wxfile://tmp/mesh.bin', position: 1, length: 3 },
+    ])
+    game.stop()
+  })
+
+  it('uses a custom byte source independently of JSON, preserving buffers and source errors', async () => {
+    const bytes = Uint8Array.from([1, 255]).buffer
+    const error = { errCode: 1300002, errMsg: 'no such file or directory' }
+    const range = { position: 0, length: 2 }
+    const readBytes = vi.fn(async (path: string) => {
+      if (path === 'memory:missing') {
+        throw error
+      }
+      if (path === 'memory:view') {
+        return new Uint8Array(3) as unknown as ArrayBuffer
+      }
+      return bytes
+    })
+    const game = fixture({ readAssetBytes: readBytes }, undefined, (host) => {
+      host.getFileSystemManager = () => ({
+        readFile({ encoding, success }) {
+          expect(encoding).toBe('utf8')
+          success({ data: '42' })
+        },
+      })
+    })
+    await expect(game.assets.loadBytes('memory:data', range)).resolves.toBe(bytes)
+    expect(readBytes).toHaveBeenCalledWith('memory:data', range)
+    await expect(game.assets.loadBytes('memory:missing')).rejects.toBe(error)
+    await expect(game.assets.loadBytes('memory:view')).rejects.toThrow('Expected ArrayBuffer')
+    await expect(game.assets.loadJson('assets/market.json')).resolves.toBe(42)
+    game.stop()
+  })
+
+  it('rejects invalid byte ranges before consulting the source and returns native format errors', async () => {
+    const unavailable = fixture()
+    await expect(unavailable.assets.loadBytes('mesh.bin')).rejects.toThrow('getFileSystemManager')
+    unavailable.stop()
+    const native = vi.fn()
+    const game = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => {
+        native()
+        return { readFile: ({ success }) => success({ data: 'not bytes' }) }
+      }
+    })
+    for (const position of [-1, 0.5, Infinity]) {
+      await expect(game.assets.loadBytes('mesh.bin', { position })).rejects.toThrow('byte position')
+    }
+    for (const length of [0, -1, Number.MAX_VALUE]) {
+      await expect(game.assets.loadBytes('mesh.bin', { length })).rejects.toThrow('byte length')
+    }
+    expect(native).not.toHaveBeenCalled()
+    await expect(game.assets.loadBytes('mesh.bin', { position: 0 })).rejects.toThrow('Expected ArrayBuffer')
+    game.stop()
+  })
+
+  it('does not invoke a custom byte source when a range getter stops the game', async () => {
+    const readAssetBytes = vi.fn(() => new ArrayBuffer(1))
+    const game = fixture({ readAssetBytes })
+    await expect(game.assets.loadBytes('queued.bin', {
+      get position() {
+        game.stop()
+        return 0
+      },
+    })).rejects.toThrow('Game stopped before loading bytes')
+    expect(readAssetBytes).not.toHaveBeenCalled()
+  })
+
+  it('does not call the native read whose getter stopped the game', async () => {
+    const readFile = vi.fn()
+    const game = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({
+        get readFile() {
+          game.stop()
+          return readFile
+        },
+      })
+    })
+    await expect(game.assets.loadBytes('queued.bin')).rejects.toThrow('Game stopped before loading bytes')
+    expect(readFile).not.toHaveBeenCalled()
+  })
+
+  it('rejects pending byte acquisition after shutdown even if the host completes later', async () => {
+    type Request = Parameters<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>[0]
+    let nativeSuccess!: Request['success']
+    const game = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({
+        readFile({ success }) {
+          nativeSuccess = success
+        },
+      })
+    })
+    const pending = game.assets.loadBytes('queued.bin')
+    game.stop()
+    nativeSuccess({ data: new ArrayBuffer(1) })
+    await expect(pending).rejects.toThrow('Game stopped before loading bytes: queued.bin')
+    await expect(game.assets.loadBytes('late.bin')).rejects.toThrow('after the game stops')
+  })
+
+  it('does not start a native byte read when resolving the manager stops the game', async () => {
+    const readFile = vi.fn()
+    const game = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => {
+        game.stop()
+        return { readFile }
+      }
+    })
+    await expect(game.assets.loadBytes('queued.bin')).rejects.toThrow('Game stopped before loading bytes')
+    expect(readFile).not.toHaveBeenCalled()
   })
 
   it('preserves native failures and rejects non-text data without invoking the decoder', async () => {
