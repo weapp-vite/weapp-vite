@@ -34,5 +34,6 @@ function restoreNativePageHandoff(instance, moduleId) {
   if (handoffs.size === 0) nativePageHandoffs.delete(moduleId);
   instanceSnapshots.set(instance, handoff.snapshot);
   restoreInstanceState(instance, moduleId);
+  return true;
 }
 `

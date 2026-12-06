@@ -272,9 +272,9 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
     const onUnload = result.onUnload;
     result.onLoad = function (...args) {
       initializeNativeInstanceDefaults(this, moduleId, true, true);
-      restoreNativePageHandoff(this, moduleId);
+      const replaced = restoreNativePageHandoff(this, moduleId);
       trackInstance(this, moduleId);
-      return onLoad?.apply(this, args);
+      if (!replaced) return onLoad?.apply(this, args);
     };
     result.onUnload = function (...args) {
       preserveNativePageHandoff(this, moduleId);

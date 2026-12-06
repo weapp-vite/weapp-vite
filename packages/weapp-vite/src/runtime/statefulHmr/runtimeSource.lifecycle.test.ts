@@ -49,7 +49,10 @@ describe('stateful HMR host lifecycle tracking', () => {
 
   it('hands off native page state when the IDE unloads and recreates the same WebView after a script patch', () => {
     const runtime = createRuntime()
-    const source = { data: { count: 0, input: '' }, increment() {} }
+    const onLoad = vi.fn(function (this: HostInstance) {
+      this.setData({ ...this.data, input: 'initial layout' })
+    })
+    const source = { data: { count: 0, input: '' }, onLoad, increment() {} }
     const definition = runtime.bridge.Page(source)
     const page = (id: number) => Object.assign(createHost(), { is: 'pages/counter', __wxWebviewId__: id })
     let current = Object.assign(page(10), { route: 'pages/counter' })
@@ -71,7 +74,8 @@ describe('stateful HMR host lifecycle tracking', () => {
     definition.onUnload!.call(current)
     const navigated = page(11)
     definition.onLoad!.call(navigated)
-    expect(navigated.data).toEqual({ count: 0, input: '' })
+    expect(navigated.data).toEqual({ count: 0, input: 'initial layout' })
+    expect(onLoad).toHaveBeenCalledTimes(2)
     expect(runtime.instanceCount()).toBe(1)
   })
 
