@@ -4171,6 +4171,41 @@ describe('runtime buildPlugin service', () => {
     }
   })
 
+  it('does not rebuild a queued directory notification after the file batch publishes its topology', async () => {
+    const { ctx, watcher } = await startClassicSnapshotContext()
+    const directory = '/project/src/pages/added'
+    let signature = 'added'
+    ctx.autoRoutesService = {
+      handleFileChange: vi.fn(async () => false),
+      getSignature: () => signature,
+    }
+    ctx.moduleGraphService.invalidate = vi.fn(() => new Set<string>())
+    const publication = Promise.withResolvers<void>()
+    buildMock.mockImplementationOnce(async () => {
+      await publication.promise
+      return { output: [] }
+    })
+    const settlement = Reflect.get(ctx, Symbol.for(WEAPP_VITE_CLASSIC_SETTLEMENT_KEY)) as { whenSettled: () => Promise<void> }
+    try {
+      publishAutoRoutesTopology(ctx, { event: 'create', file: `${directory}/index.vue`, topologyChanged: true })
+      await waitForMockCalls(buildMock, 2)
+      publishAutoRoutesTopology(ctx, { event: 'create', file: directory, kind: 'directory', topologyChanged: false })
+      const settled = settlement.whenSettled()
+      publication.resolve()
+      await settled
+      expect(buildMock).toHaveBeenCalledTimes(2)
+
+      signature = 'removed'
+      publishAutoRoutesTopology(ctx, { event: 'delete', file: directory, kind: 'directory', topologyChanged: true })
+      await settlement.whenSettled()
+      expect(buildMock).toHaveBeenCalledTimes(3)
+    }
+    finally {
+      publication.resolve()
+      await watcher.close()
+    }
+  })
+
   it('preserves ordinary source work when route parsing finds no topology change', async () => {
     const { ctx, watcher, onChange } = await startClassicSnapshotContext()
     const file = '/project/src/pages/logs/helpers.ts'

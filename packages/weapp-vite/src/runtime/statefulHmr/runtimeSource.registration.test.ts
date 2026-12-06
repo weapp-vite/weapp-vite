@@ -167,6 +167,47 @@ describe('native registration capability boundary', () => {
     }))
   })
 
+  it('hands off Wevu state across consecutive host replacements of the same page', () => {
+    const timers: (() => void)[] = []
+    const globals = runInNewContext(`${statefulHmrRolldownRuntimeSource}\nglobalThis`, {
+      DevRuntime: class {},
+      setTimeout: (callback: () => void) => timers.push(callback),
+    })
+    const bridge = globals[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]
+    globals.__rolldown_runtime__.currentModuleId = 'pages/counter/index.vue'
+    const definition = { onLoad() {}, lifetimes: { created() {}, attached() {}, detached() {} } }
+    const contract = { version: WEAPP_VITE_STATEFUL_HMR_REGISTRATION_CONTRACT_VERSION, nativeSlotContext: false }
+    const register = () => bridge.trackWevuComponent(definition, vi.fn(), undefined, contract)
+    const page = register()
+    const createPage = (pageId: number) => ({
+      is: 'pages/counter/index',
+      __wxWebviewId__: pageId,
+      data: { count: 0 },
+      setData(data: Record<string, unknown>) { Object.assign(this.data, data) },
+    })
+
+    let current = Object.assign(createPage(10), { route: 'pages/counter/index' as string | undefined })
+    page.lifetimes.created.call(current)
+    for (const count of [1, 2]) {
+      current.setData({ count })
+      bridge.beginUpdate()
+      register()
+      bridge.endUpdate()
+      timers.splice(0).forEach(callback => callback())
+
+      const replacement = Object.assign(createPage(10), { route: undefined })
+      page.lifetimes.created.call(replacement)
+      page.lifetimes.detached.call(current)
+      page.lifetimes.attached.call(replacement)
+      expect(replacement.data.count).toBe(count)
+      current = replacement
+    }
+
+    const navigated = createPage(11)
+    page.lifetimes.created.call(navigated)
+    expect(navigated.data.count).toBe(0)
+  })
+
   it('accepts regenerated Wevu wrappers while comparing their original user callbacks and captured inputs', () => {
     const globals = runInNewContext(`${statefulHmrRolldownRuntimeSource}\nglobalThis`, { DevRuntime: class {}, setTimeout() {} })
     globals.__rolldown_runtime__.currentModuleId = 'components/wevu-observers'

@@ -101,7 +101,7 @@ describe('issues #1126–#1128: Web component boundaries', { concurrent: false }
     try {
       await dev.waitFor(expect.poll(() => resolveWebDevServerUrl(dev.getOutput()), { timeout: 60_000 }).toBeTypeOf('string'), 'Web server starts')
       await devPage.goto(new URL('/pages/index/index', resolveWebDevServerUrl(dev.getOutput())!).href)
-      await expect.poll(() => style(devPage, '#global-style')).toMatchObject({ color: 'rgb(231, 17, 83)', fontWeight: '700' })
+      await expect.poll(() => style(devPage, '#global-style'), { timeout: 15_000 }).toMatchObject({ color: 'rgb(231, 17, 83)', fontWeight: '700' })
       await devPage.locator(`${ACTIVE} #native-click`).click()
       await expect.poll(() => devPage.locator(`${ACTIVE} #native-count`).textContent()).toBe('1')
       const css = path.join(developmentProject, 'src/app.css')

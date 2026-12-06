@@ -74,6 +74,7 @@ describe('issue #1034: stateful sibling dependency delivery', { concurrent: fals
       nodes: [{ selector: '#source', text: `vue-${id}` }],
     })))
     await (await page.$('#increment'))!.tap()
+    await expect.poll(async () => (await page.$('#increment'))?.text()).toBe('1')
     for (const label of ['first', 'second']) {
       await writeFile(path.join(directory, 'src/pages/home/index.js'), `export const label = '${label}'\n`)
       await expect.poll(async () => (await (await session.currentPage()).$('#source'))?.text(), { timeout: 60_000 }).toBe(`vue-${label}`)

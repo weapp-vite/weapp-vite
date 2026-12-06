@@ -77,6 +77,7 @@ interface AutoRoutesWatcherController {
 
 interface PendingRouteStructureChange {
   filePath: string
+  kind: 'file' | 'directory'
   event: 'create' | 'delete'
   controller: AutoRoutesWatcherController
   receivedAtMs: number
@@ -90,6 +91,7 @@ interface RouteStructureChangeResult {
   change: {
     file: string
     event: 'create' | 'delete'
+    kind?: 'directory'
     topologyChanged: boolean
     receivedAtMs: number
   }
@@ -242,10 +244,7 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
   }
 
   async function applyRouteStructureChange(
-    filePath: string,
-    event: 'create' | 'delete',
-    controller: AutoRoutesWatcherController,
-    receivedAtMs: number,
+    { filePath, kind, event, controller, receivedAtMs }: PendingRouteStructureChange,
   ): Promise<RouteStructureChangeResult | undefined> {
     if (!isCurrentRouteWatcher(controller)) {
       return undefined
@@ -259,16 +258,19 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
       return undefined
     }
     controller.addWatchTargets([...service.getWatchDirectories()])
+    const topologyChanged = previousSignature !== service.getSignature()
     const change = {
       file: filePath,
       event,
-      topologyChanged: previousSignature !== service.getSignature(),
+      ...(kind === 'directory' ? { kind } : {}),
+      topologyChanged,
       receivedAtMs,
     }
     for (const owner of service.getPageDeclarationOwners(changedSource)) {
       declarationOwners.add(owner)
     }
-    return { controller, changedSource, declarationOwners, didChangeRoutes, change }
+    // 目录重扫成功仍可沿用原拓扑。向 native 保留原始通知，由它与已发布版本比较。
+    return { controller, changedSource, declarationOwners, didChangeRoutes: kind === 'file' && didChangeRoutes, change }
   }
 
   async function publishRouteStructureChanges(results: RouteStructureChangeResult[]) {
@@ -376,15 +378,15 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
 
   async function processRouteStructureChangeBatch(changes: PendingRouteStructureChange[]) {
     const results: RouteStructureChangeResult[] = []
-    for (const { filePath, event, controller, receivedAtMs } of changes) {
+    for (const change of changes) {
       try {
-        const result = await applyRouteStructureChange(filePath, event, controller, receivedAtMs)
+        const result = await applyRouteStructureChange(change)
         if (result) {
           results.push(result)
         }
       }
       catch (error) {
-        reportRouteStructureChangeError(filePath, event, error, controller)
+        reportRouteStructureChangeError(change.filePath, change.event, error, change.controller)
       }
     }
     await publishRouteStructureChanges(results)
@@ -404,12 +406,12 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
     return run
   }
 
-  function scheduleRouteStructureChange(filePath: string, event: 'create' | 'delete', controller: AutoRoutesWatcherController) {
+  function scheduleRouteStructureChange(filePath: string, kind: PendingRouteStructureChange['kind'], event: 'create' | 'delete', controller: AutoRoutesWatcherController) {
     if (pendingRouteStructureChanges.some(change => change.filePath === filePath && change.event === event && change.controller === controller)) {
       return
     }
     const receivedAtMs = performance.now()
-    pendingRouteStructureChanges.push({ filePath, event, controller, receivedAtMs })
+    pendingRouteStructureChanges.push({ filePath, kind, event, controller, receivedAtMs })
     clearTimeout(routeStructureChangeTimer)
     // 增删使用同一稳定窗口，
     // 让目录重命名、递归删除只发布一次完整拓扑。
@@ -555,13 +557,17 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
       }
       const action = change.event === 'create' ? '新增' : '删除'
       logger.info(`[auto-routes:watch] ${action}路由文件 ${configService.relativeCwd(change.file)}`)
-      scheduleRouteStructureChange(change.file, change.event, controller)
+      scheduleRouteStructureChange(change.file, change.kind ?? 'file', change.event, controller)
     }
 
     if (nativeWatch) {
-      // host watcher 交付文件新增，sidecar 保留目录拓扑兜底与启动期重扫。
+      // 宿主只交付新文件；侧车统一交付目录新增和删除，避免同一次目录变更触发两轮构建。
       nativeWatch.addTargets(initialTargets)
-      releaseNativeWatch = nativeWatch.subscribeNewInputs(handleRouteChange)
+      releaseNativeWatch = nativeWatch.subscribeNewInputs((change) => {
+        if (change.kind === 'file') {
+          handleRouteChange(change)
+        }
+      })
     }
     watcher.onChange((changes) => {
       for (const change of changes) {

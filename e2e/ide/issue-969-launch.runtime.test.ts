@@ -37,19 +37,24 @@ describe('issue #969: native cold launch navigation', () => {
     process.stdout.write(`[issue-969 lifecycle] ${JSON.stringify(observed)}\n`)
     await expect.poll(() => miniProgram.evaluate(() => getApp().globalData.events)).toContain('login:ready')
     const data = await miniProgram.evaluate(() => getApp().globalData)
-    expect(data).toMatchObject({ loads: ['home', 'login'], launchCalls: 1, events: [
+    expect(data).toMatchObject({ loads: ['home', 'login'], launchCalls: 1 })
+    const events: string[] = data.events
+    const callbacks = ['redirect:success', 'redirect:complete']
+    // 开发者工具可能先派发目标页 onReady，也可能先回调 reLaunch。分别核对页面和回调各自的顺序。
+    expect(events.filter(event => !callbacks.includes(event))).toEqual([
       'app:launch:start',
       'app:launch:end',
       'app:show',
       'home:load',
       'home:show',
+      'home:ready',
       'home:unload',
       'login:load',
       'login:show',
-      'redirect:success',
-      'redirect:complete',
       'login:ready',
-    ] })
+    ])
+    expect(events.filter(event => callbacks.includes(event))).toEqual(callbacks)
+    expect(events.indexOf('redirect:success')).toBeGreaterThan(events.indexOf('login:show'))
     await dom.check('cold', miniProgram, await miniProgram.currentPage())
     const page = await miniProgram.reLaunch('/pages/home/index')
     await dom.check('later', miniProgram, page)

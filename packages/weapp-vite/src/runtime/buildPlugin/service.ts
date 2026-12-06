@@ -296,6 +296,7 @@ interface SnapshotBuildReason {
   initialSidecarSource?: string
   verifyInitialModuleOwner?: boolean
   initialRoute?: InitialBuildRouteEvidence
+  routeDirectory?: boolean
   sourceEvent?: HmrProfileSourceEvent
   event?: ChangeEvent
   file?: string
@@ -1850,6 +1851,15 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         if (devWatcherClosed || snapshotConfigRestartRequested) {
           return
         }
+        if (emittedEntryTopology && !failedSnapshotReasons.length && batchReasons.some(item => item.routeDirectory)
+          && ctx.autoRoutesService?.getSignature() === emittedAutoRoutesSignature) {
+          // 排队期间，同目录的文件批次可能已发布了这次拓扑。目录通知不代表额外的源文件变更。
+          batchReasons = batchReasons.filter(batchReason => !batchReason.routeDirectory)
+          if (!batchReasons.length) {
+            return
+          }
+          reason = resolveSnapshotBatchReason({ reasons: batchReasons, startedAt: eventStartedAt })
+        }
         if (failedSnapshotReasons.length) {
           batchReasons = [...failedSnapshotReasons, ...batchReasons]
           failedSnapshotReasons = []
@@ -2733,9 +2743,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             const routeSignature = ctx.autoRoutesService?.getSignature()
             // 其他事件的扫描可能已发现该页面；构建图尚未登记时，仍须由 native 发布基线接收本轮真实通知。
             const forceFullRescan = topologyChanged || routeSignature !== emittedAutoRoutesSignature
-            for (const { file, event, receivedAtMs = performance.now() } of sourceChanges) {
+            for (const { file, event, kind, receivedAtMs = performance.now() } of sourceChanges) {
               if (forceFullRescan) {
-                scheduleSnapshotBuild({ event, file, bypassBuildWatchFilter: true, forceFullRescan: true, verifyInitialInput: true, initialRoute: { signature: routeSignature } }, receivedAtMs)
+                scheduleSnapshotBuild({ event, file, bypassBuildWatchFilter: true, forceFullRescan: true, verifyInitialInput: true, initialRoute: { signature: routeSignature }, routeDirectory: kind === 'directory' }, receivedAtMs)
               }
               else {
               // 非页面脚本或原子恢复可能不改变路由，但已有依赖仍须处理原始源事件。
