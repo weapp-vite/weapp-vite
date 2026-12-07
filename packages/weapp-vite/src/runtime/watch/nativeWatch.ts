@@ -36,17 +36,19 @@ function watchTargetStat(file: string) {
 function getHostWatchCoverage({ watcher, config }: WatchHost) {
   const base = watcher.options?.cwd ?? config?.root ?? process.cwd()
   const watched = new Map(Object.entries(watcher.getWatched?.() ?? {}).map(([dir, children]) => [path.resolve(base, dir), children]))
-  return (target: string) => {
-    // Chokidar 也会列出单个已登记子项的父目录；该索引项本身不证明父目录已被递归观察。
-    const indexed = watched.get(path.dirname(target))?.includes(path.basename(target))
-    if (watched.has(target) && indexed && !(config?.experimental?.bundledDev && target === config.root)) {
-      return true
-    }
-    if (!indexed) {
-      return false
-    }
-    const info = watchTargetStat(target)
-    return info !== undefined && !info.isDirectory()
+  return {
+    directories: watched,
+    covers(target: string) {
+      if (!watched.get(path.dirname(target))?.includes(path.basename(target))) {
+        return false
+      }
+      if (watched.has(target)) {
+        // Chokidar 会索引超过 depth 的目录，即使尚未扫描该目录的子项。
+        return watcher.options?.depth === undefined && !(config?.experimental?.bundledDev && target === config.root)
+      }
+      const info = watchTargetStat(target)
+      return info !== undefined && !info.isDirectory()
+    },
   }
 }
 
@@ -77,7 +79,7 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
       continue
     }
     covered ??= getHostWatchCoverage(server)
-    if (!covered(target)) {
+    if (!covered.covers(target)) {
       missing.push(target)
     }
   }
@@ -101,8 +103,8 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   }
   for (const file of missing) {
     const owners = new Set([owner])
-    // 一个补充根若包含宿主本身，不得在插件退出时 unwatch 宿主。
-    if (server.config?.root && isPathInside(file, server.config.root)) {
+    // 补充登记可能扩展宿主已索引的目录，插件退出时不能连带移除宿主监听。
+    if (covered?.directories.has(file) || (server.config?.root && isPathInside(file, server.config.root))) {
       owners.add(hostOwner)
     }
     state.roots.set(file, owners)
