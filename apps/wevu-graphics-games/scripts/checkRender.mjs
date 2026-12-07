@@ -1036,7 +1036,7 @@ try {
       assert.deepEqual(namedPixels, [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names pick exact sources and preserve differing frame widths')
       await verifyTorchTrim(page)
       console.log('dungeon: rotated and trimmed frames match the upright reference at native and stretched sizes')
-      console.log('dungeon: a step changed atlas pixels and the finished animation left no idle frame callbacks')
+      console.log('dungeon: its sprite animation wakes frames, pauses in the background and fully idles after completion')
       await verifyDungeonCapture(page)
       console.log('dungeon: share preview exported real 500 × 400 board pixels; failed capture keeps the title card')
 

@@ -62,11 +62,13 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 const torch = stage.sprite(image)
 const flicker = createSpriteAnimation(torch, sliceSpriteSheet(image, 4), { fps: 16, loop: false })
 flicker.play(0)
-// 在已有的 frame(seconds) 中推进，按需渲染只在播放期间请求下一帧。
+// 在已有的 frame(seconds) 中推进，再用原有渲染器绘制。
 flicker.update(seconds)
 ```
 
 `sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。
+
+在 `frameMode: 'on-demand'` 的小游戏中可传 `{ invalidate: assets.invalidate }`。开始播放会唤醒一帧，`update(seconds)` 在仍需播放时请求下一帧，包括首帧或回前台的零时间差；一次性动画结束就不再续帧。暂停不取消已经排队的帧，改变显示帧的 `seek()` 会请求重绘。仍由游戏调用 `update()` 和绘制。自定义 `invalidate` 用来安排未来的一帧，也可省略选项完全手动驱动。小游戏继续由微信的 [`requestAnimationFrame`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html) 和[前后台生命周期](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)调度。
 
 [《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)按名称选择图集动画，不再按列数切分：
 
@@ -76,7 +78,7 @@ import { createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 // assets 是 startMiniGame 回调的第二个参数，也可以传自己的加载器。
 const atlas = await loadSpriteAtlas('assets/torch.json', assets)
 const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
-const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false })
+const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false, invalidate: assets.invalidate })
 ```
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。

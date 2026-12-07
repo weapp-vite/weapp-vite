@@ -12,6 +12,8 @@ export interface SpriteAnimationOptions2D {
   readonly fps?: number
   readonly loop?: boolean
   readonly onComplete?: () => void
+  /** 请求宿主安排下一帧；按需渲染时可传小游戏的 invalidate。动画仍由 update 推进。 */
+  readonly invalidate?: () => void
 }
 
 export interface SpriteAnimation2D {
@@ -45,6 +47,7 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
   fps = 12,
   loop = true,
   onComplete,
+  invalidate,
 }: SpriteAnimationOptions2D = {}): SpriteAnimation2D {
   if (!frames.length || !Number.isFinite(fps) || fps <= 0) {
     throw new RangeError('Sprite animation needs frames and a positive finite fps')
@@ -64,6 +67,19 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
   let elapsed = 0
   let current = -1
   let playing = false
+  let requesting = false
+  const requestFrame = invalidate && (() => {
+    if (requesting) {
+      return
+    }
+    requesting = true
+    try {
+      invalidate()
+    }
+    finally {
+      requesting = false
+    }
+  })
 
   function show(index: number) {
     if (current === index) {
@@ -76,31 +92,17 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     return true
   }
 
-  function seek(index: number) {
+  function seekFrame(index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= frames.length) {
       throw new RangeError('Sprite frame index out of range')
     }
     elapsed = index === 0 ? 0 : ends[index - 1]!
-    show(index)
+    return show(index)
   }
 
-  function update(seconds: number) {
-    const delta = seconds * 1000
-    if (!playing || !(delta > 0) || !Number.isFinite(delta)) {
-      return false
-    }
-    if (!loop && delta >= total - elapsed) {
-      elapsed = total
-      playing = false
-      const previous = current
-      show(frames.length - 1)
-      onComplete?.()
-      return current !== previous
-    }
-    const step = loop ? delta % total : delta
-    elapsed = step >= total - elapsed ? step - (total - elapsed) : elapsed + step
+  function showElapsedFrame() {
     if (elapsed >= (current === 0 ? 0 : ends[current - 1]!) && elapsed < ends[current]!) {
-      return false
+      return
     }
     let low = 0
     let high = ends.length - 1
@@ -113,7 +115,30 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
         low = middle + 1
       }
     }
-    return show(low)
+    show(low)
+  }
+
+  function update(seconds: number) {
+    const delta = seconds * 1000
+    if (!playing || delta < 0 || !Number.isFinite(delta)) {
+      return false
+    }
+    const previous = current
+    if (delta > 0) {
+      if (!loop && delta >= total - elapsed) {
+        elapsed = total
+        playing = false
+        show(frames.length - 1)
+        onComplete?.()
+        return current !== previous
+      }
+      const step = loop ? delta % total : delta
+      elapsed = step >= total - elapsed ? step - (total - elapsed) : elapsed + step
+      showElapsedFrame()
+    }
+    // 首帧、回到前台时即使 delta 为 0，仍需续上下一帧。
+    requestFrame?.()
+    return current !== previous
   }
 
   show(0)
@@ -121,15 +146,23 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     get currentFrame() { return current },
     get playing() { return playing },
     play(frame) {
+      const needsFrame = !playing || frame !== undefined
       if (frame !== undefined || elapsed === total) {
-        seek(frame ?? 0)
+        seekFrame(frame ?? 0)
       }
       playing = true
+      if (needsFrame) {
+        requestFrame?.()
+      }
     },
     pause() {
       playing = false
     },
-    seek,
+    seek(frame) {
+      if (seekFrame(frame)) {
+        requestFrame?.()
+      }
+    },
     update,
   }
 }

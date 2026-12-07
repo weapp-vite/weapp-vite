@@ -46,19 +46,78 @@ it('holds irregular frames, preserves paused time and completes exactly once', (
   expect(sprite.frame).toBe(first)
 })
 
+it('wakes on play and keeps requesting frames during a hold, but not after completion', () => {
+  const image = { width: 8, height: 4 }
+  const sprite = new Sprite2D(image)
+  const invalidate = vi.fn(() => sprite.frame?.x)
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(image, 2), { fps: 4, loop: false, invalidate })
+  expect(invalidate).not.toHaveBeenCalled()
+  animation.play()
+  animation.play()
+  expect(invalidate.mock.results.map(result => result.value)).toEqual([0])
+  expect(animation.update(0)).toBe(false)
+  expect(animation.update(0.125)).toBe(false)
+  expect(animation.update(0.125)).toBe(true)
+  expect(invalidate.mock.results.map(result => result.value)).toEqual([0, 0, 0, 4])
+  expect(animation.update(0.25)).toBe(false)
+  expect(animation.update(0)).toBe(false)
+  expect(animation.playing).toBe(false)
+  expect(invalidate).toHaveBeenCalledTimes(4)
+})
+
+it('only wakes a paused seek when a new frame is displayed', () => {
+  const image = { width: 8, height: 4 }
+  const sprite = new Sprite2D(image)
+  const invalidate = vi.fn(() => sprite.frame?.x)
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(image, 2), { invalidate })
+  animation.seek(0)
+  expect(() => animation.seek(2)).toThrow(RangeError)
+  expect(invalidate).not.toHaveBeenCalled()
+  animation.seek(1)
+  animation.play()
+  for (const seconds of [-0.1, Number.NaN, Infinity]) {
+    expect(animation.update(seconds)).toBe(false)
+  }
+  animation.pause()
+  expect(animation.update(1)).toBe(false)
+  animation.seek(1)
+  expect(invalidate.mock.results.map(result => result.value)).toEqual([4, 4])
+})
+
+it('does not recursively request frames when a custom redraw updates the animation synchronously', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  let requests = 0
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+    fps: 4,
+    invalidate() {
+      expect(animation.playing).toBe(true)
+      if (++requests === 1) {
+        animation.update(0)
+      }
+    },
+  })
+  animation.play()
+  expect(requests).toBe(1)
+  expect(animation.update(0.25)).toBe(true)
+  expect(requests).toBe(2)
+})
+
 it('reports the displayed frame after a completion callback starts another pass', () => {
   const image = { width: 8, height: 4 }
   const sprite = new Sprite2D(image)
+  const invalidate = vi.fn()
   const animation = createSpriteAnimation(sprite, sliceSpriteSheet(image, 2), {
     fps: 2,
     loop: false,
     onComplete: () => animation.play(0),
+    invalidate,
   })
   animation.play(1)
   expect(animation.update(0.5)).toBe(true)
   expect(animation.currentFrame).toBe(0)
   expect(animation.playing).toBe(true)
   expect(sprite.frame?.x).toBe(0)
+  expect(invalidate).toHaveBeenCalledTimes(2)
 })
 
 it('wraps large accumulated time without walking the intervening loops', () => {

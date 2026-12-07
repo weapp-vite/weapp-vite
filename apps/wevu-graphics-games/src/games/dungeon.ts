@@ -154,7 +154,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   void loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' }).then((atlas) => {
     const sprite = new Sprite2D(atlas.image)
     sprite.anchorX = sprite.anchorY = 0.5
-    const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false })
+    const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false, invalidate })
     artwork.addChild(sprite)
     torchSprite = sprite
     if (fallbackTorch) {
@@ -168,8 +168,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   })
 
   function lightStep() {
-    flicker?.play(0)
-    invalidate()
+    if (flicker) {
+      flicker.play(0)
+    }
+    else {
+      invalidate()
+    }
   }
 
   const replayTap = createTapGesture({
@@ -320,9 +324,6 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       }
       board.end()
       hasDrawnBoard = true
-      if (flicker?.playing) {
-        invalidate()
-      }
     },
     snapshot: () => ({ phase, score }),
   }
