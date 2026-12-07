@@ -29,6 +29,14 @@ defineComponentLibraryWebSuite({
   suiteName: 'uview-plus 3.8.130 Web 全组件兼容',
   updateBaselinesEnv: 'UVIEW_PLUS_UPDATE_BASELINES',
   async verifyRendered(page, scenario) {
+    if (scenario.component === 'up-video') {
+      // 播放器可能连续数帧都是黑屏，等首帧解码后再比对视觉基线。
+      const player = page.locator('#e2e-target video')
+      await expect.poll(() => player.evaluate((element) => {
+        const video = element as HTMLVideoElement
+        return video.readyState >= video.HAVE_CURRENT_DATA
+      }), { timeout: 8_000, message: 'up-video: 首帧未就绪' }).toBe(true)
+    }
     if (scenario.component === 'up-barcode') {
       // 横向扫描条码主体，确认真实画布中存在交替黑白条纹，避免空画布基线掩盖绘制失败。
       await expect.poll(() => page.locator('#e2e-component canvas').first().evaluate((element) => {
