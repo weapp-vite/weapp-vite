@@ -32,7 +32,7 @@ export type HitTarget2D = Rect2D | Sprite2D
 /** 决定是否接受已命中的候选；返回 false 则继续查找下一层。 */
 export type HitFilter2D = (node: HitTarget2D) => boolean
 
-export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivotX' | 'pivotY' | 'alpha' | 'visible' | 'pickable' | 'zIndex'>>
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivotX' | 'pivotY' | 'alpha' | 'blendMode' | 'visible' | 'pickable' | 'zIndex'>>
 
 /** 容器局部坐标中的裁剪矩形，未指定的原点坐标默认为 0。 */
 export interface ClipRect2D {
@@ -143,6 +143,8 @@ class Transform2D {
   declare pivotY?: number | undefined
   /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
   alpha = 1
+  /** 使用宿主 Canvas 混合模式；未设置时继承父容器，不影响拾取。 */
+  declare blendMode?: GlobalCompositeOperation | undefined
   visible = true
   /** 为 false 时跳过本节点和子树的拾取，不影响绘制。 */
   declare pickable?: boolean
@@ -450,6 +452,13 @@ export interface Renderer2D {
   render: () => void
 }
 
+function applyBlendMode(context: CanvasRenderingContext2D, mode: GlobalCompositeOperation): void {
+  const active = context.globalCompositeOperation
+  if (typeof active === 'string' && active !== mode) {
+    context.globalCompositeOperation = mode
+  }
+}
+
 function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha: number): void {
   if (!node.visible) {
     return
@@ -477,6 +486,10 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     }
     if (alpha !== parentAlpha) {
       context.globalAlpha = alpha
+    }
+    const { blendMode } = node
+    if (blendMode !== undefined) {
+      applyBlendMode(context, blendMode)
     }
 
     if (node instanceof Container2D) {
@@ -607,7 +620,7 @@ export function createRenderer2D(canvas: CanvasTarget): Renderer2D {
           context.scale(scaleX, scaleY)
         }
         context.globalAlpha = 1
-        context.globalCompositeOperation = 'source-over'
+        applyBlendMode(context, 'source-over')
         renderNode(context, stage, 1)
       }
       finally {

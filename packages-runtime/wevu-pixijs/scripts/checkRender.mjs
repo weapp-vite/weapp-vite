@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
 import { verifyDownloadedArtwork } from './downloadCheck.mjs'
-import { verifyGameLayout, verifyLayerOrder, verifyPivot } from './layoutCheck.mjs'
+import { verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot } from './layoutCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
 import { verifyMeshTextures } from './textureCheck.mjs'
@@ -239,6 +239,7 @@ try {
   await verifyGameLayout(page)
   await verifyLayerOrder(page)
   await verifyPivot(page)
+  await verifyBlendModes(page)
   await verifyDownloadedArtwork(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }

@@ -213,3 +213,44 @@ export async function verifyPivot(page) {
     resetAtNewPosition: [true, 0, 0, 255, 255],
   }, 'pivoted and clipped drawing agrees with logical picking at fractional DPR')
 }
+
+export async function verifyBlendModes(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const { stage, resize, render } = createRenderer2D(canvas)
+    resize(40, 20, 1.5)
+    const context = canvas.getContext('2d')
+    context.globalCompositeOperation = 'multiply'
+    const floor = stage.rect({ width: 40, height: 20, color: '#400000' })
+    const light = stage.group({ blendMode: 'lighter' })
+    light.group().rect({ width: 10, height: 10, color: '#004000', alpha: 0.5 })
+    light.rect({ x: 10, width: 10, height: 10, color: '#000080', blendMode: 'source-over' })
+    light.rect({ x: 20, width: 10, height: 10, color: '#004000' })
+    stage.rect({ x: 20, width: 10, height: 10, color: '#202020' })
+    stage.rect({ x: 30, width: 10, height: 10, color: 'white', blendMode: 'destination-out', pickable: false })
+    const pixel = x => [...context.getImageData(Math.floor(x * 1.5), 6, 1, 1).data]
+    // 不识别的模式由原生 Canvas 忽略，继续使用父容器的模式。
+    light.rect({ y: 10, width: 10, height: 10, color: '#004000', blendMode: 'unrecognized-mode' })
+    render()
+    const blended = { inherited: pixel(4), overridden: pixel(14), sibling: pixel(24), erased: pixel(34) }
+    const inheritedAfterUnknownMode = [...context.getImageData(6, 21, 1, 1).data]
+    const erasedGeometry = stage.hitTest(34, 4) === floor
+    light.blendMode = undefined
+    render()
+    return { blended, inheritedAfterUnknownMode, erasedGeometry, reset: pixel(4), restored: context.globalCompositeOperation }
+  })
+  assert.deepEqual(result, {
+    blended: {
+      inherited: [64, 32, 0, 255],
+      overridden: [0, 0, 128, 255],
+      sibling: [32, 32, 32, 255],
+      erased: [0, 0, 0, 0],
+    },
+    inheritedAfterUnknownMode: [64, 64, 0, 255],
+    erasedGeometry: true,
+    reset: [32, 32, 0, 255],
+    restored: 'multiply',
+  }, 'Canvas blend scopes inherit, override, reset and restore native state without changing geometric hits')
+  console.log('2D blending: additive, source-over and erase match Canvas pixels and restore caller state')
+}

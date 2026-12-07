@@ -4,6 +4,7 @@ import type { Container2D } from '@wevu/pixijs/2d'
 export type FlatEffect = 'campfire' | 'burst'
 
 const count = 128
+const smokeCount = 42
 const flame = ['#fff4b5', '#ffc65b', '#ff944d', '#f3633e', '#ffdbc5']
 const sparks = ['#fff9d2', '#ffd362', '#ff9266', '#fc7ca8', '#ba9bff', '#6ce9e0']
 
@@ -13,14 +14,20 @@ export function createFlatEffects(stage: Container2D) {
   hearth.rect({ x: -33, y: 9, width: 66, height: 7, color: '#482f37', alpha: 0.9 })
   hearth.rect({ x: -26, y: 5, width: 52, height: 5, color: '#9e5336', rotation: -0.13 })
   hearth.rect({ x: -20, y: 0, width: 45, height: 5, color: '#d2844d', rotation: 0.2 })
-  const particles = Array.from({ length: count }, (_, i) => ({
-    head: stage.rect({ width: 1, height: 1, color: '#fff4b5', visible: false }),
-    tail: stage.rect({ width: 1, height: 1, color: '#fff4b5', visible: false }),
-    seed: ((i * 137 + 41) % 251) / 251,
-    offset: ((i * 73) % count) / count,
-    angle: i * 2.399963,
-    size: 1.65 + ((i * 13) % 31) / 15,
-  }))
+  // 保持粒子的原有绘制顺序，只让后半组在篝火模式中叠加增亮。
+  const smokeLayer = stage.group({ pickable: false })
+  const lightLayer = stage.group({ pickable: false })
+  const particles = Array.from({ length: count }, (_, i) => {
+    const layer = i < smokeCount ? smokeLayer : lightLayer
+    return {
+      head: layer.rect({ width: 1, height: 1, color: '#fff4b5', visible: false }),
+      tail: layer.rect({ width: 1, height: 1, color: '#fff4b5', visible: false }),
+      seed: ((i * 137 + 41) % 251) / 251,
+      offset: ((i * 73) % count) / count,
+      angle: i * 2.399963,
+      size: 1.65 + ((i * 13) % 31) / 15,
+    }
+  })
   let width = 0
   let height = 0
   let scale = 1
@@ -46,12 +53,13 @@ export function createFlatEffects(stage: Container2D) {
     },
     paint(effect: FlatEffect | undefined, phase: number) {
       hearth.visible = effect === 'campfire'
+      lightLayer.blendMode = effect === 'campfire' ? 'lighter' : undefined
       for (let i = 0; i < particles.length; i++) {
         const { head, tail, seed, offset, angle, size } = particles[i]!
         head.visible = effect !== undefined
         tail.visible = false
         if (effect === 'campfire') {
-          const smoke = i < 42
+          const smoke = i < smokeCount
           const age = (phase * (smoke ? 2 : 5) + offset) % 1
           const drift = Math.sin(angle + age * 6) * (smoke ? 12 + age * 35 : 13 * (1 - age))
           head.x = width / 2 + (drift + (seed - 0.5) * (smoke ? 20 + age * 45 : 44 * (1 - age))) * scale

@@ -78,10 +78,16 @@ describe('createRenderer2D', () => {
     const { renderer, context, frame, stack, drawError } = testRenderer()
     const nested = new Container2D()
     nested.alpha = 0.5
+    nested.blendMode = 'screen'
     renderer.stage.addChild(nested)
     const sprite = new Sprite2D({ width: 2, height: 2 })
     sprite.alpha = 0.5
+    sprite.blendMode = 'lighter'
     nested.addChild(sprite)
+    context.drawImage.mockImplementationOnce(() => {
+      expect(context.globalCompositeOperation).toBe('lighter')
+      throw drawError
+    })
 
     expect(() => renderer.render()).toThrow(drawError)
     expect(stack).toEqual([])
@@ -93,6 +99,25 @@ describe('createRenderer2D', () => {
     nested.addChild(rect)
     renderer.render()
     expect(frame).toEqual([{ color: 'red', alpha: 0.25 }])
+  })
+
+  it('draws on a Canvas host without composition support without leaking a mode into later draws', () => {
+    const seen: unknown[] = []
+    const context = {
+      save() {},
+      restore() {},
+      setTransform() {},
+      clearRect() {},
+      fillRect() {
+        seen.push(Reflect.get(this, 'globalCompositeOperation'))
+      },
+    }
+    const { stage, render } = createRenderer2D({ width: 16, height: 16, getContext: () => context })
+    stage.group({ blendMode: 'lighter' }).rect({ width: 4, height: 4, color: '#f00' })
+    stage.rect({ width: 4, height: 4, color: '#00f', blendMode: 'source-over' })
+    render()
+    expect(seen).toEqual([undefined, undefined])
+    expect(context).not.toHaveProperty('globalCompositeOperation')
   })
 
   it('draws only the requested image region and uses the same region for default hits', () => {

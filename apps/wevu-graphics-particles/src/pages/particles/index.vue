@@ -11,7 +11,7 @@ import { createStudioBackdrop } from './studioBackdrop'
 const modes = [
   { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '对比同一束粒子在重力和阻力下的轨迹。' },
   { id: 'helix', name: '双螺旋', type: 'WebGL 3D', description: '点按舞台，从另一侧观察两股上升的粒子流。' },
-  { id: 'campfire', name: '篝火烟雾', type: 'Canvas 2D', description: '火星聚拢上升，烟雾散开后淡出。' },
+  { id: 'campfire', name: '篝火烟雾', type: 'Canvas 2D', description: '火焰重叠处更亮，烟雾散开后淡出。' },
   { id: 'burst', name: '点击爆发', type: 'Canvas 2D', description: '点按舞台，火花从触点向四周扩散。' },
 ] as const
 

@@ -50,6 +50,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 要按层级叠放地图、角色和 HUD，可用 `const world = stage.group({ sortableChildren: true })`，再为其子节点设置 `zIndex`。数值越大越靠前，同层按挂载顺序。绘制和 `hitTest()` 都读当前排序，修改层级后不需要先渲染。排序只作用于当前容器的直接子节点，不改父子关系；关闭时恢复挂载顺序。也可完全沿用 `addChild()` 自己排层。按需渲染的游戏仍由应用在层级变化后调用 `invalidate()`。
 
+光效、阴影或像素擦除可设置节点的 `blendMode`。例如 `stage.group({ blendMode: 'lighter', pickable: false })` 让一组火花叠加增亮，[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/flatEffects.ts)用它区分火焰和烟雾。值直接使用[原生 Canvas 合成模式](https://html.spec.whatwg.org/multipage/canvas.html#compositing)，设为 `undefined` 继承父级，设为 `'source-over'` 即使在光效组内也按普通方式绘制。容器逐个绘制子节点，不把整组先转成贴图；不跨画布混合，不调整绘制顺序或几何拾取。没有合成属性的宿主仍可绘制；如果宿主不识别某个值，沿用原生 Canvas 行为，不模拟替代效果。
+
 地图窗口、滚动面板和特效层可用 `const map = stage.group({ clipRect: { width: 320, height: 180 } })`。矩形使用容器局部坐标（`x/y` 默认 `0`），跟随平移、旋转和缩放；嵌套裁剪取交集。裁掉的内容不参与从该容器或祖先发起的 `hitTest()`，同级 HUD 不受影响。可原地更新矩形以响应布局变化，也可设 `map.clipRect = undefined` 关闭。零面积或非有限边界视为空；负宽高沿相反方向扩展。
 
 小游戏复用[微信原生 Canvas 2D 上下文](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)的 `clip()`，不需要额外画布或 `Path2D`。渲染会恢复上下文的裁剪状态，但原生 Canvas 不保存当前路径：应用有效矩形裁剪时，库会重置当前路径。与手写 Canvas 绘图混用时，可持有自己的 `Path2D`，或在渲染调用之后重新开始路径。
