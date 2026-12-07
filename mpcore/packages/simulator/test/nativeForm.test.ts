@@ -256,6 +256,60 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     expect(events).toEqual([])
   })
 
+  it('submits native input and picker edits without listeners and clears edits only for the owning form', async () => {
+    const { page, events, handle } = await createSession()
+    const submit = async () => {
+      await handle('#editable-submit').tap()
+      return events.at(-1)!.detail.value
+    }
+    await handle('#free-input').input('Ada')
+    await handle('#free-textarea').input('notes')
+    await handle('#free-picker').change('3')
+    const selection = [4, 5]
+    await handle('#free-columns').trigger('change', { detail: { value: selection } })
+    selection[0] = 9
+    await setDataAndCommit(page, { unrelated: true })
+    expect(await submit()).toEqual({ input: 'Ada', textarea: 'notes', picker: 3, columns: [4, 5] })
+    await setDataAndCommit(page, { 'columns[0]': 3 })
+    expect(await submit()).toEqual({ input: 'Ada', textarea: 'notes', picker: 3, columns: [3, 2] })
+
+    await handle('#reset').tap()
+    expect(await submit()).toEqual({ input: 'Ada', textarea: '', picker: 3, columns: [3, 2] })
+    await handle('#editable-reset').tap()
+    expect(await submit()).toEqual({ input: '', textarea: '', picker: 2, columns: [3, 2] })
+
+    await handle('#free-input').input('transient')
+    await setDataAndCommit(page, { visible: false })
+    await setDataAndCommit(page, { visible: true })
+    expect(await submit()).toMatchObject({ input: '' })
+  })
+
+  it('delivers a keyed input edit and its handler to the same current row after reorder', async () => {
+    const { page, events, handle } = await createSession()
+    const retained = handle('#row-a')
+    await setDataAndCommit(page, { rows: ['b', 'a'] })
+    await retained.input('Ada')
+    await handle('#rows-submit').tap()
+    expect(page.data.editedIndex).toBe(1)
+    expect(events.at(-1)!.detail.value).toEqual({ a: 'Ada', b: '' })
+  })
+
+  it.each([
+    { kind: 'a replacement', result: 'initial', submitted: 'initial' },
+    { kind: 'an empty replacement', result: '', submitted: '' },
+    { kind: 'a non-string', result: 42, submitted: 'edited' },
+    { kind: 'a promise', result: Promise.resolve('async replacement'), submitted: 'edited' },
+  ])('submits the native input value when bindinput returns $kind', async ({ result, submitted }) => {
+    const { page, events, handle } = await createSession()
+    page.onInput = () => result
+
+    await handle('#input').input('edited')
+    await handle('#submit').tap()
+
+    expect(page.data.inputValue).toBe('initial')
+    expect(events.at(-1)!.detail.value.text).toBe(submitted)
+  })
+
   it('collects updated rendered field bindings rather than unrelated page data', async () => {
     const { page, events, handle } = await createSession()
     await handle('#input').input('edited')

@@ -6,7 +6,7 @@ import { createBrowserHeadlessSession, createBrowserVirtualFiles } from '../src/
 import { createHeadlessSession } from '../src/runtime'
 import { HeadlessTestingNodeHandle } from '../src/view/nodeHandle'
 import { cleanupTempDirs } from './helpers'
-import { wxsFiles } from './helpers/wxs'
+import { computedWxsFiles, wxsFiles } from './helpers/wxs'
 
 describe('WXS template modules', () => {
   const tempDirs: string[] = []
@@ -54,6 +54,24 @@ describe('WXS template modules', () => {
           expect(page.data.platformTools).toBe('page-data')
           expect(page.data).not.toHaveProperty('inlineTools')
         }
+      }
+      finally {
+        session.close()
+      }
+    })
+
+    it(`reads computed WXS type tags without changing ordinary member operations with ${provider}`, async () => {
+      const session = createSession(provider, computedWxsFiles)
+      try {
+        const page = session.reLaunch('/pages/index/index')
+        let root = new HeadlessTestingNodeHandle(session.renderCurrentPage().root)
+        expect.soft(await (await root.$('#tag'))?.text()).toBe('string:Array:rk')
+        expect(await (await root.$('#ordinary'))?.text()).toBe('5:13:true:false:9:11:true:rkgams')
+        expect(await (await root.$('#nullish'))?.text()).toBe('TypeError:o')
+
+        page.setData({ key: 'length', values: ['primary', 'danger'] })
+        root = new HeadlessTestingNodeHandle(session.renderCurrentPage().root)
+        expect(await (await root.$('#tag'))?.text()).toBe('number:2:rk')
       }
       finally {
         session.close()

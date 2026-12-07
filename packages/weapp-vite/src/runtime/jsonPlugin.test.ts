@@ -1,7 +1,8 @@
 import os from 'node:os'
 import path from 'node:path'
 import { fs } from '@weapp-core/shared/fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '../context/shared'
 import { compilerSourceId } from '../plugins/compilerPlugin/hmr'
 import { setCompilerSourceSnapshot } from '../plugins/utils/sourceSnapshot'
 import { createJsonServicePlugin } from './jsonPlugin'
@@ -42,6 +43,7 @@ function createTestContext(cwd: string, pages: string[] = ['pages/index/index'])
 const tempRoots: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.all(tempRoots.splice(0).map(root => fs.remove(root)))
 })
 
@@ -172,6 +174,25 @@ describe('runtime/jsonPlugin', () => {
       subPackages: [],
     })
     expect(ctx.runtimeState.json.cache.get(entry)).toEqual(result)
+  })
+
+  it('still diagnoses malformed route JSON, missing script dependencies and required files', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-json-plugin-'))
+    tempRoots.push(root)
+    const json = path.join(root, 'index.json')
+    const script = path.join(root, 'index.json.ts')
+    const missing = path.join(root, 'missing.json')
+    await fs.writeFile(json, '{]')
+    await fs.writeFile(script, `import { readFile } from 'node:fs/promises'; export default () => readFile(${JSON.stringify(missing)})`)
+    const ctx = createTestContext(root)
+    const errors = vi.spyOn(logger, 'error').mockImplementation(() => {})
+
+    for (const file of [json, script]) {
+      expect(await ctx.jsonService.read(file, 'throw-if-missing')).toBeUndefined()
+      expect(errors).toHaveBeenLastCalledWith(`残破的 JSON 文件：${file}`)
+    }
+    expect(await ctx.jsonService.read(missing)).toBeUndefined()
+    expect(errors).toHaveBeenLastCalledWith(`残破的 JSON 文件：${missing}`)
   })
 
   it('retries a native JSON read while an editor is still writing the file', async () => {

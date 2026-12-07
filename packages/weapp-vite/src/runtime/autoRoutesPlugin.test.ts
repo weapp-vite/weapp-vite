@@ -7,7 +7,9 @@ import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '../context/shared'
 import { createAutoRoutesService } from './autoRoutesPlugin'
+import { createJsonServicePlugin } from './jsonPlugin'
 import { createRuntimeState } from './runtimeState'
 
 const NAMED_ROUTES_MODULE_PREFIX = 'export const routes = JSON.parse('
@@ -85,6 +87,28 @@ describe('createAutoRoutesService', () => {
       jsonService,
     }
   }
+
+  it('rediscovers the page script when its JSON candidate disappears before the scan reads it', async () => {
+    const json = path.join(srcRoot, 'pages/index/index.json')
+    const other = path.join(srcRoot, 'pages/other/index.ts')
+    await fs.writeFile(json, '{}')
+    await fs.outputFile(other, 'Page({})')
+    const ctx = createContext()
+    createJsonServicePlugin(ctx)
+    const service = createAutoRoutesService(ctx)
+    const errors = vi.spyOn(logger, 'error')
+    await service.ensureFresh()
+    expect([...service.getWatchFiles()]).toContain(json)
+
+    // 邻页的通知先到，扫描仍持有刚刚删除的 JSON 候选。
+    await fs.remove(json)
+    await fs.writeFile(other, 'definePage({ name: "other" })')
+    await service.handleFileChange(other, 'update')
+
+    expect(service.getSnapshot().pages).toEqual(['pages/index/index', 'pages/other/index'])
+    expect([...service.getWatchFiles()]).not.toContain(json)
+    expect(errors).not.toHaveBeenCalled()
+  })
 
   it('uses the same allowed source after deletion, restoration and cache reuse', async () => {
     const base = path.join(srcRoot, 'pages/index/index')

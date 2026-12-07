@@ -49,22 +49,18 @@ function createConfigService(srcRoot: string): ConfigService {
   } as unknown as ConfigService
 }
 
-async function buildFixture() {
+async function buildFixture(files: Record<string, string>, subPackageRoots: string[], entries: string[]) {
   root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-cross-package-group-')))
   const srcRoot = path.join(root, 'src')
-  for (const [file, code] of Object.entries(FILES)) {
+  for (const [file, code] of Object.entries(files)) {
     const target = path.join(srcRoot, file)
     await mkdir(path.dirname(target), { recursive: true })
     await writeFile(target, code)
   }
 
-  const output = createSharedBuildOutput(createConfigService(srcRoot), () => SUB_PACKAGE_ROOTS)
+  const output = createSharedBuildOutput(createConfigService(srcRoot), () => subPackageRoots)
   const bundle = await rolldown({
-    input: {
-      'packageA/pages/a': path.join(srcRoot, 'packageA/pages/a.ts'),
-      'packageA/pages/b': path.join(srcRoot, 'packageA/pages/b.ts'),
-      'packageB/pages/c': path.join(srcRoot, 'packageB/pages/c.ts'),
-    },
+    input: Object.fromEntries(entries.map(entry => [entry, path.join(srcRoot, `${entry}.ts`)])),
   })
   try {
     const { output: chunks } = await bundle.generate({
@@ -85,7 +81,7 @@ function findChunkOf(chunks: OutputChunk[], relativeModule: string) {
 
 describe('cross-package shared chunk group', () => {
   it('keeps modules shared across sub-packages out of a sub-package local chunk', async () => {
-    const chunks = await buildFixture()
+    const chunks = await buildFixture(FILES, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'packageB/pages/c'])
 
     const formChunk = findChunkOf(chunks, 'composables/form.ts')
     const descChunk = findChunkOf(chunks, 'shared/desc.ts')
@@ -95,5 +91,25 @@ describe('cross-package shared chunk group', () => {
     // Rolldown 会把块名里的 `+` 清洗成 `_`
     expect(descChunk?.name).toMatch(/^weapp_shared_virtual\/packageA[+_]packageB\/common$/)
     expect(descChunk).not.toBe(formChunk)
+  })
+
+  it('keeps shared modules with distinct consumer sets in separate chunks', async () => {
+    const chunks = await buildFixture({
+      'pkg/a/page.ts': `import { nested } from '../../shared/nested'\nexport const value = nested('left')\n`,
+      'pkg_a/page.ts': `import { flat } from '../shared/flat'\nexport const value = flat('right')\n`,
+      'other/page.ts': `import { nested } from '../shared/nested'\nimport { flat } from '../shared/flat'\nexport const value = [nested('both'), flat('both')]\n`,
+      'shared/nested.ts': `export function nested(value: string) { return 'nested:' + value }\n`,
+      'shared/flat.ts': `export function flat(value: string) { return 'flat:' + value }\n`,
+    }, ['pkg/a', 'pkg_a', 'other'], ['pkg/a/page', 'pkg_a/page', 'other/page'])
+
+    const nestedChunk = findChunkOf(chunks, 'shared/nested.ts')
+    const flatChunk = findChunkOf(chunks, 'shared/flat.ts')
+
+    expect(nestedChunk).toBeDefined()
+    expect(flatChunk).toBeDefined()
+    expect(nestedChunk).not.toBe(flatChunk)
+    expect(findChunkOf(chunks, 'pkg/a/page.ts')?.imports).toEqual([nestedChunk?.fileName])
+    expect(findChunkOf(chunks, 'pkg_a/page.ts')?.imports).toEqual([flatChunk?.fileName])
+    expect(findChunkOf(chunks, 'other/page.ts')?.imports).toEqual(expect.arrayContaining([nestedChunk?.fileName, flatChunk?.fileName]))
   })
 })
