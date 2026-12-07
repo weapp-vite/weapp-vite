@@ -1,3 +1,5 @@
+import { createElapsedTimeReader } from './animationClock'
+
 interface Motion {
   readonly id: number
   readonly duration: number
@@ -10,9 +12,7 @@ interface Motion {
 
 /** 一个页面的动画共享时钟，静止或隐藏时不申请下一帧。 */
 export function createTimeline(render: () => void) {
-  // eslint-disable-next-line mini-program/no-implicit-runtime-polyfill -- 仅探测标准毫秒时钟；不存在时沿用 Date.now。
-  const clock = globalThis.performance
-  const readNow = typeof clock?.now === 'function' ? clock.now.bind(clock) : Date.now
+  const readNow = createElapsedTimeReader()
   const motions = new Set<Motion>()
   let timeout: ReturnType<typeof setTimeout> | undefined
   let nextId = 0

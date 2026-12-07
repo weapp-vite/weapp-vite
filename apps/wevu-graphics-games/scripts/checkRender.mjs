@@ -76,7 +76,9 @@ try {
     const settledImages = new WeakSet()
     window.hasGameImageSettled = () => settledImages.has(window.gameImage)
     let time = 0
-    Date.now = () => time
+    let wallOffset = 0
+    Date.now = () => time + wallOffset
+    Object.defineProperty(window.performance, 'now', { configurable: true, value: () => time })
     let nextId = 0
     const frames = new Map()
     const start = new Set()
@@ -124,10 +126,11 @@ try {
     }
     window.cancelAnimationFrame = id => frames.delete(id)
     window.pendingGameFrames = () => frames.size
-    window.advanceGame = (steps, milliseconds = 50) => {
+    window.advanceGame = (steps, milliseconds = 50, wallLeap = 0) => {
       let executed = 0
       for (let i = 0; i < steps; i++) {
         time += milliseconds
+        wallOffset += wallLeap
         for (const [id, callback] of [...frames]) {
           if (frames.delete(id)) {
             callback(time)

@@ -1611,6 +1611,69 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it.each(['standard performance', 'no performance', 'no globalThis'])('preserves native frame lifecycle with %s', (hostClock) => {
+    let wallTime = 1_800_000_000_000
+    let elapsed = 0
+    let nextId = 0
+    const pending = new Map<number, () => void>()
+    const performanceClock = {
+      now() {
+        expect(this).toBe(performanceClock)
+        return elapsed
+      },
+    }
+    const wallClock = vi.spyOn(Date, 'now').mockImplementation(() => wallTime)
+    vi.stubGlobal('performance', hostClock === 'no performance' ? undefined : performanceClock)
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
+      pending.set(++nextId, callback)
+      return nextId
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => pending.delete(id))
+    const step = (milliseconds: number, wallMilliseconds: number) => {
+      elapsed += milliseconds
+      wallTime += wallMilliseconds
+      for (const [id, callback] of [...pending]) {
+        if (pending.delete(id)) {
+          callback()
+        }
+      }
+    }
+
+    try {
+      const start = () => fixture({ clock: undefined })
+      const game = (() => {
+        if (hostClock !== 'no globalThis') {
+          return start()
+        }
+        const runtime = globalThis
+        const descriptor = Object.getOwnPropertyDescriptor(runtime, 'globalThis')!
+        Object.defineProperty(runtime, 'globalThis', { ...descriptor, value: undefined })
+        try {
+          return start()
+        }
+        finally {
+          Object.defineProperty(runtime, 'globalThis', descriptor)
+        }
+      })()
+      step(0, 0)
+      step(16, 1_800_016)
+      step(16, -3_599_984)
+      game.hide()
+      expect(pending.size).toBe(0)
+      step(12_000, 12_000)
+      game.show()
+      step(16, 16)
+      step(16, 16)
+      expect(game.seconds).toEqual(hostClock === 'standard performance' ? [0, 0.016, 0.016, 0, 0.016] : [0, 0.05, 0, 0, 0.016])
+      game.stop()
+      expect(pending.size).toBe(0)
+    }
+    finally {
+      wallClock.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each([false, true])('preserves the native frame-rate failure and releases startup resources (image refuses detach: %s)', async (failCleanup) => {
     const failure = new Error('native frame-rate request failed')
     const cleanupFailure = new Error('pending image cleanup failed')

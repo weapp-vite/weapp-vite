@@ -191,7 +191,7 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 希望原生小游戏降低绘制频率时，用 `startMiniGame(createGame, { preferredFrameRate: 30 })`。使用默认时钟且宿主支持时，启动后调用一次微信 [`wx.setPreferredFramesPerSecond`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/wx.setPreferredFramesPerSecond.html)，有效范围 1–60。它改变宿主的动画帧回调频率，不保证设备实际达到指定帧率；宿主不支持时仍按原有频率运行。该设置作用于宿主，不随单个游戏停止自动重置；项目已管理帧率时不要传这个选项，或传自己的 `clock`，库不会改动宿主。
 
-`frame(seconds)` 仍接收实测时间差，不根据目标帧率伪造时间。长帧默认最多计入 0.05 秒；设定较低的 `preferredFrameRate` 后，上限至少容纳一个预期帧间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断），不会绕过首帧、回前台和按需唤醒的零时间差。
+`frame(seconds)` 接收实测时间差，不根据目标帧率伪造时间。默认优先使用标准 `performance.now()` 毫秒时钟，宿主不提供时沿用 `Date.now()`。微信小游戏的性能分析接口 `wx.getPerformance().now()` 返回微秒，不会自动接入；使用自定义 `clock` 时，`now()` 仍应返回毫秒。长帧默认最多计入 0.05 秒；设定较低的 `preferredFrameRate` 后，上限至少容纳一个预期帧间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断），不会绕过首帧、回前台和按需唤醒的零时间差。
 
 物理、碰撞等需要固定步长时，可在现有 `frame(seconds)` 内用 `createFixedStep()`，不另起定时器：
 

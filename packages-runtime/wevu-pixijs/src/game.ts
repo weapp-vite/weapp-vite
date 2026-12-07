@@ -15,6 +15,7 @@ import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
+import { createElapsedTimeReader } from './animationClock'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAssetFiles } from './gameAssetFiles'
@@ -203,7 +204,7 @@ export interface MiniGameOptions {
   loadFont?: MiniGameFontLoader
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
   storage?: MiniGameStorage
-  /** 默认使用小游戏宿主的动画帧与 Date.now。 */
+  /** 默认使用宿主的动画帧与标准毫秒时钟，后者不可用时沿用 Date.now。 */
   clock?: MiniGameClock
   /** 使用原生时钟时向宿主请求的帧率（1–60）；默认不改动宿主。 */
   preferredFrameRate?: number
@@ -221,8 +222,7 @@ export interface MiniGameOptions {
 
 declare const wx: MiniGameHost
 
-const nativeClock: MiniGameClock = {
-  now: Date.now,
+const nativeFrames: Pick<MiniGameClock, 'request' | 'cancel'> = {
   request: callback => requestAnimationFrame(callback),
   cancel: id => cancelAnimationFrame(id),
 }
@@ -239,7 +239,7 @@ export function startMiniGame(create: CreateMiniGame, {
   loadImage,
   loadFont,
   storage,
-  clock = nativeClock,
+  clock,
   preferredFrameRate,
   maxFrameDelta,
   manageAudioInterruption = true,
@@ -255,6 +255,7 @@ export function startMiniGame(create: CreateMiniGame, {
   if (!(deltaLimit > 0)) {
     throw new RangeError('maxFrameDelta must be positive')
   }
+  const frameClock = clock === undefined ? { ...nativeFrames, now: createElapsedTimeReader() } : clock
   let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
   const isStopped = () => state === 'stopped'
   const images = createGameImages((src) => {
@@ -289,7 +290,7 @@ export function startMiniGame(create: CreateMiniGame, {
   const frames = {
     invalidate() {
       if (state === 'running' && frameId === undefined) {
-        frameId = clock.request(frames.tick)
+        frameId = frameClock.request(frames.tick)
       }
     },
     tick() {
@@ -297,7 +298,7 @@ export function startMiniGame(create: CreateMiniGame, {
       if (state !== 'running') {
         return
       }
-      const now = clock.now()
+      const now = frameClock.now()
       const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
       lastFrame = now
       try {
@@ -317,7 +318,7 @@ export function startMiniGame(create: CreateMiniGame, {
     cancel() {
       lastFrame = undefined
       if (frameId !== undefined) {
-        clock.cancel(frameId)
+        frameClock.cancel(frameId)
         frameId = undefined
       }
     },
@@ -549,7 +550,7 @@ export function startMiniGame(create: CreateMiniGame, {
       host.onMemoryWarning(onMemoryWarning)
     }
     mouse?.attach()
-    if (preferredFrameRate !== undefined && clock === nativeClock) {
+    if (preferredFrameRate !== undefined && clock === undefined) {
       host.setPreferredFramesPerSecond?.(preferredFrameRate)
     }
     return stop
