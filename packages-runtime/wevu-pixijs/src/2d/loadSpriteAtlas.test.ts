@@ -56,8 +56,9 @@ describe('loadSpriteAtlas', () => {
     }
     const pending = loadSpriteAtlas('atlas.json', loaders)
     expect(loaders.images).toEqual([])
-    metadata.resolve({ meta: { image: 'torch.png' }, frames })
-    await expect(pending).resolves.toHaveProperty('image', bitmap)
+    metadata.resolve({ meta: { image: 'torch.png', scale: 1.5 }, frames })
+    const atlas = await pending
+    expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4, resolution: 1.5 })
     expect(loaders.images).toEqual(['torch.png'])
   })
 
@@ -66,16 +67,17 @@ describe('loadSpriteAtlas', () => {
     const image = deferred<typeof bitmap>()
     const loadJson = vi.fn(() => metadata.promise)
     const loadImage = vi.fn(() => image.promise)
-    const pending = loadSpriteAtlas('pack/torch.json', { loadJson, loadImage }, { image: 'virtual:decoded/sheet?quality=2' })
+    const pending = loadSpriteAtlas('pack/torch.json', { loadJson, loadImage }, { image: 'virtual:decoded/sheet?quality=2', resolution: 3 })
     expect(loadJson).toHaveBeenCalledExactlyOnceWith('pack/torch.json')
     expect(loadImage).toHaveBeenCalledExactlyOnceWith('virtual:decoded/sheet?quality=2')
     image.resolve(bitmap)
-    metadata.resolve({ meta: { image: 'unused.png' }, frames })
-    await expect(pending).resolves.toHaveProperty('image', bitmap)
+    metadata.resolve({ meta: { image: 'unused.png', scale: '2' }, frames })
+    const atlas = await pending
+    expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4, resolution: 3 })
   })
 
   it('accepts an already decoded image without requiring an image loader or meta.image', async () => {
-    const atlas = await loadSpriteAtlas('legacy.json', { loadJson: () => ({ frames }) }, { image: bitmap })
+    const atlas = await loadSpriteAtlas('legacy.json', { loadJson: () => ({ meta: { scale: '2' }, frames }) }, { image: bitmap, resolution: 1 })
     expect(atlas.image).toBe(bitmap)
     expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4 })
   })

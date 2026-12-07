@@ -15,17 +15,30 @@ it('selects non-uniform source rectangles by name and plays the authored order o
   const sprite = stage.sprite({ width: 1, height: 1 }, { anchorX: 0.5, anchorY: 1 })
   const blink = createSpriteAnimation(sprite, atlas.animation('blink'), { fps: 4 })
   expect(sprite.image).toBe(image)
-  expect(sprite.frame).toEqual({ x: 8, y: 1, width: 3, height: 6 })
-  expect(stage.hitTest(-1.75, -4)).toBeUndefined()
-  expect(stage.hitTest(0, -5.5)).toBe(sprite)
+  expect(sprite.frame).toEqual({ x: 8, y: 1, width: 3, height: 6, resolution: 2 })
+  expect(stage.hitTest(-0.9, -2)).toBeUndefined()
+  expect(stage.hitTest(0, -2.75)).toBe(sprite)
   blink.play()
   blink.update(0.25)
-  expect(sprite.frame).toEqual({ x: 1, y: 2, width: 4, height: 5 })
-  expect(stage.hitTest(-1.75, -4)).toBe(sprite)
-  expect(stage.hitTest(0, -5.5)).toBeUndefined()
+  expect(sprite.frame).toEqual({ x: 1, y: 2, width: 4, height: 5, resolution: 2 })
+  expect(stage.hitTest(-0.9, -2)).toBe(sprite)
+  expect(stage.hitTest(0, -2.75)).toBeUndefined()
   blink.update(0.25)
   expect(sprite.frame).toBe(atlas.frame('lit'))
-  expect(stage.hitTest(0, -5.5)).toBe(sprite)
+  expect(stage.hitTest(0, -2.75)).toBe(sprite)
+})
+
+it.each([0, -2, Infinity, '2x', '', null, '1e-308'])('preserves source-pixel sizing when meta.scale is invalid or would overflow (%s)', (scale) => {
+  const atlas = createSpriteAtlas({ width: 6, height: 6 }, { meta: { scale }, frames: { dot: { frame: { x: 2, y: 2, w: 4, h: 4 } } } })
+  const stage = new Container2D()
+  const sprite = stage.sprite(atlas.image, { frame: atlas.frame('dot') })
+  expect(stage.hitTest(3.9, 3.9)).toBe(sprite)
+  expect(stage.hitTest(4, 4)).toBeUndefined()
+})
+
+it.each([0, 1e-308])('rejects invalid resolution overrides even when atlas metadata is valid (%s)', (resolution) => {
+  const data = { meta: { scale: 2 }, frames: { dot: { frame: { x: 0, y: 0, w: 2, h: 2 } } } }
+  expect(() => createSpriteAtlas({ width: 2, height: 2 }, data, { resolution })).toThrow('resolution')
 })
 
 it('keeps shared atlas descriptors unchanged without taking ownership of the native image', () => {

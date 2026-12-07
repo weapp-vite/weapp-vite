@@ -105,7 +105,9 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16,
 
 可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。裁边帧用 `sourceSize: { w, h }` 指定未裁边尺寸，用 `spriteSourceSize: { x, y }` 指定偏移（省略时在左上角）。设置精灵 `width` / `height` 时，偏移和裁剪块跟随各轴的缩放，不必逐帧手工修正。
 
-支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。渲染会在 Canvas 2D 中恢复方向，不改变精灵自身旋转或拾取范围。手写 `SpriteFrame2D` 时可设 `rotated: true`，此时 `frame.width/height` 填写源图内旋转后的实际占用尺寸；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。坐标均以源图像素计，不按 `meta.scale` 改尺寸；无效标记或越界源矩形会报错。图集解析不会修改元数据或复制原图。
+支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。手写 `SpriteFrame2D` 时，可设 `rotated: true`，并用图集内实际占用的源像素填写 `frame.width/height`；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。渲染会还原方向，无效标记或越界源矩形会报错。
+
+`meta.scale` 为正数或数字字符串时，默认逻辑尺寸按它换算：例如 `scale: "2"` 的 8×6 源帧显示为 4×3，也按 4×3 拾取。裁边偏移随逻辑尺寸缩放，而源矩形、原图与元数据不变。无需改动 Canvas 的 DPR。显式 `sprite.width`、`sprite.height` 仍分别优先。若依赖旧尺寸，可给 `loadSpriteAtlas()` / `createSpriteAtlas()` 传 `{ resolution: 1 }`；也可传其他不会使逻辑尺寸溢出的有限正数。无有效 `meta.scale` 时仍按 1；手写帧可直接指定 `resolution`。
 
 缩放时沿用 Canvas 的采样设置。开启平滑时，完全切掉透明边可能改变轮廓边缘的插值；如需保留这种过渡，可在导出图集时保留透明边再裁。像素风可按需要在自己的 2D 上下文关闭 `imageSmoothingEnabled`；库不会自动改变它。
 

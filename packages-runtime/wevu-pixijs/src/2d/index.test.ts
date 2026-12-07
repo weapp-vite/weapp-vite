@@ -175,7 +175,13 @@ describe('createRenderer2D', () => {
     expect(renderer.stage.hitTest(2, 4)).toBe(sprite)
     expect(renderer.stage.hitTest(3, 2)).toBeUndefined()
 
-    sprite.frame = { ...frame, trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 } }
+    sprite.frame = { ...frame, resolution: 2, trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 } }
+    renderer.render()
+    expect(context.transform).toHaveBeenLastCalledWith(0, -1, 1, 0, 1, 3)
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 5, 7, 5, 3, 0, 0, 2.5, 1.5)
+    expect(renderer.stage.hitTest(3.75, 4)).toBe(sprite)
+    expect(renderer.stage.hitTest(4, 4)).toBeUndefined()
+
     sprite.width = 16
     sprite.height = 27
     renderer.render()

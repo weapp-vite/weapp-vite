@@ -1,9 +1,9 @@
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
-import { fitsSpriteTrim } from './spriteFrame'
+import { fitsSpriteTrim, isSpriteResolution } from './spriteFrame'
 
-/** 共享同一张原图的命名裁剪区和序列；尺寸使用源图像素。 */
+/** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
 export interface SpriteAtlas2D {
   readonly image: Image2D
   readonly frame: (name: string) => SpriteFrame2D
@@ -16,7 +16,12 @@ export interface SpriteAtlasLoaders {
   loadImage: (path: string) => Image2D | PromiseLike<Image2D>
 }
 
-export interface SpriteAtlasLoadOptions {
+export interface SpriteAtlasOptions {
+  /** 覆盖 meta.scale；必须是有限正数，且不能让逻辑尺寸溢出。 */
+  resolution?: number
+}
+
+export interface SpriteAtlasLoadOptions extends SpriteAtlasOptions {
   /** 已知的图片路径原样传给加载器并与 JSON 并行读取；也可直接传入已加载图片。 */
   image?: string | Image2D
 }
@@ -93,6 +98,18 @@ function isPixel(value: unknown, minimum: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
 }
 
+function atlasResolution(meta: unknown, override: number | undefined): number {
+  if (override !== undefined) {
+    if (!isSpriteResolution(override)) {
+      throw new RangeError('Sprite atlas resolution must produce finite sizes from source pixels')
+    }
+    return override
+  }
+  const scale = meta && typeof meta === 'object' && 'scale' in meta ? meta.scale : undefined
+  const resolution = typeof scale === 'string' ? Number(scale) : scale
+  return isSpriteResolution(resolution) ? resolution : 1
+}
+
 function readTrim(entry: Record<string, unknown>, name: string, width: number, height: number): SpriteFrameTrim2D | undefined {
   const { trimmed, sourceSize, spriteSourceSize } = entry
   if (trimmed !== undefined && typeof trimmed !== 'boolean') {
@@ -133,13 +150,14 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
 }
 
 /** 读取 PixiJS/TexturePacker 对象格式图集，不复制图片或访问宿主。 */
-export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D {
+export function createSpriteAtlas(image: Image2D, data: unknown, options?: SpriteAtlasOptions): SpriteAtlas2D {
   const metadata = readAtlasObject(data, 'metadata')
   const namedFrames = readAtlasObject(metadata.frames, 'frames')
   const { width: imageWidth, height: imageHeight } = image
   if (!isPixel(imageWidth, 1) || !isPixel(imageHeight, 1)) {
     throw new RangeError('Sprite atlas requires a decoded image')
   }
+  const resolution = atlasResolution(metadata.meta, options?.resolution)
   const frames = new Map<string, { image: Image2D, frame: SpriteFrame2D }>()
   for (const name of Object.keys(namedFrames)) {
     const entry = readAtlasObject(namedFrames[name], `frame (${name})`)
@@ -159,7 +177,7 @@ export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D 
       throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
     }
     const trim = readTrim(entry, name, w, h)
-    const frame = Object.freeze({ x, y, width, height, ...(rotated && { rotated }), ...(trim && { trim }) })
+    const frame = Object.freeze({ x, y, width, height, ...(rotated && { rotated }), ...(trim && { trim }), ...(resolution !== 1 && { resolution }) })
     frames.set(name, Object.freeze({ image, frame }))
   }
 
@@ -202,11 +220,12 @@ export function createSpriteAtlas(image: Image2D, data: unknown): SpriteAtlas2D 
 }
 
 /** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
-export function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'>, options: { image: Image2D }): Promise<SpriteAtlas2D>
+export function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'>, options: SpriteAtlasOptions & { image: Image2D }): Promise<SpriteAtlas2D>
 export function loadSpriteAtlas(source: string, loaders: SpriteAtlasLoaders, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
-export async function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'> & Partial<SpriteAtlasLoaders>, { image }: SpriteAtlasLoadOptions = {}): Promise<SpriteAtlas2D> {
+export async function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'> & Partial<SpriteAtlasLoaders>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
+  const image = options?.image
   if (image !== undefined && typeof image !== 'string') {
-    return createSpriteAtlas(image, await loaders.loadJson(source))
+    return createSpriteAtlas(image, await loaders.loadJson(source), options)
   }
   const { loadImage } = loaders
   if (!loadImage) {
@@ -217,9 +236,9 @@ export async function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasL
     const loadMetadata = async () => loaders.loadJson(source)
     const loadBitmap = async () => loadImage.call(loaders, image)
     const [data, bitmap] = await Promise.all([loadMetadata(), loadBitmap()])
-    return createSpriteAtlas(bitmap, data)
+    return createSpriteAtlas(bitmap, data, options)
   }
   const data = await loaders.loadJson(source)
   const bitmap = await loadImage.call(loaders, resolveAtlasImage(source, atlasImageReference(data)))
-  return createSpriteAtlas(bitmap, data)
+  return createSpriteAtlas(bitmap, data, options)
 }

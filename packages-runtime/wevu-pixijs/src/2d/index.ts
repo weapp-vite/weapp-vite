@@ -1,12 +1,12 @@
 import type { CanvasPath2D, CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import { resizeCanvas } from '../canvas'
-import { fitsSpriteTrim, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
+import { fitsSpriteTrim, isSpriteResolution, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 
 export type { CanvasPath2D } from '../canvas'
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
-export type { SpriteAtlas2D, SpriteAtlasLoaders, SpriteAtlasLoadOptions } from './spriteAtlas'
+export type { SpriteAtlas2D, SpriteAtlasLoaders, SpriteAtlasLoadOptions, SpriteAtlasOptions } from './spriteAtlas'
 export { createSpriteAtlas, loadSpriteAtlas } from './spriteAtlas'
 export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
 
@@ -247,15 +247,24 @@ function hasSpriteSource({ image, frame }: Sprite2D): boolean {
   return image.width > 0 && image.height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
       && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height
+      && (frame.resolution === undefined || isSpriteResolution(frame.resolution))
       && (!frame.trim || fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), frame.trim))))
 }
 
 function spriteWidth({ width, frame, image }: Sprite2D): number {
-  return width ?? (frame ? frame.trim?.originalWidth ?? spriteFrameWidth(frame) : image.width)
+  if (width !== undefined || !frame) {
+    return width ?? image.width
+  }
+  const pixels = frame.trim?.originalWidth ?? spriteFrameWidth(frame)
+  return frame.resolution === undefined ? pixels : pixels / frame.resolution
 }
 
 function spriteHeight({ height, frame, image }: Sprite2D): number {
-  return height ?? (frame ? frame.trim?.originalHeight ?? spriteFrameHeight(frame) : image.height)
+  if (height !== undefined || !frame) {
+    return height ?? image.height
+  }
+  const pixels = frame.trim?.originalHeight ?? spriteFrameHeight(frame)
+  return frame.resolution === undefined ? pixels : pixels / frame.resolution
 }
 
 function spriteOrigin(anchor: number, size: number): number {
@@ -395,7 +404,7 @@ export class Container2D extends Transform2D {
     return this.append(Object.assign(new Rect2D(width, height, color), transform))
   }
 
-  /** 创建精灵；默认使用未裁边尺寸、转正后的帧尺寸或整张图片的尺寸。 */
+  /** 创建精灵；默认按未裁边或转正后的尺寸及图集分辨率计算逻辑宽高。 */
   sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
     const sprite = Object.assign(new Sprite2D(image), options)
     sprite.anchorX ??= 0

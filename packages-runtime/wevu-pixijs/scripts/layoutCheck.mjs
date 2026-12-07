@@ -296,3 +296,52 @@ export async function verifyRoundedRects(page) {
   }, 'rounded corners match Canvas pixels, respect custom hit areas, and clear the current path')
   console.log('2D corner radius: native pixels and picking agree under rotation and reflection')
 }
+
+export async function verifyAtlasResolution(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D, loadSpriteAtlas } = await import('/2d.mjs')
+    const source = document.createElement('canvas')
+    source.width = 16
+    source.height = 10
+    const ink = source.getContext('2d')
+    ink.fillStyle = '#00f'
+    ink.fillRect(0, 0, 16, 10)
+    ink.fillStyle = '#f00'
+    ink.fillRect(4, 2, 8, 6)
+    const image = new Image()
+    image.src = source.toDataURL()
+    await image.decode()
+    const atlas = await loadSpriteAtlas('atlas.json', {
+      loadJson: () => ({ meta: { scale: '2', image: 'atlas.png' }, frames: { tile: { frame: { x: 4, y: 2, w: 8, h: 6 } } } }),
+      loadImage: () => image,
+    })
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    const renderer = createRenderer2D(canvas)
+    const sprite = renderer.stage.sprite(atlas.image, { x: 2, y: 1, frame: atlas.frame('tile') })
+    const defaultGeometry = [1, 2].map((ratio) => {
+      renderer.resize(24, 16, ratio)
+      renderer.render()
+      const pixel = (x, y) => [...context.getImageData(x * ratio, y * ratio, 1, 1).data]
+      return { inside: pixel(4, 2), outside: pixel(7, 3), pickedOutside: renderer.stage.hitTest(7, 3) === sprite }
+    })
+    sprite.width = 8
+    renderer.render()
+    return {
+      defaultGeometry,
+      sourceSize: [image.width, sprite.frame.width, sprite.frame.height],
+      explicitWidth: [...context.getImageData(14, 6, 1, 1).data],
+      explicitHeightNotApplied: [...context.getImageData(14, 8, 1, 1).data],
+      pickedWithExplicitWidth: renderer.stage.hitTest(7, 3) === sprite,
+    }
+  })
+  const logicalTile = { inside: [255, 0, 0, 255], outside: [0, 0, 0, 0], pickedOutside: false }
+  assert.deepEqual(result, {
+    defaultGeometry: [logicalTile, logicalTile],
+    sourceSize: [16, 8, 6],
+    explicitWidth: [255, 0, 0, 255],
+    explicitHeightNotApplied: [0, 0, 0, 0],
+    pickedWithExplicitWidth: true,
+  }, '2x atlas keeps decoded/source pixels and respects logical sizing, DPR, and per-axis overrides')
+  console.log('2D atlas resolution: a decoded 2x image renders and picks in logical pixels at DPR 1 and 2')
+}

@@ -224,10 +224,11 @@ const atlas = canvas.createImage()
 const atlasSprite = flat.stage.sprite(atlas, { frame: { x: 32, y: 0, width: 32, height: 32 } })
 const flipbook = createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { fps: 16, loop: false, invalidate() {} })
 expectType<SpriteAnimation2D>(flipbook)
-const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } })
+const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } }, { resolution: 2 })
 expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))
 expectType<SpriteFrameTrim2D | undefined>(namedAtlas.frame('idle').trim)
+expectType<number | undefined>(namedAtlas.frame('idle').resolution)
 expectType<Sprite2D>(flat.stage.sprite(atlas, {
   frame: { x: 0, y: 0, width: 8, height: 6, rotated: true, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
 }))
@@ -335,9 +336,10 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets, { image: atlas }))
-    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas }))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas, resolution: 1 }))
     expectError(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }))
     expectError(loadSpriteAtlas('assets/torch.json', assets, { image: 2 }))
+    expectError(loadSpriteAtlas('assets/torch.json', assets, { resolution: '2' }))
     expectError(assets.loadImage(1))
     expectType<Promise<string>>(assets.downloadAsset('https://assets.example/torch.png', {
       filePath: 'wxfile://usr/torch.png',

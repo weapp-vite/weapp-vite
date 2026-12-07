@@ -12,9 +12,16 @@ export interface SpriteFrame2D {
   readonly y: number
   readonly width: number
   readonly height: number
+  /** 每个逻辑像素对应的源图像素数；不改变源矩形或裁边单位。默认 1。 */
+  readonly resolution?: number
   /** 源矩形中的像素以顺时针旋转 90° 的方式存放，宽高仍为图集内占用尺寸。 */
   readonly rotated?: boolean
   readonly trim?: SpriteFrameTrim2D
+}
+
+export function isSpriteResolution(value: unknown): value is number {
+  // 图集的源尺寸允许安全整数；换算后的逻辑尺寸不能溢出。
+  return typeof value === 'number' && value >= Number.MAX_SAFE_INTEGER / Number.MAX_VALUE && Number.isFinite(value)
 }
 
 export function spriteFrameWidth(frame: SpriteFrame2D): number {
