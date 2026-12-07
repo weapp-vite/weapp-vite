@@ -12,6 +12,7 @@ const ROUTE = '/pages/viewport-units/index'
 
 interface ViewportPage {
   route: string
+  data: { resizedWidth: number, resizedHeight: number }
   setViewport: (mode: 'mini-program' | 'responsive', maxWidth?: number) => Promise<void>
 }
 
@@ -159,11 +160,24 @@ describe('WXSS viewport units in Chromium', { concurrent: false }, () => {
       await host.getCurrentPages().at(-1)!.setViewport('mini-program', 414)
     })
     await assertGeometry(414, 900, 1200)
+    await page!.setViewportSize({ width: 1300, height: 890 })
+    await assertGeometry(414, 890, 1300)
+    function assertResize() {
+      return expect.poll(() => page!.evaluate(() => {
+        const host = globalThis as unknown as FixtureHost
+        const { resizedWidth, resizedHeight } = host.getCurrentPages().at(-1)!.data
+        const shell = document.querySelector('#app')!
+        return [resizedWidth - shell.clientWidth, resizedHeight - shell.clientHeight]
+      })).toEqual([0, 0])
+    }
+    await assertResize()
     await page!.evaluate(async () => {
       const host = globalThis as unknown as FixtureHost
       await host.getCurrentPages().at(-1)!.setViewport('responsive')
     })
-    await assertGeometry(1200, 900, 1200)
+    await assertGeometry(1300, 890, 1300)
+    await page!.setViewportSize({ width: 1301, height: 891 })
+    await assertResize()
   })
 
   it('keeps modern canvas layout independent of the bitmap at high DPR', async () => {

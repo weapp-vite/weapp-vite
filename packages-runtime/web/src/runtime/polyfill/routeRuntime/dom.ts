@@ -1,4 +1,4 @@
-import type { ComponentPublicInstance } from '../../component'
+import type { WeappComponentInstance } from '../../component/elementTypes'
 import type { PageRecord, PageStackEntry } from './options'
 import { ensureAppContainer, onDocumentReady } from '../../appShell/container'
 import { cancelEntryRoute } from './events'
@@ -75,7 +75,7 @@ export function mountEntryToDom(
     }
     bindPageScrollOwner(container)
     onBeforeMount(entry)
-    const element = document.createElement(record.tag) as HTMLElement & ComponentPublicInstance
+    const element = document.createElement(record.tag) as HTMLElement & WeappComponentInstance
     element.setAttribute('data-weapp-page', entry.id)
     element.setAttribute('style', 'display:block;min-height:100%;box-sizing:border-box;padding-bottom:var(--weapp-tab-bar-inset, 0px);padding-top:var(--weapp-tab-bar-top-inset, 0px);')
     entry.element = element

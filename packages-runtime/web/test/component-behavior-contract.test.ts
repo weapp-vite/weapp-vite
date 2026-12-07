@@ -43,8 +43,8 @@ describe('component behavior normalization contract', () => {
         hide() {
           calls.push('second:hide')
         },
-        resize() {
-          calls.push('second:resize')
+        resize(event: { size: { windowWidth: number } }) {
+          calls.push(`second:resize:${event.size.windowWidth}`)
         },
         show() {
           calls.push('second:show')
@@ -58,6 +58,9 @@ describe('component behavior normalization contract', () => {
       },
       data: { own: 3 },
       pageLifetimes: {
+        resize(event: { size: { windowHeight: number } }) {
+          calls.push(`component:resize:${event.size.windowHeight}`)
+        },
         show() {
           calls.push('component:show')
         },
@@ -78,7 +81,7 @@ describe('component behavior normalization contract', () => {
     result.lifetimes!.detached!.call(instance)
     result.pageLifetimes!.show!.call(instance)
     result.pageLifetimes!.hide!.call(instance)
-    result.pageLifetimes!.resize!.call(instance)
+    result.pageLifetimes!.resize!.call(instance, { size: { windowWidth: 390, windowHeight: 720 } })
     expect(calls).toEqual([
       'first:created',
       'second:created',
@@ -89,7 +92,8 @@ describe('component behavior normalization contract', () => {
       'second:show',
       'component:show',
       'second:hide',
-      'second:resize',
+      'second:resize:390',
+      'component:resize:720',
     ])
   })
 

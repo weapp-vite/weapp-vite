@@ -24,10 +24,16 @@ export interface LifeTimeHooks {
   detached?: (this: ComponentPublicInstance) => void
 }
 
+export interface PageResizeEvent {
+  size: { windowWidth: number, windowHeight: number }
+}
+
+export type PageLifetimeInvocation = [type: 'show' | 'hide'] | [type: 'resize', event: PageResizeEvent]
+
 export interface PageLifeTimeHooks {
   show?: (this: ComponentPublicInstance) => void
   hide?: (this: ComponentPublicInstance) => void
-  resize?: (this: ComponentPublicInstance) => void
+  resize?: (this: ComponentPublicInstance, event: PageResizeEvent) => void
 }
 
 export type RelationType = 'parent' | 'child' | 'ancestor' | 'descendant'

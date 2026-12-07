@@ -28,7 +28,7 @@ function mergeLifetimes(target: LifeTimeHooks, source: LifeTimeHooks) {
 }
 
 function mergePageLifetimes(target: PageLifeTimeHooks, source: PageLifeTimeHooks) {
-  const keys: Array<keyof PageLifeTimeHooks> = ['show', 'hide', 'resize']
+  const keys = ['show', 'hide'] as const
   for (const key of keys) {
     const next = source[key]
     if (!next) {
@@ -39,6 +39,16 @@ function mergePageLifetimes(target: PageLifeTimeHooks, source: PageLifeTimeHooks
       ? function merged(this: ComponentPublicInstance) {
         current.call(this)
         next.call(this)
+      }
+      : next
+  }
+  const next = source.resize
+  if (next) {
+    const current = target.resize
+    target.resize = current
+      ? function merged(event) {
+        current.call(this, event)
+        next.call(this, event)
       }
       : next
   }

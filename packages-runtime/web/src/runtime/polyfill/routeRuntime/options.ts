@@ -1,7 +1,10 @@
 import type { NavigationBarConfig } from '../../../compiler/wxml'
 import type { ComponentOptions, ComponentPublicInstance } from '../../component'
+import type { WeappComponentInstance } from '../../component/elementTypes'
+import type { PageResizeEvent } from '../../component/types'
 import type { TemplateRenderer } from '../../template'
 import type { MiniProgramAsyncOptions, MiniProgramBaseResult } from '../types'
+import { WEVU_RESOLVE_PUBLIC_INSTANCE_METHOD } from '@weapp-core/constants'
 
 export interface RegisterMeta {
   id: string
@@ -16,6 +19,7 @@ export interface PageHooks {
   onShow?: (this: ComponentPublicInstance) => void
   onHide?: (this: ComponentPublicInstance) => void
   onUnload?: (this: ComponentPublicInstance) => void
+  onResize?: (this: ComponentPublicInstance, event: PageResizeEvent) => void
 }
 
 export interface PageRecord {
@@ -33,7 +37,7 @@ export interface PageStackEntry {
   id: string
   query: Record<string, string>
   active: boolean
-  element?: HTMLElement & ComponentPublicInstance
+  element?: HTMLElement & WeappComponentInstance
   instance?: ComponentPublicInstance
   scrollTop?: number
   destroyed?: boolean
@@ -173,6 +177,13 @@ export function normalizePageOptions(raw: PageRawOptions | undefined): { compone
   }
   if (typeof raw?.onUnload === 'function') {
     hooks.onUnload = raw.onUnload as PageHooks['onUnload']
+  }
+  const onResize = typeof raw?.onResize === 'function' ? raw.onResize : raw?.methods?.onResize
+  // Wevu 生成的 resize 已转发页面钩子；普通组件的同名生命周期独立执行。
+  const forwardedResize = typeof raw?.pageLifetimes?.resize === 'function'
+    && typeof raw.methods?.[WEVU_RESOLVE_PUBLIC_INSTANCE_METHOD] === 'function'
+  if (typeof onResize === 'function' && !forwardedResize) {
+    hooks.onResize = onResize
   }
   return { component, hooks }
 }
