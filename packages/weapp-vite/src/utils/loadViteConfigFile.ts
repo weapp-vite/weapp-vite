@@ -2,6 +2,7 @@ import type { ConfigEnv, Logger, LogLevel, UserConfigExport } from 'vite'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import path from 'pathe'
 import { createLogger, loadConfigFromFile } from 'vite'
 
@@ -17,6 +18,7 @@ const DEFAULT_VITE_CONFIG_FILES = [
 const DEFAULT_VITE_CONFIG_FILE_SET = new Set<string>(DEFAULT_VITE_CONFIG_FILES)
 export const TYPELESS_PACKAGE_JSON_WARNING_CODE = 'MODULE_TYPELESS_PACKAGE_JSON'
 export type ViteConfigLoader = 'bundle' | 'runner' | 'native'
+const WRAPPER_DIR_PREFIX = '.weapp-vite-config-'
 
 /** 选择默认配置加载器；Bun 的原生 ESM 缓存不会为配置重载建立新的求值代次。 */
 export function getDefaultViteConfigLoader(): Exclude<ViteConfigLoader, 'runner'> {
@@ -151,10 +153,10 @@ function isSamePath(left: string, right: string) {
     : resolvedLeft === resolvedRight
 }
 
-function collectWrapperPathCandidates(wrapperPath: string) {
-  const candidates = new Set([wrapperPath, wrapperPath.replaceAll('\\', '/')])
+function collectPathCandidates(targetPath: string) {
+  const candidates = new Set([targetPath, targetPath.replaceAll('\\', '/')])
   if (process.platform === 'win32') {
-    candidates.add(wrapperPath.replaceAll('/', '\\'))
+    candidates.add(targetPath.replaceAll('/', '\\'))
   }
   return candidates
 }
@@ -163,11 +165,53 @@ function rewriteWrapperPathInText(text: string, wrapperPaths: string[], configFi
   const resolvedConfigFile = path.resolve(configFile)
   let rewritten = text
   for (const wrapperPath of wrapperPaths) {
-    for (const candidate of collectWrapperPathCandidates(wrapperPath)) {
+    for (const candidate of collectPathCandidates(wrapperPath)) {
       // 用函数替换，避免配置路径里的 `$&` 等替换模式被展开。
       rewritten = rewritten.replaceAll(candidate, () => resolvedConfigFile)
     }
   }
+  return rewritten
+}
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Vite 把最终 bundle 写成入口旁或入口目录 `node_modules/.vite-temp` 下的带时间戳 `.mjs`；
+ * 运行时导入失败时 Node 会用该文件报告错误，需要按完整 bundle 路径整体映射回配置，
+ * 不能按空格、括号或引号切分路径。
+ * Node 的 ESM 调用帧以 `file://` URL 报告路径（目录含空格时会百分号编码），
+ * 因此同一目录还要覆盖 URL 形式，否则配置函数抛错时堆栈仍指向临时 bundle。
+ */
+function collectBundleDirCandidates(bundleDir: string) {
+  const candidates = collectPathCandidates(bundleDir)
+  candidates.add(pathToFileURL(bundleDir).href.replace(/\/+$/, ''))
+  return candidates
+}
+
+function rewriteWrapperArtifactsInText(
+  text: string,
+  wrapperPaths: string[],
+  bundleDirs: string[],
+  configFile: string,
+) {
+  const resolvedConfigFile = path.resolve(configFile)
+  const wrapperNames = new Set(wrapperPaths.map(wrapperPath => path.basename(wrapperPath)))
+  const bundlePatterns = new Set<string>()
+  for (const bundleDir of bundleDirs) {
+    for (const candidate of collectBundleDirCandidates(bundleDir)) {
+      for (const wrapperName of wrapperNames) {
+        // 不用 path.join 拼接，避免 pathe 把已选定的反斜杠候选再次规范化。
+        bundlePatterns.add(`${escapeRegExp(candidate)}[\\\\/]${escapeRegExp(wrapperName)}\\.timestamp-[\\w-]+\\.mjs`)
+      }
+    }
+  }
+  let rewritten = text
+  for (const pattern of bundlePatterns) {
+    rewritten = rewritten.replace(new RegExp(pattern, 'g'), () => resolvedConfigFile)
+  }
+  rewritten = rewriteWrapperPathInText(rewritten, wrapperPaths, configFile)
   return rewritten
 }
 
@@ -180,13 +224,18 @@ function rewriteErrorText(error: Error, key: 'message' | 'stack', value: string)
   }
 }
 
-function rewriteConfigWrapperError(error: unknown, wrapperPaths: string[], configFile: string) {
+function rewriteConfigWrapperError(
+  error: unknown,
+  wrapperPaths: string[],
+  bundleDirs: string[],
+  configFile: string,
+) {
   if (!(error instanceof Error)) {
     return error
   }
-  rewriteErrorText(error, 'message', rewriteWrapperPathInText(error.message, wrapperPaths, configFile))
+  rewriteErrorText(error, 'message', rewriteWrapperArtifactsInText(error.message, wrapperPaths, bundleDirs, configFile))
   if (error.stack) {
-    rewriteErrorText(error, 'stack', rewriteWrapperPathInText(error.stack, wrapperPaths, configFile))
+    rewriteErrorText(error, 'stack', rewriteWrapperArtifactsInText(error.stack, wrapperPaths, bundleDirs, configFile))
   }
   return error
 }
@@ -197,10 +246,11 @@ function rewriteConfigWrapperError(error: unknown, wrapperPaths: string[], confi
 function createWrapperAwareLogger(
   logLevel: LogLevel | undefined,
   wrapperPaths: string[],
+  bundleDirs: string[],
   configFile: string,
 ): Logger {
   const logger = createLogger(logLevel)
-  const rewrite = (message: string) => rewriteWrapperPathInText(message, wrapperPaths, configFile)
+  const rewrite = (message: string) => rewriteWrapperArtifactsInText(message, wrapperPaths, bundleDirs, configFile)
   return {
     ...logger,
     info: (message, options) => logger.info(rewrite(message), options),
@@ -251,12 +301,85 @@ function createRetryLogger(logLevel: LogLevel | undefined) {
 
 async function writeEsmConfigWrapper(wrapperDir: string, configFile: string) {
   await fs.mkdir(wrapperDir, { recursive: true })
-  const wrapperPath = path.join(wrapperDir, `.weapp-vite-config-${process.pid}-${randomUUID()}.mts`)
+  const wrapperPath = path.join(wrapperDir, `${WRAPPER_DIR_PREFIX}${process.pid}-${randomUUID()}.mts`)
   const specifier = path.resolve(configFile).replaceAll('\\', '/')
   // 动态读取默认导出：配置缺少默认导出时仍交给 Vite 报出与原生 ESM 相同的错误，
   // 同时避免 Rolldown 输出带临时入口路径的静态分析警告（该警告不经过 Vite logger）。
   await fs.writeFile(wrapperPath, `import * as mod from ${JSON.stringify(specifier)}\nexport default Reflect.get(mod, 'default')\n`)
   return wrapperPath
+}
+
+/**
+ * 加载期间进程被强杀会残留 `.weapp-vite-config-<pid>-<uuid>` 目录在项目根；
+ * 新建隔离目录前清扫同一配置目录下 pid 已终止的残留，运行中的其他实例不动。
+ * 只处理名称完整匹配、是普通目录且带本加载器归属标记的条目，避免误删用户同前缀内容。
+ */
+function isProcessAlive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  }
+  catch (error) {
+    // EPERM 表示进程存在但不可发信号，保守视为存活。
+    return (error as NodeJS.ErrnoException | undefined)?.code !== 'ESRCH'
+  }
+}
+
+const WRAPPER_OWNER_FILE = '.weapp-vite-owner'
+const WRAPPER_DIR_NAME_RE = new RegExp(
+  `^${escapeRegExp(WRAPPER_DIR_PREFIX)}(\\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+  'i',
+)
+
+async function removeStaleWrapperDirs(configDir: string) {
+  let entries: string[]
+  try {
+    entries = await fs.readdir(configDir)
+  }
+  catch {
+    return
+  }
+  for (const name of entries) {
+    const matched = WRAPPER_DIR_NAME_RE.exec(name)
+    if (!matched) {
+      continue
+    }
+    const pid = Number.parseInt(matched[1], 10)
+    if (!Number.isInteger(pid) || pid === process.pid || isProcessAlive(pid)) {
+      continue
+    }
+    const target = path.join(configDir, name)
+    // 符号链接与同名文件一律保留，只清理加载器自己创建的普通目录。
+    const stats = await fs.lstat(target).catch(() => undefined)
+    if (!stats?.isDirectory()) {
+      continue
+    }
+    const owner = await fs.readFile(path.join(target, WRAPPER_OWNER_FILE), 'utf8').catch(() => undefined)
+    if (owner?.trim() !== matched[1]) {
+      continue
+    }
+    await fs.rm(target, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * 项目依赖目录不可写时，在配置目录内建一个自带空 `node_modules` 的入口目录：
+ * Vite 会把最终 bundle 写进这个可写目录的 `.vite-temp`，而运行时 `import()`
+ * 仍会继续向上解析到项目自己的依赖。
+ */
+async function writeIsolatedEsmConfigWrapper(configDir: string, configFile: string) {
+  const wrapperDir = path.join(configDir, `${WRAPPER_DIR_PREFIX}${process.pid}-${randomUUID()}`)
+  await fs.mkdir(path.join(wrapperDir, 'node_modules'), { recursive: true })
+  try {
+    // 归属标记使残留清扫可以确认目录由本加载器创建，内容与目录名中的 pid 一致。
+    await fs.writeFile(path.join(wrapperDir, WRAPPER_OWNER_FILE), String(process.pid))
+    const wrapperPath = await writeEsmConfigWrapper(wrapperDir, configFile)
+    return { wrapperDir, wrapperPath }
+  }
+  catch (error) {
+    await fs.rm(wrapperDir, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
 }
 
 /**
@@ -267,26 +390,33 @@ async function withEsmConfigWrapper<T>(
   load: (wrapperPath: string, wrapperRealPath: string) => Promise<T>,
 ) {
   const configDir = path.dirname(configFile)
-  const nodeModulesDir = await findNearestDirectory(configDir, 'node_modules')
-  const viteTempDir = nodeModulesDir ? path.join(nodeModulesDir, '.vite-temp') : undefined
+  let wrapperDir: string | undefined
   let wrapperPath: string | undefined
-  if (viteTempDir && !isSamePath(viteTempDir, configDir)) {
-    try {
-      wrapperPath = await writeEsmConfigWrapper(viteTempDir, configFile)
-    }
-    catch {
-      // 目录只读时回退到配置目录。
-    }
+  await removeStaleWrapperDirs(configDir)
+  try {
+    const isolated = await writeIsolatedEsmConfigWrapper(configDir, configFile)
+    wrapperDir = isolated.wrapperDir
+    wrapperPath = isolated.wrapperPath
   }
-  // Vite 把最终 bundle 写在入口同目录：回退入口必须留在项目内，
-  // 否则变量形式的运行时 import() 会从临时目录解析，找不到项目依赖。
-  wrapperPath ??= await writeEsmConfigWrapper(configDir, configFile)
+  catch (error) {
+    // 配置目录不可写时才回退到依赖目录，Vite 本来也会把 bundle 写进它的 .vite-temp。
+    const nodeModulesDir = await findNearestDirectory(configDir, 'node_modules')
+    if (!nodeModulesDir) {
+      throw error
+    }
+    wrapperPath = await writeEsmConfigWrapper(path.join(nodeModulesDir, '.vite-temp'), configFile)
+  }
   const wrapperRealPath = await fs.realpath(wrapperPath).catch(() => wrapperPath)
   try {
     return await load(wrapperPath, wrapperRealPath)
   }
   finally {
-    await fs.rm(wrapperPath, { force: true }).catch(() => {})
+    if (wrapperDir) {
+      await fs.rm(wrapperDir, { recursive: true, force: true }).catch(() => {})
+    }
+    else {
+      await fs.rm(wrapperPath, { force: true }).catch(() => {})
+    }
   }
 }
 
@@ -377,13 +507,22 @@ export async function loadViteConfigFile(
         }
         return withEsmConfigWrapper(resolvedConfigFile, async (wrapperPath, wrapperRealPath) => {
           const wrapperPaths = wrapperPath === wrapperRealPath ? [wrapperPath] : [wrapperPath, wrapperRealPath]
+          // Vite 优先写进入口目录 node_modules 的 .vite-temp，找不到依赖目录时写在入口旁。
+          // 配置目录经链接访问时 Node 按真实路径报告 bundle，两种目录都要覆盖。
+          const wrapperDirs = [...new Set([path.dirname(wrapperPath), path.dirname(wrapperRealPath)])]
+          const bundleDirs = [
+            ...new Set(wrapperDirs.flatMap(wrapperDir => [
+              path.join(wrapperDir, 'node_modules', '.vite-temp'),
+              wrapperDir,
+            ])),
+          ]
           try {
             const loaded = await loadConfigFromFile(
               configEnv,
               wrapperPath,
               configRoot,
               logLevel,
-              createWrapperAwareLogger(logLevel, wrapperPaths, resolvedConfigFile),
+              createWrapperAwareLogger(logLevel, wrapperPaths, bundleDirs, resolvedConfigFile),
               resolvedConfigLoader,
             )
             return loaded && {
@@ -393,7 +532,7 @@ export async function loadViteConfigFile(
             }
           }
           catch (error) {
-            throw rewriteConfigWrapperError(error, wrapperPaths, resolvedConfigFile)
+            throw rewriteConfigWrapperError(error, wrapperPaths, bundleDirs, resolvedConfigFile)
           }
         })
       },

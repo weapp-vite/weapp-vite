@@ -68,6 +68,23 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
   })
 
+  it('tolerates non-string type fields in package.json', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'fixture', type: 42 }))
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(configFile, 'export default { value: "non-string-type" }\n')
+
+    const loaded = await loadViteConfigFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      tempDir,
+    )
+
+    expect(loaded?.config).toMatchObject({ value: 'non-string-type' })
+    expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
+  })
+
   it('skips package.json entries that cannot be read as manifests', async () => {
     const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
     tempDirs.push(tempDir)
@@ -111,11 +128,12 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     }
   })
 
-  it.skipIf(process.platform === 'win32')('retries typeless configs when the vite temp directory is read-only', async () => {
+  it.skipIf(process.platform === 'win32')('retries typeless configs when node_modules is read-only', async () => {
     const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
     tempDirs.push(tempDir)
     await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
-    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    const nodeModulesDir = path.join(tempDir, 'node_modules')
+    const dependencyDir = path.join(nodeModulesDir, 'esm-only')
     await fs.mkdir(dependencyDir, { recursive: true })
     await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
       name: 'esm-only',
@@ -125,9 +143,7 @@ describe('loadViteConfigFile with the real bundle loader', () => {
       },
     }))
     await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
-    const viteTempDir = path.join(tempDir, 'node_modules', '.vite-temp')
-    await fs.mkdir(viteTempDir, { recursive: true })
-    await fs.chmod(viteTempDir, 0o555)
+    await fs.chmod(nodeModulesDir, 0o555)
     const configFile = path.join(tempDir, 'vite.config.ts')
     await fs.writeFile(
       configFile,
@@ -150,10 +166,299 @@ describe('loadViteConfigFile with the real bundle loader', () => {
       expect(loaded?.config).toMatchObject({ value: 'esm-value', dynamicValue: 'esm-value' })
       expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
       expect(errorSpy).not.toHaveBeenCalled()
+      expect((await fs.readdir(tempDir)).filter(entry => entry.startsWith('.weapp-vite-config-'))).toEqual([])
+    }
+    finally {
+      errorSpy.mockRestore()
+      await fs.chmod(nodeModulesDir, 0o755)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('retries typeless configs when an existing vite temp directory is read-only', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const nodeModulesDir = path.join(tempDir, 'node_modules')
+    const dependencyDir = path.join(nodeModulesDir, 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    // 目录已存在时 Vite 的 mkdir 会成功、写入才失败，因此入口不能留在项目的 .vite-temp 旁。
+    const viteTempDir = path.join(nodeModulesDir, '.vite-temp')
+    await fs.mkdir(viteTempDir, { mode: 0o555 })
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(
+      configFile,
+      [
+        'import { value } from "esm-only"',
+        'const pluginName = process.env.WEAPP_TEST_PLUGIN ?? "esm-only"',
+        'export default async () => ({ value, dynamicValue: (await import(pluginName)).value })',
+        '',
+      ].join('\n'),
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const loaded = await loadViteConfigFile(
+        { command: 'build', mode: 'production' },
+        configFile,
+        tempDir,
+      )
+
+      expect(loaded?.config).toMatchObject({ value: 'esm-value', dynamicValue: 'esm-value' })
+      expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect((await fs.readdir(tempDir)).filter(entry => entry.startsWith('.weapp-vite-config-'))).toEqual([])
     }
     finally {
       errorSpy.mockRestore()
       await fs.chmod(viteTempDir, 0o755)
+    }
+  })
+
+  it('reports missing runtime plugins without leaking the temporary entry', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const nodeModulesDir = path.join(tempDir, 'node_modules')
+    const dependencyDir = path.join(nodeModulesDir, 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    const viteTempDir = path.join(nodeModulesDir, '.vite-temp')
+    await fs.mkdir(viteTempDir, process.platform === 'win32' ? undefined : { mode: 0o555 })
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(
+      configFile,
+      [
+        'import { value } from "esm-only"',
+        'const pluginName = process.env.WEAPP_TEST_PLUGIN ?? "missing-weapp-vite-fixture-plugin"',
+        'export default async () => ({ value, dynamicValue: (await import(pluginName)).value })',
+        '',
+      ].join('\n'),
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let error: NodeJS.ErrnoException | undefined
+      try {
+        await loadViteConfigFile(
+          { command: 'build', mode: 'production' },
+          configFile,
+          tempDir,
+        )
+      }
+      catch (cause) {
+        error = cause as NodeJS.ErrnoException
+      }
+
+      expect(error?.code).toBe('ERR_MODULE_NOT_FOUND')
+      expect(error?.message).toContain('missing-weapp-vite-fixture-plugin')
+      const logText = [...errorSpy.mock.calls, ...warnSpy.mock.calls].map(call => String(call[0])).join('\n')
+      expect(logText).toContain(normalize(configFile))
+      for (const text of [logText, error?.message ?? '', error?.stack ?? '']) {
+        expect(text).not.toContain('.weapp-vite-config-')
+        expect(text).not.toMatch(/timestamp-\d+/)
+      }
+      expect((await fs.readdir(tempDir)).filter(entry => entry.startsWith('.weapp-vite-config-'))).toEqual([])
+    }
+    finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
+      if (process.platform !== 'win32') {
+        await fs.chmod(viteTempDir, 0o755)
+      }
+    }
+  })
+
+  it('reports missing runtime plugins from configs under paths with spaces and parentheses', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite load (config) with spaces-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(
+      configFile,
+      [
+        'import { value } from "esm-only"',
+        'const pluginName = process.env.WEAPP_TEST_PLUGIN ?? "missing-weapp-vite-fixture-plugin"',
+        'export default async () => ({ value, dynamicValue: (await import(pluginName)).value })',
+        '',
+      ].join('\n'),
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let error: NodeJS.ErrnoException | undefined
+      try {
+        await loadViteConfigFile(
+          { command: 'build', mode: 'production' },
+          configFile,
+          tempDir,
+        )
+      }
+      catch (cause) {
+        error = cause as NodeJS.ErrnoException
+      }
+
+      expect(error?.code).toBe('ERR_MODULE_NOT_FOUND')
+      expect(error?.message).toContain('missing-weapp-vite-fixture-plugin')
+      const importedFrom = error?.message.match(/imported from (.+)$/m)?.[1]
+      expect(importedFrom).toBeDefined()
+      expect(normalize(importedFrom!.trim())).toBe(normalize(configFile))
+      const logText = [...errorSpy.mock.calls, ...warnSpy.mock.calls].map(call => String(call[0])).join('\n')
+      expect(logText).toContain(normalize(configFile))
+      for (const text of [logText, error?.message ?? '', error?.stack ?? '']) {
+        expect(text).not.toContain('.weapp-vite-config-')
+        expect(text).not.toMatch(/timestamp-\d+/)
+      }
+      expect(normalize(String(error?.stack))).toContain(normalize(configFile))
+    }
+    finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('rewrites temporary bundle URLs when a config function throws after loading', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite load (config) with spaces-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(
+      configFile,
+      [
+        'import { value } from "esm-only"',
+        'const config = () => {',
+        '  throw new Error("config callback failed " + value)',
+        '}',
+        'export default config',
+        '',
+      ].join('\n'),
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let error: Error | undefined
+      try {
+        await loadViteConfigFile(
+          { command: 'build', mode: 'production' },
+          configFile,
+          tempDir,
+        )
+      }
+      catch (cause) {
+        error = cause as Error
+      }
+
+      expect(error?.message).toBe('config callback failed esm-value')
+      const stack = normalize(String(error?.stack))
+      expect(stack).toContain(normalize(configFile))
+      for (const text of [stack]) {
+        expect(text).not.toContain('.weapp-vite-config-')
+        expect(text).not.toContain('%20')
+        expect(text).not.toMatch(/timestamp-\d+/)
+      }
+      expect((await fs.readdir(tempDir)).filter(entry => entry.startsWith('.weapp-vite-config-'))).toEqual([])
+    }
+    finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('reports missing runtime plugins when the config directory is a link', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-link-')))
+    tempDirs.push(root)
+    const realDir = path.join(root, 'real config')
+    await fs.mkdir(realDir, { recursive: true })
+    const dependencyDir = path.join(realDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    await fs.writeFile(path.join(realDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    await fs.writeFile(
+      path.join(realDir, 'vite.config.ts'),
+      [
+        'import { value } from "esm-only"',
+        'const pluginName = process.env.WEAPP_TEST_PLUGIN ?? "missing-weapp-vite-fixture-plugin"',
+        'export default async () => ({ value, dynamicValue: (await import(pluginName)).value })',
+        '',
+      ].join('\n'),
+    )
+    const linkDir = path.join(root, 'linked config')
+    await fs.symlink(realDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir')
+    const configFile = path.join(linkDir, 'vite.config.ts')
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let error: NodeJS.ErrnoException | undefined
+      try {
+        await loadViteConfigFile(
+          { command: 'build', mode: 'production' },
+          configFile,
+          linkDir,
+        )
+      }
+      catch (cause) {
+        error = cause as NodeJS.ErrnoException
+      }
+
+      expect(error?.code).toBe('ERR_MODULE_NOT_FOUND')
+      expect(error?.message).toContain('missing-weapp-vite-fixture-plugin')
+      // Node 按真实路径报告 bundle，异常仍需映射回调用方给出的配置路径。
+      const importedFrom = error?.message.match(/imported from (.+)$/m)?.[1]
+      expect(importedFrom).toBeDefined()
+      expect(normalize(importedFrom!.trim())).toBe(normalize(configFile))
+      const logText = [...errorSpy.mock.calls, ...warnSpy.mock.calls].map(call => String(call[0])).join('\n')
+      for (const text of [logText, error?.message ?? '', error?.stack ?? '']) {
+        expect(text).not.toContain('.weapp-vite-config-')
+        expect(text).not.toMatch(/timestamp-\d+/)
+      }
+      expect((await fs.readdir(realDir)).filter(entry => entry.startsWith('.weapp-vite-config-'))).toEqual([])
+    }
+    finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
     }
   })
 
@@ -182,6 +487,54 @@ describe('loadViteConfigFile with the real bundle loader', () => {
 
     expect(loaded?.config).toMatchObject({ value: 'esm-value' })
     expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
+  })
+
+  it('removes isolated directories left by terminated processes during real loads', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(configFile, 'import { value } from "esm-only"\nmodule.exports = { value }\n')
+
+    const staleDir = path.join(tempDir, '.weapp-vite-config-31337-11111111-1111-4111-8111-111111111111')
+    await fs.mkdir(staleDir, { recursive: true })
+    await fs.writeFile(path.join(staleDir, '.weapp-vite-owner'), '31337')
+    const unmarkedDir = path.join(tempDir, '.weapp-vite-config-31337-22222222-2222-4222-8222-222222222222')
+    await fs.mkdir(unmarkedDir, { recursive: true })
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(((pid: number) => {
+      if (pid === 31337) {
+        throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+      }
+      return true
+    }) as typeof process.kill)
+
+    try {
+      const loaded = await loadViteConfigFile(
+        { command: 'build', mode: 'production' },
+        configFile,
+        tempDir,
+      )
+
+      expect(loaded?.config).toMatchObject({ value: 'esm-value' })
+      await expect(fs.access(staleDir)).rejects.toThrow()
+      // 没有归属标记的同前缀目录不是本加载器创建的，必须保留。
+      await expect(fs.access(unmarkedDir)).resolves.toBeUndefined()
+      const leftovers = (await fs.readdir(tempDir)).filter(name => name.startsWith('.weapp-vite-config-'))
+      expect(leftovers).toEqual([path.basename(unmarkedDir)])
+    }
+    finally {
+      killSpy.mockRestore()
+    }
   })
 
   it('reports a missing default export without exposing the temporary entry', async () => {
