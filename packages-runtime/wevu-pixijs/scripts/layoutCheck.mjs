@@ -163,3 +163,53 @@ export async function verifyLayerOrder(page) {
   }, 'Canvas paints the same modal or marker that hitTest selects, including before a render after changing layer depth')
   console.log('2D layer order: live zIndex and opting out agree with pixels and hit testing')
 }
+
+export async function verifyPivot(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const { stage, resize, render } = createRenderer2D(canvas)
+    resize(100, 60, 1.5)
+    const group = stage.group({
+      x: 80,
+      y: 30,
+      pivotX: 10,
+      pivotY: 4,
+      rotation: Math.PI / 2,
+      scaleX: -2,
+      clipRect: { x: 14, y: 6, width: 8, height: 5 },
+    })
+    const shape = group.rect({ x: 15, y: 7, width: 12, height: 8, color: '#f00', pivotX: 4, pivotY: 2 })
+    const context = canvas.getContext('2d')
+    function sample(target, x, y) {
+      const picked = stage.hitTest(x, y) === target
+      render()
+      return [picked, ...context.getImageData(Math.floor(x * 1.5), Math.floor(y * 1.5), 1, 1).data]
+    }
+    const visible = sample(shape, 75, 12)
+    const outsideClip = sample(shape, 74, 5)
+    shape.pivotX = 30
+    const moved = sample(shape, 75, 12)
+
+    const image = document.createElement('canvas')
+    image.width = 12
+    image.height = 8
+    const imageContext = image.getContext('2d')
+    imageContext.fillStyle = '#00f'
+    imageContext.fillRect(0, 0, 12, 8)
+    const sprite = stage.sprite(image, { x: 30, y: 40, anchorX: 0.5, pivotX: 2, pivotY: 1, rotation: Math.PI / 2 })
+    const anchored = sample(sprite, 29, 33)
+    sprite.pivotX = Infinity
+    const resetAtOldPosition = sample(sprite, 29, 33)
+    const resetAtNewPosition = sample(sprite, 29, 36)
+    return { visible, outsideClip, moved, anchored, resetAtOldPosition, resetAtNewPosition }
+  })
+  assert.deepEqual(result, {
+    visible: [true, 255, 0, 0, 255],
+    outsideClip: [false, 0, 0, 0, 0],
+    moved: [false, 0, 0, 0, 0],
+    anchored: [true, 0, 0, 255, 255],
+    resetAtOldPosition: [false, 0, 0, 0, 0],
+    resetAtNewPosition: [true, 0, 0, 255, 255],
+  }, 'pivoted and clipped drawing agrees with logical picking at fractional DPR')
+}

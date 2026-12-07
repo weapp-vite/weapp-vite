@@ -173,6 +173,10 @@ expectType<number>(sortedPanels.zIndex)
 sortedPanels.zIndex = -0.5
 expectError(flat.stage.group({ sortableChildren: 'always' }))
 expectError(flat.stage.sprite(canvas.createImage(), { zIndex: 'front' }))
+const hinge = flat.stage.group({ x: 40, pivotX: 12, pivotY: 8 })
+expectType<number | undefined>(hinge.pivotX)
+hinge.pivotY = undefined
+expectError(flat.stage.sprite(canvas.createImage(), { pivotX: '50%' }))
 const acceptsSprite: HitFilter2D = node => node instanceof Sprite2D
 expectType<HitTarget2D | undefined>(flat.stage.hitTest(3, 9, acceptsSprite))
 const pick2D = flat.stage.hitTest.bind(flat.stage)

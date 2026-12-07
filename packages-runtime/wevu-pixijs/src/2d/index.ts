@@ -32,7 +32,7 @@ export type HitTarget2D = Rect2D | Sprite2D
 /** 决定是否接受已命中的候选；返回 false 则继续查找下一层。 */
 export type HitFilter2D = (node: HitTarget2D) => boolean
 
-export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible' | 'pickable' | 'zIndex'>>
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivotX' | 'pivotY' | 'alpha' | 'visible' | 'pickable' | 'zIndex'>>
 
 /** 容器局部坐标中的裁剪矩形，未指定的原点坐标默认为 0。 */
 export interface ClipRect2D {
@@ -67,10 +67,14 @@ function getParent(node: Transform2D) {
   return parent
 }
 
+function pivotOffset(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) ? value : 0
+}
+
 function writeGlobalPoint(node: Transform2D, x: number, y: number, out: Point2D): Point2D {
   for (let current: Transform2D | null = node; current; current = getParent(current)) {
-    x *= current.scaleX
-    y *= current.scaleY
+    x = (x - pivotOffset(current.pivotX)) * current.scaleX
+    y = (y - pivotOffset(current.pivotY)) * current.scaleY
     if (current.rotation !== 0) {
       const cos = Math.cos(current.rotation)
       const sin = Math.sin(current.rotation)
@@ -87,6 +91,8 @@ function writeGlobalPoint(node: Transform2D, x: number, y: number, out: Point2D)
 }
 
 function writeParentToLocal(node: Transform2D, x: number, y: number): void {
+  const pivotX = pivotOffset(node.pivotX)
+  const pivotY = pivotOffset(node.pivotY)
   const dx = x - node.x
   const dy = y - node.y
   const { rotation, scaleX, scaleY } = node
@@ -99,6 +105,12 @@ function writeParentToLocal(node: Transform2D, x: number, y: number): void {
     const sin = Math.sin(rotation)
     inversePoint.x = (cos * dx + sin * dy) / scaleX
     inversePoint.y = (cos * dy - sin * dx) / scaleY
+  }
+  if (pivotX !== 0) {
+    inversePoint.x += pivotX
+  }
+  if (pivotY !== 0) {
+    inversePoint.y += pivotY
   }
 }
 
@@ -121,10 +133,14 @@ function writeLocalPoint(node: Transform2D, x: number, y: number): boolean {
 class Transform2D {
   x = 0
   y = 0
-  /** 绕节点局部原点旋转，单位为弧度。 */
+  /** 绕节点的变换中心旋转，单位为弧度。 */
   rotation = 0
   scaleX = 1
   scaleY = 1
+  /** 映射到 x、y 的局部横坐标；未设置或非有限值视为 0。 */
+  declare pivotX?: number | undefined
+  /** 映射到 x、y 的局部纵坐标；未设置或非有限值视为 0。 */
+  declare pivotY?: number | undefined
   /** 与祖先的不透明度相乘；大于 1 按 1 处理，非正值或 NaN 隐藏该子树。 */
   alpha = 1
   visible = true
@@ -453,6 +469,11 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     }
     if (node.scaleX !== 1 || node.scaleY !== 1) {
       context.scale(node.scaleX, node.scaleY)
+    }
+    const pivotX = pivotOffset(node.pivotX)
+    const pivotY = pivotOffset(node.pivotY)
+    if (pivotX !== 0 || pivotY !== 0) {
+      context.translate(-pivotX, -pivotY)
     }
     if (alpha !== parentAlpha) {
       context.globalAlpha = alpha

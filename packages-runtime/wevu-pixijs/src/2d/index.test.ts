@@ -479,6 +479,38 @@ describe('createRenderer2D', () => {
     expect(sprite.toGlobal(2, 1)).toEqual({ x: 6, y: 6 })
   })
 
+  it('keeps the pivot fixed through mirrored parent transforms and uses live pivots for picking', () => {
+    const root = new Container2D()
+    const group = root.group({ x: 80, y: 30, rotation: Math.PI / 2, scaleX: -2, pivotX: 10, pivotY: 4 })
+    const shape = group.rect({ x: 15, y: 7, width: 12, height: 8, color: '#f00', pivotX: 4, pivotY: 2 })
+    expect(shape.toGlobal(4, 2)).toEqual({ x: 77, y: 20 })
+    const local = shape.toLocal(75, 12)!
+    expect(local.x).toBeCloseTo(8)
+    expect(local.y).toBeCloseTo(4)
+    expect(root.hitTest(75, 12)).toBe(shape)
+
+    shape.pivotX = 30
+    expect(root.hitTest(75, 12)).toBeUndefined()
+    shape.pivotX = Number.NaN
+    expect(root.hitTest(75, 12)).toBe(shape)
+    shape.pivotX = undefined
+    expect(shape.toGlobal(0, 2)).toEqual({ x: 77, y: 20 })
+  })
+
+  it('does not leak another coordinate query while reading a custom pivot', () => {
+    const root = new Container2D()
+    const other = new Container2D()
+    const shape = root.rect({ width: 10, height: 10, color: '#f00' })
+    Object.defineProperty(shape, 'pivotX', {
+      get() {
+        other.toLocal(100, 100)
+        return 2
+      },
+    })
+    expect(shape.toLocal(5, 5)).toEqual({ x: 7, y: 5 })
+    expect(root.hitTest(5, 5)).toBe(shape)
+  })
+
   it('writes only final coordinates, even when the output is part of the scene', () => {
     const root = new Container2D()
     root.x = 10

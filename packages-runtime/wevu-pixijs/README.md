@@ -42,6 +42,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 自定义棋盘、拖动或碰撞时，用 `node.toLocal(x, y)` 将画布触点转成容器、精灵或矩形的局部坐标，用 `node.toGlobal(x, y)` 做反向转换。父级旋转、缩放和位移会自动参与，不需要先渲染或乘像素比；两者都可传第三个参数 `{ x, y }` 复用输出。`toLocal()` 遇到零缩放会返回 `undefined`，不修改输出点。小游戏 `input(kind, x, y)` 已提供逻辑坐标，[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)直接用棋盘容器的局部坐标决定玩家点了哪块地砖。
 
+设置 `pivotX` / `pivotY` 可绕指定的局部点旋转或缩放：例如 `stage.rect({ x: 120, y: 80, width: 40, height: 20, color: '#fff', pivotX: 20, pivotY: 10 })` 会把矩形中心放在 `(120, 80)`，改变 `rotation` 时无需重算 `x/y`。对容器设置会带动子树，绘制、裁剪、拾取和坐标转换使用同一个中心。轴以局部单位计算，设为 `undefined` 恢复为 `0`；非有限值同样视为 `0`。精灵的 `anchorX/anchorY` 仍定义图像相对局部原点的位置，两者可以组合。[砍价小铺](../../apps/wevu-bargain-activity/src/pages/bargain/cutEffects.ts)用它让不同宽度的切痕和光晕对齐旋转。
+
 矩形和精灵可设置 `hitArea: { contains(x, y) { … } }`，用自己的形状替换默认边界。`contains` 接收节点局部坐标，精灵以锚点为原点；例如 `contains: (x, y) => x * x + y * y <= 24 ** 2` 是以原点为圆心的触控区。它可以超出绘制范围，也可以留空洞：返回 `false` 时会继续拾取下一层，不影响画面。设置 `node.hitArea = undefined` 可恢复默认边界。不可见的节点和未就绪的精灵仍不参与拾取；`contains` 只做几何判断，不修改场景树。
 
 只负责绘制的装饰可以设 `pickable: false`，例如 `stage.group({ pickable: false })` 会让整组特效不挡住下层按钮，不改变绘制顺序。默认仍拾取最上层命中的矩形或精灵。需要按玩法状态临时筛选时，用 `stage.hitTest(x, y, node => activeTargets.has(node))`：只检查几何命中的候选，拒绝后继续往下找。筛选只查询，不修改场景树。传入 [`Touch.clientX/clientY`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 时，先由小游戏 `input` 或小程序 `point(event)` 转成逻辑坐标；不需要为穿透再绑定触摸事件。
