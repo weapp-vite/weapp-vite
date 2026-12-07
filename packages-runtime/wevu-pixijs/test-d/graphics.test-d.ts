@@ -148,6 +148,9 @@ textured.texture = nativeTexture
 expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))
 expectError(space.createBox({ texture: 'assets/roof.png' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
+expectType<Scene3D>(createScene3D(canvas, { transparentSort: 'back-to-front' }))
+expectAssignable<Renderer3D>(createRenderer3D(canvas, { transparentSort: 'input' }))
+expectError(createRenderer3D(canvas, { transparentSort: 'distance' }))
 const { pickProjected: _pickProjected, ...rendererWithoutProjectedPicking } = space
 expectAssignable<Renderer3D>(rendererWithoutProjectedPicking)
 expectType<Scene3D>(createScene3D(canvas, {

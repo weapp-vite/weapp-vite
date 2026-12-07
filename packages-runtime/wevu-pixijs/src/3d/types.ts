@@ -64,6 +64,8 @@ export interface ContextRecovery3DOptions {
 export interface Renderer3DOptions {
   /** 开启后保留顶点及 UV 快照；宿主恢复同一个 WebGL 上下文时在下一次渲染中重建 GPU 资源。 */
   contextRecovery?: boolean | ContextRecovery3DOptions
+  /** 半透明网格默认按传入顺序；可按网格原点的相机深度从远到近排列。 */
+  transparentSort?: 'input' | 'back-to-front' | undefined
 }
 
 /** 屏幕投影拾取的可选设置。 */
@@ -110,7 +112,7 @@ export interface Scene3D {
   /** 创建盒子并登记到场景；销毁盒子时自动从场景移除。 */
   box: (options?: Box3DOptions) => Mesh3D
   resize: Renderer3D['resize']
-  /** 先绘制不透明网格，随后按登记顺序绘制半透明网格。 */
+  /** 先绘制不透明网格，再按 transparentSort 选定的规则绘制半透明网格。 */
   render: () => void
   /** 使用场景相机将世界坐标投影到画布。 */
   project: (point: Readonly<XYZ>, out?: ScreenPoint3D) => ScreenPoint3D | null

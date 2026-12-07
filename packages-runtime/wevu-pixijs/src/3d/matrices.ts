@@ -9,7 +9,7 @@ const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 6)
 const DEPTH_SCALE = (FAR + NEAR) / (NEAR - FAR)
 const DEPTH_OFFSET = (2 * FAR * NEAR) / (NEAR - FAR)
 
-export function writeViewProjection(out: Float32Array, aspect: number, camera?: Camera3D): number {
+export function writeViewProjection(out: Float32Array, aspect: number, camera?: Camera3D, depthAxis?: Float64Array): number {
   const eye = camera?.position ?? DEFAULT_POSITION
   const target = camera?.target ?? DEFAULT_TARGET
   const eyeX = eye[0]
@@ -21,6 +21,12 @@ export function writeViewProjection(out: Float32Array, aspect: number, camera?: 
   const length = Math.hypot(zx, zy, zz)
   if (!(length > 0 && Number.isFinite(length))) {
     throw new RangeError('Camera position and target must be finite and distinct')
+  }
+  if (depthAxis) {
+    // 排序只比较相对深度；保留未归一化的双精度方向，避免矩阵舍入打破等深。
+    depthAxis[0] = -zx
+    depthAxis[1] = -zy
+    depthAxis[2] = -zz
   }
   const horizontal = Math.hypot(zx, zz)
   // Use world up × camera Z for camera X; use world X at the poles.

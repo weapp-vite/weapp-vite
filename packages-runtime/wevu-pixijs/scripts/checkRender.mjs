@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
 import { verifyDownloadedArtwork } from './downloadCheck.mjs'
 import { verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot, verifyRoundedRects } from './layoutCheck.mjs'
-import { verifyMeshAlpha } from './meshAlphaCheck.mjs'
+import { verifyMeshAlpha, verifyTransparentSort } from './meshAlphaCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
 import { verifyMeshTextures } from './textureCheck.mjs'
@@ -237,6 +237,7 @@ try {
   await verifyClippedContainers(page)
   await verifyMeshTextures(page)
   await verifyMeshAlpha(page)
+  await verifyTransparentSort(page)
   await verifyContextRecovery(page)
   await verifyGameLayout(page)
   await verifyLayerOrder(page)

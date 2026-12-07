@@ -90,3 +90,70 @@ export async function verifyMeshAlpha(page) {
   }
   console.log('3D mesh alpha: opaque depth, caller ordering, texture composition and premultiplied canvas pixels agree')
 }
+
+export async function verifyTransparentSort(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer3D } = await import('/3d.mjs')
+    function sampleScene(options) {
+      const canvas = document.createElement('canvas')
+      const renderer = createRenderer3D(canvas, options)
+      renderer.resize(40, 40, 1.5)
+      const gl = canvas.getContext('webgl')
+      const rgba = new Uint8Array(4)
+      const triangle = (r, g) => new Float32Array([-3, -3, 0, r, g, 0, 3, -3, 0, r, g, 0, 0, 3, 0, r, g, 0])
+      const near = renderer.createMesh(triangle(1, 0))
+      const far = renderer.createMesh(triangle(0, 1))
+      const background = renderer.createMesh(triangle(0, 0))
+      background.alpha = 0
+      background.position[2] = -2
+      near.alpha = far.alpha = 0.5
+      near.position[2] = 1
+      far.position[2] = -1
+      const meshes = Object.freeze([near, far, background])
+      function sample(camera) {
+        renderer.render(meshes, camera)
+        gl.readPixels(30, 30, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+        return [...rgba]
+      }
+      const front = sample()
+      const back = sample({ position: [0, 0, -5] })
+      far.position[2] = 2
+      const moved = sample()
+      // z 相同但离相机的直线距离不同，应按输入顺序，而不是按球面距离。
+      far.position[2] = near.position[2]
+      far.position[0] = 0.5
+      const equal = sample()
+      near.position[2] = 0
+      far.position = [-0.25, 0, 0.75]
+      near.rotation[1] = far.rotation[1] = Math.atan2(3, 1)
+      // [3,0,1] 与两个原点之差垂直；用 float32 矩阵系数会打破等深。
+      const obliqueEqual = sample({ position: [3, 0, 1] })
+      far.alpha = 0
+      const afterHide = sample({ position: [3, 0, 1] })
+      near.position[2] = 1
+      far.position = [0, 0, -1]
+      near.rotation[1] = far.rotation[1] = 0
+      far.alpha = background.alpha = 0.5
+      const grew = sample()
+      background.alpha = 0
+      const shrank = sample()
+      renderer.dispose()
+      return { front, back, moved, equal, obliqueEqual, afterHide, grew, shrank }
+    }
+    return { untouched: sampleScene(), sorted: sampleScene({ transparentSort: 'back-to-front' }) }
+  })
+  function match(actual, expected) {
+    assert.ok(actual.every((byte, i) => Math.abs(byte - expected[i]) <= 1), `${actual} != ${expected}`)
+  }
+  const greenOnTop = [64, 128, 0, 192]
+  match(result.untouched.front, greenOnTop)
+  match(result.sorted.front, [128, 64, 0, 192])
+  match(result.sorted.back, greenOnTop)
+  match(result.sorted.moved, greenOnTop)
+  match(result.sorted.equal, greenOnTop)
+  match(result.sorted.obliqueEqual, greenOnTop)
+  match(result.sorted.afterHide, [128, 0, 0, 128])
+  match(result.sorted.grew, [128, 64, 0, 224])
+  match(result.sorted.shrank, [128, 64, 0, 192])
+  console.log('3D transparent order: optional depth sorting follows camera and mesh changes without rewriting input')
+}

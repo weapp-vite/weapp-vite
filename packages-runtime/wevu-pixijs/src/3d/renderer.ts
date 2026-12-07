@@ -208,13 +208,48 @@ function meshAlpha(mesh: Mesh3D): number {
   return mesh.visible ? Math.min(1, mesh.alpha ?? 1) : 0
 }
 
-function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean): void {
+function createDepthOrder() {
+  const order: number[] = []
+  const depths: number[] = []
+  const axis = new Float64Array(3)
+  const compare = (a: number, b: number) => depths[b]! - depths[a]! || a - b
+  function sort(meshes: readonly Mesh3D[]): readonly number[] {
+    const dx = axis[0]!
+    const dy = axis[1]!
+    const dz = axis[2]!
+    depths.length = meshes.length
+    let count = 0
+    let previous = Infinity
+    let needsSort = false
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i]!
+      const alpha = meshAlpha(mesh)
+      if (alpha > 0 && alpha < 1) {
+        const position = mesh.position
+        const key = dx * position[0] + dy * position[1] + dz * position[2]
+        const depth = Number.isNaN(key) ? -Infinity : key
+        order[count++] = i
+        depths[i] = depth
+        needsSort ||= depth > previous
+        previous = depth
+      }
+    }
+    order.length = count
+    if (needsSort) {
+      order.sort(compare)
+    }
+    return order
+  }
+  return { axis, sort }
+}
+
+function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean, order?: readonly number[]): void {
   const { gl, buffers, program, texturedProgram, viewProjection, transform, boxUVs } = live
   let boundProgram: MeshProgram | undefined
   let boundTexture: WebGLTexture | undefined
   let boundAlpha = 0
-  for (let i = 0, count = meshes.length; i < count; i++) {
-    const mesh = meshes[i]!
+  for (let i = 0, count = order?.length ?? meshes.length; i < count; i++) {
+    const mesh = meshes[order ? order[i]! : i]!
     const alpha = meshAlpha(mesh)
     if (!(alpha > 0) || (alpha < 1) !== transparent) {
       continue
@@ -259,6 +294,8 @@ function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparen
 export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptions): CanvasRenderer3D {
   const recovery = options?.contextRecovery
   const lifecycle = typeof recovery === 'object' ? recovery : undefined
+  const sortTransparent = options?.transparentSort === 'back-to-front'
+  let transparentOrder: ReturnType<typeof createDepthOrder> | undefined
   let waitingForHost = false
   let lossObserved = false
   let state: RendererState | undefined = createState(canvas, recovery ? () => waitingForHost : undefined)
@@ -495,7 +532,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const { canvas, gl, buffers, viewProjection } = live
       const lost = recovery && observeContextLoss(live)
       let hasOpaque = false
-      let hasTransparent = false
+      let transparentCount = 0
       let needsUpload = !live.program
       // Reject invalid mesh lists before clearing the framebuffer or drawing anything.
       for (let i = 0, count = meshes.length; i < count; i++) {
@@ -506,15 +543,19 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         }
         const alpha = meshAlpha(mesh)
         if (alpha > 0) {
-          hasOpaque ||= alpha === 1
-          hasTransparent ||= alpha < 1
+          if (alpha === 1) {
+            hasOpaque = true
+          }
+          else {
+            transparentCount++
+          }
           needsUpload ||= !!recovery && !data.buffer
         }
       }
-      if (hasTransparent && !live.supportsMeshAlpha) {
+      if (transparentCount > 0 && !live.supportsMeshAlpha) {
         throw new Error('Translucent meshes require a premultiplied WebGL canvas when its alpha channel is enabled')
       }
-      const hasVisibleMesh = hasOpaque || hasTransparent
+      const hasVisibleMesh = hasOpaque || transparentCount > 0
 
       if (recovery && (lost || (needsUpload && !restoreGpu(live, meshes)))) {
         const width = live.width ?? canvas.width
@@ -526,8 +567,11 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       }
       const { drawingBufferWidth: width, drawingBufferHeight: height } = gl
       const hasDraws = hasVisibleMesh && width > 0 && height > 0
+      const depthOrder = hasDraws && sortTransparent && transparentCount > 1
+        ? (transparentOrder ??= createDepthOrder())
+        : undefined
       if (hasDraws) {
-        writeViewProjection(viewProjection, (live.width ?? canvas.width) / (live.height ?? canvas.height), camera)
+        writeViewProjection(viewProjection, (live.width ?? canvas.width) / (live.height ?? canvas.height), camera, depthOrder?.axis)
       }
       gl.viewport(0, 0, width, height)
       gl.depthMask(true)
@@ -545,13 +589,14 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       if (hasOpaque) {
         drawMeshPass(live, meshes, false)
       }
-      if (hasTransparent) {
+      if (transparentCount > 0) {
+        const order = depthOrder?.sort(meshes)
         try {
           gl.enable(gl.BLEND)
           gl.blendEquation(gl.FUNC_ADD)
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
           gl.depthMask(false)
-          drawMeshPass(live, meshes, true)
+          drawMeshPass(live, meshes, true, order)
         }
         finally {
           gl.depthMask(true)
@@ -565,6 +610,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       }
       const live = state
       state = undefined
+      transparentOrder = undefined
       const detach = detachRecovery
       detachRecovery = undefined
       try {

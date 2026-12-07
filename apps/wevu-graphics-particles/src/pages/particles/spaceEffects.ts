@@ -22,7 +22,7 @@ export function rise(time: number, distance: number, speed: number, gravity: num
 
 /** 固定的粒子池及原生 WebGL 网格；切换模式不会重新上传。 */
 export function createSpaceEffects(canvas: CanvasTarget) {
-  const renderer = createRenderer3D(canvas)
+  const renderer = createRenderer3D(canvas, { transparentSort: 'back-to-front' })
   const position: [number, number, number] = [0, 3.2, 8.8]
   const camera: Camera3D = { position, target: [0, 1.68, 0] }
   const base = renderer.createMesh(roundedCylinder(0.78, 0.23, 0.095, 0xAC91E6))
