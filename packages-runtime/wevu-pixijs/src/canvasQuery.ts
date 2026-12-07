@@ -23,13 +23,18 @@ function isCanvasNode(node: unknown): node is CanvasTarget {
 }
 
 /** 查询渲染所需的布局像素；不要求浏览器画布提供微信图片构造方法。 */
-export function queryCanvas(query: WeappCanvasQuery, selector: string, rect = false): Promise<CanvasLayout> {
-  const fields = rect ? { node: true, size: true, rect: true } as const : { node: true, size: true } as const
+export function queryCanvas(
+  query: WeappCanvasQuery,
+  selector: string,
+  options?: { rect?: boolean, allowZeroSize?: boolean },
+): Promise<CanvasLayout> {
+  const fields = options?.rect ? { node: true, size: true, rect: true } as const : { node: true, size: true } as const
   return new Promise((resolve, reject) => {
     query.select(selector).fields(fields, (result) => {
       const { node, width, height, left, top } = (result ?? {}) as Partial<Record<keyof CanvasLayout, unknown>>
-      if (!isCanvasNode(node) || typeof width !== 'number' || !Number.isFinite(width) || width <= 0
-        || typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+      if (!isCanvasNode(node) || typeof width !== 'number' || !Number.isFinite(width) || width < 0
+        || typeof height !== 'number' || !Number.isFinite(height) || height < 0
+        || (!options?.allowZeroSize && (width === 0 || height === 0))) {
         reject(new Error(`Canvas ${selector} was not found or has no layout size`))
         return
       }

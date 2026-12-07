@@ -61,6 +61,78 @@ describe('createGraphicsPage', () => {
     expect(create.mock.results[0]!.value.dispose).toHaveBeenCalledOnce()
   })
 
+  it('defers a collapsed canvas until it has a drawable layout', async () => {
+    const { page, fire, answer } = fixture()
+    const renderer = { resize: vi.fn(), render: vi.fn() }
+    const create = vi.fn(() => renderer)
+    const onError = vi.fn()
+    const surface = page.mount('#collapsed', create, () => {}, onError)
+
+    fire('ready')
+    await answer(0, { width: 0 })
+    expect(create).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+
+    page.refresh()
+    await answer(1)
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(120, 80, 2)
+    expect(renderer.render).toHaveBeenCalledOnce()
+    expect(surface.point({ changedTouches: [{ clientX: 44, clientY: 27 }] })).toEqual({ x: 14, y: 7 })
+    fire('unload')
+  })
+
+  it('skips a collapsed layer without disturbing siblings and resumes it without resetting its bitmap', async () => {
+    const { page, fire, answer } = fixture()
+    const renderer = { resize: vi.fn(), render: vi.fn(), dispose: vi.fn() }
+    const create = vi.fn(() => renderer)
+    const layout = vi.fn()
+    const surface = page.mount('#folding', create, () => layout)
+    const sibling = vi.fn()
+    page.mount('#fixed', () => ({ resize() {}, render: sibling }), () => {})
+    fire('ready')
+    await answer(0)
+    await answer(1)
+
+    fire('resize')
+    await answer(2, { height: 0 })
+    await answer(3)
+    page.update(() => {})
+    expect(renderer.render).toHaveBeenCalledOnce()
+    expect(sibling).toHaveBeenCalledTimes(3)
+    expect(renderer.dispose).not.toHaveBeenCalled()
+    expect(surface.point({ changedTouches: [{ x: 14, y: 7 }] })).toBeUndefined()
+
+    page.refresh()
+    fire('resize')
+    await answer(6, { left: 42, top: 25 })
+    await answer(7)
+    await answer(4, { width: 0 })
+    await answer(5)
+    expect(create).toHaveBeenCalledOnce()
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(120, 80, 2)
+    expect(layout).toHaveBeenCalledOnce()
+    expect(renderer.render).toHaveBeenCalledTimes(2)
+    expect(surface.point({ changedTouches: [{ clientX: 44, clientY: 27 }] })).toEqual({ x: 2, y: 2 })
+    fire('unload')
+    expect(renderer.dispose).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ node: null, width: 0 }, { height: -1, width: 0 }, { height: Number.NaN, width: 0 }])(
+    'reports an invalid query even when a measured dimension is zero (%j)',
+    async (invalidLayout) => {
+      const { page, fire, answer } = fixture()
+      const create = vi.fn(() => ({ resize: vi.fn(), render: vi.fn() }))
+      const onError = vi.fn()
+      page.mount('#invalid', create, () => {}, onError)
+
+      fire('ready')
+      await answer(0, invalidLayout)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('#invalid') }))
+      expect(create).not.toHaveBeenCalled()
+      fire('unload')
+    },
+  )
+
   it('disposes a failed layer without affecting siblings and never mounts after unload', async () => {
     const { page, fire, answer } = fixture()
     const dispose = vi.fn()

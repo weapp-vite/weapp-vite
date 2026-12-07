@@ -18,6 +18,8 @@ interface GraphicsPageHost {
 
 declare const wx: GraphicsPageHost
 
+const pageCanvasQueryOptions = { rect: true, allowZeroSize: true } as const
+
 export interface GraphicsPageOptions {
   /** 组件可以提供限定到当前实例的查询。 */
   query?: () => WeappCanvasQuery
@@ -118,6 +120,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       let renderer: T | undefined
       let layout: void | ((size: SceneSize) => void)
       let size: SceneSize | undefined
+      let drawable = false
       let left: number | undefined
       let top: number | undefined
       let request = 0
@@ -126,6 +129,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         const current = renderer
         renderer = undefined
         size = undefined
+        drawable = false
         layout = undefined
         current?.dispose?.()
       }
@@ -144,7 +148,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       }
 
       function draw() {
-        if (visible && size) {
+        if (visible && drawable && size) {
           try {
             renderer?.render()
           }
@@ -161,11 +165,17 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           if (!host) {
             throw new Error('Graphics pages require a WeChat canvas host')
           }
-          const surface = await queryCanvas(options.query ? options.query() : host.createSelectorQuery(), selector, true)
+          const query = options.query ? options.query() : host.createSelectorQuery()
+          const surface = await queryCanvas(query, selector, pageCanvasQueryOptions)
           if (disposed || !visible || current !== request) {
             return
           }
           const { node, width, height } = surface
+          // 折叠不销毁画布；保留上一次应用的尺寸，展开后只在布局变化时重新调整位图。
+          drawable = width > 0 && height > 0
+          if (!drawable) {
+            return
+          }
           left = surface.left
           top = surface.top
           const pixelRatio = Math.min(host.getWindowInfo().pixelRatio, maxPixelRatio)
@@ -205,7 +215,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         /** 将视口触点转换为画布逻辑像素，不乘设备像素比。 */
         point(event: { changedTouches?: readonly PointerPosition[] }) {
           const pointer = event.changedTouches?.[0]
-          if (visible && renderer && pointer) {
+          if (visible && drawable && renderer && pointer) {
             if (typeof pointer.x === 'number' && typeof pointer.y === 'number') {
               return { x: pointer.x, y: pointer.y }
             }

@@ -13,7 +13,7 @@
 
 ## 在 Wevu 页面中使用
 
-在模板中声明 `<canvas id="scene-2d" type="2d" />` 和 `<canvas id="scene-3d" type="webgl" />`，用 CSS 设置非零宽高。在同步 setup 中注册：
+在模板中声明 `<canvas id="scene-2d" type="2d" />` 和 `<canvas id="scene-3d" type="webgl" />`，用 CSS 设置展开时的宽高。在同步 setup 中注册：
 
 ```ts
 import { useGraphicsPage } from '@wevu/pixijs'
@@ -37,6 +37,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 ```
 
 页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
+
+如果画布节点仍在，但测得宽或高为零，`mount` 会暂缓创建，或暂停该画布的绘制和 `point(event)`，不会销毁已创建的场景。下次测到非零尺寸就继续，其他画布不受影响。页面显示或窗口尺寸变化时会自动测量；如果只切换了页面内的标签页等局部布局，可在布局更新后调用 `graphics.refresh()`。选择器找不到节点仍会报告加载错误。
 
 将 `mount` 返回的 `point(event)` 用于 `@touchend`，即可把触点交给 `stage.hitTest(x, y)` 或 `scene.pick(x, y)`。坐标都是画布逻辑像素，不乘像素比。2D 拾取按形状边界和绘制顺序，不逐像素测试图片透明度；3D 拾取只检查场景创建的可见盒子，返回射线上最近的一个。节点和网格应保留原始对象，不要放进响应式代理。
 
