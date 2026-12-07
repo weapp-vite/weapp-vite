@@ -26,9 +26,11 @@ export async function verifyTorchFlicker(page, [x, y]) {
   const idleLight = await page.screenshot({ clip })
   assert.equal(await page.evaluate(() => window.advanceGame(2, 0, 60_000)), 2, 'dungeon: both requested frames run during the wall-clock jumps')
   assert.deepEqual(await page.screenshot({ clip }), idleLight, 'dungeon: wall-clock jumps do not advance the torch without elapsed frame time')
-  await page.evaluate(() => window.advanceGame(2))
+  await page.evaluate(() => window.advanceGame(2, 31))
+  assert.deepEqual(await page.screenshot({ clip }), idleLight, 'dungeon: the authored 62.5 ms frame is still visible at 62 ms')
+  await page.evaluate(() => window.advanceGame(1, 0.5))
   const flickering = await page.screenshot({ clip })
-  assert.notDeepEqual(flickering, idleLight, 'dungeon: the same tile shows a different atlas frame while moving')
+  assert.notDeepEqual(flickering, idleLight, 'dungeon: the next atlas frame becomes visible at 62.5 ms')
   const previousFrame = await page.evaluateHandle(() => window.dequeueGameFrame())
   try {
     await page.evaluate(() => window.hideGame())

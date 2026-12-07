@@ -28,6 +28,59 @@ it('selects non-uniform source rectangles by name and plays the authored order o
   expect(stage.hitTest(0, -2.75)).toBe(sprite)
 })
 
+it('uses atlas milliseconds for authored holds and fps for frames without usable timing', () => {
+  const image = { width: 6, height: 2 }
+  const atlas = createSpriteAtlas(image, {
+    frames: {
+      hold: { frame: { x: 0, y: 0, w: 2, h: 2 }, duration: 150 },
+      blink: { frame: { x: 2, y: 0, w: 2, h: 2 }, duration: 40 },
+      rest: { frame: { x: 4, y: 0, w: 2, h: 2 } },
+    },
+    animations: { step: ['hold', 'blink', 'rest'] },
+  })
+  const sprite = new Container2D().sprite(atlas.image)
+  const clip = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 20, loop: false })
+  clip.play()
+  clip.update(0.149)
+  expect(sprite.frame).toBe(atlas.frame('hold'))
+  clip.update(0.001)
+  expect(sprite.frame).toBe(atlas.frame('blink'))
+  clip.update(0.039)
+  expect(sprite.frame).toBe(atlas.frame('blink'))
+  clip.update(0.001)
+  expect(sprite.frame).toBe(atlas.frame('rest'))
+  clip.update(0.049)
+  expect(clip.playing).toBe(true)
+  clip.update(0.001)
+  expect(clip.playing).toBe(false)
+
+  const uniform = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 20, useFrameDurations: false })
+  uniform.play()
+  uniform.update(0.05)
+  expect(sprite.frame).toBe(atlas.frame('blink'))
+  uniform.update(0.05)
+  expect(sprite.frame).toBe(atlas.frame('rest'))
+})
+
+it.each([0, -10, '150', Infinity, 1e-15, Number.MAX_VALUE])('falls back to fps for an invalid atlas duration (%s)', (duration) => {
+  const image = { width: 6, height: 2 }
+  const atlas = createSpriteAtlas(image, {
+    frames: {
+      intro: { frame: { x: 0, y: 0, w: 2, h: 2 }, duration: 150 },
+      dot: { frame: { x: 2, y: 0, w: 2, h: 2 }, duration },
+    },
+    animations: { pulse: ['intro', 'dot'] },
+  })
+  const clip = createSpriteAnimation(new Container2D().sprite(image), atlas.animation('pulse'), { fps: 10, loop: false })
+  clip.play()
+  clip.update(0.15)
+  expect(clip.currentFrame).toBe(1)
+  clip.update(0.099)
+  expect(clip.playing).toBe(true)
+  clip.update(0.001)
+  expect(clip.playing).toBe(false)
+})
+
 it('positions each animation frame on its authored anchor unless an axis is overridden', () => {
   const anchor = { x: 0.5, y: 1 }
   const image = { width: 16, height: 6 }

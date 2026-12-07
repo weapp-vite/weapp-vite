@@ -1034,22 +1034,29 @@ try {
         source.fillStyle = '#00f'
         source.fillRect(5, 1, 4, 4)
         const atlas = createSpriteAtlas(image, {
-          frames: { tiny: { frame: { x: 0, y: 0, w: 2, h: 3 } }, large: { frame: { x: 5, y: 1, w: 4, h: 4 } } },
+          frames: {
+            tiny: { frame: { x: 0, y: 0, w: 2, h: 3 }, duration: 40 },
+            large: { frame: { x: 5, y: 1, w: 4, h: 4 }, duration: 150 },
+          },
           animations: { play: ['large', 'tiny'] },
         })
         const canvas = new OffscreenCanvas(8, 8)
         const render = createRenderer2D(canvas)
         const sprite = render.stage.sprite(atlas.image, { frame: atlas.frame('tiny'), x: 1, y: 1 })
-        const animate = createSpriteAnimation(sprite, atlas.animation('play'))
+        const animate = createSpriteAnimation(sprite, atlas.animation('play'), { loop: false })
         const ctx = canvas.getContext('2d')
         const pixel = x => [...ctx.getImageData(x, 1, 1, 1).data]
         render.render()
         const large = pixel(4)
-        animate.seek(1)
+        animate.play()
+        animate.update(0.149)
         render.render()
-        return [large, pixel(1), pixel(3)]
+        const beforeBoundary = pixel(4)
+        animate.update(0.001)
+        render.render()
+        return [large, beforeBoundary, pixel(1), pixel(3)]
       })
-      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names pick exact sources and preserve differing frame widths')
+      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names keep source widths and the authored 150 ms hold')
       await verifyTorchTrim(page)
       console.log('dungeon: rotated and trimmed frames match the upright reference at native and stretched sizes')
       console.log('dungeon: its sprite animation wakes frames, pauses in the background and fully idles after completion')

@@ -236,6 +236,8 @@ expectType<Sprite2D>(flat.stage.sprite(atlas, {
   frame: { x: 0, y: 0, width: 8, height: 6, rotated: true, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
 }))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
+expectType<number | undefined>(namedAtlas.animation('step')[0]?.duration)
+expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { fps: 24, useFrameDurations: false }))
 expectError(namedAtlas.frame = () => ({ x: 0, y: 0, width: 1, height: 1 }))
 expectError(namedAtlas.animation = () => [])
 expectType<boolean>(flipbook.update(0.06))

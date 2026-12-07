@@ -158,7 +158,7 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
     throw new RangeError('Sprite atlas requires a decoded image')
   }
   const resolution = atlasResolution(metadata.meta, options?.resolution)
-  const frames = new Map<string, { image: Image2D, frame: SpriteFrame2D }>()
+  const frames = new Map<string, SpriteAnimationFrame2D & { frame: SpriteFrame2D }>()
   for (const name of Object.keys(namedFrames)) {
     const entry = readAtlasObject(namedFrames[name], `frame (${name})`)
     const { rotated } = entry
@@ -188,7 +188,12 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       ...(resolution !== 1 && { resolution }),
       ...(anchor && { anchor }),
     })
-    frames.set(name, Object.freeze({ image, frame }))
+    const milliseconds = entry.duration
+    // 素材导出的时长使用整数毫秒范围；也允许 62.5 等自定义小数。
+    const duration = typeof milliseconds === 'number' && milliseconds >= 1 && milliseconds <= 0x7FFFFFFF
+      ? milliseconds / 1000
+      : undefined
+    frames.set(name, Object.freeze({ image, frame, ...(duration !== undefined && { duration }) }))
   }
 
   let animations: Map<string, readonly SpriteAnimationFrame2D[]> | undefined

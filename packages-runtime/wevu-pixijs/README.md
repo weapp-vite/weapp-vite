@@ -96,8 +96,10 @@ import { createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 // assets 是 startMiniGame 回调的第二个参数，也可以传自己的加载器。
 const atlas = await loadSpriteAtlas('assets/torch.json', assets)
 const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
-const flicker = createSpriteAnimation(torch, atlas.animation('step'), { fps: 16, loop: false, invalidate: assets.invalidate })
+const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: false, invalidate: assets.invalidate })
 ```
+
+在对象格式图集的帧条目填写 `duration`（毫秒，例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。`animations` 仍用帧名声明顺序。
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
 

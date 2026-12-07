@@ -10,6 +10,8 @@ export interface SpriteAnimationFrame2D {
 
 export interface SpriteAnimationOptions2D {
   readonly fps?: number
+  /** 默认使用素材或调用方提供的帧时长；设为 false 时所有帧只按 fps 播放。 */
+  readonly useFrameDurations?: boolean
   readonly loop?: boolean
   readonly onComplete?: () => void
   /** 请求宿主安排下一帧；按需渲染时可传小游戏的 invalidate。动画仍由 update 推进。 */
@@ -45,6 +47,7 @@ export function sliceSpriteSheet(image: Image2D, columns: number, rows = 1): Spr
 /** 逐帧切换精灵的原图或裁剪区，不创建计时器或修改位置。 */
 export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteAnimationFrame2D[], {
   fps = 12,
+  useFrameDurations = true,
   loop = true,
   onComplete,
   invalidate,
@@ -56,7 +59,7 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
   let total = 0
   const defaultDuration = 1000 / fps
   for (let index = 0; index < frames.length; index++) {
-    const { duration } = frames[index]!
+    const duration = useFrameDurations ? frames[index]!.duration : undefined
     const end = total + (duration === undefined ? defaultDuration : duration * 1000)
     if (!Number.isFinite(end) || end <= total) {
       throw new RangeError('Sprite frame duration must be positive and finite')
