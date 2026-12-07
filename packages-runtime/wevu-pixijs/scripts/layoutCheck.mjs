@@ -254,3 +254,45 @@ export async function verifyBlendModes(page) {
   }, 'Canvas blend scopes inherit, override, reset and restore native state without changing geometric hits')
   console.log('2D blending: additive, source-over and erase match Canvas pixels and restore caller state')
 }
+
+export async function verifyRoundedRects(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const { stage, resize, render } = createRenderer2D(canvas)
+    resize(48, 36, 1.5)
+    const context = canvas.getContext('2d')
+    const floor = stage.rect({ width: 48, height: 36, color: '#f00' })
+    const group = stage.group({ x: 38, y: 28, rotation: Math.PI / 2, scaleX: -1 })
+    const card = group.rect({ width: 16, height: 12, color: '#00f', cornerRadius: 20 })
+    const sample = (x, y) => {
+      const node = stage.hitTest(x, y)
+      const pixel = context.getImageData(Math.floor(x * 1.5), Math.floor(y * 1.5), 1, 1).data
+      return [node === card ? 'card' : node === floor ? 'floor' : 'miss', ...pixel]
+    }
+    // 当前路径以设备坐标保存；在卡片之外埋入路径探针。
+    context.rect(65, 44, 3, 3)
+    const hadCallerPath = context.isPointInPath(66, 45)
+    render()
+    const clippedCorner = sample(37, 27)
+    const center = sample(32, 20)
+    const callerArea = sample(44, 30)
+    const pathCleared = !context.isPointInPath(66, 45) && !context.isPointInPath(48, 30)
+    card.hitArea = { contains: (x, y) => x >= 0 && y >= 0 && x < 16 && y < 12 }
+    const override = sample(37, 27)
+    card.hitArea = undefined
+    card.cornerRadius = undefined
+    render()
+    return { clippedCorner, center, hadCallerPath, callerArea, pathCleared, override, restored: sample(37, 27) }
+  })
+  assert.deepEqual(result, {
+    clippedCorner: ['floor', 255, 0, 0, 255],
+    center: ['card', 0, 0, 255, 255],
+    hadCallerPath: true,
+    callerArea: ['floor', 255, 0, 0, 255],
+    pathCleared: true,
+    override: ['card', 255, 0, 0, 255],
+    restored: ['card', 0, 0, 255, 255],
+  }, 'rounded corners match Canvas pixels, respect custom hit areas, and clear the current path')
+  console.log('2D corner radius: native pixels and picking agree under rotation and reflection')
+}

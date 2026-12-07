@@ -46,6 +46,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 矩形和精灵可设置 `hitArea: { contains(x, y) { … } }`，用自己的形状替换默认边界。`contains` 接收节点局部坐标，精灵以锚点为原点；例如 `contains: (x, y) => x * x + y * y <= 24 ** 2` 是以原点为圆心的触控区。它可以超出绘制范围，也可以留空洞：返回 `false` 时会继续拾取下一层，不影响画面。设置 `node.hitArea = undefined` 可恢复默认边界。不可见的节点和未就绪的精灵仍不参与拾取；`contains` 只做几何判断，不修改场景树。
 
+`stage.rect({ width: 80, height: 32, color: '#583a8f', cornerRadius: 8 })` 使用原生 Canvas `arc()` 绘制圆角，默认拾取也排除四角。半径按局部单位计，最多为短边的一半；未设置、非正或非有限值沿用普通矩形。负宽高和原本一样向相反方向扩展。`hitArea` 仍可独立扩大或替换命中区域。绘制有效圆角时会重置 Canvas 当前路径，不创建 `Path2D` 或额外画布。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/flatEffects.ts)用半宽半径绘制圆形烟雾，切到爆发时复用粒子并清除圆角。
+
 只负责绘制的装饰可以设 `pickable: false`，例如 `stage.group({ pickable: false })` 会让整组特效不挡住下层按钮，不改变绘制顺序。默认仍拾取最上层命中的矩形或精灵。需要按玩法状态临时筛选时，用 `stage.hitTest(x, y, node => activeTargets.has(node))`：只检查几何命中的候选，拒绝后继续往下找。筛选只查询，不修改场景树。传入 [`Touch.clientX/clientY`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 时，先由小游戏 `input` 或小程序 `point(event)` 转成逻辑坐标；不需要为穿透再绑定触摸事件。
 
 要按层级叠放地图、角色和 HUD，可用 `const world = stage.group({ sortableChildren: true })`，再为其子节点设置 `zIndex`。数值越大越靠前，同层按挂载顺序。绘制和 `hitTest()` 都读当前排序，修改层级后不需要先渲染。排序只作用于当前容器的直接子节点，不改父子关系；关闭时恢复挂载顺序。也可完全沿用 `addChild()` 自己排层。按需渲染的游戏仍由应用在层级变化后调用 `invalidate()`。

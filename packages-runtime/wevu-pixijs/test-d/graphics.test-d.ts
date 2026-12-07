@@ -182,6 +182,10 @@ expectType<GlobalCompositeOperation | undefined>(lights.blendMode)
 lights.blendMode = undefined
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { blendMode: 'destination-out' }))
 expectError(flat.stage.group({ blendMode: 'add' }))
+const rounded = flat.stage.rect({ width: 40, height: 24, color: '#628', cornerRadius: 8 })
+expectType<number | undefined>(rounded.cornerRadius)
+rounded.cornerRadius = undefined
+expectError(flat.stage.rect({ width: 40, height: 24, color: '#628', cornerRadius: '8px' }))
 const acceptsSprite: HitFilter2D = node => node instanceof Sprite2D
 expectType<HitTarget2D | undefined>(flat.stage.hitTest(3, 9, acceptsSprite))
 const pick2D = flat.stage.hitTest.bind(flat.stage)

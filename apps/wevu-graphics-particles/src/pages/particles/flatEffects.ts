@@ -68,6 +68,9 @@ export function createFlatEffects(stage: Container2D) {
           head.alpha = Math.min(age * 12, 1 - age) * (smoke ? 0.36 : 1.4)
           head.rotation = angle + age
           head.width = head.height = (smoke ? 4 + age * (14 + size) : 1.5 + size * (1 - age) * 2.7) * scale
+          if (smoke) {
+            head.cornerRadius = head.width / 2
+          }
         }
         else if (effect === 'burst') {
           const age = (phase - offset * 0.12) / (0.68 + seed * 0.2)
@@ -86,6 +89,9 @@ export function createFlatEffects(stage: Container2D) {
           head.rotation = angle + age * 3.2
           head.width = size * (1 - age * 0.5) * scale
           head.height = head.width * 1.25
+          if (i < smokeCount) {
+            head.cornerRadius = undefined
+          }
           tail.visible = true
           tail.x = head.x - dx * 9 * scale
           tail.y = head.y - dy * 9 * scale

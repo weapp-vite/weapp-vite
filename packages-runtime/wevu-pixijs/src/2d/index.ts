@@ -44,7 +44,7 @@ export interface ClipRect2D {
 
 export type Container2DOptions = Transform2DOptions & Partial<Pick<Container2D, 'clipRect' | 'sortableChildren'>>
 
-export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
+export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea' | 'cornerRadius'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
 export type Path2DNodeOptions = Transform2DOptions & Pick<Path2DNode, 'fill' | 'fillRule' | 'stroke' | 'lineWidth'>
@@ -192,6 +192,8 @@ class Transform2D {
 }
 
 export class Rect2D extends Transform2D {
+  /** 四角共用的局部半径，最大为较短边的一半。 */
+  declare cornerRadius?: number | undefined
   /** 替换默认的矩形拾取范围。 */
   hitArea?: HitArea2D
 
@@ -274,6 +276,23 @@ function containsClipPoint(clip: ClipRect2D, x: number, y: number): boolean {
     && y >= Math.min(top, bottom) && y < Math.max(top, bottom)
 }
 
+function rectRadius(value: number | undefined, width: number, height: number): number {
+  if (value === undefined || !(value > 0) || !Number.isFinite(value) || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return 0
+  }
+  const shortSide = Math.min(Math.abs(width), Math.abs(height))
+  const half = shortSide / 2
+  // 取两半中较小的一侧，避免次正规数舍入后半径超过短边的一半。
+  return Math.min(value, half, shortSide - half)
+}
+
+function containsRectCorners(x: number, y: number, width: number, height: number, radius: number): boolean {
+  // 先求到直边的距离，再比较单位圆；避免极大坐标抹掉半径或极小距离下溢。
+  const dx = Math.min(x - Math.min(0, width), Math.max(0, width) - x)
+  const dy = Math.min(y - Math.min(0, height), Math.max(0, height) - y)
+  return dx >= radius || dy >= radius || Math.hypot((radius - dx) / radius, (radius - dy) / radius) <= 1
+}
+
 function displayOrder(container: Container2D): readonly Node2D[] {
   const list = container[children]
   if (!container.sortableChildren || list.length < 2) {
@@ -336,6 +355,10 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
     const top = sprite ? spriteOrigin(node.anchorY, height) : 0
     if (!(x >= left + Math.min(0, width) && y >= top + Math.min(0, height)
       && x < left + Math.max(0, width) && y < top + Math.max(0, height))) {
+      return
+    }
+    const radius = sprite ? 0 : rectRadius(node.cornerRadius, width, height)
+    if (radius > 0 && !containsRectCorners(x, y, width, height, radius)) {
       return
     }
   }
@@ -452,6 +475,39 @@ export interface Renderer2D {
   render: () => void
 }
 
+function fillRectNode(context: CanvasRenderingContext2D, { width, height, color, cornerRadius }: Rect2D): void {
+  context.fillStyle = color
+  const radius = rectRadius(cornerRadius, width, height)
+  if (radius === 0) {
+    context.fillRect(0, 0, width, height)
+    return
+  }
+
+  const left = Math.min(0, width)
+  const right = Math.max(0, width)
+  const top = Math.min(0, height)
+  const bottom = Math.max(0, height)
+  const halfPi = Math.PI / 2
+  context.beginPath()
+  try {
+    if (right - left === radius * 2 && bottom - top === radius * 2) {
+      context.arc(left + radius, top + radius, radius, 0, 2 * Math.PI)
+    }
+    else {
+      context.arc(right - radius, top + radius, radius, -halfPi, 0)
+      context.arc(right - radius, bottom - radius, radius, 0, halfPi)
+      context.arc(left + radius, bottom - radius, radius, halfPi, Math.PI)
+      context.arc(left + radius, top + radius, radius, Math.PI, 3 * halfPi)
+    }
+    context.closePath()
+    context.fill()
+  }
+  finally {
+    // Canvas 保存状态不包含当前路径。
+    context.beginPath()
+  }
+}
+
 function applyBlendMode(context: CanvasRenderingContext2D, mode: GlobalCompositeOperation): void {
   const active = context.globalCompositeOperation
   if (typeof active === 'string' && active !== mode) {
@@ -514,8 +570,7 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       }
     }
     else if (node instanceof Rect2D) {
-      context.fillStyle = node.color
-      context.fillRect(0, 0, node.width, node.height)
+      fillRectNode(context, node)
     }
     else if (node instanceof Text2D) {
       if (node.text !== '') {

@@ -246,6 +246,40 @@ describe('createRenderer2D', () => {
     expect(stage.hitTest(25, 34)).toBe(target)
   })
 
+  it('clips default rounded hits at live corners without replacing a custom hit area', () => {
+    const stage = new Container2D()
+    const lower = stage.rect({ width: 40, height: 40, color: 'red' })
+    const button = stage.rect({ x: 22, y: 28, width: -12, height: -20, color: 'blue', cornerRadius: 40 })
+    expect(stage.hitTest(11, 9)).toBe(lower)
+    expect(stage.hitTest(11, 18)).toBe(button)
+    expect(stage.hitTest(16, 9)).toBe(button)
+    button.hitArea = { contains: (x, y) => x >= -14 && y >= -22 }
+    expect(stage.hitTest(9, 9)).toBe(button)
+    button.hitArea = undefined
+    button.cornerRadius = Number.NaN
+    expect(stage.hitTest(11, 9)).toBe(button)
+    button.cornerRadius = 40
+    button.width = -2
+    expect(stage.hitTest(20.25, 8.25)).toBe(lower)
+    expect(stage.hitTest(21, 8.25)).toBe(button)
+  })
+
+  it('rejects transparent corners even when edge coordinates dwarf the radius or the radius underflows', () => {
+    const far = new Container2D()
+    const left = -(2 ** 55)
+    const wide = far.rect({ width: left, height: 4, cornerRadius: 1, color: '#fff' })
+    expect(far.hitTest(left, 0)).toBeUndefined()
+    expect(far.hitTest(left, 2)).toBe(wide)
+
+    const tiny = new Container2D()
+    const unit = Number.MIN_VALUE
+    const small = tiny.rect({ width: 3 * unit, height: 3 * unit, cornerRadius: unit, color: '#fff' })
+    expect(tiny.hitTest(0, 0)).toBeUndefined()
+    small.cornerRadius = 4 * unit
+    expect(tiny.hitTest(0, 0)).toBeUndefined()
+    expect(tiny.hitTest(unit, 0)).toBe(small)
+  })
+
   it('lets decorations and nested effect groups pass hits through without changing z order', () => {
     const stage = new Container2D()
     const button = stage.rect({ width: 80, height: 80, color: '#246' })
