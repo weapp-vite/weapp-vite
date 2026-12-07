@@ -92,7 +92,7 @@ export async function verifyTorchTrim(page) {
         sprite.x = sprite.y = position
         const expected = draw(grid[index].frame)
         sprite.image = image
-        sprite.anchorX = sprite.anchorY = 0.5
+        sprite.anchorX = sprite.anchorY = undefined
         sprite.x = position + width / 2
         sprite.y = position + height / 2
         const actual = draw(frame)

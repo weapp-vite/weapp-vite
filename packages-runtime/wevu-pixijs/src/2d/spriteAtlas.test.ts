@@ -28,6 +28,47 @@ it('selects non-uniform source rectangles by name and plays the authored order o
   expect(stage.hitTest(0, -2.75)).toBe(sprite)
 })
 
+it('positions each animation frame on its authored anchor unless an axis is overridden', () => {
+  const anchor = { x: 0.5, y: 1 }
+  const image = { width: 16, height: 6 }
+  const atlas = createSpriteAtlas(image, {
+    meta: { scale: '2' },
+    frames: {
+      down: { frame: { x: 0, y: 0, w: 8, h: 6 }, anchor },
+      away: { frame: { x: 8, y: 0, w: 8, h: 6 }, anchor: { x: -0.5, y: 0.5 } },
+      plain: { frame: { x: 0, y: 0, w: 8, h: 6 } },
+    },
+    animations: { step: ['down', 'away', 'plain'] },
+  })
+  anchor.x = 0
+  const stage = new Container2D()
+  const sprite = stage.sprite(image)
+  const step = createSpriteAnimation(sprite, atlas.animation('step'))
+  expect(stage.hitTest(-1, -2)).toBe(sprite)
+  expect(stage.hitTest(0, 0)).toBeUndefined()
+
+  sprite.anchorX = 0
+  step.seek(1)
+  expect(stage.hitTest(1, -1)).toBe(sprite)
+  expect(stage.hitTest(1, -2)).toBeUndefined()
+  sprite.anchorX = undefined
+  expect(stage.hitTest(1, -1)).toBeUndefined()
+  expect(stage.hitTest(3, -1)).toBe(sprite)
+
+  step.seek(2)
+  expect(stage.hitTest(0, 0)).toBe(sprite)
+  expect(stage.hitTest(3, -1)).toBeUndefined()
+})
+
+it.each([null, [0.5, 1], { x: 0.5 }, { x: '0.5', y: 1 }, { x: 0.5, y: Infinity }])('ignores an unusable authored anchor without dropping the frame (%j)', (anchor) => {
+  const image = { width: 6, height: 6 }
+  const atlas = createSpriteAtlas(image, { frames: { tile: { frame: { x: 0, y: 0, w: 6, h: 6 }, anchor } } })
+  const stage = new Container2D()
+  const sprite = stage.sprite(image, { frame: atlas.frame('tile') })
+  expect(stage.hitTest(-1, -1)).toBeUndefined()
+  expect(stage.hitTest(5, 5)).toBe(sprite)
+})
+
 it.each([0, -2, Infinity, '2x', '', null, '1e-308'])('preserves source-pixel sizing when meta.scale is invalid or would overflow (%s)', (scale) => {
   const atlas = createSpriteAtlas({ width: 6, height: 6 }, { meta: { scale }, frames: { dot: { frame: { x: 2, y: 2, w: 4, h: 4 } } } })
   const stage = new Container2D()

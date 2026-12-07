@@ -312,7 +312,13 @@ export async function verifyAtlasResolution(page) {
     image.src = source.toDataURL()
     await image.decode()
     const atlas = await loadSpriteAtlas('atlas.json', {
-      loadJson: () => ({ meta: { scale: '2', image: 'atlas.png' }, frames: { tile: { frame: { x: 4, y: 2, w: 8, h: 6 } } } }),
+      loadJson: () => ({
+        meta: { scale: '2', image: 'atlas.png' },
+        frames: {
+          tile: { frame: { x: 4, y: 2, w: 8, h: 6 } },
+          foot: { frame: { x: 4, y: 2, w: 8, h: 6 }, anchor: { x: 0.5, y: 1 } },
+        },
+      }),
       loadImage: () => image,
     })
     const canvas = document.createElement('canvas')
@@ -327,21 +333,39 @@ export async function verifyAtlasResolution(page) {
     })
     sprite.width = 8
     renderer.render()
-    return {
+    const geometry = {
       defaultGeometry,
       sourceSize: [image.width, sprite.frame.width, sprite.frame.height],
       explicitWidth: [...context.getImageData(14, 6, 1, 1).data],
       explicitHeightNotApplied: [...context.getImageData(14, 8, 1, 1).data],
       pickedWithExplicitWidth: renderer.stage.hitTest(7, 3) === sprite,
     }
+    sprite.width = undefined
+    sprite.x = 10
+    sprite.y = 8
+    sprite.frame = atlas.frame('foot')
+    renderer.render()
+    const sample = (x, y) => ({
+      color: [...context.getImageData(x * 2, y * 2, 1, 1).data],
+      picked: renderer.stage.hitTest(x, y) === sprite,
+    })
+    const anchored = { above: sample(9, 7), below: sample(10, 8) }
+    sprite.anchorX = 0
+    renderer.render()
+    const overridden = { left: sample(9, 7), right: sample(11, 7), below: sample(10, 8) }
+    return { ...geometry, anchored, overridden }
   })
   const logicalTile = { inside: [255, 0, 0, 255], outside: [0, 0, 0, 0], pickedOutside: false }
+  const hit = { color: [255, 0, 0, 255], picked: true }
+  const miss = { color: [0, 0, 0, 0], picked: false }
   assert.deepEqual(result, {
     defaultGeometry: [logicalTile, logicalTile],
     sourceSize: [16, 8, 6],
     explicitWidth: [255, 0, 0, 255],
     explicitHeightNotApplied: [0, 0, 0, 0],
     pickedWithExplicitWidth: true,
-  }, '2x atlas keeps decoded/source pixels and respects logical sizing, DPR, and per-axis overrides')
-  console.log('2D atlas resolution: a decoded 2x image renders and picks in logical pixels at DPR 1 and 2')
+    anchored: { above: hit, below: miss },
+    overridden: { left: miss, right: hit, below: miss },
+  }, '2x atlas keeps decoded/source pixels and respects logical sizing, DPR, authored origins, and per-axis overrides')
+  console.log('2D atlas: decoded 2x PNG uses logical dimensions and authored anchors for real pixels and picks')
 }

@@ -154,7 +154,6 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
 
   void loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' }).then((atlas) => {
     const sprite = new Sprite2D(atlas.image)
-    sprite.anchorX = sprite.anchorY = 0.5
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { fps: 16, loop: false, invalidate })
     artwork.addChild(sprite)
     torchSprite = sprite

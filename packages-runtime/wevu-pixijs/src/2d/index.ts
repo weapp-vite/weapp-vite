@@ -1,7 +1,7 @@
 import type { CanvasPath2D, CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import { resizeCanvas } from '../canvas'
-import { fitsSpriteTrim, isSpriteResolution, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
+import { fitsSpriteTrim, isSpriteResolution, spriteFrameAnchor, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 
 export type { CanvasPath2D } from '../canvas'
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
@@ -204,15 +204,31 @@ export class Rect2D extends Transform2D {
 
 export class Sprite2D extends Transform2D {
   frame?: SpriteFrame2D
-  /** 相对显示宽度的水平原点；0 为左侧，0.5 为中心。允许超出 0–1。 */
-  anchorX = 0
-  /** 相对显示高度的垂直原点；0 为顶部，1 为底部。允许超出 0–1。 */
-  anchorY = 0
+  declare private anchorOverrideX?: number | undefined
+  declare private anchorOverrideY?: number | undefined
   /** 相对锚点的拾取范围，不受图集裁边或打包旋转影响。 */
   hitArea?: HitArea2D
 
   constructor(public image: Image2D, public width?: number, public height?: number) {
     super()
+  }
+
+  /** 相对显示宽度的原点。赋值覆盖素材锚点，设为 undefined 恢复跟随当前帧。 */
+  get anchorX(): number {
+    return this.anchorOverrideX ?? spriteFrameAnchor(this.frame)?.x ?? 0
+  }
+
+  set anchorX(value: number | undefined) {
+    this.anchorOverrideX = value
+  }
+
+  /** 相对显示高度的原点。赋值覆盖素材锚点，设为 undefined 恢复跟随当前帧。 */
+  get anchorY(): number {
+    return this.anchorOverrideY ?? spriteFrameAnchor(this.frame)?.y ?? 0
+  }
+
+  set anchorY(value: number | undefined) {
+    this.anchorOverrideY = value
   }
 }
 
@@ -406,10 +422,7 @@ export class Container2D extends Transform2D {
 
   /** 创建精灵；默认按未裁边或转正后的尺寸及图集分辨率计算逻辑宽高。 */
   sprite(image: Image2D, options?: Sprite2DOptions): Sprite2D {
-    const sprite = Object.assign(new Sprite2D(image), options)
-    sprite.anchorX ??= 0
-    sprite.anchorY ??= 0
-    return this.append(sprite)
+    return this.append(Object.assign(new Sprite2D(image), options))
   }
 
   /** 创建一行随容器变换的文本；可直接修改返回节点的内容或样式。 */

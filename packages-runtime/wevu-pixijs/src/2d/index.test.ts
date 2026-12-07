@@ -496,6 +496,22 @@ describe('createRenderer2D', () => {
     expect(renderer.stage.hitTest(10, 3)).toBeUndefined()
   })
 
+  it('ignores an invalid hand-authored anchor pair without affecting a manual axis override', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 12, height: 12 }
+    const frame = { x: 2, y: 2, width: 8, height: 6, anchor: { x: Number.NaN, y: 1 } }
+    const sprite = renderer.stage.sprite(image, { frame })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 2, 2, 8, 6, 0, 0, 8, 6)
+    expect(renderer.stage.hitTest(1, 1)).toBe(sprite)
+
+    sprite.anchorY = 0.5
+    renderer.render()
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 2, 2, 8, 6, 0, -3, 8, 6)
+    expect(renderer.stage.hitTest(1, -2)).toBe(sprite)
+    expect(renderer.stage.hitTest(1, 3)).toBeUndefined()
+  })
+
   it('picks the top visible object through nested rotation and negative scale', () => {
     const stage = new Container2D()
     const background = new Rect2D(60, 60, 'blue')

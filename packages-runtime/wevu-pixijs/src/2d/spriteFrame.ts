@@ -17,6 +17,21 @@ export interface SpriteFrame2D {
   /** 源矩形中的像素以顺时针旋转 90° 的方式存放，宽高仍为图集内占用尺寸。 */
   readonly rotated?: boolean
   readonly trim?: SpriteFrameTrim2D
+  /** 相对未裁边尺寸的素材锚点；不受打包旋转影响。 */
+  readonly anchor?: Readonly<{ x: number, y: number }>
+}
+
+export function isSpriteAnchor(value: unknown): value is NonNullable<SpriteFrame2D['anchor']> {
+  if (value === null || typeof value !== 'object') {
+    return false
+  }
+  const { x, y } = value as Record<string, unknown>
+  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+}
+
+export function spriteFrameAnchor(frame: SpriteFrame2D | undefined): SpriteFrame2D['anchor'] {
+  const anchor = frame?.anchor
+  return isSpriteAnchor(anchor) ? anchor : undefined
 }
 
 export function isSpriteResolution(value: unknown): value is number {

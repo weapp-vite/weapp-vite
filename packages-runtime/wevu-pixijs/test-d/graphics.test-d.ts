@@ -219,6 +219,8 @@ expectError(flat.stage.sprite(canvas.createImage(), { hitArea: { contains: () =>
 const centeredSprite = flat.stage.sprite(canvas.createImage(), { anchorX: 0.5, anchorY: 1 })
 expectType<number>(centeredSprite.anchorX)
 centeredSprite.anchorY = 1.25
+centeredSprite.anchorY = undefined
+expectType<number>(centeredSprite.anchorY)
 expectError(flat.stage.sprite(canvas.createImage(), { anchorX: 'center' }))
 const atlas = canvas.createImage()
 const atlasSprite = flat.stage.sprite(atlas, { frame: { x: 32, y: 0, width: 32, height: 32 } })
@@ -229,6 +231,7 @@ expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))
 expectType<SpriteFrameTrim2D | undefined>(namedAtlas.frame('idle').trim)
 expectType<number | undefined>(namedAtlas.frame('idle').resolution)
+expectType<Readonly<Point2D> | undefined>(namedAtlas.frame('idle').anchor)
 expectType<Sprite2D>(flat.stage.sprite(atlas, {
   frame: { x: 0, y: 0, width: 8, height: 6, rotated: true, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
 }))

@@ -1,7 +1,7 @@
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
-import { fitsSpriteTrim, isSpriteResolution } from './spriteFrame'
+import { fitsSpriteTrim, isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
 /** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
 export interface SpriteAtlas2D {
@@ -177,7 +177,17 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
     }
     const trim = readTrim(entry, name, w, h)
-    const frame = Object.freeze({ x, y, width, height, ...(rotated && { rotated }), ...(trim && { trim }), ...(resolution !== 1 && { resolution }) })
+    const anchor = isSpriteAnchor(entry.anchor) ? Object.freeze({ x: entry.anchor.x, y: entry.anchor.y }) : undefined
+    const frame = Object.freeze({
+      x,
+      y,
+      width,
+      height,
+      ...(rotated && { rotated }),
+      ...(trim && { trim }),
+      ...(resolution !== 1 && { resolution }),
+      ...(anchor && { anchor }),
+    })
     frames.set(name, Object.freeze({ image, frame }))
   }
 
