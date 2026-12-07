@@ -10,7 +10,7 @@ export const nativeScrollFiles: Array<[string, string]> = [
     },
   })`],
   ['pages/index/index.js', `Page({
-    data: { top: 0, left: 0, height: 400, width: 300, viewportSpacing: '', contentSpacing: '', content: true, x: true, y: true, flexEnabled: true, scrolls: [], taps: [] },
+    data: { top: 0, left: 0, height: 400, width: 300, viewportSpacing: '', contentSpacing: '', stackChildStyle: '', content: true, x: true, y: true, flexEnabled: true, scrolls: [], taps: [] },
     onScroll(event) { this.data.scrolls.push(event.detail) },
     onTap(event) {
       this.data.taps.push({ target: event.target.id, currentTarget: event.currentTarget.id })
@@ -41,6 +41,10 @@ export const nativeScrollFiles: Array<[string, string]> = [
 <scroll-view id="stack" scroll-y scroll-x scroll-top="{{top}}" scroll-left="{{left}}" style="height:200rpx;width:200rpx">
   <view style="height:280rpx;width:250rpx">one</view>
   <view style="height:260rpx;width:300rpx">two</view>
+</scroll-view>
+<scroll-view id="px-stack" scroll-y scroll-top="{{top}}" style="height:100px;width:300px">
+  <view style="height:80px;width:100px;{{stackChildStyle}}">one</view>
+  <view style="height:80px;width:100px;{{stackChildStyle}}">two</view>
 </scroll-view>
 <scroll-view id="flex-row" enable-flex="{{flexEnabled}}" scroll-x scroll-left="{{left}}" style="width:200rpx;height:100px;display:flex">
   <view style="width:200rpx;height:30px;flex-shrink:0">one</view>

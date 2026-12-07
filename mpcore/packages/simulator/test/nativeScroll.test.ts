@@ -82,6 +82,9 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     ['', 'box-sizing:border-box; border:var(--border)', false],
     ['', 'box-sizing:content-box !important; box-sizing:border-box; border:1px solid', false],
     ['box-sizing:border-box; border:1px solid', '', false],
+    ['box-sizing:content-box; border:1px solid', '', true],
+    ['box-sizing:content-box; border-left:120px solid', '', true],
+    ['box-sizing:content-box; box-sizing:border-box !important; border:1px solid', '', false],
     ['border:0 solid rgb(0 0 0 / 50%)', 'border-inline-end:0 solid', true],
     ['border-width:0; border-style:solid', 'border-left-style:hidden; border-left-width:4px', true],
     ['border-width:0 1px 0; border-style:solid none solid', '', true],
@@ -103,6 +106,16 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     expect(page.measure('#scroller')).toMatchObject(measurable
       ? { scrollTop: 200, scrollLeft: 140 }
       : { scrollTop: 0, scrollLeft: 0 })
+  })
+
+  it.each([
+    ['float:none; clear:none', 60],
+    ['FLOAT:LEFT !important', 0],
+    ['clear:both', 0],
+  ] as const)('measures block stacks with child style "%s"', async (stackChildStyle, scrollTop) => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, { top: 900, stackChildStyle })
+    expect(page.measure('#px-stack')).toMatchObject({ scrollTop })
   })
 
   it('preserves the measurable axis when a border exceeds the content box on the other axis', async () => {

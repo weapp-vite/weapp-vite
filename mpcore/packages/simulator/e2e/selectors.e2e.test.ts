@@ -23,6 +23,7 @@ describe('rendered selector parity in the browser', () => {
   it.each([
     ['box-sizing:border-box; border:none', 'border-width:0; border-style:solid'],
     ['position:relative', 'box-sizing:border-box; border:1px solid'],
+    ['box-sizing:content-box; border:1px solid', ''],
   ])('keeps both scroll offsets with viewport "%s" and content "%s"', async (viewportSpacing, contentSpacing) => {
     const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles(nativeScrollFiles) })
     try {
@@ -38,6 +39,20 @@ describe('rendered selector parity in the browser', () => {
       }, commit.resolve)
       await commit.promise
       expect(page.measure('#scroller')).toMatchObject({ scrollTop: 200, scrollLeft: 140 })
+    }
+    finally {
+      session.close()
+    }
+  })
+
+  it('excludes floated boxes from the inferred vertical scroll range', async () => {
+    const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles(nativeScrollFiles) })
+    try {
+      const page = session.reLaunch('/pages/index/index')
+      const commit = Promise.withResolvers<void>()
+      page.setData({ top: 900, stackChildStyle: 'float:left' }, commit.resolve)
+      await commit.promise
+      expect(page.measure('#px-stack')).toMatchObject({ scrollTop: 0 })
     }
     finally {
       session.close()

@@ -116,17 +116,17 @@ function measureScrollBox(
 ) {
   const style: Record<string, string> = {}
   const borders = {}
-  let boxSizing: 'border-box' | 'content-box' | undefined
+  const boxSizing = new Set<'border-box' | 'content-box'>()
   let relative = false
   let hasPositionOffset = false
+  let hasFloatOrClear = false
   const accepted = collectStyleDeclarations(styleValue, style, (property, rawValue) => {
     const value = rawValue.replace(IMPORTANT_RE, '').toLowerCase()
     if (property === 'box-sizing') {
       if (value !== 'border-box' && value !== 'content-box') {
         return false
       }
-      // 声明冲突时，只有两种盒型的测量结果一致才可使用声明尺寸。
-      boxSizing = boxSizing === 'content-box' ? boxSizing : value
+      boxSizing.add(value)
     }
     if (property === 'position') {
       relative ||= value === 'relative'
@@ -136,6 +136,9 @@ function measureScrollBox(
       const offsets = value.split(/\s+/, 5)
       hasPositionOffset ||= offsets.length > 4 || offsets.some(offset => offset !== 'auto' && !ZERO_SCROLL_LENGTH_RE.test(offset))
     }
+    if (property === 'float' || property === 'clear') {
+      hasFloatOrClear ||= value !== 'none'
+    }
     recordScrollBoxBorder(borders, property, value, token => scrollBoxLength(token, windowWidth))
     return !isUnsupportedScrollDeclaration(property, value)
   })
@@ -143,15 +146,23 @@ function measureScrollBox(
     return undefined
   }
 
-  const border = resolveScrollBoxBorderExtents(borders)
-  // 视口用内尺寸，内容用外尺寸。只有内容的显式 border-box 尺寸已将边框计入。
-  if ((role === 'viewport' || boxSizing !== 'border-box') && (border.width || border.height)) {
-    return undefined
-  }
   const width = scrollBoxLength(style.width, windowWidth)
   const height = scrollBoxLength(style.height, windowWidth)
+  const box = { style, width, height, hasFloatOrClear }
+  // 视口取内尺寸，明确的 content-box 声明已给出内尺寸。
+  if (role === 'viewport' && boxSizing.size === 1 && boxSizing.has('content-box')) {
+    return box
+  }
+  const border = resolveScrollBoxBorderExtents(borders)
+  if (!border.width && !border.height) {
+    return box
+  }
+  // 内容取外尺寸。边框占空间时，只有明确的 border-box 声明已将其计入。
+  if (role !== 'content' || boxSizing.size !== 1 || !boxSizing.has('border-box')) {
+    return undefined
+  }
   return {
-    style,
+    ...box,
     width: width !== undefined && width >= border.width ? width : undefined,
     height: height !== undefined && height >= border.height ? height : undefined,
   }
@@ -186,7 +197,7 @@ export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: numbe
         return false
       }
       const box = measureScrollBox(child.attribs?.style, windowWidth, 'content')
-      if (!box || box.style.display
+      if (!box || box.style.display || (!row && box.hasFloatOrClear)
         || (row && (box.style['flex-shrink'] !== '0' || box.style.flex || box.style['flex-basis'] || box.style['flex-grow']))) {
         return false
       }
