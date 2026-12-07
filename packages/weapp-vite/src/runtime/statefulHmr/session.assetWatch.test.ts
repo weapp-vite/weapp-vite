@@ -202,7 +202,10 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
   root = await realpath(root)
   const src = path.join(root, 'src')
   const image = path.join(src, 'icon.png')
+  const entry = path.join(root, 'entry.js')
+  await fs.writeFile(entry, 'export default 1')
   await fs.outputFile(image, 'before')
+  const watch = { usePolling: true, interval: 25, binaryInterval: 25 }
   const ctx = {
     runtimeState: createRuntimeState(),
     moduleGraphService: createModuleGraphService(),
@@ -212,11 +215,20 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
       outDir: path.join(root, 'dist'),
       platform: 'weapp',
       multiPlatform: { enabled: false },
-      inlineConfig: { server: { watch: { usePolling: true, interval: 25, binaryInterval: 25 } } },
+      inlineConfig: { server: { watch } },
       weappViteConfig: {},
     },
   } as unknown as CompilerContext
-  const host = await vite.createServer({ root, configFile: false, publicDir: false, experimental: { bundledDev: true }, server: { middlewareMode: true, ws: false } })
+  const host = await vite.createServer({
+    root,
+    configFile: false,
+    publicDir: false,
+    // 缺失的 .env 文件会让 Chokidar 自行 add(root, basename)，与资产侧车登记无关。
+    envDir: false,
+    build: { rolldownOptions: { input: entry } },
+    experimental: { bundledDev: true },
+    server: { middlewareMode: true, ws: false, watch },
+  })
   const detach = attachStatefulHmrHost(ctx, { server: host, controller: createStatefulHmrHostPlugins(ctx) })
   const add = vi.spyOn(host.watcher, 'add')
   const initial = { output: [], componentPageGlobalStyleRoutes: [], glassEaselAnalysisByOwner: new Map() }
@@ -225,8 +237,14 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
   let watcher
   try {
     await prepareStatefulHmrHost(ctx, { root })
-    expect(ctx.runtimeState.watcher.nativeWatch).toBeDefined()
+    const bridge = ctx.runtimeState.watcher.nativeWatch!
+    const nativeChanges = vi.fn()
+    bridge.subscribe(nativeChanges)
+    bridge.addTargets([entry])
     watcher = await runStatefulHmrDev(ctx, { root }, async () => {}, { entryIds: [], initial, rebuild }, createDevBuildWatcher())
+    await vi.waitFor(() => expect(host.watcher.getWatched()[root]).toContain(path.basename(entry)))
+    await fs.writeFile(entry, 'export default 22')
+    await vi.waitFor(() => expect(nativeChanges).toHaveBeenCalledWith({ file: entry, event: 'update' }))
     await fs.writeFile(image, 'after edit')
     await vi.waitFor(() => expect(record).toHaveBeenCalledWith(image, 'update'))
     await vi.waitFor(() => expect(rebuild).toHaveBeenCalledWith([image]))
