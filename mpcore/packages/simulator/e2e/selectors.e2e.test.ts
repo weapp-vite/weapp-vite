@@ -20,6 +20,27 @@ describe('rendered selector parity in the browser', () => {
     }
   })
 
+  it('keeps both scroll offsets when inline box styles do not take up space', async () => {
+    const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles(nativeScrollFiles) })
+    try {
+      const page = session.reLaunch('/pages/index/index')
+      const commit = Promise.withResolvers<void>()
+      page.setData({
+        top: 900,
+        left: 900,
+        width: 240,
+        height: 300,
+        viewportSpacing: 'box-sizing:border-box; border:none',
+        contentSpacing: 'border-width:0; border-style:solid',
+      }, commit.resolve)
+      await commit.promise
+      expect(page.measure('#scroller')).toMatchObject({ scrollTop: 200, scrollLeft: 140 })
+    }
+    finally {
+      session.close()
+    }
+  })
+
   it('queries style attributes and structural selectors after a page update', async () => {
     const session = createBrowserHeadlessSession({ files: createBrowserVirtualFiles([
       ['app.json', '{"pages":["pages/index/index"]}'],

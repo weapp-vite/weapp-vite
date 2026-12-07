@@ -1,5 +1,6 @@
 import type { HeadlessWxRect, HeadlessWxWindowInfoResult } from '../host'
 import { getNativeBooleanValue } from './nativeBoolean'
+import { recordScrollBoxBorder, scrollBoxHasUnmeasuredBorder } from './scrollBoxBorder'
 
 interface GeometryNode {
   attribs?: Record<string, string>
@@ -12,7 +13,9 @@ interface GeometryNode {
 
 const NUMERIC_LIKE_VALUE_RE = /-?\d+(?:\.\d+)?/
 const SCROLL_BOX_LENGTH_RE = /^(\d+(?:\.\d+)?|\.\d+)(r?px)$/
-const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|border(?!.*-radius$)|box-sizing|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
+const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
+const BOX_SIZING_RE = /^(?:border-box|content-box)$/i
+const IMPORTANT_RE = /\s*!\s*important\s*$/i
 const SCROLL_SPACING_SIDE_RE = /^(?:margin|padding)-(?:top|right|bottom|left)$/
 const ZERO_SCROLL_LENGTH_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:r?px)?$/i
 
@@ -27,7 +30,11 @@ function isUnsupportedScrollDeclaration(property: string, value: string) {
   return !SCROLL_SPACING_SIDE_RE.test(property) || !ZERO_SCROLL_LENGTH_RE.test(value)
 }
 
-function collectStyleDeclarations(styleValue: string | undefined, declarations: Record<string, string>, scrollBox: boolean) {
+function collectStyleDeclarations(
+  styleValue: string | undefined,
+  declarations: Record<string, string>,
+  accept?: (property: string, value: string) => boolean,
+) {
   if (!styleValue) {
     return true
   }
@@ -39,7 +46,7 @@ function collectStyleDeclarations(styleValue: string | undefined, declarations: 
       continue
     }
     const value = rawValueParts.join(':').trim()
-    if (scrollBox && isUnsupportedScrollDeclaration(property.toLowerCase(), value)) {
+    if (accept && !accept(property.toLowerCase(), value)) {
       return false
     }
     declarations[property] = value
@@ -50,13 +57,23 @@ function collectStyleDeclarations(styleValue: string | undefined, declarations: 
 
 export function parseStyleDeclarations(styleValue?: string) {
   const declarations: Record<string, string> = {}
-  collectStyleDeclarations(styleValue, declarations, false)
+  collectStyleDeclarations(styleValue, declarations)
   return declarations
 }
 
 function parseScrollBoxStyle(styleValue?: string) {
   const declarations: Record<string, string> = {}
-  return collectStyleDeclarations(styleValue, declarations, true) ? declarations : undefined
+  const borders = {}
+  const accepted = collectStyleDeclarations(styleValue, declarations, (property, rawValue) => {
+    const value = rawValue.replace(IMPORTANT_RE, '')
+    // 边框与内边距均不占尺寸时，两种 box-sizing 的测量一致。
+    if (property === 'box-sizing') {
+      return BOX_SIZING_RE.test(value)
+    }
+    recordScrollBoxBorder(borders, property, value)
+    return !isUnsupportedScrollDeclaration(property, value)
+  })
+  return accepted && !scrollBoxHasUnmeasuredBorder(borders) ? declarations : undefined
 }
 
 function parseNumericLikeValue(value?: string) {
