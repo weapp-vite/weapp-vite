@@ -5,8 +5,10 @@ import { startMiniGame } from './game'
 
 function fixture(
   options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+    frameHandle?: (sequence: number) => number
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
+    onRequestFrame?: (id: number) => void
   } = {},
   onFrame?: () => void,
   beforeStart?: (host: MiniGameHost, game: MiniGame, listenerCount: () => number) => void,
@@ -71,8 +73,11 @@ function fixture(
     clock: {
       now: () => now,
       request: (callback) => {
-        frames.set(++sequence, callback)
-        return sequence
+        const next = ++sequence
+        const id = options.frameHandle ? options.frameHandle(next) : next
+        frames.set(id, callback)
+        options.onRequestFrame?.(next)
+        return id
       },
       cancel(id) {
         frames.delete(id)
@@ -127,6 +132,11 @@ function fixture(
     stop,
     disposed: () => disposed,
     pendingFrames: () => frames.size,
+    dequeueFrame() {
+      const [id, frame] = frames.entries().next().value!
+      frames.delete(id)
+      return frame
+    },
     activeListeners: listenerCount,
   }
 }
@@ -1571,6 +1581,37 @@ describe('startMiniGame', () => {
     expect(entries).toEqual([early, legacy])
   })
 
+  it('delivers the start entry before the first clock request can trigger a resume', () => {
+    const order: string[] = []
+    let hide!: Parameters<MiniGameHost['onHide']>[0]
+    let show!: Parameters<MiniGameHost['onShow']>[0]
+    const game = fixture({
+      onRequestFrame(sequence) {
+        if (sequence === 1) {
+          hide()
+          show({ query: { checkpoint: 'resume' } })
+        }
+      },
+    }, () => order.push('frame'), (host, instance) => {
+      const { onHide, onShow } = host
+      host.onHide = (callback) => {
+        onHide(callback)
+        hide = callback
+      }
+      host.onShow = (callback) => {
+        onShow(callback)
+        show = callback
+      }
+      host.getEnterOptionsSync = () => ({ query: { checkpoint: 'launch' } })
+      instance.enter = (entry, reason) => order.push(`${reason}:${entry?.query?.checkpoint}`)
+    })
+
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(100)
+    expect(order).toEqual(['start:launch', 'resume:resume', 'frame'])
+    game.stop()
+  })
+
   it('does not read native launch options when the game does not use them', () => {
     const host = fixture({}, undefined, (host) => {
       host.getEnterOptionsSync = host.getLaunchOptionsSync = () => {
@@ -1600,6 +1641,157 @@ describe('startMiniGame', () => {
     expect(host.seconds).toEqual([0, 0.05, 0, 0.02])
     expect(host.touches).toEqual([['start', 45, 625, 1], ['move', 60, 610, 1]])
     expect(host.viewports).toEqual([{ width: 360, height: 720, pixelRatio: 2, topInset: 66, bottomInset: 14 }])
+  })
+
+  it.each(['continuous', 'on-demand'] as const)('ignores a frame already dequeued when entering the background (%s)', (frameMode) => {
+    const game = fixture({}, undefined, (_, instance) => {
+      instance.frameMode = frameMode
+    })
+    const previous = game.dequeueFrame()
+    game.hide()
+    game.show()
+    previous()
+    expect(game.seconds).toEqual([])
+    expect(game.pendingFrames()).toBe(1)
+
+    game.draw(10_000)
+    expect(game.seconds).toEqual([0])
+    expect(game.pendingFrames()).toBe(frameMode === 'on-demand' ? 0 : 1)
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
+  })
+
+  it('preserves the resumed frame when a superseded frame throws', () => {
+    const failure = new Error('old frame failed after resume')
+    let first = true
+    const game = fixture({}, () => {
+      if (first) {
+        first = false
+        game.hide()
+        game.show()
+        throw failure
+      }
+    })
+
+    expect(() => game.draw(16)).toThrow(failure)
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(10_000)
+    game.draw(10_016)
+    expect(game.seconds).toEqual([0, 0, 0.016])
+    game.stop()
+  })
+
+  it('does not let a request handle returned after resume replace the current handle', () => {
+    const game = fixture({
+      onRequestFrame(id) {
+        if (id === 2) {
+          game.hide()
+          game.show()
+        }
+      },
+    })
+
+    game.draw(16)
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(10_000)
+    expect(game.seconds).toEqual([0, 0])
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
+  })
+
+  it('preserves a resumed request when the clock reuses a dequeued handle', () => {
+    let previous!: () => void
+    const game = fixture({
+      frameHandle: () => 0,
+      onRequestFrame(sequence) {
+        if (sequence === 2) {
+          previous = game.dequeueFrame()
+          game.hide()
+          game.show()
+        }
+      },
+    })
+
+    game.draw(16)
+    previous()
+    expect(game.seconds).toEqual([0])
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(10_000)
+    expect(game.seconds).toEqual([0, 0])
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
+  })
+
+  it('keeps the newer foreground activation when an old resize request throws', () => {
+    const failure = new Error('frame request failed during resize')
+    const entries: (MiniGameEntry | undefined)[] = []
+    const older = { query: { scene: 'old' } }
+    const current = { query: { scene: 'current' } }
+    let width = 360
+    let previous!: () => void
+    const game = fixture({
+      onRequestFrame(sequence) {
+        if (sequence === 2) {
+          previous = game.dequeueFrame()
+          game.hide()
+          game.show(current)
+          throw failure
+        }
+      },
+    }, undefined, (host, instance) => {
+      const getWindowInfo = host.getWindowInfo
+      host.getWindowInfo = () => ({ ...getWindowInfo(), windowWidth: width })
+      instance.enter = entry => entries.push(entry)
+    })
+
+    game.hide()
+    width = 430
+    expect(() => game.show(older)).toThrow(failure)
+    previous()
+    expect(entries).toEqual([undefined, current])
+    expect(game.seconds).toEqual([])
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(10_000)
+    expect(game.seconds).toEqual([0])
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
+  })
+
+  it('can schedule a fresh frame after host cancellation throws', () => {
+    const failure = new Error('native frame cancellation failed')
+    const cancel = vi.fn().mockImplementationOnce(() => {
+      throw failure
+    })
+    const game = fixture({ onCancelFrame: cancel })
+
+    expect(() => game.hide()).toThrow(failure)
+    game.show()
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(10_000)
+    expect(game.seconds).toEqual([0])
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
+  })
+
+  it('retires the callback of a request that throws before returning its handle', () => {
+    const failure = new Error('frame request failed')
+    const game = fixture({
+      onRequestFrame(id) {
+        if (id === 2) {
+          throw failure
+        }
+      },
+    })
+    expect(() => game.draw(16)).toThrow(failure)
+    const previous = game.dequeueFrame()
+    game.assets.invalidate()
+    previous()
+    expect(game.seconds).toEqual([0])
+    expect(game.pendingFrames()).toBe(1)
+    game.draw(32)
+    expect(game.seconds).toEqual([0, 0])
+    game.stop()
+    expect(game.pendingFrames()).toBe(0)
   })
 
   it('does not lose simulation time at 15 FPS on a millisecond-resolution clock', () => {

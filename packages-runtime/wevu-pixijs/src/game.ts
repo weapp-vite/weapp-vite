@@ -278,7 +278,10 @@ export function startMiniGame(create: CreateMiniGame, {
     downloads.dispose()
   }
   let startupEntry: MiniGameEntry | undefined
-  let frameId: number | undefined
+  let bootstrapping = true
+  let foregroundCycle = 0
+  let frameId: number | 'requesting' | undefined
+  let frameCallback: (() => void) | undefined
   let lastFrame: number | undefined
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
@@ -287,26 +290,62 @@ export function startMiniGame(create: CreateMiniGame, {
   )
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame
+
+  function cancelRetiredFrame(id: number) {
+    // 宿主可能在旧请求返回前复用已出队的句柄。
+    if (id !== frameId) {
+      frameClock.cancel(id)
+    }
+  }
+
   const frames = {
     invalidate() {
-      if (state === 'running' && frameId === undefined) {
-        frameId = frameClock.request(frames.tick)
-      }
-    },
-    tick() {
-      frameId = undefined
-      if (state !== 'running') {
+      if (bootstrapping || state !== 'running' || frameId !== undefined) {
         return
       }
-      const now = frameClock.now()
-      const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
-      lastFrame = now
+      // 每轮复用同一回调，取消后晚到的回调不能接管下一轮。
+      const callback = frameCallback ??= function onFrame() {
+        frames.tick(onFrame)
+      }
+      frameId = 'requesting'
       try {
+        const id = frameClock.request(callback)
+        if (frameCallback === callback) {
+          frameId = id
+        }
+        else {
+          cancelRetiredFrame(id)
+        }
+      }
+      catch (error) {
+        if (frameCallback === callback) {
+          frames.cancel()
+        }
+        throw error
+      }
+    },
+    tick(callback: () => void) {
+      if (frameCallback !== callback || state !== 'running' || typeof frameId !== 'number') {
+        return
+      }
+      frameId = undefined
+      try {
+        const now = frameClock.now()
+        if (frameCallback !== callback) {
+          return
+        }
+        const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
+        lastFrame = now
         game.frame(seconds)
       }
       catch (error) {
-        frames.cancel()
+        if (frameCallback === callback) {
+          frames.cancel()
+        }
         throw error
+      }
+      if (frameCallback !== callback) {
+        return
       }
       if (game.frameMode !== 'on-demand') {
         frames.invalidate()
@@ -316,10 +355,12 @@ export function startMiniGame(create: CreateMiniGame, {
       }
     },
     cancel() {
+      const id = frameId
+      frameId = undefined
+      frameCallback = undefined
       lastFrame = undefined
-      if (frameId !== undefined) {
-        frameClock.cancel(frameId)
-        frameId = undefined
+      if (typeof id === 'number') {
+        frameClock.cancel(id)
       }
     },
   }
@@ -444,25 +485,27 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   function activate(reason: 'start' | 'resume', entry?: MiniGameEntry) {
-    if (state === 'hidden') {
-      state = 'running'
-      try {
-        resize()
-      }
-      catch (error) {
-        if (state === 'running') {
-          state = 'hidden'
-          frames.cancel()
-        }
-        throw error
-      }
-      if (state !== 'running') {
-        return
-      }
-      game.enter?.(entry, reason)
-      accelerometer?.setActive(state === 'running')
-      frames.invalidate()
+    if (state !== 'hidden') {
+      return
     }
+    const cycle = ++foregroundCycle
+    state = 'running'
+    try {
+      resize()
+    }
+    catch (error) {
+      if (state === 'running' && cycle === foregroundCycle) {
+        state = 'hidden'
+        frames.cancel()
+      }
+      throw error
+    }
+    if (state !== 'running' || cycle !== foregroundCycle) {
+      return
+    }
+    game.enter?.(entry, reason)
+    accelerometer?.setActive(state === 'running')
+    frames.invalidate()
   }
 
   function onShow(entry?: MiniGameEntry) {
@@ -544,6 +587,9 @@ export function startMiniGame(create: CreateMiniGame, {
     startupEntry = undefined
     state = 'hidden'
     activate('start', entry)
+    // 初始化布局和入口处理完成后，才允许宿主接收首帧请求。
+    bootstrapping = false
+    frames.invalidate()
     keys?.attach()
     if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {
       watchingMemory = true

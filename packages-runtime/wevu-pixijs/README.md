@@ -185,7 +185,7 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 [《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)通关后可滚动查看建筑细节，重新开局恢复默认镜头。缩放范围、灵敏度与如何处理横向滚动由游戏决定。
 
-连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
+连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；切到后台前已取出的旧回调即使晚到，也不会绘制或接管新帧。触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
 
 [雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
 

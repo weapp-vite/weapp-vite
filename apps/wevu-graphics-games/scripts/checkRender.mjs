@@ -126,6 +126,11 @@ try {
     }
     window.cancelAnimationFrame = id => frames.delete(id)
     window.pendingGameFrames = () => frames.size
+    window.dequeueGameFrame = () => {
+      const [id, callback] = frames.entries().next().value
+      frames.delete(id)
+      return () => callback(time)
+    }
     window.advanceGame = (steps, milliseconds = 50, wallLeap = 0) => {
       let executed = 0
       for (let i = 0; i < steps; i++) {

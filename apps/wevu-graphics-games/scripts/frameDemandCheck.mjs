@@ -29,9 +29,18 @@ export async function verifyTorchFlicker(page, [x, y]) {
   await page.evaluate(() => window.advanceGame(2))
   const flickering = await page.screenshot({ clip })
   assert.notDeepEqual(flickering, idleLight, 'dungeon: the same tile shows a different atlas frame while moving')
-  await page.evaluate(() => window.hideGame())
-  await assertDormantGame(page, 'dungeon while its sprite animation is hidden')
-  await page.evaluate(() => window.showGame())
+  const previousFrame = await page.evaluateHandle(() => window.dequeueGameFrame())
+  try {
+    await page.evaluate(() => window.hideGame())
+    await assertDormantGame(page, 'dungeon while its sprite animation is hidden')
+    await previousFrame.evaluate((frame) => {
+      window.showGame()
+      frame()
+    })
+  }
+  finally {
+    await previousFrame.dispose()
+  }
   assert.equal(await page.evaluate(() => window.advanceGame(1)), 1, 'dungeon: resuming requests one foreground frame')
   assert.deepEqual(await page.screenshot({ clip }), flickering, 'dungeon: the zero-delta resume frame preserves the clip position')
   await page.evaluate(() => window.advanceGame(8))
