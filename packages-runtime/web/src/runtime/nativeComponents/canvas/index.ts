@@ -3,8 +3,11 @@ import { readBooleanAttribute, resolveContainingShadowRoot } from '../helpers'
 import { registerNativeMediaElement, unregisterNativeMediaElement } from '../mediaRegistry'
 import { registerNativeComponentNode } from '../nodeRegistry'
 import { ensureNativeComponentStyle } from '../style'
+import { MODERN_CANVAS_TYPES } from './types'
 
 const BaseElement = (globalThis.HTMLElement ?? class {}) as typeof HTMLElement
+
+const modernCanvasHosts = MODERN_CANVAS_TYPES.map(type => `:host([type="${type}"])`).join(', ')
 
 function resolveCanvasSize(value: string | null, fallback: number) {
   const size = Number(value)
@@ -51,7 +54,7 @@ export class WeappCanvas extends BaseElement {
     style.textContent = `
       :host { position: relative; }
       canvas { display: block; }
-      :where(:host([type="2d"]), :host([type="webgl"])) :where(canvas) {
+      :where(${modernCanvasHosts}) :where(canvas) {
         width: 100%;
         height: 100%;
       }
