@@ -170,7 +170,7 @@ export function createWatchTargetRawObserver(
   const host: WatchHost = server ?? { watcher }
   const owner = Symbol('raw')
   const directories = new Set<string>()
-  const ignored = compileIgnored(watcher.options?.ignored, watcher.options?.cwd)
+  let ignored: ReturnType<typeof compileIgnored> | undefined
   let subscribed = false
   const onRaw = (event: string, rawPath?: string, details?: unknown) => {
     if (!rawPath || !['change', 'rename', 'created', 'modified', 'moved'].includes(event)) {
@@ -186,6 +186,7 @@ export function createWatchTargetRawObserver(
       }
       // polling 的文件 change 交给 all；原生 rename 可能在临时文件已消失后才送达。
       const info = watchTargetStat(resolved)
+      ignored ??= compileIgnored(watcher.options?.ignored, watcher.options?.cwd)
       if (ignored(resolved, info)) {
         return
       }
