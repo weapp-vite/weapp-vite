@@ -15,6 +15,8 @@ export interface Mesh3D {
   scale: XYZ
   /** 是否在渲染时绘制此网格，默认为 true。 */
   visible: boolean
+  /** 网格整体不透明度，未设置为 1，非正值或 NaN 不绘制或拾取。 */
+  alpha?: number | undefined
   /** 已加载的原生图片；赋值 undefined 恢复顶点色。自定义网格需要在创建时提供 UV。 */
   texture?: Image2D
   dispose: () => void
@@ -28,6 +30,8 @@ export interface Box3DOptions {
   size?: Readonly<XYZ>
   position?: Readonly<XYZ>
   rotation?: Readonly<XYZ>
+  /** 初始不透明度；可通过网格的 alpha 调整。 */
+  alpha?: number | undefined
   /** 按 +Z、-Z、+X、-X、+Y、-Y 排列的亮度系数，缺省面为 1。 */
   faceShade?: readonly number[]
   /** 同一张图片铺满各面；RGB 乘以面颜色，忽略图片透明度。 */
@@ -40,6 +44,8 @@ export interface Mesh3DOptions {
   uvs: Float32Array
   /** 已加载的原生图片；RGB 乘以顶点颜色，忽略图片透明度。 */
   texture?: Image2D
+  /** 初始不透明度；不使用 UV 的网格可直接赋值 mesh.alpha。 */
+  alpha?: number | undefined
 }
 
 /** 以画布左上角为原点的逻辑像素坐标。 */
@@ -104,7 +110,7 @@ export interface Scene3D {
   /** 创建盒子并登记到场景；销毁盒子时自动从场景移除。 */
   box: (options?: Box3DOptions) => Mesh3D
   resize: Renderer3D['resize']
-  /** 按登记顺序绘制可见网格。 */
+  /** 先绘制不透明网格，随后按登记顺序绘制半透明网格。 */
   render: () => void
   /** 使用场景相机将世界坐标投影到画布。 */
   project: (point: Readonly<XYZ>, out?: ScreenPoint3D) => ScreenPoint3D | null

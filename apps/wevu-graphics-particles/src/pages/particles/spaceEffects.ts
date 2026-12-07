@@ -96,7 +96,8 @@ export function createSpaceEffects(canvas: CanvasTarget) {
           }
         }
         const fade = Math.min(age * 22, (1 - age) * 7, 1)
-        const size = (0.040 + seed * 0.047) * fade * (1.16 - age * 0.56)
+        mesh.alpha = fade * 0.78
+        const size = (0.040 + seed * 0.047) * (1.16 - age * 0.56)
         mesh.scale[0] = mesh.scale[1] = mesh.scale[2] = size
       }
     },

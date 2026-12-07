@@ -24,6 +24,7 @@ void main() {
 const FRAGMENT_SOURCE = `
 precision mediump float;
 varying mediump vec3 vColor;
+uniform float uMeshAlpha;
 #ifdef TEXTURED
 varying mediump vec2 vUV;
 uniform sampler2D uTexture;
@@ -31,16 +32,18 @@ uniform sampler2D uTexture;
 
 void main() {
   #ifdef TEXTURED
-  gl_FragColor = vec4(vColor * texture2D(uTexture, vUV).rgb, 1.0);
+  vec3 color = vColor * texture2D(uTexture, vUV).rgb;
   #else
-  gl_FragColor = vec4(vColor, 1.0);
+  vec3 color = vColor;
   #endif
+  gl_FragColor = vec4(color * uMeshAlpha, uMeshAlpha);
 }
 `
 
 export interface MeshProgram {
   handle: WebGLProgram
   matrix: WebGLUniformLocation
+  alpha: WebGLUniformLocation
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, source: string, isLost?: () => boolean): WebGLShader {
@@ -96,10 +99,14 @@ export function createMeshProgram(gl: WebGLRenderingContext, textured = false, i
     if (matrix === null) {
       throw new Error('Could not locate WebGL mesh transform uniform')
     }
+    const alpha = gl.getUniformLocation(handle, 'uMeshAlpha')
+    if (alpha === null) {
+      throw new Error('Could not locate WebGL mesh alpha uniform')
+    }
 
     gl.detachShader(handle, vertex)
     gl.detachShader(handle, fragment)
-    return { handle, matrix }
+    return { handle, matrix, alpha }
   }
   catch (error) {
     if (handle && !isLost?.()) {

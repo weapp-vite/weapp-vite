@@ -28,6 +28,7 @@ interface MeshBuffer {
 interface RendererState {
   canvas: CanvasTarget
   gl: GL
+  supportsMeshAlpha: boolean
   isLost?: () => boolean
   program?: MeshProgram
   texturedProgram?: MeshProgram
@@ -67,7 +68,8 @@ function createState(canvas: CanvasTarget, waitingForHost?: () => boolean): Rend
   if (activeContexts.has(gl)) {
     throw new Error('WebGL context already has a live 3D renderer')
   }
-  if (!gl.getContextAttributes()?.depth) {
+  const attributes = gl.getContextAttributes()
+  if (!attributes?.depth) {
     throw new Error('WebGL context must have a depth buffer')
   }
 
@@ -77,6 +79,7 @@ function createState(canvas: CanvasTarget, waitingForHost?: () => boolean): Rend
     return {
       canvas,
       gl,
+      supportsMeshAlpha: attributes.alpha === false || attributes.premultipliedAlpha !== false,
       isLost,
       buffers: new Map(),
       viewProjection: new Float32Array(16),
@@ -201,6 +204,57 @@ function disposeGpu(live: RendererState): void {
   }
 }
 
+function meshAlpha(mesh: Mesh3D): number {
+  return mesh.visible ? Math.min(1, mesh.alpha ?? 1) : 0
+}
+
+function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean): void {
+  const { gl, buffers, program, texturedProgram, viewProjection, transform, boxUVs } = live
+  let boundProgram: MeshProgram | undefined
+  let boundTexture: WebGLTexture | undefined
+  let boundAlpha = 0
+  for (let i = 0, count = meshes.length; i < count; i++) {
+    const mesh = meshes[i]!
+    const alpha = meshAlpha(mesh)
+    if (!(alpha > 0) || (alpha < 1) !== transparent) {
+      continue
+    }
+    const { buffer, vertexCount, uvs, texture } = buffers.get(mesh)!
+    const nextProgram = texture ? texturedProgram! : program!
+    if (boundProgram !== nextProgram) {
+      gl.useProgram(nextProgram.handle)
+      if (texture) {
+        gl.enableVertexAttribArray(UV_ATTRIBUTE)
+      }
+      else if (texturedProgram) {
+        gl.disableVertexAttribArray(UV_ATTRIBUTE)
+      }
+      boundProgram = nextProgram
+      boundAlpha = 0
+    }
+    if (alpha !== boundAlpha) {
+      gl.uniform1f(nextProgram.alpha, alpha)
+      boundAlpha = alpha
+    }
+    if (texture) {
+      if (boundTexture !== texture.handle) {
+        gl.activeTexture(gl.TEXTURE0)
+        gl.bindTexture(gl.TEXTURE_2D, texture.handle)
+        boundTexture = texture.handle
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? boxUVs!)
+      gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, 0)
+    }
+    writeModel(transform, mesh)
+    multiplyLeft(transform, viewProjection)
+    gl.uniformMatrix4fv(nextProgram.matrix, false, transform)
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer!)
+    gl.vertexAttribPointer(POSITION_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, 0)
+    gl.vertexAttribPointer(COLOR_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
+  }
+}
+
 /** 在支持深度缓冲的画布上创建同步 WebGL1 渲染器。 */
 export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptions): CanvasRenderer3D {
   const recovery = options?.contextRecovery
@@ -237,7 +291,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       live.program ??= initializeContext(live.gl, live.isLost)
       // 尚未请求绘制的网格保留其 CPU 数据，不阻塞当前场景。
       for (const mesh of meshes) {
-        if (mesh.visible) {
+        if (meshAlpha(mesh) > 0) {
           const data = live.buffers.get(mesh)!
           if (!data.buffer) {
             const source = data.source!
@@ -335,6 +389,10 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       },
       dispose: () => releaseMesh(mesh),
     }
+    const alpha = box?.alpha ?? options?.alpha
+    if (alpha !== undefined) {
+      mesh.alpha = alpha
+    }
     try {
       if (canUpload(live)) {
         uploadMesh(live, data, vertices, options?.uvs)
@@ -416,7 +474,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       let closest = Infinity
       let result: T | undefined
       for (const mesh of boxes) {
-        if (!buffers.get(mesh)?.isBox || !mesh.visible) {
+        if (!buffers.get(mesh)?.isBox || !(meshAlpha(mesh) > 0)) {
           continue
         }
         if (!ray) {
@@ -434,23 +492,29 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     },
     render(meshes, camera) {
       const live = requireLive()
-      const { canvas, gl, buffers, viewProjection, transform } = live
+      const { canvas, gl, buffers, viewProjection } = live
       const lost = recovery && observeContextLoss(live)
-      const count = meshes.length
-      let hasVisibleMesh = false
+      let hasOpaque = false
+      let hasTransparent = false
       let needsUpload = !live.program
       // Reject invalid mesh lists before clearing the framebuffer or drawing anything.
-      for (let i = 0; i < count; i++) {
-        const mesh = meshes[i]
+      for (let i = 0, count = meshes.length; i < count; i++) {
+        const mesh = meshes[i]!
         const data = buffers.get(mesh)
         if (!data) {
           throw new Error('Mesh does not belong to this renderer or has been disposed')
         }
-        if (recovery && mesh.visible && !data.buffer) {
-          needsUpload = true
+        const alpha = meshAlpha(mesh)
+        if (alpha > 0) {
+          hasOpaque ||= alpha === 1
+          hasTransparent ||= alpha < 1
+          needsUpload ||= !!recovery && !data.buffer
         }
-        hasVisibleMesh = hasVisibleMesh || mesh.visible
       }
+      if (hasTransparent && !live.supportsMeshAlpha) {
+        throw new Error('Translucent meshes require a premultiplied WebGL canvas when its alpha channel is enabled')
+      }
+      const hasVisibleMesh = hasOpaque || hasTransparent
 
       if (recovery && (lost || (needsUpload && !restoreGpu(live, meshes)))) {
         const width = live.width ?? canvas.width
@@ -460,7 +524,6 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         }
         return
       }
-      const program = live.program!
       const { drawingBufferWidth: width, drawingBufferHeight: height } = gl
       const hasDraws = hasVisibleMesh && width > 0 && height > 0
       if (hasDraws) {
@@ -479,41 +542,21 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       gl.depthFunc(gl.LESS)
       gl.enableVertexAttribArray(POSITION_ATTRIBUTE)
       gl.enableVertexAttribArray(COLOR_ATTRIBUTE)
-      let boundProgram: MeshProgram | undefined
-      let boundTexture: WebGLTexture | undefined
-      for (let i = 0; i < count; i++) {
-        const mesh = meshes[i]
-        if (!mesh.visible) {
-          continue
+      if (hasOpaque) {
+        drawMeshPass(live, meshes, false)
+      }
+      if (hasTransparent) {
+        try {
+          gl.enable(gl.BLEND)
+          gl.blendEquation(gl.FUNC_ADD)
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+          gl.depthMask(false)
+          drawMeshPass(live, meshes, true)
         }
-        const { buffer, vertexCount, uvs, texture } = buffers.get(mesh)!
-        const nextProgram = texture ? live.texturedProgram! : program
-        if (boundProgram !== nextProgram) {
-          gl.useProgram(nextProgram.handle)
-          if (texture) {
-            gl.enableVertexAttribArray(UV_ATTRIBUTE)
-          }
-          else if (live.texturedProgram) {
-            gl.disableVertexAttribArray(UV_ATTRIBUTE)
-          }
-          boundProgram = nextProgram
+        finally {
+          gl.depthMask(true)
+          gl.disable(gl.BLEND)
         }
-        if (texture) {
-          if (boundTexture !== texture.handle) {
-            gl.activeTexture(gl.TEXTURE0)
-            gl.bindTexture(gl.TEXTURE_2D, texture.handle)
-            boundTexture = texture.handle
-          }
-          gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? live.boxUVs!)
-          gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, 0)
-        }
-        writeModel(transform, mesh)
-        multiplyLeft(transform, viewProjection)
-        gl.uniformMatrix4fv(nextProgram.matrix, false, transform)
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer!)
-        gl.vertexAttribPointer(POSITION_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, 0)
-        gl.vertexAttribPointer(COLOR_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
-        gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
       }
     },
     dispose() {

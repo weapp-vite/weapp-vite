@@ -124,6 +124,11 @@ getWeappCanvas(wx.createSelectorQuery(), '#scene').then(({ node }) => {
 const space = createRenderer3D(canvas)
 const mesh = space.createMesh(createBoxGeometry())
 expectType<Mesh3D>(mesh)
+expectType<number | undefined>(mesh.alpha)
+mesh.alpha = 0.45
+mesh.alpha = undefined
+expectType<Mesh3D>(space.createBox({ alpha: 0.35 }))
+expectError(space.createBox({ alpha: '35%' }))
 expectAssignable<Camera3D>({ position: [0, 0, 5], target: [0, 0, 0] })
 space.render([mesh], { position: [0, 3, 5] })
 const labeledBox = Object.assign(space.createBox(), { action: 'rotate' as const })
@@ -137,7 +142,7 @@ expectError(space.pickProjected(20, 30, [actionPoint], target => target.anchor, 
 expectError(space.createMesh([0, 0, 0]))
 expectError(space.render([flat.stage]))
 const nativeTexture = canvas.createImage()
-const textured = space.createMesh(createBoxGeometry(), { uvs: new Float32Array(72), texture: nativeTexture })
+const textured = space.createMesh(createBoxGeometry(), { uvs: new Float32Array(72), texture: nativeTexture, alpha: 0.5 })
 textured.texture = undefined
 textured.texture = nativeTexture
 expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))

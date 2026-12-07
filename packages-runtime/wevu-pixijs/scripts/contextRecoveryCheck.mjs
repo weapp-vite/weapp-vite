@@ -38,7 +38,7 @@ export async function verifyContextRecovery(page) {
     ink.fillRect(0, 4, 8, 4)
     const vertices = new Float32Array([-1, -1, 1, 1, 1, 1, 1, -1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1])
     const uvs = new Float32Array([0.5, 0.1, 0.5, 0.1, 0.5, 0.1])
-    const mesh = renderer.createMesh(vertices, { uvs, texture: image })
+    const mesh = renderer.createMesh(vertices, { uvs, texture: image, alpha: 0.5 })
     const box = renderer.createBox({ position: [1.5, 0, 0], color: 0xFFEDC0 })
     const point = renderer.project(box.position)
     renderer.render([mesh, box])
@@ -116,7 +116,7 @@ export async function verifyContextRecovery(page) {
     fresh.render([freshMesh])
     const freshPixel = [...pixels().subarray(center, center + 4)]
     fresh.dispose()
-    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, hadVisiblePixels: before.some(value => value !== 0), rejectedTexture, rejectedMesh, lostDeletes }
+    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes }
   })
   assert.deepEqual(observed, {
     identical: true,
@@ -126,7 +126,7 @@ export async function verifyContextRecovery(page) {
     freshPixel: [255, 0, 0, 255],
     restored: 2,
     prevented: true,
-    hadVisiblePixels: true,
+    beforeCenter: [128, 0, 0, 128],
     rejectedTexture: true,
     rejectedMesh: true,
     lostDeletes: 0,
