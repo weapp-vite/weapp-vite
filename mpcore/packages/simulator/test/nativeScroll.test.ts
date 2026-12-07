@@ -71,7 +71,17 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     ['margin:0', '', true],
     ['padding:0', '', true],
     ['box-sizing:border-box', 'box-sizing:content-box; padding:0', true],
+    ['position:relative', '', true],
+    ['position:relative', 'position:relative; top:auto; left:0', true],
+    ['', 'position:relative; left:8px', false],
+    ['', 'position:absolute', false],
     ['border:none', 'border-color:#ccc', true],
+    ['', 'box-sizing:border-box; border:1px solid', true],
+    ['', 'BOX-SIZING:BORDER-BOX !important; border-inline-start:4rpx solid', true],
+    ['', 'box-sizing:border-box; border:160px solid', false],
+    ['', 'box-sizing:border-box; border:var(--border)', false],
+    ['', 'box-sizing:content-box !important; box-sizing:border-box; border:1px solid', false],
+    ['box-sizing:border-box; border:1px solid', '', false],
     ['border:0 solid rgb(0 0 0 / 50%)', 'border-inline-end:0 solid', true],
     ['border-width:0; border-style:solid', 'border-left-style:hidden; border-left-width:4px', true],
     ['border-width:0 1px 0; border-style:solid none solid', '', true],
@@ -93,6 +103,18 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     expect(page.measure('#scroller')).toMatchObject(measurable
       ? { scrollTop: 200, scrollLeft: 140 }
       : { scrollTop: 0, scrollLeft: 0 })
+  })
+
+  it('preserves the measurable axis when a border exceeds the content box on the other axis', async () => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, {
+      top: 900,
+      left: 900,
+      width: 240,
+      height: 300,
+      contentSpacing: 'box-sizing:border-box; border-width:0 121px; border-style:solid',
+    })
+    expect(page.measure('#scroller')).toMatchObject({ scrollTop: 200, scrollLeft: 0 })
   })
 
   it('resolves px and rpx bindings on both axes using the current window width', async () => {

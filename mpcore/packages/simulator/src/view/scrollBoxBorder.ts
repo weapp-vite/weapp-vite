@@ -4,35 +4,38 @@ const BORDER_SIZE_PROPERTY_RE = /^border(?:-(top|right|bottom|left|block(?:-star
 const ZERO_WIDTH_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:r?px)?$/i
 const INVISIBLE_STYLE_RE = /^(?:none|hidden)$/
 const VISIBLE_STYLE_RE = /^(?:dotted|dashed|solid|double|groove|ridge|inset|outset)$/
-const UNRESOLVED_SHORTHAND_RE = /\\|\b(?:var|env|attr)\(|\b(?:inherit|initial|unset|revert(?:-layer)?)\b/i
+const UNRESOLVED_SHORTHAND_RE = /\\|\b(?:var|env|attr|calc|min|max|clamp)\(|\b(?:inherit|initial|unset|revert(?:-layer)?)\b/i
 
 interface BorderEdge {
-  width?: boolean
-  style?: boolean
+  width?: number
+  visible?: boolean
 }
 
 const physicalEdges = ['top', 'right', 'bottom', 'left'] as const
-const logicalEdges = ['block-start', 'inline-end', 'block-end', 'inline-start'] as const
-type Edge = typeof physicalEdges[number] | typeof logicalEdges[number]
+const logicalAxes = [['block-start', 'block-end'], ['inline-start', 'inline-end']] as const
+const emptyBorderExtents = { width: 0, height: 0 }
+type PhysicalEdge = typeof physicalEdges[number]
+type Edge = PhysicalEdge | typeof logicalAxes[number][number]
 type BorderEdges = Partial<Record<Edge, BorderEdge>>
 
-function recordBorderEdge(edges: BorderEdges, side: Edge, property: keyof BorderEdge, mayOccupySpace: boolean) {
-  const edge = edges[side] ??= {}
-  // 各声明独立保留可能占位的证据，不把重复声明或优先级当作可安全抵消的尺寸。
-  edge[property] = edge[property] || mayOccupySpace
+function maxBorderWidth(physical?: BorderEdge, logical?: BorderEdge) {
+  const alwaysInvisible = (physical?.visible === false || logical?.visible === false)
+    && physical?.visible !== true && logical?.visible !== true
+  if ((!physical && !logical) || alwaysInvisible) {
+    return 0
+  }
+  if (physical?.width === undefined && logical?.width === undefined) {
+    return Infinity
+  }
+  return Math.max(physical?.width ?? 0, logical?.width ?? 0)
 }
 
-/** 只有宽度恒为零或样式恒不绘制时，才可忽略该边框。 */
-function canIgnoreEdge(physical?: BorderEdge, logical?: BorderEdge) {
-  const alwaysZeroWidth = (physical?.width === false || logical?.width === false)
-    && physical?.width !== true && logical?.width !== true
-  const alwaysInvisible = (physical?.style === false || logical?.style === false)
-    && physical?.style !== true && logical?.style !== true
-  return (!physical && !logical)
-    || alwaysZeroWidth || alwaysInvisible
-}
-
-export function recordScrollBoxBorder(edges: BorderEdges, property: string, value: string) {
+export function recordScrollBoxBorder(
+  edges: BorderEdges,
+  property: string,
+  value: string,
+  resolveLength: (value: string) => number | undefined,
+) {
   const match = property.match(BORDER_SIZE_PROPERTY_RE)
   if (!match) {
     return
@@ -54,26 +57,44 @@ export function recordScrollBoxBorder(edges: BorderEdges, property: string, valu
   }
   const nodes = valueParser(value.toLowerCase()).nodes.filter(node => node.type !== 'space' && node.type !== 'comment')
   const tokens = nodes.map(node => node.type === 'word' ? node.value : '')
+  const readWidth = (token: string) => ZERO_WIDTH_RE.test(token) ? 0 : resolveLength(token)
   if (!part) {
     const unresolved = !tokens.length || UNRESOLVED_SHORTHAND_RE.test(value)
-    for (const edge of sides) {
-      // 简写中省略样式时默认为 none，省略宽度时使用默认边框宽度。
-      recordBorderEdge(edges, edge, 'width', unresolved || !tokens.some(token => ZERO_WIDTH_RE.test(token)))
-      recordBorderEdge(edges, edge, 'style', unresolved || tokens.some(token => VISIBLE_STYLE_RE.test(token)))
+    const visible = unresolved || tokens.some(token => VISIBLE_STYLE_RE.test(token))
+    const widths = unresolved ? [] : tokens.map(readWidth).filter(width => width !== undefined)
+    const width = widths.length > 1 ? Infinity : (widths[0] ?? Infinity)
+    for (const side of sides) {
+      const edge = edges[side] ??= {}
+      // 保留各个声明可能产生的最大宽度，避免未知优先级低估边框。
+      edge.width = Math.max(edge.width ?? 0, width)
+      edge.visible ||= visible
     }
   }
   else {
-    const isNeutral = part === 'width' ? ZERO_WIDTH_RE : INVISIBLE_STYLE_RE
     // 物理四边按上、右、下、左展开，逻辑轴按起、止展开。
-    for (const [index, edge] of sides.entries()) {
-      const token = tokens[index] ?? tokens[index % 2] ?? tokens[0]
-      recordBorderEdge(edges, edge, part as keyof BorderEdge, tokens.length > sides.length || !token || !isNeutral.test(token))
+    for (const [index, side] of sides.entries()) {
+      const token = tokens.length > sides.length ? '' : (tokens[index] ?? tokens[index % 2] ?? tokens[0] ?? '')
+      const edge = edges[side] ??= {}
+      if (part === 'width') {
+        edge.width = Math.max(edge.width ?? 0, readWidth(token) ?? Infinity)
+      }
+      else {
+        edge.visible ||= !INVISIBLE_STYLE_RE.test(token)
+      }
     }
   }
 }
 
-export function scrollBoxHasUnmeasuredBorder(edges: BorderEdges) {
-  // 逻辑边可能随继承的书写方向变化，物理边与逻辑边在任一组合下都须可测。
-  return Object.keys(edges).length > 0
-    && physicalEdges.some(physical => logicalEdges.some(logical => !canIgnoreEdge(edges[physical], edges[logical])))
+export function resolveScrollBoxBorderExtents(edges: BorderEdges) {
+  if (!Object.keys(edges).length) {
+    return emptyBorderExtents
+  }
+  const maxAxisWidth = (start: PhysicalEdge, end: PhysicalEdge) => {
+    // 书写方向可继承，两条对边必须映射到同一个逻辑轴。
+    return Math.max(...logicalAxes.flatMap(([first, last]) => [
+      maxBorderWidth(edges[start], edges[first]) + maxBorderWidth(edges[end], edges[last]),
+      maxBorderWidth(edges[start], edges[last]) + maxBorderWidth(edges[end], edges[first]),
+    ]))
+  }
+  return { width: maxAxisWidth('left', 'right'), height: maxAxisWidth('top', 'bottom') }
 }

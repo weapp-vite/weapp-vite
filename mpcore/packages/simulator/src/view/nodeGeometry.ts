@@ -1,6 +1,6 @@
 import type { HeadlessWxRect, HeadlessWxWindowInfoResult } from '../host'
 import { getNativeBooleanValue } from './nativeBoolean'
-import { recordScrollBoxBorder, scrollBoxHasUnmeasuredBorder } from './scrollBoxBorder'
+import { recordScrollBoxBorder, resolveScrollBoxBorderExtents } from './scrollBoxBorder'
 
 interface GeometryNode {
   attribs?: Record<string, string>
@@ -13,9 +13,9 @@ interface GeometryNode {
 
 const NUMERIC_LIKE_VALUE_RE = /-?\d+(?:\.\d+)?/
 const SCROLL_BOX_LENGTH_RE = /^(\d+(?:\.\d+)?|\.\d+)(r?px)$/
-const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
-const BOX_SIZING_RE = /^(?:border-box|content-box)$/i
+const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|(?:-webkit-)?transform|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
 const IMPORTANT_RE = /\s*!\s*important\s*$/i
+const SCROLL_POSITION_OFFSET_RE = /^(?:top|right|bottom|left|inset(?:-(?:block|inline)(?:-start|-end)?)?)$/
 const SCROLL_SPACING_SIDE_RE = /^(?:margin|padding)-(?:top|right|bottom|left)$/
 const ZERO_SCROLL_LENGTH_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:r?px)?$/i
 
@@ -59,21 +59,6 @@ export function parseStyleDeclarations(styleValue?: string) {
   const declarations: Record<string, string> = {}
   collectStyleDeclarations(styleValue, declarations)
   return declarations
-}
-
-function parseScrollBoxStyle(styleValue?: string) {
-  const declarations: Record<string, string> = {}
-  const borders = {}
-  const accepted = collectStyleDeclarations(styleValue, declarations, (property, rawValue) => {
-    const value = rawValue.replace(IMPORTANT_RE, '')
-    // 边框与内边距均不占尺寸时，两种 box-sizing 的测量一致。
-    if (property === 'box-sizing') {
-      return BOX_SIZING_RE.test(value)
-    }
-    recordScrollBoxBorder(borders, property, value)
-    return !isUnsupportedScrollDeclaration(property, value)
-  })
-  return accepted && !scrollBoxHasUnmeasuredBorder(borders) ? declarations : undefined
 }
 
 function parseNumericLikeValue(value?: string) {
@@ -124,16 +109,64 @@ function scrollBoxLength(value: string | undefined, windowWidth: number) {
   return Number.isFinite(pixels) ? pixels : undefined
 }
 
+function measureScrollBox(
+  styleValue: string | undefined,
+  windowWidth: number,
+  role: 'viewport' | 'content',
+) {
+  const style: Record<string, string> = {}
+  const borders = {}
+  let boxSizing: 'border-box' | 'content-box' | undefined
+  let relative = false
+  let hasPositionOffset = false
+  const accepted = collectStyleDeclarations(styleValue, style, (property, rawValue) => {
+    const value = rawValue.replace(IMPORTANT_RE, '').toLowerCase()
+    if (property === 'box-sizing') {
+      if (value !== 'border-box' && value !== 'content-box') {
+        return false
+      }
+      // 声明冲突时，只有两种盒型的测量结果一致才可使用声明尺寸。
+      boxSizing = boxSizing === 'content-box' ? boxSizing : value
+    }
+    if (property === 'position') {
+      relative ||= value === 'relative'
+      return value === 'static' || value === 'relative'
+    }
+    if (SCROLL_POSITION_OFFSET_RE.test(property)) {
+      const offsets = value.split(/\s+/, 5)
+      hasPositionOffset ||= offsets.length > 4 || offsets.some(offset => offset !== 'auto' && !ZERO_SCROLL_LENGTH_RE.test(offset))
+    }
+    recordScrollBoxBorder(borders, property, value, token => scrollBoxLength(token, windowWidth))
+    return !isUnsupportedScrollDeclaration(property, value)
+  })
+  if (!accepted || (relative && hasPositionOffset)) {
+    return undefined
+  }
+
+  const border = resolveScrollBoxBorderExtents(borders)
+  // 视口用内尺寸，内容用外尺寸。只有内容的显式 border-box 尺寸已将边框计入。
+  if ((role === 'viewport' || boxSizing !== 'border-box') && (border.width || border.height)) {
+    return undefined
+  }
+  const width = scrollBoxLength(style.width, windowWidth)
+  const height = scrollBoxLength(style.height, windowWidth)
+  return {
+    style,
+    width: width !== undefined && width >= border.width ? width : undefined,
+    height: height !== undefined && height >= border.height ? height : undefined,
+  }
+}
+
 /** 仅测量显式尺寸的块级盒或不缩小、不换行的 flex 行；不猜测未知布局。 */
 export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: number) {
-  const viewport = parseScrollBoxStyle(node.attribs?.style)
+  const viewport = measureScrollBox(node.attribs?.style, windowWidth, 'viewport')
   const empty = { maxTop: 0, maxLeft: 0 }
   if (!viewport) {
     return empty
   }
-  const row = viewport.display === 'flex' && getNativeBooleanValue(node, 'enable-flex')
-    && (!viewport['flex-direction'] || viewport['flex-direction'] === 'row')
-  if (!row && viewport.display) {
+  const row = viewport.style.display === 'flex' && getNativeBooleanValue(node, 'enable-flex')
+    && (!viewport.style['flex-direction'] || viewport.style['flex-direction'] === 'row')
+  if (!row && viewport.style.display) {
     return empty
   }
   let width: number | undefined = 0
@@ -152,23 +185,20 @@ export function resolveNativeScrollBounds(node: GeometryNode, windowWidth: numbe
       if (child.name !== 'view') {
         return false
       }
-      const box = parseScrollBoxStyle(child.attribs?.style)
-      if (!box || box.display
-        || (row && (box['flex-shrink'] !== '0' || box.flex || box['flex-basis'] || box['flex-grow']))) {
+      const box = measureScrollBox(child.attribs?.style, windowWidth, 'content')
+      if (!box || box.style.display
+        || (row && (box.style['flex-shrink'] !== '0' || box.style.flex || box.style['flex-basis'] || box.style['flex-grow']))) {
         return false
       }
-      const boxWidth = scrollBoxLength(box.width, windowWidth)
-      const boxHeight = scrollBoxLength(box.height, windowWidth)
-      width = width === undefined || boxWidth === undefined ? undefined : row ? width + boxWidth : Math.max(width, boxWidth)
-      height = height === undefined || boxHeight === undefined ? undefined : row ? Math.max(height, boxHeight) : height + boxHeight
+      width = width === undefined || box.width === undefined ? undefined : row ? width + box.width : Math.max(width, box.width)
+      height = height === undefined || box.height === undefined ? undefined : row ? Math.max(height, box.height) : height + box.height
     }
     return true
   }
   if (!visit(node)) {
     return empty
   }
-  const extent = (value: string | undefined, content: number | undefined) => {
-    const dimension = scrollBoxLength(value, windowWidth)
+  const extent = (dimension: number | undefined, content: number | undefined) => {
     return dimension && content !== undefined && Number.isFinite(content) ? Math.max(0, content - dimension) : 0
   }
   return { maxTop: extent(viewport.height, height), maxLeft: extent(viewport.width, width) }
