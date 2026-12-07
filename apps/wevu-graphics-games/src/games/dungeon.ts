@@ -49,7 +49,8 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     // 字体加载失败不阻塞玩法；用原有系统字体显示读数。
   })
   const playfield = board.overlay
-  const artwork = playfield.group({ pickable: false })
+  const mapBounds = { width: 0, height: 0 }
+  const artwork = playfield.group({ clipRect: mapBounds, pickable: false })
   const flame = createPath2D()
   if (flame) {
     flame.moveTo(0, -0.32)
@@ -197,7 +198,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       if (!hasDrawnBoard) {
         return card
       }
-      const span = tile * GRID
+      const span = mapBounds.width
       return {
         ...card,
         promise: captureCanvas(canvas, {
@@ -213,9 +214,10 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       view = viewport
       playfield.y = viewport.topInset + 116
       const available = viewport.height - viewport.bottomInset - playfield.y - 106
-      tile = Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID))
-      playfield.x = (viewport.width - GRID * tile) / 2
-      replay.width = GRID * tile
+      tile = Math.max(0, Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID)))
+      mapBounds.width = mapBounds.height = GRID * tile
+      playfield.x = (viewport.width - mapBounds.width) / 2
+      replay.width = mapBounds.width
       replay.y = replay.width + 52
       replay.visible = phase !== 'playing' && replay.width > 0
       layoutWalls(viewport)
@@ -279,7 +281,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
         torchSprite.y = (row + 0.5) * tile
         torchSprite.width = torchSprite.height = size
       }
-      const span = tile * GRID
+      const span = mapBounds.width
       board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
       board.text('火光', left, top - 34, torchLabelStyle)
       board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)

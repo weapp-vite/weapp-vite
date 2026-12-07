@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
 import { verifyDownloadedArtwork } from './downloadCheck.mjs'
 import { verifyGameLayout } from './layoutCheck.mjs'
-import { verifyPathNodes } from './pathCheck.mjs'
+import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
 import { verifyMeshTextures } from './textureCheck.mjs'
 
@@ -215,6 +215,7 @@ try {
   }, 'direct picking uses live box candidates and the rendered camera at a fractional device pixel ratio')
   await verifyTextNodes(page)
   await verifyPathNodes(page)
+  await verifyClippedContainers(page)
   await verifyMeshTextures(page)
   await verifyContextRecovery(page)
   await verifyGameLayout(page)

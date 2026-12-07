@@ -20,6 +20,9 @@ function testRenderer(throwOnDraw = true) {
     },
     setTransform: vi.fn(),
     transform: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
     clearRect() {
       frame.length = 0
     },
@@ -250,6 +253,61 @@ describe('createRenderer2D', () => {
     expect(seen).toEqual([badge, button])
     expect(stage.hitTest(6, 6, () => false)).toBeUndefined()
     expect(stage.hitTest(6, 6, node => node === badge)).toBe(badge)
+  })
+
+  it('keeps enlarged hit areas inside a mutable local clip and lets lower siblings receive misses', () => {
+    const stage = new Container2D()
+    const underlay = stage.rect({ width: 100, height: 100, color: '#246' })
+    const bounds = { x: 10, y: 3, width: -8, height: 6 }
+    const clipped = stage.group({ x: 50, y: 40, rotation: 0.37, clipRect: bounds })
+    const tile = clipped.rect({ width: 1, height: 1, color: '#fff', hitArea: { contains: () => true } })
+    function pick(x: number, y: number) {
+      const point = clipped.toGlobal(x, y)
+      return stage.hitTest(point.x, point.y)
+    }
+    expect(pick(3, 5)).toBe(tile)
+    expect(pick(1, 5)).toBe(underlay)
+    expect(pick(11, 5)).toBe(underlay)
+    bounds.width = 3
+    expect(pick(3, 5)).toBe(underlay)
+    expect(pick(11, 5)).toBe(tile)
+    clipped.clipRect = undefined
+    expect(pick(1, 5)).toBe(tile)
+  })
+
+  it('prunes empty and non-finite viewport bounds before drawing or picking children', () => {
+    const { renderer, context, frame } = testRenderer()
+    const underlay = renderer.stage.rect({ width: 8, height: 8, color: 'green' })
+    const group = renderer.stage.group()
+    group.rect({ width: 8, height: 8, color: 'red' })
+    for (const clip of [
+      { width: 0, height: 8 },
+      { width: 8, height: 0 },
+      { x: Number.NaN, width: 8, height: 8 },
+      { width: 8, height: Infinity },
+      { x: Number.MAX_VALUE, width: Number.MAX_VALUE, height: 8 },
+    ]) {
+      group.clipRect = clip
+      renderer.render()
+      expect(frame.map(entry => entry.color)).toEqual(['green'])
+      expect(renderer.stage.hitTest(2, 2)).toBe(underlay)
+    }
+    expect(context.clip).not.toHaveBeenCalled()
+  })
+
+  it('restores the Canvas scope even when the host clip rejects the path', () => {
+    const { renderer, context, frame, stack } = testRenderer()
+    const group = renderer.stage.group({ clipRect: { width: 8, height: 8 } })
+    group.rect({ width: 8, height: 8, color: 'red' })
+    renderer.stage.rect({ width: 2, height: 2, color: 'green' })
+    const failure = new Error('host clip failed')
+    context.clip.mockImplementationOnce(() => {
+      throw failure
+    })
+    expect(() => renderer.render()).toThrow(failure)
+    expect(stack).toEqual([])
+    renderer.render()
+    expect(frame.map(entry => entry.color)).toEqual(['red', 'green'])
   })
 
   it('allows the bound hit test to be a tap picker without treating the pointer ID as a filter', () => {

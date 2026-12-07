@@ -80,3 +80,84 @@ export async function verifyPathNodes(page) {
   assert.deepEqual(result, { sharedStyles: true, picksThrough: true, editedGeometry: true, callerState: true }, 'retained paths match direct native Canvas drawing without mutating caller state or intercepting input')
   console.log('2D paths: native pixel parity with shared geometry, gradients, fill holes, mirrored transforms and stroke-only nodes')
 }
+
+export async function verifyClippedContainers(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const renderer = createRenderer2D(canvas)
+    renderer.resize(72, 40, 1.5)
+
+    const background = renderer.stage.rect({ width: 72, height: 40, color: '#246' })
+    // 裁剪边界对齐设备像素，避免两种 Canvas 路径入口的边缘采样差异干扰比较。
+    const bounds = { x: 2, y: 2, width: 18, height: 14 }
+    const view = renderer.stage.group({ x: 32, y: 28, rotation: Math.PI / 2, scaleX: -1, clipRect: bounds })
+    const pane = view.group({ x: 4, y: 4, clipRect: { x: 12, width: -8, height: 14 } })
+    const tile = pane.rect({ x: -8, y: -4, width: 35, height: 30, color: '#e33' })
+    renderer.stage.rect({ x: 62, y: 4, width: 8, height: 8, color: '#fa3' })
+
+    const context = canvas.getContext('2d')
+    const oracle = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')
+    const readPixels = ctx => ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    function matchesDirectDrawing(clipped) {
+      oracle.save()
+      oracle.clearRect(0, 0, canvas.width, canvas.height)
+      oracle.scale(1.5, 1.5)
+      oracle.fillStyle = '#246'
+      oracle.fillRect(0, 0, 72, 40)
+      oracle.save()
+      oracle.translate(32, 28)
+      oracle.rotate(Math.PI / 2)
+      oracle.scale(-1, 1)
+      if (clipped) {
+        const path = new Path2D()
+        path.rect(2, 2, 18, 14)
+        oracle.clip(path)
+      }
+      oracle.translate(4, 4)
+      if (clipped) {
+        const path = new Path2D()
+        path.rect(12, 0, -8, 14)
+        oracle.clip(path)
+      }
+      oracle.fillStyle = '#e33'
+      oracle.fillRect(-8, -4, 35, 30)
+      oracle.restore()
+      oracle.fillStyle = '#fa3'
+      oracle.fillRect(62, 4, 8, 8)
+      oracle.restore()
+      const reference = readPixels(oracle)
+      return readPixels(context).every((value, index) => value === reference[index])
+    }
+    function pick(x, y) {
+      const global = pane.toGlobal(x, y)
+      return renderer.stage.hitTest(global.x, global.y)
+    }
+
+    context.rect(0, 0, 1, 1)
+    renderer.render()
+    const clipped = matchesDirectDrawing(true)
+    const currentPathCleared = !context.isPointInPath(0.5, 0.5) && !context.isPointInPath(30, 24)
+    const hit = pick(5, 5) === tile
+    const innerMiss = pick(2, 5) === background
+    const outerMiss = pick(6, 13.5) === background
+    bounds.height = 0
+    renderer.render()
+    const empty = pick(5, 5) === background
+      && !readPixels(context).some((value, index) => index % 4 === 0 && value === 0xEE)
+    view.clipRect = pane.clipRect = undefined
+    renderer.render()
+    const removed = matchesDirectDrawing(false) && pick(2, 5) === tile
+    return { clipped, currentPathCleared, hit, innerMiss, outerMiss, empty, removed }
+  })
+  assert.deepEqual(result, {
+    clipped: true,
+    currentPathCleared: true,
+    hit: true,
+    innerMiss: true,
+    outerMiss: true,
+    empty: true,
+    removed: true,
+  }, 'nested transformed clips match native drawing, exclude offscreen hits, and do not clip siblings')
+  console.log('2D container clipping: nested native clips match pixels and hit tests at fractional DPR')
+}

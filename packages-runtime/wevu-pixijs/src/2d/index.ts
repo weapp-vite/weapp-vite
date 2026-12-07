@@ -31,6 +31,16 @@ export type HitFilter2D = (node: HitTarget2D) => boolean
 
 export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible' | 'pickable'>>
 
+/** 容器局部坐标中的裁剪矩形，未指定的原点坐标默认为 0。 */
+export interface ClipRect2D {
+  x?: number
+  y?: number
+  width: number
+  height: number
+}
+
+export type Container2DOptions = Transform2DOptions & Pick<Container2D, 'clipRect'>
+
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
@@ -211,6 +221,20 @@ function spriteOrigin(anchor: number, size: number): number {
   return anchor === 0 ? 0 : -anchor * size
 }
 
+function hasClipBounds(left: number, top: number, right: number, bottom: number): boolean {
+  return left !== right && top !== bottom
+    && Number.isFinite(left) && Number.isFinite(top) && Number.isFinite(right) && Number.isFinite(bottom)
+}
+
+function containsClipPoint(clip: ClipRect2D, x: number, y: number): boolean {
+  const { x: left = 0, y: top = 0, width, height } = clip
+  const right = left + width
+  const bottom = top + height
+  return hasClipBounds(left, top, right, bottom)
+    && x >= Math.min(left, right) && x < Math.max(left, right)
+    && y >= Math.min(top, bottom) && y < Math.max(top, bottom)
+}
+
 function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFilter2D): HitTarget2D | undefined {
   if (node.pickable === false || !node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
@@ -219,6 +243,10 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
   const { x, y } = inversePoint
 
   if (children in node) {
+    const { clipRect } = node
+    if (clipRect && !containsClipPoint(clipRect, x, y)) {
+      return
+    }
     const list = node[children]
     for (let i = list.length - 1; i >= 0; i--) {
       const hit = hitNode(list[i]!, x, y, filter)
@@ -253,9 +281,11 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
 
 export class Container2D extends Transform2D {
   readonly [children]: Node2D[] = []
+  /** 约束子树的绘制和拾取；可修改同一对象或赋值 undefined 关闭。 */
+  declare clipRect?: ClipRect2D
 
   /** 创建子容器，内部节点使用容器的局部坐标。 */
-  group(options?: Transform2DOptions): Container2D {
+  group(options?: Container2DOptions): Container2D {
     return this.append(Object.assign(new Container2D(), options))
   }
 
@@ -367,6 +397,22 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     }
 
     if (node instanceof Container2D) {
+      const { clipRect } = node
+      if (clipRect) {
+        const { x = 0, y = 0, width, height } = clipRect
+        if (!hasClipBounds(x, y, x + width, y + height)) {
+          return
+        }
+        context.beginPath()
+        try {
+          context.rect(x, y, width, height)
+          context.clip()
+        }
+        finally {
+          // Canvas 的 save/restore 不管理当前路径，避免把裁剪矩形留给后续绘制。
+          context.beginPath()
+        }
+      }
       for (const child of node[children]) {
         renderNode(context, child, alpha)
       }

@@ -1,5 +1,5 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
-import type { CanvasPath2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
+import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
@@ -161,6 +161,12 @@ expectAssignable<NonNullable<MiniGame['input']>>(createTapGesture({
   onTap: target => expectType<HitTarget2D>(target),
 }))
 expectError(flat.stage.group({ pickable: 'none' }))
+const mapBounds: ClipRect2D = { width: 320, height: 180 }
+const clippedMap = flat.stage.group({ x: 16, clipRect: mapBounds })
+expectType<ClipRect2D | undefined>(clippedMap.clipRect)
+clippedMap.clipRect = undefined
+expectError(flat.stage.group({ clipRect: { width: 100 } }))
+expectError(flat.stage.rect({ width: 8, height: 8, color: '#000', clipRect: mapBounds }))
 expectError(flat.stage.hitTest(3, 9, () => 'yes'))
 const counter = flat.stage.text(0, { font: '20px sans-serif', align: 'right', baseline: 'middle', maxWidth: 100 })
 expectType<Text2D>(counter)
