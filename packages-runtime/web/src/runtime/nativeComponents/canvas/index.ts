@@ -51,6 +51,10 @@ export class WeappCanvas extends BaseElement {
     style.textContent = `
       :host { position: relative; }
       canvas { display: block; }
+      :where(:host([type="2d"]), :host([type="webgl"])) :where(canvas) {
+        width: 100%;
+        height: 100%;
+      }
     `
     const canvas = document.createElement('canvas')
     root.append(style, canvas)

@@ -66,9 +66,9 @@ describe('WXSS viewport units in Chromium', { concurrent: false }, () => {
     }
   })
 
-  async function openFixture(width: number, height: number) {
+  async function openFixture(width: number, height: number, deviceScaleFactor = 1) {
     pageErrors = []
-    page = await browser!.newPage({ viewport: { width, height } })
+    page = await browser!.newPage({ viewport: { width, height }, deviceScaleFactor })
     page.on('pageerror', error => pageErrors.push(error.message))
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' })
     await expect.poll(() => page!.evaluate(() => {
@@ -164,5 +164,47 @@ describe('WXSS viewport units in Chromium', { concurrent: false }, () => {
       await host.getCurrentPages().at(-1)!.setViewport('responsive')
     })
     await assertGeometry(1200, 900, 1200)
+  })
+
+  it('keeps modern canvas layout independent of the bitmap at high DPR', async () => {
+    await openFixture(430, 850, 2)
+    const frames = await page!.locator('[data-weapp-page-active="true"]').evaluate((pageHost) => {
+      function size(element: Element) {
+        const { width, height } = element.getBoundingClientRect()
+        return [width, height]
+      }
+
+      return ['2d', 'webgl', 'legacy'].map((kind) => {
+        const host = document.createElement('weapp-canvas')
+        if (kind !== 'legacy') {
+          host.setAttribute('type', kind)
+        }
+        host.style.width = '128px'
+        host.style.height = '64px'
+        pageHost.shadowRoot!.append(host)
+        const canvas = host.shadowRoot!.querySelector('canvas')!
+        canvas.width = 128 * devicePixelRatio
+        canvas.height = 64 * devicePixelRatio
+        const initial = size(canvas)
+        host.style.width = '160px'
+        host.style.height = '80px'
+        const resized = size(canvas)
+        if (kind !== 'legacy') {
+          const authored = document.createElement('style')
+          authored.textContent = 'canvas { width: 112px; height: 56px; }'
+          host.shadowRoot!.prepend(authored)
+        }
+        const stylesheet = size(canvas)
+        if (kind !== 'legacy') {
+          canvas.style.width = '96px'
+        }
+        const result = { initial, resized, backing: [canvas.width, canvas.height], stylesheet, override: size(canvas) }
+        host.remove()
+        return result
+      })
+    })
+    const modern = { initial: [128, 64], resized: [160, 80], backing: [256, 128], stylesheet: [112, 56], override: [96, 56] }
+    const legacy = { initial: [256, 128], resized: [256, 128], backing: [256, 128], stylesheet: [256, 128], override: [256, 128] }
+    expect(frames).toEqual([modern, modern, legacy])
   })
 })
