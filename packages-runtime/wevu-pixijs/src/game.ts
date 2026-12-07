@@ -44,6 +44,8 @@ export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptio
 export { MiniGameDownloadHttpError } from './gameDownloads'
 export type { DragGestureOptions } from './gameDrag'
 export { createDragGesture } from './gameDrag'
+export type { FixedStep, FixedStepOptions } from './gameFixedStep'
+export { createFixedStep } from './gameFixedStep'
 export type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 export type { MiniGameGamepad, MiniGameGamepadButton, MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
 export type { MiniGameHapticsHost, MiniGameVibration, VibrateMiniGame } from './gameHaptics'

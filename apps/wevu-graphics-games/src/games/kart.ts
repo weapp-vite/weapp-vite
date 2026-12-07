@@ -1,9 +1,11 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext, MiniGameGamepad } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
+import { createFixedStep } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const finish = 96
+const simulationRate = 60
 const speed = 12
 const laneWidth = 2.25
 const tiltEnter = 0.26
@@ -116,6 +118,7 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
   const crashScene = [...scene, ...warning]
 
   let phase: GameSnapshot['phase'] = 'ready'
+  let ticks = 0
   let distance = 0
   let lateral = 0
   let lane = 0
@@ -133,9 +136,29 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
 
   const hasManualControl = () => touchControl !== 'none' || steeringKeys.size > 0 || restartKeyHeld
 
+  const simulation = createFixedStep((seconds) => {
+    if (phase !== 'playing') {
+      return
+    }
+    distance = Math.min(finish, ++ticks * speed / simulationRate)
+    const drift = lane * laneWidth - lateral
+    lateral += Math.sign(drift) * Math.min(Math.abs(drift), seconds * 8.5)
+    dirty = true
+    for (const [at, side] of barriers) {
+      if (Math.abs(distance - at) < 1.22 && Math.abs(lateral - side * laneWidth) < 1.26) {
+        phase = 'lost'
+        return
+      }
+    }
+    if (distance === finish) {
+      phase = 'won'
+    }
+  }, { step: 1 / simulationRate })
+
   function restart() {
     phase = 'ready'
-    distance = lateral = lane = tiltLane = 0
+    ticks = distance = lateral = lane = tiltLane = 0
+    simulation.reset()
     gamepadSteering = false
     dirty = true
   }
@@ -288,21 +311,8 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
     },
     frame(seconds) {
       pollGamepad()
-      const dt = Math.min(0.05, Math.max(0, seconds))
-      if (phase === 'playing' && dt > 0) {
-        distance = Math.min(finish, distance + dt * speed)
-        const drift = lane * laneWidth - lateral
-        lateral += Math.sign(drift) * Math.min(Math.abs(drift), dt * 8.5)
-        for (const [at, side] of barriers) {
-          if (Math.abs(distance - at) < 1.22 && Math.abs(lateral - side * laneWidth) < 1.26) {
-            phase = 'lost'
-            break
-          }
-        }
-        if (phase === 'playing' && distance === finish) {
-          phase = 'won'
-        }
-        dirty = true
+      if (phase === 'playing') {
+        simulation.advance(seconds)
       }
       if (!dirty && seconds !== 0 && !renderer.needsContextRecovery) {
         return

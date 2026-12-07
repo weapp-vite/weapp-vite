@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, MiniGame, MiniGameAcceleration, MiniGameAccel
 import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, createPinchGesture, createTapGesture, startMiniGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startMiniGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
@@ -41,6 +41,12 @@ expectAssignable<NonNullable<MiniGame['input']>>(createDragGesture({
   },
 }))
 expectError(createDragGesture({ threshold: '8', onDrag() {} }))
+
+const physics = createFixedStep(seconds => expectType<number>(seconds), { step: 1 / 30, maxSteps: 4 })
+expectType<number>(physics.advance(0.08))
+expectType<void>(physics.reset())
+expectError(physics.advance('16ms'))
+expectError(createFixedStep(() => {}, { step: '16ms' }))
 
 expectAssignable<NonNullable<MiniGame['input']>>(createTapGesture({
   pick: x => x < 100 ? 'confirm' as const : undefined,

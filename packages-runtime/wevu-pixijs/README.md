@@ -171,6 +171,23 @@ PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入�
 
 `frame(seconds)` 仍接收实测时间差，不根据目标帧率伪造时间。长帧默认最多计入 0.05 秒；设定较低的 `preferredFrameRate` 后，上限至少容纳一个预期帧间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断），不会绕过首帧、回前台和按需唤醒的零时间差。
 
+物理、碰撞等需要固定步长时，可在现有 `frame(seconds)` 内用 `createFixedStep()`，不另起定时器：
+
+```ts
+import { createFixedStep } from '@wevu/pixijs/game'
+
+const physics = createFixedStep(updatePhysics, { step: 1 / 60, maxSteps: 5 })
+return {
+  resize,
+  frame(seconds) {
+    const alpha = physics.advance(seconds)
+    draw(alpha)
+  },
+}
+```
+
+`updatePhysics` 每次收到相同的秒数；两帧之间不足一步的时间会累积。单帧超出 `maxSteps` 时丢弃额外整步，只留下不足一步的余量；返回的 `alpha` 为 `[0, 1)`，不需要插值可忽略。换关或重开可 `reset()`，在更新中重置也会停止当前帧剩余的模拟步。它只消费你传入的时间，不改变微信的帧率设置或首帧、后台规则；动画和绘制仍由游戏安排。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)用它推进碰撞和车辆位置，每次宿主帧最多绘制一次。
+
 在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片。默认用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html)，等待 [`Image.onload`](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) 后返回原图，可直接交给 `stage.sprite(image)` 或用作 3D 纹理。
 
 已接入自己的资源系统时，只在入口替换图片来源：`startMiniGame(createGame, { loadImage: path => assets.loadDecodedImage(path) })`。可同步或异步返回当前画布可绘制的已解码图片，不需要提供 `src` 或加载事件，也不需要改游戏内的 `loadImage(path)` 调用。配置后不再自动调用原生图片工厂。无论使用哪种来源，相同路径都共享加载，失败后可重试；停止时会拒绝尚未完成的加载并清除缓存，但不替应用中止底层请求或销毁已交给调用方的图片。

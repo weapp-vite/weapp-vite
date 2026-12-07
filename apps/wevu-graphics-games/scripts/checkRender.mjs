@@ -1234,6 +1234,18 @@ try {
     if (id === 'kart') {
       assert.deepEqual(result.wideKart, { phase: 'playing', score: 20 }, 'wide layout: tapping the rendered left arrow avoids the center barrier')
       await page.reload()
+      await captureFrame()
+      await page.mouse.click(...restart)
+      await page.evaluate(() => {
+        for (let i = 0; i < 20; i++) {
+          for (const elapsed of [25, 20, 35]) {
+            window.advanceGame(1, elapsed)
+          }
+        }
+      })
+      assert.equal(await captureFrame(), losingFrame, 'kart: uneven frame intervals leave the kart at the same first collision')
+      console.log('kart: fixed simulation hits the same barrier at the same position under even and uneven frame cadences')
+      await page.reload()
       await page.evaluate(() => window.advanceGame(1, 0))
       const [x, y] = play.find(Array.isArray)
       await page.mouse.move(x, y)
