@@ -45,14 +45,33 @@ export class HostRoot {
     return parent instanceof HostRoot ? this.backend?.container : parent.nativeNode
   }
 
+  private isAncestor(ancestor: HostParent, descendant: HostParent) {
+    let current: HostParent | null = descendant
+    while (current instanceof HostElement) {
+      current = current.parent
+      if (current === ancestor) {
+        return true
+      }
+    }
+    return false
+  }
+
   attachChild(parent: HostParent, child: HostNode, before?: HostNode, notify = true) {
     if (child === before && parent.children.includes(child)) {
       return
     }
-    if (child.parent) {
-      const previousIndex = child.parent.children.indexOf(child)
+    const previousParent = child.parent
+    let destinationCovered = false
+    if (previousParent) {
+      const previousIndex = previousParent.children.indexOf(child)
       if (previousIndex >= 0) {
-        child.parent.children.splice(previousIndex, 1)
+        previousParent.children.splice(previousIndex, 1)
+        if (notify && previousParent !== parent) {
+          destinationCovered = this.isAncestor(previousParent, parent)
+          if (!this.isAncestor(parent, previousParent)) {
+            this.markStructure(previousParent)
+          }
+        }
       }
     }
     child.parent = parent
@@ -70,7 +89,7 @@ export class HostRoot {
         this.backend?.appendChild(nativeParent, child.nativeNode)
       }
     }
-    if (notify) {
+    if (notify && !destinationCovered) {
       this.markStructure(parent)
     }
   }

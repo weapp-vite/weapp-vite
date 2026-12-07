@@ -169,12 +169,10 @@ export class HeadlessTestingNodeHandle {
         this.node,
         normalizedEventName,
         event,
-        normalizedEventName === 'tap'
-          ? (result) => {
-              handlerResults ??= []
-              handlerResults.push(result)
-            }
-          : undefined,
+        (result) => {
+          handlerResults ??= []
+          handlerResults.push(result)
+        },
       )
     }
     catch (error) {
@@ -193,7 +191,7 @@ export class HeadlessTestingNodeHandle {
       }
       throw error
     }
-    if (normalizedEventName === 'tap' && nativeHandled) {
+    if (nativeHandled && (normalizedEventName === 'tap' || handlerResults)) {
       return handlerResults ? (await Promise.all(handlerResults))[0] : undefined
     }
     const binding = resolveMiniProgramEventBinding(this.node.attribs, normalizedEventName)

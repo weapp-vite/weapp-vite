@@ -61,14 +61,12 @@ function resolveTakeSharedChunkName(options: ResolveTakeSharedChunkNameOptions) 
 }
 
 function createSharedChunkNameFromKeys(keys: string[]) {
-  const sanitize = (value: string) => value.replace(/[\\/]+/g, '_')
   const combination = keys
-    .filter(Boolean)
-    .map(sanitize)
     .sort()
+    // Rolldown 会将分隔符 `+` 转成 `_`，两者与转义标记 `~` 都不能原样出现在分包名中。
+    .map(root => root.replace(/[^a-z\d-]/gi, char => `~${char.charCodeAt(0).toString(16).padStart(4, '0')}`))
     .join('+')
-  const combinationSegment = combination ? `${combination}/` : ''
-  return `${SHARED_CHUNK_VIRTUAL_PREFIX}/${combinationSegment}common`
+  return `${SHARED_CHUNK_VIRTUAL_PREFIX}/${combination}/common`
 }
 
 export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): string | undefined {

@@ -1,6 +1,6 @@
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { resolvePropValue } from 'wevu'
+import { normalizeClass, normalizeStyle, resolvePropValue } from 'wevu'
 import { compileVueTemplateToWxml, getClassStyleWxsSource } from 'wevu/compiler'
 import { compileVueFile, transformScript } from '../../src/plugins/vue/transform'
 
@@ -156,11 +156,8 @@ describe('class/style runtime', () => {
     expect(source).not.toContain('Object.prototype')
     expect(source).not.toContain('getObjectKeys')
     expect(source).not.toContain('getOwnPropertyNames')
-    expect(source).toContain('function stylePair')
-    expect(source).toContain('function isUpperCaseCode')
     expect(source).toContain('typeof Array !== \'undefined\'')
     expect(source).toContain('Array.isArray')
-    expect(source).toContain('String.fromCharCode')
     expect(source).toContain('module.exports = {')
     expect(source).not.toContain('export default {')
   })
@@ -178,7 +175,7 @@ describe('class/style runtime', () => {
 
   it('rewrites class object literals for WXS runtime', () => {
     const result = compileVueTemplateToWxml(
-      `<view :class="{ 'demo-active': isActive }" />`,
+      `<view :class="{ 'demo-active': state.active }" />`,
       'test.vue',
       {
         classStyleRuntime: 'wxs',
@@ -187,7 +184,7 @@ describe('class/style runtime', () => {
     )
 
     expect(result.code).toContain('class="{{__weapp_vite.cls(')
-    expect(result.code).toContain('isActive?\'demo-active\':\'\'')
+    expect(result.code).toContain('state.active?\'demo-active\':\'\'')
     expect(result.code).not.toContain('__weapp_vite.cls({')
   })
 
@@ -263,19 +260,62 @@ describe('class/style runtime', () => {
     expect(classResult.code).not.toContain('<wxs module="__weapp_vite"')
     expect(styleResult.code).not.toContain('<wxs module="__weapp_vite"')
   })
-  it('rewrites style object literals for WXS runtime', () => {
-    const result = compileVueTemplateToWxml(
-      `<view :style="{ 'font-size': size }" />`,
-      'test.vue',
-      {
-        classStyleRuntime: 'wxs',
-        wxsExtension: 'wxs',
-      },
-    )
 
-    expect(result.code).toContain('style="{{__weapp_vite.style(')
-    expect(result.code).toContain('__weapp_vite.stylePair(\'font-size\',size)')
-    expect(result.code).not.toContain('\'font-size\':')
+  it.each([
+    ['class', '{ active: getState().flags.active }', { getState: () => ({ flags: { active: true } }) }, 'active'],
+    ['class', '{ [keys[getKey()]]: true }', { keys: { current: 'selected' }, getKey: () => 'current' }, 'selected'],
+    ['class', '{ active: getState()?.active }', { getState: () => ({ active: true }) }, 'active'],
+    ['style', '{ color: palette[getColor()] }', { palette: { accent: 'red' }, getColor: () => 'accent' }, 'color:red'],
+    ['style', '{ color: palette?.[getColor?.()] }', { palette: { accent: 'blue' }, getColor: () => 'accent' }, 'color:blue'],
+  ])('evaluates %s object binding %s with nested calls in JS', (type, expression, state, expected) => {
+    const template = compileVueTemplateToWxml(
+      `<view :${type}="${expression}" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    const binding = template.classStyleBindings?.[0]
+    expect(binding?.type).toBe(type)
+    expect(template.code).toContain(`${type}="{{${binding!.name}}}"`)
+    expect(template.code).not.toContain('<wxs ')
+
+    const script = transformScript('export default {}', {
+      classStyleRuntime: 'wxs',
+      classStyleBindings: template.classStyleBindings,
+    })
+    const source = extractComputedEntryFunction(script.code, binding!.name)
+    const evaluate = vm.runInNewContext(`(${source})`, {
+      __wevuNormalizeClass: normalizeClass,
+      __wevuNormalizeStyle: normalizeStyle,
+      __wevuResolvePropValue: resolvePropValue,
+      __wevuUnref: createTestUnref(),
+    })
+    expect(evaluate.call(state)).toBe(expected)
+  })
+
+  it('renders normalized style keys from WXS object bindings', () => {
+    const result = compileVueTemplateToWxml(
+      `<view :style="{
+        fontSize: sizes.current,
+        [theme.property]: ['start', null, 'flex-start'],
+        'line-height': 1.6,
+        '--accentColor': 'red',
+        '-WebkitLineClamp': 2,
+      }" />`,
+      'test.vue',
+      { classStyleRuntime: 'wxs', wxsExtension: 'wxs' },
+    )
+    const expression = result.code.match(/style="\{\{(__weapp_vite\.style\(.*\))\}\}"/)?.[1]
+    expect(expression).toBeDefined()
+
+    const module = { exports: {} }
+    vm.runInNewContext(getClassStyleWxsSource(), { module, String: undefined })
+
+    const style = vm.runInNewContext(expression!, {
+      __weapp_vite: module.exports,
+      sizes: { current: '12px' },
+      theme: { property: 'alignItems' },
+    })
+    expect(style).toBe('font-size:12px;align-items:start;align-items:flex-start;line-height:1.6;--accentColor:red;-webkit-line-clamp:2')
   })
 
   it('evaluates v-for class updates with state, props, and instance list precedence in wxs mode', () => {

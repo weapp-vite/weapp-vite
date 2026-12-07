@@ -91,26 +91,15 @@ function shouldPreferJsClassStyleRuntime(exp: string): boolean {
 
   const visit = (node: t.Expression, mode: VisitMode = 'root'): boolean => {
     const current = unwrapTsExpression(node)
-    if (
-      t.isIdentifier(current)
-      || t.isMemberExpression(current)
-      || t.isOptionalMemberExpression(current)
-      || t.isCallExpression(current)
-      || t.isOptionalCallExpression(current)
-      || t.isThisExpression(current)
-      || t.isSuper(current)
-      || t.isAwaitExpression(current)
-      || t.isYieldExpression(current)
-      || t.isNewExpression(current)
-    ) {
-      if (mode === 'objectValue' || mode === 'objectKey') {
-        return t.isCallExpression(current)
-          || t.isOptionalCallExpression(current)
-          || t.isNewExpression(current)
-          || t.isAwaitExpression(current)
-          || t.isYieldExpression(current)
-      }
-      return true
+    const isObjectSlot = mode === 'objectValue' || mode === 'objectKey'
+    if (t.isMemberExpression(current) || t.isOptionalMemberExpression(current)) {
+      return !isObjectSlot
+        || !t.isExpression(current.object)
+        || visit(current.object, mode)
+        || (current.computed && (!t.isExpression(current.property) || visit(current.property, mode)))
+    }
+    if (t.isIdentifier(current) || t.isThisExpression(current) || t.isSuper(current)) {
+      return !isObjectSlot
     }
     if (
       t.isStringLiteral(current)

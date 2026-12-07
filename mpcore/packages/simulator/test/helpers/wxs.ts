@@ -1,7 +1,11 @@
-export const wxsFiles: Array<[string, string]> = [
+const wxsProjectFiles: Array<[string, string]> = [
   ['project.config.json', JSON.stringify({ appid: 'wx1234567890abcdef', miniprogramRoot: './' })],
   ['app.json', JSON.stringify({ pages: ['pages/index/index'] })],
   ['app.js', 'App({})'],
+]
+
+export const wxsFiles: Array<[string, string]> = [
+  ...wxsProjectFiles,
   ['pages/index/index.json', JSON.stringify({ usingComponents: { card: '/components/card' } })],
   ['pages/index/index.js', `Page({ data: { platform: 'weapp', variants: ['primary'], payload: { label: 'original' }, platformTools: 'page-data' } })`],
   ['pages/index/format.wxs', `exports.label = function(value) { return value || 'unknown' }`],
@@ -25,7 +29,7 @@ export const wxsFiles: Array<[string, string]> = [
           var values = [array, object, '', 0, false, getDate(0), getRegExp('x'), function() {}];
           var names = [];
           for (var i = 0; i < values.length;) {
-            var tag = i % 2 ? (values[i++])['constructor'] : (values[i++])[('constructor')];
+            var tag = i % 2 ? values[i++]['constructor'] : (values[i++])[('constructor')];
             names.push(typeof tag === 'string' ? tag : 'not-a-type-name');
           }
           return names.join(',');
@@ -63,5 +67,63 @@ export const wxsFiles: Array<[string, string]> = [
     <wxs module="platformTools">module.exports = { label: function(value) { return 'component:' + value } }</wxs>
     <text id="component">{{platformTools.label(label)}}</text>
     <text id="component-leak">{{pageOnly.label(label)}}</text>
+  `],
+]
+
+export const computedWxsFiles: Array<[string, string]> = [
+  ...wxsProjectFiles,
+  ['pages/index/index.js', `Page({ data: { key: 'constructor', values: ['primary'] } })`],
+  ['pages/index/index.wxml', `
+    <wxs module="computed" src="./computed.wxs" />
+    <view id="tag">{{computed.tag(values, key)}}</view>
+    <view id="ordinary">{{computed.ordinary()}}</view>
+    <view id="nullish">{{computed.nullish(key)}}</view>
+  `],
+  ['pages/index/computed.wxs', `
+    'use strict';
+    exports.tag = function(values, key) {
+      var alias = values;
+      var order = '';
+      function receiver() { order += 'r'; return alias }
+      function property() { order += 'k'; return key }
+      var result = receiver()[property()];
+      return [typeof result, typeof result === 'function' ? 'unexpected' : result, order].join(':');
+    };
+    exports.ordinary = function() {
+      var order = '';
+      var value = {
+        data: 2,
+        get method() {
+          order += 'g';
+          return function(n) { order += 'm'; return this === value ? this.data + n : 'wrong receiver' };
+        }
+      };
+      function receiver() { order += 'r'; return value }
+      function arg() { order += 'a'; return 7 }
+      var method = { toString: function() { order += 'k'; return 'method' } };
+      var key = 'data';
+      var alias = value;
+      alias[key] += 3;
+      var previous = alias[key]++;
+      var called = (receiver()[method])(arg());
+      var deleted = delete alias[key];
+      var present = key in value;
+      var symbol = Symbol('data');
+      value[symbol] = 11;
+      var wrapped = { [Symbol.toPrimitive]: function() { order += 's'; return symbol } };
+      var fromSymbol = value[wrapped];
+      var missing = 'missing';
+      var skipped = value[missing]?.(arg());
+      [alias[key]] = [9];
+      var assigned = alias[key];
+      return [previous, called, deleted, present, assigned, fromSymbol, skipped === undefined, order].join(':');
+    };
+    exports.nullish = function(key) {
+      var order = '';
+      function property() { order += 'k'; return key }
+      function objectKey() { order += 'o'; return { toString: property } }
+      try { return null[objectKey()] }
+      catch (error) { return error.name + ':' + order }
+    };
   `],
 ]

@@ -293,7 +293,8 @@ export async function scanRoutes(
       return { candidate, json: undefined as Record<string, any> | undefined }
     }
 
-    const json = await jsonService.read(candidate.jsonPath)
+    // 枚举后被删除的配置交给路由扫描重新收集；仍存在但内容损坏的配置按原样报错。
+    const json = await jsonService.read(candidate.jsonPath, 'throw-if-missing')
     return { candidate, json: json as Record<string, any> | undefined }
   }))
 
