@@ -153,6 +153,12 @@ const visibleEffects = flat.stage.group({ pickable: false })
 expectType<boolean | undefined>(visibleEffects.pickable)
 visibleEffects.pickable = true
 expectType<Sprite2D>(flat.stage.sprite(canvas.createImage(), { pickable: false }))
+const sortedPanels = flat.stage.group({ sortableChildren: true, zIndex: 2 })
+expectType<boolean>(sortedPanels.sortableChildren)
+expectType<number>(sortedPanels.zIndex)
+sortedPanels.zIndex = -0.5
+expectError(flat.stage.group({ sortableChildren: 'always' }))
+expectError(flat.stage.sprite(canvas.createImage(), { zIndex: 'front' }))
 const acceptsSprite: HitFilter2D = node => node instanceof Sprite2D
 expectType<HitTarget2D | undefined>(flat.stage.hitTest(3, 9, acceptsSprite))
 const pick2D = flat.stage.hitTest.bind(flat.stage)

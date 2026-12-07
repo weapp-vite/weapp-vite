@@ -17,8 +17,9 @@ const buttonStyle: TextStyle = { size: 15, color: '#10182a', align: 'center' }
 /** 共享 2D 画板：图块、叠加层和 HUD 文字按场景顺序绘制。 */
 export function createBoard(canvas: CanvasTarget) {
   const render = createRenderer2D(canvas)
+  render.stage.sortableChildren = true
   const rectangleLayer = render.stage.group()
-  const hud = render.stage.group()
+  const hud = render.stage.group({ zIndex: 2 })
   const rectangles: Rect2D[] = []
   const labels: Text2D[] = []
   let shapeCount = 0
@@ -78,9 +79,7 @@ export function createBoard(canvas: CanvasTarget) {
     rect,
     get overlay(): Container2D {
       if (!spriteLayer) {
-        // 创建叠加层后仍将 HUD 保持在最上层。
-        spriteLayer = render.stage.group()
-        render.stage.addChild(hud)
+        spriteLayer = render.stage.group({ zIndex: 1 })
       }
       return spriteLayer
     },

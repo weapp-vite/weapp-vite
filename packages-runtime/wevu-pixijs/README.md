@@ -46,6 +46,8 @@ graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 只负责绘制的装饰可以设 `pickable: false`，例如 `stage.group({ pickable: false })` 会让整组特效不挡住下层按钮，不改变绘制顺序。默认仍拾取最上层命中的矩形或精灵。需要按玩法状态临时筛选时，用 `stage.hitTest(x, y, node => activeTargets.has(node))`：只检查几何命中的候选，拒绝后继续往下找。筛选只查询，不修改场景树。传入 [`Touch.clientX/clientY`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 时，先由小游戏 `input` 或小程序 `point(event)` 转成逻辑坐标；不需要为穿透再绑定触摸事件。
 
+要按层级叠放地图、角色和 HUD，可用 `const world = stage.group({ sortableChildren: true })`，再为其子节点设置 `zIndex`。数值越大越靠前，同层按挂载顺序。绘制和 `hitTest()` 都读当前排序，修改层级后不需要先渲染。排序只作用于当前容器的直接子节点，不改父子关系；关闭时恢复挂载顺序。也可完全沿用 `addChild()` 自己排层。按需渲染的游戏仍由应用在层级变化后调用 `invalidate()`。
+
 地图窗口、滚动面板和特效层可用 `const map = stage.group({ clipRect: { width: 320, height: 180 } })`。矩形使用容器局部坐标（`x/y` 默认 `0`），跟随平移、旋转和缩放；嵌套裁剪取交集。裁掉的内容不参与从该容器或祖先发起的 `hitTest()`，同级 HUD 不受影响。可原地更新矩形以响应布局变化，也可设 `map.clipRect = undefined` 关闭。零面积或非有限边界视为空；负宽高沿相反方向扩展。
 
 小游戏复用[微信原生 Canvas 2D 上下文](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)的 `clip()`，不需要额外画布或 `Path2D`。渲染会恢复上下文的裁剪状态，但原生 Canvas 不保存当前路径：应用有效矩形裁剪时，库会重置当前路径。与手写 Canvas 绘图混用时，可持有自己的 `Path2D`，或在渲染调用之后重新开始路径。

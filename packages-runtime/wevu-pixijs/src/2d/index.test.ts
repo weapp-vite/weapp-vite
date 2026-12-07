@@ -255,6 +255,85 @@ describe('createRenderer2D', () => {
     expect(stage.hitTest(6, 6, node => node === badge)).toBe(badge)
   })
 
+  it('shares current opt-in depth order between rendering and picking', () => {
+    const { renderer, frame } = testRenderer()
+    const { stage } = renderer
+    const panel = stage.rect({ width: 10, height: 10, color: 'blue', zIndex: 3 })
+    const marker = stage.rect({ width: 10, height: 10, color: 'red' })
+    expect(stage.hitTest(2, 2)).toBe(marker)
+    stage.sortableChildren = true
+    expect(stage.hitTest(2, 2)).toBe(panel)
+    const proxy = new Proxy(panel, {})
+    expect(() => {
+      proxy.zIndex = -10
+    }).toThrow('reactive proxy')
+    expect(panel.zIndex).toBe(3)
+    expect(stage.hitTest(2, 2, node => node !== panel)).toBe(marker)
+    renderer.render()
+    expect(frame.map(entry => entry.color)).toEqual(['red', 'blue'])
+    panel.zIndex = -0.5
+    expect(stage.hitTest(2, 2)).toBe(marker)
+    renderer.render()
+    expect(frame.map(entry => entry.color)).toEqual(['blue', 'red'])
+  })
+
+  it('breaks equal depths by mount order and restores that order when disabled', () => {
+    const stage = new Container2D()
+    const earlier = stage.rect({ width: 10, height: 10, color: 'blue', zIndex: Infinity })
+    const later = stage.rect({ width: 10, height: 10, color: 'red', zIndex: -1 })
+    stage.sortableChildren = true
+    expect(stage.hitTest(2, 2)).toBe(earlier)
+    stage.sortableChildren = false
+    expect(stage.hitTest(2, 2)).toBe(later)
+    stage.sortableChildren = true
+    later.zIndex = Infinity
+    stage.rect({ width: 10, height: 10, color: 'black', zIndex: -10 })
+    expect(stage.hitTest(2, 2)).toBe(later)
+    stage.addChild(earlier)
+    expect(stage.hitTest(2, 2)).toBe(earlier)
+    earlier.zIndex = Number.NaN
+    expect(earlier.zIndex).toBe(0)
+    expect(stage.hitTest(2, 2)).toBe(later)
+  })
+
+  it('keeps sorting metadata separate from game-specific fields on subclasses', () => {
+    class Tile extends Rect2D {
+      drawDepth = 21
+    }
+    class Group extends Container2D {
+      sortingEnabled = true
+    }
+    const group = new Group()
+    const tile = new Tile(8, 8, 'blue')
+    expect(tile.zIndex).toBe(0)
+    tile.zIndex = 4
+    group.addChild(tile)
+    const marker = group.rect({ width: 8, height: 8, color: 'red' })
+    expect(group.hitTest(2, 2)).toBe(marker)
+    group.sortableChildren = true
+    expect(group.hitTest(2, 2)).toBe(tile)
+    group.sortableChildren = false
+    expect(tile.drawDepth).toBe(21)
+    expect(group.sortingEnabled).toBe(true)
+  })
+
+  it('does not keep a removed or reparented node in a sorted pick list', () => {
+    const stage = new Container2D()
+    const first = stage.group({ sortableChildren: true })
+    const second = stage.group({ sortableChildren: true })
+    const moving = first.rect({ width: 8, height: 8, color: '#ef9', zIndex: 10 })
+    const firstBase = first.rect({ width: 8, height: 8, color: '#849' })
+    const secondTop = second.rect({ width: 8, height: 8, color: '#94d', zIndex: 5 })
+    second.rect({ width: 8, height: 8, color: '#333' })
+    expect(first.hitTest(2, 2)).toBe(moving)
+    expect(second.hitTest(2, 2)).toBe(secondTop)
+    second.addChild(moving)
+    expect(first.hitTest(2, 2)).toBe(firstBase)
+    expect(second.hitTest(2, 2)).toBe(moving)
+    second.removeChild(moving)
+    expect(second.hitTest(2, 2)).toBe(secondTop)
+  })
+
   it('keeps enlarged hit areas inside a mutable local clip and lets lower siblings receive misses', () => {
     const stage = new Container2D()
     const underlay = stage.rect({ width: 100, height: 100, color: '#246' })

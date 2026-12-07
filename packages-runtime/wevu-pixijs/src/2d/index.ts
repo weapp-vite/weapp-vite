@@ -12,6 +12,9 @@ export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')
+const drawDepth = Symbol('drawDepth')
+const sortEnabled = Symbol('sortEnabled')
+let orderViews: WeakMap<Container2D, readonly Node2D[]> | undefined
 // 逆变换共用暂存点；递归访问子节点或写入调用方对象之前先取出完整坐标。
 const inversePoint: Point2D = { x: 0, y: 0 }
 
@@ -29,7 +32,7 @@ export type HitTarget2D = Rect2D | Sprite2D
 /** 决定是否接受已命中的候选；返回 false 则继续查找下一层。 */
 export type HitFilter2D = (node: HitTarget2D) => boolean
 
-export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible' | 'pickable'>>
+export type Transform2DOptions = Partial<Pick<Transform2D, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'alpha' | 'visible' | 'pickable' | 'zIndex'>>
 
 /** 容器局部坐标中的裁剪矩形，未指定的原点坐标默认为 0。 */
 export interface ClipRect2D {
@@ -39,7 +42,7 @@ export interface ClipRect2D {
   height: number
 }
 
-export type Container2DOptions = Transform2DOptions & Pick<Container2D, 'clipRect'>
+export type Container2DOptions = Transform2DOptions & Partial<Pick<Container2D, 'clipRect' | 'sortableChildren'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
@@ -127,9 +130,27 @@ class Transform2D {
   visible = true
   /** 为 false 时跳过本节点和子树的拾取，不影响绘制。 */
   declare pickable?: boolean
+  declare private [drawDepth]?: number
 
   constructor() {
     parents.set(this, null)
+  }
+
+  /** 同级绘制层级；只在父容器启用排序时生效，默认 0。 */
+  get zIndex(): number {
+    return this[drawDepth] ?? 0
+  }
+
+  set zIndex(value: number) {
+    const depth = typeof value === 'number' && !Number.isNaN(value) ? value : 0
+    if (depth === this.zIndex) {
+      return
+    }
+    const parent = getParent(this)
+    this[drawDepth] = depth
+    if (parent) {
+      orderViews?.delete(parent)
+    }
   }
 
   /** 将节点局部坐标转为画布逻辑坐标，可复用输出点；不计画布像素比。 */
@@ -235,6 +256,30 @@ function containsClipPoint(clip: ClipRect2D, x: number, y: number): boolean {
     && y >= Math.min(top, bottom) && y < Math.max(top, bottom)
 }
 
+function displayOrder(container: Container2D): readonly Node2D[] {
+  const list = container[children]
+  if (!container.sortableChildren || list.length < 2) {
+    return list
+  }
+  const views = orderViews ??= new WeakMap()
+  const cached = views.get(container)
+  if (cached) {
+    return cached
+  }
+  for (let i = 1; i < list.length; i++) {
+    if (list[i - 1]!.zIndex > list[i]!.zIndex) {
+      // 索引提供明确的同层顺序，不依赖宿主排序稳定性，也不重排挂载顺序。
+      const indices = list.map((_, index) => index)
+      indices.sort((a, b) => list[a]!.zIndex - list[b]!.zIndex || a - b)
+      const sorted = indices.map(index => list[index]!)
+      views.set(container, sorted)
+      return sorted
+    }
+  }
+  views.set(container, list)
+  return list
+}
+
 function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFilter2D): HitTarget2D | undefined {
   if (node.pickable === false || !node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
     return
@@ -247,7 +292,7 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
     if (clipRect && !containsClipPoint(clipRect, x, y)) {
       return
     }
-    const list = node[children]
+    const list = displayOrder(node)
     for (let i = list.length - 1; i >= 0; i--) {
       const hit = hitNode(list[i]!, x, y, filter)
       if (hit) {
@@ -283,6 +328,21 @@ export class Container2D extends Transform2D {
   readonly [children]: Node2D[] = []
   /** 约束子树的绘制和拾取；可修改同一对象或赋值 undefined 关闭。 */
   declare clipRect?: ClipRect2D
+  declare private [sortEnabled]?: boolean
+
+  /** 显式按 zIndex 排序子节点；关闭时恢复挂载顺序。 */
+  get sortableChildren(): boolean {
+    return this[sortEnabled] ?? false
+  }
+
+  set sortableChildren(enabled: boolean) {
+    const sorting = enabled === true
+    if (sorting !== this.sortableChildren) {
+      getParent(this)
+      this[sortEnabled] = sorting
+      orderViews?.delete(this)
+    }
+  }
 
   /** 创建子容器，内部节点使用容器的局部坐标。 */
   group(options?: Container2DOptions): Container2D {
@@ -328,6 +388,7 @@ export class Container2D extends Transform2D {
     }
     previous?.detachChild(node)
     this[children].push(node)
+    orderViews?.delete(this)
     parents.set(node, this)
   }
 
@@ -350,6 +411,7 @@ export class Container2D extends Transform2D {
   private detachChild(node: Node2D): void {
     const siblings = this[children]
     siblings.splice(siblings.indexOf(node), 1)
+    orderViews?.delete(this)
     parents.set(node, null)
   }
 
@@ -413,7 +475,7 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
           context.beginPath()
         }
       }
-      for (const child of node[children]) {
+      for (const child of displayOrder(node)) {
         renderNode(context, child, alpha)
       }
     }

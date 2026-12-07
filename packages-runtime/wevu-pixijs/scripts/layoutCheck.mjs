@@ -125,3 +125,41 @@ export async function verifyGameLayout(page) {
   }, 'native-shaped touch selects the marker through a visible non-pickable branch or a per-query filter, across scales')
   console.log('Custom game layout: visible overlays stay painted while touch reaches the intended control at both scales')
 }
+
+export async function verifyLayerOrder(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const renderer = createRenderer2D(canvas)
+    renderer.resize(40, 24, 1.5)
+    const { stage } = renderer
+    const panel = stage.rect({ width: 10, height: 10, color: '#00f', zIndex: 5 })
+    const marker = stage.rect({ width: 10, height: 10, color: '#f00' })
+    const context = canvas.getContext('2d')
+    function sample() {
+      const hit = stage.hitTest(3, 3)
+      renderer.render()
+      return {
+        target: hit === panel ? 'panel' : hit === marker ? 'marker' : null,
+        pixel: [...context.getImageData(4, 4, 1, 1).data],
+      }
+    }
+    const original = sample()
+    stage.sortableChildren = true
+    const ordered = sample()
+    panel.zIndex = -2
+    const demoted = sample()
+    panel.zIndex = 5
+    stage.sortableChildren = false
+    const disabled = sample()
+    return { original, ordered, demoted, disabled }
+  })
+  const marker = { target: 'marker', pixel: [255, 0, 0, 255] }
+  assert.deepEqual(result, {
+    original: marker,
+    ordered: { target: 'panel', pixel: [0, 0, 255, 255] },
+    demoted: marker,
+    disabled: marker,
+  }, 'Canvas paints the same modal or marker that hitTest selects, including before a render after changing layer depth')
+  console.log('2D layer order: live zIndex and opting out agree with pixels and hit testing')
+}
