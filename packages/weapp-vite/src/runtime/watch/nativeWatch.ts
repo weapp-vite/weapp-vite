@@ -5,12 +5,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { isPathInside } from '../../utils/path'
+import { compileIgnored } from './ignored'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
 
 type WatchHost = Pick<ViteDevServer, 'watcher'> & Partial<Pick<ViteDevServer, 'config'>>
 const hostOwner = Symbol('host')
 interface HostRegistrations {
   roots: Map<string, Set<symbol>>
+  released: Set<string>
   forget: (directory: string) => void
 }
 const registrations = new WeakMap<ViteDevServer['watcher'], HostRegistrations>()
@@ -61,26 +63,32 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   const root = recursiveHostRoot(server)
   let state = registrations.get(watcher)
   let covered: ReturnType<typeof getHostWatchCoverage> | undefined
-  const missing: string[] = []
-  for (const target of [...new Set(targets.map(file => path.resolve(file)))].sort((a, b) => a.length - b.length)) {
+  const requested = [...new Set(targets.map(file => path.resolve(file)))].sort((a, b) => a.length - b.length)
+  // Chokidar unwatch 会忽略整棵子树并保留部分目录索引，必须重新 add 原路径才能解除忽略。
+  const restored = [...(state?.released ?? [])].filter(file => requested.some(target => isPathInside(file, target) || isPathInside(target, file)))
+  const missing = [...restored]
+  const recursive = watcher.options?.depth === undefined
+  for (const target of requested) {
     if (isPathInside(root, target) || (!server.config?.experimental?.bundledDev && target === server.config?.root)) {
       continue
     }
-    const covers = (parent: string) => target === parent || (watcher.options?.depth === undefined && isPathInside(parent, target))
-    let shared = false
-    for (const [parent, owners] of state?.roots ?? []) {
-      if (covers(parent)) {
-        owners.add(owner)
-        shared = true
-        break
-      }
+    const exact = state?.roots.get(target)
+    const ancestor = state?.roots.entries().find(([parent]) => isPathInside(parent, target))
+    const shared = exact ?? (recursive ? ancestor?.[1] : undefined)
+    if (shared) {
+      shared.add(owner)
+      continue
     }
-    if (shared || missing.some(covers)) {
+    if (missing.some(parent => parent === target || (recursive && isPathInside(parent, target)))) {
       continue
     }
     covered ??= getHostWatchCoverage(server)
-    if (!covered.covers(target)) {
+    if (restored.some(parent => isPathInside(parent, target)) || !covered.covers(target)) {
       missing.push(target)
+    }
+    else {
+      // 有限 depth 下，已被追加目录索引的文件仍依赖该目录的监听。
+      ancestor?.[1].add(owner)
     }
   }
   if (!missing.length) {
@@ -98,21 +106,30 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
           roots.delete(file)
         }
       }
+      if (!roots.size) {
+        watcher.off('unlinkDir', forget)
+      }
     }
-    state = { roots, forget }
+    state = { roots, released: new Set(), forget }
     registrations.set(watcher, state)
-    watcher.on('unlinkDir', forget)
   }
+  if (!state.roots.size) {
+    watcher.on('unlinkDir', state.forget)
+  }
+  const { roots, released } = state
+  const managedPaths = [...roots.keys(), ...released]
   for (const file of missing) {
     const owners = new Set([owner])
     // unwatch 会忽略整个子树。保护宿主原有监听，也覆盖启动时尚未索引的配置输入。
     if (owner !== hostOwner && (
       hostInputs.some(input => input && isPathInside(file, input))
-      || covered?.directories.keys().some(directory => isPathInside(file, directory))
+      || covered?.directories.keys().some(directory => isPathInside(file, directory)
+        && !managedPaths.some(managed => isPathInside(managed, directory)))
     )) {
       owners.add(hostOwner)
     }
-    state.roots.set(file, owners)
+    roots.set(file, owners)
+    released.delete(file)
   }
 }
 
@@ -133,11 +150,11 @@ export function releaseHostWatchTargets({ watcher }: WatchHost, owner: symbol) {
     watcher.unwatch(drop)
     for (const file of drop) {
       state.roots.delete(file)
+      state.released.add(file)
     }
   }
   if (!state.roots.size) {
     watcher.off('unlinkDir', state.forget)
-    registrations.delete(watcher)
   }
 }
 
@@ -153,6 +170,7 @@ export function createWatchTargetRawObserver(
   const host: WatchHost = server ?? { watcher }
   const owner = Symbol('raw')
   const directories = new Set<string>()
+  const ignored = compileIgnored(watcher.options?.ignored, watcher.options?.cwd)
   let subscribed = false
   const onRaw = (event: string, rawPath?: string, details?: unknown) => {
     if (!rawPath || !['change', 'rename', 'created', 'modified', 'moved'].includes(event)) {
@@ -168,6 +186,9 @@ export function createWatchTargetRawObserver(
       }
       // polling 的文件 change 交给 all；原生 rename 可能在临时文件已消失后才送达。
       const info = watchTargetStat(resolved)
+      if (ignored(resolved, info)) {
+        return
+      }
       if (info?.isDirectory() || (event !== 'change' && isPathInside(target, resolved)
         && (info || watchTargetStat(path.dirname(resolved))?.isDirectory()))) {
         onChange({ event: 'update', file: resolved })
