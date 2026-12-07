@@ -12,7 +12,7 @@ interface GeometryNode {
 
 const NUMERIC_LIKE_VALUE_RE = /-?\d+(?:\.\d+)?/
 const SCROLL_BOX_LENGTH_RE = /^(\d+(?:\.\d+)?|\.\d+)(r?px)$/
-const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|border|box-sizing|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
+const UNSUPPORTED_SCROLL_STYLE_RE = /^(?:min-|max-|padding|margin|border(?!.*-radius$)|box-sizing|position|(?:-webkit-)?transform|inset|(?:row-|column-)?gap|flex-(?:wrap|flow)|writing-mode|direction|justify-content)/
 const SCROLL_SPACING_SIDE_RE = /^(?:margin|padding)-(?:top|right|bottom|left)$/
 const ZERO_SCROLL_LENGTH_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:r?px)?$/i
 
