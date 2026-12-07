@@ -10,6 +10,9 @@ interface Motion {
 
 /** 一个页面的动画共享时钟，静止或隐藏时不申请下一帧。 */
 export function createTimeline(render: () => void) {
+  // eslint-disable-next-line mini-program/no-implicit-runtime-polyfill -- 仅探测标准毫秒时钟；不存在时沿用 Date.now。
+  const clock = globalThis.performance
+  const readNow = typeof clock?.now === 'function' ? clock.now.bind(clock) : Date.now
   const motions = new Set<Motion>()
   let timeout: ReturnType<typeof setTimeout> | undefined
   let nextId = 0
@@ -31,7 +34,7 @@ export function createTimeline(render: () => void) {
 
   function tick() {
     timeout = undefined
-    const now = Date.now()
+    const now = readNow()
     const lastId = nextId
     try {
       for (const motion of motions) {
@@ -81,7 +84,7 @@ export function createTimeline(render: () => void) {
       }
       return () => {}
     }
-    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: Date.now(), update, complete }
+    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: readNow(), update, complete }
     motions.add(motion)
     try {
       update(0)
@@ -112,7 +115,7 @@ export function createTimeline(render: () => void) {
     resume() {
       if (!active && !disposed) {
         active = true
-        const now = Date.now()
+        const now = readNow()
         for (const motion of motions) {
           motion.previous = now
         }

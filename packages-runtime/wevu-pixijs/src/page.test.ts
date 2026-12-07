@@ -31,7 +31,10 @@ function fixture(getWindowInfo = () => ({ pixelRatio: 3 })) {
   return { page, fire, answer, queryCount: () => queries.length }
 }
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 describe('createGraphicsPage', () => {
   it('keeps one renderer per canvas and only applies current visible layout measurements', async () => {
@@ -418,6 +421,52 @@ describe('createGraphicsPage', () => {
       first = 2 * progress
     })
     expect(drawn.at(-1)).toBe(2.25)
+    fire('unload')
+  })
+
+  it('uses elapsed frame time through wall-clock changes and page suspension', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] })
+    const { page, fire } = fixture()
+    const samples: number[] = []
+    const complete = vi.fn()
+    const hour = 60 * 60 * 1000
+    const wallTime = Date.now()
+    fire('ready')
+    page.animate(64, progress => samples.push(progress), complete)
+
+    vi.advanceTimersByTime(16)
+    vi.setSystemTime(wallTime + hour)
+    vi.advanceTimersByTime(16)
+    vi.setSystemTime(wallTime - hour)
+    vi.advanceTimersByTime(16)
+    expect(samples).toEqual([0, 0.25, 0.5, 0.75])
+    expect(complete).not.toHaveBeenCalled()
+
+    fire('hide')
+    vi.advanceTimersByTime(1024)
+    expect(samples.at(-1)).toBe(0.75)
+    expect(vi.getTimerCount()).toBe(0)
+    fire('show')
+    vi.advanceTimersByTime(16)
+    expect(samples.at(-1)).toBe(1)
+    expect(complete).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it.each([undefined, {}])('can finish animations on a host without a monotonic clock (%j)', (performance) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('performance', performance)
+    const { page, fire } = fixture()
+    const samples: number[] = []
+    const complete = vi.fn()
+    fire('ready')
+    page.animate(32, progress => samples.push(progress), complete)
+
+    vi.advanceTimersByTime(32)
+    expect(samples).toEqual([0, 0.5, 1])
+    expect(complete).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
     fire('unload')
   })
 
