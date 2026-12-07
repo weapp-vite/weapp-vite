@@ -257,6 +257,11 @@ const surface = page.mount('#space', createScene3D, (scene) => {
   return size => expectType<SceneSize>(size)
 })
 expectType<{ x: number, y: number } | undefined>(surface.point(touch))
+expectType<void>(surface.remount())
+page.mount('#replacement', createScene3D, () => ({
+  layout: size => expectType<SceneSize>(size),
+  dispose: page.loop(500, () => {}),
+}))
 expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
 const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
 expectType<typeof page>(wevuPage)

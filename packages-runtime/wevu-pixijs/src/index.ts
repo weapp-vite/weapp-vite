@@ -7,7 +7,7 @@ export type { CanvasTarget, OffscreenCanvasOptions } from './canvas'
 
 export type { WeappCanvasQuery } from './canvasQuery'
 export { createGraphicsPage } from './page'
-export type { GraphicsPageHooks, GraphicsPageOptions, PageRenderer, SceneSize } from './page'
+export type { GraphicsPageHooks, GraphicsPageOptions, PageRenderer, PageSceneLifecycle, SceneSize } from './page'
 export { useGraphicsPage } from './wevu'
 
 export interface WeappCanvasImage {

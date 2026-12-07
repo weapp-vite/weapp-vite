@@ -2,7 +2,7 @@ import type { SceneSize } from './page'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGraphicsPage } from './page'
 
-function fixture() {
+function fixture(getWindowInfo = () => ({ pixelRatio: 3 })) {
   const lifecycle = new Map<string, () => void>()
   const listen = (name: string) => (callback: () => void) => {
     lifecycle.set(name, callback)
@@ -18,7 +18,7 @@ function fixture() {
     onResize: listen('resize'),
   }, {
     host: {
-      getWindowInfo: () => ({ pixelRatio: 3 }),
+      getWindowInfo,
       createSelectorQuery: () => ({
         select: () => ({ fields: (_fields, callback) => ({ exec() { queries.push(callback) } }) }),
       }),
@@ -28,7 +28,7 @@ function fixture() {
     queries[index]!({ node, width: 120, height: 80, left: 30, top: 20, ...layout })
     await Promise.resolve()
   }
-  return { page, fire, answer }
+  return { page, fire, answer, queryCount: () => queries.length }
 }
 
 afterEach(() => vi.useRealTimers())
@@ -59,6 +59,211 @@ describe('createGraphicsPage', () => {
     expect(touch.point({ changedTouches: [{ x: 8, y: 7 }] })).toEqual({ x: 8, y: 7 })
     fire('unload')
     expect(create.mock.results[0]!.value.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('remounts only the replaced canvas and disregards replies for the disposed scene', async () => {
+    const { page, fire, answer } = fixture()
+    const trace: string[] = []
+    const renderer = (id: string) => ({
+      resize: vi.fn(),
+      render: vi.fn(),
+      dispose: () => { trace.push(`renderer:${id}`) },
+    })
+    const old = renderer('old')
+    const replacement = renderer('new')
+    const newNode = { width: 300, height: 150, getContext: () => null }
+    const create = vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(replacement)
+    const setup = (scene: ReturnType<typeof renderer>) => ({
+      dispose: () => { trace.push(scene === old ? 'scene:old' : 'scene:new') },
+    })
+    const surface = page.mount('#replaced', create, setup)
+    fire('ready')
+    await answer(0)
+    fire('resize')
+    surface.remount()
+    expect(trace).toEqual(['scene:old', 'renderer:old'])
+    expect(surface.point({ changedTouches: [{ x: 12, y: 10 }] })).toBeUndefined()
+    await answer(1, { width: 150 })
+    await answer(2, { node: newNode, width: 0 })
+    expect(old.render).toHaveBeenCalledOnce()
+    expect(create).toHaveBeenCalledOnce()
+
+    fire('resize')
+    await answer(3, { node: newNode, left: 42, top: 25 })
+    expect(create).toHaveBeenLastCalledWith(newNode)
+    expect(replacement.resize).toHaveBeenCalledExactlyOnceWith(120, 80, 2)
+    expect(replacement.render).toHaveBeenCalledOnce()
+    expect(surface.point({ changedTouches: [{ clientX: 44, clientY: 27 }] })).toEqual({ x: 2, y: 2 })
+    fire('unload')
+    surface.remount()
+    expect(trace).toEqual(['scene:old', 'renderer:old', 'scene:new', 'renderer:new'])
+  })
+
+  it('waits for a hidden page to show before measuring the remounted canvas', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const setup = vi.fn()
+    const surface = page.mount('#covered', () => ({ resize() {}, render() {} }), setup)
+    fire('ready')
+    await answer(0)
+    fire('hide')
+    surface.remount()
+    expect(queryCount()).toBe(1)
+    fire('show')
+    await answer(1)
+    expect(setup).toHaveBeenCalledTimes(2)
+    fire('unload')
+  })
+
+  it.each(['create', 'setup', 'resize', 'render'])('does not keep obsolete resources when remounted in %s', async (phase) => {
+    const { page, fire, answer, queryCount } = fixture()
+    const disposeOld = vi.fn(queryCount)
+    const disposeSetup = vi.fn(queryCount)
+    let remount: () => void
+    const renderOld = vi.fn(() => {
+      remount()
+      throw new Error('obsolete render')
+    })
+    const newRender = vi.fn()
+    const old = {
+      resize: () => phase === 'resize' && remount(),
+      render: phase === 'render' ? renderOld : vi.fn(),
+      dispose: disposeOld,
+    }
+    const surface = page.mount('#reentrant', vi.fn()
+      .mockImplementationOnce(() => {
+        if (phase === 'create') {
+          surface.remount()
+        }
+        return old
+      })
+      .mockReturnValueOnce({ resize() {}, render: newRender }), (scene) => {
+      if (scene === old) {
+        if (phase === 'setup') {
+          surface.remount()
+        }
+        return { dispose: disposeSetup }
+      }
+    })
+    remount = surface.remount
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    expect(disposeOld).toHaveBeenCalledOnce()
+    expect(disposeOld).toHaveReturnedWith(1)
+    expect(disposeSetup).toHaveBeenCalledTimes(phase === 'create' ? 0 : 1)
+    if (phase !== 'create') {
+      expect(disposeSetup).toHaveReturnedWith(1)
+      expect(disposeSetup.mock.invocationCallOrder[0]).toBeLessThan(disposeOld.mock.invocationCallOrder[0]!)
+    }
+    expect(old.render).toHaveBeenCalledTimes(phase === 'render' ? 1 : 0)
+    expect(newRender).toHaveBeenCalledOnce()
+    fire('unload')
+  })
+
+  it('checks that the measurement still owns the canvas after reading window info', async () => {
+    let remount: () => void
+    const { page, fire, answer } = fixture(vi.fn()
+      .mockImplementationOnce(() => {
+        remount()
+        return { pixelRatio: 2 }
+      })
+      .mockReturnValue({ pixelRatio: 2 }))
+    const create = vi.fn(() => ({ resize() {}, render() {} }))
+    const surface = page.mount('#host-reentry', create, () => {})
+    remount = surface.remount
+    const replacement = { width: 2, height: 2, getContext: () => null }
+
+    fire('ready')
+    await answer(0)
+    await answer(1, { node: replacement })
+    expect(create).toHaveBeenCalledExactlyOnceWith(replacement)
+    fire('unload')
+  })
+
+  it('does not query a replacement if deferred setup cleanup fails', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const error = new Error('deferred cleanup failed')
+    const disposeRenderer = vi.fn()
+    const onError = vi.fn()
+    const surface = page.mount('#failed-candidate', () => ({
+      resize() {},
+      render() {},
+      dispose: disposeRenderer,
+    }), () => {
+      surface.remount()
+      return {
+        dispose() { throw error },
+      }
+    }, onError)
+    fire('ready')
+    await answer(0)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    expect(disposeRenderer).toHaveBeenCalledOnce()
+    expect(queryCount()).toBe(1)
+    fire('unload')
+  })
+
+  it('reports an active setup error even when setup queued a newer measurement', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const renderer = { resize: vi.fn(), render: vi.fn(), dispose: vi.fn() }
+    const setupError = new Error('setup failed')
+    const onError = vi.fn()
+    const surface = page.mount('#failed-setup', () => renderer, () => {
+      page.refresh()
+      throw setupError
+    }, onError)
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(setupError)
+    expect(renderer.dispose).toHaveBeenCalledOnce()
+    expect(renderer.render).not.toHaveBeenCalled()
+    surface.remount()
+    expect(queryCount()).toBe(2)
+    fire('unload')
+  })
+
+  it('reports both cleanup failures without starting a replacement while releasing the scene', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const setupError = new Error('scene cleanup failed')
+    const rendererError = new Error('renderer cleanup failed')
+    const onError = vi.fn()
+    const surface = page.mount('#failed-release', () => ({
+      resize() {},
+      render() {},
+      dispose() { throw rendererError },
+    }), () => ({
+      dispose() {
+        page.refresh()
+        surface.remount()
+        throw setupError
+      },
+    }), onError)
+    fire('ready')
+    await answer(0)
+    surface.remount()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ errors: [setupError, rendererError] }))
+    surface.remount()
+    expect(queryCount()).toBe(1)
+    fire('unload')
+  })
+
+  it('releases all renderers on unload even if scene cleanup throws', async () => {
+    const { page, fire, answer } = fixture()
+    const error = new Error('cleanup failed')
+    const one = vi.fn()
+    const two = vi.fn()
+    page.mount('#one', () => ({ resize() {}, render() {}, dispose: one }), () => ({
+      dispose() { throw error },
+    }))
+    page.mount('#two', () => ({ resize() {}, render() {}, dispose: two }), () => {})
+    fire('ready')
+    await answer(0)
+    await answer(1)
+
+    expect(() => fire('unload')).toThrow(error)
+    expect(one).toHaveBeenCalledOnce()
+    expect(two).toHaveBeenCalledOnce()
   })
 
   it('defers a collapsed canvas until it has a drawable layout', async () => {
@@ -120,15 +325,17 @@ describe('createGraphicsPage', () => {
   it.each([{ node: null, width: 0 }, { height: -1, width: 0 }, { height: Number.NaN, width: 0 }])(
     'reports an invalid query even when a measured dimension is zero (%j)',
     async (invalidLayout) => {
-      const { page, fire, answer } = fixture()
+      const { page, fire, answer, queryCount } = fixture()
       const create = vi.fn(() => ({ resize: vi.fn(), render: vi.fn() }))
       const onError = vi.fn()
-      page.mount('#invalid', create, () => {}, onError)
+      const surface = page.mount('#invalid', create, () => {}, onError)
 
       fire('ready')
       await answer(0, invalidLayout)
       expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('#invalid') }))
       expect(create).not.toHaveBeenCalled()
+      surface.remount()
+      expect(queryCount()).toBe(1)
       fire('unload')
     },
   )

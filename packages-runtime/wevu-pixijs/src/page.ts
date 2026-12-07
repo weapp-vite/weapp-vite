@@ -39,6 +39,33 @@ export interface PageRenderer {
   dispose?: () => void
 }
 
+export interface PageSceneLifecycle {
+  /** 首次绘制和布局尺寸变化时调用。 */
+  layout?: (size: SceneSize) => void
+  /** 释放场景的订阅、动画等资源；先于渲染器释放调用。 */
+  dispose?: () => void
+}
+
+type SceneSetup = void | PageSceneLifecycle | ((size: SceneSize) => void)
+
+function releaseScene(renderer: PageRenderer | undefined, setup: SceneSetup) {
+  try {
+    if (typeof setup !== 'function') {
+      setup?.dispose?.()
+    }
+  }
+  catch (error) {
+    try {
+      renderer?.dispose?.()
+    }
+    catch (rendererError) {
+      throw new AggregateError([error, rendererError], 'Failed to release the graphics scene')
+    }
+    throw error
+  }
+  renderer?.dispose?.()
+}
+
 interface PointerPosition {
   clientX?: number
   clientY?: number
@@ -99,45 +126,66 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
   hooks.onUnload(() => {
     disposed = true
     timeline.dispose()
+    let failures: unknown[] | undefined
     for (const surface of surfaces.values()) {
-      surface.dispose()
+      try {
+        surface.dispose()
+      }
+      catch (error) {
+        (failures ??= []).push(error)
+      }
     }
     surfaces.clear()
+    if (failures) {
+      throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Failed to dispose graphics page')
+    }
   })
   hooks.onResize?.(refresh)
 
   return {
-    /** 初始化场景一次；可返回使用最新布局尺寸的回调。错误以当前画布为单位报告。 */
+    /** 为当前画布创建场景；可以返回布局回调，或布局与清理钩子。 */
     mount<T extends PageRenderer>(
       selector: string,
       create: (canvas: CanvasTarget) => T,
-      setup: (scene: T) => void | ((size: SceneSize) => void),
+      setup: (scene: T) => SceneSetup,
       onError?: (error: unknown) => void,
     ) {
       if (disposed || surfaces.has(selector)) {
         throw new Error(`Cannot mount canvas ${selector} twice or after unload`)
       }
       let renderer: T | undefined
-      let layout: void | ((size: SceneSize) => void)
+      let sceneSetup: SceneSetup
       let size: SceneSize | undefined
       let drawable = false
       let left: number | undefined
       let top: number | undefined
       let request = 0
+      let generation = 0
+      let remounting = false
+      let initializing = false
+      let remountRequested = false
 
       function dispose() {
         const current = renderer
+        const currentSetup = sceneSetup
+        ++request
+        ++generation
         renderer = undefined
         size = undefined
         drawable = false
-        layout = undefined
-        current?.dispose?.()
+        sceneSetup = undefined
+        remountRequested = false
+        releaseScene(current, currentSetup)
       }
 
       function fail(error: unknown) {
-        ++request
         surfaces.delete(selector)
-        dispose()
+        try {
+          dispose()
+        }
+        catch (disposeError) {
+          error = new AggregateError([error, disposeError], `Failed to dispose canvas ${selector}`)
+        }
         if (onError) {
           onError(error)
         }
@@ -147,19 +195,64 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         }
       }
 
+      function isCurrentMeasurement(current: number) {
+        return !disposed && visible && current === request
+      }
+
+      function initialize(node: CanvasTarget, activeGeneration: number) {
+        initializing = true
+        try {
+          let created: T | undefined
+          let configured: SceneSetup
+          try {
+            created = create(node)
+            configured = !remountRequested && activeGeneration === generation ? setup(created) : undefined
+          }
+          catch (error) {
+            if (!remountRequested && activeGeneration === generation) {
+              try {
+                releaseScene(created, undefined)
+              }
+              catch (disposeError) {
+                throw new AggregateError([error, disposeError], `Failed to initialize canvas ${selector}`)
+              }
+              throw error
+            }
+            configured = undefined
+          }
+          if (remountRequested || activeGeneration !== generation) {
+            releaseScene(created, configured)
+            return
+          }
+          renderer = created
+          sceneSetup = configured
+        }
+        finally {
+          initializing = false
+        }
+      }
+
       function draw() {
         if (visible && drawable && size) {
+          const activeGeneration = generation
           try {
             renderer?.render()
           }
           catch (error) {
-            fail(error)
+            if (activeGeneration === generation) {
+              fail(error)
+            }
           }
         }
       }
 
       async function measure() {
+        if (remounting || remountRequested) {
+          return
+        }
         const current = ++request
+        const activeGeneration = generation
+        let applying = false
         try {
           const host = options.host ?? (typeof wx === 'undefined' ? undefined : wx)
           if (!host) {
@@ -167,30 +260,52 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           }
           const query = options.query ? options.query() : host.createSelectorQuery()
           const surface = await queryCanvas(query, selector, pageCanvasQueryOptions)
-          if (disposed || !visible || current !== request) {
+          if (!isCurrentMeasurement(current)) {
             return
           }
           const { node, width, height } = surface
           // 折叠不销毁画布；保留上一次应用的尺寸，展开后只在布局变化时重新调整位图。
-          drawable = width > 0 && height > 0
-          if (!drawable) {
+          if (width === 0 || height === 0) {
+            drawable = false
             return
           }
+          const pixelRatio = Math.min(host.getWindowInfo().pixelRatio, maxPixelRatio)
+          if (!isCurrentMeasurement(current)) {
+            return
+          }
+          applying = true
+          drawable = true
           left = surface.left
           top = surface.top
-          const pixelRatio = Math.min(host.getWindowInfo().pixelRatio, maxPixelRatio)
           if (!renderer) {
-            renderer = create(node)
-            layout = setup(renderer)
+            initialize(node, activeGeneration)
+            if (remountRequested) {
+              remountRequested = false
+              if (visible && !disposed) {
+                void measure()
+              }
+              return
+            }
+            if (!renderer) {
+              return
+            }
           }
           if (size?.width !== width || size.height !== height || size.pixelRatio !== pixelRatio) {
             renderer.resize(width, height, pixelRatio)
+            if (activeGeneration !== generation) {
+              return
+            }
             size = { width, height, pixelRatio }
-            layout?.(size)
+            if (typeof sceneSetup === 'function') {
+              sceneSetup(size)
+            }
+            else {
+              sceneSetup?.layout?.(size)
+            }
           }
         }
         catch (error) {
-          if (disposed || !visible || current !== request) {
+          if (disposed || activeGeneration !== generation || (!applying && !isCurrentMeasurement(current))) {
             return
           }
           fail(error)
@@ -212,6 +327,33 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       }
 
       return {
+        /** 在替换画布节点并提交布局后，释放旧场景并重新测量同一选择器。 */
+        remount() {
+          if (remounting || disposed || surfaces.get(selector) !== entry) {
+            return
+          }
+          if (initializing) {
+            // 初始化仍持有旧资源，等它释放后再测量新节点。
+            remountRequested = true
+            drawable = false
+            ++request
+            return
+          }
+          remounting = true
+          try {
+            dispose()
+          }
+          catch (error) {
+            fail(error)
+            return
+          }
+          finally {
+            remounting = false
+          }
+          if (ready && visible && !disposed) {
+            entry.refresh()
+          }
+        },
         /** 将视口触点转换为画布逻辑像素，不乘设备像素比。 */
         point(event: { changedTouches?: readonly PointerPosition[] }) {
           const pointer = event.changedTouches?.[0]
