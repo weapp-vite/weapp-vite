@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { normalize } from 'pathe'
+import { loadConfigFromFile } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadViteConfigFile } from './loadViteConfigFile'
 
@@ -598,6 +599,16 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     const configFile = path.join(tempDir, 'vite.config.ts')
     await fs.writeFile(configFile, 'import { value } from "esm-only"\nexport default { value }\n')
 
+    // 先确认原始 Vite bundle 在这种项目形态下确实失败，重试路径才有被覆盖。
+    await expect(loadConfigFromFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      tempDir,
+      'silent',
+      undefined,
+      'bundle',
+    )).rejects.toThrow(/is ESM only but it was tried to load by `require`/)
+
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const loaded = await loadViteConfigFile(
@@ -613,5 +624,52 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     finally {
       errorSpy.mockRestore()
     }
+  })
+
+  it('keeps config module paths inside typeless configs loaded through the ESM retry', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: {
+        import: './index.js',
+      },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    const helperDir = path.join(tempDir, 'nested')
+    await fs.mkdir(helperDir, { recursive: true })
+    await fs.writeFile(path.join(helperDir, 'helper.ts'), 'export const helperDir = __dirname\n')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(configFile, [
+      'import { value } from "esm-only"',
+      'import { helperDir } from "./nested/helper"',
+      'export default {',
+      '  value,',
+      '  configDir: __dirname,',
+      '  configFile: __filename,',
+      '  metaDir: import.meta.dirname,',
+      '  metaFile: import.meta.filename,',
+      '  helperDir,',
+      '}',
+    ].join('\n'))
+
+    const loaded = await loadViteConfigFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      tempDir,
+    )
+
+    const config = loaded?.config as Record<string, string>
+    expect(config.value).toBe('esm-value')
+    expect(normalize(config.configDir)).toBe(normalize(tempDir))
+    expect(normalize(config.configFile)).toBe(normalize(configFile))
+    expect(normalize(config.metaDir)).toBe(normalize(tempDir))
+    expect(normalize(config.metaFile)).toBe(normalize(configFile))
+    // 本地辅助模块在临时入口打包后仍应看到自己的目录。
+    expect(normalize(config.helperDir)).toBe(normalize(helperDir))
   })
 })
