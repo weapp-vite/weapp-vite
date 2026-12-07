@@ -86,6 +86,8 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   if (!missing.length) {
     return
   }
+  const config = server.config
+  const hostInputs = [config?.root, config?.publicDir, config?.envDir, ...(config?.configFileDependencies ?? [])]
   watcher.add(missing)
   if (!state) {
     const roots = new Map<string, Set<symbol>>()
@@ -103,8 +105,11 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   }
   for (const file of missing) {
     const owners = new Set([owner])
-    // 补充登记可能扩展宿主已索引的目录，插件退出时不能连带移除宿主监听。
-    if (covered?.directories.has(file) || (server.config?.root && isPathInside(file, server.config.root))) {
+    // unwatch 会忽略整个子树。保护宿主原有监听，也覆盖启动时尚未索引的配置输入。
+    if (owner !== hostOwner && (
+      hostInputs.some(input => input && isPathInside(file, input))
+      || covered?.directories.keys().some(directory => isPathInside(file, directory))
+    )) {
       owners.add(hostOwner)
     }
     state.roots.set(file, owners)

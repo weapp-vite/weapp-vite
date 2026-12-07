@@ -7,17 +7,24 @@ import { compileIgnored } from './ignored'
 import { createViteWatchBridge } from './nativeWatch'
 
 describe('Vite host watcher contract', () => {
+  let workspace: string
   let root: string
+  let external: string
+  let publicDir: string
   let host: Awaited<ReturnType<typeof createServer>>
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-watch-contract-')))
-    await mkdir(path.join(root, 'src'))
-    host = await createServer({ root, configFile: false, publicDir: false, cacheDir: '.cache', build: { emptyOutDir: false }, server: { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 25 } } })
+    workspace = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-watch-contract-')))
+    root = path.join(workspace, 'project')
+    external = path.join(workspace, 'external')
+    publicDir = path.join(external, 'shared', 'assets')
+    await mkdir(path.join(root, 'src'), { recursive: true })
+    await mkdir(publicDir, { recursive: true })
+    host = await createServer({ root, configFile: false, publicDir, cacheDir: '.cache', build: { emptyOutDir: false }, server: { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 25 } } })
     await vi.waitFor(() => expect(host.watcher.getWatched()[root]).toContain('src'))
   })
   afterEach(async () => {
     await host?.close()
-    await rm(root, { recursive: true, force: true })
+    await rm(workspace, { recursive: true, force: true })
   })
 
   it('compiles the effective Vite defaults, including its cache directory', () => {
@@ -52,6 +59,29 @@ describe('Vite host watcher contract', () => {
     }
     finally {
       bridge.dispose()
+    }
+  })
+
+  it('keeps delivering changes from an external publicDir after releasing a supplemental ancestor', async () => {
+    const file = path.join(publicDir, 'logo.svg')
+    const changes = vi.fn()
+    host.watcher.on('all', changes)
+    const bridge = createViteWatchBridge(host)
+    try {
+      await vi.waitFor(() => expect(host.watcher.getWatched()).toHaveProperty([publicDir]))
+      expect(host.watcher.getWatched()).not.toHaveProperty([external])
+      bridge.bridge.addTargets([external])
+      await vi.waitFor(() => expect(host.watcher.getWatched()[external]).toContain('shared'))
+      bridge.dispose()
+
+      await writeFile(file, '<svg/>')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith('add', file, expect.anything()))
+      await writeFile(file, '<svg><circle r="1"/></svg>')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith('change', file, expect.anything()))
+    }
+    finally {
+      bridge.dispose()
+      host.watcher.off('all', changes)
     }
   })
 })
