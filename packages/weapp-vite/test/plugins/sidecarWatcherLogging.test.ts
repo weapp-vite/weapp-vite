@@ -9,14 +9,14 @@ import * as invalidateEntryModule from '@/plugins/utils/invalidateEntry'
 import { createRuntimeState } from '@/runtime/runtimeState'
 import { createMockFileWatcher } from '../helpers/mockFileWatcher'
 
-const chokidarState = vi.hoisted(() => ({ watch: vi.fn() }))
+const fileWatcherState = vi.hoisted(() => ({ watch: vi.fn() }))
 
 vi.mock('@/runtime/watch/fileWatcher', async importOriginal => ({
   ...await importOriginal<typeof import('@/runtime/watch/fileWatcher')>(),
-  createFileWatcher: chokidarState.watch,
+  createFileWatcher: fileWatcherState.watch,
 }))
 
-const { watch: chokidarWatchMock } = chokidarState
+const { watch: createFileWatcherMock } = fileWatcherState
 let watcherMock: ReturnType<typeof createMockFileWatcher>
 
 const originalNodeEnv = process.env.NODE_ENV
@@ -40,7 +40,7 @@ function createContext(rootDir: string): CompilerContext {
 describe('ensureSidecarWatcher logging', () => {
   beforeEach(() => {
     watcherMock = createMockFileWatcher()
-    chokidarWatchMock.mockReset().mockReturnValue(watcherMock)
+    createFileWatcherMock.mockReset().mockReturnValue(watcherMock)
     process.env.NODE_ENV = 'development'
     delete process.env.VITEST
   })
@@ -63,7 +63,7 @@ describe('ensureSidecarWatcher logging', () => {
 
     try {
       invalidateEntryModule.ensureSidecarWatcher(ctx, rootDir)
-      expect(chokidarWatchMock).toHaveBeenCalledTimes(1)
+      expect(createFileWatcherMock).toHaveBeenCalledTimes(1)
 
       const targetPath = path.join(rootDir, 'foo.wxss')
 
