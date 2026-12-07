@@ -161,22 +161,27 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
     }
   }
 
+  function orbit(radians: number) {
+    if (radians !== 0) {
+      world.yaw = (world.yaw + radians) % (2 * Math.PI)
+      invalidate()
+    }
+  }
+
   let pinchZoom = 1
   const inspect = createPinchGesture({
     singleInput: createDragGesture({
       onDrag(dx) {
-        if (dx !== 0) {
-          world.yaw = (world.yaw - dx * 0.012) % (2 * Math.PI)
-          invalidate()
-        }
+        orbit(-dx * 0.012)
       },
       onTap: restart,
     }),
     onPinchStart() {
       pinchZoom = world.zoom
     },
-    onPinch(scale) {
+    onTransform(scale, _centerX, _centerY, rotationDelta) {
       setZoom(pinchZoom * scale)
+      orbit(-rotationDelta)
     },
   })
 

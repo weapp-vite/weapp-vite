@@ -147,7 +147,9 @@ const input = createTapGesture({
 
 需要同时计算多个触点时，可启用 `multiTouch: true` 并实现 `touchInput({ kind, touches, changedTouches, timeStamp })`。每次微信 [`wx.onTouchMove`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchMove.html) 等原生事件只发一批：`touches` 是更新后的游戏逻辑坐标，`changedTouches` 含这批变动（包括已抬起或取消的触点）。`input` 仍可独立使用，也可同时订阅。正常输入先派发逐指的 `input`，再发整批；切后台、布局变化或宿主未指明取消触点时，整批取消先发，避免旧手势残留。
 
-`createPinchGesture({ onPinch, onPinchStart, singleInput })` 可作为 `touchInput`。`onPinch(scale, centerX, centerY)` 给出相对双指初始距离的倍率和当前中心；如何缩放、平移和刷新都由应用决定。可用 `singleInput: createDragGesture(...)` 组合原有轻点和拖动：第二指接管时会取消单指，全部抬起后才开始下一次单指操作。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)完工后可单指绕看、双指缩放、轻点重开，PC 滚轮仍可缩放。
+启用 `multiTouch: true` 后，可用 `touchInput: createPinchGesture({ onPinch, onPinchStart, singleInput })`。`onPinch(scale, centerX, centerY)` 给出相对双指初始距离的倍率和当前中心。用 `onTransform(scale, centerX, centerY, rotationDelta)` **替代** `onPinch`，可同时收到本次移动的转角（弧度，顺时针为正，取最短角度）；触点重合或刚分开时转角为 `0`，避免方向跳变。为兼容共享配置，如果提供了 `onPinch`，它仍优先。回调不移动节点、不修改相机、不安排刷新；应用可以只用自己需要的数值。
+
+`singleInput: createDragGesture(...)` 可保留单指轻点和拖动：第二指接管时取消单指，全部抬起后才开始下一次单指操作。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用同一个回调实现双指缩放和旋转，仍支持单指绕看、轻点重开和 PC 滚轮。
 
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，不实现 `input` 和 `touchInput`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 

@@ -53,7 +53,7 @@ export type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameI
 export type { MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameTouchPoint } from './gameInput'
 export type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameNativeKeyEvent } from './gameKeys'
 export type { MiniGameMouseButtonEvent, MiniGameMouseHost, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameWheelEvent } from './gameMouse'
-export type { PinchGestureOptions } from './gamePinch'
+export type { PinchGestureOptions, PinchTransformOptions } from './gamePinch'
 export { createPinchGesture } from './gamePinch'
 export type { CreateMiniGameSave, MiniGameSave, MiniGameSaveOptions, MiniGameStorage } from './gameSave'
 export type { MiniGameNativeShareCard, MiniGameShareCard } from './gameShare'

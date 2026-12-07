@@ -63,6 +63,13 @@ expectAssignable<NonNullable<MiniGame['touchInput']>>(createPinchGesture({
     expectType<number>(scale + centerX + centerY)
   },
 }))
+expectAssignable<NonNullable<MiniGame['touchInput']>>(createPinchGesture({
+  onTransform(scale, centerX, centerY, rotationDelta) {
+    expectType<number>(scale + centerX + centerY + rotationDelta)
+  },
+}))
+const sharedPinchOptions = { onPinch(_scale: number) {}, onTransform() {} }
+expectAssignable<NonNullable<MiniGame['touchInput']>>(createPinchGesture(sharedPinchOptions))
 
 declare const canvas: WechatMiniprogram.Canvas
 declare const component: WechatMiniprogram.Component.TrivialInstance

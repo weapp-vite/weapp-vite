@@ -18,6 +18,16 @@ describe('createPinchGesture', () => {
     expect(onPinch.mock.calls).toEqual([[1, 35, 24], [2, 40, 24], [1, 35, 24]])
   })
 
+  it('keeps the legacy pinch callback when passed shared options with extra handlers', () => {
+    const options = { onPinch: vi.fn(), onTransform: vi.fn() }
+    const input = createPinchGesture(options)
+    const moved = { ...b, x: 20, y: a.y + 15 }
+    input({ kind: 'start', touches: [a, b], changedTouches: [a, b] })
+    input({ kind: 'move', touches: [a, moved], changedTouches: [moved] })
+    expect(options.onPinch.mock.calls).toEqual([[2.5, 10, 13.5]])
+    expect(options.onTransform).not.toHaveBeenCalled()
+  })
+
   it('cancels the pending single tap and does not hand off the pair to another finger', () => {
     const onTap = vi.fn()
     const onDrag = vi.fn()
@@ -57,5 +67,51 @@ describe('createPinchGesture', () => {
     input({ kind: 'move', touches: [a, spread], changedTouches: [spread] })
     expect(onPinchStart).toHaveBeenCalledTimes(2)
     expect(onPinch.mock.calls).toEqual([[1, 5, 6], [2.5, 12.5, 6]])
+  })
+
+  it('combines scale and the short signed twist without changing the tracked pair', () => {
+    const onTransform = vi.fn<(scale: number, x: number, y: number, delta: number) => void>()
+    const input = createPinchGesture({ onTransform })
+    function point(degrees: number, radius: number) {
+      const angle = degrees * Math.PI / 180
+      return { ...b, x: a.x + radius * Math.cos(angle), y: a.y + radius * Math.sin(angle) }
+    }
+    const before = point(175, 10)
+    const after = point(-175, 20)
+    input({ kind: 'start', touches: [a, before], changedTouches: [a, before] })
+    input({ kind: 'move', touches: [after, a], changedTouches: [after] })
+    input({ kind: 'move', touches: [a, before], changedTouches: [before] })
+    expect(onTransform).toHaveBeenCalledTimes(2)
+    const [scale, x, y, clockwise] = onTransform.mock.calls[0]!
+    const [restoredScale, , , counterclockwise] = onTransform.mock.calls[1]!
+    expect(scale).toBeCloseTo(2)
+    expect(x).toBeCloseTo((a.x + after.x) / 2)
+    expect(y).toBeCloseTo((a.y + after.y) / 2)
+    expect(clockwise).toBeCloseTo(Math.PI / 18)
+    expect(restoredScale).toBeCloseTo(1)
+    expect(counterclockwise).toBeCloseTo(-Math.PI / 18)
+  })
+
+  it('restarts angle tracking after coincident points, ignores other touches, and resets on cancellation', () => {
+    const onTransform = vi.fn()
+    const input = createPinchGesture({ onTransform })
+    const c = { pointerId: 7, x: 12, y: 35 }
+    const overlapping = { ...b, x: a.x }
+    const vertical = { ...b, x: a.x, y: a.y + 10 }
+    input({ kind: 'start', touches: [a, b], changedTouches: [a, b] })
+    input({ kind: 'start', touches: [a, b, c], changedTouches: [c] })
+    input({ kind: 'move', touches: [a, b, c], changedTouches: [c] })
+    input({ kind: 'move', touches: [a, overlapping, c], changedTouches: [overlapping] })
+    input({ kind: 'move', touches: [a, vertical, c], changedTouches: [vertical] })
+    input({ kind: 'cancel', touches: [a, c], changedTouches: [vertical] })
+    input({ kind: 'move', touches: [{ ...a, x: 5 }, c], changedTouches: [{ ...a, x: 5 }] })
+    input({ kind: 'cancel', touches: [], changedTouches: [a, c] })
+    input({ kind: 'start', touches: [a, vertical], changedTouches: [a, vertical] })
+    input({ kind: 'move', touches: [b, a], changedTouches: [b] })
+    expect(onTransform.mock.calls).toEqual([
+      [0, 0, 6, 0],
+      [1, 0, 11, 0],
+      [1, 5, 6, -Math.PI / 2],
+    ])
   })
 })

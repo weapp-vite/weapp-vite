@@ -374,7 +374,7 @@ try {
         }
         callbacks.forEach(callback => callback(data))
         if (eventName === 'touchmove') {
-          window.lastTouchMove = data.touches.map(point => point.clientX).sort((a, b) => a - b)
+          window.lastTouchMove = data.touches.map(({ clientX, clientY }) => [clientX, clientY]).sort(([a], [b]) => a - b)
         }
       })
     }
@@ -619,24 +619,32 @@ try {
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         assert.equal(await captureFrame(), touchOrbit, 'architecture: touchscreen release leaves the completed model visible')
 
-        const fingers = (left, right) => [{ x: left, y: 525, id: 1 }, { x: right, y: 525, id: 2 }]
-        async function moveFingers(left, right) {
-          await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(left, right) })
-          await page.waitForFunction(([a, b]) => window.lastTouchMove?.[0] === a && window.lastTouchMove[1] === b, [left, right], { polling: 20, timeout: 3000 })
+        const fingers = (left, right, top = 525, bottom = 525) => [{ x: left, y: top, id: 1 }, { x: right, y: bottom, id: 2 }]
+        async function moveFingers(left, right, top, bottom) {
+          const touchPoints = fingers(left, right, top, bottom)
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints })
+          await page.waitForFunction(expected => window.lastTouchMove?.length === expected.length
+            && expected.every(({ x, y }, i) => window.lastTouchMove[i][0] === x && window.lastTouchMove[i][1] === y), touchPoints, { polling: 20, timeout: 3000 })
         }
         await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(105, 205) })
         await moveFingers(130, 230)
         assert.equal(await captureFrame(), touchOrbit, 'architecture: translating both fingers does not turn or zoom')
-        await moveFingers(85, 275)
+        await moveFingers(80, 280)
         const pinched = await captureFrame()
         assert.notEqual(pinched, touchOrbit, 'architecture: spreading two fingers zooms the completed model')
+
+        // 等长、等中心的斜向扭转；即使只看横向距离，缩放仍在上限。
+        await moveFingers(100, 260, 465, 585)
+        assert.notEqual(await captureFrame(), pinched, 'architecture: a constant-span twist rotates the completed model')
+        await moveFingers(80, 280)
+        assert.equal(await captureFrame(), pinched, 'architecture: reversing the twist restores the previous camera view')
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         assert.equal(await captureFrame(), pinched, 'architecture: releasing both fingers does not replay')
       }
       finally {
         await touch.detach()
       }
-      console.log('architecture: mouse and touchscreen drag, paired pinch, and tap-to-restart remain distinct')
+      console.log('architecture: mouse and touchscreen drag, pinch zoom, two-finger twist, and tap-to-restart remain distinct')
     }
     await drive([restart])
     const restartFrame = await captureFrame()
