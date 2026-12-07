@@ -116,7 +116,75 @@ export async function verifyContextRecovery(page) {
     fresh.render([freshMesh])
     const freshPixel = [...pixels().subarray(center, center + 4)]
     fresh.dispose()
-    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes }
+
+    let redraws = 0
+    let forwardRestore
+    const restoreOnly = createRenderer3D(canvas, {
+      contextRecovery: {
+        subscribe(_lost, restored) {
+          forwardRestore = restored
+          return () => {
+            forwardRestore = undefined
+          }
+        },
+        onRestored() { redraws++ },
+      },
+    })
+    const retained = [restoreOnly.createBox({ color: 0x00FF00 })]
+    restoreOnly.render(retained)
+    function loseWithoutNotification(extension) {
+      canvas.addEventListener('webglcontextlost', event => event.preventDefault(), { once: true })
+      return lose(extension)
+    }
+    const restoreOnlyBefore = pixels()
+    const restoreOnlyExtension = gl.getExtension('WEBGL_lose_context')
+    await loseWithoutNotification(restoreOnlyExtension)
+    // 按需渲染在丢失期间不执行 render，也不轮询。
+    await restore(restoreOnlyExtension)
+    forwardRestore()
+    const needsRedraw = restoreOnly.needsContextRecovery
+    restoreOnly.render(retained)
+    const restoreOnlyAfter = pixels()
+    const restoreOnlyResult = {
+      redraws,
+      needsRedraw,
+      pendingAfterRender: restoreOnly.needsContextRecovery,
+      center: [...restoreOnlyAfter.subarray(center, center + 4)],
+      identical: restoreOnlyAfter.every((value, i) => restoreOnlyBefore[i] === value),
+      error: gl.getError(),
+    }
+
+    const delayedExtension = gl.getExtension('WEBGL_lose_context')
+    await loseWithoutNotification(delayedExtension)
+    const pendingDuringLoss = restoreOnly.needsContextRecovery
+    await restore(delayedExtension)
+    const pendingAfterPolling = restoreOnly.needsContextRecovery
+    restoreOnly.render(retained)
+    forwardRestore()
+    const delayedRestore = { pendingDuringLoss, pendingAfterPolling, pendingAfterNotification: restoreOnly.needsContextRecovery }
+
+    const beforeReleaseMesh = gl.getExtension('WEBGL_lose_context')
+    await loseWithoutNotification(beforeReleaseMesh)
+    await restore(beforeReleaseMesh)
+    retained[0].dispose()
+    const releaseMeshError = gl.getError()
+    restoreOnly.render([restoreOnly.createBox({ color: 0x0000FF })])
+    const rebuiltPixel = [...pixels().subarray(center, center + 4)]
+
+    const beforeDisposeRenderer = gl.getExtension('WEBGL_lose_context')
+    await loseWithoutNotification(beforeDisposeRenderer)
+    await restore(beforeDisposeRenderer)
+    const lateRestore = forwardRestore
+    const previousRedraws = redraws
+    restoreOnly.dispose()
+    lateRestore()
+    const releaseRendererError = gl.getError()
+    const replacement = createRenderer3D(canvas)
+    replacement.render([replacement.createBox({ color: 0xFF0000 })])
+    const replacementPixel = [...pixels().subarray(center, center + 4)]
+    replacement.dispose()
+    const cleanup = { releaseMeshError, releaseRendererError, rebuiltPixel, replacementPixel, lateRedraws: redraws - previousRedraws }
+    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes, restoreOnlyResult, delayedRestore, cleanup }
   })
   assert.deepEqual(observed, {
     identical: true,
@@ -130,6 +198,22 @@ export async function verifyContextRecovery(page) {
     rejectedTexture: true,
     rejectedMesh: true,
     lostDeletes: 0,
-  }, 'restores retained GPU state and staged meshes, but not a renderer disposed during loss')
-  console.log('WebGL recovery: real context loss restored original geometry, UVs and pixels; CPU picking and disposal preserved')
+    restoreOnlyResult: {
+      redraws: 1,
+      needsRedraw: true,
+      pendingAfterRender: false,
+      center: [0, 255, 0, 255],
+      identical: true,
+      error: 0,
+    },
+    delayedRestore: { pendingDuringLoss: false, pendingAfterPolling: true, pendingAfterNotification: false },
+    cleanup: {
+      releaseMeshError: 0,
+      releaseRendererError: 0,
+      rebuiltPixel: [0, 0, 255, 255],
+      replacementPixel: [255, 0, 0, 255],
+      lateRedraws: 0,
+    },
+  }, 'restores retained GPU state with or without a prior loss notification, but not after disposal')
+  console.log('WebGL recovery: real context loss restored original pixels, including when only the restore signal reaches an idle renderer')
 }

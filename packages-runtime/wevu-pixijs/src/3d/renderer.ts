@@ -176,6 +176,15 @@ function forgetGpu(live: RendererState): void {
   }
 }
 
+function forgetInvalidGpu(live: RendererState): boolean {
+  // 非 DOM 宿主的恢复通知可能晚于轮询重建或资源释放。
+  if (live.isLost && live.program && !live.gl.isProgram(live.program.handle)) {
+    forgetGpu(live)
+    return true
+  }
+  return false
+}
+
 function disposeGpu(live: RendererState): void {
   const { gl, program, texturedProgram, boxUVs, buffers } = live
   if (!program) {
@@ -297,7 +306,6 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
   const sortTransparent = options?.transparentSort === 'back-to-front'
   let transparentOrder: ReturnType<typeof createDepthOrder> | undefined
   let waitingForHost = false
-  let lossObserved = false
   let state: RendererState | undefined = createState(canvas, recovery ? () => waitingForHost : undefined)
   let detachRecovery: (() => void) | undefined
 
@@ -312,7 +320,6 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     if (!live.isLost?.()) {
       return false
     }
-    lossObserved = true
     if (live.program) {
       forgetGpu(live)
     }
@@ -339,14 +346,10 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       if (observeContextLoss(live)) {
         return false
       }
-      lossObserved = false
       return true
     }
     catch (error) {
       const lost = live.isLost?.()
-      if (lost) {
-        lossObserved = true
-      }
       try {
         if (!lost) {
           disposeGpu(live)
@@ -365,7 +368,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
   function releaseMesh(mesh: Mesh3D): void {
     const data = state?.buffers.get(mesh)
     if (state && data) {
-      const canReleaseGpu = canUpload(state)
+      const canReleaseGpu = canUpload(state) && !forgetInvalidGpu(state)
       state.buffers.delete(mesh)
       if (canReleaseGpu) {
         disposeMeshGpu(state, data)
@@ -618,7 +621,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       }
       finally {
         try {
-          if (!live.isLost?.()) {
+          if (!live.isLost?.() && !forgetInvalidGpu(live)) {
             disposeGpu(live)
           }
         }
@@ -638,14 +641,13 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     const onLost = () => {
       if (state) {
         waitingForHost = true
-        lossObserved = true
         forgetGpu(state)
       }
     }
     const onRestored = () => {
-      if (state && lossObserved) {
+      if (state) {
         waitingForHost = false
-        lossObserved = false
+        forgetInvalidGpu(state)
         lifecycle?.onRestored?.()
       }
     }

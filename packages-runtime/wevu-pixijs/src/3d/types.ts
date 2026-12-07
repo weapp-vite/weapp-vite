@@ -55,7 +55,7 @@ export interface ScreenPoint3D {
 }
 
 export interface ContextRecovery3DOptions {
-  /** 默认监听 Canvas 支持的标准事件；非 DOM 宿主可接入自己的丢失／恢复通知，并返回解绑函数。 */
+  /** 替换默认 Canvas 监听并返回解绑函数。每次实际恢复通知一次；丢失通知可选，若发出则必须随后通知恢复。 */
   subscribe?: (onLost: () => void, onRestored: () => void) => () => void
   /** 收到宿主恢复事件时调用；按需渲染的场景可用它请求下一帧。 */
   onRestored?: () => void
