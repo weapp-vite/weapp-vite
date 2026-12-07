@@ -148,6 +148,18 @@ try {
     nearBox.dispose()
     const staleCandidates = atTouch([nearBox, nonBox, cube]) === undefined
     const border = reopened.pickBox(160, touch.y, [farBox], camera) === undefined
+    const anchors = [{ at: farBox.position }, { at: nearBox.position }]
+    const selectAnchor = item => item.at
+    const pickingAtTouch = reopened.pickProjected(touch.x, touch.y, anchors, (item) => {
+      // 自定义解析可复用同一渲染器做另一组交互查询。
+      reopened.pickProjected(80, 50, anchors, selectAnchor, { camera: { position: [-5, 1, 0] } })
+      return item.at
+    }, { camera, radius: 1 }) === anchors[1]
+    reopened.resize(240, 110, 2)
+    const movedCamera = { position: [-3, 2, 5] }
+    const afterResize = reopened.project(farBox.position, movedCamera)
+    const pickingAfterResize = reopened.pickProjected(afterResize.x, afterResize.y, anchors, selectAnchor, { camera: movedCamera, radius: 1 }) === anchors[0]
+    const staleProjection = reopened.pickProjected(touch.x, touch.y, [anchors[1]], selectAnchor, { camera: movedCamera, radius: 1 }) === undefined
     reopened.dispose()
 
     const scene = createScene3D(space, { camera: { position: [1, 2, 5] } })
@@ -181,6 +193,7 @@ try {
       oldMeshRejected,
       picking: { nearest, hidden, outside, disposedScene, pixel: Array.from(pickedPixel) },
       rendererPicking: { nearestBox, selectedSubset, tied, hiddenBox, staleCandidates, border, pixel: [...boxPixel] },
+      projectedPicking: { pickingAtTouch, pickingAfterResize, staleProjection },
     }
   })
 
@@ -213,6 +226,11 @@ try {
     border: true,
     pixel: [0, 255, 0, 255],
   }, 'direct picking uses live box candidates and the rendered camera at a fractional device pixel ratio')
+  assert.deepEqual(result.projectedPicking, {
+    pickingAtTouch: true,
+    pickingAfterResize: true,
+    staleProjection: true,
+  }, 'projected anchors agree with the rendered box at fractional DPR and use current CPU transforms before redraw')
   await verifyTextNodes(page)
   await verifyPathNodes(page)
   await verifyClippedContainers(page)

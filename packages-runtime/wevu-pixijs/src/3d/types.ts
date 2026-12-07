@@ -60,6 +60,13 @@ export interface Renderer3DOptions {
   contextRecovery?: boolean | ContextRecovery3DOptions
 }
 
+/** 屏幕投影拾取的可选设置。 */
+export interface PickProjectedOptions {
+  camera?: Camera3D
+  /** 仅接收距离小于该半径的对象，单位为逻辑像素；默认不设上限。 */
+  radius?: number
+}
+
 /** 独占 WebGL1 上下文的同步渲染器。 */
 export interface Renderer3D {
   /** 轮询无事件宿主时，返回是否已恢复上下文且下一帧需要重建资源。 */
@@ -79,6 +86,12 @@ export interface Renderer3D {
   pickBox: <T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) => T | undefined
   render: (meshes: readonly Mesh3D[], camera?: Camera3D) => void
   dispose: () => void
+}
+
+/** `createRenderer3D` 返回的 Canvas 渲染器，包含独立于网格的坐标拾取。 */
+export interface CanvasRenderer3D extends Renderer3D {
+  /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
+  pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: PickProjectedOptions) => T | undefined
 }
 
 /** 创建场景时使用的相机与渲染器选项。 */

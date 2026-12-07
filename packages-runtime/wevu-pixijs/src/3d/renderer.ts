@@ -1,14 +1,15 @@
 import type { Image2D } from '../2d'
 import type { CanvasTarget } from '../canvas'
 import type { BoxRay } from './boxPicking'
+import type { ProjectionPickingScratch } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Camera3D, Mesh3D, Mesh3DOptions, Renderer3D, Renderer3DOptions } from './types'
+import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Mesh3DOptions, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
 import { intersectBox } from './boxPicking'
 import { watchCanvasContext } from './contextRecovery'
 import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX } from './geometry'
-import { multiplyLeft, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
+import { multiplyLeft, pickProjectedPoint, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { assertTextureImage, createTextureStore } from './textures'
 
@@ -36,6 +37,7 @@ interface RendererState {
   viewProjection: Float32Array
   transform: Float32Array
   pickRay?: BoxRay
+  projectedPick?: ProjectionPickingScratch
   width?: number
   height?: number
   boxVertices?: Float32Array
@@ -200,7 +202,7 @@ function disposeGpu(live: RendererState): void {
 }
 
 /** 在支持深度缓冲的画布上创建同步 WebGL1 渲染器。 */
-export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptions): Renderer3D {
+export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptions): CanvasRenderer3D {
   const recovery = options?.contextRecovery
   const lifecycle = typeof recovery === 'object' ? recovery : undefined
   let waitingForHost = false
@@ -350,7 +352,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     return mesh
   }
 
-  const renderer: Renderer3D = {
+  const renderer: CanvasRenderer3D = {
     get needsContextRecovery() {
       const live = requireLive()
       return !!recovery && !observeContextLoss(live) && !live.program
@@ -383,6 +385,24 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const width = live.width ?? canvas.width
       const height = live.height ?? canvas.height
       return width > 0 && height > 0 ? projectPoint(live.viewProjection, width, height, point, camera, out) : null
+    },
+    pickProjected(x, y, candidates, pointOf, options) {
+      const live = requireLive()
+      const width = live.width ?? live.canvas.width
+      const height = live.height ?? live.canvas.height
+      const radius = options?.radius ?? Infinity
+      if (!(width > 0 && height > 0 && radius > 0) || !candidates.length || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return undefined
+      }
+      // 抽取锚点时允许调用其他拾取或投影；不让嵌套查询覆盖当前矩阵。
+      const scratch = live.projectedPick ?? { matrix: new Float32Array(16), screen: { x: 0, y: 0 } }
+      live.projectedPick = undefined
+      try {
+        return pickProjectedPoint(scratch, width, height, x, y, candidates, pointOf, radius, options?.camera)
+      }
+      finally {
+        live.projectedPick = scratch
+      }
     },
     pickBox<T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) {
       const live = requireLive()

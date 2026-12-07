@@ -97,19 +97,21 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
   }
   const kart = kartMeshes.map(mesh => ({ mesh, x: mesh.position[0], z: mesh.position[2] }))
   const controlMeshes = []
-  const controlPads: Mesh3D[] = []
+  const controlPads: { pad: Mesh3D, lane: number }[] = []
   for (const lane of [-1, 0, 1]) {
     const heading = -lane * Math.PI / 2
     const middle = lane * laneWidth
     const pad = box(0x385879, [1.58, 0.1, 1.25], [middle, 0.07, 0])
     controlMeshes.push(pad)
-    controlPads.push(pad)
+    controlPads.push({ pad, lane })
     for (const side of [-1, 1]) {
       const x = side * 0.19
       const z = -0.05
       controlMeshes.push(box(0xFFE6B4, [0.6, 0.06, 0.14], [middle + x * Math.cos(heading) + z * Math.sin(heading), 0.18, -x * Math.sin(heading) + z * Math.cos(heading)], heading - side * Math.PI / 4))
     }
   }
+  const padAnchor = ({ pad }: (typeof controlPads)[number]) => pad.position
+  const padPicking = { camera: world.camera }
   const controls = controlMeshes.map(mesh => ({ mesh, x: mesh.position[0], z: mesh.position[2] }))
   const selected = box(0x458C75, [1.58, 0.11, 1.25], [0, 0.085, 0])
   const warning = [-Math.PI / 4, Math.PI / 4].map(angle => box(0xFF734F, [1.45, 0.16, 0.23], [0, 0.26, 0], angle))
@@ -245,17 +247,8 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
       }
       touchControl = 'steering'
       gamepadSteering = false
-      let nearest = Infinity
-      let nextLane = lane
-      const controlY = touch?.startY ?? y
-      for (let i = 0; i < controlPads.length; i++) {
-        const hit = world.distanceTo(controlPads[i].position, x, controlY)
-        if (hit < nearest) {
-          nearest = hit
-          nextLane = i - 1
-        }
-      }
-      steerTo(nextLane)
+      const control = renderer.pickProjected(x, touch?.startY ?? y, controlPads, padAnchor, padPicking)
+      steerTo(control?.lane ?? lane)
     },
     keyInput(kind, { code, key, repeat }) {
       const id = code || key

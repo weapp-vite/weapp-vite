@@ -129,6 +129,11 @@ space.render([mesh], { position: [0, 3, 5] })
 const labeledBox = Object.assign(space.createBox(), { action: 'rotate' as const })
 expectType<typeof labeledBox | undefined>(space.pickBox(20, 30, [labeledBox] as const))
 expectError(space.pickBox(20, 30, [flat.stage]))
+const actionPoint = { action: 'interact', anchor: [0, 1, 0] } as const
+expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: 28 }))
+expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], () => undefined))
+expectError(space.pickProjected(20, 30, [actionPoint], () => [0, 1]))
+expectError(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: '28' }))
 expectError(space.createMesh([0, 0, 0]))
 expectError(space.render([flat.stage]))
 const nativeTexture = canvas.createImage()
@@ -137,7 +142,9 @@ textured.texture = undefined
 textured.texture = nativeTexture
 expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))
 expectError(space.createBox({ texture: 'assets/roof.png' }))
-expectType<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
+expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
+const { pickProjected: _pickProjected, ...rendererWithoutProjectedPicking } = space
+expectAssignable<Renderer3D>(rendererWithoutProjectedPicking)
 expectType<Scene3D>(createScene3D(canvas, {
   contextRecovery: {
     subscribe(lost, restored) {

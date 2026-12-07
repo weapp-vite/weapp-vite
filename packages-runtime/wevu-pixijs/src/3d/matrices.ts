@@ -83,6 +83,24 @@ export function writeBoxRay(
   out.far = FAR
 }
 
+function projectCameraOffset(
+  viewProjection: Float32Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  z: number,
+  depth: number,
+  out?: ScreenPoint3D,
+): ScreenPoint3D {
+  const clipX = viewProjection[0] * x + viewProjection[8] * z
+  const clipY = viewProjection[1] * x + viewProjection[5] * y + viewProjection[9] * z
+  const screen = out ?? { x: 0, y: 0 }
+  screen.x = (1 + clipX / depth) * width / 2
+  screen.y = (1 - clipY / depth) * height / 2
+  return screen
+}
+
 export function projectPoint(
   viewProjection: Float32Array,
   width: number,
@@ -102,12 +120,56 @@ export function projectPoint(
   if (!(depth > 0)) {
     return null
   }
-  const clipX = viewProjection[0] * x + viewProjection[8] * z
-  const clipY = viewProjection[1] * x + viewProjection[5] * y + viewProjection[9] * z
-  const screen = out ?? { x: 0, y: 0 }
-  screen.x = (1 + clipX / depth) * width / 2
-  screen.y = (1 - clipY / depth) * height / 2
-  return screen
+  return projectCameraOffset(viewProjection, width, height, x, y, z, depth, out)
+}
+
+export interface ProjectionPickingScratch {
+  matrix: Float32Array
+  screen: ScreenPoint3D
+}
+
+export function pickProjectedPoint<T>(
+  { matrix, screen }: ProjectionPickingScratch,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  candidates: readonly T[],
+  pointOf: (candidate: T) => Camera3D['position'],
+  radius: number,
+  camera?: Camera3D,
+): T | undefined {
+  const length = writeViewProjection(matrix, width / height, camera)
+  const [ex, ey, ez] = camera?.position ?? DEFAULT_POSITION
+  const [tx, ty, tz] = camera?.target ?? DEFAULT_TARGET
+  const forwardX = tx - ex
+  const forwardY = ty - ey
+  const forwardZ = tz - ez
+  let closest = radius
+  let nearest: T | undefined
+  for (let i = 0, count = candidates.length; i < count; i++) {
+    const candidate = candidates[i]!
+    const point = pointOf(candidate)
+    if (point === undefined) {
+      continue
+    }
+    const dx = point[0] - ex
+    const dy = point[1] - ey
+    const dz = point[2] - ez
+    const depth = (forwardX * dx + forwardY * dy + forwardZ * dz) / length
+    if (depth > 0) {
+      projectCameraOffset(matrix, width, height, dx, dy, dz, depth, screen)
+      const distance = Math.hypot(x - screen.x, y - screen.y)
+      if (distance < closest) {
+        nearest = candidate
+        closest = distance
+        if (distance === 0) {
+          break
+        }
+      }
+    }
+  }
+  return nearest
 }
 
 export function writeModel(out: Float32Array, mesh: Mesh3D): void {

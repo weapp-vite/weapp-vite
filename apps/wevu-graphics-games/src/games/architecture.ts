@@ -106,6 +106,8 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
     part(eaves, 1.34, 3.36, 3.97, 0x397664),
     part(crown, 2.32, -0.26, 5.43, 0xA47D40),
   ]
+  const partAnchor = (part: (typeof parts)[number]) => part.at
+  const partPicking = { camera: world.camera, radius: 57 }
   const joints = [
     sockets.map(([x, z]) => box(bronze, [0.29, 0.055, 0.29], [x, -0.01, z], Math.PI / 4)),
     sockets.map(([x, z]) => box(bronze, [0.21, 0.08, 0.21], [x, 1.417, z], Math.PI / 4)),
@@ -126,16 +128,8 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
   let lowMemory = false
 
   function findPart(x: number, y: number) {
-    let pick = -1
-    let distance = 57
-    for (let i = 0; i < parts.length; i++) {
-      const hit = world.distanceTo(parts[i].at, x, y)
-      if (hit < distance) {
-        pick = i
-        distance = hit
-      }
-    }
-    return pick
+    const part = renderer.pickProjected(x, y, parts, partAnchor, partPicking)
+    return part ? parts.indexOf(part) : -1
   }
 
   function setHover(next: boolean) {
