@@ -54,6 +54,25 @@ function getHostWatchCoverage({ watcher, config }: WatchHost) {
   }
 }
 
+/** 只恢复当前登记目标在有限深度内能够覆盖的已释放子目录。 */
+function canRestoreReleasedTarget(target: string, released: string, depth: number | undefined) {
+  if (target === released || isPathInside(released, target)) {
+    return true
+  }
+  if (!isPathInside(target, released)) {
+    return false
+  }
+  if (depth === undefined) {
+    return true
+  }
+  const info = watchTargetStat(released)
+  if (!info) {
+    return false
+  }
+  const segments = path.relative(target, released).split(/[\\/]/).filter(Boolean).length
+  return info.isDirectory() ? segments <= depth : segments - 1 <= depth
+}
+
 /** 按宿主共享增量登记；已有观察目标可被多个插件借用，不能重复 add 重置基线。 */
 export function addHostWatchTargets(server: WatchHost, targets: readonly string[], owner = hostOwner) {
   if (!targets.length || server.config?.server?.watch === null) {
@@ -65,7 +84,7 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   let covered: ReturnType<typeof getHostWatchCoverage> | undefined
   const requested = [...new Set(targets.map(file => path.resolve(file)))].sort((a, b) => a.length - b.length)
   // Chokidar unwatch 会忽略整棵子树并保留部分目录索引，必须重新 add 原路径才能解除忽略。
-  const restored = [...(state?.released ?? [])].filter(file => requested.some(target => isPathInside(file, target) || isPathInside(target, file)))
+  const restored = [...(state?.released ?? [])].filter(file => requested.some(target => canRestoreReleasedTarget(target, file, watcher.options?.depth)))
   const missing = [...restored]
   const recursive = watcher.options?.depth === undefined
   for (const target of requested) {

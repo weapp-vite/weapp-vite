@@ -144,6 +144,32 @@ describe('Vite host watcher contract', () => {
     }
   })
 
+  it('does not restore a released deep directory beyond the new finite watch depth', async () => {
+    const parent = path.join(workspace, 'supplemental')
+    const deep = path.join(parent, 'deep')
+    await mkdir(deep, { recursive: true })
+    await startHost({ usePolling: true, interval: 25, depth: 0 })
+    const first = createViteWatchBridge(host)
+    const second = createViteWatchBridge(host)
+    const changes = vi.fn()
+    try {
+      first.bridge.addTargets([deep])
+      await vi.waitFor(() => expect(host.watcher.getWatched()).toHaveProperty([deep]))
+      first.dispose()
+      second.bridge.subscribe(changes)
+      second.bridge.addTargets([parent])
+      await vi.waitFor(() => expect(host.watcher.getWatched()[workspace]).toContain('supplemental'))
+      const file = path.join(deep, 'out-of-depth.ts')
+      await writeFile(file, 'export {}')
+      await new Promise(resolve => setTimeout(resolve, 150))
+      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file })
+    }
+    finally {
+      first.dispose()
+      second.dispose()
+    }
+  })
+
   it('filters native raw events with the effective host ignored patterns', async () => {
     const parent = path.join(workspace, 'supplemental')
     await mkdir(parent)

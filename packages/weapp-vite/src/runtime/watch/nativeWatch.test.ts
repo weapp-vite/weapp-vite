@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createDevViteServer } from '../../devLifecycle/vite'
-import { addHostWatchTargets, createNativeWatchBridge, createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
+import { addHostWatchTargets, createNativeWatchBridge, createViteWatchBridge, createWatchTargetRawObserver, releaseHostWatchTargets } from './nativeWatch'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -121,6 +121,27 @@ it('checks only requested leaves and does not assume recursive coverage in bundl
   finally {
     stat.mockRestore()
   }
+})
+
+it.each([
+  { depth: 0, expected: [['external/deep'], ['external']] },
+  { depth: 1, expected: [['external/deep'], ['external/deep', 'external']] },
+])('restores released child directories only when the new watch depth covers them', async ({ depth, expected }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-depth-'))
+  roots.push(root)
+  const external = path.join(root, 'external')
+  const deep = path.join(external, 'deep')
+  await mkdir(deep, { recursive: true })
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: root, depth },
+    getWatched: () => ({}),
+  })
+  const server = { watcher, config: { root: path.join(root, 'project'), server: {} } } as unknown as ViteDevServer
+  const owner = Symbol('depth')
+  addHostWatchTargets(server, [deep], owner)
+  releaseHostWatchTargets(server, owner)
+  addHostWatchTargets(server, [external], owner)
+  expect(watcher.add.mock.calls).toEqual(expected.map(paths => [paths.map(name => path.join(root, name))]))
 })
 
 it('registers host watch targets once through the direct Vite bridge', () => {
