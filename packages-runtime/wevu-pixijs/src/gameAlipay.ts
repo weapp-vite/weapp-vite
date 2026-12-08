@@ -1,0 +1,165 @@
+import type { CanvasTarget } from './canvas'
+import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { GameTouch } from './gameInput'
+import { startMiniGame } from './game'
+
+type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
+type AlipayTouch = Pick<GameTouch, 'touches' | 'timeStamp'>
+type AlipayTouchListener = (event: AlipayTouch) => void
+type GameTouchListener = (event: GameTouch) => void
+type AlipayEntry = Pick<MiniGameEntry, 'query' | 'referrerInfo'> & { scene?: string }
+type ShowListener = (entry?: AlipayEntry) => void
+type GameShowListener = (entry?: MiniGameEntry) => void
+
+interface AlipayFileSystem {
+  readFile: (options: {
+    filePath: string
+    encoding?: 'utf8'
+    position?: number
+    length?: number
+    success: (result: { data: string | ArrayBuffer }) => void
+    fail: (error: { error: number, errorMessage: string }) => void
+  }) => void
+}
+
+declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide'> & {
+  createCanvas: () => CanvasTarget
+  getSystemInfoSync: () => MiniGameWindowInfo
+  getWindowInfo?: () => MiniGameWindowInfo
+  getLaunchOptionsSync?: () => AlipayEntry
+  getFileSystemManager?: () => AlipayFileSystem
+  onShow: (listener: ShowListener) => void
+  offShow: (listener: ShowListener) => void
+} & Record<`${'on' | 'off'}Touch${TouchPhase}`, (listener: AlipayTouchListener) => void>
+
+function toGameEntry(entry?: AlipayEntry): MiniGameEntry | undefined {
+  // 支付宝的场景是字符串，不透传为微信的数字场景类型。
+  return entry && { query: entry.query, referrerInfo: entry.referrerInfo }
+}
+
+/** 在支付宝小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
+export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
+  if (typeof my === 'undefined') {
+    throw new Error('startAlipayGame requires the Alipay Mini Game runtime (my)')
+  }
+  const sdk = my
+  const createCanvas = sdk.createCanvas.bind(sdk)
+  const readWindow = (sdk.getWindowInfo ?? sdk.getSystemInfoSync).bind(sdk)
+  const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
+  const getFiles = sdk.getFileSystemManager?.bind(sdk)
+  const files: ReturnType<NonNullable<MiniGameFileSystemHost['getFileSystemManager']>> | undefined = getFiles && {
+    readFile({ filePath, fail, ...request }) {
+      getFiles().readFile({
+        ...request,
+        filePath: filePath.startsWith('./') ? filePath.slice(2) : filePath,
+        fail: ({ error, errorMessage }) => fail(new Error(`Could not read Alipay game asset "${filePath}" (${error}): ${errorMessage}`)),
+      })
+    },
+  }
+
+  let screenTop = 0
+  let previousTouches: GameTouch['touches'] = []
+  let foreground = true
+  let move: GameTouchListener | undefined
+  const touchListeners: Partial<Record<TouchPhase, AlipayTouchListener>> = {}
+  function subscribe(phase: TouchPhase, callback: GameTouchListener) {
+    const listener: AlipayTouchListener = ({ touches: screenTouches, timeStamp }) => {
+      if (!foreground) {
+        return
+      }
+      const touches = screenTop === 0
+        ? screenTouches
+        : screenTouches.map(point => ({ ...point, clientY: point.clientY - screenTop }))
+      // 支付宝只承诺返回仍在屏幕上的触点。抬起、取消使用上一次已知位置。
+      const before = previousTouches
+      previousTouches = touches
+      if (before.length && touches.length) {
+        const moved = touches.filter(point => before.some(last => last.identifier === point.identifier
+          && (last.clientX !== point.clientX || last.clientY !== point.clientY)))
+        if (moved.length) {
+          // 同一个快照里仍按住的手指也可能移动，先更新它们，再派发按下或抬起。
+          move?.({ touches, changedTouches: moved, timeStamp })
+        }
+      }
+      if (phase === 'Move' || previousTouches !== touches) {
+        return
+      }
+      const changedTouches = phase === 'Start'
+        ? (before.length ? touches.filter(point => !before.some(last => last.identifier === point.identifier)) : touches)
+        : (touches.length ? before.filter(point => !touches.some(next => next.identifier === point.identifier)) : before)
+      if (changedTouches.length) {
+        callback({ touches, changedTouches, timeStamp })
+      }
+    }
+    if (phase === 'Move') {
+      move = callback
+    }
+    touchListeners[phase] = listener
+    sdk[`onTouch${phase}`](listener)
+  }
+  function unsubscribe(phase: TouchPhase) {
+    const listener = touchListeners[phase]
+    if (phase === 'Move') {
+      move = undefined
+    }
+    if (listener) {
+      delete touchListeners[phase]
+      sdk[`offTouch${phase}`](listener)
+    }
+  }
+
+  let show: GameShowListener | undefined
+  let hide: (() => void) | undefined
+  const onShow: ShowListener = (entry) => {
+    foreground = true
+    show?.(toGameEntry(entry))
+  }
+  function onHide() {
+    foreground = false
+    previousTouches = []
+    hide?.()
+  }
+
+  return startMiniGame(create, {
+    canvas,
+    createOffscreenCanvas: createCanvas,
+    host: {
+      createCanvas,
+      createImage: sdk.createImage?.bind(sdk),
+      loadFont: sdk.loadFont?.bind(sdk),
+      getWindowInfo() {
+        const info = readWindow()
+        screenTop = info.screenTop ?? 0
+        return info
+      },
+      getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
+      getFileSystemManager: files && (() => files),
+      onShow(listener) {
+        show = listener
+        sdk.onShow(onShow)
+      },
+      offShow() {
+        show = undefined
+        sdk.offShow(onShow)
+      },
+      onHide(listener) {
+        hide = listener
+        sdk.onHide(onHide)
+      },
+      offHide() {
+        hide = undefined
+        foreground = false
+        previousTouches = []
+        sdk.offHide(onHide)
+      },
+      onTouchStart: listener => subscribe('Start', listener),
+      offTouchStart: () => unsubscribe('Start'),
+      onTouchMove: listener => subscribe('Move', listener),
+      offTouchMove: () => unsubscribe('Move'),
+      onTouchEnd: listener => subscribe('End', listener),
+      offTouchEnd: () => unsubscribe('End'),
+      onTouchCancel: listener => subscribe('Cancel', listener),
+      offTouchCancel: () => unsubscribe('Cancel'),
+    },
+  })
+}

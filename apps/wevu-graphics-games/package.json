@@ -6,10 +6,12 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:tt": "node scripts/build.mjs --tt",
+    "build:my": "node scripts/build.mjs --my",
     "dev:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
     "test:render": "node scripts/checkRender.mjs",
-    "test:tt": "node scripts/checkDouyin.mjs",
+    "test:tt": "node scripts/checkMiniGame.mjs tt",
+    "test:my": "node scripts/checkMiniGame.mjs my",
     "test:web": "node scripts/checkWeb.mjs",
     "typecheck": "tsc --noEmit"
   },

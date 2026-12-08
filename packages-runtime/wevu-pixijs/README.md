@@ -46,7 +46,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 通过鼠标、触屏、重开和画布缩放 |
 | App | 可复用 H5 产物，由 [iOS WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) 或 [Android WebView](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 装载 | 未验证 App 真机的生命周期、音频、GPU 或离线资源；不是原生 App 运行时 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
-| 支付宝小游戏 | [原生 Canvas](https://opendocs.alipay.com/mini-game/08uy1g)、[系统信息](https://opendocs.alipay.com/mini-game/08v96p)、[独立接入要求](https://opendocs.alipay.com/mini-game/08u8pl)；不能套用支付宝普通小程序构建 | 待适配与试玩 |
+| 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
 | 京东小游戏 | [官方接入指南](https://mp-docs.jd.com/doc/minigame/introduce/-1)区分小游戏与普通小程序；[小游戏 CLI](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)使用独立小游戏 AppID、密钥和产物目录 | 待确认原生 JS 运行契约与接入权限 |
 | 百度小游戏 | [官方开发教程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)确认 `game.js`、`game.json` 和 `project.swan.json`；[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/)首张画布上屏，不同于普通小程序画布组件 | 待验证当前工具、触摸解绑及真实包内资源 |
@@ -71,6 +71,21 @@ startDouyinGame(createGame)
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
 图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。这个入口没有接管分享、分包、音频、网络下载和存档等扩展能力。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+
+## 在支付宝小游戏中使用
+
+```ts
+import { startAlipayGame } from '@wevu/pixijs/game/alipay'
+import { createGame } from './game'
+
+startAlipayGame(createGame)
+```
+
+如果项目已创建上屏画布，传入 `startAlipayGame(createGame, canvas)`；返回的函数用于停止并解除当前游戏的监听。支付宝的 [`my.onTouchEnd`](https://opendocs.alipay.com/mini-game/08ux41?pathHash=3a6b61f2) 返回还在屏幕上的触点，入口根据触点 ID 计算变化，抬起和取消使用最后已知位置。玩法不用自行维护触点，也不依赖模拟的 `wx`。
+
+窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
+
+素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。入口不接管分享、分包、音频或存档。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 

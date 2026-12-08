@@ -6,14 +6,18 @@ import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGrap
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startMiniGame } from '@wevu/pixijs/game'
+import { startAlipayGame } from '@wevu/pixijs/game/alipay'
 import { startDouyinGame } from '@wevu/pixijs/game/douyin'
 import { startWebGame } from '@wevu/pixijs/game/web'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 declare const portableGame: CreateMiniGame
-declare const douyinScreen: CanvasTarget
+declare const portableScreen: CanvasTarget
+expectType<() => void>(startAlipayGame(portableGame))
+expectType<() => void>(startAlipayGame(portableGame, portableScreen))
+expectError(startAlipayGame(portableGame, '#canvas'))
 expectType<() => void>(startDouyinGame(portableGame))
-expectType<() => void>(startDouyinGame(portableGame, douyinScreen))
+expectType<() => void>(startDouyinGame(portableGame, portableScreen))
 expectError(startDouyinGame(portableGame, '#canvas'))
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })

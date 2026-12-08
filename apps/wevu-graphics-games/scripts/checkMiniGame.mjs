@@ -6,8 +6,11 @@ import { chromium } from 'playwright'
 import games from '../games.json' with { type: 'json' }
 import { journeys } from './journeys.mjs'
 
-const folder = path.resolve(import.meta.dirname, '../dist/tt/dungeon')
-const origin = 'http://douyin-game.test'
+const platform = process.argv[2]
+assert.ok(platform === 'tt' || platform === 'my', 'expected a mini-game platform: tt or my')
+const platformName = platform === 'tt' ? 'Douyin' : 'Alipay'
+const folder = path.resolve(import.meta.dirname, `../dist/${platform}/dungeon`)
+const origin = `http://${platformName.toLowerCase()}-game.test`
 const files = {
   '/game.js': 'text/javascript',
   '/assets/torch.json': 'application/json',
@@ -28,19 +31,29 @@ async function readConfig(name) {
   return JSON.parse(await readFile(path.join(folder, name), 'utf8'))
 }
 
-const { appid, ...project } = await readConfig('project.config.json')
-assert.deepEqual(project, { projectname: games.dungeon }, 'expected Douyin project metadata, not WeChat tool settings')
-if (appid !== undefined) {
-  assert.ok(typeof appid === 'string' && appid && appid !== 'touristappid', 'expected an explicitly supplied Douyin AppID')
+const gameConfig = await readConfig('game.json')
+const includedFiles = platform === 'my' ? (await readConfig('mini.project.json')).include : undefined
+if (platform === 'tt') {
+  const { appid, ...project } = await readConfig('project.config.json')
+  assert.deepEqual(project, { projectname: games.dungeon }, 'expected Douyin project metadata, not WeChat tool settings')
+  if (appid !== undefined) {
+    assert.ok(typeof appid === 'string' && appid && appid !== 'touristappid', 'expected an explicitly supplied Douyin AppID')
+  }
+  if (process.env.WEVU_DOUYIN_GAME_APPID) {
+    assert.equal(appid, process.env.WEVU_DOUYIN_GAME_APPID)
+  }
+  assert.equal(gameConfig.deviceOrientation, 'portrait')
 }
-if (process.env.WEVU_DOUYIN_GAME_APPID) {
-  assert.equal(appid, process.env.WEVU_DOUYIN_GAME_APPID)
+else {
+  assert.equal(gameConfig.screenOrientation, 'portrait')
+  assert.ok(!Object.hasOwn(gameConfig, 'deviceOrientation'), 'expected Alipay game settings, not WeChat orientation')
+  await assert.rejects(readConfig('project.config.json'), { code: 'ENOENT' })
+  assert.deepEqual(includedFiles, ['assets/torch.json'], 'expected the packaged atlas to be readable by Alipay')
 }
-assert.equal((await readConfig('game.json')).deviceOrientation, 'portrait')
 
 const browser = await chromium.launch({ channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL })
 try {
-  // Chromium 和宿主逻辑窗口故意不同；游戏应使用 tt 的尺寸和 DPR。
+  // Chromium 和宿主逻辑窗口故意不同；游戏应使用宿主的尺寸和 DPR。
   const page = await browser.newPage({ viewport: { width: 400, height: 760 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(5000)
   const errors = []
@@ -61,10 +74,11 @@ try {
     }
   })
   await page.goto(origin)
-  await page.evaluate(async (info) => {
+  await page.evaluate(async ({ info, platform, includedFiles }) => {
     const fontPath = 'assets/ember-digits.ttf'
-    // 抖音 loadFont 同步返回字体名；先由 Chromium 解码真实字体再模拟该 API。
+    // 原生 loadFont 同步返回字体名，先由 Chromium 解码真实字体。
     const font = await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
+    const screenTop = platform === 'my' ? 30 : 0
     const callbacks = Object.fromEntries(['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide'].map(event => [event, new Set()]))
     let screen
     let image
@@ -72,8 +86,17 @@ try {
     function emit(event, payload) {
       callbacks[event].forEach(callback => callback(payload))
     }
-    window.tt = {
-      getSystemInfoSync: () => info,
+    const sdk = {
+      getSystemInfoSync: () => platform === 'tt'
+        ? info
+        : { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio },
+      ...(platform === 'my' && {
+        getWindowInfo: () => ({
+          ...info,
+          screenTop,
+          safeArea: { ...info.safeArea, top: info.safeArea.top + screenTop, bottom: info.safeArea.bottom + screenTop },
+        }),
+      }),
       createCanvas() {
         if (screen) {
           return new OffscreenCanvas(1, 1)
@@ -90,8 +113,15 @@ try {
       },
       getFileSystemManager: () => ({
         readFile({ filePath, encoding, success, fail }) {
+          const reject = errorMessage => fail(platform === 'my'
+            ? { error: 1, errorMessage }
+            : { errMsg: errorMessage })
           if (encoding !== 'utf8' || filePath !== 'assets/torch.json') {
-            fail({ errMsg: `Expected a native utf8 atlas read, received ${filePath} (${encoding})` })
+            reject(`Expected a native utf8 atlas read, received ${filePath} (${encoding})`)
+            return
+          }
+          if (platform === 'my' && !includedFiles.includes(filePath)) {
+            reject(`Alipay build does not include ${filePath} in mini.project.json`)
             return
           }
           void fetch(filePath).then((response) => {
@@ -102,7 +132,7 @@ try {
           }).then((data) => {
             atlasRead = true
             success({ data })
-          }, error => fail({ errMsg: error.message }))
+          }, error => reject(error.message))
         },
       }),
       loadFont(filePath) {
@@ -110,27 +140,34 @@ try {
           document.fonts.add(font)
           return font.family
         }
-        return ''
+        return platform === 'my' ? null : ''
       },
     }
     for (const [event, listeners] of Object.entries(callbacks)) {
-      window.tt[`on${event}`] = callback => listeners.add(callback)
-      window.tt[`off${event}`] = callback => listeners.delete(callback)
+      sdk[`on${event}`] = callback => listeners.add(callback)
+      sdk[`off${event}`] = callback => listeners.delete(callback)
     }
-    window.douyinTest = {
+    window[platform] = sdk
+    window.miniGameTest = {
       assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && document.fonts.has(font),
       tap([clientX, clientY]) {
-        const points = [{ identifier: 1, clientX, clientY }]
+        const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
+        if (platform === 'my') {
+          emit('TouchStart', { touches: points })
+          emit('TouchEnd', { touches: [] })
+          return
+        }
         emit('TouchStart', { touches: points, changedTouches: points, timeStamp: performance.now() })
         emit('TouchEnd', { touches: [], changedTouches: points, timeStamp: performance.now() })
       },
       hide: () => emit('Hide'),
       show: () => emit('Show', {}),
     }
-  }, windowInfo)
+  }, { info: windowInfo, platform, includedFiles })
   await page.addScriptTag({ url: `${origin}/game.js` })
-  assert.equal(await page.evaluate(() => 'wx' in window), false, 'Douyin must not need a WeChat shim')
-  await page.waitForFunction(() => window.douyinTest.assetsReady())
+  const globals = await page.evaluate(() => ['wx', 'tt', 'my'].filter(name => name in window))
+  assert.deepEqual(globals, [platform], 'expected only the target mini-game SDK global')
+  await page.waitForFunction(() => window.miniGameTest.assetsReady())
 
   async function waitForBoard(player, replay) {
     await page.waitForFunction(({ player, restart, replay, windowInfo }) => {
@@ -165,13 +202,13 @@ try {
     }, { player, replay, restart, windowInfo })
   }
 
-  const tap = point => page.evaluate(point => window.douyinTest.tap(point), point)
+  const tap = point => page.evaluate(point => window.miniGameTest.tap(point), point)
   const exit = play.at(-1)
   await waitForBoard(spawn, false)
   await tap(play[0])
   await waitForBoard(play[0], false)
   await page.evaluate(async (nextStep) => {
-    const host = window.douyinTest
+    const host = window.miniGameTest
     host.hide()
     host.tap(nextStep)
     host.show()
@@ -185,7 +222,7 @@ try {
   await waitForBoard(exit, true)
   if (screenshots) {
     await mkdir(screenshots, { recursive: true })
-    await page.locator('canvas').screenshot({ path: path.join(screenshots, 'dungeon-tt-chromium.png') })
+    await page.locator('canvas').screenshot({ path: path.join(screenshots, `dungeon-${platform}-chromium.png`) })
   }
   await tap(restart)
   await waitForBoard(spawn, false)
@@ -194,7 +231,7 @@ try {
   }
   await waitForBoard(exit, true)
   assert.deepEqual(errors, [])
-  console.log('dungeon Douyin (Chromium tt simulation): loaded bundled assets, resumed, reached the exit, and won again after replay')
+  console.log(`dungeon ${platformName} (Chromium ${platform} simulation): loaded bundled assets, resumed, reached the exit, and won again after replay`)
 }
 finally {
   await browser.close()

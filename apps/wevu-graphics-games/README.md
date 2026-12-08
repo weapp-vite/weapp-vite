@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还可在抖音小游戏和 H5 运行，三个入口复用同一份玩法、图集和字体。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏和 H5 构建，各入口复用同一份玩法、图集和字体。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -67,6 +67,18 @@ WEVU_DOUYIN_GAME_APPID=你的抖音小游戏AppID pnpm --filter wevu-graphics-ga
 ```
 
 在模拟器和真机中确认棋盘及火把可见、切回前台保留位置、取火后到达出口并能重开。没有工具或获授权 AppID 时，只能完成本地构建和 Chromium 回归。
+
+## 在支付宝小游戏中玩《火把地牢》
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:my
+pnpm --filter wevu-graphics-games test:my
+```
+
+`build:my` 只构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
+
+参照[支付宝小游戏开发工具操作说明](https://layaair.com/3.3/doc/released/miniGame/alipaygame/readme.html)，在支付宝开发者工具中以「小游戏」打开该目录，预览时选择当前账号有权限的支付宝小游戏应用，不要选择普通小程序。Chromium 回归不代表已在支付宝开发者工具或真机验证。
 
 ## 在 H5 中玩《火把地牢》
 

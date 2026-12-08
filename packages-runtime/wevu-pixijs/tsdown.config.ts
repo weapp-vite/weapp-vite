@@ -8,6 +8,7 @@ export default defineConfig({
     'game': './src/game.ts',
     'game/web': './src/gameWeb.ts',
     'game/douyin': './src/gameDouyin.ts',
+    'game/alipay': './src/gameAlipay.ts',
   },
   format: ['esm'],
   target: 'es2018',

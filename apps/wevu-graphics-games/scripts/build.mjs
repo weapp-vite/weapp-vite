@@ -5,23 +5,26 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const douyin = args[0] === '--tt'
-if (douyin && args.length > 1) {
-  throw new Error('build:tt only builds dungeon and does not take game IDs')
+const platform = args[0] === '--tt' || args[0] === '--my' ? args[0].slice(2) : 'wx'
+if (platform !== 'wx' && args.length > 1) {
+  throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
 }
-const entries = selectGames(douyin ? ['dungeon'] : args)
-const entryName = douyin ? 'wevu-douyin-game' : 'wevu-wechat-game'
+const entries = selectGames(platform === 'wx' ? args : ['dungeon'])
+const entryName = `wevu-${platform}-game`
 const entryId = `virtual:${entryName}`
 const entry = `\0${entryName}`
-const startGame = douyin ? 'startDouyinGame' : 'startWeChatGame'
-const hostModule = douyin ? '@wevu/pixijs/game/douyin' : '/src/wechat.ts'
-const appid = douyin ? process.env.WEVU_DOUYIN_GAME_APPID : process.env.WEVU_MINIGAME_APPID || 'touristappid'
-if (!douyin && appid !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(appid)) {
+const [startGame, hostModule] = {
+  wx: ['startWeChatGame', '/src/wechat.ts'],
+  tt: ['startDouyinGame', '@wevu/pixijs/game/douyin'],
+  my: ['startAlipayGame', '@wevu/pixijs/game/alipay'],
+}[platform]
+const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
+if (wechatAppId && wechatAppId !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(wechatAppId)) {
   throw new Error('WEVU_MINIGAME_APPID must be a WeChat Mini Game AppID')
 }
 
 for (const [id, title] of entries) {
-  const outDir = `dist/${douyin ? 'tt/' : ''}${id}`
+  const outDir = `dist/${platform === 'wx' ? '' : `${platform}/`}${id}`
   const hasRoof = id === 'architecture'
   await build({
     root,
@@ -42,19 +45,28 @@ ${startGame}(createGame);`
       },
       generateBundle() {
         const configs = {
-          'game.json': {
-            deviceOrientation: 'portrait',
-            ...(hasRoof && { subpackages: [{ name: 'roof', root: 'roof/' }] }),
-          },
-          'project.config.json': douyin
-            ? { ...(appid && { appid }), projectname: title }
+          'game.json': platform === 'my'
+            ? { screenOrientation: 'portrait' }
             : {
-                appid,
-                projectname: title,
-                compileType: 'minigame',
-                libVersion: 'latest',
-                setting: { es6: false, enhance: false },
+                deviceOrientation: 'portrait',
+                ...(hasRoof && { subpackages: [{ name: 'roof', root: 'roof/' }] }),
               },
+        }
+        if (platform === 'tt') {
+          const appid = process.env.WEVU_DOUYIN_GAME_APPID
+          configs['project.config.json'] = { ...(appid && { appid }), projectname: title }
+        }
+        else if (platform === 'wx') {
+          configs['project.config.json'] = {
+            appid: wechatAppId,
+            projectname: title,
+            compileType: 'minigame',
+            libVersion: 'latest',
+            setting: { es6: false, enhance: false },
+          }
+        }
+        else {
+          configs['mini.project.json'] = { include: ['assets/torch.json'] }
         }
         for (const [fileName, value] of Object.entries(configs)) {
           this.emitFile({ type: 'asset', fileName, source: `${JSON.stringify(value, null, 2)}\n` })
