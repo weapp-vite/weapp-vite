@@ -4,6 +4,7 @@ import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import { startMiniGame } from './game'
+import { MiniGameDownloadHttpError } from './gameDownloads'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
 type AlipayTouch = Pick<GameTouch, 'touches' | 'timeStamp'>
@@ -31,8 +32,15 @@ interface AlipayStorageResult {
   errorMessage?: string
 }
 
+type NativeDownload = NonNullable<MiniGameHost['downloadFile']>
+type AlipayDownload = (options: Omit<Parameters<NativeDownload>[0], 'enableHttp2' | 'enableQuic' | 'success' | 'fail'> & {
+  success: (result: { apFilePath?: string, tempFilePath?: string, filePath?: string, statusCode?: number }) => void
+  fail: (result: { error: number, errorMessage: string, statusCode?: number }) => void
+}) => ReturnType<NativeDownload>
+
 declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & {
   createCanvas: () => CanvasTarget
+  downloadFile?: AlipayDownload
   canIUse?: (schema: string) => boolean
   vibrateShort?: (options: VibrationCallbacks & { type?: Exclude<MiniGameVibration, 'long'> }) => VibrationCompletion
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -162,6 +170,30 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     host: {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
+      get downloadFile(): MiniGameHost['downloadFile'] {
+        const download = sdk.downloadFile
+        return download && (({ enableHttp2, enableQuic, success, fail, ...request }) => {
+          if (enableHttp2 !== undefined || enableQuic !== undefined) {
+            throw new TypeError('Alipay downloadAsset does not support enableHttp2 or enableQuic')
+          }
+          return download.call(sdk, {
+            ...request,
+            success({ apFilePath, tempFilePath, filePath, statusCode }) {
+              // 官方约定只有 HTTP 200 走 success；旧基础库可能不返回 statusCode。
+              success({ statusCode: statusCode ?? 200, filePath, tempFilePath: tempFilePath || apFilePath })
+            },
+            fail(result) {
+              const { statusCode } = result
+              if (typeof statusCode === 'number' && ((statusCode >= 100 && statusCode < 200) || (statusCode >= 300 && statusCode < 600))) {
+                fail(new MiniGameDownloadHttpError(statusCode, result))
+              }
+              else {
+                fail(result)
+              }
+            },
+          })
+        })
+      },
       loadFont: sdk.loadFont?.bind(sdk),
       vibrateShort: vibrateShort && (({ type, success, fail }) => {
         // 旧版支持默认短振，但不一定识别强度参数。

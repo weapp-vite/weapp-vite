@@ -1,6 +1,7 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameTouchFrame } from './game'
+import type { MiniGameContext, MiniGameDownloadProgress, MiniGameEntry, MiniGameTouchFrame } from './game'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startAlipayGame } from './gameAlipay'
+import { MiniGameDownloadHttpError } from './gameDownloads'
 
 function touch(identifier: number, clientX: number, clientY = 0) {
   return { identifier, clientX, clientY }
@@ -170,4 +171,102 @@ it('reports returned storage errors as failures and keeps the previously saved r
     [quotaError, 'write'],
     [deleteError, 'remove'],
   ])
+})
+
+it('downloads legacy and modern Alipay files and normalizes native HTTP failures', async () => {
+  const { sdk } = fakeAlipay()
+  interface NativeResult { apFilePath?: string, tempFilePath?: string, filePath?: string, statusCode?: number }
+  interface NativeFailure { error: number, errorMessage: string, statusCode?: number }
+  const downloadFile = vi.fn<(options: {
+    url: string
+    filePath?: string
+    timeout?: number
+    header?: Record<string, string>
+    success: (result: NativeResult) => void
+    fail: (result: NativeFailure) => void
+  }) => void>()
+  Object.assign(sdk, { downloadFile })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, services) => {
+    context = services
+    return { resize() {}, frame() {} }
+  })
+  const url = 'https://assets.example/roof.png'
+  const temporary = context.downloadAsset(url)
+  downloadFile.mock.calls[0][0].success({ apFilePath: 'https://resource/legacy.png' })
+  await expect(temporary).resolves.toBe('https://resource/legacy.png')
+  expect(downloadFile.mock.contexts[0]).toBe(sdk)
+
+  const filePath = 'https://usr/roof.png'
+  const options = { filePath, header: { 'X-Game-Asset': 'roof' }, timeout: 3000 }
+  const saved = context.downloadAsset(url, options)
+  expect(downloadFile.mock.calls[1][0]).toMatchObject({ url, ...options })
+  downloadFile.mock.calls[1][0].success({ filePath, statusCode: 200 })
+  await expect(saved).resolves.toBe(filePath)
+
+  const missing = context.downloadAsset(url)
+  const response = { error: 12, errorMessage: 'downloadFile:fail', statusCode: 404 }
+  downloadFile.mock.calls[2][0].fail(response)
+  const httpError = await missing.catch((error: unknown) => error)
+  expect(httpError).toBeInstanceOf(MiniGameDownloadHttpError)
+  expect(httpError).toHaveProperty('statusCode', 404)
+  expect((httpError as Error).cause).toBe(response)
+
+  const offline = context.downloadAsset(url)
+  const failure = { error: 12, errorMessage: 'No connection', statusCode: 0 }
+  downloadFile.mock.calls[3][0].fail(failure)
+  await expect(offline).rejects.toBe(failure)
+  const missingOutput = context.downloadAsset(url, { filePath })
+  downloadFile.mock.calls[4][0].success({ statusCode: 200 })
+  await expect(missingOutput).rejects.toThrow('no local path')
+  await expect(context.downloadAsset(url, { enableQuic: true })).rejects.toThrow('enableHttp2 or enableQuic')
+  expect(downloadFile).toHaveBeenCalledTimes(5)
+  stop()
+})
+
+it('releases only the Alipay download task and its progress listener on game stop', async () => {
+  const { sdk } = fakeAlipay()
+  type ProgressListener = (progress: MiniGameDownloadProgress) => void
+  const other = vi.fn<ProgressListener>()
+  const listeners = new Set<ProgressListener>([other])
+  const task = {
+    abort: vi.fn(),
+    onProgressUpdate: (callback: ProgressListener) => listeners.add(callback),
+    offProgressUpdate: (callback: ProgressListener) => listeners.delete(callback),
+  }
+  Object.assign(sdk, { downloadFile: () => task })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, services) => {
+    context = services
+    return { resize() {}, frame() {} }
+  })
+  const recorded = vi.fn()
+  const request = context.downloadAsset('https://assets.example/roof.png', { onProgress: recorded })
+  const progress = { progress: 30, totalBytesWritten: 3, totalBytesExpectedToWrite: 10 }
+  const owned = [...listeners].find(listener => listener !== other)
+  owned?.(progress)
+  const rejected = expect(request).rejects.toThrow('Game stopped')
+  stop()
+  owned?.({ ...progress, progress: 40 })
+  await rejected
+  expect(recorded).toHaveBeenCalledExactlyOnceWith(progress)
+  expect([...listeners]).toEqual([other])
+  expect(task.abort).toHaveBeenCalledTimes(1)
+})
+
+it('does not gate Alipay startup on the optional download API', async () => {
+  const { sdk } = fakeAlipay()
+  const failure = new Error('Download SDK disabled')
+  const read = vi.fn(() => {
+    throw failure
+  })
+  Object.defineProperty(sdk, 'downloadFile', { get: read })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, services) => {
+    context = services
+    return { resize() {}, frame() {} }
+  })
+  expect(read).not.toHaveBeenCalled()
+  await expect(context.downloadAsset('https://assets.example/roof.png')).rejects.toBe(failure)
+  stop()
 })

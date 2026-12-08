@@ -32,10 +32,10 @@ export interface MiniGameDownloadOptions extends DownloadRequestOptions {
 /** 下载素材并返回本地路径，不自动解码、缓存或重试。 */
 export type DownloadMiniGameAsset = (url: string, options?: MiniGameDownloadOptions) => Promise<string>
 
-/** 原生下载可能把任意 HTTP 响应当作接口成功；非 2xx 状态由此错误报告。 */
+/** 宿主报告已知的非 2xx HTTP 状态时，用该错误拒绝下载。 */
 export class MiniGameDownloadHttpError extends Error {
-  constructor(public readonly statusCode: number) {
-    super(`Mini-game asset download returned HTTP ${statusCode}`)
+  constructor(public readonly statusCode: number, cause?: unknown) {
+    super(`Mini-game asset download returned HTTP ${statusCode}`, cause === undefined ? undefined : { cause })
     this.name = 'MiniGameDownloadHttpError'
   }
 }

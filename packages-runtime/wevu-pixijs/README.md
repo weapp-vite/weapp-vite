@@ -85,7 +85,7 @@ startAlipayGame(createGame)
 
 窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
 
-素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。入口不接管分享、分包或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。远程素材用同一个 `downloadAsset()`；入口不接管分享、分包或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在百度小游戏中使用
 
@@ -333,16 +333,18 @@ const image = await assets.loadImage(path)
 stage.sprite(image)
 ```
 
-微信、抖音、百度分别调用 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file) 和 [`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/)。项目仍需配置目标宿主的下载域名。只接受 HTTP 2xx 且能得出本地路径的结果；非 2xx 拒绝 `MiniGameDownloadHttpError`（带 `statusCode`），原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
+微信、抖音、支付宝、百度分别调用 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r) 和 [`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/)。项目仍需配置目标宿主的下载域名。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
 
 | 选项 | 支持范围 |
 | --- | --- |
-| `header`、`signal`、`onProgress` | 三个宿主共用；进度保留原生百分比和字节数 |
-| `filePath` | 微信、百度；省略时返回临时路径 |
-| `timeout` | 微信、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
+| `header`、`signal`、`onProgress` | 四个宿主共用；进度是否可用取决于原生任务，数值保持原样 |
+| `filePath` | 微信、支付宝、百度；省略时返回临时路径 |
+| `timeout` | 微信、支付宝、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
 | `enableHttp2`、`enableQuic` | 微信；其他原生入口会拒绝这些选项，不默默忽略 |
 
-游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。H5／App WebView 可以直接 `loadImage(url)`，或者由应用用 `fetch` 读取网络字节；`downloadAsset` 不在浏览器伪造本地路径。支付宝入口暂不接入远程下载。
+支付宝只在 HTTP 200 时调用原生 `success`；旧基础库可能只返回 `apFilePath` 而省略 `statusCode`，库仍会返回该临时路径。指定写入路径、超时和原生取消的最低版本见支付宝文档。
+
+游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。H5／App WebView 可以直接 `loadImage(url)`，或者由应用用 `fetch` 读取网络字节；`downloadAsset` 不在浏览器伪造本地路径。
 
 游戏初始化时从上下文调用 `createPath2D()`。微信设备使用 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）；微信开发者工具使用模拟器的全局 `Path2D`，避免调用底层构造器不可用的 SDK 工厂。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`。宿主不支持或创建失败时返回 `undefined`，游戏可改用精灵或矩形。自定义 `host.createPath2D` 仍使用自己的工厂。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图集加载，没有路径能力时仍可游玩。
 

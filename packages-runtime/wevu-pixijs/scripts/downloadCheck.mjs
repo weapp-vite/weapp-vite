@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 
 async function verifyAssetDownload(page, origin, platform) {
   const result = await page.evaluate(async ({ origin, platform }) => {
-    const { startMiniGame, startBaiduGame, startDouyinGame, MiniGameDownloadHttpError } = await import('/game.mjs')
+    const { startMiniGame, startAlipayGame, startBaiduGame, startDouyinGame, MiniGameDownloadHttpError } = await import('/game.mjs')
     const { createRenderer2D } = await import('/2d.mjs')
     const canvas = document.createElement('canvas')
     let assets
@@ -34,12 +34,12 @@ async function verifyAssetDownload(page, origin, platform) {
           if ('encoding' in request) {
             throw new Error('Binary reads must omit encoding')
           }
-          if (platform !== 'custom' && ('position' in request || 'length' in request)) {
+          if ((platform === 'tt' || platform === 'swan') && ('position' in request || 'length' in request)) {
             throw new Error('This host only provides whole-file reads')
           }
           const { filePath, position = 0, length, success, fail } = request
           void fetch(filePath).then(async (response) => {
-            if (platform !== 'custom') {
+            if (platform === 'tt' || platform === 'swan') {
               return response.arrayBuffer()
             }
             const blob = await response.blob()
@@ -50,9 +50,14 @@ async function verifyAssetDownload(page, origin, platform) {
       downloadFile({ url, success, fail }) {
         const transport = new AbortController()
         void fetch(url, { signal: transport.signal }).then(async (response) => {
-          const tempFilePath = URL.createObjectURL(await response.blob())
+          const body = await response.blob()
+          if (platform === 'my' && response.status !== 200) {
+            fail({ error: 12, errorMessage: 'Alipay HTTP failure', statusCode: response.status })
+            return
+          }
+          const tempFilePath = URL.createObjectURL(body)
           paths.push(tempFilePath)
-          success({ statusCode: response.status, tempFilePath })
+          success(platform === 'my' ? { apFilePath: tempFilePath } : { statusCode: response.status, tempFilePath })
         }).catch(fail)
         return { abort: () => transport.abort() }
       },
@@ -77,7 +82,8 @@ async function verifyAssetDownload(page, origin, platform) {
           sdk[`onTouch${phase}`] = sdk[`offTouch${phase}`] = () => {}
         }
         globalThis[platform] = sdk
-        stop = (platform === 'tt' ? startDouyinGame : startBaiduGame)(create)
+        const startGame = { my: startAlipayGame, tt: startDouyinGame, swan: startBaiduGame }[platform]
+        stop = startGame(create)
       }
       const header = await placeSprite(`${origin}/tile.png`)
       const context = canvas.getContext('2d')
@@ -126,7 +132,7 @@ export async function verifyDownloadedArtwork(page) {
   })
   await page.route(routePattern, respond)
   try {
-    for (const platform of ['custom', 'tt', 'swan']) {
+    for (const platform of ['custom', 'tt', 'swan', 'my']) {
       await verifyAssetDownload(page, origin, platform)
     }
   }
