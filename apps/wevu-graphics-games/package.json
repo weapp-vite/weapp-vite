@@ -23,6 +23,7 @@
     "test:web-haptics": "node scripts/checkWebHaptics.mjs",
     "test:web-keys": "node scripts/checkWebKeys.mjs",
     "test:web-mouse": "node scripts/checkWebMouse.mjs",
+    "test:web-gamepads": "node scripts/checkWebGamepads.mjs",
     "test:ios": "node --import tsx scripts/ios.mjs --verify",
     "test:android": "node --import tsx scripts/android.mjs --verify",
     "typecheck": "tsc --noEmit"

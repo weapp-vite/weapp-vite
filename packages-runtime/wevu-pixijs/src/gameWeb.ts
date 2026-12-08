@@ -34,6 +34,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let show: (() => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
+  let gamepadsBlocked = false
   let windowInfo: MiniGameWindowInfo | undefined
   let dprQuery: MediaQueryList | undefined
   let stopGame: (() => void) | undefined
@@ -283,6 +284,21 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
           report = callback
           audio.onerror = () => callback(audio.error)
         },
+      }
+    },
+    getGamepads() {
+      if (document.hidden || gamepadsBlocked) {
+        return
+      }
+      try {
+        return view.navigator.getGamepads?.()
+      }
+      catch (error) {
+        if (!(error instanceof view.DOMException) || error.name !== 'SecurityError') {
+          throw error
+        }
+        // 当前文档的权限策略禁用了手柄，之后不在每帧重复读这个接口。
+        gamepadsBlocked = true
       }
     },
     onTouchStart(callback) { touch.start = callback },

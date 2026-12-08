@@ -272,9 +272,11 @@ H5 给游戏画布加 `tabindex="0"` 及可理解的标签，例如 `<canvas tab
 
 自定义宿主的按下和松开若提供时间戳，应使用同一时钟。可成对实现 `onKeyBlur`、`offKeyBlur` 以转发独立的键盘失焦通知，不用把失焦模拟成切后台。
 
-PC 小游戏可在 `frame()` 内调用上下文的 `getGamepads()`。默认使用微信 [`wx.getGamepads()`](https://developers.weixin.qq.com/minigame/dev/api/device/gamepad/wx.getGamepads.html)（基础库 3.6.4 起，官方列出 Windows 微信支持）。可通过 `startMiniGame(create, { readGamepads: () => navigator.getGamepads() })` 接入浏览器或自定义来源，不需要换掉整个 `host`。
+在 `frame()` 内调用 `getGamepads()` 即可读手柄。`startWebGame` 使用画布所在文档的 [`navigator.getGamepads()`](https://w3c.github.io/gamepad/#dom-navigator-getgamepads)，不需要自己注入宿主；微信 PC 使用 [`wx.getGamepads()`](https://developers.weixin.qq.com/minigame/dev/api/device/gamepad/wx.getGamepads.html)（基础库 3.6.4 起，官方列出 Windows 微信支持）。自定义宿主仍可用 `startMiniGame(create, { readGamepads })`。
 
 手柄只在前台、调用时读取。宿主不支持时返回空列表；保留原始槽位、设备编号、摇杆轴和按键值，不自动建立帧循环、不合成键盘或触控，也不限制按键映射。底层可能复用对象，跨帧比较请保存需要的数值。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)用左摇杆或方向键换道，标准布局的确认键开赛或重开；触控和键盘优先，新连接或回到前台时不会把已经按住的方向当作新操作。
+
+浏览器可能要等玩家实际操作手柄后才会暴露设备；库不模拟用户输入。断开后的槽位仍可能保留 `null`，用 `getGamepads().find(pad => pad?.connected)` 找已连接的设备。宿主不支持、页面在后台或权限策略禁止时返回空列表。内嵌页面按浏览器的 `gamepad` 权限策略配置；App WebView 是否能读取外接手柄取决于容器和系统，未做实体手柄验收。
 
 倾斜、平衡或体感玩法可在返回对象中声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。库接入微信 [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 和 [`wx.onAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.onAccelerometerChange.html)，仅在前台采样；返回前台时重新监听，后台和停止时解绑并停止。要求宿主同时具备启动、停止和监听对（微信 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html) 从基础库 2.9.3 起提供）。不声明、宿主不完整或启动被拒时，触摸与键盘仍正常工作。
 

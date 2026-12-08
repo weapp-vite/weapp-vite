@@ -158,6 +158,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-mouse` 使用构建后的 `@wevu/pixijs/game`，验证 Chromium 的鼠标悬停、组合按键、画布外松开、触屏事件隔离、真实页面滚动及停止后的监听释放。不代表抖音 Windows 客户端或 App 外接鼠标验收。
 
+`pnpm --filter wevu-graphics-games test:web-gamepads` 验证 H5 使用画布所在窗口的手柄 API，保留原始手柄槽位和数值，且被浏览器权限策略禁止时返回空列表。测试在 Chromium 注入控制器读数，权限拦截由浏览器实际执行；不代表实体手柄或 App WebView 验收。
+
 ## 验证
 
 ```sh
