@@ -364,7 +364,7 @@
     "prettier": "^3.10.2",
     "repoctl": "6.6.13",
     "rolldown": "catalog:",
-    "rollup": "^4.70.0",
+    "rollup": "^4.70.1",
     "rollup-plugin-dts": "^6.5.1",
     "rollup-plugin-visualizer": "^7.3.0",
     "sass-embedded": "catalog:",
