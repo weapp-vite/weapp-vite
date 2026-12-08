@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs'
 import type { BuildTarget } from '../../context'
 import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
 import type { ChangeEvent } from '../../types'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'pathe'
 import { createPublicAssetSourcePlan } from '../../plugins/asset/publicSources'
@@ -45,7 +45,10 @@ export function createAssetSourceSession(
   options: AssetSourceSessionOptions,
 ): AssetSourceSession {
   const { ignored } = options
-  const ignoreDirectory = ignored && ((directory: string) => ignored(path.resolve(directory)))
+  const ignoreDirectory = ignored && ((directory: string) => {
+    const file = path.resolve(directory)
+    return ignored(file) || ignored(file, statSync(file, { throwIfNoEntry: false }))
+  })
   const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app', ignoreDirectory)
   const publicAssets = createPublicAssetSourcePlan(options.publicAssets, config.outDir, ignoreDirectory)
   const plan = {

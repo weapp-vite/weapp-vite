@@ -62,6 +62,9 @@ export function createScanner(options: FileWatchOptions, getTargets: () => strin
     limitFs: ReturnType<typeof createFsLimiter>,
   ): Promise<void> => {
     const info = await limitFs(() => stat(file))
+    if (shouldIgnore(file, info)) {
+      return
+    }
     if (info.isDirectory()) {
       const identity = await limitFs(() => realpath(file).catch(() => file))
       await collectDirectory(file, identity, 0, scan, visited, limitFs)
@@ -107,7 +110,12 @@ export function createScanner(options: FileWatchOptions, getTargets: () => strin
       const file = path.join(directory, entry.name)
       if (entry.isDirectory()) {
         if (canDescend && !shouldIgnore(file)) {
-          directoryTasks.push(collectDirectory(file, path.join(identity, entry.name), depth + 1, scan, visited, limitFs))
+          directoryTasks.push((async () => {
+            const info = await limitFs(() => stat(file)).catch(() => undefined)
+            if (info?.isDirectory() && !shouldIgnore(file, info)) {
+              await collectDirectory(file, path.join(identity, entry.name), depth + 1, scan, visited, limitFs)
+            }
+          })())
         }
         continue
       }
@@ -127,7 +135,7 @@ export function createScanner(options: FileWatchOptions, getTargets: () => strin
       // 符号链接先并发解析；目录链接在解析完成后再递归，文件链接按普通文件处理。
       linkTasks.push((async () => {
         const info = await limitFs(() => stat(file)).catch(() => undefined)
-        if (!info) {
+        if (!info || shouldIgnore(file, info)) {
           return
         }
         if (info.isDirectory()) {
@@ -135,7 +143,7 @@ export function createScanner(options: FileWatchOptions, getTargets: () => strin
           linkedDirectories.push({ file, identity: linkIdentity })
           return
         }
-        if (info.isFile() && !shouldIgnore(file, info)) {
+        if (info.isFile()) {
           scan.set(file, { file, kind: 'file', signature: fileSignature(info) })
         }
       })())

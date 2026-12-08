@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs'
 import type { CompilerContext, MutableCompilerContext } from '../../context'
 import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -195,7 +196,10 @@ it('does not re-register the host root when asset watch starts', async () => {
   await watcher.close()
 })
 
-it('delivers root copy assets through the sidecar on a real bundled-dev host with a native bridge', async () => {
+it.each([
+  { kind: 'glob', ignored: '**/generated' },
+  { kind: 'directory stats', ignored: (file: string, stats?: Stats) => path.basename(file) === 'generated' && stats?.isDirectory() === true },
+])('delivers root copy assets through a real bundled-dev sidecar with $kind ignores', async ({ ignored }) => {
   const vite = await vi.importActual<typeof import('vite')>('vite')
   const assets = await vi.importActual<typeof import('../watch/assets')>('../watch/assets')
   vi.mocked(watchAssetSources).mockImplementationOnce(assets.watchAssetSources)
@@ -208,7 +212,7 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
   await fs.writeFile(entry, 'export default 1')
   await fs.outputFile(image, 'before')
   await fs.outputFile(ignoredImage, 'before')
-  const watch = { usePolling: true, interval: 25, binaryInterval: 25, ignored: '**/generated' }
+  const watch = { usePolling: true, interval: 25, binaryInterval: 25, ignored }
   const ctx = {
     runtimeState: createRuntimeState(),
     moduleGraphService: createModuleGraphService(),
