@@ -3982,7 +3982,7 @@ importers:
         specifier: ^3.5.47
         version: 3.5.47
       '@vue/language-core':
-        specifier: 'catalog:'
+        specifier: 3.3.14
         version: 3.3.14
       '@weapp-core/schematics':
         specifier: workspace:*
@@ -4082,7 +4082,7 @@ importers:
         specifier: 'catalog:'
         version: 3.5.47
       '@vue/language-core':
-        specifier: 'catalog:'
+        specifier: 3.3.14
         version: 3.3.14
       '@weapp-core/constants':
         specifier: workspace:*
