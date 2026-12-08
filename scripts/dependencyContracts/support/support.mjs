@@ -6,11 +6,8 @@ import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { observeFileListeners } from './eventPhase.mjs'
 import { assertNativeWatcherClosed, closeDarwinRegistrationBarrier, observeNativeWatcher } from './nativeWatcher.mjs'
 import { createPollingScheduler } from './pollingScheduler.mjs'
-
-export { waitForObservedEventPhase } from './eventPhase.mjs'
 
 export function deferred() {
   let resolve
@@ -229,66 +226,6 @@ export function installNativeInstrumentation({
         pollingReleases,
         scheduler: polling.snapshot(root),
       }
-    },
-  }
-}
-
-export function observeWatcher(chokidar, root, watchedPaths, options = {}, instrumentation) {
-  const watcher = new chokidar.FSWatcher({ persistent: true, backend: 'native', atomic: false, ...options }, instrumentation?.polling.scheduler)
-  const eventPhases = observeFileListeners(watcher)
-  const events = []
-  const errors = []
-  const ready = deferred()
-  let readyCount = 0
-  watcher.on('all', (event, file) => {
-    const absolute = path.resolve(options.cwd || process.cwd(), String(file))
-    events.push({ event, path: path.relative(root, absolute).replaceAll('\\', '/') || '.', rawPath: String(file) })
-  })
-  watcher.on('error', error => errors.push(error))
-  watcher.on('ready', () => {
-    readyCount++
-    ready.resolve()
-  })
-  if (instrumentation) {
-    const paths = (Array.isArray(watchedPaths) ? watchedPaths : [watchedPaths]).map(file => path.resolve(options.cwd || process.cwd(), file))
-    instrumentation.polling.withPaths(paths, () => watcher.add(watchedPaths))
-  }
-  else { watcher.add(watchedPaths) }
-  return {
-    watcher,
-    eventPhases,
-    events,
-    errors,
-    ready: ready.promise,
-    get readyCount() { return readyCount },
-    /**
-     * 等待精确路径的后续事件，可用文件状态谓词拒绝旧观察结果。
-     * @param {string} eventName 事件名。
-     * @param {string} absolute 目标绝对路径。
-     * @param {number} timeoutMs 本次等待预算。
-     * @param {(stats: import('node:fs').Stats | undefined) => boolean} [predicate] 目标文件状态谓词。
-     */
-    event(eventName, absolute, timeoutMs, predicate = () => true) {
-      const expected = path.relative(root, absolute).replaceAll('\\', '/') || '.'
-      let listener
-      let failure
-      const event = new Promise((resolve, reject) => {
-        listener = (actualEvent, file, stats) => {
-          const actual = path.resolve(options.cwd || process.cwd(), String(file))
-          if (actualEvent === eventName && actual === absolute && predicate(stats)) {
-            resolve({ event: actualEvent, path: expected })
-          }
-        }
-        watcher.on('all', listener)
-        failure = reject
-        watcher.on('error', failure)
-      })
-      const awaited = bounded(event, `${eventName} ${expected}`, timeoutMs).finally(() => {
-        watcher.off('all', listener)
-        watcher.off('error', failure)
-      })
-      awaited.catch(() => {})
-      return awaited
     },
   }
 }

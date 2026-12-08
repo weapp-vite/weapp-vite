@@ -68,7 +68,7 @@
   },
   "dependencies": {
     "@vue/compiler-sfc": "^3.5.47",
-    "@vue/language-core": "catalog:",
+    "@vue/language-core": "3.3.14",
     "@weapp-core/schematics": "workspace:*",
     "typescript": "catalog:"
   },

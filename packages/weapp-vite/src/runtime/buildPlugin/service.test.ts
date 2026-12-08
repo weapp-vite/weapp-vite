@@ -96,7 +96,7 @@ const createAssetSourceSessionMock = vi.hoisted(() => vi.fn(() => ({
   fail: vi.fn(),
   close: vi.fn(async () => {}),
 })))
-const chokidarWatchMock = vi.hoisted(() => vi.fn())
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
 const syncProjectSupportFilesMock = vi.hoisted(() => vi.fn(async () => ({
   managedTsconfigChanged: false,
   managedTsconfigWarnings: [],
@@ -155,7 +155,7 @@ vi.mock('../watch/assetSession', () => ({ createAssetSourceSession: createAssetS
 
 vi.mock('../watch/fileWatcher', async importOriginal => ({
   ...await importOriginal<typeof import('../watch/fileWatcher')>(),
-  createFileWatcher: chokidarWatchMock,
+  createFileWatcher: createFileWatcherMock,
 }))
 
 vi.mock('./outputs', async importOriginal => ({
@@ -539,8 +539,8 @@ async function emitSharedChunkSnapshot(
 /** 一次物理保存会分别通知 Vite 与 Chokidar，由真实控制器决定唯一交付方。 */
 function createSourceChangeEmitter() {
   const providerChange = moduleGraphProviderChange.handler
-  const sidecar = chokidarWatchMock.mock.results.at(-1)?.value
-  const watched = chokidarWatchMock.mock.calls.at(-1)?.[1]
+  const sidecar = createFileWatcherMock.mock.results.at(-1)?.value
+  const watched = createFileWatcherMock.mock.calls.at(-1)?.[1]
   const roots = (Array.isArray(watched) ? watched : [watched]).filter((root): root is string => typeof root === 'string')
   return (change: { event: 'create' | 'update' | 'delete', file: string }) => {
     providerChange?.(change)
@@ -560,7 +560,7 @@ async function startClassicSnapshotContext() {
   const ctx = createMockContext()
   ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
   ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([HMR_PAGE_ID]))
-  chokidarWatchMock.mockReturnValueOnce(sidecarWatcher)
+  createFileWatcherMock.mockReturnValueOnce(sidecarWatcher)
   buildMock.mockResolvedValueOnce({ output: [] })
   const firstBuild = createBuildService(ctx).build({ skipNpm: true })
   await watcher.subscribed
@@ -579,7 +579,7 @@ async function createStartupSnapshotContext() {
   const controller = createDevBuildWatcher()
   devBuildWatcherQueue.push(controller as any)
   const sidecar = createManualSidecarWatcher()
-  chokidarWatchMock.mockReturnValueOnce(sidecar)
+  createFileWatcherMock.mockReturnValueOnce(sidecar)
   const ctx = createMockContext()
   ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
   ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([HMR_PAGE_ID]))
@@ -675,7 +675,7 @@ describe('runtime buildPlugin service', () => {
       managedTsconfigChanged: false,
       managedTsconfigWarnings: [],
     })
-    chokidarWatchMock.mockReset().mockImplementation(() => createManualSidecarWatcher())
+    createFileWatcherMock.mockReset().mockImplementation(() => createManualSidecarWatcher())
     delete process.env.WEAPP_VITE_HMR_PROFILE_JSON
   })
 
@@ -1354,7 +1354,7 @@ describe('runtime buildPlugin service', () => {
     })
     const sidecars = Array.from({ length: 3 }, () => createMockFileWatcher({ autoReady: false }))
     for (const sidecar of sidecars) {
-      chokidarWatchMock.mockImplementationOnce(() => {
+      createFileWatcherMock.mockImplementationOnce(() => {
         // 模拟真实扫描在监听器登记后完成，配置 watcher 与每代 sidecar 都须等待 ready。
         queueMicrotask(() => sidecar.emit('ready'))
         return sidecar
@@ -1822,7 +1822,7 @@ describe('runtime buildPlugin service', () => {
     const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => nowValue)
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -2035,7 +2035,7 @@ describe('runtime buildPlugin service', () => {
     { event: 'create' as const, file: '/project/unowned-source.ts' },
   ])('does not publish an unowned startup module notification: $event $file', async (change) => {
     const watcher = createManualWatcher()
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     const ctx = createMockContext()
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
@@ -2066,7 +2066,7 @@ describe('runtime buildPlugin service', () => {
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
     ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([HMR_PAGE_ID]))
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     buildMock.mockImplementationOnce(async () => {
       emitSourceChange({ event: 'create', file })
       if (owner === 'graph') {
@@ -2108,7 +2108,7 @@ describe('runtime buildPlugin service', () => {
     const watcher = createManualWatcher()
     Object.assign(ctx.configService, { cwd: root, absoluteSrcRoot: root, outDir: path.join(root, 'dist') })
     ctx.moduleGraphService.hasModule.mockImplementation((id: string) => id === file)
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     buildMock.mockImplementation(async () => {
       await readCompilerInput(ctx.configService, file)
       emitSourceChange({ event: 'update', file: path.join(root, 'unowned.ts') })
@@ -2206,7 +2206,7 @@ describe('runtime buildPlugin service', () => {
     const failure = new Error('initial dependency is missing')
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     const detachHost = attachDevModuleGraphHost(ctx, {} as ViteDevServer)
     buildMock.mockImplementationOnce(async () => {
       emitSourceChange({ event: 'create', file })
@@ -2230,7 +2230,7 @@ describe('runtime buildPlugin service', () => {
 
   it('serializes source changes received during the initial publication behind that build', async () => {
     const watcher = createManualWatcher()
-    chokidarWatchMock.mockReturnValue(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createManualSidecarWatcher())
     const ctx = createMockContext()
     const initialRelease = Promise.withResolvers<void>()
     const initialStarted = Promise.withResolvers<void>()
@@ -2270,7 +2270,7 @@ describe('runtime buildPlugin service', () => {
     const { createDevBuildWatcher } = await vi.importActual<typeof import('./devBuildWatcher')>('./devBuildWatcher')
     const controller = createDevBuildWatcher()
     devBuildWatcherQueue.push(controller as any)
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     const ctx = createMockContext()
     ctx.configService.weappViteConfig.hmr = { profileJson: true }
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
@@ -2568,7 +2568,7 @@ describe('runtime buildPlugin service', () => {
   it.each([undefined, '/project/config/vite.config.ts'])('ignores managed support output throughout initial publication (config: %s)', async (configFilePath) => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const ctx = createMockContext()
     ctx.configService.configFilePath = configFilePath
     const supportRoot = path.join(configFilePath ? path.dirname(configFilePath) : ctx.configService.cwd, '.weapp-vite')
@@ -2805,7 +2805,7 @@ describe('runtime buildPlugin service', () => {
     const emitted = Promise.withResolvers<string[]>()
     const dirtySummaries: Array<string[] | undefined> = []
     const ctx = createMockContext()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockImplementation(async () => {
@@ -2884,7 +2884,7 @@ describe('runtime buildPlugin service', () => {
     }
     const snapshots: Array<{ source: string, reason: string | undefined, loaded: boolean, unrelatedLoaded: boolean, mixed: boolean }> = []
     const watcher = createManualWatcher()
-    chokidarWatchMock.mockReturnValue(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createManualSidecarWatcher())
     buildMock.mockImplementationOnce(async () => {
       graph.replaceEntryDependencies(owner, kind, [external])
       return watcher
@@ -3257,7 +3257,7 @@ describe('runtime buildPlugin service', () => {
       ctx.runtimeState.build.hmr.resolvedEntryMap.set(id, { id })
       ctx.runtimeState.build.hmr.loadedEntrySet.add(id)
     }
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValueOnce(watcher).mockResolvedValue({ output: [] })
     const service = createBuildService(ctx)
     const firstBuild = service.build({ skipNpm: true })
@@ -3266,7 +3266,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    expect(chokidarWatchMock.mock.calls[0]?.[1]).toContain('/project/src')
+    expect(createFileWatcherMock.mock.calls[0]?.[1]).toContain('/project/src')
     sidecarWatcher.emit('change', file)
     await waitForMockCalls(buildMock, 2)
     expect(independentInvalidateMock).toHaveBeenCalledWith('independent')
@@ -3300,7 +3300,7 @@ describe('runtime buildPlugin service', () => {
     const nextBuildEntered = Promise.withResolvers<void>()
     let currentPublicationNames: string[] = []
     let queuedRootInvalidatedBeforeConsumption = false
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockImplementationOnce(async () => {
@@ -3389,7 +3389,7 @@ describe('runtime buildPlugin service', () => {
     const ctx = createMockContext()
     ctx.scanService.independentSubPackageMap = new Map(['failed', 'recovery', 'unrelated'].map(root => [root, {}]))
     ctx.scanService.markIndependentDirty = vi.fn()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const failed = new Error('independent child syntax failed')
     const failedBuildEntered = Promise.withResolvers<void>()
     const recoveryBuildEntered = Promise.withResolvers<void>()
@@ -3446,7 +3446,7 @@ describe('runtime buildPlugin service', () => {
     ctx.scanService.independentSubPackageMap = new Map([['independent', {}]])
     ctx.scanService.markIndependentDirty = vi.fn()
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const initialBuildEntered = Promise.withResolvers<void>()
     const resumeInitialBuild = Promise.withResolvers<void>()
     buildMock
@@ -3486,7 +3486,7 @@ describe('runtime buildPlugin service', () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
     const dirtySummaries: Array<string[] | undefined> = []
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const ctx = createMockContext()
     const pageId = '/project/src/pages/logs/index.vue'
     ctx.runtimeState.build.hmr.resolvedEntryMap.set(pageId, { id: pageId })
@@ -3517,7 +3517,7 @@ describe('runtime buildPlugin service', () => {
     const sidecarWatcher = createManualSidecarWatcher()
     const dirtySummaries: Array<string[] | undefined> = []
     const emitted = Promise.withResolvers<string[]>()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const ctx = createMockContext()
     ctx.runtimeState.build.hmr.resolvedEntryMap.set('/project/src/pages/logs/index.ts', {
       id: '/project/src/pages/logs/index.ts',
@@ -3563,7 +3563,7 @@ describe('runtime buildPlugin service', () => {
 
   it('retries a failed topology publication with a complete entry scan after the JSON cache has advanced', async () => {
     const watcher = createManualWatcher()
-    chokidarWatchMock.mockReturnValue(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createManualSidecarWatcher())
     const ctx = createMockContext()
     ctx.scanService.markDirty = vi.fn()
     const file = '/project/src/pages/logs/index.json'
@@ -3613,7 +3613,7 @@ describe('runtime buildPlugin service', () => {
     const sidecarWatcher = createManualSidecarWatcher()
     const emitted = Promise.withResolvers<string[]>()
     const ctx = createMockContext()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockImplementation(async () => {
@@ -3663,7 +3663,7 @@ describe('runtime buildPlugin service', () => {
     const sidecarWatcher = createManualSidecarWatcher()
     const emitted = Promise.withResolvers<string[]>()
     const ctx = createMockContext()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockImplementation(async () => {
@@ -3699,7 +3699,7 @@ describe('runtime buildPlugin service', () => {
   it('continues snapshot builds after a transient topology build failure', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockRejectedValueOnce(new Error('transient atomic save'))
@@ -3731,13 +3731,13 @@ describe('runtime buildPlugin service', () => {
   it('creates the provider before snapshot scanning while deferring first publication', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher(true)
-    chokidarWatchMock.mockReturnValueOnce(sidecarWatcher)
+    createFileWatcherMock.mockReturnValueOnce(sidecarWatcher)
     buildMock.mockResolvedValue({ output: [] })
     const ctx = createMockContext()
     const firstBuild = createBuildService(ctx).build({ skipNpm: true })
     try {
       await waitForMockCalls(createDevModuleGraphProviderMock, 1)
-      expect(chokidarWatchMock).toHaveBeenCalledOnce()
+      expect(createFileWatcherMock).toHaveBeenCalledOnce()
       expect(buildMock).not.toHaveBeenCalled()
       // 快照登记完成前的 provider 事件不会提前触发发布。
       moduleGraphProviderChange.handler?.({ event: 'update', file: '/project/src/pages/logs/index.wxss' })
@@ -3834,7 +3834,7 @@ describe('runtime buildPlugin service', () => {
 
   it('gives a scoped sidecar one physical owner even after deletion drops its module registration', async () => {
     const { ctx, watcher, onProviderChange: onChange } = await startClassicSnapshotContext()
-    const sidecarWatcher = chokidarWatchMock.mock.results.at(-1)!.value
+    const sidecarWatcher = createFileWatcherMock.mock.results.at(-1)!.value
     const file = '/project/src/pages/logs/index.wxss'
     buildMock.mockImplementation(async () => {
       ctx.moduleGraphService.hasModule.mockReturnValue(false)
@@ -3909,7 +3909,7 @@ describe('runtime buildPlugin service', () => {
       onProviderChange({ event: 'update', file })
       await waitForTimers()
       expect(buildMock).toHaveBeenCalledOnce()
-      chokidarWatchMock.mock.results.at(-1)!.value.emit('change', file)
+      createFileWatcherMock.mock.results.at(-1)!.value.emit('change', file)
       await waitForMockCalls(buildMock, 2)
       expect(buildMock).toHaveBeenCalledTimes(2)
       expect(ctx.moduleGraphService.recordChangedFile).toHaveBeenCalledExactlyOnceWith(file, 'update')
@@ -3923,7 +3923,7 @@ describe('runtime buildPlugin service', () => {
   it('ignores vue updates in snapshot sidecar watcher', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -3946,7 +3946,7 @@ describe('runtime buildPlugin service', () => {
   it('ignores plain script updates in snapshot sidecar watcher', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -3976,7 +3976,7 @@ describe('runtime buildPlugin service', () => {
     ctx.runtimeState.wxmlProcessing.references.set(dependency, 1)
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
     const detachHost = host ? attachDevModuleGraphHost(ctx, {} as ViteDevServer) : () => {}
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValue({ output: [] })
     try {
       const firstBuild = createBuildService(ctx).build({ skipNpm: true })
@@ -3994,7 +3994,7 @@ describe('runtime buildPlugin service', () => {
       expect(buildMock).toHaveBeenCalledTimes(2)
       expect(independentInvalidateMock).toHaveBeenCalledWith('independent')
       expect(ctx.scanService.markIndependentDirty).toHaveBeenCalledWith('independent')
-      expect(chokidarWatchMock.mock.calls[0]?.[1]).not.toContain(dependency)
+      expect(createFileWatcherMock.mock.calls[0]?.[1]).not.toContain(dependency)
       expect(sidecarWatcher.add.mock.calls.flat()).not.toContainEqual([dependency])
       sidecarWatcher.emit(event === 'delete' ? 'unlink' : event === 'create' ? 'add' : 'change', dependency)
       await waitForTimers()
@@ -4030,7 +4030,7 @@ describe('runtime buildPlugin service', () => {
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
     const releaseSource = registerAutoRoutesTopologySource(ctx, source => source === file)
     const detachHost = host ? attachDevModuleGraphHost(ctx, {} as ViteDevServer) : () => {}
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValue({ output: [] })
     try {
       const firstBuild = createBuildService(ctx).build({ skipNpm: true })
@@ -4238,7 +4238,7 @@ describe('runtime buildPlugin service', () => {
   it('routes native logical layout scripts through the dev graph provider', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4268,7 +4268,7 @@ describe('runtime buildPlugin service', () => {
   it('leaves existing linked script updates to the Rolldown watcher', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4291,7 +4291,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    const [, patterns] = chokidarWatchMock.mock.calls[0]!
+    const [, patterns] = createFileWatcherMock.mock.calls[0]!
     expect(patterns).toContain(nodePath.resolve('/workspace/packages/shared').replaceAll('\\', '/'))
 
     sidecarWatcher.emit('change', '/workspace/packages/shared/message.ts')
@@ -4304,7 +4304,7 @@ describe('runtime buildPlugin service', () => {
   it('applies user build watch include and exclude before source and sidecar scheduling', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4340,7 +4340,7 @@ describe('runtime buildPlugin service', () => {
   it('ignores generated output updates in snapshot sidecar watcher', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4363,7 +4363,7 @@ describe('runtime buildPlugin service', () => {
   it.each(['create', 'update', 'delete'] as const)('routes copied asset %s through the normal snapshot build and closes its watcher', async (event) => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValueOnce(watcher).mockResolvedValue({ output: [] })
     const ctx = createMockContext()
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
@@ -4386,7 +4386,7 @@ describe('runtime buildPlugin service', () => {
   it('closes snapshot sidecar watcher when main watcher closes directly', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4415,7 +4415,7 @@ describe('runtime buildPlugin service', () => {
     const nativeFailure = new Error('native watcher cleanup failed')
     const resourceFailure = new Error('retained resource cleanup failed')
     sidecarWatcher.close.mockRejectedValueOnce(sidecarFailure)
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValueOnce(watcher)
     const ctx = createMockContext()
     if (multiple) {
@@ -4451,7 +4451,7 @@ describe('runtime buildPlugin service', () => {
   it('releases its original sidecar without deleting or closing a replacement generation', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock.mockResolvedValueOnce(watcher)
     const ctx = createMockContext()
     const firstBuild = createBuildService(ctx).build({ skipNpm: true })
@@ -4477,7 +4477,7 @@ describe('runtime buildPlugin service', () => {
     const restartedWatcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
     const restartedSidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock
+    createFileWatcherMock
       .mockReturnValueOnce(sidecarWatcher)
       .mockReturnValueOnce(restartedSidecarWatcher)
     buildMock
@@ -4530,7 +4530,7 @@ describe('runtime buildPlugin service', () => {
     async (envFile) => {
       const watcher = createManualWatcher()
       const restartedWatcher = createManualWatcher()
-      chokidarWatchMock
+      createFileWatcherMock
         .mockReturnValueOnce(createManualSidecarWatcher())
         .mockReturnValueOnce(createManualSidecarWatcher())
       buildMock
@@ -4546,7 +4546,7 @@ describe('runtime buildPlugin service', () => {
       watcher.emit('END')
       await firstBuild
 
-      chokidarWatchMock.mock.results[0]!.value.emit('change', `/project/${envFile}`)
+      createFileWatcherMock.mock.results[0]!.value.emit('change', `/project/${envFile}`)
       watcher.emit('START')
       watcher.emit('END')
 
@@ -4587,7 +4587,7 @@ describe('runtime buildPlugin service', () => {
   it('registers real snapshot sidecar directories and ignores generated roots', async () => {
     const watcher = createManualWatcher()
     const sidecarWatcher = createManualSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     buildMock
       .mockResolvedValueOnce(watcher)
       .mockResolvedValue({ output: [] })
@@ -4603,7 +4603,7 @@ describe('runtime buildPlugin service', () => {
     watcher.emit('END')
     await firstBuild
 
-    const [, patterns, options] = chokidarWatchMock.mock.calls[0]!
+    const [, patterns, options] = createFileWatcherMock.mock.calls[0]!
     expect(patterns).toEqual(['/project'])
     expect(options.ignored('/project/node_modules/tdesign-miniprogram/miniprogram_dist/button/button.wxml')).toBe(true)
     expect(options.ignored('/project/dist/pages/index/index.wxml')).toBe(true)
@@ -5237,7 +5237,7 @@ describe('runtime buildPlugin service', () => {
       ctx.runtimeState.build.hmr.entriesMap.set(file, { path: file, type: 'page' })
       ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([file]))
       createManualWatcher()
-      chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+      createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
       buildMock.mockImplementation(async () => {
         // 首构真实消费新增入口；迟到目录通知不能再次发布相同的输入代次。
         if (extension === 'vue') {
@@ -5287,7 +5287,7 @@ describe('runtime buildPlugin service', () => {
       ctx.runtimeState.build.hmr.resolvedEntryMap.set(HMR_PAGE_ID, { id: HMR_PAGE_ID })
       ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([HMR_PAGE_ID]))
       createManualWatcher()
-      chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+      createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
       buildMock.mockImplementation(async () => {
         published.push(await readCompilerInput(ctx.configService, file))
         return { output: [] }
@@ -5312,7 +5312,7 @@ describe('runtime buildPlugin service', () => {
         await fs.writeFile(file, source)
         handled = Promise.withResolvers<void>()
         await hotUpdate.call({ environment: { name: 'client' } }, { type: 'update', file, read: async () => await fs.readFile(file, 'utf8') })
-        chokidarWatchMock.mock.results.at(-1)!.value.emit('change', file)
+        createFileWatcherMock.mock.results.at(-1)!.value.emit('change', file)
         await vi.advanceTimersByTimeAsync(8)
         // 实际批次的输入检查已完成，随后清空同一串行任务的微任务；不靠 close 抢走计时器。
         await handled.promise
@@ -5391,7 +5391,7 @@ describe('runtime buildPlugin service', () => {
       ctx.moduleGraphService.collectAffectedEntries.mockReturnValue(new Set([HMR_PAGE_ID]))
       ctx.moduleGraphService.invalidate = vi.fn(() => new Set())
       createManualWatcher()
-      chokidarWatchMock.mockReturnValueOnce(sidecar)
+      createFileWatcherMock.mockReturnValueOnce(sidecar)
       buildMock.mockImplementation(async () => {
         if (buildMock.mock.calls.length > 1) {
           secondBuildStarted.resolve()
@@ -5481,7 +5481,7 @@ describe('runtime buildPlugin service', () => {
     }
     ctx.moduleGraphService.hasModule.mockImplementation((id: string) => id === HMR_PAGE_ID)
     const watcher = createManualWatcher()
-    chokidarWatchMock.mockReturnValue(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createManualSidecarWatcher())
     const detach = attachDevModuleGraphHost(ctx, {} as ViteDevServer)
     buildMock.mockRejectedValue(new Error('source still invalid'))
     const { createDevModuleGraphPlugin } = await vi.importActual<typeof import('../../moduleGraph/devProvider')>('../../moduleGraph/devProvider')

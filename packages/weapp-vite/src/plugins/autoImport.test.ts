@@ -7,11 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockFileWatcher } from '../../test/helpers/mockFileWatcher'
 import { autoImport } from './autoImport'
 
-const chokidarWatchMock = vi.hoisted(() => vi.fn())
+const createFileWatcherMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../runtime/watch/fileWatcher', async importOriginal => ({
   ...await importOriginal<typeof import('../runtime/watch/fileWatcher')>(),
-  createFileWatcher: chokidarWatchMock,
+  createFileWatcher: createFileWatcherMock,
 }))
 
 describe('autoImport plugin', () => {
@@ -20,8 +20,8 @@ describe('autoImport plugin', () => {
   }
 
   beforeEach(() => {
-    chokidarWatchMock.mockReset()
-    chokidarWatchMock.mockReturnValue(createMockSidecarWatcher())
+    createFileWatcherMock.mockReset()
+    createFileWatcherMock.mockReturnValue(createMockSidecarWatcher())
   })
 
   it('bootstraps outputs without globs', async () => {
@@ -314,7 +314,7 @@ describe('autoImport plugin', () => {
       expect(reset).not.toHaveBeenCalled()
       expect(registerPotentialComponent).not.toHaveBeenCalled()
       expect(addWatchFile).not.toHaveBeenCalled()
-      expect(chokidarWatchMock).toHaveBeenCalled()
+      expect(createFileWatcherMock).toHaveBeenCalled()
 
       ctx.runtimeState.autoImport.preparedGlobsKey = 'other/**/*.vue'
       const nextPlugin = autoImport(ctx)[0]
@@ -479,8 +479,8 @@ describe('autoImport plugin', () => {
     plugin.configResolved?.({ build: { outDir: 'dist' } } as any)
     await plugin.buildStart?.call({ addWatchFile: vi.fn() } as any)
 
-    expect(chokidarWatchMock).toHaveBeenCalledOnce()
-    const ignored = chokidarWatchMock.mock.calls[0]?.[2].ignored
+    expect(createFileWatcherMock).toHaveBeenCalledOnce()
+    const ignored = createFileWatcherMock.mock.calls[0]?.[2].ignored
     expect(ignored('/project/src')).toBe(false)
     expect(ignored('/project/src/components/Card.vue')).toBe(false)
     expect(ignored('/project/src/packages')).toBe(false)
@@ -493,7 +493,7 @@ describe('autoImport plugin', () => {
   it('awaits the old auto import watcher before replacing it during a session restart', async () => {
     const previous = createMockSidecarWatcher()
     const replacement = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValueOnce(previous).mockReturnValueOnce(replacement)
+    createFileWatcherMock.mockReturnValueOnce(previous).mockReturnValueOnce(replacement)
     const sidecarWatcherMap = new Map<string, { close: () => unknown }>()
     const ctx = {
       runtimeState: { watcher: { sidecarWatcherMap }, autoImport: { pendingEntriesByImporter: new Map() } },
@@ -529,10 +529,10 @@ describe('autoImport plugin', () => {
     const restarting = second.buildStart?.call({ addWatchFile: vi.fn() } as any)
     await closingStarted.promise
     expect(previous.close).toHaveBeenCalledOnce()
-    expect(chokidarWatchMock).toHaveBeenCalledOnce()
+    expect(createFileWatcherMock).toHaveBeenCalledOnce()
     release()
     await restarting
-    expect(chokidarWatchMock).toHaveBeenCalledTimes(2)
+    expect(createFileWatcherMock).toHaveBeenCalledTimes(2)
     expect(sidecarWatcherMap.size).toBe(1)
     await [...sidecarWatcherMap.values()][0]!.close()
     expect(replacement.close).toHaveBeenCalledOnce()
@@ -546,7 +546,7 @@ describe('autoImport plugin', () => {
     const gate = Promise.withResolvers<void>()
     const failure = new Error('component registration failed')
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn(async () => {})
     const resolve = vi.fn()
     const sidecarWatcherMap = new Map<string, { close: () => void | Promise<void> }>()
@@ -603,7 +603,7 @@ describe('autoImport plugin', () => {
     const reset = vi.fn()
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const sidecarWatcher = createMockSidecarWatcher({ nativeReady: true })
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
 
     const ctx = {
       runtimeState: {
@@ -679,7 +679,7 @@ describe('autoImport plugin', () => {
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const awaitManifestWrites = vi.fn().mockResolvedValue(undefined)
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
 
     const ctx = {
       runtimeState: {
@@ -755,7 +755,7 @@ describe('autoImport plugin', () => {
     await fs.writeFile(hotCardFile, '<template><view>hot</view></template>', 'utf8')
 
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
 
     const ctx = {
@@ -848,7 +848,7 @@ describe('autoImport plugin', () => {
     await fs.writeFile(hotCardFile, '<template><view>hot</view></template>', 'utf8')
 
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
 
     const ctx = {
@@ -978,7 +978,7 @@ describe('autoImport plugin', () => {
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const removePotentialComponent = vi.fn()
     const awaitManifestWrites = vi.fn().mockResolvedValue(undefined)
-    chokidarWatchMock.mockReturnValue(createMockSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createMockSidecarWatcher())
 
     const ctx = {
       runtimeState: {
@@ -1054,7 +1054,7 @@ describe('autoImport plugin', () => {
       },
     }))
     const touchSpy = vi.spyOn(fs, 'utimes').mockResolvedValue()
-    chokidarWatchMock.mockReturnValue(createMockSidecarWatcher())
+    createFileWatcherMock.mockReturnValue(createMockSidecarWatcher())
 
     // 单元测试仅提供 watch 组件刷新路径需要的最小编译上下文。
     const ctx = {
@@ -1143,7 +1143,7 @@ describe('autoImport plugin', () => {
     await fs.writeFile(originalFile, '<template><view>old</view></template>', 'utf8')
 
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const removePotentialComponent = vi.fn()
 
@@ -1206,7 +1206,7 @@ describe('autoImport plugin', () => {
 
   it('ignores style-file watcher events even if globs are broad', async () => {
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const removePotentialComponent = vi.fn()
 
@@ -1264,7 +1264,7 @@ describe('autoImport plugin', () => {
     await fs.writeFile(originalFile, '<template><view>old-group</view></template>', 'utf8')
 
     const sidecarWatcher = createMockSidecarWatcher()
-    chokidarWatchMock.mockReturnValue(sidecarWatcher)
+    createFileWatcherMock.mockReturnValue(sidecarWatcher)
     const registerPotentialComponent = vi.fn().mockResolvedValue(undefined)
     const removePotentialComponent = vi.fn()
 
