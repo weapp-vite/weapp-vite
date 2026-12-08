@@ -7,6 +7,7 @@ const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/
 const BROWSER_ELEMENTS = 'Omit<SVGElementTagNameMap, keyof HTMLElementTagNameMap> & HTMLElementTagNameMap'
 const MINI_PROGRAM_ELEMENTS = 'import(\'wevu\').MiniProgramTemplateRefElements'
 const LOCAL_ELEMENTS = `Omit<${BROWSER_ELEMENTS}, keyof ${MINI_PROGRAM_ELEMENTS}> & ${MINI_PROGRAM_ELEMENTS}`
+const VUE_ELEMENTS = '__VLS_SpreadMerge<SVGElementTagNameMap, HTMLElementTagNameMap>'
 
 /** 线性扫描首条上游语法指令，保留跨行分隔符及空白 key/value 的匹配边界。 */
 function readCompilerDirective(comment: string): { key: string, value: string } | undefined {
@@ -90,8 +91,18 @@ export function createTemplateRefPlugin(baseLib: string): VueLanguagePluginRetur
       if (!match || resolveTemplateRefLib(baseLib, sfc.comments) !== 'wevu') {
         return
       }
-      // 保留上游的 SVG → HTML 合并顺序，再让小程序的同名 tag 优先。
-      const declaration = match[1]!.startsWith('j')
+      const isJavaScript = match[1]!.startsWith('j')
+      const declarationStart = isJavaScript ? 'var __VLS_Elements = /** @type {' : 'type __VLS_Elements = '
+      const elementTypeIndex = embeddedCode.content.findIndex((segment, index) =>
+        segment === VUE_ELEMENTS && embeddedCode.content[index - 1] === declarationStart,
+      )
+      if (elementTypeIndex !== -1) {
+        // Vue 3.4 在模板函数内声明元素类型，只替换未映射的类型表达式。
+        embeddedCode.content[elementTypeIndex] = LOCAL_ELEMENTS
+        return
+      }
+      // Vue 3.3 使用全局元素表，由服务脚本中的局部声明覆盖。
+      const declaration = isJavaScript
         ? `/** @typedef {${LOCAL_ELEMENTS}} __VLS_Elements */`
         : `type __VLS_Elements = ${LOCAL_ELEMENTS};`
       embeddedCode.content.push(`\n${declaration}\n`)
