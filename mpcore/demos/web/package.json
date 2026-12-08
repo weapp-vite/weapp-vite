@@ -18,9 +18,9 @@
   "devDependencies": {
     "@iconify-json/mdi": "catalog:",
     "@iconify/tailwind4": "catalog:",
-    "@shikijs/engine-javascript": "^4.6.0",
-    "@shikijs/langs": "^4.6.0",
-    "@shikijs/themes": "^4.6.0",
+    "@shikijs/engine-javascript": "^4.6.1",
+    "@shikijs/langs": "^4.6.1",
+    "@shikijs/themes": "^4.6.1",
     "@tailwindcss/vite": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "shiki": "catalog:",
