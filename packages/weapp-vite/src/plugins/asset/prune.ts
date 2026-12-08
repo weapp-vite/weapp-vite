@@ -2,10 +2,9 @@ import { realpath, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
 /** 成功写出后仅撤销上一轮持有的文件，不清空目录，也不越过输出根内的符号链接。 */
-export async function pruneOwnedAssetFiles(outDir: string, fileNames: Iterable<string>): Promise<void> {
+export async function pruneOwnedAssetFiles(outDir: string, fileNames: Iterable<string>, onReleased?: (fileName: string) => void): Promise<void> {
   const root = path.resolve(outDir)
-  const names = [...fileNames]
-  const files = names.map((fileName) => {
+  const files = Array.from(fileNames, (fileName) => {
     const normalized = fileName.replaceAll('\\', '/')
     const file = path.resolve(root, normalized)
     const relative = path.relative(root, file)
@@ -13,7 +12,7 @@ export async function pruneOwnedAssetFiles(outDir: string, fileNames: Iterable<s
       || path.posix.isAbsolute(normalized) || /^[a-z]:/i.test(normalized)) {
       throw new Error(`Invalid owned output asset path: ${fileName}`)
     }
-    return file
+    return { file, fileName }
   })
   if (!files.length) {
     return
@@ -24,11 +23,14 @@ export async function pruneOwnedAssetFiles(outDir: string, fileNames: Iterable<s
   }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      for (const { fileName } of files) {
+        onReleased?.(fileName)
+      }
       return
     }
     throw error
   }
-  for (const file of files) {
+  for (const { file, fileName } of files) {
     try {
       const parent = await realpath(path.dirname(file))
       const relative = path.relative(realRoot, parent)
@@ -42,5 +44,6 @@ export async function pruneOwnedAssetFiles(outDir: string, fileNames: Iterable<s
         throw error
       }
     }
+    onReleased?.(fileName)
   }
 }

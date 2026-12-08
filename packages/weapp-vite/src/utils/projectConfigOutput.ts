@@ -147,11 +147,12 @@ export class ProjectConfigOutput {
             state.published.add(file)
           }
         })
-        await pruneOwnedAssetFiles(root, retired)
-        state.published = current
         if (state.planned === planned) {
           state.planned = current
         }
+        await pruneOwnedAssetFiles(root, retired, (fileName) => {
+          state.published.delete(fileName)
+        })
       }
       finally {
         state.pending = undefined

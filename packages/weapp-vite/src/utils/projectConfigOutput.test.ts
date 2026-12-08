@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -144,4 +144,29 @@ it('does not prune a user asset at an unconfirmed destination after a failed pub
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
   await expect(actual.readFile(previous, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   expect(await actual.readFile(blocked, 'utf8')).toBe('authored by the user')
+})
+
+it('releases each retired asset before a later prune fails', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-project-config-prune-'))
+  roots.push(root)
+  const publication = new ProjectConfigOutput()
+  const released = path.join(root, 'branding', 'a.png')
+  const blocked = path.join(root, 'branding', 'b.png')
+  const next = [{ fileName: 'current.txt', source: 'current' }]
+  await publication.publish(root, [
+    { fileName: 'branding/a.png', source: 'old a' },
+    { fileName: 'branding/b.png', source: 'old b' },
+  ])
+  await rm(blocked)
+  await mkdir(blocked)
+  publication.plan(root, next)
+  await expect(publication.publish(root, next)).rejects.toThrow()
+  await expect(readFile(released)).rejects.toMatchObject({ code: 'ENOENT' })
+  await writeFile(released, 'new user asset')
+  expect(publication.has(released)).toBe(false)
+  expect(publication.has(blocked)).toBe(true)
+  await rm(blocked, { recursive: true })
+  await publication.publish(root, next)
+  expect(await readFile(released, 'utf8')).toBe('new user asset')
+  expect(publication.has(blocked)).toBe(false)
 })
