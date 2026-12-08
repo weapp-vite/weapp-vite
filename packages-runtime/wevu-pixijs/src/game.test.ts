@@ -942,7 +942,7 @@ describe('startMiniGame', () => {
     unsupported.stop()
   })
 
-  it('maps wheel position using the current layout while preserving the raw deltas', () => {
+  it('maps wheel position using the current layout while preserving deltas and optional units', () => {
     const event = { x: 27, y: 81, deltaX: -0.25, deltaY: 17.5, deltaZ: 2, timeStamp: 41 }
     const first = { ...event }
     const captured: MiniGameWheelEvent[] = []
@@ -972,8 +972,8 @@ describe('startMiniGame', () => {
     session.hide()
     dispatchOwned(event)
     session.show()
-    dispatchOwned(event)
-    expect(captured).toEqual([first, { ...event, x: 54, y: 162 }])
+    dispatchOwned({ ...event, deltaMode: 1 })
+    expect(captured).toStrictEqual([first, { ...event, x: 54, y: 162, deltaMode: 1 }])
     expect(session.touches).toEqual([])
     session.stop()
     dispatchOwned(event)

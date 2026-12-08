@@ -284,7 +284,11 @@ PC 小游戏可在返回对象上声明 `mouseInput: { move({ x, y }) { … } }`
 
 `x`、`y` 和触控共用游戏逻辑坐标；`movementX/Y`、`button` 和 `timeStamp` 原样传递。库不合成触摸、点击或取消事件，不自动重绘；若宿主同时上报触控，应用可以为同一个动作只选择一条路径。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用鼠标移动高亮下一件构件，安装仍由原来的触控处理，不会安装两次。
 
-PC 游戏可在返回对象上实现 `wheelInput({ x, y, deltaY })`。库接入微信 [`wx.onWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.onWheel.html) / [`wx.offWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.offWheel.html)：`x`、`y` 与触控使用同一逻辑坐标系，`deltaX`、`deltaY`、`deltaZ` 和 `timeStamp` 保留本次宿主事件的值，不假设滚轮刻度或单位。后台不派发、不补发，也不模拟触摸或自动请求下一帧。未实现回调，或自定义 `host` 缺少完整监听对时，不注册。
+需要滚轮时，在玩法返回对象上实现 `wheelInput({ x, y, deltaY, deltaMode })`。H5、微信 PC（[`wx.onWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.onWheel.html) / [`wx.offWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.offWheel.html)）和抖音 PC（[`tt.onWheel`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/wheel/tt-on-wheel) / [`tt.offWheel`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/wheel/tt-off-wheel)，基础库 3.54.0+）共用这一回调。
+
+类似 [PixiJS EventSystem](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventSystem.ts)，库将 `x`、`y` 换算为游戏逻辑坐标，保留 `deltaX/Y/Z` 和宿主时间戳，不把滚动量乘上 DPR。浏览器提供 [`deltaMode`](https://developer.mozilla.org/en-US/docs/Web/API/WheelEvent/deltaMode)：`0` 像素、`1` 行、`2` 页；微信、抖音没有明示单位时省略它，玩法不要猜测刻度或单位。
+
+H5 仅派发指针位于当前画布内的滚轮事件，不拦截页面滚动，带 Ctrl 或 Meta 的滚轮保留给浏览器。后台不派发、不补发，不模拟触摸或自动请求下一帧。未实现回调或宿主缺少完整监听对时不注册；抖音移动端不调用 PC 监听接口。
 
 [《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)通关后可滚动查看建筑细节，重新开局恢复默认镜头。缩放范围、灵敏度与如何处理横向滚动由游戏决定。
 

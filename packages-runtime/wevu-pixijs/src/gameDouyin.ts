@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameNativeKeyEvent, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
@@ -17,8 +17,9 @@ type DouyinShowCallback = (entry?: DouyinEntry) => void
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
+type PcInputMethod = KeyMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | KeyMethod> & FixedGameHapticsHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -49,9 +50,8 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
   const haptics = bindFixedGameHaptics(sdk)
   let isPcHost: boolean | undefined
-  function bindPcKey(method: KeyMethod) {
-    const native = sdk[method]
-    return native && ((callback: (event: MiniGameNativeKeyEvent) => void) => {
+  function bindPcInput<Event>(native: ((listener: (event: Event) => void) => void) | undefined) {
+    return native && ((callback: (event: Event) => void) => {
       // 初始布局先读取系统信息；移动端即使暴露同名方法也不能调用。
       if (isPcHost) {
         native.call(sdk, callback)
@@ -79,10 +79,12 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       get vibrateLong() {
         return isPcHost ? undefined : haptics?.vibrateLong
       },
-      onKeyDown: bindPcKey('onKeyDown'),
-      offKeyDown: bindPcKey('offKeyDown'),
-      onKeyUp: bindPcKey('onKeyUp'),
-      offKeyUp: bindPcKey('offKeyUp'),
+      onKeyDown: bindPcInput(sdk.onKeyDown),
+      offKeyDown: bindPcInput(sdk.offKeyDown),
+      onKeyUp: bindPcInput(sdk.onKeyUp),
+      offKeyUp: bindPcInput(sdk.offKeyUp),
+      onWheel: bindPcInput(sdk.onWheel),
+      offWheel: bindPcInput(sdk.offWheel),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
       onShow(callback) {
         show = callback

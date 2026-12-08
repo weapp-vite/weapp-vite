@@ -1,4 +1,4 @@
-import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import { startMiniGame } from './game'
@@ -28,6 +28,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   const touch: Partial<Record<MiniGameInputPhase, (event: GameTouch) => void>> = {}
   let keyDown: ((event: KeyboardEvent) => void) | undefined
   let keyUp: ((event: KeyboardEvent) => void) | undefined
+  let wheel: ((event: MiniGameWheelEvent) => void) | undefined
   let show: (() => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
@@ -98,6 +99,23 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     else if (!event.isComposing && event.key !== 'Process') {
       keyDown?.(event)
     }
+  }
+
+  function dispatchWheel(event: WheelEvent) {
+    const listener = wheel
+    if (!listener || event.target !== canvas || document.hidden || event.ctrlKey || event.metaKey) {
+      return
+    }
+    const bounds = canvas.getBoundingClientRect()
+    const x = event.clientX - bounds.left
+    const y = event.clientY - bounds.top
+    // 同一次滚动过程中，浏览器可以将后续事件继续派发给最初的目标。
+    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) {
+      return
+    }
+    // 先读滚动量再读单位，与 PixiJS 的 Firefox 兼容顺序一致。
+    const { deltaX, deltaY, deltaZ, deltaMode, timeStamp } = event
+    listener({ x, y, deltaX, deltaY, deltaZ, timeStamp, deltaMode })
   }
 
   function notifyVisibility() {
@@ -228,6 +246,14 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offKeyBlur(callback) {
       canvas.removeEventListener('blur', callback)
       view.removeEventListener('blur', callback)
+    },
+    onWheel(callback) {
+      wheel = callback
+      canvas.addEventListener('wheel', dispatchWheel, { passive: true, signal })
+    },
+    offWheel() {
+      wheel = undefined
+      canvas.removeEventListener('wheel', dispatchWheel)
     },
     onShow(callback) { show = callback },
     offShow() { show = undefined },

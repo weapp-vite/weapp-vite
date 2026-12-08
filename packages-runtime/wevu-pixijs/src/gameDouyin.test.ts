@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameNativeKeyEvent, MiniGameViewport } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameNativeKeyEvent, MiniGameViewport, MiniGameWheelEvent } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
@@ -141,13 +141,17 @@ it.each([
   { target: '直播伴侣', appName: 'Douyin', platform: 'windows', enabled: true },
   { target: '移动端同名接口', appName: 'Douyin', platform: 'android', enabled: false },
   { target: '不完整的旧 PC 宿主', platform: 'windows', incomplete: true, enabled: false },
-])('only listens on supported Douyin PC hosts: $target', ({ appName, platform, incomplete, enabled }) => {
+  { target: '只有完整键盘接口的 PC', platform: 'windows', incompleteWheel: true, enabled: true },
+])('only listens on supported Douyin PC hosts: $target', ({ appName, platform, incomplete, incompleteWheel, enabled }) => {
   const { sdk, foreground, background } = fakeDouyin()
   type Listener = (event: MiniGameNativeKeyEvent) => void
   const downs = new Set<Listener>()
   const ups = new Set<Listener>()
   const otherDown = vi.fn<Listener>()
   downs.add(otherDown)
+  type WheelListener = (event: MiniGameWheelEvent) => void
+  const unrelatedWheel = vi.fn<WheelListener>()
+  const wheels = new Set<WheelListener>([unrelatedWheel])
   const host = {
     ...sdk,
     getSystemInfoSync: () => ({ ...sdk.getSystemInfoSync(), appName, platform }),
@@ -158,22 +162,47 @@ it.each([
     onKeyUp: vi.fn((callback: Listener) => ups.add(callback)),
     offKeyDown: vi.fn((callback: Listener) => downs.delete(callback)),
     offKeyUp: incomplete ? undefined : vi.fn((callback: Listener) => ups.delete(callback)),
+    onWheel: vi.fn(function (this: typeof sdk, callback: WheelListener) {
+      expect(this).toBe(host)
+      wheels.add(callback)
+    }),
+    offWheel: incomplete || incompleteWheel
+      ? undefined
+      : vi.fn(function (this: typeof sdk, callback: WheelListener) {
+          expect(this).toBe(host)
+          wheels.delete(callback)
+        }),
   }
   vi.stubGlobal('tt', host)
   clock()
   const events: [string, MiniGameKeyEvent][] = []
+  const receivedWheel: MiniGameWheelEvent[] = []
   const stop = startDouyinGame(() => ({
     resize() {},
     frame() {},
     keyInput: (kind, event) => events.push([kind, event]),
+    wheelInput: event => receivedWheel.push(event),
   }))
   const key = { key: 'a', code: 'KeyA', timeStamp: 0 }
   downs.forEach(callback => callback(key))
   downs.forEach(callback => callback({ ...key, timeStamp: 2 }))
+  const wheel = { x: 17, y: 34, deltaX: 3, deltaY: -14, deltaZ: 2, timeStamp: 7 }
+  const ownedWheel = [...wheels].find(listener => listener !== unrelatedWheel)
+  wheels.forEach(callback => callback(wheel))
   background.forEach(callback => callback())
+  wheels.forEach(callback => callback({ ...wheel, timeStamp: 8 }))
   foreground.forEach(callback => callback())
   ups.forEach(callback => callback({ ...key, timeStamp: 5 }))
+  wheels.forEach(callback => callback({ ...wheel, timeStamp: 9 }))
   stop()
+  ownedWheel?.({ ...wheel, timeStamp: 10 })
+  const wheelEnabled = enabled && !incompleteWheel
+  expect(receivedWheel).toStrictEqual(wheelEnabled ? [wheel, { ...wheel, timeStamp: 9 }] : [])
+  expect([...wheels]).toEqual([unrelatedWheel])
+  if (!wheelEnabled) {
+    expect(host.onWheel).not.toHaveBeenCalled()
+    expect(host.offWheel?.mock.calls ?? []).toEqual([])
+  }
 
   expect(events).toEqual(enabled
     ? [

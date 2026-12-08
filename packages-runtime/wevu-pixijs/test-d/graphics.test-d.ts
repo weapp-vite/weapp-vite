@@ -339,6 +339,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<MiniGameWheelEvent>(event)
     expectType<number>(event.x)
     expectType<number>(event.deltaY)
+    expectType<number | undefined>(event.deltaMode)
     expectType<number>(event.timeStamp)
   },
   accelerometer: {

@@ -21,6 +21,7 @@
     "test:web-audio": "node scripts/checkWebAudio.mjs",
     "test:web-haptics": "node scripts/checkWebHaptics.mjs",
     "test:web-keys": "node scripts/checkWebKeys.mjs",
+    "test:web-wheel": "node scripts/checkWebWheel.mjs",
     "test:ios": "node --import tsx scripts/ios.mjs --verify",
     "test:android": "node --import tsx scripts/android.mjs --verify",
     "typecheck": "tsc --noEmit"

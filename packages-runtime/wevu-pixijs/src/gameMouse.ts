@@ -20,6 +20,8 @@ export interface MiniGameWheelEvent extends MousePosition {
   readonly deltaX: number
   readonly deltaY: number
   readonly deltaZ: number
+  /** 宿主明确提供的滚动单位：浏览器 0 为像素、1 为行、2 为页。未知时省略。 */
+  readonly deltaMode?: number
 }
 
 type Listener<T> = (event: T) => void
@@ -52,8 +54,19 @@ function mapButton({ x, y, button, timeStamp }: MiniGameMouseButtonEvent, scale:
   return { x: x / scale, y: y / scale, button, timeStamp }
 }
 
-function mapWheel({ x, y, deltaX, deltaY, deltaZ, timeStamp }: MiniGameWheelEvent, scale: number): MiniGameWheelEvent {
-  return { x: x / scale, y: y / scale, deltaX, deltaY, deltaZ, timeStamp }
+function mapWheel({ x, y, deltaX, deltaY, deltaZ, deltaMode, timeStamp }: MiniGameWheelEvent, scale: number): MiniGameWheelEvent {
+  const mapped: Omit<MiniGameWheelEvent, 'deltaMode'> & { deltaMode?: number } = {
+    x: x / scale,
+    y: y / scale,
+    deltaX,
+    deltaY,
+    deltaZ,
+    timeStamp,
+  }
+  if (deltaMode !== undefined) {
+    mapped.deltaMode = deltaMode
+  }
+  return mapped
 }
 
 export function createGameMouse(

@@ -152,6 +152,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-haptics` 使用构建后的 `@wevu/pixijs/game` 检查 Chromium 的原生振动返回值，以及 API 缺失、后台启动不提交请求、停止后无新请求的分支。不检测设备有没有实际振动。
 
+`pnpm --filter wevu-graphics-games test:web-wheel` 使用构建后的 `@wevu/pixijs/game`，验证 Chromium 的真实页面滚动、画布逻辑坐标、滚动单位及停止后的监听释放。不代表抖音 Windows 客户端或 App 触控板验收。
+
 ## 验证
 
 ```sh
