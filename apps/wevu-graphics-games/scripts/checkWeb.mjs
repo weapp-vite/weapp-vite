@@ -4,7 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
-import { journeys } from './journeys.mjs'
+import { hasDungeonRecord, journeys } from './journeys.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const assets = ['torch.json', 'torch.png', 'ember-digits.ttf']
@@ -25,8 +25,9 @@ try {
   const browser = await chromium.launch({ channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL })
   try {
     for (const hasTouch of [false, true]) {
-      const page = await browser.newPage({ hasTouch, viewport: { width: hasTouch ? 360 : 800, height: 720 }, deviceScaleFactor: hasTouch ? 3 : 2 })
+      const context = await browser.newContext({ hasTouch, viewport: { width: hasTouch ? 360 : 800, height: 720 }, deviceScaleFactor: hasTouch ? 3 : 2 })
       try {
+        const page = await context.newPage()
         const errors = []
         const loaded = new Set()
         page.on('pageerror', error => errors.push(error.message))
@@ -42,30 +43,62 @@ try {
           return canvas.width === 720 && canvas.height === 1440 && canvas.getContext('2d').getImageData(8, 8, 1, 1).data[3] === 255
         })
         assert.equal(await page.evaluate(() => 'wx' in window), false, 'H5 must not need a WeChat shim')
-        const tap = async ([x, y]) => {
-          const box = await canvas.boundingBox()
+        const tap = async ([x, y], target = page) => {
+          const box = await target.locator('canvas').boundingBox()
           assert.ok(box)
           const start = box.x + x
           const top = box.y + y - 64 // 微信用例留了胶囊安全区；H5 棋盘不留这 64 像素。
           if (hasTouch) {
-            await page.touchscreen.tap(start, top)
+            await target.touchscreen.tap(start, top)
           }
           else {
-            await page.mouse.click(start, top)
+            await target.mouse.click(start, top)
           }
         }
-        async function waitForReplayButton(visible) {
-          await page.waitForFunction((visible) => {
+        async function waitForReplayButton(visible, target = page) {
+          await target.waitForFunction((visible) => {
             const ctx = document.querySelector('canvas').getContext('2d')
             const [r, g, b] = ctx.getImageData(120, 1000, 1, 1).data
             return (r === 129 && g === 80 && b === 50) === visible
           }, visible, { timeout: 5000 })
         }
-        const { play, restart } = journeys.dungeon
+        const { play, restart, expected } = journeys.dungeon
+        const key = 'wevu:save:dungeon:best-score'
+        const stale = hasTouch ? undefined : await context.newPage()
+        if (stale) {
+          await stale.goto(url)
+          await stale.waitForFunction(() => document.querySelector('canvas')?.width === 720)
+          await page.bringToFront()
+        }
         for (const step of play) {
           await tap(step)
         }
         await waitForReplayButton(true)
+        const record = { pixelRatio: 2, topInset: 0 }
+        await page.waitForFunction(hasDungeonRecord, record)
+        if (stale) {
+          await stale.bringToFront()
+          // 领到火盆补给后往返一步，消耗两点火光，仍能到达出口。
+          const lowerScore = [...play.slice(0, 6), play[4], play[5], ...play.slice(6)]
+          for (const step of lowerScore) {
+            await tap(step, stale)
+          }
+          await waitForReplayButton(true, stale)
+          // 游戏失败也有重开键，确认火把实际位于出口格。
+          await stale.waitForFunction(([x, y]) => {
+            const context = document.querySelector('canvas').getContext('2d')
+            const { data } = context.getImageData((x - 12) * 2, (y - 76) * 2, 48, 48)
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i] >= 248 && data[i + 1] >= 235 && data[i + 2] <= 185) {
+                return true
+              }
+            }
+            return false
+          }, play.at(-1))
+          assert.equal(await stale.evaluate(key => Number(localStorage.getItem(key)), key), expected.score)
+          await stale.close()
+          await page.bringToFront()
+        }
         await page.waitForFunction(() => document.fonts.status === 'loaded')
         assert.ok(assets.every(file => loaded.has(`${base}assets/${file}`)), 'atlas, sprite and font must load under the deployed subpath')
         await page.waitForFunction(([x, y]) => {
@@ -96,11 +129,29 @@ try {
         await page.setViewportSize({ width: 320, height: 680 })
         await page.waitForFunction(() => document.querySelector('canvas').width === 640 && document.querySelector('canvas').height === 1360)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
+        await page.reload()
+        await waitForReplayButton(false)
+        await page.waitForFunction(hasDungeonRecord, record)
+        if (!hasTouch) {
+          await page.setViewportSize({ width: 800, height: 720 })
+          const invalid = '{'
+          await page.evaluate(({ key, invalid }) => localStorage.setItem(key, invalid), { key, invalid })
+          await page.reload()
+          await waitForReplayButton(false)
+          await page.waitForFunction(() => document.querySelector('canvas')?.width === 720)
+          assert.equal(await page.evaluate(hasDungeonRecord, record), false)
+          for (const step of play) {
+            await tap(step)
+          }
+          await waitForReplayButton(true)
+          await page.waitForFunction(hasDungeonRecord, record)
+          assert.equal(await page.evaluate(key => localStorage.getItem(key), key), invalid)
+        }
         assert.deepEqual(errors, [])
-        console.log(`dungeon H5: ${hasTouch ? 'touch' : 'offset mouse'} reached the exit, restarted and resized`)
+        console.log(`dungeon H5: ${hasTouch ? 'touch' : 'offset mouse'} reached the exit, restarted, resized, and restored the record after reloading`)
       }
       finally {
-        await page.close()
+        await context.close()
       }
     }
   }

@@ -1,8 +1,10 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { GameTouch } from './gameInput'
+import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { stringifySaveValue } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
@@ -18,6 +20,9 @@ declare const swan: Pick<MiniGameHost, 'createImage' | 'onHide' | 'offHide'> & {
   loadFont?: (path: string) => string | undefined
   getSystemInfoSync: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => BaiduEntry
+  getStorageSync?: (key: string) => string | { data?: string } | undefined
+  setStorageSync?: (key: string, value: string) => void
+  removeStorageSync?: (key: string) => void
   getFileSystemManager?: () => WholeGameFileSystem
   onShow: (listener: BaiduShowListener) => void
   offShow: (listener: BaiduShowListener) => void
@@ -38,6 +43,25 @@ function toGameEntry(entry?: BaiduEntry): MiniGameEntry | undefined {
         },
       }),
     }
+  }
+}
+
+function createBaiduStorage(sdk: typeof swan): MiniGameStorage | undefined {
+  const get = sdk.getStorageSync?.bind(sdk)
+  const set = sdk.setStorageSync?.bind(sdk)
+  const remove = sdk.removeStorageSync?.bind(sdk)
+  if (!get || !set || !remove) {
+    return
+  }
+  return {
+    get(key) {
+      // 文档允许字符串或 { data }；写入只用 JSON 字符串，不会误拆玩法的 data 字段。
+      const result = get(key)
+      const json = typeof result === 'string' ? result : result?.data
+      return json ? JSON.parse(json) : undefined
+    },
+    set: (key, value) => set(key, stringifySaveValue(value)),
+    remove,
   }
 }
 
@@ -73,6 +97,7 @@ export function startBaiduGame(create: CreateMiniGame, canvas?: CanvasTarget): (
   return startMiniGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Baidu'),
     canvas,
+    storage: createBaiduStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: {
       createCanvas,

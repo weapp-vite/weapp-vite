@@ -133,3 +133,41 @@ it('reuses the supplied screen and reads UTF-8 and ranged binary assets through 
   await expect(context.loadJson('assets/missing.json')).rejects.toThrow(/assets\/missing\.json.+10022.+File not found/)
   stop()
 })
+
+it('reports returned storage errors as failures and keeps the previously saved record', () => {
+  const { sdk } = fakeAlipay()
+  const records = new Map<string, unknown>([['dungeon:score', 80], ['other:score', 20]])
+  const quotaError = { error: 12, errorMessage: 'Storage quota exceeded' }
+  const deleteError = { success: false }
+  let allowRemove = false
+  vi.stubGlobal('my', {
+    ...sdk,
+    getStorageSync: ({ key }: { key: string }) => ({ data: records.get(key) }),
+    setStorageSync: () => quotaError,
+    removeStorageSync({ key }: { key: string }) {
+      if (!allowRemove) {
+        return deleteError
+      }
+      records.delete(key)
+    },
+  })
+  const onError = vi.fn()
+  const decode = (value: unknown) => typeof value === 'number' ? value : undefined
+  const stop = startAlipayGame((_, { createSave }) => {
+    const save = createSave('dungeon:score', { decode, onError })
+    expect(save.read()).toBe(80)
+    expect(save.write(120)).toBe(false)
+    expect(save.remove()).toBe(false)
+    expect(save.read()).toBe(80)
+    allowRemove = true
+    expect(save.remove()).toBe(true)
+    expect(save.read()).toBeUndefined()
+    expect(createSave('other:score', { decode }).read()).toBe(20)
+    return { resize() {}, frame() {} }
+  })
+  stop()
+  expect(onError.mock.calls.map(([error, operation]) => [error.cause, operation])).toEqual([
+    [quotaError, 'write'],
+    [deleteError, 'remove'],
+  ])
+})

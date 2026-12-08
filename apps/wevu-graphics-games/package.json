@@ -13,6 +13,7 @@
     "build:ios": "node scripts/ios.mjs",
     "build:android": "node scripts/android.mjs",
     "test:render": "node scripts/checkRender.mjs",
+    "test:wx": "node scripts/checkMiniGame.mjs wx",
     "test:tt": "node scripts/checkMiniGame.mjs tt",
     "test:my": "node scripts/checkMiniGame.mjs my",
     "test:swan": "node scripts/checkMiniGame.mjs swan",

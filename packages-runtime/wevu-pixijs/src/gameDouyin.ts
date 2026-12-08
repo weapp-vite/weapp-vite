@@ -1,7 +1,9 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { resolveNativeStorage } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
 interface DouyinEntry {
@@ -15,6 +17,9 @@ type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 
 declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod> & {
   createCanvas: () => CanvasTarget
+  getStorageSync?: MiniGameStorage['get']
+  setStorageSync?: MiniGameStorage['set']
+  removeStorageSync?: MiniGameStorage['remove']
   getSystemInfoSync: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => DouyinEntry
   getFileSystemManager?: () => WholeGameFileSystem
@@ -42,6 +47,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   return startMiniGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas,
+    storage: resolveNativeStorage(sdk),
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,
     host: {

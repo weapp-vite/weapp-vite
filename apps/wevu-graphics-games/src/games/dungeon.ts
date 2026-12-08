@@ -22,6 +22,7 @@ const SHADOW_COST = 4
 const EMBERS = 10
 const REPLAY_TOUCH_PADDING = 8
 const torchLabelStyle = { color: '#ffcd7c', size: 16 }
+const bestScoreStyle = { align: 'right', color: '#a4e2bb', size: 12 } as const
 
 interface WallTile {
   shape: Rect2D
@@ -38,6 +39,12 @@ interface WallCache {
 
 export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
   const { createOffscreenCanvas, createPath2D, loadFont, invalidate } = assets
+  let canSave = true
+  const record = assets.createSave('dungeon:best-score', {
+    decode: value => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined,
+    onError: () => { canSave = false },
+  })
+  let best = record.read() ?? 0
   const board = createBoard(canvas)
   const torchNumberStyle = { ...torchLabelStyle, fontFamily: 'sans-serif' }
   void loadFont('assets/ember-digits.ttf').then((family) => {
@@ -256,6 +263,16 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
         phase = 'won'
         score += 50 + Math.max(0, torch) * 5
         note = '已走出地牢'
+        if (canSave && score > best) {
+          // 别用开局时的旧纪录覆盖另一窗口刚写入的更高分。
+          best = Math.max(best, record.read() ?? 0)
+        }
+        if (score > best) {
+          best = score
+          if (canSave) {
+            record.write(best)
+          }
+        }
       }
       if (torch <= 0 && phase === 'playing') {
         torch = 0
@@ -285,6 +302,9 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       board.text('火光', left, top - 34, torchLabelStyle)
       board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)
       board.text(`得分 ${score}`, left + span, top - 34, { align: 'right', color: '#f7e7d2', size: 16 })
+      if (best) {
+        board.text(`${canSave ? '最高' : '本次最高'} ${best}`, left + span, top - 55, bestScoreStyle)
+      }
       const segment = span / MAX_TORCH
       for (let i = 0; i < MAX_TORCH; i++) {
         board.rect(left + i * segment, top - 19, segment - 3, 6, i < torch ? '#f9a74a' : '#493a38')

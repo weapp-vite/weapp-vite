@@ -151,21 +151,18 @@ function screenPixels({ width, height, data: bytes }) {
       }
       return false
     },
+    hasRecord() {
+      for (let row = 100; row < 144; row++) {
+        for (let col = 360; col < 720; col++) {
+          const i = pixelOffset(col, row)
+          if (bytes[i] === 164 && bytes[i + 1] === 226 && bytes[i + 2] === 187) {
+            return true
+          }
+        }
+      }
+      return false
+    },
   }
-}
-
-async function dismissFullscreenGuide(adb) {
-  const dump = '/data/local/tmp/wevu-window.xml'
-  await adb('shell', 'uiautomator', 'dump', '--compressed', dump)
-  const xml = (await adb('exec-out', 'cat', dump)).toString()
-  if (!xml.includes('resource-id="android:id/immersive_cling_title"')) {
-    return
-  }
-  const button = xml.match(/<node [^>]*resource-id="android:id\/ok"[^>]*>/)?.[0]
-  const bounds = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(button ?? '')
-  assert.ok(bounds, 'Android fullscreen guide has no accessible confirmation button')
-  const [, left, top, right, bottom] = bounds.map(Number)
-  await adb('shell', 'input', 'touchscreen', 'tap', String(Math.floor((left + right) / 2)), String(Math.floor((top + bottom) / 2)))
 }
 
 async function verifyJourney(adb, signal) {
@@ -178,32 +175,47 @@ async function verifyJourney(adb, signal) {
   const wall = point([48, 202])
   const replayButton = point([60, restart[1]])
   const torchBar = point([35, 164])
-  async function waitForScreen(description, check) {
-    await waitFor(description, async () => check(screenPixels(PNG.sync.read(await adb('exec-out', 'screencap', '-p')))), signal)
+  async function waitForScreen(description, check, timeout) {
+    await waitFor(description, async () => check(screenPixels(PNG.sync.read(await adb('exec-out', 'screencap', '-p')))), signal, timeout)
+  }
+  async function waitForGameFocus() {
+    await waitFor('Android input focus on the game', async () => {
+      const windows = await adb('shell', 'dumpsys', 'window')
+      return windows.toString().split('\n').some(line => line.includes('mCurrentFocus=') && line.includes(`${appId}/`))
+    }, signal)
+  }
+  async function playTiles(tiles) {
+    for (const tile of tiles) {
+      await tap(tile)
+      await waitForScreen(`the torch to move to ${tile.join(',')}`, screen => screen.hasTorch(point(tile)))
+    }
   }
   const finished = screen => screen.isColor(replayButton, [129, 80, 50])
     && screen.isColor(torchBar, [249, 167, 74]) && screen.hasTorch(point(play.at(-1)))
   const spawnPoint = point([92, 246])
 
   await launch()
-  await dismissFullscreenGuide(adb)
-  await waitForScreen('board and packaged torch at spawn', screen => screen.isColor(wall, [32, 35, 48]) && screen.hasTorch(spawnPoint))
-  await tap(play[0])
-  await waitForScreen('the first native touch movement', screen => screen.hasTorch(point(play[0])))
+  await waitForGameFocus()
+  await waitForScreen('board and packaged torch at spawn', screen => screen.isColor(wall, [32, 35, 48]) && screen.hasTorch(spawnPoint), 25_000)
+  await waitForScreen('no existing record on a fresh install', screen => !screen.hasRecord())
+  await playTiles(play.slice(0, 1))
   await adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
   await waitForScreen('Android home screen', screen => !screen.isColor(wall, [32, 35, 48]))
   await launch()
+  await waitForGameFocus()
   await waitForScreen('same position after resuming Android', screen => screen.isColor(wall, [32, 35, 48]) && screen.hasTorch(point(play[0])))
-  for (const tile of play.slice(1)) {
-    await tap(tile)
-  }
+  await playTiles(play.slice(1))
   await waitForScreen('victory at the exit', finished)
   await tap(restart)
   await waitForScreen('restart at the original tile', screen => !finished(screen) && screen.hasTorch(spawnPoint))
-  for (const tile of play) {
-    await tap(tile)
-  }
+  await playTiles(play)
   await waitForScreen('a second win after restart', finished)
+  await waitForScreen('record visible before closing Android', screen => screen.hasRecord())
+  await adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+  await waitForScreen('Android home screen before restarting the process', screen => !screen.isColor(wall, [32, 35, 48]))
+  await adb('shell', 'am', 'force-stop', appId)
+  await launch()
+  await waitForScreen('saved record restored in a new Android process', screen => !finished(screen) && screen.hasTorch(spawnPoint) && screen.hasRecord(), 25_000)
 }
 
 async function saveScreenshot(directory, bytes, name = 'dungeon-android-emulator.png') {
@@ -333,12 +345,14 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     await adb('shell', 'input', 'keyevent', '82')
     await adb('shell', 'wm', 'size', '720x1440')
     await adb('shell', 'wm', 'density', '320')
+    // 只配置本次创建的虚拟设备，避免首次全屏的系统提示拦截游戏触摸。
+    await adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed')
     await adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
     await adb('shell', 'svc', 'wifi', 'disable')
     assert.equal((await adb('shell', 'settings', 'get', 'global', 'airplane_mode_on')).toString().trim(), '1')
     await adb('install', apk)
     await verifyJourney(adb, signal)
-    console.log('Android WebView: offline assets, native touch, resumed, won, restarted, and won again')
+    console.log('Android WebView: offline touch, resumed, won twice, and restored the record after a process restart')
     if (screenshots) {
       await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'))
     }

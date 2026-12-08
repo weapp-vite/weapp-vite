@@ -41,6 +41,14 @@ export function resolveNativeStorage(host: NativeStorageHost): MiniGameStorage |
   }
 }
 
+export function stringifySaveValue(value: unknown): string {
+  const json = JSON.stringify(value)
+  if (json === undefined) {
+    throw new TypeError('Mini-game save did not encode to a JSON value')
+  }
+  return json
+}
+
 export function createGameSaveFactory(getStorage: () => MiniGameStorage | undefined): CreateMiniGameSave {
   return (key, { decode, encode, onError }) => {
     if (!key) {

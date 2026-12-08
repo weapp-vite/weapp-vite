@@ -41,12 +41,14 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 ```sh
 pnpm --filter @wevu/pixijs build
 pnpm --filter wevu-graphics-games build dungeon
-pnpm --filter wevu-graphics-games test:render dungeon
+pnpm --filter wevu-graphics-games test:wx
 ```
 
-最后一个命令是 Chromium 回归，不是微信验收。微信开发者工具以「小游戏」导入 `apps/wevu-graphics-games/dist/dungeon`：确认出现棋盘，沿左侧向下取火，再沿底边往右、向上到达出口；看到胜利结算后点重开。切后台再返回时应保留位置，仍能继续走格。真机预览请使用本游戏获授权的 AppID 重新构建同一目录；使用本仓库 CI 预览已构建的产物见[预览说明](../../docs/miniprogram-ci.md)。
+`test:wx` 在 Chromium 模拟微信小游戏宿主，检查这份构建产物能通关、重开并保存记录，不是微信验收。微信开发者工具以「小游戏」导入 `apps/wevu-graphics-games/dist/dungeon`：确认出现棋盘，沿左侧向下取火，再沿底边往右、向上到达出口；看到胜利结算后点重开。切后台再返回时应保留位置，仍能继续走格。真机预览请使用本游戏获授权的 AppID 重新构建同一目录；使用本仓库 CI 预览已构建的产物见[预览说明](../../docs/miniprogram-ci.md)。
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
+
+《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。重新进入游戏后可读回本机纪录；存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 离线示例使用非持久 WebView，不保证退出 App 后保留纪录。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布，`roof/game.js` 导出图片在游戏包中的路径。主包不等分包就能绘制并开始拼装；加载完成后两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
 
@@ -131,7 +133,7 @@ pnpm --filter wevu-graphics-games build:android
 
 Android 壳通过 [`WebViewClient.shouldInterceptRequest`](https://developer.android.com/reference/android/webkit/WebViewClient#shouldInterceptRequest(android.webkit.WebView,%20android.webkit.WebResourceRequest)) 从 `https://appassets.androidplatform.net/game/` 读取包内文件。与官方 [`WebViewAssetLoader`](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 一样使用 HTTPS 本地源；这个小示例只依赖系统 WebView，不开放网络、文件 URL 或 JS 桥。玩法与 iOS 和 H5 共用 `startWebGame`。
 
-`pnpm --filter wevu-graphics-games test:android` 使用已安装的 Android Emulator、Android 35 Google APIs 镜像和命令行工具，在专用虚拟设备上安装本地包。它关闭网络，用系统触摸和屏幕像素检查离线加载、切后台恢复、通关和重开，不使用或修改现有虚拟设备。可以用 `WEVU_ANDROID_IMAGE` 指定另一个已安装的系统镜像。
+`pnpm --filter wevu-graphics-games test:android` 使用已安装的 Android Emulator、Android 35 Google APIs 镜像和命令行工具，在专用虚拟设备上安装本地包。它关闭网络，用系统触摸和屏幕像素检查离线加载、切后台恢复、通关和重开，并在重启游戏进程后检查最高分。它不使用或修改现有虚拟设备。可以用 `WEVU_ANDROID_IMAGE` 指定另一个已安装的系统镜像。
 
 ## 在 H5 中玩《火把地牢》
 

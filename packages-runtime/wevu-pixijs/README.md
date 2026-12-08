@@ -13,7 +13,7 @@
 
 ## 同一份玩法，换一个入口
 
-编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现 `input(kind, x, y, pointerId)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，不要在玩法文件里直接访问 `wx` 或 `document`。
+编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现 `input(kind, x, y, pointerId)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，小型本地存档用 [`context.createSave`](#跨端小型本地存档)。不要在玩法文件里直接访问 `wx` 或 `document`。
 
 所有启动函数都从 `@wevu/pixijs/game` 命名导入。每个目标的入口只导入自己用到的函数，让支持 tree-shaking 的 ESM 构建器移除其他宿主适配；不要在同一个入口导入全部启动函数再在运行时选平台。
 
@@ -70,7 +70,7 @@ startDouyinGame(createGame)
 
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
-图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。这个入口没有接管分享、分包、音频、网络下载和存档等扩展能力。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。这个入口没有接管分享、分包、音频和网络下载等扩展能力。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在支付宝小游戏中使用
 
@@ -85,7 +85,7 @@ startAlipayGame(createGame)
 
 窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
 
-素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。入口不接管分享、分包、音频或存档。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。入口不接管分享、分包或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在百度小游戏中使用
 
@@ -98,7 +98,7 @@ startBaiduGame(createGame)
 
 已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
-图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。入口不接管分享、分包、音频或存档。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。入口不接管分享、分包或音频。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 
@@ -354,6 +354,8 @@ stage.sprite(image)
 
 开发者决定在哪个玩法节点调用、是否读取玩家的触感偏好，也可以替换 `host.vibrateShort` / `host.vibrateLong`。自定义宿主可以调用 `success` / `fail`，或返回 Promise；两者都提供时以首次完成为准。已发给系统的振动不会因为停止游戏而中断。《榫卯营造》仅在构件装到正确位置时给出反馈，触感失败不影响拼装。
 
+## 跨端小型本地存档
+
 小型本地存档从启动回调中取 `createSave`。键名由游戏定义，`decode` 校验读取的原始数据，也可把旧格式转换为新格式；`encode` 可选，用来控制写入格式。
 
 ```ts
@@ -376,7 +378,11 @@ function finish(score: number) {
 }
 ```
 
-默认使用微信[本地缓存](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/storage.html)，不会创建全局缓存或自动覆写旧数据；`remove()` 仅删除当前键。读取异常返回 `undefined`，写入或删除失败返回 `false`，可通过 `onError` 获取原始错误和操作。可在 `startMiniGame(createGame, { storage })` 里独立替换存储后端，也可不用这套接口。
+`read()` 读不到有效存档时返回 `undefined`；`write()` 和 `remove()` 只有宿主未报告失败时才返回 `true`。`remove()` 只删除当前键。存储或编解码异常交给 `onError(error, operation)`；支付宝返回的错误对象保留在 `error.cause`。库不会自动重试、覆盖旧记录或把内存回退当成持久化。
+
+微信、抖音、支付宝和百度使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。Android 离线示例启用了持久化，iOS 离线示例使用非持久 WebView，不承诺重启后保留纪录。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
+
+跨端存档用 JSON 数据，键按游戏取名，例如 `dungeon:best-score`。它是本机数据，不在账号、设备或宿主之间同步。只在开局、结算或设置变化时读写，不要在每帧读写。
 
 示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
 

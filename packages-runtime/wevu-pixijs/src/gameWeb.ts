@@ -1,6 +1,7 @@
 import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWindowInfo } from './game'
 import type { GameTouch } from './gameInput'
 import { startMiniGame } from './game'
+import { stringifySaveValue } from './gameSave'
 
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
 
@@ -180,6 +181,14 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
         cancel: id => view.cancelAnimationFrame(id),
       },
       layout: () => webLayout,
+      storage: {
+        get(key) {
+          const json = view.localStorage.getItem(`wevu:save:${key}`)
+          return json === null ? undefined : JSON.parse(json)
+        },
+        set: (key, value) => view.localStorage.setItem(`wevu:save:${key}`, stringifySaveValue(value)),
+        remove: key => view.localStorage.removeItem(`wevu:save:${key}`),
+      },
       offscreenCanvasFactory: ({ width = 1, height = 1 } = {}) => new view.OffscreenCanvas(width, height),
       readAssetText: async path => (await fetchAsset(path)).text(),
       async readAssetBytes(path, { position = 0, length } = {}) {

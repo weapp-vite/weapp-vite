@@ -1,6 +1,7 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { GameTouch } from './gameInput'
+import type { MiniGameStorage } from './gameSave'
 import { startMiniGame } from './game'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
@@ -22,11 +23,21 @@ interface AlipayFileSystem {
   }) => void
 }
 
+interface AlipayStorageResult {
+  data?: unknown
+  success?: boolean
+  error?: number
+  errorMessage?: string
+}
+
 declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide'> & {
   createCanvas: () => CanvasTarget
   getSystemInfoSync: () => MiniGameWindowInfo
   getWindowInfo?: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => AlipayEntry
+  getStorageSync?: (options: { key: string }) => AlipayStorageResult
+  setStorageSync?: (options: { key: string, data: unknown }) => AlipayStorageResult
+  removeStorageSync?: (options: { key: string }) => AlipayStorageResult | undefined
   getFileSystemManager?: () => AlipayFileSystem
   onShow: (listener: ShowListener) => void
   offShow: (listener: ShowListener) => void
@@ -35,6 +46,26 @@ declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'of
 function toGameEntry(entry?: AlipayEntry): MiniGameEntry | undefined {
   // 支付宝的场景是字符串，不透传为微信的数字场景类型。
   return entry && { query: entry.query, referrerInfo: entry.referrerInfo }
+}
+
+function createAlipayStorage(sdk: typeof my): MiniGameStorage | undefined {
+  const get = sdk.getStorageSync?.bind(sdk)
+  const set = sdk.setStorageSync?.bind(sdk)
+  const remove = sdk.removeStorageSync?.bind(sdk)
+  if (!get || !set || !remove) {
+    return
+  }
+  function unwrap(result?: AlipayStorageResult) {
+    if (result?.success === false || result?.error) {
+      throw new Error(result.errorMessage || 'Alipay synchronous storage failed', { cause: result })
+    }
+    return result?.data
+  }
+  return {
+    get: key => unwrap(get({ key })),
+    set(key, data) { unwrap(set({ key, data })) },
+    remove(key) { unwrap(remove({ key })) },
+  }
 }
 
 /** 在支付宝小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
@@ -122,6 +153,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
 
   return startMiniGame(create, {
     canvas,
+    storage: createAlipayStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: {
       createCanvas,

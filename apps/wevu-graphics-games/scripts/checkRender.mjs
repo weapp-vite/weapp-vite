@@ -788,7 +788,7 @@ try {
         : null
       return {
         main: await exercise(play, restart),
-        alternate: await exercise(alternate.play, restart, viewport, id === 'training' ? expected.score : undefined),
+        alternate: await exercise(alternate.play, restart, viewport, id === 'training' || id === 'dungeon' ? expected.score : undefined),
         wideKart,
       }
     }, { id, hasImage: id in gameImages, viewport, play, restart, alternate, expected })

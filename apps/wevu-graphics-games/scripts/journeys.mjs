@@ -132,3 +132,19 @@ export const journeys = {
     alternate: { play: [...volley([1, 1, 1, 0]), 150], expected: { phase: 'lost', score: 0 } },
   },
 }
+
+export function hasDungeonRecord({ pixelRatio, topInset }) {
+  const canvas = document.querySelector('canvas')
+  const context = canvas?.getContext('2d')
+  if (!context || canvas.width < 2 || canvas.height < (topInset + 72) * pixelRatio) {
+    return false
+  }
+  const half = Math.floor(canvas.width / 2)
+  const { data } = context.getImageData(half, (topInset + 50) * pixelRatio, half, 22 * pixelRatio)
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] === 164 && data[i + 1] === 226 && data[i + 2] === 187) {
+      return true
+    }
+  }
+  return false
+}

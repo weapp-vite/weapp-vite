@@ -128,3 +128,33 @@ it('reuses the supplied screen and reads root paths, whole buffers and byte rang
   await expect(context.loadJson('assets/missing.json')).rejects.toThrow(/Baidu.+assets\/missing\.json.+no such file or directory/)
   stop()
 })
+
+it.each(['raw', 'wrapped'])('restores JSON data without dropping a gameplay data field (%s)', (shape) => {
+  const { sdk } = fakeBaidu()
+  const records = new Map<string, string>()
+  vi.stubGlobal('swan', {
+    ...sdk,
+    getStorageSync(key: string) {
+      const entry = records.get(key) ?? ''
+      return shape === 'wrapped' ? { data: entry } : entry
+    },
+    setStorageSync: (key: string, json: string) => records.set(key, json),
+    removeStorageSync: (key: string) => records.delete(key),
+  })
+  const stored = { version: 1, data: 'level 2' }
+  let context!: MiniGameContext
+  const start = () => startBaiduGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const decode = (value: unknown) => value
+  const stop = start()
+  expect(context.createSave('progress', { decode }).write(stored)).toBe(true)
+  stop()
+  const stopAgain = start()
+  const save = context.createSave('progress', { decode })
+  expect(save.read()).toEqual(stored)
+  expect(save.remove()).toBe(true)
+  expect(save.read()).toBeUndefined()
+  stopAgain()
+})

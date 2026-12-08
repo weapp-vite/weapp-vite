@@ -4,13 +4,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
 import games from '../games.json' with { type: 'json' }
-import { journeys } from './journeys.mjs'
+import { hasDungeonRecord, journeys } from './journeys.mjs'
 
-const platformNames = { tt: 'Douyin', my: 'Alipay', swan: 'Baidu' }
+const platformNames = { wx: 'WeChat', tt: 'Douyin', my: 'Alipay', swan: 'Baidu' }
 const platform = process.argv[2]
-assert.ok(Object.hasOwn(platformNames, platform), 'expected a mini-game platform: tt, my or swan')
+assert.ok(Object.hasOwn(platformNames, platform), `expected one of: ${Object.keys(platformNames).join(', ')}`)
 const platformName = platformNames[platform]
-const folder = path.resolve(import.meta.dirname, `../dist/${platform}/dungeon`)
+const folder = path.resolve(import.meta.dirname, platform === 'wx' ? '../dist/dungeon' : `../dist/${platform}/dungeon`)
 const origin = `http://${platformName.toLowerCase()}-game.test`
 const files = {
   '/game.js': 'text/javascript',
@@ -45,7 +45,13 @@ async function readConfig(name) {
 
 const gameConfig = await readConfig('game.json')
 const includedFiles = platform === 'my' ? (await readConfig('mini.project.json')).include : undefined
-if (platform === 'tt') {
+if (platform === 'wx') {
+  const { compileType, projectname } = await readConfig('project.config.json')
+  assert.match(compileType, /^(?:minigame|game)$/)
+  assert.equal(projectname, games.dungeon)
+  assert.equal(gameConfig.deviceOrientation, 'portrait')
+}
+else if (platform === 'tt') {
   const { appid, ...project } = await readConfig('project.config.json')
   assert.deepEqual(project, { projectname: games.dungeon }, 'expected Douyin project metadata, not WeChat tool settings')
   if (appid !== undefined) {
@@ -105,10 +111,26 @@ try {
     let screen
     let image
     let atlasRead = false
+    const records = new Map()
+    const storage = platform === 'my'
+      ? {
+          getStorageSync: ({ key }) => ({ data: records.get(key) }),
+          setStorageSync({ key, data }) {
+            records.set(key, data)
+            return { success: true }
+          },
+          removeStorageSync: ({ key }) => { records.delete(key) },
+        }
+      : {
+          getStorageSync: key => platform === 'swan' ? { data: records.get(key) } : records.get(key),
+          setStorageSync: (key, value) => { records.set(key, value) },
+          removeStorageSync(key) { records.delete(key) },
+        }
     function emit(event, payload) {
       callbacks[event].forEach(callback => callback(payload))
     }
     const sdk = {
+      ...storage,
       getSystemInfoSync: () => platform === 'my'
         ? { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio }
         : info,
@@ -119,6 +141,7 @@ try {
           safeArea: { ...info.safeArea, top: info.safeArea.top + screenTop, bottom: info.safeArea.bottom + screenTop },
         }),
       }),
+      ...(platform === 'wx' && { getWindowInfo: () => info }),
       createCanvas() {
         if (screen) {
           return new OffscreenCanvas(1, 1)
@@ -175,6 +198,10 @@ try {
     window[platform] = sdk
     window.miniGameTest = {
       assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && document.fonts.has(font),
+      recordedScore(key) {
+        const value = records.get(key)
+        return platform === 'swan' && value !== undefined ? JSON.parse(value) : value
+      },
       tap([clientX, clientY]) {
         const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
         if (platform === 'my') {
@@ -190,7 +217,7 @@ try {
     }
   }, { info: windowInfo, platform, includedFiles })
   await page.addScriptTag({ url: `${origin}/game.js` })
-  const globals = await page.evaluate(names => names.filter(name => name in window), ['wx', ...Object.keys(platformNames)])
+  const globals = await page.evaluate(names => names.filter(name => name in window), Object.keys(platformNames))
   assert.deepEqual(globals, [platform], 'expected only the target mini-game SDK global')
   await page.waitForFunction(() => window.miniGameTest.assetsReady())
 
@@ -230,6 +257,7 @@ try {
   const tap = point => page.evaluate(point => window.miniGameTest.tap(point), point)
   const exit = play.at(-1)
   await waitForBoard(spawn, false)
+  assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), undefined)
   await tap(play[0])
   await waitForBoard(play[0], false)
   await page.evaluate(async (nextStep) => {
@@ -245,12 +273,16 @@ try {
     await tap(step)
   }
   await waitForBoard(exit, true)
+  const record = { pixelRatio: windowInfo.pixelRatio, topInset: safeArea.top + boardOffsetY }
+  await page.waitForFunction(hasDungeonRecord, record)
+  assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), dungeon.expected.score)
   if (screenshots) {
     await mkdir(screenshots, { recursive: true })
     await page.locator('canvas').screenshot({ path: path.join(screenshots, `dungeon-${platform}-chromium.png`) })
   }
   await tap(restart)
   await waitForBoard(spawn, false)
+  await page.waitForFunction(hasDungeonRecord, record)
   for (const step of play) {
     await tap(step)
   }
