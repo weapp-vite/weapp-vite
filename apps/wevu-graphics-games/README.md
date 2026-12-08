@@ -117,7 +117,21 @@ xcrun simctl launch "$SIMULATOR_UDID" dev.wevu.dungeon
 
 [原生 `WKURLSchemeHandler`](https://developer.apple.com/documentation/webkit/wkurlschemehandler) 从 App 包内 `Game/` 提供 H5 文件。直接使用 `startWebGame`，不需要开发服务器、JS 桥或放宽文件访问权限。`test:ios` 使用独立模拟器和真实 `WKWebView` 加载包内素材、切后台再切回，并用合成触点检查通关和重开；它不等同于真机触控或 App Store 发布验收。
 
-Android 壳可把同一份产物放进应用资源，由 [`WebViewAssetLoader`](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 通过 `https://appassets.androidplatform.net/` 提供给 WebView。不要用 `file://` 或开启通用文件访问权限。当前没有 Android 运行验证。
+## 在 Android App 中离线玩《火把地牢》
+
+设置 `ANDROID_HOME` 和 `JAVA_HOME`。示例使用已安装的 Android 35 SDK、Build Tools 35.0.0 和 JDK 17 或更新版本；打包流程不下载 SDK，不需要 Gradle。
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:web
+pnpm --filter wevu-graphics-games build:android
+```
+
+`build:android` 输出 `apps/wevu-graphics-games/dist/android/Dungeon.apk`。这是用于本地安装的示例包，每次构建使用临时签名，不用于应用商店，也不能覆盖用另一把密钥签名的旧包。
+
+Android 壳通过 [`WebViewClient.shouldInterceptRequest`](https://developer.android.com/reference/android/webkit/WebViewClient#shouldInterceptRequest(android.webkit.WebView,%20android.webkit.WebResourceRequest)) 从 `https://appassets.androidplatform.net/game/` 读取包内文件。与官方 [`WebViewAssetLoader`](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 一样使用 HTTPS 本地源；这个小示例只依赖系统 WebView，不开放网络、文件 URL 或 JS 桥。玩法与 iOS 和 H5 共用 `startWebGame`。
+
+`pnpm --filter wevu-graphics-games test:android` 使用已安装的 Android Emulator、Android 35 Google APIs 镜像和命令行工具，在专用虚拟设备上安装本地包。它关闭网络，用系统触摸和屏幕像素检查离线加载、切后台恢复、通关和重开，不使用或修改现有虚拟设备。可以用 `WEVU_ANDROID_IMAGE` 指定另一个已安装的系统镜像。
 
 ## 在 H5 中玩《火把地牢》
 

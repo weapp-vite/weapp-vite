@@ -11,17 +11,20 @@
     "dev:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
     "build:ios": "node scripts/ios.mjs",
+    "build:android": "node scripts/android.mjs",
     "test:render": "node scripts/checkRender.mjs",
     "test:tt": "node scripts/checkMiniGame.mjs tt",
     "test:my": "node scripts/checkMiniGame.mjs my",
     "test:swan": "node scripts/checkMiniGame.mjs swan",
     "test:web": "node scripts/checkWeb.mjs",
     "test:ios": "node --import tsx scripts/ios.mjs --verify",
+    "test:android": "node --import tsx scripts/android.mjs --verify",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@wevu/pixijs": "workspace:*",
     "playwright": "^1.65.2",
+    "pngjs": "7.0.0",
     "vite": "catalog:"
   }
 }
