@@ -99,13 +99,17 @@ const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
 const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: false, invalidate: assets.invalidate })
 ```
 
-在对象格式图集的帧条目填写 `duration`（毫秒，例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。`animations` 仍用帧名声明顺序。
+图集帧条目的 `duration` 用毫秒（例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
 
 知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项保留两份资源独立加载及失败回退。也可以传已经解码的图片对象，或在数据和图片都已就绪时直接调用 `createSpriteAtlas(image, data)`。
 
-可读取 PixiJS/TexturePacker 的对象格式：`frames` 的每个名字对应 `{ frame: { x, y, w, h } }`，`animations` 可用名字列出播放顺序。裁边帧用 `sourceSize: { w, h }` 指定未裁边尺寸，用 `spriteSourceSize: { x, y }` 指定偏移（省略时在左上角）。设置精灵 `width` / `height` 时，偏移和裁剪块跟随各轴的缩放，不必逐帧手工修正。
+`frames` 支持 PixiJS/TexturePacker 的 `{ 帧名: { frame: { x, y, w, h } } }` 对象，也支持 Aseprite 的 `[{ filename, frame }]` 数组。`atlas.frame(name)` 按对象键或 `filename` 取帧；数组名称必须非空且不重复。裁边帧用 `sourceSize` 指定未裁边尺寸、`spriteSourceSize` 指定偏移，显式宽高会同步缩放裁剪块和偏移。
+
+用 Aseprite [导出带标签的完整单精灵时间轴](https://www.aseprite.org/docs/cli/#list-tags)（不跳帧、不拆层）时，`atlas.animation(tagName)` 直接使用 `meta.frameTags`。`from` 和 `to` 是从 0 开始且包含两端的索引。支持 `forward`（默认）、`reverse`、`pingpong` 和 `pingpong_reverse`，往返不重复端点。无效标签会忽略，重复标签取首个有效序列。同名显式 `animations: { name: [帧名, …] }` 优先。是否循环仍由播放器的 `loop` 决定，不读取 Aseprite 的 `repeat`。
+
+标签按数组顺序或对象键的枚举顺序读取。若对象包含 `2` 这类会被 JavaScript 提到最前的索引型帧名，库不会猜测标签顺序；直接取静态帧不受影响，播放时请用 JSON Array 或显式 `animations`。跳帧、分层或合并图集时也可用显式序列指定原本的播放顺序。
 
 支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，裁边偏移也以转正后的原画为准。手写 `SpriteFrame2D` 时，可设 `rotated: true`，并用图集内实际占用的源像素填写 `frame.width/height`；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。渲染会还原方向，无效标记或越界源矩形会报错。
 

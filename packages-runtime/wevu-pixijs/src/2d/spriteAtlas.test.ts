@@ -28,6 +28,99 @@ it('selects non-uniform source rectangles by name and plays the authored order o
   expect(stage.hitTest(0, -2.75)).toBe(sprite)
 })
 
+it.each(['array', 'hash'])('plays exported frame tags by range and direction (%s)', (format) => {
+  const image = { width: 4, height: 1 }
+  const entries = ['z.png', 'b.png', 'c.png', 'a.png'].map((filename, x) => ({
+    filename,
+    frame: { x, y: 0, w: 1, h: 1 },
+    duration: (x + 1) * 50,
+  }))
+  const frames = format === 'array' ? entries : Object.fromEntries(entries.map(entry => [entry.filename, entry]))
+  const atlas = createSpriteAtlas(image, {
+    frames,
+    meta: {
+      frameTags: [
+        { name: 'forward', from: 1, to: 3, direction: 'forward' },
+        { name: 'reverse', from: 1, to: 3, direction: 'reverse' },
+        { name: 'bounce', from: 1, to: 3, direction: 'pingpong' },
+        { name: 'reverseBounce', from: 1, to: 3, direction: 'pingpong_reverse' },
+        { name: 'one', from: 2, to: 2, direction: 'pingpong' },
+        { name: 'two', from: 1, to: 2, direction: 'pingpong_reverse' },
+      ],
+    },
+  })
+  const indices = (name: string) => atlas.animation(name).map(({ frame }) => frame?.x)
+  expect(indices('forward')).toEqual([1, 2, 3])
+  expect(indices('reverse')).toEqual([3, 2, 1])
+  expect(indices('bounce')).toEqual([1, 2, 3, 2])
+  expect(indices('reverseBounce')).toEqual([3, 2, 1, 2])
+  expect(indices('one')).toEqual([2])
+  expect(indices('two')).toEqual([2, 1])
+  const sprite = new Container2D().sprite(image)
+  const animation = createSpriteAnimation(sprite, atlas.animation('reverseBounce'))
+  animation.play()
+  animation.update(0.199)
+  expect(sprite.frame).toBe(atlas.frame('a.png'))
+  animation.update(0.001)
+  expect(sprite.frame).toBe(atlas.frame('c.png'))
+})
+
+it('leaves explicit named sequences in charge without letting malformed tags drop a usable atlas', () => {
+  const atlas = createSpriteAtlas({ width: 2, height: 1 }, {
+    frames: [
+      { filename: '10', frame: { x: 0, y: 0, w: 1, h: 1 } },
+      { filename: '2', frame: { x: 1, y: 0, w: 1, h: 1 } },
+    ],
+    animations: { manual: ['2', '2', '10'] },
+    meta: {
+      frameTags: [
+        null,
+        { name: 'manual', from: 0, to: 1, direction: 'forward' },
+        { name: 'overflow', from: 0, to: 2 },
+        { name: 'fractional', from: 0.5, to: 1 },
+        { name: 'unknownDirection', from: 0, to: 1, direction: 'sideways' },
+        { name: 'ordered', from: 0, to: 1 },
+        { name: 'ordered', from: 1, to: 1 },
+      ],
+    },
+  })
+  expect(atlas.animation('manual').map(frame => frame.frame)).toEqual([atlas.frame('2'), atlas.frame('2'), atlas.frame('10')])
+  expect(atlas.animation('ordered').map(frame => frame.frame)).toEqual([atlas.frame('10'), atlas.frame('2')])
+  for (const invalid of ['overflow', 'fractional', 'unknownDirection']) {
+    expect(() => atlas.animation(invalid)).toThrow(`Unknown sprite atlas animation: ${invalid}`)
+  }
+})
+
+it('rejects ambiguous or unnamed array frames instead of writing to the wrong sprite', () => {
+  const image = { width: 1, height: 1 }
+  const frame = { x: 0, y: 0, w: 1, h: 1 }
+  expect(() => createSpriteAtlas(image, { frames: [{ frame }] })).toThrow('needs a filename')
+  expect(() => createSpriteAtlas(image, {
+    frames: [{ filename: 'dot', frame }, { filename: 'dot', frame }],
+  })).toThrow('Duplicate sprite atlas filename: dot')
+})
+
+it('does not guess tag order when JSON Hash keys move index names before other filenames', () => {
+  const data = JSON.parse('{"frames":{"walk0":{"frame":{"x":0,"y":0,"w":1,"h":1}},"walk1":{"frame":{"x":1,"y":0,"w":1,"h":1}},"2":{"frame":{"x":2,"y":0,"w":1,"h":1}}},"meta":{"frameTags":[{"name":"walk","from":0,"to":1}]}}')
+  const image = { width: 3, height: 1 }
+  const atlas = createSpriteAtlas(image, data)
+  expect(atlas.frame('2').x).toBe(2)
+  expect(() => atlas.animation('walk')).toThrow('use JSON Array or explicit animations')
+  const explicit = createSpriteAtlas(image, { ...data, animations: { walk: ['walk0', 'walk1'] } })
+  expect(explicit.animation('walk').map(({ frame }) => frame?.x)).toEqual([0, 1])
+})
+
+it.each(['02', '4294967295'])('keeps tag order when %s is the first non-index key', (filename) => {
+  const atlas = createSpriteAtlas({ width: 2, height: 1 }, {
+    frames: {
+      [filename]: { frame: { x: 0, y: 0, w: 1, h: 1 } },
+      next: { frame: { x: 1, y: 0, w: 1, h: 1 } },
+    },
+    meta: { frameTags: [{ name: 'all', from: 0, to: 1 }] },
+  })
+  expect(atlas.animation('all').map(({ frame }) => frame?.x)).toEqual([0, 1])
+})
+
 it('uses atlas milliseconds for authored holds and fps for frames without usable timing', () => {
   const image = { width: 6, height: 2 }
   const atlas = createSpriteAtlas(image, {

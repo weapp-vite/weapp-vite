@@ -1034,11 +1034,11 @@ try {
         source.fillStyle = '#00f'
         source.fillRect(5, 1, 4, 4)
         const atlas = createSpriteAtlas(image, {
-          frames: {
-            tiny: { frame: { x: 0, y: 0, w: 2, h: 3 }, duration: 40 },
-            large: { frame: { x: 5, y: 1, w: 4, h: 4 }, duration: 150 },
-          },
-          animations: { play: ['large', 'tiny'] },
+          frames: [
+            { filename: 'tiny', frame: { x: 0, y: 0, w: 2, h: 3 }, duration: 40 },
+            { filename: 'large', frame: { x: 5, y: 1, w: 4, h: 4 }, duration: 150 },
+          ],
+          meta: { frameTags: [{ name: 'play', from: 0, to: 1, direction: 'reverse' }] },
         })
         const canvas = new OffscreenCanvas(8, 8)
         const render = createRenderer2D(canvas)
@@ -1056,7 +1056,7 @@ try {
         render.render()
         return [large, beforeBoundary, pixel(1), pixel(3)]
       })
-      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'atlas names keep source widths and the authored 150 ms hold')
+      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'the reversed array tag keeps source widths and the authored 150 ms hold')
       await verifyTorchTrim(page)
       console.log('dungeon: rotated and trimmed frames match the upright reference at native and stretched sizes')
       console.log('dungeon: its sprite animation wakes frames, pauses in the background and fully idles after completion')

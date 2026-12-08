@@ -94,8 +94,13 @@ function resolveAtlasImage(source: string, image: string): string {
   return origin + (rooted ? '/' : '') + normalized + suffix
 }
 
-function isPixel(value: unknown, minimum: number): value is number {
+function isIntegerAtLeast(value: unknown, minimum: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
+}
+
+function isArrayIndexName(name: string): boolean {
+  const index = Number(name)
+  return Number.isInteger(index) && index >= 0 && index < 0xFFFFFFFF && String(index) === name
 }
 
 function atlasResolution(meta: unknown, override: number | undefined): number {
@@ -125,7 +130,7 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
   let offsetY = 0
   if (sourceSize !== undefined) {
     const { w, h } = readAtlasObject(sourceSize, `source size (${name})`)
-    if (!isPixel(w, 1) || !isPixel(h, 1)) {
+    if (!isIntegerAtLeast(w, 1) || !isIntegerAtLeast(h, 1)) {
       throw new TypeError(`Invalid original size in sprite atlas: ${name}`)
     }
     originalWidth = w
@@ -133,7 +138,7 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
   }
   if (spriteSourceSize !== undefined) {
     const { x, y, w, h } = readAtlasObject(spriteSourceSize, `source offset (${name})`)
-    if (!isPixel(x, 0) || !isPixel(y, 0) || (w !== undefined && w !== width) || (h !== undefined && h !== height)) {
+    if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || (w !== undefined && w !== width) || (h !== undefined && h !== height)) {
       throw new TypeError(`Invalid trim rectangle in sprite atlas: ${name}`)
     }
     offsetX = x
@@ -149,25 +154,63 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
   return Object.freeze(trim)
 }
 
-/** 读取 PixiJS/TexturePacker 对象格式图集，不复制图片或访问宿主。 */
+type AtlasAnimations = Map<string, readonly SpriteAnimationFrame2D[]>
+
+function addTaggedAnimations(
+  tags: readonly unknown[],
+  frames: ReadonlyMap<string, SpriteAnimationFrame2D>,
+  animations: AtlasAnimations | undefined,
+): AtlasAnimations | undefined {
+  let orderedFrames: SpriteAnimationFrame2D[] | undefined
+  for (const tag of tags) {
+    if (tag === null || typeof tag !== 'object' || Array.isArray(tag)) {
+      continue
+    }
+    const { name, from, to, direction = 'forward' } = tag as Record<string, unknown>
+    if (typeof name !== 'string' || !name.trim() || animations?.has(name)
+      || !isIntegerAtLeast(from, 0) || !isIntegerAtLeast(to, from) || to >= frames.size
+      || (direction !== 'forward' && direction !== 'reverse' && direction !== 'pingpong' && direction !== 'pingpong_reverse')) {
+      continue
+    }
+    orderedFrames ??= [...frames.values()]
+    const reverse = direction === 'reverse' || direction === 'pingpong_reverse'
+    const start = reverse ? to : from
+    const end = reverse ? from : to
+    const step = reverse ? -1 : 1
+    const sequence: SpriteAnimationFrame2D[] = []
+    for (let index = start; index !== end + step; index += step) {
+      sequence.push(orderedFrames[index]!)
+    }
+    if (direction === 'pingpong' || direction === 'pingpong_reverse') {
+      // 折返只加入中间帧；下一轮由播放器接回起点。
+      for (let index = end - step; (index - start) * step > 0; index -= step) {
+        sequence.push(orderedFrames[index]!)
+      }
+    }
+    animations ??= new Map()
+    animations.set(name, Object.freeze(sequence))
+  }
+  return animations
+}
+
+/** 读取对象或 filename 数组格式图集，不复制图片或访问宿主。 */
 export function createSpriteAtlas(image: Image2D, data: unknown, options?: SpriteAtlasOptions): SpriteAtlas2D {
-  const metadata = readAtlasObject(data, 'metadata')
-  const namedFrames = readAtlasObject(metadata.frames, 'frames')
+  const { frames: rawFrames, meta, animations: namedAnimations } = readAtlasObject(data, 'metadata')
   const { width: imageWidth, height: imageHeight } = image
-  if (!isPixel(imageWidth, 1) || !isPixel(imageHeight, 1)) {
+  if (!isIntegerAtLeast(imageWidth, 1) || !isIntegerAtLeast(imageHeight, 1)) {
     throw new RangeError('Sprite atlas requires a decoded image')
   }
-  const resolution = atlasResolution(metadata.meta, options?.resolution)
+  const resolution = atlasResolution(meta, options?.resolution)
   const frames = new Map<string, SpriteAnimationFrame2D & { frame: SpriteFrame2D }>()
-  for (const name of Object.keys(namedFrames)) {
-    const entry = readAtlasObject(namedFrames[name], `frame (${name})`)
+
+  function addFrame(name: string, entry: Record<string, unknown>) {
     const { rotated } = entry
     if (rotated !== undefined && typeof rotated !== 'boolean') {
       throw new TypeError(`Invalid rotated flag in sprite atlas: ${name}`)
     }
     const bounds = readAtlasObject(entry.frame, `rectangle (${name})`)
     const { x, y, w, h } = bounds
-    if (!isPixel(x, 0) || !isPixel(y, 0) || !isPixel(w, 1) || !isPixel(h, 1)) {
+    if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || !isIntegerAtLeast(w, 1) || !isIntegerAtLeast(h, 1)) {
       throw new RangeError(`Sprite atlas frame has invalid bounds: ${name}`)
     }
     // PixiJS 元数据的 w/h 是转正后的尺寸；源矩形取打包后在图片中的宽高。
@@ -196,10 +239,30 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
     frames.set(name, Object.freeze({ image, frame, ...(duration !== undefined && { duration }) }))
   }
 
-  let animations: Map<string, readonly SpriteAnimationFrame2D[]> | undefined
-  if (metadata.animations !== undefined) {
+  if (Array.isArray(rawFrames)) {
+    for (const value of rawFrames as readonly unknown[]) {
+      const entry = readAtlasObject(value, 'frame array entry')
+      const { filename } = entry
+      if (typeof filename !== 'string' || !filename.trim()) {
+        throw new TypeError('Sprite atlas array frame needs a filename')
+      }
+      if (frames.has(filename)) {
+        throw new RangeError(`Duplicate sprite atlas filename: ${filename}`)
+      }
+      addFrame(filename, entry)
+    }
+  }
+  else {
+    const namedFrames = readAtlasObject(rawFrames, 'frames')
+    for (const name of Object.keys(namedFrames)) {
+      addFrame(name, readAtlasObject(namedFrames[name], `frame (${name})`))
+    }
+  }
+
+  let animations: AtlasAnimations | undefined
+  if (namedAnimations !== undefined) {
     animations = new Map()
-    for (const [name, names] of Object.entries(readAtlasObject(metadata.animations, 'animations'))) {
+    for (const [name, names] of Object.entries(readAtlasObject(namedAnimations, 'animations'))) {
       if (!Array.isArray(names) || !names.length) {
         throw new TypeError(`Sprite atlas animation needs a sequence of frame names: ${name}`)
       }
@@ -214,6 +277,13 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       animations.set(name, Object.freeze(sequence))
     }
   }
+  const tags = meta && typeof meta === 'object' && 'frameTags' in meta ? meta.frameTags : undefined
+  const hasTags = Array.isArray(tags) && tags.length > 0
+  // 对象的索引型键会被 JavaScript 提到最前，解析后无法找回导出顺序。
+  const ambiguousTagOrder = hasTags && !Array.isArray(rawFrames) && isArrayIndexName(frames.keys().next().value ?? '')
+  if (hasTags && !ambiguousTagOrder) {
+    animations = addTaggedAnimations(tags, frames, animations)
+  }
 
   return Object.freeze<SpriteAtlas2D>({
     image,
@@ -227,7 +297,8 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
     animation(name) {
       const sequence = animations?.get(name)
       if (!sequence) {
-        throw new RangeError(`Unknown sprite atlas animation: ${name}`)
+        const hint = ambiguousTagOrder ? '; use JSON Array or explicit animations when a JSON Hash has array-index frame names' : ''
+        throw new RangeError(`Unknown sprite atlas animation: ${name}${hint}`)
       }
       return sequence
     },

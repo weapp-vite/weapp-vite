@@ -1,5 +1,8 @@
 {
-  "meta": { "image": "torch.png" },
+  "meta": {
+    "image": "torch.png",
+    "frameTags": [{ "name": "step", "from": 0, "to": 3, "direction": "forward" }]
+  },
   "frames": {
     "steady": {
       "frame": { "x": 0, "y": 5, "w": 21, "h": 31 },
@@ -35,8 +38,5 @@
       "sourceSize": { "w": 32, "h": 32 },
       "spriteSourceSize": { "x": 7, "y": 1 }
     }
-  },
-  "animations": {
-    "step": ["steady", "left", "bright", "right"]
   }
 }
