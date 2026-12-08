@@ -97,6 +97,22 @@ it('returns to idle after a full native snapshot synchronizes assets beside watc
   await expect.poll(() => readFile(copiedLogo, 'utf8')).toBe('real source after the generated output is retired')
 }, 20_000)
 
+it('excludes the preceding command’s platform output from the first asset scan of a new command', async () => {
+  await writeFixture({ 'config/weapp/branding/logo.png': 'platform logo' })
+  const outDir = 'src/workbench/code'
+  const logo = path.join(root, 'src/workbench/branding/logo.png')
+  const copiedLogo = path.join(root, outDir, 'workbench/branding/logo.png')
+  server = (await start(outDir, false)).host
+  await server.close()
+  server = undefined
+  expect(await readFile(logo, 'utf8')).toBe('platform logo')
+
+  await writeFile(path.join(root, 'src/workbench/branding/source.png'), 'authored after close')
+  server = (await start(outDir, false)).host
+  expect(await readFile(path.join(root, outDir, 'workbench/branding/source.png'), 'utf8')).toBe('authored after close')
+  await expect(stat(copiedLogo)).rejects.toMatchObject({ code: 'ENOENT' })
+}, 20_000)
+
 it('restarts the Vite host on edits to an environment file below the platform sync root', async () => {
   const env = 'dist/weapp/env/.env.development'
   await writeFixture({ [env]: 'VITE_PLATFORM_WATCH=first\n' })

@@ -21,10 +21,15 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
         throw new Error('[weapp-vite] 目录式平台配置暂不支持 build.write=false，请使用 multiPlatform.projectConfigs 内联配置。')
       }
     },
-    async buildStart() {
-      if (dirs?.shouldSync) {
-        await collectProjectConfigAssets(dirs.sourceDir, dirs.outputRoot, service.outDir, file => this.addWatchFile(file))
-      }
+    buildStart: {
+      order: 'pre',
+      sequential: true,
+      async handler() {
+        if (dirs?.shouldSync) {
+          const assets = await collectProjectConfigAssets(dirs.sourceDir, dirs.outputRoot, service.outDir, file => this.addWatchFile(file))
+          runtime.projectConfigOutput.plan(dirs.resolvedOutputRoot, assets)
+        }
+      },
     },
     writeBundle: {
       sequential: true,

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { collectProjectConfigAssets } from './projectConfigOutput'
+import { collectProjectConfigAssets, ProjectConfigOutput } from './projectConfigOutput'
 
 const io = vi.hoisted(() => ({ before: vi.fn(async (_operation: string, _file: unknown) => {}) }))
 
@@ -127,4 +127,21 @@ describe('project config collection', () => {
       }
     })).rejects.toBe(error)
   })
+})
+
+it('does not prune a user asset at an unconfirmed destination after a failed publication', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-project-config-publication-'))
+  roots.push(root)
+  const publication = new ProjectConfigOutput()
+  const previous = path.join(root, 'previous.txt')
+  const blocked = path.join(root, 'branding', 'logo.png')
+  await publication.publish(root, [{ fileName: 'previous.txt', source: 'published' }])
+  await mkdir(blocked, { recursive: true })
+  await expect(publication.publish(root, [{ fileName: 'branding/logo.png', source: 'unwritten platform logo' }])).rejects.toThrow()
+  await rm(blocked, { recursive: true })
+  await writeFile(blocked, 'authored by the user')
+  await publication.publish(root, [{ fileName: 'next.txt', source: 'next publication' }])
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  await expect(actual.readFile(previous, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await actual.readFile(blocked, 'utf8')).toBe('authored by the user')
 })
