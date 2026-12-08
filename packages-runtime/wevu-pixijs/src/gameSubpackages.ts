@@ -1,4 +1,4 @@
-/** 微信宿主报告的下载百分比（0–100）和字节计数。 */
+/** 宿主报告的分包下载百分比（0–100）和字节计数。 */
 export interface MiniGameSubpackageProgress {
   progress: number
   totalBytesWritten: number

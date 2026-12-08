@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameKeyEvent, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameViewport, MiniGameWheelEvent } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
@@ -283,4 +283,38 @@ it.each([
     expect(binding.on).toHaveBeenCalledTimes(supported ? 1 : 0)
     expect(binding.off.mock.calls).toEqual(binding.on.mock.calls)
   }
+})
+
+it('shares a native Douyin subpackage request and starts bundle assets only on success', async () => {
+  const { sdk } = fakeDouyin()
+  type Load = NonNullable<MiniGameHost['loadSubpackage']>
+  const progressUpdate = vi.fn<NonNullable<Exclude<ReturnType<Load>, void>['onProgressUpdate']>>()
+  const load = vi.fn<Load>(() => ({ onProgressUpdate: progressUpdate }))
+  const host = Object.assign(sdk, { loadSubpackage: load })
+  vi.stubGlobal('tt', host)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const onPackageProgress = vi.fn()
+  const readTile = vi.fn(() => 'roof/tiles.png')
+  const bundle = context.loadBundle({ tile: readTile }, { subpackage: 'roof', onPackageProgress })
+  const other = context.loadSubpackage('roof')
+  expect(readTile).not.toHaveBeenCalled()
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(load.mock.contexts[0]).toBe(host)
+  const [[request]] = load.mock.calls
+  expect(request.name).toBe('roof')
+  const progress = { progress: 100, totalBytesWritten: 21, totalBytesExpectedToWrite: 21 }
+  progressUpdate.mock.calls[0][0](progress)
+  await Promise.resolve()
+  expect(onPackageProgress).toHaveBeenCalledWith(progress)
+  expect(readTile).not.toHaveBeenCalled()
+  request.success()
+  request.complete()
+  await expect(bundle).resolves.toEqual({ tile: 'roof/tiles.png' })
+  await expect(other).resolves.toBeUndefined()
+  stop()
 })

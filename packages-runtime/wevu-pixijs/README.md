@@ -34,7 +34,7 @@ const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>(
 // 所在页面或组件卸载时调用 stop()。
 ```
 
-H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。微信分包、原生转发、截图临时文件等宿主能力不是跨端契约。
+H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
 ### 支持状态
 
@@ -70,7 +70,7 @@ startDouyinGame(createGame)
 
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
-图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。这个入口没有接管分享、分包、音频和网络下载等扩展能力。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。支持[原生分包加载](#按需加载小游戏分包)，不接管分享、音频和网络下载。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在支付宝小游戏中使用
 
@@ -98,7 +98,7 @@ startBaiduGame(createGame)
 
 已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
-图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。短音效用 [`playSound`](#跨端短音效)；入口不接管分享或分包。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。短音效用 [`playSound`](#跨端短音效)；支持[原生分包加载](#按需加载小游戏分包)，不接管分享。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 
@@ -445,7 +445,7 @@ renderer.render()
 
 ## 按需加载小游戏分包
 
-在微信小游戏的 [`game.json` 中声明 `subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html)，再用 `startMiniGame` 提供的 `loadSubpackage`：
+微信、抖音和百度小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
 
 ```ts
 const { map, palette } = await assets.loadBundle({
@@ -461,9 +461,15 @@ const { map, palette } = await assets.loadBundle({
 
 把加载器声明成普通对象的字段；已有类方法可用 `image: () => loader.image()` 直接组合。可选字段为 `undefined` 时视为未提供，加载器主动返回 `undefined` 则仍保留对应键。`then` 如需返回函数，请改用别的键，避免与 JavaScript 的 Promise 协议冲突。
 
-`loadSubpackage` 接受微信声明的 `name` 或 `root`，由原生 [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) 下载并执行分包。同一实例、同一参数共享加载结果；宿主错误原样传出，失败不缓存。进度保留微信的 0–100 百分比和字节数，不代表分包就绪；用 Promise 判断。停止游戏会停止接收进度并拒绝未完成的 Promise，不会取消微信系统下载。
+| 宿主 | 原生 API | 分包名称 |
+| --- | --- | --- |
+| 微信 | [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) | `game.json` 的 [`subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html) 接受 `name` 或 `root` |
+| 抖音 | [`tt.loadSubpackage`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/subpackages/tt-loadsubpackage)，基础库 1.88.0+ | `game.json` 的 [`subPackages`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/basic) 接受 `name` 或 `root`，注意大写 `P` |
+| 百度 | [`swan.loadSubpackage`](https://smartprogram.baidu.com/docs/game/api/subpackages/loadSubpackage/) | 使用文档支持的分包名，不依赖 `root` 别名 |
 
-加载时机、进度界面、失败后的处理及分包目录由项目决定。自定义宿主可提供 `host.loadSubpackage`；没有这个 API 时，调用会明确拒绝，不阻止游戏启动。旧基础库如需整包兼容，可在自己的宿主适配器里执行对应入口。
+如果只需要加载分包，用 `await loadSubpackage('level2', { onProgress })`。同一游戏实例、同一参数共享加载结果；原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。游戏停止会拒绝未完成的请求并停止接收进度，不会取消宿主系统下载。
+
+在 H5／App WebView 中省略 `subpackage`，由部署资源路径或动态 `import()` 负责拆分；库不模拟原生分包。支付宝入口暂不接入分包。旧基础库缺少原生方法时，显式分包请求会被拒绝，但游戏可以启动；整包兼容、降级策略和进度 UI 仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
 
 ## 底层和兼容范围
 

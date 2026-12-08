@@ -23,7 +23,11 @@ const dungeonBoardClip = { x: 0, y: 166, width: 360, height: 530 }
 const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
-const entries = selectGames(process.argv.slice(2))
+const args = process.argv.slice(2)
+const douyinRoof = args[0] === '--tt-roof'
+assert.ok(!douyinRoof || args.length === 1, '--tt-roof does not take game IDs')
+const entries = selectGames(douyinRoof ? ['architecture'] : args)
+const dist = path.join(root, douyinRoof ? 'dist/tt' : 'dist')
 const viewport = { width: 360, height: 720, pixelRatio: 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
@@ -72,7 +76,7 @@ try {
   await page.addInitScript(installAudioHarness)
   await page.addInitScript(installCanvasCaptureHarness)
   await page.addInitScript(installSubpackageHarness)
-  await page.addInitScript((viewport) => {
+  await page.addInitScript(({ viewport, douyinRoof }) => {
     window.gameFilesRead = new Set()
     const settledImages = new WeakSet()
     window.hasGameImageSettled = () => settledImages.has(window.gameImage)
@@ -365,6 +369,25 @@ try {
         }
       }
     }
+    if (douyinRoof) {
+      const native = window.wx
+      const sdk = {
+        createCanvas: native.createCanvas,
+        createImage: native.createImage,
+        getSystemInfoSync: native.getWindowInfo,
+        loadSubpackage: native.loadSubpackage,
+        onShow: native.onShow,
+        offShow: native.offShow,
+        onHide: native.onHide,
+        offHide: native.offHide,
+      }
+      for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
+        sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
+        sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
+      }
+      window.tt = sdk
+      delete window.wx
+    }
     function forward(event, callbacks) {
       if (event.pointerType === 'touch') {
         return
@@ -407,7 +430,7 @@ try {
       wheel.forEach(callback => callback({ x, y, deltaX, deltaY, deltaZ, timeStamp }))
       wheelEvents++
     })
-  }, viewport)
+  }, { viewport, douyinRoof })
 
   let source = ''
   let failImage = false
@@ -433,7 +456,7 @@ try {
         await route.fulfill({ status: 503 })
       }
       else {
-        const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
+        const roofSource = await readFile(path.join(dist, 'architecture', roofEntry), 'utf8')
         await route.fulfill({
           body: `(() => {
   const module = { exports: {} };
@@ -468,7 +491,7 @@ try {
         await route.fulfill({ status: 404 })
       }
       else {
-        await route.fulfill({ path: path.join(root, 'dist', imageGame, pathname) })
+        await route.fulfill({ path: path.join(dist, imageGame, pathname) })
       }
       return
     }
@@ -525,19 +548,73 @@ try {
     return waitForGameFile('assets/market.json')
   }
 
+  async function checkRoofDelivery(play, winningFrame) {
+    let releaseSubpackage
+    subpackageGate = new Promise((resolve) => {
+      releaseSubpackage = resolve
+    })
+    try {
+      await verifyDeferredRoof({
+        page,
+        release: releaseSubpackage,
+        waitForImage: waitForNativeImage,
+        drive,
+        play,
+        frame: captureFrame,
+        winningFrame,
+        screenshot: captures && path.join(captures, douyinRoof ? 'tt-architecture-textured.png' : 'architecture-textured.png'),
+      })
+    }
+    finally {
+      releaseSubpackage()
+      subpackageGate = undefined
+    }
+  }
+
   for (const [id, title] of entries) {
-    const folder = path.join(root, 'dist', id)
+    const folder = path.join(dist, id)
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
     assert.ok(Buffer.byteLength(source) < 128 * 1024, `${id}: bundle exceeds 128 KB`)
     const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
-    assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
+    if (douyinRoof) {
+      assert.equal(config.compileType, undefined, 'the Douyin project must not inherit WeChat tool settings')
+    }
+    else {
+      assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
+    }
     assert.equal(config.projectname, title)
     const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
     assert.equal(gameConfig.deviceOrientation, 'portrait')
-    assert.deepEqual(gameConfig.subpackages, id === 'architecture' ? [{ name: 'roof', root: 'roof/' }] : undefined)
+    const roof = id === 'architecture' ? [{ name: 'roof', root: 'roof/' }] : undefined
+    assert.deepEqual(gameConfig.subpackages, douyinRoof ? undefined : roof)
+    assert.deepEqual(gameConfig.subPackages, douyinRoof ? roof : undefined)
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
+    if (douyinRoof) {
+      assert.equal(await page.evaluate(() => window.gameSubpackageReady), 'roof')
+      assert.ok(await page.evaluate(() => window.gameImage.naturalWidth > 0), 'the real roof image was decoded')
+      const initial = await captureFrame()
+      const { play, restart } = journeys.architecture
+      await drive(play)
+      const won = await captureFrame()
+      assert.notEqual(won, initial, 'gameplay changes the delivered architecture scene')
+      await checkRoofDelivery(play, won)
+      failSubpackage = true
+      await page.reload()
+      await page.waitForFunction(() => window.gameSubpackageFailed === 'roof')
+      assert.equal(await page.evaluate(() => window.gameImage), undefined, 'a failed package never requests its image')
+      const fallback = await captureFrame()
+      await drive(play)
+      const untextured = await captureFrame()
+      assert.notEqual(untextured, fallback, 'the game completes without the package')
+      assert.notEqual(untextured, won, 'a completed untextured building differs from the textured one')
+      await drive([restart])
+      assert.equal(await captureFrame(), fallback, 'the untextured game still restarts')
+      assert.deepEqual(failures, [])
+      console.log('architecture Douyin (Chromium tt simulation): construction starts before roof download, finishes with the texture, and still works when the package fails')
+      continue
+    }
     if (id === 'anime') {
       await waitForMarket()
     }
@@ -1127,26 +1204,7 @@ try {
       console.log('dungeon: packaged font changes the meter on one frame; missing font still shows system digits')
     }
     if (id === 'architecture') {
-      let releaseSubpackage
-      subpackageGate = new Promise((resolve) => {
-        releaseSubpackage = resolve
-      })
-      try {
-        await verifyDeferredRoof({
-          page,
-          release: releaseSubpackage,
-          waitForImage: () => waitForGameImage(id),
-          drive,
-          play,
-          frame: captureFrame,
-          winningFrame,
-          screenshot: captures && path.join(captures, 'architecture-textured.png'),
-        })
-      }
-      finally {
-        releaseSubpackage()
-        subpackageGate = undefined
-      }
+      await checkRoofDelivery(play, winningFrame)
       await drive([restart, play[0]])
       const textured = await captureFrame()
       const released = await page.evaluate(() => {

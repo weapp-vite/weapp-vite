@@ -5,11 +5,14 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const platform = ['--tt', '--my', '--swan'].includes(args[0]) ? args[0].slice(2) : 'wx'
-if (platform !== 'wx' && args.length > 1) {
+const platform = ['--tt', '--my', '--swan'].includes(args[0]) ? args.shift().slice(2) : 'wx'
+if ((platform === 'my' || platform === 'swan') && args.length) {
   throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
 }
-const entries = selectGames(platform === 'wx' ? args : ['dungeon'])
+if (platform === 'tt' && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
+  throw new Error('build:tt supports: dungeon, architecture')
+}
+const entries = selectGames(platform === 'wx' || args.length ? args : ['dungeon'])
 const entryName = `wevu-${platform}-game`
 const entryId = `virtual:${entryName}`
 const entry = `\0${entryName}`
@@ -51,7 +54,7 @@ ${startGame}(createGame);`
             ? { screenOrientation: 'portrait' }
             : {
                 deviceOrientation: 'portrait',
-                ...(hasRoof && { subpackages: [{ name: 'roof', root: 'roof/' }] }),
+                ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
               },
         }
         if (platform === 'tt') {

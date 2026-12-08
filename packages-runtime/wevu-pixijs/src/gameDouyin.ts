@@ -20,7 +20,7 @@ type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -69,6 +69,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       loadFont: sdk.loadFont?.bind(sdk),
+      loadSubpackage: sdk.loadSubpackage?.bind(sdk),
       getWindowInfo() {
         const info = sdk.getSystemInfoSync()
         isPcHost ??= info.appName === 'douyin_web' || info.platform === 'windows'

@@ -15,6 +15,7 @@
     "test:render": "node scripts/checkRender.mjs",
     "test:wx": "node scripts/checkMiniGame.mjs wx",
     "test:tt": "node scripts/checkMiniGame.mjs tt",
+    "test:tt-roof": "node scripts/checkRender.mjs --tt-roof",
     "test:my": "node scripts/checkMiniGame.mjs my",
     "test:swan": "node scripts/checkMiniGame.mjs swan",
     "test:web": "node scripts/checkWeb.mjs",

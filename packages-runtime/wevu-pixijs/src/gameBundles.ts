@@ -1,9 +1,9 @@
 import type { LoadMiniGameSubpackage, MiniGameSubpackageOptions } from './gameSubpackages'
 
 export interface MiniGameBundleOptions {
-  /** 素材所在的微信分包名称或根目录；省略则不加载分包。 */
+  /** 素材所在的宿主分包。跨小游戏平台时使用声明的分包名；省略则不加载分包。 */
   subpackage?: string
-  /** 只报告微信分包的下载进度，素材是否就绪以 Promise 为准。 */
+  /** 只报告宿主提供的分包下载进度，素材是否就绪以 Promise 为准。 */
   onPackageProgress?: MiniGameSubpackageOptions['onProgress']
 }
 

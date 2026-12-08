@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameViewport } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameViewport } from './game'
 import type { GameTouch } from './gameInput'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -205,4 +205,37 @@ it('releases overlapping Baidu sounds on hide without replaying them on show', (
   stopFirst?.()
   stop()
   expect(output).toHaveLength(4)
+})
+
+it('preserves a Baidu subpackage failure and ignores stale progress after stopping a retry', async () => {
+  const { sdk } = fakeBaidu()
+  type Load = NonNullable<MiniGameHost['loadSubpackage']>
+  const subscribe = vi.fn<NonNullable<Exclude<ReturnType<Load>, void>['onProgressUpdate']>>()
+  const load = vi.fn<Load>(() => ({ onProgressUpdate: subscribe }))
+  const host = { ...sdk, loadSubpackage: load }
+  vi.stubGlobal('swan', host)
+  let context!: MiniGameContext
+  const stop = startBaiduGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const onProgress = vi.fn()
+  const first = context.loadSubpackage('level2', { onProgress })
+  const failure = { errMsg: 'loadSubpackage:fail offline' }
+  load.mock.calls[0][0].fail(failure)
+  load.mock.calls[0][0].complete(failure)
+  await expect(first).rejects.toBe(failure)
+
+  const retry = context.loadSubpackage('level2', { onProgress })
+  expect(load.mock.contexts.every(receiver => receiver === host)).toBe(true)
+  const progress = { progress: 40, totalBytesWritten: 4, totalBytesExpectedToWrite: 10 }
+  subscribe.mock.calls[0][0](progress)
+  subscribe.mock.calls[1][0](progress)
+  expect(onProgress.mock.calls).toEqual([[progress]])
+  const cancelled = expect(retry).rejects.toThrow('Game stopped before loading subpackage: level2')
+  stop()
+  load.mock.calls[1][0].success()
+  subscribe.mock.calls[1][0](progress)
+  await cancelled
+  expect(onProgress).toHaveBeenCalledTimes(1)
 })

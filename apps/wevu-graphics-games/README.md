@@ -60,7 +60,11 @@ pnpm --filter wevu-graphics-games build:tt
 pnpm --filter wevu-graphics-games test:tt
 ```
 
-`build:tt` 只构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/tt/dungeon`，包含 `game.js`、竖屏 `game.json`、`project.config.json` 和本地素材，不会覆盖微信或 H5 产物。未设置 `WEVU_DOUYIN_GAME_APPID` 时，项目配置不写 `appid`。`test:tt` 用 Chromium 加载这份 `game.js`，模拟 `tt` 的画布、素材、触摸和前后台事件，检查到达出口和重开；它不是抖音开发者工具或真机验收。
+`build:tt` 默认构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/tt/dungeon`，包含 `game.js`、竖屏 `game.json`、`project.config.json` 和本地素材，不会覆盖微信或 H5 产物。未设置 `WEVU_DOUYIN_GAME_APPID` 时，项目配置不写 `appid`。`test:tt` 用 Chromium 加载这份 `game.js`，模拟 `tt` 的画布、素材、触摸和前后台事件，检查到达出口和重开；它不是抖音开发者工具或真机验收。
+
+`pnpm --filter wevu-graphics-games build:tt architecture` 构建《榫卯营造》到 `dist/tt/architecture`。`game.json` 使用抖音的 `subPackages` 声明 `roof/`，玩法与微信版共用 `loadBundle({ … }, { subpackage: 'roof' })`。导入时使用抖音小游戏工程配置，不能复用微信的 `game.json`。
+
+构建后运行 `pnpm --filter wevu-graphics-games test:tt-roof`：Chromium 模拟 `tt` 延迟交付实际 `roof/game.js`，检查玩家可以先拼装、随后加载瓦纹；分包失败仍可纯色通关和重开。该检查不替代抖音开发者工具或真机。
 
 按[抖音官方新手教程](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)安装并登录抖音开发者工具，以「小游戏」导入 `apps/wevu-graphics-games/dist/tt/dungeon`。导入或真机预览需要 AppID 时，使用该账号获授权的抖音**小游戏** AppID；若平台向账号提供了测试小游戏，可使用它分配的 AppID。不要使用微信 AppID、普通小程序 AppID 或自造测试号。
 
