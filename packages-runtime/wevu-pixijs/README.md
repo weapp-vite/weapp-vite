@@ -85,7 +85,7 @@ startAlipayGame(createGame)
 
 窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
 
-素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。远程素材用同一个 `downloadAsset()`；入口不接管分享、分包或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。可以用 `downloadAsset()` 下载远程素材，也可[按需加载分包](#按需加载小游戏分包)；入口不接管分享或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在百度小游戏中使用
 
@@ -455,7 +455,7 @@ renderer.render()
 
 ## 按需加载小游戏分包
 
-微信、抖音和百度小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
+微信、抖音、支付宝和百度小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
 
 ```ts
 const { map, palette } = await assets.loadBundle({
@@ -475,11 +475,14 @@ const { map, palette } = await assets.loadBundle({
 | --- | --- | --- |
 | 微信 | [`wx.loadSubpackage`](https://developers.weixin.qq.com/minigame/dev/api/base/subpackage/wx.loadSubpackage.html) | `game.json` 的 [`subpackages`](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html) 接受 `name` 或 `root` |
 | 抖音 | [`tt.loadSubpackage`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/subpackages/tt-loadsubpackage)，基础库 1.88.0+ | `game.json` 的 [`subPackages`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/basic) 接受 `name` 或 `root`，注意大写 `P` |
+| 支付宝 | [`my.loadSubpackage`](https://opendocs.alipay.com/mini-game/0iq1me?pathHash=5a7e4100)，基础库 2.1.15+ | `game.json` 的 [`subpackages`](https://opendocs.alipay.com/mini-game/08uo7z?pathHash=55a76c85) 使用分包名 |
 | 百度 | [`swan.loadSubpackage`](https://smartprogram.baidu.com/docs/game/api/subpackages/loadSubpackage/) | 使用文档支持的分包名，不依赖 `root` 别名 |
 
 如果只需要加载分包，用 `await loadSubpackage('level2', { onProgress })`。同一游戏实例、同一参数共享加载结果；原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。游戏停止会拒绝未完成的请求并停止接收进度，不会取消宿主系统下载。
 
-在 H5／App WebView 中省略 `subpackage`，由部署资源路径或动态 `import()` 负责拆分；库不模拟原生分包。支付宝入口暂不接入分包。旧基础库缺少原生方法时，显式分包请求会被拒绝，但游戏可以启动；整包兼容、降级策略和进度 UI 仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
+支付宝的加载接口只提供成功和失败回调，不报告进度。成功表示已经下载并执行，不把 `my.preDownloadSubpackage()` 当作加载完成。
+
+在 H5／App WebView 中省略 `subpackage`，由部署资源路径或动态 `import()` 负责拆分；库不模拟原生分包。旧基础库缺少原生方法时，显式分包请求会被拒绝，但游戏可以启动；整包兼容、降级策略和进度 UI 仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
 
 ## 底层和兼容范围
 

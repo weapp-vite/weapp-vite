@@ -38,9 +38,12 @@ type AlipayDownload = (options: Omit<Parameters<NativeDownload>[0], 'enableHttp2
   fail: (result: { error: number, errorMessage: string, statusCode?: number }) => void
 }) => ReturnType<NativeDownload>
 
+type AlipayLoadSubpackage = (options: Pick<Parameters<NonNullable<MiniGameHost['loadSubpackage']>>[0], 'name' | 'success' | 'fail'>) => void
+
 declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & {
   createCanvas: () => CanvasTarget
   downloadFile?: AlipayDownload
+  loadSubpackage?: AlipayLoadSubpackage
   canIUse?: (schema: string) => boolean
   vibrateShort?: (options: VibrationCallbacks & { type?: Exclude<MiniGameVibration, 'long'> }) => VibrationCompletion
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -195,6 +198,13 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         })
       },
       loadFont: sdk.loadFont?.bind(sdk),
+      get loadSubpackage(): MiniGameHost['loadSubpackage'] {
+        const load = sdk.loadSubpackage
+        return load && (({ name, success, fail }) => {
+          // 支付宝只承诺加载结果，不返回进度任务；不能用只下载不执行的预加载替代。
+          load.call(sdk, { name, success, fail })
+        })
+      },
       vibrateShort: vibrateShort && (({ type, success, fail }) => {
         // 旧版支持默认短振，但不一定识别强度参数。
         if (type === 'light') {

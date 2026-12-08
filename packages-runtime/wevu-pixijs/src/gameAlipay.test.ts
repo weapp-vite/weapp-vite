@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameDownloadProgress, MiniGameEntry, MiniGameTouchFrame } from './game'
+import type { MiniGameContext, MiniGameDownloadProgress, MiniGameEntry, MiniGameHost, MiniGameTouchFrame } from './game'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startAlipayGame } from './gameAlipay'
 import { MiniGameDownloadHttpError } from './gameDownloads'
@@ -268,5 +268,78 @@ it('does not gate Alipay startup on the optional download API', async () => {
   })
   expect(read).not.toHaveBeenCalled()
   await expect(context.downloadAsset('https://assets.example/roof.png')).rejects.toBe(failure)
+  stop()
+})
+
+it('shares native Alipay package loads and starts asset loaders only after native success', async () => {
+  const { sdk } = fakeAlipay()
+  type NativeLoad = NonNullable<MiniGameHost['loadSubpackage']>
+  const loadSubpackage = vi.fn<(options: Pick<Parameters<NativeLoad>[0], 'name' | 'success' | 'fail'>) => void>()
+  Object.assign(sdk, { loadSubpackage })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, services) => {
+    context = services
+    return { resize() {}, frame() {} }
+  })
+  const readTile = vi.fn(() => 'roof/tile.png')
+  const onPackageProgress = vi.fn()
+  const bundle = context.loadBundle({ tile: readTile }, { subpackage: 'roof', onPackageProgress })
+  const duplicate = context.loadSubpackage('roof')
+  expect(loadSubpackage).toHaveBeenCalledExactlyOnceWith({
+    name: 'roof',
+    success: expect.any(Function),
+    fail: expect.any(Function),
+  })
+  expect(loadSubpackage.mock.contexts[0]).toBe(sdk)
+  expect(readTile).not.toHaveBeenCalled()
+  loadSubpackage.mock.calls[0][0].success()
+  await expect(duplicate).resolves.toBeUndefined()
+  await expect(bundle).resolves.toEqual({ tile: 'roof/tile.png' })
+  expect(onPackageProgress).not.toHaveBeenCalled()
+
+  const load = context.loadBundle({ tile: readTile }, { subpackage: 'stage2' })
+  const failure = { error: 6, errorMessage: 'subpackage unavailable' }
+  loadSubpackage.mock.calls[1][0].fail(failure)
+  await expect(load).rejects.toBe(failure)
+  const retry = context.loadSubpackage('stage2')
+  const rejection = expect(retry).rejects.toThrow('Game stopped before loading subpackage: stage2')
+  stop()
+  loadSubpackage.mock.calls[2][0].success()
+  await rejection
+  expect(readTile).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  { sdkState: 'no loader', failure: undefined },
+  { sdkState: 'unavailable loader', failure: new Error('Native package access is disabled') },
+])('starts without consulting the optional Alipay loader: $sdkState', async ({ failure }) => {
+  const { sdk } = fakeAlipay()
+  const preDownloadSubpackage = vi.fn()
+  Object.assign(sdk, { preDownloadSubpackage })
+  const readNative = vi.fn(() => {
+    if (failure) {
+      throw failure
+    }
+    return undefined
+  })
+  Object.defineProperty(sdk, 'loadSubpackage', { get: readNative })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, services) => {
+    context = services
+    return { resize() {}, frame() {} }
+  })
+  const readTile = vi.fn(() => 'roof/tile.png')
+  await expect(context.loadBundle({ tile: readTile })).resolves.toEqual({ tile: 'roof/tile.png' })
+  expect(readNative).not.toHaveBeenCalled()
+  readTile.mockClear()
+  const gated = context.loadBundle({ tile: readTile }, { subpackage: 'roof' })
+  if (failure) {
+    await expect(gated).rejects.toBe(failure)
+  }
+  else {
+    await expect(gated).rejects.toThrow('does not provide loadSubpackage')
+  }
+  expect(preDownloadSubpackage).not.toHaveBeenCalled()
+  expect(readTile).not.toHaveBeenCalled()
   stop()
 })

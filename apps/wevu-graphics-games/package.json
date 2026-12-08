@@ -17,6 +17,7 @@
     "test:tt": "node scripts/checkMiniGame.mjs tt",
     "test:tt-roof": "node scripts/checkRender.mjs --tt-roof",
     "test:my": "node scripts/checkMiniGame.mjs my",
+    "test:my-roof": "node scripts/checkRender.mjs --my-roof",
     "test:swan": "node scripts/checkMiniGame.mjs swan",
     "test:web": "node scripts/checkWeb.mjs",
     "test:web-audio": "node scripts/checkWebAudio.mjs",

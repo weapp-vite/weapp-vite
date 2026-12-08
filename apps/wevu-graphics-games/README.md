@@ -82,7 +82,9 @@ pnpm --filter wevu-graphics-games build:my
 pnpm --filter wevu-graphics-games test:my
 ```
 
-`build:my` 只构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
+`build:my` 默认构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
+
+`pnpm --filter wevu-graphics-games build:my architecture` 构建《榫卯营造》到 `dist/my/architecture`。`game.json` 使用支付宝的 `screenOrientation` 和全小写 `subpackages`。运行 `pnpm --filter wevu-graphics-games test:my-roof` 可用实际构建的 `roof/game.js` 和瓦纹图片验证分包晚到、下载失败后的纯色通关及重开。
 
 参照[支付宝小游戏开发工具操作说明](https://layaair.com/3.3/doc/released/miniGame/alipaygame/readme.html)，在支付宝开发者工具中以「小游戏」打开该目录，预览时选择当前账号有权限的支付宝小游戏应用，不要选择普通小程序。Chromium 回归不代表已在支付宝开发者工具或真机验证。
 

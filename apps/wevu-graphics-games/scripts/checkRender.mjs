@@ -5,7 +5,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { build } from 'vite'
 import games from '../games.json' with { type: 'json' }
 import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
@@ -24,15 +23,15 @@ const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
-const douyinRoof = args[0] === '--tt-roof'
-assert.ok(!douyinRoof || args.length === 1, '--tt-roof does not take game IDs')
-const entries = selectGames(douyinRoof ? ['architecture'] : args)
-const dist = path.join(root, douyinRoof ? 'dist/tt' : 'dist')
+const roofPlatform = args[0] === '--tt-roof' ? 'tt' : args[0] === '--my-roof' ? 'my' : undefined
+assert.ok(!roofPlatform || args.length === 1, `${args[0]} does not take game IDs`)
+const entries = selectGames(roofPlatform ? ['architecture'] : args)
+const dist = path.join(root, 'dist', roofPlatform ?? '')
 const viewport = { width: 360, height: 720, pixelRatio: 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
 const qaEntry = 'virtual:wevu-game-qa'
-const built = await build({
+const built = !roofPlatform && await (await import('vite')).build({
   root,
   configFile: false,
   logLevel: 'warn',
@@ -59,7 +58,7 @@ export const games = { ${entries.map(([key]) => key).join(', ')} };`
     },
   },
 })
-const qa = built.output[0].code
+const qa = built ? built.output[0].code : undefined
 const captures = process.env.WEVU_GAME_SCREENSHOTS
 if (captures) {
   await mkdir(captures, { recursive: true })
@@ -76,7 +75,7 @@ try {
   await page.addInitScript(installAudioHarness)
   await page.addInitScript(installCanvasCaptureHarness)
   await page.addInitScript(installSubpackageHarness)
-  await page.addInitScript(({ viewport, douyinRoof }) => {
+  await page.addInitScript(({ viewport, roofPlatform }) => {
     window.gameFilesRead = new Set()
     const settledImages = new WeakSet()
     window.hasGameImageSettled = () => settledImages.has(window.gameImage)
@@ -369,7 +368,7 @@ try {
         }
       }
     }
-    if (douyinRoof) {
+    if (roofPlatform) {
       const native = window.wx
       const sdk = {
         createCanvas: native.createCanvas,
@@ -385,7 +384,7 @@ try {
         sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
         sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
       }
-      window.tt = sdk
+      window[roofPlatform] = sdk
       delete window.wx
     }
     function forward(event, callbacks) {
@@ -430,7 +429,7 @@ try {
       wheel.forEach(callback => callback({ x, y, deltaX, deltaY, deltaZ, timeStamp }))
       wheelEvents++
     })
-  }, { viewport, douyinRoof })
+  }, { viewport, roofPlatform })
 
   let source = ''
   let failImage = false
@@ -500,7 +499,8 @@ try {
       return
     }
     if (pathname === '/qa.mjs' || pathname === '/game.js') {
-      await route.fulfill({ body: pathname === '/qa.mjs' ? qa : source, contentType: 'text/javascript' })
+      const body = pathname === '/qa.mjs' ? qa : source
+      await route.fulfill({ body, status: body === undefined ? 404 : 200, contentType: 'text/javascript' })
     }
     else {
       await route.fulfill({ body: `${html}<script src="/game.js"></script>`, contentType: 'text/html' })
@@ -562,7 +562,7 @@ try {
         play,
         frame: captureFrame,
         winningFrame,
-        screenshot: captures && path.join(captures, douyinRoof ? 'tt-architecture-textured.png' : 'architecture-textured.png'),
+        screenshot: captures && path.join(captures, `${roofPlatform ? `${roofPlatform}-` : ''}architecture-textured.png`),
       })
     }
     finally {
@@ -575,23 +575,30 @@ try {
     const folder = path.join(dist, id)
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
     assert.ok(Buffer.byteLength(source) < 128 * 1024, `${id}: bundle exceeds 128 KB`)
-    const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
-    if (douyinRoof) {
-      assert.equal(config.compileType, undefined, 'the Douyin project must not inherit WeChat tool settings')
+    const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
+    if (roofPlatform === 'my') {
+      await assert.rejects(readFile(path.join(folder, 'project.config.json'), 'utf8'), { code: 'ENOENT' })
+      assert.equal(gameConfig.screenOrientation, 'portrait')
+      assert.equal(gameConfig.deviceOrientation, undefined)
     }
     else {
-      assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
+      const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
+      if (roofPlatform === 'tt') {
+        assert.equal(config.compileType, undefined, 'the Douyin project must not inherit WeChat tool settings')
+      }
+      else {
+        assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
+      }
+      assert.equal(config.projectname, title)
+      assert.equal(gameConfig.deviceOrientation, 'portrait')
     }
-    assert.equal(config.projectname, title)
-    const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
-    assert.equal(gameConfig.deviceOrientation, 'portrait')
     const roof = id === 'architecture' ? [{ name: 'roof', root: 'roof/' }] : undefined
-    assert.deepEqual(gameConfig.subpackages, douyinRoof ? undefined : roof)
-    assert.deepEqual(gameConfig.subPackages, douyinRoof ? roof : undefined)
+    assert.deepEqual(gameConfig.subpackages, roofPlatform === 'tt' ? undefined : roof)
+    assert.deepEqual(gameConfig.subPackages, roofPlatform === 'tt' ? roof : undefined)
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
-    if (douyinRoof) {
+    if (roofPlatform) {
       assert.equal(await page.evaluate(() => window.gameSubpackageReady), 'roof')
       assert.ok(await page.evaluate(() => window.gameImage.naturalWidth > 0), 'the real roof image was decoded')
       const initial = await captureFrame()
@@ -612,7 +619,7 @@ try {
       await drive([restart])
       assert.equal(await captureFrame(), fallback, 'the untextured game still restarts')
       assert.deepEqual(failures, [])
-      console.log('architecture Douyin (Chromium tt simulation): construction starts before roof download, finishes with the texture, and still works when the package fails')
+      console.log(`architecture (Chromium ${roofPlatform} simulation): construction starts before roof download, finishes with the texture, and still works when the package fails`)
       continue
     }
     if (id === 'anime') {

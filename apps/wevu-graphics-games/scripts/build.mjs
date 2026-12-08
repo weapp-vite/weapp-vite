@@ -6,11 +6,11 @@ import { selectGames } from './selectGames.mjs'
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const platform = ['--tt', '--my', '--swan'].includes(args[0]) ? args.shift().slice(2) : 'wx'
-if ((platform === 'my' || platform === 'swan') && args.length) {
-  throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
+if (platform === 'swan' && args.length) {
+  throw new Error('build:swan only builds dungeon and does not take game IDs')
 }
-if (platform === 'tt' && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
-  throw new Error('build:tt supports: dungeon, architecture')
+if ((platform === 'tt' || platform === 'my') && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
+  throw new Error(`build:${platform} supports: dungeon, architecture`)
 }
 const entries = selectGames(platform === 'wx' || args.length ? args : ['dungeon'])
 const entryName = `wevu-${platform}-game`
@@ -50,12 +50,10 @@ ${startGame}(createGame);`
       },
       generateBundle() {
         const configs = {
-          'game.json': platform === 'my'
-            ? { screenOrientation: 'portrait' }
-            : {
-                deviceOrientation: 'portrait',
-                ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
-              },
+          'game.json': {
+            ...(platform === 'my' ? { screenOrientation: 'portrait' } : { deviceOrientation: 'portrait' }),
+            ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
+          },
         }
         if (platform === 'tt') {
           const appid = process.env.WEVU_DOUYIN_GAME_APPID
@@ -78,7 +76,7 @@ ${startGame}(createGame);`
             setting: { es6: false, enhance: false },
           }
         }
-        else {
+        else if (id === 'dungeon') {
           configs['mini.project.json'] = { include: ['assets/torch.json'] }
         }
         for (const [fileName, value] of Object.entries(configs)) {
