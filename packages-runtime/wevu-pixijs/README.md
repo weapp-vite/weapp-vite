@@ -9,7 +9,7 @@
 | `@wevu/pixijs` | `useGraphicsPage()`：在同步 `setup` 中挂载画布，不用手动传入生命周期钩子 |
 | `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
 | `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
-| `@wevu/pixijs/game` | 按宿主命名导入：微信 `startMiniGame`、抖音 `startDouyinGame`、支付宝 `startAlipayGame`、百度 `startBaiduGame`、H5 或 App WebView `startWebGame` |
+| `@wevu/pixijs/game` | 按宿主命名导入：微信 `startMiniGame`、抖音 `startDouyinGame`、支付宝 `startAlipayGame`、百度 `startBaiduGame`、京东 `startJdGame`、H5 或 App WebView `startWebGame` |
 
 ## 同一份玩法，换一个入口
 
@@ -48,7 +48,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
-| 京东小游戏 | [官方接入指南](https://mp-docs.jd.com/doc/minigame/introduce/-1)区分小游戏与普通小程序；[小游戏 CLI](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)使用独立小游戏 AppID、密钥和产物目录 | 待确认原生 JS 运行契约与接入权限 |
+| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
 | 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
@@ -99,6 +99,19 @@ startBaiduGame(createGame)
 已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
 图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。短音效用 [`playSound`](#跨端短音效)；支持[原生分包加载](#按需加载小游戏分包)，不接管分享。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+
+## 在京东小游戏中使用
+
+```ts
+import { startJdGame } from '@wevu/pixijs/game'
+import { createGame } from './game'
+
+startJdGame(createGame)
+```
+
+首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, canvas)`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
+
+用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体、远程下载、分包或分享。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
 
 ## 在 Wevu 页面中使用
 
@@ -374,7 +387,7 @@ stage.sprite(image)
 
 类似 [PixiJS Sound 的 `HTMLAudioInstance`](https://github.com/pixijs/sound/blob/main/src/htmlaudio/HTMLAudioInstance.ts)，每次并发播放使用独立播放器。这里不引入全局音效注册、混音器或 Web Audio 解锁流程。
 
-微信和百度分别使用 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html) 与 [`swan.createInnerAudioContext()`](https://smartprogram.baidu.com/docs/game/api/media/audio/)，不会修改系统静音或混音策略。H5 使用浏览器 [`HTMLMediaElement.play()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)，路径相对于页面的 `baseURI`；优先在 `click`、`keydown` 或触点抬起事件内同步调用，别等素材回调后再播放。浏览器或 App WebView 可能限制自动播放、音量或音源；原生 App 的离线音频、来电中断尚未验收。
+微信、百度和京东使用原生 `createInnerAudioContext()`（[微信](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)、[百度](https://smartprogram.baidu.com/docs/game/api/media/audio/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3005)），不会修改系统静音或混音策略。京东 App 的 iOS 端不支持 WAV，跨设备短音效可用 MP3。H5 使用浏览器 [`HTMLMediaElement.play()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)，路径相对于页面的 `baseURI`；优先在 `click`、`keydown` 或触点抬起事件内同步调用，别等素材回调后再播放。浏览器或 App WebView 可能限制自动播放、音量或音源；原生 App 的离线音频、来电中断尚未验收。
 
 抖音小游戏的 [`InnerAudioContext.volume`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/audio/InnerAudioContext/inner-audio-context) 文档标为只读；支付宝小游戏的[工厂文档](https://opendocs.alipay.com/mini-game/08uug1?pathHash=a6eb7ef5)引用全局前景音频管理器，未确认独立实例能否重叠播放。这两端暂不接入统一音效，避免改变音量、停止其他音效或假报成功。
 
@@ -423,7 +436,7 @@ function finish(score: number) {
 
 `read()` 读不到有效存档时返回 `undefined`；`write()` 和 `remove()` 只有宿主未报告失败时才返回 `true`。`remove()` 只删除当前键。存储或编解码异常交给 `onError(error, operation)`；支付宝返回的错误对象保留在 `error.cause`。库不会自动重试、覆盖旧记录或把内存回退当成持久化。
 
-微信、抖音、支付宝和百度使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。Android 离线示例启用了持久化，iOS 离线示例使用非持久 WebView，不承诺重启后保留纪录。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
+微信、抖音、支付宝、百度和京东使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3212)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。Android 离线示例启用了持久化，iOS 离线示例使用非持久 WebView，不承诺重启后保留纪录。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
 
 跨端存档用 JSON 数据，键按游戏取名，例如 `dungeon:best-score`。它是本机数据，不在账号、设备或宿主之间同步。只在开局、结算或设置变化时读写，不要在每帧读写。
 

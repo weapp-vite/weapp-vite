@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
 import games from '../games.json' with { type: 'json' }
 import { hasDungeonRecord, journeys } from './journeys.mjs'
 
-const platformNames = { wx: 'WeChat', tt: 'Douyin', my: 'Alipay', swan: 'Baidu' }
+const platformNames = { wx: 'WeChat', tt: 'Douyin', my: 'Alipay', swan: 'Baidu', jd: 'JD' }
 const platform = process.argv[2]
 assert.ok(Object.hasOwn(platformNames, platform), `expected one of: ${Object.keys(platformNames).join(', ')}`)
+if (platform === 'jd') {
+  assert.equal(process.argv.length, 3, 'test:jd only checks dungeon and does not take game IDs')
+}
 const platformName = platformNames[platform]
 const folder = path.resolve(import.meta.dirname, platform === 'wx' ? '../dist/dungeon' : `../dist/${platform}/dungeon`)
 const origin = `http://${platformName.toLowerCase()}-game.test`
@@ -16,7 +19,7 @@ const files = {
   '/game.js': 'text/javascript',
   '/assets/torch.json': 'application/json',
   '/assets/torch.png': 'image/png',
-  '/assets/ember-digits.ttf': 'font/ttf',
+  ...(platform !== 'jd' && { '/assets/ember-digits.ttf': 'font/ttf' }),
 }
 const safeArea = { top: 64, bottom: 700, left: 0, right: 360, width: 360, height: 636 }
 const windowInfo = {
@@ -71,6 +74,10 @@ else if (platform === 'swan') {
   })
   assert.deepEqual(gameConfig, { deviceOrientation: 'portrait' })
 }
+else if (platform === 'jd') {
+  assert.deepEqual(gameConfig, { deviceOrientation: 'portrait', canvasType: '2d' })
+  assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
+}
 else {
   assert.equal(gameConfig.screenOrientation, 'portrait')
   assert.ok(!Object.hasOwn(gameConfig, 'deviceOrientation'), 'expected Alipay game settings, not WeChat orientation')
@@ -102,16 +109,18 @@ try {
   })
   await page.goto(origin)
   await page.evaluate(async ({ info, platform, includedFiles }) => {
+    const isJd = platform === 'jd'
     const fontPath = 'assets/ember-digits.ttf'
     // 原生 loadFont 同步返回字体名，先由 Chromium 解码真实字体。
-    const font = await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
+    const font = isJd ? undefined : await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
     const screenTop = platform === 'my' ? 30 : 0
     const touchTimeKey = platform === 'swan' ? 'timestamp' : 'timeStamp'
     const callbacks = Object.fromEntries(['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide'].map(event => [event, new Set()]))
     let screen
     let image
     let atlasRead = false
-    const records = new Map()
+    // 京东预置一个低于通关得分的旧纪录，同时验证启动读取和通关覆盖写入。
+    const records = new Map(isJd ? [['dungeon:best-score', '1']] : [])
     const storage = platform === 'my'
       ? {
           getStorageSync: ({ key }) => ({ data: records.get(key) }),
@@ -131,9 +140,11 @@ try {
     }
     const sdk = {
       ...storage,
-      getSystemInfoSync: () => platform === 'my'
-        ? { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio }
-        : info,
+      ...(!isJd && {
+        getSystemInfoSync: () => platform === 'my'
+          ? { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio }
+          : info,
+      }),
       ...(platform === 'my' && {
         getWindowInfo: () => ({
           ...info,
@@ -142,6 +153,7 @@ try {
         }),
       }),
       ...(platform === 'wx' && { getWindowInfo: () => info }),
+      ...(isJd && { getWindowInfo: () => ({ ...info, screenTop }) }),
       createCanvas() {
         if (screen) {
           return new OffscreenCanvas(1, 1)
@@ -157,12 +169,13 @@ try {
         return image
       },
       getFileSystemManager: () => ({
-        readFile({ filePath, encoding, success, fail }) {
+        readFile(options) {
+          const { filePath, encoding, success, fail } = options
           const reject = errorMessage => fail(platform === 'my'
             ? { error: 1, errorMessage }
             : { errMsg: errorMessage })
-          if (encoding !== 'utf8' || filePath !== 'assets/torch.json') {
-            reject(`Expected a native utf8 atlas read, received ${filePath} (${encoding})`)
+          if (filePath !== 'assets/torch.json' || (isJd ? Object.hasOwn(options, 'encoding') : encoding !== 'utf8')) {
+            reject(`Expected a native ${isJd ? 'binary' : 'utf8'} atlas read, received ${filePath} (${encoding})`)
             return
           }
           if (platform === 'my' && !includedFiles.includes(filePath)) {
@@ -173,23 +186,25 @@ try {
             if (!response.ok) {
               throw new Error(`Packaged atlas unavailable: ${response.status}`)
             }
-            return response.text()
+            return isJd ? response.arrayBuffer() : response.text()
           }).then((data) => {
             atlasRead = true
             success({ data })
           }, error => reject(error.message))
         },
       }),
-      loadFont(filePath) {
-        if (filePath === fontPath) {
-          document.fonts.add(font)
-          return font.family
-        }
-        if (platform === 'swan') {
-          return undefined
-        }
-        return platform === 'my' ? null : ''
-      },
+      ...(font && {
+        loadFont(filePath) {
+          if (filePath === fontPath) {
+            document.fonts.add(font)
+            return font.family
+          }
+          if (platform === 'swan') {
+            return undefined
+          }
+          return platform === 'my' ? null : ''
+        },
+      }),
     }
     for (const [event, listeners] of Object.entries(callbacks)) {
       sdk[`on${event}`] = callback => listeners.add(callback)
@@ -197,10 +212,13 @@ try {
     }
     window[platform] = sdk
     window.miniGameTest = {
-      assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && document.fonts.has(font),
+      assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
       recordedScore(key) {
         const value = records.get(key)
-        return platform === 'swan' && value !== undefined ? JSON.parse(value) : value
+        if (isJd && value !== undefined && typeof value !== 'string') {
+          throw new TypeError('JD adapter must save the score as a JSON string')
+        }
+        return (platform === 'swan' || isJd) && value !== undefined ? JSON.parse(value) : value
       },
       tap([clientX, clientY]) {
         const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
@@ -256,8 +274,14 @@ try {
 
   const tap = point => page.evaluate(point => window.miniGameTest.tap(point), point)
   const exit = play.at(-1)
+  const record = { pixelRatio: windowInfo.pixelRatio, topInset: safeArea.top + boardOffsetY }
   await waitForBoard(spawn, false)
-  assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), undefined)
+  if (platform === 'jd') {
+    await page.waitForFunction(hasDungeonRecord, record)
+  }
+  else {
+    assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), undefined)
+  }
   await tap(play[0])
   await waitForBoard(play[0], false)
   await page.evaluate(async (nextStep) => {
@@ -273,7 +297,6 @@ try {
     await tap(step)
   }
   await waitForBoard(exit, true)
-  const record = { pixelRatio: windowInfo.pixelRatio, topInset: safeArea.top + boardOffsetY }
   await page.waitForFunction(hasDungeonRecord, record)
   assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), dungeon.expected.score)
   if (screenshots) {

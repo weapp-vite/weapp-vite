@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏和 H5 构建，各入口复用同一份玩法、图集和字体。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -105,6 +105,18 @@ WEVU_BAIDU_GAME_APPID=你的百度小游戏AppID pnpm --filter wevu-graphics-gam
 ```
 
 `test:swan` 在 Chromium 中只模拟 `swan` 宿主，运行实际构建的 `game.js` 和包内素材，检查棋盘、火把、切后台后忽略触摸、返回前台继续通关，以及重开再通关。它不验证百度开发者工具能否导入、预览，也不替代百度 App 真机验收。
+
+## 在京东小游戏中构建《火把地牢》
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:jd
+pnpm --filter wevu-graphics-games test:jd
+```
+
+`build:jd` 只构建《火把地牢》，不接受游戏入口参数。输出到 `apps/wevu-graphics-games/dist/jd/dungeon`，入口使用 `@wevu/pixijs/game` 的 `startJdGame`。产物包含 `game.js`、包内素材，以及与[京东官方原生示例](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232)一致的竖屏 2D `game.json`，不生成项目凭据配置。本地构建和检查不需要 AppID 或上传令牌；京东平台预览、上传需要另行获得授权。
+
+`test:jd` 在 Chromium 中仅模拟 `jd` 宿主，读取实际包内的 PNG 和二进制图集 JSON，验证存档读写、切后台忽略触摸、回前台继续通关以及重开再通关。京东入口使用系统字体，不加载包内字体。该检查不验证京东开发者工具或命令行上传，也不替代京东 App 真机验收。
 
 ## 在 iOS App 中离线玩《火把地牢》
 

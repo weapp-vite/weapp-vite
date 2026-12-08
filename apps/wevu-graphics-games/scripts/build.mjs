@@ -5,9 +5,9 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const platform = ['--tt', '--my', '--swan'].includes(args[0]) ? args.shift().slice(2) : 'wx'
-if (platform === 'swan' && args.length) {
-  throw new Error('build:swan only builds dungeon and does not take game IDs')
+const platform = ['--tt', '--my', '--swan', '--jd'].includes(args[0]) ? args.shift().slice(2) : 'wx'
+if ((platform === 'swan' || platform === 'jd') && args.length) {
+  throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
 }
 if ((platform === 'tt' || platform === 'my') && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
   throw new Error(`build:${platform} supports: dungeon, architecture`)
@@ -21,6 +21,7 @@ const startGame = {
   tt: 'startDouyinGame',
   my: 'startAlipayGame',
   swan: 'startBaiduGame',
+  jd: 'startJdGame',
 }[platform]
 const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
 const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
@@ -52,6 +53,7 @@ ${startGame}(createGame);`
         const configs = {
           'game.json': {
             ...(platform === 'my' ? { screenOrientation: 'portrait' } : { deviceOrientation: 'portrait' }),
+            ...(platform === 'jd' && { canvasType: '2d' }),
             ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
           },
         }
@@ -76,7 +78,7 @@ ${startGame}(createGame);`
             setting: { es6: false, enhance: false },
           }
         }
-        else if (id === 'dungeon') {
+        else if (platform === 'my' && id === 'dungeon') {
           configs['mini.project.json'] = { include: ['assets/torch.json'] }
         }
         for (const [fileName, value] of Object.entries(configs)) {

@@ -2,11 +2,13 @@ import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } fro
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
-import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } from '@wevu/pixijs'
+import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startMiniGame, startWebGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
+
+const { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } = graphicsRoot
 
 declare const portableGame: CreateMiniGame
 declare const portableScreen: CanvasTarget
@@ -19,6 +21,11 @@ expectError(startBaiduGame(portableGame, '#canvas'))
 expectType<() => void>(startDouyinGame(portableGame))
 expectType<() => void>(startDouyinGame(portableGame, portableScreen))
 expectError(startDouyinGame(portableGame, '#canvas'))
+expectType<typeof startDouyinGame>(startJdGame)
+expectType<() => void>(startJdGame(portableGame))
+expectType<() => void>(startJdGame(portableGame, portableScreen))
+expectError(startJdGame(portableGame, '#canvas'))
+expectError(graphicsRoot.startJdGame)
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
 declare function legacyTextRead(options: { filePath: string, encoding: 'utf8', success: (result: { data: string | ArrayBuffer }) => void, fail: (error: unknown) => void }): void
