@@ -77,6 +77,7 @@ describe('Vite watch ignored', () => {
       configFilePath: '/project/configs/vite.config.ts',
       projectConfigPath: '/project/configs/weapp/project.config.json',
       configFileDependencies: ['/project/project.private.config.json'],
+      inlineConfig: {},
     }
     const isolated = createDevOutputMatcher('/project', 'dist/weapp/code', [], config)
     expect(isolated('dist/weapp/resources/asset.png')).toBe(true)
@@ -94,6 +95,11 @@ describe('Vite watch ignored', () => {
       const overlapping = createDevOutputMatcher('/project', path.join(input, 'code'), [], config)
       expect(overlapping(path.join(input, 'input.ts'))).toBe(false)
     }
+    const disabledPublic = createDevOutputMatcher('/project', 'dist/weapp/code', [], {
+      ...config,
+      inlineConfig: { publicDir: 'dist/weapp/public', build: { copyPublicDir: false } },
+    })
+    expect(disabledPublic('dist/weapp/public/logo.svg')).toBe(true)
   })
 
   it('does not apply build watch filters to the Vite module graph watcher', () => {

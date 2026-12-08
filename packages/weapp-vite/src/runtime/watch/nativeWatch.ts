@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { isPathInside } from '../../utils/path'
 import { compileIgnored } from './ignored'
+import { resolveEnvWatchFiles } from './options'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
 
 type WatchHost = Pick<ViteDevServer, 'watcher'> & Partial<Pick<ViteDevServer, 'config'>>
@@ -20,6 +21,16 @@ interface HostRegistrations {
   forget: (directory: string) => void
 }
 const registrations = new WeakMap<ViteDevServer['watcher'], HostRegistrations>()
+
+function getViteWatchInputs(config: WatchHost['config']) {
+  return {
+    directories: [config?.experimental?.bundledDev ? undefined : config?.root, config?.publicDir],
+    files: [
+      ...(config?.configFileDependencies ?? []),
+      ...resolveEnvWatchFiles(config?.envDir ?? false, config?.mode ?? 'development'),
+    ],
+  }
+}
 
 function recursiveHostRoot({ config, watcher }: WatchHost) {
   return config?.root && !config.experimental?.bundledDev && watcher.options?.depth === undefined
@@ -99,11 +110,10 @@ export function isHostWatchEventInScope({ watcher, config }: WatchHost, file: st
   const parent = path.dirname(absolute)
   const covers = (root: string | false | undefined) => Boolean(root
     && (path.relative(root, absolute) === '' || coversDirectoryAtDepth(root, parent, depth)))
+  const hostInputs = getViteWatchInputs(config)
   return scope.targets.keys().some(covers)
-    || covers(config?.root)
-    || covers(config?.publicDir)
-    || covers(config?.envDir)
-    || (config?.configFileDependencies?.some(file => path.relative(file, absolute) === '') ?? false)
+    || hostInputs.directories.some(covers)
+    || hostInputs.files.some(file => path.relative(file, absolute) === '')
 }
 
 /** 按宿主共享增量登记；已有观察目标可被多个插件借用，不能重复 add 重置基线。 */
@@ -146,8 +156,6 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   if (!missing.length && recursive) {
     return
   }
-  const config = server.config
-  const hostInputs = [config?.root, config?.publicDir, config?.envDir, ...(config?.configFileDependencies ?? [])]
   if (!state) {
     const roots = new Map<string, Set<symbol>>()
     const forget = (directory: string) => {
@@ -187,12 +195,14 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   if (!state.roots.size) {
     watcher.on('unlinkDir', state.forget)
   }
+  const hostInputs = getViteWatchInputs(server.config)
+  const initialInputs = [...hostInputs.directories, ...hostInputs.files]
   const managedPaths = [...roots.keys(), ...released]
   for (const file of missing) {
     const owners = new Set([owner])
     // unwatch 会忽略整个子树。保护宿主原有监听，也覆盖启动时尚未索引的配置输入。
     if (owner !== hostOwner && (
-      hostInputs.some(input => input && isPathInside(file, input))
+      initialInputs.some(input => input && isPathInside(file, input))
       || covered?.directories.keys().some(directory => isPathInside(file, directory)
         && !managedPaths.some(managed => isPathInside(managed, directory)))
     )) {

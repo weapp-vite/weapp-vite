@@ -87,7 +87,7 @@ export function resolvePollingWatchOptions(configService: WatchConfigService) {
   }
 }
 
-type OutputWatchConfig = Pick<ConfigService, 'cwd' | 'multiPlatform' | 'absoluteSrcRoot' | 'projectConfigPath' | 'configFilePath' | 'configFileDependencies' | 'absolutePluginOutputRoot'>
+type OutputWatchConfig = Pick<ConfigService, 'cwd' | 'multiPlatform' | 'absoluteSrcRoot' | 'projectConfigPath' | 'configFilePath' | 'configFileDependencies' | 'absolutePluginOutputRoot' | 'inlineConfig'>
 
 /** 防止输出清理或忽略规则覆盖整个项目。 */
 export function assertDevOutputDirectory(root: string, outDir: string) {
@@ -117,6 +117,10 @@ export function createDevOutputMatcher(root: string, outDir?: string, additional
     const sync = resolveProjectConfigSyncDirs({ outDir: resolve(outDir), projectConfigPath: resolve(config.projectConfigPath) })
     if (sync.shouldSync) {
       const inputs = [root, config.absoluteSrcRoot, sync.resolvedSourceDir, ...(config.configFileDependencies ?? [])]
+      const { publicDir, build } = config.inlineConfig ?? {}
+      if (publicDir !== false && publicDir !== '' && build?.copyPublicDir !== false) {
+        inputs.push(resolve(publicDir ?? 'public'))
+      }
       if (inputs.some(input => input && isPathInside(sync.resolvedOutputRoot, resolve(input)))) {
         for (const name of ['project.config.json', 'project.private.config.json']) {
           const file = resolve(path.join(sync.resolvedOutputRoot, name))
@@ -159,15 +163,19 @@ export function createDevConfigDependencyFiles(configService: DevConfigWatchServ
   return files
 }
 
-export function createDevEnvWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {
-  const envDir = configService.inlineConfig?.envDir
+/** 与 Vite 宿主一致，只登记当前模式的四个环境文件。 */
+export function resolveEnvWatchFiles(envDir: string | false, mode: string) {
   if (envDir === false) {
     return []
   }
-  const resolvedEnvDir = envDir ? path.resolve(root, envDir) : root
-  const mode = configService.inlineConfig?.mode ?? 'development'
   return ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`]
-    .map(file => path.join(resolvedEnvDir, file))
+    .map(file => path.join(envDir, file))
+}
+
+export function createDevEnvWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {
+  const envDir = configService.inlineConfig?.envDir
+  const resolvedEnvDir = envDir === false ? false : path.resolve(root, envDir || '.')
+  return resolveEnvWatchFiles(resolvedEnvDir, configService.inlineConfig?.mode ?? 'development')
 }
 
 export function createDevConfigWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {

@@ -1,4 +1,4 @@
-import type { ServerOptions } from 'vite'
+import type { InlineConfig, ServerOptions } from 'vite'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,6 +6,7 @@ import { createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compileIgnored } from './ignored'
 import { createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
+import { createDevWatchIgnored } from './options'
 
 describe('Vite host watcher contract', () => {
   let workspace: string
@@ -93,6 +94,48 @@ describe('Vite host watcher contract', () => {
     }
   })
 
+  it('delivers public asset edits under a platform sync directory', async () => {
+    const syncRoot = path.join(root, 'dist', 'weapp')
+    const configuredPublicDir = 'dist/weapp/public'
+    const outDir = path.join(syncRoot, 'code')
+    const asset = path.join(root, configuredPublicDir, 'logo.svg')
+    const publishedConfig = path.join(syncRoot, 'project.config.json')
+    const inlineConfig: InlineConfig = { publicDir: configuredPublicDir }
+    const config = {
+      cwd: root,
+      multiPlatform: { enabled: true, targets: [], projectConfigRoot: 'configs' },
+      absoluteSrcRoot: path.join(root, 'src'),
+      absolutePluginOutputRoot: undefined,
+      configFilePath: undefined,
+      projectConfigPath: path.join(root, 'configs', 'weapp', 'project.config.json'),
+      configFileDependencies: [],
+      inlineConfig,
+    }
+    await mkdir(path.dirname(asset), { recursive: true })
+    await writeFile(asset, '<svg/>')
+    await writeFile(publishedConfig, '{}')
+    const ignored = createDevWatchIgnored(root, outDir, undefined, [], config)
+    host = await createServer({
+      ...inlineConfig,
+      root,
+      configFile: false,
+      build: { outDir, emptyOutDir: false },
+      server: { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 25, ignored } },
+    })
+    const bridge = createViteWatchBridge(host)
+    const changes = vi.fn()
+    bridge.bridge.subscribe(changes)
+    try {
+      await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(asset)] ?? []).toContain('logo.svg'))
+      expect(host.watcher.getWatched()[syncRoot]).not.toContain('project.config.json')
+      await writeFile(asset, '<svg><circle r="1"/></svg>')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: asset }))
+    }
+    finally {
+      bridge.dispose()
+    }
+  })
+
   it('delivers new files after registering a child of a released supplemental directory', async () => {
     const parent = path.join(workspace, 'supplemental')
     const child = path.join(parent, 'child')
@@ -176,6 +219,57 @@ describe('Vite host watcher contract', () => {
     finally {
       first.dispose()
       second.dispose()
+    }
+  })
+
+  it.each(['project root', 'external envDir'])('limits bundledDev handoff to registered inputs under %s', async (location) => {
+    const envDir = location === 'external envDir' ? path.join(external, 'env') : false
+    const parent = path.join(envDir || root, 'src')
+    const child = path.join(parent, 'pages')
+    const inside = path.join(child, 'index.ts')
+    const env = envDir && path.join(envDir, '.env.development.local')
+    await mkdir(child, { recursive: true })
+    await writeFile(inside, 'export const value = 0')
+    if (env) {
+      await writeFile(env, 'EXAMPLE=first')
+    }
+    await writeFile(path.join(root, 'index.html'), '<!doctype html><title>Watcher fixture</title>')
+    host = await createServer({
+      root,
+      configFile: false,
+      publicDir: false,
+      envDir,
+      experimental: { bundledDev: true },
+      server: { middlewareMode: true, ws: false, hmr: false, watch: { usePolling: true, interval: 25, depth: 1 } },
+    })
+    const first = createViteWatchBridge(host)
+    const second = createViteWatchBridge(host)
+    const changes = vi.fn()
+    const hostEvents = vi.fn()
+    host.watcher.on('all', hostEvents)
+    try {
+      first.bridge.addTargets([parent])
+      await vi.waitFor(() => expect(host.watcher.getWatched()[child] ?? []).toContain('index.ts'))
+      first.dispose()
+      second.bridge.subscribe(changes)
+      second.bridge.addTargets([child])
+      await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(parent)] ?? []).toContain('src'))
+      await vi.waitFor(() => expect(host.watcher.getWatched()[child] ?? []).toContain('index.ts'))
+      await writeFile(inside, 'export const value = 123')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: inside }))
+      const outside = path.join(parent, 'extra.ts')
+      await writeFile(outside, 'export {}')
+      await vi.waitFor(() => expect(hostEvents).toHaveBeenCalledWith('add', outside, expect.anything()))
+      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: outside })
+      if (env) {
+        await writeFile(env, 'EXAMPLE=changed')
+        await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: env }))
+      }
+    }
+    finally {
+      first.dispose()
+      second.dispose()
+      host.watcher.off('all', hostEvents)
     }
   })
 

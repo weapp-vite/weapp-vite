@@ -2146,7 +2146,7 @@ describe('runtime buildPlugin service', () => {
     ctx.configService.multiPlatform.enabled = true
     ctx.configService.projectConfigPath = '/project/config/weapp/project.config.json'
     ctx.moduleGraphService.hasModule.mockReturnValue(false)
-    chokidarWatchMock.mockReturnValueOnce(createManualSidecarWatcher())
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
     const detachHost = attachDevModuleGraphHost(ctx, {} as ViteDevServer)
     const notify = () => {
       for (const file of ['/project/project.config.json', '/project/project.private.config.json']) {
