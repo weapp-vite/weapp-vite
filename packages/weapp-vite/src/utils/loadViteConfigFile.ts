@@ -270,6 +270,68 @@ function isEsmOnlyRequireError(error: unknown) {
   return error instanceof Error && ESM_ONLY_REQUIRE_ERROR_RE.test(error.message)
 }
 
+/** 仅在自动 ESM 重试前拒绝配置入口的隐式 CommonJS 全局；显式绑定的 createRequire 仍可使用。 */
+async function assertEsmRetryConfig(configFile: string) {
+  const ts = await import('typescript')
+  const filename = path.resolve(configFile)
+  const source = ts.createSourceFile(filename, await fs.readFile(filename, 'utf8'), ts.ScriptTarget.Latest, true)
+  const host = ts.createCompilerHost({ noLib: true, noResolve: true })
+  host.getSourceFile = file => isSamePath(file, filename) ? source : undefined
+  const program = ts.createProgram([filename], { noLib: true, noResolve: true, allowJs: true }, host)
+  const checker = program.getTypeChecker()
+  let unsupported = false
+  function isRuntimeDeclaration(declaration: import('typescript').Declaration) {
+    for (let current: import('typescript').Node | undefined = declaration; current && current !== source; current = current.parent) {
+      if ((ts.isTypeNode(current) && !ts.isExpressionWithTypeArguments(current))
+        || ts.isInterfaceDeclaration(current)
+        || (ts.isImportSpecifier(current) && current.isTypeOnly)
+        || (ts.isImportClause(current) && current.isTypeOnly)
+        || (ts.isImportEqualsDeclaration(current) && current.isTypeOnly)
+        || (ts.canHaveModifiers(current) && ts.getModifiers(current)?.some(modifier => modifier.kind === ts.SyntaxKind.DeclareKeyword))) {
+        return false
+      }
+    }
+    return true
+  }
+  function visit(node: import('typescript').Node) {
+    // extends 的 ExpressionWithTypeArguments 含运行时表达式，只擦除它的类型参数。
+    if (ts.isExpressionWithTypeArguments(node)) {
+      visit(node.expression)
+      return
+    }
+    // 类型、ambient 声明和 type-only 导入在产物中被擦除，不检查其中的标识符。
+    if (ts.isTypeNode(node)
+      || ts.isInterfaceDeclaration(node)
+      || (ts.isExportDeclaration(node) && (node.isTypeOnly || node.moduleSpecifier !== undefined))
+      || (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly)
+      || (ts.isImportSpecifier(node) && node.isTypeOnly)
+      || (ts.isImportEqualsDeclaration(node) && node.isTypeOnly)
+      || (ts.canHaveModifiers(node) && ts.getModifiers(node)?.some(modifier => modifier.kind === ts.SyntaxKind.DeclareKeyword))) {
+      return
+    }
+    if (ts.isIdentifier(node) && ['require', 'module', 'exports'].includes(node.text)) {
+      const parent = node.parent
+      // 属性名和对象键不是全局变量引用，例如 config.require 或 { require: value }。
+      const propertyName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
+        || (ts.isPropertyAssignment(parent) && parent.name === node)
+        || (ts.isImportSpecifier(parent) && parent.propertyName === node)
+      const label = (ts.isLabeledStatement(parent) && parent.label === node)
+        || ((ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node)
+      const binding = ts.isShorthandPropertyAssignment(parent)
+        ? checker.getShorthandAssignmentValueSymbol(parent)
+        : checker.getSymbolAtLocation(node)
+      if (!propertyName && !label && !binding?.declarations?.some(isRuntimeDeclaration)) {
+        unsupported = true
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  if (unsupported) {
+    throw new Error(`[weapp-vite] ${filename}: 自动 ESM 配置重试只支持 ESM 配置，不支持隐式 require、require.resolve、module.exports 或 exports。请使用 import/export default；需要路径解析时使用 import { createRequire } from 'node:module' 并显式绑定 const require = createRequire(import.meta.url)。`)
+  }
+}
+
 /**
  * 首次按 Vite 原生语义加载时暂存 `failed to load config` 日志；重试成功则丢弃，
  * 避免把已恢复的失败输出给用户。
@@ -505,6 +567,7 @@ export async function loadViteConfigFile(
           }
           retry.discard()
         }
+        await assertEsmRetryConfig(resolvedConfigFile)
         return withEsmConfigWrapper(resolvedConfigFile, async (wrapperPath, wrapperRealPath) => {
           const wrapperPaths = wrapperPath === wrapperRealPath ? [wrapperPath] : [wrapperPath, wrapperRealPath]
           // Vite 优先写进入口目录 node_modules 的 .vite-temp，找不到依赖目录时写在入口旁。

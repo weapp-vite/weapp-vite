@@ -463,7 +463,17 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     }
   })
 
-  it('loads typeless CommonJS-style configs that also import ESM-only dependencies', async () => {
+  it.each([
+    'module.exports = { value }',
+    'exports.value = value',
+    'export default { value, plugin: require.resolve("./plugin.cjs") }',
+    'export default { value, plugin: require("./plugin.cjs") }',
+    'export default { value, require }',
+    'class Plugin extends (require.resolve("./plugin.cjs"), class {}) {} export default { value, Plugin }',
+    'declare const require: NodeRequire; export default { value, plugin: require.resolve("./plugin.cjs") }',
+    'import type { require } from "missing-types"; export default { value, plugin: require.resolve("./plugin.cjs") }',
+    'function scoped(require: unknown) { return require }\nexport default { value, plugin: require.resolve("./plugin.cjs"), scoped }',
+  ])('rejects CommonJS globals during the ESM retry: %s', async (body) => {
     const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
     tempDirs.push(tempDir)
     await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
@@ -478,16 +488,74 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     }))
     await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
     const configFile = path.join(tempDir, 'vite.config.ts')
-    await fs.writeFile(configFile, 'import { value } from "esm-only"\nmodule.exports = { value }\n')
+    await fs.writeFile(path.join(tempDir, 'plugin.cjs'), 'module.exports = {}')
+    await fs.writeFile(configFile, `import { value } from "esm-only"\n${body}\n`)
 
-    const loaded = await loadViteConfigFile(
+    await expect(loadViteConfigFile(
       { command: 'build', mode: 'production' },
       configFile,
       tempDir,
-    )
+    )).rejects.toThrow(/createRequire\(import.meta.url\)/)
+    expect((await fs.readdir(tempDir)).filter(name => name.startsWith('.weapp-vite-config-'))).toEqual([])
+  })
 
+  it.each([
+    'type R = typeof require; export default { value }',
+    'exports: for (let i = 0; i < 1; i++) { break exports } export default { value }',
+    'declare const require: NodeRequire; export default { value }',
+    'import type { require } from "missing-types"; export default { value }',
+    'import { require as option } from "./helper"; export default { value, option }',
+    'import { module as option } from "./helper"; export default { value, option }',
+    'import { exports as option } from "./helper"; export default { value, option }',
+    'export { require as option } from "./helper"; export default { value }',
+    'class Parent {} class Child extends Parent {} export default { value, Child }',
+    'class Plugin extends ((require: unknown) => class {})(1) {} export default { value, Plugin }',
+    'interface Child extends require {} export default { value }',
+  ])('allows ESM bindings and erased syntax during the ESM retry: %s', async (body) => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), '{}')
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: { import: './index.js' },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"')
+    await fs.writeFile(path.join(tempDir, 'helper.ts'), 'export const require = 1; export const module = 2; export const exports = 3')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(configFile, `import { value } from "esm-only"\n${body}`)
+    const loaded = await loadViteConfigFile({ command: 'build', mode: 'production' }, configFile, tempDir)
     expect(loaded?.config).toMatchObject({ value: 'esm-value' })
-    expect(normalize(String(loaded?.path))).toBe(normalize(configFile))
+  })
+
+  it('does not promise CommonJS globals in local helper modules during the ESM retry', async () => {
+    const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
+    tempDirs.push(tempDir)
+    await fs.writeFile(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'typeless-config-fixture' }))
+    const dependencyDir = path.join(tempDir, 'node_modules', 'esm-only')
+    await fs.mkdir(dependencyDir, { recursive: true })
+    await fs.writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({
+      name: 'esm-only',
+      type: 'module',
+      exports: { import: './index.js' },
+    }))
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    await fs.writeFile(path.join(tempDir, 'plugin.cjs'), 'module.exports = {}')
+    await fs.writeFile(path.join(tempDir, 'helper.ts'), 'export const plugin = require.resolve("./plugin.cjs")\n')
+    const configFile = path.join(tempDir, 'vite.config.ts')
+    await fs.writeFile(configFile, [
+      'import { value } from "esm-only"',
+      'import { plugin } from "./helper"',
+      'export default { value, plugin }',
+    ].join('\n'))
+
+    await expect(loadViteConfigFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      tempDir,
+    )).rejects.toThrow(/Cannot find module.*plugin\.cjs/)
   })
 
   it('removes isolated directories left by terminated processes during real loads', async () => {
@@ -505,7 +573,7 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     }))
     await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
     const configFile = path.join(tempDir, 'vite.config.ts')
-    await fs.writeFile(configFile, 'import { value } from "esm-only"\nmodule.exports = { value }\n')
+    await fs.writeFile(configFile, 'import { value } from "esm-only"\nexport default { value }\n')
 
     const staleDir = path.join(tempDir, '.weapp-vite-config-31337-11111111-1111-4111-8111-111111111111')
     await fs.mkdir(staleDir, { recursive: true })
@@ -639,14 +707,23 @@ describe('loadViteConfigFile with the real bundle loader', () => {
         import: './index.js',
       },
     }))
-    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'export const value = "esm-value"\n')
+    await fs.writeFile(path.join(dependencyDir, 'index.js'), 'await Promise.resolve()\nexport const value = "esm-value"\n')
     const helperDir = path.join(tempDir, 'nested')
     await fs.mkdir(helperDir, { recursive: true })
-    await fs.writeFile(path.join(helperDir, 'helper.ts'), 'export const helperDir = __dirname\n')
+    await fs.writeFile(path.join(tempDir, 'plugin.cjs'), 'module.exports = {}')
+    await fs.writeFile(path.join(helperDir, 'plugin.cjs'), 'module.exports = {}')
+    await fs.writeFile(path.join(helperDir, 'helper.ts'), [
+      'import { createRequire } from "node:module"',
+      'const require = createRequire(import.meta.url)',
+      'export const helperDir = __dirname',
+      'export const helperPlugin = require.resolve("./plugin.cjs")',
+    ].join('\n'))
     const configFile = path.join(tempDir, 'vite.config.ts')
     await fs.writeFile(configFile, [
       'import { value } from "esm-only"',
-      'import { helperDir } from "./nested/helper"',
+      'import { helperDir, helperPlugin } from "./nested/helper"',
+      'import { createRequire } from "node:module"',
+      'const require = createRequire(import.meta.url)',
       'export default {',
       '  value,',
       '  configDir: __dirname,',
@@ -654,6 +731,9 @@ describe('loadViteConfigFile with the real bundle loader', () => {
       '  metaDir: import.meta.dirname,',
       '  metaFile: import.meta.filename,',
       '  helperDir,',
+      '  helperPlugin,',
+      '  ownPlugin: require.resolve("./plugin.cjs"),',
+      '  labels: { require: "require.resolve", module: "module.exports", exports: "exports" },',
       '}',
     ].join('\n'))
 
@@ -671,5 +751,7 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     expect(normalize(config.metaFile)).toBe(normalize(configFile))
     // 本地辅助模块在临时入口打包后仍应看到自己的目录。
     expect(normalize(config.helperDir)).toBe(normalize(helperDir))
+    expect(normalize(config.helperPlugin)).toBe(normalize(path.join(helperDir, 'plugin.cjs')))
+    expect(normalize(config.ownPlugin)).toBe(normalize(path.join(tempDir, 'plugin.cjs')))
   })
 })
