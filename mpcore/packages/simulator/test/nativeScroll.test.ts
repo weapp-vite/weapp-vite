@@ -66,6 +66,70 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
     await vi.waitFor(() => expect(page.data.scrolls).toEqual([{ scrollTop: 300, scrollLeft: 200 }]))
   })
 
+  it.each([
+    ['', '', true],
+    ['margin:0', '', true],
+    ['padding:0', '', true],
+    ['box-sizing:border-box', 'box-sizing:content-box; padding:0', true],
+    ['position:relative', '', true],
+    ['position:relative', 'position:relative; top:auto; left:0', true],
+    ['', 'position:relative; left:8px', false],
+    ['', 'position:absolute', false],
+    ['border:none', 'border-color:#ccc', true],
+    ['', 'box-sizing:border-box; border:1px solid', true],
+    ['', 'BOX-SIZING:BORDER-BOX !important; border-inline-start:4rpx solid', true],
+    ['', 'box-sizing:border-box; border:160px solid', false],
+    ['', 'box-sizing:border-box; border:var(--border)', false],
+    ['', 'box-sizing:content-box !important; box-sizing:border-box; border:1px solid', false],
+    ['box-sizing:border-box; border:1px solid', '', false],
+    ['box-sizing:content-box; border:1px solid', '', true],
+    ['box-sizing:content-box; border-left:120px solid', '', true],
+    ['box-sizing:content-box; box-sizing:border-box !important; border:1px solid', '', false],
+    ['border:0 solid rgb(0 0 0 / 50%)', 'border-inline-end:0 solid', true],
+    ['border-width:0; border-style:solid', 'border-left-style:hidden; border-left-width:4px', true],
+    ['border-width:0 1px 0; border-style:solid none solid', '', true],
+    ['border-width:0 1px 0; border-style:solid none solid solid', '', false],
+    ['border-width:0; border-style:solid; border-right-width:2px', '', false],
+    ['border:2px none; border-top-style:solid', '', false],
+    ['box-sizing:var(--sizing)', '', false],
+    ['border:var(--border)', '', false],
+    ['border-radius:8px', '', true],
+    ['border-top-left-radius:8px', 'border-start-end-radius:4px', true],
+    ['border-radius:8px; border:1px solid', '', false],
+    ['padding:0 0px 0rpx .0px', 'margin-top:0; padding-right:0px; margin-bottom:0; padding-left:0rpx', true],
+    ['margin:0 0 1px 0', '', false],
+    ['', 'margin-left:auto', false],
+    ['', 'margin:4px !important; margin:0', false],
+  ] as const)('measures scroll offsets with viewport "%s" and content "%s"', async (viewportSpacing, contentSpacing, measurable) => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, { top: 900, left: 900, width: 240, height: 300, viewportSpacing, contentSpacing })
+    expect(page.measure('#scroller')).toMatchObject(measurable
+      ? { scrollTop: 200, scrollLeft: 140 }
+      : { scrollTop: 0, scrollLeft: 0 })
+  })
+
+  it.each([
+    ['float:none; clear:none', 60],
+    ['FLOAT:LEFT !important', 0],
+    ['clear:both', 0],
+  ] as const)('measures block stacks with child style "%s"', async (stackChildStyle, scrollTop) => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, { top: 900, stackChildStyle })
+    expect(page.measure('#px-stack')).toMatchObject({ scrollTop })
+  })
+
+  it('preserves the measurable axis when a border exceeds the content box on the other axis', async () => {
+    const { page } = await createSession()
+    await setDataAndCommit(page, {
+      top: 900,
+      left: 900,
+      width: 240,
+      height: 300,
+      contentSpacing: 'box-sizing:border-box; border-width:0 121px; border-style:solid',
+    })
+    expect(page.measure('#scroller')).toMatchObject({ scrollTop: 200, scrollLeft: 0 })
+  })
+
   it('resolves px and rpx bindings on both axes using the current window width', async () => {
     const { session, page } = await createSession()
     session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
@@ -80,6 +144,18 @@ describe.each(['node', 'browser'] as const)('%s native scroll and tap behavior',
       { scrollTop: 75.3, scrollLeft: 200 },
       { scrollTop: 0, scrollLeft: 0 },
     ]))
+  })
+
+  it('clamps offsets in rpx block stacks and fixed-width flex rows', async () => {
+    const { session, page } = await createSession()
+    session.triggerResize({ size: { windowWidth: 450, windowHeight: 800 } })
+    await setDataAndCommit(page, { top: '800rpx', left: '600rpx' })
+    expect(page.measure('#stack')).toMatchObject({ scrollTop: 204, scrollLeft: 60 })
+    expect(page.measure('#flex-row')).toMatchObject({ scrollTop: 0, scrollLeft: 180 })
+    expect(page.measure('#flex-off')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
+    expect(page.measure('#flex-wrap')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
+    await setDataAndCommit(page, { flexEnabled: null })
+    expect(page.measure('#flex-row')).toMatchObject({ scrollTop: 0, scrollLeft: 0 })
   })
 
   it('does not replay a bound position when only its unit changes', async () => {

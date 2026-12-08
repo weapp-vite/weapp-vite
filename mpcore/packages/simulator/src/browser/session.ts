@@ -66,6 +66,7 @@ import { createHeadlessCanvasContext } from '../view/canvasContext'
 import { customTabBarScopeId } from '../view/customTabBar'
 import { createHeadlessIntersectionObserver } from '../view/intersectionObserver'
 import { createHeadlessMediaQueryObserver } from '../view/mediaQueryObserver'
+import { isNativeFormValueEvent, syncNativeFormControls } from '../view/nativeForm'
 import { dispatchNativeNodeEvent, resolveNativeNode, syncNativeScrollViews } from '../view/nativeNode'
 import { releaseNativeRefreshers, syncNativeRefreshers } from '../view/nativeRefresher'
 import { resolveSelectorScrollTop } from '../view/selectorQuery'
@@ -1003,6 +1004,7 @@ export class BrowserHeadlessSession {
         }
       })
     }
+    syncNativeFormControls(current, rendered.root)
     syncNativeScrollViews(current, rendered.root, this.systemInfo.windowWidth, emitNativeEvent)
     syncNativeRefreshers(current, rendered.root, { scheduler: this.kernel.scheduler, emit: emitNativeEvent })
     current.__lastChangedKeys__ = []
@@ -1021,7 +1023,7 @@ export class BrowserHeadlessSession {
 
   dispatchNativeNodeEvent(node: HeadlessNativeNode, eventName: string, event: HeadlessTestingNodeEventInit, onHandlerResult?: (result: unknown) => void) {
     const current = this.requireCurrentPage('dispatchNativeNodeEvent()')
-    const rendered = eventName === 'tap' ? this.renderCurrentPage() : undefined
+    const rendered = eventName === 'tap' || isNativeFormValueEvent(node, eventName) ? this.renderCurrentPage() : undefined
     const currentNode = rendered ? resolveNativeNode(rendered.root, node) : node
     if (!currentNode) {
       throw new Error('Native testing node is no longer present in the current page.')

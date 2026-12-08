@@ -19,7 +19,7 @@ export const nativeFormFiles: Array<[string, string]> = [
     'nested-field': '/components/nested-field',
   } })],
   ['pages/index/index.js', `Page({
-    data: { visible: true, action: '', inputValue: 'initial', checksEnabled: true, customObject: { nested: true }, customBoolean: false, customZero: 0, customNull: null, submissions: 0, taps: 0 },
+    data: { visible: true, action: '', inputValue: 'initial', checksEnabled: true, customObject: { nested: true }, customBoolean: false, customZero: 0, customNull: null, submissions: 0, taps: 0, columns: [1, 2], rows: ['a', 'b'] },
     onLoad() { this.identity = ++getApp().globalData.nextPage },
     onTap(event) {
       getApp().globalData.events.push({ owner: 'page', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id })
@@ -36,6 +36,7 @@ export const nativeFormFiles: Array<[string, string]> = [
       this.selectComponent('#custom-object').properties.value.nested = false
     },
     onInput(event) { this.setData({ inputValue: event.detail.value }) },
+    onRowInput(event) { this.setData({ editedIndex: event.currentTarget.dataset.index }) },
     onSubmit(event) {
       getApp().globalData.events.push({ owner: 'page', identity: this.identity, type: event.type, target: event.target.id, currentTarget: event.currentTarget.id, detail: event.detail })
       this.setData({ submissions: this.data.submissions + 1 })
@@ -91,6 +92,18 @@ export const nativeFormFiles: Array<[string, string]> = [
       </form>
       <button id="orphan" form-type="submit" bindtap="onTap">orphan</button>
       <button id="outside-reset" form-type="reset" bind:tap="onTap">outside reset</button>
+      <form id="editable-form" bindsubmit="onSubmit">
+        <input id="free-input" name="input" wx:if="{{visible}}" />
+        <textarea id="free-textarea" name="textarea" value="{{inputValue}}" />
+        <picker id="free-picker" name="picker" value="2" />
+        <picker id="free-columns" name="columns" mode="multiSelector" value="{{columns}}" />
+        <button id="editable-submit" form-type="submit">submit edits</button>
+        <button id="editable-reset" form-type="reset">reset edits</button>
+      </form>
+      <form bindsubmit="onSubmit">
+        <input wx:for="{{rows}}" wx:key="*this" id="row-{{item}}" name="{{item}}" data-index="{{index}}" bindinput="onRowInput" />
+        <button id="rows-submit" form-type="submit">submit rows</button>
+      </form>
       <form id="unbound-form"><button id="unbound-submit" form-type="submit">no listener</button></form>
       <form id="boundary-form" bindsubmit="onSubmit" bind:reset="onReset">
         <input name="outside" value="public" />
