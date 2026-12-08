@@ -108,6 +108,7 @@ import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
 import { republishExistingAppAsset, republishExistingOutputScripts, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { buildWithManagedViteWatch, closeViteWatchResult } from './viteWatch'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -417,7 +418,7 @@ function createSnapshotSidecarIgnoredMatcher(
 async function closeWatcherEventResult(event: Extract<RolldownWatcherEvent, { code: 'BUNDLE_END' | 'ERROR' }>) {
   try {
     if (typeof event.result?.close === 'function') {
-      await event.result.close()
+      await closeViteWatchResult(event.result)
     }
   }
   catch (error) {
@@ -2841,7 +2842,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             return devBuildWatcher!.watcher
           }
         })()
-      : build(buildOptions) as unknown as Promise<RolldownWatcher>
+      : buildWithManagedViteWatch(buildOptions) as Promise<RolldownWatcher>
     const startup = await Promise.allSettled([watcherPromise])
     const startupErrors = startup.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
     if (startupErrors.length > 0) {

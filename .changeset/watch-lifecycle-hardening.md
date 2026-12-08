@@ -8,9 +8,9 @@ fix(weapp-vite): 加固开发监听注册、输出过滤、资产侧车与关闭
 修复开发模式下多处文件监听、输出回流与资源生命周期问题：
 
 - `server.watch: null` 不再被宿主配置静默覆盖或在零监听时误报就绪，改为返回 `disabled` 并输出明确中文告警；
-- `stateful-experimental`（`bundledDev`）下根内非 `publicDir` 静态复制资产改由独立过滤侧车监听；
+- `stateful-experimental`（`bundledDev`）下根内非 `publicDir` 静态复制资产改由独立侧车监听，并沿用宿主的忽略规则；
 - 输出清理会拒绝指向项目根目录或其祖先的路径，包括经符号链接指向这些位置的输出目录；开发监听排除 `.weapp-vite`（含配置基准目录）、插件输出与多平台同步输出根，避免自写自听；
-- `BUNDLE_END` 与 `ERROR` 事件（含隔离插件监听与关闭竞态）统一幂等关闭 `event.result`；
+- `BUNDLE_END` 与 `ERROR` 事件共享首次关闭 `event.result` 的结果，隔离插件等待异步 `closeBundle` 完成；
 - 移除无效的 `build.watch.watcher` 自动合成，并对 `build.watch.chokidar` 非轮询字段发出告警；
 - 重构 `nativeWatch` 共享增量目标登记与 `unlinkDir` 清理、消除 `getWatched` 全仓同步 `statSync`、修复跨平台 `raw` 路径解析、按 owner 安全 `unwatch` 并收口宿主直连 `watcher.add`；
 - 交接已释放的监听目录时，按宿主实际登记的输入和当前根的 `server.watch.depth` 投递变更，避免 bundledDev 重新登记旧目录时向新会话投递兄弟路径；

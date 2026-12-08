@@ -46,6 +46,7 @@ import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { watchAssetSources } from '../watch/assets'
 import { createAssetSourceSession } from '../watch/assetSession'
 import { createBuildWatchFilter } from '../watch/buildWatch'
+import { compileIgnored } from '../watch/ignored'
 import { addHostWatchTargets, createViteWatchBridge } from '../watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../watch/options'
 import { installIdeAssetWatch } from './assetWatch'
@@ -562,7 +563,11 @@ class StatefulHmrSession {
       await this.assetWatcher.ready
       return
     }
-    this.assetWatcher = watchAssetSources(this.ctx.configService, options)
+    const hostWatch = this.server.watcher.options
+    this.assetWatcher = watchAssetSources(this.ctx.configService, {
+      ...options,
+      ignored: compileIgnored(hostWatch?.ignored ?? this.server.config.server?.watch?.ignored, hostWatch?.cwd),
+    })
     await this.assetWatcher.ready
   }
 

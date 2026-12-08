@@ -10,6 +10,7 @@ export function createAssetSourcePlan(
   config: CompilerContext['configService'],
   outDir: string,
   target: BuildTarget,
+  ignoresWatchDirectory?: (directory: string) => boolean,
 ) {
   const copy = config.weappViteConfig?.copy
   const include = Array.isArray(copy?.include) ? copy.include : []
@@ -53,7 +54,14 @@ export function createAssetSourcePlan(
     async scan() {
       const files = new Set<string>()
       for (const root of roots) {
-        const entries = await new Fdir({ includeDirs: false, pathSeparator: '/' }).withFullPaths().crawl(root).withPromise()
+        const crawler = new Fdir({ includeDirs: false, pathSeparator: '/' }).withFullPaths()
+        if (ignoresWatchDirectory) {
+          if (ignoresWatchDirectory(root)) {
+            continue
+          }
+          crawler.exclude((_name, directory) => ignoresWatchDirectory(directory))
+        }
+        const entries = await crawler.crawl(root).withPromise()
         for (const file of entries) {
           if (matchesPath(file)) {
             files.add(file)

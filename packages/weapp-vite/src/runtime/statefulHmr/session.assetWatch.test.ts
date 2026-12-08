@@ -202,10 +202,13 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
   root = await realpath(root)
   const src = path.join(root, 'src')
   const image = path.join(src, 'icon.png')
+  const ignoredImage = path.join(src, 'generated', 'logo.png')
+  const formerlyMissingImage = path.join(src, 'generated', 'new.png')
   const entry = path.join(root, 'entry.js')
   await fs.writeFile(entry, 'export default 1')
   await fs.outputFile(image, 'before')
-  const watch = { usePolling: true, interval: 25, binaryInterval: 25 }
+  await fs.outputFile(ignoredImage, 'before')
+  const watch = { usePolling: true, interval: 25, binaryInterval: 25, ignored: '**/generated' }
   const ctx = {
     runtimeState: createRuntimeState(),
     moduleGraphService: createModuleGraphService(),
@@ -245,9 +248,14 @@ it('delivers root copy assets through the sidecar on a real bundled-dev host wit
     await vi.waitFor(() => expect(host.watcher.getWatched()[root]).toContain(path.basename(entry)))
     await fs.writeFile(entry, 'export default 22')
     await vi.waitFor(() => expect(nativeChanges).toHaveBeenCalledWith({ file: entry, event: 'update' }))
+    await fs.writeFile(ignoredImage, 'changed ignored image')
+    await fs.writeFile(formerlyMissingImage, 'new ignored image')
     await fs.writeFile(image, 'after edit')
     await vi.waitFor(() => expect(record).toHaveBeenCalledWith(image, 'update'))
     await vi.waitFor(() => expect(rebuild).toHaveBeenCalledWith([image]))
+    expect(record).not.toHaveBeenCalledWith(ignoredImage, expect.anything())
+    expect(record).not.toHaveBeenCalledWith(formerlyMissingImage, expect.anything())
+    expect(rebuild).toHaveBeenCalledOnce()
     expect(add.mock.calls.flat(2)).not.toContain(root)
   }
   finally {
