@@ -20,7 +20,7 @@ interface PendingOutputPublication {
   epoch: number
   finishIdeHandoff?: () => Promise<void>
   ownership?: () => Promise<void>
-  generation?: () => unknown
+  generation?: (writtenScripts: readonly string[]) => void
   sources?: Map<string, string>
   outputNames: string[]
   partial: boolean

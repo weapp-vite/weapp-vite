@@ -127,5 +127,7 @@ export function prepareClassicOutputGeneration(
     }
     code.append(marker)
   })
-  return () => session.outputGenerations.set(root, { fingerprint, scopes })
+  return (writtenScripts: readonly string[] = []) => {
+    session.outputGenerations.set(root, { fingerprint, scopes, writtenScripts })
+  }
 }

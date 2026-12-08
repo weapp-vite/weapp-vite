@@ -89,7 +89,7 @@ it('observes a late old-host save through the real service gate after graph rese
       expect(replacementInputEvents).toEqual([expect.objectContaining({ eventId: savedEventId, file })])
     }
     // 仅模拟 bundler 已提交的代际身份；测试不生成或补写任何产物。
-    runtime.outputGenerations.set(root, { fingerprint: initial ? 'BASE' : 'A', scopes: new Map() })
+    runtime.outputGenerations.set(root, { fingerprint: initial ? 'BASE' : 'A', scopes: new Map(), writtenScripts: [] })
     return { output: [] }
   })
   try {

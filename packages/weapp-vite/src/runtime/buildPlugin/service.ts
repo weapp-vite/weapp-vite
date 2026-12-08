@@ -12,6 +12,7 @@ import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
 import type { ChangeEvent, SubPackageMetaValue } from '../../types'
 import type { HmrProfileRecordMetadata, HmrProfileSourceEvent } from '../../utils/hmrProfile/provenance'
 import type { HmrRuntimeDecision } from '../hmrRuntime'
+import type { HmrOutputGeneration } from '../hmrRuntimeSession'
 import type { StatefulHmrProfileHandoff } from '../statefulHmr/profile'
 import type { SidecarWatcher } from '../watcher/types'
 import type { AppShellSnapshot } from './appShellSnapshot'
@@ -1718,7 +1719,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     let watcherEventCompletion = Promise.resolve()
     let settlementEventCompletion = watcherEventCompletion
     let startTime: DOMHighResTimeStamp
-    let sourcePublication: ReturnType<typeof beginClassicSourcePublication> | undefined
+    let sourcePublication: ReturnType<typeof beginClassicSourcePublication<HmrOutputGeneration>> | undefined
 
     const canRecoverStartupFailure = hasDevModuleGraphHost(ctx) && getHmrRuntimeSession(ctx).phase !== 'switching'
     let startupSnapshotsSettled = false
@@ -3044,11 +3045,10 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
               await touchExistingAppStyle(appWxssPath)
             }
-            const emittedScriptFiles = isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
-              ? new Set<string>()
-              : new Set(
-                  Array.from(ctx.runtimeState.build.hmr.lastEmittedChunkFileNames).filter(fileName => fileName.endsWith('.js')),
-                )
+            // 完整注册图包含未写出的脚本。只刷新本轮成功发布的文件，避免重新触发未变产物。
+            const emittedScriptFiles = new Set(isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
+              ? []
+              : completedSourcePublication?.committedGeneration?.writtenScripts)
             if (shouldRefreshAppShell && appJsPath) {
               emittedScriptFiles.add(appJsPath)
             }

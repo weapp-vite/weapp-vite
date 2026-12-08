@@ -1709,28 +1709,32 @@ describe('runtime buildPlugin service', () => {
     expect(touchMock).not.toHaveBeenCalled()
   })
 
-  it('does not touch app wxss for script-only hmr updates in auto mode', async () => {
-    const watcher = createManualWatcher()
-    buildMock
-      .mockResolvedValueOnce(watcher)
-      .mockResolvedValueOnce({ output: [] })
-    const ctx = createMockContext()
-    const service = createBuildService(ctx)
+  it('refreshes only scripts committed by the classic snapshot without touching app styles', async () => {
+    const { ctx, watcher, onChange } = await startClassicSnapshotContext()
+    const endCount = () => loggerSuccessMock.mock.calls.filter(([message]) => String(message).includes('小程序已重新构建')).length
+    try {
+      buildMock.mockImplementationOnce(async () => {
+        ctx.runtimeState.build.hmr.lastEmittedChunkFileNames = new Set(['common.js', 'pages/logs/index.js'])
+        getHmrRuntimeSession(ctx).outputGenerations.set(ctx.configService.outDir, {
+          fingerprint: 'current-snapshot',
+          scopes: new Map(),
+          writtenScripts: ['pages/logs/index.js'],
+        })
+        return { output: [] }
+      }).mockResolvedValue({ output: [] })
 
-    const buildPromise = service.build({ skipNpm: true })
-    await watcher.subscribed
-    watcher.emit('START')
-    watcher.emit('END')
-    await buildPromise
+      onChange({ event: 'update', file: HMR_PAGE_ID })
+      await vi.waitFor(() => expect(endCount()).toBe(1))
+      expect(touchMock).not.toHaveBeenCalled()
+      expect(republishOutputScriptsMock).toHaveBeenCalledExactlyOnceWith('/project/dist', new Set(['pages/logs/index.js']))
 
-    ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['entry-direct:1']
-    ctx.runtimeState.build.hmr.lastEmittedChunkFileNames.add('pages/logs/index.js')
-    watcher.emit('START')
-    watcher.emit('END')
-    await flushAsyncTasks()
-
-    expect(touchMock).not.toHaveBeenCalled()
-    expect(republishOutputScriptsMock).toHaveBeenCalledWith('/project/dist', new Set(['pages/logs/index.js']))
+      onChange({ event: 'update', file: HMR_PAGE_ID })
+      await vi.waitFor(() => expect(endCount()).toBe(2))
+      expect(republishOutputScriptsMock).toHaveBeenCalledOnce()
+    }
+    finally {
+      await watcher.close()
+    }
   })
 
   it('touches app wxss when an App shell change alters page registration topology', async () => {
