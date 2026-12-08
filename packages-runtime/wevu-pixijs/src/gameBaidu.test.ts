@@ -158,3 +158,51 @@ it.each(['raw', 'wrapped'])('restores JSON data without dropping a gameplay data
   expect(save.read()).toBeUndefined()
   stopAgain()
 })
+
+it('releases overlapping Baidu sounds on hide without replaying them on show', () => {
+  const { sdk, hide, show } = fakeBaidu()
+  const output: (string | number)[][] = []
+  const emitError: ((reason: unknown) => void)[] = []
+  let nextId = 0
+  const host = {
+    ...sdk,
+    createInnerAudioContext() {
+      expect(this).toBe(host)
+      const id = ++nextId
+      return {
+        src: '',
+        loop: false,
+        volume: 1,
+        play() { output.push(['play', id, this.src, this.volume]) },
+        stop() {},
+        destroy() { output.push(['destroy', id]) },
+        onEnded() {},
+        onError(callback: (reason: unknown) => void) { emitError.push(callback) },
+      }
+    },
+  }
+  vi.stubGlobal('swan', host)
+  let context!: MiniGameContext
+  const stop = startBaiduGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const onError = vi.fn()
+  const stopFirst = context.playSound('assets/hit.mp3', { volume: 0.5, onError })
+  context.playSound('assets/hit.mp3', { volume: 0.25, onError })
+  stopFirst?.()
+  expect(output).toEqual([
+    ['play', 1, 'assets/hit.mp3', 0.5],
+    ['play', 2, 'assets/hit.mp3', 0.25],
+    ['destroy', 1],
+  ])
+  emitError[0](new Error('late notification from cancelled voice'))
+  expect(onError).not.toHaveBeenCalled()
+  hide.emit()
+  expect(output.slice(3)).toEqual([['destroy', 2]])
+  expect(context.playSound('assets/hit.mp3')).toBeUndefined()
+  show.emit({ scene: 1001, shareTicket: '', referrerInfo: { appKey: '', extraData: {} } })
+  stopFirst?.()
+  stop()
+  expect(output).toHaveLength(4)
+})

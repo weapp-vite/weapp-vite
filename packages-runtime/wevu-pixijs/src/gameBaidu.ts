@@ -15,7 +15,7 @@ type BaiduEntry = Pick<MiniGameEntry, 'query' | 'scene' | 'shareTicket'> & {
 }
 type BaiduShowListener = (entry?: BaiduEntry) => void
 
-declare const swan: Pick<MiniGameHost, 'createImage' | 'onHide' | 'offHide'> & {
+declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext' | 'onHide' | 'offHide'> & {
   createCanvas: () => CanvasTarget
   loadFont?: (path: string) => string | undefined
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -98,10 +98,12 @@ export function startBaiduGame(create: CreateMiniGame, canvas?: CanvasTarget): (
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Baidu'),
     canvas,
     storage: createBaiduStorage(sdk),
+    manageAudioInterruption: false,
     createOffscreenCanvas: createCanvas,
     host: {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
+      createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
       loadFont: loadFont && (path => loadFont(path) ?? null),
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),

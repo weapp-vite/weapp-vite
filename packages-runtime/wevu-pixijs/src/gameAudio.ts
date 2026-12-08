@@ -1,4 +1,4 @@
-/** 微信原生音频上下文中小游戏音效所需的接口。 */
+/** 宿主用于播放与释放单个小游戏音效的接口。 */
 export interface MiniGameAudio {
   src: string
   loop: boolean
@@ -27,7 +27,7 @@ export interface MiniGameSoundOptions {
   onError?: (error: unknown) => void
 }
 
-/** 播放一个独立音效；返回可重复调用的停止函数。未开始播放时返回 undefined。 */
+/** 请求播放独立音效并返回停止函数；不能发起请求时返回 undefined，异步失败交给 onError。 */
 export type PlayMiniGameSound = (src: string, options?: MiniGameSoundOptions) => (() => void) | undefined
 
 interface Voice {

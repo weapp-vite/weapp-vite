@@ -98,7 +98,7 @@ startBaiduGame(createGame)
 
 已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
-图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。入口不接管分享、分包或音频。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。短音效用 [`playSound`](#跨端短音效)；入口不接管分享或分包。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 
@@ -342,13 +342,23 @@ stage.sprite(image)
 
 `clearImageCache(path?)` 只移除当前游戏已解码的缓存项，返回移除数，不取消排队中的加载，也不改变已交付给场景的图片。需要释放 GPU 纹理时，由游戏先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》在收到告警后用纯色屋顶继续当前游戏，保留进度；不使用内存告警的游戏无需改动。
 
-短音效直接在玩家操作时调用 `playSound('assets/hit.wav')`，它与 `loadImage` 一起由启动回调的第二个参数提供。同一个音效可以重叠，顺序重复播放时可以复用已结束的原生实例；可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。未启动、切后台和已停止时不会新建音频；切后台和退出会释放所有实例，回前台不重播旧音效。用 `onError` 接收错误，否则记录警告。
+## 跨端短音效
 
-使用 `playSound()` 不用自己处理来电、闹钟等系统音频中断。宿主具有完整的 [`wx.onAudioInterruptionBegin`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionBegin.html)、[`wx.onAudioInterruptionEnd`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionEnd.html) 和对应解绑接口时，库释放已分配的音效实例，且中断期间的请求直接返回 `undefined`。回到前台不解除仍在进行的中断；收到结束事件后，只有新请求才会播放，循环音效也不会自动重播。不会暂停游戏、修改系统音频设置或操作项目自己的音频实例。自管音频的项目可以用 `startMiniGame(createGame, { manageAudioInterruption: false })` 关闭自动监听。
+在玩家操作时调用 `context.playSound('assets/hit.wav')`。可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。多个音效可以重叠；顺序播放同一音效时可复用已结束的播放器。切后台或停止游戏时释放当前音效，返回前台不重播。返回停止函数表示已发起请求，不表示已出声；失败通过 `onError` 报告，未提供时记录警告。
+
+类似 [PixiJS Sound 的 `HTMLAudioInstance`](https://github.com/pixijs/sound/blob/main/src/htmlaudio/HTMLAudioInstance.ts)，每次并发播放使用独立播放器。这里不引入全局音效注册、混音器或 Web Audio 解锁流程。
+
+微信和百度分别使用 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html) 与 [`swan.createInnerAudioContext()`](https://smartprogram.baidu.com/docs/game/api/media/audio/)，不会修改系统静音或混音策略。H5 使用浏览器 [`HTMLMediaElement.play()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)，路径相对于页面的 `baseURI`；优先在 `click`、`keydown` 或触点抬起事件内同步调用，别等素材回调后再播放。浏览器或 App WebView 可能限制自动播放、音量或音源；原生 App 的离线音频、来电中断尚未验收。
+
+抖音小游戏的 [`InnerAudioContext.volume`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/audio/InnerAudioContext/inner-audio-context) 文档标为只读；支付宝小游戏的[工厂文档](https://opendocs.alipay.com/mini-game/08uug1?pathHash=a6eb7ef5)引用全局前景音频管理器，未确认独立实例能否重叠播放。这两端暂不接入统一音效，避免改变音量、停止其他音效或假报成功。
+
+微信宿主具有完整的 [`wx.onAudioInterruptionBegin`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionBegin.html)、[`wx.onAudioInterruptionEnd`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionEnd.html) 和对应解绑接口时，库释放已分配的音效实例，且中断期间的请求直接返回 `undefined`。回到前台不解除仍在进行的中断；收到结束事件后，只有新请求才会播放，循环音效也不会自动重播。自管音频的项目可用 `startMiniGame(createGame, { manageAudioInterruption: false })` 关闭自动监听。
 
 共用同一 `host` 的运行实例会共享已观察到的中断状态，但各自释放自己的音效；停止其中一个不会解除其他实例的监听。若某次中断发生在库开始监听之前，是否能收到事件取决于宿主。
 
-底层使用微信的 [`wx.createInnerAudioContext()`](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)，不会改项目的全局音频策略或系统静音行为。长音乐、混音和其他原生控制可以由项目自行管理；也可以通过 `host.createInnerAudioContext` 提供自己的音频实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
+长音乐、混音和其他原生控制由项目自行管理，也可通过 `host.createInnerAudioContext` 提供自定义实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
+
+## 微信触感
 
 触感用 `void vibrate('light')`，参数省略时同样为轻振。`light`、`medium`、`heavy` 对应微信 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 的强度（强度参数需基础库 2.13.0+），`long` 显式调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。如需显示降级提示，可 `await` 返回值；`true` 表示宿主确认，不表示一定能感受到，后台、宿主不支持或请求失败时返回 `false`。不会自动触发、改变强度、把短振换成长振或恢复前台后补播。
 

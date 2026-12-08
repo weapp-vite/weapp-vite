@@ -146,6 +146,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 先构建，再用 `pnpm --filter wevu-graphics-games test:web` 在 Chromium 分别用鼠标和触屏经过出口、重开、调整画布大小。这个入口直接使用浏览器 API，不构造 `window.wx`，与下面的微信产物回归不是同一个检查。
 
+验证短音效时，先用 `pnpm --filter wevu-graphics-games build training` 生成《靶场对抗》的 WAV，再运行 `pnpm --filter wevu-graphics-games test:web-audio`。这个检查使用已构建的 `@wevu/pixijs/game` 和真实浏览器音频播放器，验证自动播放被拦截、音效重叠、错误回调和退出释放。不代表厂商 IDE 或 App 扬声器验收。
+
 ## 验证
 
 ```sh

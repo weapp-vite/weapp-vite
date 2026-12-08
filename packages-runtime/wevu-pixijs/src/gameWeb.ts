@@ -126,6 +126,42 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       return windowInfo
     },
     createPath2D: () => new view.Path2D(),
+    createInnerAudioContext() {
+      const audio = document.createElement('audio')
+      let report: ((error: unknown) => void) | undefined
+      return {
+        get src() { return audio.src },
+        set src(path) { audio.src = new view.URL(path, document.baseURI).href },
+        get loop() { return audio.loop },
+        set loop(value) { audio.loop = value },
+        get volume() { return audio.muted ? 0 : audio.volume },
+        set volume(value) {
+          audio.volume = value
+          audio.muted = value === 0
+        },
+        play() {
+          // 在原用户事件内调用，不能先等待素材或下一帧。
+          void audio.play().catch(error => report?.(error))
+        },
+        stop() {
+          audio.pause()
+          audio.currentTime = 0
+        },
+        destroy() {
+          // 取消播放会拒绝尚未完成的 Promise，不把主动停止当作播放失败。
+          report = undefined
+          audio.onerror = audio.onended = null
+          audio.pause()
+          audio.removeAttribute('src')
+          audio.load()
+        },
+        onEnded(callback) { audio.onended = callback },
+        onError(callback) {
+          report = callback
+          audio.onerror = () => callback(audio.error)
+        },
+      }
+    },
     onTouchStart(callback) { touch.start = callback },
     offTouchStart() { delete touch.start },
     onTouchMove(callback) { touch.move = callback },
@@ -175,6 +211,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     stopGame = startMiniGame(create, {
       canvas,
       host,
+      manageAudioInterruption: false,
       clock: {
         now: () => view.performance.now(),
         request: callback => view.requestAnimationFrame(callback),
