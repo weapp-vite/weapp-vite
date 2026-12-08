@@ -8,6 +8,7 @@ import { bundleRequire } from 'rolldown-require'
 import { debug, logger } from '../context/shared'
 import { getCompilerSourceSnapshot, readCompilerInput, readCompilerSourceSnapshot } from '../plugins/utils/sourceSnapshot'
 import { inlineAutoRoutesImports, normalizeAppJson, parseCommentJson, resolveJson } from '../utils'
+import { normalizePath } from '../utils/path'
 import { hasOwn } from './utils/object'
 import { requireConfigService } from './utils/requireConfigService'
 
@@ -19,6 +20,15 @@ const TRANSIENT_JSON_READ_DELAY_MS = 40
 function isTransientJsonReadError(filepath: string, error: unknown) {
   return !SCRIPT_JSON_CONFIG_RE.test(filepath)
     && error instanceof SyntaxError
+}
+
+/** Node 在 Windows 上以反斜杠回报出错路径，而候选用的是 POSIX 形式，需规范化后再比较。 */
+function isMissingInputError(error: unknown, filepath: string) {
+  const cause = error as NodeJS.ErrnoException | undefined
+  return cause?.code === 'ENOENT'
+    && cause.syscall === 'open'
+    && typeof cause.path === 'string'
+    && normalizePath(cause.path) === normalizePath(filepath)
 }
 
 export interface JsonService {
@@ -99,8 +109,7 @@ function createJsonService(ctx: MutableCompilerContext): JsonService {
         return resultJson
       }
       catch (error) {
-        const cause = error as NodeJS.ErrnoException | undefined
-        if (mode === 'throw-if-missing' && cause?.code === 'ENOENT' && cause.syscall === 'open' && cause.path === filepath) {
+        if (mode === 'throw-if-missing' && isMissingInputError(error, filepath)) {
           throw error
         }
         if (transientRetries < TRANSIENT_JSON_READ_RETRIES && isTransientJsonReadError(filepath, error)) {
