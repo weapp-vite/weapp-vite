@@ -87,6 +87,16 @@ export function resolvePollingWatchOptions(configService: WatchConfigService) {
   }
 }
 
+type DevConfigWatchService = Pick<ConfigService, 'cwd' | 'inlineConfig' | 'configFileDependencies' | 'configFilePath'>
+
+export function createDevConfigDependencyFiles(configService: DevConfigWatchService) {
+  const files = [...(configService.configFileDependencies ?? [])]
+  if (configService.configFilePath) {
+    files.push(configService.configFilePath)
+  }
+  return files
+}
+
 type OutputWatchConfig = Pick<ConfigService, 'cwd' | 'multiPlatform' | 'absoluteSrcRoot' | 'projectConfigPath' | 'configFilePath' | 'configFileDependencies' | 'absolutePluginOutputRoot' | 'inlineConfig'>
 
 /** 防止输出清理或忽略规则覆盖整个项目。 */
@@ -116,21 +126,26 @@ export function createDevOutputMatcher(root: string, outDir?: string, additional
   if (outDir && config?.multiPlatform?.enabled && config.projectConfigPath) {
     const sync = resolveProjectConfigSyncDirs({ outDir: resolve(outDir), projectConfigPath: resolve(config.projectConfigPath) })
     if (sync.shouldSync) {
-      const inputs = [root, config.absoluteSrcRoot, sync.resolvedSourceDir, ...(config.configFileDependencies ?? [])]
+      const outputRoot = sync.resolvedOutputRoot
+      const inputDirs = [resolve(config.absoluteSrcRoot), sync.resolvedSourceDir]
+      const inputFiles = createDevConfigDependencyFiles(config).map(resolve)
       const { publicDir, build } = config.inlineConfig ?? {}
       if (publicDir !== false && publicDir !== '' && build?.copyPublicDir !== false) {
-        inputs.push(resolve(publicDir ?? 'public'))
+        inputDirs.push(resolve(publicDir ?? 'public'))
       }
-      if (inputs.some(input => input && isPathInside(sync.resolvedOutputRoot, resolve(input)))) {
+      const overlapsInputs = isPathInside(outputRoot, root)
+        || inputDirs.some(input => isPathInside(outputRoot, input) || isPathInside(input, outputRoot))
+        || inputFiles.some(input => isPathInside(outputRoot, input))
+      if (overlapsInputs) {
         for (const name of ['project.config.json', 'project.private.config.json']) {
-          const file = resolve(path.join(sync.resolvedOutputRoot, name))
-          if (!config.configFileDependencies?.some(input => resolve(input) === file)) {
+          const file = resolve(path.join(outputRoot, name))
+          if (!inputFiles.includes(file)) {
             files.add(file)
           }
         }
       }
       else {
-        dirs.push(resolve(sync.resolvedOutputRoot))
+        dirs.push(resolve(outputRoot))
       }
     }
   }
@@ -151,16 +166,6 @@ export function createViteWatchIgnored(
   config?: OutputWatchConfig,
 ): MatcherPattern[] {
   return [...normalizeMatchers(ignored), createDevOutputMatcher(root, outDir, additionalOutDirs, config)]
-}
-
-type DevConfigWatchService = Pick<ConfigService, 'cwd' | 'inlineConfig' | 'configFileDependencies' | 'configFilePath'>
-
-export function createDevConfigDependencyFiles(configService: DevConfigWatchService) {
-  const files = [...(configService.configFileDependencies ?? [])]
-  if (configService.configFilePath) {
-    files.push(configService.configFilePath)
-  }
-  return files
 }
 
 /** 与 Vite 宿主一致，只登记当前模式的四个环境文件。 */

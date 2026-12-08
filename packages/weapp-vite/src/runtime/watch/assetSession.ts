@@ -49,7 +49,7 @@ export function createAssetSourceSession(
     const file = path.resolve(directory)
     return ignored(file) || ignored(file, statSync(file, { throwIfNoEntry: false }))
   })
-  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app', ignoreDirectory)
+  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app')
   const publicAssets = createPublicAssetSourcePlan(options.publicAssets, config.outDir, ignoreDirectory)
   const plan = {
     roots: [...new Set([...copied.roots, ...publicAssets.roots])],
@@ -68,7 +68,7 @@ export function createAssetSourceSession(
     return parent
   })
   async function scan() {
-    const files = new Set([...(await copied.scan()), ...(await publicAssets.scan())])
+    const files = new Set([...(await copied.scan(ignoreDirectory)), ...(await publicAssets.scan())])
     if (!ignored) {
       return files
     }

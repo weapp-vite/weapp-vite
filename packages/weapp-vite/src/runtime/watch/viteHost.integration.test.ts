@@ -94,13 +94,15 @@ describe('Vite host watcher contract', () => {
     }
   })
 
-  it('delivers public asset edits under a platform sync directory', async () => {
-    const syncRoot = path.join(root, 'dist', 'weapp')
-    const configuredPublicDir = 'dist/weapp/public'
+  it.each([
+    { input: 'publicDir', syncPath: 'dist/weapp', publicDir: 'dist/weapp/public', source: 'dist/weapp/public/logo.svg' },
+    { input: 'srcRoot', syncPath: 'src/workbench', publicDir: false as const, source: 'src/workbench/pages/index.ts' },
+  ])('delivers $input edits under a platform sync directory', async ({ syncPath, publicDir, source }) => {
+    const syncRoot = path.join(root, syncPath)
     const outDir = path.join(syncRoot, 'code')
-    const asset = path.join(root, configuredPublicDir, 'logo.svg')
+    const file = path.join(root, source)
     const publishedConfig = path.join(syncRoot, 'project.config.json')
-    const inlineConfig: InlineConfig = { publicDir: configuredPublicDir }
+    const inlineConfig: InlineConfig = { publicDir }
     const config = {
       cwd: root,
       multiPlatform: { enabled: true, targets: [], projectConfigRoot: 'configs' },
@@ -111,8 +113,8 @@ describe('Vite host watcher contract', () => {
       configFileDependencies: [],
       inlineConfig,
     }
-    await mkdir(path.dirname(asset), { recursive: true })
-    await writeFile(asset, '<svg/>')
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, 'before')
     await writeFile(publishedConfig, '{}')
     const ignored = createDevWatchIgnored(root, outDir, undefined, [], config)
     host = await createServer({
@@ -126,10 +128,10 @@ describe('Vite host watcher contract', () => {
     const changes = vi.fn()
     bridge.bridge.subscribe(changes)
     try {
-      await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(asset)] ?? []).toContain('logo.svg'))
+      await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(file)] ?? []).toContain(path.basename(file)))
       expect(host.watcher.getWatched()[syncRoot]).not.toContain('project.config.json')
-      await writeFile(asset, '<svg><circle r="1"/></svg>')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: asset }))
+      await writeFile(file, 'after the initial build')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file }))
     }
     finally {
       bridge.dispose()

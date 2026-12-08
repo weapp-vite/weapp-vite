@@ -198,8 +198,8 @@ it('does not re-register the host root when asset watch starts', async () => {
 
 it.each([
   { kind: 'glob', ignored: '**/generated' },
-  { kind: 'directory stats', ignored: (file: string, stats?: Stats) => path.basename(file) === 'generated' && stats?.isDirectory() === true },
-])('delivers root copy assets through a real bundled-dev sidecar with $kind ignores', async ({ ignored }) => {
+  { kind: 'directory stats', ignored: (file: string, stats?: Stats) => path.basename(file) === 'generated' && stats?.isDirectory() === true, needsIgnoredCandidate: true },
+])('delivers root copy assets through a real bundled-dev sidecar with $kind ignores', async ({ ignored, needsIgnoredCandidate }) => {
   const vite = await vi.importActual<typeof import('vite')>('vite')
   const assets = await vi.importActual<typeof import('../watch/assets')>('../watch/assets')
   vi.mocked(watchAssetSources).mockImplementationOnce(assets.watchAssetSources)
@@ -223,7 +223,9 @@ it.each([
       platform: 'weapp',
       multiPlatform: { enabled: false },
       inlineConfig: { server: { watch } },
-      weappViteConfig: {},
+      weappViteConfig: needsIgnoredCandidate
+        ? { copy: { filter: (_file: string, _index: number, candidates: string[]) => candidates.includes(ignoredImage) } }
+        : {},
     },
   } as unknown as CompilerContext
   const host = await vite.createServer({

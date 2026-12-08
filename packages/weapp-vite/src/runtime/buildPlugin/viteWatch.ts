@@ -3,25 +3,37 @@ import type { InlineConfig } from 'vite'
 import { build } from 'vite'
 
 type WatchResult = Extract<RolldownWatcherEvent, { code: 'BUNDLE_END' | 'ERROR' }>['result']
-const resultClosures = new WeakMap<WatchResult, Promise<void>>()
+interface WatchResultClosure {
+  close: () => Promise<void>
+  closing?: Promise<void>
+}
+const resultClosures = new WeakMap<WatchResult, WatchResultClosure>()
+
+function getWatchResultClosure(result: WatchResult) {
+  let closure = resultClosures.get(result)
+  if (!closure) {
+    closure = { close: result.close.bind(result) }
+    resultClosures.set(result, closure)
+  }
+  return closure
+}
 
 /** 同一个结果可能同时由 Vite、子控制器与父控制器关闭。 */
-export function closeViteWatchResult(result: WatchResult, close = result.close.bind(result)) {
-  let closing = resultClosures.get(result)
-  if (!closing) {
+export function closeViteWatchResult(result: WatchResult) {
+  const closure = getWatchResultClosure(result)
+  if (!closure.closing) {
     const completion = Promise.withResolvers<void>()
-    resultClosures.set(result, completion.promise)
-    closing = completion.promise
+    closure.closing = completion.promise
     try {
-      completion.resolve(close())
+      completion.resolve(closure.close())
     }
     catch (error) {
       completion.reject(error)
     }
     // Vite 丢弃了 close 的返回值；保留相同拒绝供控制器等待及记录。
-    void closing.catch(() => {})
+    void completion.promise.catch(() => {})
   }
-  return closing
+  return closure.closing
 }
 
 /** 在返回给调用者前接管 Vite 的构建结果清理，保留原有日志与元数据监听。 */
@@ -51,8 +63,8 @@ export async function buildWithManagedViteWatch(config: InlineConfig) {
         const payload = args[0] as RolldownWatcherEvent | undefined
         if (event === 'event' && (payload?.code === 'BUNDLE_END' || payload?.code === 'ERROR') && payload.result) {
           const result = payload.result
-          const close = result.close.bind(result)
-          result.close = () => closeViteWatchResult(result, close)
+          getWatchResultClosure(result)
+          result.close = () => closeViteWatchResult(result)
         }
         return emit.call(this, event, ...args)
       }

@@ -1,3 +1,4 @@
+import type { RolldownWatcherEvent } from 'rolldown'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -60,6 +61,62 @@ it.each([false, true])('waits for the first Vite closeBundle before END (rejects
   finally {
     gate.resolve()
     await result.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('closes a failed build result when the controller owns its first close', async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'weapp-vite-watch-error-')))
+  const entry = path.join(root, 'entry.js')
+  const gate = Promise.withResolvers<void>()
+  const startBuild = Promise.withResolvers<void>()
+  const closeBundle = vi.fn(() => gate.promise)
+  const logger = createLogger('info', { allowClearScreen: false })
+  const logged = vi.spyOn(logger, 'error').mockImplementation(() => {})
+  await writeFile(entry, 'export const value = 1')
+  const watcher = await buildWithManagedViteWatch({
+    root,
+    configFile: false,
+    customLogger: logger,
+    build: { watch: {}, outDir: path.join(root, 'dist'), rolldownOptions: { input: { main: entry } } },
+    plugins: [{
+      name: 'failed-build-fixture',
+      async generateBundle() {
+        await startBuild.promise
+        throw new Error('fixture generateBundle failed')
+      },
+      closeBundle,
+    }],
+  })
+  if (!('on' in watcher)) {
+    await rm(root, { recursive: true, force: true })
+    throw new Error('Expected Vite build to return a watcher')
+  }
+  const failed = Promise.withResolvers<Extract<RolldownWatcherEvent, { code: 'ERROR' }>>()
+  watcher.on('event', (event) => {
+    if (event.code === 'ERROR') {
+      failed.resolve(event)
+    }
+  })
+  try {
+    startBuild.resolve()
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining('fixture generateBundle failed'), expect.anything()))
+    const event = await failed.promise
+    expect(event.error.message).toContain('fixture generateBundle failed')
+    expect(event.result).toBeDefined()
+    const closing = closeViteWatchResult(event.result)
+    expect(event.result.close()).toBe(closing)
+    const finished = vi.fn()
+    void closing.then(finished, finished)
+    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
+    expect(finished).not.toHaveBeenCalled()
+    gate.resolve()
+    await expect(closing).resolves.toBeUndefined()
+    expect(closeBundle).toHaveBeenCalledOnce()
+  }
+  finally {
+    gate.resolve()
+    await watcher.close()
     await rm(root, { recursive: true, force: true })
   }
 })
