@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import process from 'node:process'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+import { journeys } from './journeys.mjs'
+
+const root = path.resolve(import.meta.dirname, '..')
+const assets = ['torch.json', 'torch.png', 'ember-digits.ttf']
+const base = '/games/dungeon/'
+const server = await preview({
+  configFile: false,
+  root,
+  base,
+  build: { outDir: 'dist/web/dungeon' },
+  preview: { host: '127.0.0.1', port: 0 },
+})
+const url = `http://127.0.0.1:${server.httpServer.address().port}${base}`
+const screenshots = process.env.WEVU_GAME_SCREENSHOTS
+try {
+  if (screenshots) {
+    await mkdir(screenshots, { recursive: true })
+  }
+  const browser = await chromium.launch({ channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL })
+  try {
+    for (const hasTouch of [false, true]) {
+      const page = await browser.newPage({ hasTouch, viewport: { width: hasTouch ? 360 : 800, height: 720 }, deviceScaleFactor: hasTouch ? 3 : 2 })
+      try {
+        const errors = []
+        const loaded = new Set()
+        page.on('pageerror', error => errors.push(error.message))
+        page.on('response', (response) => {
+          if (response.ok()) {
+            loaded.add(new URL(response.url()).pathname)
+          }
+        })
+        await page.goto(url)
+        const canvas = page.locator('canvas')
+        await page.waitForFunction(() => {
+          const canvas = document.querySelector('canvas')
+          return canvas.width === 720 && canvas.height === 1440 && canvas.getContext('2d').getImageData(8, 8, 1, 1).data[3] === 255
+        })
+        assert.equal(await page.evaluate(() => 'wx' in window), false, 'H5 must not need a WeChat shim')
+        const tap = async ([x, y]) => {
+          const box = await canvas.boundingBox()
+          assert.ok(box)
+          const start = box.x + x
+          const top = box.y + y - 64 // 微信用例留了胶囊安全区；H5 棋盘不留这 64 像素。
+          if (hasTouch) {
+            await page.touchscreen.tap(start, top)
+          }
+          else {
+            await page.mouse.click(start, top)
+          }
+        }
+        async function waitForReplayButton(visible) {
+          await page.waitForFunction((visible) => {
+            const ctx = document.querySelector('canvas').getContext('2d')
+            const [r, g, b] = ctx.getImageData(120, 1000, 1, 1).data
+            return (r === 129 && g === 80 && b === 50) === visible
+          }, visible, { timeout: 5000 })
+        }
+        const { play, restart } = journeys.dungeon
+        for (const step of play) {
+          await tap(step)
+        }
+        await waitForReplayButton(true)
+        await page.waitForFunction(() => document.fonts.status === 'loaded')
+        assert.ok(assets.every(file => loaded.has(`${base}assets/${file}`)), 'atlas, sprite and font must load under the deployed subpath')
+        await page.waitForFunction(([x, y]) => {
+          const ctx = document.querySelector('canvas').getContext('2d')
+          const { data } = ctx.getImageData(2 * x - 12, 2 * (y - 64) - 12, 24, 24)
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] > 205 && data[i] - data[i + 2] > 70) {
+              return true
+            }
+          }
+          return false
+        }, play.at(-1))
+        if (screenshots) {
+          await canvas.screenshot({ path: path.join(screenshots, `dungeon-h5-${hasTouch ? 'touch' : 'mouse'}.png`) })
+        }
+        if (hasTouch) {
+          const devtools = await page.context().newCDPSession(page)
+          await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 20, y: 100 }] })
+          // DPR 3→4，但内部像素倍率都限制在 2；画布 CSS 尺寸也保持不变。
+          await devtools.send('Emulation.setDeviceMetricsOverride', { width: 380, height: 720, deviceScaleFactor: 4, mobile: false })
+          await page.waitForFunction(() => window.innerWidth === 380 && window.devicePixelRatio === 4)
+          assert.deepEqual(await canvas.evaluate(node => [node.width, node.height]), [720, 1440])
+          await devtools.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          await waitForReplayButton(true)
+        }
+        await tap(restart)
+        await waitForReplayButton(false)
+        await page.setViewportSize({ width: 320, height: 680 })
+        await page.waitForFunction(() => document.querySelector('canvas').width === 640 && document.querySelector('canvas').height === 1360)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
+        assert.deepEqual(errors, [])
+        console.log(`dungeon H5: ${hasTouch ? 'touch' : 'offset mouse'} reached the exit, restarted and resized`)
+      }
+      finally {
+        await page.close()
+      }
+    }
+  }
+  finally {
+    await browser.close()
+  }
+}
+finally {
+  await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))
+}

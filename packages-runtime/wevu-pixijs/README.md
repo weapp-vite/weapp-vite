@@ -1,8 +1,8 @@
 # @wevu/pixijs
 
-给 Wevu 页面和微信小游戏用的独立图形库，灵感来自 [PixiJS 示例](https://pixijs.com/8.x/examples)。它不是 PixiJS 官方包，不依赖 PixiJS，也不提供 PixiJS API 兼容层。
+用于制作小游戏和交互图形的独立库。玩法代码对接画布、输入、帧循环和素材服务；启动入口连接微信小游戏或 H5。场景组织参考 [PixiJS](https://pixijs.com/8.x/examples)，不是 PixiJS 的移植或 API 兼容层。
 
-先按场景选入口：Wevu 页面用 `useGraphicsPage()` 自动管理画布和页面生命周期；小游戏直接用 `startMiniGame`。业务代码负责场景对象、动画和游戏规则，库负责画布尺寸、坐标换算、渲染和资源释放。
+先按宿主选启动入口，再用 `/2d` 或 `/3d` 编写玩法。Wevu 普通小程序页面可单独用 `useGraphicsPage()` 管理动画画布，不等于部署原生小游戏。
 
 | 入口 | 常用 API |
 | --- | --- |
@@ -10,6 +10,47 @@
 | `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
 | `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
 | `@wevu/pixijs/game` | `startMiniGame`：启动原生小游戏，统一帧时间、触摸坐标和安全区 |
+| `@wevu/pixijs/game/web` | `startWebGame(createGame, canvas)`：在 H5 启动同一个游戏，不需微信全局对象 |
+
+## 同一份玩法，换一个入口
+
+编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现 `input(kind, x, y, pointerId)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，不要在玩法文件里直接访问 `wx` 或 `document`。
+
+```ts
+// 微信小游戏的 game.js 入口
+import { startMiniGame } from '@wevu/pixijs/game'
+import { createGame } from './game'
+
+startMiniGame(createGame)
+```
+
+```ts
+// H5：HTML 提供 <canvas id="game">，并用 CSS 设置实际宽高。
+import { startWebGame } from '@wevu/pixijs/game/web'
+import { createGame } from './game'
+
+const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>('#game')!)
+// 所在页面或组件卸载时调用 stop()。
+```
+
+H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。微信分包、原生转发、截图临时文件等宿主能力不是跨端契约。
+
+### 支持状态
+
+目标六端沿用 weapp-vite 的小程序平台清单。普通小程序的页面 API 不作为独立小游戏接入证据。
+
+| 目标 | 当前入口或接入依据 | 验收范围 |
+| --- | --- | --- |
+| 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
+| H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 通过鼠标、触屏、重开和画布缩放 |
+| App | 可复用 H5 产物，由 [iOS WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) 或 [Android WebView](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 装载 | 未验证 App 真机的生命周期、音频、GPU 或离线资源；不是原生 App 运行时 |
+| 抖音小游戏 | [原生画布](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/tt-create-canvas) 与[触摸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/click-event/touch)，第一张画布也是屏幕；窗口数据使用 `tt.getSystemInfoSync` | 待适配与试玩 |
+| 支付宝小游戏 | [原生 Canvas](https://opendocs.alipay.com/mini-game/08uy1g)、[系统信息](https://opendocs.alipay.com/mini-game/08v96p)、[独立接入要求](https://opendocs.alipay.com/mini-game/08u8pl)；不能套用支付宝普通小程序构建 | 待适配与试玩 |
+| 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
+| 京东小游戏 | [官方接入指南](https://mp-docs.jd.com/doc/minigame/introduce/-1)区分小游戏与普通小程序；[小游戏 CLI](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)使用独立小游戏 AppID、密钥和产物目录 | 待确认原生 JS 运行契约与接入权限 |
+| 百度小游戏 | [官方小游戏入口](https://smartprogram.baidu.com/docs/game/)跳转到普通智能小程序组件/API；不能由 `swan.createCanvasContext` 推断有独立小游戏 Canvas | 待确认当前原生 SDK 与工具 |
+
+适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
 
 ## 在 Wevu 页面中使用
 
@@ -346,7 +387,7 @@ const { map, palette } = await assets.loadBundle({
 ## 底层和兼容范围
 
 - 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
-- 独立使用 `/2d`、`/3d` 或 `/game` 入口不需要安装 `wevu`。
+- 独立使用 `/2d`、`/3d`、`/game` 或 `/game/web` 不需要安装 `wevu`。
 - `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。图集可用独立的 `loadSpriteAtlas`，无需 PixiJS 全局 `Assets`。不提供 SVG 栅格化。
 - `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
 - 自管渲染列表时，用 `renderer.pickBox(x, y, [dial, beacon], camera)` 只拾取这两个机关，装饰网格不会挡住操作；`scene.pick(x, y)` 则检查场景登记的盒子。传与渲染相同的相机和小游戏 `input` 提供的逻辑坐标，无需自行处理 `pixelRatio`。可随玩法更新候选列表，也可使用不参与绘制的独立盒子作为触控区。自定义三角网格不参加盒子拾取；《浮阶谜径》在没有命中盒子时仍保留原有的触控容错。
@@ -354,7 +395,7 @@ const { map, palette } = await assets.loadBundle({
 - 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色，透明度不参与混合。
 - `mesh.alpha = 0.45` 可淡入淡出，不用改尺寸或上传新网格。默认 `1`；非正值和 `NaN` 不绘制也不参与盒子拾取，超过 `1` 按 `1`。不透明网格先写入深度；半透明网格继续接受深度测试，不写入深度，默认按传入列表绘制。像[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/spaceEffects.ts)一样，在 `createRenderer3D` 或 `createScene3D` 配置 `transparentSort: 'back-to-front'`，即可按网格原点在当前相机视线方向上的深度从远到近绘制，等深保留原顺序。该选项不重排输入列表，也不逐三角面排序；有自定义叠放规则时继续用默认的 `'input'` 并传入自己的顺序。这里只改变网格透明度，不读取图片的 alpha。已有透明画布需沿用 WebGL 默认的预乘 alpha（`premultipliedAlpha: true`）；不透明渲染不受此限制。
 - `image` 使用小游戏 `await loadImage('assets/roof.png')`，也可以用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html) 或小程序 `canvas.createImage()` 解码后的原生图片。可以先创建纯色网格，加载后再赋值 `mesh.texture = image`；赋值 `undefined` 恢复顶点色。按需渲染时赋值后调用 `invalidate()`；加载和出错策略由应用决定。同一个渲染器中，使用相同图片对象的网格共享 GPU 纹理，最后一个引用移除时释放。换内容请用新的图片对象。
-- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。其他小程序宿主不在支持范围。
+- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。普通小程序页面仍只适配微信，不沿用上表的小游戏状态。
 
 在 `startMiniGame` 回调中用原生图片加载器；普通小程序页面可以使用 `canvas.createImage()`：
 

@@ -26,6 +26,10 @@
     "./game": {
       "types": "./dist/game.d.mts",
       "import": "./dist/game.mjs"
+    },
+    "./game/web": {
+      "types": "./dist/game/web.d.mts",
+      "import": "./dist/game/web.mjs"
     }
   },
   "main": "./dist/index.mjs",

@@ -6,6 +6,7 @@ export default defineConfig({
     '2d': './src/2d/index.ts',
     '3d': './src/3d/index.ts',
     'game': './src/game.ts',
+    'game/web': './src/gameWeb.ts',
   },
   format: ['esm'],
   target: 'es2018',

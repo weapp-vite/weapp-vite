@@ -5,7 +5,10 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
+    "dev:web": "vite --config vite.web.config.ts",
+    "build:web": "vite build --config vite.web.config.ts",
     "test:render": "node scripts/checkRender.mjs",
+    "test:web": "node scripts/checkWeb.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,0 +1,241 @@
+import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWindowInfo } from './game'
+import type { GameTouch } from './gameInput'
+import { startMiniGame } from './game'
+
+const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
+
+type PointerPoint = GameTouch['changedTouches'][number]
+
+/** 在已有 CSS 宽高、已挂载的无边框画布上运行小游戏。若需接管触摸拖动，请为画布设置 touch-action: none。 */
+export function startWebGame(create: CreateMiniGame, canvas: HTMLCanvasElement): () => void {
+  const document = canvas.ownerDocument
+  const ownerWindow = document.defaultView
+  if (!ownerWindow || !canvas.isConnected) {
+    throw new Error('Web game requires a canvas attached to a browser document')
+  }
+  const view = ownerWindow
+
+  const lifetime = new view.AbortController()
+  const { signal } = lifetime
+  const fonts = new Set<FontFace>()
+  const pointers = new Map<number, { point: PointerPoint, captured: boolean }>()
+  const touch: Partial<Record<MiniGameInputPhase, (event: GameTouch) => void>> = {}
+  let show: (() => void) | undefined
+  let hide: (() => void) | undefined
+  let resize: (() => void) | undefined
+  let windowInfo: MiniGameWindowInfo | undefined
+  let dprQuery: MediaQueryList | undefined
+  let stopGame: (() => void) | undefined
+
+  function releasePointer(id: number, captured: boolean) {
+    pointers.delete(id)
+    if (captured && canvas.hasPointerCapture(id)) {
+      canvas.releasePointerCapture(id)
+    }
+  }
+
+  function releasePointers() {
+    for (const [id, { captured }] of pointers) {
+      releasePointer(id, captured)
+    }
+  }
+
+  function dispatchPointer(kind: MiniGameInputPhase, event: PointerEvent) {
+    const listener = touch[kind]
+    if (!listener || document.hidden) {
+      return
+    }
+    const id = event.pointerId
+    const pointer = pointers.get(id)
+    if (kind === 'start' ? pointer || event.button !== 0 : !pointer) {
+      return
+    }
+    let point: PointerPoint
+    if (kind === 'cancel' && pointer) {
+      point = pointer.point
+    }
+    else {
+      const bounds = canvas.getBoundingClientRect()
+      point = { identifier: id, clientX: event.clientX - bounds.left, clientY: event.clientY - bounds.top }
+      if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+        point.force = event.pressure
+      }
+    }
+    if (kind === 'start') {
+      // 非浏览器派发的 PointerEvent 没有原生触点，不能捕获。
+      if (event.isTrusted) {
+        canvas.setPointerCapture(id)
+      }
+      pointers.set(id, { point, captured: event.isTrusted })
+    }
+    else if (pointer) {
+      if (kind === 'move') {
+        pointer.point = point
+      }
+      else {
+        releasePointer(id, pointer.captured)
+      }
+    }
+    listener({ touches: Array.from(pointers.values(), active => active.point), changedTouches: [point], timeStamp: event.timeStamp })
+  }
+
+  function notifyVisibility() {
+    if (document.hidden) {
+      releasePointers()
+      hide?.()
+    }
+    else {
+      show?.()
+    }
+  }
+
+  function notifyResize() {
+    resize?.()
+  }
+
+  const observer = new view.ResizeObserver(notifyResize)
+
+  function watchDpr(event?: MediaQueryListEvent) {
+    dprQuery?.removeEventListener('change', watchDpr)
+    dprQuery = view.matchMedia(`(resolution: ${view.devicePixelRatio}dppx)`)
+    dprQuery.addEventListener('change', watchDpr)
+    if (event) {
+      notifyResize()
+    }
+  }
+
+  const host: MiniGameHost = {
+    getWindowInfo() {
+      const bounds = canvas.getBoundingClientRect()
+      const windowWidth = bounds.width || canvas.clientWidth
+      const windowHeight = bounds.height || canvas.clientHeight
+      const pixelRatio = view.devicePixelRatio
+      if (windowWidth <= 0 || windowHeight <= 0) {
+        if (windowInfo) {
+          return windowInfo
+        }
+        throw new RangeError('Web game canvas must have positive CSS width and height')
+      }
+      if (!windowInfo || windowInfo.windowWidth !== windowWidth || windowInfo.windowHeight !== windowHeight || windowInfo.pixelRatio !== pixelRatio) {
+        windowInfo = { windowWidth, windowHeight, pixelRatio }
+      }
+      return windowInfo
+    },
+    createPath2D: () => new view.Path2D(),
+    onTouchStart(callback) { touch.start = callback },
+    offTouchStart() { delete touch.start },
+    onTouchMove(callback) { touch.move = callback },
+    offTouchMove() { delete touch.move },
+    onTouchEnd(callback) { touch.end = callback },
+    offTouchEnd() { delete touch.end },
+    onTouchCancel(callback) { touch.cancel = callback },
+    offTouchCancel() { delete touch.cancel },
+    onShow(callback) { show = callback },
+    offShow() { show = undefined },
+    onHide(callback) { hide = callback },
+    offHide() { hide = undefined },
+    onWindowResize(callback) { resize = callback },
+    offWindowResize() { resize = undefined },
+  }
+
+  async function fetchAsset(path: string) {
+    const response = await view.fetch(new view.URL(path, document.baseURI), { signal })
+    if (!response.ok) {
+      throw new Error(`Failed to load web game asset (${response.status}): ${path}`)
+    }
+    return response
+  }
+
+  function stop() {
+    if (signal.aborted) {
+      return
+    }
+    lifetime.abort()
+    observer.disconnect()
+    dprQuery?.removeEventListener('change', watchDpr)
+    dprQuery = undefined
+    releasePointers()
+    try {
+      stopGame?.()
+    }
+    finally {
+      stopGame = undefined
+      for (const font of fonts) {
+        document.fonts.delete(font)
+      }
+      fonts.clear()
+    }
+  }
+
+  try {
+    stopGame = startMiniGame(create, {
+      canvas,
+      host,
+      clock: {
+        now: () => view.performance.now(),
+        request: callback => view.requestAnimationFrame(callback),
+        cancel: id => view.cancelAnimationFrame(id),
+      },
+      layout: () => webLayout,
+      offscreenCanvasFactory: ({ width = 1, height = 1 } = {}) => new view.OffscreenCanvas(width, height),
+      readAssetText: async path => (await fetchAsset(path)).text(),
+      async readAssetBytes(path, { position = 0, length } = {}) {
+        const response = await fetchAsset(path)
+        if (position === 0 && length === undefined) {
+          return response.arrayBuffer()
+        }
+        const blob = await response.blob()
+        return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
+      },
+      async loadImage(path) {
+        const image = document.createElement('img')
+        image.crossOrigin = 'anonymous'
+        const cancel = () => image.removeAttribute('src')
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+          image.src = new view.URL(path, document.baseURI).href
+          await image.decode()
+          return image
+        }
+        finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      },
+      async loadFont(path) {
+        const data = await (await fetchAsset(path)).arrayBuffer()
+        signal.throwIfAborted()
+        const family = `wevu-game-font-${view.crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+        const font = await new view.FontFace(family, data).load()
+        signal.throwIfAborted()
+        document.fonts.add(font)
+        fonts.add(font)
+        return family
+      },
+    })
+
+    if (touch.start) {
+      canvas.addEventListener('pointerdown', event => dispatchPointer('start', event), { signal })
+      canvas.addEventListener('pointermove', event => dispatchPointer('move', event), { signal })
+      canvas.addEventListener('pointerup', event => dispatchPointer('end', event), { signal })
+      canvas.addEventListener('pointercancel', event => dispatchPointer('cancel', event), { signal })
+      canvas.addEventListener('lostpointercapture', event => dispatchPointer('cancel', event), { signal })
+    }
+    document.addEventListener('visibilitychange', notifyVisibility, { signal })
+    view.addEventListener('resize', notifyResize, { signal })
+    observer.observe(canvas)
+    watchDpr()
+    if (document.hidden) {
+      notifyVisibility()
+    }
+    return stop
+  }
+  catch (error) {
+    try {
+      stop()
+    }
+    catch {
+      // 保留启动时的原始错误。
+    }
+    throw error
+  }
+}

@@ -1,6 +1,6 @@
-# Wevu Graphics 微信小游戏集
+# Wevu Graphics 小游戏集
 
-12 个独立小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由小游戏宿主通过 `wx.createCanvas()`、触摸事件和帧循环运行；不需要小程序页面、DOM 适配层、服务器或第三方素材。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》另有 H5 入口，两个入口复用同一份玩法、图集和字体。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -49,6 +49,17 @@ pnpm --filter wevu-graphics-games test:render dungeon
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布，`roof/game.js` 导出图片在游戏包中的路径。主包不等分包就能绘制并开始拼装；加载完成后两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
+
+## 在 H5 中玩《火把地牢》
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games dev:web
+```
+
+打开 Vite 打印的本地地址，不需要 AppID，也无需安装微信开发者工具。`pnpm --filter wevu-graphics-games build:web` 输出 `dist/web/dungeon`，可部署到任意静态站点的子路径。通过 HTTP(S) 浏览，不要双击 `index.html`：游戏从同源 URL 读取图集。
+
+先构建，再用 `pnpm --filter wevu-graphics-games test:web` 在 Chromium 分别用鼠标和触屏经过出口、重开、调整画布大小。这个入口直接使用浏览器 API，不构造 `window.wx`，与下面的微信产物回归不是同一个检查。
 
 ## 验证
 
