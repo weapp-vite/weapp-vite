@@ -156,6 +156,43 @@ if (process.env.WEAPP_VITE) {
 
 `config.weappVite` 则是当前实例级别的元信息，作用域更清晰，也更适合插件判断。
 
+## 插件读取外部配置 {#watch-external-config}
+
+如果插件用 `readFile` 读取了不在模块图中的配置，应在使用它的钩子里调用 [`this.addWatchFile`](https://rolldown.rs/reference/Interface.PluginContext#addwatchfile)。`bundled-dev` 和 `unbundled-dev` 的写法相同，不需要按模式分支，也不需要监听整个项目目录。
+
+例如，在 `vite.config.ts` 同级创建 `config/brand.json`，内容为 `{ "title": "示例小店" }`。下面的插件把标题提供给业务代码：
+
+```ts
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'weapp-vite/config'
+
+const brandFile = fileURLToPath(new URL('./config/brand.json', import.meta.url))
+const moduleId = 'virtual:brand-title'
+const resolvedId = `\0${moduleId}`
+
+export default defineConfig({
+  plugins: [{
+    name: 'brand-title',
+    resolveId(id) {
+      if (id === moduleId) {
+        return resolvedId
+      }
+    },
+    async load(id) {
+      if (id !== resolvedId) {
+        return
+      }
+      this.addWatchFile(brandFile)
+      const { title } = JSON.parse(await readFile(brandFile, 'utf8'))
+      return `export default ${JSON.stringify(title)}`
+    },
+  }],
+})
+```
+
+业务代码用 `import title from 'virtual:brand-title'` 取得标题。`load` 先登记依赖，再读取文件；这样即使只改 `brand.json` 而不修改业务模块，监听器也知道该文件是插件的输入。
+
 ## 类型与导入位置
 
 你可以从下面两个入口获得类型与 helper：
