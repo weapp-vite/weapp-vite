@@ -144,11 +144,12 @@ describe('Vite host watcher contract', () => {
     }
   })
 
-  it('does not restore a released deep directory beyond the new finite watch depth', async () => {
+  it.each([0, 1])('restores a released directory within the new watch depth %s', async (depth) => {
     const parent = path.join(workspace, 'supplemental')
     const deep = path.join(parent, 'deep')
-    await mkdir(deep, { recursive: true })
-    await startHost({ usePolling: true, interval: 25, depth: 0 })
+    const deeper = path.join(deep, 'deeper')
+    await mkdir(deeper, { recursive: true })
+    await startHost({ usePolling: true, interval: 25, depth })
     const first = createViteWatchBridge(host)
     const second = createViteWatchBridge(host)
     const changes = vi.fn()
@@ -159,10 +160,18 @@ describe('Vite host watcher contract', () => {
       second.bridge.subscribe(changes)
       second.bridge.addTargets([parent])
       await vi.waitFor(() => expect(host.watcher.getWatched()[workspace]).toContain('supplemental'))
-      const file = path.join(deep, 'out-of-depth.ts')
-      await writeFile(file, 'export {}')
+      const outside = path.join(depth === 0 ? deep : deeper, 'out-of-depth.ts')
+      const inside = path.join(depth === 0 ? parent : deep, 'in-depth.ts')
+      await writeFile(outside, 'export {}')
+      await writeFile(inside, 'export {}')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: inside }))
       await new Promise(resolve => setTimeout(resolve, 150))
-      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: outside })
+
+      second.bridge.addTargets([path.dirname(outside)])
+      await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(outside)]).toContain('out-of-depth.ts'))
+      await writeFile(outside, 'export const enabled = true')
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: outside }))
     }
     finally {
       first.dispose()

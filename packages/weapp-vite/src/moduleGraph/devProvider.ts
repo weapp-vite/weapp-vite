@@ -18,7 +18,7 @@ import {
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
-import { addHostWatchTargets, createViteWatchBridge, createWatchTargetRawObserver } from '../runtime/watch/nativeWatch'
+import { addHostWatchTargets, createViteWatchBridge, createWatchTargetRawObserver, isHostWatchEventInScope } from '../runtime/watch/nativeWatch'
 import { createDevConfigWatchFiles, createDevWatchIgnored, isDevConfigWatchFile, resolvePollingWatchOptions } from '../runtime/watch/options'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
@@ -124,6 +124,7 @@ export function createDevModuleGraphPlugin(
   const sourceObservation = observe ? undefined : getDevModuleGraphSourceObservation(ctx)
   const observeSource = observe ?? sourceObservation!.observe
   const isProfileOutput = createProfileOutputMatcher(ctx.configService)
+  let watchHost: ViteDevServer | undefined
   const npmExternalPackages = new Set(
     ctx.configService?.packageJson
       ? resolveNpmBuildCandidateDependenciesSync(ctx, ctx.configService.packageJson)
@@ -232,6 +233,7 @@ export function createDevModuleGraphPlugin(
       return withAsyncImports ? { code: withAsyncImports, map: null } : transformed ?? null
     },
     configureServer(server) {
+      watchHost = server
       const rawWatch = registerRawWatch?.(server)
       // publicDir 位于项目根外且启动时缺失时，Vite 只观察项目根；必须在首轮基线前登记最近存在的父目录，
       // 否则启动后创建目录和文件会落入 ignoreInitial 窗口，资产会话收不到任何事件。
@@ -258,7 +260,7 @@ export function createDevModuleGraphPlugin(
         if (!file || (event !== 'add' && event !== 'change' && event !== 'unlink')) {
           return
         }
-        if (isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)
+        if (!isHostWatchEventInScope(server, file) || isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)
           || (ctx.configService && isDevConfigWatchFile(ctx.configService, file))) {
           return
         }
@@ -273,7 +275,8 @@ export function createDevModuleGraphPlugin(
       server.watcher.once('close', () => server.watcher.off('all', onWatcherEvent))
     },
     async hotUpdate({ type, file, read }) {
-      if (this.environment.name !== 'client' || isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)) {
+      if (this.environment.name !== 'client' || (watchHost && !isHostWatchEventInScope(watchHost, file))
+        || isProfileOutput(file) || ownsExternalWxmlWatch(ctx, file)) {
         return
       }
       const { settleSourceRead, ...change } = observeSource({ event: type, file })

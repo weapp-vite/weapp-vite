@@ -13,6 +13,10 @@ const hostOwner = Symbol('host')
 interface HostRegistrations {
   roots: Map<string, Set<symbol>>
   released: Set<string>
+  finiteScope?: {
+    targets: Map<string, Set<symbol>>
+    releasedRoots: Set<string>
+  }
   forget: (directory: string) => void
 }
 const registrations = new WeakMap<ViteDevServer['watcher'], HostRegistrations>()
@@ -54,6 +58,15 @@ function getHostWatchCoverage({ watcher, config }: WatchHost) {
   }
 }
 
+function coversDirectoryAtDepth(root: string, directory: string, depth: number) {
+  const relative = path.relative(root, directory)
+  if (relative === '') {
+    return true
+  }
+  const segments = relative.split(path.sep)
+  return !path.isAbsolute(relative) && segments[0] !== '..' && segments.length <= depth
+}
+
 /** 只恢复当前登记目标在有限深度内能够覆盖的已释放子目录。 */
 function canRestoreReleasedTarget(target: string, released: string, depth: number | undefined) {
   if (target === released || isPathInside(released, target)) {
@@ -69,8 +82,28 @@ function canRestoreReleasedTarget(target: string, released: string, depth: numbe
   if (!info) {
     return false
   }
-  const segments = path.relative(target, released).split(/[\\/]/).filter(Boolean).length
-  return info.isDirectory() ? segments <= depth : segments - 1 <= depth
+  return coversDirectoryAtDepth(target, info.isDirectory() ? released : path.dirname(released), depth)
+}
+
+/** 宿主为解除 unwatch 的忽略会重新 add 旧根。事件仍须按当前登记的根计算深度。 */
+export function isHostWatchEventInScope({ watcher, config }: WatchHost, file: string) {
+  const depth = watcher.options?.depth
+  const scope = registrations.get(watcher)?.finiteScope
+  if (depth === undefined || !scope?.releasedRoots.size) {
+    return true
+  }
+  const absolute = path.resolve(watcher.options?.cwd ?? config?.root ?? process.cwd(), file)
+  if (!scope.releasedRoots.values().some(root => isPathInside(root, absolute))) {
+    return true
+  }
+  const parent = path.dirname(absolute)
+  const covers = (root: string | false | undefined) => Boolean(root
+    && (path.relative(root, absolute) === '' || coversDirectoryAtDepth(root, parent, depth)))
+  return scope.targets.keys().some(covers)
+    || covers(config?.root)
+    || covers(config?.publicDir)
+    || covers(config?.envDir)
+    || (config?.configFileDependencies?.some(file => path.relative(file, absolute) === '') ?? false)
 }
 
 /** 按宿主共享增量登记；已有观察目标可被多个插件借用，不能重复 add 重置基线。 */
@@ -110,12 +143,11 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
       ancestor?.[1].add(owner)
     }
   }
-  if (!missing.length) {
+  if (!missing.length && recursive) {
     return
   }
   const config = server.config
   const hostInputs = [config?.root, config?.publicDir, config?.envDir, ...(config?.configFileDependencies ?? [])]
-  watcher.add(missing)
   if (!state) {
     const roots = new Map<string, Set<symbol>>()
     const forget = (directory: string) => {
@@ -129,13 +161,32 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
         watcher.off('unlinkDir', forget)
       }
     }
-    state = { roots, released: new Set(), forget }
+    state = {
+      roots,
+      released: new Set(),
+      ...(!recursive ? { finiteScope: { targets: new Map(), releasedRoots: new Set() } } : {}),
+      forget,
+    }
     registrations.set(watcher, state)
   }
+  const { roots, released, finiteScope } = state
+  if (finiteScope) {
+    for (const target of requested) {
+      let owners = finiteScope.targets.get(target)
+      if (!owners) {
+        owners = new Set()
+        finiteScope.targets.set(target, owners)
+      }
+      owners.add(owner)
+    }
+  }
+  if (!missing.length) {
+    return
+  }
+  watcher.add(missing)
   if (!state.roots.size) {
     watcher.on('unlinkDir', state.forget)
   }
-  const { roots, released } = state
   const managedPaths = [...roots.keys(), ...released]
   for (const file of missing) {
     const owners = new Set([owner])
@@ -157,6 +208,15 @@ export function releaseHostWatchTargets({ watcher }: WatchHost, owner: symbol) {
   const state = registrations.get(watcher)
   if (!state) {
     return
+  }
+  const { finiteScope } = state
+  if (finiteScope) {
+    for (const [target, owners] of finiteScope.targets) {
+      if (owners.delete(owner) && !owners.size) {
+        finiteScope.targets.delete(target)
+        finiteScope.releasedRoots.add(target)
+      }
+    }
   }
   const active: string[] = []
   const unused: string[] = []
@@ -199,6 +259,9 @@ export function createWatchTargetRawObserver(
       ? details.watchedPath
       : ''
     const resolved = path.resolve(base, rawPath)
+    if (!isHostWatchEventInScope(host, resolved)) {
+      return
+    }
     for (const target of directories) {
       if (!isPathInside(target, resolved) && !isPathInside(resolved, target)) {
         continue
@@ -323,7 +386,7 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
   const owner = Symbol('bridge')
   let subscribed = false
   const onAll = (event: string, file?: string) => {
-    if (!file) {
+    if (!file || !isHostWatchEventInScope(server, file)) {
       return
     }
     // 目录新增只用于结构发现；普通订阅者会把输入当作可编译文件。
