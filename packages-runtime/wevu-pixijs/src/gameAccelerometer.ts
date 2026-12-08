@@ -1,3 +1,5 @@
+import type { MiniGameHost } from './game'
+
 /** 宿主加速度的三个轴；不换算单位、旋转坐标或过滤有效数值。 */
 export interface MiniGameAcceleration {
   readonly x: number
@@ -39,17 +41,16 @@ function request(invoke: (callbacks: NativeCallbacks) => void): Promise<boolean>
   })
 }
 
-function createAccelerometerSession(
+function createAccelerometerDevice(
   start: NonNullable<MiniGameAccelerometerHost['startAccelerometer']>,
   stop: NonNullable<MiniGameAccelerometerHost['stopAccelerometer']>,
   attach: NonNullable<MiniGameAccelerometerHost['onAccelerometerChange']>,
   detach: NonNullable<MiniGameAccelerometerHost['offAccelerometerChange']>,
-  options: MiniGameAccelerometerOptions,
 ) {
-  let wanted = false
+  const active = new Set<{ options: MiniGameAccelerometerOptions, joined: number }>()
   let foreground = 0
   let hardware: 'off' | 'on' | 'unknown' = 'off'
-  let disposed = false
+  let finalStopRequested = false
   let pending = false
   let listener: Listener | undefined
 
@@ -67,19 +68,22 @@ function createAccelerometerSession(
   }
 
   function sync() {
-    if (pending || hardware === (wanted ? 'on' : 'off')) {
+    const enabling = active.size !== 0
+    if (pending || hardware === (enabling ? 'on' : 'off')) {
       return
     }
     pending = true
-    const enabling = wanted
-    const finalizing = disposed
+    const finalizing = finalStopRequested
     const requestForeground = foreground
     if (!enabling) {
+      finalStopRequested = false
       unsubscribe()
     }
-    const interval = options.interval
     const operation = enabling
-      ? request(callbacks => start(interval === undefined ? callbacks : { ...callbacks, interval }))
+      ? request((callbacks) => {
+          const interval = active.values().next().value?.options.interval
+          start(interval === undefined ? callbacks : { ...callbacks, interval })
+        })
       : request(stop)
     void operation.then((success) => {
       if (success) {
@@ -88,10 +92,21 @@ function createAccelerometerSession(
       else if (!enabling) {
         hardware = 'unknown'
       }
-      if (enabling && success && wanted) {
+      if (enabling && success && active.size) {
         const emit: Listener = ({ x, y, z }) => {
-          if (listener === emit && wanted) {
-            options.onSample({ x, y, z })
+          const sampleForeground = foreground
+          for (const { options, joined } of active) {
+            if (listener !== emit || joined > sampleForeground) {
+              break
+            }
+            try {
+              options.onSample({ x, y, z })
+            }
+            catch (error) {
+              // 宿主可能在注册时立即给出样本；玩法异常不能使注册失败。
+              // eslint-disable-next-line no-console -- 暴露玩法错误，不影响同一传感器的其他订阅者。
+              console.error('Mini-game accelerometer sample listener failed', error)
+            }
           }
         }
         listener = emit
@@ -99,50 +114,74 @@ function createAccelerometerSession(
           attach(emit)
         }
         catch {
-          wanted = false
+          active.clear()
         }
       }
       pending = false
-      // 恢复具有独立的启动机会；暂停停止失败时，销毁最多再尝试一次。
+      const wanted = active.size !== 0
+      // 新进入前台的实例可以重试；最后一个实例销毁后只补一次暂停失败的停止。
       const resumedAfterFailure = wanted && !success && requestForeground !== foreground
-      const failedPauseDuringDisposal = !enabling && !success && disposed && !finalizing
-      if (wanted !== enabling || resumedAfterFailure || failedPauseDuringDisposal) {
+      const retryFinalStop = !enabling && !success && finalStopRequested && !finalizing
+      if (wanted !== enabling || resumedAfterFailure || retryFinalStop) {
         sync()
       }
     })
   }
 
-  return {
-    setActive(active: boolean) {
-      if (!disposed && active !== wanted) {
-        wanted = active
-        if (active) {
-          foreground++
+  return (options: MiniGameAccelerometerOptions) => {
+    const subscriber = { options, joined: 0 }
+    let activated = false
+    let disposed = false
+    return {
+      setActive(value: boolean) {
+        if (disposed || value === active.has(subscriber)) {
+          return
+        }
+        if (value) {
+          subscriber.joined = ++foreground
+          active.add(subscriber)
+          finalStopRequested = false
+          activated = true
+        }
+        else {
+          active.delete(subscriber)
         }
         sync()
-      }
-    },
-    dispose() {
-      if (!disposed) {
-        disposed = true
-        wanted = false
-        sync()
-      }
-    },
+      },
+      dispose() {
+        if (!disposed) {
+          disposed = true
+          active.delete(subscriber)
+          if (activated && !active.size) {
+            finalStopRequested = true
+            sync()
+          }
+        }
+      },
+    }
   }
 }
 
-export function createGameAccelerometer(host: MiniGameAccelerometerHost, options: MiniGameAccelerometerOptions) {
+const owners = new WeakMap<MiniGameHost, object>()
+const devices = new WeakMap<object, ReturnType<typeof createAccelerometerDevice>>()
+
+/** 主机包装对象可不同，原生传感器仍由同一个 SDK 实例控制。 */
+export function withAccelerometerOwner(owner: object, host: MiniGameHost): MiniGameHost {
+  owners.set(host, owner)
+  return host
+}
+
+export function createGameAccelerometer(host: MiniGameHost, options: MiniGameAccelerometerOptions) {
   try {
     const { startAccelerometer, stopAccelerometer, onAccelerometerChange, offAccelerometerChange } = host
     if (startAccelerometer && stopAccelerometer && onAccelerometerChange && offAccelerometerChange) {
-      return createAccelerometerSession(
-        startAccelerometer.bind(host),
-        stopAccelerometer.bind(host),
-        onAccelerometerChange.bind(host),
-        offAccelerometerChange.bind(host),
-        options,
-      )
+      const owner = owners.get(host) ?? host
+      let device = devices.get(owner)
+      if (!device) {
+        device = createAccelerometerDevice(startAccelerometer.bind(host), stopAccelerometer.bind(host), onAccelerometerChange.bind(host), offAccelerometerChange.bind(host))
+        devices.set(owner, device)
+      }
+      return device(options)
     }
   }
   catch {

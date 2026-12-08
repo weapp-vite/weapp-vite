@@ -138,6 +138,7 @@ it.each(['raw', 'wrapped'])('decodes old Baidu values unchanged and stores new s
       const entry = records.get(key) ?? ''
       return shape === 'wrapped' ? { data: entry } : entry
     },
+    getStorageInfoSync: () => ({ keys: [...records.keys()] }),
     setStorageSync: (key: string, json: string) => records.set(key, json),
     removeStorageSync: (key: string) => records.delete(key),
   })
@@ -165,6 +166,15 @@ it.each(['raw', 'wrapped'])('decodes old Baidu values unchanged and stores new s
   expect(save.read()).toEqual(stored)
   expect(save.remove()).toBe(true)
   expect(save.read()).toBeUndefined()
+  records.set('progress', '旧进度')
+  records.set('wevu:save:v1:progress', '{"unrelated":12}')
+  const onError = vi.fn()
+  const colliding = context.createSave('progress', { decode, onError })
+  expect(colliding.read()).toBe('旧进度')
+  expect(colliding.write(stored)).toBe(false)
+  expect(onError).toHaveBeenCalledWith(expect.any(Error), 'write')
+  expect(colliding.remove()).toBe(true)
+  expect(records.get('wevu:save:v1:progress')).toBe('{"unrelated":12}')
   stopAgain()
 })
 

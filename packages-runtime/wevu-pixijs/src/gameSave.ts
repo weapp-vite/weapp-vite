@@ -50,6 +50,7 @@ export function stringifySaveValue(value: unknown): string {
 }
 
 const nativeSavePrefix = 'wevu:save:v1:'
+const nativeSaveHeader = '["wevu:pixijs:save:v1",'
 
 function getNativeSaveKey(key: string): string {
   if (key.startsWith(nativeSavePrefix)) {
@@ -58,29 +59,54 @@ function getNativeSaveKey(key: string): string {
   return nativeSavePrefix + key
 }
 
+function readNativeSaveRecord(json: unknown, key: string): unknown[] | undefined {
+  if (typeof json === 'string' && json.startsWith(nativeSaveHeader)) {
+    try {
+      const record: unknown = JSON.parse(json)
+      if (Array.isArray(record) && record.length === 3 && record[1] === key) {
+        return record
+      }
+    }
+    catch {
+      // 无法识别的记录不能被认作本库的存档。
+    }
+  }
+}
+
 export function createNativeJsonStorage(
   get: MiniGameStorage['get'],
   set: (key: string, json: string) => void,
   remove: MiniGameStorage['remove'],
+  readInfo?: () => { keys: readonly string[] },
 ): MiniGameStorage {
   return {
     get(key) {
-      // 只有保留键内的值由适配器编码；旧键内容始终由玩法解释。
-      const json = get(getNativeSaveKey(key))
-      if (json === undefined || json === null || json === '') {
-        return get(key)
-      }
-      if (typeof json !== 'string') {
-        throw new TypeError(`Expected a JSON string for mini-game save: ${key}`)
-      }
-      return JSON.parse(json)
+      const record = readNativeSaveRecord(get(getNativeSaveKey(key)), key)
+      return record ? record[2] : get(key)
     },
-    set: (key, value) => set(getNativeSaveKey(key), stringifySaveValue(value)),
+    set(key, value) {
+      const storedKey = getNativeSaveKey(key)
+      // 序列化会调用玩法的 toJSON 或 getter，必须先完成再检查原生键。
+      const encoded = `${nativeSaveHeader}${JSON.stringify(key)},${stringifySaveValue(value)}]`
+      const current = get(storedKey)
+      if (!readNativeSaveRecord(current, key)) {
+        if ((current !== undefined && current !== null && current !== '') || readInfo?.().keys.includes(storedKey)) {
+          throw new Error(`Mini-game save key is occupied: ${storedKey}`)
+        }
+        if (!readInfo) {
+          throw new Error(`Mini-game host cannot verify that the save key is unused: ${storedKey}`)
+        }
+      }
+      set(storedKey, encoded)
+    },
     remove(key) {
       const storedKey = getNativeSaveKey(key)
+      const owned = readNativeSaveRecord(get(storedKey), key)
       // 先删除旧值，避免删除新版后又读到旧存档。
       remove(key)
-      remove(storedKey)
+      if (owned) {
+        remove(storedKey)
+      }
     },
   }
 }

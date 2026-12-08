@@ -1,9 +1,9 @@
 import type { MiniGameAcceleration } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import { afterEach, expect, it, vi } from 'vitest'
-import { startAlipayGame, startDouyinGame } from './gameEntry'
+import { startAlipayGame, startDouyinGame, startJdGame, startMiniGame } from './gameEntry'
 
-const starters = { tt: startDouyinGame, my: startAlipayGame }
+const starters = { wx: startMiniGame, tt: startDouyinGame, my: startAlipayGame, jd: startJdGame }
 type Listener = (sample: MiniGameAcceleration) => void
 type Start = NonNullable<MiniGameAccelerometerHost['startAccelerometer']>
 type Stop = NonNullable<MiniGameAccelerometerHost['stopAccelerometer']>
@@ -15,9 +15,11 @@ function nativeSensor(namespace: keyof typeof starters, platform = 'android', ap
   const other = vi.fn<Listener>()
   const listeners = new Set<Listener>([other])
   function ignore() {}
+  const readWindow = () => ({ windowWidth: 360, windowHeight: 720, pixelRatio: 2, platform, appName })
   const sdk = {
     createCanvas: () => ({ width: 360, height: 720, getContext: () => null }),
-    getSystemInfoSync: () => ({ windowWidth: 360, windowHeight: 720, pixelRatio: 2, platform, appName }),
+    getWindowInfo: readWindow,
+    getSystemInfoSync: readWindow,
     onShow(callback: () => void) { show = callback },
     offShow: ignore,
     onHide(callback: () => void) { hide = callback },
@@ -58,6 +60,7 @@ afterEach(() => vi.unstubAllGlobals())
 it.each([
   { namespace: 'tt', scale: 1, nativeInterval: undefined },
   { namespace: 'my', scale: 9.81, nativeInterval: 'ui' },
+  { namespace: 'jd', scale: 1, nativeInterval: 'ui' },
 ] as const)('keeps $namespace raw samples and stops owned input across foreground cycles', async ({ namespace, scale, nativeInterval }) => {
   const { sdk, other, listeners, hide, show } = nativeSensor(namespace)
   const onSample = vi.fn()
@@ -97,12 +100,86 @@ it.each([
   expect(sdk.stopAccelerometer.mock.contexts).toEqual([sdk, sdk])
 })
 
+it.each(['wx', 'tt', 'my', 'jd'] as const)('keeps %s native sampling alive for a replacement game', async (namespace) => {
+  const { sdk, listeners, other } = nativeSensor(namespace)
+  const old = vi.fn<Listener>()
+  const replacement = vi.fn<Listener>()
+  const sibling = vi.fn<Listener>()
+  const start = (onSample: Listener) => starters[namespace](() => ({
+    resize() {},
+    frame() {},
+    accelerometer: { interval: 'game', onSample },
+  }))
+  const stopOld = start(old)
+  stopOld()
+  const stopNew = start(replacement)
+  expect(sdk.startAccelerometer).toHaveBeenCalledTimes(1)
+  sdk.startAccelerometer.mock.calls[0][0].success()
+  await Promise.resolve()
+  const native = sdk.onAccelerometerChange.mock.calls[0][0]
+  native({ x: 1, y: 0, z: 9 })
+
+  const stopSibling = start(sibling)
+  native({ x: 2, y: 0, z: 9 })
+  stopNew()
+  native({ x: 3, y: 0, z: 9 })
+  expect(old).not.toHaveBeenCalled()
+  expect(replacement.mock.calls.map(([sample]) => sample.x)).toEqual([1, 2])
+  expect(sibling.mock.calls.map(([sample]) => sample.x)).toEqual([2, 3])
+  expect(sdk.startAccelerometer).toHaveBeenCalledTimes(1)
+  expect(sdk.stopAccelerometer).not.toHaveBeenCalled()
+  expect([...listeners]).toEqual([other, native])
+
+  stopSibling()
+  expect(sdk.offAccelerometerChange).toHaveBeenCalledExactlyOnceWith(native)
+  expect(sdk.stopAccelerometer).toHaveBeenCalledTimes(1)
+  sdk.stopAccelerometer.mock.calls[0][0].success()
+  await Promise.resolve()
+  expect([...listeners]).toEqual([other])
+})
+
+it('keeps other games sampling when a handler throws during native registration', async () => {
+  const { sdk, listeners } = nativeSensor('jd')
+  const initial = { x: 1, y: 0, z: 9 }
+  const next = { x: 2, y: 0, z: 9 }
+  const error = new Error('game sample failed')
+  const healthy = vi.fn<Listener>()
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  sdk.onAccelerometerChange.mockImplementationOnce((callback) => {
+    listeners.add(callback)
+    callback(initial)
+    return listeners
+  })
+  const start = (onSample: Listener) => startJdGame(() => ({ resize() {}, frame() {}, accelerometer: { onSample } }))
+  const stopBad = start(() => {
+    throw error
+  })
+  const stopHealthy = start(healthy)
+  try {
+    sdk.startAccelerometer.mock.calls[0][0].success()
+    await Promise.resolve()
+    const native = sdk.onAccelerometerChange.mock.calls[0][0]
+    native(next)
+    expect(healthy.mock.calls).toEqual([[initial], [next]])
+    expect(sdk.stopAccelerometer).not.toHaveBeenCalled()
+    expect(report.mock.calls.map(([, cause]) => cause)).toEqual([error, error])
+  }
+  finally {
+    stopBad()
+    stopHealthy()
+    report.mockRestore()
+  }
+})
+
 it.each([
   { namespace: 'tt', platform: 'windows', optIn: true },
   { namespace: 'tt', platform: 'other', appName: 'douyin_web', optIn: true },
   { namespace: 'tt', platform: 'android', missingDetach: true, optIn: true },
   { namespace: 'my', platform: 'android', optIn: false },
   { namespace: 'my', platform: 'android', throwing: true, optIn: true },
+  { namespace: 'jd', platform: 'android', missingDetach: true, optIn: true },
+  { namespace: 'jd', platform: 'android', optIn: false },
+  { namespace: 'jd', platform: 'android', throwing: true, optIn: true },
 ] as const)('does not start a sensor on $namespace $platform or without native capability and opt-in', async (target) => {
   const { namespace, platform, optIn } = target
   const { sdk, frame } = nativeSensor(namespace, platform, 'appName' in target ? target.appName : undefined)

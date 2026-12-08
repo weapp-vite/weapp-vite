@@ -9,8 +9,11 @@ const platform = ['--tt', '--my', '--swan', '--jd'].includes(args[0]) ? args.shi
 if (platform === 'swan' && args.length) {
   throw new Error('build:swan only builds dungeon and does not take game IDs')
 }
-if (['tt', 'my', 'jd'].includes(platform) && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
-  throw new Error(`build:${platform} supports: dungeon, architecture`)
+if (['tt', 'my', 'jd'].includes(platform)) {
+  const supported = platform === 'jd' ? ['dungeon', 'architecture', 'kart'] : ['dungeon', 'architecture']
+  if (args.some(id => !supported.includes(id))) {
+    throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
+  }
 }
 const entries = selectGames(platform === 'wx' || args.length ? args : ['dungeon'])
 const entryName = `wevu-${platform}-game`

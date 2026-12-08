@@ -5,6 +5,7 @@ import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import { startMiniGame } from './game'
+import { withAccelerometerOwner } from './gameAccelerometer'
 import { MiniGameDownloadHttpError } from './gameDownloads'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
@@ -175,7 +176,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     canvas,
     storage: createAlipayStorage(sdk),
     createOffscreenCanvas: createCanvas,
-    host: {
+    host: withAccelerometerOwner(sdk, {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       get downloadFile(): MiniGameHost['downloadFile'] {
@@ -258,6 +259,6 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       offTouchEnd: () => unsubscribe('End'),
       onTouchCancel: listener => subscribe('Cancel', listener),
       offTouchCancel: () => unsubscribe('Cancel'),
-    },
+    }),
   })
 }

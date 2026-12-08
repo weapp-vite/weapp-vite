@@ -5,6 +5,7 @@ import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { resolveNativeStorage } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
@@ -66,7 +67,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     storage: resolveNativeStorage(sdk),
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,
-    host: {
+    host: withAccelerometerOwner(sdk, {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       get downloadFile(): MiniGameHost['downloadFile'] {
@@ -136,6 +137,6 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       offTouchEnd: sdk.offTouchEnd.bind(sdk),
       onTouchCancel: sdk.onTouchCancel.bind(sdk),
       offTouchCancel: sdk.offTouchCancel.bind(sdk),
-    },
+    }),
   })
 }

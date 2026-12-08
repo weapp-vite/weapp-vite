@@ -1,7 +1,11 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { MiniGameAccelerometerHost } from './gameAccelerometer'
+import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameSubpackageProgress } from './gameSubpackages'
 import { startMiniGame } from './game'
+import { withAccelerometerOwner } from './gameAccelerometer'
+import { bindFixedGameHaptics } from './gameHaptics'
 import { createNativeJsonStorage } from './gameSave'
 
 type NativeReadFile = ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']
@@ -16,7 +20,7 @@ type NativeMethod
     | 'onTouchStart' | 'offTouchStart' | 'onTouchMove' | 'offTouchMove'
     | 'onTouchEnd' | 'offTouchEnd' | 'onTouchCancel' | 'offTouchCancel' | 'removeStorageSync'
 
-declare const jd: Pick<MiniGameHost, NativeMethod> & {
+declare const jd: Pick<MiniGameHost, NativeMethod> & MiniGameAccelerometerHost & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   getWindowInfo?: () => MiniGameWindowInfo
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -27,6 +31,7 @@ declare const jd: Pick<MiniGameHost, NativeMethod> & {
   } | void
   getStorageSync?: (key: string) => unknown
   setStorageSync?: (key: string, data: string) => void
+  getStorageInfoSync?: () => { keys: readonly string[] }
 }
 
 function decodeAssetText(data: ArrayBuffer): string {
@@ -71,10 +76,11 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
   const removeSave = sdk.removeStorageSync?.bind(sdk)
   const download = sdk.downloadFile?.bind(sdk)
   const loadSubpackage = sdk.loadSubpackage?.bind(sdk)
+  const haptics = bindFixedGameHaptics(sdk)
   return startMiniGame(create, {
     canvas,
     createOffscreenCanvas: createCanvas,
-    storage: getSave && setSave && removeSave ? createNativeJsonStorage(getSave, setSave, removeSave) : undefined,
+    storage: getSave && setSave && removeSave ? createNativeJsonStorage(getSave, setSave, removeSave, sdk.getStorageInfoSync?.bind(sdk)) : undefined,
     readAssetText: files && (async (filePath) => {
       const data = await new Promise<string | ArrayBuffer>((resolve, reject) => {
         files().readFile({ filePath, success: result => resolve(result.data), fail: reject })
@@ -84,7 +90,7 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
       }
       return decodeAssetText(data)
     }),
-    host: {
+    host: withAccelerometerOwner(sdk, {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
@@ -106,6 +112,11 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
       getWindowInfo: (sdk.getWindowInfo ?? sdk.getSystemInfoSync).bind(sdk),
       getEnterOptionsSync: sdk.getEnterOptionsSync?.bind(sdk),
       getLaunchOptionsSync: sdk.getLaunchOptionsSync?.bind(sdk),
+      ...haptics,
+      get startAccelerometer() { return sdk.startAccelerometer?.bind(sdk) },
+      get stopAccelerometer() { return sdk.stopAccelerometer?.bind(sdk) },
+      get onAccelerometerChange() { return sdk.onAccelerometerChange?.bind(sdk) },
+      get offAccelerometerChange() { return sdk.offAccelerometerChange?.bind(sdk) },
       onShow: sdk.onShow.bind(sdk),
       offShow: sdk.offShow.bind(sdk),
       onHide: sdk.onHide.bind(sdk),
@@ -120,6 +131,6 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
       offTouchEnd: sdk.offTouchEnd.bind(sdk),
       onTouchCancel: sdk.onTouchCancel.bind(sdk),
       offTouchCancel: sdk.offTouchCancel.bind(sdk),
-    },
+    }),
   })
 }

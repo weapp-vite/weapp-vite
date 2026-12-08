@@ -48,7 +48,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
-| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》《榫卯营造》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
+| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》《榫卯营造》《弯道冲线》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
 | 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
@@ -291,15 +291,16 @@ H5 给游戏画布加 `tabindex="0"` 及可理解的标签，例如 `<canvas tab
 
 浏览器可能要等玩家实际操作手柄后才会暴露设备；库不模拟用户输入。断开后的槽位仍可能保留 `null`，用 `getGamepads().find(pad => pad?.connected)` 找已连接的设备。宿主不支持、页面在后台或权限策略禁止时返回空列表。内嵌页面按浏览器的 `gamepad` 权限策略配置；App WebView 是否能读取外接手柄取决于容器和系统，未做实体手柄验收。
 
-倾斜、平衡或体感玩法可声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。微信、抖音移动端和支付宝使用各自的原生传感器，仅在前台采样；切后台或停止时移除本游戏的监听并停止采样。需要宿主同时提供启动、停止、监听和解绑方法；不声明、宿主不完整或启动被拒时，键盘与触控仍可用。
+倾斜、平衡或体感玩法可声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。微信、抖音移动端、支付宝和京东使用各自的原生传感器，仅在前台采样；切后台或停止时移除本游戏的监听并停止采样。需要宿主同时提供启动、停止、监听和解绑方法；不声明、宿主不完整或启动被拒时，键盘与触控仍可用。
 
 | 宿主 | 频率与限制 |
 | --- | --- |
 | 微信 | [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 支持 `game`、`ui`、`normal`；要求 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html)（2.9.3+） |
 | 抖音 | [`tt.onAccelerometerChange`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/jerkmeter/tt-on-accelerometer-change) 固定约 5 次/秒，不传 `interval`，要求 [`tt.offAccelerometerChange`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/jerkmeter/tt-off-accelerometer-change)（1.94.0+）；PC 不调用 |
 | 支付宝 | [`my.startAccelerometer`](https://opendocs.alipay.com/mini-game/6006566c_my.startAccelerometer?pathHash=058705c5) 支持 `game`、`ui`、`normal`（2.1.57+）；文档注明开发者工具不支持 |
+| 京东 | [加速度计](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3226)支持 `game`、`ui`、`normal`（京东 App 13.2.0+）；解绑传回同一个回调 |
 
-`onSample` 接收原始三轴快照，不换算单位、滤波、转轴或请求绘制。各宿主的量纲可能不同，例如[支付宝](https://opendocs.alipay.com/mini-game/08ujw7?pathHash=92c9bd73)报告 m/s²。《弯道冲线》按横向分量占总加速度的比例换道，不依赖宿主的数值刻度；按住触屏或键盘时优先使用手动控制。传感器由小游戏宿主共享，如果项目已自行管理采样，不声明 `accelerometer` 即可。H5／App WebView 与缺少公开解绑契约的宿主不自动采样。
+`onSample` 接收原始三轴快照，不换算单位、滤波、转轴或请求绘制。各宿主的量纲可能不同，例如[支付宝](https://opendocs.alipay.com/mini-game/08ujw7?pathHash=92c9bd73)报告 m/s²。《弯道冲线》按横向分量占总加速度的比例换道，不依赖宿主的数值刻度；按住触屏或键盘时优先使用手动控制。同一 SDK 的多局游戏共用传感器：沿用当前原生启动的采样频率，最后一局结束采样时才停止硬件。如果项目已自行管理采样，不声明 `accelerometer` 即可。H5／App WebView 与缺少公开解绑契约的宿主不自动采样。
 
 鼠标悬停、按下和松开共用玩法接口 `mouseInput: { move({ x, y }) { … }, down({ button }) { … }, up({ button }) { … } }`，只声明需要的回调。微信 PC 对接 [`wx.onMouseMove/Down/Up`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseMove.html)，抖音 PC 对接 [`tt.onMouseMove/Down/Up`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/mouse/tt-on-mouse-move)（3.54.0+）。抖音移动端不注册。同一动作只需要对应的一对 `on`/`off` 接口；停止时只移除本游戏的监听。
 
@@ -408,6 +409,7 @@ stage.sprite(image)
 | 微信 | `light`、`medium`、`heavy` 对应原生 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 强度（强度参数需基础库 2.13.0+）；`long` 调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。 |
 | 支付宝 | 默认短振和长振使用原生接口。[`my.vibrateShort`](https://opendocs.alipay.com/mini-game/08v96s?pathHash=38e92cdc) 确认接收 `type` 后才发送中振或重振（支付宝客户端 10.5.10+）；设备不支持强度时，支付宝可能按默认强度振动。 |
 | 抖音、百度 | [抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/shake/tt-vibrate-short)和[百度](https://smartprogram.baidu.com/docs/game/api/device/vibrate/)只有固定短振／长振：支持 `light` 和 `long`，不支持 `medium` 与 `heavy`。抖音 PC 不调用振动接口；部分手机上的抖音 SDK 可能自行把短振换成长振。 |
+| 京东 | [固定短振和长振](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3230)对应 `light` 和 `long`（京东 App 13.2.0+）；不将 `medium`、`heavy` 降级成短振。 |
 | H5 / App WebView | 宿主提供 [`navigator.vibrate`](https://w3c.github.io/vibration/#vibration-interface) 时，`light` 请求 15 ms，`long` 请求 400 ms；不模拟中振或重振。浏览器要求先有用户操作，Safari 等宿主不提供此接口；不加 App 原生桥。 |
 
 库不会自动触发、重试、替换失败的振动或恢复前台后补振；停止游戏也不会主动取消设备上其他振动。自定义宿主可提供 `host.vibrateShort` 和／或 `host.vibrateLong`，使用回调或 Promise，以首次完成为准。《榫卯营造》仅在构件装到正确位置时给出反馈。
@@ -440,7 +442,7 @@ function finish(score: number) {
 
 微信、抖音、支付宝、百度和京东使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3212)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。Android 离线示例启用了持久化，iOS 离线示例使用非持久 WebView，不承诺重启后保留纪录。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
 
-京东和百度使用保留的 `wevu:save:v1:` 键前缀存储新记录，业务键不要使用此前缀。`read()` 优先读取新记录；没有新记录时，原样将旧原生键的值交给 `decode`，即使旧字符串看起来像 JSON 也不预先解析。`write()` 不覆盖旧原生键；`remove()` 清除该存档的新旧记录，避免旧值再次出现。
+京东和百度使用保留的 `wevu:save:v1:` 键前缀存储新纪录，且只认标记为同一业务键的记录。没有可信的新纪录时，`read()` 把旧原生值原样交给 `decode`。新键被其他数据占用时，`write()` 返回 `false`，应用可选用未占用的业务键并自行迁移；宿主缺少键枚举时也不能创建新纪录，但仍可读取旧值或更新已有的可信纪录。`remove()` 删除旧键和已确认属于当前存档的新键，保留其他原生数据。
 
 跨端存档用 JSON 数据，键按游戏取名，例如 `dungeon:best-score`。它是本机数据，不在账号、设备或宿主之间同步。只在开局、结算或设置变化时读写，不要在每帧读写。
 

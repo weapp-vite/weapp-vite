@@ -480,6 +480,7 @@ it('decodes old JD values unchanged and keeps new storage separate until removal
   ])
   Object.assign(sdk, {
     getStorageSync: native((key: string) => records.get(key)),
+    getStorageInfoSync: native(() => ({ keys: [...records.keys()] })),
     setStorageSync: native((key: string, json: string) => {
       expect(typeof json).toBe('string')
       records.set(key, json)
@@ -502,6 +503,59 @@ it('decodes old JD values unchanged and keeps new storage separate until removal
   expect(progress.read()).toBeUndefined()
   expect(records.has('progress')).toBe(false)
   expect(settings.read()).toBe(settingsValue)
+  stop()
+})
+
+it.each([
+  { slot: '{"other":42}', canList: true },
+  { slot: 'unrelated text', canList: true },
+  { slot: '', canList: true },
+  { slot: '["wevu:pixijs:save:v1","other",42]', canList: true },
+  { slot: undefined, canList: false },
+])('protects a native key without a matching owned JD record: %j', ({ slot, canList }) => {
+  const { sdk, native } = fakeJd()
+  const target = 'wevu:save:v1:progress'
+  const records = new Map<string, unknown>([['progress', 'old level'], [target, slot]])
+  Object.assign(sdk, {
+    getStorageSync: native((key: string) => records.get(key)),
+    getStorageInfoSync: canList ? native(() => ({ keys: [...records.keys()] })) : undefined,
+    setStorageSync: native((key: string, value: string) => records.set(key, value)),
+    removeStorageSync: native((key: string) => records.delete(key)),
+  })
+  const { context, stop } = startWithContext()
+  const onError = vi.fn()
+  const save = context.createSave('progress', { decode: value => value, onError })
+  expect(save.read()).toBe('old level')
+  expect(save.write('new level')).toBe(false)
+  expect(onError).toHaveBeenCalledWith(expect.any(Error), 'write')
+  expect(save.remove()).toBe(true)
+  expect(save.read()).toBeUndefined()
+  expect([...records]).toEqual([[target, slot]])
+  stop()
+})
+
+it('does not overwrite a native key that becomes occupied during save serialization', () => {
+  const { sdk, native } = fakeJd()
+  const slot = 'wevu:save:v1:progress'
+  const records = new Map([['progress', 'old level']])
+  Object.assign(sdk, {
+    getStorageSync: native((key: string) => records.get(key)),
+    getStorageInfoSync: native(() => ({ keys: [...records.keys()] })),
+    setStorageSync: native((key: string, value: string) => records.set(key, value)),
+    removeStorageSync: native((key: string) => records.delete(key)),
+  })
+  const { context, stop } = startWithContext()
+  const onError = vi.fn()
+  const save = context.createSave('progress', { decode: value => value, onError })
+  expect(save.write({
+    toJSON() {
+      records.set(slot, 'another save')
+      return { level: 2 }
+    },
+  })).toBe(false)
+  expect(onError).toHaveBeenCalledWith(expect.any(Error), 'write')
+  expect(save.read()).toBe('old level')
+  expect(records.get(slot)).toBe('another save')
   stop()
 })
 

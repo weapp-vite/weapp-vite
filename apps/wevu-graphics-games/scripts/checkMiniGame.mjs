@@ -132,6 +132,7 @@ try {
         }
       : {
           getStorageSync: key => platform === 'swan' ? { data: records.get(key) } : records.get(key),
+          ...(isJd || platform === 'swan' ? { getStorageInfoSync: () => ({ keys: [...records.keys()] }) } : {}),
           setStorageSync: (key, value) => { records.set(key, value) },
           removeStorageSync(key) { records.delete(key) },
         }
@@ -216,7 +217,7 @@ try {
       recordedScore(key) {
         const scoped = platform === 'swan' || isJd
         const value = records.get(scoped ? `wevu:save:v1:${key}` : key)
-        return scoped && value !== undefined ? JSON.parse(value) : value
+        return scoped && value !== undefined ? JSON.parse(value)[2] : value
       },
       tap([clientX, clientY]) {
         const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]

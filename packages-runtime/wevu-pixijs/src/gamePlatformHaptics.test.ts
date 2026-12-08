@@ -1,9 +1,9 @@
 import type { MiniGameContext, MiniGameVibration } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import { afterEach, expect, it, vi } from 'vitest'
-import { startAlipayGame, startBaiduGame, startDouyinGame } from './gameEntry'
+import { startAlipayGame, startBaiduGame, startDouyinGame, startJdGame } from './gameEntry'
 
-const starters = { tt: startDouyinGame, my: startAlipayGame, swan: startBaiduGame }
+const starters = { tt: startDouyinGame, my: startAlipayGame, swan: startBaiduGame, jd: startJdGame }
 function ignore() {}
 
 afterEach(() => vi.unstubAllGlobals())
@@ -12,6 +12,7 @@ it.each([
   { namespace: 'tt', platform: 'android', enabled: true },
   { namespace: 'tt', platform: 'windows', enabled: false },
   { namespace: 'swan', platform: 'android', enabled: true },
+  { namespace: 'jd', platform: 'android', enabled: true },
   { namespace: 'my', platform: 'android', enabled: true },
   { namespace: 'my', platform: 'android', enabled: true, strength: true },
 ] as const)('bridges only supported haptics: $namespace $platform strength=$strength', async (target) => {

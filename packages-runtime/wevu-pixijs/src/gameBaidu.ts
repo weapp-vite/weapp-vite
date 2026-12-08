@@ -25,6 +25,7 @@ declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext'
   getStorageSync?: (key: string) => string | { data?: unknown } | undefined
   setStorageSync?: (key: string, value: string) => void
   removeStorageSync?: (key: string) => void
+  getStorageInfoSync?: () => { keys: readonly string[] }
   getFileSystemManager?: () => WholeGameFileSystem
   onShow: (listener: BaiduShowListener) => void
   offShow: (listener: BaiduShowListener) => void
@@ -58,7 +59,7 @@ function createBaiduStorage(sdk: typeof swan): MiniGameStorage | undefined {
   return createNativeJsonStorage((key) => {
     const result = get(key)
     return typeof result === 'string' ? result : result?.data
-  }, set, remove)
+  }, set, remove, sdk.getStorageInfoSync?.bind(sdk))
 }
 
 /** 在百度小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
