@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》另有 H5 入口，两个入口复用同一份玩法、图集和字体。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还可在抖音小游戏和 H5 运行，三个入口复用同一份玩法、图集和字体。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -49,6 +49,24 @@ pnpm --filter wevu-graphics-games test:render dungeon
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布，`roof/game.js` 导出图片在游戏包中的路径。主包不等分包就能绘制并开始拼装；加载完成后两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
+
+## 在抖音小游戏中玩《火把地牢》
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:tt
+pnpm --filter wevu-graphics-games test:tt
+```
+
+`build:tt` 只构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/tt/dungeon`，包含 `game.js`、竖屏 `game.json`、`project.config.json` 和本地素材，不会覆盖微信或 H5 产物。未设置 `WEVU_DOUYIN_GAME_APPID` 时，项目配置不写 `appid`。`test:tt` 用 Chromium 加载这份 `game.js`，模拟 `tt` 的画布、素材、触摸和前后台事件，检查到达出口和重开；它不是抖音开发者工具或真机验收。
+
+按[抖音官方新手教程](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)安装并登录抖音开发者工具，以「小游戏」导入 `apps/wevu-graphics-games/dist/tt/dungeon`。导入或真机预览需要 AppID 时，使用该账号获授权的抖音**小游戏** AppID；若平台向账号提供了测试小游戏，可使用它分配的 AppID。不要使用微信 AppID、普通小程序 AppID 或自造测试号。
+
+```sh
+WEVU_DOUYIN_GAME_APPID=你的抖音小游戏AppID pnpm --filter wevu-graphics-games build:tt
+```
+
+在模拟器和真机中确认棋盘及火把可见、切回前台保留位置、取火后到达出口并能重开。没有工具或获授权 AppID 时，只能完成本地构建和 Chromium 回归。
 
 ## 在 H5 中玩《火把地牢》
 

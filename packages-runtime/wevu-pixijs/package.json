@@ -30,6 +30,10 @@
     "./game/web": {
       "types": "./dist/game/web.d.mts",
       "import": "./dist/game/web.mjs"
+    },
+    "./game/douyin": {
+      "types": "./dist/game/douyin.d.mts",
+      "import": "./dist/game/douyin.mjs"
     }
   },
   "main": "./dist/index.mjs",

@@ -1,6 +1,6 @@
 # @wevu/pixijs
 
-用于制作小游戏和交互图形的独立库。玩法代码对接画布、输入、帧循环和素材服务；启动入口连接微信小游戏或 H5。场景组织参考 [PixiJS](https://pixijs.com/8.x/examples)，不是 PixiJS 的移植或 API 兼容层。
+用于制作小游戏和交互图形的独立库。玩法代码对接画布、输入、帧循环和素材服务；启动入口连接微信小游戏、抖音小游戏或 H5。场景组织参考 [PixiJS](https://pixijs.com/8.x/examples)，不是 PixiJS 的移植或 API 兼容层。
 
 先按宿主选启动入口，再用 `/2d` 或 `/3d` 编写玩法。Wevu 普通小程序页面可单独用 `useGraphicsPage()` 管理动画画布，不等于部署原生小游戏。
 
@@ -10,6 +10,7 @@
 | `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
 | `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
 | `@wevu/pixijs/game` | `startMiniGame`：启动原生小游戏，统一帧时间、触摸坐标和安全区 |
+| `@wevu/pixijs/game/douyin` | `startDouyinGame(createGame)`：在抖音小游戏启动同一个游戏，使用原生 `tt` |
 | `@wevu/pixijs/game/web` | `startWebGame(createGame, canvas)`：在 H5 启动同一个游戏，不需微信全局对象 |
 
 ## 同一份玩法，换一个入口
@@ -44,13 +45,32 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
 | H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 通过鼠标、触屏、重开和画布缩放 |
 | App | 可复用 H5 产物，由 [iOS WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) 或 [Android WebView](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 装载 | 未验证 App 真机的生命周期、音频、GPU 或离线资源；不是原生 App 运行时 |
-| 抖音小游戏 | [原生画布](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/tt-create-canvas) 与[触摸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/click-event/touch)，第一张画布也是屏幕；窗口数据使用 `tt.getSystemInfoSync` | 待适配与试玩 |
+| 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | [原生 Canvas](https://opendocs.alipay.com/mini-game/08uy1g)、[系统信息](https://opendocs.alipay.com/mini-game/08v96p)、[独立接入要求](https://opendocs.alipay.com/mini-game/08u8pl)；不能套用支付宝普通小程序构建 | 待适配与试玩 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
 | 京东小游戏 | [官方接入指南](https://mp-docs.jd.com/doc/minigame/introduce/-1)区分小游戏与普通小程序；[小游戏 CLI](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)使用独立小游戏 AppID、密钥和产物目录 | 待确认原生 JS 运行契约与接入权限 |
-| 百度小游戏 | [官方小游戏入口](https://smartprogram.baidu.com/docs/game/)跳转到普通智能小程序组件/API；不能由 `swan.createCanvasContext` 推断有独立小游戏 Canvas | 待确认当前原生 SDK 与工具 |
+| 百度小游戏 | [官方开发教程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)确认 `game.js`、`game.json` 和 `project.swan.json`；[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/)首张画布上屏，不同于普通小程序画布组件 | 待验证当前工具、触摸解绑及真实包内资源 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
+
+事件层也借鉴 PixiJS [EventSystem](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventSystem.ts) 的做法：统一触点和坐标，再由同一场景做命中判断。不在玩法里绑定平台事件，也不引入 DOM 冒泡、全局 ticker 或平台同名 API 的兜底代理。
+
+素材层借鉴 PixiJS [Loader](https://github.com/pixijs/pixijs/blob/v8.16.0/src/assets/loader/Loader.ts) 的加载 Promise 去重：玩法使用 `loadImage`、`loadJson` 等具体动作，不配置平台 URL 重写、全局加载器或解析器。图像缓存由游戏实例持有；失败不会变成缓存成功。
+
+## 在抖音小游戏中使用
+
+```ts
+import { startDouyinGame } from '@wevu/pixijs/game/douyin'
+import { createGame } from './game'
+
+startDouyinGame(createGame)
+```
+
+入口复用窗口逻辑像素、`tt.onTouch*`、前后台和原生帧调度。宿主第一个 Canvas 上屏；如果项目已创建上屏画布，用 `startDouyinGame(createGame, canvas)`，不要再获取一张当作屏幕。停止上一轮再复用原画布。返回的停止函数解除当前实例的监听。
+
+冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
+
+图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。这个入口没有接管分享、分包、音频、网络下载和存档等扩展能力。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 
@@ -387,7 +407,7 @@ const { map, palette } = await assets.loadBundle({
 ## 底层和兼容范围
 
 - 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
-- 独立使用 `/2d`、`/3d`、`/game` 或 `/game/web` 不需要安装 `wevu`。
+- 独立使用 `/2d`、`/3d`、`/game`、`/game/douyin` 或 `/game/web` 不需要安装 `wevu`。
 - `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。图集可用独立的 `loadSpriteAtlas`，无需 PixiJS 全局 `Assets`。不提供 SVG 栅格化。
 - `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
 - 自管渲染列表时，用 `renderer.pickBox(x, y, [dial, beacon], camera)` 只拾取这两个机关，装饰网格不会挡住操作；`scene.pick(x, y)` 则检查场景登记的盒子。传与渲染相同的相机和小游戏 `input` 提供的逻辑坐标，无需自行处理 `pixelRatio`。可随玩法更新候选列表，也可使用不参与绘制的独立盒子作为触控区。自定义三角网格不参加盒子拾取；《浮阶谜径》在没有命中盒子时仍保留原有的触控容错。

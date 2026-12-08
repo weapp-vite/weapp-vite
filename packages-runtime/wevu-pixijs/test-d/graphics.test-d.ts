@@ -6,8 +6,15 @@ import { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGrap
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startMiniGame } from '@wevu/pixijs/game'
+import { startDouyinGame } from '@wevu/pixijs/game/douyin'
 import { startWebGame } from '@wevu/pixijs/game/web'
 import { expectAssignable, expectError, expectType } from 'tsd'
+
+declare const portableGame: CreateMiniGame
+declare const douyinScreen: CanvasTarget
+expectType<() => void>(startDouyinGame(portableGame))
+expectType<() => void>(startDouyinGame(portableGame, douyinScreen))
+expectError(startDouyinGame(portableGame, '#canvas'))
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
 declare function legacyTextRead(options: { filePath: string, encoding: 'utf8', success: (result: { data: string | ArrayBuffer }) => void, fail: (error: unknown) => void }): void

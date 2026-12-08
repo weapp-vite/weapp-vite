@@ -7,6 +7,7 @@ export default defineConfig({
     '3d': './src/3d/index.ts',
     'game': './src/game.ts',
     'game/web': './src/gameWeb.ts',
+    'game/douyin': './src/gameDouyin.ts',
   },
   format: ['esm'],
   target: 'es2018',
