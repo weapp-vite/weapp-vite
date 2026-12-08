@@ -24,6 +24,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   const fonts = new Set<FontFace>()
   const pointers = new Map<number, { point: PointerPoint, captured: boolean }>()
   const touch: Partial<Record<MiniGameInputPhase, (event: GameTouch) => void>> = {}
+  let keyDown: ((event: KeyboardEvent) => void) | undefined
+  let keyUp: ((event: KeyboardEvent) => void) | undefined
   let show: (() => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
@@ -81,6 +83,19 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       }
     }
     listener({ touches: Array.from(pointers.values(), active => active.point), changedTouches: [point], timeStamp: event.timeStamp })
+  }
+
+  function dispatchKey(event: KeyboardEvent) {
+    // 捕获阶段可能已经转移焦点，而事件的原始目标仍是画布。
+    if (event.target !== canvas || !canvas.matches(':focus') || !document.hasFocus()) {
+      return
+    }
+    if (event.type === 'keyup') {
+      keyUp?.(event)
+    }
+    else if (!event.isComposing && event.key !== 'Process') {
+      keyDown?.(event)
+    }
   }
 
   function notifyVisibility() {
@@ -170,6 +185,30 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offTouchEnd() { delete touch.end },
     onTouchCancel(callback) { touch.cancel = callback },
     offTouchCancel() { delete touch.cancel },
+    onKeyDown(callback) {
+      keyDown = callback
+      canvas.addEventListener('keydown', dispatchKey, { signal })
+    },
+    offKeyDown() {
+      keyDown = undefined
+      canvas.removeEventListener('keydown', dispatchKey)
+    },
+    onKeyUp(callback) {
+      keyUp = callback
+      canvas.addEventListener('keyup', dispatchKey, { signal })
+    },
+    offKeyUp() {
+      keyUp = undefined
+      canvas.removeEventListener('keyup', dispatchKey)
+    },
+    onKeyBlur(callback) {
+      canvas.addEventListener('blur', callback, { signal })
+      view.addEventListener('blur', callback, { signal })
+    },
+    offKeyBlur(callback) {
+      canvas.removeEventListener('blur', callback)
+      view.removeEventListener('blur', callback)
+    },
     onShow(callback) { show = callback },
     offShow() { show = undefined },
     onHide(callback) { hide = callback },

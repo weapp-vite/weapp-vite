@@ -148,6 +148,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 验证短音效时，先用 `pnpm --filter wevu-graphics-games build training` 生成《靶场对抗》的 WAV，再运行 `pnpm --filter wevu-graphics-games test:web-audio`。这个检查使用已构建的 `@wevu/pixijs/game` 和真实浏览器音频播放器，验证自动播放被拦截、音效重叠、错误回调和退出释放。不代表厂商 IDE 或 App 扬声器验收。
 
+`pnpm --filter wevu-graphics-games test:web-keys` 使用构建后的 `@wevu/pixijs/game` 检查浏览器真实按键、双画布焦点、输入框文本编辑和失焦后的按键取消。不代表抖音 PC 客户端或 App 外接键盘验收。
+
 ## 验证
 
 ```sh

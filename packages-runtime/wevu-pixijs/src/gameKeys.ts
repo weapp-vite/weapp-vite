@@ -1,6 +1,6 @@
 export type MiniGameKeyPhase = 'down' | 'up' | 'cancel'
 
-/** 微信 PC 键盘的原生数据；自定义宿主也可提供重复按键信息。 */
+/** 宿主的实体键盘数据，保留原生键位、字符和已提供的修饰键。 */
 export interface MiniGameNativeKeyEvent {
   readonly key: string
   readonly code: string
@@ -24,6 +24,9 @@ export interface MiniGameKeyboardHost {
   offKeyDown?: (listener: KeyListener) => void
   onKeyUp?: (listener: KeyListener) => void
   offKeyUp?: (listener: KeyListener) => void
+  /** 有独立键盘焦点的宿主可成对提供，失焦时取消仍按住的键。 */
+  onKeyBlur?: (listener: () => void) => void
+  offKeyBlur?: (listener: () => void) => void
 }
 
 function snapshotKey(event: MiniGameNativeKeyEvent, repeat: boolean): MiniGameKeyEvent {
@@ -46,7 +49,7 @@ export function createGameKeys(
   isRunning: () => boolean,
   emit: (phase: MiniGameKeyPhase, event: MiniGameKeyEvent) => void,
 ) {
-  const { onKeyDown, offKeyDown, onKeyUp, offKeyUp } = host
+  const { onKeyDown, offKeyDown, onKeyUp, offKeyUp, onKeyBlur, offKeyBlur } = host
   if (!onKeyDown || !offKeyDown || !onKeyUp || !offKeyUp) {
     return undefined
   }
@@ -54,6 +57,7 @@ export function createGameKeys(
   let held: Map<string, MiniGameKeyEvent> | undefined
   let watchingDown = false
   let watchingUp = false
+  let watchingBlur = false
   function down(event: MiniGameNativeKeyEvent) {
     if (!isRunning()) {
       return
@@ -81,28 +85,36 @@ export function createGameKeys(
     held.delete(id)
     emit('up', snapshotKey(event, false))
   }
+  function cancel() {
+    if (held?.size) {
+      try {
+        for (const [id, { timeStamp: _originalTimeStamp, ...event }] of held) {
+          held.delete(id)
+          emit('cancel', event)
+        }
+      }
+      finally {
+        held.clear()
+      }
+    }
+  }
   return {
     attach() {
       watchingDown = true
       onKeyDown.call(host, down)
       watchingUp = true
       onKeyUp.call(host, up)
-    },
-    cancel() {
-      if (held?.size) {
-        try {
-          for (const [id, { timeStamp: _originalTimeStamp, ...event }] of held) {
-            held.delete(id)
-            emit('cancel', event)
-          }
-        }
-        finally {
-          held.clear()
-        }
+      if (onKeyBlur && offKeyBlur) {
+        watchingBlur = true
+        onKeyBlur.call(host, cancel)
       }
     },
+    cancel,
     detach() {
       held?.clear()
+      if (watchingBlur) {
+        offKeyBlur?.call(host, cancel)
+      }
       if (watchingUp) {
         offKeyUp.call(host, up)
       }

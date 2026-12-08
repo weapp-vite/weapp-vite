@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameNativeKeyEvent, MiniGameWindowInfo } from './game'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
@@ -14,13 +14,14 @@ interface DouyinEntry {
 type DouyinShowCallback = (entry?: DouyinEntry) => void
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
+type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod> & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | KeyMethod> & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
   removeStorageSync?: MiniGameStorage['remove']
-  getSystemInfoSync: () => MiniGameWindowInfo
+  getSystemInfoSync: () => MiniGameWindowInfo & { appName?: string, platform?: string }
   getLaunchOptionsSync?: () => DouyinEntry
   getFileSystemManager?: () => WholeGameFileSystem
   onShow: (callback: DouyinShowCallback) => void
@@ -44,6 +45,16 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
+  let pcKeyboard: boolean | undefined
+  function bindPcKey(method: KeyMethod) {
+    const native = sdk[method]
+    return native && ((callback: (event: MiniGameNativeKeyEvent) => void) => {
+      // 初始布局先读取系统信息；移动端即使暴露同名方法也不能调用。
+      if (pcKeyboard) {
+        native.call(sdk, callback)
+      }
+    })
+  }
   return startMiniGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas,
@@ -54,7 +65,15 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       loadFont: sdk.loadFont?.bind(sdk),
-      getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
+      getWindowInfo() {
+        const info = sdk.getSystemInfoSync()
+        pcKeyboard ??= info.appName === 'douyin_web' || info.platform === 'windows'
+        return info
+      },
+      onKeyDown: bindPcKey('onKeyDown'),
+      offKeyDown: bindPcKey('offKeyDown'),
+      onKeyUp: bindPcKey('onKeyUp'),
+      offKeyUp: bindPcKey('offKeyUp'),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
       onShow(callback) {
         show = callback

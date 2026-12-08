@@ -89,7 +89,7 @@ export interface MiniGame {
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
   /** 一次收到整批逻辑触点，可与 input 共用同一组宿主监听；开启 multiTouch 接收多个触点。 */
   touchInput?: (frame: MiniGameTouchFrame) => void
-  /** 可选 PC 物理键盘输入；切后台会取消仍按住的键。 */
+  /** 可选实体键盘输入；失焦（宿主支持时）或切后台会取消仍按住的键。 */
   keyInput?: (kind: MiniGameKeyPhase, event: MiniGameKeyEvent) => void
   /** 可选 PC 鼠标回调，可单独监听移动、按下或松开。 */
   mouseInput?: MiniGameMouseInput

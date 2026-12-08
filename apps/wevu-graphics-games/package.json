@@ -19,6 +19,7 @@
     "test:swan": "node scripts/checkMiniGame.mjs swan",
     "test:web": "node scripts/checkWeb.mjs",
     "test:web-audio": "node scripts/checkWebAudio.mjs",
+    "test:web-keys": "node scripts/checkWebKeys.mjs",
     "test:ios": "node --import tsx scripts/ios.mjs --verify",
     "test:android": "node --import tsx scripts/android.mjs --verify",
     "typecheck": "tsc --noEmit"

@@ -13,7 +13,7 @@
 
 ## 同一份玩法，换一个入口
 
-编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现 `input(kind, x, y, pointerId)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，小型本地存档用 [`context.createSave`](#跨端小型本地存档)。不要在玩法文件里直接访问 `wx` 或 `document`。
+编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现触屏 `input(kind, x, y, pointerId)`、实体键盘 `keyInput(kind, event)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，小型本地存档用 [`context.createSave`](#跨端小型本地存档)。不要在玩法文件里直接访问 `wx` 或 `document`。
 
 所有启动函数都从 `@wevu/pixijs/game` 命名导入。每个目标的入口只导入自己用到的函数，让支持 tree-shaking 的 ESM 构建器移除其他宿主适配；不要在同一个入口导入全部启动函数再在运行时选平台。
 
@@ -264,9 +264,13 @@ const input = createTapGesture({
 
 切后台或窗口布局变化会取消当前触点，避免把旧手势带入新坐标系；切后台还会暂停帧循环。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，不实现 `input` 和 `touchInput`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 
-支持 PC 实体键盘时，可实现 `keyInput(kind, event)`。库桥接微信 [`wx.onKeyDown`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyDown.html) / [`wx.onKeyUp`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyUp.html)（基础库 3.6.0+），保留 `code`、`key` 和原生修饰键。`down` 可以多次触发，`event.repeat` 区分长按；切后台时对仍按住的键发送 `cancel`。按键映射、重复策略和组合键玩法由游戏决定，库不拦截系统按键。自定义宿主的按下和松开若提供时间戳，应使用同一时钟，以便识别迟到的松开事件。未实现回调或宿主缺少完整的注册、解绑接口时不监听，不影响触控。
+实体键盘统一用 `keyInput(kind, event)`。按下为 `down`，松开为 `up`，失去输入时为 `cancel`。用 `event.code` 判断物理键位，用 `event.key` 读取当前键值；`event.repeat` 区分长按。切后台会取消仍按住的键，按键映射和重复策略由玩法决定。未实现 `keyInput` 或宿主缺少完整的注册、解绑接口时不监听，不影响触控。
 
-微信 PC 只会在游戏窗口处于前台且玩家已操作（如先点一下窗口）后发出按键；系统快捷键和输入框焦点仍按微信规则处理。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)支持左右和上方向键或 A/W/D 换道，结算时按 Enter 重开。
+H5 给游戏画布加 `tabindex="0"` 及可理解的标签，例如 `<canvas tabindex="0" aria-label="弯道冲线"></canvas>`。玩家用 Tab 或点击聚焦后才会收到[浏览器键盘事件](https://www.w3.org/TR/uievents/#events-keyboardevents)；画布或窗口失焦会取消仍按住的键。库不抢焦点、不拦截浏览器默认操作，也不会读取其他输入框。App WebView 是否转发实体键盘事件取决于容器，未做真机验收。
+
+微信 PC 使用 [`wx.onKeyDown`](https://developers.weixin.qq.com/minigame/dev/api/device/keyboard/wx.onKeyDown.html) 和 `wx.onKeyUp`（基础库 3.6.0+）；先点击前台游戏窗口才会收到按键。抖音使用[官方 PC 键盘接口](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/open-ability/pc-game/game-tutorial#能力支持)（基础库 3.54.0+），不会在移动端尝试注册。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)的同一份 `keyInput` 用方向键或 A/W/D 换道，结算时按 Enter 重开。
+
+自定义宿主的按下和松开若提供时间戳，应使用同一时钟。可成对实现 `onKeyBlur`、`offKeyBlur` 以转发独立的键盘失焦通知，不用把失焦模拟成切后台。
 
 PC 小游戏可在 `frame()` 内调用上下文的 `getGamepads()`。默认使用微信 [`wx.getGamepads()`](https://developers.weixin.qq.com/minigame/dev/api/device/gamepad/wx.getGamepads.html)（基础库 3.6.4 起，官方列出 Windows 微信支持）。可通过 `startMiniGame(create, { readGamepads: () => navigator.getGamepads() })` 接入浏览器或自定义来源，不需要换掉整个 `host`。
 

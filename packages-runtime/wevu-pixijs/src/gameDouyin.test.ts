@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameViewport } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameNativeKeyEvent, MiniGameViewport } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
@@ -134,4 +134,60 @@ it('reuses a supplied screen and slices a binary file after the Douyin read', as
   const data = await context.loadBytes('assets/level.bin', { position: 1, length: 2 })
   expect([...new Uint8Array(data)]).toEqual([2, 3])
   stop()
+})
+
+it.each([
+  { target: '抖音 PC', appName: 'douyin_web', enabled: true },
+  { target: '直播伴侣', appName: 'Douyin', platform: 'windows', enabled: true },
+  { target: '移动端同名接口', appName: 'Douyin', platform: 'android', enabled: false },
+  { target: '不完整的旧 PC 宿主', platform: 'windows', incomplete: true, enabled: false },
+])('only listens on supported Douyin PC hosts: $target', ({ appName, platform, incomplete, enabled }) => {
+  const { sdk, foreground, background } = fakeDouyin()
+  type Listener = (event: MiniGameNativeKeyEvent) => void
+  const downs = new Set<Listener>()
+  const ups = new Set<Listener>()
+  const otherDown = vi.fn<Listener>()
+  downs.add(otherDown)
+  const host = {
+    ...sdk,
+    getSystemInfoSync: () => ({ ...sdk.getSystemInfoSync(), appName, platform }),
+    onKeyDown: vi.fn(function (this: typeof sdk, callback: Listener) {
+      expect(this).toBe(host)
+      downs.add(callback)
+    }),
+    onKeyUp: vi.fn((callback: Listener) => ups.add(callback)),
+    offKeyDown: vi.fn((callback: Listener) => downs.delete(callback)),
+    offKeyUp: incomplete ? undefined : vi.fn((callback: Listener) => ups.delete(callback)),
+  }
+  vi.stubGlobal('tt', host)
+  clock()
+  const events: [string, MiniGameKeyEvent][] = []
+  const stop = startDouyinGame(() => ({
+    resize() {},
+    frame() {},
+    keyInput: (kind, event) => events.push([kind, event]),
+  }))
+  const key = { key: 'a', code: 'KeyA', timeStamp: 0 }
+  downs.forEach(callback => callback(key))
+  downs.forEach(callback => callback({ ...key, timeStamp: 2 }))
+  background.forEach(callback => callback())
+  foreground.forEach(callback => callback())
+  ups.forEach(callback => callback({ ...key, timeStamp: 5 }))
+  stop()
+
+  expect(events).toEqual(enabled
+    ? [
+        ['down', { ...key, repeat: false }],
+        ['down', { ...key, timeStamp: 2, repeat: true }],
+        ['cancel', { key: 'a', code: 'KeyA', repeat: false }],
+      ]
+    : [])
+  expect([...downs]).toEqual([otherDown])
+  expect(ups.size).toBe(0)
+  if (!enabled) {
+    expect(host.onKeyDown).not.toHaveBeenCalled()
+    expect(host.offKeyDown).not.toHaveBeenCalled()
+    expect(host.onKeyUp).not.toHaveBeenCalled()
+    expect(host.offKeyUp?.mock.calls ?? []).toEqual([])
+  }
 })
