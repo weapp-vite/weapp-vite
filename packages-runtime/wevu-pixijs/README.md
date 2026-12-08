@@ -48,7 +48,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
-| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
+| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》《榫卯营造》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
 | 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
@@ -111,7 +111,7 @@ startJdGame(createGame)
 
 首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, canvas)`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
 
-用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体、远程下载、分包或分享。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
+用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。远程素材用 `downloadAsset()`，按关卡交付资源用 [`loadBundle()`](#按需加载小游戏分包)。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体或分享。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
 
 ## 在 Wevu 页面中使用
 
@@ -352,16 +352,18 @@ const image = await assets.loadImage(path)
 stage.sprite(image)
 ```
 
-微信、抖音、支付宝、百度分别调用 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r) 和 [`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/)。项目仍需配置目标宿主的下载域名。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
+微信、抖音、支付宝、百度和京东使用各自的原生下载接口：[`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r)、[`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/) 或 [`jd.downloadFile`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2995)。项目仍需配置目标宿主的下载域名。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
 
 | 选项 | 支持范围 |
 | --- | --- |
-| `header`、`signal`、`onProgress` | 四个宿主共用；进度是否可用取决于原生任务，数值保持原样 |
-| `filePath` | 微信、支付宝、百度；省略时返回临时路径 |
+| `header`、`signal`、`onProgress` | 上述五个宿主共用；进度是否可用取决于原生任务，数值保持原样 |
+| `filePath` | 微信、支付宝、百度、京东；省略时返回临时路径 |
 | `timeout` | 微信、支付宝、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
 | `enableHttp2`、`enableQuic` | 微信；其他原生入口会拒绝这些选项，不默默忽略 |
 
 支付宝只在 HTTP 200 时调用原生 `success`；旧基础库可能只返回 `apFilePath` 而省略 `statusCode`，库仍会返回该临时路径。指定写入路径、超时和原生取消的最低版本见支付宝文档。
+
+京东要求 HTTPS，请求头不能设置 `Referer`，单次下载上限为 50 MB。京东回调 `success` 不代表 HTTP 成功，仍会检查 `statusCode`；`timeout`、`enableHttp2`、`enableQuic` 不受支持。
 
 游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。H5／App WebView 可以直接 `loadImage(url)`，或者由应用用 `fetch` 读取网络字节；`downloadAsset` 不在浏览器伪造本地路径。
 
@@ -438,6 +440,8 @@ function finish(score: number) {
 
 微信、抖音、支付宝、百度和京东使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3212)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。Android 离线示例启用了持久化，iOS 离线示例使用非持久 WebView，不承诺重启后保留纪录。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
 
+京东和百度使用保留的 `wevu:save:v1:` 键前缀存储新记录，业务键不要使用此前缀。`read()` 优先读取新记录；没有新记录时，原样将旧原生键的值交给 `decode`，即使旧字符串看起来像 JSON 也不预先解析。`write()` 不覆盖旧原生键；`remove()` 清除该存档的新旧记录，避免旧值再次出现。
+
 跨端存档用 JSON 数据，键按游戏取名，例如 `dungeon:best-score`。它是本机数据，不在账号、设备或宿主之间同步。只在开局、结算或设置变化时读写，不要在每帧读写。
 
 示例只在结算时调用 `finish()`。读失败不等于没有存档：如果读取失败但写入仍可用，保留旧数据，当前纪录只保存在内存里。
@@ -474,7 +478,7 @@ renderer.render()
 
 ## 按需加载小游戏分包
 
-微信、抖音、支付宝和百度小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
+微信、抖音、支付宝、百度和京东小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
 
 ```ts
 const { map, palette } = await assets.loadBundle({
@@ -496,10 +500,13 @@ const { map, palette } = await assets.loadBundle({
 | 抖音 | [`tt.loadSubpackage`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/subpackages/tt-loadsubpackage)，基础库 1.88.0+ | `game.json` 的 [`subPackages`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/basic) 接受 `name` 或 `root`，注意大写 `P` |
 | 支付宝 | [`my.loadSubpackage`](https://opendocs.alipay.com/mini-game/0iq1me?pathHash=5a7e4100)，基础库 2.1.15+ | `game.json` 的 [`subpackages`](https://opendocs.alipay.com/mini-game/08uo7z?pathHash=55a76c85) 使用分包名 |
 | 百度 | [`swan.loadSubpackage`](https://smartprogram.baidu.com/docs/game/api/subpackages/loadSubpackage/) | 使用文档支持的分包名，不依赖 `root` 别名 |
+| 京东 | [`jd.loadSubpackage`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3207)，京东 App 13.2.0+ | 使用 `game.json` 的 [`subpackages`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3233) 所声明的 `name`；宿主自动执行分包入口 |
 
 如果只需要加载分包，用 `await loadSubpackage('level2', { onProgress })`。同一游戏实例、同一参数共享加载结果；原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。游戏停止会拒绝未完成的请求并停止接收进度，不会取消宿主系统下载。
 
 支付宝的加载接口只提供成功和失败回调，不报告进度。成功表示已经下载并执行，不把 `my.preDownloadSubpackage()` 当作加载完成。
+
+京东分包进度中的数字字符串会转成数字。没有有效百分比或字节数的进度事件不派发，不影响加载结果。
 
 在 H5／App WebView 中省略 `subpackage`，由部署资源路径或动态 `import()` 负责拆分；库不模拟原生分包。旧基础库缺少原生方法时，显式分包请求会被拒绝，但游戏可以启动；整包兼容、降级策略和进度 UI 仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
 

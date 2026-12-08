@@ -41,7 +41,10 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   const { createOffscreenCanvas, createPath2D, loadFont, invalidate } = assets
   let canSave = true
   const record = assets.createSave('dungeon:best-score', {
-    decode: value => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined,
+    decode(value) {
+      const score = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value
+      return typeof score === 'number' && Number.isSafeInteger(score) && score > 0 ? score : undefined
+    },
     onError: () => { canSave = false },
   })
   let best = record.read() ?? 0

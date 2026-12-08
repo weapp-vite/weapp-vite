@@ -49,6 +49,42 @@ export function stringifySaveValue(value: unknown): string {
   return json
 }
 
+const nativeSavePrefix = 'wevu:save:v1:'
+
+function getNativeSaveKey(key: string): string {
+  if (key.startsWith(nativeSavePrefix)) {
+    throw new TypeError(`Mini-game save keys must not start with ${nativeSavePrefix}`)
+  }
+  return nativeSavePrefix + key
+}
+
+export function createNativeJsonStorage(
+  get: MiniGameStorage['get'],
+  set: (key: string, json: string) => void,
+  remove: MiniGameStorage['remove'],
+): MiniGameStorage {
+  return {
+    get(key) {
+      // 只有保留键内的值由适配器编码；旧键内容始终由玩法解释。
+      const json = get(getNativeSaveKey(key))
+      if (json === undefined || json === null || json === '') {
+        return get(key)
+      }
+      if (typeof json !== 'string') {
+        throw new TypeError(`Expected a JSON string for mini-game save: ${key}`)
+      }
+      return JSON.parse(json)
+    },
+    set: (key, value) => set(getNativeSaveKey(key), stringifySaveValue(value)),
+    remove(key) {
+      const storedKey = getNativeSaveKey(key)
+      // 先删除旧值，避免删除新版后又读到旧存档。
+      remove(key)
+      remove(storedKey)
+    },
+  }
+}
+
 export function createGameSaveFactory(getStorage: () => MiniGameStorage | undefined): CreateMiniGameSave {
   return (key, { decode, encode, onError }) => {
     if (!key) {

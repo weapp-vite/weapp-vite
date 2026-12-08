@@ -106,7 +106,7 @@ WEVU_BAIDU_GAME_APPID=你的百度小游戏AppID pnpm --filter wevu-graphics-gam
 
 `test:swan` 在 Chromium 中只模拟 `swan` 宿主，运行实际构建的 `game.js` 和包内素材，检查棋盘、火把、切后台后忽略触摸、返回前台继续通关，以及重开再通关。它不验证百度开发者工具能否导入、预览，也不替代百度 App 真机验收。
 
-## 在京东小游戏中构建《火把地牢》
+## 在京东小游戏中构建《火把地牢》和《榫卯营造》
 
 ```sh
 pnpm --filter @wevu/pixijs build
@@ -114,9 +114,18 @@ pnpm --filter wevu-graphics-games build:jd
 pnpm --filter wevu-graphics-games test:jd
 ```
 
-`build:jd` 只构建《火把地牢》，不接受游戏入口参数。输出到 `apps/wevu-graphics-games/dist/jd/dungeon`，入口使用 `@wevu/pixijs/game` 的 `startJdGame`。产物包含 `game.js`、包内素材，以及与[京东官方原生示例](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232)一致的竖屏 2D `game.json`，不生成项目凭据配置。本地构建和检查不需要 AppID 或上传令牌；京东平台预览、上传需要另行获得授权。
+`build:jd` 默认构建《火把地牢》，也可显式指定 `dungeon` 或 `architecture`，不支持其他入口。地牢输出到 `apps/wevu-graphics-games/dist/jd/dungeon`，包含 `game.js`、包内素材，以及与[京东官方原生示例](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232)一致的竖屏 2D `game.json`。两个入口都使用 `@wevu/pixijs/game` 的 `startJdGame`，不生成项目凭据配置。本地构建和检查不需要 AppID 或上传令牌；京东平台预览、上传需要另行获得授权。
 
 `test:jd` 在 Chromium 中仅模拟 `jd` 宿主，读取实际包内的 PNG 和二进制图集 JSON，验证存档读写、切后台忽略触摸、回前台继续通关以及重开再通关。京东入口使用系统字体，不加载包内字体。该检查不验证京东开发者工具或命令行上传，也不替代京东 App 真机验收。
+
+```sh
+pnpm --filter wevu-graphics-games build:jd architecture
+pnpm --filter wevu-graphics-games test:jd-roof
+```
+
+《榫卯营造》输出到 `apps/wevu-graphics-games/dist/jd/architecture`。`game.json` 按[京东原生分包规范](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3233)使用小写 `subpackages` 声明 `roof/`，其中包含由宿主自动执行的 `roof/game.js` 和瓦纹 `roof/roof-tiles.png`。它不写 `canvasType`，而是通过[原生画布接口](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)使用带深度缓冲的 WebGL 1。
+
+`test:jd-roof` 在 Chromium 中仅模拟 `jd` 宿主：用实际产物验证先拼装、再由宿主执行分包入口并显示瓦纹，以及分包失败后纯色通关、重开再通关。这不是京东开发者工具或真机验收；真机需在支持 WebGL 的设备上使用京东 App 13.2.0 或更高版本。
 
 ## 在 iOS App 中离线玩《火把地牢》
 

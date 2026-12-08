@@ -6,7 +6,7 @@ import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
-import { stringifySaveValue } from './gameSave'
+import { createNativeJsonStorage } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
@@ -22,7 +22,7 @@ declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext'
   loadFont?: (path: string) => string | undefined
   getSystemInfoSync: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => BaiduEntry
-  getStorageSync?: (key: string) => string | { data?: string } | undefined
+  getStorageSync?: (key: string) => string | { data?: unknown } | undefined
   setStorageSync?: (key: string, value: string) => void
   removeStorageSync?: (key: string) => void
   getFileSystemManager?: () => WholeGameFileSystem
@@ -55,16 +55,10 @@ function createBaiduStorage(sdk: typeof swan): MiniGameStorage | undefined {
   if (!get || !set || !remove) {
     return
   }
-  return {
-    get(key) {
-      // 文档允许字符串或 { data }；写入只用 JSON 字符串，不会误拆玩法的 data 字段。
-      const result = get(key)
-      const json = typeof result === 'string' ? result : result?.data
-      return json ? JSON.parse(json) : undefined
-    },
-    set: (key, value) => set(key, stringifySaveValue(value)),
-    remove,
-  }
+  return createNativeJsonStorage((key) => {
+    const result = get(key)
+    return typeof result === 'string' ? result : result?.data
+  }, set, remove)
 }
 
 /** 在百度小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */

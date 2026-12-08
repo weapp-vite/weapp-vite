@@ -214,11 +214,9 @@ try {
     window.miniGameTest = {
       assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
       recordedScore(key) {
-        const value = records.get(key)
-        if (isJd && value !== undefined && typeof value !== 'string') {
-          throw new TypeError('JD adapter must save the score as a JSON string')
-        }
-        return (platform === 'swan' || isJd) && value !== undefined ? JSON.parse(value) : value
+        const scoped = platform === 'swan' || isJd
+        const value = records.get(scoped ? `wevu:save:v1:${key}` : key)
+        return scoped && value !== undefined ? JSON.parse(value) : value
       },
       tap([clientX, clientY]) {
         const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]

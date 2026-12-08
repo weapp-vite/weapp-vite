@@ -1,6 +1,6 @@
-import type { MiniGame, MiniGameContext, MiniGameEntry, MiniGameImage, MiniGameViewport } from './gameEntry'
+import type { MiniGame, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameImage, MiniGameViewport } from './gameEntry'
 import { afterEach, expect, it, vi } from 'vitest'
-import { startJdGame } from './gameEntry'
+import { MiniGameDownloadHttpError, startJdGame } from './gameEntry'
 
 interface WindowSize { windowWidth: number, windowHeight: number }
 interface Touch { identifier: number, clientX: number, clientY: number, force?: number }
@@ -110,6 +110,29 @@ function startWithContext(frame: MiniGame['frame'] = () => {}) {
     return { resize() {}, frame }
   })
   return { context, stop }
+}
+
+function fakeJdDownload() {
+  const { sdk, native } = fakeJd()
+  type Download = NonNullable<MiniGameHost['downloadFile']>
+  type Task = Exclude<ReturnType<Download>, void>
+  const task = {
+    abort: vi.fn(),
+    onProgressUpdate: vi.fn<NonNullable<Task['onProgressUpdate']>>(),
+    offProgressUpdate: vi.fn<NonNullable<Task['offProgressUpdate']>>(),
+  }
+  const downloadFile = vi.fn(native((_request: Parameters<Download>[0]) => task))
+  Object.assign(sdk, { downloadFile })
+  return { downloadFile, task }
+}
+
+function fakeJdSubpackage() {
+  const { sdk, native } = fakeJd()
+  type Load = NonNullable<MiniGameHost['loadSubpackage']>
+  const task = { onProgressUpdate: vi.fn<(listener: (progress: Record<string, unknown>) => void) => void>() }
+  const loadSubpackage = vi.fn(native((_request: Parameters<Load>[0]) => task))
+  Object.assign(sdk, { loadSubpackage })
+  return { loadSubpackage, task }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -279,6 +302,147 @@ it('uses JD binary reads for whole files, native ranges and strict UTF-8 JSON wi
   stop()
 })
 
+it('passes JD download headers and destinations and uses the local paths from native success', async () => {
+  const { downloadFile } = fakeJdDownload()
+  const { context, stop } = startWithContext()
+  const url = 'https://assets.example/roof.png'
+  const header = { 'X-Asset-Variant': 'roof' }
+  const tempFilePath = 'jdfile://tmp/roof.png'
+  const filePath = 'jdfile://usr/roof.png'
+  const temporary = context.downloadAsset(url, { header })
+  const persistent = context.downloadAsset(url, { filePath })
+  const [[temp], [saved]] = downloadFile.mock.calls
+  expect(temp).toMatchObject({ url, header })
+  expect(temp.filePath).toBeUndefined()
+  expect(saved).toMatchObject({ url, filePath })
+  temp.success({ statusCode: 200, tempFilePath })
+  saved.success({ statusCode: 200, filePath })
+  await expect(temporary).resolves.toBe(tempFilePath)
+  await expect(persistent).resolves.toBe(filePath)
+  stop()
+})
+
+it('rejects JD transport options before calling the SDK and reports HTTP errors from native success', async () => {
+  const { downloadFile } = fakeJdDownload()
+  const { context, stop } = startWithContext()
+  const url = 'https://assets.example/roof.png'
+  await expect(context.downloadAsset(url, { timeout: 500 })).rejects.toThrow(/timeout/)
+  await expect(context.downloadAsset(url, { enableHttp2: false })).rejects.toThrow(/enableHttp2/)
+  await expect(context.downloadAsset(url, { enableQuic: false })).rejects.toThrow(/enableQuic/)
+  expect(downloadFile).not.toHaveBeenCalled()
+
+  const download = context.downloadAsset(url)
+  const [[request]] = downloadFile.mock.calls
+  request.success({ statusCode: 404, tempFilePath: 'jdfile://tmp/error.html' })
+  await expect(download).rejects.toBeInstanceOf(MiniGameDownloadHttpError)
+  await expect(download).rejects.toMatchObject({ statusCode: 404 })
+  stop()
+})
+
+it.each(['signal', 'stop'] as const)('aborts a JD download once on %s and ignores late native callbacks', async (cancelBy) => {
+  const { downloadFile, task } = fakeJdDownload()
+  const { context, stop } = startWithContext()
+  const controller = new AbortController()
+  const onProgress = vi.fn()
+  const download = context.downloadAsset('https://assets.example/roof.png', { signal: controller.signal, onProgress })
+  const [[request]] = downloadFile.mock.calls
+  const [[receive]] = task.onProgressUpdate.mock.calls
+  const progress = { progress: 50, totalBytesWritten: 4, totalBytesExpectedToWrite: 8 }
+  receive(progress)
+
+  const reason = new Error('The roof is no longer needed')
+  const rejected = cancelBy === 'signal'
+    ? expect(download).rejects.toBe(reason)
+    : expect(download).rejects.toThrow(/stopped.*asset download/)
+  if (cancelBy === 'signal') {
+    controller.abort(reason)
+  }
+  else {
+    stop()
+  }
+  receive({ ...progress, progress: 100, totalBytesWritten: 8 })
+  request.success({ statusCode: 200, tempFilePath: 'jdfile://tmp/roof.png' })
+  request.fail({ errMsg: 'downloadFile:fail late callback' })
+  controller.abort(reason)
+  stop()
+
+  await rejected
+  expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress)
+  expect(task.onProgressUpdate.mock.contexts[0]).toBe(task)
+  expect(task.offProgressUpdate).toHaveBeenCalledTimes(1)
+  expect(task.offProgressUpdate.mock.calls[0][0]).toBe(receive)
+  expect(task.offProgressUpdate.mock.contexts[0]).toBe(task)
+  expect(task.abort).toHaveBeenCalledTimes(1)
+  expect(task.abort.mock.contexts[0]).toBe(task)
+})
+
+it('shares a JD subpackage load, normalizes valid progress, and waits for native success before loading assets', async () => {
+  const { loadSubpackage, task } = fakeJdSubpackage()
+  const { context, stop } = startWithContext()
+  const onPackageProgress = vi.fn()
+  const onProgress = vi.fn()
+  const readTile = vi.fn(() => 'roof/tile.png')
+  const bundle = context.loadBundle({ tile: readTile }, { subpackage: 'roof', onPackageProgress })
+  const shared = context.loadSubpackage('roof', { onProgress })
+  expect(loadSubpackage).toHaveBeenCalledExactlyOnceWith({
+    name: 'roof',
+    success: expect.any(Function),
+    fail: expect.any(Function),
+    complete: expect.any(Function),
+  })
+  const [[request]] = loadSubpackage.mock.calls
+  const [[receive]] = task.onProgressUpdate.mock.calls
+  expect(task.onProgressUpdate.mock.contexts[0]).toBe(task)
+  receive({ progress: 25, totalBytesWritten: 2, totalBytesExpectedToWrite: 8 })
+  receive({ progress: '75', totalBytesWritten: '6', totalBytesExpectedToWrite: '8' })
+  receive({ progress: '80' })
+  receive({ progress: '85', totalBytesWritten: '', totalBytesExpectedToWrite: '8' })
+  receive({ progress: 'not reported', totalBytesWritten: '7', totalBytesExpectedToWrite: '8' })
+  receive({ progress: '100', totalBytesWritten: '8', totalBytesExpectedToWrite: '8' })
+  const expectedProgress = [
+    [{ progress: 25, totalBytesWritten: 2, totalBytesExpectedToWrite: 8 }],
+    [{ progress: 75, totalBytesWritten: 6, totalBytesExpectedToWrite: 8 }],
+    [{ progress: 100, totalBytesWritten: 8, totalBytesExpectedToWrite: 8 }],
+  ]
+  expect(onPackageProgress.mock.calls).toEqual(expectedProgress)
+  expect(onProgress.mock.calls).toEqual(expectedProgress)
+  await Promise.resolve()
+  expect(readTile).not.toHaveBeenCalled()
+
+  request.success()
+  await expect(bundle).resolves.toEqual({ tile: 'roof/tile.png' })
+  await expect(shared).resolves.toBeUndefined()
+  request.complete()
+  stop()
+})
+
+it('preserves the native JD subpackage failure, retries, and ignores callbacks after stop', async () => {
+  const { loadSubpackage, task } = fakeJdSubpackage()
+  const { context, stop } = startWithContext()
+  const first = context.loadSubpackage('roof')
+  const failure = { errMsg: 'loadSubpackage:fail offline' }
+  const [[failed]] = loadSubpackage.mock.calls
+  failed.fail(failure)
+  failed.complete()
+  await expect(first).rejects.toBe(failure)
+
+  const onProgress = vi.fn()
+  const retry = context.loadSubpackage('roof', { onProgress })
+  expect(loadSubpackage).toHaveBeenCalledTimes(2)
+  const [request] = loadSubpackage.mock.calls[1]
+  const [receive] = task.onProgressUpdate.mock.lastCall!
+  const progress = { progress: 50, totalBytesWritten: 4, totalBytesExpectedToWrite: 8 }
+  receive(progress)
+  const stopped = expect(retry).rejects.toThrow(/stopped.*subpackage: roof/)
+  stop()
+  request.success()
+  request.fail(failure)
+  request.complete()
+  receive({ ...progress, progress: 100, totalBytesWritten: 8 })
+  await stopped
+  expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress)
+})
+
 it('shares a JD native image between callers and releases native callbacks on load or stop', async () => {
   const { sdk, native } = fakeJd()
   const icon: MiniGameImage = { width: 16, height: 8, src: '' }
@@ -305,9 +469,15 @@ it('shares a JD native image between callers and releases native callbacks on lo
   await rejected
 })
 
-it('persists JSON strings in JD storage and removes only the selected save', () => {
+it('decodes old JD values unchanged and keeps new storage separate until removal', () => {
   const { sdk, native } = fakeJd()
-  const records = new Map([['progress', '{"floor":2}'], ['settings', '{"sound":false}']])
+  const settingsValue = { sound: false }
+  const records = new Map<string, unknown>([
+    ['progress', 'value'],
+    ['settings', settingsValue],
+    ['legacy-json', '{"floor":2}'],
+    ['legacy-marker', 'wevu:save:v1:42'],
+  ])
   Object.assign(sdk, {
     getStorageSync: native((key: string) => records.get(key)),
     setStorageSync: native((key: string, json: string) => {
@@ -319,13 +489,19 @@ it('persists JSON strings in JD storage and removes only the selected save', () 
   const { context, stop } = startWithContext()
   const progress = context.createSave('progress', { decode: value => value })
   const settings = context.createSave('settings', { decode: value => value })
-  expect(progress.read()).toEqual({ floor: 2 })
+  expect(progress.read()).toBe('value')
+  expect(context.createSave('legacy-json', { decode: value => value }).read()).toBe('{"floor":2}')
+  expect(context.createSave('legacy-marker', { decode: value => value }).read()).toBe('wevu:save:v1:42')
   expect(progress.write({ floor: 4, data: '京东' })).toBe(true)
-  expect(records.get('progress')).toBe('{"floor":4,"data":"京东"}')
+  expect(records.get('progress')).toBe('value')
   expect(progress.read()).toEqual({ floor: 4, data: '京东' })
+  const onError = vi.fn()
+  expect(context.createSave('wevu:save:v1:progress', { decode: value => value, onError }).read()).toBeUndefined()
+  expect(onError).toHaveBeenCalledWith(expect.any(TypeError), 'read')
   expect(progress.remove()).toBe(true)
   expect(progress.read()).toBeUndefined()
-  expect(settings.read()).toEqual({ sound: false })
+  expect(records.has('progress')).toBe(false)
+  expect(settings.read()).toBe(settingsValue)
   stop()
 })
 
@@ -370,6 +546,8 @@ it('keeps gameplay running on a JD host without optional asset and storage APIs'
   const onError = vi.fn()
   expect(context.createSave('progress', { decode: value => value, onError }).write({ floor: 2 })).toBe(false)
   await expect(context.loadBytes('map.bin')).rejects.toThrow(/getFileSystemManager/)
+  await expect(context.downloadAsset('https://assets.example/roof.png')).rejects.toThrow(/host does not provide downloadFile/)
+  await expect(context.loadSubpackage('roof')).rejects.toThrow(/host does not provide loadSubpackage/)
   draw(10)
   expect(frame).toHaveBeenCalledWith(0)
   stop()

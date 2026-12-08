@@ -6,10 +6,10 @@ import { selectGames } from './selectGames.mjs'
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const platform = ['--tt', '--my', '--swan', '--jd'].includes(args[0]) ? args.shift().slice(2) : 'wx'
-if ((platform === 'swan' || platform === 'jd') && args.length) {
-  throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
+if (platform === 'swan' && args.length) {
+  throw new Error('build:swan only builds dungeon and does not take game IDs')
 }
-if ((platform === 'tt' || platform === 'my') && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
+if (['tt', 'my', 'jd'].includes(platform) && args.some(id => id !== 'dungeon' && id !== 'architecture')) {
   throw new Error(`build:${platform} supports: dungeon, architecture`)
 }
 const entries = selectGames(platform === 'wx' || args.length ? args : ['dungeon'])
@@ -53,7 +53,7 @@ ${startGame}(createGame);`
         const configs = {
           'game.json': {
             ...(platform === 'my' ? { screenOrientation: 'portrait' } : { deviceOrientation: 'portrait' }),
-            ...(platform === 'jd' && { canvasType: '2d' }),
+            ...(platform === 'jd' && id === 'dungeon' && { canvasType: '2d' }),
             ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
           },
         }

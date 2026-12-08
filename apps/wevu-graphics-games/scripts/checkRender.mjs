@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -23,7 +23,7 @@ const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
-const roofPlatform = args[0] === '--tt-roof' ? 'tt' : args[0] === '--my-roof' ? 'my' : undefined
+const roofPlatform = ['--tt-roof', '--my-roof', '--jd-roof'].includes(args[0]) ? args[0].slice(2, -5) : undefined
 assert.ok(!roofPlatform || args.length === 1, `${args[0]} does not take game IDs`)
 const entries = selectGames(roofPlatform ? ['architecture'] : args)
 const dist = path.join(root, 'dist', roofPlatform ?? '')
@@ -155,7 +155,7 @@ try {
       viewport.pixelRatio = pixelRatio
       layout.forEach(callback => callback())
     }
-    window.wx = {
+    const native = {
       createCanvas() {
         const canvas = document.createElement('canvas')
         if (screen) {
@@ -329,13 +329,13 @@ try {
       showModal: ({ content }) => { throw new Error(content) },
     }
     if (new URLSearchParams(location.search).has('no-path')) {
-      delete window.wx.createPath2D
+      delete native.createPath2D
     }
     if (new URLSearchParams(location.search).has('no-accelerometer')) {
-      delete window.wx.offAccelerometerChange
+      delete native.offAccelerometerChange
     }
     if (new URLSearchParams(location.search).has('no-mouse')) {
-      delete window.wx.offMouseMove
+      delete native.offMouseMove
     }
     if (new URLSearchParams(location.search).has('gamepad')) {
       let devices = []
@@ -350,13 +350,13 @@ try {
         }]
       }
       window.readGamepadPolls = () => polls
-      window.wx.getGamepads = () => {
+      native.getGamepads = () => {
         polls++
         return devices
       }
     }
     if (hapticsMode !== 'unavailable') {
-      window.wx.vibrateShort = ({ type, success, fail }) => {
+      native.vibrateShort = ({ type, success, fail }) => {
         pulses.push(type)
         if (hapticsMode === 'failure') {
           fail({ errMsg: 'style is not support' })
@@ -367,23 +367,41 @@ try {
       }
     }
     if (roofPlatform) {
-      const native = window.wx
       const sdk = {
         createCanvas: native.createCanvas,
         createImage: native.createImage,
-        getSystemInfoSync: native.getWindowInfo,
-        loadSubpackage: native.loadSubpackage,
         onShow: native.onShow,
         offShow: native.offShow,
         onHide: native.onHide,
         offHide: native.offHide,
+      }
+      if (roofPlatform === 'jd') {
+        sdk.getWindowInfo = native.getWindowInfo
+        sdk.loadSubpackage = ({ name, success, fail, complete }) => {
+          function finish(callback, errMsg) {
+            const result = { errMsg }
+            callback?.(result)
+            complete?.(result)
+          }
+          native.loadSubpackage({
+            name,
+            success: () => finish(success, 'loadSubpackage:ok'),
+            fail: error => finish(fail, `loadSubpackage:fail ${error.message}`),
+          })
+        }
+      }
+      else {
+        sdk.getSystemInfoSync = native.getWindowInfo
+        sdk.loadSubpackage = native.loadSubpackage
       }
       for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
         sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
         sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
       }
       window[roofPlatform] = sdk
-      delete window.wx
+    }
+    else {
+      window.wx = native
     }
     function forward(event, callbacks) {
       if (event.pointerType === 'touch') {
@@ -568,6 +586,12 @@ try {
       assert.equal(gameConfig.screenOrientation, 'portrait')
       assert.equal(gameConfig.deviceOrientation, undefined)
     }
+    else if (roofPlatform === 'jd') {
+      assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
+      assert.equal(gameConfig.deviceOrientation, 'portrait')
+      assert.equal(gameConfig.screenOrientation, undefined)
+      assert.equal(gameConfig.canvasType, undefined, 'JD Architecture selects WebGL at runtime')
+    }
     else {
       const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
       if (roofPlatform === 'tt') {
@@ -589,6 +613,21 @@ try {
       assert.equal(await page.evaluate(() => window.gameSubpackageReady), 'roof')
       assert.ok(await page.evaluate(() => window.gameImage.naturalWidth > 0), 'the real roof image was decoded')
       const initial = await captureFrame()
+      if (roofPlatform === 'jd') {
+        const canvas = await page.evaluate(() => {
+          const screen = document.querySelector('canvas')
+          return {
+            width: screen.width,
+            height: screen.height,
+            depth: screen.getContext('webgl')?.getContextAttributes().depth,
+          }
+        })
+        assert.deepEqual(canvas, {
+          width: viewport.width * viewport.pixelRatio,
+          height: viewport.height * viewport.pixelRatio,
+          depth: true,
+        }, 'JD Architecture renders WebGL with depth at the SDK viewport size and pixel ratio')
+      }
       const { play, restart } = journeys.architecture
       await drive(play)
       const won = await captureFrame()

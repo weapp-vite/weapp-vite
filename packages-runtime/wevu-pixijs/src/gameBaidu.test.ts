@@ -129,9 +129,9 @@ it('reuses the supplied screen and reads root paths, whole buffers and byte rang
   stop()
 })
 
-it.each(['raw', 'wrapped'])('restores JSON data without dropping a gameplay data field (%s)', (shape) => {
+it.each(['raw', 'wrapped'])('decodes old Baidu values unchanged and stores new saves separately (%s)', (shape) => {
   const { sdk } = fakeBaidu()
-  const records = new Map<string, string>()
+  const records = new Map<string, unknown>([['legacy', 'continue'], ['legacy-json', '42'], ['legacy-marker', 'wevu:save:v1:42'], ['progress', 'old floor']])
   vi.stubGlobal('swan', {
     ...sdk,
     getStorageSync(key: string) {
@@ -147,9 +147,18 @@ it.each(['raw', 'wrapped'])('restores JSON data without dropping a gameplay data
     context = assets
     return { resize() {}, frame() {} }
   })
-  const decode = (value: unknown) => value
+  const decode = (value: unknown) => value === '' ? undefined : value
   const stop = start()
+  expect(context.createSave('legacy', { decode }).read()).toBe('continue')
+  expect(context.createSave('legacy-json', { decode }).read()).toBe('42')
+  expect(context.createSave('legacy-marker', { decode }).read()).toBe('wevu:save:v1:42')
+  if (shape === 'wrapped') {
+    const object = { data: '旧玩法记录' }
+    records.set('legacy-object', object)
+    expect(context.createSave('legacy-object', { decode }).read()).toBe(object)
+  }
   expect(context.createSave('progress', { decode }).write(stored)).toBe(true)
+  expect(records.get('progress')).toBe('old floor')
   stop()
   const stopAgain = start()
   const save = context.createSave('progress', { decode })
