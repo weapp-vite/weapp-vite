@@ -44,7 +44,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | --- | --- | --- |
 | 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
 | H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 通过鼠标、触屏、重开和画布缩放 |
-| App | 可复用 H5 产物，由 [iOS WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) 或 [Android WebView](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 装载 | 未验证 App 真机的生命周期、音频、GPU 或离线资源；不是原生 App 运行时 |
+| App | 复用 H5 产物和 `startWebGame`；[iOS 离线示例](../../apps/wevu-graphics-games/README.md)用 `WKWebView` 读取包内资源 | iOS 模拟器验证了离线素材、切后台恢复、通关和重开；合成触点，不等同于真机验收。Android 仅有 [WebViewAssetLoader 接入说明](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |

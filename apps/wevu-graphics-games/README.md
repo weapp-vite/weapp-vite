@@ -98,6 +98,27 @@ WEVU_BAIDU_GAME_APPID=你的百度小游戏AppID pnpm --filter wevu-graphics-gam
 
 `test:swan` 在 Chromium 中只模拟 `swan` 宿主，运行实际构建的 `game.js` 和包内素材，检查棋盘、火把、切后台后忽略触摸、返回前台继续通关，以及重开再通关。它不验证百度开发者工具能否导入、预览，也不替代百度 App 真机验收。
 
+## 在 iOS App 中离线玩《火把地牢》
+
+在装有 Xcode 和 iOS 模拟器的 macOS 上，先构建同一份 H5 产物：
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:web
+pnpm --filter wevu-graphics-games build:ios
+```
+
+`build:ios` 输出 `apps/wevu-graphics-games/dist/ios/Dungeon.app`（仅模拟器）。用专用模拟器运行示例；将下面的 `SIMULATOR_UDID` 替换为 `xcrun simctl list devices booted` 显示的专用设备 ID，避免覆盖其他模拟器上的应用：
+
+```sh
+xcrun simctl install "$SIMULATOR_UDID" apps/wevu-graphics-games/dist/ios/Dungeon.app
+xcrun simctl launch "$SIMULATOR_UDID" dev.wevu.dungeon
+```
+
+[原生 `WKURLSchemeHandler`](https://developer.apple.com/documentation/webkit/wkurlschemehandler) 从 App 包内 `Game/` 提供 H5 文件。直接使用 `startWebGame`，不需要开发服务器、JS 桥或放宽文件访问权限。`test:ios` 使用独立模拟器和真实 `WKWebView` 加载包内素材、切后台再切回，并用合成触点检查通关和重开；它不等同于真机触控或 App Store 发布验收。
+
+Android 壳可把同一份产物放进应用资源，由 [`WebViewAssetLoader`](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) 通过 `https://appassets.androidplatform.net/` 提供给 WebView。不要用 `file://` 或开启通用文件访问权限。当前没有 Android 运行验证。
+
 ## 在 H5 中玩《火把地牢》
 
 ```sh
