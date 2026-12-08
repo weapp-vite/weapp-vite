@@ -239,3 +239,48 @@ it('preserves a Baidu subpackage failure and ignores stale progress after stoppi
   await cancelled
   expect(onProgress).toHaveBeenCalledTimes(1)
 })
+
+it('keeps the Baidu download destination when native success omits the path, but never resolves an HTTP failure', async () => {
+  const { sdk } = fakeBaidu()
+  type Download = NonNullable<MiniGameHost['downloadFile']>
+  const downloadFile = vi.fn<Download>()
+  Object.assign(sdk, { downloadFile })
+  let context!: MiniGameContext
+  const stop = startBaiduGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const url = 'https://assets.example/roof.png'
+  const filePath = 'bdfile://usr/roof.png'
+  const good = context.downloadAsset(url, { filePath })
+  expect(downloadFile.mock.calls[0][0]).toMatchObject({ url, filePath })
+  expect(downloadFile.mock.contexts[0]).toBe(sdk)
+  downloadFile.mock.calls[0][0].success({ statusCode: 200 })
+  await expect(good).resolves.toBe(filePath)
+
+  const missing = context.downloadAsset(url, { filePath })
+  downloadFile.mock.calls[1][0].success({ statusCode: 404 })
+  await expect(missing).rejects.toMatchObject({ name: 'MiniGameDownloadHttpError', statusCode: 404 })
+  const relocated = context.downloadAsset(url, { filePath })
+  downloadFile.mock.calls[2][0].success({ statusCode: 200, tempFilePath: 'bdfile://tmp/roof.png' })
+  await expect(relocated).resolves.toBe('bdfile://tmp/roof.png')
+  await expect(context.downloadAsset(url, { timeout: 1000 })).rejects.toThrow('does not support timeout')
+  await expect(context.downloadAsset(url, { enableHttp2: false })).rejects.toThrow('enableHttp2')
+  expect(downloadFile).toHaveBeenCalledTimes(3)
+  stop()
+})
+
+it('starts a Baidu game even if accessing its optional download API throws', async () => {
+  const { sdk } = fakeBaidu()
+  const failure = new Error('Download SDK disabled')
+  Object.defineProperty(sdk, 'downloadFile', {
+    get() { throw failure },
+  })
+  let context!: MiniGameContext
+  const stop = startBaiduGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  await expect(context.downloadAsset('https://assets.example/roof.png')).rejects.toBe(failure)
+  stop()
+})

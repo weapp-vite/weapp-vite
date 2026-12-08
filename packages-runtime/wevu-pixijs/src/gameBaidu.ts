@@ -17,7 +17,7 @@ type BaiduEntry = Pick<MiniGameEntry, 'query' | 'scene' | 'shareTicket'> & {
 }
 type BaiduShowListener = (entry?: BaiduEntry) => void
 
-declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext' | 'loadSubpackage' | 'onHide' | 'offHide'> & FixedGameHapticsHost & {
+declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext' | 'downloadFile' | 'loadSubpackage' | 'onHide' | 'offHide'> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   loadFont?: (path: string) => string | undefined
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -107,6 +107,20 @@ export function startBaiduGame(create: CreateMiniGame, canvas?: CanvasTarget): (
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
+      get downloadFile(): MiniGameHost['downloadFile'] {
+        const download = sdk.downloadFile
+        return download && (({ timeout, enableHttp2, enableQuic, ...request }) => {
+          if (timeout !== undefined || enableHttp2 !== undefined || enableQuic !== undefined) {
+            throw new TypeError('Baidu downloadAsset does not support timeout, enableHttp2 or enableQuic')
+          }
+          const { filePath, success } = request
+          if (filePath !== undefined) {
+            // 指定目标时百度成功回调可以不返回路径。
+            request.success = result => success(result.filePath || result.tempFilePath ? result : { statusCode: result.statusCode, filePath })
+          }
+          return download.call(sdk, request)
+        })
+      },
       loadFont: loadFont && (path => loadFont(path) ?? null),
       loadSubpackage: sdk.loadSubpackage?.bind(sdk),
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),

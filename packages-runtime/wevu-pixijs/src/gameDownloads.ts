@@ -1,4 +1,4 @@
-/** 下载进度沿用微信宿主的百分比和字节计数。 */
+/** 下载进度保留宿主的百分比和字节计数。 */
 export interface MiniGameDownloadProgress {
   readonly progress: number
   readonly totalBytesWritten: number
@@ -23,7 +23,7 @@ interface DownloadRequestOptions {
   enableQuic?: boolean
 }
 
-/** 默认返回宿主临时路径；传 filePath 可由调用方指定存放位置。 */
+/** 默认返回宿主临时路径；支持指定目标的宿主可使用 filePath。 */
 export interface MiniGameDownloadOptions extends DownloadRequestOptions {
   onProgress?: ProgressListener
   signal?: MiniGameDownloadSignal
@@ -32,7 +32,7 @@ export interface MiniGameDownloadOptions extends DownloadRequestOptions {
 /** 下载素材并返回本地路径，不自动解码、缓存或重试。 */
 export type DownloadMiniGameAsset = (url: string, options?: MiniGameDownloadOptions) => Promise<string>
 
-/** 微信会把收到 HTTP 响应当作接口成功；非 2xx 状态由此错误报告。 */
+/** 原生下载可能把任意 HTTP 响应当作接口成功；非 2xx 状态由此错误报告。 */
 export class MiniGameDownloadHttpError extends Error {
   constructor(public readonly statusCode: number) {
     super(`Mini-game asset download returned HTTP ${statusCode}`)
@@ -46,17 +46,33 @@ interface DownloadResult {
   readonly tempFilePath?: string
 }
 
-/** 自定义宿主也可以只提供成功或失败通知，不必提供取消和进度。 */
+interface DownloadTask {
+  abort?: () => void
+  onProgressUpdate?: (listener: ProgressListener) => void
+  offProgressUpdate?: (listener: ProgressListener) => void
+}
+
+/** 自定义宿主可以只提供成功或失败通知；下载任务的进度解绑方法可省略。 */
 export interface MiniGameDownloadHost {
   downloadFile?: (options: DownloadRequestOptions & {
     url: string
     success: (result: DownloadResult) => void
     fail: (error: unknown) => void
-  }) => {
-    abort?: () => void
-    onProgressUpdate?: (listener: ProgressListener) => void
-    offProgressUpdate?: (listener: ProgressListener) => void
-  } | void
+  }) => DownloadTask | void
+}
+
+function subscribeProgress(task: DownloadTask, emit: ProgressListener, watch: (attach: () => void, detach: () => void) => void) {
+  const { onProgressUpdate, offProgressUpdate } = task
+  if (!onProgressUpdate) {
+    return
+  }
+  // 抖音和百度的任务未声明 offProgressUpdate，结算时断开玩法回调，迟到的事件不再被派发。
+  let deliver: ProgressListener | undefined = emit
+  const listener: ProgressListener = progress => deliver?.(progress)
+  watch(() => onProgressUpdate.call(task, listener), () => {
+    deliver = undefined
+    offProgressUpdate?.call(task, listener)
+  })
 }
 
 function tryNativeCleanup(cleanup: () => void): void {
@@ -143,12 +159,17 @@ export function createGameDownloads(host: MiniGameDownloadHost, isGameStopped?: 
         }
       }
 
+      const isPending = () => cancelOnStop !== undefined
+
       function watch(attach: () => void, detach: () => void) {
+        if (!isPending()) {
+          return
+        }
         try {
           attach()
         }
         finally {
-          if (cancelOnStop) {
+          if (isPending()) {
             const owned = cleanup ??= []
             owned.push(detach)
           }
@@ -200,13 +221,8 @@ export function createGameDownloads(host: MiniGameDownloadHost, isGameStopped?: 
         return
       }
       if (onProgress && task) {
-        const native = task
         try {
-          const { onProgressUpdate, offProgressUpdate } = native
-          if (!onProgressUpdate || !offProgressUpdate || cancelOnStop === undefined) {
-            return
-          }
-          const listener: ProgressListener = (progress) => {
+          subscribeProgress(task, (progress) => {
             if (cancelOnStop && !isStopped()) {
               try {
                 onProgress(progress)
@@ -216,8 +232,7 @@ export function createGameDownloads(host: MiniGameDownloadHost, isGameStopped?: 
                 console.error('Mini-game download progress listener failed', error)
               }
             }
-          }
-          watch(() => onProgressUpdate.call(native, listener), () => offProgressUpdate.call(native, listener))
+          }, watch)
         }
         catch (error) {
           // eslint-disable-next-line no-console -- 没有进度不影响结果或取消。

@@ -166,6 +166,28 @@ describe('mini-game asset downloads', () => {
     expect(live.size).toBe(0)
   })
 
+  it('stops progress delivery on success even when the task cannot detach listeners', async () => {
+    const onProgress = vi.fn()
+    let notify!: Progress
+    let succeed!: Parameters<NativeDownload>[0]['success']
+    const game = createGameDownloads({
+      downloadFile({ success }) {
+        succeed = success
+        return {
+          onProgressUpdate(listener) {
+            notify = listener
+          },
+        }
+      },
+    })
+    const result = game.downloadAsset(url, { onProgress })
+    notify(progress)
+    succeed({ statusCode: 200, tempFilePath: 'fixture/success.png' })
+    notify({ ...progress, progress: 100 })
+    await expect(result).resolves.toBe('fixture/success.png')
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress)
+  })
+
   it('rejects all requests at stop even if one native abort accessor throws', async () => {
     const accessorError = new Error('task unavailable')
     const abort = vi.fn()

@@ -70,7 +70,7 @@ startDouyinGame(createGame)
 
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
-图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。支持[原生分包加载](#按需加载小游戏分包)，不接管分享、音频和网络下载。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。支持[原生下载](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)和[原生分包加载](#按需加载小游戏分包)，不接管分享和音频。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在支付宝小游戏中使用
 
@@ -326,15 +326,21 @@ return {
 需要下载远程素材时，显式调用上下文的 `downloadAsset(url)`，再按素材类型处理本地路径：
 
 ```ts
-const path = await assets.downloadAsset(textureUrl, { timeout: 8000 })
+const path = await assets.downloadAsset(textureUrl)
 const image = await assets.loadImage(path)
 stage.sprite(image)
 ```
 
-默认使用微信 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)。项目仍需按[微信网络规则](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/network)配置下载域名。只接受 HTTP 2xx 且返回本地路径的结果；非 2xx 会拒绝 `MiniGameDownloadHttpError`（带 `statusCode`），原生失败不改写。设置 `filePath` 可由项目指定文件位置，省略时使用宿主的临时路径。库不自动保存、删文件、重试或复用请求。
-临时路径由微信管理，不保证能跨启动使用；需要持久保存时由项目决定文件位置和清理时机。
+微信、抖音、百度分别调用 [`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file) 和 [`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/)。项目仍需配置目标宿主的下载域名。只接受 HTTP 2xx 且能得出本地路径的结果；非 2xx 拒绝 `MiniGameDownloadHttpError`（带 `statusCode`），原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
 
-宿主任务同时提供 `onProgressUpdate` 和 `offProgressUpdate` 时，可传 `onProgress` 读取 [`DownloadTask` 原生进度](https://developers.weixin.qq.com/minigame/dev/api/network/download/DownloadTask.onProgressUpdate.html)。传兼容 `AbortSignal` 的 `signal` 可取消单次请求。游戏停止会拒绝未完成的下载，并在宿主提供 `abort()` 时中止任务。自定义宿主可仅实现 `host.downloadFile`，不用接管解码或其它资源能力。
+| 选项 | 支持范围 |
+| --- | --- |
+| `header`、`signal`、`onProgress` | 三个宿主共用；进度保留原生百分比和字节数 |
+| `filePath` | 微信、百度；省略时返回临时路径 |
+| `timeout` | 微信、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
+| `enableHttp2`、`enableQuic` | 微信；其他原生入口会拒绝这些选项，不默默忽略 |
+
+游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。H5／App WebView 可以直接 `loadImage(url)`，或者由应用用 `fetch` 读取网络字节；`downloadAsset` 不在浏览器伪造本地路径。支付宝入口暂不接入远程下载。
 
 游戏初始化时从上下文调用 `createPath2D()`。微信设备使用 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）；微信开发者工具使用模拟器的全局 `Path2D`，避免调用底层构造器不可用的 SDK 工厂。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`。宿主不支持或创建失败时返回 `undefined`，游戏可改用精灵或矩形。自定义 `host.createPath2D` 仍使用自己的工厂。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图集加载，没有路径能力时仍可游玩。
 

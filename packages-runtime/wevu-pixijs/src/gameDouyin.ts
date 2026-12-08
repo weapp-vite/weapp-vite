@@ -20,7 +20,7 @@ type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -68,6 +68,15 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     host: {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
+      get downloadFile(): MiniGameHost['downloadFile'] {
+        const download = sdk.downloadFile
+        return download && (({ filePath, enableHttp2, enableQuic, ...request }) => {
+          if (filePath !== undefined || enableHttp2 !== undefined || enableQuic !== undefined) {
+            throw new TypeError('Douyin downloadAsset does not support filePath, enableHttp2 or enableQuic')
+          }
+          return download.call(sdk, request)
+        })
+      },
       loadFont: sdk.loadFont?.bind(sdk),
       loadSubpackage: sdk.loadSubpackage?.bind(sdk),
       getWindowInfo() {

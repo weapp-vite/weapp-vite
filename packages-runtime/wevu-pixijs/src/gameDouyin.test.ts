@@ -318,3 +318,59 @@ it('shares a native Douyin subpackage request and starts bundle assets only on s
   await expect(other).resolves.toBeUndefined()
   stop()
 })
+
+it('downloads with the Douyin task, reports progress without offProgressUpdate, and aborts its task', async () => {
+  const { sdk } = fakeDouyin()
+  type Download = NonNullable<MiniGameHost['downloadFile']>
+  type Task = Exclude<ReturnType<Download>, void>
+  const onProgressUpdate = vi.fn<NonNullable<Task['onProgressUpdate']>>()
+  const task = { onProgressUpdate, abort: vi.fn() }
+  const downloadFile = vi.fn<Download>(() => task)
+  Object.assign(sdk, { downloadFile })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  const url = 'https://assets.example/roof.png'
+  const controller = new AbortController()
+  const onProgress = vi.fn()
+  const header = { 'X-Asset-Variant': 'wood' }
+  const request = context.downloadAsset(url, { header, timeout: 1500, onProgress, signal: controller.signal })
+  await expect(context.downloadAsset(url, { filePath: 'output.png' })).rejects.toThrow('does not support filePath')
+  await expect(context.downloadAsset(url, { enableQuic: true })).rejects.toThrow('enableQuic')
+  expect(downloadFile.mock.calls).toEqual([[{ url, header, timeout: 1500, success: expect.any(Function), fail: expect.any(Function) }]])
+  expect(downloadFile.mock.contexts[0]).toBe(sdk)
+  expect(onProgressUpdate.mock.contexts[0]).toBe(task)
+  const [[receive]] = onProgressUpdate.mock.calls
+  const progress = { progress: 75, totalBytesWritten: 6, totalBytesExpectedToWrite: 8 }
+  receive(progress)
+  const reason = new Error('No longer needs roof')
+  controller.abort(reason)
+  await expect(request).rejects.toBe(reason)
+  receive(progress)
+  downloadFile.mock.calls[0][0].success({ statusCode: 200, tempFilePath: 'ttfile://temp/roof.png' })
+  stop()
+  expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress)
+  expect(task.abort).toHaveBeenCalledTimes(1)
+  expect(task.abort.mock.contexts[0]).toBe(task)
+})
+
+it('starts a Douyin game even if accessing its optional download API throws', async () => {
+  const { sdk } = fakeDouyin()
+  const failure = new Error('Download SDK disabled')
+  Object.defineProperty(sdk, 'downloadFile', {
+    get() { throw failure },
+  })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  await expect(context.downloadAsset('https://assets.example/roof.png')).rejects.toBe(failure)
+  stop()
+})
