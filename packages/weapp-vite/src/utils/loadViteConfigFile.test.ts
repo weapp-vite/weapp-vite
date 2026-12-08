@@ -295,7 +295,7 @@ export default {
     const resolvedWrapperPath = String(wrapperPath)
     expect(resolvedWrapperPath).toContain(normalize(path.join(tempDir, '.weapp-vite-config-')))
     expect(path.extname(resolvedWrapperPath)).toBe('.mts')
-    expect(String(wrapperSource)).toContain(path.resolve(configFile).replaceAll('\\', '/'))
+    expect(String(wrapperSource)).toContain(pathToFileURL(path.resolve(configFile)).href)
     expect(loaded?.path).toBe(configFile)
     expect(loaded?.dependencies).toEqual([configFile])
     await expect(fs.access(resolvedWrapperPath)).rejects.toThrow()
