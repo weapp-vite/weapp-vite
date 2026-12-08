@@ -294,9 +294,11 @@ async function assertEsmRetryConfig(configFile: string) {
     return true
   }
   function visit(node: import('typescript').Node) {
-    // extends 的 ExpressionWithTypeArguments 含运行时表达式，只擦除它的类型参数。
+    // class extends 的 ExpressionWithTypeArguments 含运行时基类；implements 只声明类型。
     if (ts.isExpressionWithTypeArguments(node)) {
-      visit(node.expression)
+      if (ts.isHeritageClause(node.parent) && node.parent.token === ts.SyntaxKind.ExtendsKeyword) {
+        visit(node.expression)
+      }
       return
     }
     // 类型、ambient 声明和 type-only 导入在产物中被擦除，不检查其中的标识符。
@@ -315,6 +317,7 @@ async function assertEsmRetryConfig(configFile: string) {
       const propertyName = (ts.isPropertyAccessExpression(parent) && parent.name === node)
         || (ts.isPropertyAssignment(parent) && parent.name === node)
         || (ts.isImportSpecifier(parent) && parent.propertyName === node)
+        || (ts.isBindingElement(parent) && parent.propertyName === node && !ts.isComputedPropertyName(parent.propertyName))
       const label = (ts.isLabeledStatement(parent) && parent.label === node)
         || ((ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) && parent.label === node)
       const binding = ts.isShorthandPropertyAssignment(parent)

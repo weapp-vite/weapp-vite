@@ -511,6 +511,8 @@ describe('loadViteConfigFile with the real bundle loader', () => {
     'class Parent {} class Child extends Parent {} export default { value, Child }',
     'class Plugin extends ((require: unknown) => class {})(1) {} export default { value, Plugin }',
     'interface Child extends require {} export default { value }',
+    'const options: any = { module: "selected" }; const { module: selected } = options; export default { value, selected }',
+    'import type * as module from "vite"; class MyPlugin implements module.Plugin { name = "my-plugin" }; export default { value, MyPlugin }',
   ])('allows ESM bindings and erased syntax during the ESM retry: %s', async (body) => {
     const tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-vite-load-config-real-')))
     tempDirs.push(tempDir)
