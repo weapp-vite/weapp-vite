@@ -1,0 +1,5 @@
+export * from './game'
+export { startAlipayGame } from './gameAlipay'
+export { startBaiduGame } from './gameBaidu'
+export { startDouyinGame } from './gameDouyin'
+export { startWebGame } from './gameWeb'

@@ -5,7 +5,7 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const platform = args[0] === '--tt' || args[0] === '--my' ? args[0].slice(2) : 'wx'
+const platform = ['--tt', '--my', '--swan'].includes(args[0]) ? args[0].slice(2) : 'wx'
 if (platform !== 'wx' && args.length > 1) {
   throw new Error(`build:${platform} only builds dungeon and does not take game IDs`)
 }
@@ -13,11 +13,13 @@ const entries = selectGames(platform === 'wx' ? args : ['dungeon'])
 const entryName = `wevu-${platform}-game`
 const entryId = `virtual:${entryName}`
 const entry = `\0${entryName}`
-const [startGame, hostModule] = {
-  wx: ['startWeChatGame', '/src/wechat.ts'],
-  tt: ['startDouyinGame', '@wevu/pixijs/game/douyin'],
-  my: ['startAlipayGame', '@wevu/pixijs/game/alipay'],
+const startGame = {
+  wx: 'startWeChatGame',
+  tt: 'startDouyinGame',
+  my: 'startAlipayGame',
+  swan: 'startBaiduGame',
 }[platform]
+const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
 const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
 if (wechatAppId && wechatAppId !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(wechatAppId)) {
   throw new Error('WEVU_MINIGAME_APPID must be a WeChat Mini Game AppID')
@@ -55,6 +57,14 @@ ${startGame}(createGame);`
         if (platform === 'tt') {
           const appid = process.env.WEVU_DOUYIN_GAME_APPID
           configs['project.config.json'] = { ...(appid && { appid }), projectname: title }
+        }
+        else if (platform === 'swan') {
+          const appid = process.env.WEVU_BAIDU_GAME_APPID
+          configs['project.swan.json'] = {
+            ...(appid && { appid }),
+            compileType: 'game',
+            bundle: { entry: 'game.js' },
+          }
         }
         else if (platform === 'wx') {
           configs['project.config.json'] = {

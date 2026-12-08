@@ -2,7 +2,7 @@
   "name": "@wevu/pixijs",
   "type": "module",
   "version": "0.0.0",
-  "description": "Wevu 微信小程序 Canvas 2D 与 WebGL 3D 渲染",
+  "description": "Wevu 小游戏与交互图形：Canvas 2D、WebGL 3D 和多端启动入口",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -26,18 +26,6 @@
     "./game": {
       "types": "./dist/game.d.mts",
       "import": "./dist/game.mjs"
-    },
-    "./game/web": {
-      "types": "./dist/game/web.d.mts",
-      "import": "./dist/game/web.mjs"
-    },
-    "./game/douyin": {
-      "types": "./dist/game/douyin.d.mts",
-      "import": "./dist/game/douyin.mjs"
-    },
-    "./game/alipay": {
-      "types": "./dist/game/alipay.d.mts",
-      "import": "./dist/game/alipay.mjs"
     }
   },
   "main": "./dist/index.mjs",

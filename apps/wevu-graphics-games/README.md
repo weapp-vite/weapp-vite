@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏和 H5 构建，各入口复用同一份玩法、图集和字体。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏和 H5 构建，各入口复用同一份玩法、图集和字体。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -79,6 +79,24 @@ pnpm --filter wevu-graphics-games test:my
 `build:my` 只构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
 
 参照[支付宝小游戏开发工具操作说明](https://layaair.com/3.3/doc/released/miniGame/alipaygame/readme.html)，在支付宝开发者工具中以「小游戏」打开该目录，预览时选择当前账号有权限的支付宝小游戏应用，不要选择普通小程序。Chromium 回归不代表已在支付宝开发者工具或真机验证。
+
+## 在百度小游戏中玩《火把地牢》
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:swan
+pnpm --filter wevu-graphics-games test:swan
+```
+
+`build:swan` 只构建《火把地牢》，入口使用 `@wevu/pixijs/game` 的 `startBaiduGame`。输出目录为 `apps/wevu-graphics-games/dist/swan/dungeon`，包含 `game.js`、竖屏 `game.json`、指定小游戏入口的 `project.swan.json` 和本地素材。
+
+参照[百度官方开发指南](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)，在百度开发者工具中以「小游戏」导入该目录。未设置 `WEVU_BAIDU_GAME_APPID` 时，配置不写 `appid`，可使用官方无 AppID 模式；预览、权限等功能受限。真机预览请使用当前账号获授权的百度**小游戏** AppID 重新构建：
+
+```sh
+WEVU_BAIDU_GAME_APPID=你的百度小游戏AppID pnpm --filter wevu-graphics-games build:swan
+```
+
+`test:swan` 在 Chromium 中只模拟 `swan` 宿主，运行实际构建的 `game.js` 和包内素材，检查棋盘、火把、切后台后忽略触摸、返回前台继续通关，以及重开再通关。它不验证百度开发者工具能否导入、预览，也不替代百度 App 真机验收。
 
 ## 在 H5 中玩《火把地牢》
 

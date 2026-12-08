@@ -1,0 +1,130 @@
+import type { MiniGameContext, MiniGameEntry, MiniGameViewport } from './game'
+import type { GameTouch } from './gameInput'
+import type { WholeGameFileSystem } from './gameWholeFileAssets'
+import { afterEach, expect, it, vi } from 'vitest'
+import { startBaiduGame } from './gameBaidu'
+
+type TouchEvent = Pick<GameTouch, 'touches' | 'changedTouches'> & { timestamp: number }
+
+function callbacks<T>() {
+  const listeners = new Set<(event: T) => void>()
+  return {
+    add: (listener: (event: T) => void) => listeners.add(listener),
+    remove: (listener: (event: T) => void) => listeners.delete(listener),
+    emit: (event: T) => listeners.forEach(listener => listener(event)),
+    count: () => listeners.size,
+  }
+}
+
+function fakeBaidu() {
+  const start = callbacks<TouchEvent>()
+  const move = callbacks<TouchEvent>()
+  const end = callbacks<TouchEvent>()
+  const cancel = callbacks<TouchEvent>()
+  const show = callbacks<{ scene: number, shareTicket: string, referrerInfo: { appKey: string, extraData: unknown } }>()
+  const hide = callbacks<void>()
+  const screen = { width: 0, height: 0, getContext: () => null }
+  const sdk = {
+    createCanvas: () => ({ ...screen }),
+    getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 740, pixelRatio: 3 }),
+    getLaunchOptionsSync: () => ({ scene: 1001, query: { level: 'start' }, referrerInfo: { appId: 'cold-source' } }),
+    loadFont: (path: string) => path === 'assets/title.ttf' ? 'Title' : undefined,
+    onShow: show.add,
+    offShow: show.remove,
+    onHide: hide.add,
+    offHide: hide.remove,
+    onTouchStart: start.add,
+    offTouchStart: start.remove,
+    onTouchMove: move.add,
+    offTouchMove: move.remove,
+    onTouchEnd: end.add,
+    offTouchEnd: end.remove,
+    onTouchCancel: cancel.add,
+    offTouchCancel: cancel.remove,
+  }
+  vi.stubGlobal('swan', sdk)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  return { sdk, start, end, show, hide, screen, registrations: [start, move, end, cancel, show, hide] }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('uses native changed touches and timestamps, and leaves another listener installed when stopped', () => {
+  const { start, end, show, hide, registrations } = fakeBaidu()
+  const otherListener = vi.fn()
+  start.add(otherListener)
+  const received: [string, number, number, number, number | undefined][] = []
+  const entries: (MiniGameEntry | undefined)[] = []
+  const sizes: MiniGameViewport[] = []
+  const stop = startBaiduGame(() => ({
+    multiTouch: true,
+    frame() {},
+    resize: size => sizes.push(size),
+    enter: entry => entries.push(entry),
+    input: (kind, x, y, id, detail) => received.push([kind, x, y, id, detail?.timeStamp]),
+  }))
+  const a = { identifier: 1, clientX: 20, clientY: 40 }
+  const b = { identifier: 2, clientX: 30, clientY: 42 }
+  const startA = { touches: [a], changedTouches: [a], timestamp: 10 }
+  start.emit(startA)
+  start.emit({ touches: [a, b], changedTouches: [b], timestamp: 11 })
+  end.emit({ touches: [a], changedTouches: [{ ...b, clientX: 34 }], timestamp: 12 })
+  hide.emit()
+  start.emit(startA)
+  show.emit({ scene: 1099, shareTicket: 'ticket', referrerInfo: { appKey: 'warm-source', extraData: { level: 2 } } })
+  stop()
+  stop()
+  start.emit(startA)
+
+  expect(received).toEqual([
+    ['start', 20, 40, 1, 10],
+    ['start', 30, 42, 2, 11],
+    ['end', 34, 42, 2, 12],
+    ['cancel', 20, 40, 1, undefined],
+  ])
+  expect(sizes).toEqual([{ width: 375, height: 740, pixelRatio: 2, topInset: 44, bottomInset: 12 }])
+  expect(entries).toStrictEqual([
+    { scene: 1001, query: { level: 'start' }, referrerInfo: { appId: 'cold-source' } },
+    { scene: 1099, shareTicket: 'ticket', referrerInfo: { extraData: { level: 2 } } },
+  ])
+  expect(otherListener).toHaveBeenCalledTimes(4)
+  expect(registrations.map(event => event.count())).toEqual([1, 0, 0, 0, 0, 0])
+})
+
+it('reuses the supplied screen and reads root paths, whole buffers and byte ranges', async () => {
+  const { sdk, screen } = fakeBaidu()
+  const bytes = Uint8Array.of(3, 8, 12).buffer
+  const readFile: WholeGameFileSystem['readFile'] = (options) => {
+    expect(options).not.toHaveProperty('position')
+    expect(options).not.toHaveProperty('length')
+    if (options.filePath === 'assets/chapter.json' && options.encoding === 'utf8') {
+      options.success({ data: '{"floors":4}' })
+    }
+    else if (options.filePath === 'assets/map.bin' && !Object.hasOwn(options, 'encoding')) {
+      options.success({ data: bytes })
+    }
+    else {
+      options.fail({ errMsg: 'fail no such file or directory' })
+    }
+  }
+  const buildLayer = vi.fn(sdk.createCanvas)
+  vi.stubGlobal('swan', { ...sdk, createCanvas: buildLayer, getFileSystemManager: () => ({ readFile }) })
+  let context!: MiniGameContext
+  const stop = startBaiduGame((canvas, assets) => {
+    expect(canvas).toBe(screen)
+    context = assets
+    return { resize() {}, frame() {} }
+  }, screen)
+  const layer = context.createOffscreenCanvas({ width: 18, height: 24 })
+  expect(layer).not.toBe(screen)
+  expect(layer).toMatchObject({ width: 18, height: 24 })
+  expect(buildLayer).toHaveBeenCalledTimes(1)
+  await expect(context.loadFont('assets/title.ttf')).resolves.toBe('Title')
+  await expect(context.loadFont('assets/missing.ttf')).resolves.toBeNull()
+  await expect(context.loadJson('./assets/chapter.json')).resolves.toEqual({ floors: 4 })
+  await expect(context.loadBytes('assets/map.bin')).resolves.toBe(bytes)
+  expect(new Uint8Array(await context.loadBytes('assets/map.bin', { position: 1 }))).toEqual(Uint8Array.of(8, 12))
+  await expect(context.loadJson('assets/missing.json')).rejects.toThrow(/Baidu.+assets\/missing\.json.+no such file or directory/)
+  stop()
+})

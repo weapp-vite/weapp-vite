@@ -7,11 +7,13 @@
     "build": "node scripts/build.mjs",
     "build:tt": "node scripts/build.mjs --tt",
     "build:my": "node scripts/build.mjs --my",
+    "build:swan": "node scripts/build.mjs --swan",
     "dev:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
     "test:render": "node scripts/checkRender.mjs",
     "test:tt": "node scripts/checkMiniGame.mjs tt",
     "test:my": "node scripts/checkMiniGame.mjs my",
+    "test:swan": "node scripts/checkMiniGame.mjs swan",
     "test:web": "node scripts/checkWeb.mjs",
     "typecheck": "tsc --noEmit"
   },

@@ -1,19 +1,12 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
 interface DouyinEntry {
   readonly query?: MiniGameEntry['query']
   readonly refererInfo?: MiniGameEntry['referrerInfo']
-}
-
-interface DouyinFileSystem {
-  readFile: (options: {
-    filePath: string
-    encoding?: 'utf8'
-    success: (result: { data: string | ArrayBuffer }) => void
-    fail: (error: { errMsg: string }) => void
-  }) => void
 }
 
 type DouyinShowCallback = (entry?: DouyinEntry) => void
@@ -24,7 +17,7 @@ declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'of
   createCanvas: () => CanvasTarget
   getSystemInfoSync: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => DouyinEntry
-  getFileSystemManager?: () => DouyinFileSystem
+  getFileSystemManager?: () => WholeGameFileSystem
   onShow: (callback: DouyinShowCallback) => void
   offShow: (callback: DouyinShowCallback) => void
 }
@@ -36,17 +29,6 @@ function toGameEntry(entry?: DouyinEntry): MiniGameEntry | undefined {
   }
 }
 
-function readFile(files: DouyinFileSystem, filePath: string, encoding?: 'utf8'): Promise<string | ArrayBuffer> {
-  return new Promise((resolve, reject) => {
-    files.readFile({
-      filePath,
-      ...(encoding && { encoding }),
-      success: ({ data }) => resolve(data),
-      fail: ({ errMsg }) => reject(new Error(`Could not read Douyin game asset "${filePath}": ${errMsg}`)),
-    })
-  })
-}
-
 /** 在抖音小游戏入口启动玩法。若已创建上屏画布，传入该画布；返回可重复调用的停止函数。 */
 export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
   if (typeof tt === 'undefined') {
@@ -54,11 +36,11 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   }
   const sdk = tt
   const createCanvas = sdk.createCanvas.bind(sdk)
-  const getFiles = sdk.getFileSystemManager?.bind(sdk)
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
   return startMiniGame(create, {
+    ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas,
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,
@@ -87,24 +69,5 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       onTouchCancel: sdk.onTouchCancel.bind(sdk),
       offTouchCancel: sdk.offTouchCancel.bind(sdk),
     },
-    readAssetText: getFiles && (async (path) => {
-      const data = await readFile(getFiles(), path, 'utf8')
-      if (typeof data !== 'string') {
-        throw new TypeError(`Expected UTF-8 text for game asset: ${path}`)
-      }
-      return data
-    }),
-    readAssetBytes: getFiles && (async (path, range) => {
-      const data = await readFile(getFiles(), path)
-      if (typeof data === 'string') {
-        throw new TypeError(`Expected ArrayBuffer for game asset: ${path}`)
-      }
-      // 抖音的 readFile 不提供区间读取；仅在请求子区间时切片。
-      const position = range?.position ?? 0
-      const length = range?.length
-      return position || length !== undefined
-        ? data.slice(position, length === undefined ? undefined : position + length)
-        : data
-    }),
   })
 }

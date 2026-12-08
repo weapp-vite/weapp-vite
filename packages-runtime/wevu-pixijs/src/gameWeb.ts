@@ -6,8 +6,11 @@ const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
 
 type PointerPoint = GameTouch['changedTouches'][number]
 
+// 统一入口也供原生宿主使用，不要求它们声明 HTMLCanvasElement。
+type WebCanvas = typeof globalThis extends { HTMLCanvasElement: { prototype: infer Canvas } } ? Canvas : never
+
 /** 在已有 CSS 宽高、已挂载的无边框画布上运行小游戏。若需接管触摸拖动，请为画布设置 touch-action: none。 */
-export function startWebGame(create: CreateMiniGame, canvas: HTMLCanvasElement): () => void {
+export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => void {
   const document = canvas.ownerDocument
   const ownerWindow = document.defaultView
   if (!ownerWindow || !canvas.isConnected) {

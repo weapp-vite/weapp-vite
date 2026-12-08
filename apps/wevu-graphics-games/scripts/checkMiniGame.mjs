@@ -6,9 +6,10 @@ import { chromium } from 'playwright'
 import games from '../games.json' with { type: 'json' }
 import { journeys } from './journeys.mjs'
 
+const platformNames = { tt: 'Douyin', my: 'Alipay', swan: 'Baidu' }
 const platform = process.argv[2]
-assert.ok(platform === 'tt' || platform === 'my', 'expected a mini-game platform: tt or my')
-const platformName = platform === 'tt' ? 'Douyin' : 'Alipay'
+assert.ok(Object.hasOwn(platformNames, platform), 'expected a mini-game platform: tt, my or swan')
+const platformName = platformNames[platform]
 const folder = path.resolve(import.meta.dirname, `../dist/${platform}/dungeon`)
 const origin = `http://${platformName.toLowerCase()}-game.test`
 const files = {
@@ -17,14 +18,25 @@ const files = {
   '/assets/torch.png': 'image/png',
   '/assets/ember-digits.ttf': 'font/ttf',
 }
-const { play, restart } = journeys.dungeon
+const safeArea = { top: 64, bottom: 700, left: 0, right: 360, width: 360, height: 636 }
 const windowInfo = {
   windowWidth: 360,
   windowHeight: 720,
   pixelRatio: 2,
-  safeArea: { top: 64, bottom: 700, left: 0, right: 360, width: 360, height: 636 },
+  ...(platform !== 'swan' && { safeArea }),
 }
-const spawn = [92, 246]
+// 百度不提供 safeArea，按游戏默认留白（上 44、下 12）布局；此窗口仍使用 44px 地砖。
+const boardOffsetY = platform === 'swan' ? 44 - safeArea.top : 0
+const boardPoint = point => boardOffsetY ? [point[0], point[1] + boardOffsetY] : point
+const dungeon = journeys.dungeon
+const play = boardOffsetY ? dungeon.play.map(boardPoint) : dungeon.play
+const restart = boardPoint(dungeon.restart)
+const spawn = boardPoint([92, 246])
+const probes = {
+  wall: boardPoint([48, 202]),
+  restart: [60, restart[1]],
+  torchBar: boardPoint([35, 164]),
+}
 const screenshots = process.env.WEVU_GAME_SCREENSHOTS
 
 async function readConfig(name) {
@@ -43,6 +55,15 @@ if (platform === 'tt') {
     assert.equal(appid, process.env.WEVU_DOUYIN_GAME_APPID)
   }
   assert.equal(gameConfig.deviceOrientation, 'portrait')
+}
+else if (platform === 'swan') {
+  const appid = process.env.WEVU_BAIDU_GAME_APPID
+  assert.deepEqual(await readConfig('project.swan.json'), {
+    ...(appid && { appid }),
+    compileType: 'game',
+    bundle: { entry: 'game.js' },
+  })
+  assert.deepEqual(gameConfig, { deviceOrientation: 'portrait' })
 }
 else {
   assert.equal(gameConfig.screenOrientation, 'portrait')
@@ -79,6 +100,7 @@ try {
     // 原生 loadFont 同步返回字体名，先由 Chromium 解码真实字体。
     const font = await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
     const screenTop = platform === 'my' ? 30 : 0
+    const touchTimeKey = platform === 'swan' ? 'timestamp' : 'timeStamp'
     const callbacks = Object.fromEntries(['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide'].map(event => [event, new Set()]))
     let screen
     let image
@@ -87,9 +109,9 @@ try {
       callbacks[event].forEach(callback => callback(payload))
     }
     const sdk = {
-      getSystemInfoSync: () => platform === 'tt'
-        ? info
-        : { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio },
+      getSystemInfoSync: () => platform === 'my'
+        ? { windowWidth: info.windowWidth, windowHeight: info.windowHeight, pixelRatio: info.pixelRatio }
+        : info,
       ...(platform === 'my' && {
         getWindowInfo: () => ({
           ...info,
@@ -140,6 +162,9 @@ try {
           document.fonts.add(font)
           return font.family
         }
+        if (platform === 'swan') {
+          return undefined
+        }
         return platform === 'my' ? null : ''
       },
     }
@@ -157,35 +182,35 @@ try {
           emit('TouchEnd', { touches: [] })
           return
         }
-        emit('TouchStart', { touches: points, changedTouches: points, timeStamp: performance.now() })
-        emit('TouchEnd', { touches: [], changedTouches: points, timeStamp: performance.now() })
+        emit('TouchStart', { touches: points, changedTouches: points, [touchTimeKey]: performance.now() })
+        emit('TouchEnd', { touches: [], changedTouches: points, [touchTimeKey]: performance.now() })
       },
       hide: () => emit('Hide'),
       show: () => emit('Show', {}),
     }
   }, { info: windowInfo, platform, includedFiles })
   await page.addScriptTag({ url: `${origin}/game.js` })
-  const globals = await page.evaluate(() => ['wx', 'tt', 'my'].filter(name => name in window))
+  const globals = await page.evaluate(names => names.filter(name => name in window), ['wx', ...Object.keys(platformNames)])
   assert.deepEqual(globals, [platform], 'expected only the target mini-game SDK global')
   await page.waitForFunction(() => window.miniGameTest.assetsReady())
 
   async function waitForBoard(player, replay) {
-    await page.waitForFunction(({ player, restart, replay, windowInfo }) => {
+    await page.waitForFunction(({ player, probes, replay, windowInfo }) => {
       const canvas = document.querySelector('canvas')
       const { windowWidth, windowHeight, pixelRatio } = windowInfo
       if (canvas?.width !== windowWidth * pixelRatio || canvas.height !== windowHeight * pixelRatio) {
         return false
       }
       const ctx = canvas.getContext('2d')
-      const sample = (x, y) => ctx.getImageData(x * pixelRatio, y * pixelRatio, 1, 1).data
-      const [wr, wg, wb, wa] = sample(48, 202)
-      const [br, bg, bb] = sample(60, restart[1])
+      const sample = ([x, y]) => ctx.getImageData(x * pixelRatio, y * pixelRatio, 1, 1).data
+      const [wr, wg, wb, wa] = sample(probes.wall)
+      const [br, bg, bb] = sample(probes.restart)
       if (wr !== 32 || wg !== 35 || wb !== 48 || wa !== 255 || (br === 129 && bg === 80 && bb === 50) !== replay) {
         return false
       }
       if (replay) {
         // 结算按钮也会在失败时出现；出口处仍有火光才算通关。
-        const [r, g, b] = sample(35, 164)
+        const [r, g, b] = sample(probes.torchBar)
         if (r !== 249 || g !== 167 || b !== 74) {
           return false
         }
@@ -199,7 +224,7 @@ try {
         }
       }
       return false
-    }, { player, replay, restart, windowInfo })
+    }, { player, probes, replay, windowInfo })
   }
 
   const tap = point => page.evaluate(point => window.miniGameTest.tap(point), point)

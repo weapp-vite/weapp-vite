@@ -1,6 +1,6 @@
 # @wevu/pixijs
 
-用于制作小游戏和交互图形的独立库。玩法代码对接画布、输入、帧循环和素材服务；启动入口连接微信小游戏、抖音小游戏或 H5。场景组织参考 [PixiJS](https://pixijs.com/8.x/examples)，不是 PixiJS 的移植或 API 兼容层。
+用于制作小游戏和交互图形的独立库。玩法代码对接画布、输入、帧循环和素材服务；启动入口连接小游戏原生宿主或 H5。场景组织参考 [PixiJS](https://pixijs.com/8.x/examples)，不是 PixiJS 的移植或 API 兼容层。
 
 先按宿主选启动入口，再用 `/2d` 或 `/3d` 编写玩法。Wevu 普通小程序页面可单独用 `useGraphicsPage()` 管理动画画布，不等于部署原生小游戏。
 
@@ -9,13 +9,13 @@
 | `@wevu/pixijs` | `useGraphicsPage()`：在同步 `setup` 中挂载画布，不用手动传入生命周期钩子 |
 | `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
 | `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
-| `@wevu/pixijs/game` | `startMiniGame`：启动原生小游戏，统一帧时间、触摸坐标和安全区 |
-| `@wevu/pixijs/game/douyin` | `startDouyinGame(createGame)`：在抖音小游戏启动同一个游戏，使用原生 `tt` |
-| `@wevu/pixijs/game/web` | `startWebGame(createGame, canvas)`：在 H5 启动同一个游戏，不需微信全局对象 |
+| `@wevu/pixijs/game` | 按宿主命名导入：微信 `startMiniGame`、抖音 `startDouyinGame`、支付宝 `startAlipayGame`、百度 `startBaiduGame`、H5 或 App WebView `startWebGame` |
 
 ## 同一份玩法，换一个入口
 
 编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现 `input(kind, x, y, pointerId)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，不要在玩法文件里直接访问 `wx` 或 `document`。
+
+所有启动函数都从 `@wevu/pixijs/game` 命名导入。每个目标的入口只导入自己用到的函数，让支持 tree-shaking 的 ESM 构建器移除其他宿主适配；不要在同一个入口导入全部启动函数再在运行时选平台。
 
 ```ts
 // 微信小游戏的 game.js 入口
@@ -27,7 +27,7 @@ startMiniGame(createGame)
 
 ```ts
 // H5：HTML 提供 <canvas id="game">，并用 CSS 设置实际宽高。
-import { startWebGame } from '@wevu/pixijs/game/web'
+import { startWebGame } from '@wevu/pixijs/game'
 import { createGame } from './game'
 
 const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>('#game')!)
@@ -49,7 +49,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
 | 京东小游戏 | [官方接入指南](https://mp-docs.jd.com/doc/minigame/introduce/-1)区分小游戏与普通小程序；[小游戏 CLI](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)使用独立小游戏 AppID、密钥和产物目录 | 待确认原生 JS 运行契约与接入权限 |
-| 百度小游戏 | [官方开发教程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)确认 `game.js`、`game.json` 和 `project.swan.json`；[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/)首张画布上屏，不同于普通小程序画布组件 | 待验证当前工具、触摸解绑及真实包内资源 |
+| 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
 
@@ -60,7 +60,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 ## 在抖音小游戏中使用
 
 ```ts
-import { startDouyinGame } from '@wevu/pixijs/game/douyin'
+import { startDouyinGame } from '@wevu/pixijs/game'
 import { createGame } from './game'
 
 startDouyinGame(createGame)
@@ -75,7 +75,7 @@ startDouyinGame(createGame)
 ## 在支付宝小游戏中使用
 
 ```ts
-import { startAlipayGame } from '@wevu/pixijs/game/alipay'
+import { startAlipayGame } from '@wevu/pixijs/game'
 import { createGame } from './game'
 
 startAlipayGame(createGame)
@@ -86,6 +86,19 @@ startAlipayGame(createGame)
 窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
 
 素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。入口不接管分享、分包、音频或存档。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+
+## 在百度小游戏中使用
+
+```ts
+import { startBaiduGame } from '@wevu/pixijs/game'
+import { createGame } from './game'
+
+startBaiduGame(createGame)
+```
+
+已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
+
+图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。入口不接管分享、分包、音频或存档。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在 Wevu 页面中使用
 
@@ -422,7 +435,7 @@ const { map, palette } = await assets.loadBundle({
 ## 底层和兼容范围
 
 - 根入口依赖 `wevu`，也提供 `createGraphicsPage(hooks, options)` 以接入自定义生命周期。两个函数复用同一个画布和动画实现；`mount` 也可接收自定义渲染器工厂。
-- 独立使用 `/2d`、`/3d`、`/game`、`/game/douyin` 或 `/game/web` 不需要安装 `wevu`。
+- 独立使用 `/2d`、`/3d` 或 `/game` 不需要安装 `wevu`。
 - `getWeappCanvas` 提供微信 Canvas 节点及 `node.createImage()`；使用已加载的原生图片创建精灵。图集可用独立的 `loadSpriteAtlas`，无需 PixiJS 全局 `Assets`。不提供 SVG 栅格化。
 - `createRenderer3D` 支持自定义顶点 `Float32Array`：每个顶点包含 `x, y, z, r, g, b`，每三个顶点组成三角形，颜色分量为 0–1。自行创建渲染器时由调用者 `resize`、渲染及 `dispose`。
 - 自管渲染列表时，用 `renderer.pickBox(x, y, [dial, beacon], camera)` 只拾取这两个机关，装饰网格不会挡住操作；`scene.pick(x, y)` 则检查场景登记的盒子。传与渲染相同的相机和小游戏 `input` 提供的逻辑坐标，无需自行处理 `pixelRatio`。可随玩法更新候选列表，也可使用不参与绘制的独立盒子作为触控区。自定义三角网格不参加盒子拾取；《浮阶谜径》在没有命中盒子时仍保留原有的触控容错。
