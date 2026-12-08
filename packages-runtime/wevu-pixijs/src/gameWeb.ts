@@ -1,6 +1,7 @@
 import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
+import type { MiniGameMouseInput } from './gameMouse'
 import { startMiniGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
@@ -26,6 +27,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   const fonts = new Set<FontFace>()
   const pointers = new Map<number, { point: PointerPoint, captured: boolean }>()
   const touch: Partial<Record<MiniGameInputPhase, (event: GameTouch) => void>> = {}
+  const mouse: MiniGameMouseInput = {}
   let keyDown: ((event: KeyboardEvent) => void) | undefined
   let keyUp: ((event: KeyboardEvent) => void) | undefined
   let wheel: ((event: MiniGameWheelEvent) => void) | undefined
@@ -40,12 +42,6 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     pointers.delete(id)
     if (captured && canvas.hasPointerCapture(id)) {
       canvas.releasePointerCapture(id)
-    }
-  }
-
-  function releasePointers() {
-    for (const [id, { captured }] of pointers) {
-      releasePointer(id, captured)
     }
   }
 
@@ -86,6 +82,80 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       }
     }
     listener({ touches: Array.from(pointers.values(), active => active.point), changedTouches: [point], timeStamp: event.timeStamp })
+  }
+
+  function dispatchMouse(kind: 'start' | 'move' | 'end', event: PointerEvent) {
+    if (document.hidden) {
+      return
+    }
+    const { button, buttons, timeStamp } = event
+    // 组合按键只触发一次 pointerdown/up，其余按键变化由 pointermove 上报。
+    if (kind === 'move' && button === -1) {
+      const listener = mouse.move
+      if (listener) {
+        const bounds = canvas.getBoundingClientRect()
+        listener({ x: event.clientX - bounds.left, y: event.clientY - bounds.top, movementX: event.movementX, movementY: event.movementY, timeStamp })
+      }
+      return
+    }
+    // Pointer Events 的 button 编号与 buttons 所用的位顺序不同。
+    const buttonMask = button === 1 ? 4 : button === 2 ? 2 : 1 << button
+    const down = kind === 'start' || (kind === 'move' && (buttons & buttonMask) !== 0)
+    const listener = down ? mouse.down : mouse.up
+    if (listener) {
+      const bounds = canvas.getBoundingClientRect()
+      listener({ x: event.clientX - bounds.left, y: event.clientY - bounds.top, button, timeStamp })
+    }
+  }
+
+  const mouseDrag = {
+    pointerId: undefined as number | undefined,
+    start(event: PointerEvent) {
+      if (event.pointerType !== 'mouse' || document.hidden || !(mouse.move || mouse.down || mouse.up)) {
+        return
+      }
+      this.pointerId = event.pointerId
+      // 浏览器可能在组合键尚未全部松开时解除 pointer capture；在窗口中跟踪本画布开始的操作。
+      view.addEventListener('pointermove', this, true)
+      view.addEventListener('pointerup', this, true)
+      view.addEventListener('pointercancel', this, true)
+      view.addEventListener('blur', this)
+      dispatchMouse('start', event)
+    },
+    stop() {
+      if (this.pointerId === undefined) {
+        return
+      }
+      this.pointerId = undefined
+      view.removeEventListener('pointermove', this, true)
+      view.removeEventListener('pointerup', this, true)
+      view.removeEventListener('pointercancel', this, true)
+      view.removeEventListener('blur', this)
+    },
+    handleEvent(event: PointerEvent | FocusEvent) {
+      if (event.type === 'blur') {
+        this.stop()
+        return
+      }
+      if (!('pointerId' in event) || event.pointerType !== 'mouse' || event.pointerId !== this.pointerId) {
+        return
+      }
+      if (event.type === 'pointermove' && event.buttons !== 0) {
+        dispatchMouse('move', event)
+        return
+      }
+      this.stop()
+      if (event.type === 'pointerup') {
+        dispatchMouse('end', event)
+      }
+    },
+  }
+
+  function releasePointers() {
+    for (const [id, { captured }] of pointers) {
+      releasePointer(id, captured)
+    }
+    mouseDrag.stop()
   }
 
   function dispatchKey(event: KeyboardEvent) {
@@ -223,6 +293,12 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offTouchEnd() { delete touch.end },
     onTouchCancel(callback) { touch.cancel = callback },
     offTouchCancel() { delete touch.cancel },
+    onMouseMove(callback) { mouse.move = callback },
+    offMouseMove() { delete mouse.move },
+    onMouseDown(callback) { mouse.down = callback },
+    offMouseDown() { delete mouse.down },
+    onMouseUp(callback) { mouse.up = callback },
+    offMouseUp() { delete mouse.up },
     onKeyDown(callback) {
       keyDown = callback
       canvas.addEventListener('keydown', dispatchKey, { signal })
@@ -347,9 +423,19 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       },
     })
 
+    if (touch.start || mouse.move || mouse.down || mouse.up) {
+      canvas.addEventListener('pointerdown', (event) => {
+        dispatchPointer('start', event)
+        mouseDrag.start(event)
+      }, { signal })
+      canvas.addEventListener('pointermove', (event) => {
+        dispatchPointer('move', event)
+        if (event.pointerType === 'mouse' && event.buttons === 0) {
+          dispatchMouse('move', event)
+        }
+      }, { signal })
+    }
     if (touch.start) {
-      canvas.addEventListener('pointerdown', event => dispatchPointer('start', event), { signal })
-      canvas.addEventListener('pointermove', event => dispatchPointer('move', event), { signal })
       canvas.addEventListener('pointerup', event => dispatchPointer('end', event), { signal })
       canvas.addEventListener('pointercancel', event => dispatchPointer('cancel', event), { signal })
       canvas.addEventListener('lostpointercapture', event => dispatchPointer('cancel', event), { signal })

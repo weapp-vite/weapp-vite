@@ -280,9 +280,11 @@ PC 小游戏可在 `frame()` 内调用上下文的 `getGamepads()`。默认使�
 
 可选频率为 `game`、`ui`、`normal`（默认由微信决定）；采样回调接收原始轴值的快照，不做归一化、滤波、轴交换或动画调度。玩法自行决定校准和映射，按需绘制时自行调用 `invalidate()`。小游戏宿主的传感器是共享资源；如果应用已自己管理原生采样，不声明 `accelerometer` 即可保留自己的管理方式。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)开赛后可左右倾斜换道，按住触屏或键盘时优先使用手动控制；松开后改变倾斜方向才重新接管。
 
-PC 小游戏可在返回对象上声明 `mouseInput: { move({ x, y }) { … } }`，也可单独实现 `down` 或 `up`。库接入微信原生 [`wx.onMouseMove`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseMove.html)、[`wx.onMouseDown`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseDown.html) 和 [`wx.onMouseUp`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseUp.html)，不要求同时支持三种事件。自定义 `host` 只要成对提供对应 `on`/`off` 即可；停止时移除本游戏的监听。
+鼠标悬停、按下和松开共用玩法接口 `mouseInput: { move({ x, y }) { … }, down({ button }) { … }, up({ button }) { … } }`，只声明需要的回调。微信 PC 对接 [`wx.onMouseMove/Down/Up`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseMove.html)，抖音 PC 对接 [`tt.onMouseMove/Down/Up`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/mouse/tt-on-mouse-move)（3.54.0+）。抖音移动端不注册。同一动作只需要对应的一对 `on`/`off` 接口；停止时只移除本游戏的监听。
 
-`x`、`y` 和触控共用游戏逻辑坐标；`movementX/Y`、`button` 和 `timeStamp` 原样传递。库不合成触摸、点击或取消事件，不自动重绘；若宿主同时上报触控，应用可以为同一个动作只选择一条路径。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用鼠标移动高亮下一件构件，安装仍由原来的触控处理，不会安装两次。
+H5 用画布的 [Pointer Events](https://w3c.github.io/pointerevents/#chorded-button-interactions)，不把触屏或手写笔当成鼠标。从画布按下后，在当前窗口内移出画布仍可收到移动和松开（只派发给操作开始的游戏）。失焦、切后台、浏览器取消或停止时结束跟踪，不伪造 `up`。App WebView 是否转发实体鼠标事件取决于容器，未做真机验收。
+
+`x`、`y` 和触控共用游戏逻辑坐标；`movementX/Y`、`button` 和 `timeStamp` 保留宿主值（`button` 的 0/1/2 分别为左/中/右）。库不自动重绘，也不改变现有 `input`／`touchInput` 路径：H5 鼠标主键仍可操作只支持触控的游戏。若同时监听两条路径，同一个玩法动作只在一条路径处理。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用鼠标移动高亮下一件构件，安装仍由原来的触控处理，不会安装两次。
 
 需要滚轮时，在玩法返回对象上实现 `wheelInput({ x, y, deltaY, deltaMode })`。H5、微信 PC（[`wx.onWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.onWheel.html) / [`wx.offWheel`](https://developers.weixin.qq.com/minigame/dev/api/device/wheel-event/wx.offWheel.html)）和抖音 PC（[`tt.onWheel`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/wheel/tt-on-wheel) / [`tt.offWheel`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/wheel/tt-off-wheel)，基础库 3.54.0+）共用这一回调。
 

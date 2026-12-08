@@ -17,7 +17,8 @@ type DouyinShowCallback = (entry?: DouyinEntry) => void
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
-type PcInputMethod = KeyMethod | 'onWheel' | 'offWheel'
+type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
+type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
 declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
@@ -83,6 +84,12 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       offKeyDown: bindPcInput(sdk.offKeyDown),
       onKeyUp: bindPcInput(sdk.onKeyUp),
       offKeyUp: bindPcInput(sdk.offKeyUp),
+      onMouseMove: bindPcInput(sdk.onMouseMove),
+      offMouseMove: bindPcInput(sdk.offMouseMove),
+      onMouseDown: bindPcInput(sdk.onMouseDown),
+      offMouseDown: bindPcInput(sdk.offMouseDown),
+      onMouseUp: bindPcInput(sdk.onMouseUp),
+      offMouseUp: bindPcInput(sdk.offMouseUp),
       onWheel: bindPcInput(sdk.onWheel),
       offWheel: bindPcInput(sdk.offWheel),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),

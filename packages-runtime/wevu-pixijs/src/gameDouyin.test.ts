@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameNativeKeyEvent, MiniGameViewport, MiniGameWheelEvent } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameKeyEvent, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameViewport, MiniGameWheelEvent } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
@@ -218,5 +218,69 @@ it.each([
     expect(host.offKeyDown).not.toHaveBeenCalled()
     expect(host.onKeyUp).not.toHaveBeenCalled()
     expect(host.offKeyUp?.mock.calls ?? []).toEqual([])
+  }
+})
+
+it.each([
+  { platform: 'windows', hasMove: true, hasButtons: true },
+  { platform: 'windows', hasMove: false, hasButtons: true },
+  { platform: 'android', hasMove: false, hasButtons: false },
+])('delivers independent mouse actions on $platform (move: $hasMove)', ({ platform, hasMove, hasButtons }) => {
+  const { sdk, foreground, background } = fakeDouyin()
+  function bind<Event>() {
+    type Listener = (event: Event) => void
+    const other = vi.fn<Listener>()
+    const listeners = new Set<Listener>([other])
+    return {
+      listeners,
+      other,
+      on: vi.fn((callback: Listener) => listeners.add(callback)),
+      off: vi.fn((callback: Listener) => listeners.delete(callback)),
+      emit: (event: Event) => listeners.forEach(listener => listener(event)),
+    }
+  }
+  const move = bind<MiniGameMouseMoveEvent>()
+  const down = bind<MiniGameMouseButtonEvent>()
+  const up = bind<MiniGameMouseButtonEvent>()
+  vi.stubGlobal('tt', {
+    ...sdk,
+    getSystemInfoSync: () => ({ ...sdk.getSystemInfoSync(), platform }),
+    onMouseMove: move.on,
+    offMouseMove: hasMove || !hasButtons ? move.off : undefined,
+    onMouseDown: down.on,
+    offMouseDown: down.off,
+    onMouseUp: up.on,
+    offMouseUp: up.off,
+  })
+  clock()
+  const touch = vi.fn()
+  const moved = vi.fn()
+  const pressed = vi.fn()
+  const released = vi.fn()
+  const stop = startDouyinGame(() => ({
+    resize() {},
+    frame() {},
+    input: touch,
+    mouseInput: { move: moved, down: pressed, up: released },
+  }))
+  const point = { x: 11, y: 22, timeStamp: 1 }
+  const movement = { ...point, movementX: -4, movementY: 3 }
+  move.emit(movement)
+  down.emit({ ...point, button: 2 })
+  background.forEach(callback => callback())
+  up.emit({ ...point, button: 2, timeStamp: 2 })
+  foreground.forEach(callback => callback())
+  up.emit({ ...point, button: 1, timeStamp: 3 })
+  const kept = [...up.listeners].find(listener => listener !== up.other)
+  stop()
+  kept?.({ ...point, button: 0, timeStamp: 4 })
+  expect(moved.mock.calls).toEqual(hasMove ? [[movement]] : [])
+  expect(pressed.mock.calls).toEqual(hasButtons ? [[{ ...point, button: 2 }]] : [])
+  expect(released.mock.calls).toEqual(hasButtons ? [[{ ...point, button: 1, timeStamp: 3 }]] : [])
+  expect(touch).not.toHaveBeenCalled()
+  for (const [binding, supported] of [[move, hasMove], [down, hasButtons], [up, hasButtons]] as const) {
+    expect([...binding.listeners]).toEqual([binding.other])
+    expect(binding.on).toHaveBeenCalledTimes(supported ? 1 : 0)
+    expect(binding.off.mock.calls).toEqual(binding.on.mock.calls)
   }
 })

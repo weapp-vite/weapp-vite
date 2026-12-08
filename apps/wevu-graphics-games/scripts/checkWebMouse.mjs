@@ -17,13 +17,23 @@ const fixture = `<!doctype html><meta charset="utf-8">
   const wheels = window.wheels = [];
   const nativeWheels = window.nativeWheels = [];
   window.touchCount = 0;
+  const mouse = window.mouse = [];
+  const nativeMoves = window.nativeMoves = [];
+  window.addEventListener('pointermove', ({ pointerType, button, movementX, movementY, timeStamp }) => {
+    if (pointerType === 'mouse' && button === -1) nativeMoves.push([movementX, movementY, timeStamp]);
+  }, { capture: true });
   window.addEventListener('wheel', ({ deltaX, deltaY, deltaZ, deltaMode }) => {
     nativeWheels.push([deltaX, deltaY, deltaZ, deltaMode]);
   }, { passive: true });
   function mount(id) {
     return startWebGame(() => ({
       frameMode: 'on-demand', resize() {}, frame() {},
-      input() { window.touchCount++; },
+      input: id === 'second' ? () => { window.touchCount++; } : undefined,
+      mouseInput: {
+        move({ x, y, movementX, movementY, timeStamp }) { mouse.push([id, 'move', x, y, movementX, movementY, timeStamp]); },
+        down({ x, y, button }) { mouse.push([id, 'down', x, y, button]); },
+        up({ x, y, button }) { mouse.push([id, 'up', x, y, button]); },
+      },
       wheelInput({ x, y, deltaX, deltaY, deltaZ, deltaMode }) {
         wheels.push([id, x, y, deltaX, deltaY, deltaZ, deltaMode]);
       },
@@ -35,7 +45,9 @@ const fixture = `<!doctype html><meta charset="utf-8">
 
 const browser = await chromium.launch()
 try {
-  const page = await browser.newPage({ viewport: { width: 800, height: 540 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage({ viewport: { width: 800, height: 540 }, deviceScaleFactor: 2, hasTouch: true })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
   page.setDefaultTimeout(5000)
   await page.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url())
@@ -51,14 +63,14 @@ try {
   })
   await page.goto(origin)
   await page.waitForFunction(() => Array.isArray(window.wheels))
-  await page.mouse.move(116, 123)
+  await page.mouse.move(456, 123)
   await page.mouse.wheel(0, 80)
   await page.waitForFunction(() => window.nativeWheels.length === 1 && scrollY > 0)
   // Chromium 的自动化注入量不一定等于 DOM 实际收到的像素量。
   const nativeDeltas = await page.evaluate(() => window.nativeWheels[0])
   assert.ok(nativeDeltas[1] > 0)
   assert.equal(nativeDeltas[3], 0)
-  const initial = ['first', 36, 23, ...nativeDeltas]
+  const initial = ['second', 36, 23, ...nativeDeltas]
   assert.deepEqual(await page.evaluate(() => window.wheels), [initial], 'canvas-relative wheel coordinates must not use DPR or prevent page scroll')
 
   await page.mouse.move(748, 210)
@@ -91,6 +103,52 @@ try {
     touches: 0,
   })
   console.log('H5 wheel: real scroll, canvas-relative coordinates, raw delta modes, reserved zoom modifiers and independent teardown passed')
+
+  await page.reload()
+  await page.waitForFunction(() => Array.isArray(window.mouse))
+  await page.mouse.move(748, 210)
+  await page.mouse.move(116, 123)
+  const readMouse = () => page.evaluate(() => window.mouse)
+  const nativeMove = await page.evaluate(() => window.nativeMoves.at(-1))
+  assert.notEqual(nativeMove[0], 0, 'test must measure an actual host movement delta')
+  assert.deepEqual(await readMouse(), [['first', 'move', 36, 23, ...nativeMove]])
+
+  await page.mouse.down({ button: 'left' })
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.up({ button: 'left' })
+  await page.mouse.up({ button: 'right' })
+  await page.mouse.move(444, 123)
+  await page.mouse.up({ button: 'middle' })
+  const chord = await readMouse()
+  assert.deepEqual(chord.map(event => event.slice(0, event[1] === 'move' ? 4 : 5)), [
+    ['first', 'move', 36, 23],
+    ['first', 'down', 36, 23, 0],
+    ['first', 'down', 36, 23, 2],
+    ['first', 'down', 36, 23, 1],
+    ['first', 'up', 36, 23, 0],
+    ['first', 'up', 36, 23, 2],
+    ['first', 'move', 364, 23],
+    ['first', 'up', 364, 23, 1],
+  ], 'a chord and its final release outside must stay with the initiating game')
+
+  await page.touchscreen.tap(458, 146)
+  assert.deepEqual(await readMouse(), chord, 'touch compatibility events must not duplicate mouse actions')
+  assert.equal(await page.evaluate(() => window.touchCount), 2, 'the existing touch route must still deliver start and end')
+
+  await page.mouse.move(116, 123)
+  await page.mouse.down({ button: 'middle' })
+  const held = await readMouse()
+  assert.deepEqual(held.at(-1), ['first', 'down', 36, 23, 1])
+  await page.getByRole('button', { name: 'Stop first game' }).focus()
+  await page.keyboard.press('Enter')
+  await page.mouse.up({ button: 'middle' })
+  await page.mouse.move(449, 132)
+  const remaining = await readMouse()
+  assert.deepEqual(remaining.slice(0, -1), held)
+  assert.deepEqual(remaining.at(-1).slice(0, 4), ['second', 'move', 29, 32])
+  assert.deepEqual(errors, [])
+  console.log('H5 mouse: raw movement, canvas-relative hover, multiple buttons, outside release, touch separation and teardown passed')
 }
 finally {
   await browser.close()
