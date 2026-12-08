@@ -362,11 +362,18 @@ stage.sprite(image)
 
 长音乐、混音和其他原生控制由项目自行管理，也可通过 `host.createInnerAudioContext` 提供自定义实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
 
-## 微信触感
+## 跨端触感反馈
 
-触感用 `void vibrate('light')`，参数省略时同样为轻振。`light`、`medium`、`heavy` 对应微信 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 的强度（强度参数需基础库 2.13.0+），`long` 显式调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。如需显示降级提示，可 `await` 返回值；`true` 表示宿主确认，不表示一定能感受到，后台、宿主不支持或请求失败时返回 `false`。不会自动触发、改变强度、把短振换成长振或恢复前台后补播。
+玩家操作成功时调用 `void context.vibrate()`，默认短轻振；需要知道宿主是否接受请求时可 `await context.vibrate('light')`。`true` 不表示设备一定振动。切后台或停止游戏后，新请求返回 `false`；已发出的请求仍由宿主报告结果。宿主不支持或请求遭拒也返回 `false`，不影响玩法。
 
-开发者决定在哪个玩法节点调用、是否读取玩家的触感偏好，也可以替换 `host.vibrateShort` / `host.vibrateLong`。自定义宿主可以调用 `success` / `fail`，或返回 Promise；两者都提供时以首次完成为准。已发给系统的振动不会因为停止游戏而中断。《榫卯营造》仅在构件装到正确位置时给出反馈，触感失败不影响拼装。
+| 宿主 | 可请求的反馈 |
+| --- | --- |
+| 微信 | `light`、`medium`、`heavy` 对应原生 [`wx.vibrateShort`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateShort.html) 强度（强度参数需基础库 2.13.0+）；`long` 调用 [`wx.vibrateLong`](https://developers.weixin.qq.com/minigame/dev/api/device/vibrate/wx.vibrateLong.html)。 |
+| 支付宝 | 默认短振和长振使用原生接口。[`my.vibrateShort`](https://opendocs.alipay.com/mini-game/08v96s?pathHash=38e92cdc) 确认接收 `type` 后才发送中振或重振（支付宝客户端 10.5.10+）；设备不支持强度时，支付宝可能按默认强度振动。 |
+| 抖音、百度 | [抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/shake/tt-vibrate-short)和[百度](https://smartprogram.baidu.com/docs/game/api/device/vibrate/)只有固定短振／长振：支持 `light` 和 `long`，不支持 `medium` 与 `heavy`。抖音 PC 不调用振动接口；部分手机上的抖音 SDK 可能自行把短振换成长振。 |
+| H5 / App WebView | 宿主提供 [`navigator.vibrate`](https://w3c.github.io/vibration/#vibration-interface) 时，`light` 请求 15 ms，`long` 请求 400 ms；不模拟中振或重振。浏览器要求先有用户操作，Safari 等宿主不提供此接口；不加 App 原生桥。 |
+
+库不会自动触发、重试、替换失败的振动或恢复前台后补振；停止游戏也不会主动取消设备上其他振动。自定义宿主可提供 `host.vibrateShort` 和／或 `host.vibrateLong`，使用回调或 Promise，以首次完成为准。《榫卯营造》仅在构件装到正确位置时给出反馈。
 
 ## 跨端小型本地存档
 

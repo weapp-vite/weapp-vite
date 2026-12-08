@@ -1,6 +1,8 @@
 import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWindowInfo } from './game'
+import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import { startMiniGame } from './game'
+import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
 
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
@@ -123,7 +125,25 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     }
   }
 
+  function requestWebVibration(duration: number, { success, fail }: VibrationCallbacks) {
+    // 初次进入回调可能早于初始化时的可见性同步。
+    if (!document.hidden && view.navigator.vibrate(duration)) {
+      success()
+    }
+    else {
+      fail(undefined)
+    }
+  }
+
+  const haptics = typeof view.navigator.vibrate === 'function'
+    ? bindFixedGameHaptics({
+        vibrateShort: options => requestWebVibration(15, options),
+        vibrateLong: options => requestWebVibration(400, options),
+      })
+    : undefined
+
   const host: MiniGameHost = {
+    ...haptics,
     getWindowInfo() {
       const bounds = canvas.getBoundingClientRect()
       const windowWidth = bounds.width || canvas.clientWidth

@@ -150,6 +150,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-keys` 使用构建后的 `@wevu/pixijs/game` 检查浏览器真实按键、双画布焦点、输入框文本编辑和失焦后的按键取消。不代表抖音 PC 客户端或 App 外接键盘验收。
 
+`pnpm --filter wevu-graphics-games test:web-haptics` 使用构建后的 `@wevu/pixijs/game` 检查 Chromium 的原生振动返回值，以及 API 缺失、后台启动不提交请求、停止后无新请求的分支。不检测设备有没有实际振动。
+
 ## 验证
 
 ```sh

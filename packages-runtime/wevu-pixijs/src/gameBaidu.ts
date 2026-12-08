@@ -1,9 +1,11 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { FixedGameHapticsHost } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
@@ -15,7 +17,7 @@ type BaiduEntry = Pick<MiniGameEntry, 'query' | 'scene' | 'shareTicket'> & {
 }
 type BaiduShowListener = (entry?: BaiduEntry) => void
 
-declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext' | 'onHide' | 'offHide'> & {
+declare const swan: Pick<MiniGameHost, 'createImage' | 'createInnerAudioContext' | 'onHide' | 'offHide'> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   loadFont?: (path: string) => string | undefined
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -101,6 +103,7 @@ export function startBaiduGame(create: CreateMiniGame, canvas?: CanvasTarget): (
     manageAudioInterruption: false,
     createOffscreenCanvas: createCanvas,
     host: {
+      ...bindFixedGameHaptics(sdk),
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),

@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameVibration, MiniGameWindowInfo } from './game'
+import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import { startMiniGame } from './game'
@@ -30,8 +31,10 @@ interface AlipayStorageResult {
   errorMessage?: string
 }
 
-declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide'> & {
+declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & {
   createCanvas: () => CanvasTarget
+  canIUse?: (schema: string) => boolean
+  vibrateShort?: (options: VibrationCallbacks & { type?: Exclude<MiniGameVibration, 'long'> }) => VibrationCompletion
   getSystemInfoSync: () => MiniGameWindowInfo
   getWindowInfo?: () => MiniGameWindowInfo
   getLaunchOptionsSync?: () => AlipayEntry
@@ -78,6 +81,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   const readWindow = (sdk.getWindowInfo ?? sdk.getSystemInfoSync).bind(sdk)
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const getFiles = sdk.getFileSystemManager?.bind(sdk)
+  const vibrateShort = sdk.vibrateShort
   const files: ReturnType<NonNullable<MiniGameFileSystemHost['getFileSystemManager']>> | undefined = getFiles && {
     readFile({ filePath, fail, ...request }) {
       getFiles().readFile({
@@ -159,6 +163,17 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
       loadFont: sdk.loadFont?.bind(sdk),
+      vibrateShort: vibrateShort && (({ type, success, fail }) => {
+        // 旧版支持默认短振，但不一定识别强度参数。
+        if (type === 'light') {
+          return vibrateShort.call(sdk, { success, fail })
+        }
+        if (sdk.canIUse?.('vibrateShort.object.type')) {
+          return vibrateShort.call(sdk, { type, success, fail })
+        }
+        fail(undefined)
+      }),
+      vibrateLong: sdk.vibrateLong?.bind(sdk),
       getWindowInfo() {
         const info = readWindow()
         screenTop = info.screenTop ?? 0

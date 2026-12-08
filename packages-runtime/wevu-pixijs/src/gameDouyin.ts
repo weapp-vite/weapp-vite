@@ -1,8 +1,10 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameNativeKeyEvent, MiniGameWindowInfo } from './game'
+import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { startMiniGame } from './game'
+import { bindFixedGameHaptics } from './gameHaptics'
 import { resolveNativeStorage } from './gameSave'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
@@ -16,7 +18,7 @@ type DouyinShowCallback = (entry?: DouyinEntry) => void
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | KeyMethod> & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | TouchMethod | KeyMethod> & FixedGameHapticsHost & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -45,12 +47,13 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
-  let pcKeyboard: boolean | undefined
+  const haptics = bindFixedGameHaptics(sdk)
+  let isPcHost: boolean | undefined
   function bindPcKey(method: KeyMethod) {
     const native = sdk[method]
     return native && ((callback: (event: MiniGameNativeKeyEvent) => void) => {
       // 初始布局先读取系统信息；移动端即使暴露同名方法也不能调用。
-      if (pcKeyboard) {
+      if (isPcHost) {
         native.call(sdk, callback)
       }
     })
@@ -67,8 +70,14 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       loadFont: sdk.loadFont?.bind(sdk),
       getWindowInfo() {
         const info = sdk.getSystemInfoSync()
-        pcKeyboard ??= info.appName === 'douyin_web' || info.platform === 'windows'
+        isPcHost ??= info.appName === 'douyin_web' || info.platform === 'windows'
         return info
+      },
+      get vibrateShort() {
+        return isPcHost ? undefined : haptics?.vibrateShort
+      },
+      get vibrateLong() {
+        return isPcHost ? undefined : haptics?.vibrateLong
       },
       onKeyDown: bindPcKey('onKeyDown'),
       offKeyDown: bindPcKey('offKeyDown'),
