@@ -13,6 +13,7 @@ export interface AssetSourceSessionOptions {
   target?: BuildTarget
   publicAssets?: PublicAssetOptions
   ignored?: (file: string, stats?: Stats) => boolean
+  isGenerated?: (file: string) => boolean
   isModule?: (file: string) => boolean
   onChange: (file: string, event: ChangeEvent) => void
   onError: (error: Error) => void
@@ -49,7 +50,7 @@ export function createAssetSourceSession(
     const file = path.resolve(directory)
     return ignored(file) || ignored(file, statSync(file, { throwIfNoEntry: false }))
   })
-  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app')
+  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app', options.isGenerated)
   const publicAssets = createPublicAssetSourcePlan(options.publicAssets, config.outDir, ignoreDirectory)
   const plan = {
     roots: [...new Set([...copied.roots, ...publicAssets.roots])],

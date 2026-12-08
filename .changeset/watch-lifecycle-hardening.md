@@ -14,7 +14,7 @@ fix(weapp-vite): 加固开发监听注册、输出过滤、资产侧车与关闭
 - 移除无效的 `build.watch.watcher` 自动合成，并对 `build.watch.chokidar` 非轮询字段发出告警；
 - 重构 `nativeWatch` 共享增量目标登记与 `unlinkDir` 清理、消除 `getWatched` 全仓同步 `statSync`、修复跨平台 `raw` 路径解析、按 owner 安全 `unwatch` 并收口宿主直连 `watcher.add`；
 - 交接已释放的监听目录时，按宿主实际登记的输入和当前根的 `server.watch.depth` 投递变更，避免 bundledDev 重新登记旧目录时向新会话投递兄弟路径；
-- 多平台配置同步目录与源码目录或启用复制的 `publicDir` 重叠时，保留源码和公共资产的监听；
+- 多平台配置同步目录与源码、启用复制的 `publicDir` 或环境文件重叠时，保留这些输入的监听，按实际发布的路径过滤生成资产；
 - 微信 classic 热更新仅刷新本轮实际写出的脚本，避免模板或 WXS 变更刷新未变动的公共脚本；
 - 资产监听租约补齐 `schemaVersion`/`pid` 崩溃陈旧恢复，并与 classic 路径共用短锁与原子写；
 - 修复控制器与上传清理的未处理拒绝，限制未订阅事件缓冲上限为 256。

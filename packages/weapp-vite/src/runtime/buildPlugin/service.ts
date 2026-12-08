@@ -1565,6 +1565,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           outDir: configService.outDir,
           projectConfigPath: configService.projectConfigPath,
           enabled: configService.multiPlatform.enabled,
+          publication: hmrRuntimeSession.projectConfigOutput,
         })
         const handoff = await takeStatefulHmrSnapshot(ctx)
         profile = handoff?.profile
@@ -1676,7 +1677,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       },
     }
     delete snapshotBuildOptions.build?.watch
-    const isOutput = createDevOutputMatcher(configService.cwd, configService.outDir, [], configService)
+    const isOutput = createDevOutputMatcher(configService.cwd, configService.outDir, [], configService, hmrRuntimeSession.projectConfigOutput)
     const privateConfig = resolveIdePrivateConfigPath(configService)
     const privatePath = privateConfig && normalizeFsResolvedId(privateConfig)
     const isDevOutputFile = (id: string) => isOutput(id) || (privatePath === normalizeFsResolvedId(id)
@@ -3153,6 +3154,8 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     if (snapshotSidecar) {
       const assetOptions = {
         publicAssets,
+        ignored: isOutput,
+        isGenerated: (file: string) => hmrRuntimeSession.projectConfigOutput.has(file),
         isModule: (file: string) => ctx.moduleGraphService.hasModule(file),
         onChange: (file: string, event: 'create' | 'update' | 'delete') => scheduleSnapshotBuild({ file, event, forceFullRescan: true }, performance.now()),
         onError: (error: Error) => {

@@ -48,7 +48,7 @@ import { createAssetSourceSession } from '../watch/assetSession'
 import { createBuildWatchFilter } from '../watch/buildWatch'
 import { compileIgnored } from '../watch/ignored'
 import { addHostWatchTargets, createViteWatchBridge } from '../watch/nativeWatch'
-import { createDevConfigWatchFiles, createDevWatchIgnored, resolvePollingWatchOptions } from '../watch/options'
+import { createDevConfigWatchFiles, createDevOutputMatcher, createDevWatchIgnored, resolvePollingWatchOptions } from '../watch/options'
 import { installIdeAssetWatch } from './assetWatch'
 import { observeChildSources } from './childSources'
 import { compileHmrBatch } from './compileBatch'
@@ -171,7 +171,7 @@ function createStatefulHostServer(
         : {
             ...buildOptions.server?.watch,
             ...Object.fromEntries(Object.entries(pollingWatchOptions).filter(([, value]) => value !== undefined)),
-            ignored: createDevWatchIgnored(root, configService.outDir, buildOptions.server?.watch?.ignored, [], configService),
+            ignored: createDevWatchIgnored(root, configService.outDir, buildOptions.server?.watch?.ignored, [], configService, getHmrRuntimeSession(compilerContext).projectConfigOutput),
           },
     },
     build: {
@@ -527,7 +527,12 @@ class StatefulHmrSession {
     if (this.server.config.server?.watch === null) {
       return
     }
+    const config = this.ctx.configService
+    const { projectConfigOutput } = getHmrRuntimeSession(this.ctx)
+    const isOutput = createDevOutputMatcher(config.cwd, config.outDir, [], config, projectConfigOutput)
     const options = {
+      ignored: isOutput,
+      isGenerated: (file: string) => projectConfigOutput.has(file),
       publicAssets: {
         publicDir: this.server.config.publicDir,
         copyPublicDir: this.server.config.build.copyPublicDir,
@@ -564,9 +569,10 @@ class StatefulHmrSession {
       return
     }
     const hostWatch = this.server.watcher.options
-    this.assetWatcher = watchAssetSources(this.ctx.configService, {
+    const isHostIgnored = compileIgnored(hostWatch?.ignored ?? this.server.config.server?.watch?.ignored, hostWatch?.cwd)
+    this.assetWatcher = watchAssetSources(config, {
       ...options,
-      ignored: compileIgnored(hostWatch?.ignored ?? this.server.config.server?.watch?.ignored, hostWatch?.cwd),
+      ignored: (file, stats) => isOutput(file) || isHostIgnored(file, stats),
     })
     await this.assetWatcher.ready
   }

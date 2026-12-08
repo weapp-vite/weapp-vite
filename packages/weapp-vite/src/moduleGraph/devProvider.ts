@@ -16,6 +16,7 @@ import {
   WEVU_AUTO_ROUTES_VIRTUAL_MODULE_ID,
 } from '../plugins/autoRoutes.shared'
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
+import { getHmrRuntimeSession } from '../runtime/hmrRuntimeSession'
 import { resolveNpmBuildCandidateDependenciesSync } from '../runtime/npmPlugin/service/dependencies'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
 import { addHostWatchTargets, createViteWatchBridge, createWatchTargetRawObserver, isHostWatchEventInScope } from '../runtime/watch/nativeWatch'
@@ -328,6 +329,7 @@ export async function createDevModuleGraphProvider(
     userWatch?.ignored,
     [],
     configService,
+    getHmrRuntimeSession(ctx).projectConfigOutput,
   )
   let rawWatch: ReturnType<typeof createWatchTargetRawObserver> | undefined
   const server: ViteDevServer = await createServer({

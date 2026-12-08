@@ -66,7 +66,7 @@ export async function collectProjectConfigAssets(sourceDir: string, outputRoot: 
 }
 
 /** 使用宿主配套引擎写出平台配置，写入失败时不删除上一轮文件。 */
-export async function publishProjectConfigAssets(outputRoot: string, assets: Array<Pick<OutputAsset, 'fileName' | 'source'>>, previous: ReadonlySet<string> = new Set()) {
+async function publishProjectConfigAssets(outputRoot: string, assets: Array<Pick<OutputAsset, 'fileName' | 'source'>>, previous: ReadonlySet<string>) {
   const entry = '\0weapp-vite-project-config-output'
   const { rolldown } = await loadHostRolldownBuild()
   const bundle = await rolldown({
@@ -97,4 +97,26 @@ export async function publishProjectConfigAssets(outputRoot: string, assets: Arr
     await bundle.close()
   }
   return current
+}
+
+/** 发布前声明确切目标，让同一开发会话的宿主和资产扫描识别写出的文件。 */
+export class ProjectConfigOutput {
+  private readonly paths = new Map<string, ReadonlySet<string>>()
+
+  has(file: string) {
+    for (const [root, names] of this.paths) {
+      if (names.has(path.relative(root, file))) {
+        return true
+      }
+    }
+    return false
+  }
+
+  async publish(root: string, assets: Array<Pick<OutputAsset, 'fileName' | 'source'>>) {
+    const previous = this.paths.get(root) ?? new Set<string>()
+    // 保留上一版和待发布路径，直到写出及裁剪结束。部分写出失败也必须隔离已写出的文件。
+    this.paths.set(root, new Set([...previous, ...assets.map(asset => asset.fileName)]))
+    const published = await publishProjectConfigAssets(root, assets, previous)
+    this.paths.set(root, published)
+  }
 }

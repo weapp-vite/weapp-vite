@@ -10,6 +10,7 @@ export function createAssetSourcePlan(
   config: CompilerContext['configService'],
   outDir: string,
   target: BuildTarget,
+  isGenerated?: (file: string) => boolean,
 ) {
   const copy = config.weappViteConfig?.copy
   const include = Array.isArray(copy?.include) ? copy.include : []
@@ -39,6 +40,7 @@ export function createAssetSourcePlan(
     return [...result]
   }
   const isIgnored = (file: string) => contains(outputRoot, normalizePath(file))
+    || isGenerated?.(file) === true
     || variants(file).some(value => ignoreMatcher(value))
   const matchesPath = (file: string) => roots.some(root => contains(root, file))
     && !isIgnored(file)
