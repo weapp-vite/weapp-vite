@@ -86,6 +86,8 @@ flicker.update(seconds)
 
 `sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧；一次性动画结束停在末帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。
 
+要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`，不用在每次 `update()` 后比较帧号。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`play(index)` 生效，且在该轮的 `onComplete()` 之前。创建时选中的初始帧、帧号未变和长帧跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，触发的重绘请求会等回调结束后合并交付。声音、触觉反馈及绘制仍由应用自行控制。
+
 在 `frameMode: 'on-demand'` 的小游戏中可传 `{ invalidate: assets.invalidate }`。开始播放会唤醒一帧，`update(seconds)` 在仍需播放时请求下一帧，包括首帧或回前台的零时间差；一次性动画结束就不再续帧。暂停不取消已经排队的帧，改变显示帧的 `seek()` 会请求重绘。仍由游戏调用 `update()` 和绘制。自定义 `invalidate` 用来安排未来的一帧，也可省略选项完全手动驱动。小游戏继续由微信的 [`requestAnimationFrame`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html) 和[前后台生命周期](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)调度。
 
 [《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)按名称选择图集动画，不再按列数切分：

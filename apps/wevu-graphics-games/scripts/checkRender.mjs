@@ -1043,9 +1043,16 @@ try {
         const canvas = new OffscreenCanvas(8, 8)
         const render = createRenderer2D(canvas)
         const sprite = render.stage.sprite(atlas.image, { frame: atlas.frame('tiny'), x: 1, y: 1 })
-        const animate = createSpriteAnimation(sprite, atlas.animation('play'), { loop: false })
         const ctx = canvas.getContext('2d')
         const pixel = x => [...ctx.getImageData(x, 1, 1, 1).data]
+        const changes = []
+        const animate = createSpriteAnimation(sprite, atlas.animation('play'), {
+          loop: false,
+          onFrameChange(index) {
+            render.render()
+            changes.push({ index, head: pixel(1), outside: pixel(3) })
+          },
+        })
         render.render()
         const large = pixel(4)
         animate.play()
@@ -1053,10 +1060,13 @@ try {
         render.render()
         const beforeBoundary = pixel(4)
         animate.update(0.001)
-        render.render()
-        return [large, beforeBoundary, pixel(1), pixel(3)]
+        return { large, beforeBoundary, changes }
       })
-      assert.deepEqual(namedPixels, [[0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 0, 0]], 'the reversed array tag keeps source widths and the authored 150 ms hold')
+      assert.deepEqual(namedPixels, {
+        large: [0, 0, 255, 255],
+        beforeBoundary: [0, 0, 255, 255],
+        changes: [{ index: 1, head: [255, 0, 0, 255], outside: [0, 0, 0, 0] }],
+      }, 'the reversed array tag holds for 150 ms, then the visible frame is ready inside onFrameChange')
       await verifyTorchTrim(page)
       console.log('dungeon: rotated and trimmed frames match the upright reference at native and stretched sizes')
       console.log('dungeon: its sprite animation wakes frames, pauses in the background and fully idles after completion')

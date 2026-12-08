@@ -238,6 +238,9 @@ expectType<Sprite2D>(flat.stage.sprite(atlas, {
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
 expectType<number | undefined>(namedAtlas.animation('step')[0]?.duration)
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { fps: 24, useFrameDurations: false }))
+expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), {
+  onFrameChange(index) { expectType<number>(index) },
+}))
 expectError(namedAtlas.frame = () => ({ x: 0, y: 0, width: 1, height: 1 }))
 expectError(namedAtlas.animation = () => [])
 expectType<boolean>(flipbook.update(0.06))
@@ -245,6 +248,7 @@ expectType<void>(flipbook.play(1))
 expectError(flipbook.seek('last'))
 expectError(createSpriteAnimation(atlasSprite, [{ duration: 'fast' }]))
 expectError(createSpriteAnimation(atlasSprite, [{ duration: 0.1 }], { invalidate: true }))
+expectError(createSpriteAnimation(atlasSprite, [{ duration: 0.1 }], { onFrameChange: true }))
 expectType<Rect2D | Sprite2D | undefined>(flat.stage.hitTest(10, 10))
 const scene = createScene3D(canvas)
 expectType<Mesh3D>(scene.box({ color: 0x123456, size: [1, 2, 3] }))

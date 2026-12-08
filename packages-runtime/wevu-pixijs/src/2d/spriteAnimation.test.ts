@@ -102,6 +102,105 @@ it('does not recursively request frames when a custom redraw updates the animati
   expect(requests).toBe(2)
 })
 
+it('notifies only changed indices after committing the sprite and playback state', () => {
+  const image = { width: 8, height: 2 }
+  const sprite = new Sprite2D(image)
+  const frames = sliceSpriteSheet(image, 4)
+  const events: [index: number, sourceX: number | undefined, playing: boolean][] = []
+  const animation = createSpriteAnimation(sprite, frames, {
+    fps: 10,
+    onFrameChange(index) {
+      events.push([index, sprite.frame?.x, animation.playing])
+    },
+  })
+  animation.play()
+  animation.update(0.25)
+  animation.update(0.01)
+  animation.update(0.4)
+  animation.seek(2)
+  animation.pause()
+  animation.seek(1)
+  animation.play(3)
+  animation.update(0.1)
+
+  expect(events).toEqual([[2, 4, true], [1, 2, false], [3, 6, true], [0, 0, true]])
+})
+
+it('does not double-request a frame when the change handler seeks or keep ticking after it pauses', () => {
+  const sprite = new Sprite2D({ width: 8, height: 2 })
+  const invalidate = vi.fn(() => sprite.frame?.x)
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 4), {
+    fps: 10,
+    invalidate,
+    onFrameChange(index) {
+      if (index === 1) {
+        animation.seek(2)
+      }
+      else if (index === 3) {
+        animation.pause()
+      }
+    },
+  })
+  animation.play()
+  expect(animation.update(0.1)).toBe(true)
+  expect(animation.currentFrame).toBe(2)
+  expect(animation.update(0.1)).toBe(true)
+  expect(animation.currentFrame).toBe(3)
+  expect(animation.playing).toBe(false)
+  expect(invalidate.mock.results.map(result => result.value)).toEqual([0, 4])
+})
+
+it('waits for a frame-change handler to finish before a synchronous host redraw advances time', () => {
+  const sprite = new Sprite2D({ width: 8, height: 2 })
+  const events: number[] = []
+  const drawn: (number | undefined)[] = []
+  let advanceOnRedraw = false
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 4), {
+    fps: 10,
+    invalidate() {
+      if (advanceOnRedraw) {
+        animation.update(0.1)
+      }
+      drawn.push(sprite.frame?.x)
+    },
+    onFrameChange(index) {
+      events.push(index)
+      if (index === 1) {
+        animation.seek(2)
+        animation.pause()
+      }
+    },
+  })
+  animation.play()
+  advanceOnRedraw = true
+  expect(animation.update(0.1)).toBe(true)
+  expect(events).toEqual([1, 2])
+  expect(drawn).toEqual([0, 4])
+  expect(animation.currentFrame).toBe(2)
+  expect(animation.playing).toBe(false)
+})
+
+it('notifies the terminal frame before completion and respects restarting from a callback', () => {
+  const sprite = new Sprite2D({ width: 6, height: 2 })
+  const events: string[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    fps: 10,
+    loop: false,
+    onFrameChange(index) {
+      events.push(`frame:${index}:${animation.playing}:${sprite.frame?.x}`)
+    },
+    onComplete() {
+      events.push('complete')
+      animation.play(0)
+    },
+  })
+  animation.play()
+  expect(animation.update(0.4)).toBe(false)
+  expect(events).toEqual(['frame:2:false:4', 'complete', 'frame:0:true:0'])
+  expect(animation.currentFrame).toBe(0)
+  expect(animation.playing).toBe(true)
+})
+
 it('reports the displayed frame after a completion callback starts another pass', () => {
   const image = { width: 8, height: 4 }
   const sprite = new Sprite2D(image)

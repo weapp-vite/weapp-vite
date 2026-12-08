@@ -13,6 +13,8 @@ export interface SpriteAnimationOptions2D {
   /** 默认使用素材或调用方提供的帧时长；设为 false 时所有帧只按 fps 播放。 */
   readonly useFrameDurations?: boolean
   readonly loop?: boolean
+  /** 切换到不同帧后同步通知；不通知初始帧，也不补发跨过的帧。 */
+  readonly onFrameChange?: (currentFrame: number) => void
   readonly onComplete?: () => void
   /** 请求宿主安排下一帧；按需渲染时可传小游戏的 invalidate。动画仍由 update 推进。 */
   readonly invalidate?: () => void
@@ -49,6 +51,7 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
   fps = 12,
   useFrameDurations = true,
   loop = true,
+  onFrameChange,
   onComplete,
   invalidate,
 }: SpriteAnimationOptions2D = {}): SpriteAnimation2D {
@@ -71,10 +74,17 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
   let current = -1
   let playing = false
   let requesting = false
-  const requestFrame = invalidate && (() => {
-    if (requesting) {
+  let notifying = false
+  let redrawPending = false
+  const requestFrame = invalidate && ((needed: boolean) => {
+    if (requesting || (!needed && !redrawPending)) {
       return
     }
+    if (notifying) {
+      redrawPending = true
+      return
+    }
+    redrawPending = false
     requesting = true
     try {
       invalidate()
@@ -83,6 +93,29 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
       requesting = false
     }
   })
+
+  function notifyFrameChange(previous: number, complete?: () => void) {
+    if (!onFrameChange || current === previous) {
+      complete?.()
+      return
+    }
+    const nested = notifying
+    notifying = true
+    try {
+      onFrameChange(current)
+      complete?.()
+    }
+    catch (error) {
+      if (!nested) {
+        redrawPending = false
+      }
+      throw error
+    }
+    finally {
+      // 允许同步改帧，但宿主重绘须等最外层的通知完成。
+      notifying = nested
+    }
+  }
 
   function show(index: number) {
     if (current === index) {
@@ -132,7 +165,8 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
         elapsed = total
         playing = false
         show(frames.length - 1)
-        onComplete?.()
+        notifyFrameChange(previous, onComplete)
+        requestFrame?.(false)
         return current !== previous
       }
       const step = loop ? delta % total : delta
@@ -140,7 +174,8 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
       showElapsedFrame()
     }
     // 首帧、回到前台时即使 delta 为 0，仍需续上下一帧。
-    requestFrame?.()
+    notifyFrameChange(previous)
+    requestFrame?.(playing)
     return current !== previous
   }
 
@@ -149,21 +184,23 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     get currentFrame() { return current },
     get playing() { return playing },
     play(frame) {
+      const previous = current
       const needsFrame = !playing || frame !== undefined
       if (frame !== undefined || elapsed === total) {
         seekFrame(frame ?? 0)
       }
       playing = true
-      if (needsFrame) {
-        requestFrame?.()
-      }
+      notifyFrameChange(previous)
+      requestFrame?.(needsFrame)
     },
     pause() {
       playing = false
     },
     seek(frame) {
+      const previous = current
       if (seekFrame(frame)) {
-        requestFrame?.()
+        notifyFrameChange(previous)
+        requestFrame?.(true)
       }
     },
     update,
