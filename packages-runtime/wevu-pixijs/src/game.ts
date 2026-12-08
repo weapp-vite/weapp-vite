@@ -111,7 +111,7 @@ export interface MiniGame {
 export interface MiniGameContext extends MiniGameAssets {
   /** 按需创建离屏画布；类型只传给自定义工厂。不可用、分配失败或游戏已停止时返回 undefined。 */
   createOffscreenCanvas: (options?: OffscreenCanvasOptions) => CanvasTarget | undefined
-  /** 创建宿主的原生 Canvas 路径；不支持或游戏已停止时返回 undefined。 */
+  /** 创建宿主原生路径；不支持、创建失败或游戏已停止时返回 undefined。 */
   createPath2D: () => CanvasPath2D | undefined
   downloadAsset: DownloadMiniGameAsset
   loadBundle: LoadMiniGameBundle
@@ -220,7 +220,9 @@ export interface MiniGameOptions {
   layout?: ResolveMiniGameLayout
 }
 
-declare const wx: MiniGameHost
+declare const wx: MiniGameHost & { getDeviceInfo?: () => { platform: string } }
+
+const requestingFrame = Symbol('requestingFrame')
 
 const nativeFrames: Pick<MiniGameClock, 'request' | 'cancel'> = {
   request: callback => requestAnimationFrame(callback),
@@ -280,7 +282,7 @@ export function startMiniGame(create: CreateMiniGame, {
   let startupEntry: MiniGameEntry | undefined
   let bootstrapping = true
   let foregroundCycle = 0
-  let frameId: number | 'requesting' | undefined
+  let frameId: number | typeof requestingFrame | undefined
   let frameCallback: (() => void) | undefined
   let lastFrame: number | undefined
   const audio = createGameAudio(
@@ -290,6 +292,7 @@ export function startMiniGame(create: CreateMiniGame, {
   )
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame
+  let useSimulatorPath: boolean | undefined
 
   function cancelRetiredFrame(id: number) {
     // 宿主可能在旧请求返回前复用已出队的句柄。
@@ -307,7 +310,7 @@ export function startMiniGame(create: CreateMiniGame, {
       const callback = frameCallback ??= function onFrame() {
         frames.tick(onFrame)
       }
-      frameId = 'requesting'
+      frameId = requestingFrame
       try {
         const id = frameClock.request(callback)
         if (frameCallback === callback) {
@@ -325,7 +328,7 @@ export function startMiniGame(create: CreateMiniGame, {
       }
     },
     tick(callback: () => void) {
-      if (frameCallback !== callback || state !== 'running' || typeof frameId !== 'number') {
+      if (frameCallback !== callback || state !== 'running' || frameId === undefined || frameId === requestingFrame) {
         return
       }
       frameId = undefined
@@ -359,7 +362,7 @@ export function startMiniGame(create: CreateMiniGame, {
       frameId = undefined
       frameCallback = undefined
       lastFrame = undefined
-      if (typeof id === 'number') {
+      if (id !== undefined && id !== requestingFrame) {
         frameClock.cancel(id)
       }
     },
@@ -398,7 +401,22 @@ export function startMiniGame(create: CreateMiniGame, {
           return undefined
         }
       },
-      createPath2D: () => isStopped() ? undefined : host.createPath2D?.(),
+      createPath2D() {
+        if (isStopped()) {
+          return
+        }
+        try {
+          // 微信模拟器的工厂可能在 SDK 内部报错；其 2D 上下文可直接绘制全局 Path2D。
+          useSimulatorPath ??= typeof wx !== 'undefined' && host === wx && wx.getDeviceInfo?.().platform === 'devtools'
+          if (useSimulatorPath) {
+            return typeof Path2D === 'function' ? new Path2D() : undefined
+          }
+          return host.createPath2D?.()
+        }
+        catch {
+          return undefined
+        }
+      },
       ...images.assets,
       downloadAsset: downloads.downloadAsset,
       loadBundle: bundles.loadBundle,

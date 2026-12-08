@@ -1,23 +1,17 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { build } from 'vite'
+import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const games = JSON.parse(await readFile(path.join(root, 'games.json'), 'utf8'))
-const selected = process.argv.slice(2)
-for (const id of selected) {
-  if (!Object.hasOwn(games, id)) {
-    throw new Error(`Unknown game: ${id}`)
-  }
-}
+const entries = selectGames(process.argv.slice(2))
 
 const appid = process.env.WEVU_MINIGAME_APPID || 'touristappid'
 if (appid !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(appid)) {
   throw new Error('WEVU_MINIGAME_APPID must be a WeChat Mini Game AppID')
 }
 
-for (const id of selected.length ? new Set(selected) : Object.keys(games)) {
+for (const [id, title] of entries) {
   const entry = '\0wevu-wechat-game'
   await build({
     root,
@@ -44,8 +38,8 @@ startWeChatGame(createGame);`
           },
           'project.config.json': {
             appid,
-            projectname: games[id],
-            compileType: 'game',
+            projectname: title,
+            compileType: 'minigame',
             libVersion: 'latest',
             setting: { es6: false, enhance: false },
           },
@@ -68,5 +62,5 @@ startWeChatGame(createGame);`
       },
     },
   })
-  console.log(`${games[id]}: dist/${id}/game.js`)
+  console.log(`${title}: dist/${id}/game.js`)
 }

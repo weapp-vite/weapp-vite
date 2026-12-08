@@ -1,6 +1,6 @@
 # miniprogram-ci 使用说明
 
-本文档说明如何在本仓库里通过 `miniprogram-ci` 以近似 headless 的方式执行微信小程序 `preview` / `upload`。
+本文档说明如何在本仓库里通过 `miniprogram-ci` 以近似 headless 的方式执行微信小程序和小游戏的 `preview` / `upload`。
 
 ## 隔离说明
 
@@ -33,7 +33,7 @@ pnpm weapp:ci:upload -- --project apps/mcp-demo --version 1.0.0 --desc "ci uploa
 它们会按下面的顺序执行：
 
 1. 读取目标项目下的 `project.config.json`
-2. 读取目标项目下的 `package.json`
+2. 读取目标项目下的 `package.json`（使用 `--skip-build` 时允许该文件不存在）
 3. 默认执行 `pnpm --dir <project> run build`
 4. 调用 `miniprogram-ci` 执行 `preview` 或 `upload`
 
@@ -65,7 +65,7 @@ export WEAPP_CI_DESC="ci upload"
 说明：
 
 - `WEAPP_CI_APPID` 不传时，默认读取目标项目 `project.config.json` 里的 `appid`
-- `WEAPP_CI_VERSION` 不传时，默认读取目标项目 `package.json` 里的 `version`
+- 版本号依次取 `--version`、`WEAPP_CI_VERSION`、目标目录 `package.json` 的 `version`；都未提供时使用 `0.0.0-YYYYMMDDhhmmss`
 - `WEAPP_CI_DESC` 不传时，会自动生成默认描述
 
 ## Preview 示例
@@ -90,6 +90,12 @@ pnpm weapp:ci:preview -- \
   --page pages/index/index \
   --query "from=ci" \
   --qrcode-output .tmp/mcp-demo-preview.jpg
+```
+
+预览已构建的微信小游戏时，把 `--project` 指向包含 `game.js` 和 `project.config.json` 的产物目录，而不是源码目录。`compileType: "game"` 或 `"minigame"` 会按小游戏处理。若产物使用 `touristappid`，须通过 `--appid` 或 `WEAPP_CI_APPID` 指定与密钥匹配的小游戏 AppID。
+
+```bash
+pnpm weapp:ci:preview -- --project apps/wevu-graphics-games/dist/dungeon --skip-build
 ```
 
 ## Upload 示例

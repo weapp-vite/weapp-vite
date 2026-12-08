@@ -237,7 +237,7 @@ stage.sprite(image)
 
 宿主任务同时提供 `onProgressUpdate` 和 `offProgressUpdate` 时，可传 `onProgress` 读取 [`DownloadTask` 原生进度](https://developers.weixin.qq.com/minigame/dev/api/network/download/DownloadTask.onProgressUpdate.html)。传兼容 `AbortSignal` 的 `signal` 可取消单次请求。游戏停止会拒绝未完成的下载，并在宿主提供 `abort()` 时中止任务。自定义宿主可仅实现 `host.downloadFile`，不用接管解码或其它资源能力。
 
-游戏初始化时从上下文调用 `createPath2D()`，默认走 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`；可继续用本来的游戏循环或按需 `invalidate()`。不支持时返回 `undefined`，开发者可用精灵、矩形或自己的降级方案；自定义 `host.createPath2D` 可以为目标 Canvas 提供路径。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图片和图集加载，旧宿主仍使用简版火把。
+游戏初始化时从上下文调用 `createPath2D()`。微信设备使用 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）；微信开发者工具使用模拟器的全局 `Path2D`，避免调用底层构造器不可用的 SDK 工厂。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`。宿主不支持或创建失败时返回 `undefined`，游戏可改用精灵或矩形。自定义 `host.createPath2D` 仍使用自己的工厂。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图集加载，没有路径能力时仍可游玩。
 
 自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`。成功返回可直接拼入 `ctx.font` 的字体名，无需再次加引号；宿主未加载或不支持时返回 `null`，可继续用系统字体。微信小游戏默认调用 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html)，支持代码包和本地文件路径。自定义宿主可实现 `host.loadFont`，也可传 `startMiniGame(create, { loadFont: loader })` 仅替换字体来源，支持同步或异步返回。相同路径共享成功或进行中的请求，失败不缓存；停止时拒绝未完成的请求，不尝试卸载宿主注册的字体。按需绘制的游戏在替换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它绘制火光读数。
 

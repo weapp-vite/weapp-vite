@@ -12,6 +12,7 @@ import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCapt
 import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker, verifyTorchTrim } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
+import { selectGames } from './selectGames.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
 
@@ -22,7 +23,7 @@ const dungeonBoardClip = { x: 0, y: 166, width: 360, height: 530 }
 const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
-const entries = Object.entries(games)
+const entries = selectGames(process.argv.slice(2))
 const viewport = { width: 360, height: 720, pixelRatio: 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
@@ -210,7 +211,20 @@ try {
         window.gameImage = image
         return image
       },
+      getDeviceInfo() {
+        return { platform: new URLSearchParams(location.search).has('simulator-path') ? 'devtools' : 'ios' }
+      },
       createPath2D() {
+        if (new URLSearchParams(location.search).has('simulator-path')) {
+          // 模拟 SDK 在业务 try/catch 之外报告的异常。
+          queueMicrotask(() => {
+            throw new TypeError('SDK Path2D is not a constructor')
+          })
+          return
+        }
+        if (new URLSearchParams(location.search).has('broken-path')) {
+          throw new TypeError('Path2D is not a constructor')
+        }
         return new Path2D()
       },
       loadFont(filePath) {
@@ -406,7 +420,6 @@ try {
   let failAtlas = false
   let fontGate
   let failFont = false
-  const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
   await page.route('http://games.test/**', async (route) => {
     const { pathname } = new URL(route.request().url())
     if (pathname === `/${dungeonFontPath}`) {
@@ -420,6 +433,7 @@ try {
         await route.fulfill({ status: 503 })
       }
       else {
+        const roofSource = await readFile(path.join(root, 'dist', 'architecture', roofEntry), 'utf8')
         await route.fulfill({
           body: `(() => {
   const module = { exports: {} };
@@ -516,7 +530,7 @@ try {
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
     assert.ok(Buffer.byteLength(source) < 128 * 1024, `${id}: bundle exceeds 128 KB`)
     const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
-    assert.equal(config.compileType, 'game')
+    assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
     assert.equal(config.projectname, title)
     const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
     assert.equal(gameConfig.deviceOrientation, 'portrait')
@@ -989,14 +1003,20 @@ try {
       }
       try {
         failImage = true
-        await page.goto('http://games.test/?no-path')
+        await page.goto('http://games.test/?simulator-path')
         await waitForGameImage(id)
-        assert.notEqual(await captureFrame(), fallbackWithoutImage, 'an older host uses the original rectangle flame instead of the curve')
-        await drive(play)
-        const legacyVictory = await captureFrame()
-        await drive([restart])
-        assert.notEqual(await captureFrame(), legacyVictory, 'without wx.createPath2D, Dungeon still wins and restarts')
-        assert.deepEqual(failures, [], 'older host stays playable with no path API and a missing image')
+        assert.equal(await captureFrame(), fallbackWithoutImage, 'WeChat simulator draws the curve with its own Path2D constructor')
+        assert.deepEqual(failures, [], 'simulator never calls the broken SDK bridge')
+        for (const mode of ['no-path', 'broken-path']) {
+          await page.goto(`http://games.test/?${mode}`)
+          await waitForGameImage(id)
+          assert.notEqual(await captureFrame(), fallbackWithoutImage, `${mode}: the fallback torch uses rectangles`)
+          await drive(play)
+          const legacyVictory = await captureFrame()
+          await drive([restart])
+          assert.notEqual(await captureFrame(), legacyVictory, `${mode}: Dungeon still wins and restarts`)
+          assert.deepEqual(failures, [], `${mode}: no unhandled startup error`)
+        }
       }
       finally {
         failImage = false

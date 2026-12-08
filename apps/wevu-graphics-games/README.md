@@ -26,7 +26,7 @@ pnpm --filter @wevu/pixijs build
 pnpm --filter wevu-graphics-games build
 ```
 
-微信开发者工具选择「小游戏 → 导入」，目录选择 `apps/wevu-graphics-games/dist/<入口>`。默认产物使用本地体验标识；若工具要求小游戏 AppID、或者需要真机预览，用已授权的**小游戏** AppID 重新构建，不要用普通小程序 AppID。
+微信开发者工具选择「小游戏 → 导入」，目录选择 `apps/wevu-graphics-games/dist/<入口>`。未设置 AppID 时生成的 `touristappid` 仅用于本地构建与浏览器检查，不是微信分配的小游戏测试号。微信工具提示「不存在此 AppID」时，请使用自己获授权的**小游戏** AppID 重新构建；没有正式账号可在开发者工具的「小游戏」创建界面选择[官方测试号](https://developers.weixin.qq.com/minigame/dev/guide/develop/start.html)。不要使用普通小程序 AppID。
 
 游戏使用 `wx.getWindowInfo()`，基础库至少需要 2.20.1；WebGL 游戏还要求设备支持带深度缓冲的 WebGL 1。
 
@@ -35,6 +35,16 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 ```
 
 只构建单款时，将入口加在命令末尾，例如 `pnpm --filter wevu-graphics-games build monument`。
+
+以《火把地牢》作为首款微信小游戏时，只需构建和检查这一款，不需要先构建其余 11 款：
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build dungeon
+pnpm --filter wevu-graphics-games test:render dungeon
+```
+
+最后一个命令是 Chromium 回归，不是微信验收。微信开发者工具以「小游戏」导入 `apps/wevu-graphics-games/dist/dungeon`：确认出现棋盘，沿左侧向下取火，再沿底边往右、向上到达出口；看到胜利结算后点重开。切后台再返回时应保留位置，仍能继续走格。真机预览请使用本游戏获授权的 AppID 重新构建同一目录；使用本仓库 CI 预览已构建的产物见[预览说明](../../docs/miniprogram-ci.md)。
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 

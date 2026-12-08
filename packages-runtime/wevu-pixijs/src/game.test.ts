@@ -294,16 +294,22 @@ describe('mini-game accelerometer input', () => {
 })
 
 describe('startMiniGame', () => {
-  it('does not ask the host for new paths after stop', () => {
-    const unavailable = new Error('path allocation failed')
-    const { assets, stop } = fixture({}, undefined, (host) => {
-      host.createPath2D = () => {
-        throw unavailable
-      }
+  it('keeps rendering when the native path factory fails during startup', () => {
+    const allocate = vi.fn(() => {
+      throw new TypeError('Path2D is not a constructor')
     })
-    expect(() => assets.createPath2D()).toThrow(unavailable)
+    const { assets, draw, seconds, stop } = fixture({
+      onCreate(context) {
+        expect(context.createPath2D()).toBeUndefined()
+      },
+    }, undefined, (host) => {
+      host.createPath2D = allocate
+    })
+    draw(16)
+    expect(seconds).toEqual([0])
     stop()
     expect(assets.createPath2D()).toBeUndefined()
+    expect(allocate).toHaveBeenCalledTimes(1)
   })
 
   it.each([false, true])('aborts pending downloads when the game stops or initialization fails (%s)', async (failStart) => {
@@ -1803,11 +1809,11 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
-  it.each(['standard performance', 'no performance', 'no globalThis'])('preserves native frame lifecycle with %s', (hostClock) => {
+  it.each(['standard performance', 'no performance', 'no globalThis'])('renders and cancels opaque native frame handles with %s', (hostClock) => {
     let wallTime = 1_800_000_000_000
     let elapsed = 0
     let nextId = 0
-    const pending = new Map<number, () => void>()
+    const pending = new Map<{ id: number }, () => void>()
     const performanceClock = {
       now() {
         expect(this).toBe(performanceClock)
@@ -1817,10 +1823,11 @@ describe('startMiniGame', () => {
     const wallClock = vi.spyOn(Date, 'now').mockImplementation(() => wallTime)
     vi.stubGlobal('performance', hostClock === 'no performance' ? undefined : performanceClock)
     vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
-      pending.set(++nextId, callback)
-      return nextId
+      const handle = { id: ++nextId }
+      pending.set(handle, callback)
+      return handle
     })
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => pending.delete(id))
+    vi.stubGlobal('cancelAnimationFrame', (handle: { id: number }) => pending.delete(handle))
     const step = (milliseconds: number, wallMilliseconds: number) => {
       elapsed += milliseconds
       wallTime += wallMilliseconds
