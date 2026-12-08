@@ -117,50 +117,153 @@ describe('createGraphicsPage', () => {
     fire('unload')
   })
 
-  it.each(['create', 'setup', 'resize', 'render'])('does not keep obsolete resources when remounted in %s', async (phase) => {
+  it.each(['create', 'setup', 'resize', 'layout', 'render'])('releases obsolete resources after %s returns', async (phase) => {
     const { page, fire, answer, queryCount } = fixture()
-    const disposeOld = vi.fn(queryCount)
-    const disposeSetup = vi.fn(queryCount)
-    let remount: () => void
-    const renderOld = vi.fn(() => {
-      remount()
-      throw new Error('obsolete render')
-    })
-    const newRender = vi.fn()
-    const old = {
-      resize: () => phase === 'resize' && remount(),
-      render: phase === 'render' ? renderOld : vi.fn(),
-      dispose: disposeOld,
+    const trace: string[] = []
+    const onError = vi.fn()
+    let remountAndCheckPoint: () => boolean
+    function replace(activePhase: string) {
+      trace.push(activePhase)
+      if (phase === activePhase) {
+        trace.push('begin')
+        trace.push(remountAndCheckPoint() ? 'still drawable' : 'invalidated')
+        trace.push('end')
+        if (activePhase === 'render') {
+          throw new Error('obsolete render')
+        }
+      }
     }
+    const old = {
+      resize: () => replace('resize'),
+      render: () => replace('render'),
+      dispose: () => trace.push(`renderer dispose at query ${queryCount()}`),
+    }
+    const newRender = vi.fn()
     const surface = page.mount('#reentrant', vi.fn()
       .mockImplementationOnce(() => {
-        if (phase === 'create') {
-          surface.remount()
-        }
+        replace('create')
         return old
       })
       .mockReturnValueOnce({ resize() {}, render: newRender }), (scene) => {
       if (scene === old) {
-        if (phase === 'setup') {
-          surface.remount()
+        replace('setup')
+        return {
+          layout: () => replace('layout'),
+          dispose: () => trace.push(`scene dispose at query ${queryCount()}`),
         }
-        return { dispose: disposeSetup }
       }
-    })
-    remount = surface.remount
+    }, onError)
+    remountAndCheckPoint = () => {
+      surface.remount()
+      return surface.point({ changedTouches: [{ x: 3, y: 4 }] }) !== undefined
+    }
     fire('ready')
     await answer(0)
+    const phases = ['create', 'setup', 'resize', 'layout', 'render']
+    expect(trace).toEqual([
+      ...phases.slice(0, phases.indexOf(phase) + 1),
+      'begin',
+      'invalidated',
+      'end',
+      ...(phase === 'create' ? [] : ['scene dispose at query 1']),
+      'renderer dispose at query 1',
+    ])
     await answer(1)
-    expect(disposeOld).toHaveBeenCalledOnce()
-    expect(disposeOld).toHaveReturnedWith(1)
-    expect(disposeSetup).toHaveBeenCalledTimes(phase === 'create' ? 0 : 1)
-    if (phase !== 'create') {
-      expect(disposeSetup).toHaveReturnedWith(1)
-      expect(disposeSetup.mock.invocationCallOrder[0]).toBeLessThan(disposeOld.mock.invocationCallOrder[0]!)
-    }
-    expect(old.render).toHaveBeenCalledTimes(phase === 'render' ? 1 : 0)
     expect(newRender).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
     fire('unload')
+  })
+
+  it.each(['remount', 'unload', 'failure'])('defers release to the outer layout when nested render triggers %s', async (action) => {
+    const { page, fire, answer, queryCount } = fixture()
+    const trace: string[] = []
+    const onError = vi.fn()
+    const replacementRender = vi.fn()
+    const siblingRender = vi.fn()
+    const renderError = new Error('nested render failed')
+    let remount: () => void
+    const old = {
+      resize() {},
+      render() {
+        trace.push('render begin')
+        if (action !== 'failure') {
+          remount()
+          if (action === 'unload') {
+            fire('unload')
+          }
+        }
+        trace.push('render end')
+        if (action === 'failure') {
+          throw renderError
+        }
+      },
+      dispose: () => trace.push('renderer dispose'),
+    }
+    const create = vi.fn().mockReturnValueOnce(old).mockReturnValue({ resize() {}, render: replacementRender })
+    remount = page.mount('#nested', create, scene => scene === old
+      ? {
+          layout() {
+            trace.push('layout begin')
+            page.update(() => {})
+            trace.push('layout end')
+          },
+          dispose: () => trace.push('scene dispose'),
+        }
+      : undefined, onError).remount
+    page.mount('#sibling', () => ({
+      resize() {},
+      render: siblingRender,
+      dispose: () => trace.push('sibling dispose'),
+    }), () => {})
+    fire('ready')
+    await answer(1)
+    await answer(0)
+    expect(trace).toEqual([
+      'layout begin',
+      'render begin',
+      'render end',
+      'layout end',
+      'scene dispose',
+      'renderer dispose',
+      ...(action === 'unload' ? ['sibling dispose'] : []),
+    ])
+    if (action === 'remount') {
+      await answer(2)
+      expect(replacementRender).toHaveBeenCalledOnce()
+    }
+    else {
+      expect(queryCount()).toBe(2)
+      expect(siblingRender).toHaveBeenCalledTimes(action === 'unload' ? 1 : 2)
+    }
+    if (action === 'failure') {
+      expect(onError).toHaveBeenCalledExactlyOnceWith(renderError)
+    }
+    else {
+      expect(onError).not.toHaveBeenCalled()
+    }
+    fire('unload')
+  })
+
+  it('reports a real cleanup error after unload from render without reviving a stale result', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const cleanupError = new Error('renderer cleanup failed')
+    const siblingCleanup = vi.fn()
+    const onError = vi.fn()
+    page.mount('#nested-unload', () => ({
+      resize() {},
+      render() {
+        fire('unload')
+        throw new Error('obsolete render')
+      },
+      dispose() { throw cleanupError },
+    }), () => {}, onError)
+    page.mount('#sibling', () => ({ resize() {}, render() {}, dispose: siblingCleanup }), () => {})
+    fire('ready')
+    await answer(1)
+    await answer(0)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(cleanupError)
+    expect(siblingCleanup).toHaveBeenCalledOnce()
+    expect(queryCount()).toBe(2)
   })
 
   it('checks that the measurement still owns the canvas after reading window info', async () => {

@@ -50,7 +50,7 @@ pnpm --filter wevu-graphics-games test:wx
 
 《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。重新进入游戏后可读回本机纪录；存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 离线示例使用非持久 WebView，不保证退出 App 后保留纪录。
 
-《榫卯营造》的瓦纹随 `roof/` 原生分包发布，`roof/game.js` 导出图片在游戏包中的路径。主包不等分包就能绘制并开始拼装；加载完成后两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
+《榫卯营造》的瓦纹随 `roof/` 原生分包发布。主包不等分包就能绘制并开始拼装；分包加载成功后，游戏直接读取 `roof/roof-tiles.png`，不需要导入宿主执行的 `roof/game.js`。两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
 
 ## 在抖音小游戏中玩《火把地牢》
 
@@ -64,7 +64,7 @@ pnpm --filter wevu-graphics-games test:tt
 
 `pnpm --filter wevu-graphics-games build:tt architecture` 构建《榫卯营造》到 `dist/tt/architecture`。`game.json` 使用抖音的 `subPackages` 声明 `roof/`，玩法与微信版共用 `loadBundle({ … }, { subpackage: 'roof' })`。导入时使用抖音小游戏工程配置，不能复用微信的 `game.json`。
 
-构建后运行 `pnpm --filter wevu-graphics-games test:tt-roof`：Chromium 模拟 `tt` 延迟交付实际 `roof/game.js`，检查玩家可以先拼装、随后加载瓦纹；分包失败仍可纯色通关和重开。该检查不替代抖音开发者工具或真机。
+构建后运行 `pnpm --filter wevu-graphics-games test:tt-roof`：Chromium 模拟 `tt` 延迟交付分包并自动执行实际 `roof/game.js`，不向主包提供入口导出。检查玩家可以先拼装、随后加载瓦纹；分包失败仍可纯色通关、重开再通关。该检查不替代抖音开发者工具或真机。
 
 按[抖音官方新手教程](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)安装并登录抖音开发者工具，以「小游戏」导入 `apps/wevu-graphics-games/dist/tt/dungeon`。导入或真机预览需要 AppID 时，使用该账号获授权的抖音**小游戏** AppID；若平台向账号提供了测试小游戏，可使用它分配的 AppID。不要使用微信 AppID、普通小程序 AppID 或自造测试号。
 
@@ -84,7 +84,7 @@ pnpm --filter wevu-graphics-games test:my
 
 `build:my` 默认构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
 
-`pnpm --filter wevu-graphics-games build:my architecture` 构建《榫卯营造》到 `dist/my/architecture`。`game.json` 使用支付宝的 `screenOrientation` 和全小写 `subpackages`。运行 `pnpm --filter wevu-graphics-games test:my-roof` 可用实际构建的 `roof/game.js` 和瓦纹图片验证分包晚到、下载失败后的纯色通关及重开。
+`pnpm --filter wevu-graphics-games build:my architecture` 构建《榫卯营造》到 `dist/my/architecture`。`game.json` 使用支付宝的 `screenOrientation` 和全小写 `subpackages`。运行 `pnpm --filter wevu-graphics-games test:my-roof` 可用实际构建产物验证分包晚到、下载失败后的纯色通关及重开。
 
 参照[支付宝小游戏开发工具操作说明](https://layaair.com/3.3/doc/released/miniGame/alipaygame/readme.html)，在支付宝开发者工具中以「小游戏」打开该目录，预览时选择当前账号有权限的支付宝小游戏应用，不要选择普通小程序。Chromium 回归不代表已在支付宝开发者工具或真机验证。
 

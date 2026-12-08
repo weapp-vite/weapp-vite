@@ -7,7 +7,7 @@ export interface MiniGameAcceleration {
 
 export type MiniGameAccelerationInterval = 'game' | 'ui' | 'normal'
 
-/** 游戏自选采样频率及输入映射；省略频率时沿用微信的 normal。 */
+/** 游戏自选采样频率及输入映射；实际采样频率由宿主决定。 */
 export interface MiniGameAccelerometerOptions {
   interval?: MiniGameAccelerationInterval
   onSample: (sample: MiniGameAcceleration) => void
@@ -39,15 +39,13 @@ function request(invoke: (callbacks: NativeCallbacks) => void): Promise<boolean>
   })
 }
 
-export function createGameAccelerometer(host: MiniGameAccelerometerHost, options: MiniGameAccelerometerOptions) {
-  const { startAccelerometer, stopAccelerometer, onAccelerometerChange, offAccelerometerChange } = host
-  if (!startAccelerometer || !stopAccelerometer || !onAccelerometerChange || !offAccelerometerChange) {
-    return undefined
-  }
-  const start = startAccelerometer.bind(host)
-  const stop = stopAccelerometer.bind(host)
-  const attach = onAccelerometerChange.bind(host)
-  const detach = offAccelerometerChange.bind(host)
+function createAccelerometerSession(
+  start: NonNullable<MiniGameAccelerometerHost['startAccelerometer']>,
+  stop: NonNullable<MiniGameAccelerometerHost['stopAccelerometer']>,
+  attach: NonNullable<MiniGameAccelerometerHost['onAccelerometerChange']>,
+  detach: NonNullable<MiniGameAccelerometerHost['offAccelerometerChange']>,
+  options: MiniGameAccelerometerOptions,
+) {
   let wanted = false
   let foreground = 0
   let hardware: 'off' | 'on' | 'unknown' = 'off'
@@ -131,5 +129,23 @@ export function createGameAccelerometer(host: MiniGameAccelerometerHost, options
         sync()
       }
     },
+  }
+}
+
+export function createGameAccelerometer(host: MiniGameAccelerometerHost, options: MiniGameAccelerometerOptions) {
+  try {
+    const { startAccelerometer, stopAccelerometer, onAccelerometerChange, offAccelerometerChange } = host
+    if (startAccelerometer && stopAccelerometer && onAccelerometerChange && offAccelerometerChange) {
+      return createAccelerometerSession(
+        startAccelerometer.bind(host),
+        stopAccelerometer.bind(host),
+        onAccelerometerChange.bind(host),
+        offAccelerometerChange.bind(host),
+        options,
+      )
+    }
+  }
+  catch {
+    // 某些宿主访问可选传感器接口时会抛错，不影响游戏入口和其他输入。
   }
 }

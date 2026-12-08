@@ -4,12 +4,10 @@ import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createDragGesture, createPinchGesture } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
-// 微信在分包加载成功后提供该入口的 CommonJS 导出。
-declare const require: (path: './roof/game.js') => { texture: string }
-
 type Point = Mesh3D['position']
 const bronze = 0xE8AB58
 const cinnabar = 0xBC4937
+const roofTexturePath = 'roof/roof-tiles.png'
 const sockets = [[-1.34, -1], [-1.34, 1], [1.34, -1], [1.34, 1]] as const
 
 function hip(width: number, depth: number, rise: number, color: number) {
@@ -181,24 +179,17 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
 
   async function applyRoofTexture() {
     const { tile } = await loadBundle({
-      async tile() {
-        if (disposed || lowMemory) {
-          return undefined
-        }
-        const path = require('./roof/game.js').texture
-        return { path, image: await loadImage(path) }
-      },
+      tile: () => disposed || lowMemory ? undefined : loadImage(roofTexturePath),
     }, { subpackage: 'roof' })
     if (!tile) {
       return
     }
-    const { path, image } = tile
     if (lowMemory) {
-      clearImageCache(path)
+      clearImageCache(roofTexturePath)
     }
     else if (!disposed) {
       for (const roof of roofs) {
-        roof.texture = image
+        roof.texture = tile
       }
       invalidate()
     }

@@ -2,26 +2,13 @@ import assert from 'node:assert/strict'
 import { assertDormantGame } from './frameDemandCheck.mjs'
 
 export function installSubpackageHarness() {
-  const modules = new Map()
-  window.registerGameSubpackage = (file, exports) => modules.set(file, exports)
-  window.require = (file) => {
-    if (!modules.has(file)) {
-      throw new Error(`Mini-game module was accessed before loading: ${file}`)
-    }
-    return modules.get(file)
-  }
   window.loadGameSubpackage = ({ name, success, fail }) => {
     const script = document.createElement('script')
-    const file = `./${name}/game.js`
-    script.src = file
+    script.src = `./${name}/game.js`
     script.onload = () => {
-      if (modules.has(file)) {
-        window.gameSubpackageReady = name
-        success()
-      }
-      else {
-        fail(new Error(`Mini-game subpackage did not register: ${name}`))
-      }
+      // 宿主自动执行分包入口，只通知分包可用，不发布入口导出。
+      window.gameSubpackageReady = name
+      success()
     }
     script.onerror = () => {
       window.gameSubpackageFailed = name
@@ -45,7 +32,7 @@ export async function verifyDeferredRoof({ page, release, waitForImage, drive, p
   await page.waitForFunction(() => window.pendingGameFrames() === 1, undefined, { polling: 20 })
   await page.evaluate(() => window.advanceGame(1))
   const ready = await page.screenshot(screenshot && { path: screenshot })
-  assert.notDeepEqual(ready, pending, 'the native subpackage exposes the texture and changes actual game pixels')
+  assert.notDeepEqual(ready, pending, 'the delivered roof texture changes actual game pixels')
   await assertDormantGame(page, 'architecture after subpackage delivery')
   await drive(play.slice(1))
   assert.equal(await frame(), winningFrame, 'late texture preserves the complete building journey')

@@ -51,8 +51,6 @@ export const games = { ${entries.map(([key]) => key).join(', ')} };`
     minify: false,
     rolldownOptions: {
       input: qaEntry,
-      external: ['./roof/game.js'],
-      makeAbsoluteExternalsRelative: false,
       preserveEntrySignatures: 'strict',
       output: { format: 'es', codeSplitting: false },
     },
@@ -97,7 +95,7 @@ try {
     let accelerationStarts = 0
     let accelerationStops = 0
     window.readAcceleration = () => ({ starts: accelerationStarts, stops: accelerationStops, listeners: acceleration.size })
-    window.tiltGame = x => acceleration.forEach(callback => callback({ x, y: 0, z: 1 }))
+    window.tiltGame = (x, scale = 1) => acceleration.forEach(callback => callback({ x: x * scale, y: 0, z: scale }))
     let wheelEvents = 0
     window.readWheelEvents = () => wheelEvents
     window.readMouseMoveListeners = () => mouseMove.size
@@ -451,20 +449,9 @@ try {
     }
     if (pathname === roofEntry) {
       await subpackageGate
-      if (failSubpackage) {
-        await route.fulfill({ status: 503 })
-      }
-      else {
-        const roofSource = await readFile(path.join(dist, 'architecture', roofEntry), 'utf8')
-        await route.fulfill({
-          body: `(() => {
-  const module = { exports: {} };
-  ${roofSource}
-  window.registerGameSubpackage(${JSON.stringify(`.${roofEntry}`)}, module.exports);
-})();`,
-          contentType: 'text/javascript',
-        })
-      }
+      await route.fulfill(failSubpackage
+        ? { status: 503 }
+        : { path: path.join(dist, 'architecture', roofEntry), contentType: 'text/javascript' })
       return
     }
     if (pathname === '/assets/market.json') {
@@ -618,6 +605,8 @@ try {
       assert.notEqual(untextured, won, 'a completed untextured building differs from the textured one')
       await drive([restart])
       assert.equal(await captureFrame(), fallback, 'the untextured game still restarts')
+      await drive(play)
+      assert.equal(await captureFrame(), untextured, 'the untextured game can be completed again after restarting')
       assert.deepEqual(failures, [])
       console.log(`architecture (Chromium ${roofPlatform} simulation): construction starts before roof download, finishes with the texture, and still works when the package fails`)
       continue
@@ -1448,10 +1437,12 @@ try {
       const manualReleased = await captureFrame()
       await page.evaluate(() => window.tiltGame(0.5))
       assert.equal(await captureFrame(), manualReleased, 'kart: a tilt already sampled during manual steering does not take over on release')
+      await page.evaluate(() => window.tiltGame(-0.05, 9.81))
+      assert.equal(await captureFrame(), manualReleased, 'kart: a near-neutral m/s² sample must not change lanes')
       await page.evaluate(() => window.tiltGame(-0.5))
       const tiltLeft = await captureFrame()
       await page.evaluate(() => {
-        window.tiltGame(-0.2)
+        window.tiltGame(-0.2, 9.81)
         window.hideGame()
         window.tiltGame(0.5)
       })
@@ -1466,12 +1457,12 @@ try {
             window.advanceGame(value)
           }
           else {
-            window.tiltGame(value)
+            window.tiltGame(value, 9.81)
             window.advanceGame(1, 0)
           }
         }, { advance: index % 2 === 0, value: action })
       }
-      assert.equal(await captureFrame(), winningFrame, 'kart: tilting left, right, neutral and right wins the race')
+      assert.equal(await captureFrame(), winningFrame, 'kart: scaled raw sensor axes still steer left, right, neutral and right')
       await drive([restart])
       assert.equal(await captureFrame(), restartFrame, 'kart: touch can restart a tilt-driven race')
       await page.keyboard.down('a')

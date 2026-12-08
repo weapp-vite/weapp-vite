@@ -278,9 +278,15 @@ H5 给游戏画布加 `tabindex="0"` 及可理解的标签，例如 `<canvas tab
 
 浏览器可能要等玩家实际操作手柄后才会暴露设备；库不模拟用户输入。断开后的槽位仍可能保留 `null`，用 `getGamepads().find(pad => pad?.connected)` 找已连接的设备。宿主不支持、页面在后台或权限策略禁止时返回空列表。内嵌页面按浏览器的 `gamepad` 权限策略配置；App WebView 是否能读取外接手柄取决于容器和系统，未做实体手柄验收。
 
-倾斜、平衡或体感玩法可在返回对象中声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。库接入微信 [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 和 [`wx.onAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.onAccelerometerChange.html)，仅在前台采样；返回前台时重新监听，后台和停止时解绑并停止。要求宿主同时具备启动、停止和监听对（微信 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html) 从基础库 2.9.3 起提供）。不声明、宿主不完整或启动被拒时，触摸与键盘仍正常工作。
+倾斜、平衡或体感玩法可声明 `accelerometer: { interval: 'game', onSample({ x, y, z }) { … } }`。微信、抖音移动端和支付宝使用各自的原生传感器，仅在前台采样；切后台或停止时移除本游戏的监听并停止采样。需要宿主同时提供启动、停止、监听和解绑方法；不声明、宿主不完整或启动被拒时，键盘与触控仍可用。
 
-可选频率为 `game`、`ui`、`normal`（默认由微信决定）；采样回调接收原始轴值的快照，不做归一化、滤波、轴交换或动画调度。玩法自行决定校准和映射，按需绘制时自行调用 `invalidate()`。小游戏宿主的传感器是共享资源；如果应用已自己管理原生采样，不声明 `accelerometer` 即可保留自己的管理方式。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)开赛后可左右倾斜换道，按住触屏或键盘时优先使用手动控制；松开后改变倾斜方向才重新接管。
+| 宿主 | 频率与限制 |
+| --- | --- |
+| 微信 | [`wx.startAccelerometer`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html) 支持 `game`、`ui`、`normal`；要求 [`wx.offAccelerometerChange`](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.offAccelerometerChange.html)（2.9.3+） |
+| 抖音 | [`tt.onAccelerometerChange`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/jerkmeter/tt-on-accelerometer-change) 固定约 5 次/秒，不传 `interval`，要求 [`tt.offAccelerometerChange`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/jerkmeter/tt-off-accelerometer-change)（1.94.0+）；PC 不调用 |
+| 支付宝 | [`my.startAccelerometer`](https://opendocs.alipay.com/mini-game/6006566c_my.startAccelerometer?pathHash=058705c5) 支持 `game`、`ui`、`normal`（2.1.57+）；文档注明开发者工具不支持 |
+
+`onSample` 接收原始三轴快照，不换算单位、滤波、转轴或请求绘制。各宿主的量纲可能不同，例如[支付宝](https://opendocs.alipay.com/mini-game/08ujw7?pathHash=92c9bd73)报告 m/s²。《弯道冲线》按横向分量占总加速度的比例换道，不依赖宿主的数值刻度；按住触屏或键盘时优先使用手动控制。传感器由小游戏宿主共享，如果项目已自行管理采样，不声明 `accelerometer` 即可。H5／App WebView 与缺少公开解绑契约的宿主不自动采样。
 
 鼠标悬停、按下和松开共用玩法接口 `mouseInput: { move({ x, y }) { … }, down({ button }) { … }, up({ button }) { … } }`，只声明需要的回调。微信 PC 对接 [`wx.onMouseMove/Down/Up`](https://developers.weixin.qq.com/minigame/dev/api/device/mouse-event/wx.onMouseMove.html)，抖音 PC 对接 [`tt.onMouseMove/Down/Up`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/mouse/tt-on-mouse-move)（3.54.0+）。抖音移动端不注册。同一动作只需要对应的一对 `on`/`off` 接口；停止时只移除本游戏的监听。
 

@@ -110,16 +110,16 @@ export function createGameKeys(
       }
     },
     cancel,
-    detach() {
+    detach(release: (operation: () => void) => void) {
       held?.clear()
       if (watchingBlur) {
-        offKeyBlur?.call(host, cancel)
+        release(() => offKeyBlur?.call(host, cancel))
       }
       if (watchingUp) {
-        offKeyUp.call(host, up)
+        release(() => offKeyUp.call(host, up))
       }
       if (watchingDown) {
-        offKeyDown.call(host, down)
+        release(() => offKeyDown.call(host, down))
       }
     },
   }

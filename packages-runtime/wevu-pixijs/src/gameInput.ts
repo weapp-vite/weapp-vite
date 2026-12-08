@@ -218,15 +218,15 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
       host.onTouchEnd(onEnd)
       host.onTouchCancel(onCancel)
     },
-    detach() {
+    detach(release: (operation: () => void) => void) {
       detached = true
       generation++
       active?.clear()
       publishedTouches = undefined
-      host.offTouchCancel(onCancel)
-      host.offTouchEnd(onEnd)
-      host.offTouchMove(onMove)
-      host.offTouchStart(onStart)
+      release(() => host.offTouchCancel(onCancel))
+      release(() => host.offTouchEnd(onEnd))
+      release(() => host.offTouchMove(onMove))
+      release(() => host.offTouchStart(onStart))
     },
   }
 }

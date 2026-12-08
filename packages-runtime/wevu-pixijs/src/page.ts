@@ -75,7 +75,7 @@ interface PointerPosition {
 
 interface PageSurface {
   refresh: () => void
-  dispose: () => void
+  dispose: (deferred: boolean) => void
   render: () => void
 }
 
@@ -86,6 +86,38 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
   let ready = false
   let visible = true
   let disposed = false
+  let callbackDepth = 0
+  let pendingReleases: (() => void)[] | undefined
+
+  function releaseAfterCallbacks(release: () => void) {
+    if (callbackDepth > 0) {
+      (pendingReleases ??= []).push(release)
+    }
+    else {
+      release()
+    }
+  }
+
+  function finishCallbacks() {
+    if (--callbackDepth !== 0 || !pendingReleases) {
+      return
+    }
+    const releases = pendingReleases
+    pendingReleases = undefined
+    // 清理不在场景回调的异常处理范围内，过时回调不会掩盖清理失败。
+    let failures: unknown[] | undefined
+    for (const release of releases) {
+      try {
+        release()
+      }
+      catch (error) {
+        (failures ??= []).push(error)
+      }
+    }
+    if (failures) {
+      throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Failed to release graphics resources')
+    }
+  }
 
   function render() {
     if (visible && !disposed) {
@@ -123,13 +155,11 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     visible = false
     timeline.pause()
   })
-  hooks.onUnload(() => {
-    disposed = true
-    timeline.dispose()
+  function disposePage(deferred: boolean) {
     let failures: unknown[] | undefined
     for (const surface of surfaces.values()) {
       try {
-        surface.dispose()
+        surface.dispose(deferred)
       }
       catch (error) {
         (failures ??= []).push(error)
@@ -138,6 +168,20 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     surfaces.clear()
     if (failures) {
       throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Failed to dispose graphics page')
+    }
+  }
+
+  hooks.onUnload(() => {
+    if (disposed) {
+      return
+    }
+    disposed = true
+    timeline.dispose()
+    if (callbackDepth > 0) {
+      releaseAfterCallbacks(() => disposePage(true))
+    }
+    else {
+      disposePage(false)
     }
   })
   hooks.onResize?.(refresh)
@@ -161,31 +205,25 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       let top: number | undefined
       let request = 0
       let generation = 0
-      let remounting = false
-      let initializing = false
-      let remountRequested = false
+      let retiring = false
+
+      function invalidate() {
+        ++request
+        ++generation
+        drawable = false
+        retiring = true
+      }
 
       function dispose() {
         const current = renderer
         const currentSetup = sceneSetup
-        ++request
-        ++generation
         renderer = undefined
-        size = undefined
-        drawable = false
         sceneSetup = undefined
-        remountRequested = false
+        size = undefined
         releaseScene(current, currentSetup)
       }
 
-      function fail(error: unknown) {
-        surfaces.delete(selector)
-        try {
-          dispose()
-        }
-        catch (disposeError) {
-          error = new AggregateError([error, disposeError], `Failed to dispose canvas ${selector}`)
-        }
+      function reportError(error: unknown) {
         if (onError) {
           onError(error)
         }
@@ -195,59 +233,48 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         }
       }
 
+      function fail(error: unknown) {
+        invalidate()
+        releaseAfterCallbacks(() => {
+          surfaces.delete(selector)
+          try {
+            dispose()
+          }
+          catch (disposeError) {
+            error = new AggregateError([error, disposeError], `Failed to dispose canvas ${selector}`)
+          }
+          reportError(error)
+        })
+      }
+
       function isCurrentMeasurement(current: number) {
         return !disposed && visible && current === request
       }
 
-      function initialize(node: CanvasTarget, activeGeneration: number) {
-        initializing = true
-        try {
-          let created: T | undefined
-          let configured: SceneSetup
-          try {
-            created = create(node)
-            configured = !remountRequested && activeGeneration === generation ? setup(created) : undefined
-          }
-          catch (error) {
-            if (!remountRequested && activeGeneration === generation) {
-              try {
-                releaseScene(created, undefined)
-              }
-              catch (disposeError) {
-                throw new AggregateError([error, disposeError], `Failed to initialize canvas ${selector}`)
-              }
-              throw error
-            }
-            configured = undefined
-          }
-          if (remountRequested || activeGeneration !== generation) {
-            releaseScene(created, configured)
-            return
-          }
-          renderer = created
-          sceneSetup = configured
-        }
-        finally {
-          initializing = false
-        }
+      function isCurrentScene(activeGeneration: number) {
+        return !disposed && activeGeneration === generation
       }
 
       function draw() {
-        if (visible && drawable && size) {
+        if (!disposed && visible && drawable && size) {
           const activeGeneration = generation
+          ++callbackDepth
           try {
             renderer?.render()
           }
           catch (error) {
-            if (activeGeneration === generation) {
+            if (isCurrentScene(activeGeneration)) {
               fail(error)
             }
+          }
+          finally {
+            finishCallbacks()
           }
         }
       }
 
       async function measure() {
-        if (remounting || remountRequested) {
+        if (retiring) {
           return
         }
         const current = ++request
@@ -274,25 +301,23 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             return
           }
           applying = true
-          drawable = true
+          ++callbackDepth
           left = surface.left
           top = surface.top
           if (!renderer) {
-            initialize(node, activeGeneration)
-            if (remountRequested) {
-              remountRequested = false
-              if (visible && !disposed) {
-                void measure()
-              }
+            renderer = create(node)
+            if (!isCurrentScene(activeGeneration)) {
               return
             }
-            if (!renderer) {
+            sceneSetup = setup(renderer)
+            if (!isCurrentScene(activeGeneration)) {
               return
             }
           }
+          drawable = true
           if (size?.width !== width || size.height !== height || size.pixelRatio !== pixelRatio) {
             renderer.resize(width, height, pixelRatio)
-            if (activeGeneration !== generation) {
+            if (!isCurrentScene(activeGeneration)) {
               return
             }
             size = { width, height, pixelRatio }
@@ -305,11 +330,16 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           }
         }
         catch (error) {
-          if (disposed || activeGeneration !== generation || (!applying && !isCurrentMeasurement(current))) {
+          if (!isCurrentScene(activeGeneration) || (!applying && !isCurrentMeasurement(current))) {
             return
           }
           fail(error)
           return
+        }
+        finally {
+          if (applying) {
+            finishCallbacks()
+          }
         }
         draw()
       }
@@ -319,7 +349,17 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           void measure()
         },
         render: draw,
-        dispose,
+        dispose(deferred) {
+          try {
+            dispose()
+          }
+          catch (error) {
+            if (!deferred) {
+              throw error
+            }
+            reportError(error)
+          }
+        },
       }
       surfaces.set(selector, entry)
       if (ready && visible) {
@@ -329,35 +369,32 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       return {
         /** 在替换画布节点并提交布局后，释放旧场景并重新测量同一选择器。 */
         remount() {
-          if (remounting || disposed || surfaces.get(selector) !== entry) {
+          if (retiring || disposed || surfaces.get(selector) !== entry) {
             return
           }
-          if (initializing) {
-            // 初始化仍持有旧资源，等它释放后再测量新节点。
-            remountRequested = true
-            drawable = false
-            ++request
-            return
-          }
-          remounting = true
-          try {
-            dispose()
-          }
-          catch (error) {
-            fail(error)
-            return
-          }
-          finally {
-            remounting = false
-          }
-          if (ready && visible && !disposed) {
-            entry.refresh()
-          }
+          invalidate()
+          releaseAfterCallbacks(() => {
+            if (disposed) {
+              return
+            }
+            try {
+              dispose()
+            }
+            catch (error) {
+              surfaces.delete(selector)
+              reportError(error)
+              return
+            }
+            retiring = false
+            if (ready && visible && !disposed) {
+              entry.refresh()
+            }
+          })
         },
         /** 将视口触点转换为画布逻辑像素，不乘设备像素比。 */
         point(event: { changedTouches?: readonly PointerPosition[] }) {
           const pointer = event.changedTouches?.[0]
-          if (visible && drawable && renderer && pointer) {
+          if (!disposed && visible && drawable && renderer && pointer) {
             if (typeof pointer.x === 'number' && typeof pointer.y === 'number') {
               return { x: pointer.x, y: pointer.y }
             }

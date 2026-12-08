@@ -1618,6 +1618,50 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it.each([false, true])('delivers the launch entry after a first window query hides the game (shows again: %s)', (showAgain) => {
+    const order: string[] = []
+    const cold = { query: { checkpoint: 'launch' } }
+    const warm = { query: { checkpoint: 'resume' } }
+    let firstWindowQuery = true
+    const game = fixture({
+      onRequestFrame: () => order.push('request frame'),
+    }, () => order.push('frame'), (host, instance) => {
+      let hide!: Parameters<MiniGameHost['onHide']>[0]
+      let show!: Parameters<MiniGameHost['onShow']>[0]
+      const { getWindowInfo, onHide, onShow } = host
+      host.onHide = (callback) => {
+        hide = callback
+        onHide(callback)
+      }
+      host.onShow = (callback) => {
+        show = callback
+        onShow(callback)
+      }
+      host.getWindowInfo = () => {
+        if (firstWindowQuery) {
+          firstWindowQuery = false
+          hide()
+          if (showAgain) {
+            show(warm)
+          }
+        }
+        return getWindowInfo()
+      }
+      host.getLaunchOptionsSync = () => cold
+      instance.resize = () => order.push('resize')
+      instance.enter = (entry, reason) => order.push(`${reason}:${entry?.query?.checkpoint}`)
+    })
+
+    if (!showAgain) {
+      expect(order).toEqual(['resize', 'start:launch'])
+      expect(game.pendingFrames()).toBe(0)
+      game.show(warm)
+    }
+    game.draw(100)
+    expect(order).toEqual(['resize', 'start:launch', 'resume:resume', 'request frame', 'frame', 'request frame'])
+    game.stop()
+  })
+
   it('does not read native launch options when the game does not use them', () => {
     const host = fixture({}, undefined, (host) => {
       host.getEnterOptionsSync = host.getLaunchOptionsSync = () => {
@@ -1769,14 +1813,55 @@ describe('startMiniGame', () => {
       throw failure
     })
     const game = fixture({ onCancelFrame: cancel })
+    game.tap()
 
     expect(() => game.hide()).toThrow(failure)
+    expect(game.touches).toEqual([['start', 45, 625, 1], ['cancel', 45, 625, 1]])
     game.show()
     expect(game.pendingFrames()).toBe(1)
     game.draw(10_000)
     expect(game.seconds).toEqual([0])
     game.stop()
     expect(game.pendingFrames()).toBe(0)
+  })
+
+  it.each([false, true])('releases host listeners and game resources after stop cannot cancel a frame (off also throws: %s)', (failDetach) => {
+    const failure = new Error('native frame cancellation failed')
+    let lateFrame!: () => void
+    const cancel = vi.fn(() => {
+      throw failure
+    })
+    const game = fixture({
+      clock: {
+        now: () => 0,
+        request(callback) {
+          lateFrame = callback
+          return 1
+        },
+        cancel,
+      },
+    }, undefined, (host) => {
+      if (failDetach) {
+        const offResize = host.offWindowResize!
+        host.offWindowResize = (callback) => {
+          offResize(callback)
+          throw new Error('native resize unsubscription failed')
+        }
+        const offTouchCancel = host.offTouchCancel
+        host.offTouchCancel = (callback) => {
+          offTouchCancel(callback)
+          throw new Error('native touch unsubscription failed')
+        }
+      }
+    })
+
+    expect(() => game.stop()).toThrow(failure)
+    game.stop()
+    lateFrame()
+    expect(game.activeListeners()).toBe(0)
+    expect(game.disposed()).toBe(1)
+    expect(game.seconds).toEqual([])
+    expect(cancel).toHaveBeenCalledTimes(1)
   })
 
   it('retires the callback of a request that throws before returning its handle', () => {

@@ -90,10 +90,7 @@ ${startGame}(createGame);`
       emptyOutDir: true,
       rolldownOptions: {
         input: entryId,
-        external: hasRoof ? ['./roof/game.js'] : undefined,
-        // 分包入口相对于构建后的 game.js，而不是源码文件。
-        makeAbsoluteExternalsRelative: hasRoof ? false : undefined,
-        output: { format: hasRoof ? 'cjs' : 'iife', entryFileNames: 'game.js', codeSplitting: false },
+        output: { format: 'iife', entryFileNames: 'game.js', codeSplitting: false },
       },
     },
   })

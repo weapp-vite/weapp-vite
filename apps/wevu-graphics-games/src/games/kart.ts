@@ -289,11 +289,13 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
     },
     accelerometer: {
       interval: 'game',
-      onSample({ x }) {
+      onSample({ x, y, z }) {
         if (phase !== 'playing') {
           return
         }
-        const nextLane = x < -tiltEnter ? -1 : x > tiltEnter ? 1 : Math.abs(x) < tiltNeutral ? 0 : tiltLane
+        // 倾斜看横向分量的比例，不依赖宿主用 g 还是 m/s²。
+        const lateralTilt = x === 0 ? 0 : x / Math.hypot(x, y, z)
+        const nextLane = lateralTilt < -tiltEnter ? -1 : lateralTilt > tiltEnter ? 1 : Math.abs(lateralTilt) < tiltNeutral ? 0 : tiltLane
         if (nextLane !== tiltLane) {
           tiltLane = nextLane
           if (!hasManualControl() && !gamepadSteering) {

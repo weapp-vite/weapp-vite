@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameVibration, MiniGameWindowInfo } from './game'
+import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
@@ -40,7 +41,7 @@ type AlipayDownload = (options: Omit<Parameters<NativeDownload>[0], 'enableHttp2
 
 type AlipayLoadSubpackage = (options: Pick<Parameters<NonNullable<MiniGameHost['loadSubpackage']>>[0], 'name' | 'success' | 'fail'>) => void
 
-declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & {
+declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & MiniGameAccelerometerHost & {
   createCanvas: () => CanvasTarget
   downloadFile?: AlipayDownload
   loadSubpackage?: AlipayLoadSubpackage
@@ -71,7 +72,11 @@ function createAlipayStorage(sdk: typeof my): MiniGameStorage | undefined {
   }
   function unwrap(result?: AlipayStorageResult) {
     if (result?.success === false || result?.error) {
-      throw new Error(result.errorMessage || 'Alipay synchronous storage failed', { cause: result })
+      throw Object.defineProperty(new Error(result.errorMessage || 'Alipay synchronous storage failed'), 'cause', {
+        value: result,
+        writable: true,
+        configurable: true,
+      })
     }
     return result?.data
   }
@@ -216,6 +221,10 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         fail(undefined)
       }),
       vibrateLong: sdk.vibrateLong?.bind(sdk),
+      get startAccelerometer() { return sdk.startAccelerometer?.bind(sdk) },
+      get stopAccelerometer() { return sdk.stopAccelerometer?.bind(sdk) },
+      get onAccelerometerChange() { return sdk.onAccelerometerChange?.bind(sdk) },
+      get offAccelerometerChange() { return sdk.offAccelerometerChange?.bind(sdk) },
       getWindowInfo() {
         const info = readWindow()
         screenTop = info.screenTop ?? 0

@@ -229,6 +229,21 @@ const nativeFrames: Pick<MiniGameClock, 'request' | 'cancel'> = {
   cancel: id => cancelAnimationFrame(id),
 }
 
+function releaseAll(cleanup: (release: (operation: () => void) => void) => void) {
+  let failure: { error: unknown } | undefined
+  cleanup((operation) => {
+    try {
+      operation()
+    }
+    catch (error) {
+      failure ??= { error }
+    }
+  })
+  if (failure) {
+    throw failure.error
+  }
+}
+
 /** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
 export function startMiniGame(create: CreateMiniGame, {
   host = wx,
@@ -271,15 +286,16 @@ export function startMiniGame(create: CreateMiniGame, {
   const downloads = createGameDownloads(host, isStopped)
   const files = createGameAssetFiles(host, isStopped, readAssetText, readAssetBytes)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
-  function disposeAssets() {
-    bundles.dispose()
-    files.dispose()
-    fonts.dispose()
-    subpackages.dispose()
-    images.dispose()
-    downloads.dispose()
+  function disposeAssets(release: (operation: () => void) => void) {
+    release(bundles.dispose)
+    release(files.dispose)
+    release(fonts.dispose)
+    release(subpackages.dispose)
+    release(images.dispose)
+    release(downloads.dispose)
   }
   let startupEntry: MiniGameEntry | undefined
+  let startupTransitions: (() => void)[] | undefined
   let bootstrapping = true
   let foregroundCycle = 0
   let frameId: number | typeof requestingFrame | undefined
@@ -434,7 +450,7 @@ export function startMiniGame(create: CreateMiniGame, {
   catch (error) {
     state = 'stopped'
     try {
-      disposeAssets()
+      releaseAll(disposeAssets)
     }
     catch {
       // 清理失败不替换创建游戏时的原始错误。
@@ -462,6 +478,10 @@ export function startMiniGame(create: CreateMiniGame, {
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
   const mouse = (game.mouseInput || game.wheelInput)
     && createGameMouse(host, game.mouseInput, game.wheelInput?.bind(game), canDeliverPosition, getScale)
+
+  function syncAccelerometer() {
+    accelerometer?.setActive(state === 'running')
+  }
 
   let watchingMemory = false
   function onMemoryWarning(warning?: MiniGameMemoryWarning) {
@@ -522,7 +542,9 @@ export function startMiniGame(create: CreateMiniGame, {
       return
     }
     game.enter?.(entry, reason)
-    accelerometer?.setActive(state === 'running')
+    if (!bootstrapping) {
+      syncAccelerometer()
+    }
     frames.invalidate()
   }
 
@@ -530,23 +552,33 @@ export function startMiniGame(create: CreateMiniGame, {
     if (state === 'starting') {
       startupEntry = entry
     }
+    else if (bootstrapping && !isStopped()) {
+      (startupTransitions ??= []).push(() => activate('resume', entry))
+    }
     else {
       activate('resume', entry)
     }
   }
 
-  function onHide() {
+  function hide() {
     if (state === 'running') {
       state = 'hidden'
-      accelerometer?.setActive(false)
-      frames.cancel()
-      audio.stopAll()
-      try {
-        input?.cancel()
-      }
-      finally {
-        keys?.cancel()
-      }
+      releaseAll((release) => {
+        release(() => accelerometer?.setActive(false))
+        release(frames.cancel)
+        release(audio.stopAll)
+        release(() => input?.cancel())
+        release(() => keys?.cancel())
+      })
+    }
+  }
+
+  function onHide() {
+    if (bootstrapping && (state === 'running' || state === 'hidden')) {
+      (startupTransitions ??= []).push(hide)
+    }
+    else {
+      hide()
     }
   }
 
@@ -557,36 +589,30 @@ export function startMiniGame(create: CreateMiniGame, {
     state = 'stopped'
     let mouseFailure: { error: unknown } | undefined
     try {
-      // 游戏的 dispose 可能关闭承载鼠标事件的自定义宿主。
+      // 在游戏关闭自定义宿主前解绑鼠标，但保留游戏主体的清理错误。
       mouse?.detach()
     }
     catch (error) {
       mouseFailure = { error }
     }
-    try {
-      disposeAssets()
-    }
-    finally {
-      accelerometer?.dispose()
-      try {
-        frames.cancel()
-      }
-      finally {
-        audio.dispose()
-      }
+    releaseAll((release) => {
+      disposeAssets(release)
+      release(() => accelerometer?.dispose())
+      release(frames.cancel)
+      release(audio.dispose)
       if (watchResize) {
-        host.offWindowResize?.(resize)
+        release(() => host.offWindowResize?.(resize))
       }
       if (watchingMemory) {
-        host.offMemoryWarning?.(onMemoryWarning)
+        release(() => host.offMemoryWarning?.(onMemoryWarning))
       }
-      input?.detach()
-      keys?.detach()
-      share?.detach()
-      host.offHide(onHide)
-      host.offShow(onShow)
-      game.dispose?.()
-    }
+      input?.detach(release)
+      keys?.detach(release)
+      release(() => share?.detach())
+      release(() => host.offHide(onHide))
+      release(() => host.offShow(onShow))
+      release(() => game.dispose?.())
+    })
     if (mouseFailure) {
       throw mouseFailure.error
     }
@@ -604,9 +630,21 @@ export function startMiniGame(create: CreateMiniGame, {
     const entry = game.enter ? host.getEnterOptionsSync?.() ?? startupEntry ?? host.getLaunchOptionsSync?.() : undefined
     startupEntry = undefined
     state = 'hidden'
-    activate('start', entry)
+    try {
+      activate('start', entry)
+      // 冷启动入口先于首次布局期间同步派发的前后台事件。
+      if (startupTransitions) {
+        for (const transition of startupTransitions) {
+          transition()
+        }
+      }
+    }
+    finally {
+      startupTransitions = undefined
+    }
     // 初始化布局和入口处理完成后，才允许宿主接收首帧请求。
     bootstrapping = false
+    syncAccelerometer()
     frames.invalidate()
     keys?.attach()
     if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {

@@ -1,1 +1,1 @@
-module.exports = { texture: 'roof/roof-tiles.png' }
+// 原生宿主自动执行此入口；分包仅提供瓦纹资源。

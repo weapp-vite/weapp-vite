@@ -211,6 +211,7 @@ it('downloads legacy and modern Alipay files and normalizes native HTTP failures
   expect(httpError).toBeInstanceOf(MiniGameDownloadHttpError)
   expect(httpError).toHaveProperty('statusCode', 404)
   expect((httpError as Error).cause).toBe(response)
+  expect(Object.getOwnPropertyDescriptor(httpError, 'cause')?.enumerable).toBe(false)
 
   const offline = context.downloadAsset(url)
   const failure = { error: 12, errorMessage: 'No connection', statusCode: 0 }

@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
@@ -20,7 +21,7 @@ type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -102,6 +103,20 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       offMouseUp: bindPcInput(sdk.offMouseUp),
       onWheel: bindPcInput(sdk.onWheel),
       offWheel: bindPcInput(sdk.offWheel),
+      get startAccelerometer(): MiniGameAccelerometerHost['startAccelerometer'] {
+        const start = sdk.startAccelerometer
+        return start && (({ success, fail }) => {
+          if (isPcHost) {
+            fail()
+            return
+          }
+          // 抖音使用固定采样频率，启动接口不接受 interval。
+          start.call(sdk, { success, fail })
+        })
+      },
+      get stopAccelerometer() { return sdk.stopAccelerometer?.bind(sdk) },
+      get onAccelerometerChange() { return sdk.onAccelerometerChange?.bind(sdk) },
+      get offAccelerometerChange() { return sdk.offAccelerometerChange?.bind(sdk) },
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
       onShow(callback) {
         show = callback

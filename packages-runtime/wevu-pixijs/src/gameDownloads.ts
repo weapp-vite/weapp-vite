@@ -35,7 +35,10 @@ export type DownloadMiniGameAsset = (url: string, options?: MiniGameDownloadOpti
 /** 宿主报告已知的非 2xx HTTP 状态时，用该错误拒绝下载。 */
 export class MiniGameDownloadHttpError extends Error {
   constructor(public readonly statusCode: number, cause?: unknown) {
-    super(`Mini-game asset download returned HTTP ${statusCode}`, cause === undefined ? undefined : { cause })
+    super(`Mini-game asset download returned HTTP ${statusCode}`)
+    if (cause !== undefined) {
+      Object.defineProperty(this, 'cause', { value: cause, writable: true, configurable: true })
+    }
     this.name = 'MiniGameDownloadHttpError'
   }
 }
