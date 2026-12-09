@@ -245,7 +245,7 @@ startMiniGame(createGame, {
 
 库不解析 `query`、不注册路由，也不重置游戏进度。[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)只识别 `bridge=1` 或 `bridge=2`，普通回前台或参数无效都保留当前玩法状态；从第二座桥进入后重玩也留在这个起点。
 
-启动注册期间已经收到回前台事件时，`start` 仍使用初始入口或冷启动参数；排队的热启动参数随后按顺序进入 `resume`。
+如果宿主在注册监听时同步退后台并返回，库仍先把原来的挑战交给 `start`，首帧前再派发排队的 `resume`。无参数的 `resume` 不会覆盖或重放冷启动参数。
 
 ### 原生菜单转发
 

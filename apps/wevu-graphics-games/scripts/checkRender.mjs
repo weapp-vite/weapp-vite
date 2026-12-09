@@ -307,7 +307,13 @@ try {
       offAccelerometerChange: callback => acceleration.delete(callback),
       onShow: callback => show.add(callback),
       offShow: callback => show.delete(callback),
-      onHide: callback => hide.add(callback),
+      onHide(callback) {
+        hide.add(callback)
+        if (new URLSearchParams(location.search).has('startup-resume')) {
+          callback()
+          show.forEach(listener => listener())
+        }
+      },
       offHide: callback => hide.delete(callback),
       onWindowResize: callback => layout.add(callback),
       offWindowResize: callback => layout.delete(callback),

@@ -1579,6 +1579,7 @@ describe('startMiniGame', () => {
       host.onShow = (callback) => {
         onShow(callback)
         callback(early)
+        callback()
       }
       host.getLaunchOptionsSync = () => legacy
       game.enter = entry => entries.push(entry)
@@ -1700,6 +1701,34 @@ describe('startMiniGame', () => {
     }
     game.draw(100)
     expect(order).toEqual(['resize', start, 'resume:resume', 'start sensor', 'request frame', 'frame', 'request frame'])
+    game.stop()
+  })
+
+  it.each([false, true])('keeps the cold query through a parameterless registration resume (getter updates: %s)', (updates) => {
+    const current = { query: { checkpoint: 'cold' } }
+    const enter = vi.fn()
+    const frame = vi.fn()
+    const game = fixture({}, frame, (host, instance) => {
+      const { onShow, onHide } = host
+      let show!: Parameters<MiniGameHost['onShow']>[0]
+      host.getEnterOptionsSync = () => current
+      host.onShow = (callback) => {
+        show = callback
+        onShow(callback)
+      }
+      host.onHide = (callback) => {
+        onHide(callback)
+        callback()
+        if (updates) {
+          current.query.checkpoint = 'later'
+        }
+        show()
+      }
+      instance.enter = enter
+    })
+    expect(enter.mock.calls).toEqual([[{ query: { checkpoint: 'cold' } }, 'start'], [undefined, 'resume']])
+    game.draw(100)
+    expect(frame).toHaveBeenCalledTimes(1)
     game.stop()
   })
 

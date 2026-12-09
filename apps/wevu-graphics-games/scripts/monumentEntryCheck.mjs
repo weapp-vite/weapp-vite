@@ -36,6 +36,11 @@ export async function verifyMonumentEntry({ page, play, restart, drive, frame, f
   await drive([16])
   assert.equal(await frame(), firstFrame, 'monument: a new valid entry stops the old crossing and restarts at the first bridge')
 
+  await page.goto(`http://games.test/monument?${card.query}&startup-resume`)
+  assert.equal(await frame(), checkpoint, 'monument: parameterless startup resume preserves the cold checkpoint')
+  await drive(secondBridge)
+  assert.equal(await frame(), winningFrame, 'monument: the preserved checkpoint remains playable')
+
   await page.goto('http://games.test/monument?bridge=2oops')
   assert.equal(await frame(), firstFrame, 'monument: malformed cold entry loads the ordinary entry point')
 

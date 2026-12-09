@@ -297,6 +297,7 @@ export function startMiniGame(create: CreateMiniGame, {
   let startupEntry: MiniGameEntry | undefined
   let startupHasResume = false
   let startupTransitions: (() => void)[] | undefined
+  let registeringLifecycle = true
   let bootstrapping = true
   let foregroundCycle = 0
   let frameId: number | typeof requestingFrame | undefined
@@ -552,7 +553,7 @@ export function startMiniGame(create: CreateMiniGame, {
   function onShow(entry?: MiniGameEntry) {
     // 注册期间，只有首次隐藏前的显示事件可作为冷启动参数。
     if (state === 'starting' && startupTransitions === undefined) {
-      startupEntry = entry
+      startupEntry = entry ?? startupEntry
     }
     else if (bootstrapping && !isStopped()) {
       if (state === 'starting') {
@@ -580,7 +581,23 @@ export function startMiniGame(create: CreateMiniGame, {
 
   function onHide() {
     if (bootstrapping && !isStopped()) {
-      (startupTransitions ??= []).push(hide)
+      const firstHide = startupTransitions === undefined
+      startupTransitions ??= []
+      startupTransitions.push(hide)
+      if (registeringLifecycle && firstHide && game.enter && !startupEntry && !host.getLaunchOptionsSync) {
+        // 没有独立冷启动查询时，保留首次离开前的入口。宿主可能在返回时修改原对象。
+        const current = host.getEnterOptionsSync?.()
+        if (current && !startupHasResume) {
+          const entry = { ...current }
+          if (entry.query) {
+            entry.query = { ...entry.query }
+          }
+          if (entry.referrerInfo) {
+            entry.referrerInfo = { ...entry.referrerInfo }
+          }
+          startupEntry = entry
+        }
+      }
     }
     else {
       hide()
@@ -632,6 +649,7 @@ export function startMiniGame(create: CreateMiniGame, {
     if (watchResize) {
       host.onWindowResize?.(resize)
     }
+    registeringLifecycle = false
     let entry: MiniGameEntry | undefined
     if (game.enter) {
       const latest = startupHasResume ? undefined : host.getEnterOptionsSync?.()
