@@ -1,13 +1,17 @@
+import type { Stats } from 'node:fs'
 import type { CompilerContext, MutableCompilerContext } from '../../context'
+import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import picomatch from 'picomatch'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMockViteWatcher } from '../../../test/helpers/viteWatcher'
+import { createModuleGraphService } from '../../moduleGraph/service'
 import { createDevBuildWatcher } from '../buildPlugin/devBuildWatcher'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { createRuntimeState } from '../runtimeState'
+import { watchAssetSources } from '../watch/assets'
 import { attachStatefulHmrHost, createStatefulHmrHostPlugins } from './hostPlugins'
 import { prepareStatefulClassicHandoff, prepareStatefulHmrHost, runStatefulHmrDev } from './session'
 
@@ -31,7 +35,7 @@ vi.mock('./viteAdapter', () => ({
   },
 }))
 vi.mock('../watch/assets', () => ({
-  watchAssetSources: () => ({ ready: Promise.resolve(), close: async () => {} }),
+  watchAssetSources: vi.fn(() => ({ ready: Promise.resolve(), close: async () => {} })),
 }))
 
 let root: string
@@ -68,11 +72,14 @@ it.each([false, true])('hands the asset lease to classic only after every old re
   } as unknown as MutableCompilerContext
   const host = borrowed ? await harness.createServer() : undefined
   const detach = host ? attachStatefulHmrHost(ctx as CompilerContext, { server: host, controller: createStatefulHmrHostPlugins(ctx as CompilerContext) }) : undefined
-  const watcher = await runStatefulHmrDev(ctx, { root }, async () => {}, {
+  const watcher = await runStatefulHmrDev(ctx, { root, server: { watch: null } }, async () => {}, {
     entryIds: [],
     initial: { output: [], componentPageGlobalStyleRoutes: [], glassEaselAnalysisByOwner: new Map() },
     rebuild: async () => { throw new Error('Unexpected snapshot') },
   }, createDevBuildWatcher())
+  if (!borrowed) {
+    expect(harness.createServer.mock.calls[0]?.[0].server.watch).toBeNull()
+  }
   const runtime = getHmrRuntimeSession(ctx)
   const closing = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
@@ -187,6 +194,81 @@ it('does not re-register the host root when asset watch starts', async () => {
   const added = host.server.watcher.add.mock.calls.flatMap(([targets]) => targets as string[])
   expect(added.map(target => path.normalize(target))).not.toContain(path.normalize(root))
   await watcher.close()
+})
+
+it.each([
+  { kind: 'glob', ignored: '**/generated' },
+  { kind: 'directory stats', ignored: (file: string, stats?: Stats) => path.basename(file) === 'generated' && stats?.isDirectory() === true, needsIgnoredCandidate: true },
+])('delivers root copy assets through a real bundled-dev sidecar with $kind ignores', async ({ ignored, needsIgnoredCandidate }) => {
+  const vite = await vi.importActual<typeof import('vite')>('vite')
+  const assets = await vi.importActual<typeof import('../watch/assets')>('../watch/assets')
+  vi.mocked(watchAssetSources).mockImplementationOnce(assets.watchAssetSources)
+  root = await realpath(root)
+  const src = path.join(root, 'src')
+  const image = path.join(src, 'icon.png')
+  const ignoredImage = path.join(src, 'generated', 'logo.png')
+  const formerlyMissingImage = path.join(src, 'generated', 'new.png')
+  const entry = path.join(root, 'entry.js')
+  await fs.writeFile(entry, 'export default 1')
+  await fs.outputFile(image, 'before')
+  await fs.outputFile(ignoredImage, 'before')
+  const watch = { usePolling: true, interval: 25, binaryInterval: 25, ignored }
+  const ctx = {
+    runtimeState: createRuntimeState(),
+    moduleGraphService: createModuleGraphService(),
+    configService: {
+      cwd: root,
+      absoluteSrcRoot: src,
+      outDir: path.join(root, 'dist'),
+      platform: 'weapp',
+      multiPlatform: { enabled: false },
+      inlineConfig: { server: { watch } },
+      weappViteConfig: needsIgnoredCandidate
+        ? { copy: { filter: (_file: string, _index: number, candidates: string[]) => candidates.includes(ignoredImage) } }
+        : {},
+    },
+  } as unknown as CompilerContext
+  const host = await vite.createServer({
+    root,
+    configFile: false,
+    publicDir: false,
+    // 缺失的 .env 文件会让 Chokidar 自行 add(root, basename)，与资产侧车登记无关。
+    envDir: false,
+    build: { rolldownOptions: { input: entry } },
+    experimental: { bundledDev: true },
+    server: { middlewareMode: true, ws: false, watch },
+  })
+  const detach = attachStatefulHmrHost(ctx, { server: host, controller: createStatefulHmrHostPlugins(ctx) })
+  const add = vi.spyOn(host.watcher, 'add')
+  const initial = { output: [], componentPageGlobalStyleRoutes: [], glassEaselAnalysisByOwner: new Map() }
+  const rebuild = vi.fn(async () => initial)
+  const record = vi.spyOn(ctx.moduleGraphService, 'recordChangedFile')
+  let watcher
+  try {
+    await prepareStatefulHmrHost(ctx, { root })
+    const bridge = ctx.runtimeState.watcher.nativeWatch!
+    const nativeChanges = vi.fn()
+    bridge.subscribe(nativeChanges)
+    bridge.addTargets([entry])
+    watcher = await runStatefulHmrDev(ctx, { root }, async () => {}, { entryIds: [], initial, rebuild }, createDevBuildWatcher())
+    await vi.waitFor(() => expect(host.watcher.getWatched()[root]).toContain(path.basename(entry)))
+    await fs.writeFile(entry, 'export default 22')
+    await vi.waitFor(() => expect(nativeChanges).toHaveBeenCalledWith({ file: entry, event: 'update' }))
+    await fs.writeFile(ignoredImage, 'changed ignored image')
+    await fs.writeFile(formerlyMissingImage, 'new ignored image')
+    await fs.writeFile(image, 'after edit')
+    await vi.waitFor(() => expect(record).toHaveBeenCalledWith(image, 'update'))
+    await vi.waitFor(() => expect(rebuild).toHaveBeenCalledWith([image]))
+    expect(record).not.toHaveBeenCalledWith(ignoredImage, expect.anything())
+    expect(record).not.toHaveBeenCalledWith(formerlyMissingImage, expect.anything())
+    expect(rebuild).toHaveBeenCalledOnce()
+    expect(add.mock.calls.flat(2)).not.toContain(root)
+  }
+  finally {
+    await watcher?.close()
+    detach()
+    await host.close()
+  }
 })
 
 afterEach(async () => {

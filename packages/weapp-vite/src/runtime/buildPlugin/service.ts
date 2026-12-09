@@ -12,6 +12,7 @@ import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
 import type { ChangeEvent, SubPackageMetaValue } from '../../types'
 import type { HmrProfileRecordMetadata, HmrProfileSourceEvent } from '../../utils/hmrProfile/provenance'
 import type { HmrRuntimeDecision } from '../hmrRuntime'
+import type { HmrOutputGeneration } from '../hmrRuntimeSession'
 import type { StatefulHmrProfileHandoff } from '../statefulHmr/profile'
 import type { SidecarWatcher } from '../watcher/types'
 import type { AppShellSnapshot } from './appShellSnapshot'
@@ -56,8 +57,8 @@ import { isPathInside } from '../../utils/path'
 import { syncProjectConfigToOutput } from '../../utils/projectConfig'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { isWxmlDependency } from '../../wxml/processing/dependencies'
-import { resolveBaseDir, WEAPP_VITE_INTERNAL_DIRNAME } from '../autoImport/config/base'
 import { ownsAutoRoutesTopologyChange, subscribeAutoRoutesTopology } from '../autoRoutesPlugin/topology'
+import { resolveIdePrivateConfigPath } from '../classicIdeConfig/leases'
 import { prepareClassicIdeConfig } from '../classicIdeConfig/prepare'
 import { restartCompilerContextInputObservation } from '../compilerSession/context'
 import { waitForBuildTasks } from '../compilerSession/tasks'
@@ -79,9 +80,11 @@ import { createBuildWatchFilter } from '../watch/buildWatch'
 import { createFileWatcher } from '../watch/fileWatcher'
 import { createNativeWatchBridge } from '../watch/nativeWatch'
 import {
+  assertDevOutputDirectory,
   createDevConfigDependencyFiles,
   createDevConfigWatchFiles,
   createDevEnvWatchFiles,
+  createDevOutputMatcher,
   isDevConfigWatchFile,
 } from '../watch/options'
 import { claimSidecarDelivery } from '../watch/sidecarDelivery'
@@ -105,6 +108,7 @@ import { refreshSnapshotSources } from './snapshotSources'
 import { observeClassicSourceChange } from './sourceObservation'
 import { beginClassicSourcePublication } from './sourcePublication'
 import { republishExistingAppAsset, republishExistingOutputScripts, resolveTouchAppWxssEnabled, touchExistingAppStyle, touchExistingOutputStyles } from './touchAppWxss'
+import { buildWithManagedViteWatch, closeViteWatchResult } from './viteWatch'
 import { withVueStyleDependencySnapshot } from './vueStyleSnapshot'
 import { observeWorkerSources, ownsWorkerSource } from './workerPlan'
 import { checkWorkersOptions } from './workers'
@@ -408,6 +412,17 @@ function createSnapshotSidecarIgnoredMatcher(
       }
     }
     return false
+  }
+}
+
+async function closeWatcherEventResult(event: Extract<RolldownWatcherEvent, { code: 'BUNDLE_END' | 'ERROR' }>) {
+  try {
+    if (typeof event.result?.close === 'function') {
+      await closeViteWatchResult(event.result)
+    }
+  }
+  catch (error) {
+    logger.warn('[weapp-vite] 关闭构建结果失败：', error)
   }
 }
 
@@ -1318,14 +1333,6 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     })
   }
 
-  function isDevOutputFile(filePath: string) {
-    const normalizedOutDir = normalizeFsResolvedId(configService.outDir)
-    const normalizedSupportDir = normalizeFsResolvedId(path.join(resolveBaseDir(configService), WEAPP_VITE_INTERNAL_DIRNAME))
-    const normalizedFile = normalizeFsResolvedId(filePath)
-    return [normalizedOutDir, normalizedSupportDir]
-      .some(root => normalizedFile === root || normalizedFile.startsWith(`${root}/`))
-  }
-
   function shouldRestartDevBuild(target: BuildTarget) {
     if (!configService.isDev) {
       return false
@@ -1558,6 +1565,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
           outDir: configService.outDir,
           projectConfigPath: configService.projectConfigPath,
           enabled: configService.multiPlatform.enabled,
+          publication: hmrRuntimeSession.projectConfigOutput,
         })
         const handoff = await takeStatefulHmrSnapshot(ctx)
         profile = handoff?.profile
@@ -1669,6 +1677,11 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       },
     }
     delete snapshotBuildOptions.build?.watch
+    const isOutput = createDevOutputMatcher(configService.cwd, configService.outDir, [], configService, hmrRuntimeSession.projectConfigOutput)
+    const privateConfig = resolveIdePrivateConfigPath(configService)
+    const privatePath = privateConfig && normalizeFsResolvedId(privateConfig)
+    const isDevOutputFile = (id: string) => isOutput(id) || (privatePath === normalizeFsResolvedId(id)
+      && !ctx.moduleGraphService.hasModule(id) && !isDevConfigWatchFile(configService, id))
     const buildWatchFilter = createBuildWatchFilter({
       ...configService.inlineConfig.build?.watch,
       preserveSymlinks: configService.inlineConfig.resolve?.preserveSymlinks,
@@ -1708,7 +1721,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     let watcherEventCompletion = Promise.resolve()
     let settlementEventCompletion = watcherEventCompletion
     let startTime: DOMHighResTimeStamp
-    let sourcePublication: ReturnType<typeof beginClassicSourcePublication> | undefined
+    let sourcePublication: ReturnType<typeof beginClassicSourcePublication<HmrOutputGeneration>> | undefined
 
     const canRecoverStartupFailure = hasDevModuleGraphHost(ctx) && getHmrRuntimeSession(ctx).phase !== 'switching'
     let startupSnapshotsSettled = false
@@ -2830,7 +2843,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             return devBuildWatcher!.watcher
           }
         })()
-      : build(buildOptions) as unknown as Promise<RolldownWatcher>
+      : buildWithManagedViteWatch(buildOptions) as Promise<RolldownWatcher>
     const startup = await Promise.allSettled([watcherPromise])
     const startupErrors = startup.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
     if (startupErrors.length > 0) {
@@ -2928,6 +2941,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         if (isClosing()) {
           return
         }
+        assertDevOutputDirectory(configService.cwd, configService.outDir)
         // 插件配置重启会重新扫描完整插件拓扑。插件子会话拥有独立输出根，
         // 先清理上一代产物，避免已删除页面继续被保留在新一代输出中。
         if (target === 'plugin' && shouldCleanOutputs(configService, 'startup')) {
@@ -2962,6 +2976,10 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     }
 
     const onWatcherEvent = (e: RolldownWatcherEvent) => {
+      const closingResult = e.code === 'BUNDLE_END' || e.code === 'ERROR' ? closeWatcherEventResult(e) : undefined
+      if (e.code === 'BUNDLE_END') {
+        return closingResult
+      }
       const completedStylePlan = e.code === 'END' || e.code === 'ERROR'
         ? getHmrStyleUpdatePlan(configService)
         : undefined
@@ -2971,7 +2989,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       }
       if (devWatcherClosed) {
         sourcePublication?.finish(false)
-        return
+        return closingResult
       }
       if (e.code === 'START') {
         if (target !== 'app') {
@@ -3029,11 +3047,10 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
             if (appWxssPath && shouldTouchAppWxss(shouldRefreshAppShell)) {
               await touchExistingAppStyle(appWxssPath)
             }
-            const emittedScriptFiles = isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
-              ? new Set<string>()
-              : new Set(
-                  Array.from(ctx.runtimeState.build.hmr.lastEmittedChunkFileNames).filter(fileName => fileName.endsWith('.js')),
-                )
+            // 完整注册图包含未写出的脚本。只刷新本轮成功发布的文件，避免重新触发未变产物。
+            const emittedScriptFiles = new Set(isStyleOnlyHmrUpdate(ctx.runtimeState.build.hmr.profile.dirtyReasonSummary)
+              ? []
+              : completedSourcePublication?.committedGeneration?.writtenScripts)
             if (shouldRefreshAppShell && appJsPath) {
               emittedScriptFiles.add(appJsPath)
             }
@@ -3120,6 +3137,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
         if (target !== 'app') {
           rejectWatcher(e)
         }
+        return closingResult
       }
     }
     if (!classicSession) {
@@ -3136,6 +3154,8 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
     if (snapshotSidecar) {
       const assetOptions = {
         publicAssets,
+        ignored: isOutput,
+        isGenerated: (file: string) => hmrRuntimeSession.projectConfigOutput.has(file),
         isModule: (file: string) => ctx.moduleGraphService.hasModule(file),
         onChange: (file: string, event: 'create' | 'update' | 'delete') => scheduleSnapshotBuild({ file, event, forceFullRescan: true }, performance.now()),
         onError: (error: Error) => {
@@ -3444,16 +3464,23 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
       if (configService.isDev || isWatching) {
         const watcher = result as RolldownWatcher
         let activeBuild = Promise.resolve()
-        let completeBuild: ((error?: unknown) => void) | undefined
+        let completeBuild: (() => void) | undefined
         const onEvent = (event: RolldownWatcherEvent) => {
           if (event.code === 'START') {
-            activeBuild = new Promise<void>((resolve, reject) => {
-              completeBuild = error => error === undefined ? resolve() : reject(error)
-            })
+            const completion = Promise.withResolvers<void>()
+            activeBuild = completion.promise
+            completeBuild = completion.resolve
+          }
+          else if (event.code === 'BUNDLE_END') {
+            return closeWatcherEventResult(event)
           }
           else if (event.code === 'END' || event.code === 'ERROR') {
-            completeBuild?.(event.code === 'ERROR' ? event.error : undefined)
+            const complete = completeBuild
             completeBuild = undefined
+            if (event.code === 'ERROR') {
+              return closeWatcherEventResult(event).finally(complete)
+            }
+            complete?.()
           }
         }
         watcher.on('event', onEvent)
@@ -3463,7 +3490,7 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
               watcherService.sidecarWatcherMap.delete(root)
             }
             try {
-              await activeBuild.catch(() => {})
+              await activeBuild
               await session.close()
             }
             finally {
@@ -3494,6 +3521,9 @@ export function createBuildService(ctx: MutableCompilerContext): BuildService {
   }
 
   async function buildEntry(options?: BuildOptions) {
+    if (configService.isDev) {
+      assertDevOutputDirectory(configService.cwd, configService.outDir)
+    }
     configureNpmPublication(ctx as CompilerContext, options ?? {})
     assertPluginProjectOutput(ctx as CompilerContext)
     setPluginProjectBuildOptions(ctx as CompilerContext, options ?? {})

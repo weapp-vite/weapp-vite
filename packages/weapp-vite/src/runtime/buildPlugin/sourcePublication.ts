@@ -6,18 +6,18 @@ interface SourcePublicationProfile extends HmrProfileProvenance {
   eventId?: string
 }
 
-interface SourcePublicationOptions {
+interface SourcePublicationOptions<Generation extends object> {
   inputOwner: object
   sourceOwner: HmrSourcePublicationOwner
   outputRoot: string
-  outputGenerations: ReadonlyMap<string, object>
+  outputGenerations: ReadonlyMap<string, Generation>
   profile: () => SourcePublicationProfile
   buildId: string
   batchId: () => string
 }
 
 /** 将命令级来源绑定到本次实际编译；成功输入证明在原生 write 前即可进入 profile。 */
-export function beginClassicSourcePublication(options: SourcePublicationOptions) {
+export function beginClassicSourcePublication<Generation extends object>(options: SourcePublicationOptions<Generation>) {
   const { sourceOwner, outputRoot, outputGenerations } = options
   const previousGeneration = outputGenerations.get(outputRoot)
   const build = sourceOwner.begin(outputRoot)
@@ -26,6 +26,7 @@ export function beginClassicSourcePublication(options: SourcePublicationOptions)
   const startedAt = performance.now()
   let released = false
   let finished = false
+  let committedGeneration: Generation | undefined
 
   function syncProfile(includeSources = true) {
     const profile = options.profile()
@@ -52,6 +53,7 @@ export function beginClassicSourcePublication(options: SourcePublicationOptions)
     startedAt,
     get sourceEvents() { return build.sourceEvents },
     get canComplete() { return build.didCommit && build.sourceEvents.length > 0 },
+    get committedGeneration() { return committedGeneration },
     async run<T>(run: () => Promise<T>): Promise<T> {
       releaseInput = observeCompilerInputs(options.inputOwner, (file, source) => {
         // 原生根视图一旦提交，后置读取不能把后来保存借给旧输出代。
@@ -66,6 +68,7 @@ export function beginClassicSourcePublication(options: SourcePublicationOptions)
         const value = await run()
         const generation = outputGenerations.get(outputRoot)
         if (generation && generation !== previousGeneration) {
+          committedGeneration = generation
           build.markCommitted()
         }
         return value

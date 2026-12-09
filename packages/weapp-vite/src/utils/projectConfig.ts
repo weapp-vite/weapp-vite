@@ -3,7 +3,7 @@ import { defuOverrideArray } from '@weapp-core/shared'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { getProjectPlatformOptions } from '../platform'
-import { collectProjectConfigAssets, publishProjectConfigAssets } from './projectConfigOutput'
+import { collectProjectConfigAssets, ProjectConfigOutput } from './projectConfigOutput'
 
 interface ProjectConfigOptions {
   ignorePrivate?: boolean
@@ -109,6 +109,7 @@ export async function syncProjectConfigToOutput(options: {
   projectConfigPath?: string
   projectPrivateConfigPath?: string
   enabled: boolean
+  publication?: ProjectConfigOutput
 }) {
   if (!options.enabled || !options.projectConfigPath) {
     return
@@ -123,5 +124,5 @@ export async function syncProjectConfigToOutput(options: {
   }
 
   const assets = await collectProjectConfigAssets(syncDirs.sourceDir, syncDirs.outputRoot, options.outDir)
-  await publishProjectConfigAssets(syncDirs.outputRoot, assets)
+  await (options.publication ?? new ProjectConfigOutput()).publish(syncDirs.resolvedOutputRoot, assets)
 }

@@ -24,6 +24,7 @@ import {
 import { publishAutoRoutesTopology, registerAutoRoutesTopologySource } from '../runtime/autoRoutesPlugin/topology'
 import { createAutoRoutesWatchDirectoryRegistry } from '../runtime/autoRoutesPlugin/watchDirectories'
 import { createFileWatcher } from '../runtime/watch/fileWatcher'
+import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
 import { recordHmrProfileDuration, recordHmrProfileOperation } from '../utils/hmrProfile'
 import { normalizeFsResolvedId } from '../utils/resolvedId'
 import { normalizeEncodedSourceMapLike } from '../utils/sourcemap'
@@ -644,14 +645,15 @@ function createAutoRoutesPlugin(ctx: MutableCompilerContext, service: AutoRoutes
 
       await service.ensureFresh(createPageDeclarationSourceResolver(this))
       if (isAutoRoutesWatchMode(ctx.configService)) {
-        // serve 的 addWatchFile 会创建隐式导入，不能让纯数据模块反向依赖页面。
-        const watchContext = resolvedConfig?.command === 'serve'
-          ? { addWatchFile: (file: string) => devServer?.watcher.add(file) }
-          : this
-        addAutoRoutesWatchTargets(watchContext, {
-          files: service.getWatchFiles(),
-          directories: resolvedConfig?.command === 'serve' ? [] : service.getWatchDirectories(),
-        })
+        // serve 的 addWatchFile 会创建隐式导入，纯数据模块只补登记宿主尚未覆盖的文件。
+        if (resolvedConfig?.command === 'serve') {
+          if (devServer) {
+            addHostWatchTargets(devServer, [...service.getWatchFiles()])
+          }
+        }
+        else {
+          addAutoRoutesWatchTargets(this, { files: service.getWatchFiles(), directories: service.getWatchDirectories() })
+        }
       }
       await startRouteFileWatcher()
       if (resolvedConfig?.weappVite?.runtime === 'web' && devServer === publicationServer) {

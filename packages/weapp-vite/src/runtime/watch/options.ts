@@ -1,9 +1,12 @@
 import type { Matcher } from 'vite'
+import type { ProjectConfigOutput } from '../../utils/projectConfigOutput'
 import type { ConfigService } from '../config/types'
 import process from 'node:process'
 import path from 'pathe'
 import { isPathInside } from '../../utils/path'
+import { resolveProjectConfigSyncDirs } from '../../utils/projectConfig'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
+import { resolveBaseDir, WEAPP_VITE_INTERNAL_DIRNAME } from '../autoImport/config/base'
 
 type MatcherPattern = Exclude<Matcher, unknown[]>
 interface WatchConfigShape {
@@ -85,34 +88,6 @@ export function resolvePollingWatchOptions(configService: WatchConfigService) {
   }
 }
 
-/**
- * 合并用户配置并排除 Vite 开发服务器不应监听的构建输出目录。
- */
-export function createViteWatchIgnored(
-  root: string,
-  outDir: string,
-  ignored?: Matcher,
-  additionalOutDirs: readonly string[] = [],
-): MatcherPattern[] {
-  const normalizedRoot = normalizeFsResolvedId(root)
-  const normalizedOutDirs = [outDir, ...additionalOutDirs]
-    .filter((directory): directory is string => Boolean(directory))
-    .map(directory => normalizeFsResolvedId(
-      path.isAbsolute(directory) ? directory : path.resolve(root, directory),
-    ))
-  const patterns = normalizeMatchers(ignored)
-
-  return [
-    ...patterns,
-    (id: string) => {
-      const normalizedId = normalizeFsResolvedId(
-        path.isAbsolute(id) ? id : path.resolve(normalizedRoot, id),
-      )
-      return normalizedOutDirs.some(directory => isPathInside(directory, normalizedId))
-    },
-  ]
-}
-
 type DevConfigWatchService = Pick<ConfigService, 'cwd' | 'inlineConfig' | 'configFileDependencies' | 'configFilePath'>
 
 export function createDevConfigDependencyFiles(configService: DevConfigWatchService) {
@@ -123,15 +98,19 @@ export function createDevConfigDependencyFiles(configService: DevConfigWatchServ
   return files
 }
 
-export function createDevEnvWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {
-  const envDir = configService.inlineConfig?.envDir
+/** 与 Vite 宿主一致，只登记当前模式的四个环境文件。 */
+export function resolveEnvWatchFiles(envDir: string | false, mode: string) {
   if (envDir === false) {
     return []
   }
-  const resolvedEnvDir = envDir ? path.resolve(root, envDir) : root
-  const mode = configService.inlineConfig?.mode ?? 'development'
   return ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`]
-    .map(file => path.join(resolvedEnvDir, file))
+    .map(file => path.join(envDir, file))
+}
+
+export function createDevEnvWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {
+  const envDir = configService.inlineConfig?.envDir
+  const resolvedEnvDir = envDir === false ? false : path.resolve(root, envDir || '.')
+  return resolveEnvWatchFiles(resolvedEnvDir, configService.inlineConfig?.mode ?? 'development')
 }
 
 export function createDevConfigWatchFiles(configService: DevConfigWatchService, root = configService.cwd) {
@@ -141,31 +120,85 @@ export function createDevConfigWatchFiles(configService: DevConfigWatchService, 
   ]
 }
 
+type OutputWatchConfig = Pick<ConfigService, 'cwd' | 'multiPlatform' | 'absoluteSrcRoot' | 'projectConfigPath' | 'configFilePath' | 'configFileDependencies' | 'absolutePluginOutputRoot' | 'inlineConfig'>
+
+/** 防止输出清理或忽略规则覆盖整个项目。 */
+export function assertDevOutputDirectory(root: string, outDir: string) {
+  if (isPathInside(path.resolve(root, outDir), root)) {
+    throw new Error('[weapp-vite] 输出目录 outDir 不能与项目根目录相同或包含项目根目录，请修改 build.outDir / mpDistRoot 配置。')
+  }
+}
+
+/** 每代宿主与快照共用输出边界；同步目录与输入重叠时只能排除生成配置。 */
+export function createDevOutputMatcher(
+  root: string,
+  outDir?: string,
+  additional: readonly string[] = [],
+  config?: OutputWatchConfig,
+  projectConfigOutput?: ProjectConfigOutput,
+) {
+  const resolve = (id: string) => normalizeFsResolvedId(path.resolve(root, id))
+  const dirs = [resolve(WEAPP_VITE_INTERNAL_DIRNAME)]
+  if (config) {
+    const support = resolve(path.join(resolveBaseDir(config), WEAPP_VITE_INTERNAL_DIRNAME))
+    if (support !== dirs[0]) {
+      dirs.push(support)
+    }
+  }
+  for (const dir of [outDir, config?.absolutePluginOutputRoot, ...additional]) {
+    if (dir) {
+      assertDevOutputDirectory(root, dir)
+      dirs.push(resolve(dir))
+    }
+  }
+  const reserved = new Set<string>()
+  const configInputs = config && new Set(createDevConfigWatchFiles(config, root).map(resolve))
+  if (outDir && config?.multiPlatform?.enabled && config.projectConfigPath && configInputs) {
+    const sync = resolveProjectConfigSyncDirs({ outDir: resolve(outDir), projectConfigPath: resolve(config.projectConfigPath) })
+    if (sync.shouldSync) {
+      const outputRoot = sync.resolvedOutputRoot
+      const inputDirs = [resolve(config.absoluteSrcRoot), sync.resolvedSourceDir]
+      const { publicDir, build } = config.inlineConfig ?? {}
+      if (publicDir !== false && publicDir !== '' && build?.copyPublicDir !== false) {
+        inputDirs.push(resolve(publicDir ?? 'public'))
+      }
+      const overlapsInputs = isPathInside(outputRoot, root)
+        || inputDirs.some(input => isPathInside(outputRoot, input) || isPathInside(input, outputRoot))
+        || [...configInputs].some(input => isPathInside(outputRoot, input))
+      if (overlapsInputs) {
+        reserved.add(resolve(path.join(outputRoot, path.basename(sync.sourceBasePath))))
+        reserved.add(resolve(path.join(outputRoot, 'project.private.config.json')))
+      }
+      else {
+        dirs.push(resolve(outputRoot))
+      }
+    }
+  }
+  return (id: string) => {
+    const file = resolve(id)
+    return dirs.some(dir => isPathInside(dir, file))
+      || (!configInputs?.has(file) && (reserved.has(file) || projectConfigOutput?.has(file) === true))
+  }
+}
+
+/**
+ * 合并用户配置并排除 Vite 开发服务器不应监听的构建输出目录。
+ */
+export function createViteWatchIgnored(
+  root: string,
+  outDir: string | undefined,
+  ignored?: Matcher,
+  additionalOutDirs: readonly string[] = [],
+  config?: OutputWatchConfig,
+  projectConfigOutput?: ProjectConfigOutput,
+): MatcherPattern[] {
+  return [...normalizeMatchers(ignored), createDevOutputMatcher(root, outDir, additionalOutDirs, config, projectConfigOutput)]
+}
+
 export function isDevConfigWatchFile(configService: DevConfigWatchService, file: string, root = configService.cwd) {
   const normalizedFile = normalizeFsResolvedId(file)
   return createDevConfigWatchFiles(configService, root)
     .some(dependency => normalizeFsResolvedId(dependency) === normalizedFile)
 }
 
-/** 开发期生成的支持文件和租约不属于源码输入，宿主 watcher 不能把它们投递给 HMR。 */
-function createDevInternalIgnored(root: string) {
-  const internal = normalizeFsResolvedId(path.join(root, '.weapp-vite'))
-  return (file: string) => {
-    const normalized = normalizeFsResolvedId(path.isAbsolute(file) ? file : path.resolve(root, file))
-    return isPathInside(internal, normalized)
-  }
-}
-
-export function createDevWatchIgnored(
-  root: string,
-  outDir: string | undefined,
-  ignored: Matcher | undefined,
-  additionalOutDirs: readonly string[] = [],
-): MatcherPattern[] {
-  const [primaryOutDir, ...otherOutDirs] = [outDir, ...additionalOutDirs]
-    .filter((directory): directory is string => Boolean(directory))
-  const patterns = primaryOutDir
-    ? createViteWatchIgnored(root, primaryOutDir, ignored, otherOutDirs)
-    : normalizeMatchers(ignored)
-  return [...patterns, createDevInternalIgnored(root)]
-}
+export { createViteWatchIgnored as createDevWatchIgnored }

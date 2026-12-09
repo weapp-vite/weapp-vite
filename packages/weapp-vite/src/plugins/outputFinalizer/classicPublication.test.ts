@@ -92,7 +92,7 @@ function fixture(options: { config?: Record<string, unknown>, subPackageMeta?: S
     await handler(plugin.generateBundle).call(hookContext, outputOptions, output, isWrite)
     return output
   }
-  const write = (outputOptions = {}) => handler(plugin.writeBundle).call(hookContext, outputOptions)
+  const write = (outputOptions = {}, output?: OutputBundle) => handler(plugin.writeBundle).call(hookContext, outputOptions, output)
   const rebuild = () => {
     const hmr = ctx.runtimeState.build.hmr
     hmr.isRebuild = true
@@ -142,8 +142,9 @@ describe('classic native publication transaction', () => {
     await run.generate(output)
     expect(Object.keys(output).sort()).toEqual(['app.js', 'pages/home/index.wxml'])
     expect(run.generation()).toBe(previousGeneration)
-    await run.write()
+    await run.write({}, output)
     expect(run.generation()?.fingerprint).not.toBe(previousGeneration?.fingerprint)
+    expect(run.generation()?.writtenScripts).toEqual(['app.js'])
     expect(run.ctx.runtimeState.build.output.emittedSource.get('pages/home/index.js')).toBe((bundle()['pages/home/index.js'] as OutputChunk).code)
     expect(run.ctx.runtimeState.build.output.emittedSource.get('pages/home/index.wxml')).toBe('<view>updated template</view>')
   })

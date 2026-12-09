@@ -14,6 +14,17 @@ describe('devBuildWatcher', () => {
     expect(listener).toHaveBeenNthCalledWith(2, { code: 'END' })
   })
 
+  it('replays the latest 256 events in order when subscription is delayed', () => {
+    const controller = createDevBuildWatcher()
+    const events = Array.from({ length: 300 }, (_, index) => ({ code: index % 3 ? 'END' as const : 'START' as const }))
+    for (const event of events) {
+      controller.emitEvent(event)
+    }
+    const listener = vi.fn()
+    controller.watcher.on('event', listener)
+    expect(listener.mock.calls.map(([event]) => event)).toEqual(events.slice(-256))
+  })
+
   it('supports off, clear and idempotent close', async () => {
     const controller = createDevBuildWatcher()
     const eventListener = vi.fn()

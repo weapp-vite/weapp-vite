@@ -589,6 +589,7 @@ export class StatefulHmrViteAdapter {
           bundledDev.storeOutputFiles(output, output.some(item => item.fileName === 'app.js') ? 'full' : 'partial')
         },
         watch: {
+          ...(this.config.server?.watch === null ? { enabled: false } : {}),
           skipWrite: true,
           exclude: this.config.build.outDir
             ? [path.resolve(this.config.root, this.config.build.outDir), `${path.resolve(this.config.root, this.config.build.outDir)}/**`]

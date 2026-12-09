@@ -1,11 +1,12 @@
 import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createDevViteServer } from '../../devLifecycle/vite'
-import { createNativeWatchBridge, createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
+import { addHostWatchTargets, createNativeWatchBridge, createViteWatchBridge, createWatchTargetRawObserver, releaseHostWatchTargets } from './nativeWatch'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -13,9 +14,7 @@ afterEach(async () => {
 })
 
 function createWatcher() {
-  const watcher = new EventEmitter() as EventEmitter & { add: ReturnType<typeof vi.fn> }
-  watcher.add = vi.fn()
-  return watcher
+  return Object.assign(new EventEmitter(), { add: vi.fn(), unwatch: vi.fn() })
 }
 
 it('reconciles raw directory changes for registered targets only once', async () => {
@@ -54,6 +53,95 @@ it('reconciles raw directory changes for registered targets only once', async ()
   finally {
     observer.dispose()
   }
+})
+
+it.each(['rename', 'created', 'modified', 'moved'])('resolves native raw %s against the watched directory', async (event) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-raw-base-'))
+  roots.push(root)
+  const dir = path.join(root, 'nested')
+  await mkdir(dir)
+  const host = createWatcher()
+  const change = vi.fn()
+  const raw = createWatchTargetRawObserver(host as unknown as ViteDevServer['watcher'], change)
+  try {
+    raw.add([root])
+    host.emit('raw', event, 'nested', { watchedPath: root })
+    host.emit('raw', event, dir, {})
+    expect(change.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ event: 'update', file: dir }]))
+    host.emit('raw', 'rename', 'retired.tmp', { watchedPath: dir })
+    expect(change).toHaveBeenLastCalledWith({ event: 'update', file: path.join(dir, 'retired.tmp') })
+  }
+  finally {
+    raw.dispose()
+  }
+})
+
+it('deduplicates bridge, raw and direct registrations and forgets a deleted subtree', () => {
+  const project = path.resolve('project')
+  const external = path.resolve('external')
+  const dir = path.join(external, 'nested')
+  const watcher = createWatcher()
+  const server = { watcher, config: { root: project } } as unknown as ViteDevServer
+  const bridge = createViteWatchBridge(server)
+  const raw = createWatchTargetRawObserver(server.watcher, vi.fn(), server)
+  bridge.bridge.addTargets([project, dir])
+  raw.add([dir])
+  expect(watcher.add.mock.calls).toEqual([[[dir]]])
+  watcher.emit('unlinkDir', external)
+  raw.add([dir])
+  bridge.bridge.addTargets([dir])
+  expect(watcher.add.mock.calls).toEqual([[[dir]], [[dir]]])
+  raw.dispose()
+  expect(watcher.unwatch).not.toHaveBeenCalled()
+  bridge.dispose()
+  expect(watcher.unwatch).toHaveBeenCalledExactlyOnceWith([dir])
+  expect(watcher.listenerCount('unlinkDir')).toBe(0)
+  addHostWatchTargets(server, [project, dir])
+  addHostWatchTargets(server, [dir])
+  expect(watcher.add).toHaveBeenCalledTimes(3)
+})
+
+it('checks only requested leaves and does not assume recursive coverage in bundled dev', async () => {
+  const project = await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-coverage-'))
+  roots.push(project)
+  const file = path.join(project, 'existing.js')
+  await writeFile(file, '')
+  const watcher = Object.assign(createWatcher(), { getWatched: () => ({ [project]: ['existing.js', ...Array.from({ length: 5000 }, (_, index) => String(index))] }) })
+  const server = { watcher, config: { root: project, experimental: { bundledDev: true }, server: {} } } as unknown as ViteDevServer
+  const stat = vi.spyOn(fs, 'statSync')
+  try {
+    const target = path.join(project, 'src')
+    addHostWatchTargets(server, [file, target])
+    expect(stat.mock.calls.map(([path]) => path)).toEqual([file])
+    expect(watcher.add).toHaveBeenCalledExactlyOnceWith([target])
+    server.config.server.watch = null
+    addHostWatchTargets(server, [path.join(project, 'disabled')])
+    expect(watcher.add).toHaveBeenCalledOnce()
+  }
+  finally {
+    stat.mockRestore()
+  }
+})
+
+it.each([
+  { depth: 0, expected: [['external/deep'], ['external']] },
+  { depth: 1, expected: [['external/deep'], ['external/deep', 'external']] },
+])('restores released child directories only when the new watch depth covers them', async ({ depth, expected }) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-depth-'))
+  roots.push(root)
+  const external = path.join(root, 'external')
+  const deep = path.join(external, 'deep')
+  await mkdir(deep, { recursive: true })
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: root, depth },
+    getWatched: () => ({}),
+  })
+  const server = { watcher, config: { root: path.join(root, 'project'), server: {} } } as unknown as ViteDevServer
+  const owner = Symbol('depth')
+  addHostWatchTargets(server, [deep], owner)
+  releaseHostWatchTargets(server, owner)
+  addHostWatchTargets(server, [external], owner)
+  expect(watcher.add.mock.calls).toEqual(expected.map(paths => [paths.map(name => path.join(root, name))]))
 })
 
 it('registers host watch targets once through the direct Vite bridge', () => {

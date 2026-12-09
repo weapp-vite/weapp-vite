@@ -4,6 +4,8 @@ import type {
   RolldownWatcherWatcherEventMap,
 } from 'rolldown'
 
+const MAX_PENDING_EVENTS = 256
+
 type WatcherEventName = keyof RolldownWatcherWatcherEventMap
 type WatcherListener<E extends WatcherEventName> = (
   ...args: RolldownWatcherWatcherEventMap[E]
@@ -83,6 +85,9 @@ export function createDevBuildWatcher(): DevBuildWatcherController {
         return
       }
       if (!listeners.get('event')?.size) {
+        if (pendingEvents.length === MAX_PENDING_EVENTS) {
+          pendingEvents.shift()
+        }
         pendingEvents.push(event)
         return
       }

@@ -29,7 +29,7 @@ export function formatIdeConfig(config: PrivateIdeConfig, reference: string | nu
   return bom + JSON.stringify(config, null, indent).replaceAll('\n', newline) + suffix
 }
 
-/** 只撤销本 owner 写入的 false，用户改动过的值和其他字段由用户继续持有。 */
+/** 仅在当前值仍为 false 时撤销临时覆盖；无法区分会话内用户再次写入的同值 false。 */
 export function restoreRequestedHotReload(current: PrivateIdeConfig, requested: PrivateIdeConfig): PrivateIdeConfig {
   if (current.setting?.compileHotReLoad !== false) {
     return current

@@ -102,9 +102,10 @@ it('does not scan disabled watchers or sources owned by bundled development', as
   const { root, server } = await setup()
   const getWatched = vi.spyOn(server.watcher, 'getWatched')
   server.config.server.watch = null
-  await expect(start(server, [root]).ready).resolves.toBe('registered')
-  server.config.server.watch = {}
+  await expect(start(server, [root]).ready).resolves.toBe('disabled')
   server.config.experimental.bundledDev = true
+  await expect(start(server, [root]).ready).resolves.toBe('disabled')
+  server.config.server.watch = {}
   await expect(start(server, [root]).ready).resolves.toBe('registered')
   expect(getWatched).not.toHaveBeenCalled()
 })

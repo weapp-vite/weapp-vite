@@ -1,5 +1,6 @@
 import type { ViteDevServer } from 'vite'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
+import { addHostWatchTargets } from '../watch/nativeWatch'
 
 export interface ChildSources {
   files: string[]
@@ -25,7 +26,7 @@ export function observeChildSources(server: ViteDevServer, update: (file: string
     adopt(sources?: ChildSources) {
       files = new Set(sources?.files.map(file => normalizeFsResolvedId(file)))
       roots = sources?.roots.map(root => normalizeFsResolvedId(root).replace(/\/$/, '')) ?? []
-      server.watcher.add([...files, ...roots])
+      addHostWatchTargets(server, [...files, ...roots])
     },
     close() {
       // watcher 属于宿主；这里只释放本会话的订阅，不 unwatch 其他插件可能使用的文件。

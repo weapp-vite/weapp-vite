@@ -17,6 +17,7 @@ import { buildStatefulHmrSnapshot, prepareStatefulHmrSnapshot } from '../runtime
 import { clearStatefulHmrSnapshot, offerStatefulHmrSnapshot, StatefulHmrSnapshotHandoff } from '../runtime/statefulHmr/snapshotHandoff'
 import { syncManagedTsconfigFiles } from '../runtime/tsconfigSupport'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
+import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
 import { createDevConfigWatchFiles } from '../runtime/watch/options'
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { resolveRealpath } from '../utils/realpathScope'
@@ -205,9 +206,7 @@ export class WeappBuildSession extends CompilerSession {
       ...configService.inlineConfig.build?.watch,
       preserveSymlinks: configService.inlineConfig.resolve?.preserveSymlinks,
     }, configService.cwd, () => createDevConfigWatchFiles(configService))
-    if (buildWatchFilter.targets.length) {
-      server.watcher.add(buildWatchFilter.targets)
-    }
+    addHostWatchTargets(server, buildWatchFilter.targets)
     const registration = createViteInputRegistration(server, [
       this.isWeb ? server.config.root : configService.absoluteSrcRoot,
       ...buildWatchFilter.targets,
@@ -222,6 +221,9 @@ export class WeappBuildSession extends CompilerSession {
     const registered = await this.run(() => registration.ready)
     if (registered === 'closed' || this.isClosing) {
       return
+    }
+    if (registered === 'disabled') {
+      server.config.logger.warn('[weapp-vite] 检测到 server.watch 已设为 null，源码文件监听已禁用，保存更改将不会触发自动重建。')
     }
     if (this.isWeb) {
       await this.run(() => syncManagedTsconfigFiles(this.context))

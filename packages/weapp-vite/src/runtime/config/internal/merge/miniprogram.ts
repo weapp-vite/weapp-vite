@@ -15,12 +15,13 @@ import { resolveBuildScope } from '../../../buildScope'
 import { resolveNpmBuildCandidateDependenciesSync } from '../../../npmPlugin/service'
 import { resolveBuiltinPackageAliases } from '../../../packageAliases'
 import { normalizePreserveModulesRolldownOptions } from '../../../preserveModules'
-import { resolvePollingWatchOptions } from '../../../watch/options'
+import { assertDevOutputDirectory, resolvePollingWatchOptions } from '../../../watch/options'
 import { stripRollupOptions } from './inline'
 import { arrangePlugins, normalizePluginOptions } from './plugins'
 
 const PACKAGE_NAME_REGEX = /[-/\\^$*+?.()|[\]{}]/g
 const PATH_SEPARATOR_SPLIT_REGEX = /[/\\]+/
+const pollingFields = new Set(['usePolling', 'interval', 'binaryInterval', 'pollingInterval', 'pollingBinaryInterval', 'backend'])
 type WatchIncludePattern = string | RegExp
 
 function escapeRegex(value: string) {
@@ -339,6 +340,14 @@ export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: P
         },
       },
     )
+    assertDevOutputDirectory(cwd, mpDistRoot || 'dist')
+    if (inline.build?.outDir) {
+      assertDevOutputDirectory(inline.root ?? cwd, inline.build.outDir)
+    }
+    const unsupported = Object.keys(userBuildWatch?.chokidar ?? {}).filter(key => !pollingFields.has(key))
+    if (unsupported.length) {
+      inline.customLogger!.warn(`[weapp-vite] build.watch.chokidar 的字段 ${unsupported.join('、')} 将被忽略：Vite/Rolldown 的 build.watch 仅转发轮询参数，请改用 server.watch 或 build.watch.exclude。`)
+    }
     inline.build!.watch!.include = resolveMiniprogramWatchInclude({
       cwd,
       srcRoot,
@@ -348,14 +357,6 @@ export function mergeMiniprogram(options: MergeMiniprogramOptions, ...configs: P
       configFileDependencies,
     })
     const pollingWatch = resolvePollingWatchOptions({ inlineConfig: inline })
-    const rolldownWatcher = inline.build!.watch!.watcher
-    if (rolldownWatcher?.usePolling === undefined && pollingWatch.usePolling !== undefined) {
-      inline.build!.watch!.watcher = {
-        ...rolldownWatcher,
-        usePolling: pollingWatch.usePolling,
-        ...(pollingWatch.usePolling ? { pollInterval: pollingWatch.interval ?? 100 } : {}),
-      }
-    }
     if (pollingWatch.usePolling !== undefined || pollingWatch.interval !== undefined) {
       inline.build!.watch!.chokidar = {
         ...inline.build!.watch!.chokidar,

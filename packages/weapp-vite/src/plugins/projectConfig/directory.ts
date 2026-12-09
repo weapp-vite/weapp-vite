@@ -5,7 +5,7 @@ import path from 'pathe'
 import { resolveIdePrivateConfigPath } from '../../runtime/classicIdeConfig'
 import { getHmrRuntimeSession } from '../../runtime/hmrRuntimeSession'
 import { resolveProjectConfigSyncDirs } from '../../utils/projectConfig'
-import { collectProjectConfigAssets, publishProjectConfigAssets } from '../../utils/projectConfigOutput'
+import { collectProjectConfigAssets } from '../../utils/projectConfigOutput'
 
 /** 三入口共同管理目录式平台配置；与主编译共享每轮写出和关闭等待。 */
 export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin {
@@ -13,7 +13,7 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
   const dirs = service.multiPlatform.enabled && service.projectConfigPath && !service.pluginOnly && !service.weappLibConfig?.enabled
     ? resolveProjectConfigSyncDirs({ outDir: service.outDir, projectConfigPath: service.projectConfigPath })
     : undefined
-  let owned = new Set<string>()
+  const runtime = getHmrRuntimeSession(ctx)
   return {
     name: 'weapp-vite:project-config-directory',
     config(config) {
@@ -21,10 +21,15 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
         throw new Error('[weapp-vite] 目录式平台配置暂不支持 build.write=false，请使用 multiPlatform.projectConfigs 内联配置。')
       }
     },
-    async buildStart() {
-      if (dirs?.shouldSync) {
-        await collectProjectConfigAssets(dirs.sourceDir, dirs.outputRoot, service.outDir, file => this.addWatchFile(file))
-      }
+    buildStart: {
+      order: 'pre',
+      sequential: true,
+      async handler() {
+        if (dirs?.shouldSync) {
+          const assets = await collectProjectConfigAssets(dirs.sourceDir, dirs.outputRoot, service.outDir, file => this.addWatchFile(file))
+          runtime.projectConfigOutput.plan(dirs.resolvedOutputRoot, assets)
+        }
+      },
     },
     writeBundle: {
       sequential: true,
@@ -33,7 +38,7 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
           return
         }
         const privateConfigPath = service.isDev && service.platform === 'weapp' ? resolveIdePrivateConfigPath(service) : undefined
-        if (privateConfigPath && getHmrRuntimeSession(ctx).classicIdeConfig.hasPendingAssetHandoff(privateConfigPath)) {
+        if (privateConfigPath && runtime.classicIdeConfig.hasPendingAssetHandoff(privateConfigPath)) {
           return
         }
         const assets = await collectProjectConfigAssets(dirs.sourceDir, dirs.outputRoot, service.outDir, file => this.addWatchFile(file))
@@ -41,7 +46,7 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
         let commitPrivateConfig: (() => Promise<void>) | undefined
         if (privateConfigPath && privateConfig) {
           const source = typeof privateConfig.source === 'string' ? privateConfig.source : Buffer.from(privateConfig.source).toString('utf8')
-          const publication = await getHmrRuntimeSession(ctx).classicIdeConfig.preparePublication(privateConfigPath, source)
+          const publication = await runtime.classicIdeConfig.preparePublication(privateConfigPath, source)
           // 未完成完整主应用交接的批次不能覆盖或裁剪仍由资产租约持有的项目配置。
           if (publication.deferred) {
             return
@@ -49,9 +54,8 @@ export function createProjectConfigDirectoryPlugin(ctx: CompilerContext): Plugin
           privateConfig.source = publication.source
           commitPrivateConfig = publication.commit
         }
-        const published = await publishProjectConfigAssets(dirs.outputRoot, assets, owned)
+        await runtime.projectConfigOutput.publish(dirs.resolvedOutputRoot, assets)
         await commitPrivateConfig?.()
-        owned = published
       },
     },
   }
