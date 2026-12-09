@@ -3,7 +3,7 @@ interface CaptureSize {
   readonly height: number
 }
 
-export interface CanvasCaptureOptions {
+interface CanvasCaptureGeometryOptions {
   /** 画布的逻辑尺寸；省略时 frame 直接使用画布像素。 */
   readonly viewport?: CaptureSize
   /** 裁剪区域；省略时从整个画布裁剪。 */
@@ -11,9 +11,21 @@ export interface CanvasCaptureOptions {
   /** 输出像素尺寸；默认居中裁剪以保留宽高比，stretch 可直接拉伸。 */
   readonly output?: CaptureSize & { readonly fit?: 'cover' | 'stretch' }
   readonly format?: 'png' | 'jpg'
-  /** JPEG 画质，范围沿用微信宿主。 */
+  /** JPEG 编码质量；有效范围和默认值由宿主决定。 */
   readonly quality?: number
 }
+
+/** 默认导出小游戏的宿主临时文件路径。 */
+export interface CanvasCaptureOptions extends CanvasCaptureGeometryOptions {
+  readonly as?: never
+}
+
+/** 由 H5 或 App WebView 的浏览器画布编码图片，不生成宿主文件路径。 */
+export interface CanvasBlobCaptureOptions extends CanvasCaptureGeometryOptions {
+  readonly as: 'blob'
+}
+
+type CanvasBlob = typeof globalThis extends { Blob: { prototype: infer WebBlob } } ? WebBlob : never
 
 /** 传给微信 Canvas.toTempFilePath 的画布像素与回调。 */
 export interface CanvasFileOptions {
@@ -38,60 +50,99 @@ function positiveSize(width: number, height: number) {
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
 }
 
+function captureRegion(canvas: CaptureSize, options: CanvasCaptureGeometryOptions) {
+  const { width: pixelWidth, height: pixelHeight } = canvas
+  const { viewport = canvas, frame, output } = options
+  const { width, height } = frame ?? viewport
+  const x = frame?.x ?? 0
+  const y = frame?.y ?? 0
+  if (!positiveSize(pixelWidth, pixelHeight) || !positiveSize(viewport.width, viewport.height)
+    || !positiveSize(width, height) || !(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height)) {
+    throw new RangeError('Canvas capture frame must be inside a non-empty viewport')
+  }
+  if (output && !(Number.isSafeInteger(output.width) && Number.isSafeInteger(output.height) && output.width > 0 && output.height > 0)) {
+    throw new RangeError('Canvas capture output must use positive integer pixel dimensions')
+  }
+
+  const scaleX = pixelWidth / viewport.width
+  const scaleY = pixelHeight / viewport.height
+  let left = x * scaleX
+  let top = y * scaleY
+  let right = (x + width) * scaleX
+  let bottom = (y + height) * scaleY
+  if (output && output.fit !== 'stretch') {
+    const sourceWidth = right - left
+    const sourceHeight = bottom - top
+    const ratio = output.width / output.height
+    const trimX = (sourceWidth - Math.min(sourceWidth, sourceHeight * ratio)) / 2
+    const trimY = (sourceHeight - Math.min(sourceHeight, sourceWidth / ratio)) / 2
+    left += trimX
+    right -= trimX
+    top += trimY
+    bottom -= trimY
+  }
+  const px = Math.floor(left)
+  const py = Math.floor(top)
+  const cropWidth = Math.min(pixelWidth, Math.ceil(right)) - px
+  const cropHeight = Math.min(pixelHeight, Math.ceil(bottom)) - py
+  if (!(cropWidth > 0 && cropHeight > 0)) {
+    throw new RangeError('Canvas capture frame does not cover any pixels')
+  }
+
+  return {
+    x: px,
+    y: py,
+    width: cropWidth,
+    height: cropHeight,
+    destWidth: output?.width ?? cropWidth,
+    destHeight: output?.height ?? cropHeight,
+  }
+}
+
+function captureBlob(canvas: HTMLCanvasElement, options: CanvasBlobCaptureOptions): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    if (!canvas.toBlob) {
+      throw new Error('Canvas does not provide toBlob')
+    }
+    const { x, y, width, height, destWidth, destHeight } = captureRegion(canvas, options)
+    let target = canvas
+    if (x !== 0 || y !== 0 || width !== canvas.width || height !== canvas.height || destWidth !== width || destHeight !== height) {
+      target = canvas.ownerDocument.createElement('canvas')
+      target.width = destWidth
+      target.height = destHeight
+      const context = target.getContext('2d')
+      if (!context) {
+        throw new Error('Cannot create a 2D context for canvas capture')
+      }
+      context.drawImage(canvas, x, y, width, height, 0, 0, destWidth, destHeight)
+    }
+    target.toBlob((blob) => {
+      if (blob) {
+        resolve(blob)
+      }
+      else {
+        reject(new Error('Canvas export did not encode an image'))
+      }
+    }, options.format === 'jpg' ? 'image/jpeg' : 'image/png', options.quality)
+  })
+}
+
+/** 将浏览器画布编码成图片 Blob。不会生成 URL、下载或修改源画布。 */
+export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasBlobCaptureOptions): Promise<CanvasBlob>
 /** 导出画布当前像素至微信临时文件；不会重绘、预览或保存到相册。 */
-export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasCaptureOptions = {}): Promise<string> {
+export function captureCanvas(canvas: CanvasCaptureTarget, options?: CanvasCaptureOptions): Promise<string>
+export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasCaptureOptions | CanvasBlobCaptureOptions = {}): Promise<string | Blob> {
+  if (options.as === 'blob') {
+    return captureBlob(canvas as HTMLCanvasElement, options)
+  }
   return new Promise((resolve, reject) => {
     if (!canvas.toTempFilePath) {
       throw new Error('Canvas does not provide toTempFilePath')
     }
-    const { width: pixelWidth, height: pixelHeight } = canvas
-    const { viewport = canvas, frame, output, format, quality } = options
-    const { width, height } = frame ?? viewport
-    const x = frame?.x ?? 0
-    const y = frame?.y ?? 0
-    if (!positiveSize(pixelWidth, pixelHeight) || !positiveSize(viewport.width, viewport.height)
-      || !positiveSize(width, height) || !(x >= 0 && y >= 0 && x + width <= viewport.width && y + height <= viewport.height)) {
-      throw new RangeError('Canvas capture frame must be inside a non-empty viewport')
-    }
-    if (output && !(Number.isSafeInteger(output.width) && Number.isSafeInteger(output.height) && output.width > 0 && output.height > 0)) {
-      throw new RangeError('Canvas capture output must use positive integer pixel dimensions')
-    }
-
-    const scaleX = pixelWidth / viewport.width
-    const scaleY = pixelHeight / viewport.height
-    let left = x * scaleX
-    let top = y * scaleY
-    let right = (x + width) * scaleX
-    let bottom = (y + height) * scaleY
-    if (output && output.fit !== 'stretch') {
-      const sourceWidth = right - left
-      const sourceHeight = bottom - top
-      const ratio = output.width / output.height
-      const trimX = (sourceWidth - Math.min(sourceWidth, sourceHeight * ratio)) / 2
-      const trimY = (sourceHeight - Math.min(sourceHeight, sourceWidth / ratio)) / 2
-      left += trimX
-      right -= trimX
-      top += trimY
-      bottom -= trimY
-    }
-    const px = Math.floor(left)
-    const py = Math.floor(top)
-    const cropWidth = Math.min(pixelWidth, Math.ceil(right)) - px
-    const cropHeight = Math.min(pixelHeight, Math.ceil(bottom)) - py
-    if (!(cropWidth > 0 && cropHeight > 0)) {
-      throw new RangeError('Canvas capture frame does not cover any pixels')
-    }
-
-    canvas.toTempFilePath({
-      x: px,
-      y: py,
-      width: cropWidth,
-      height: cropHeight,
-      destWidth: output?.width ?? cropWidth,
-      destHeight: output?.height ?? cropHeight,
-      fileType: format,
-      quality,
-      success({ tempFilePath }) {
+    canvas.toTempFilePath(Object.assign(captureRegion(canvas, options), {
+      fileType: options.format,
+      quality: options.quality,
+      success({ tempFilePath }: { tempFilePath: string }) {
         if (tempFilePath) {
           resolve(tempFilePath)
         }
@@ -100,6 +151,6 @@ export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasCaptur
         }
       },
       fail: reject,
-    })
+    }))
   })
 }

@@ -54,3 +54,49 @@ it('rejects unsupported or invalid requests before native work and passes throug
   toTempFilePath.mockImplementationOnce(options => options.success({ tempFilePath: '' }))
   await expect(captureCanvas(canvas)).rejects.toThrow('temporary file path')
 })
+
+it('encodes an unmodified browser canvas directly and honors encoder failures', async () => {
+  const toBlob = vi.fn<HTMLCanvasElement['toBlob']>()
+  const { canvas: native, toTempFilePath } = nativeCanvas()
+  const canvas = { ...native, toBlob }
+  const result = new Blob(['image bytes'], { type: 'image/jpeg' })
+  const capture = captureCanvas(canvas, { as: 'blob', format: 'jpg', quality: 0.7 })
+  const [done, format, quality] = toBlob.mock.calls[0]!
+  expect(toBlob.mock.contexts[0]).toBe(canvas)
+  expect([format, quality]).toEqual(['image/jpeg', 0.7])
+  done(result)
+  await expect(capture).resolves.toBe(result)
+  toBlob.mockImplementationOnce(done => done(null))
+  await expect(captureCanvas(canvas, { as: 'blob' })).rejects.toThrow('did not encode an image')
+  expect(toTempFilePath).not.toHaveBeenCalled()
+  const tainted = new DOMException('Tainted canvases may not be exported', 'SecurityError')
+  toBlob.mockImplementationOnce(() => {
+    throw tainted
+  })
+  await expect(captureCanvas(canvas, { as: 'blob' })).rejects.toBe(tainted)
+})
+
+it('captures into a canvas owned by the same document without resizing the original', async () => {
+  const image = new Blob(['fallback pixels'], { type: 'image/png' })
+  const drawImage = vi.fn()
+  const output = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ drawImage }),
+    toBlob: (done: BlobCallback) => {
+      expect([output.width, output.height]).toEqual([50, 50])
+      done(image)
+    },
+  }
+  const canvas = {
+    width: 200,
+    height: 100,
+    ownerDocument: { createElement: () => output },
+    toBlob: vi.fn(),
+  }
+  await expect(captureCanvas(canvas, { as: 'blob', output: { width: 50, height: 50 } })).resolves.toBe(image)
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(canvas, 50, 0, 100, 100, 0, 0, 50, 50)
+  expect(canvas).toMatchObject({ width: 200, height: 100 })
+  expect(canvas.toBlob).not.toHaveBeenCalled()
+  await expect(captureCanvas({ width: 100, height: 100 }, { as: 'blob' })).rejects.toThrow('toBlob')
+})

@@ -115,6 +115,8 @@ expectType<Promise<string>>(captureCanvas(canvas, {
 }))
 expectError(captureCanvas(canvas, { format: 'webp' }))
 expectAssignable<CanvasTarget>(document.createElement('canvas'))
+expectType<Promise<Blob>>(captureCanvas(document.createElement('canvas'), { as: 'blob' }))
+expectError(captureCanvas(canvas, { as: 'data-url' }))
 declare const createGame: CreateMiniGame
 expectType<() => void>(startWebGame(createGame, document.createElement('canvas')))
 expectError(startWebGame(createGame, canvas))

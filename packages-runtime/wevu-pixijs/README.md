@@ -283,6 +283,17 @@ startMiniGame(createGame, {
 - 不传 `output` 时保留裁剪区的像素尺寸；传入尺寸默认居中裁剪、不拉伸，指定 `fit: 'stretch'` 则按目标尺寸拉伸指定裁剪区。
 - 在已有可读画面的时机调用。WebGL 未保留绘图缓冲时，应在渲染后同一帧导出。库不会改变渲染器的上下文选项。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)生成 5:4 的棋盘预览，导出失败时保留普通转发卡片。
 
+H5／App WebView 用同一个 `captureCanvas()`，显式选择图片字节，而非小游戏的临时路径：
+
+```ts
+const image = await captureCanvas(canvas, {
+  as: 'blob',
+  output: { width: 500, height: 400 },
+})
+```
+
+这是浏览器 `HTMLCanvasElement` 编码出的 `Blob`，可交给业务上传或预览。`frame`、`viewport`、缩放和裁剪规则不变；无需裁剪或缩放时直接编码原画布。库不创建对象 URL、不发起下载。若业务用 `URL.createObjectURL(image)` 预览，预览结束后自行释放。浏览器不允许读取受跨域污染的画布时，请求会拒绝，不会返回空白图掩盖错误。
+
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 
 需要拖动或压力输入时，`input(kind, x, y, pointerId, touch)` 的第五个参数包含 `startX/startY`（按下位置）、`deltaX/deltaY`（自上次事件的移动量）和微信原生的 `timeStamp`、`force`。宿主未上报的字段会省略，不把缺失值当作 `0`；`startMiniGame` 总是传入详情，手动调用 `input` 时可省略。赛车用按下时的高度定位方向控制区，拖离按钮也能继续转向。手势、阈值与拾取仍由应用决定。
