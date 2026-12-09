@@ -75,14 +75,13 @@ function installEnvWatch(server: ViteDevServer) {
       onFileCreated()
     }
   }
-  if (insideRoot) {
-    addHostWatchTargets(server, files)
-  }
-  else if (existsSync(directory)) {
+  if (!insideRoot && existsSync(directory)) {
     addHostWatchTargets(server, [directory, ...files])
   }
   else {
     addHostWatchTargets(server, files)
+  }
+  if (!existsSync(directory)) {
     watchForMissingEnvFiles()
   }
   const changed = (file: string) => {
