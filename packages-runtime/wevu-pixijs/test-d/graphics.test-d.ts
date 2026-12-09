@@ -320,6 +320,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number | undefined>(level)
     expectType<number>(assets.clearImageCache())
     expectType<number>(assets.clearImageCache('assets/optional.png'))
+    expectType<number>(assets.clearImageCache({ url: 'https://assets.example/torch.png' }))
     expectError(assets.clearImageCache(123))
   },
   keyInput: (kind, event) => {
@@ -367,6 +368,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number | undefined>(touch?.force)
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png'))
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage(['assets/torch.webp', 'assets/torch.png'] as const))
+    expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage({ url: 'https://assets.example/torch.png' }))
+    expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage([{ url: 'https://assets.example/torch.webp' }, 'assets/torch.png']))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets, { image: atlas }))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas, resolution: 1 }))
@@ -378,6 +381,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(loadSpriteAtlas('assets/torch.json', assets, { resolution: '2' }))
     expectError(assets.loadImage(1))
     expectError(assets.loadImage(['assets/torch.png', 1]))
+    expectError(assets.loadImage({ url: 1 }))
     expectError(loadSpriteAtlas('assets/torch.json', assets, { image: Promise.resolve('assets/torch.png') }))
     expectType<Promise<string>>(assets.downloadAsset('https://assets.example/torch.png', {
       filePath: 'wxfile://usr/torch.png',

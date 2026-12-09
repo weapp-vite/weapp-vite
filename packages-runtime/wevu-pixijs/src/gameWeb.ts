@@ -498,6 +498,21 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
   }
 
+  async function decodeImage(path: string) {
+    const image = document.createElement('img')
+    image.crossOrigin = 'anonymous'
+    const cancel = () => image.removeAttribute('src')
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      image.src = new view.URL(path, document.baseURI).href
+      await image.decode()
+      return image
+    }
+    finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+
   async function fetchFont(path: string, remote = false) {
     if (typeof view.FontFace !== 'function' || !document.fonts) {
       return null
@@ -559,20 +574,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       readRemoteAssetText: async url => (await fetchAsset(url, true)).text(),
       readAssetBytes: fetchAssetBytes,
       readRemoteAssetBytes: (url, range) => fetchAssetBytes(url, range, true),
-      async loadImage(path) {
-        const image = document.createElement('img')
-        image.crossOrigin = 'anonymous'
-        const cancel = () => image.removeAttribute('src')
-        signal.addEventListener('abort', cancel, { once: true })
-        try {
-          image.src = new view.URL(path, document.baseURI).href
-          await image.decode()
-          return image
-        }
-        finally {
-          signal.removeEventListener('abort', cancel)
-        }
-      },
+      loadImage: decodeImage,
+      loadRemoteImage: decodeImage,
       loadFont: fetchFont,
       loadRemoteFont: url => fetchFont(url, true),
     })

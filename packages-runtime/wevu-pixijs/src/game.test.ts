@@ -2560,6 +2560,81 @@ describe('startMiniGame', () => {
     await expect(game.assets.loadImage('cached')).rejects.toThrow('after the game stops')
   })
 
+  it('downloads explicit HTTPS images, decoding only the host temporary path', async () => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let finish!: Parameters<Download>[0]['success']
+    const native: MiniGameImage = { width: 16, height: 16, src: '' }
+    const createImage = vi.fn(() => native)
+    const download = vi.fn<Download>(({ success }) => {
+      finish = success
+    })
+    const game = fixture({}, undefined, (host) => {
+      host.createImage = createImage
+      host.downloadFile = download
+    })
+    try {
+      const missing = { url: 'https://assets.example/missing.png' }
+      const failed = game.assets.loadImage(missing)
+      finish({ statusCode: 404, tempFilePath: 'wxfile://tmp/failure' })
+      await expect(failed).rejects.toMatchObject({ statusCode: 404 })
+      const source = { url: 'https://assets.example/map.png?version=2' }
+      const image = game.assets.loadImage(source)
+      expect(game.assets.loadImage({ url: source.url })).toBe(image)
+      expect(download.mock.calls.map(([options]) => options.url)).toEqual([missing.url, source.url])
+      expect(createImage).not.toHaveBeenCalled()
+      const path = 'http://tmp/asset%2Fmap.png'
+      finish({ statusCode: 200, tempFilePath: path })
+      await Promise.resolve()
+      expect(native.src).toBe(path)
+      native.onload?.()
+      await expect(image).resolves.toBe(native)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not download an image on a host that cannot decode it', async () => {
+    const download = vi.fn()
+    const game = fixture({}, undefined, (host) => {
+      host.downloadFile = download
+    })
+    try {
+      await expect(game.assets.loadImage({ url: 'https://assets.example/torch.png' })).rejects.toThrow('does not provide createImage')
+      expect(download).not.toHaveBeenCalled()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([false, true])('does not create a remote or fallback image after stop (download completed: %s)', async (completed) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let finish!: Parameters<Download>[0]['success']
+    const abort = vi.fn()
+    const createImage = vi.fn(() => ({ width: 16, height: 16, src: '' }))
+    const game = fixture({}, undefined, (host) => {
+      host.createImage = createImage
+      host.downloadFile = ({ success }) => {
+        finish = success
+        return { abort }
+      }
+    })
+    const source = { url: 'https://assets.example/torch.webp' }
+    const response = { statusCode: 200, tempFilePath: 'wxfile://tmp/torch.webp' }
+    const result = expect(game.assets.loadImage([source, 'assets/torch.png'])).rejects.toThrow('Game stopped before loading image')
+    if (completed) {
+      finish(response)
+    }
+    game.stop()
+    if (!completed) {
+      finish(response)
+    }
+    await result
+    expect(abort).toHaveBeenCalledTimes(completed ? 0 : 1)
+    expect(createImage).not.toHaveBeenCalled()
+  })
+
   it('requests the preferred rate once with the native clock, without resetting a shared host on hide or stop', () => {
     const requested: number[] = []
     const request = vi.fn(() => 1)

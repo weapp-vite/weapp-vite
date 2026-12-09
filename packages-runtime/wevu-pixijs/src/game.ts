@@ -215,6 +215,8 @@ export interface MiniGameOptions {
   readGamepads?: ReadMiniGameGamepads
   /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
   loadImage?: MiniGameImageLoader
+  /** 直接解码显式 HTTPS 图片；省略时，由宿主先下载到临时文件。 */
+  loadRemoteImage?: MiniGameImageLoader
   /** 覆盖字符串路径的字体加载；不改变显式 HTTPS 字体来源。 */
   loadFont?: MiniGameFontLoader
   /** 支持显式 HTTPS 字体的自定义加载器，返回可用于 Canvas 的字体名。 */
@@ -284,6 +286,7 @@ export function startMiniGame(create: CreateMiniGame, {
   readRemoteAssetBytes,
   readGamepads,
   loadImage,
+  loadRemoteImage,
   loadFont,
   loadRemoteFont,
   storage,
@@ -307,16 +310,26 @@ export function startMiniGame(create: CreateMiniGame, {
   const frameClock = clock === undefined ? { ...nativeFrames, now: createElapsedTimeReader() } : clock
   let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
   const isStopped = () => state === 'stopped'
-  const images = createGameImages((src) => {
-    if (!host.createImage) {
-      throw new Error(`Mini-game host does not provide createImage: ${src}`)
-    }
-    return host.createImage()
-  }, loadImage)
   const subpackages = createGameSubpackages(host)
   const bundles = createGameBundles(subpackages.loadSubpackage, isStopped)
   const downloads = createGameDownloads(host, isStopped)
   const readDownloadedAsset = createDownloadedGameAssetReader(downloads.downloadAsset, isStopped)
+  function nativeImageFactory(src: string) {
+    const createImage = host.createImage
+    if (!createImage) {
+      throw new Error(`Mini-game host does not provide createImage: ${src}`)
+    }
+    return createImage
+  }
+  const images = createGameImages(src => nativeImageFactory(src).call(host), loadImage, {
+    loadRemoteImage,
+    readDownloadedAsset(url, readLocal) {
+      if (!loadImage) {
+        nativeImageFactory(url)
+      }
+      return readDownloadedAsset(url, readLocal)
+    },
+  })
   const files = createGameAssetFiles(host, isStopped, readDownloadedAsset, {
     readAssetText,
     readRemoteAssetText,

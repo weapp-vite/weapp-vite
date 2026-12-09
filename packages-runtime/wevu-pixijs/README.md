@@ -371,17 +371,20 @@ return {
 
 在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片。默认用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html)，等待 [`Image.onload`](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) 后返回原图，可直接交给 `stage.sprite(image)` 或用作 3D 纹理。
 
-同一张图有多个版本时，传入 `await loadImage(['assets/torch.webp', 'assets/torch.png'])`。宿主实际加载失败才尝试下一项，重复路径只尝试一次，成功就返回原图。缓存仍按实际成功的路径管理；失败不缓存，停止游戏后不会继续尝试。全部失败时错误消息列出尝试顺序，`error.cause` 按同一顺序保留各次失败；原生图片若提供错误详情，也会保留在该次失败的 `cause` 中。库不探测格式、改写路径或绕过域名及 CORS 限制。
-
-已接入自己的资源系统时，只在入口替换图片来源：`startMiniGame(createGame, { loadImage: path => assets.loadDecodedImage(path) })`。可同步或异步返回当前画布可绘制的已解码图片，不需要提供 `src` 或加载事件，也不需要改游戏内的 `loadImage(path)` 调用。配置后不再自动调用原生图片工厂。无论使用哪种来源，相同路径都共享加载，失败后可重试；停止时会拒绝尚未完成的加载并清除缓存，但不替应用中止底层请求或销毁已交给调用方的图片。
-
-需要下载远程素材时，显式调用上下文的 `downloadAsset(url)`，再按素材类型处理本地路径：
+显式加载远程图片用 `loadImage({ url })`，可和包内路径放进同一个候选列表：
 
 ```ts
-const path = await assets.downloadAsset(textureUrl)
-const image = await assets.loadImage(path)
-stage.sprite(image)
+const image = await context.loadImage([
+  { url: 'https://assets.example/torch.webp' },
+  'assets/torch.png',
+])
 ```
+
+原生小游戏先下载 HTTPS 图片，再把宿主返回的临时路径交给图片解码；H5／App WebView 直接用浏览器的图片解码和 CORS，不生成临时路径。宿主实际加载失败才尝试下一项，同一来源只尝试一次，成功就返回原图。单字符串仍按原规则原样交给宿主；字符串与 `{ url }` 的缓存分开。全部失败时，`error.cause` 按尝试顺序保留各次错误，原生下载的 HTTP 错误包含 `statusCode`。库不探测格式、绕过域名限制或重复尝试失败候选。
+
+已有自己的资源系统时，可在 `startMiniGame` 提供 `loadImage(path)` 解码本地路径（含原生下载的临时文件），或 `loadRemoteImage(url)` 直接解码显式 HTTPS 图片。两者都返回目标画布可直接绘制的已解码对象，不会再调用原生图片工厂。相同来源共享加载，失败不缓存。停止后取消支持中止的下载、拒绝未完成的加载并清空本局缓存，不销毁已交付给场景的图片。
+
+需要下载后自行处理宿主临时文件时，使用 `downloadAsset(url)`。
 
 微信、抖音、支付宝、百度和京东使用各自的原生下载接口：[`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r)、[`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/) 或 [`jd.downloadFile`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2995)。项目仍需配置目标宿主的下载域名。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
 
@@ -396,7 +399,7 @@ stage.sprite(image)
 
 京东要求 HTTPS，请求头不能设置 `Referer`，单次下载上限为 50 MB。京东回调 `success` 不代表 HTTP 成功，仍会检查 `statusCode`；`timeout`、`enableHttp2`、`enableQuic` 不受支持。
 
-游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。H5／App WebView 可以直接 `loadImage(url)`，或者由应用用 `fetch` 读取网络字节；`downloadAsset` 不在浏览器伪造本地路径。
+游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。`downloadAsset` 不在 H5／App WebView 伪造本地路径。
 
 游戏初始化时从上下文调用 `createPath2D()`。微信设备使用 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）；微信开发者工具使用模拟器的全局 `Path2D`，避免调用底层构造器不可用的 SDK 工厂。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`。宿主不支持或创建失败时返回 `undefined`，游戏可改用精灵或矩形。自定义 `host.createPath2D` 仍使用自己的工厂。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图集加载，没有路径能力时仍可游玩。
 
@@ -434,7 +437,7 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
 
-`clearImageCache(path?)` 只移除当前游戏已解码的缓存项，返回移除数，不取消排队中的加载，也不改变已交付给场景的图片。需要释放 GPU 纹理时，由游戏先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》在收到告警后用纯色屋顶继续当前游戏，保留进度；不使用内存告警的游戏无需改动。
+`clearImageCache(source?)` 只移除本局已解码的缓存项，返回移除数。指定图片时传和加载时相同的路径或 `{ url }`；省略参数会清除两类缓存。它不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
 
 ## 跨端短音效
 

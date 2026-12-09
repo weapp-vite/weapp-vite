@@ -1,4 +1,6 @@
 import type { Image2D } from './2d'
+import type { MiniGameAssetSource, ReadDownloadedGameAsset } from './gameAssetSource'
+import { isHttpsAssetUrl } from './gameAssetSource'
 
 export interface MiniGameImage extends Image2D {
   src: string
@@ -10,15 +12,51 @@ export interface MiniGameImage extends Image2D {
 export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D>
 
 export interface MiniGameAssets {
-  /** 加载可直接绘制的图片。传入多个路径时，按顺序尝试，返回第一张加载成功的图片。 */
-  loadImage: (source: string | readonly string[]) => Promise<Readonly<Image2D>>
-  /** 从缓存移除已加载的图片；不传路径时清除所有已加载项。返回移除数量，不取消加载或销毁图片。 */
-  clearImageCache: (src?: string) => number
+  /** 加载可直接绘制的图片。多个本地或 HTTPS 候选按顺序尝试，返回第一张成功的图片。 */
+  loadImage: (source: MiniGameAssetSource | readonly MiniGameAssetSource[]) => Promise<Readonly<Image2D>>
+  /** 移除已加载的图片，使用与加载相同的来源；不取消加载或销毁图片。 */
+  clearImageCache: (source?: MiniGameAssetSource) => number
 }
 
 interface LoadingImage {
   promise: Promise<Readonly<Image2D>>
   cancel?: () => void
+}
+
+type ImageCache = Map<string, LoadingImage>
+
+function remoteImageUrl(source: Readonly<{ url: string }>): string {
+  const url = source?.url
+  if (typeof url !== 'string' || !isHttpsAssetUrl(url)) {
+    throw new TypeError('Remote game assets require an absolute HTTPS URL')
+  }
+  return url
+}
+
+function isImageCandidateList(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): source is readonly MiniGameAssetSource[] {
+  return Array.isArray(source)
+}
+
+function clearLoadedImages(cache: ImageCache | undefined): number {
+  let cleared = 0
+  if (cache) {
+    for (const [path, entry] of cache) {
+      if (!entry.cancel) {
+        cache.delete(path)
+        cleared++
+      }
+    }
+  }
+  return cleared
+}
+
+function cancelImages(cache: ImageCache | undefined) {
+  if (cache) {
+    for (const entry of cache.values()) {
+      entry.cancel?.()
+    }
+    cache.clear()
+  }
 }
 
 function startNativeImage(
@@ -49,23 +87,31 @@ function startNativeImage(
   }
 }
 
-export function createGameImages(createImage: (src: string) => MiniGameImage, loadDecodedImage?: MiniGameImageLoader) {
-  let images: Map<string, LoadingImage> | undefined
+export function createGameImages(
+  createImage: (src: string) => MiniGameImage,
+  loadDecodedImage?: MiniGameImageLoader,
+  { readDownloadedAsset, loadRemoteImage }: {
+    readDownloadedAsset?: ReadDownloadedGameAsset
+    loadRemoteImage?: MiniGameImageLoader
+  } = {},
+) {
+  let images: ImageCache | undefined
+  let remoteImages: ImageCache | undefined
   let stopped = false
 
-  function loadImagePath(src: string): Promise<Readonly<Image2D>> {
+  function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
     if (stopped) {
       return Promise.reject(new Error(`Cannot load image after the game stops: ${src}`))
     }
     if (src.length === 0) {
       return Promise.reject(new TypeError('Game image source must not be empty'))
     }
-    const cached = images?.get(src)
+    const cache = remote ? (remoteImages ??= new Map()) : (images ??= new Map())
+    const cached = cache.get(src)
     if (cached) {
       return cached.promise
     }
 
-    const cache = images ??= new Map()
     let detach: (() => void) | undefined
     let resolveImage!: (image: Image2D) => void
     let rejectImage!: (error: unknown) => void
@@ -100,25 +146,42 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
     entry.cancel = () => fail(new Error(`Game stopped before loading image: ${src}`), true)
     cache.set(src, entry)
 
-    try {
+    function startLocal(path: string) {
+      if (entry.cancel === undefined) {
+        return
+      }
       if (loadDecodedImage) {
-        void Promise.resolve(loadDecodedImage(src)).then(succeed, fail)
+        void Promise.resolve(loadDecodedImage(path)).then(succeed, fail)
+        return
+      }
+      const image = createImage(path)
+      if (entry.cancel !== undefined) {
+        startNativeImage(image, path, (loaded, error) => {
+          if (loaded) {
+            succeed(image)
+          }
+          else {
+            const failure = new Error(`Failed to load game image: ${src}`)
+            fail(error === undefined ? failure : Object.assign(failure, { cause: error }))
+          }
+        }, (dispose) => {
+          detach = dispose
+        })
+      }
+    }
+
+    try {
+      if (!remote) {
+        startLocal(src)
+      }
+      else if (loadRemoteImage) {
+        void Promise.resolve(loadRemoteImage(src)).then(succeed, fail)
+      }
+      else if (readDownloadedAsset) {
+        void readDownloadedAsset(src, startLocal).catch(fail)
       }
       else {
-        const image = createImage(src)
-        if (entry.cancel !== undefined) {
-          startNativeImage(image, src, (loaded, error) => {
-            if (loaded) {
-              succeed(image)
-            }
-            else {
-              const failure = new Error(`Failed to load game image: ${src}`)
-              fail(error === undefined ? failure : Object.assign(failure, { cause: error }))
-            }
-          }, (dispose) => {
-            detach = dispose
-          })
-        }
+        fail(new Error('Mini-game host does not provide a remote image loader'))
       }
     }
     catch (error) {
@@ -127,21 +190,33 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
     return promise
   }
 
-  async function loadFirstImage(sources: readonly string[]): Promise<Readonly<Image2D>> {
-    const candidates = new Set(sources)
-    if (candidates.size === 0) {
+  async function loadFirstImage(sources: readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
+    if (sources.length === 0) {
       throw new TypeError('Game image candidates must not be empty')
     }
-    for (const src of candidates) {
-      if (typeof src !== 'string' || src.length === 0) {
-        throw new TypeError('Game image candidates must be non-empty strings')
+    const candidates = new Set<MiniGameAssetSource>()
+    let remoteUrls: Set<string> | undefined
+    for (const source of sources) {
+      if (typeof source === 'string') {
+        if (source.length === 0) {
+          throw new TypeError('Game image candidates must be non-empty strings or HTTPS sources')
+        }
+        candidates.add(source)
+      }
+      else {
+        const url = remoteImageUrl(source)
+        const urls = remoteUrls ??= new Set()
+        if (!urls.has(url)) {
+          urls.add(url)
+          candidates.add({ url })
+        }
       }
     }
 
     let failures: unknown[] | undefined
-    for (const src of candidates) {
+    for (const source of candidates) {
       try {
-        return await loadImagePath(src)
+        return await (typeof source === 'string' ? loadImagePath(source) : loadImagePath(source.url, true))
       }
       catch (error) {
         if (stopped) {
@@ -150,39 +225,40 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
         (failures ??= []).push(error)
       }
     }
-    throw Object.assign(new Error(`Failed to load all game image candidates: ${Array.from(candidates).join(', ')}`), { cause: failures })
+    const paths = Array.from(candidates, source => typeof source === 'string' ? source : source.url)
+    throw Object.assign(new Error(`Failed to load all game image candidates: ${paths.join(', ')}`), { cause: failures })
   }
 
-  function loadImage(source: string | readonly string[]): Promise<Readonly<Image2D>> {
-    return typeof source === 'string' ? loadImagePath(source) : loadFirstImage(source)
+  function loadImage(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
+    if (typeof source === 'string') {
+      return loadImagePath(source)
+    }
+    if (isImageCandidateList(source)) {
+      return loadFirstImage(source)
+    }
+    try {
+      return loadImagePath(remoteImageUrl(source), true)
+    }
+    catch (error) {
+      return Promise.reject(error)
+    }
   }
 
-  function clearImageCache(src?: string): number {
-    if (!images) {
-      return 0
+  function clearImageCache(source?: MiniGameAssetSource): number {
+    if (source === undefined) {
+      return clearLoadedImages(images) + clearLoadedImages(remoteImages)
     }
-    if (src !== undefined) {
-      const entry = images.get(src)
-      return entry && !entry.cancel && images.delete(src) ? 1 : 0
-    }
-    let cleared = 0
-    for (const [path, entry] of images) {
-      if (!entry.cancel) {
-        images.delete(path)
-        cleared++
-      }
-    }
-    return cleared
+    const local = typeof source === 'string'
+    const cache = local ? images : remoteImages
+    const path = local ? source : source.url
+    const entry = cache?.get(path)
+    return entry && !entry.cancel && cache?.delete(path) ? 1 : 0
   }
 
   function dispose() {
     stopped = true
-    if (images) {
-      for (const entry of images.values()) {
-        entry.cancel?.()
-      }
-      images.clear()
-    }
+    cancelImages(images)
+    cancelImages(remoteImages)
   }
 
   return { assets: { loadImage, clearImageCache } satisfies MiniGameAssets, dispose }

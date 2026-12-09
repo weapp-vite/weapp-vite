@@ -53,6 +53,55 @@ describe('game images', () => {
     expect(loader.pending.map(image => image.src)).toEqual([preferred, sprite])
   })
 
+  it('snapshots and deduplicates mixed candidates without trying paths after the first success', async () => {
+    const oldUrl = 'https://cdn.example/torch.webp'
+    const pngUrl = 'https://cdn.example/torch.png'
+    const candidate = { url: pngUrl }
+    const missing = new Error('unsupported image')
+    const expected = { width: 8, height: 6 }
+    const local = vi.fn(() => expected)
+    let failPreferred!: (error: Error) => void
+    const decode = vi.fn((url: string) => {
+      if (url === oldUrl) {
+        return new Promise<never>((_, reject) => {
+          failPreferred = reject
+        })
+      }
+      return expected
+    })
+    const { assets } = createGameImages(() => {
+      throw new Error('unexpected native decoder')
+    }, local, { loadRemoteImage: decode })
+    const pending = assets.loadImage([{ url: oldUrl }, { url: oldUrl }, candidate, sprite])
+    expect(decode.mock.calls).toEqual([[oldUrl]])
+    candidate.url = 'https://cdn.example/replaced.png'
+    failPreferred(missing)
+    await expect(pending).resolves.toBe(expected)
+    expect(decode.mock.calls).toEqual([[oldUrl], [pngUrl]])
+    expect(local).not.toHaveBeenCalled()
+  })
+
+  it('shares remote cache by URL without conflating source modes, and clears them independently', async () => {
+    const url = 'https://cdn.example/torch.png'
+    const remote = { width: 16, height: 12 }
+    const local = { width: 8, height: 6 }
+    const { assets } = createGameImages(() => {
+      throw new Error('unexpected native decoder')
+    }, () => local, { loadRemoteImage: () => remote })
+    const pending = assets.loadImage({ url })
+    expect(assets.loadImage({ url })).toBe(pending)
+    expect(assets.clearImageCache({ url })).toBe(0)
+    await expect(pending).resolves.toBe(remote)
+    const original = assets.loadImage(url)
+    await expect(original).resolves.toBe(local)
+    expect(assets.clearImageCache({ url })).toBe(1)
+    expect(assets.loadImage(url)).toBe(original)
+    const newRequest = assets.loadImage({ url })
+    expect(newRequest).not.toBe(pending)
+    await expect(newRequest).resolves.toBe(remote)
+    expect(assets.clearImageCache()).toBe(2)
+  })
+
   it('reports every failed candidate and its decoder error in order without caching misses', async () => {
     const noCodec = new Error('unsupported codec')
     const missing = new Error('file not found')
@@ -75,6 +124,7 @@ describe('game images', () => {
     const loader = fixture()
     await expect(loader.assets.loadImage([])).rejects.toThrow('candidates must not be empty')
     await expect(loader.assets.loadImage([sprite, ''])).rejects.toThrow('non-empty strings')
+    await expect(loader.assets.loadImage([sprite, { url: 'http://cdn.example/torch.png' }])).rejects.toThrow('absolute HTTPS URL')
     expect(loader.pending).toEqual([])
   })
 
