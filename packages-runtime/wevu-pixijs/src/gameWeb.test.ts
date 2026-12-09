@@ -17,6 +17,7 @@ function launch(search: string, hidden = false) {
     performance,
     location,
     navigator: {},
+    getComputedStyle: () => ({ width: '360px', height: '720px' }),
     matchMedia: () => new EventTarget(),
     requestAnimationFrame: requestFrame,
     cancelAnimationFrame() {},

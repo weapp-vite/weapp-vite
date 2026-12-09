@@ -5,6 +5,7 @@ import type { MiniGameMouseInput } from './gameMouse'
 import { startMiniGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
+import { toWebLayoutOffset } from './gameWebGeometry'
 import { createWebSafeArea } from './gameWebSafeArea'
 
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
@@ -69,6 +70,14 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     }
   }
 
+  function canvasX(clientX: number, bounds: DOMRect) {
+    return toWebLayoutOffset(clientX - bounds.left, bounds.width, windowInfo?.windowWidth ?? bounds.width)
+  }
+
+  function canvasY(clientY: number, bounds: DOMRect) {
+    return toWebLayoutOffset(clientY - bounds.top, bounds.height, windowInfo?.windowHeight ?? bounds.height)
+  }
+
   function dispatchPointer(kind: MiniGameInputPhase, event: PointerEvent) {
     const listener = touch[kind]
     if (!listener || document.hidden) {
@@ -85,7 +94,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     }
     else {
       const bounds = canvas.getBoundingClientRect()
-      point = { identifier: id, clientX: event.clientX - bounds.left, clientY: event.clientY - bounds.top }
+      point = { identifier: id, clientX: canvasX(event.clientX, bounds), clientY: canvasY(event.clientY, bounds) }
       if (event.pointerType === 'touch' || event.pointerType === 'pen') {
         point.force = event.pressure
       }
@@ -118,7 +127,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       const listener = mouse.move
       if (listener) {
         const bounds = canvas.getBoundingClientRect()
-        listener({ x: event.clientX - bounds.left, y: event.clientY - bounds.top, movementX: event.movementX, movementY: event.movementY, timeStamp })
+        listener({ x: canvasX(event.clientX, bounds), y: canvasY(event.clientY, bounds), movementX: event.movementX, movementY: event.movementY, timeStamp })
       }
       return
     }
@@ -128,7 +137,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     const listener = down ? mouse.down : mouse.up
     if (listener) {
       const bounds = canvas.getBoundingClientRect()
-      listener({ x: event.clientX - bounds.left, y: event.clientY - bounds.top, button, timeStamp })
+      listener({ x: canvasX(event.clientX, bounds), y: canvasY(event.clientY, bounds), button, timeStamp })
     }
   }
 
@@ -209,7 +218,15 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     }
     // 先读滚动量再读单位，与 PixiJS 的 Firefox 兼容顺序一致。
     const { deltaX, deltaY, deltaZ, deltaMode, timeStamp } = event
-    listener({ x, y, deltaX, deltaY, deltaZ, timeStamp, deltaMode })
+    listener({
+      x: toWebLayoutOffset(x, bounds.width, windowInfo?.windowWidth ?? bounds.width),
+      y: toWebLayoutOffset(y, bounds.height, windowInfo?.windowHeight ?? bounds.height),
+      deltaX,
+      deltaY,
+      deltaZ,
+      timeStamp,
+      deltaMode,
+    })
   }
 
   function readEntry(): MiniGameEntry | undefined {
@@ -284,10 +301,13 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     getLaunchOptionsSync: readEntry,
     getWindowInfo() {
       const bounds = canvas.getBoundingClientRect()
-      const windowWidth = bounds.width || canvas.clientWidth
-      const windowHeight = bounds.height || canvas.clientHeight
+      // 逻辑尺寸取布局盒；正向 CSS 缩放只改变显示盒。
+      const css = view.getComputedStyle(canvas)
+      const windowWidth = Number.parseFloat(css.width)
+      const windowHeight = Number.parseFloat(css.height)
       const pixelRatio = view.devicePixelRatio
-      if (windowWidth <= 0 || windowHeight <= 0) {
+      if (!(windowWidth > 0 && windowHeight > 0)
+        || ((!bounds.width || !bounds.height) && !canvas.getClientRects().length)) {
         if (windowInfo) {
           return windowInfo
         }

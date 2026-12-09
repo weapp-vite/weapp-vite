@@ -1,4 +1,5 @@
 import type { MiniGameLayout } from './gameViewport'
+import { toWebLayoutOffset } from './gameWebGeometry'
 
 function createProbe(document: Document, horizontal: 'left' | 'right', vertical: 'top' | 'bottom') {
   const probe = document.createElement('div')
@@ -15,6 +16,10 @@ function createProbe(document: Document, horizontal: 'left' | 'right', vertical:
     height: `env(safe-area-inset-${vertical}, 0px)`,
   })
   return probe
+}
+
+function projectInset(overlap: number, displaySize: number, layoutSize: number) {
+  return toWebLayoutOffset(Math.max(0, Math.min(displaySize, overlap)), displaySize, layoutSize)
 }
 
 /** 读取画布所属文档的安全区，不修改页面布局或输入坐标。 */
@@ -58,10 +63,10 @@ export function createWebSafeArea(document: Document, view: Window, observer: Re
         }
       }
       // 已由 HTML 或 App 容器留出的空间不再重复计入画布留白。
-      layout.topInset = top ? Math.max(0, Math.min(height, top - bounds.top)) : 0
-      layout.bottomInset = bottom ? Math.max(0, Math.min(height, bounds.bottom + bottom - root.clientHeight)) : 0
-      layout.leftInset = left ? Math.max(0, Math.min(width, left - bounds.left)) || undefined : undefined
-      layout.rightInset = right ? Math.max(0, Math.min(width, bounds.right + right - root.clientWidth)) || undefined : undefined
+      layout.topInset = top ? projectInset(top - bounds.top, bounds.height, height) : 0
+      layout.bottomInset = bottom ? projectInset(bounds.bottom + bottom - root.clientHeight, bounds.height, height) : 0
+      layout.leftInset = left ? projectInset(left - bounds.left, bounds.width, width) || undefined : undefined
+      layout.rightInset = right ? projectInset(bounds.right + right - root.clientWidth, bounds.width, width) || undefined : undefined
     },
   }
 }

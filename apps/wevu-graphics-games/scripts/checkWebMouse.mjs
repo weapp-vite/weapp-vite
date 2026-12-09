@@ -14,9 +14,10 @@ const fixture = `<!doctype html><meta charset="utf-8">
 <button id="stop">Stop first game</button><canvas id="first"></canvas><canvas id="second"></canvas>
 <script type="module">
   import { startWebGame } from '/pixi/game.mjs';
+  import { createRenderer2D } from '/pixi/2d.mjs';
   const wheels = window.wheels = [];
   const nativeWheels = window.nativeWheels = [];
-  window.touchCount = 0;
+  const touches = window.touches = [];
   const mouse = window.mouse = [];
   const nativeMoves = window.nativeMoves = [];
   window.addEventListener('pointermove', ({ pointerType, button, movementX, movementY, timeStamp }) => {
@@ -26,9 +27,19 @@ const fixture = `<!doctype html><meta charset="utf-8">
     nativeWheels.push([deltaX, deltaY, deltaZ, deltaMode]);
   }, { passive: true });
   function mount(id) {
+    const canvas = document.getElementById(id);
+    const renderer = id === 'second' ? createRenderer2D(canvas) : undefined;
+    renderer?.stage.rect({ x: 58, y: 66, width: 12, height: 12, color: '#ff0000' });
     return startWebGame(() => ({
-      frameMode: 'on-demand', resize() {}, frame() {},
-      input: id === 'second' ? () => { window.touchCount++; } : undefined,
+      frameMode: 'on-demand',
+      resize(viewport) {
+        if (renderer) {
+          window.viewport = viewport;
+          renderer.resize(viewport.width, viewport.height, viewport.pixelRatio);
+        }
+      },
+      frame() { renderer?.render(); },
+      input: id === 'second' ? (kind, x, y) => { touches.push([kind, x, y]); } : undefined,
       mouseInput: {
         move({ x, y, movementX, movementY, timeStamp }) { mouse.push([id, 'move', x, y, movementX, movementY, timeStamp]); },
         down({ x, y, button }) { mouse.push([id, 'down', x, y, button]); },
@@ -37,10 +48,11 @@ const fixture = `<!doctype html><meta charset="utf-8">
       wheelInput({ x, y, deltaX, deltaY, deltaZ, deltaMode }) {
         wheels.push([id, x, y, deltaX, deltaY, deltaZ, deltaMode]);
       },
-    }), document.getElementById(id));
+    }), canvas);
   }
   document.querySelector('#stop').onclick = mount('first');
   mount('second');
+  window.addEventListener('resize', () => { window.measuredWidth = innerWidth; });
 </script>`
 
 const browser = await chromium.launch()
@@ -98,7 +110,7 @@ try {
   await page.getByRole('button', { name: 'Stop first game' }).click()
   await dispatch('first', [{}])
   await dispatch('second', [{ deltaMode: 0 }])
-  assert.deepEqual(await page.evaluate(() => ({ wheels: window.wheels, touches: window.touchCount })), {
+  assert.deepEqual(await page.evaluate(() => ({ wheels: window.wheels, touches: window.touches.length })), {
     wheels: [initial, ['first', 15, 21, 3, -4, 5, 1], ['first', 15, 21, 3, -4, 5, 2], ['second', 15, 21, 3, -4, 5, 0]],
     touches: 0,
   })
@@ -134,7 +146,7 @@ try {
 
   await page.touchscreen.tap(458, 146)
   assert.deepEqual(await readMouse(), chord, 'touch compatibility events must not duplicate mouse actions')
-  assert.equal(await page.evaluate(() => window.touchCount), 2, 'the existing touch route must still deliver start and end')
+  assert.equal(await page.evaluate(() => window.touches.length), 2, 'the existing touch route must still deliver start and end')
 
   await page.mouse.move(116, 123)
   await page.mouse.down({ button: 'middle' })
@@ -147,8 +159,33 @@ try {
   const remaining = await readMouse()
   assert.deepEqual(remaining.slice(0, -1), held)
   assert.deepEqual(remaining.at(-1).slice(0, 4), ['second', 'move', 29, 32])
+
+  const second = page.locator('#second')
+  await second.evaluate((canvas) => {
+    canvas.style.transformOrigin = '0 0'
+    canvas.style.transform = 'translate(12px, 6px) scale(0.5, 1.5)'
+  })
+  const bounds = await second.boundingBox()
+  assert.deepEqual(bounds, { x: 432, y: 106, width: 110, height: 270 })
+  await page.mouse.move(bounds.x + 32, bounds.y + 108)
+  const scaledMove = (await readMouse()).at(-1)
+  assert.deepEqual(scaledMove.slice(0, 4), ['second', 'move', 64, 72])
+  assert.deepEqual(scaledMove.slice(4), await page.evaluate(() => window.nativeMoves.at(-1)), 'visual scaling must not alter raw movement')
+  await page.mouse.down()
+  await page.mouse.up()
+  assert.deepEqual((await readMouse()).slice(-2), [['second', 'down', 64, 72, 0], ['second', 'up', 64, 72, 0]])
+  await page.touchscreen.tap(bounds.x + 32, bounds.y + 108)
+  assert.deepEqual(await page.evaluate(() => window.touches.slice(-2)), [['start', 64, 72], ['end', 64, 72]])
+  await page.mouse.wheel(0, 35)
+  await page.waitForFunction(() => window.wheels.length > 0)
+  assert.deepEqual(await page.evaluate(() => window.wheels.at(-1)), await page.evaluate(() => ['second', 64, 72, ...window.nativeWheels.at(-1)]))
+
+  await page.setViewportSize({ width: 820, height: 550 })
+  await page.waitForFunction(() => window.measuredWidth === 820)
+  assert.deepEqual(await second.evaluate(canvas => [window.viewport.width, window.viewport.height, canvas.width, canvas.height]), [220, 180, 440, 360])
+  assert.deepEqual(await second.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(128, 144, 1, 1).data)), [255, 0, 0, 255])
   assert.deepEqual(errors, [])
-  console.log('H5 mouse: raw movement, canvas-relative hover, multiple buttons, outside release, touch separation and teardown passed')
+  console.log('H5 input: CSS-scaled pointer and wheel positions match layout coordinates; raw deltas and backing size stay unchanged')
 }
 finally {
   await browser.close()
