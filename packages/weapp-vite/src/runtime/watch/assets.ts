@@ -1,19 +1,10 @@
-import type { BuildTarget, CompilerContext } from '../../context'
-import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
-import type { ChangeEvent } from '../../types'
+import type { CompilerContext } from '../../context'
+import type { AssetSourceSessionOptions } from './assetSession'
 import { createAssetSourceSession } from './assetSession'
 import { createFileWatcher } from './fileWatcher'
 
-interface AssetWatchOptions {
-  target?: BuildTarget
-  publicAssets?: PublicAssetOptions
-  isModule?: (file: string) => boolean
-  onChange: (file: string, event: ChangeEvent) => void
-  onError: (error: Error) => void
-}
-
 /** 复制资产由过滤后的侧车发现，不把整个目录登记为原生引擎隐式依赖。 */
-export function watchAssetSources(config: CompilerContext['configService'], options: AssetWatchOptions) {
+export function watchAssetSources(config: CompilerContext['configService'], options: AssetSourceSessionOptions) {
   const session = createAssetSourceSession(config, options)
   const watcher = createFileWatcher(config, session.watchTargets, {
     persistent: true,

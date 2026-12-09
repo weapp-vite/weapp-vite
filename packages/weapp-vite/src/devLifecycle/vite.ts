@@ -3,6 +3,7 @@ import type { DevServerCloseRecord } from './server'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
+import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
 import { getDevServerCloseRecord } from './server'
 import { getDevShutdownScope } from './shutdown'
@@ -48,7 +49,7 @@ function installEnvWatch(server: ViteDevServer) {
   const configRoot = path.resolve(config.root)
   const relative = path.relative(configRoot, root)
   const insideRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  watcher.add(insideRoot ? files : [...new Set([root, ...files])])
+  addHostWatchTargets(server, insideRoot ? files : [root, ...files])
   let timer: ReturnType<typeof setTimeout> | undefined
   const changed = (file: string) => {
     const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)

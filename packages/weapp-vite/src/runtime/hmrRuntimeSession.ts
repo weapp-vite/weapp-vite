@@ -1,6 +1,7 @@
 import type { HmrRuntimeDecision } from './hmrRuntime'
 import type { HmrRuntimeFallbackReason } from './hmrRuntimeCapabilities'
 import { logger } from '../context/shared'
+import { ProjectConfigOutput } from '../utils/projectConfigOutput'
 import { ClassicIdeConfigOwner } from './classicIdeConfig'
 import { HmrSourcePublicationOwner } from './hmrRuntimeSession/sourcePublication'
 
@@ -10,12 +11,14 @@ type ClassicRequestHandler = (reason: HmrRuntimeFallbackReason) => void | Promis
 export interface HmrOutputGeneration {
   readonly fingerprint: string
   readonly scopes: ReadonlyMap<string, ReadonlyMap<string, string>>
+  readonly writtenScripts: readonly string[]
 }
 
 /** 一次 dev 命令共享的单向状态；Vite 配置重启只替换宿主绑定，不重置降级决定。 */
 export interface HmrRuntimeSession {
   readonly classicIdeConfig: ClassicIdeConfigOwner
   readonly sourcePublication: HmrSourcePublicationOwner
+  readonly projectConfigOutput: ProjectConfigOutput
   readonly outputOwnership: Map<string, Map<string, Set<string>>>
   readonly outputGenerations: Map<string, HmrOutputGeneration>
   readonly phase: HmrRuntimePhase
@@ -72,6 +75,7 @@ export function createHmrRuntimeSession(): HmrRuntimeSession {
   return {
     classicIdeConfig: new ClassicIdeConfigOwner(),
     sourcePublication: new HmrSourcePublicationOwner(),
+    projectConfigOutput: new ProjectConfigOutput(),
     outputOwnership: new Map(),
     outputGenerations: new Map(),
     get phase() { return phase },

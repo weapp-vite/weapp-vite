@@ -10,11 +10,12 @@ export function createAssetSourcePlan(
   config: CompilerContext['configService'],
   outDir: string,
   target: BuildTarget,
+  isGenerated?: (file: string) => boolean,
 ) {
   const copy = config.weappViteConfig?.copy
   const include = Array.isArray(copy?.include) ? copy.include : []
   const exclude = Array.isArray(copy?.exclude) ? copy.exclude : []
-  const filter = copy?.filter ?? (() => true)
+  const filter = copy?.filter
   const roots = target === 'plugin'
     ? config.absolutePluginRoot ? [config.absolutePluginRoot] : []
     : [config.absoluteSrcRoot]
@@ -39,6 +40,7 @@ export function createAssetSourcePlan(
     return [...result]
   }
   const isIgnored = (file: string) => contains(outputRoot, normalizePath(file))
+    || isGenerated?.(file) === true
     || variants(file).some(value => ignoreMatcher(value))
   const matchesPath = (file: string) => roots.some(root => contains(root, file))
     && !isIgnored(file)
@@ -50,17 +52,45 @@ export function createAssetSourcePlan(
     // copy.exclude 按文件匹配；仅目录名命中不能证明其所有后代都被排除。
     ignoresDirectory: (file: string) => contains(outputRoot, normalizePath(file))
       || variants(file).some(value => ignoredDirectories(value)),
-    async scan() {
+    async scan(ignoresWatchDirectory?: (directory: string) => boolean) {
       const files = new Set<string>()
       for (const root of roots) {
-        const entries = await new Fdir({ includeDirs: false, pathSeparator: '/' }).withFullPaths().crawl(root).withPromise()
+        const crawler = new Fdir({ includeDirs: false, pathSeparator: '/' }).withFullPaths()
+        if (ignoresWatchDirectory && !filter) {
+          if (ignoresWatchDirectory(root)) {
+            continue
+          }
+          crawler.exclude((_name, directory) => ignoresWatchDirectory(directory))
+        }
+        const entries = await crawler.crawl(root).withPromise()
         for (const file of entries) {
           if (matchesPath(file)) {
             files.add(file)
           }
         }
       }
-      return [...files].filter(filter)
+      const candidates = [...files]
+      if (!filter) {
+        return candidates
+      }
+      // 构建和监听向 copy.filter 提供相同的候选、索引和顺序。
+      const selected = candidates.filter(filter)
+      if (!ignoresWatchDirectory) {
+        return selected
+      }
+      const excludedDirs = new Map<string, boolean>()
+      const hasIgnoredAncestor = (dir: string): boolean => {
+        const cached = excludedDirs.get(dir)
+        if (cached !== undefined) {
+          return cached
+        }
+        const parent = path.dirname(dir)
+        const excluded = ignoresWatchDirectory(dir)
+          || (parent !== dir && roots.some(root => contains(root, parent)) && hasIgnoredAncestor(parent))
+        excludedDirs.set(dir, excluded)
+        return excluded
+      }
+      return selected.filter(file => !hasIgnoredAncestor(path.dirname(file)))
     },
   }
 }

@@ -4,6 +4,8 @@ import path from 'pathe'
 import { pruneOwnedAssetFiles } from '../plugins/asset/prune'
 import { loadHostRolldownBuild } from '../runtime/viteHost/engine'
 
+type ProjectConfigAsset = Pick<OutputAsset, 'fileName' | 'source'>
+
 /** 已枚举的子项可能被监听中的删除操作撤销，根目录和其他读取错误仍须报告。 */
 async function readCollectedPath<T>(read: () => Promise<T>, required: boolean): Promise<T | undefined> {
   try {
@@ -19,7 +21,7 @@ async function readCollectedPath<T>(read: () => Promise<T>, required: boolean): 
 
 /** 平台项目目录独立发布，禁止覆盖由主编译持有的小程序目录。 */
 export async function collectProjectConfigAssets(sourceDir: string, outputRoot: string, outDir: string, watch?: (file: string) => void) {
-  const assets: Array<Pick<OutputAsset, 'fileName' | 'source'>> = []
+  const assets: ProjectConfigAsset[] = []
   async function visit(dir: string, required = false) {
     if (watch) {
       const watched = await readCollectedPath(() => realpath(dir), required)
@@ -66,7 +68,7 @@ export async function collectProjectConfigAssets(sourceDir: string, outputRoot: 
 }
 
 /** 使用宿主配套引擎写出平台配置，写入失败时不删除上一轮文件。 */
-export async function publishProjectConfigAssets(outputRoot: string, assets: Array<Pick<OutputAsset, 'fileName' | 'source'>>, previous: ReadonlySet<string> = new Set()) {
+async function writeProjectConfigAssets(outputRoot: string, assets: ProjectConfigAsset[], onWritten: () => void) {
   const entry = '\0weapp-vite-project-config-output'
   const { rolldown } = await loadHostRolldownBuild()
   const bundle = await rolldown({
@@ -88,13 +90,75 @@ export async function publishProjectConfigAssets(outputRoot: string, assets: Arr
       },
     }],
   })
-  const current = new Set(assets.map(asset => asset.fileName))
   try {
     await bundle.write({ dir: outputRoot, format: 'es' })
-    await pruneOwnedAssetFiles(outputRoot, [...previous].filter(file => !current.has(file)))
+    onWritten()
   }
   finally {
     await bundle.close()
   }
-  return current
+}
+
+interface OutputRootState {
+  planned: ReadonlySet<string>
+  pending?: ReadonlySet<string>
+  published: Set<string>
+  writing?: Promise<void>
+}
+
+/** 同一会话根据当前计划过滤监听，用原生写出的结果确认清理归属。 */
+export class ProjectConfigOutput {
+  private readonly roots = new Map<string, OutputRootState>()
+
+  private getState(root: string) {
+    let state = this.roots.get(root)
+    if (!state) {
+      state = { planned: new Set(), published: new Set() }
+      this.roots.set(root, state)
+    }
+    return state
+  }
+
+  plan(root: string, assets: ProjectConfigAsset[]) {
+    this.getState(root).planned = new Set(assets.map(asset => asset.fileName))
+  }
+
+  has(file: string) {
+    for (const [root, state] of this.roots) {
+      const name = path.relative(root, file)
+      if (state.planned.has(name) || state.pending?.has(name) || state.published.has(name)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  publish(root: string, assets: ProjectConfigAsset[]) {
+    const state = this.getState(root)
+    const current = new Set(assets.map(asset => asset.fileName))
+    const planned = state.planned
+    const next = (state.writing ?? Promise.resolve()).catch(() => {}).then(async () => {
+      state.pending = current
+      try {
+        const retired = [...state.published].filter(file => !current.has(file))
+        await writeProjectConfigAssets(root, assets, () => {
+          // Native write 返回成功后，才有证据接管这些路径。失败没有逐文件写出回执。
+          for (const file of current) {
+            state.published.add(file)
+          }
+        })
+        if (state.planned === planned) {
+          state.planned = current
+        }
+        await pruneOwnedAssetFiles(root, retired, (fileName) => {
+          state.published.delete(fileName)
+        })
+      }
+      finally {
+        state.pending = undefined
+      }
+    })
+    state.writing = next
+    return next
+  }
 }

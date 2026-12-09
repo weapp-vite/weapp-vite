@@ -1,7 +1,9 @@
+import type { Stats } from 'node:fs'
 import type { BuildTarget } from '../../context'
 import type { PublicAssetOptions } from '../../plugins/asset/publicSources'
 import type { ChangeEvent } from '../../types'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import path from 'pathe'
 import { createPublicAssetSourcePlan } from '../../plugins/asset/publicSources'
 import { createAssetSourcePlan } from '../../plugins/asset/sources'
@@ -10,6 +12,8 @@ import { normalizePath } from '../../utils/path'
 export interface AssetSourceSessionOptions {
   target?: BuildTarget
   publicAssets?: PublicAssetOptions
+  ignored?: (file: string, stats?: Stats) => boolean
+  isGenerated?: (file: string) => boolean
   isModule?: (file: string) => boolean
   onChange: (file: string, event: ChangeEvent) => void
   onError: (error: Error) => void
@@ -27,7 +31,7 @@ export interface AssetSourceSession {
   /** 观察目标（计划根的可存在父目录）。 */
   watchTargets: string[]
   /** watcher ignored 选项：目录级剪枝与文件级过滤。 */
-  shouldIgnore: (file: string, stats?: { isFile?: () => boolean }) => boolean
+  shouldIgnore: NonNullable<AssetSourceSessionOptions['ignored']>
   /** 提交一批原始变化；初始化前与关闭后丢弃，一批只做一次完整扫描。 */
   push: (changes: AssetSourceChange[]) => void
   start: () => void
@@ -41,13 +45,17 @@ export function createAssetSourceSession(
   config: Parameters<typeof createAssetSourcePlan>[0],
   options: AssetSourceSessionOptions,
 ): AssetSourceSession {
-  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app')
-  const publicAssets = createPublicAssetSourcePlan(options.publicAssets, config.outDir)
+  const { ignored } = options
+  const ignoreDirectory = ignored && ((directory: string) => {
+    const file = path.resolve(directory)
+    return ignored(file) || ignored(file, statSync(file, { throwIfNoEntry: false }))
+  })
+  const copied = createAssetSourcePlan(config, config.outDir, options.target ?? 'app', options.isGenerated)
+  const publicAssets = createPublicAssetSourcePlan(options.publicAssets, config.outDir, ignoreDirectory)
   const plan = {
     roots: [...new Set([...copied.roots, ...publicAssets.roots])],
     matchesPath: (file: string) => copied.matchesPath(file) || publicAssets.matchesPath(file),
     ignoresDirectory: (file: string) => copied.ignoresDirectory(file) && !publicAssets.matchesPath(file),
-    scan: async () => [...new Set([...(await copied.scan()), ...(await publicAssets.scan())])],
   }
   const contains = (root: string, file: string) => {
     const relative = path.relative(root, file)
@@ -60,6 +68,23 @@ export function createAssetSourceSession(
     }
     return parent
   })
+  async function scan() {
+    const files = new Set([...(await copied.scan(ignoreDirectory)), ...(await publicAssets.scan())])
+    if (!ignored) {
+      return files
+    }
+    for (const file of files) {
+      const info = await stat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') {
+          throw error
+        }
+      })
+      if (!info || ignored(file, info)) {
+        files.delete(file)
+      }
+    }
+    return files
+  }
   let watched = new Set<string>()
   let pending = Promise.resolve()
   let initialized = false
@@ -84,7 +109,7 @@ export function createAssetSourceSession(
       return
     }
     // filter 的 index/array 也是公开契约；每批只做一次完整扫描，统一计算最终归属。
-    const next = new Set(await plan.scan())
+    const next = await scan()
     if (closed) {
       return
     }
@@ -134,7 +159,7 @@ export function createAssetSourceSession(
     },
     watchTargets,
     shouldIgnore(file, stats) {
-      if (!plan.roots.some(root => contains(root, file) || contains(file, root))) {
+      if (options.ignored?.(file, stats) || !plan.roots.some(root => contains(root, file) || contains(file, root))) {
         return true
       }
       // filter 可以依赖内容或文件是否存在；不能用它从 watcher 永久移除路径。
@@ -147,9 +172,14 @@ export function createAssetSourceSession(
       // 与 watcher 的批次契约一致：每个交付批次各做一次完整扫描，串行执行。
       const batch = new Map<string, ChangeEvent>()
       for (const change of changes) {
-        batch.set(normalizePath(change.file), change.event)
+        const file = normalizePath(change.file)
+        if (!ignored?.(file)) {
+          batch.set(file, change.event)
+        }
       }
-      enqueue(async () => await reconcile(batch))
+      if (batch.size) {
+        enqueue(async () => await reconcile(batch))
+      }
     },
     start() {
       if (initialized || closed) {
@@ -158,7 +188,7 @@ export function createAssetSourceSession(
       initialized = true
       enqueue(async () => {
         // 初始快照只建立归属基线，不发布 create。
-        const next = new Set(await plan.scan())
+        const next = await scan()
         if (closed) {
           ready.resolve('closed')
           return

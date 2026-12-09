@@ -173,7 +173,8 @@ vi.mock('./pluginProject', () => ({
   assertPluginProjectOutput: vi.fn(),
 }))
 
-vi.mock('../../utils/projectConfig', () => ({
+vi.mock('../../utils/projectConfig', async importOriginal => ({
+  ...await importOriginal<typeof import('../../utils/projectConfig')>(),
   disableProjectPrivateConfigHotReload: disableProjectPrivateConfigHotReloadMock,
   syncProjectConfigToOutput: syncProjectConfigToOutputMock,
 }))
@@ -283,7 +284,7 @@ function createManualWatcher() {
       eventCallback?.({ code })
     },
     emitPayload(payload: { code: string, [key: string]: any }) {
-      eventCallback?.(payload)
+      return eventCallback?.(payload)
     },
     subscribed,
     close: vi.fn(),
@@ -1708,28 +1709,32 @@ describe('runtime buildPlugin service', () => {
     expect(touchMock).not.toHaveBeenCalled()
   })
 
-  it('does not touch app wxss for script-only hmr updates in auto mode', async () => {
-    const watcher = createManualWatcher()
-    buildMock
-      .mockResolvedValueOnce(watcher)
-      .mockResolvedValueOnce({ output: [] })
-    const ctx = createMockContext()
-    const service = createBuildService(ctx)
+  it('refreshes only scripts committed by the classic snapshot without touching app styles', async () => {
+    const { ctx, watcher, onChange } = await startClassicSnapshotContext()
+    const endCount = () => loggerSuccessMock.mock.calls.filter(([message]) => String(message).includes('小程序已重新构建')).length
+    try {
+      buildMock.mockImplementationOnce(async () => {
+        ctx.runtimeState.build.hmr.lastEmittedChunkFileNames = new Set(['common.js', 'pages/logs/index.js'])
+        getHmrRuntimeSession(ctx).outputGenerations.set(ctx.configService.outDir, {
+          fingerprint: 'current-snapshot',
+          scopes: new Map(),
+          writtenScripts: ['pages/logs/index.js'],
+        })
+        return { output: [] }
+      }).mockResolvedValue({ output: [] })
 
-    const buildPromise = service.build({ skipNpm: true })
-    await watcher.subscribed
-    watcher.emit('START')
-    watcher.emit('END')
-    await buildPromise
+      onChange({ event: 'update', file: HMR_PAGE_ID })
+      await vi.waitFor(() => expect(endCount()).toBe(1))
+      expect(touchMock).not.toHaveBeenCalled()
+      expect(republishOutputScriptsMock).toHaveBeenCalledExactlyOnceWith('/project/dist', new Set(['pages/logs/index.js']))
 
-    ctx.runtimeState.build.hmr.profile.dirtyReasonSummary = ['entry-direct:1']
-    ctx.runtimeState.build.hmr.lastEmittedChunkFileNames.add('pages/logs/index.js')
-    watcher.emit('START')
-    watcher.emit('END')
-    await flushAsyncTasks()
-
-    expect(touchMock).not.toHaveBeenCalled()
-    expect(republishOutputScriptsMock).toHaveBeenCalledWith('/project/dist', new Set(['pages/logs/index.js']))
+      onChange({ event: 'update', file: HMR_PAGE_ID })
+      await vi.waitFor(() => expect(endCount()).toBe(2))
+      expect(republishOutputScriptsMock).toHaveBeenCalledOnce()
+    }
+    finally {
+      await watcher.close()
+    }
   })
 
   it('touches app wxss when an App shell change alters page registration topology', async () => {
@@ -2136,6 +2141,65 @@ describe('runtime buildPlugin service', () => {
       release()
       vi.useRealTimers()
       await fs.remove(root)
+    }
+  })
+
+  it.each(['before', 'after'])('does not retry a failed initial build for generated IDE configs (%s failure)', async (when) => {
+    const watcher = createManualWatcher()
+    const ctx = createMockContext()
+    ctx.configService.multiPlatform.enabled = true
+    ctx.configService.projectConfigPath = '/project/config/weapp/project.config.json'
+    ctx.moduleGraphService.hasModule.mockReturnValue(false)
+    createFileWatcherMock.mockReturnValueOnce(createManualSidecarWatcher())
+    const detachHost = attachDevModuleGraphHost(ctx, {} as ViteDevServer)
+    const notify = () => {
+      for (const file of ['/project/project.config.json', '/project/project.private.config.json']) {
+        emitSourceChange({ event: 'update', file })
+      }
+    }
+    buildMock.mockImplementationOnce(async () => {
+      if (when === 'before') {
+        notify()
+      }
+      throw new Error('fixture build failure')
+    }).mockResolvedValue({ output: [] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await createBuildService(ctx).build({ skipNpm: true })
+      if (when === 'after') {
+        notify()
+      }
+      await vi.runOnlyPendingTimersAsync()
+      await flushAsyncTasks()
+      expect(buildMock).toHaveBeenCalledOnce()
+      expect(ctx.moduleGraphService.recordChangedFile).not.toHaveBeenCalled()
+    }
+    finally {
+      await watcher.close()
+      detachHost()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['BUNDLE_END', 'ERROR'])('joins %s result cleanup even after the watcher closes', async (code) => {
+    const { watcher } = await startClassicSnapshotContext()
+    try {
+      for (const closed of [false, true]) {
+        if (closed) {
+          await watcher.close()
+        }
+        const gate = Promise.withResolvers<void>()
+        const close = vi.fn(() => gate.promise)
+        const cleanup = watcher.emitPayload({ code, error: new Error('build failed'), result: { close } })
+        expect(close).toHaveBeenCalledOnce()
+        expect(cleanup).toBeInstanceOf(Promise)
+        gate.resolve()
+        await cleanup
+        await watcher.emitPayload({ code, error: new Error('synthetic'), result: undefined })
+      }
+    }
+    finally {
+      await watcher.close()
     }
   })
 
@@ -6148,7 +6212,7 @@ describe('runtime buildPlugin service', () => {
   })
 
   it('runs isolated plugin watcher in dev mode and registers it on main watcher service', async () => {
-    const pluginWatcher = createWatcher(['START', 'END'])
+    const pluginWatcher = createWatcher([])
     buildMock.mockReset()
     vueStyleSnapshotMock.mockReset().mockImplementation(runVueStyleSnapshotMock)
     buildMock
@@ -6175,7 +6239,21 @@ describe('runtime buildPlugin service', () => {
     expect(createPluginProjectSessionMock).toHaveBeenCalledWith(ctx)
     const child = ctx.watcherService.sidecarWatcherMap.get('plugin-session:/project/plugin')
     expect(child).toBeDefined()
-    await child!.close()
+    const onEvent = pluginWatcher.on.mock.calls.find(([name]: [string]) => name === 'event')[1]
+    onEvent({ code: 'START' })
+    const bundle = { close: vi.fn(async () => {}) }
+    await onEvent({ code: 'BUNDLE_END', result: bundle })
+    expect(bundle.close).toHaveBeenCalledOnce()
+    const gate = Promise.withResolvers<void>()
+    const failed = { close: vi.fn(() => gate.promise) }
+    const cleanup = onEvent({ code: 'ERROR', error: new Error('plugin build failed'), result: failed })
+    const closing = child!.close()
+    await Promise.resolve()
+    expect(failed.close).toHaveBeenCalledOnce()
+    expect(closePlugin).not.toHaveBeenCalled()
+    gate.resolve()
+    await cleanup
+    await closing
     expect(closePlugin).toHaveBeenCalledOnce()
   })
 

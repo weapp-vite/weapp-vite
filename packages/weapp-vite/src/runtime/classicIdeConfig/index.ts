@@ -5,7 +5,7 @@ import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { assertIdeAssetHandoff, readIdeAssetWatchLease, releaseIdeAssetWatchLease, restoreOwnedIdeAssetWatch, restoreRequestedAssetWatch } from './assetLease'
 import { formatIdeConfig, parseIdeConfig, readIdeConfig } from './document'
-import { classicIdeConfigBusy, readClassicLease, recoverClassicLease, requestedClassicIdeConfig, restoreClassicIdeConfig, writeClassicIdeConfig, writeClassicLease } from './journal'
+import { classicIdeConfigBusy, isClassicLeaseProcessAlive, readClassicLease, requestedClassicIdeConfig, restoreClassicIdeConfig, writeClassicIdeConfig, writeClassicLease } from './journal'
 import { classicIdeConfigLeasePath } from './leases'
 import { withClassicIdeConfigLock } from './lock'
 
@@ -17,6 +17,23 @@ interface PendingAssetHandoff {
 }
 
 const owners = new Map<string, string>()
+
+/** 调用者持有路径短锁；先核验两类租约，再恢复死亡进程的项目配置。 */
+async function recoverClassicLease(configPath: string, assetOwner?: string) {
+  const saved = await readClassicLease(configPath)
+  if (saved && isClassicLeaseProcessAlive(saved.pid)) {
+    throw classicIdeConfigBusy()
+  }
+  await assertIdeAssetHandoff(configPath, assetOwner)
+  if (saved) {
+    await restoreClassicIdeConfig(configPath, saved)
+    const current = await readClassicLease(configPath)
+    if (current?.owner !== saved.owner || current.pid !== saved.pid) {
+      throw new Error('[weapp-vite] classic IDE 配置租约身份已改变，拒绝恢复其他 owner 的配置。')
+    }
+    await fs.remove(classicIdeConfigLeasePath(configPath))
+  }
+}
 
 export interface ClassicIdeConfigPublication {
   source: string
@@ -90,22 +107,18 @@ export class ClassicIdeConfigOwner {
     })
   }
 
-  /** 资产 owner 可以直接交入撤销 ignore 后的请求文本，保证交接只写一次项目配置。 */
-  activate(file: string, handoff?: { source: string | null, assetOwner?: string }): Promise<void> {
+  activate(file: string): Promise<void> {
     return this.enqueue(async () => {
-      await this.activateOwned(file, handoff)
+      await this.activateOwned(file)
     })
   }
 
-  private async activateOwned(file: string, handoff?: { source: string | null, assetOwner?: string }, pendingAssetOwner?: string, isActive?: () => boolean, preserveAssetWatch = false): Promise<boolean> {
+  private async activateOwned(file: string, assetOwner?: string, isActive?: () => boolean, preserveAssetWatch = false): Promise<boolean> {
     const configPath = path.resolve(file)
-    return withClassicIdeConfigLock(configPath, () => this.activateLocked(configPath, handoff, pendingAssetOwner, isActive, preserveAssetWatch))
+    return withClassicIdeConfigLock(configPath, () => this.activateLocked(configPath, assetOwner, isActive, preserveAssetWatch))
   }
 
-  private async activateLocked(configPath: string, handoff?: { source: string | null, assetOwner?: string }, pendingAssetOwner?: string, isActive?: () => boolean, preserveAssetWatch = false): Promise<boolean> {
-    const assetOwner = pendingAssetOwner ?? handoff?.assetOwner
-    await assertIdeAssetHandoff(configPath, assetOwner)
-    const asset = pendingAssetOwner ? await readIdeAssetWatchLease(configPath, pendingAssetOwner) : undefined
+  private async activateLocked(configPath: string, assetOwner?: string, isActive?: () => boolean, preserveAssetWatch = false): Promise<boolean> {
     const previous = this.leases.get(configPath)
     if (!previous) {
       if (owners.has(configPath)) {
@@ -113,11 +126,10 @@ export class ClassicIdeConfigOwner {
       }
       await recoverClassicLease(configPath, assetOwner)
     }
+    const asset = assetOwner ? await readIdeAssetWatchLease(configPath, assetOwner) : undefined
     const current = await readIdeConfig(configPath)
     const requested = previous && current !== null ? requestedClassicIdeConfig(current, previous) : current
-    const original = asset
-      ? restoreRequestedAssetWatch(requested, asset)
-      : handoff ? handoff.source : requested
+    const original = asset ? restoreRequestedAssetWatch(requested, asset) : requested
     const config = parseIdeConfig(original)
     config.setting = { ...config.setting, compileHotReLoad: false }
     if (preserveAssetWatch && current !== null) {
@@ -219,7 +231,7 @@ export class ClassicIdeConfigOwner {
       if (onlyIfChanged && parseIdeConfig(await readIdeConfig(configPath)).setting?.compileHotReLoad === false) {
         return false
       }
-      return await this.activateOwned(configPath, undefined, handoff.assetOwner, () => !this.closed && (!isActive || isActive()), true)
+      return await this.activateOwned(configPath, handoff.assetOwner, () => !this.closed && (!isActive || isActive()), true)
     })
   }
 
@@ -237,12 +249,14 @@ export class ClassicIdeConfigOwner {
       if (handoff.outDir !== path.resolve(outDir)) {
         throw new Error('[weapp-vite] classic 原生发布输出根与资产交接不匹配。')
       }
-      if (!await this.activateOwned(configPath, undefined, handoff.assetOwner, () => !this.closed && (!isActive || isActive()))) {
-        return false
-      }
-      await releaseIdeAssetWatchLease(configPath, handoff.assetOwner)
-      this.assetHandoffs.delete(configPath)
-      return true
+      return withClassicIdeConfigLock(configPath, async () => {
+        if (!await this.activateLocked(configPath, handoff.assetOwner, () => !this.closed && (!isActive || isActive()))) {
+          return false
+        }
+        await releaseIdeAssetWatchLease(configPath, handoff.assetOwner)
+        this.assetHandoffs.delete(configPath)
+        return true
+      })
     })
   }
 

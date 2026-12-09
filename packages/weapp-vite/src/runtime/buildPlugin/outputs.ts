@@ -1,5 +1,6 @@
 import type { MutableCompilerContext } from '../../context'
-import { cp, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
+import nativePath from 'node:path'
 import path from 'pathe'
 import { debug, logger } from '../../context/shared'
 import { getPreservedNpmDirNames } from '../../platform'
@@ -15,26 +16,47 @@ export function isOutputRootInsideOutDir(outDir: string, pluginOutputRoot: strin
   return relativeToOutDir === '' || (!relativeToOutDir.startsWith('..') && !path.isAbsolute(relativeToOutDir))
 }
 
-async function removeDirectoryEntries(
-  root: string,
-  options: {
-    preserveDirNames?: Set<string>
-  } = {},
-) {
-  const entries = await readdir(root, { withFileTypes: true }).catch((error: any) => {
-    if (error?.code === 'ENOENT') {
-      return []
+function containsPhysicalDirectory(parent: string, directory: string) {
+  const relative = nativePath.relative(parent, directory)
+  return relative !== '..' && !relative.startsWith(`..${nativePath.sep}`) && !nativePath.isAbsolute(relative)
+}
+
+interface CleanupDirectory {
+  root: string
+  entries: string[]
+}
+
+async function readCleanupDirectory(projectRoot: string, requestedRoot: string): Promise<CleanupDirectory | undefined> {
+  try {
+    const root = await realpath(requestedRoot)
+    if (containsPhysicalDirectory(root, projectRoot)) {
+      throw new Error(`[weapp-vite] 拒绝清空 ${requestedRoot}：输出目录不能与项目根目录相同或包含项目根目录。`)
+    }
+    return { root, entries: await readdir(root) }
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined
     }
     throw error
-  })
+  }
+}
+
+async function removeDirectoryEntries(
+  directory: CleanupDirectory | undefined,
+  preserveDirNames?: Set<string>,
+) {
+  if (!directory) {
+    return []
+  }
   const deletedPaths: string[] = []
 
-  await Promise.all(entries.map(async (entry) => {
-    if (options.preserveDirNames?.has(entry.name)) {
+  await Promise.all(directory.entries.map(async (name) => {
+    if (preserveDirNames?.has(name)) {
       return
     }
 
-    const absolutePath = path.resolve(root, entry.name)
+    const absolutePath = nativePath.join(directory.root, name)
     await rm(absolutePath, {
       recursive: true,
       force: true,
@@ -80,23 +102,30 @@ export function shouldCleanOutputs(
 export async function cleanOutputs(
   configService: NonNullable<MutableCompilerContext['configService']>,
 ) {
-  if (configService.mpDistRoot) {
+  const { mpDistRoot, outDir, absolutePluginOutputRoot: pluginOutputRoot } = configService
+  const externalPluginRoot = pluginOutputRoot && !isOutputRootInsideOutDir(outDir, pluginOutputRoot) ? pluginOutputRoot : undefined
+  if (!mpDistRoot && !externalPluginRoot) {
+    return
+  }
+
+  // 在删除任一条目之前，先检查两个目标实际指向的目录。
+  const projectRoot = await realpath(configService.cwd)
+  const [main, plugin] = await Promise.all([
+    mpDistRoot ? readCleanupDirectory(projectRoot, outDir) : undefined,
+    externalPluginRoot ? readCleanupDirectory(projectRoot, externalPluginRoot) : undefined,
+  ])
+  if (mpDistRoot) {
     const preservedNpmDirNames = !configService.isDev && !configService.pluginOnly && !configService.weappLibConfig?.enabled
       ? undefined
       : resolvePreservedNpmDirNames(configService)
-    const deletedFilePaths = await removeDirectoryEntries(configService.outDir, {
-      preserveDirNames: preservedNpmDirNames,
-    })
+    const deletedFilePaths = await removeDirectoryEntries(main, preservedNpmDirNames)
     debug?.('deletedFilePaths', deletedFilePaths)
-    logger.success(`已清空 ${configService.relativeCwd(configService.outDir)} 目录`)
+    logger.success(`已清空 ${configService.relativeCwd(outDir)} 目录`)
   }
-  const pluginOutputRoot = configService.absolutePluginOutputRoot
-  if (pluginOutputRoot) {
-    if (!isOutputRootInsideOutDir(configService.outDir, pluginOutputRoot)) {
-      const deletedPluginFiles = await removeDirectoryEntries(pluginOutputRoot)
-      debug?.('deletedPluginOutput', deletedPluginFiles)
-      logger.success(`已清空 ${configService.relativeCwd(pluginOutputRoot)} 目录`)
-    }
+  if (externalPluginRoot && !(main && plugin && containsPhysicalDirectory(main.root, plugin.root))) {
+    const deletedPluginFiles = await removeDirectoryEntries(plugin)
+    debug?.('deletedPluginOutput', deletedPluginFiles)
+    logger.success(`已清空 ${configService.relativeCwd(externalPluginRoot)} 目录`)
   }
 }
 

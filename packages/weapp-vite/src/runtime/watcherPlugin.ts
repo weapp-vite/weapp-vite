@@ -2,6 +2,7 @@ import type { Plugin } from 'vite'
 import type { MutableCompilerContext } from '../context'
 import type { SidecarWatcher, WatcherInstance } from './watcher/types'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { logger } from '../context/shared'
 import { clearWxmlDependencies } from '../wxml/processing/dependencies'
 import { clearIndependentWatchFiles } from './buildPlugin/independentWatch'
 import { deduplicateCleanupErrors } from './watcher/cleanupErrors'
@@ -129,6 +130,15 @@ export function retainWatcherService(service: WatcherService): WatcherServiceLea
   return Object.assign(release, { releaseResources })
 }
 
+async function closeDetached(service: WatcherService, watcher: WatcherInstance) {
+  try {
+    await closeWatcherControllerResources(service, watcher)
+  }
+  catch (error) {
+    logger.warn('[weapp-vite] 关闭监听器失败：', error)
+  }
+}
+
 function createWatcherService(ctx: MutableCompilerContext): WatcherService {
   const { rollupWatcherMap, sidecarWatcherMap } = ctx.runtimeState.watcher
   let closeAllTask: Promise<void> | undefined
@@ -142,7 +152,7 @@ function createWatcherService(ctx: MutableCompilerContext): WatcherService {
     setRollupWatcher(watcher: WatcherInstance, root: string = '/') {
       const oldWatcher = rollupWatcherMap.get(root)
       if (oldWatcher) {
-        closeWatcherControllerResources(service, oldWatcher)
+        void closeDetached(service, oldWatcher)
       }
       rollupWatcherMap.set(root, watcher)
     },
@@ -245,7 +255,7 @@ function createWatcherService(ctx: MutableCompilerContext): WatcherService {
     close(root: string = '/') {
       const watcher = rollupWatcherMap.get(root)
       if (watcher) {
-        closeWatcherControllerResources(service, watcher)
+        void closeDetached(service, watcher)
         rollupWatcherMap.delete(root)
       }
       const sidecarWatcher = sidecarWatcherMap.get(root)

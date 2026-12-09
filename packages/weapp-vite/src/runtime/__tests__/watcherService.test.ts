@@ -1,6 +1,7 @@
 import type { MutableCompilerContext } from '../../context'
 import type { WatcherInstance, WatcherService } from '../watcherPlugin'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '../../context/shared'
 import { createRuntimeState } from '../runtimeState'
 import { createWatcherServicePlugin, deferWatcherResourceCleanup, retainWatcherService } from '../watcherPlugin'
 
@@ -44,6 +45,23 @@ describe('watcherService', () => {
       const watcher = watcherService.rollupWatcherMap.get('/project')
       expect(watcher).toBe(mockWatcher)
       expect(mockOldWatcher.close).toHaveBeenCalled()
+    })
+
+    it('reports detached cleanup failures on replacement and explicit close', async () => {
+      const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      try {
+        const first = new Error('replacement')
+        const second = new Error('close')
+        watcherService.setRollupWatcher({ close: () => Promise.reject(first) })
+        watcherService.setRollupWatcher({ close: () => Promise.reject(second) })
+        watcherService.close()
+        await Promise.resolve()
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('关闭监听器失败'), first)
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('关闭监听器失败'), second)
+      }
+      finally {
+        warning.mockRestore()
+      }
     })
 
     it('handles the default root "/" correctly', () => {

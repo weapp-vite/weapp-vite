@@ -33,7 +33,8 @@ describe('stateful HMR Vite adapter', () => {
   it.each([
     { name: 'Vite root', cwd: undefined },
     { name: 'explicit engine cwd', cwd: path.resolve('engine-root') },
-  ])('owns one stateful DevEngine and maps polling options to its watcher ($name)', async ({ cwd }) => {
+    { name: 'disabled source watching', cwd: undefined, watch: null },
+  ])('starts one stateful DevEngine and forwards watch settings ($name)', async ({ cwd, watch }) => {
     let registeredClientId = ''
     let legacyListenCalls = 0
     let devOptions: any
@@ -49,7 +50,7 @@ describe('stateful HMR Vite adapter', () => {
       triggerFullBuild: () => {},
     }
     const adapter = new StatefulHmrViteAdapter(
-      { build: { rolldownOptions: {} }, root: '/project' } as any,
+      { build: { rolldownOptions: {} }, root: '/project', server: { watch } } as any,
       {
         environments: {
           client: {
@@ -94,6 +95,7 @@ describe('stateful HMR Vite adapter', () => {
     expect(legacyListenCalls).toBe(0)
     expect(bundledDev._devEngine).toBe(engine)
     expect(devOptions.watch).toEqual({
+      ...(watch === null ? { enabled: false } : {}),
       exclude: [],
       skipWrite: true,
       watcher: {

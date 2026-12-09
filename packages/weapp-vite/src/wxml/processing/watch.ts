@@ -3,6 +3,7 @@ import type { CompilerContext } from '../../context'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import { lstat } from 'node:fs/promises'
 import path from 'pathe'
+import { addHostWatchTargets, releaseHostWatchTargets } from '../../runtime/watch/nativeWatch'
 import { createViteInputRegistration } from '../../runtime/watch/viteRegistration'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { isWxmlDependency, observeWxmlDependencies } from './dependencies'
@@ -31,7 +32,7 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
   const root = server.config?.root ?? ctx.configService?.cwd
   const external = new Set<string>()
   const parents = new Set<string>()
-  const ownedParents = new Set<string>()
+  const owner = Symbol('wxml')
   let closed = false
   let listening = false
   let closing: Promise<void> | undefined
@@ -46,7 +47,6 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
     }
     external.clear()
   }
-  const watchedDirectories = () => new Set(Object.keys(server.watcher.getWatched()).map(file => normalizeFsResolvedId(file)))
   const onHostEvent = (event: string, file?: string) => {
     if (closed || !file) {
       return
@@ -125,18 +125,12 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
       server.watcher.on('all', onHostEvent)
       listening = true
     }
-    const existing = watchedDirectories()
-    for (const parent of additions) {
-      if (!existing.has(normalizeFsResolvedId(parent))) {
-        ownedParents.add(parent)
-      }
-    }
     // 新增父目录下首次出现的输入先记录签名，再登记目录；登记期间发生的保存由后续核对补齐。
     const newFiles = [...external].filter(file => !previous.has(file) && additions.includes(path.dirname(file)))
     for (const file of newFiles) {
       pendingFirstSeen.set(file, statSignature(file))
     }
-    server.watcher.add(additions)
+    addHostWatchTargets(server, additions, owner)
     if (newFiles.length) {
       trackRegistration(createViteInputRegistration(server, newFiles), newFiles)
     }
@@ -176,9 +170,7 @@ export function bindWxmlDependencyWatch(ctx: WatchContext, server: ViteDevServer
       await Promise.allSettled([...dynamicRegistrations].map(registration => registration.close()))
       dynamicRegistrations.clear()
       await initialRegistration?.close()
-      if (ownedParents.size) {
-        void server.watcher.unwatch([...ownedParents])
-      }
+      releaseHostWatchTargets(server, owner)
     })()
     return closing
   }

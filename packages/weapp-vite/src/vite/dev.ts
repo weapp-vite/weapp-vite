@@ -4,14 +4,13 @@ import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY } from '@weapp-core/constants'
 import { createDevModuleGraphPlugin } from '../moduleGraph/devProvider'
 import { notifyDevModuleGraphHost } from '../moduleGraph/host'
 import { createPackageImportsQueryPlugin } from '../plugins/packageImports'
+import { getHmrRuntimeSession } from '../runtime/hmrRuntimeSession'
 import { createDevWatchIgnored, resolvePollingWatchOptions } from '../runtime/watch/options'
 
 /** 宿主仅提供依赖图和服务生命周期；小程序快照沿用原生构建落盘。 */
 export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineConfig, user: InlineConfig): { plugins: PluginOption[], config: InlineConfig } {
   const ctx = session.context
-  const additionalOutputRoots = ctx.configService.absolutePluginOutputRoot
-    ? [ctx.configService.absolutePluginOutputRoot]
-    : []
+  const { projectConfigOutput } = getHmrRuntimeSession(ctx)
   const mergedWatch = merged.server?.watch
   const userWatch = user.server?.watch
   const requestedWatch = userWatch !== undefined ? userWatch : mergedWatch
@@ -45,7 +44,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
           hmr: user.server?.hmr,
           watch: watch && {
             ...watch,
-            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, additionalOutputRoots),
+            ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, [], ctx.configService, projectConfigOutput),
           },
         },
         build: { ...merged.build, watch: undefined, write: false },
@@ -65,7 +64,7 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
       server: {
         watch: watch && {
           ...watch,
-          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, additionalOutputRoots),
+          ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, [], ctx.configService, projectConfigOutput),
         },
       },
     } satisfies InlineConfig,
