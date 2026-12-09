@@ -1,10 +1,15 @@
+import type { DownloadMiniGameAsset } from './gameDownloads'
+
 /** 自定义 UTF-8 文本和 JSON 素材的来源，可以使用虚拟路径或现有资源系统。 */
 export type MiniGameReadAssetText = (path: string) => string | PromiseLike<string>
 
+/** 字符串沿用宿主的素材路径；对象显式加载远程 HTTPS 文本。 */
+export type MiniGameTextSource = string | Readonly<{ url: string }>
+
 /** 读取并解析 JSON。传入解码器时，由调用方校验数据并决定结果类型。 */
 export interface LoadMiniGameJson {
-  (path: string): Promise<unknown>
-  <T>(path: string, decode: (value: unknown) => T): Promise<Awaited<T>>
+  (source: MiniGameTextSource): Promise<unknown>
+  <T>(source: MiniGameTextSource, decode: (value: unknown) => T): Promise<Awaited<T>>
 }
 
 /** 按字节读取文件区间；省略时从文件首字节读到末尾。 */
@@ -99,11 +104,27 @@ function validateBytes(data: unknown, path: string): ArrayBuffer {
   return data as ArrayBuffer
 }
 
+function isHttpsAssetUrl(url: string): boolean {
+  // 跨宿主使用普通 ASCII 主机名或 IPv4，不依赖小游戏未必提供的 URL 构造器。
+  const match = /^https:\/\/((?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)*[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)\.?(?::(\d{1,5}))?(?:[/?#]|$)/i.exec(url)
+  if (!match || match[1].length > 253 || Number(match[2] ?? 0) > 65535 || /[\s\\]/.test(url)) {
+    return false
+  }
+  const host = match[1]
+  if (!/(?:^|\.)\d+$/.test(host)) {
+    return true
+  }
+  const octets = host.split('.')
+  return octets.length === 4 && octets.every(part => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
+}
+
 export function createGameAssetFiles(
   host: MiniGameFileSystemHost,
   isStopped: () => boolean,
+  downloadAsset: DownloadMiniGameAsset,
   readText?: MiniGameReadAssetText,
   readBytes?: MiniGameReadAssetBytes,
+  readRemoteText?: MiniGameReadAssetText,
 ) {
   let requests: Set<() => void> | undefined
 
@@ -147,24 +168,40 @@ export function createGameAssetFiles(
     return readText ? readText(path) : readNativeAsset(host, isStopped, path, 'utf8')
   }
 
-  function loadText(path: string): Promise<string> {
-    return readAsset('text', path, () => readUtf8(path), data => validateText(data, path).replace(/^\uFEFF+/, ''))
+  async function readRemoteUtf8(url: string) {
+    if (!isHttpsAssetUrl(url)) {
+      throw new TypeError('Remote game text assets require an absolute HTTPS URL')
+    }
+    if (readRemoteText) {
+      return readRemoteText(url)
+    }
+    const path = await downloadAsset(url)
+    if (isStopped()) {
+      throw new Error(`Game stopped before reading asset: ${url}`)
+    }
+    return readUtf8(path)
   }
 
-  function loadJson(path: string): Promise<unknown>
-  function loadJson<T>(path: string, decode: (value: unknown) => T): Promise<Awaited<T>>
-  function loadJson(path: string, decode?: (value: unknown) => unknown): Promise<unknown> {
-    return readAsset(
-      'JSON',
-      path,
-      () => readUtf8(path),
-      (source) => {
-        const text = validateText(source, path)
-        const value: unknown = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
-        return decode ? decode(value) : value
-      },
-      decode !== undefined,
-    )
+  function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameTextSource, decode: (text: string) => T, awaitDecode = false): Promise<T> {
+    const remote = typeof source !== 'string'
+    const path = remote ? source?.url : source
+    if (typeof path !== 'string') {
+      return Promise.reject(new TypeError('Remote game text assets require an absolute HTTPS URL'))
+    }
+    return readAsset(kind, path, () => remote ? readRemoteUtf8(path) : readUtf8(path), data => decode(validateText(data, path)), awaitDecode)
+  }
+
+  function loadText(source: MiniGameTextSource): Promise<string> {
+    return readTextAsset('text', source, text => text.replace(/^\uFEFF+/, ''))
+  }
+
+  function loadJson(source: MiniGameTextSource): Promise<unknown>
+  function loadJson<T>(source: MiniGameTextSource, decode: (value: unknown) => T): Promise<Awaited<T>>
+  function loadJson(source: MiniGameTextSource, decode?: (value: unknown) => unknown): Promise<unknown> {
+    return readTextAsset('JSON', source, (text) => {
+      const value: unknown = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
+      return decode ? decode(value) : value
+    }, decode !== undefined)
   }
 
   const loadBytes: LoadMiniGameBytes = (path, range) => readAsset('bytes', path, () => {

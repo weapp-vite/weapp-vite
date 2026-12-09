@@ -2,18 +2,20 @@ import type { MiniGame, MiniGameContext } from './game'
 import { expect, it, vi } from 'vitest'
 import { startWebGame } from './gameEntry'
 
-function launch(search: string, hidden = false, clipboard?: Pick<Clipboard, 'writeText'>) {
+function launch(search: string, { hidden = false, clipboard, fetch }: { hidden?: boolean, clipboard?: Pick<Clipboard, 'writeText'>, fetch?: typeof globalThis.fetch } = {}) {
   const enter = vi.fn<NonNullable<MiniGame['enter']>>()
   const requestFrame = vi.fn().mockReturnValue(1)
   const location = new URL(`https://game.test/play${search}`)
   const view = Object.assign(new EventTarget(), {
     AbortController,
+    URL,
     URLSearchParams,
     ResizeObserver: class {
       observe() {}
       disconnect() {}
     },
     devicePixelRatio: 2,
+    fetch,
     performance,
     location,
     navigator: { clipboard },
@@ -52,7 +54,7 @@ function launch(search: string, hidden = false, clipboard?: Pick<Clipboard, 'wri
 }
 
 it('passes the owner URL query before requesting any frames in a hidden document', () => {
-  const game = launch('?bridge=1&bridge=2&label=%E9%98%B6+%E6%A2%AF&empty&__proto__=entry#bridge=3', true)
+  const game = launch('?bridge=1&bridge=2&label=%E9%98%B6+%E6%A2%AF&empty&__proto__=entry#bridge=3', { hidden: true })
   try {
     expect(game.enter).toHaveBeenCalledExactlyOnceWith({
       query: { bridge: '2', label: '阶 梯', empty: '', ['__proto__']: 'entry' },
@@ -100,7 +102,7 @@ it('uses the canvas owner clipboard synchronously and never writes while hidden 
       return text === 'denied' ? Promise.reject(new Error('NotAllowedError')) : Promise.resolve()
     }),
   }
-  const game = launch('', true, clipboard)
+  const game = launch('', { hidden: true, clipboard })
   try {
     await expect(game.context.copyText('hidden')).resolves.toBe(false)
     expect(clipboard.writeText).not.toHaveBeenCalled()
@@ -115,4 +117,32 @@ it('uses the canvas owner clipboard synchronously and never writes while hidden 
   }
   await expect(game.context.copyText('stopped')).resolves.toBe(false)
   expect(clipboard.writeText).toHaveBeenCalledTimes(2)
+})
+
+it('keeps explicit HTTPS and page-relative paths distinct, and rejects remote HTTP failures before decoding', async () => {
+  const urls: string[] = []
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const url = String(input)
+    urls.push(url)
+    if (url === 'https://cdn.test/level.json') {
+      return new Response('\uFEFF{"stage":2}')
+    }
+    if (url === 'https://assets.test/images/intro.txt') {
+      return new Response('  第一关\n')
+    }
+    return new Response('{"stage":999}', { status: 404 })
+  })
+  const game = launch('', { fetch })
+  const decode = vi.fn()
+  try {
+    await expect(game.context.loadJson({ url: 'https://cdn.test/level.json' })).resolves.toEqual({ stage: 2 })
+    await expect(game.context.loadText('intro.txt')).resolves.toBe('  第一关\n')
+    const missing = game.context.loadJson({ url: 'https://cdn.test/missing.json' }, decode)
+    await expect(missing).rejects.toMatchObject({ name: 'MiniGameDownloadHttpError', statusCode: 404 })
+    expect(decode).not.toHaveBeenCalled()
+    expect(urls).toEqual(['https://cdn.test/level.json', 'https://assets.test/images/intro.txt', 'https://cdn.test/missing.json'])
+  }
+  finally {
+    game.stop()
+  }
 })

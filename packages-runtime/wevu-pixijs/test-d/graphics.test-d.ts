@@ -391,8 +391,12 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<Promise<string | null>>(assets.loadFont('assets/ember-digits.ttf'))
     expectError(assets.loadFont(1))
     expectType<Promise<string>>(assets.loadText('assets/dialogue.txt'))
+    expectType<Promise<string>>(assets.loadText({ url: 'https://assets.example/dialogue.txt' }))
     expectError(assets.loadText('assets/dialogue.txt', 'latin1'))
     expectType<Promise<unknown>>(assets.loadJson('assets/market.json'))
+    expectType<Promise<unknown>>(assets.loadJson({ url: 'https://assets.example/level.json' }))
+    expectType<Promise<boolean>>(assets.loadJson({ url: 'https://assets.example/switch.json' }, value => value === true))
+    expectError(assets.loadJson({ url: 42 }))
     expectType<Promise<number>>(assets.loadJson('assets/market.json', async (value) => {
       expectType<unknown>(value)
       return Array.isArray(value) ? value.length : 0

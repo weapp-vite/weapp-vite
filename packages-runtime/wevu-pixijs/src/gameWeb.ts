@@ -2,7 +2,7 @@ import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameInputPhase, M
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
-import { startMiniGame } from './game'
+import { MiniGameDownloadHttpError, startMiniGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
 import { toWebLayoutOffset } from './gameWebGeometry'
@@ -474,12 +474,19 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offWindowResize() { resize = undefined },
   }
 
-  async function fetchAsset(path: string) {
+  async function fetchAsset(path: string, reportDownloadStatus = false) {
     const response = await view.fetch(new view.URL(path, document.baseURI), { signal })
     if (!response.ok) {
+      if (reportDownloadStatus) {
+        throw new MiniGameDownloadHttpError(response.status)
+      }
       throw new Error(`Failed to load web game asset (${response.status}): ${path}`)
     }
     return response
+  }
+
+  async function fetchAssetText(path: string) {
+    return (await fetchAsset(path)).text()
   }
 
   function stop() {
@@ -525,7 +532,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
         remove: key => view.localStorage.removeItem(`wevu:save:${key}`),
       },
       offscreenCanvasFactory: ({ width = 1, height = 1 } = {}) => new view.OffscreenCanvas(width, height),
-      readAssetText: async path => (await fetchAsset(path)).text(),
+      readAssetText: fetchAssetText,
+      readRemoteAssetText: async url => (await fetchAsset(url, true)).text(),
       async readAssetBytes(path, { position = 0, length } = {}) {
         const response = await fetchAsset(path)
         if (position === 0 && length === undefined) {

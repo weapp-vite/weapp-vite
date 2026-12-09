@@ -402,11 +402,21 @@ stage.sprite(image)
 
 自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`。成功返回可直接拼入 `ctx.font` 的字体名，无需再次加引号；宿主未加载或不支持时返回 `null`，可继续用系统字体。微信小游戏默认调用 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html)，支持代码包和本地文件路径。自定义宿主可实现 `host.loadFont`，也可传 `startMiniGame(create, { loadFont: loader })` 仅替换字体来源，支持同步或异步返回。相同路径共享成功或进行中的请求，失败不缓存；停止时拒绝未完成的请求，不尝试卸载宿主注册的字体。按需绘制的游戏在替换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它绘制火光读数。
 
-用 `await context.loadText('assets/dialogue.txt')` 读取对白、文本关卡或 GLSL 源码。返回 UTF-8 字符串，去掉文件开头的 BOM，保留空格和换行；库不解析、不执行，也不缓存内容。H5 / App WebView 按页面的资源基准 URL 读取；微信、抖音、支付宝、百度、京东使用各自的小游戏文件系统。原生小游戏用代码包路径或宿主给出的本地路径，不能把 `loadText()` 当作网络下载接口。
+用 `await context.loadText('assets/dialogue.txt')` 读取对白、文本关卡或 GLSL 源码。返回 UTF-8 字符串，去掉文件开头的 BOM，保留空格和换行；库不解析、不执行，也不缓存内容。字符串参数沿用现有规则：H5／App WebView 按页面的资源基准 URL 读取，原生小游戏接受代码包路径或宿主本地路径。
 
-用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；传 `loadJson(path, decode)` 时，由自己的解码器校验（也可异步）并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）；也可传微信给出的本地文件路径。读取、解析和校验错误原样拒绝，不自动请求网络、缓存数据或执行文件。
+用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；传入第二个参数时，调用方可同步或异步校验并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）。读取、解析和校验错误原样拒绝。
 
-已有下载器、虚拟文件系统或测试数据时，在 `startMiniGame` 选项提供 `readAssetText(path)`，同步或异步为 `loadText` 与 `loadJson` 返回文本，不影响其他资源。停止游戏会拒绝尚未完成的读取或校验；Web 会取消请求，原生文件读取无取消句柄时忽略迟到的结果。[《章鱼行情》](../../apps/wevu-graphics-games/src/games/anime.ts)读取包内价格表，读取失败仍可用默认价格玩；首笔成交或切换到下一天后，迟到的价格表留到下一轮采用。
+同一份玩法显式读取远程文本或关卡 JSON 时，传入绝对 HTTPS 地址：
+
+```ts
+const level = await context.loadJson({ url: 'https://assets.example/level.json' }, decodeLevel)
+const intro = await context.loadText({ url: 'https://assets.example/intro.txt' })
+```
+
+微信、抖音、支付宝、百度和京东先用各自的小游戏下载接口取得临时路径，再读文本；H5／App WebView 使用 Fetch，不生成临时路径。仍受宿主合法下载域名或浏览器 CORS 约束；已知的非 2xx HTTP 状态通过 `MiniGameDownloadHttpError.statusCode` 返回。库不缓存、不重试、不保存临时文件。停局会拒绝未完成的加载，并在宿主支持时中止下载或 Fetch。
+为兼容没有 `URL` 构造器的小游戏，`{ url }` 使用 ASCII 主机名或标准 IPv4 地址，可带端口，不接受内嵌账号密码。跨端部署建议使用已配置的 HTTPS 域名。
+
+已有虚拟文件系统或测试数据时，可为 `startMiniGame` 提供 `readAssetText(path)`，同步或异步读取本地路径（包括原生下载产生的临时路径）；`readRemoteAssetText(url)` 则替换显式远程文本来源。停止游戏后不会再开始文件读取或 JSON 校验；原生读取无取消句柄时忽略迟到的结果。[《章鱼行情》](../../apps/wevu-graphics-games/src/games/anime.ts)读取包内价格表，读取失败仍可用默认价格玩；首笔成交或切换到下一天后，迟到的价格表留到下一轮采用。
 
 网格、地图或自定义二进制素材用 `await loadBytes('assets/level.bin')` 读取 `ArrayBuffer`。可传 `{ position: 8, length: 16 }`，跳过开头 8 字节后读取 16 字节，范围直接交给微信 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html)，不必先读完整文件。二进制读取不传 `encoding`，不转 Base64，不自动缓存或解码。远程素材下载后可以直接传 `loadBytes(await downloadAsset(url))`。
 

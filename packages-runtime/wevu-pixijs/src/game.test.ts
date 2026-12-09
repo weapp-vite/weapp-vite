@@ -600,6 +600,83 @@ describe('startMiniGame', () => {
     session.stop()
   })
 
+  it('decodes native remote text and rejects invalid HTTPS authorities before downloading', async () => {
+    const downloads: string[] = []
+    const localReads: string[] = []
+    const jsonUrl = 'https://assets.example:8443/maps/level%201.json?signature=a%2Fb&lang=zh'
+    const textUrl = 'https://assets.example/maps/intro.txt'
+    const session = fixture({
+      readAssetText(path) {
+        localReads.push(path)
+        if (path === 'http://tmp/level.json') {
+          return '\uFEFF{"level":3}'
+        }
+        return '\uFEFF  关卡开始\n'
+      },
+    }, undefined, (host) => {
+      host.downloadFile = ({ url, success }) => {
+        downloads.push(url)
+        if (url === jsonUrl) {
+          success({ statusCode: 200, tempFilePath: 'http://tmp/level.json' })
+        }
+        else if (url === textUrl) {
+          success({ statusCode: 200, tempFilePath: 'wxfile://tmp/intro.txt' })
+        }
+        else {
+          success({ statusCode: 404, tempFilePath: 'wxfile://tmp/not-found.txt' })
+        }
+      }
+    })
+    try {
+      await expect(session.assets.loadJson({ url: jsonUrl }, async (value) => {
+        if (value && typeof value === 'object' && 'level' in value && typeof value.level === 'number') {
+          return value.level
+        }
+        throw new TypeError('expected a numeric level')
+      })).resolves.toBe(3)
+      await expect(session.assets.loadText({ url: textUrl })).resolves.toBe('  关卡开始\n')
+      await expect(session.assets.loadText(textUrl)).resolves.toBe('  关卡开始\n')
+      await expect(session.assets.loadJson({ url: 'https://assets.example/missing.json' })).rejects.toMatchObject({ statusCode: 404 })
+      await expect(session.assets.loadText({ url: 'http://assets.example/intro.txt' })).rejects.toThrow('absolute HTTPS URL')
+      await expect(session.assets.loadText({ url: 'https://[::1/assets/intro.txt' })).rejects.toThrow('absolute HTTPS URL')
+      await expect(session.assets.loadJson({ url: 'https://assets.example:65536/level.json' })).rejects.toThrow('absolute HTTPS URL')
+      await expect(session.assets.loadText({ url: 'https://127.0.0.256/intro.txt' })).rejects.toThrow('absolute HTTPS URL')
+      expect(downloads).toEqual([jsonUrl, textUrl, 'https://assets.example/missing.json'])
+      expect(localReads).toEqual(['http://tmp/level.json', 'wxfile://tmp/intro.txt', textUrl])
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it.each([false, true])('never starts reading a downloaded file after stopping (download had completed: %s)', async (completed) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let finish!: Parameters<Download>[0]['success']
+    const abort = vi.fn()
+    const read = vi.fn(() => '{}')
+    const decode = vi.fn()
+    const session = fixture({ readAssetText: read }, undefined, (host) => {
+      host.downloadFile = ({ success }) => {
+        finish = success
+        return { abort }
+      }
+    })
+    const source = { url: 'https://assets.example/maps/level.json' }
+    const rejection = expect(session.assets.loadJson(source, decode)).rejects.toThrow('Game stopped before loading JSON')
+    const response = { statusCode: 200, tempFilePath: 'wxfile://tmp/level.json' }
+    if (completed) {
+      finish(response)
+    }
+    session.stop()
+    if (!completed) {
+      finish(response)
+    }
+    await rejection
+    expect(abort).toHaveBeenCalledTimes(completed ? 0 : 1)
+    expect(read).not.toHaveBeenCalled()
+    expect(decode).not.toHaveBeenCalled()
+  })
+
   it('rejects a pending custom text read when stopped and ignores late results', async () => {
     let complete!: (text: string) => void
     const session = fixture({
