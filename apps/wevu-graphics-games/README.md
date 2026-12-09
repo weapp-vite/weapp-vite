@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度小游戏构建。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度小游戏和 H5 构建。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -193,6 +193,16 @@ pnpm --filter wevu-graphics-games dev:web
 `pnpm --filter wevu-graphics-games test:web-mouse` 使用构建后的 `@wevu/pixijs/game`，验证 Chromium 的鼠标悬停、组合按键、画布外松开、触屏事件隔离、真实页面滚动及停止后的监听释放。不代表抖音 Windows 客户端或 App 外接鼠标验收。
 
 `pnpm --filter wevu-graphics-games test:web-gamepads` 验证 H5 使用画布所在窗口的手柄 API，保留原始手柄槽位和数值，且被浏览器权限策略禁止时返回空列表。测试在 Chromium 注入控制器读数，权限拦截由浏览器实际执行；不代表实体手柄或 App WebView 验收。
+
+## 在 H5 中打开《浮阶谜径》的桥段挑战
+
+```sh
+pnpm --filter wevu-graphics-games build:web-monument
+```
+
+先构建 `@wevu/pixijs`。此命令使用 Vite 的 `monument` 模式，将与小游戏共用的玩法构建到 `apps/wevu-graphics-games/dist/web/monument`；默认 `dev:web`、`build:web` 和 iOS、Android 离线示例仍使用《火把地牢》。
+
+通过 HTTP(S) 提供该目录，在支持带深度缓冲的 WebGL 1 的浏览器打开 `index.html?bridge=2`，直接挑战第二段桥。不带 `bridge` 时从第一段开始。构建后可运行 `pnpm --filter wevu-graphics-games test:web-entry`，在 Chromium 中检查从链接进入挑战和切回前台的行为。
 
 ## 验证
 

@@ -1,4 +1,4 @@
-import type { CreateMiniGame, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
@@ -9,6 +9,24 @@ import { stringifySaveValue } from './gameSave'
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
 
 type PointerPoint = GameTouch['changedTouches'][number]
+type EntryQuery = NonNullable<MiniGameEntry['query']>
+
+function sameQuery(previous: EntryQuery | undefined, current: EntryQuery | undefined): boolean {
+  if (!previous || !current) {
+    return previous === current
+  }
+  for (const key in current) {
+    if (current[key] !== previous[key]) {
+      return false
+    }
+  }
+  for (const key in previous) {
+    if (current[key] === undefined) {
+      return false
+    }
+  }
+  return true
+}
 
 // 统一入口也供原生宿主使用，不要求它们声明 HTMLCanvasElement。
 type WebCanvas = typeof globalThis extends { HTMLCanvasElement: { prototype: infer Canvas } } ? Canvas : never
@@ -31,9 +49,12 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let keyDown: ((event: KeyboardEvent) => void) | undefined
   let keyUp: ((event: KeyboardEvent) => void) | undefined
   let wheel: ((event: MiniGameWheelEvent) => void) | undefined
-  let show: (() => void) | undefined
+  let show: ((entry?: MiniGameEntry) => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
+  let hidden = document.hidden
+  let lastSearch: string | undefined
+  let lastQuery: EntryQuery | undefined
   let gamepadsBlocked = false
   let windowInfo: MiniGameWindowInfo | undefined
   let dprQuery: MediaQueryList | undefined
@@ -189,13 +210,38 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     listener({ x, y, deltaX, deltaY, deltaZ, timeStamp, deltaMode })
   }
 
+  function readEntry(): MiniGameEntry | undefined {
+    const search = view.location.search
+    if (search === lastSearch) {
+      return
+    }
+    lastSearch = search
+    let query: Record<string, string> | undefined
+    if (search) {
+      new view.URLSearchParams(search).forEach((value, key) => {
+        (query ??= Object.create(null) as Record<string, string>)[key] = value
+      })
+    }
+    // URL 重新排序或改用等价编码不算一次新的游戏入口。
+    if (sameQuery(lastQuery, query)) {
+      return
+    }
+    lastQuery = query && Object.freeze(query)
+    return lastQuery ? { query: lastQuery } : {}
+  }
+
   function notifyVisibility() {
-    if (document.hidden) {
+    const next = document.hidden
+    if (hidden === next) {
+      return
+    }
+    hidden = next
+    if (hidden) {
       releasePointers()
       hide?.()
     }
     else {
-      show?.()
+      show?.(lastSearch === undefined ? undefined : readEntry())
     }
   }
 
@@ -233,6 +279,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
 
   const host: MiniGameHost = {
     ...haptics,
+    getLaunchOptionsSync: readEntry,
     getWindowInfo() {
       const bounds = canvas.getBoundingClientRect()
       const windowWidth = bounds.width || canvas.clientWidth
@@ -349,7 +396,12 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     },
     onShow(callback) { show = callback },
     offShow() { show = undefined },
-    onHide(callback) { hide = callback },
+    onHide(callback) {
+      hide = callback
+      if (hidden) {
+        callback()
+      }
+    },
     offHide() { hide = undefined },
     onWindowResize(callback) { resize = callback },
     offWindowResize() { resize = undefined },
@@ -385,6 +437,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   }
 
   try {
+    document.addEventListener('visibilitychange', notifyVisibility, { signal })
     stopGame = startMiniGame(create, {
       canvas,
       host,
@@ -456,13 +509,9 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       canvas.addEventListener('pointercancel', event => dispatchPointer('cancel', event), { signal })
       canvas.addEventListener('lostpointercapture', event => dispatchPointer('cancel', event), { signal })
     }
-    document.addEventListener('visibilitychange', notifyVisibility, { signal })
     view.addEventListener('resize', notifyResize, { signal })
     observer.observe(canvas)
     watchDpr()
-    if (document.hidden) {
-      notifyVisibility()
-    }
     return stop
   }
   catch (error) {

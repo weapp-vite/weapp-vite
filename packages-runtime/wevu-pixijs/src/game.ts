@@ -63,7 +63,7 @@ export type { TapGestureOptions } from './gameTap'
 export { createTapGesture } from './gameTap'
 export type { MiniGameLayout, MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
 
-/** 微信小游戏原生进入参数；宿主支持的字段直接传给游戏。 */
+/** 游戏入口参数。原生小游戏保留宿主字段；H5 和 App WebView 只提供页面 URL 的 query。 */
 export interface MiniGameEntry {
   readonly path?: string
   readonly scene?: number

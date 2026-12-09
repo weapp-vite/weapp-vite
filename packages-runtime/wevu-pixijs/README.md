@@ -36,6 +36,10 @@ const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>(
 
 H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
+H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打开《浮阶谜径》的 `index.html?bridge=2`，`enter(entry, 'start')` 会在首帧前收到 `entry.query.bridge === '2'`。读取的是画布所属文档 URL 的查询参数；值保持字符串，同名参数取最后一个，不读取 `#` 后的片段，也不伪造原生场景值。仍在后台初始化时不会请求首帧，直到文档可见。
+
+普通回到页面不会重放入口。URL 查询改变后，下一次回到前台才会向 `resume` 交付新的入口；清空查询时收到不含 `query` 的入口。仅改变键顺序或等价的 URL 编码，不算新的挑战。页面可见时修改地址不会立即重开游戏。App 如何打开该 URL 由 WebView 容器决定，库不注册系统深链或接管路由。
+
 ### 支持状态
 
 目标六端沿用 weapp-vite 的小程序平台清单。普通小程序的页面 API 不作为独立小游戏接入证据。
@@ -43,7 +47,7 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 目标 | 当前入口或接入依据 | 验收范围 |
 | --- | --- | --- |
 | 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
-| H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 通过鼠标、触屏、重开和画布缩放 |
+| H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 验证鼠标、触屏、重开和缩放；《浮阶谜径》验证挑战链接和回前台 |
 | App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | iOS、Android 模拟器均验证了离线素材、切后台恢复、通关和重开；手机真机未验 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
