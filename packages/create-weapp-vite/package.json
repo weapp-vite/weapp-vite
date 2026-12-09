@@ -84,7 +84,7 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.8.1",
+    "@inquirer/prompts": "^9.0.0",
     "@npmcli/config": "^11.2.1",
     "@weapp-core/init": "workspace:*",
     "@weapp-core/logger": "workspace:*",
@@ -106,7 +106,7 @@
     "@types/npmcli__config": "^6.0.4",
     "@weapp-vite/oxfmt": "workspace:*",
     "@weapp-vite/oxlint": "workspace:*",
-    "oxfmt": "0.81.0",
+    "oxfmt": "0.82.0",
     "vite-plus": "catalog:"
   }
 }
