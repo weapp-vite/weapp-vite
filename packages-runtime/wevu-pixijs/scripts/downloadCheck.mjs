@@ -9,6 +9,7 @@ async function verifyAssetDownload(page, origin, platform) {
     let assets
     let imageRequests = 0
     const paths = []
+    const progress = []
     const renderer = createRenderer2D(canvas)
     let stop
     const create = (_, context) => {
@@ -67,7 +68,7 @@ async function verifyAssetDownload(page, origin, platform) {
       const { header, image } = await assets.loadBundle({
         header: () => assets.loadBytes(path, { position: 1, length: 3 }),
         image: () => assets.loadImage(path),
-      })
+      }, { onProgress: ({ loaded, total }) => progress.push([loaded, total]) })
       renderer.stage.sprite(image, { x: 8, y: 8 })
       renderer.render()
       return [...new Uint8Array(header)]
@@ -93,7 +94,7 @@ async function verifyAssetDownload(page, origin, platform) {
         error => error instanceof MiniGameDownloadHttpError ? error.statusCode : error.message,
       )
       const retained = Array.from(context.getImageData(20, 20, 1, 1).data)
-      return { loaded, missing, retained, imageRequests, header }
+      return { loaded, missing, retained, imageRequests, header, progress }
     }
     finally {
       stop?.()
@@ -109,6 +110,7 @@ async function verifyAssetDownload(page, origin, platform) {
     retained: [19, 220, 160, 255],
     imageRequests: 1,
     header: [80, 78, 71],
+    progress: [[1, 2], [2, 2]],
   }, `${platform}: imported PNG renders, ranged header matches, and HTTP errors preserve the scene`)
   console.log(`Downloaded artwork (${platform}): downloaded PNG and bytes match; HTTP error body is not decoded`)
 }

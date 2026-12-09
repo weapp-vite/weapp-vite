@@ -5,6 +5,8 @@ export interface MiniGameBundleOptions {
   subpackage?: string
   /** 只报告宿主提供的分包下载进度，素材是否就绪以 Promise 为准。 */
   onPackageProgress?: MiniGameSubpackageOptions['onProgress']
+  /** 每完成一项素材报告一次项数，不含分包；仅成功且未停止的加载项会推进进度。 */
+  onProgress?: (progress: Readonly<{ loaded: number, total: number }>) => void
 }
 
 type BundleLoaders<T> = { [K in keyof T]: () => T[K] }
@@ -57,6 +59,12 @@ export function createGameBundles(loadSubpackage: LoadMiniGameSubpackage, isStop
           if (isStopped()) {
             return
           }
+          const onProgress = options?.onProgress
+          if (isStopped()) {
+            return
+          }
+          let total = 0
+          let loaded = 0
           const keys = Reflect.ownKeys(loaders) as (keyof T)[]
           const entries = await Promise.all(keys.map(async (key) => {
             if (isStopped()) {
@@ -66,9 +74,22 @@ export function createGameBundles(loadSubpackage: LoadMiniGameSubpackage, isStop
             if (isStopped() || read === undefined) {
               return
             }
+            if (onProgress) {
+              total++
+            }
             const value = await Reflect.apply(read, loaders, [])
             if (key === 'then' && typeof value === 'function') {
               throw new TypeError('An asset bundle cannot return a callable then property')
+            }
+            if (onProgress && requests.has(cancel)) {
+              // 每个加载器都经过 await；所有有效加载器已计入 total，分母不会继续增长。
+              try {
+                onProgress({ loaded: ++loaded, total })
+              }
+              catch (error) {
+                // eslint-disable-next-line no-console -- 进度是观察回调，不应影响素材是否可用。
+                console.error('Mini-game bundle progress listener failed', error)
+              }
             }
             return [key, value] as const
           }))

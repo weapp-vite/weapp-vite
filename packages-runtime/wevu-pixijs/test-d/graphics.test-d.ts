@@ -402,6 +402,10 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     }, {
       subpackage: 'roof',
       onPackageProgress: event => expectType<number>(event.progress),
+      onProgress: ({ loaded, total }) => {
+        expectType<number>(loaded)
+        expectType<number>(total)
+      },
     }))
     expectError(assets.loadBundle({ map: 'map.png' }))
     expectError(assets.loadBundle([() => 'map']))

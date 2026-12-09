@@ -510,11 +510,15 @@ const { map, palette } = await assets.loadBundle({
   palette: () => readCustomPalette('level2/palette.bin'),
 }, {
   subpackage: 'level2',
-  onPackageProgress: ({ progress }) => updateLoadingBar(progress),
+  onProgress: ({ loaded, total }) => updateLoadingBar(loaded / total),
 })
 ```
 
 `loadBundle` 先等待指定分包，再并行运行各素材加载器，按原键返回推断出的结果类型。也可不传分包，直接组合包内素材或自己的同步、异步加载器。不注册全局清单、不自动重试或缓存整组结果；单项缓存沿用各加载器的策略。失败原样传出，停止游戏时拒绝未完成的组合加载，不会取消自定义加载器已经开始的工作。
+
+`onProgress({ loaded, total })` 适用于原生小游戏、H5 和 App WebView，按素材成功完成的顺序报告项数。未提供的加载器不计入总数；加载器成功返回 `undefined` 仍算一项。空组不发进度；组合被拒绝或游戏停止后不再发进度。用返回的 Promise 判断资源是否可用；同步进度回调抛出的异常会记录，不中止加载。
+
+原生小游戏还可单独指定 `onPackageProgress`，监听分包下载的百分比和字节数。原生分包进度到 100% 不表示分包已执行，更不会推进素材项数；支付宝等未提供分包进度的宿主仍可使用素材项数。
 
 把加载器声明成普通对象的字段；已有类方法可用 `image: () => loader.image()` 直接组合。可选字段为 `undefined` 时视为未提供，加载器主动返回 `undefined` 则仍保留对应键。`then` 如需返回函数，请改用别的键，避免与 JavaScript 的 Promise 协议冲突。
 

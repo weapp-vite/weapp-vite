@@ -658,22 +658,27 @@ describe('startMiniGame', () => {
     const map = vi.fn(() => 'map from package')
     const readPalette = vi.fn(() => promise)
     const onPackageProgress = vi.fn()
-    const loading = game.assets.loadBundle({ map, [paletteKey]: readPalette }, { subpackage: 'roof', onPackageProgress })
+    const onProgress = vi.fn()
+    const loading = game.assets.loadBundle({ map, [paletteKey]: readPalette }, { subpackage: 'roof', onPackageProgress, onProgress })
     const alsoUsingRoof = game.assets.loadSubpackage('roof')
     expect(native).toHaveBeenCalledTimes(1)
     const progress = { progress: 100, totalBytesWritten: 16, totalBytesExpectedToWrite: 16 }
     reportProgress(progress)
     expect(onPackageProgress).toHaveBeenCalledWith(progress)
+    expect(onProgress).not.toHaveBeenCalled()
     expect(map).not.toHaveBeenCalled()
     expect(readPalette).not.toHaveBeenCalled()
     finishPackage()
     await alsoUsingRoof
     expect(map).toHaveBeenCalledTimes(1)
     expect(readPalette).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 2 }]])
     resolve(palette)
     const results = await loading
     expect(results.map).toBe('map from package')
     expect(results[paletteKey]).toBe(palette)
+    expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 2 }], [{ loaded: 2, total: 2 }]])
     game.stop()
   })
 
@@ -736,6 +741,54 @@ describe('startMiniGame', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['failure', 'stop'])('does not report late asset completion after bundle %s', async (reason) => {
+    const game = fixture()
+    const failure = new Error('invalid map')
+    let finishTile!: (tile: string) => void
+    const tile = new Promise<string>((resolve) => {
+      finishTile = resolve
+    })
+    const onProgress = vi.fn()
+    const loading = game.assets.loadBundle({
+      tile: () => tile,
+      map() {
+        if (reason === 'failure') {
+          throw failure
+        }
+        return 'map'
+      },
+    }, { onProgress })
+    if (reason === 'stop') {
+      game.stop()
+      await expect(loading).rejects.toThrow('Game stopped before loading an asset bundle')
+    }
+    else {
+      await expect(loading).rejects.toBe(failure)
+    }
+    finishTile('late tile')
+    await tile
+    expect(onProgress).not.toHaveBeenCalled()
+    game.stop()
+  })
+
+  it('keeps the loaded result when a synchronous progress observer throws', async () => {
+    const game = fixture()
+    const error = new Error('progress UI failed')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await expect(game.assets.loadBundle({ tile: () => 'roof' }, {
+        onProgress: () => {
+          throw error
+        },
+      })).resolves.toEqual({ tile: 'roof' })
+      expect(logged).toHaveBeenCalledWith('Mini-game bundle progress listener failed', error)
+    }
+    finally {
+      logged.mockRestore()
+      game.stop()
+    }
+  })
+
   it('does not dispatch native or custom work after a reentrant stop from a bundle getter', async () => {
     const startPackage = vi.fn()
     const session = fixture({}, undefined, (host) => {
@@ -777,10 +830,14 @@ describe('startMiniGame', () => {
         return Function.prototype.call
       },
     })
-    const result = await game.assets.loadBundle(loaders)
+    const onProgress = vi.fn()
+    const result = await game.assets.loadBundle(loaders, { onProgress })
     expect(result.tile).toBe('roof')
     expect(Object.keys(result)).toEqual(['path', 'tile', 'decoded'])
     expect(result.decoded).toBeUndefined()
+    expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 3 }], [{ loaded: 2, total: 3 }], [{ loaded: 3, total: 3 }]])
+    await expect(game.assets.loadBundle({}, { onProgress })).resolves.toEqual({})
+    expect(onProgress).toHaveBeenCalledTimes(3)
 
     class PrototypeLoader {
       tile() {
