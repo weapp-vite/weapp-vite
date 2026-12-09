@@ -188,6 +188,30 @@ describe('mini-game asset downloads', () => {
     expect(onProgress).toHaveBeenCalledExactlyOnceWith(progress)
   })
 
+  it('records an async progress rejection without failing a successful download', async () => {
+    const game = fixture()
+    const error = new Error('async download UI failed')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = game.downloadAsset(url, {
+        async onProgress() {
+          await Promise.resolve()
+          throw error
+        },
+      })
+      const [request] = game.requests
+      request.listeners.forEach(listener => listener(progress))
+      request.options.success({ statusCode: 200, tempFilePath: 'fixture/success.png' })
+      await expect(result).resolves.toBe('fixture/success.png')
+      await Promise.resolve()
+      expect(log).toHaveBeenCalledExactlyOnceWith('Mini-game download progress listener failed', error)
+    }
+    finally {
+      log.mockRestore()
+      game.dispose()
+    }
+  })
+
   it('rejects all requests at stop even if one native abort accessor throws', async () => {
     const accessorError = new Error('task unavailable')
     const abort = vi.fn()

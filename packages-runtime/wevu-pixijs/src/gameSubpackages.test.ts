@@ -118,6 +118,32 @@ describe('mini-game subpackages', () => {
     }
   })
 
+  it('records an async progress rejection without interrupting another subscriber or package completion', async () => {
+    const game = fixture()
+    const error = new Error('async subpackage UI failed')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onProgress = vi.fn()
+    try {
+      const pending = game.loadSubpackage('roof', {
+        async onProgress() {
+          await Promise.resolve()
+          throw error
+        },
+      })
+      const shared = game.loadSubpackage('roof', { onProgress })
+      game.requests[0].progress?.(finished)
+      expect(onProgress).toHaveBeenCalledExactlyOnceWith(finished)
+      game.requests[0].success()
+      await Promise.all([pending, shared])
+      await Promise.resolve()
+      expect(log).toHaveBeenCalledExactlyOnceWith('Mini-game subpackage progress listener failed', error)
+    }
+    finally {
+      log.mockRestore()
+      game.dispose()
+    }
+  })
+
   it('only sends later events to callers subscribing during progress dispatch', async () => {
     const game = fixture()
     const received: number[] = []

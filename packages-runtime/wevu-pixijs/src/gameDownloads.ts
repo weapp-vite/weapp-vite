@@ -1,3 +1,5 @@
+import { notifyGameProgress } from './gameProgress'
+
 /** 下载进度保留宿主的百分比和字节计数。 */
 export interface MiniGameDownloadProgress {
   readonly progress: number
@@ -227,13 +229,7 @@ export function createGameDownloads(host: MiniGameDownloadHost, isGameStopped?: 
         try {
           subscribeProgress(task, (progress) => {
             if (cancelOnStop && !isStopped()) {
-              try {
-                onProgress(progress)
-              }
-              catch (error) {
-                // eslint-disable-next-line no-console -- 观察者错误不属于下载失败。
-                console.error('Mini-game download progress listener failed', error)
-              }
+              notifyGameProgress(onProgress, progress, 'Mini-game download progress listener failed')
             }
           }, watch)
         }

@@ -789,6 +789,34 @@ describe('startMiniGame', () => {
     }
   })
 
+  it('finishes loading before an async progress observer rejects', async () => {
+    const game = fixture()
+    const error = new Error('async progress UI failed')
+    let finish!: () => void
+    const checkpoint = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const bundle = game.assets.loadBundle({ tile: () => 'roof' }, {
+        async onProgress() {
+          await checkpoint
+          throw error
+        },
+      })
+      await expect(bundle).resolves.toEqual({ tile: 'roof' })
+      expect(logged).not.toHaveBeenCalled()
+      finish()
+      await checkpoint
+      await Promise.resolve()
+      expect(logged).toHaveBeenCalledExactlyOnceWith('Mini-game bundle progress listener failed', error)
+    }
+    finally {
+      logged.mockRestore()
+      game.stop()
+    }
+  })
+
   it('does not dispatch native or custom work after a reentrant stop from a bundle getter', async () => {
     const startPackage = vi.fn()
     const session = fixture({}, undefined, (host) => {

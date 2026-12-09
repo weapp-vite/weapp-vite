@@ -1,4 +1,5 @@
 import type { LoadMiniGameSubpackage, MiniGameSubpackageOptions } from './gameSubpackages'
+import { notifyGameProgress } from './gameProgress'
 
 export interface MiniGameBundleOptions {
   /** 素材所在的宿主分包。跨小游戏平台时使用声明的分包名；省略则不加载分包。 */
@@ -83,13 +84,7 @@ export function createGameBundles(loadSubpackage: LoadMiniGameSubpackage, isStop
             }
             if (onProgress && requests.has(cancel)) {
               // 每个加载器都经过 await；所有有效加载器已计入 total，分母不会继续增长。
-              try {
-                onProgress({ loaded: ++loaded, total })
-              }
-              catch (error) {
-                // eslint-disable-next-line no-console -- 进度是观察回调，不应影响素材是否可用。
-                console.error('Mini-game bundle progress listener failed', error)
-              }
+              notifyGameProgress(onProgress, { loaded: ++loaded, total }, 'Mini-game bundle progress listener failed')
             }
             return [key, value] as const
           }))

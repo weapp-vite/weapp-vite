@@ -1,3 +1,5 @@
+import { notifyGameProgress } from './gameProgress'
+
 /** 宿主报告的分包下载百分比（0–100）和字节计数。 */
 export interface MiniGameSubpackageProgress {
   progress: number
@@ -40,13 +42,7 @@ function forwardProgress(listeners: Set<ProgressListener> | undefined, progress:
     if (remaining-- === 0) {
       break
     }
-    try {
-      listener(progress)
-    }
-    catch (error) {
-      // eslint-disable-next-line no-console -- 监听错误不属于下载失败，但仍需可见。
-      console.error('Mini-game subpackage progress listener failed', error)
-    }
+    notifyGameProgress(listener, progress, 'Mini-game subpackage progress listener failed')
   }
 }
 
