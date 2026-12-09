@@ -226,7 +226,18 @@ export interface MiniGameOptions {
   layout?: ResolveMiniGameLayout
 }
 
-declare const wx: MiniGameHost & { getDeviceInfo?: () => { platform: string } }
+declare const wx: Omit<MiniGameHost, 'getWindowInfo'> & {
+  getWindowInfo?: MiniGameHost['getWindowInfo']
+  getSystemInfoSync?: MiniGameHost['getWindowInfo']
+  getDeviceInfo?: () => { platform: string }
+}
+
+function getDefaultWeChatHost() {
+  if (typeof wx === 'undefined') {
+    throw new Error('startMiniGame requires the WeChat mini-game host or options.host; use startWebGame in a browser or WebView')
+  }
+  return wx
+}
 
 const requestingFrame = Symbol('requestingFrame')
 
@@ -252,7 +263,7 @@ function releaseAll(cleanup: (release: (operation: () => void) => void) => void)
 
 /** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
 export function startMiniGame(create: CreateMiniGame, {
-  host = wx,
+  host: suppliedHost,
   canvas,
   createOffscreenCanvas,
   offscreenCanvasFactory,
@@ -270,6 +281,7 @@ export function startMiniGame(create: CreateMiniGame, {
   maxPixelRatio = 2,
   layout,
 }: MiniGameOptions = {}): () => void {
+  const host = suppliedHost ?? getDefaultWeChatHost()
   if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
     throw new RangeError('preferredFrameRate must be between 1 and 60')
   }
@@ -522,7 +534,12 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   function applyLayout() {
-    const next = readGameLayout(host.getWindowInfo(), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
+    const readWindowInfo = host.getWindowInfo
+      ?? (suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined)
+    if (!readWindowInfo) {
+      throw new TypeError('Mini-game host must provide getWindowInfo (WeChat can also use getSystemInfoSync)')
+    }
+    const next = readGameLayout(readWindowInfo.call(host), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
     if (isStopped() || sameGameLayout(viewport, next)) {
       return
     }

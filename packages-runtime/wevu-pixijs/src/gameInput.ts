@@ -39,7 +39,7 @@ export interface GameTouch {
 }
 
 interface InputOptions {
-  host: MiniGameHost
+  host: Pick<MiniGameHost, `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`>
   multiTouch: boolean
   isRunning: () => boolean
   getScale: () => number

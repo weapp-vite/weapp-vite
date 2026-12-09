@@ -294,6 +294,76 @@ describe('mini-game accelerometer input', () => {
 })
 
 describe('startMiniGame', () => {
+  it.each(['modern', 'legacy'] as const)('reads fresh %s WeChat window metrics on start, resize and resume', (api) => {
+    let width = 360
+    const onShow = new Set<Parameters<MiniGameHost['onShow']>[0]>()
+    const onHide = new Set<() => void>()
+    const onResize = new Set<() => void>()
+    const screen = { width, height: 720, getContext: () => null }
+    function readWindow(this: unknown) {
+      expect(this).toBe(Reflect.get(globalThis, 'wx'))
+      return { windowWidth: width, windowHeight: 720, pixelRatio: 3, safeArea: { top: 64, bottom: 700 } }
+    }
+    const wx = {
+      createCanvas: () => screen,
+      getWindowInfo: api === 'modern' ? vi.fn(readWindow) : undefined,
+      getSystemInfoSync: vi.fn(readWindow),
+      onShow: (listener: Parameters<MiniGameHost['onShow']>[0]) => onShow.add(listener),
+      offShow: (listener: Parameters<MiniGameHost['offShow']>[0]) => onShow.delete(listener),
+      onHide: (listener: () => void) => onHide.add(listener),
+      offHide: (listener: () => void) => onHide.delete(listener),
+      onWindowResize: (listener: () => void) => onResize.add(listener),
+      offWindowResize: (listener: () => void) => onResize.delete(listener),
+    }
+    const resize = vi.fn<(view: MiniGameViewport) => void>()
+    vi.stubGlobal('wx', wx)
+    try {
+      const stop = startMiniGame((canvas) => {
+        expect(canvas).toBe(screen)
+        return { resize, frame() {} }
+      }, { clock: { now: () => 0, request: () => 1, cancel() {} } })
+      try {
+        width = 400
+        onResize.forEach(listener => listener())
+        onHide.forEach(listener => listener())
+        width = 420
+        onShow.forEach(listener => listener())
+        expect(resize.mock.calls.map(([view]) => view)).toEqual([360, 400, 420].map(width => ({
+          width,
+          height: 720,
+          pixelRatio: 2,
+          topInset: 64,
+          bottomInset: 20,
+        })))
+        if (api === 'modern') {
+          expect(wx.getSystemInfoSync).not.toHaveBeenCalled()
+        }
+      }
+      finally {
+        stop()
+      }
+      expect([onShow.size, onHide.size, onResize.size]).toEqual([0, 0, 0])
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('explains a wrong Web entry without creating a game and leaves injected hosts usable', () => {
+    const create = vi.fn()
+    vi.stubGlobal('wx', undefined)
+    try {
+      expect(() => startMiniGame(create)).toThrow(/startWebGame/)
+      expect(create).not.toHaveBeenCalled()
+      const custom = fixture()
+      expect(custom.viewports[0]?.width).toBe(360)
+      custom.stop()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps rendering when the native path factory fails during startup', () => {
     const allocate = vi.fn(() => {
       throw new TypeError('Path2D is not a constructor')

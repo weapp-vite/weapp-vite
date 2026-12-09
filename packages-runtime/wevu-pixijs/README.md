@@ -243,7 +243,7 @@ startMiniGame(createGame, {
 })
 ```
 
-回调接收微信 [`wx.getWindowInfo()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html) 和 [`wx.getMenuButtonBoundingClientRect()`](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html) 的只读数据，启动、回前台和收到 [`wx.onWindowResize()`](https://developers.weixin.qq.com/minigame/dev/api/ui/window/wx.onWindowResize.html) 时计算。回调只计算布局，不主动触发窗口变化。省略字段沿用原规则；可指定四边留白，但库不自动把竖屏 `safeArea` 转成横屏坐标。留白使用窗口逻辑像素，`scale` 是一个游戏单位占用的窗口逻辑像素，`pixelRatio` 可覆盖默认的窗口到画布像素倍率。
+回调接收微信的窗口信息和 [`wx.getMenuButtonBoundingClientRect()`](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html) 的只读数据。启动、回前台和收到 [`wx.onWindowResize()`](https://developers.weixin.qq.com/minigame/dev/api/ui/window/wx.onWindowResize.html) 时优先读取 [`wx.getWindowInfo()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html)（基础库 2.20.1 起）；没有此接口时自动使用 [`wx.getSystemInfoSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getSystemInfoSync.html)。回调只计算布局，不主动触发窗口变化。省略字段沿用原规则；可指定四边留白，但库不自动把竖屏 `safeArea` 转成横屏坐标。留白使用窗口逻辑像素，`scale` 是一个游戏单位占用的窗口逻辑像素，`pixelRatio` 可覆盖默认的窗口到画布像素倍率。
 
 渲染器使用 `resize(viewport)` 收到的宽高和倍率；触摸、批量触点、滚轮位置按同一缩放换算。留白仅供游戏摆放视图，不平移画布、不裁剪输入。布局变化会取消旧手势，重复的窗口通知不额外重绘。
 

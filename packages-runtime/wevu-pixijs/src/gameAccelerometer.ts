@@ -162,7 +162,7 @@ function createAccelerometerDevice(
   }
 }
 
-const owners = new WeakMap<MiniGameHost, object>()
+const owners = new WeakMap<MiniGameAccelerometerHost, object>()
 const devices = new WeakMap<object, ReturnType<typeof createAccelerometerDevice>>()
 
 /** 主机包装对象可不同，原生传感器仍由同一个 SDK 实例控制。 */
@@ -171,7 +171,7 @@ export function withAccelerometerOwner(owner: object, host: MiniGameHost): MiniG
   return host
 }
 
-export function createGameAccelerometer(host: MiniGameHost, options: MiniGameAccelerometerOptions) {
+export function createGameAccelerometer(host: MiniGameAccelerometerHost, options: MiniGameAccelerometerOptions) {
   try {
     const { startAccelerometer, stopAccelerometer, onAccelerometerChange, offAccelerometerChange } = host
     if (startAccelerometer && stopAccelerometer && onAccelerometerChange && offAccelerometerChange) {
