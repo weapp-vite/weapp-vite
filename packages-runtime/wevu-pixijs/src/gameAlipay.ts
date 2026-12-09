@@ -46,6 +46,7 @@ declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'of
   createCanvas: () => CanvasTarget
   downloadFile?: AlipayDownload
   loadSubpackage?: AlipayLoadSubpackage
+  setClipboard?: (options: { text: string, success: () => void, fail: (error: { error: number, errorMessage: string }) => void }) => void
   canIUse?: (schema: string) => boolean
   vibrateShort?: (options: VibrationCallbacks & { type?: Exclude<MiniGameVibration, 'long'> }) => VibrationCompletion
   getSystemInfoSync: () => MiniGameWindowInfo
@@ -98,6 +99,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   const readWindow = (sdk.getWindowInfo ?? sdk.getSystemInfoSync).bind(sdk)
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const getFiles = sdk.getFileSystemManager?.bind(sdk)
+  const setClipboard = sdk.setClipboard
   const vibrateShort = sdk.vibrateShort
   const files: ReturnType<NonNullable<MiniGameFileSystemHost['getFileSystemManager']>> | undefined = getFiles && {
     readFile({ filePath, fail, ...request }) {
@@ -204,6 +206,9 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         })
       },
       loadFont: sdk.loadFont?.bind(sdk),
+      setClipboardData: setClipboard && (({ data, success, fail }) => {
+        setClipboard.call(sdk, { text: data, success, fail })
+      }),
       get loadSubpackage(): MiniGameHost['loadSubpackage'] {
         const load = sdk.loadSubpackage
         return load && (({ name, success, fail }) => {

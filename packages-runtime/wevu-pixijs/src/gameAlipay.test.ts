@@ -95,6 +95,80 @@ it('infers changed contacts without releasing the other finger, and discards bac
   expect([start.size, move.size, end.size, cancel.size, hide.size, show.size]).toEqual([1, 0, 0, 0, 0, 0])
 })
 
+it('copies plain text from a tap and waits for Alipay to confirm the write', async () => {
+  const { sdk, start, end, hide, show } = fakeAlipay()
+  const text = ' 关卡 ?level=2 🧩\n'
+  interface Request {
+    text: string
+    success: () => void
+    fail: (error: { error: number, errorMessage: string }) => void
+  }
+  const writes: Request[] = []
+  Object.assign(sdk, {
+    setClipboard(this: unknown, request: Request) {
+      expect(this).toBe(sdk)
+      expect(Object.hasOwn(request, 'data')).toBe(false)
+      writes.push(request)
+    },
+  })
+  let copy!: MiniGameContext['copyText']
+  let tapped: Promise<boolean> | undefined
+  const stop = startAlipayGame((_, context) => {
+    copy = context.copyText
+    return {
+      resize() {},
+      frame() {},
+      input(kind) {
+        if (kind === 'end') {
+          tapped = copy(text)
+        }
+      },
+    }
+  })
+  try {
+    start.forEach(listener => listener({ touches: [touch(1, 30)] }))
+    end.forEach(listener => listener({ touches: [] }))
+    expect(writes.map(write => write.text)).toEqual([text])
+    const settled = vi.fn()
+    const first = tapped!.then(settled)
+    hide.forEach(listener => listener())
+    await expect(copy('hidden')).resolves.toBe(false)
+    expect(settled).not.toHaveBeenCalled()
+    writes[0]!.success()
+    await first
+    expect(settled).toHaveBeenCalledExactlyOnceWith(true)
+
+    show.forEach(listener => listener())
+    const denied = copy('分享码')
+    writes[1]!.fail({ error: 4, errorMessage: 'permission denied' })
+    await expect(denied).resolves.toBe(false)
+    const empty = copy('')
+    writes[2]!.success()
+    await expect(empty).resolves.toBe(true)
+    stop()
+    await expect(copy('stopped')).resolves.toBe(false)
+    expect(writes.map(write => write.text)).toEqual([text, '分享码', ''])
+  }
+  finally {
+    stop()
+  }
+})
+
+it('returns false on Alipay hosts without the clipboard API', async () => {
+  fakeAlipay()
+  let copy!: MiniGameContext['copyText']
+  const stop = startAlipayGame((_, context) => {
+    copy = context.copyText
+    return { resize() {}, frame() {} }
+  })
+  try {
+    await expect(copy('挑战')).resolves.toBe(false)
+  }
+  finally {
+    stop()
+  }
+})
+
 it('reuses the supplied screen and reads UTF-8 and ranged binary assets through Alipay', async () => {
   const { sdk } = fakeAlipay()
   const screen = sdk.createCanvas()

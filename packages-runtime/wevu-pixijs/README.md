@@ -478,7 +478,8 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 在“复制挑战码”等按钮的点击或触点抬起事件里直接调用 `await context.copyText(code)`；不要先等待网络请求，以免浏览器丢失本次用户手势。返回 `true` 才显示“已复制”；返回 `false` 时显示可手动选取的原文。文字不会被裁剪或改写，库不会读取剪贴板、自动复制或重试。
 
 - 微信和抖音调用小游戏的 [`wx.setClipboardData`](https://developers.weixin.qq.com/minigame/dev/api/device/clipboard/wx.setClipboardData.html)／[`tt.setClipboardData`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/pasting-board/tt-set-clipboard-data)，权限及提示由宿主控制。
-- H5／App WebView 使用画布所在窗口的 [`navigator.clipboard.writeText`](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)，要求安全上下文并受宿主权限限制；不加 App 原生桥。支付宝、百度、京东、小红书未接入此能力。
+- 支付宝小游戏使用 [`my.setClipboard({ text })`](https://opendocs.alipay.com/mini-game/08uiqa?pathHash=f968cde9)。官方仅向企业小游戏开放；个人小游戏权限被拒时，`copyText()` 返回 `false`。
+- H5／App WebView 使用画布所在窗口的 [`navigator.clipboard.writeText`](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)，要求安全上下文并受宿主权限限制；不加 App 原生桥。百度、京东、小红书未接入此能力。
 - 不支持、宿主拒绝、在后台或停止后发起的请求返回 `false`；已提交的请求仍由宿主报告结果。自定义宿主可实现 `host.setClipboardData`，用回调或 Promise 报告结果，以首次完成为准。
 
 ## 跨端小型本地存档
