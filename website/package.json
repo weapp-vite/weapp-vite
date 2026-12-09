@@ -30,7 +30,7 @@
     "postinstall": "node ../scripts/print-rolldown-versions-at-install-tail.mjs"
   },
   "dependencies": {
-    "@iconify/vue": "^5.0.5",
+    "@iconify/vue": "^5.0.6",
     "@vue/shared": "catalog:",
     "echarts": "catalog:",
     "element-plus": "^2.14.9",
@@ -44,8 +44,8 @@
     "@iconify-json/bi": "^1.2.7",
     "@iconify-json/logos": "^1.2.21",
     "@iconify-json/mdi": "catalog:",
-    "@iconify-json/vscode-icons": "^1.2.103",
-    "@shikijs/vitepress-twoslash": "^4.6.0",
+    "@iconify-json/vscode-icons": "^1.2.105",
+    "@shikijs/vitepress-twoslash": "^4.6.1",
     "@tailwindcss/vite": "catalog:",
     "create-weapp-vite": "workspace:*",
     "mermaid": "^12.4.1",
@@ -57,6 +57,6 @@
     "vitepress-plugin-llms": "1.15.0",
     "vitepress-plugin-mermaid": "^2.0.17",
     "weapp-vite": "workspace:*",
-    "wrangler": "^4.170.0"
+    "wrangler": "^4.171.1"
   }
 }
