@@ -33,6 +33,61 @@ describe('game images', () => {
     expect(loader.pending[0]?.onerror).toBeNull()
   })
 
+  it('tries alternatives in order, skips a duplicate, and shares the successful path cache', async () => {
+    const loader = fixture()
+    const preferred = 'assets/torch.webp'
+    const alternatives = [preferred, preferred, sprite, 'assets/unused.png']
+    const loaded = loader.assets.loadImage(alternatives)
+    expect(loader.pending.map(image => image.src)).toEqual([preferred])
+    alternatives[2] = 'assets/changed.png'
+    loader.pending[0].onerror?.(new Error('unsupported image'))
+    await Promise.resolve()
+    expect(loader.pending.map(image => image.src)).toEqual([preferred, sprite])
+    const direct = loader.assets.loadImage(sprite)
+    loader.pending[1].onload?.()
+    const image = await loaded
+    await expect(direct).resolves.toBe(image)
+    expect(image).toBe(loader.pending[1])
+    expect(loader.assets.clearImageCache(preferred)).toBe(0)
+    expect(loader.assets.clearImageCache(sprite)).toBe(1)
+    expect(loader.pending.map(image => image.src)).toEqual([preferred, sprite])
+  })
+
+  it('reports every failed candidate and its decoder error in order without caching misses', async () => {
+    const noCodec = new Error('unsupported codec')
+    const missing = new Error('file not found')
+    const decode = vi.fn<(path: string) => Promise<{ width: number, height: number }>>()
+      .mockRejectedValueOnce(noCodec)
+      .mockRejectedValueOnce(missing)
+      .mockResolvedValueOnce({ width: 4, height: 8 })
+    const { assets } = createGameImages(() => {
+      throw new Error('must use the configured decoder')
+    }, decode)
+    await expect(assets.loadImage(['a.webp', 'a.png'])).rejects.toMatchObject({
+      message: expect.stringContaining('a.webp, a.png'),
+      cause: [noCodec, missing],
+    })
+    await expect(assets.loadImage(['a.webp', 'a.png'])).resolves.toEqual({ width: 4, height: 8 })
+    expect(decode.mock.calls).toEqual([['a.webp'], ['a.png'], ['a.webp']])
+  })
+
+  it('rejects empty candidate lists and fails before requesting anything if one path is empty', async () => {
+    const loader = fixture()
+    await expect(loader.assets.loadImage([])).rejects.toThrow('candidates must not be empty')
+    await expect(loader.assets.loadImage([sprite, ''])).rejects.toThrow('non-empty strings')
+    expect(loader.pending).toEqual([])
+  })
+
+  it('does not start a fallback after the game has stopped', async () => {
+    const loader = fixture()
+    const preferred = 'assets/torch.webp'
+    const loading = loader.assets.loadImage([preferred, sprite])
+    loader.dispose()
+    await expect(loading).rejects.toThrow(`Game stopped before loading image: ${preferred}`)
+    await expect(loader.assets.loadImage([preferred, sprite])).rejects.toThrow('Cannot load image after the game stops')
+    expect(loader.pending.map(image => image.src)).toEqual([preferred])
+  })
+
   it('drops only decoded cache entries and leaves previously handed-out images intact', async () => {
     const loader = fixture()
     const gate = 'assets/gate.png'
@@ -60,10 +115,11 @@ describe('game images', () => {
   it('evicts failures and does not let a late signal from the first request replace a successful retry', async () => {
     const loader = fixture()
     const first = loader.assets.loadImage(sprite)
-    const failed = expect(first).rejects.toThrow(sprite)
+    const cause = new Error('cannot decode image')
+    const failed = expect(first).rejects.toMatchObject({ message: expect.stringContaining(sprite), cause })
     const old = loader.pending[0]!
     const late = old.onload
-    old.onerror?.(new Error('cannot decode image'))
+    old.onerror?.(cause)
     await failed
     expect(old.onerror).toBeNull()
     const retried = loader.assets.loadImage(sprite)

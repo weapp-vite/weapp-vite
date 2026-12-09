@@ -363,6 +363,8 @@ return {
 
 在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片。默认用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html)，等待 [`Image.onload`](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) 后返回原图，可直接交给 `stage.sprite(image)` 或用作 3D 纹理。
 
+同一张图有多个版本时，传入 `await loadImage(['assets/torch.webp', 'assets/torch.png'])`。宿主实际加载失败才尝试下一项，重复路径只尝试一次，成功就返回原图。缓存仍按实际成功的路径管理；失败不缓存，停止游戏后不会继续尝试。全部失败时错误消息列出尝试顺序，`error.cause` 按同一顺序保留各次失败；原生图片若提供错误详情，也会保留在该次失败的 `cause` 中。库不探测格式、改写路径或绕过域名及 CORS 限制。
+
 已接入自己的资源系统时，只在入口替换图片来源：`startMiniGame(createGame, { loadImage: path => assets.loadDecodedImage(path) })`。可同步或异步返回当前画布可绘制的已解码图片，不需要提供 `src` 或加载事件，也不需要改游戏内的 `loadImage(path)` 调用。配置后不再自动调用原生图片工厂。无论使用哪种来源，相同路径都共享加载，失败后可重试；停止时会拒绝尚未完成的加载并清除缓存，但不替应用中止底层请求或销毁已交给调用方的图片。
 
 需要下载远程素材时，显式调用上下文的 `downloadAsset(url)`，再按素材类型处理本地路径：

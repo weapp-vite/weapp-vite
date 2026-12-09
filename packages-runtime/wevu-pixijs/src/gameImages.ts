@@ -10,8 +10,8 @@ export interface MiniGameImage extends Image2D {
 export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D>
 
 export interface MiniGameAssets {
-  /** 加载游戏包内图片或宿主支持的 URL；返回的图像可直接交给精灵。 */
-  loadImage: (src: string) => Promise<Readonly<Image2D>>
+  /** 加载可直接绘制的图片。传入多个路径时，按顺序尝试，返回第一张加载成功的图片。 */
+  loadImage: (source: string | readonly string[]) => Promise<Readonly<Image2D>>
   /** 从缓存移除已加载的图片；不传路径时清除所有已加载项。返回移除数量，不取消加载或销毁图片。 */
   clearImageCache: (src?: string) => number
 }
@@ -24,7 +24,7 @@ interface LoadingImage {
 function startNativeImage(
   image: MiniGameImage,
   src: string,
-  complete: (loaded: boolean) => void,
+  complete: (loaded: boolean, error?: unknown) => void,
   setDetach: (detach: () => void) => void,
 ): void {
   let notify: typeof complete | undefined = complete
@@ -42,7 +42,7 @@ function startNativeImage(
   })
   image.onload = () => notify?.(true)
   if (notify !== undefined) {
-    image.onerror = () => notify?.(false)
+    image.onerror = error => notify?.(false, error)
   }
   if (notify !== undefined) {
     image.src = src
@@ -53,7 +53,7 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
   let images: Map<string, LoadingImage> | undefined
   let stopped = false
 
-  function loadImage(src: string): Promise<Readonly<Image2D>> {
+  function loadImagePath(src: string): Promise<Readonly<Image2D>> {
     if (stopped) {
       return Promise.reject(new Error(`Cannot load image after the game stops: ${src}`))
     }
@@ -107,12 +107,13 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
       else {
         const image = createImage(src)
         if (entry.cancel !== undefined) {
-          startNativeImage(image, src, (loaded) => {
+          startNativeImage(image, src, (loaded, error) => {
             if (loaded) {
               succeed(image)
             }
             else {
-              fail(new Error(`Failed to load game image: ${src}`))
+              const failure = new Error(`Failed to load game image: ${src}`)
+              fail(error === undefined ? failure : Object.assign(failure, { cause: error }))
             }
           }, (dispose) => {
             detach = dispose
@@ -124,6 +125,36 @@ export function createGameImages(createImage: (src: string) => MiniGameImage, lo
       fail(error)
     }
     return promise
+  }
+
+  async function loadFirstImage(sources: readonly string[]): Promise<Readonly<Image2D>> {
+    const candidates = new Set(sources)
+    if (candidates.size === 0) {
+      throw new TypeError('Game image candidates must not be empty')
+    }
+    for (const src of candidates) {
+      if (typeof src !== 'string' || src.length === 0) {
+        throw new TypeError('Game image candidates must be non-empty strings')
+      }
+    }
+
+    let failures: unknown[] | undefined
+    for (const src of candidates) {
+      try {
+        return await loadImagePath(src)
+      }
+      catch (error) {
+        if (stopped) {
+          throw error
+        }
+        (failures ??= []).push(error)
+      }
+    }
+    throw Object.assign(new Error(`Failed to load all game image candidates: ${Array.from(candidates).join(', ')}`), { cause: failures })
+  }
+
+  function loadImage(source: string | readonly string[]): Promise<Readonly<Image2D>> {
+    return typeof source === 'string' ? loadImagePath(source) : loadFirstImage(source)
   }
 
   function clearImageCache(src?: string): number {
