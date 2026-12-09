@@ -2,6 +2,8 @@ import type { CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 import { expect, it, vi } from 'vitest'
 import { captureCanvas } from './canvasCapture'
 
+type NativeCanvasExport = NonNullable<Parameters<typeof captureCanvas>[0]['toTempFilePath']>
+
 function nativeCanvas(width = 200, height = 100) {
   const toTempFilePath = vi.fn<(options: CanvasFileOptions) => void>()
   const canvas: CanvasCaptureTarget = { width, height, toTempFilePath }
@@ -53,6 +55,28 @@ it('rejects unsupported or invalid requests before native work and passes throug
   await expect(captureCanvas(canvas)).rejects.toBe(nativeFailure)
   toTempFilePath.mockImplementationOnce(options => options.success({ tempFilePath: '' }))
   await expect(captureCanvas(canvas)).rejects.toThrow('temporary file path')
+})
+
+it.each([
+  { errMsg: 'toTempFilePath:ok', toTempFilePath: 'ttfile://tmp/board.png' },
+  { tempFilePath: 'ttfile://tmp/board.png' },
+  { tempFilePath: '', toTempFilePath: 'ttfile://tmp/board.png' },
+  { tempFilePath: 'ttfile://tmp/board.png', toTempFilePath: 'ttfile://tmp/other.png' },
+])('returns the actual native file for capture response %j', async (result) => {
+  const toTempFilePath = vi.fn<NativeCanvasExport>(({ success }) => {
+    queueMicrotask(() => success(result))
+  })
+  const canvas = { width: 200, height: 100, toTempFilePath }
+
+  await expect(captureCanvas(canvas, { output: { width: 50, height: 50 } })).resolves.toBe('ttfile://tmp/board.png')
+  expect(toTempFilePath.mock.calls[0]?.[0]).toMatchObject({ x: 50, y: 0, width: 100, height: 100, destWidth: 50, destHeight: 50 })
+})
+
+it('rejects a native success notification that has no usable path', async () => {
+  const toTempFilePath: NativeCanvasExport = ({ success }) => {
+    queueMicrotask(() => success({ errMsg: 'toTempFilePath:ok', toTempFilePath: '' }))
+  }
+  await expect(captureCanvas({ width: 200, height: 100, toTempFilePath })).rejects.toThrow('temporary file path')
 })
 
 it('encodes an unmodified browser canvas directly and honors encoder failures', async () => {

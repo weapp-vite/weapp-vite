@@ -277,7 +277,7 @@ startMiniGame(createGame, {
 
 何时显示菜单由项目通过各宿主的 `showShareMenu()` 决定。库要求监听和解绑同时可用，停止时只移除本局回调，不主动发消息或改菜单状态。H5／App WebView、抖音和支付宝入口暂不接管此菜单；已有转发接入时可省略 `share`。
 
-小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出当前画面，得到本地临时图片路径。底层用微信 [`Canvas.toTempFilePath()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)，不会自动重绘、转发或保存到相册。
+微信和抖音小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出已绘制的画面，得到宿主临时路径。接口复用 [微信](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)和[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/canvas-to-temp-file-path)的 `Canvas.toTempFilePath()`，自动识别 `tempFilePath` 或 `toTempFilePath` 结果字段。库不自动重绘、转发或保存到相册。
 
 - `frame` 是裁剪区；传入 `viewport` 时使用游戏逻辑坐标，不传时使用画布像素。可通过 `format` 和 `quality` 选择输出格式及 JPEG 画质。
 - 不传 `output` 时保留裁剪区的像素尺寸；传入尺寸默认居中裁剪、不拉伸，指定 `fit: 'stretch'` 则按目标尺寸拉伸指定裁剪区。

@@ -27,8 +27,18 @@ export interface CanvasBlobCaptureOptions extends CanvasCaptureGeometryOptions {
 
 type CanvasBlob = typeof globalThis extends { Blob: { prototype: infer WebBlob } } ? WebBlob : never
 
-/** 传给微信 Canvas.toTempFilePath 的画布像素与回调。 */
-export interface CanvasFileOptions {
+interface CanvasFilePath {
+  tempFilePath: string
+}
+
+interface NativeCanvasFileResult {
+  readonly tempFilePath?: string
+  readonly toTempFilePath?: string
+  readonly errMsg?: string
+}
+
+/** 传给原生 Canvas.toTempFilePath 的画布像素与回调。 */
+export interface CanvasFileOptions<Result = CanvasFilePath> {
   x: number
   y: number
   width: number
@@ -37,13 +47,13 @@ export interface CanvasFileOptions {
   destHeight: number
   fileType?: CanvasCaptureOptions['format']
   quality?: number
-  success: (result: { tempFilePath: string }) => void
+  success: (result: Result) => void
   fail: (error: unknown) => void
 }
 
-/** 可直接传微信画布，也可以由自定义渲染器提供同形状的导出能力。 */
-export interface CanvasCaptureTarget extends CaptureSize {
-  toTempFilePath?: (options: CanvasFileOptions) => void
+/** 支持导出临时文件的小游戏画布；自定义渲染器也可提供这个接口。 */
+export interface CanvasCaptureTarget<Result = CanvasFilePath> extends CaptureSize {
+  toTempFilePath?: (options: CanvasFileOptions<Result>) => void
 }
 
 function positiveSize(width: number, height: number) {
@@ -128,10 +138,10 @@ function captureBlob(canvas: HTMLCanvasElement, options: CanvasBlobCaptureOption
 }
 
 /** 将浏览器画布编码成图片 Blob。不会生成 URL、下载或修改源画布。 */
-export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasBlobCaptureOptions): Promise<CanvasBlob>
-/** 导出画布当前像素至微信临时文件；不会重绘、预览或保存到相册。 */
-export function captureCanvas(canvas: CanvasCaptureTarget, options?: CanvasCaptureOptions): Promise<string>
-export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasCaptureOptions | CanvasBlobCaptureOptions = {}): Promise<string | Blob> {
+export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasBlobCaptureOptions): Promise<CanvasBlob>
+/** 导出画布当前像素至小游戏宿主临时文件；不会重绘、预览或保存到相册。 */
+export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options?: CanvasCaptureOptions): Promise<string>
+export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasCaptureOptions | CanvasBlobCaptureOptions = {}): Promise<string | Blob> {
   if (options.as === 'blob') {
     return captureBlob(canvas as HTMLCanvasElement, options)
   }
@@ -142,9 +152,12 @@ export function captureCanvas(canvas: CanvasCaptureTarget, options: CanvasCaptur
     canvas.toTempFilePath(Object.assign(captureRegion(canvas, options), {
       fileType: options.format,
       quality: options.quality,
-      success({ tempFilePath }: { tempFilePath: string }) {
-        if (tempFilePath) {
-          resolve(tempFilePath)
+      success(result: NativeCanvasFileResult) {
+        // 抖音文档的参数表用 toTempFilePath，示例与微信一样使用 tempFilePath。
+        const path = result?.tempFilePath
+        const file = typeof path === 'string' && path ? path : result?.toTempFilePath
+        if (typeof file === 'string' && file) {
+          resolve(file)
         }
         else {
           reject(new Error('Canvas export did not return a temporary file path'))

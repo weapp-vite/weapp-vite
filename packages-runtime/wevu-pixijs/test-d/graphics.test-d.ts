@@ -113,6 +113,27 @@ expectType<Promise<string>>(captureCanvas(canvas, {
   frame: { x: 20, y: 30, width: 280, height: 200 },
   output: { width: 500, height: 400 },
 }))
+declare const douyinCanvas: {
+  width: number
+  height: number
+  toTempFilePath: (options?: {
+    fileType?: string
+    success?: (result: { errMsg: string }) => void
+    fail?: (error: { errMsg: string }) => void
+  }) => void
+}
+expectType<Promise<string>>(captureCanvas(douyinCanvas))
+declare const customNativeCapture: CanvasCaptureTarget
+customNativeCapture.toTempFilePath?.({
+  x: 0,
+  y: 0,
+  width: 20,
+  height: 20,
+  destWidth: 20,
+  destHeight: 20,
+  success: result => expectType<string>(result.tempFilePath),
+  fail() {},
+})
 expectError(captureCanvas(canvas, { format: 'webp' }))
 expectAssignable<CanvasTarget>(document.createElement('canvas'))
 expectType<Promise<Blob>>(captureCanvas(document.createElement('canvas'), { as: 'blob' }))
