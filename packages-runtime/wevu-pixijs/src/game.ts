@@ -159,6 +159,8 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   supportsDownloadedFonts?: boolean
   /** 不使用 playSound 的宿主可省略。 */
   createInnerAudioContext?: () => MiniGameAudio
+  /** 原生音量只读时设置为 false；仍可按宿主默认音量播放。 */
+  supportsSoundVolume?: boolean
   /** 写入纯文本；微信、抖音式回调或 Promise 均可，宿主不支持时省略。 */
   setClipboardData?: (options: { data: string, success: () => void, fail: (error?: unknown) => void }) => void | PromiseLike<unknown>
   getStorageSync?: MiniGameStorage['get']
@@ -364,6 +366,7 @@ export function startMiniGame(create: CreateMiniGame, {
     () => host.createInnerAudioContext?.(),
     () => state === 'running',
     manageAudioInterruption && host.createInnerAudioContext ? host : undefined,
+    host.supportsSoundVolume,
   )
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame

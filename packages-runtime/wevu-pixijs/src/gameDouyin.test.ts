@@ -88,6 +88,76 @@ it('resumes the same game with normalized entry data and releases its own frame 
   expect([...touch]).toEqual([])
 })
 
+it('plays with the native default volume without mutating the read-only setting', () => {
+  const { sdk, foreground, background } = fakeDouyin()
+  const played: [string, boolean][] = []
+  const destroyed: string[] = []
+  const nativeErrors: ((error: unknown) => void)[] = []
+  const createAudio = vi.fn(function (this: unknown) {
+    expect(this).toBe(sdk)
+    return {
+      src: '',
+      loop: false,
+      get volume() {
+        return 0.4
+      },
+      play() {
+        played.push([this.src, this.loop])
+      },
+      stop() {},
+      destroy() {
+        destroyed.push(this.src)
+      },
+      onEnded() {},
+      onError(report: (error: unknown) => void) {
+        nativeErrors.push(report)
+      },
+    }
+  })
+  Object.assign(sdk, { createInnerAudioContext: createAudio })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  try {
+    const onError = vi.fn()
+    expect(context.playSound('muted.mp3', { volume: 0, onError })).toBeUndefined()
+    expect(context.playSound('full.mp3', { volume: 1, onError })).toBeUndefined()
+    expect(onError.mock.calls).toEqual([
+      [expect.objectContaining({ message: expect.stringContaining('explicit sound volume') })],
+      [expect.objectContaining({ message: expect.stringContaining('explicit sound volume') })],
+    ])
+    expect(createAudio).not.toHaveBeenCalled()
+    const stopHit = context.playSound('hit.mp3', { onError })
+    expect(context.playSound('loop.mp3', { loop: true, onError })).toBeTypeOf('function')
+    expect(played).toEqual([['hit.mp3', false], ['loop.mp3', true]])
+    expect(createAudio).toHaveBeenCalledTimes(2)
+    stopHit?.()
+    expect(destroyed).toEqual(['hit.mp3'])
+    background.forEach(hide => hide())
+    expect(destroyed).toEqual(['hit.mp3', 'loop.mp3'])
+    expect(context.playSound('hidden.mp3', { onError })).toBeUndefined()
+    foreground.forEach(show => show())
+    expect(played).toHaveLength(2)
+    expect(context.playSound('resumed.mp3', { onError })).toBeTypeOf('function')
+    const failure = { errMsg: 'decode failed', errCode: 10004 }
+    nativeErrors[2](failure)
+    nativeErrors[2](new Error('duplicate native event'))
+    expect(onError).toHaveBeenCalledTimes(3)
+    expect(onError.mock.lastCall?.[0]).toBe(failure)
+    expect(destroyed).toEqual(['hit.mp3', 'loop.mp3', 'resumed.mp3'])
+    expect(context.playSound('next.mp3', { onError })).toBeTypeOf('function')
+  }
+  finally {
+    stop()
+  }
+  expect(played).toEqual([['hit.mp3', false], ['loop.mp3', true], ['resumed.mp3', false], ['next.mp3', false]])
+  expect(destroyed).toEqual(['hit.mp3', 'loop.mp3', 'resumed.mp3', 'next.mp3'])
+})
+
 it('writes clipboard text using the Douyin SDK receiver and native callback', async () => {
   const { sdk } = fakeDouyin()
   Object.assign(sdk, {

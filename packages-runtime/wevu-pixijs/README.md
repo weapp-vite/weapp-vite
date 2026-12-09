@@ -447,13 +447,13 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 微信、百度和京东使用原生 `createInnerAudioContext()`（[微信](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)、[百度](https://smartprogram.baidu.com/docs/game/api/media/audio/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3005)），不会修改系统静音或混音策略。京东 App 的 iOS 端不支持 WAV，跨设备短音效可用 MP3。H5 使用浏览器 [`HTMLMediaElement.play()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)，路径相对于页面的 `baseURI`；优先在 `click`、`keydown` 或触点抬起事件内同步调用，别等素材回调后再播放。浏览器或 App WebView 可能限制自动播放、音量或音源；原生 App 的离线音频、来电中断尚未验收。
 
-抖音小游戏的 [`InnerAudioContext.volume`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/audio/InnerAudioContext/inner-audio-context) 文档标为只读；支付宝小游戏的[工厂文档](https://opendocs.alipay.com/mini-game/08uug1?pathHash=a6eb7ef5)引用全局前景音频管理器，未确认独立实例能否重叠播放。这两端暂不接入统一音效，避免改变音量、停止其他音效或假报成功。
+抖音小游戏使用独立的 [`tt.createInnerAudioContext()`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/audio/tt-create-inner-audio-context)。[`InnerAudioContext.volume`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/media/audio/InnerAudioContext/inner-audio-context) 官方标为只读：省略 `volume` 按宿主默认音量播放，可循环、停止；显式传 `volume`（包括 `0` 或 `1`）会通过 `onError` 报错并返回 `undefined`，不会播放或修改系统音量。支付宝小游戏的[工厂文档](https://opendocs.alipay.com/mini-game/08uug1?pathHash=a6eb7ef5)引用全局前景音频管理器，未确认独立实例能否重叠播放，暂不接入统一音效。
 
 微信宿主具有完整的 [`wx.onAudioInterruptionBegin`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionBegin.html)、[`wx.onAudioInterruptionEnd`](https://developers.weixin.qq.com/minigame/dev/api/base/app/app-event/wx.onAudioInterruptionEnd.html) 和对应解绑接口时，库释放已分配的音效实例，且中断期间的请求直接返回 `undefined`。回到前台不解除仍在进行的中断；收到结束事件后，只有新请求才会播放，循环音效也不会自动重播。自管音频的项目可用 `startMiniGame(createGame, { manageAudioInterruption: false })` 关闭自动监听。
 
 共用同一 `host` 的运行实例会共享已观察到的中断状态，但各自释放自己的音效；停止其中一个不会解除其他实例的监听。若某次中断发生在库开始监听之前，是否能收到事件取决于宿主。
 
-长音乐、混音和其他原生控制由项目自行管理，也可通过 `host.createInnerAudioContext` 提供自定义实现。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
+长音乐、混音和其他原生控制由项目自行管理。自定义宿主可实现 `host.createInnerAudioContext`；若音量只读，同时设置 `host.supportsSoundVolume: false`。[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用随包 WAV 播放命中反馈。
 
 ## 跨端触感反馈
 

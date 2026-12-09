@@ -21,7 +21,7 @@ export interface MiniGameAudioInterruptionHost {
 export interface MiniGameSoundOptions {
   /** 是否循环；默认仅播放一次。 */
   loop?: boolean
-  /** 音量，范围 0–1，默认为 1。 */
+  /** 音量，范围 0–1。省略时使用默认音量；音量只读的宿主不接受显式设置。 */
   volume?: number
   /** 播放失败时接收宿主错误；省略时记录警告。 */
   onError?: (error: unknown) => void
@@ -146,7 +146,7 @@ function destroyOwned(audio: MiniGameAudio, src: string) {
   }
 }
 
-export function createGameAudio(create: () => MiniGameAudio | undefined, isRunning: () => boolean, interruptionHost?: MiniGameAudioInterruptionHost) {
+export function createGameAudio(create: () => MiniGameAudio | undefined, isRunning: () => boolean, interruptionHost?: MiniGameAudioInterruptionHost, supportsVolume = true) {
   let active: Set<Voice> | undefined
   let idle: Voice | undefined
   let focus: AudioFocus | undefined
@@ -172,7 +172,7 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
     }
   }
 
-  const playSound: PlayMiniGameSound = (src, { loop = false, volume = 1, onError } = {}) => {
+  const playSound: PlayMiniGameSound = (src, { loop = false, volume, onError } = {}) => {
     const generation = focus?.generation ?? 0
     if (!canPlay(generation)) {
       return
@@ -187,8 +187,13 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
       if (!src) {
         throw new TypeError('Mini-game sound source must not be empty')
       }
-      if (!(volume >= 0 && volume <= 1)) {
-        throw new RangeError('Mini-game sound volume must be between 0 and 1')
+      if (volume !== undefined) {
+        if (typeof volume !== 'number' || !(volume >= 0 && volume <= 1)) {
+          throw new RangeError('Mini-game sound volume must be between 0 and 1')
+        }
+        if (!supportsVolume) {
+          throw new Error('Mini-game host does not support explicit sound volume')
+        }
       }
       const cached = idle?.src === src && idle.generation === generation ? idle : undefined
       const audio = cached?.audio ?? create()
@@ -245,7 +250,9 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
       if (clip.stop !== stop) {
         return
       }
-      audio.volume = volume
+      if (supportsVolume) {
+        audio.volume = volume ?? 1
+      }
       if (clip.stop === stop) {
         audio.play()
       }

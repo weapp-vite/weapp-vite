@@ -1,6 +1,7 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
+import type { MiniGameAudio } from './gameAudio'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
@@ -23,6 +24,7 @@ type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
 declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'setClipboardData' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
+  createInnerAudioContext?: () => Omit<MiniGameAudio, 'volume'> & { readonly volume: number }
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
@@ -70,6 +72,8 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     host: withAccelerometerOwner(sdk, {
       createCanvas,
       createImage: sdk.createImage?.bind(sdk),
+      createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
+      supportsSoundVolume: false,
       get downloadFile(): MiniGameHost['downloadFile'] {
         const download = sdk.downloadFile
         return download && (({ filePath, enableHttp2, enableQuic, ...request }) => {
