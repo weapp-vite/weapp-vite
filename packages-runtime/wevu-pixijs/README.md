@@ -36,6 +36,8 @@ const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>(
 
 H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
+全屏 H5 或 App WebView 可在页面的 `<meta name="viewport">` 加上 [`viewport-fit=cover`](https://webkit.org/blog/7929/designing-websites-for-iphone-x/)。库读取画布所属文档的 CSS 安全区，把与画布重叠的部分交给 `resize(viewport)` 的 `topInset`、`bottomInset`、`leftInset` 和 `rightInset`。玩法与原生小游戏共用布局回调；已经由页面或 App 外壳让出的空间不会重复扣除。安全区不会改变画布尺寸、像素倍率或触点原点。未启用铺满屏幕或浏览器没有给出安全区时，不额外留白。
+
 H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打开《浮阶谜径》的 `index.html?bridge=2`，`enter(entry, 'start')` 会在首帧前收到 `entry.query.bridge === '2'`。读取的是画布所属文档 URL 的查询参数；值保持字符串，同名参数取最后一个，不读取 `#` 后的片段，也不伪造原生场景值。仍在后台初始化时不会请求首帧，直到文档可见。
 
 普通回到页面不会重放入口。URL 查询改变后，下一次回到前台才会向 `resume` 交付新的入口；清空查询时收到不含 `query` 的入口。仅改变键顺序或等价的 URL 编码，不算新的挑战。页面可见时修改地址不会立即重开游戏。App 如何打开该 URL 由 WebView 容器决定，库不注册系统深链或接管路由。

@@ -5,6 +5,7 @@ import type { MiniGameMouseInput } from './gameMouse'
 import { startMiniGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
+import { createWebSafeArea } from './gameWebSafeArea'
 
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
 
@@ -59,6 +60,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let windowInfo: MiniGameWindowInfo | undefined
   let dprQuery: MediaQueryList | undefined
   let stopGame: (() => void) | undefined
+  let safeArea: ReturnType<typeof createWebSafeArea>
 
   function releasePointer(id: number, captured: boolean) {
     pointers.delete(id)
@@ -291,6 +293,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
         }
         throw new RangeError('Web game canvas must have positive CSS width and height')
       }
+      safeArea?.measure(bounds, windowWidth, windowHeight)
       if (!windowInfo || windowInfo.windowWidth !== windowWidth || windowInfo.windowHeight !== windowHeight || windowInfo.pixelRatio !== pixelRatio) {
         windowInfo = { windowWidth, windowHeight, pixelRatio }
       }
@@ -437,6 +440,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   }
 
   try {
+    safeArea = createWebSafeArea(document, view, observer, notifyResize, signal)
     document.addEventListener('visibilitychange', notifyVisibility, { signal })
     stopGame = startMiniGame(create, {
       canvas,
@@ -447,7 +451,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
         request: callback => view.requestAnimationFrame(callback),
         cancel: id => view.cancelAnimationFrame(id),
       },
-      layout: () => webLayout,
+      layout: () => safeArea?.layout ?? webLayout,
       storage: {
         get(key) {
           const json = view.localStorage.getItem(`wevu:save:${key}`)
