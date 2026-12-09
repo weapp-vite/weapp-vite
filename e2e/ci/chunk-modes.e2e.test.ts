@@ -106,6 +106,19 @@ function collectRelativeRequires(source: string) {
   return Array.from(matches, match => match[2])
 }
 
+function canReachOutput(imports: Map<string, string[]>, entry: string, target: string) {
+  const reachable = new Set([entry])
+  for (const file of reachable) {
+    if (file === target) {
+      return true
+    }
+    for (const dependency of imports.get(file) ?? []) {
+      reachable.add(dependency)
+    }
+  }
+  return false
+}
+
 async function runBuildCapture(outDir: string, env: Record<string, string>) {
   const result = await execa('node', [
     CLI_PATH,
@@ -151,8 +164,12 @@ describe('e2e chunk modes matrix', { concurrent: false }, () => {
         const worker = await collectMarkerLocations(outDirAbs, file => file.startsWith('workers/'))
 
         const label = `[${id}]`
+        const vendorMode = resolveSharedMode(matrixCase.mode, overrideSet.overrides, `${moduleMeta.vendor.rel}.ts`)
 
         for (const entry of Object.values(moduleMeta)) {
+          if (entry === moduleMeta.vendor && vendorMode === 'common') {
+            continue
+          }
           const resolvedMode = resolveSharedMode(matrixCase.mode, overrideSet.overrides, `${entry.rel}.ts`)
           const expected = expectedFilesForModule(entry, resolvedMode, matrixCase.strategy)
           assertLocations(entry.marker, mp.locations[entry.marker], expected, `${label} mp ${entry.rel}`)
@@ -192,12 +209,24 @@ describe('e2e chunk modes matrix', { concurrent: false }, () => {
 
         const jsFiles = mp.files.filter(file => file.endsWith('.js'))
         const outputFileSet = new Set(mp.files)
+        const imports = new Map<string, string[]>()
         for (const jsFile of jsFiles) {
           const source = await fs.readFile(path.join(outDirAbs, jsFile), 'utf8')
-          const relativeRequires = collectRelativeRequires(source)
-          for (const specifier of relativeRequires) {
+          const dependencies = collectRelativeRequires(source).map((specifier) => {
             const resolvedPath = path.normalize(path.join(path.dirname(jsFile), specifier)).replaceAll('\\', '/')
             expect(outputFileSet.has(resolvedPath), `${label} ${jsFile} should resolve ${specifier} to an emitted file`).toBe(true)
+            return resolvedPath
+          })
+          imports.set(jsFile, dependencies)
+        }
+
+        if (vendorMode === 'common') {
+          const vendorLocations = mp.locations[markers.vendor]
+          expect(vendorLocations, `${label} shared vendor copies`).toHaveLength(1)
+          const [vendor] = vendorLocations
+          expect(vendor, `${label} shared vendor belongs to the main package`).not.toMatch(/^(?:packageA|packageB|workers)\//)
+          for (const entry of Object.values(importerFiles)) {
+            expect(canReachOutput(imports, entry, vendor), `${label} ${entry} can load the shared vendor`).toBe(true)
           }
         }
       }

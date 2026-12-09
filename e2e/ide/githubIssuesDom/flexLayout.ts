@@ -1,13 +1,14 @@
+import type { Element, Page } from '@weapp-vite/miniprogram-automator'
 import type { TestContext } from 'vitest'
 import { expect } from 'vitest'
 import { queryDomElements } from '../../utils/domAcceptance/query'
 
-export async function checkScopedFlexRow(context: TestContext, page: any) {
+export async function checkScopedFlexRow(context: TestContext, page: Page) {
   const host = await page.$('#issue521-host', { fallback: false, timeout: 5_000 })
   if (!host) {
     throw new Error('Expected #issue521-host in the rendered page')
   }
-  const candidates = await queryDomElements(
+  const candidates = await queryDomElements<Element>(
     selector => host.$$(selector, { timeout: 5_000 }),
     'component',
     'devtools',

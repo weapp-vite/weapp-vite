@@ -239,7 +239,10 @@ export async function startRequestClientsRealServer(
 
   app.post('/graphql', async (c) => {
     requestCounts.graphql += 1
-    const body = await c.req.json().catch(() => ({}))
+    interface GraphqlBody {
+      variables?: { run?: string }
+    }
+    const body = await c.req.json().catch(() => ({})) as GraphqlBody
     return c.json({
       data: {
         transport: {

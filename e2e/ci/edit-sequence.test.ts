@@ -120,6 +120,7 @@ describe('incremental/fresh edit-sequence equivalence', { concurrent: false }, (
       const final = 'export const value = "end";'
       // 保存同长度内容并固定 mtime，确保轮询依据内容发现每一版，而非依赖平台时间戳精度。
       const fileTimestamp = new Date('2020-01-01T00:00:00.000Z')
+      const saveOptions = engine === 'classic' ? {} : { fileTimestamp }
       try {
         await verifyEditSequence({
           name: 'rapid-publication-boundary',
@@ -136,7 +137,7 @@ describe('incremental/fresh edit-sequence equivalence', { concurrent: false }, (
           diagnostics: () => session.diagnostics(),
           incremental: async (input) => {
             if (input.step === 0) {
-              const snapshot = await session.observe(input, { fileTimestamp })
+              const snapshot = await session.observe(input, saveOptions)
               // 两侧同样失败也可能结构相等；此场景必须先有可执行的成功首构。
               assertSuccessfulSequenceBuild(snapshot)
               expect(snapshot.published?.semantics).toMatchObject({ value: 'one' })
@@ -144,7 +145,7 @@ describe('incremental/fresh edit-sequence equivalence', { concurrent: false }, (
             }
             const observed: unknown[] = []
             const snapshot = await session.observe(input, {
-              fileTimestamp,
+              ...saveOptions,
               afterSave: async (files) => {
                 if (files['value.js'] !== intermediate) {
                   return
