@@ -409,6 +409,17 @@ const image = await context.loadImage([
 
 自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`；远程字体可用 `await loadFont({ url: 'https://assets.example/ember-digits.ttf' })`。成功返回可用于 `ctx.font` 的字体名；不支持或原生未能注册时返回 `null`，可继续用系统字体。下载和 Web 解码失败会拒绝。相同来源共享成功或进行中的请求，失败不缓存。
 
+和 `loadImage()` 一样，字体可以按优先顺序提供候选；不需要检查平台或声明格式优先级：
+
+```ts
+const family = await context.loadFont([
+  { url: 'https://assets.example/title.woff2' },
+  'assets/title.ttf',
+])
+```
+
+每个来源只尝试一次，采用首个成功注册的字体；远程不受宿主支持、返回 `null` 或加载失败时继续尝试下一项。如果没有候选成功，只有全部返回 `null` 才会返回 `null`，玩法可改用系统字体；否则拒绝，并在 `error.cause` 中按尝试顺序保留错误。候选需在任何请求发出前通过校验；停局不会启动下一个候选。
+
 远程字体在微信和抖音先下载，再把临时路径传给 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html) 或 [`tt.loadFont`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/font/tt-load-font)。H5／App WebView 使用 Fetch 和 [`FontFace`](https://developer.mozilla.org/en-US/docs/Web/API/FontFace)。支付宝、百度和京东暂不接入远程字体，原有包内字体行为不变。仍需配置下载域名或 CORS。
 
 自定义宿主可为 `startMiniGame` 提供 `loadFont(path)` 或 `loadRemoteFont(url)`，各自替换字符串路径或显式 HTTPS 来源。原生 `loadFont` 确认接受下载临时路径的自定义宿主也可设置 `host.supportsDownloadedFonts`。停止时拒绝尚未完成的请求；已经注册的原生字体不会被卸载，Web 只移除当前局注册的字体。按需绘制的游戏切换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用包内字体绘制火光读数。

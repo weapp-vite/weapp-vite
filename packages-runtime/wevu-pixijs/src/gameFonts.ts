@@ -1,11 +1,11 @@
 import type { MiniGameAssetSource } from './gameAssetSource'
-import { isHttpsAssetUrl } from './gameAssetSource'
+import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from './gameAssetSource'
 
 /** 宿主或应用的字体加载器；返回可放入 Canvas font 字符串的字体名，null 表示未加载。 */
 export type MiniGameFontLoader = (path: string) => string | null | PromiseLike<string | null>
 
-/** 加载字体并返回字体名。同一来源共享加载，缺失、失败不缓存。 */
-export type LoadMiniGameFont = (source: MiniGameAssetSource) => Promise<string | null>
+/** 加载字体并返回字体名。多个候选按顺序尝试；同一来源共享加载，缺失、失败不缓存。 */
+export type LoadMiniGameFont = (source: MiniGameAssetSource | readonly MiniGameAssetSource[]) => Promise<string | null>
 
 interface FontRequest {
   promise: Promise<string | null>
@@ -26,14 +26,9 @@ export function createGameFonts(readFont?: MiniGameFontLoader, readRemoteFont?: 
   let localFonts: Map<string, FontRequest> | undefined
   let remoteFonts: Map<string, FontRequest> | undefined
 
-  const loadFont: LoadMiniGameFont = (source) => {
-    const remote = typeof source !== 'string'
-    const path = remote ? source?.url : source
+  function loadFontPath(path: string, remote = false): Promise<string | null> {
     if (stopped) {
       return Promise.reject(new Error(`Cannot load font after the game stops: ${path}`))
-    }
-    if (remote && (typeof path !== 'string' || !isHttpsAssetUrl(path))) {
-      return Promise.reject(new TypeError('Remote game assets require an absolute HTTPS URL'))
     }
     if (!path.length) {
       return Promise.reject(new TypeError('Game font path must not be empty'))
@@ -77,6 +72,52 @@ export function createGameFonts(readFont?: MiniGameFontLoader, readRemoteFont?: 
     }
     void read(loader)
     return promise
+  }
+
+  async function loadFirstFont(sources: readonly MiniGameAssetSource[]): Promise<string | null> {
+    const candidates = collectGameAssetCandidates(sources, 'font')
+    let failures: unknown[] | undefined
+    for (const source of candidates) {
+      let family: string | null
+      try {
+        family = await (typeof source === 'string' ? loadFontPath(source) : loadFontPath(source.url, true))
+      }
+      catch (error) {
+        if (stopped) {
+          throw error
+        }
+        (failures ??= []).push(error)
+        continue
+      }
+      if (stopped) {
+        throw new Error('Game stopped before loading font candidates')
+      }
+      if (family !== null) {
+        return family
+      }
+    }
+    if (failures) {
+      throw failedGameAssetCandidates('font', candidates, failures)
+    }
+    return null
+  }
+
+  const loadFont: LoadMiniGameFont = (source) => {
+    if (isGameAssetCandidateList(source)) {
+      return loadFirstFont(source)
+    }
+    if (typeof source === 'string') {
+      return loadFontPath(source)
+    }
+    if (stopped) {
+      return Promise.reject(new Error(`Cannot load font after the game stops: ${source?.url}`))
+    }
+    try {
+      return loadFontPath(remoteGameAssetUrl(source), true)
+    }
+    catch (error) {
+      return Promise.reject(error)
+    }
   }
 
   return {

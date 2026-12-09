@@ -1,6 +1,6 @@
 import type { Image2D } from './2d'
 import type { MiniGameAssetSource, ReadDownloadedGameAsset } from './gameAssetSource'
-import { isHttpsAssetUrl } from './gameAssetSource'
+import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from './gameAssetSource'
 
 export interface MiniGameImage extends Image2D {
   src: string
@@ -24,18 +24,6 @@ interface LoadingImage {
 }
 
 type ImageCache = Map<string, LoadingImage>
-
-function remoteImageUrl(source: Readonly<{ url: string }>): string {
-  const url = source?.url
-  if (typeof url !== 'string' || !isHttpsAssetUrl(url)) {
-    throw new TypeError('Remote game assets require an absolute HTTPS URL')
-  }
-  return url
-}
-
-function isImageCandidateList(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): source is readonly MiniGameAssetSource[] {
-  return Array.isArray(source)
-}
 
 function clearLoadedImages(cache: ImageCache | undefined): number {
   let cleared = 0
@@ -191,27 +179,7 @@ export function createGameImages(
   }
 
   async function loadFirstImage(sources: readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
-    if (sources.length === 0) {
-      throw new TypeError('Game image candidates must not be empty')
-    }
-    const candidates = new Set<MiniGameAssetSource>()
-    let remoteUrls: Set<string> | undefined
-    for (const source of sources) {
-      if (typeof source === 'string') {
-        if (source.length === 0) {
-          throw new TypeError('Game image candidates must be non-empty strings or HTTPS sources')
-        }
-        candidates.add(source)
-      }
-      else {
-        const url = remoteImageUrl(source)
-        const urls = remoteUrls ??= new Set()
-        if (!urls.has(url)) {
-          urls.add(url)
-          candidates.add({ url })
-        }
-      }
-    }
+    const candidates = collectGameAssetCandidates(sources, 'image')
 
     let failures: unknown[] | undefined
     for (const source of candidates) {
@@ -225,19 +193,18 @@ export function createGameImages(
         (failures ??= []).push(error)
       }
     }
-    const paths = Array.from(candidates, source => typeof source === 'string' ? source : source.url)
-    throw Object.assign(new Error(`Failed to load all game image candidates: ${paths.join(', ')}`), { cause: failures })
+    throw failedGameAssetCandidates('image', candidates, failures)
   }
 
   function loadImage(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
     if (typeof source === 'string') {
       return loadImagePath(source)
     }
-    if (isImageCandidateList(source)) {
+    if (isGameAssetCandidateList(source)) {
       return loadFirstImage(source)
     }
     try {
-      return loadImagePath(remoteImageUrl(source), true)
+      return loadImagePath(remoteGameAssetUrl(source), true)
     }
     catch (error) {
       return Promise.reject(error)

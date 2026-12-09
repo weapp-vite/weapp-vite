@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
 
 function fixture(
-  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
+  options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadRemoteFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
     frameHandle?: (sequence: number) => number
     onCancelFrame?: () => void
     onCreate?: (assets: MiniGameContext) => void
@@ -1296,6 +1296,89 @@ describe('startMiniGame', () => {
     finally {
       session.stop()
     }
+  })
+
+  it('loads the first usable font in order across remote and packaged candidates', async () => {
+    const url = 'https://assets.example/fonts/title.woff2'
+    const calls: string[] = []
+    const session = fixture({}, undefined, (host) => {
+      host.supportsDownloadedFonts = true
+      host.downloadFile = ({ url, success }) => {
+        calls.push(url)
+        success({ statusCode: 404, tempFilePath: 'wxfile://tmp/missing.ttf' })
+      }
+      host.loadFont = (path) => {
+        calls.push(path)
+        return path === 'assets/title.ttf' ? 'Packaged Title' : null
+      }
+    })
+    try {
+      await expect(session.assets.loadFont([
+        { url },
+        { url },
+        'assets/unsupported.woff2',
+        'assets/unsupported.woff2',
+        'assets/title.ttf',
+        'assets/unused.ttf',
+      ])).resolves.toBe('Packaged Title')
+      await expect(session.assets.loadFont('assets/title.ttf')).resolves.toBe('Packaged Title')
+      expect(calls).toEqual([url, 'assets/unsupported.woff2', 'assets/title.ttf'])
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('validates the whole font list and distinguishes missing fonts from loader failures', async () => {
+    const decodeError = new Error('Invalid font bytes')
+    const downloadError = new Error('Font download failed')
+    const local = vi.fn((path: string) => {
+      if (path === 'assets/broken.ttf') {
+        throw decodeError
+      }
+      return null
+    })
+    const remote = vi.fn(async () => {
+      throw downloadError
+    })
+    const session = fixture({ loadFont: local, loadRemoteFont: remote })
+    try {
+      await expect(session.assets.loadFont([])).rejects.toThrow('font candidates must not be empty')
+      await expect(session.assets.loadFont(['assets/title.ttf', ''])).rejects.toThrow('non-empty strings or HTTPS sources')
+      await expect(session.assets.loadFont(['assets/title.ttf', { url: 'http://assets.example/title.ttf' }])).rejects.toThrow('absolute HTTPS URL')
+      expect(local).not.toHaveBeenCalled()
+      expect(remote).not.toHaveBeenCalled()
+      await expect(session.assets.loadFont(['assets/missing.ttf'])).resolves.toBeNull()
+      await expect(session.assets.loadFont([
+        'assets/missing.ttf',
+        { url: 'https://assets.example/fonts/title.ttf' },
+        'assets/broken.ttf',
+      ])).rejects.toMatchObject({ cause: [downloadError, decodeError] })
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it.each(['pending', 'unsupported'])('does not start the next font candidate when stopped with a %s remote font', async (status) => {
+    let finish: ((value: string | null) => void) | undefined
+    const local = vi.fn(() => 'Too late')
+    const session = fixture({
+      loadFont: local,
+      loadRemoteFont: status === 'pending'
+        ? () => new Promise((resolve) => {
+            finish = resolve
+          })
+        : undefined,
+    })
+    const pending = expect(session.assets.loadFont([
+      { url: 'https://assets.example/fonts/title.ttf' },
+      'assets/title.ttf',
+    ])).rejects.toThrow('Game stopped before loading font')
+    session.stop()
+    finish?.(null)
+    await pending
+    expect(local).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('never registers a native font after stop (download completed: %s)', async (completed) => {

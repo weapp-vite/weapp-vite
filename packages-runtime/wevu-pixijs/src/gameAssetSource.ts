@@ -17,6 +17,48 @@ export function isHttpsAssetUrl(url: string): boolean {
   return octets.length === 4 && octets.every(part => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
 }
 
+export function remoteGameAssetUrl(source: Exclude<MiniGameAssetSource, string>): string {
+  const url = source?.url
+  if (typeof url !== 'string' || !isHttpsAssetUrl(url)) {
+    throw new TypeError('Remote game assets require an absolute HTTPS URL')
+  }
+  return url
+}
+
+export function isGameAssetCandidateList(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): source is readonly MiniGameAssetSource[] {
+  return Array.isArray(source)
+}
+
+export function collectGameAssetCandidates(sources: readonly MiniGameAssetSource[], kind: 'image' | 'font') {
+  if (sources.length === 0) {
+    throw new TypeError(`Game ${kind} candidates must not be empty`)
+  }
+  const candidates = new Set<MiniGameAssetSource>()
+  let remoteUrls: Set<string> | undefined
+  for (const source of sources) {
+    if (typeof source === 'string') {
+      if (source.length === 0) {
+        throw new TypeError(`Game ${kind} candidates must be non-empty strings or HTTPS sources`)
+      }
+      candidates.add(source)
+    }
+    else {
+      const url = remoteGameAssetUrl(source)
+      const urls = remoteUrls ??= new Set()
+      if (!urls.has(url)) {
+        urls.add(url)
+        candidates.add({ url })
+      }
+    }
+  }
+  return candidates
+}
+
+export function failedGameAssetCandidates(kind: 'image' | 'font', candidates: Set<MiniGameAssetSource>, failures: unknown[] | undefined): Error {
+  const paths = Array.from(candidates, source => typeof source === 'string' ? source : source.url)
+  return Object.assign(new Error(`Failed to load all game ${kind} candidates: ${paths.join(', ')}`), { cause: failures })
+}
+
 export type ReadDownloadedGameAsset = <T>(url: string, readLocal: (path: string) => T | PromiseLike<T>) => Promise<T>
 
 /** 将宿主的临时路径交给素材读取器，不在停止后开始读取。 */
