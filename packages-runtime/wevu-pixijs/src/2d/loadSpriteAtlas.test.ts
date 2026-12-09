@@ -82,6 +82,49 @@ describe('loadSpriteAtlas', () => {
     expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4 })
   })
 
+  it('combines an in-flight decoded image with metadata without reading meta.image', async () => {
+    const metadata = deferred<unknown>()
+    const image = deferred<typeof bitmap>()
+    const loaders = {
+      loadJson: vi.fn(() => metadata.promise),
+      loadImage() { throw new Error('explicit image should be reused') },
+    }
+    const pending = loadSpriteAtlas('pack/torch.json', loaders, { image: image.promise })
+    expect(loaders.loadJson).toHaveBeenCalledExactlyOnceWith('pack/torch.json')
+    metadata.resolve({ meta: { image: 'unused.png', scale: '2' }, frames, animations })
+    image.resolve(bitmap)
+    const atlas = await pending
+    expect(atlas.image).toBe(bitmap)
+    expect(atlas.animation('flicker')[0]).toEqual({
+      image: bitmap,
+      frame: { x: 0, y: 1, width: 3, height: 4, resolution: 2 },
+    })
+  })
+
+  it.each(['metadata', 'image'] as const)('preserves the first %s failure and observes the other rejection', async (first) => {
+    const failure = new Error(`failed to load ${first}`)
+    const image = deferred<typeof bitmap>()
+    const metadata = deferred<unknown>()
+    const atlas = loadSpriteAtlas('torch.json', {
+      loadJson() {
+        if (first === 'metadata') {
+          throw failure
+        }
+        return metadata.promise
+      },
+    }, { image: image.promise })
+    if (first === 'image') {
+      image.reject(failure)
+    }
+    await expect(atlas).rejects.toBe(failure)
+    if (first === 'metadata') {
+      image.reject(new Error('image loading also failed'))
+    }
+    else {
+      metadata.reject(new Error('metadata read also failed'))
+    }
+  })
+
   it.each([undefined, 18, '  ', '?size=2', '../outside.png'])('rejects invalid image metadata or a rooted package escape before starting a request (%s)', async (image) => {
     const loadImage = vi.fn()
     const pending = loadSpriteAtlas('/torch.json', { loadJson: () => ({ meta: { image }, frames }), loadImage })

@@ -22,8 +22,8 @@ export interface SpriteAtlasOptions {
 }
 
 export interface SpriteAtlasLoadOptions extends SpriteAtlasOptions {
-  /** 已知的图片路径原样传给加载器并与 JSON 并行读取；也可直接传入已加载图片。 */
-  image?: string | Image2D
+  /** 已知路径原样传给加载器；也可传入已解码图片或正在加载的图片 Promise。 */
+  image?: string | Image2D | PromiseLike<Image2D>
 }
 
 function readAtlasObject(value: unknown, label: string): Record<string, unknown> {
@@ -318,12 +318,15 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
 }
 
 /** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
-export function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'>, options: SpriteAtlasOptions & { image: Image2D }): Promise<SpriteAtlas2D>
+export function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'>, options: SpriteAtlasOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlas2D>
 export function loadSpriteAtlas(source: string, loaders: SpriteAtlasLoaders, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
 export async function loadSpriteAtlas(source: string, loaders: Pick<SpriteAtlasLoaders, 'loadJson'> & Partial<SpriteAtlasLoaders>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
   const image = options?.image
   if (image !== undefined && typeof image !== 'string') {
-    return createSpriteAtlas(image, await loaders.loadJson(source), options)
+    // JSON 读取即使同步抛错，也要订阅图片加载可能发生的拒绝。
+    const loadMetadata = async () => loaders.loadJson(source)
+    const [data, bitmap] = await Promise.all([loadMetadata(), image])
+    return createSpriteAtlas(bitmap, data, options)
   }
   const { loadImage } = loaders
   if (!loadImage) {

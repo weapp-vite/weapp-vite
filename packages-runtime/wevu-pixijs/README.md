@@ -217,7 +217,15 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: fa
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
 
-知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项保留两份资源独立加载及失败回退。也可以传已经解码的图片对象，或在数据和图片都已就绪时直接调用 `createSpriteAtlas(image, data)`。
+知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项独立加载图片和 JSON。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
+
+```ts
+const atlas = await loadSpriteAtlas('assets/torch.json', assets, {
+  image: assets.loadImage(['assets/torch.webp', 'assets/torch.png']),
+})
+```
+
+两张候选图须使用同一像素布局。图集并行读取 JSON，不再读取 `meta.image` 指向的图片；任一项失败都会返回该错误。如果图片和数据都已就绪，可同步调用 `createSpriteAtlas(image, data)`。
 
 `frames` 支持 PixiJS/TexturePacker 的 `{ 帧名: { frame: { x, y, w, h } } }` 对象，也支持 Aseprite 的 `[{ filename, frame }]` 数组。`atlas.frame(name)` 按对象键或 `filename` 取帧；数组名称必须非空且不重复。裁边帧用 `sourceSize` 指定未裁边尺寸、`spriteSourceSize` 指定偏移，显式宽高会同步缩放裁剪块和偏移。
 
