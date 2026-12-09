@@ -36,6 +36,8 @@ const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>(
 
 H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
+已启动的画布如果被 `display: none` 收起或布局宽高变为零，库会暂停本局帧循环和音效、取消当前输入。画布恢复尺寸且页面在前台后继续，不销毁场景；只收起和展开画布不会重新应用挑战链接。启动时仍需提供非零尺寸。仅透明、滚出视口或用 CSS 变换缩小的画布不算收起。
+
 宿主用 CSS 平移或按轴正向缩放画布时，玩法仍使用画布布局盒的宽高。触摸、鼠标和滚轮的位置按实际显示矩形换算；DPR、鼠标原始移动量和滚轮增量不乘 CSS 缩放。画布或祖先的旋转、翻转、倾斜及透视不在此坐标契约内。
 
 全屏 H5 或 App WebView 可在页面的 `<meta name="viewport">` 加上 [`viewport-fit=cover`](https://webkit.org/blog/7929/designing-websites-for-iphone-x/)。库读取画布所属文档的 CSS 安全区，把与画布重叠的部分交给 `resize(viewport)` 的 `topInset`、`bottomInset`、`leftInset` 和 `rightInset`。玩法与原生小游戏共用布局回调；已经由页面或 App 外壳让出的空间不会重复扣除。安全区不会改变画布尺寸、像素倍率或触点原点。未启用铺满屏幕或浏览器没有给出安全区时，不额外留白。

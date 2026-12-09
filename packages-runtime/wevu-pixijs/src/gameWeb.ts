@@ -8,6 +8,10 @@ import { stringifySaveValue } from './gameSave'
 import { toWebLayoutOffset } from './gameWebGeometry'
 import { createWebSafeArea } from './gameWebSafeArea'
 
+function hasLayoutSize(width: number, height: number): boolean {
+  return width > 0 && height > 0
+}
+
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
 
 type PointerPoint = GameTouch['changedTouches'][number]
@@ -54,7 +58,10 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let show: ((entry?: MiniGameEntry) => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
-  let hidden = document.hidden
+  let documentHidden = document.hidden
+  let hidden = documentHidden
+  let canvasCollapsed = false
+  let readEntryOnShow = false
   let lastSearch: string | undefined
   let lastQuery: EntryQuery | undefined
   let gamepadsBlocked = false
@@ -78,9 +85,13 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     return toWebLayoutOffset(clientY - bounds.top, bounds.height, windowInfo?.windowHeight ?? bounds.height)
   }
 
+  function canUseCanvas() {
+    return !hidden && !document.hidden
+  }
+
   function dispatchPointer(kind: MiniGameInputPhase, event: PointerEvent) {
     const listener = touch[kind]
-    if (!listener || document.hidden) {
+    if (!listener || !canUseCanvas()) {
       return
     }
     const id = event.pointerId
@@ -118,7 +129,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   }
 
   function dispatchMouse(kind: 'start' | 'move' | 'end', event: PointerEvent) {
-    if (document.hidden) {
+    if (!canUseCanvas()) {
       return
     }
     const { button, buttons, timeStamp } = event
@@ -144,7 +155,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   const mouseDrag = {
     pointerId: undefined as number | undefined,
     start(event: PointerEvent) {
-      if (event.pointerType !== 'mouse' || document.hidden || !(mouse.move || mouse.down || mouse.up)) {
+      if (event.pointerType !== 'mouse' || !canUseCanvas() || !(mouse.move || mouse.down || mouse.up)) {
         return
       }
       this.pointerId = event.pointerId
@@ -206,7 +217,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
 
   function dispatchWheel(event: WheelEvent) {
     const listener = wheel
-    if (!listener || event.target !== canvas || document.hidden || event.ctrlKey || event.metaKey) {
+    if (!listener || event.target !== canvas || !canUseCanvas() || event.ctrlKey || event.metaKey) {
       return
     }
     const bounds = canvas.getBoundingClientRect()
@@ -249,10 +260,18 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     return lastQuery ? { query: lastQuery } : {}
   }
 
-  function notifyVisibility() {
-    const next = document.hidden
+  function notifyVisibility(): boolean {
+    const nextDocumentHidden = document.hidden
+    if (documentHidden && !nextDocumentHidden) {
+      // 后台期间 ResizeObserver 可能还未报告收起；回前台前先确认画布仍能绘制。
+      const css = view.getComputedStyle(canvas)
+      canvasCollapsed = !hasLayoutSize(Number.parseFloat(css.width), Number.parseFloat(css.height)) || !canvas.getClientRects().length
+      readEntryOnShow = true
+    }
+    documentHidden = nextDocumentHidden
+    const next = documentHidden || canvasCollapsed
     if (hidden === next) {
-      return
+      return false
     }
     hidden = next
     if (hidden) {
@@ -260,15 +279,32 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       hide?.()
     }
     else {
-      show?.(lastSearch === undefined ? undefined : readEntry())
+      const entry = readEntryOnShow && lastSearch !== undefined ? readEntry() : undefined
+      readEntryOnShow = false
+      show?.(entry)
     }
+    return true
   }
 
   function notifyResize() {
-    resize?.()
+    if (!canvasCollapsed) {
+      resize?.()
+    }
   }
 
-  const observer = new view.ResizeObserver(notifyResize)
+  const observer = new view.ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      if (target === canvas) {
+        canvasCollapsed = !hasLayoutSize(contentRect.width, contentRect.height)
+        if (notifyVisibility()) {
+          // 回前台会重新读取布局，不需要另发一次 resize。
+          return
+        }
+        break
+      }
+    }
+    notifyResize()
+  })
 
   function watchDpr(event?: MediaQueryListEvent) {
     dprQuery?.removeEventListener('change', watchDpr)
@@ -281,7 +317,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
 
   function requestWebVibration(duration: number, { success, fail }: VibrationCallbacks) {
     // 初次进入回调可能早于初始化时的可见性同步。
-    if (!document.hidden && view.navigator.vibrate(duration)) {
+    if (canUseCanvas() && view.navigator.vibrate(duration)) {
       success()
     }
     else {
@@ -306,7 +342,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       const windowWidth = Number.parseFloat(css.width)
       const windowHeight = Number.parseFloat(css.height)
       const pixelRatio = view.devicePixelRatio
-      if (!(windowWidth > 0 && windowHeight > 0)
+      if (!hasLayoutSize(windowWidth, windowHeight)
         || ((!bounds.width || !bounds.height) && !canvas.getClientRects().length)) {
         if (windowInfo) {
           return windowInfo
@@ -357,7 +393,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       }
     },
     getGamepads() {
-      if (document.hidden || gamepadsBlocked) {
+      if (!canUseCanvas() || gamepadsBlocked) {
         return
       }
       try {

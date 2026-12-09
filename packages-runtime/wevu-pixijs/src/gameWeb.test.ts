@@ -31,6 +31,7 @@ function launch(search: string, hidden = false) {
     ownerDocument: document,
     isConnected: true,
     getBoundingClientRect: () => ({ width: 360, height: 720 }),
+    getClientRects: () => [{ width: 360, height: 720 }],
   } as unknown as HTMLCanvasElement
   const stop = startWebGame(() => ({ resize() {}, frame() {}, enter }), canvas)
   return {

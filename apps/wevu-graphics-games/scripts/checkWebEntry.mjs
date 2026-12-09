@@ -107,6 +107,24 @@ try {
     const advance = count => page.evaluate(count => window.webEntryCheck.advance(count, 50), count)
     const setHidden = hidden => page.evaluate(hidden => window.webEntryCheck.setHidden(hidden), hidden)
     const push = search => page.evaluate(search => history.pushState(null, '', search), search)
+    async function setCanvasVisible(visible, collapseWidth = false) {
+      await page.evaluate(({ visible, collapseWidth }) => new Promise((resolve) => {
+        const canvas = document.querySelector('canvas')
+        const observer = new ResizeObserver(([{ contentRect }]) => {
+          if ((contentRect.width > 0 && contentRect.height > 0) === visible) {
+            observer.disconnect()
+            resolve()
+          }
+        })
+        observer.observe(canvas)
+        if (collapseWidth) {
+          canvas.style.width = visible ? '' : '0px'
+        }
+        else {
+          canvas.style.display = visible ? '' : 'none'
+        }
+      }), { visible, collapseWidth })
+    }
     async function drive(actions) {
       for (const action of actions) {
         if (typeof action === 'number') {
@@ -147,6 +165,14 @@ try {
     await setHidden(false)
     assert.equal(await frame(), crossing, 'ordinary resume preserves an in-flight crossing')
 
+    await setCanvasVisible(false)
+    await push('?bridge=1')
+    const collapsedRequests = await page.evaluate(() => window.webEntryCheck.requests())
+    await advance(20)
+    assert.equal(await page.evaluate(() => window.webEntryCheck.requests()), collapsedRequests, 'a collapsed canvas must not keep scheduling animation frames')
+    await setCanvasVisible(true)
+    assert.equal(await frame(), crossing, 'revealing the canvas resumes play without consuming a URL change')
+
     const equivalent = '?blank=&note=%E6%A1%A5%20%E6%A2%81&bridge=%32'
     await setHidden(true)
     await push(equivalent)
@@ -161,9 +187,13 @@ try {
     await page.waitForURL(new URL(equivalent, url).href)
     assert.equal(await frame(), victory, 'visible history traversal does not restart the game')
     await push('?bridge=1')
+    await setCanvasVisible(false, true)
+    const pendingRequests = await page.evaluate(() => window.webEntryCheck.requests())
     await setHidden(true)
     await setHidden(false)
-    assert.equal(await frame(), first, 'the next hidden-to-visible transition selects bridge 1')
+    assert.equal(await page.evaluate(() => window.webEntryCheck.requests()), pendingRequests, 'document resume does not wake a still-collapsed canvas')
+    await setCanvasVisible(true, true)
+    assert.equal(await frame(), first, 'the document entry is applied when the canvas can draw again')
 
     await page.evaluate(() => {
       window.name = 'initially-hidden'
