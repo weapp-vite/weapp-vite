@@ -30,13 +30,13 @@
       "spriteSourceSize": { "x": 1, "y": 1 }
     },
     "right": {
-      "frame": { "x": 96, "y": 5, "w": 21, "h": 31 },
+      "frame": { "x": 96, "y": 5, "w": 31, "h": 21 },
       "anchor": { "x": 0.5, "y": 0.5 },
       "duration": 62.5,
       "rotated": true,
       "trimmed": true,
       "sourceSize": { "w": 32, "h": 32 },
-      "spriteSourceSize": { "x": 7, "y": 1, "w": 21, "h": 31 }
+      "spriteSourceSize": { "x": 7, "y": 1 }
     }
   }
 }

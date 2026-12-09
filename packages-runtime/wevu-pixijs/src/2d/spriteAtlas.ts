@@ -1,7 +1,7 @@
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
-import type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
-import { fitsSpriteTrim, isSpriteAnchor, isSpriteResolution } from './spriteFrame'
+import type { SpriteFrame2D } from './spriteFrame'
+import { isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
 /** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
 export interface SpriteAtlas2D {
@@ -115,8 +115,21 @@ function atlasResolution(meta: unknown, override: number | undefined): number {
   return isSpriteResolution(resolution) ? resolution : 1
 }
 
-function readTrim(entry: Record<string, unknown>, name: string, width: number, height: number, rotated: boolean): SpriteFrameTrim2D | undefined {
-  const { trimmed, sourceSize, spriteSourceSize } = entry
+function readAtlasFrame(
+  entry: Record<string, unknown>,
+  name: string,
+  imageWidth: number,
+  imageHeight: number,
+  resolution: number,
+): SpriteFrame2D {
+  const { rotated, trimmed, sourceSize, spriteSourceSize } = entry
+  if (rotated !== undefined && typeof rotated !== 'boolean') {
+    throw new TypeError(`Invalid rotated flag in sprite atlas: ${name}`)
+  }
+  const { x, y, w, h } = readAtlasObject(entry.frame, `rectangle (${name})`)
+  if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || !isIntegerAtLeast(w, 1) || !isIntegerAtLeast(h, 1)) {
+    throw new RangeError(`Sprite atlas frame has invalid bounds: ${name}`)
+  }
   if (trimmed !== undefined && typeof trimmed !== 'boolean') {
     throw new TypeError(`Invalid trimmed flag in sprite atlas: ${name}`)
   }
@@ -124,8 +137,8 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
     throw new TypeError(`Trimmed sprite atlas frame needs its original size: ${name}`)
   }
 
-  let originalWidth = width
-  let originalHeight = height
+  let originalWidth = w
+  let originalHeight = h
   let offsetX = 0
   let offsetY = 0
   if (sourceSize !== undefined) {
@@ -137,24 +150,46 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
     originalHeight = h
   }
   if (spriteSourceSize !== undefined) {
-    const { x, y, w, h } = readAtlasObject(spriteSourceSize, `source offset (${name})`)
-    // PixiJS 从 frame 取裁剪尺寸；仅校验导出器提供的冗余宽高是否为同一种方向。
-    const sizeMatches = ((w === undefined || w === width) && (h === undefined || h === height))
-      || (rotated && (w === undefined || w === height) && (h === undefined || h === width))
+    const { x, y, w: trimWidth, h: trimHeight } = readAtlasObject(spriteSourceSize, `source offset (${name})`)
+    // 冗余的裁边宽高可用任一方向，但两项不能混写。
+    const sizeMatches = ((trimWidth === undefined || trimWidth === w) && (trimHeight === undefined || trimHeight === h))
+      || (rotated && (trimWidth === undefined || trimWidth === h) && (trimHeight === undefined || trimHeight === w))
     if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || !sizeMatches) {
       throw new TypeError(`Invalid trim rectangle in sprite atlas: ${name}`)
     }
     offsetX = x
     offsetY = y
   }
-  if (offsetX === 0 && offsetY === 0 && originalWidth === width && originalHeight === height) {
-    return undefined
+  const availableWidth = imageWidth - x
+  const availableHeight = imageHeight - y
+  const cropWidth = originalWidth - offsetX
+  const cropHeight = originalHeight - offsetY
+  // PixiJS 默认以转正宽高记录 frame；仅当它越界且另一种解释合法时使用打包宽高。
+  const packed = rotated && trimmed !== false && sourceSize !== undefined && w !== h
+    && (h > availableWidth || w > availableHeight || w > cropWidth || h > cropHeight)
+    && w <= availableWidth && h <= availableHeight && h <= cropWidth && w <= cropHeight
+  const width = rotated && !packed ? h : w
+  const height = rotated && !packed ? w : h
+  if (width > availableWidth || height > availableHeight) {
+    throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
   }
-  const trim = { offsetX, offsetY, originalWidth, originalHeight }
-  if (trimmed === false || !fitsSpriteTrim(width, height, trim)) {
+  const uprightWidth = rotated ? height : width
+  const uprightHeight = rotated ? width : height
+  const hasTrim = offsetX !== 0 || offsetY !== 0 || originalWidth !== uprightWidth || originalHeight !== uprightHeight
+  if ((trimmed === false && hasTrim) || uprightWidth > cropWidth || uprightHeight > cropHeight) {
     throw new RangeError(`Sprite atlas trim does not fit its original frame: ${name}`)
   }
-  return Object.freeze(trim)
+  const anchor = isSpriteAnchor(entry.anchor) ? Object.freeze({ x: entry.anchor.x, y: entry.anchor.y }) : undefined
+  return Object.freeze({
+    x,
+    y,
+    width,
+    height,
+    ...(rotated && { rotated }),
+    ...(hasTrim && { trim: Object.freeze({ offsetX, offsetY, originalWidth, originalHeight }) }),
+    ...(resolution !== 1 && { resolution }),
+    ...(anchor && { anchor }),
+  })
 }
 
 type AtlasAnimations = Map<string, readonly SpriteAnimationFrame2D[]>
@@ -207,33 +242,7 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
   const frames = new Map<string, SpriteAnimationFrame2D & { frame: SpriteFrame2D }>()
 
   function addFrame(name: string, entry: Record<string, unknown>) {
-    const { rotated } = entry
-    if (rotated !== undefined && typeof rotated !== 'boolean') {
-      throw new TypeError(`Invalid rotated flag in sprite atlas: ${name}`)
-    }
-    const bounds = readAtlasObject(entry.frame, `rectangle (${name})`)
-    const { x, y, w, h } = bounds
-    if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || !isIntegerAtLeast(w, 1) || !isIntegerAtLeast(h, 1)) {
-      throw new RangeError(`Sprite atlas frame has invalid bounds: ${name}`)
-    }
-    // PixiJS 元数据的 w/h 是转正后的尺寸；源矩形取打包后在图片中的宽高。
-    const width = rotated ? h : w
-    const height = rotated ? w : h
-    if (width > imageWidth - x || height > imageHeight - y) {
-      throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
-    }
-    const trim = readTrim(entry, name, w, h, rotated === true)
-    const anchor = isSpriteAnchor(entry.anchor) ? Object.freeze({ x: entry.anchor.x, y: entry.anchor.y }) : undefined
-    const frame = Object.freeze({
-      x,
-      y,
-      width,
-      height,
-      ...(rotated && { rotated }),
-      ...(trim && { trim }),
-      ...(resolution !== 1 && { resolution }),
-      ...(anchor && { anchor }),
-    })
+    const frame = readAtlasFrame(entry, name, imageWidth, imageHeight, resolution)
     const milliseconds = entry.duration
     // 素材导出的时长使用整数毫秒范围；也允许 62.5 等自定义小数。
     const duration = typeof milliseconds === 'number' && milliseconds >= 1 && milliseconds <= 0x7FFFFFFF

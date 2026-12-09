@@ -223,7 +223,7 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: fa
 
 标签按数组顺序或对象键的枚举顺序读取。若对象包含 `2` 这类会被 JavaScript 提到最前的索引型帧名，库不会猜测标签顺序；直接取静态帧不受影响，播放时请用 JSON Array 或显式 `animations`。跳帧、分层或合并图集时也可用显式序列指定原本的播放顺序。
 
-支持 PixiJS/TexturePacker 的 `rotated: true`：元数据的 `frame.w/h` 是转正后的裁剪块尺寸，`spriteSourceSize.x/y` 也是转正后的偏移。`spriteSourceSize.w/h` 可省略；旋转帧接受转正或打包的宽高顺序，不能混用。最终尺寸始终取自 `frame`，无需为不同导出器手工改图集。手写 `SpriteFrame2D` 时，`frame.width/height` 填图集内实际占用的像素；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。无效标记、越界的源矩形或裁边仍会报错。
+支持 PixiJS/TexturePacker 的 `rotated: true`：默认 `frame.w/h` 是转正后的裁剪块尺寸。若此解释越界，而且给定的 `sourceSize`、裁边偏移和图集图片只容许把 `frame.w/h` 解释成打包宽高，则使用打包宽高。`spriteSourceSize.x/y` 始终是转正后的偏移；冗余的 `w/h` 可省略，也可用任一顺序，但不能混写。手写 `SpriteFrame2D` 时，`frame.width/height` 填图集内实际占用的像素；裁边可另传 `trim: { offsetX, offsetY, originalWidth, originalHeight }`。两种解释都不符合边界时仍会报错。
 
 `meta.scale` 为正数或数字字符串时，默认逻辑尺寸按它换算：例如 `scale: "2"` 的 8×6 源帧显示为 4×3，也按 4×3 拾取。裁边偏移随逻辑尺寸缩放，而源矩形、原图与元数据不变。无需改动 Canvas 的 DPR。显式 `sprite.width`、`sprite.height` 仍分别优先。若依赖旧尺寸，可给 `loadSpriteAtlas()` / `createSpriteAtlas()` 传 `{ resolution: 1 }`；也可传其他不会使逻辑尺寸溢出的有限正数。无有效 `meta.scale` 时仍按 1；手写帧可直接指定 `resolution`。
 

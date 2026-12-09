@@ -268,7 +268,7 @@ it.each([
   [{
     rotated: true,
     frame: { x: 0, y: 0, w: 3, h: 5 },
-    sourceSize: { w: 8, h: 5 },
+    sourceSize: { w: 6, h: 5 },
     spriteSourceSize: { x: 2, y: 1, w: 5, h: 3 },
   }, 'does not fit its original frame'],
 ])('rejects unsupported or invalid frame metadata %j', (frame, error) => {
@@ -318,6 +318,34 @@ it.each([{ w: 3, h: 5 }, { w: 5, h: 3 }, { w: 5 }, { h: 3 }, {}])('preserves upr
     rotated: true,
     trim: { offsetX: 2, offsetY: 1, originalWidth: 8, originalHeight: 9 },
   })
+})
+
+it.each([
+  { x: 0, y: 0, original: { w: 5, h: 3 }, offset: { x: 0, y: 0 } },
+  { x: 0, y: 0, original: { w: 8, h: 4 }, offset: { x: 2, y: 1 } },
+  { x: 9, y: 3, original: { w: 8, h: 9 }, offset: { x: 2, y: 1 } },
+])('uses packed frame dimensions when only that rotated crop fits %j', ({ x, y, original, offset }) => {
+  const atlas = createSpriteAtlas({ width: 12, height: 8 }, {
+    frames: {
+      tile: {
+        frame: { x, y, w: 3, h: 5 },
+        rotated: true,
+        trimmed: true,
+        sourceSize: original,
+        spriteSourceSize: offset,
+      },
+    },
+  })
+  const frame = atlas.frame('tile')
+  expect(frame).toMatchObject({ x, y, width: 3, height: 5, rotated: true })
+  expect(frame.trim).toEqual(offset.x === 0
+    ? undefined
+    : { offsetX: offset.x, offsetY: offset.y, originalWidth: original.w, originalHeight: original.h })
+  const stage = new Container2D()
+  const sprite = stage.sprite(atlas.image, { frame })
+  expect(stage.hitTest(original.w - 1, original.h - 1)).toBe(sprite)
+  expect(stage.hitTest(original.w, original.h - 1)).toBeUndefined()
+  expect(stage.hitTest(original.w - 1, original.h)).toBeUndefined()
 })
 
 it('rejects animation references to frames absent from the source atlas', () => {
