@@ -170,3 +170,16 @@ it('fetches remote bytes with the file range applied to the response body, not t
     game.stop()
   }
 })
+
+it('falls back immediately instead of fetching fonts when the WebView has no FontFace API', async () => {
+  const fetch = vi.fn()
+  const game = launch('', { fetch })
+  try {
+    await expect(game.context.loadFont('assets/title.ttf')).resolves.toBeNull()
+    await expect(game.context.loadFont({ url: 'https://cdn.test/fonts/title.ttf' })).resolves.toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+  }
+  finally {
+    game.stop()
+  }
+})

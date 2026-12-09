@@ -498,6 +498,20 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
   }
 
+  async function fetchFont(path: string, remote = false) {
+    if (typeof view.FontFace !== 'function' || !document.fonts) {
+      return null
+    }
+    const data = await (await fetchAsset(path, remote)).arrayBuffer()
+    signal.throwIfAborted()
+    const family = `wevu-game-font-${view.crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+    const font = await new view.FontFace(family, data).load()
+    signal.throwIfAborted()
+    document.fonts.add(font)
+    fonts.add(font)
+    return family
+  }
+
   function stop() {
     if (signal.aborted) {
       return
@@ -559,16 +573,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
           signal.removeEventListener('abort', cancel)
         }
       },
-      async loadFont(path) {
-        const data = await (await fetchAsset(path)).arrayBuffer()
-        signal.throwIfAborted()
-        const family = `wevu-game-font-${view.crypto.getRandomValues(new Uint32Array(4)).join('-')}`
-        const font = await new view.FontFace(family, data).load()
-        signal.throwIfAborted()
-        document.fonts.add(font)
-        fonts.add(font)
-        return family
-      },
+      loadFont: fetchFont,
+      loadRemoteFont: url => fetchFont(url, true),
     })
 
     if (touch.start || mouse.move || mouse.down || mouse.up) {

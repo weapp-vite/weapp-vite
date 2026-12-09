@@ -1,6 +1,7 @@
 import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetSource, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+import type { MiniGameAssetSource } from './gameAssetSource'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameBundle } from './gameBundles'
 import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownloads'
@@ -19,6 +20,7 @@ import { createElapsedTimeReader } from './animationClock'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAssetFiles } from './gameAssetFiles'
+import { createDownloadedGameAssetReader } from './gameAssetSource'
 import { createGameAudio } from './gameAudio'
 import { createGameBundles } from './gameBundles'
 import { createGameDownloads } from './gameDownloads'
@@ -38,7 +40,8 @@ export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameAssetSource, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+export type { MiniGameAssetSource } from './gameAssetSource'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { LoadMiniGameBundle, MiniGameBundleOptions } from './gameBundles'
 export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptions, MiniGameDownloadProgress, MiniGameDownloadSignal } from './gameDownloads'
@@ -152,6 +155,8 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   createImage?: () => MiniGameImage
   /** 微信小游戏的本地字体加载器。自定义宿主也可以异步返回字体名。 */
   loadFont?: MiniGameFontLoader
+  /** 原生 loadFont 接受下载接口返回的临时路径时设置。 */
+  supportsDownloadedFonts?: boolean
   /** 不使用 playSound 的宿主可省略。 */
   createInnerAudioContext?: () => MiniGameAudio
   /** 写入纯文本；微信、抖音式回调或 Promise 均可，宿主不支持时省略。 */
@@ -210,8 +215,10 @@ export interface MiniGameOptions {
   readGamepads?: ReadMiniGameGamepads
   /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
   loadImage?: MiniGameImageLoader
-  /** 仅覆盖字体加载来源；不改变图片、文本或其他宿主服务。 */
+  /** 覆盖字符串路径的字体加载；不改变显式 HTTPS 字体来源。 */
   loadFont?: MiniGameFontLoader
+  /** 支持显式 HTTPS 字体的自定义加载器，返回可用于 Canvas 的字体名。 */
+  loadRemoteFont?: MiniGameFontLoader
   /** 不替换其他小游戏能力，仅替换本地存档的后端。 */
   storage?: MiniGameStorage
   /** 默认使用宿主的动画帧与标准毫秒时钟，后者不可用时沿用 Date.now。 */
@@ -278,6 +285,7 @@ export function startMiniGame(create: CreateMiniGame, {
   readGamepads,
   loadImage,
   loadFont,
+  loadRemoteFont,
   storage,
   clock,
   preferredFrameRate,
@@ -308,13 +316,20 @@ export function startMiniGame(create: CreateMiniGame, {
   const subpackages = createGameSubpackages(host)
   const bundles = createGameBundles(subpackages.loadSubpackage, isStopped)
   const downloads = createGameDownloads(host, isStopped)
-  const files = createGameAssetFiles(host, isStopped, downloads.downloadAsset, {
+  const readDownloadedAsset = createDownloadedGameAssetReader(downloads.downloadAsset, isStopped)
+  const files = createGameAssetFiles(host, isStopped, readDownloadedAsset, {
     readAssetText,
     readRemoteAssetText,
     readAssetBytes,
     readRemoteAssetBytes,
   })
-  const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
+  const remoteFont = loadRemoteFont ?? (suppliedHost === undefined || host.supportsDownloadedFonts
+    ? (url: string) => {
+        const loadNativeFont = host.loadFont
+        return loadNativeFont && host.downloadFile ? readDownloadedAsset(url, path => loadNativeFont.call(host, path)) : null
+      }
+    : undefined)
+  const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host), remoteFont)
   function disposeAssets(release: (operation: () => void) => void) {
     release(bundles.dispose)
     release(files.dispose)

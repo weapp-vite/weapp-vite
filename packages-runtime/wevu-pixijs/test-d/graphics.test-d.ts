@@ -389,6 +389,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     }))
     expectError(assets.downloadAsset('https://assets.example/torch.png', { signal: { aborted: false } }))
     expectType<Promise<string | null>>(assets.loadFont('assets/ember-digits.ttf'))
+    expectType<Promise<string | null>>(assets.loadFont({ url: 'https://assets.example/ember-digits.ttf' }))
+    expectError(assets.loadFont({ url: 1 }))
     expectError(assets.loadFont(1))
     expectType<Promise<string>>(assets.loadText('assets/dialogue.txt'))
     expectType<Promise<string>>(assets.loadText({ url: 'https://assets.example/dialogue.txt' }))

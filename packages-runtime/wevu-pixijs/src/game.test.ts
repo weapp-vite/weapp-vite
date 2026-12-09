@@ -1250,6 +1250,81 @@ describe('startMiniGame', () => {
     await expect(session.assets.loadFont(path)).rejects.toThrow('after the game stops')
   })
 
+  it('keeps the remote font cache separate and installs only successful native downloads', async () => {
+    const url = 'https://assets.example/fonts/digits.ttf'
+    const register = vi.fn<NonNullable<MiniGameHost['loadFont']>>()
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce('Remote Digits')
+    const download = vi.fn<NonNullable<MiniGameHost['downloadFile']>>(({ url: source, success }) => {
+      success({ statusCode: source === url ? 200 : 404, tempFilePath: 'wxfile://tmp/digits.ttf' })
+    })
+    const local = vi.fn(() => 'Local Digits')
+    const session = fixture({ loadFont: local }, undefined, (host) => {
+      host.supportsDownloadedFonts = true
+      host.loadFont = register
+      host.downloadFile = download
+    })
+    try {
+      await expect(session.assets.loadFont(url)).resolves.toBe('Local Digits')
+      const first = session.assets.loadFont({ url })
+      expect(session.assets.loadFont({ url })).toBe(first)
+      await expect(first).resolves.toBeNull()
+      await expect(session.assets.loadFont({ url })).resolves.toBe('Remote Digits')
+      await expect(session.assets.loadFont({ url })).resolves.toBe('Remote Digits')
+      await expect(session.assets.loadFont({ url: 'https://assets.example/missing.ttf' })).rejects.toMatchObject({ statusCode: 404 })
+      await expect(session.assets.loadFont({ url: 'http://assets.example/digits.ttf' })).rejects.toThrow('absolute HTTPS URL')
+      expect(register.mock.calls).toEqual([['wxfile://tmp/digits.ttf'], ['wxfile://tmp/digits.ttf']])
+      expect(download.mock.calls.map(([request]) => request.url)).toEqual([url, url, 'https://assets.example/missing.ttf'])
+      expect(local).toHaveBeenCalledExactlyOnceWith(url)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('does not download a remote font when the host only supports packaged fonts', async () => {
+    const download = vi.fn()
+    const session = fixture({}, undefined, (host) => {
+      host.loadFont = () => 'Packaged Font'
+      host.downloadFile = download
+    })
+    try {
+      await expect(session.assets.loadFont({ url: 'https://assets.example/title.ttf' })).resolves.toBeNull()
+      await expect(session.assets.loadFont('assets/title.ttf')).resolves.toBe('Packaged Font')
+      expect(download).not.toHaveBeenCalled()
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it.each([false, true])('never registers a native font after stop (download completed: %s)', async (completed) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let finish!: Parameters<Download>[0]['success']
+    const abort = vi.fn()
+    const register = vi.fn(() => 'Too late')
+    const session = fixture({}, undefined, (host) => {
+      host.supportsDownloadedFonts = true
+      host.loadFont = register
+      host.downloadFile = ({ success }) => {
+        finish = success
+        return { abort }
+      }
+    })
+    const response = { statusCode: 200, tempFilePath: 'wxfile://tmp/digits.ttf' }
+    const pending = expect(session.assets.loadFont({ url: 'https://assets.example/digits.ttf' })).rejects.toThrow('Game stopped before loading font')
+    if (completed) {
+      finish(response)
+    }
+    session.stop()
+    if (!completed) {
+      finish(response)
+    }
+    await pending
+    expect(abort).toHaveBeenCalledTimes(completed ? 0 : 1)
+    expect(register).not.toHaveBeenCalled()
+  })
+
   it('uses a caller-supplied async resolver, preserves loader errors and cancels outstanding loads', async () => {
     const error = new Error('Font resource unavailable')
     let retries = 0

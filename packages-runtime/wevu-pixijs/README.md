@@ -400,7 +400,11 @@ stage.sprite(image)
 
 游戏初始化时从上下文调用 `createPath2D()`。微信设备使用 [`wx.createPath2D`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createPath2D.html)（小游戏基础库 2.24.6 起）；微信开发者工具使用模拟器的全局 `Path2D`，避免调用底层构造器不可用的 SDK 工厂。用 `moveTo`、`arc` 或贝塞尔曲线构建一次，传给 `stage.path()`。宿主不支持或创建失败时返回 `undefined`，游戏可改用精灵或矩形。自定义 `host.createPath2D` 仍使用自己的工厂。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)以矢量火焰等待图集加载，没有路径能力时仍可游玩。
 
-自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`。成功返回可直接拼入 `ctx.font` 的字体名，无需再次加引号；宿主未加载或不支持时返回 `null`，可继续用系统字体。微信小游戏默认调用 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html)，支持代码包和本地文件路径。自定义宿主可实现 `host.loadFont`，也可传 `startMiniGame(create, { loadFont: loader })` 仅替换字体来源，支持同步或异步返回。相同路径共享成功或进行中的请求，失败不缓存；停止时拒绝未完成的请求，不尝试卸载宿主注册的字体。按需绘制的游戏在替换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它绘制火光读数。
+自定义 Canvas 字体用 `await loadFont('assets/ember-digits.ttf')`；远程字体可用 `await loadFont({ url: 'https://assets.example/ember-digits.ttf' })`。成功返回可用于 `ctx.font` 的字体名；不支持或原生未能注册时返回 `null`，可继续用系统字体。下载和 Web 解码失败会拒绝。相同来源共享成功或进行中的请求，失败不缓存。
+
+远程字体在微信和抖音先下载，再把临时路径传给 [`wx.loadFont`](https://developers.weixin.qq.com/minigame/dev/api/render/font/wx.loadFont.html) 或 [`tt.loadFont`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/font/tt-load-font)。H5／App WebView 使用 Fetch 和 [`FontFace`](https://developer.mozilla.org/en-US/docs/Web/API/FontFace)。支付宝、百度和京东暂不接入远程字体，原有包内字体行为不变。仍需配置下载域名或 CORS。
+
+自定义宿主可为 `startMiniGame` 提供 `loadFont(path)` 或 `loadRemoteFont(url)`，各自替换字符串路径或显式 HTTPS 来源。原生 `loadFont` 确认接受下载临时路径的自定义宿主也可设置 `host.supportsDownloadedFonts`。停止时拒绝尚未完成的请求；已经注册的原生字体不会被卸载，Web 只移除当前局注册的字体。按需绘制的游戏切换 `ctx.font` 后自行调用 `invalidate()`。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)用包内字体绘制火光读数。
 
 用 `await context.loadText('assets/dialogue.txt')` 读取对白、文本关卡或 GLSL 源码。返回 UTF-8 字符串，去掉文件开头的 BOM，保留空格和换行；库不解析、不执行，也不缓存内容。字符串参数沿用现有规则：H5／App WebView 按页面的资源基准 URL 读取，原生小游戏接受代码包路径或宿主本地路径。
 

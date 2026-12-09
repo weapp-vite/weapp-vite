@@ -80,6 +80,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         })
       },
       loadFont: sdk.loadFont?.bind(sdk),
+      supportsDownloadedFonts: true,
       loadSubpackage: sdk.loadSubpackage?.bind(sdk),
       get setClipboardData() {
         return sdk.setClipboardData?.bind(sdk)
