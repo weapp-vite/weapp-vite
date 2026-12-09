@@ -448,6 +448,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
       palette: () => assets.loadBytes('roof/palette.bin'),
     }, {
       subpackage: 'roof',
+      signal: new AbortController().signal,
       onPackageProgress: event => expectType<number>(event.progress),
       onProgress: ({ loaded, total }) => {
         expectType<number>(loaded)
@@ -457,6 +458,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(assets.loadBundle({ map: 'map.png' }))
     expectError(assets.loadBundle([() => 'map']))
     expectError(assets.loadBundle({ map: () => 'map' }, { subpackage: true }))
+    expectError(assets.loadBundle({ map: () => 'map' }, { signal: {} }))
     expectType<Promise<void>>(assets.loadSubpackage('roof', {
       onProgress: (event) => {
         expectType<number>(event.progress)

@@ -1,4 +1,5 @@
-import type { LoadMiniGameSubpackage, MiniGameSubpackageOptions } from './gameSubpackages'
+import type { MiniGameDownloadSignal } from './gameDownloads'
+import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSubpackages'
 import { notifyGameProgress } from './gameProgress'
 
 export interface MiniGameBundleOptions {
@@ -8,6 +9,8 @@ export interface MiniGameBundleOptions {
   onPackageProgress?: MiniGameSubpackageOptions['onProgress']
   /** 每完成一项素材报告一次项数，不含分包；仅成功且未停止的加载项会推进进度。 */
   onProgress?: (progress: Readonly<{ loaded: number, total: number }>) => void
+  /** 取消本次组合等待和进度，不取消其他调用共用的素材或原生分包。 */
+  signal?: MiniGameDownloadSignal
 }
 
 type BundleLoaders<T> = { [K in keyof T]: () => T[K] }
@@ -38,7 +41,26 @@ export function withWebBundleAssets<T extends object>(host: T): T {
   return host
 }
 
-export function createGameBundles(host: object, loadSubpackage: LoadMiniGameSubpackage, isStopped: () => boolean) {
+function bundleAbortReason(signal: MiniGameDownloadSignal): unknown {
+  const reason = signal.reason
+  return reason === undefined ? new Error('Mini-game asset bundle canceled') : reason
+}
+
+function removeAbortListener(signal: MiniGameDownloadSignal, listener: () => void) {
+  try {
+    signal.removeEventListener('abort', listener)
+  }
+  catch (error) {
+    // eslint-disable-next-line no-console -- 监听解绑失败不覆盖已结算的加载结果。
+    console.error('Could not detach mini-game bundle abort listener', error)
+  }
+}
+
+export function createGameBundles(
+  host: object,
+  { loadSubpackage, removeProgressListener }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage' | 'removeProgressListener'>,
+  isStopped: () => boolean,
+) {
   const usesNativeSubpackages = !webBundleHosts?.has(host)
   let pending: Set<() => void> | undefined
 
@@ -46,63 +68,150 @@ export function createGameBundles(host: object, loadSubpackage: LoadMiniGameSubp
     if (isStopped()) {
       return Promise.reject(new Error('Cannot load an asset bundle after the game stops'))
     }
-    const requests = pending ??= new Set()
     return new Promise<BundleAssets<T>>((resolve, reject) => {
-      const cancel = () => reject(new Error('Game stopped before loading an asset bundle'))
-      requests.add(cancel)
+      const signal = options?.signal
+      const alreadyAborted = signal?.aborted
+      if (isStopped()) {
+        reject(new Error('Cannot load an asset bundle after the game stops'))
+        return
+      }
+      if (signal && alreadyAborted) {
+        reject(bundleAbortReason(signal))
+        return
+      }
+      const requests = pending ??= new Set()
+      let cancelOnStop: (() => void) | undefined
+      let abortListener: (() => void) | undefined
+      let detachPackageProgress: (() => void) | undefined
+      const isPending = () => !isStopped() && cancelOnStop !== undefined
+
+      function releasePackageProgress() {
+        const detach = detachPackageProgress
+        detachPackageProgress = undefined
+        detach?.()
+      }
+
+      function finish() {
+        const cancel = cancelOnStop
+        if (!cancel) {
+          return false
+        }
+        cancelOnStop = undefined
+        requests.delete(cancel)
+        releasePackageProgress()
+        if (signal && abortListener) {
+          const listener = abortListener
+          abortListener = undefined
+          removeAbortListener(signal, listener)
+        }
+        return true
+      }
+
+      function fail(error: unknown) {
+        if (finish()) {
+          reject(error)
+        }
+      }
+
+      function watchAbort(source: MiniGameDownloadSignal) {
+        const onAbort = () => {
+          if (!isPending()) {
+            return
+          }
+          let reason: unknown
+          try {
+            reason = bundleAbortReason(source)
+          }
+          catch (error) {
+            reason = error
+          }
+          fail(reason)
+        }
+        try {
+          source.addEventListener('abort', onAbort)
+        }
+        finally {
+          if (cancelOnStop) {
+            abortListener = onAbort
+          }
+          else {
+            // 自定义信号可能在注册函数返回前触发取消。
+            removeAbortListener(source, onAbort)
+          }
+        }
+        if (source.aborted) {
+          onAbort()
+        }
+      }
+
       async function load() {
         try {
           if (!isLoaderRecord(loaders)) {
             throw new TypeError('Asset bundle loaders must be a plain object of own properties')
           }
-          if (isStopped()) {
+          if (!isPending()) {
             return
           }
           const subpackage = options?.subpackage
           if (subpackage !== undefined) {
             if (usesNativeSubpackages) {
               const onProgress = options?.onPackageProgress
-              if (isStopped()) {
+              if (!isPending()) {
                 return
               }
-              await loadSubpackage(subpackage, onProgress ? { onProgress } : undefined)
+              if (signal && onProgress) {
+                const notify: NonNullable<MiniGameSubpackageOptions['onProgress']> = progress => isPending() ? onProgress(progress) : undefined
+                detachPackageProgress = () => removeProgressListener(subpackage, notify)
+                try {
+                  await loadSubpackage(subpackage, { onProgress: notify })
+                }
+                finally {
+                  releasePackageProgress()
+                }
+              }
+              else {
+                await loadSubpackage(subpackage, onProgress ? { onProgress } : undefined)
+              }
             }
             else if (!subpackage) {
               throw new TypeError('Mini-game subpackage name or root must not be empty')
             }
           }
-          if (isStopped()) {
+          if (!isPending()) {
             return
           }
           const onProgress = options?.onProgress
-          if (isStopped()) {
+          if (!isPending()) {
             return
           }
           let total = 0
           let loaded = 0
           const keys = Reflect.ownKeys(loaders) as (keyof T)[]
           const entries = await Promise.all(keys.map(async (key) => {
-            if (isStopped()) {
+            if (!isPending()) {
               return
             }
             const read = loaders[key]
-            if (isStopped() || read === undefined) {
+            if (!isPending() || read === undefined) {
               return
             }
             if (onProgress) {
               total++
             }
             const value = await Reflect.apply(read, loaders, [])
+            if (!isPending()) {
+              return
+            }
             if (key === 'then' && typeof value === 'function') {
               throw new TypeError('An asset bundle cannot return a callable then property')
             }
-            if (onProgress && requests.has(cancel)) {
+            if (onProgress) {
               // 每个加载器都经过 await；所有有效加载器已计入 total，分母不会继续增长。
               notifyGameProgress(onProgress, { loaded: ++loaded, total }, 'Mini-game bundle progress listener failed')
             }
             return [key, value] as const
           }))
-          if (requests.has(cancel)) {
+          if (isPending()) {
             const assets: Record<PropertyKey, unknown> = {}
             for (const entry of entries) {
               if (!entry) {
@@ -116,17 +225,28 @@ export function createGameBundles(host: object, loadSubpackage: LoadMiniGameSubp
                 assets[key] = value
               }
             }
-            resolve(assets as BundleAssets<T>)
+            if (finish()) {
+              resolve(assets as BundleAssets<T>)
+            }
           }
         }
         catch (error) {
-          reject(error)
-        }
-        finally {
-          requests.delete(cancel)
+          fail(error)
         }
       }
-      void load()
+      cancelOnStop = () => fail(new Error('Game stopped before loading an asset bundle'))
+      requests.add(cancelOnStop)
+      try {
+        if (signal && isPending()) {
+          watchAbort(signal)
+        }
+        if (isPending()) {
+          void load()
+        }
+      }
+      catch (error) {
+        fail(error)
+      }
     })
   }
 

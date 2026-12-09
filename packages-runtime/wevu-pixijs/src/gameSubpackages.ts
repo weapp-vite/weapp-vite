@@ -125,6 +125,13 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
 
   return {
     loadSubpackage,
+    removeProgressListener(name: string, listener: ProgressListener) {
+      const listeners = entries?.get(name)?.listeners
+      if (listeners?.has(listener)) {
+        // 回调可能在派发中取消其他监听者并加入新监听者；派发结束后再改动原集合。
+        void Promise.resolve().then(() => listeners.delete(listener))
+      }
+    },
     dispose() {
       stopped = true
       if (entries) {

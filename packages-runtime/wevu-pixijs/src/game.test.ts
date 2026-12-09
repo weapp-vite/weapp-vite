@@ -901,6 +901,114 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it('cancels a single bundle and detaches only its observer from a shared native subpackage', async () => {
+    let finish!: () => void
+    let report!: (value: { progress: number, totalBytesWritten: number, totalBytesExpectedToWrite: number }) => void
+    const native = vi.fn((success: () => void) => {
+      finish = success
+      return {
+        onProgressUpdate(listener: typeof report) {
+          report = listener
+        },
+      }
+    })
+    const game = fixture({}, undefined, (host) => {
+      host.loadSubpackage = ({ success }) => native(success)
+    })
+    const controller = new AbortController()
+    const reason = { stage: 'level changed' }
+    const obsolete = vi.fn(() => 'old scene')
+    const onObsoleteProgress = vi.fn()
+    const onCurrentProgress = vi.fn()
+    const replacementSignal = new AbortController().signal
+    const detach = vi.spyOn(replacementSignal, 'removeEventListener')
+    let second!: Promise<{ tile: string }>
+    try {
+      const shared = game.assets.loadSubpackage('roof', {
+        onProgress({ progress }) {
+          if (progress === 75) {
+            controller.abort(reason)
+            second = game.assets.loadBundle({ tile: () => 'new scene' }, {
+              subpackage: 'roof',
+              signal: replacementSignal,
+              onPackageProgress: onCurrentProgress,
+            })
+          }
+        },
+      })
+      const first = game.assets.loadBundle({ tile: obsolete }, {
+        subpackage: 'roof',
+        signal: controller.signal,
+        onPackageProgress: onObsoleteProgress,
+      })
+      const progress = { progress: 50, totalBytesWritten: 8, totalBytesExpectedToWrite: 16 }
+      report(progress)
+      report({ ...progress, progress: 75 })
+      expect(onCurrentProgress).not.toHaveBeenCalled()
+      await expect(first).rejects.toBe(reason)
+      const complete = { ...progress, progress: 100, totalBytesWritten: 16 }
+      report(complete)
+      finish()
+      await shared
+      await expect(second).resolves.toEqual({ tile: 'new scene' })
+      expect(native).toHaveBeenCalledTimes(1)
+      expect(obsolete).not.toHaveBeenCalled()
+      expect(onObsoleteProgress).toHaveBeenCalledExactlyOnceWith(progress)
+      expect(onCurrentProgress).toHaveBeenCalledExactlyOnceWith(complete)
+      expect(detach).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not start bundle loaders for pre-aborted or synchronously aborting signals', async () => {
+    const game = fixture()
+    const read = vi.fn(() => 'level')
+    const reason = { scene: 'replaced' }
+    const listeners = new Set<() => void>()
+    const signal = {
+      aborted: false,
+      reason,
+      addEventListener(_type: 'abort', listener: () => void) {
+        listener()
+        listeners.add(listener)
+      },
+      removeEventListener(_type: 'abort', listener: () => void) {
+        listeners.delete(listener)
+      },
+    }
+    try {
+      await expect(game.assets.loadBundle({ read }, { signal: AbortSignal.abort(null) })).rejects.toBeNull()
+      await expect(game.assets.loadBundle({ read }, { signal })).rejects.toBe(reason)
+      expect(read).not.toHaveBeenCalled()
+      expect(listeners.size).toBe(0)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not start subsequent bundle loaders when a loader cancels synchronously', async () => {
+    const game = fixture()
+    const controller = new AbortController()
+    const reason = new Error('Scene no longer active')
+    const later = vi.fn(() => 'skip')
+    try {
+      await expect(game.assets.loadBundle({
+        first() {
+          controller.abort(reason)
+          return 'already started'
+        },
+        later,
+      }, { signal: controller.signal })).rejects.toBe(reason)
+      expect(later).not.toHaveBeenCalled()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
   it('preserves bundle failure identity and leaves retry and caching up to callers', async () => {
     const offline = { errMsg: 'subpackage unavailable' }
     const decodeError = new Error('bad palette')
@@ -960,9 +1068,12 @@ describe('startMiniGame', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['failure', 'stop'])('does not report late asset completion after bundle %s', async (reason) => {
+  it.each(['failure', 'stop', 'abort'])('does not report late asset completion after bundle %s', async (reason) => {
     const game = fixture()
     const failure = new Error('invalid map')
+    const controller = new AbortController()
+    const listen = vi.spyOn(controller.signal, 'addEventListener')
+    const unlisten = vi.spyOn(controller.signal, 'removeEventListener')
     let finishTile!: (tile: string) => void
     const tile = new Promise<string>((resolve) => {
       finishTile = resolve
@@ -976,10 +1087,14 @@ describe('startMiniGame', () => {
         }
         return 'map'
       },
-    }, { onProgress })
+    }, { onProgress, signal: controller.signal })
     if (reason === 'stop') {
       game.stop()
       await expect(loading).rejects.toThrow('Game stopped before loading an asset bundle')
+    }
+    else if (reason === 'abort') {
+      controller.abort(failure)
+      await expect(loading).rejects.toBe(failure)
     }
     else {
       await expect(loading).rejects.toBe(failure)
@@ -987,6 +1102,7 @@ describe('startMiniGame', () => {
     finishTile('late tile')
     await tile
     expect(onProgress).not.toHaveBeenCalled()
+    expect(unlisten).toHaveBeenCalledExactlyOnceWith('abort', listen.mock.calls[0]?.[1])
     game.stop()
   })
 
