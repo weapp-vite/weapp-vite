@@ -13,6 +13,8 @@ function hasLayoutSize(width: number, height: number): boolean {
 }
 
 const webLayout = { scale: 1, topInset: 0, bottomInset: 0 }
+const webOnline = { isConnected: true } as const
+const webOffline = { isConnected: false } as const
 
 type PointerPoint = GameTouch['changedTouches'][number]
 type EntryQuery = NonNullable<MiniGameEntry['query']>
@@ -58,6 +60,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let show: ((entry?: MiniGameEntry) => void) | undefined
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
+  let networkStatus: Parameters<NonNullable<MiniGameHost['onNetworkStatusChange']>>[0] | undefined
   let documentHidden = document.hidden
   let hidden = documentHidden
   let canvasCollapsed = false
@@ -69,6 +72,10 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let dprQuery: MediaQueryList | undefined
   let stopGame: (() => void) | undefined
   let safeArea: ReturnType<typeof createWebSafeArea>
+
+  function notifyNetworkStatus(event: Event) {
+    networkStatus?.(event.type === 'online' ? webOnline : webOffline)
+  }
 
   function releasePointer(id: number, captured: boolean) {
     pointers.delete(id)
@@ -472,6 +479,16 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offHide() { hide = undefined },
     onWindowResize(callback) { resize = callback },
     offWindowResize() { resize = undefined },
+    onNetworkStatusChange(listener) {
+      networkStatus = listener
+      view.addEventListener('online', notifyNetworkStatus, { signal })
+      view.addEventListener('offline', notifyNetworkStatus, { signal })
+    },
+    offNetworkStatusChange() {
+      networkStatus = undefined
+      view.removeEventListener('online', notifyNetworkStatus)
+      view.removeEventListener('offline', notifyNetworkStatus)
+    },
   }
 
   async function fetchAsset(path: string, reportDownloadStatus = false) {

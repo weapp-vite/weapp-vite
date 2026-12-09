@@ -56,6 +56,12 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 若一个触摸批次或一组按键取消中同步发生前后台切换，库会等该批输入完成，再通知仍在后台的玩法。如果输入回调中途抛错，库保留原异常，不用半清理的状态触发存档。
 
+### 提示网络连接变化
+
+在游戏对象上实现 `networkChange(online)`，就能用同一份玩法显示离线提示。接入 [微信](https://developers.weixin.qq.com/minigame/dev/api/device/network/wx.onNetworkStatusChange.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/network/tt-on-network-status-change)、[支付宝](https://opendocs.alipay.com/mini-game/08ung1?pathHash=32a4f746)小游戏和 H5／App WebView 的浏览器 [`online` / `offline`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine) 事件。只有宿主同时支持注册和解绑时才监听；停局只移除本局监听。百度、京东、小红书不绑定未确认的接口。
+
+库不主动查询初始状态。前后台均可按宿主通知收到变化，连续相同的布尔状态只通知一次；Wi‑Fi 切到移动网络若仍保持连接，不单独通知。`online` 是宿主提示，不代表服务器可达。库不会探测、发起重试、暂停游戏或自动重绘；具体请求成败仍以请求结果为准。
+
 ### 支持状态
 
 目标六端沿用 weapp-vite 的小程序平台清单。普通小程序的页面 API 不作为独立小游戏接入证据。

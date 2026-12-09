@@ -23,7 +23,7 @@ type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'setClipboardData' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'setClipboardData' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
   createInnerAudioContext?: () => Omit<MiniGameAudio, 'volume'> & { readonly volume: number }
   createCanvas: () => CanvasTarget
   getStorageSync?: MiniGameStorage['get']
@@ -147,6 +147,8 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       },
       onHide: sdk.onHide.bind(sdk),
       offHide: sdk.offHide.bind(sdk),
+      get onNetworkStatusChange() { return sdk.onNetworkStatusChange?.bind(sdk) },
+      get offNetworkStatusChange() { return sdk.offNetworkStatusChange?.bind(sdk) },
       onTouchStart: sdk.onTouchStart.bind(sdk),
       offTouchStart: sdk.offTouchStart.bind(sdk),
       onTouchMove: sdk.onTouchMove.bind(sdk),

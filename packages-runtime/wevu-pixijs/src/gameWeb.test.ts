@@ -2,7 +2,12 @@ import type { MiniGame, MiniGameContext } from './game'
 import { expect, it, vi } from 'vitest'
 import { startWebGame } from './gameEntry'
 
-function launch(search: string, { hidden = false, clipboard, fetch }: { hidden?: boolean, clipboard?: Pick<Clipboard, 'writeText'>, fetch?: typeof globalThis.fetch } = {}) {
+function launch(search: string, { hidden = false, clipboard, fetch, networkChange }: {
+  hidden?: boolean
+  clipboard?: Pick<Clipboard, 'writeText'>
+  fetch?: typeof globalThis.fetch
+  networkChange?: MiniGame['networkChange']
+} = {}) {
   const enter = vi.fn<NonNullable<MiniGame['enter']>>()
   const requestFrame = vi.fn().mockReturnValue(1)
   const location = new URL(`https://game.test/play${search}`)
@@ -38,13 +43,14 @@ function launch(search: string, { hidden = false, clipboard, fetch }: { hidden?:
   let context!: MiniGameContext
   const stop = startWebGame((_, assets) => {
     context = assets
-    return { resize() {}, frame() {}, enter }
+    return { resize() {}, frame() {}, enter, networkChange }
   }, canvas)
   return {
     enter,
     context,
     requestFrame,
     location,
+    view,
     stop,
     visibility(hidden: boolean) {
       document.hidden = hidden
@@ -89,6 +95,24 @@ it('consumes changed queries only on foreground transitions, including clearing 
     game.visibility(true)
     game.visibility(false)
     expect(game.enter).toHaveBeenNthCalledWith(5, undefined, 'resume')
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it('maps owner-window connection events to booleans without waking a hidden or stopped game', () => {
+  const networkChange = vi.fn()
+  const game = launch('', { hidden: true, networkChange })
+  try {
+    game.view.dispatchEvent(new Event('offline'))
+    game.view.dispatchEvent(new Event('offline'))
+    game.view.dispatchEvent(new Event('online'))
+    expect(networkChange.mock.calls).toEqual([[false], [true]])
+    expect(game.requestFrame).not.toHaveBeenCalled()
+    game.stop()
+    game.view.dispatchEvent(new Event('offline'))
+    expect(networkChange.mock.calls).toEqual([[false], [true]])
   }
   finally {
     game.stop()

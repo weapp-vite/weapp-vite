@@ -108,6 +108,8 @@ export interface MiniGame {
   share?: () => MiniGameShareCard | undefined
   /** 可在前台和后台收到；资源降级由游戏自行决定。 */
   memoryWarning?: (warning: MiniGameMemoryWarning) => void
+  /** 宿主上报的连接变化，仅用于提示；不表示游戏服务器可达。 */
+  networkChange?: (online: boolean) => void
   frame: (seconds: number) => void
   dispose?: () => void
 }
@@ -146,6 +148,7 @@ export type CreateMiniGame = (canvas: CanvasTarget, context: MiniGameContext) =>
 type TouchCallback = (event: GameTouch) => void
 type ShowCallback = (entry?: MiniGameEntry) => void
 type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
+type NetworkStatusCallback = (status: { readonly isConnected: boolean }) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
 export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
@@ -191,6 +194,9 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   /** 成对提供；缺少移除接口时不会注册内存告警。 */
   onMemoryWarning?: (callback: MemoryWarningCallback) => void
   offMemoryWarning?: (callback: MemoryWarningCallback) => void
+  /** 成对提供；停局不会移除其他实例或原生业务的监听。 */
+  onNetworkStatusChange?: (callback: NetworkStatusCallback) => void
+  offNetworkStatusChange?: (callback: NetworkStatusCallback) => void
 }
 
 /** 毫秒时钟，以及异步、可取消的单次动画帧调度。 */
@@ -616,6 +622,30 @@ export function startMiniGame(create: CreateMiniGame, {
     }
   }
 
+  let detachNetwork: (() => void) | undefined
+  function attachNetwork() {
+    if (!game.networkChange) {
+      return
+    }
+    const { onNetworkStatusChange, offNetworkStatusChange } = host
+    if (!onNetworkStatusChange || !offNetworkStatusChange) {
+      return
+    }
+    let online: boolean | undefined
+    const notify: NetworkStatusCallback = (status) => {
+      if (state === 'running' || state === 'hidden') {
+        const next = status?.isConnected
+        if (typeof next === 'boolean' && next !== online) {
+          online = next
+          game.networkChange?.(next)
+        }
+      }
+    }
+    // 注册期间宿主可能立即通知；失败后仍须能用原方法移除本局回调。
+    detachNetwork = () => offNetworkStatusChange.call(host, notify)
+    onNetworkStatusChange.call(host, notify)
+  }
+
   function applyLayout(requestFrame: boolean) {
     const readWindowInfo = host.getWindowInfo
       ?? (suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined)
@@ -771,6 +801,10 @@ export function startMiniGame(create: CreateMiniGame, {
       if (watchingMemory) {
         release(() => host.offMemoryWarning?.(onMemoryWarning))
       }
+      if (detachNetwork) {
+        release(detachNetwork)
+        detachNetwork = undefined
+      }
       input?.detach(release)
       keys?.detach(release)
       release(() => share?.detach())
@@ -822,6 +856,7 @@ export function startMiniGame(create: CreateMiniGame, {
       watchingMemory = true
       host.onMemoryWarning(onMemoryWarning)
     }
+    attachNetwork()
     mouse?.attach()
     if (preferredFrameRate !== undefined && clock === undefined) {
       host.setPreferredFramesPerSecond?.(preferredFrameRate)

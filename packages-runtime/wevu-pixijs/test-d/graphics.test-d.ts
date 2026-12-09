@@ -342,6 +342,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     query: { bridge: 2, hard: false },
     promise: Promise.resolve({ query: 'bridge=2', imageUrl: 'assets/challenge.png' }),
   }),
+  networkChange: online => expectType<boolean>(online),
   memoryWarning: ({ level }) => {
     expectType<number | undefined>(level)
     expectType<number>(assets.clearImageCache())

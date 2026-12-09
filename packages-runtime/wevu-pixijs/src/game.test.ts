@@ -3874,6 +3874,86 @@ describe('startMiniGame', () => {
     await rejected
   })
 
+  it('only delivers changes in connectivity, including in the background, without scheduling a frame', () => {
+    type Listener = Parameters<NonNullable<MiniGameHost['onNetworkStatusChange']>>[0]
+    const unrelated: Listener = () => {}
+    const listeners = new Set([unrelated])
+    const seen: boolean[] = []
+    let owned!: Listener
+    function publish(isConnected: boolean, networkType: string) {
+      const status = { isConnected, networkType }
+      listeners.forEach(listener => listener(status))
+    }
+    const game = fixture({}, undefined, (host, instance) => {
+      host.onNetworkStatusChange = (listener) => {
+        owned = listener
+        listeners.add(listener)
+      }
+      host.offNetworkStatusChange = listener => listeners.delete(listener)
+      instance.frameMode = 'on-demand'
+      instance.networkChange = function (online) {
+        expect(this).toBe(instance)
+        seen.push(online)
+        if (seen.length === 1) {
+          publish(online, 'reentrant')
+        }
+      }
+    })
+    try {
+      expect(seen).toEqual([])
+      game.draw(0)
+      publish(true, 'wifi')
+      publish(true, '5g')
+      expect(game.pendingFrames()).toBe(0)
+      game.hide()
+      publish(false, 'none')
+      publish(false, 'unknown')
+      expect(game.pendingFrames()).toBe(0)
+      game.show()
+      game.draw(20)
+      expect(seen).toEqual([true, false])
+      publish(true, 'wifi')
+      game.stop()
+      owned({ isConnected: false })
+      expect(seen).toEqual([true, false, true])
+      expect([...listeners]).toEqual([unrelated])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each(['registration', 'removal', 'game handler'])('does not start a connectivity listener without %s', (missing) => {
+    const register = vi.fn()
+    const remove = vi.fn()
+    const game = fixture({}, undefined, (host, instance) => {
+      host.onNetworkStatusChange = missing === 'registration' ? undefined : register
+      host.offNetworkStatusChange = missing === 'removal' ? undefined : remove
+      instance.networkChange = missing === 'game handler' ? undefined : vi.fn()
+    })
+    game.stop()
+    expect(register).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('uses the original connectivity remover when a synchronous native notification fails during startup', () => {
+    type Listener = Parameters<NonNullable<MiniGameHost['onNetworkStatusChange']>>[0]
+    const listeners = new Set<Listener>()
+    const failure = new Error('Failed to handle connectivity')
+    expect(() => fixture({}, undefined, (host, instance) => {
+      host.onNetworkStatusChange = (listener) => {
+        listeners.add(listener)
+        host.offNetworkStatusChange = undefined
+        listener({ isConnected: false })
+      }
+      host.offNetworkStatusChange = listener => listeners.delete(listener)
+      instance.networkChange = () => {
+        throw failure
+      }
+    })).toThrow(failure)
+    expect(listeners.size).toBe(0)
+  })
+
   it('delivers warnings while hidden and unregisters only its own listener on stop', () => {
     type Listener = Parameters<NonNullable<MiniGameHost['onMemoryWarning']>>[0]
     const unrelated: Listener = () => {}
