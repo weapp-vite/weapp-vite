@@ -115,7 +115,7 @@ function atlasResolution(meta: unknown, override: number | undefined): number {
   return isSpriteResolution(resolution) ? resolution : 1
 }
 
-function readTrim(entry: Record<string, unknown>, name: string, width: number, height: number): SpriteFrameTrim2D | undefined {
+function readTrim(entry: Record<string, unknown>, name: string, width: number, height: number, rotated: boolean): SpriteFrameTrim2D | undefined {
   const { trimmed, sourceSize, spriteSourceSize } = entry
   if (trimmed !== undefined && typeof trimmed !== 'boolean') {
     throw new TypeError(`Invalid trimmed flag in sprite atlas: ${name}`)
@@ -138,7 +138,10 @@ function readTrim(entry: Record<string, unknown>, name: string, width: number, h
   }
   if (spriteSourceSize !== undefined) {
     const { x, y, w, h } = readAtlasObject(spriteSourceSize, `source offset (${name})`)
-    if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || (w !== undefined && w !== width) || (h !== undefined && h !== height)) {
+    // PixiJS 从 frame 取裁剪尺寸；仅校验导出器提供的冗余宽高是否为同一种方向。
+    const sizeMatches = ((w === undefined || w === width) && (h === undefined || h === height))
+      || (rotated && (w === undefined || w === height) && (h === undefined || h === width))
+    if (!isIntegerAtLeast(x, 0) || !isIntegerAtLeast(y, 0) || !sizeMatches) {
       throw new TypeError(`Invalid trim rectangle in sprite atlas: ${name}`)
     }
     offsetX = x
@@ -219,7 +222,7 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
     if (width > imageWidth - x || height > imageHeight - y) {
       throw new RangeError(`Sprite atlas frame is outside the image or has invalid bounds: ${name}`)
     }
-    const trim = readTrim(entry, name, w, h)
+    const trim = readTrim(entry, name, w, h, rotated === true)
     const anchor = isSpriteAnchor(entry.anchor) ? Object.freeze({ x: entry.anchor.x, y: entry.anchor.y }) : undefined
     const frame = Object.freeze({
       x,

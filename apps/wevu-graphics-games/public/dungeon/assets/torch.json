@@ -11,7 +11,7 @@
       "rotated": true,
       "trimmed": true,
       "sourceSize": { "w": 32, "h": 32 },
-      "spriteSourceSize": { "x": 7, "y": 1 }
+      "spriteSourceSize": { "x": 7, "y": 1, "w": 31, "h": 21 }
     },
     "left": {
       "frame": { "x": 33, "y": 1, "w": 30, "h": 30 },
@@ -36,7 +36,7 @@
       "rotated": true,
       "trimmed": true,
       "sourceSize": { "w": 32, "h": 32 },
-      "spriteSourceSize": { "x": 7, "y": 1 }
+      "spriteSourceSize": { "x": 7, "y": 1, "w": 21, "h": 31 }
     }
   }
 }
