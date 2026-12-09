@@ -1,7 +1,6 @@
-import type { FSWatcher } from 'node:fs'
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
-import { existsSync, watch as watchFs } from 'node:fs'
+import { existsSync, unwatchFile, watchFile } from 'node:fs'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
@@ -46,7 +45,7 @@ function installEnvWatch(server: ViteDevServer) {
   const configRoot = path.resolve(config.root)
   const relative = path.relative(configRoot, directory)
   const insideRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  let missingDirectoryWatcher: FSWatcher | undefined
+  const missingEnvFileWatchers = new Map<string, () => void>()
   let timer: ReturnType<typeof setTimeout> | undefined
   const scheduleRestart = () => {
     if (timer) {
@@ -57,45 +56,23 @@ function installEnvWatch(server: ViteDevServer) {
       void server.restart().catch(() => {})
     }, 30)
   }
-  const watchForMissingDirectory = () => {
-    let ancestor = directory
-    while (!existsSync(ancestor) && path.dirname(ancestor) !== ancestor) {
-      ancestor = path.dirname(ancestor)
-    }
-    const next = path.relative(ancestor, directory).split(path.sep)[0]
-    if (!next) {
-      addHostWatchTargets(server, [directory, ...files])
-      return
-    }
-    const availabilityWatcher = watchFs(ancestor, (_event, filename) => {
-      if (filename && filename.toString() !== next) {
-        return
+  const watchForMissingEnvFiles = () => {
+    for (const file of files) {
+      if (existsSync(file)) {
+        continue
       }
-      availabilityWatcher.close()
-      if (missingDirectoryWatcher === availabilityWatcher) {
-        missingDirectoryWatcher = undefined
-      }
-      if (existsSync(directory)) {
-        addHostWatchTargets(server, [directory, ...files])
-        if (files.some(existsSync)) {
-          scheduleRestart()
+      const onFileCreated = () => {
+        if (!missingEnvFileWatchers.has(file) || !existsSync(file)) {
+          return
         }
+        unwatchFile(file, onFileCreated)
+        missingEnvFileWatchers.delete(file)
+        scheduleRestart()
       }
-      else {
-        watchForMissingDirectory()
-      }
-    })
-    missingDirectoryWatcher = availabilityWatcher
-    availabilityWatcher.on('error', () => {
-      availabilityWatcher.close()
-      if (missingDirectoryWatcher === availabilityWatcher) {
-        missingDirectoryWatcher = undefined
-      }
-    })
-    if (existsSync(directory)) {
-      availabilityWatcher.close()
-      missingDirectoryWatcher = undefined
-      addHostWatchTargets(server, [directory, ...files])
+      missingEnvFileWatchers.set(file, onFileCreated)
+      watchFile(file, { interval: 100, persistent: false }, onFileCreated)
+      // The env file may appear between the initial stat and watchFile registration.
+      onFileCreated()
     }
   }
   if (insideRoot) {
@@ -106,7 +83,7 @@ function installEnvWatch(server: ViteDevServer) {
   }
   else {
     addHostWatchTargets(server, files)
-    watchForMissingDirectory()
+    watchForMissingEnvFiles()
   }
   const changed = (file: string) => {
     const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
@@ -133,8 +110,10 @@ function installEnvWatch(server: ViteDevServer) {
     }
     watcher.off('add', onAdd)
     watcher.off('unlink', onUnlink)
-    missingDirectoryWatcher?.close()
-    missingDirectoryWatcher = undefined
+    for (const [file, onFileCreated] of missingEnvFileWatchers) {
+      unwatchFile(file, onFileCreated)
+    }
+    missingEnvFileWatchers.clear()
   }
   const closeWatcher = watcher.close.bind(watcher)
   watcher.close = async () => {
