@@ -418,9 +418,15 @@ const intro = await context.loadText({ url: 'https://assets.example/intro.txt' }
 
 已有虚拟文件系统或测试数据时，可为 `startMiniGame` 提供 `readAssetText(path)`，同步或异步读取本地路径（包括原生下载产生的临时路径）；`readRemoteAssetText(url)` 则替换显式远程文本来源。停止游戏后不会再开始文件读取或 JSON 校验；原生读取无取消句柄时忽略迟到的结果。[《章鱼行情》](../../apps/wevu-graphics-games/src/games/anime.ts)读取包内价格表，读取失败仍可用默认价格玩；首笔成交或切换到下一天后，迟到的价格表留到下一轮采用。
 
-网格、地图或自定义二进制素材用 `await loadBytes('assets/level.bin')` 读取 `ArrayBuffer`。可传 `{ position: 8, length: 16 }`，跳过开头 8 字节后读取 16 字节，范围直接交给微信 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html)，不必先读完整文件。二进制读取不传 `encoding`，不转 Base64，不自动缓存或解码。远程素材下载后可以直接传 `loadBytes(await downloadAsset(url))`。
+网格、地图或自定义二进制素材用 `await loadBytes('assets/level.bin')` 读取 `ArrayBuffer`。远程素材和文本一样传 `{ url }`，不用自行处理临时文件：
 
-已有二进制资源系统的项目可在 `startMiniGame(create, { readAssetBytes })` 中提供同步或异步来源；它接收文件路径及可选字节范围，JSON 仍使用自己的读取器。若自定义宿主的 `readFile` 只支持文本，使用 `loadBytes` 时须提供 `readAssetBytes`。停止时会拒绝未完成的读取并忽略晚到的宿主回调，但微信 `readFile` 不提供取消句柄。按范围读取依赖基础库 2.10.0+。
+```ts
+const header = await context.loadBytes({ url: 'https://assets.example/level.bin' }, { position: 8, length: 16 })
+```
+
+上例跳过开头 8 字节，读取 16 字节。小游戏先下载完整素材；微信等支持区间读取的宿主在临时文件上直接读区间，其他宿主读完整文件后再切片。H5／App WebView 切取 Fetch 响应中的字节。不发送 HTTP `Range` 请求，不转 Base64，也不缓存或解码。已知 HTTP 错误、域名权限和停止行为与远程文本相同。
+
+已有二进制资源系统的项目可在 `startMiniGame` 提供 `readAssetBytes(path, range)`，用于本地路径及原生下载的临时路径；`readRemoteAssetBytes(url, range)` 可直接替换显式远程来源。若自定义宿主的 `readFile` 只支持文本，使用 `loadBytes` 时须提供相应的二进制读取器。停止时会拒绝未完成的读取并忽略晚到的回调。微信的 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 区间读取依赖基础库 2.10.0+。
 
 收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
 

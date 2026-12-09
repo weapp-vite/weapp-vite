@@ -731,6 +731,78 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it('reads only the requested native byte range from the downloaded temporary path', async () => {
+    const portion = Uint8Array.of(0xFF, 0x81).buffer
+    const readFile = vi.fn<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>(({ success }) => {
+      success({ data: portion })
+    })
+    const remote = { url: 'https://assets.example/mesh.bin' }
+    const downloadFile = vi.fn<NonNullable<MiniGameHost['downloadFile']>>(({ url, success }) => {
+      success({ statusCode: url === remote.url ? 200 : 404, tempFilePath: 'http://tmp/game-download' })
+    })
+    const game = fixture({}, undefined, (host) => {
+      host.downloadFile = downloadFile
+      host.getFileSystemManager = () => ({ readFile })
+    })
+    try {
+      await expect(game.assets.loadBytes(remote, { length: 0 })).rejects.toThrow('byte length')
+      expect(downloadFile).not.toHaveBeenCalled()
+      await expect(game.assets.loadBytes({ url: 'https://assets.example/missing.bin' })).rejects.toMatchObject({ statusCode: 404 })
+      expect(readFile).not.toHaveBeenCalled()
+      await expect(game.assets.loadBytes(remote, { position: 3, length: 2 })).resolves.toBe(portion)
+      expect(downloadFile.mock.calls.map(([options]) => options.url)).toEqual(['https://assets.example/missing.bin', remote.url])
+      expect(readFile).toHaveBeenCalledExactlyOnceWith({
+        filePath: 'http://tmp/game-download',
+        position: 3,
+        length: 2,
+        success: expect.any(Function),
+        fail: expect.any(Function),
+      })
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([false, true])('keeps the byte range and discards a stopped download (completed: %s)', async (completed) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    const range = { position: 2, length: 1 }
+    const expected = Uint8Array.of(0xA5).buffer
+    let finish!: Parameters<Download>[0]['success']
+    const abort = vi.fn()
+    const readAssetBytes = vi.fn(() => expected)
+    const game = fixture({ readAssetBytes }, undefined, (host) => {
+      host.downloadFile = ({ success }) => {
+        finish = success
+        return { abort }
+      }
+    })
+    const response = { statusCode: 200, tempFilePath: 'wxfile://tmp/mesh.bin' }
+    const remote = { url: 'https://assets.example/mesh.bin' }
+    try {
+      const loaded = game.assets.loadBytes(remote, range)
+      range.position = 0
+      range.length = 4
+      finish(response)
+      await expect(loaded).resolves.toBe(expected)
+      expect(readAssetBytes).toHaveBeenCalledExactlyOnceWith(response.tempFilePath, { position: 2, length: 1 })
+      const late = expect(game.assets.loadBytes(remote)).rejects.toThrow('Game stopped before loading bytes')
+      if (completed) {
+        finish(response)
+      }
+      game.stop()
+      if (!completed) {
+        finish(response)
+      }
+      await late
+      expect(abort).toHaveBeenCalledTimes(completed ? 0 : 1)
+      expect(readAssetBytes).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
   it('uses a custom byte source independently of JSON, preserving buffers and source errors', async () => {
     const bytes = Uint8Array.from([1, 255]).buffer
     const error = { errCode: 1300002, errMsg: 'no such file or directory' }

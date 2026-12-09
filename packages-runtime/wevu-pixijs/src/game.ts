@@ -1,6 +1,6 @@
 import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText, MiniGameTextSource } from './gameAssetFiles'
+import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetSource, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameBundle } from './gameBundles'
 import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownloads'
@@ -38,7 +38,7 @@ export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText, MiniGameTextSource } from './gameAssetFiles'
+export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameAssetSource, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { LoadMiniGameBundle, MiniGameBundleOptions } from './gameBundles'
 export type { DownloadMiniGameAsset, MiniGameDownloadHost, MiniGameDownloadOptions, MiniGameDownloadProgress, MiniGameDownloadSignal } from './gameDownloads'
@@ -118,7 +118,7 @@ export interface MiniGameContext extends MiniGameAssets {
   loadBytes: LoadMiniGameBytes
   loadJson: LoadMiniGameJson
   /** 读取 UTF-8 文本素材；去掉开头的 BOM，保留空白和换行，不解析内容。 */
-  loadText: (source: MiniGameTextSource) => Promise<string>
+  loadText: (source: MiniGameAssetSource) => Promise<string>
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
@@ -202,8 +202,10 @@ export interface MiniGameOptions {
   readAssetText?: MiniGameReadAssetText
   /** 直接读取显式 HTTPS 文本；省略时，先用宿主下载到临时文件。 */
   readRemoteAssetText?: MiniGameReadAssetText
-  /** 仅替换二进制素材的读取来源，范围仍使用字节。 */
+  /** 替换本地二进制读取，包括原生下载得到的临时路径。 */
   readAssetBytes?: MiniGameReadAssetBytes
+  /** 直接读取显式 HTTPS 二进制素材；省略时，先用宿主下载到临时文件。 */
+  readRemoteAssetBytes?: MiniGameReadAssetBytes
   /** 自定义手柄来源，不改变其它宿主能力。 */
   readGamepads?: ReadMiniGameGamepads
   /** 仅替换解码后的图片来源；去重、缓存与游戏生命周期不变。 */
@@ -272,6 +274,7 @@ export function startMiniGame(create: CreateMiniGame, {
   readAssetText,
   readRemoteAssetText,
   readAssetBytes,
+  readRemoteAssetBytes,
   readGamepads,
   loadImage,
   loadFont,
@@ -305,7 +308,12 @@ export function startMiniGame(create: CreateMiniGame, {
   const subpackages = createGameSubpackages(host)
   const bundles = createGameBundles(subpackages.loadSubpackage, isStopped)
   const downloads = createGameDownloads(host, isStopped)
-  const files = createGameAssetFiles(host, isStopped, downloads.downloadAsset, readAssetText, readAssetBytes, readRemoteAssetText)
+  const files = createGameAssetFiles(host, isStopped, downloads.downloadAsset, {
+    readAssetText,
+    readRemoteAssetText,
+    readAssetBytes,
+    readRemoteAssetBytes,
+  })
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host))
   function disposeAssets(release: (operation: () => void) => void) {
     release(bundles.dispose)

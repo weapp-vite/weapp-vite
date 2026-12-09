@@ -404,6 +404,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(assets.loadJson<string>('assets/market.json'))
     expectType<Promise<ArrayBuffer>>(assets.loadBytes('assets/mesh.bin'))
     expectType<Promise<ArrayBuffer>>(assets.loadBytes('wxfile://tmp/mesh.bin', { position: 8, length: 16 }))
+    expectType<Promise<ArrayBuffer>>(assets.loadBytes({ url: 'https://assets.example/mesh.bin' }, { position: 8, length: 16 }))
+    expectError(assets.loadBytes({ url: 123 }))
     expectError(assets.loadBytes('assets/mesh.bin', { encoding: 'utf8' }))
     expectError(assets.loadBytes('assets/mesh.bin', { length: '16' }))
     expectType<Promise<{ map: string, palette: ArrayBuffer }>>(assets.loadBundle({

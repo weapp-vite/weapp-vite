@@ -146,3 +146,27 @@ it('keeps explicit HTTPS and page-relative paths distinct, and rejects remote HT
     game.stop()
   }
 })
+
+it('fetches remote bytes with the file range applied to the response body, not the HTTP request', async () => {
+  const urls: string[] = []
+  const remote = { url: 'https://cdn.test/maps/tiles.bin' }
+  const local = 'https://assets.test/images/tiles.bin'
+  const bytes = Uint8Array.of(0, 255, 129, 127, 42)
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const url = String(input)
+    urls.push(url)
+    expect(new Headers(init?.headers).get('range')).toBeNull()
+    return url === remote.url || url === local ? new Response(bytes) : new Response(bytes, { status: 404 })
+  })
+  const game = launch('', { fetch })
+  try {
+    expect(new Uint8Array(await game.context.loadBytes(remote, { position: 1, length: 2 }))).toEqual(bytes.slice(1, 3))
+    expect(new Uint8Array(await game.context.loadBytes('tiles.bin'))).toEqual(bytes)
+    const missing = game.context.loadBytes({ url: 'https://cdn.test/missing.bin' })
+    await expect(missing).rejects.toMatchObject({ name: 'MiniGameDownloadHttpError', statusCode: 404 })
+    expect(urls).toEqual([remote.url, local, 'https://cdn.test/missing.bin'])
+  }
+  finally {
+    game.stop()
+  }
+})

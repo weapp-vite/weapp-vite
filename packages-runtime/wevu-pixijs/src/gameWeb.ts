@@ -1,4 +1,4 @@
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameAssetByteRange, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
@@ -489,6 +489,15 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     return (await fetchAsset(path)).text()
   }
 
+  async function fetchAssetBytes(path: string, { position = 0, length }: MiniGameAssetByteRange = {}, reportDownloadStatus = false) {
+    const response = await fetchAsset(path, reportDownloadStatus)
+    if (position === 0 && length === undefined) {
+      return response.arrayBuffer()
+    }
+    const blob = await response.blob()
+    return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
+  }
+
   function stop() {
     if (signal.aborted) {
       return
@@ -534,14 +543,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       offscreenCanvasFactory: ({ width = 1, height = 1 } = {}) => new view.OffscreenCanvas(width, height),
       readAssetText: fetchAssetText,
       readRemoteAssetText: async url => (await fetchAsset(url, true)).text(),
-      async readAssetBytes(path, { position = 0, length } = {}) {
-        const response = await fetchAsset(path)
-        if (position === 0 && length === undefined) {
-          return response.arrayBuffer()
-        }
-        const blob = await response.blob()
-        return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
-      },
+      readAssetBytes: fetchAssetBytes,
+      readRemoteAssetBytes: (url, range) => fetchAssetBytes(url, range, true),
       async loadImage(path) {
         const image = document.createElement('img')
         image.crossOrigin = 'anonymous'

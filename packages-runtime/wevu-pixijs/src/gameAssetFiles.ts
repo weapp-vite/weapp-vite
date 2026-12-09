@@ -3,13 +3,13 @@ import type { DownloadMiniGameAsset } from './gameDownloads'
 /** 自定义 UTF-8 文本和 JSON 素材的来源，可以使用虚拟路径或现有资源系统。 */
 export type MiniGameReadAssetText = (path: string) => string | PromiseLike<string>
 
-/** 字符串沿用宿主的素材路径；对象显式加载远程 HTTPS 文本。 */
-export type MiniGameTextSource = string | Readonly<{ url: string }>
+/** 字符串沿用宿主的素材路径；对象显式加载远程 HTTPS 素材。 */
+export type MiniGameAssetSource = string | Readonly<{ url: string }>
 
 /** 读取并解析 JSON。传入解码器时，由调用方校验数据并决定结果类型。 */
 export interface LoadMiniGameJson {
-  (source: MiniGameTextSource): Promise<unknown>
-  <T>(source: MiniGameTextSource, decode: (value: unknown) => T): Promise<Awaited<T>>
+  (source: MiniGameAssetSource): Promise<unknown>
+  <T>(source: MiniGameAssetSource, decode: (value: unknown) => T): Promise<Awaited<T>>
 }
 
 /** 按字节读取文件区间；省略时从文件首字节读到末尾。 */
@@ -21,8 +21,8 @@ export interface MiniGameAssetByteRange {
 /** 自定义二进制素材来源；由调用方选择文件、内存缓存或其他读法。 */
 export type MiniGameReadAssetBytes = (path: string, range?: MiniGameAssetByteRange) => ArrayBuffer | PromiseLike<ArrayBuffer>
 
-/** 读取本地二进制素材，不解码或复制返回的 ArrayBuffer。 */
-export type LoadMiniGameBytes = (path: string, range?: MiniGameAssetByteRange) => Promise<ArrayBuffer>
+/** 读取二进制素材，可传本地路径或 HTTPS 地址，不解码返回的 ArrayBuffer。 */
+export type LoadMiniGameBytes = (source: MiniGameAssetSource, range?: MiniGameAssetByteRange) => Promise<ArrayBuffer>
 
 interface NativeReadOptions {
   filePath: string
@@ -122,19 +122,27 @@ export function createGameAssetFiles(
   host: MiniGameFileSystemHost,
   isStopped: () => boolean,
   downloadAsset: DownloadMiniGameAsset,
-  readText?: MiniGameReadAssetText,
-  readBytes?: MiniGameReadAssetBytes,
-  readRemoteText?: MiniGameReadAssetText,
+  { readAssetText, readAssetBytes, readRemoteAssetText, readRemoteAssetBytes }: {
+    readAssetText?: MiniGameReadAssetText
+    readAssetBytes?: MiniGameReadAssetBytes
+    readRemoteAssetText?: MiniGameReadAssetText
+    readRemoteAssetBytes?: MiniGameReadAssetBytes
+  },
 ) {
   let requests: Set<() => void> | undefined
 
   function readAsset<S, T>(
     kind: 'JSON' | 'bytes' | 'text',
-    path: string,
-    acquire: () => S | PromiseLike<S>,
-    decode: (source: S) => T,
+    input: MiniGameAssetSource,
+    acquire: (path: string, remote: boolean) => S | PromiseLike<S>,
+    decode: (source: S, path: string) => T,
     awaitDecode = false,
   ): Promise<T> {
+    const remote = typeof input !== 'string'
+    const path = remote ? input?.url : input
+    if (typeof path !== 'string') {
+      return Promise.reject(new TypeError('Remote game assets require an absolute HTTPS URL'))
+    }
     if (isStopped()) {
       return Promise.reject(new Error(`Cannot load ${kind} after the game stops: ${path}`))
     }
@@ -143,11 +151,11 @@ export function createGameAssetFiles(
       const cancel = () => reject(new Error(`Game stopped before loading ${kind}: ${path}`))
       async function consume() {
         try {
-          const source = await acquire()
+          const source = await acquire(path, remote)
           if (!pending.has(cancel)) {
             return
           }
-          const decoded = decode(source)
+          const decoded = decode(source, path)
           const result = awaitDecode ? await decoded : decoded
           if (pending.delete(cancel)) {
             resolve(result)
@@ -165,46 +173,47 @@ export function createGameAssetFiles(
   }
 
   function readUtf8(path: string) {
-    return readText ? readText(path) : readNativeAsset(host, isStopped, path, 'utf8')
+    return readAssetText ? readAssetText(path) : readNativeAsset(host, isStopped, path, 'utf8')
   }
 
-  async function readRemoteUtf8(url: string) {
+  async function readRemote<T>(url: string, readLocal: (path: string) => T | PromiseLike<T>, fetchRemote?: (url: string) => T | PromiseLike<T>) {
     if (!isHttpsAssetUrl(url)) {
-      throw new TypeError('Remote game text assets require an absolute HTTPS URL')
+      throw new TypeError('Remote game assets require an absolute HTTPS URL')
     }
-    if (readRemoteText) {
-      return readRemoteText(url)
+    if (fetchRemote) {
+      return fetchRemote(url)
     }
     const path = await downloadAsset(url)
     if (isStopped()) {
       throw new Error(`Game stopped before reading asset: ${url}`)
     }
-    return readUtf8(path)
+    return readLocal(path)
   }
 
-  function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameTextSource, decode: (text: string) => T, awaitDecode = false): Promise<T> {
-    const remote = typeof source !== 'string'
-    const path = remote ? source?.url : source
-    if (typeof path !== 'string') {
-      return Promise.reject(new TypeError('Remote game text assets require an absolute HTTPS URL'))
-    }
-    return readAsset(kind, path, () => remote ? readRemoteUtf8(path) : readUtf8(path), data => decode(validateText(data, path)), awaitDecode)
+  function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameAssetSource, decode: (text: string) => T, awaitDecode = false): Promise<T> {
+    return readAsset(
+      kind,
+      source,
+      (path, remote) => remote ? readRemote(path, readUtf8, readRemoteAssetText) : readUtf8(path),
+      (data, path) => decode(validateText(data, path)),
+      awaitDecode,
+    )
   }
 
-  function loadText(source: MiniGameTextSource): Promise<string> {
+  function loadText(source: MiniGameAssetSource): Promise<string> {
     return readTextAsset('text', source, text => text.replace(/^\uFEFF+/, ''))
   }
 
-  function loadJson(source: MiniGameTextSource): Promise<unknown>
-  function loadJson<T>(source: MiniGameTextSource, decode: (value: unknown) => T): Promise<Awaited<T>>
-  function loadJson(source: MiniGameTextSource, decode?: (value: unknown) => unknown): Promise<unknown> {
+  function loadJson(source: MiniGameAssetSource): Promise<unknown>
+  function loadJson<T>(source: MiniGameAssetSource, decode: (value: unknown) => T): Promise<Awaited<T>>
+  function loadJson(source: MiniGameAssetSource, decode?: (value: unknown) => unknown): Promise<unknown> {
     return readTextAsset('JSON', source, (text) => {
       const value: unknown = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
       return decode ? decode(value) : value
     }, decode !== undefined)
   }
 
-  const loadBytes: LoadMiniGameBytes = (path, range) => readAsset('bytes', path, () => {
+  const loadBytes: LoadMiniGameBytes = (source, range) => readAsset('bytes', source, (path, remote) => {
     const position = range?.position
     const length = range?.length
     if (position !== undefined && (!Number.isSafeInteger(position) || position < 0)) {
@@ -216,8 +225,17 @@ export function createGameAssetFiles(
     if (isStopped()) {
       throw new Error(`Game stopped before loading bytes: ${path}`)
     }
-    return readBytes ? readBytes(path, range) : readNativeAsset(host, isStopped, path, undefined, position, length)
-  }, data => validateBytes(data, path))
+    if (!remote) {
+      return readAssetBytes ? readAssetBytes(path, range) : readNativeAsset(host, isStopped, path, undefined, position, length)
+    }
+    // 原生下载异步完成后再读文件，保留调用时解析的字节范围。
+    const bounds = (readAssetBytes || readRemoteAssetBytes) && range !== undefined ? { position, length } : undefined
+    return readRemote<ArrayBuffer | string>(
+      path,
+      local => readAssetBytes ? readAssetBytes(local, bounds) : readNativeAsset(host, isStopped, local, undefined, position, length),
+      readRemoteAssetBytes && (url => readRemoteAssetBytes(url, bounds)),
+    )
+  }, validateBytes)
 
   return {
     loadJson,
