@@ -429,6 +429,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<Promise<boolean>>(assets.vibrate('heavy'))
     expectType<Promise<boolean>>(assets.vibrate('long'))
     expectError(assets.vibrate(400))
+    expectType<Promise<boolean>>(assets.copyText('关卡挑战'))
+    expectError(assets.copyText(42))
     const score = assets.createSave('best-score', {
       decode: value => typeof value === 'number' ? value : undefined,
     })

@@ -124,6 +124,8 @@ export interface MiniGameContext extends MiniGameAssets {
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
   vibrate: VibrateMiniGame
+  /** 在玩家操作中复制纯文本；仅宿主确认写入时返回 true。 */
+  copyText: (text: string) => Promise<boolean>
   /** 只在前台按需读取手柄；不支持时返回空数组，不注册事件或建立轮询。 */
   getGamepads: () => MiniGameGamepads
   createSave: CreateMiniGameSave
@@ -152,6 +154,8 @@ export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioIn
   loadFont?: MiniGameFontLoader
   /** 不使用 playSound 的宿主可省略。 */
   createInnerAudioContext?: () => MiniGameAudio
+  /** 写入纯文本；微信、抖音式回调或 Promise 均可，宿主不支持时省略。 */
+  setClipboardData?: (options: { data: string, success: () => void, fail: (error?: unknown) => void }) => void | PromiseLike<unknown>
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
   removeStorageSync?: MiniGameStorage['remove']
@@ -447,6 +451,28 @@ export function startMiniGame(create: CreateMiniGame, {
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
       vibrate: createGameHaptics(host, () => state === 'running'),
+      async copyText(text) {
+        if (state !== 'running') {
+          return false
+        }
+        try {
+          const write = host.setClipboardData
+          if (!write || state !== 'running') {
+            return false
+          }
+          return await new Promise<boolean>((resolve) => {
+            const success = () => resolve(true)
+            const fail = () => resolve(false)
+            const result = write.call(host, { data: text, success, fail })
+            if (typeof result?.then === 'function') {
+              void Promise.resolve(result).then(success, fail)
+            }
+          })
+        }
+        catch {
+          return false
+        }
+      },
       getGamepads: createGamepadReader(() => state === 'running', host, readGamepads),
       createSave,
       invalidate: frames.invalidate,

@@ -1,8 +1,8 @@
-import type { MiniGame } from './game'
+import type { MiniGame, MiniGameContext } from './game'
 import { expect, it, vi } from 'vitest'
 import { startWebGame } from './gameEntry'
 
-function launch(search: string, hidden = false) {
+function launch(search: string, hidden = false, clipboard?: Pick<Clipboard, 'writeText'>) {
   const enter = vi.fn<NonNullable<MiniGame['enter']>>()
   const requestFrame = vi.fn().mockReturnValue(1)
   const location = new URL(`https://game.test/play${search}`)
@@ -16,7 +16,7 @@ function launch(search: string, hidden = false) {
     devicePixelRatio: 2,
     performance,
     location,
-    navigator: {},
+    navigator: { clipboard },
     getComputedStyle: () => ({ width: '360px', height: '720px' }),
     matchMedia: () => new EventTarget(),
     requestAnimationFrame: requestFrame,
@@ -33,9 +33,14 @@ function launch(search: string, hidden = false) {
     getBoundingClientRect: () => ({ width: 360, height: 720 }),
     getClientRects: () => [{ width: 360, height: 720 }],
   } as unknown as HTMLCanvasElement
-  const stop = startWebGame(() => ({ resize() {}, frame() {}, enter }), canvas)
+  let context!: MiniGameContext
+  const stop = startWebGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {}, enter }
+  }, canvas)
   return {
     enter,
+    context,
     requestFrame,
     location,
     stop,
@@ -86,4 +91,28 @@ it('consumes changed queries only on foreground transitions, including clearing 
   finally {
     game.stop()
   }
+})
+
+it('uses the canvas owner clipboard synchronously and never writes while hidden or stopped', async () => {
+  const clipboard = {
+    writeText: vi.fn<Clipboard['writeText']>(function (this: Pick<Clipboard, 'writeText'>, text) {
+      expect(this).toBe(clipboard)
+      return text === 'denied' ? Promise.reject(new Error('NotAllowedError')) : Promise.resolve()
+    }),
+  }
+  const game = launch('', true, clipboard)
+  try {
+    await expect(game.context.copyText('hidden')).resolves.toBe(false)
+    expect(clipboard.writeText).not.toHaveBeenCalled()
+    game.visibility(false)
+    const result = game.context.copyText('邀请玩家 🧩')
+    expect(clipboard.writeText).toHaveBeenCalledExactlyOnceWith('邀请玩家 🧩')
+    await expect(result).resolves.toBe(true)
+    await expect(game.context.copyText('denied')).resolves.toBe(false)
+  }
+  finally {
+    game.stop()
+  }
+  await expect(game.context.copyText('stopped')).resolves.toBe(false)
+  expect(clipboard.writeText).toHaveBeenCalledTimes(2)
 })

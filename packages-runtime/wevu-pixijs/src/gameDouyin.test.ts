@@ -88,6 +88,35 @@ it('resumes the same game with normalized entry data and releases its own frame 
   expect([...touch]).toEqual([])
 })
 
+it('writes clipboard text using the Douyin SDK receiver and native callback', async () => {
+  const { sdk } = fakeDouyin()
+  Object.assign(sdk, {
+    setClipboardData(this: unknown, { data, success, fail }: Parameters<NonNullable<MiniGameHost['setClipboardData']>>[0]) {
+      expect(this).toBe(sdk)
+      if (data === '关卡 ?level=2') {
+        success()
+      }
+      else {
+        fail({ errMsg: 'setClipboardData:fail' })
+      }
+    },
+  })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  try {
+    await expect(context.copyText('关卡 ?level=2')).resolves.toBe(true)
+    await expect(context.copyText('denied')).resolves.toBe(false)
+  }
+  finally {
+    stop()
+  }
+})
+
 it('reuses a supplied screen and slices a binary file after the Douyin read', async () => {
   const { sdk } = fakeDouyin()
   const screen = sdk.createCanvas()

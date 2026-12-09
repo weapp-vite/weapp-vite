@@ -356,6 +356,14 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       return windowInfo
     },
     createPath2D: () => new view.Path2D(),
+    setClipboardData({ data, fail }) {
+      const clipboard = view.navigator.clipboard
+      if (!canUseCanvas() || typeof clipboard?.writeText !== 'function') {
+        fail()
+        return
+      }
+      return clipboard.writeText(data)
+    },
     createInnerAudioContext() {
       const audio = document.createElement('audio')
       let report: ((error: unknown) => void) | undefined

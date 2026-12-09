@@ -3041,6 +3041,65 @@ describe('startMiniGame', () => {
     expect(session.seconds).toEqual([0])
   })
 
+  it('copies exact text once per foreground request and waits for native completion', async () => {
+    const text = ' 阶梯挑战 🧩\n'
+    const seen: string[] = []
+    let acknowledge!: () => void
+    const session = fixture({}, undefined, (host) => {
+      host.setClipboardData = function ({ data, success }) {
+        expect(this).toBe(host)
+        seen.push(data)
+        acknowledge = success
+      }
+    })
+    const result = session.assets.copyText(text)
+    const settled = vi.fn()
+    void result.then(settled)
+    session.hide()
+    await expect(session.assets.copyText('hidden')).resolves.toBe(false)
+    expect(settled).not.toHaveBeenCalled()
+    acknowledge()
+    await expect(result).resolves.toBe(true)
+    session.show()
+    const next = session.assets.copyText('')
+    acknowledge()
+    await expect(next).resolves.toBe(true)
+    session.stop()
+    await expect(session.assets.copyText('stopped')).resolves.toBe(false)
+    expect(seen).toEqual([text, ''])
+  })
+
+  it('returns false if clipboard is unavailable, throws or rejects and honors the first completion', async () => {
+    const unsupported = fixture()
+    await expect(unsupported.assets.copyText('unsupported')).resolves.toBe(false)
+    unsupported.stop()
+    const session = fixture({}, undefined, (host) => {
+      host.setClipboardData = ({ data, success, fail }) => {
+        if (data === 'throw') {
+          throw new Error('unsupported runtime')
+        }
+        if (data === 'denied') {
+          return Promise.reject(new Error('permission denied'))
+        }
+        if (data === 'duplicate') {
+          success()
+          return Promise.reject(new Error('late failure'))
+        }
+        fail()
+        return Promise.resolve()
+      }
+    })
+    try {
+      await expect(session.assets.copyText('throw')).resolves.toBe(false)
+      await expect(session.assets.copyText('denied')).resolves.toBe(false)
+      await expect(session.assets.copyText('duplicate')).resolves.toBe(true)
+      await expect(session.assets.copyText('failed callback')).resolves.toBe(false)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
   it('uses the requested native haptic only in the foreground and awaits host acknowledgement', async () => {
     const effects: string[] = []
     let acknowledge!: () => void
