@@ -28,7 +28,7 @@ pnpm --filter wevu-graphics-games build
 
 微信开发者工具选择「小游戏 → 导入」，目录选择 `apps/wevu-graphics-games/dist/<入口>`。未设置 AppID 时生成的 `touristappid` 仅用于本地构建与浏览器检查，不是微信分配的小游戏测试号。微信工具提示「不存在此 AppID」时，请使用自己获授权的**小游戏** AppID 重新构建；没有正式账号可在开发者工具的「小游戏」创建界面选择[官方测试号](https://developers.weixin.qq.com/minigame/dev/guide/develop/start.html)。不要使用普通小程序 AppID。
 
-游戏使用 `wx.getWindowInfo()`，基础库至少需要 2.20.1；WebGL 游戏还要求设备支持带深度缓冲的 WebGL 1。
+示例默认优先使用 [`wx.getWindowInfo()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html)（基础库 2.20.1 起）；缺少该接口的基础库会自动用 [`wx.getSystemInfoSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getSystemInfoSync.html) 取得窗口尺寸。2.20.1 不是所有玩法的最低基础库版本；WebGL 游戏还要求设备支持带深度缓冲的 WebGL 1。
 
 ```sh
 WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
