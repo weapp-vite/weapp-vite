@@ -439,7 +439,7 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 已有二进制资源系统的项目可在 `startMiniGame` 提供 `readAssetBytes(path, range)`，用于本地路径及原生下载的临时路径；`readRemoteAssetBytes(url, range)` 可直接替换显式远程来源。若自定义宿主的 `readFile` 只支持文本，使用 `loadBytes` 时须提供相应的二进制读取器。停止时会拒绝未完成的读取并忽略晚到的回调。微信的 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 区间读取依赖基础库 2.10.0+。
 
-收到微信 [`wx.onMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html) 时，游戏可在 `memoryWarning({ level })` 中自行选择降级策略。前后台均可收到；iOS 没有等级。库只在宿主同时支持 [`wx.offMemoryWarning()`](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.offMemoryWarning.html) 时注册，停止时只移除自己的监听。
+微信和支付宝小游戏可通过同一个 `memoryWarning({ level })` 回调自行决定如何降级。Android 提供原生等级 `5`、`10`、`15`；iOS 未提供等级时，`level` 为 `undefined`。库仅在宿主同时提供注册和移除接口、且玩法定义了该回调时监听；前后台均可收到，停局只移除本局监听。参见[微信](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html)和[支付宝](https://opendocs.alipay.com/mini-game/2b435749_my.onMemoryWarning?pathHash=51ce35c1)小游戏文档；支付宝文档列出的主体是企业，基础库要求为 2.1.51+。
 
 `clearImageCache(source?)` 只移除本局已解码的缓存项，返回移除数。指定图片时传和加载时相同的路径或 `{ url }`；省略参数会清除两类缓存。它不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
 

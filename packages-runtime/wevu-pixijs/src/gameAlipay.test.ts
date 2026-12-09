@@ -169,6 +169,60 @@ it('returns false on Alipay hosts without the clipboard API', async () => {
   }
 })
 
+it('delivers native memory warnings while hidden and only detaches its own listener', () => {
+  const { sdk, hide } = fakeAlipay()
+  type Listener = Parameters<NonNullable<MiniGameHost['onMemoryWarning']>>[0]
+  const otherListener = vi.fn<Listener>()
+  const listeners = new Set<Listener>([otherListener])
+  Object.assign(sdk, {
+    onMemoryWarning(this: unknown, listener: Listener) {
+      expect(this).toBe(sdk)
+      listeners.add(listener)
+      listener({ level: 5 })
+    },
+    offMemoryWarning(this: unknown, listener: Listener) {
+      expect(this).toBe(sdk)
+      listeners.delete(listener)
+    },
+  })
+  const warnings: (number | undefined)[] = []
+  const stop = startAlipayGame(() => ({
+    frame() {},
+    resize() {},
+    memoryWarning: ({ level }) => warnings.push(level),
+  }))
+  try {
+    const retired = [...listeners].find(listener => listener !== otherListener)!
+    listeners.forEach(listener => listener({ level: 15 }))
+    hide.forEach(listener => listener())
+    listeners.forEach(listener => listener({}))
+    stop()
+    retired({ level: 10 })
+    expect(warnings).toEqual([5, 15, undefined])
+    expect([...listeners]).toEqual([otherListener])
+  }
+  finally {
+    stop()
+  }
+})
+
+it.each(['legacy host', 'game without a warning handler'])('does not subscribe for a %s', (scenario) => {
+  const { sdk } = fakeAlipay()
+  const onMemoryWarning = vi.fn()
+  Object.assign(sdk, {
+    onMemoryWarning,
+    offMemoryWarning: scenario === 'legacy host' ? undefined : vi.fn(),
+  })
+  const memoryWarning = scenario === 'legacy host' ? vi.fn() : undefined
+  const stop = startAlipayGame(() => ({ frame() {}, resize() {}, memoryWarning }))
+  try {
+    expect(onMemoryWarning).not.toHaveBeenCalled()
+  }
+  finally {
+    stop()
+  }
+})
+
 it('reuses the supplied screen and reads UTF-8 and ranged binary assets through Alipay', async () => {
   const { sdk } = fakeAlipay()
   const screen = sdk.createCanvas()

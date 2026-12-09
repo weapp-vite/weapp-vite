@@ -42,7 +42,7 @@ type AlipayDownload = (options: Omit<Parameters<NativeDownload>[0], 'enableHttp2
 
 type AlipayLoadSubpackage = (options: Pick<Parameters<NonNullable<MiniGameHost['loadSubpackage']>>[0], 'name' | 'success' | 'fail'>) => void
 
-declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'vibrateLong'> & MiniGameAccelerometerHost & {
+declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'onMemoryWarning' | 'offMemoryWarning' | 'vibrateLong'> & MiniGameAccelerometerHost & {
   createCanvas: () => CanvasTarget
   downloadFile?: AlipayDownload
   loadSubpackage?: AlipayLoadSubpackage
@@ -227,6 +227,8 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         fail(undefined)
       }),
       vibrateLong: sdk.vibrateLong?.bind(sdk),
+      onMemoryWarning: sdk.onMemoryWarning?.bind(sdk),
+      offMemoryWarning: sdk.offMemoryWarning?.bind(sdk),
       get startAccelerometer() { return sdk.startAccelerometer?.bind(sdk) },
       get stopAccelerometer() { return sdk.stopAccelerometer?.bind(sdk) },
       get onAccelerometerChange() { return sdk.onAccelerometerChange?.bind(sdk) },

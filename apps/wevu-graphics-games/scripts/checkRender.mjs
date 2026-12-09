@@ -400,6 +400,10 @@ try {
         sdk.getSystemInfoSync = native.getWindowInfo
         sdk.loadSubpackage = native.loadSubpackage
       }
+      if (roofPlatform === 'my') {
+        sdk.onMemoryWarning = native.onMemoryWarning
+        sdk.offMemoryWarning = native.offMemoryWarning
+      }
       for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
         sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
         sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
@@ -639,6 +643,21 @@ try {
       const won = await captureFrame()
       assert.notEqual(won, initial, 'gameplay changes the delivered architecture scene')
       await checkRoofDelivery(play, won)
+      let afterMemoryWarning
+      if (roofPlatform === 'my') {
+        const released = await page.evaluate(() => {
+          const gl = document.querySelector('canvas').getContext('webgl')
+          const texture = gl.getParameter(gl.TEXTURE_BINDING_2D)
+          window.hideGame()
+          window.warnGameMemory(15)
+          return texture !== null && !gl.isTexture(texture)
+        })
+        assert.equal(released, true, 'Alipay memory warning releases the roof texture while hidden')
+        await assertDormantGame(page, 'Alipay architecture after background memory warning')
+        await page.evaluate(() => window.showGame())
+        afterMemoryWarning = await captureFrame()
+        assert.notEqual(afterMemoryWarning, won, 'Alipay resumes without the roof texture')
+      }
       failSubpackage = true
       await page.reload()
       await page.waitForFunction(() => window.gameSubpackageFailed === 'roof')
@@ -648,6 +667,10 @@ try {
       const untextured = await captureFrame()
       assert.notEqual(untextured, fallback, 'the game completes without the package')
       assert.notEqual(untextured, won, 'a completed untextured building differs from the textured one')
+      if (roofPlatform === 'my') {
+        assert.equal(afterMemoryWarning, untextured, 'Alipay keeps the completed building after releasing its roof texture')
+        console.log('architecture (Chromium my simulation): background memory warning released the roof texture and preserved the completed building')
+      }
       await drive([restart])
       assert.equal(await captureFrame(), fallback, 'the untextured game still restarts')
       await drive(play)
