@@ -37,13 +37,20 @@ func runGameVerification(_ webView: WKWebView, loadedPaths: @escaping () -> Set<
                 throw CocoaError(.fileNoSuchFile)
             }
             let journey = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture))
+            let restoreScore = CommandLine.arguments.contains("--wevu-verify-restored-score")
             let code = """
                 const { default: verify } = await import(new URL('verify-game.mjs', document.baseURI).href);
-                return await verify(journey);
+                return await verify(journey, restoreScore);
                 """
             controller.add(GameProgress(), name: "wevuGameProgress")
             defer { controller.removeScriptMessageHandler(forName: "wevuGameProgress") }
-            let value = try await webView.callAsyncJavaScript(code, arguments: ["journey": journey], contentWorld: .page)
+            let value = try await webView.callAsyncJavaScript(
+                code, arguments: ["journey": journey, "restoreScore": restoreScore], contentWorld: .page
+            )
+            if restoreScore, value as? Bool == true {
+                reportGameVerification("WEVU_IOS_RESTORE_PASS: saved best score is visible after restarting the app process")
+                return
+            }
             let expected: Set<String> = ["assets/torch.json", "assets/torch.png", "assets/ember-digits.ttf"]
             let missing = expected.subtracting(loadedPaths())
             if value as? Bool == true, missing.isEmpty {

@@ -155,7 +155,7 @@ xcrun simctl install "$SIMULATOR_UDID" apps/wevu-graphics-games/dist/ios/Dungeon
 xcrun simctl launch "$SIMULATOR_UDID" dev.wevu.dungeon
 ```
 
-[原生 `WKURLSchemeHandler`](https://developer.apple.com/documentation/webkit/wkurlschemehandler) 从 App 包内 `Game/` 提供 H5 文件。直接使用 `startWebGame`，不需要开发服务器、JS 桥或放宽文件访问权限。`test:ios` 使用独立模拟器和真实 `WKWebView` 加载包内素材、切后台再切回，并用合成触点检查通关和重开；它不等同于真机触控或 App Store 发布验收。
+[原生 `WKURLSchemeHandler`](https://developer.apple.com/documentation/webkit/wkurlschemehandler) 从 App 包内 `Game/` 提供 H5 文件。玩法继续用 `startWebGame` 和 `createSave()`；WebView 使用[持久化数据存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/default())，不需要开发服务器、JS 桥或放宽文件访问权限。`test:ios` 使用独立模拟器和真实 `WKWebView` 加载包内素材，用合成触点通关，验证前后台恢复、重开以及结束 App 进程后恢复最高分。它不等同于真机触控或 App Store 发布验收。
 
 ## 在 Android App 中离线玩《火把地牢》
 

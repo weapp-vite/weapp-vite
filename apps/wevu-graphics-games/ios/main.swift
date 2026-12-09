@@ -108,7 +108,7 @@ private final class GameViewController: UIViewController, WKNavigationDelegate {
         view.backgroundColor = .systemBackground
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = .default()
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: GameOrigin.scheme)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)

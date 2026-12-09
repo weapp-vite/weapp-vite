@@ -65,9 +65,10 @@ async function buildApp(app) {
   })
   const files = [path.join(sources, 'main.swift')]
   if (verify) {
-    const { play, restart } = journeys.dungeon
+    const { play, restart, expected } = journeys.dungeon
     await cp(path.join(sources, 'verify-game.mjs'), path.join(bundledGame, 'verify-game.mjs'))
-    await writeFile(path.join(app, 'verify-journey.json'), JSON.stringify({ play, restart, spawn: [92, 246] }))
+    await cp(path.join(import.meta.dirname, 'journeys.mjs'), path.join(bundledGame, 'journeys.mjs'))
+    await writeFile(path.join(app, 'verify-journey.json'), JSON.stringify({ play, restart, spawn: [92, 246], score: expected.score }))
     files.push('-D', 'WEVU_VERIFY', path.join(sources, 'Verify.swift'))
   }
   const arch = process.arch === 'x64' ? 'x86_64' : 'arm64'
@@ -135,6 +136,11 @@ async function verifyApp(app, scratch, signal) {
       await mkdir(screenshots, { recursive: true })
       console.log(simctl(['io', device, 'screenshot', path.join(screenshots, 'dungeon-ios-simulator.png')]))
     }
+    simctl(['terminate', device, bundleId])
+    simctl(['launch', device, bundleId, '--wevu-verify-restored-score'])
+    await waitForLog(stdout, 'WEVU_IOS_RESTORE_PASS:', signal)
+    const verification = await readFile(stdout, 'utf8')
+    console.log(verification.split('\n').find(line => line.startsWith('WEVU_IOS_RESTORE_PASS:')))
   }
   catch (error) {
     const log = await readFile(stderr, 'utf8').catch(() => '')

@@ -1,3 +1,5 @@
+import { hasDungeonRecord } from './journeys.mjs'
+
 async function waitFor(description, predicate) {
   const deadline = performance.now() + 5000
   while (!predicate()) {
@@ -8,7 +10,7 @@ async function waitFor(description, predicate) {
   }
 }
 
-export default async function verify(journey) {
+export default async function verify(journey, restoreScore) {
   if (location.protocol !== 'wevu-game:' || 'wx' in window || 'tt' in window || 'my' in window || 'swan' in window) {
     throw new Error('Expected a local game page with no mini-game SDK')
   }
@@ -84,8 +86,21 @@ export default async function verify(journey) {
     canvas.dispatchEvent(new PointerEvent('pointerup', options))
   }
 
-  const { play, restart, spawn } = journey
+  const { play, restart, spawn, score } = journey
   await waitFor('the initial torch and the rendered local digits', () => hasTorch(spawn) && showsBundledDigits())
+  const readScore = () => JSON.parse(localStorage.getItem('wevu:save:dungeon:best-score'))
+  const storedScore = readScore()
+  if (restoreScore) {
+    if (storedScore !== score) {
+      throw new Error(`Expected saved iOS score ${score} after process restart, got ${storedScore}`)
+    }
+    const pixelRatio = canvas.width / canvas.getBoundingClientRect().width
+    await waitFor('the restored score on a fresh game board', () => hasDungeonRecord({ pixelRatio, topInset: 0 }))
+    return true
+  }
+  if (storedScore !== null) {
+    throw new Error(`Expected no initial iOS score, got ${storedScore}`)
+  }
   tap(play[0])
   await waitFor('the first move', () => hasTorch(play[0]))
 
@@ -117,5 +132,6 @@ export default async function verify(journey) {
     tap(point)
   }
   await waitFor('a second win after restart', () => didWin() && hasTorch(play.at(-1)))
+  await waitFor('the winning score in local storage', () => readScore() === score)
   return true
 }
