@@ -6,11 +6,13 @@ import { selectGames } from './selectGames.mjs'
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const platform = ['--tt', '--my', '--swan', '--jd'].includes(args[0]) ? args.shift().slice(2) : 'wx'
-if (platform === 'swan' && args.length) {
-  throw new Error('build:swan only builds dungeon and does not take game IDs')
-}
-if (['tt', 'my', 'jd'].includes(platform)) {
-  const supported = platform === 'jd' ? ['dungeon', 'architecture', 'kart'] : ['dungeon', 'architecture']
+if (platform !== 'wx') {
+  const supported = {
+    tt: ['dungeon', 'architecture'],
+    my: ['dungeon', 'architecture'],
+    swan: ['dungeon', 'monument'],
+    jd: ['dungeon', 'architecture', 'kart'],
+  }[platform]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
   }
@@ -47,9 +49,17 @@ for (const [id, title] of entries) {
       },
       load(source) {
         if (source === entry) {
+          const showShareMenu = platform === 'swan' && id === 'monument'
+            ? `
+if (typeof swan.onShareAppMessage === 'function'
+    && typeof swan.offShareAppMessage === 'function'
+    && typeof swan.showShareMenu === 'function') {
+  swan.showShareMenu({});
+}`
+            : ''
           return `import { createGame } from '/src/games/${id}.ts';
 import { ${startGame} } from '${hostModule}';
-${startGame}(createGame);`
+${startGame}(createGame);${showShareMenu}`
         }
       },
       generateBundle() {

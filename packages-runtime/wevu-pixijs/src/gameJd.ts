@@ -7,6 +7,7 @@ import { startMiniGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { createNativeJsonStorage } from './gameSave'
+import { bindPortableGameShare } from './gameShare'
 
 type NativeReadFile = ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']
 type JdReadOptions = Omit<Parameters<NativeReadFile>[0], 'encoding'>
@@ -18,6 +19,7 @@ type NativeMethod
   = 'createImage' | 'createInnerAudioContext' | 'getEnterOptionsSync' | 'getLaunchOptionsSync'
     | 'onShow' | 'offShow' | 'onHide' | 'offHide' | 'onWindowResize' | 'offWindowResize'
     | 'onTouchStart' | 'offTouchStart' | 'onTouchMove' | 'offTouchMove'
+    | 'onShareAppMessage' | 'offShareAppMessage'
     | 'onTouchEnd' | 'offTouchEnd' | 'onTouchCancel' | 'offTouchCancel' | 'removeStorageSync'
 
 declare const jd: Pick<MiniGameHost, NativeMethod> & MiniGameAccelerometerHost & FixedGameHapticsHost & {
@@ -92,6 +94,7 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
     }),
     host: withAccelerometerOwner(sdk, {
       createCanvas,
+      ...bindPortableGameShare(sdk, { requireImage: true }),
       createImage: sdk.createImage?.bind(sdk),
       createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
       getFileSystemManager: files,

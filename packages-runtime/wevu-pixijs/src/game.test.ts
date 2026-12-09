@@ -1535,6 +1535,11 @@ describe('startMiniGame', () => {
     const incoming = { scene: 1037, query: { level: 'second' } }
     const order: string[] = []
     const host = fixture({}, () => order.push('frame'), (host, game) => {
+      const { onShow } = host
+      host.onShow = (callback) => {
+        onShow(callback)
+        callback(incoming)
+      }
       host.getEnterOptionsSync = () => launch
       host.getLaunchOptionsSync = () => {
         throw new Error('should use the current entry instead of the original launch')
@@ -1618,9 +1623,17 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
-  it.each([false, true])('delivers the launch entry after a first window query hides the game (shows again: %s)', (showAgain) => {
+  it.each([
+    ['hide registration', false],
+    ['hide registration', true],
+    ['resize registration', false],
+    ['resize registration', true],
+    ['the first window query', false],
+    ['the first window query', true],
+  ] as const)('delivers the start entry when hide occurs during %s (shows again: %s)', (during, showAgain) => {
     const order: string[] = []
     const cold = { query: { checkpoint: 'launch' } }
+    const early = { query: { checkpoint: 'initial show' } }
     const warm = { query: { checkpoint: 'resume' } }
     let firstWindowQuery = true
     const game = fixture({
@@ -1628,37 +1641,106 @@ describe('startMiniGame', () => {
     }, () => order.push('frame'), (host, instance) => {
       let hide!: Parameters<MiniGameHost['onHide']>[0]
       let show!: Parameters<MiniGameHost['onShow']>[0]
-      const { getWindowInfo, onHide, onShow } = host
+      const { getWindowInfo, onHide, onShow, onWindowResize } = host
+
+      function background() {
+        hide()
+        if (showAgain) {
+          show(warm)
+        }
+      }
+
       host.onHide = (callback) => {
         hide = callback
         onHide(callback)
+        if (during === 'hide registration') {
+          background()
+        }
       }
       host.onShow = (callback) => {
         show = callback
         onShow(callback)
+        if (during === 'resize registration') {
+          callback(early)
+        }
+      }
+      host.onWindowResize = (callback) => {
+        onWindowResize?.(callback)
+        if (during === 'resize registration') {
+          callback()
+        }
       }
       host.getWindowInfo = () => {
         if (firstWindowQuery) {
           firstWindowQuery = false
-          hide()
-          if (showAgain) {
-            show(warm)
+          if (during !== 'hide registration') {
+            background()
           }
         }
         return getWindowInfo()
       }
       host.getLaunchOptionsSync = () => cold
+      host.startAccelerometer = ({ success }) => {
+        order.push('start sensor')
+        success()
+      }
+      host.stopAccelerometer = ({ success }) => success()
+      host.onAccelerometerChange = vi.fn()
+      host.offAccelerometerChange = vi.fn()
+      instance.accelerometer = { onSample: vi.fn() }
       instance.resize = () => order.push('resize')
       instance.enter = (entry, reason) => order.push(`${reason}:${entry?.query?.checkpoint}`)
     })
 
+    const start = during === 'resize registration' ? 'start:initial show' : 'start:launch'
     if (!showAgain) {
-      expect(order).toEqual(['resize', 'start:launch'])
+      expect(order).toEqual(['resize', start])
       expect(game.pendingFrames()).toBe(0)
       game.show(warm)
     }
     game.draw(100)
-    expect(order).toEqual(['resize', 'start:launch', 'resume:resume', 'request frame', 'frame', 'request frame'])
+    expect(order).toEqual(['resize', start, 'resume:resume', 'start sensor', 'request frame', 'frame', 'request frame'])
+    game.stop()
+  })
+
+  it.each(['registration', 'entry read'])('does not use queued warm entries as the cold launch (%s)', (during) => {
+    const cold = { query: { checkpoint: 'cold' } }
+    const warm = [{ query: { checkpoint: 'A' } }, { query: { checkpoint: 'B' } }]
+    const received: Array<[MiniGameEntry | undefined, 'start' | 'resume']> = []
+    const game = fixture({}, undefined, (host, instance) => {
+      const { onShow, onHide } = host
+      let show!: Parameters<MiniGameHost['onShow']>[0]
+      let hide!: () => void
+      let latest = cold
+      function enterWarm() {
+        for (const entry of warm) {
+          hide()
+          latest = entry
+          show(entry)
+        }
+      }
+      host.onShow = (callback) => {
+        show = callback
+        onShow(callback)
+      }
+      host.onHide = (callback) => {
+        hide = callback
+        onHide(callback)
+        if (during === 'registration') {
+          enterWarm()
+        }
+      }
+      host.getLaunchOptionsSync = () => cold
+      host.getEnterOptionsSync = () => {
+        if (during === 'entry read') {
+          enterWarm()
+        }
+        return latest
+      }
+      instance.enter = (entry, reason) => received.push([entry, reason])
+    })
+    expect(received).toEqual([[cold, 'start'], [warm[0], 'resume'], [warm[1], 'resume']])
+    expect(game.pendingFrames()).toBe(1)
     game.stop()
   })
 

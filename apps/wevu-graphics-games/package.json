@@ -20,6 +20,7 @@
     "test:my": "node scripts/checkMiniGame.mjs my",
     "test:my-roof": "node scripts/checkRender.mjs --my-roof",
     "test:swan": "node scripts/checkMiniGame.mjs swan",
+    "test:swan-share": "node scripts/checkSwanShare.mjs",
     "test:jd": "node scripts/checkMiniGame.mjs jd",
     "test:jd-roof": "node scripts/checkRender.mjs --jd-roof",
     "test:web": "node scripts/checkWeb.mjs",

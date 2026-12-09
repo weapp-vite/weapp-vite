@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度小游戏构建。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ pnpm --filter wevu-graphics-games test:my
 
 参照[支付宝小游戏开发工具操作说明](https://layaair.com/3.3/doc/released/miniGame/alipaygame/readme.html)，在支付宝开发者工具中以「小游戏」打开该目录，预览时选择当前账号有权限的支付宝小游戏应用，不要选择普通小程序。Chromium 回归不代表已在支付宝开发者工具或真机验证。
 
-## 在百度小游戏中玩《火把地牢》
+## 在百度小游戏中构建示例
 
 ```sh
 pnpm --filter @wevu/pixijs build
@@ -96,7 +96,7 @@ pnpm --filter wevu-graphics-games build:swan
 pnpm --filter wevu-graphics-games test:swan
 ```
 
-`build:swan` 只构建《火把地牢》，入口使用 `@wevu/pixijs/game` 的 `startBaiduGame`。输出目录为 `apps/wevu-graphics-games/dist/swan/dungeon`，包含 `game.js`、竖屏 `game.json`、指定小游戏入口的 `project.swan.json` 和本地素材。
+`build:swan` 默认构建《火把地牢》，入口使用 `@wevu/pixijs/game` 的 `startBaiduGame`。输出目录为 `apps/wevu-graphics-games/dist/swan/dungeon`，包含 `game.js`、竖屏 `game.json`、指定小游戏入口的 `project.swan.json` 和本地素材。
 
 参照[百度官方开发指南](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)，在百度开发者工具中以「小游戏」导入该目录。未设置 `WEVU_BAIDU_GAME_APPID` 时，配置不写 `appid`，可使用官方无 AppID 模式；预览、权限等功能受限。真机预览请使用当前账号获授权的百度**小游戏** AppID 重新构建：
 
@@ -105,6 +105,15 @@ WEVU_BAIDU_GAME_APPID=你的百度小游戏AppID pnpm --filter wevu-graphics-gam
 ```
 
 `test:swan` 在 Chromium 中只模拟 `swan` 宿主，运行实际构建的 `game.js` 和包内素材，检查棋盘、火把、切后台后忽略触摸、返回前台继续通关，以及重开再通关。它不验证百度开发者工具能否导入、预览，也不替代百度 App 真机验收。
+
+```sh
+pnpm --filter wevu-graphics-games build:swan monument
+pnpm --filter wevu-graphics-games test:swan-share
+```
+
+《浮阶谜径》输出到 `apps/wevu-graphics-games/dist/swan/monument`，需要支持带深度缓冲的 WebGL 1。示例入口仅在 `swan` 同时提供分享监听、解绑和菜单显示接口时调用 `swan.showShareMenu({})`，不会主动发送卡片。玩家从宿主菜单分享当前桥段；收件人打开卡片后可直接挑战该桥段。真机预览时，在 `build:swan monument` 命令中使用获授权的百度小游戏 AppID。
+
+`test:swan-share` 在 Chromium 中仅模拟 `swan`，运行实际构建产物，检查 WebGL 场景、转发卡片的标题和当前桥段、后台不覆盖默认卡片，以及打开挑战后继续游玩。它不验证百度开发者工具、真机菜单或卡片投递。
 
 ## 在京东小游戏中构建示例
 

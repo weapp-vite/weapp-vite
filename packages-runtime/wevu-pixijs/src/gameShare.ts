@@ -51,6 +51,42 @@ function nativeCard(card: MiniGameShareCard): MiniGameNativeShareCard {
   return { ...card, query: encoded || undefined }
 }
 
+const networkCover = /^https?:\/\/(?:\[[\da-f:.]+\]|[^:/?#@\\\s[\]]+)(?::\d+)?(?:[/?#]|$)/i
+
+/** 只向原生菜单提供已确认可移植的字段，不透传微信专有参数。 */
+export function bindPortableGameShare(host: MiniGameShareHost, { requireImage = false } = {}): MiniGameShareHost | undefined {
+  const { onShareAppMessage, offShareAppMessage } = host
+  if (!onShareAppMessage || !offShareAppMessage) {
+    return
+  }
+  let listener: ShareListener | undefined
+  return {
+    onShareAppMessage(read) {
+      const nativeListener: ShareListener = () => {
+        const { title, imageUrl, query } = read()
+        const image = imageUrl && networkCover.test(imageUrl) ? imageUrl : undefined
+        if (requireImage && !image) {
+          return {}
+        }
+        return {
+          ...(title !== undefined && { title }),
+          ...(image !== undefined && { imageUrl: image }),
+          ...(query !== undefined && { query }),
+        }
+      }
+      listener = nativeListener
+      onShareAppMessage.call(host, nativeListener)
+    },
+    offShareAppMessage() {
+      const nativeListener = listener
+      listener = undefined
+      if (nativeListener) {
+        offShareAppMessage.call(host, nativeListener)
+      }
+    },
+  }
+}
+
 export function createGameShare(host: MiniGameShareHost, readCard: () => MiniGameShareCard | undefined) {
   const { onShareAppMessage, offShareAppMessage } = host
   if (!onShareAppMessage || !offShareAppMessage) {

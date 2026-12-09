@@ -295,6 +295,7 @@ export function startMiniGame(create: CreateMiniGame, {
     release(downloads.dispose)
   }
   let startupEntry: MiniGameEntry | undefined
+  let startupHasResume = false
   let startupTransitions: (() => void)[] | undefined
   let bootstrapping = true
   let foregroundCycle = 0
@@ -549,10 +550,14 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   function onShow(entry?: MiniGameEntry) {
-    if (state === 'starting') {
+    // 注册期间，只有首次隐藏前的显示事件可作为冷启动参数。
+    if (state === 'starting' && startupTransitions === undefined) {
       startupEntry = entry
     }
     else if (bootstrapping && !isStopped()) {
+      if (state === 'starting') {
+        startupHasResume = true
+      }
       (startupTransitions ??= []).push(() => activate('resume', entry))
     }
     else {
@@ -574,7 +579,7 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   function onHide() {
-    if (bootstrapping && (state === 'running' || state === 'hidden')) {
+    if (bootstrapping && !isStopped()) {
       (startupTransitions ??= []).push(hide)
     }
     else {
@@ -627,12 +632,17 @@ export function startMiniGame(create: CreateMiniGame, {
     if (watchResize) {
       host.onWindowResize?.(resize)
     }
-    const entry = game.enter ? host.getEnterOptionsSync?.() ?? startupEntry ?? host.getLaunchOptionsSync?.() : undefined
+    let entry: MiniGameEntry | undefined
+    if (game.enter) {
+      const latest = startupHasResume ? undefined : host.getEnterOptionsSync?.()
+      // 同步查询也可能派发回前台事件；最新入口不能覆盖此前的冷启动。
+      entry = (startupHasResume ? undefined : latest) ?? startupEntry ?? host.getLaunchOptionsSync?.()
+    }
     startupEntry = undefined
     state = 'hidden'
     try {
       activate('start', entry)
-      // 冷启动入口先于首次布局期间同步派发的前后台事件。
+      // 冷启动入口先于注册监听和首次布局期间同步派发的前后台事件。
       if (startupTransitions) {
         for (const transition of startupTransitions) {
           transition()

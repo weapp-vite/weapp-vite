@@ -48,8 +48,8 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
-| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 《火把地牢》《榫卯营造》《弯道冲线》有京东构建产物；Chromium 以 `jd` 形态回归，京东 IDE 和手机未验 |
-| 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
+| 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 有《火把地牢》《榫卯营造》《弯道冲线》产物；仓库的 `test:jd` 和 `test:jd-roof` 只在 Chromium 模拟验收前两个，京东 IDE 和手机未验 |
+| 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》《浮阶谜径》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
 适配层借鉴 [PixiJS `DOMAdapter`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/environment/adapter.ts) 将环境操作集中，以及 [PixiJS `Application`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/Application.ts) 用单一入口组织生命周期。不同的是，每局游戏持有自己的宿主，不用 `set()` 更换全局环境，也不把浏览器 DOM、渲染后端或微信原生能力强制加给所有端。
 
@@ -98,7 +98,7 @@ startBaiduGame(createGame)
 
 已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
-图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。短音效用 [`playSound`](#跨端短音效)；支持[原生分包加载](#按需加载小游戏分包)，不接管分享。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
+图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。支持[短音效](#跨端短音效)、[原生分包加载](#按需加载小游戏分包)和[原生菜单转发](#原生菜单转发)。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在京东小游戏中使用
 
@@ -111,7 +111,7 @@ startJdGame(createGame)
 
 首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, canvas)`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
 
-用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。远程素材用 `downloadAsset()`，按关卡交付资源用 [`loadBundle()`](#按需加载小游戏分包)。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体或分享。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
+用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。支持远程下载、[分包素材](#按需加载小游戏分包)和[原生菜单转发](#原生菜单转发)。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
 
 ## 在 Wevu 页面中使用
 
@@ -241,9 +241,19 @@ startMiniGame(createGame, {
 
 库不解析 `query`、不注册路由，也不重置游戏进度。[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)只识别 `bridge=1` 或 `bridge=2`，普通回前台或参数无效都保留当前玩法状态；从第二座桥进入后重玩也留在这个起点。
 
-要自定义微信右上角的转发卡片，可在游戏对象上定义 `share: () => ({ title, query: { bridge: 2 } })`。库只在玩家点击原生转发时请求最新卡片，自动编码键值对象；也可传原生 `query` 字符串、`imageUrl`、`imageUrlId`、`path` 或原生异步 `promise`。`enter` 仍由游戏自行解释参数。
+启动注册期间已经收到回前台事件时，`start` 仍使用初始入口或冷启动参数；排队的热启动参数随后按顺序进入 `resume`。
 
-菜单何时可用由项目用 [`wx.showShareMenu()`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.showShareMenu.html) 决定。库基于微信 [`onShareAppMessage`](https://developers.weixin.qq.com/minigame/dev/api/share/wx.onShareAppMessage.html) 注册可选监听，停止时只移除自己的回调，不主动发消息，也不改已有菜单设置。已有分享接入时可省略 `share`。
+### 原生菜单转发
+
+要自定义右上角的转发卡片，在游戏对象上定义 `share: () => ({ title, imageUrl, query: { bridge: 2 } })`。库只在玩家点击原生菜单时读取最新卡片，自动编码键值对象；也可传原生 `query` 字符串。`enter` 仍由玩法自行解释参数。
+
+| 宿主 | 支持的自定义字段 |
+| --- | --- |
+| 微信 | `title`、`imageUrl`、`query`；也可传微信专有 `imageUrlId`、`path`、`toCurrentGroup` 或 `promise`。 |
+| 百度 | [菜单转发](https://smartprogram.baidu.com/docs/game/api/share/onShareAppMessage/)只使用 `title`、网络 `imageUrl` 和 `query`；本地图片路径不转发。 |
+| 京东 | [菜单分享](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3015)从京东 App 13.2.2 起可用，使用 `title`、网络 `imageUrl` 和 `query`；没有网络封面时不提交自定义卡片，默认卡片由宿主决定。 |
+
+何时显示菜单由项目通过各宿主的 `showShareMenu()` 决定。库要求监听和解绑同时可用，停止时只移除本局回调，不主动发消息或改菜单状态。H5／App WebView、抖音和支付宝入口暂不接管此菜单；已有转发接入时可省略 `share`。
 
 小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出当前画面，得到本地临时图片路径。底层用微信 [`Canvas.toTempFilePath()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)，不会自动重绘、转发或保存到相册。
 

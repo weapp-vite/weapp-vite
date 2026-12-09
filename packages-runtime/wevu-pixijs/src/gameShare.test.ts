@@ -1,5 +1,6 @@
 import type { MiniGameNativeShareCard } from './gameShare'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { startBaiduGame, startJdGame } from './gameEntry'
 import { createGameShare } from './gameShare'
 
 function nativeMenu() {
@@ -10,6 +11,41 @@ function nativeMenu() {
   }
   return { host, listeners }
 }
+
+const starters = { swan: startBaiduGame, jd: startJdGame }
+
+function nativeGameMenu(namespace: keyof typeof starters, canDetach = true) {
+  const { host, listeners } = nativeMenu()
+  let hide!: () => void
+  let show!: () => void
+  function ignore() {}
+  const windowInfo = () => ({ windowWidth: 360, windowHeight: 720, pixelRatio: 2 })
+  const sdk = {
+    createCanvas: () => ({ width: 360, height: 720, getContext: () => null }),
+    getWindowInfo: windowInfo,
+    getSystemInfoSync: windowInfo,
+    onShow(callback: () => void) { show = callback },
+    offShow: ignore,
+    onHide(callback: () => void) { hide = callback },
+    offHide: ignore,
+    onTouchStart: ignore,
+    offTouchStart: ignore,
+    onTouchMove: ignore,
+    offTouchMove: ignore,
+    onTouchEnd: ignore,
+    offTouchEnd: ignore,
+    onTouchCancel: ignore,
+    offTouchCancel: ignore,
+    onShareAppMessage: vi.fn(host.onShareAppMessage),
+    offShareAppMessage: canDetach ? host.offShareAppMessage : undefined,
+  }
+  vi.stubGlobal(namespace, sdk)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  vi.stubGlobal('cancelAnimationFrame', ignore)
+  return { sdk, listeners, hide: () => hide(), show: () => show() }
+}
+
+afterEach(() => vi.unstubAllGlobals())
 
 it('round-trips symbols and non-ASCII data without losing false, empty or zero values', () => {
   const { host, listeners } = nativeMenu()
@@ -50,4 +86,50 @@ it('does not register on an incomplete host or unregister before attaching', () 
   expect(onShareAppMessage).not.toHaveBeenCalled()
   createGameShare(host, () => ({}))?.detach()
   expect(host.offShareAppMessage).not.toHaveBeenCalled()
+})
+
+it.each(['swan', 'jd'] as const)('adapts live share cards and removes exactly one native %s listener', (namespace) => {
+  const { sdk, listeners, hide, show } = nativeGameMenu(namespace)
+  const other = () => ({ title: 'another game' })
+  listeners.add(other)
+  let checkpoint = 1
+  let imageUrl = 'https://assets.example/bridge.png'
+  const share = vi.fn(() => ({
+    title: '浮阶谜径',
+    imageUrl,
+    query: { bridge: checkpoint, label: '夜 & 桥' },
+    path: 'ignored-wechat-path',
+    imageUrlId: 'ignored-wechat-image-id',
+    toCurrentGroup: true,
+    promise: Promise.resolve({ title: 'ignored async value' }),
+  }))
+  const stop = starters[namespace](() => ({ resize() {}, frame() {}, share }))
+  expect(share).not.toHaveBeenCalled()
+  const native = sdk.onShareAppMessage.mock.calls[0][0]
+  expect(sdk.onShareAppMessage.mock.contexts[0]).toBe(sdk)
+  expect(native()).toEqual({ title: '浮阶谜径', imageUrl, query: 'bridge=1&label=%E5%A4%9C%20%26%20%E6%A1%A5' })
+  checkpoint = 2
+  expect(native().query).toMatch(/^bridge=2&/)
+  hide()
+  expect(native()).toEqual({})
+  expect(share).toHaveBeenCalledTimes(2)
+  show()
+  for (const unavailable of ['assets/local.png', 'https://', 'https://?preview', 'https://:8080/cover.png']) {
+    imageUrl = unavailable
+    expect(native()).toEqual(namespace === 'jd' ? {} : { title: '浮阶谜径', query: 'bridge=2&label=%E5%A4%9C%20%26%20%E6%A1%A5' })
+  }
+  stop()
+  stop()
+  expect(native()).toEqual({})
+  expect(sdk.offShareAppMessage).toHaveBeenCalledExactlyOnceWith(native)
+  expect(sdk.offShareAppMessage?.mock.contexts[0]).toBe(sdk)
+  expect([...listeners]).toEqual([other])
+})
+
+it.each(['swan', 'jd'] as const)('does not register an unremovable %s menu handler', (namespace) => {
+  const { sdk, listeners } = nativeGameMenu(namespace, false)
+  const stop = starters[namespace](() => ({ resize() {}, frame() {}, share: () => ({ title: 'challenge' }) }))
+  stop()
+  expect(sdk.onShareAppMessage).not.toHaveBeenCalled()
+  expect(listeners.size).toBe(0)
 })
