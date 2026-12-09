@@ -1,4 +1,4 @@
-/** 自定义 JSON 素材的文本来源，可以使用虚拟路径或现有资源系统。 */
+/** 自定义 UTF-8 文本和 JSON 素材的来源，可以使用虚拟路径或现有资源系统。 */
 export type MiniGameReadAssetText = (path: string) => string | PromiseLike<string>
 
 /** 读取并解析 JSON。传入解码器时，由调用方校验数据并决定结果类型。 */
@@ -80,6 +80,13 @@ function readNativeAsset(
   })
 }
 
+function validateText(data: unknown, path: string): string {
+  if (typeof data !== 'string') {
+    throw new TypeError(`Expected UTF-8 text for game asset: ${path}`)
+  }
+  return data
+}
+
 function validateBytes(data: unknown, path: string): ArrayBuffer {
   try {
     // 读取内建属性以识别其他 JS 环境返回的真实 ArrayBuffer。
@@ -101,7 +108,7 @@ export function createGameAssetFiles(
   let requests: Set<() => void> | undefined
 
   function readAsset<S, T>(
-    kind: 'JSON' | 'bytes',
+    kind: 'JSON' | 'bytes' | 'text',
     path: string,
     acquire: () => S | PromiseLike<S>,
     decode: (source: S) => T,
@@ -136,17 +143,23 @@ export function createGameAssetFiles(
     })
   }
 
+  function readUtf8(path: string) {
+    return readText ? readText(path) : readNativeAsset(host, isStopped, path, 'utf8')
+  }
+
+  function loadText(path: string): Promise<string> {
+    return readAsset('text', path, () => readUtf8(path), data => validateText(data, path).replace(/^\uFEFF+/, ''))
+  }
+
   function loadJson(path: string): Promise<unknown>
   function loadJson<T>(path: string, decode: (value: unknown) => T): Promise<Awaited<T>>
   function loadJson(path: string, decode?: (value: unknown) => unknown): Promise<unknown> {
     return readAsset(
       'JSON',
       path,
-      () => readText ? readText(path) : readNativeAsset(host, isStopped, path, 'utf8'),
-      (text) => {
-        if (typeof text !== 'string') {
-          throw new TypeError(`Expected UTF-8 text for game asset: ${path}`)
-        }
+      () => readUtf8(path),
+      (source) => {
+        const text = validateText(source, path)
         const value: unknown = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
         return decode ? decode(value) : value
       },
@@ -172,6 +185,7 @@ export function createGameAssetFiles(
   return {
     loadJson,
     loadBytes,
+    loadText,
     dispose() {
       requests?.forEach(cancel => cancel())
       requests?.clear()

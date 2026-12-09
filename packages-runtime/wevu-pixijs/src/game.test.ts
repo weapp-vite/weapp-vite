@@ -510,6 +510,41 @@ describe('startMiniGame', () => {
     session.stop()
   })
 
+  it('reads fresh UTF-8 text without parsing content or dropping layout whitespace', async () => {
+    const request = vi.fn<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>()
+    const scene = '  起点🌱\r\n   终点\n'
+    request.mockImplementationOnce(({ success }) => success({ data: `\uFEFF\uFEFF${scene}` }))
+      .mockImplementationOnce(({ success }) => success({ data: '' }))
+      .mockImplementationOnce(({ success }) => success({ data: new ArrayBuffer(2) }))
+    const session = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({ readFile: request })
+    })
+    await expect(session.assets.loadText('assets/scene.txt')).resolves.toBe(scene)
+    await expect(session.assets.loadText('assets/scene.txt')).resolves.toBe('')
+    await expect(session.assets.loadText('assets/scene.txt')).rejects.toThrow('Expected UTF-8 text for game asset: assets/scene.txt')
+    expect(request.mock.calls.map(([{ filePath, encoding }]) => [filePath, encoding])).toEqual([
+      ['assets/scene.txt', 'utf8'],
+      ['assets/scene.txt', 'utf8'],
+      ['assets/scene.txt', 'utf8'],
+    ])
+    session.stop()
+  })
+
+  it('rejects a pending custom text read when stopped and ignores late results', async () => {
+    let complete!: (text: string) => void
+    const session = fixture({
+      readAssetText: () => new Promise((resolve) => {
+        complete = resolve
+      }),
+    })
+    const reading = session.assets.loadText('virtual:dialogue')
+    const rejected = expect(reading).rejects.toThrow('Game stopped before loading text: virtual:dialogue')
+    session.stop()
+    await rejected
+    complete('旧对白')
+    await expect(session.assets.loadText('virtual:new-dialogue')).rejects.toThrow('Cannot load text after the game stops')
+  })
+
   it('preserves JSON already decoded when the game stops in the next microtask', async () => {
     const session = fixture({ readAssetText: () => '42' })
     const reading = session.assets.loadJson('assets/market.json')

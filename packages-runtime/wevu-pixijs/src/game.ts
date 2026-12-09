@@ -117,6 +117,8 @@ export interface MiniGameContext extends MiniGameAssets {
   loadBundle: LoadMiniGameBundle
   loadBytes: LoadMiniGameBytes
   loadJson: LoadMiniGameJson
+  /** 读取 UTF-8 文本素材；去掉开头的 BOM，保留空白和换行，不解析内容。 */
+  loadText: (path: string) => Promise<string>
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
@@ -192,7 +194,7 @@ export interface MiniGameOptions {
   createOffscreenCanvas?: () => CanvasTarget | undefined
   /** 接收完整离屏请求的工厂。若同时提供，优先于无参工厂。 */
   offscreenCanvasFactory?: MiniGameContext['createOffscreenCanvas']
-  /** 仅替换 JSON 素材的文本来源，不改变其他宿主能力。 */
+  /** 替换 loadText 和 loadJson 的文本来源，不改变其他宿主能力。 */
   readAssetText?: MiniGameReadAssetText
   /** 仅替换二进制素材的读取来源，范围仍使用字节。 */
   readAssetBytes?: MiniGameReadAssetBytes
@@ -440,6 +442,7 @@ export function startMiniGame(create: CreateMiniGame, {
       loadBundle: bundles.loadBundle,
       loadBytes: files.loadBytes,
       loadJson: files.loadJson,
+      loadText: files.loadText,
       loadFont: fonts.loadFont,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
