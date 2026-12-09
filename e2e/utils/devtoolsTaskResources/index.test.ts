@@ -188,7 +188,7 @@ describe('per-task IDE resource attachment', () => {
   })
 
   it('retains the exact host identity that was recovered before the task started', async () => {
-    const recoveredHost = { state: 'selected', identities: [{ pid: 42, executable: '/selected/Electron', started: 'first' }] } satisfies DevtoolsHostSnapshot
+    const recoveredHost: DevtoolsHostSnapshot = { state: 'selected', identities: [{ pid: 42, executable: '/selected/Electron', started: 'first' }] }
     const recorder = await observe({ ...lease, recoveredFrom: recoveredHost })
     const result = await recorder.finish({ hostExit })
     const report = await readReport(result.indexPath)

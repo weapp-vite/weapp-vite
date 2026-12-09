@@ -1,6 +1,7 @@
+import type { FSWatcher } from 'node:fs'
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
-import { existsSync } from 'node:fs'
+import { existsSync, watch as watchFs } from 'node:fs'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
@@ -41,24 +42,13 @@ function installEnvWatch(server: ViteDevServer) {
   const directory = path.resolve(config.envDir ?? config.root)
   const mode = config.mode
   const files = ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`].map(file => path.join(directory, file))
-  let root = directory
-  while (!existsSync(root) && path.dirname(root) !== root) {
-    root = path.dirname(root)
-  }
   // Vite 已递归观察项目根；重复 add 根目录会重置宿主 watcher 的轮询基线，吞掉紧随其后的保存。
   const configRoot = path.resolve(config.root)
-  const relative = path.relative(configRoot, root)
+  const relative = path.relative(configRoot, directory)
   const insideRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  addHostWatchTargets(server, insideRoot ? files : [root, ...files])
+  let missingDirectoryWatcher: FSWatcher | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  const changed = (file: string) => {
-    const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
-    return files.some(candidate => path.resolve(candidate) === resolved)
-  }
-  const onAdd = (file: string) => {
-    if (!changed(file)) {
-      return
-    }
+  const scheduleRestart = () => {
     if (timer) {
       clearTimeout(timer)
     }
@@ -67,17 +57,91 @@ function installEnvWatch(server: ViteDevServer) {
       void server.restart().catch(() => {})
     }, 30)
   }
+  const watchForMissingDirectory = () => {
+    let ancestor = directory
+    while (!existsSync(ancestor) && path.dirname(ancestor) !== ancestor) {
+      ancestor = path.dirname(ancestor)
+    }
+    const next = path.relative(ancestor, directory).split(path.sep)[0]
+    if (!next) {
+      addHostWatchTargets(server, [directory, ...files])
+      return
+    }
+    const availabilityWatcher = watchFs(ancestor, (_event, filename) => {
+      if (filename && filename.toString() !== next) {
+        return
+      }
+      availabilityWatcher.close()
+      if (missingDirectoryWatcher === availabilityWatcher) {
+        missingDirectoryWatcher = undefined
+      }
+      if (existsSync(directory)) {
+        addHostWatchTargets(server, [directory, ...files])
+        if (files.some(existsSync)) {
+          scheduleRestart()
+        }
+      }
+      else {
+        watchForMissingDirectory()
+      }
+    })
+    missingDirectoryWatcher = availabilityWatcher
+    availabilityWatcher.on('error', () => {
+      availabilityWatcher.close()
+      if (missingDirectoryWatcher === availabilityWatcher) {
+        missingDirectoryWatcher = undefined
+      }
+    })
+    if (existsSync(directory)) {
+      availabilityWatcher.close()
+      missingDirectoryWatcher = undefined
+      addHostWatchTargets(server, [directory, ...files])
+    }
+  }
+  if (insideRoot) {
+    addHostWatchTargets(server, files)
+  }
+  else if (existsSync(directory)) {
+    addHostWatchTargets(server, [directory, ...files])
+  }
+  else {
+    addHostWatchTargets(server, files)
+    watchForMissingDirectory()
+  }
+  const changed = (file: string) => {
+    const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
+    return files.some(candidate => path.resolve(candidate) === resolved)
+  }
+  const onAdd = (file: string) => {
+    if (!changed(file)) {
+      return
+    }
+    scheduleRestart()
+  }
   const onUnlink = onAdd
   watcher.on('add', onAdd)
   watcher.on('unlink', onUnlink)
-  ;(server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE] = () => {
+  let disposed = false
+  const dispose = () => {
+    if (disposed) {
+      return
+    }
+    disposed = true
     if (timer) {
       clearTimeout(timer)
       timer = undefined
     }
     watcher.off('add', onAdd)
     watcher.off('unlink', onUnlink)
+    missingDirectoryWatcher?.close()
+    missingDirectoryWatcher = undefined
   }
+  const closeWatcher = watcher.close.bind(watcher)
+  watcher.close = async () => {
+    dispose()
+    await closeWatcher()
+  }
+  ;(server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE] = dispose
 }
 
 /** 启动屏障的失败上限；正常启动会在首轮登记完成后立即通过。 */

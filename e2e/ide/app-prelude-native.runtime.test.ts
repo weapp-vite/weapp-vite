@@ -265,9 +265,9 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       expect(server.requestCounts.axios).toBeGreaterThan(requestCountsBefore.axios)
       expect(server.requestCounts.websocket).toBeGreaterThan(requestCountsBefore.websocket)
 
-      const trace = await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
+      const trace = (await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
         __appPreludeNativeNetworkTrace__?: NativeNetworkTrace
-      }).__appPreludeNativeNetworkTrace__) as NativeNetworkTrace | undefined
+      }).__appPreludeNativeNetworkTrace__)) as NativeNetworkTrace | undefined
       expect(trace).toBeDefined()
       expect(trace?.requestCalls.find(call => call.url.endsWith('/fetch'))).toMatchObject({
         method: 'POST',

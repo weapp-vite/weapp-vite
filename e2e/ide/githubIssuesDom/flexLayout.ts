@@ -14,16 +14,20 @@ export async function checkScopedFlexRow(context: TestContext, page: Page) {
     'devtools',
     'css',
   )
-  const owners = []
+  const owners: Element[] = []
   for (const candidate of candidates) {
     if ((await candidate.$$('#issue521-a', { timeout: 5_000 })).length === 1) {
       owners.push(candidate)
     }
   }
   expect(owners).toHaveLength(1)
+  const owner = owners[0]
+  if (!owner) {
+    throw new Error('Expected one rendered owner for the scoped flex row')
+  }
   const rects = []
   for (const id of ['a', 'b']) {
-    const item = await owners[0].$(`#issue521-${id}`, { timeout: 5_000 })
+    const item = await owner.$(`#issue521-${id}`, { timeout: 5_000 })
     if (!item) {
       throw new Error(`Expected scoped slot item #issue521-${id}`)
     }
