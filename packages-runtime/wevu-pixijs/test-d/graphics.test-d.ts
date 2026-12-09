@@ -348,7 +348,9 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<number>(assets.clearImageCache())
     expectType<number>(assets.clearImageCache('assets/optional.png'))
     expectType<number>(assets.clearImageCache({ url: 'https://assets.example/torch.png' }))
+    expectType<number>(assets.clearImageCache(['assets/torch.webp', { url: 'https://assets.example/torch.png' }] as const))
     expectError(assets.clearImageCache(123))
+    expectError(assets.clearImageCache(['assets/torch.webp', 123]))
   },
   keyInput: (kind, event) => {
     expectType<'down' | 'up' | 'cancel'>(kind)

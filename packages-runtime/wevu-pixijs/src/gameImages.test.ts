@@ -49,7 +49,7 @@ describe('game images', () => {
     await expect(direct).resolves.toBe(image)
     expect(image).toBe(loader.pending[1])
     expect(loader.assets.clearImageCache(preferred)).toBe(0)
-    expect(loader.assets.clearImageCache(sprite)).toBe(1)
+    expect(loader.assets.clearImageCache([preferred, sprite, 'assets/unused.png'])).toBe(1)
     expect(loader.pending.map(image => image.src)).toEqual([preferred, sprite])
   })
 
@@ -100,6 +100,37 @@ describe('game images', () => {
     expect(newRequest).not.toBe(pending)
     await expect(newRequest).resolves.toBe(remote)
     expect(assets.clearImageCache()).toBe(2)
+  })
+
+  it('clears only the loaded entries named by a mixed candidate list', async () => {
+    const url = 'https://cdn.example/torch.png'
+    const gate = 'assets/gate.png'
+    const backdrop = 'assets/backdrop.png'
+    let finishGate!: (image: Readonly<{ width: number, height: number }>) => void
+    const gateDecode = new Promise<{ width: number, height: number }>((resolve) => {
+      finishGate = resolve
+    })
+    const decode = (path: string) => path === gate ? gateDecode : { width: 8, height: 6 }
+    const { assets, dispose } = createGameImages(() => {
+      throw new Error('unexpected native decoder')
+    }, decode, { loadRemoteImage: () => ({ width: 16, height: 12 }) })
+    const sources = [url, { url }, { url }, gate] as const
+    const local = assets.loadImage(url)
+    const remote = assets.loadImage({ url })
+    const pending = assets.loadImage(gate)
+    const unrelated = assets.loadImage(backdrop)
+    await Promise.all([local, remote, unrelated])
+
+    expect(assets.clearImageCache([])).toBe(0)
+    expect(assets.clearImageCache(sources)).toBe(2)
+    expect(assets.clearImageCache(sources)).toBe(0)
+    expect(assets.loadImage(gate)).toBe(pending)
+    expect(assets.loadImage(backdrop)).toBe(unrelated)
+    await expect(assets.loadImage(url)).resolves.not.toBe(await local)
+    await expect(assets.loadImage({ url })).resolves.not.toBe(await remote)
+    finishGate({ width: 2, height: 3 })
+    await expect(pending).resolves.toEqual({ width: 2, height: 3 })
+    dispose()
   })
 
   it('reports every failed candidate and its decoder error in order without caching misses', async () => {

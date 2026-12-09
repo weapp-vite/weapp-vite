@@ -477,7 +477,9 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 微信和支付宝小游戏可通过同一个 `memoryWarning({ level })` 回调自行决定如何降级。Android 提供原生等级 `5`、`10`、`15`；iOS 未提供等级时，`level` 为 `undefined`。库仅在宿主同时提供注册和移除接口、且玩法定义了该回调时监听；前后台均可收到，停局只移除本局监听。参见[微信](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html)和[支付宝](https://opendocs.alipay.com/mini-game/2b435749_my.onMemoryWarning?pathHash=51ce35c1)小游戏文档；支付宝文档列出的主体是企业，基础库要求为 2.1.51+。
 
-`clearImageCache(source?)` 只移除本局已解码的缓存项，返回移除数。指定图片时传和加载时相同的路径或 `{ url }`；省略参数会清除两类缓存。它不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
+`clearImageCache(source?)` 只移除本局已解码的缓存项，返回实际移除数。可直接复用 `loadImage()` 的路径、`{ url }` 或候选列表，不必记录哪个候选加载成功。重复项只计一次，空列表不清理，省略参数才清除整局图片缓存。
+
+清理不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
 
 ## 跨端短音效
 

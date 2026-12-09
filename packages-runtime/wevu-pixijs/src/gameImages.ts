@@ -14,8 +14,8 @@ export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D
 export interface MiniGameAssets {
   /** 加载可直接绘制的图片。多个本地或 HTTPS 候选按顺序尝试，返回第一张成功的图片。 */
   loadImage: (source: MiniGameAssetSource | readonly MiniGameAssetSource[]) => Promise<Readonly<Image2D>>
-  /** 移除已加载的图片，使用与加载相同的来源；不取消加载或销毁图片。 */
-  clearImageCache: (source?: MiniGameAssetSource) => number
+  /** 移除已解码的缓存项，可传入加载时的候选列表；不取消加载或销毁图片。 */
+  clearImageCache: (source?: MiniGameAssetSource | readonly MiniGameAssetSource[]) => number
 }
 
 interface LoadingImage {
@@ -211,15 +211,26 @@ export function createGameImages(
     }
   }
 
-  function clearImageCache(source?: MiniGameAssetSource): number {
-    if (source === undefined) {
-      return clearLoadedImages(images) + clearLoadedImages(remoteImages)
-    }
+  function clearLoadedImage(source: MiniGameAssetSource): number {
     const local = typeof source === 'string'
     const cache = local ? images : remoteImages
     const path = local ? source : source.url
     const entry = cache?.get(path)
     return entry && !entry.cancel && cache?.delete(path) ? 1 : 0
+  }
+
+  function clearImageCache(source?: MiniGameAssetSource | readonly MiniGameAssetSource[]): number {
+    if (source === undefined) {
+      return clearLoadedImages(images) + clearLoadedImages(remoteImages)
+    }
+    if (!isGameAssetCandidateList(source)) {
+      return clearLoadedImage(source)
+    }
+    let cleared = 0
+    for (const candidate of source) {
+      cleared += clearLoadedImage(candidate)
+    }
+    return cleared
   }
 
   function dispose() {
