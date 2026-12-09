@@ -41,6 +41,11 @@ const NATIVE_REQUEST_RUNTIME = {
 }
 const NATIVE_API_SUMMARY = 'native|native|/b|false|ok|true'
 type Mode = 'default' | 'inline' | 'default-request-runtime' | 'usage-request-runtime' | 'legacy-es5-request-runtime'
+interface NativeNetworkTrace {
+  requestCalls: Array<{ url: string, method: string, timeout?: number, enableHttp2?: boolean, enableChunked?: boolean }>
+  socketCalls: Array<{ url: string, timeout?: number, perMessageDeflate?: boolean, header?: Record<string, string> }>
+}
+
 const requestedMode = process.env.WEAPP_VITE_E2E_APP_PRELUDE_MODE
 const runtimeProvider = resolveRuntimeProviderName()
 if (requestedMode !== undefined && !['default', 'inline', 'default-request-runtime', 'usage-request-runtime', 'legacy-es5-request-runtime'].includes(requestedMode)) {
@@ -260,12 +265,9 @@ async function verifyNativeCore(context: TestContext, options: { network?: boole
       expect(server.requestCounts.axios).toBeGreaterThan(requestCountsBefore.axios)
       expect(server.requestCounts.websocket).toBeGreaterThan(requestCountsBefore.websocket)
 
-      const trace = await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
-        __appPreludeNativeNetworkTrace__?: {
-          requestCalls: Array<{ url: string, method: string, timeout?: number, enableHttp2?: boolean, enableChunked?: boolean }>
-          socketCalls: Array<{ url: string, timeout?: number, perMessageDeflate?: boolean, header?: Record<string, string> }>
-        }
-      }).__appPreludeNativeNetworkTrace__)
+      const trace = (await miniProgram.evaluate(() => (globalThis as typeof globalThis & {
+        __appPreludeNativeNetworkTrace__?: NativeNetworkTrace
+      }).__appPreludeNativeNetworkTrace__)) as NativeNetworkTrace | undefined
       expect(trace).toBeDefined()
       expect(trace?.requestCalls.find(call => call.url.endsWith('/fetch'))).toMatchObject({
         method: 'POST',

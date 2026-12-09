@@ -53,9 +53,14 @@ function watchTargetStat(file: string) {
 function getHostWatchCoverage({ watcher, config }: WatchHost) {
   const base = watcher.options?.cwd ?? config?.root ?? process.cwd()
   const watched = new Map(Object.entries(watcher.getWatched?.() ?? {}).map(([dir, children]) => [path.resolve(base, dir), children]))
+  const recursiveRoot = recursiveHostRoot({ watcher, config })
   return {
     directories: watched,
     covers(target: string) {
+      // Chokidar 也索引递归根的祖先，以便观察该根被移除；祖先索引不代表其兄弟目录已被递归监听。
+      if (recursiveRoot && target !== recursiveRoot && isPathInside(target, recursiveRoot)) {
+        return false
+      }
       if (!watched.get(path.dirname(target))?.includes(path.basename(target))) {
         return false
       }

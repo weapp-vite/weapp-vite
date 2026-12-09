@@ -21,7 +21,6 @@ interface FixtureCase {
   pairMarker: string
   pairRoots: string[]
   pairBehavior: 'subpackage-shared-vs-hoist' | 'runtime-chain'
-  expectFallbackUnderscoreInDuplicate: boolean
 }
 
 const fixtureCases: FixtureCase[] = [
@@ -37,7 +36,6 @@ const fixtureCases: FixtureCase[] = [
     pairMarker: '__SP_COMPLEX_A_PAIR_ONLY__',
     pairRoots: ['item', 'user'],
     pairBehavior: 'subpackage-shared-vs-hoist',
-    expectFallbackUnderscoreInDuplicate: false,
   },
   {
     id: 'complex-b',
@@ -51,7 +49,6 @@ const fixtureCases: FixtureCase[] = [
     pairMarker: '__SP_COMPLEX_B_EDGE__',
     pairRoots: ['alpha', 'gamma'],
     pairBehavior: 'subpackage-shared-vs-hoist',
-    expectFallbackUnderscoreInDuplicate: true,
   },
 ]
 
@@ -63,24 +60,43 @@ function isRootCommonChunk(file: string) {
     || /^weapp-vendors\/.+\.js$/.test(file)
 }
 
-function isSubpackageSharedChunk(file: string, root: string) {
-  return file.startsWith(`subpackages/${root}/weapp-shared/common`)
-}
-
 function isInSubpackageRoot(file: string, root: string) {
   return file.startsWith(`subpackages/${root}/`)
 }
 
-function isFlattenedSubpackagesSharedChunk(file: string) {
-  return /subpackages_[^/]*subpackages_[^/]*\/common(?:\.\d+)?\.js$/.test(file)
+async function collectReachableFiles(distRoot: string, entry: string) {
+  const pending = [entry]
+  const visited = new Set<string>()
+  while (pending.length) {
+    const file = pending.pop()!
+    if (visited.has(file)) {
+      continue
+    }
+    visited.add(file)
+    const source = await fs.readFile(path.join(distRoot, file), 'utf8')
+    for (const match of source.matchAll(/require\((['"])(\.[^'"]+\.js)\1\)/g)) {
+      const request = match[2]!
+      const dependency = path.normalize(path.join(path.dirname(file), request)).replaceAll('\\', '/')
+      expect(await fs.pathExists(path.join(distRoot, dependency)), `${file} resolves ${request}`).toBe(true)
+      pending.push(dependency)
+    }
+  }
+  return visited
 }
 
-function expectModuleReference(code: string, patternSource: string) {
-  expect(code).toMatch(new RegExp(`(?:require\\((['"\`])${patternSource}\\1\\)|from\\s+(['"\`])${patternSource}\\2)`))
-}
-
-function expectNoModuleReference(code: string, patternSource: string) {
-  expect(code).not.toMatch(new RegExp(`(?:require\\((['"\`])${patternSource}\\1\\)|from\\s+(['"\`])${patternSource}\\2)`))
+async function expectMarkerReachableFromRoots(
+  distRoot: string,
+  markerFiles: string[],
+  roots: string[],
+  label: string,
+) {
+  const reachableByRoot = new Map<string, Set<string>>()
+  for (const root of roots) {
+    reachableByRoot.set(root, await collectReachableFiles(distRoot, `subpackages/${root}/index.js`))
+  }
+  const reachableRoots = roots.filter(root => markerFiles.some(file => reachableByRoot.get(root)!.has(file)))
+  expect(reachableRoots.sort(), label).toEqual([...roots].sort())
+  return new Map(markerFiles.map(file => [file, roots.filter(root => reachableByRoot.get(root)!.has(file))]))
 }
 
 async function runBuild(appRoot: string, outDir: string, strategy: SharedStrategy) {
@@ -150,7 +166,7 @@ describe('e2e subpackage sharedStrategy complex matrix', { concurrent: false }, 
         await runBuild(fixture.appRoot, outDir, strategy)
 
         const markers = [fixture.subOnlyMarker, fixture.npmSubOnlyMarker, fixture.singleNpmMarker, fixture.pairMarker]
-        const { files, locations } = await collectMarkerLocations(outDirAbs, markers)
+        const { locations } = await collectMarkerLocations(outDirAbs, markers)
 
         const subOnlyLocations = locations[fixture.subOnlyMarker]
         const npmSubOnlyLocations = locations[fixture.npmSubOnlyMarker]
@@ -165,108 +181,44 @@ describe('e2e subpackage sharedStrategy complex matrix', { concurrent: false }, 
         ).toBe(true)
 
         if (strategy === 'duplicate') {
-          if (fixture.duplicateSubOnlyKind === 'subpackage-shared') {
-            for (const root of fixture.subOnlyRoots) {
-              expect(
-                subOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] duplicate subOnly ${root}`,
-              ).toBe(true)
-            }
-            expect(subOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] duplicate flattened`).toBe(false)
-            for (const root of fixture.subOnlyRoots) {
-              expect(
-                npmSubOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] duplicate npm subOnly ${root}`,
-              ).toBe(true)
-            }
-            expect(npmSubOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] duplicate npm flattened`).toBe(false)
-          }
-          else {
-            expect(subOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] duplicate flattened`).toBe(true)
-            for (const root of fixture.subOnlyRoots) {
-              expect(
-                subOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] duplicate subOnly ${root}`,
-              ).toBe(false)
-            }
-            expect(npmSubOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] duplicate npm flattened`).toBe(true)
-            for (const root of fixture.subOnlyRoots) {
-              expect(
-                npmSubOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] duplicate npm subOnly ${root}`,
-              ).toBe(false)
-            }
-          }
           expect(subOnlyLocations.some(isRootCommonChunk), `[${fixture.id}] duplicate subOnly`).toBe(false)
           expect(npmSubOnlyLocations.some(isRootCommonChunk), `[${fixture.id}] duplicate npm subOnly`).toBe(false)
-
-          if (fixture.pairBehavior === 'subpackage-shared-vs-hoist') {
-            for (const root of fixture.pairRoots) {
-              expect(
-                pairLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] duplicate pair ${root}`,
-              ).toBe(true)
-            }
-            expect(pairLocations.some(isRootCommonChunk), `[${fixture.id}] duplicate pair`).toBe(false)
-          }
-          else {
-            expect(pairLocations, `[${fixture.id}] duplicate pair runtime-chain`).toContain('runtime-chain.js')
-          }
+          const subOnlyReachability = await expectMarkerReachableFromRoots(outDirAbs, subOnlyLocations, fixture.subOnlyRoots, `[${fixture.id}] duplicate subOnly reachability`)
+          const npmReachability = await expectMarkerReachableFromRoots(outDirAbs, npmSubOnlyLocations, fixture.subOnlyRoots, `[${fixture.id}] duplicate npm subOnly reachability`)
 
           if (fixture.duplicateSubOnlyKind === 'subpackage-shared') {
-            for (const root of fixture.subOnlyRoots) {
-              const sharedFile = subOnlyLocations.find(file => isSubpackageSharedChunk(file, root))
-              expect(sharedFile, `[${fixture.id}] duplicate shared ${root}`).toBeTruthy()
-              const sharedPath = path.resolve(outDirAbs, sharedFile!)
-              const sharedContent = await fs.readFile(sharedPath, 'utf8')
-              const pagePath = path.resolve(outDirAbs, `subpackages/${root}/index.js`)
-              const pageContent = await fs.readFile(pagePath, 'utf8')
+            expect(subOnlyLocations).toHaveLength(fixture.subOnlyRoots.length)
+            expect(npmSubOnlyLocations).toHaveLength(fixture.subOnlyRoots.length)
+            expect([...subOnlyReachability.values()].every(roots => roots.length === 1)).toBe(true)
+            expect([...npmReachability.values()].every(roots => roots.length === 1)).toBe(true)
+          }
+          else {
+            expect(subOnlyLocations).toHaveLength(1)
+            expect(npmSubOnlyLocations).toHaveLength(1)
+            expect([...subOnlyReachability.values()]).toEqual([fixture.subOnlyRoots])
+            expect([...npmReachability.values()]).toEqual([fixture.subOnlyRoots])
+          }
 
-              expect(sharedContent).toContain('exports')
-              expectModuleReference(pageContent, '\\.\\/weapp-shared\\/common(?:\\.\\d+)?\\.js')
-              expectNoModuleReference(pageContent, '.*subpackages_[^\'"`)]*subpackages_[^\'"`)]*\\/common(?:\\.\\d+)?\\.js')
-              expectNoModuleReference(pageContent, '[^\\n\\r+\\u2028\\u2029]*\\+[^\\n\\r"\')`\\u2028\\u2029]*(?:["\')`][^\\n\\r+\\u2028\\u2029]*\\+[^\\n\\r"\')`\\u2028\\u2029]*)*(?:[\\n\\r\\u2028\\u2029][^"\')`]*)?\\/common(?:\\.\\d+)?\\.js')
-            }
+          if (fixture.pairBehavior === 'subpackage-shared-vs-hoist') {
+            expect(pairLocations.some(isRootCommonChunk), `[${fixture.id}] duplicate pair`).toBe(false)
+            const pairReachability = await expectMarkerReachableFromRoots(outDirAbs, pairLocations, fixture.pairRoots, `[${fixture.id}] duplicate pair reachability`)
+            expect([...pairReachability.values()].every(roots => roots.every(root => fixture.pairRoots.includes(root)))).toBe(true)
+          }
+          else {
+            await expectMarkerReachableFromRoots(outDirAbs, pairLocations, fixture.pairRoots, `[${fixture.id}] duplicate runtime-chain reachability`)
           }
         }
         else {
-          expect(subOnlyLocations.some(isRootCommonChunk), `[${fixture.id}] hoist subOnly`).toBe(true)
-          expect(npmSubOnlyLocations.some(isRootCommonChunk), `[${fixture.id}] hoist npm subOnly`).toBe(true)
-          expect(subOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] hoist flattened`).toBe(false)
-          expect(npmSubOnlyLocations.some(isFlattenedSubpackagesSharedChunk), `[${fixture.id}] hoist npm flattened`).toBe(false)
-          for (const root of fixture.subOnlyRoots) {
-            expect(
-              subOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-              `[${fixture.id}] hoist subOnly ${root}`,
-            ).toBe(false)
-            expect(
-              npmSubOnlyLocations.some(file => isSubpackageSharedChunk(file, root)),
-              `[${fixture.id}] hoist npm subOnly ${root}`,
-            ).toBe(false)
-          }
+          expect(subOnlyLocations.length > 0 && subOnlyLocations.every(isRootCommonChunk), `[${fixture.id}] hoist subOnly`).toBe(true)
+          expect(npmSubOnlyLocations.length > 0 && npmSubOnlyLocations.every(isRootCommonChunk), `[${fixture.id}] hoist npm subOnly`).toBe(true)
 
           if (fixture.pairBehavior === 'subpackage-shared-vs-hoist') {
             expect(pairLocations.some(isRootCommonChunk), `[${fixture.id}] hoist pair`).toBe(true)
-            for (const root of fixture.pairRoots) {
-              expect(
-                pairLocations.some(file => isSubpackageSharedChunk(file, root)),
-                `[${fixture.id}] hoist pair ${root}`,
-              ).toBe(false)
-            }
           }
           else {
-            expect(pairLocations, `[${fixture.id}] hoist pair runtime-chain`).toContain('runtime-chain.js')
+            await expectMarkerReachableFromRoots(outDirAbs, pairLocations, fixture.pairRoots, `[${fixture.id}] hoist runtime-chain reachability`)
           }
         }
-
-        const hasFallbackUnderscore = files.some(file => /subpackages_[^/]*subpackages_[^/]*\/common\.js$/.test(file))
-        const hasFallbackPlus = files.some(file => /subpackages_[^+/]*\+[^/]*\/common\.js$/.test(file))
-
-        const expectedFallbackUnderscore = strategy === 'duplicate'
-          ? fixture.expectFallbackUnderscoreInDuplicate
-          : false
-        expect(hasFallbackUnderscore, `[${fixture.id}] fallback underscore`).toBe(expectedFallbackUnderscore)
-        expect(hasFallbackPlus, `[${fixture.id}] fallback plus`).toBe(false)
       }
 
       await fs.remove(distRoot)

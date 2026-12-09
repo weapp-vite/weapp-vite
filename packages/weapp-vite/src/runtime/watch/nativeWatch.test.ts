@@ -123,6 +123,22 @@ it('checks only requested leaves and does not assume recursive coverage in bundl
   }
 })
 
+it('registers an external ancestor of the project root to observe sibling env directories', async () => {
+  const parent = await mkdtemp(path.join(os.tmpdir(), 'weapp-watch-parent-'))
+  roots.push(parent)
+  const project = path.join(parent, 'project')
+  await mkdir(project)
+  const watcher = Object.assign(createWatcher(), {
+    options: { cwd: parent },
+    getWatched: () => ({ [parent]: ['project'], [project]: [] }),
+  })
+  const server = { watcher, config: { root: project, server: {} } } as unknown as ViteDevServer
+
+  addHostWatchTargets(server, [parent])
+
+  expect(watcher.add).toHaveBeenCalledExactlyOnceWith([parent])
+})
+
 it.each([
   { depth: 0, expected: [['external/deep'], ['external']] },
   { depth: 1, expected: [['external/deep'], ['external/deep', 'external']] },

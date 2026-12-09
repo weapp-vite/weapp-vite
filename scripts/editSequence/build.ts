@@ -355,7 +355,12 @@ export class BuildSequenceSession {
         logLevel: 'silent',
         define: config.define,
         plugins,
-        build: { emptyOutDir: false, minify: false, watch: { buildDelay: 20 }, rolldownOptions: { preserveEntrySignatures: 'strict', input: { main: path.join(this.root, 'main.js') }, output } },
+        build: {
+          emptyOutDir: false,
+          minify: false,
+          watch: { buildDelay: 20, chokidar: { usePolling: true, interval: 20 } },
+          rolldownOptions: { preserveEntrySignatures: 'strict', input: { main: path.join(this.root, 'main.js') }, output },
+        },
       })
       if (!('on' in result)) {
         throw new Error('Classic watch did not return a watcher')

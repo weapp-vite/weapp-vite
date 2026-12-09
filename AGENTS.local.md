@@ -1,6 +1,7 @@
 # 本地工程约束
 
 - weapp-vite 的正常安装、构建与开发不得以用户修改系统配置、重启系统服务或使用管理员权限修复监听环境为前提。文件监听和 IDE 联调故障先在工具自身的监听、发布与受支持接口内定位和修复；外部宿主或系统事件链异常必须如实记录边界，不要求用户修改系统来换取验收通过，也不弱化测试或追加测试专用编译来掩盖问题。
+- `pr-ci-approval` 是候选 PR 验证的受保护 Environment。用户授权持续修复并验收 PR 时，agent 可以批准该 Environment，无需逐 revision 再次询问。批准前必须核实仓库、PR、workflow run、base/head ref 与当前 head SHA 完全对应，并确认待批准 deployment 属于 `pr-ci-approval`；只批准当前 revision。此授权不适用于发布、部署或其他 Environment，也不授予绕过后续 CI、审查或分支保护的权限。
 - Issue 修复和功能实现默认从同步后的最新 `origin/main` 创建独立 worktree，完成复现、实现及必要验证后创建 PR；只有当前 head 的全部适用 CI/CD 与审查门槛通过后才可 squash 合并，合并后清理任务 worktree。提交前 lint、原生 hooks、源码变更后的包构建、相关类型与回归检查，以及全机 E2E 串行和正式完整验收继续适用。
 - 所有 PR（包括发布和依赖升级 PR）统一使用 Squash merge，在目标分支形成一个提交；通过 GitHub CLI 合并时必须显式使用 `gh pr merge <编号> --squash`。合并提交信息沿用仓库当前默认设置，已有合并历史不改写。
 - 正式发版本 PR（如 `chore(release): version packages`）允许 AI 在任务范围内持续修复并推送必要改动，跟踪当前 head 的全部适用 CI/CD 直到通过；Environment 审批仍遵循既有授权规则。最终合并并触发正式发布必须由用户人工完成，AI 不得代为合并、启用自动合并、加入合并队列或直接执行正式发布绕过该步骤。此人工发布门槛优先于普通 PR 的默认合并约定；全绿后报告结果并交由用户手动合并。
