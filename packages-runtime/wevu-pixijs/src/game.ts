@@ -134,6 +134,8 @@ export interface MiniGameContext extends MiniGameAssets {
   createSave: CreateMiniGameSave
   /** 请求下一帧；一帧内多次调用只排队一次。 */
   invalidate: () => void
+  /** 在下一个前台帧前重新测量布局，多次请求合并，不主动改变窗口尺寸。 */
+  invalidateLayout: () => void
 }
 
 /** 用屏幕画布以及当前游戏的服务初始化小游戏。 */
@@ -362,6 +364,7 @@ export function startMiniGame(create: CreateMiniGame, {
   let frameId: number | typeof requestingFrame | undefined
   let frameCallback: (() => void) | undefined
   let lastFrame: number | undefined
+  let layoutPending = false
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
     () => state === 'running',
@@ -414,6 +417,13 @@ export function startMiniGame(create: CreateMiniGame, {
         const now = frameClock.now()
         if (frameCallback !== callback) {
           return
+        }
+        if (layoutPending) {
+          // eslint-disable-next-line ts/no-use-before-define -- 帧调度在布局监听状态初始化前创建，但在初始化后才运行。
+          resize(false)
+          if (frameCallback !== callback) {
+            return
+          }
         }
         const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
         lastFrame = now
@@ -530,6 +540,12 @@ export function startMiniGame(create: CreateMiniGame, {
       getGamepads: createGamepadReader(() => state === 'running', host, readGamepads),
       createSave,
       invalidate: frames.invalidate,
+      invalidateLayout() {
+        if (!isStopped()) {
+          layoutPending = true
+          frames.invalidate()
+        }
+      },
     })
   }
   catch (error) {
@@ -575,7 +591,7 @@ export function startMiniGame(create: CreateMiniGame, {
     }
   }
 
-  function applyLayout() {
+  function applyLayout(requestFrame: boolean) {
     const readWindowInfo = host.getWindowInfo
       ?? (suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined)
     if (!readWindowInfo) {
@@ -589,10 +605,12 @@ export function startMiniGame(create: CreateMiniGame, {
     viewport = next
     // 旧触点的取消仍使用原位置；新的触点只在布局更新完成后接收。
     input?.cancel()
-    frames.invalidate()
+    if (requestFrame) {
+      frames.invalidate()
+    }
   }
 
-  function resize() {
+  function resize(requestFrame: boolean) {
     if (isStopped()) {
       return
     }
@@ -600,16 +618,21 @@ export function startMiniGame(create: CreateMiniGame, {
       resizeQueued = true
       return
     }
+    layoutPending = false
     resizing = true
     try {
       do {
         resizeQueued = false
-        applyLayout()
+        applyLayout(requestFrame)
       } while (resizeQueued && !isStopped())
     }
     finally {
       resizing = false
     }
+  }
+
+  function onWindowResize() {
+    resize(true)
   }
 
   function activate(reason: 'start' | 'resume', entry?: MiniGameEntry) {
@@ -619,7 +642,7 @@ export function startMiniGame(create: CreateMiniGame, {
     const cycle = ++foregroundCycle
     state = 'running'
     try {
-      resize()
+      resize(true)
     }
     catch (error) {
       if (state === 'running' && cycle === foregroundCycle) {
@@ -711,7 +734,7 @@ export function startMiniGame(create: CreateMiniGame, {
       release(frames.cancel)
       release(audio.dispose)
       if (watchResize) {
-        release(() => host.offWindowResize?.(resize))
+        release(() => host.offWindowResize?.(onWindowResize))
       }
       if (watchingMemory) {
         release(() => host.offMemoryWarning?.(onMemoryWarning))
@@ -735,7 +758,7 @@ export function startMiniGame(create: CreateMiniGame, {
     input?.attach()
     share?.attach()
     if (watchResize) {
-      host.onWindowResize?.(resize)
+      host.onWindowResize?.(onWindowResize)
     }
     registeringLifecycle = false
     let entry: MiniGameEntry | undefined

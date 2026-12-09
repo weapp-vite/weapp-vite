@@ -1522,6 +1522,131 @@ describe('startMiniGame', () => {
     expect(count()).toBe(0)
   })
 
+  it('coalesces manual layout requests, measuring before the next on-demand draw without a second frame', () => {
+    let width = 360
+    const order: string[] = []
+    const session = fixture({
+      onCreate: assets => assets.invalidateLayout(),
+    }, () => order.push('draw'), (host, game) => {
+      const windowInfo = host.getWindowInfo
+      host.getWindowInfo = () => {
+        order.push('read')
+        return { ...windowInfo(), windowWidth: width }
+      }
+      game.frameMode = 'on-demand'
+      const resize = game.resize
+      game.resize = (view) => {
+        order.push(`resize:${view.width}`)
+        resize(view)
+      }
+    })
+    try {
+      session.draw(0)
+      expect(order).toEqual(['read', 'resize:360', 'draw'])
+      session.tap(20, 60)
+      width = 480
+      session.assets.invalidateLayout()
+      session.assets.invalidateLayout()
+      session.assets.invalidate()
+      expect(session.pendingFrames()).toBe(1)
+      expect(order).toHaveLength(3)
+      session.draw(10)
+      expect(order).toEqual(['read', 'resize:360', 'draw', 'read', 'resize:480', 'draw'])
+      expect(session.touches).toEqual([['start', 20, 60, 1], ['cancel', 20, 60, 1]])
+      expect(session.pendingFrames()).toBe(0)
+      session.assets.invalidateLayout()
+      session.draw(20)
+      expect(order.slice(-2)).toEqual(['read', 'draw'])
+      expect(session.viewports.map(view => view.width)).toEqual([360, 480])
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('lets native resize or resume satisfy a pending layout request and ignores a retired frame after stop', () => {
+    let reads = 0
+    const session = fixture({}, undefined, (host, game) => {
+      const windowInfo = host.getWindowInfo
+      host.getWindowInfo = () => {
+        reads++
+        return windowInfo()
+      }
+      game.frameMode = 'on-demand'
+    })
+    session.draw(0)
+    session.hide()
+    session.assets.invalidateLayout()
+    expect(reads).toBe(1)
+    expect(session.pendingFrames()).toBe(0)
+    session.show()
+    session.draw(10)
+    expect(reads).toBe(2)
+    session.assets.invalidateLayout()
+    session.changeWidth(400)
+    expect(session.viewports.map(view => view.width)).toEqual([360, 400])
+    session.draw(20)
+    expect(reads).toBe(3)
+    session.assets.invalidateLayout()
+    const retired = session.dequeueFrame()
+    session.stop()
+    retired()
+    session.assets.invalidateLayout()
+    expect(reads).toBe(3)
+    expect(session.pendingFrames()).toBe(0)
+  })
+
+  it('keeps a new layout request made during resize for the following frame', () => {
+    let topInset = 10
+    let requestNextLayout: (() => void) | undefined
+    const session = fixture({ layout: () => ({ topInset }) }, undefined, (_, game) => {
+      game.frameMode = 'on-demand'
+      const resize = game.resize
+      game.resize = (view) => {
+        resize(view)
+        if (view.topInset === 20) {
+          topInset = 30
+          requestNextLayout?.()
+        }
+      }
+    })
+    try {
+      session.draw(0)
+      requestNextLayout = session.assets.invalidateLayout
+      topInset = 20
+      requestNextLayout()
+      session.draw(10)
+      expect(session.viewports.map(view => view.topInset)).toEqual([10, 20])
+      expect(session.pendingFrames()).toBe(1)
+      session.draw(20)
+      expect(session.viewports.map(view => view.topInset)).toEqual([10, 20, 30])
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('does not draw a frame if a requested layout stops the game while measuring', () => {
+    let close: (() => void) | undefined
+    const session = fixture({}, undefined, (host, game) => {
+      const windowInfo = host.getWindowInfo
+      host.getWindowInfo = () => {
+        close?.()
+        return windowInfo()
+      }
+      game.frameMode = 'on-demand'
+    })
+    session.draw(0)
+    close = session.stop
+    session.assets.invalidateLayout()
+    session.draw(10)
+    expect(session.seconds).toEqual([0])
+    expect(session.disposed()).toBe(1)
+    expect(session.pendingFrames()).toBe(0)
+  })
+
   it('shares the custom layout between rendering, touch and wheel, and cancels touches in their old coordinates', () => {
     const wheel = { x: 30, y: 90, deltaX: 1, deltaY: -2, deltaZ: 3, timeStamp: 42 }
     let onWheel!: (event: MiniGameWheelEvent) => void

@@ -457,6 +457,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<boolean>(score.remove())
     expectError(score.write('1200'))
     expectType<void>(assets.invalidate())
+    expectType<void>(assets.invalidateLayout())
     expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas())
     expectType<CanvasTarget | undefined>(assets.createOffscreenCanvas({ type: 'webgl', width: 320, height: 180 }))
     expectError(assets.createOffscreenCanvas({ width: '320' }))
