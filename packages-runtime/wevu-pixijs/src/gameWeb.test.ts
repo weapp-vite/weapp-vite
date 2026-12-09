@@ -119,6 +119,33 @@ it('maps owner-window connection events to booleans without waking a hidden or s
   }
 })
 
+it('loads a named bundle from deployed Web files without reporting or simulating a native subpackage', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('{"tile":3}'))
+  const game = launch('', { fetch })
+  const read = vi.fn(() => game.context.loadJson('roof/layout.json'))
+  const onProgress = vi.fn()
+  try {
+    await expect(game.context.loadBundle({ map: read }, {
+      subpackage: 'roof',
+      onProgress,
+      get onPackageProgress(): never {
+        throw new Error('Web asset bundles must not read native package progress')
+      },
+    })).resolves.toEqual({ map: { tile: 3 } })
+    expect(String(fetch.mock.calls[0]?.[0])).toBe('https://assets.test/images/roof/layout.json')
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith({ loaded: 1, total: 1 })
+    await expect(game.context.loadSubpackage('roof')).rejects.toThrow('does not provide loadSubpackage')
+    await expect(game.context.loadBundle({ map: read }, { subpackage: '' })).rejects.toThrow('must not be empty')
+    expect(read).toHaveBeenCalledTimes(1)
+    fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    await expect(game.context.loadBundle({ map: read }, { subpackage: 'roof', onProgress })).rejects.toThrow('Failed to load web game asset (404)')
+    expect(onProgress).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    game.stop()
+  }
+})
+
 it('uses the canvas owner clipboard synchronously and never writes while hidden or stopped', async () => {
   const clipboard = {
     writeText: vi.fn<Clipboard['writeText']>(function (this: Pick<Clipboard, 'writeText'>, text) {

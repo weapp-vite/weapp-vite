@@ -323,7 +323,7 @@ export function startMiniGame(create: CreateMiniGame, {
   let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
   const isStopped = () => state === 'stopped'
   const subpackages = createGameSubpackages(host)
-  const bundles = createGameBundles(subpackages.loadSubpackage, isStopped)
+  const bundles = createGameBundles(host, subpackages.loadSubpackage, isStopped)
   const downloads = createGameDownloads(host, isStopped)
   const readDownloadedAsset = createDownloadedGameAssetReader(downloads.downloadAsset, isStopped)
   function nativeImageFactory(src: string) {

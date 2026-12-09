@@ -204,6 +204,10 @@ pnpm --filter wevu-graphics-games build:web-monument
 
 通过 HTTP(S) 提供该目录，在支持带深度缓冲的 WebGL 1 的浏览器打开 `index.html?bridge=2`，直接挑战第二段桥。不带 `bridge` 时从第一段开始。构建后可运行 `pnpm --filter wevu-graphics-games test:web-entry`，在 Chromium 中检查从链接进入挑战和切回前台的行为。
 
+## 在 H5 中玩《榫卯营造》
+
+构建 `@wevu/pixijs` 后运行 `pnpm --filter wevu-graphics-games build:web --mode architecture`，再通过 HTTP(S) 打开 `dist/web/architecture`。Web 和原生小游戏使用同一个 `loadBundle({ … }, { subpackage: 'roof' })`：Web 直接访问部署的 `roof/roof-tiles.png`，原生小游戏先加载分包。瓦纹未到或不可用时仍可以拼装。
+
 ## 验证
 
 ```sh

@@ -2,7 +2,7 @@ import type { LoadMiniGameSubpackage, MiniGameSubpackageOptions } from './gameSu
 import { notifyGameProgress } from './gameProgress'
 
 export interface MiniGameBundleOptions {
-  /** 素材所在的宿主分包。跨小游戏平台时使用声明的分包名；省略则不加载分包。 */
+  /** 原生小游戏先加载此分包；H5／App WebView 直接按各加载器指定的 URL 读取。 */
   subpackage?: string
   /** 只报告宿主提供的分包下载进度，素材是否就绪以 Promise 为准。 */
   onPackageProgress?: MiniGameSubpackageOptions['onProgress']
@@ -30,7 +30,16 @@ function isLoaderRecord(loaders: object): boolean {
     && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
 }
 
-export function createGameBundles(loadSubpackage: LoadMiniGameSubpackage, isStopped: () => boolean) {
+let webBundleHosts: WeakSet<object> | undefined
+
+/** Web 的素材已部署在 URL 上，无需原生分包执行门槛。 */
+export function withWebBundleAssets<T extends object>(host: T): T {
+  (webBundleHosts ??= new WeakSet()).add(host)
+  return host
+}
+
+export function createGameBundles(host: object, loadSubpackage: LoadMiniGameSubpackage, isStopped: () => boolean) {
+  const usesNativeSubpackages = !webBundleHosts?.has(host)
   let pending: Set<() => void> | undefined
 
   function loadBundle<T extends object>(loaders: BundleLoaders<T>, options?: MiniGameBundleOptions): Promise<BundleAssets<T>> {
@@ -51,11 +60,16 @@ export function createGameBundles(loadSubpackage: LoadMiniGameSubpackage, isStop
           }
           const subpackage = options?.subpackage
           if (subpackage !== undefined) {
-            const onProgress = options?.onPackageProgress
-            if (isStopped()) {
-              return
+            if (usesNativeSubpackages) {
+              const onProgress = options?.onPackageProgress
+              if (isStopped()) {
+                return
+              }
+              await loadSubpackage(subpackage, onProgress ? { onProgress } : undefined)
             }
-            await loadSubpackage(subpackage, onProgress ? { onProgress } : undefined)
+            else if (!subpackage) {
+              throw new TypeError('Mini-game subpackage name or root must not be empty')
+            }
           }
           if (isStopped()) {
             return
