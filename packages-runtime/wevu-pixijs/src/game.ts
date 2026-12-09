@@ -102,6 +102,8 @@ export interface MiniGame {
   accelerometer?: MiniGameAccelerometerOptions
   /** 在首帧前或从后台回到前台时接收进入参数；不使用时可省略。 */
   enter?: (entry: MiniGameEntry | undefined, reason: 'start' | 'resume') => void
+  /** 宿主暂停本局且输入、音效和帧已停止时同步回调；可在这里保存进度。 */
+  suspend?: () => void
   /** 玩家点击宿主转发菜单时生成卡片；菜单可见性由项目自行配置。 */
   share?: () => MiniGameShareCard | undefined
   /** 可在前台和后台收到；资源降级由游戏自行决定。 */
@@ -564,6 +566,28 @@ export function startMiniGame(create: CreateMiniGame, {
   let resizeQueued = false
   const canDeliverPosition = () => state === 'running' && !resizing
   const getScale = () => viewport?.scale ?? 1
+  let suspensionDepth = 0
+  let suspensionPending = false
+  let suspensionBatchFailed = false
+  // 等已开始的输入批次和嵌套暂停清理退出，才通知最终仍处于后台的玩法。
+  const suspension = game.suspend && {
+    begin() {
+      suspensionDepth++
+    },
+    end(completed = true) {
+      // 外层清理仍会继续，但不能保存一个有失败输入批次的中间状态。
+      suspensionBatchFailed ||= !completed
+      if (--suspensionDepth !== 0) {
+        return
+      }
+      const notify = suspensionPending && !suspensionBatchFailed && state === 'hidden'
+      suspensionPending = false
+      suspensionBatchFailed = false
+      if (notify) {
+        game.suspend?.()
+      }
+    },
+  }
   const input = game.input || game.touchInput
     ? createGameInput({
         host,
@@ -572,9 +596,10 @@ export function startMiniGame(create: CreateMiniGame, {
         getScale,
         emit: game.input?.bind(game),
         emitTouch: game.touchInput?.bind(game),
+        batchObserver: suspension,
       })
     : undefined
-  const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game))
+  const keys = game.keyInput && createGameKeys(host, () => state === 'running', game.keyInput.bind(game), suspension)
   const accelerometer = game.accelerometer && createGameAccelerometer(host, game.accelerometer)
   const share = game.share && createGameShare(host, () => state === 'running' ? game.share?.() : undefined)
   const mouse = (game.mouseInput || game.wheelInput)
@@ -680,12 +705,19 @@ export function startMiniGame(create: CreateMiniGame, {
   function hide() {
     if (state === 'running') {
       state = 'hidden'
+      if (suspension) {
+        suspensionPending = true
+        suspension.begin()
+      }
       releaseAll((release) => {
         release(() => accelerometer?.setActive(false))
         release(frames.cancel)
         release(audio.stopAll)
         release(() => input?.cancel())
         release(() => keys?.cancel())
+        if (suspension) {
+          release(suspension.end)
+        }
       })
     }
   }

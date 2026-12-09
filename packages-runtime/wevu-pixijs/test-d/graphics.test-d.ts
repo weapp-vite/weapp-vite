@@ -334,6 +334,9 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<string | undefined>(entry?.query?.bridge)
     expectType<unknown>(entry?.referrerInfo?.extraData)
   },
+  suspend() {
+    assets.invalidate()
+  },
   share: () => ({
     title: '挑战下一座桥',
     query: { bridge: 2, hard: false },

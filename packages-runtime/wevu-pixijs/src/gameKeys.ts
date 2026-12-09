@@ -1,3 +1,5 @@
+import type { InputBatchObserver } from './gameInput'
+
 export type MiniGameKeyPhase = 'down' | 'up' | 'cancel'
 
 /** 宿主的实体键盘数据，保留原生键位、字符和已提供的修饰键。 */
@@ -48,6 +50,7 @@ export function createGameKeys(
   host: MiniGameKeyboardHost,
   isRunning: () => boolean,
   emit: (phase: MiniGameKeyPhase, event: MiniGameKeyEvent) => void,
+  batchObserver?: InputBatchObserver,
 ) {
   const { onKeyDown, offKeyDown, onKeyUp, offKeyUp, onKeyBlur, offKeyBlur } = host
   if (!onKeyDown || !offKeyDown || !onKeyUp || !offKeyUp) {
@@ -87,14 +90,18 @@ export function createGameKeys(
   }
   function cancel() {
     if (held?.size) {
+      batchObserver?.begin()
+      let completed = false
       try {
         for (const [id, { timeStamp: _originalTimeStamp, ...event }] of held) {
           held.delete(id)
           emit('cancel', event)
         }
+        completed = true
       }
       finally {
         held.clear()
+        batchObserver?.end(completed)
       }
     }
   }

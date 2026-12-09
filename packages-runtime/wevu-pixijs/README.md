@@ -48,6 +48,14 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 普通回到页面不会重放入口。URL 查询改变后，下一次回到前台才会向 `resume` 交付新的入口；清空查询时收到不含 `query` 的入口。仅改变键顺序或等价的 URL 编码，不算新的挑战。页面可见时修改地址不会立即重开游戏。App 如何打开该 URL 由 WebView 容器决定，库不注册系统深链或接管路由。
 
+### 暂停时保存进度
+
+在游戏对象上实现 `suspend()`，就能在宿主暂停本局时同步存档或暂停自管资源，不用在玩法里分别注册 [微信 `wx.onHide`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)、其他小游戏的后台事件或浏览器 [`visibilitychange`](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event)。H5／App WebView 收起画布也按同一规则暂停。
+
+库先取消待绘制的帧、释放音效、停止向玩法派发加速度采样并取消仍按住的输入，然后调用一次 `suspend()`。如果启动时宿主已在后台，顺序为 `enter(..., 'start')`、`suspend()`，不绘制首帧；恢复仍通过 `enter(..., 'resume')`。`stop()` 清理时调用 `dispose()`，不会再发送暂停通知。`suspend()` 不等待异步任务，也不会替玩法自动存档；小型进度可直接用 [`createSave()`](#跨端小型本地存档) 写入。
+
+若一个触摸批次或一组按键取消中同步发生前后台切换，库会等该批输入完成，再通知仍在后台的玩法。如果输入回调中途抛错，库保留原异常，不用半清理的状态触发存档。
+
 ### 支持状态
 
 目标六端沿用 weapp-vite 的小程序平台清单。普通小程序的页面 API 不作为独立小游戏接入证据。

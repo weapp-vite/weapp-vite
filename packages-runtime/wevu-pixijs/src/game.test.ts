@@ -2246,6 +2246,270 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it('saves synchronously on suspension after cancelling frames and input, without disposing the game', () => {
+    const records = new Map<string, unknown>()
+    const order: string[] = []
+    let context!: MiniGameContext
+    const game = fixture({
+      storage: {
+        get: key => records.get(key),
+        set: (key, value) => { records.set(key, value) },
+        remove: (key) => { records.delete(key) },
+      },
+      onCancelFrame: () => order.push('cancel frame'),
+      onCreate(assets) { context = assets },
+    }, () => order.push('draw'), (_, instance) => {
+      instance.input = kind => order.push(`input:${kind}`)
+      instance.enter = (_, reason) => order.push(`enter:${reason}`)
+      instance.suspend = function () {
+        expect(this).toBe(instance)
+        order.push('suspend')
+        context.createSave('checkpoint', { decode: value => Number(value) }).write(2)
+        context.invalidate()
+      }
+    })
+    try {
+      game.draw(0)
+      game.tap()
+      expect(records.size).toBe(0)
+      game.hide()
+      game.hide()
+      game.tap()
+      game.draw(50)
+      expect(order).toEqual(['enter:start', 'draw', 'input:start', 'cancel frame', 'input:cancel', 'suspend'])
+      expect(game.assets.createSave('checkpoint', { decode: value => Number(value) }).read()).toBe(2)
+      expect(game.pendingFrames()).toBe(0)
+      expect(game.disposed()).toBe(0)
+      game.show()
+      game.draw(100)
+      expect(order.slice(-2)).toEqual(['enter:resume', 'draw'])
+      game.stop()
+      game.hide()
+      expect(order.filter(event => event === 'suspend')).toHaveLength(1)
+      expect(game.disposed()).toBe(1)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each(['resume', 'hide again', 'stop'])('does not deliver a stale suspension when cleanup triggers %s', (action) => {
+    const order: string[] = []
+    let onRetire: (() => void) | undefined
+    const game = fixture({ onCancelFrame: () => onRetire?.() }, undefined, (_, instance) => {
+      instance.enter = (_, reason) => order.push(reason)
+      instance.suspend = () => order.push('suspend')
+    })
+    onRetire = () => {
+      onRetire = undefined
+      if (action === 'stop') {
+        game.stop()
+      }
+      else {
+        game.show()
+        if (action === 'hide again') {
+          game.hide()
+        }
+      }
+    }
+    try {
+      game.hide()
+      if (action === 'hide again') {
+        expect(order).toEqual(['start', 'resume', 'suspend'])
+        expect(game.pendingFrames()).toBe(0)
+      }
+      else if (action === 'resume') {
+        expect(order).toEqual(['start', 'resume'])
+        expect(game.pendingFrames()).toBe(1)
+      }
+      else {
+        expect(order).toEqual(['start'])
+        expect(game.disposed()).toBe(1)
+      }
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each(['nested hide', 'resize', 'native cancel'])('waits for the remaining touch cancellations after %s', (source) => {
+    const held = new Set<number>()
+    const saved: number[][] = []
+    let background!: () => void
+    const game = fixture({}, undefined, (_, instance) => {
+      instance.multiTouch = true
+      instance.input = (phase, _x, _y, id) => {
+        if (phase === 'start') {
+          held.add(id)
+        }
+        if (phase === 'cancel') {
+          if (id === 1) {
+            background()
+          }
+          held.delete(id)
+        }
+      }
+      instance.suspend = () => saved.push([...held])
+    })
+    background = () => {
+      if (source === 'nested hide') {
+        game.show()
+      }
+      game.hide()
+    }
+    try {
+      game.touch('start', 10, 20, 1)
+      game.touch('start', 30, 40, 2)
+      if (source === 'nested hide') {
+        game.hide()
+      }
+      else if (source === 'resize') {
+        game.changeWidth(450)
+      }
+      else {
+        game.nativeTouch('cancel', { touches: [], changedTouches: [] })
+      }
+      expect(saved).toEqual([[]])
+      expect(game.pendingFrames()).toBe(0)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('waits for pending key cancellations when a blur callback hides the game', () => {
+    let down!: (event: MiniGameNativeKeyEvent) => void
+    let blur!: () => void
+    let background!: () => void
+    const held = new Set<string>()
+    const saved: string[][] = []
+    const game = fixture({}, undefined, (host, instance) => {
+      host.onKeyDown = (listener) => {
+        down = listener
+      }
+      host.offKeyDown = vi.fn()
+      host.onKeyUp = vi.fn()
+      host.offKeyUp = vi.fn()
+      host.onKeyBlur = (listener) => {
+        blur = listener
+      }
+      host.offKeyBlur = vi.fn()
+      instance.keyInput = (phase, event) => {
+        if (phase === 'down') {
+          held.add(event.code)
+        }
+        if (phase === 'cancel') {
+          if (event.code === 'KeyA') {
+            background()
+          }
+          held.delete(event.code)
+        }
+      }
+      instance.suspend = () => saved.push([...held])
+    })
+    background = game.hide
+    try {
+      down({ key: 'a', code: 'KeyA' })
+      down({ key: 'b', code: 'KeyB' })
+      blur()
+      expect(saved).toEqual([[]])
+      expect(game.pendingFrames()).toBe(0)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each(['resize', 'hide', 'nested hide', 'native cancel'])('preserves a %s input batch error without saving partial progress', (source) => {
+    const failure = new Error('Interrupted touch cancellation')
+    const suspend = vi.fn()
+    let background!: () => void
+    const game = fixture({}, undefined, (_, instance) => {
+      instance.multiTouch = true
+      instance.input = (phase) => {
+        if (phase === 'cancel') {
+          background()
+          throw failure
+        }
+      }
+      instance.suspend = suspend
+    })
+    background = () => {
+      if (source === 'nested hide') {
+        game.show()
+      }
+      if (source !== 'hide') {
+        game.hide()
+      }
+    }
+    try {
+      game.touch('start', 10, 20, 1)
+      game.touch('start', 30, 40, 2)
+      expect(() => {
+        if (source === 'resize') {
+          game.changeWidth(450)
+        }
+        else if (source === 'native cancel') {
+          game.nativeTouch('cancel', { touches: [], changedTouches: [] })
+        }
+        else {
+          game.hide()
+        }
+      }).toThrow(failure)
+      expect(suspend).not.toHaveBeenCalled()
+      expect(game.pendingFrames()).toBe(0)
+      game.show()
+      game.hide()
+      expect(suspend).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('still notifies the game of suspension if cancelling a native frame fails', () => {
+    const failure = new Error('Failed to cancel animation frame')
+    const suspend = vi.fn()
+    const game = fixture({
+      onCancelFrame() {
+        throw failure
+      },
+    }, undefined, (_, instance) => {
+      instance.suspend = suspend
+    })
+    try {
+      expect(() => game.hide()).toThrow(failure)
+      game.hide()
+      expect(suspend).toHaveBeenCalledTimes(1)
+      expect(game.pendingFrames()).toBe(0)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('can resume after surfacing an error thrown by the suspension callback', () => {
+    const failure = new Error('Could not save checkpoint')
+    const game = fixture({}, undefined, (_, instance) => {
+      instance.suspend = () => {
+        throw failure
+      }
+    })
+    try {
+      game.draw(20)
+      game.tap()
+      expect(() => game.hide()).toThrow(failure)
+      expect(game.touches.at(-1)?.[0]).toBe('cancel')
+      expect(game.pendingFrames()).toBe(0)
+      game.show()
+      game.draw(1000)
+      expect(game.seconds).toEqual([0, 0])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
   it.each([
     ['hide registration', false],
     ['hide registration', true],
@@ -2313,16 +2577,17 @@ describe('startMiniGame', () => {
       instance.accelerometer = { onSample: vi.fn() }
       instance.resize = () => order.push('resize')
       instance.enter = (entry, reason) => order.push(`${reason}:${entry?.query?.checkpoint}`)
+      instance.suspend = () => order.push('suspend')
     })
 
     const start = during === 'resize registration' ? 'start:initial show' : 'start:launch'
     if (!showAgain) {
-      expect(order).toEqual(['resize', start])
+      expect(order).toEqual(['resize', start, 'suspend'])
       expect(game.pendingFrames()).toBe(0)
       game.show(warm)
     }
     game.draw(100)
-    expect(order).toEqual(['resize', start, 'resume:resume', 'start sensor', 'request frame', 'frame', 'request frame'])
+    expect(order).toEqual(['resize', start, 'suspend', 'resume:resume', 'start sensor', 'request frame', 'frame', 'request frame'])
     game.stop()
   })
 

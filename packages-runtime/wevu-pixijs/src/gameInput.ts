@@ -38,6 +38,11 @@ export interface GameTouch {
   timeStamp?: number
 }
 
+export interface InputBatchObserver {
+  begin: () => void
+  end: (completed: boolean) => void
+}
+
 interface InputOptions {
   host: Pick<MiniGameHost, `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`>
   multiTouch: boolean
@@ -45,6 +50,7 @@ interface InputOptions {
   getScale: () => number
   emit?: MiniGame['input']
   emitTouch?: MiniGame['touchInput']
+  batchObserver?: InputBatchObserver
 }
 
 interface ActiveTouch {
@@ -70,7 +76,7 @@ function touchDetails(point: ActiveTouch, x: number, y: number, timeStamp?: numb
   return details
 }
 
-export function createGameInput({ host, multiTouch, isRunning, getScale, emit, emitTouch }: InputOptions) {
+export function createGameInput({ host, multiTouch, isRunning, getScale, emit, emitTouch, batchObserver }: InputOptions) {
   let active: Map<number, ActiveTouch> | undefined
   let generation = 0
   let publishedTouches: readonly MiniGameTouchPoint[] | undefined
@@ -177,13 +183,17 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
       return
     }
     delivering = true
+    batchObserver?.begin()
+    let completed = false
     try {
       cancelActive()
       drain()
+      completed = true
     }
     finally {
       pending = undefined
       delivering = false
+      batchObserver?.end(completed)
     }
   }
 
@@ -196,13 +206,17 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
       return
     }
     delivering = true
+    batchObserver?.begin()
+    let completed = false
     try {
       dispatch(kind, event)
       drain()
+      completed = true
     }
     finally {
       pending = undefined
       delivering = false
+      batchObserver?.end(completed)
     }
   }
 
