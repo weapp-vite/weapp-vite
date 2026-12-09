@@ -13,6 +13,10 @@ export async function prepareClassicIdeConfig(ctx: MutableCompilerContext): Prom
   }
   const runtime = getHmrRuntimeSession(ctx)
   const configPath = resolveIdePrivateConfigPath(config)
+  if (runtime.classicIdeConfig.preservesPendingOutput(config.outDir)
+    && (!configPath || !runtime.classicIdeConfig.hasPendingAssetHandoff(configPath, config.outDir))) {
+    throw new Error('[weapp-vite] classic 配置重载改变了待交接 IDE 配置路径，停止原生发布。')
+  }
   if (configPath) {
     await runtime.classicIdeConfig.reconcileStale(configPath)
   }
@@ -27,10 +31,6 @@ export async function prepareClassicIdeConfig(ctx: MutableCompilerContext): Prom
     decision = runtime.resolve(decision)
   }
   if (decision.runtime === 'classic') {
-    if (runtime.classicIdeConfig.preservesPendingOutput(config.outDir)
-      && (!configPath || !runtime.classicIdeConfig.hasPendingAssetHandoff(configPath, config.outDir))) {
-      throw new Error('[weapp-vite] classic 配置重载改变了待交接 IDE 配置路径，停止原生发布。')
-    }
     if (!configPath) {
       return
     }

@@ -4,7 +4,6 @@ import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
-import { assertIdeAssetHandoff } from './assetLease'
 import { formatIdeConfig, parseIdeConfig, readIdeConfig, restoreRequestedHotReload } from './document'
 import { classicIdeConfigLeasePath } from './leases'
 
@@ -78,7 +77,7 @@ export function requestedClassicIdeConfig(source: string, saved: Pick<ClassicLea
   return isDeepStrictEqual(restored, current) ? source : formatIdeConfig(restored, source)
 }
 
-async function writeAtomic(file: string, source: string, exclusive: boolean, preserveMode: boolean, onPublished?: () => void) {
+export async function writeAtomic(file: string, source: string, exclusive: boolean, preserveMode: boolean, onPublished?: () => void) {
   const previousMode = preserveMode
     ? await fs.stat(file).then(value => value.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') {
@@ -153,22 +152,4 @@ export async function restoreClassicIdeConfig(configPath: string, saved: Classic
   else if (restored !== null && restored !== current) {
     await writeClassicIdeConfig(configPath, restored)
   }
-}
-
-/** 调用者持有路径短锁；恢复成功后才删除旧 journal，中断后可安全重试。 */
-export async function recoverClassicLease(configPath: string, assetOwner?: string) {
-  const saved = await readClassicLease(configPath)
-  if (!saved) {
-    return
-  }
-  if (isClassicLeaseProcessAlive(saved.pid)) {
-    throw classicIdeConfigBusy()
-  }
-  await assertIdeAssetHandoff(configPath, assetOwner)
-  await restoreClassicIdeConfig(configPath, saved)
-  const current = await readClassicLease(configPath)
-  if (current?.owner !== saved.owner || current.pid !== saved.pid) {
-    throw new Error('[weapp-vite] classic IDE 配置租约身份已改变，拒绝恢复其他 owner 的配置。')
-  }
-  await fs.remove(classicIdeConfigLeasePath(configPath))
 }

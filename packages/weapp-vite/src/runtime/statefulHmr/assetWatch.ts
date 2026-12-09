@@ -1,30 +1,17 @@
 import type { ClassicIdeConfigOwner } from '../classicIdeConfig'
+import type { IdeAssetWatchConfig, IdeAssetWatchLease } from '../classicIdeConfig/assetLease'
 import type { StatefulHmrOutputFile } from './outputWriter'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import process from 'node:process'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { defaultAssetExtensions } from '../../defaults'
-import { readIdeAssetWatchLease, releaseIdeAssetWatchLease, restoreOwnedIdeAssetWatch, restoreRequestedAssetWatch } from '../classicIdeConfig/assetLease'
+import { recoverStaleIdeAssetWatchLease, restoreLockedIdeAssetWatch, restoreOwnedIdeAssetWatch } from '../classicIdeConfig/assetLease'
 import { formatIdeConfig, parseIdeConfig, readIdeConfig } from '../classicIdeConfig/document'
+import { writeAtomic, writeClassicIdeConfig } from '../classicIdeConfig/journal'
 import { classicIdeConfigLeasePath, ideAssetWatchLeasePath } from '../classicIdeConfig/leases'
-
-interface WatchConfig {
-  ignore?: string[]
-  [key: string]: unknown
-}
-
-interface PrivateConfig {
-  watchOptions?: WatchConfig
-  [key: string]: unknown
-}
-
-interface WatchLease {
-  owner?: string
-  original: string | null
-  installed: PrivateConfig
-  added: string[]
-}
+import { withClassicIdeConfigLock } from '../classicIdeConfig/lock'
 
 /** IDE 会用监听索引校验 JSON 声明的资源，保守保留这些文件名及主题配置中的资源。 */
 function assetPattern(output: StatefulHmrOutputFile[]) {
@@ -51,26 +38,7 @@ function assetPattern(output: StatefulHmrOutputFile[]) {
   return `**/${basename}.{${defaultAssetExtensions.join(',')}}`
 }
 
-/** 恢复开发期间临时接管的资产监听；保留用户在会话内修改的其他配置。 */
-export async function restoreIdeAssetWatch(configPath: string, owner?: string, classic?: ClassicIdeConfigOwner, outDir?: string): Promise<void> {
-  const savedPath = ideAssetWatchLeasePath(configPath)
-  if (!await fs.pathExists(savedPath)) {
-    return
-  }
-  const saved = await readIdeAssetWatchLease(configPath, owner)
-  if (classic && outDir) {
-    await classic.addPendingAssetHandoff(configPath, { assetOwner: owner!, outDir })
-    return
-  }
-  if (classic) {
-    const restored = restoreRequestedAssetWatch(await readIdeConfig(configPath), saved)
-    await classic.activate(configPath, { source: restored, assetOwner: owner })
-    await releaseIdeAssetWatchLease(configPath, owner!)
-  }
-  else {
-    await restoreOwnedIdeAssetWatch(configPath, owner!)
-  }
-}
+export { restoreOwnedIdeAssetWatch as restoreIdeAssetWatch } from '../classicIdeConfig/assetLease'
 
 /**
  * 状态保持开发由 Vite 发布资产，IDE 仍按路径读取最新内容，但不因资产事件重建页面。
@@ -79,60 +47,51 @@ export async function restoreIdeAssetWatch(configPath: string, owner?: string, c
 export async function installIdeAssetWatch(options: {
   configPath: string
   outDir: string
-  inheritedWatchOptions?: WatchConfig
+  inheritedWatchOptions?: IdeAssetWatchConfig
   output?: StatefulHmrOutputFile[]
 }): Promise<(classic?: ClassicIdeConfigOwner) => Promise<void>> {
   const { configPath, outDir } = options
-  const classicJournal = classicIdeConfigLeasePath(configPath)
-  if (await fs.pathExists(classicJournal)) {
-    throw new Error('[weapp-vite] IDE classic 配置已由其他 owner 持有，拒绝安装 stateful 资产监听。')
-  }
   const relative = path.relative(path.dirname(configPath), outDir)
   if (relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)) {
     // 自定义配置可仅作为编译输入，输出位于其目录之外；该 IDE 根本身不监听这些产物。
     // 不能写入越界 glob，也不能因此拒绝合法的独立构建。
     return async () => {}
   }
-  const original = await readIdeConfig(configPath)
-  const config = parseIdeConfig(original) as PrivateConfig
-  const previous = config.watchOptions?.ignore ?? []
-  const inherited = config.watchOptions ? [] : options.inheritedWatchOptions?.ignore ?? []
-  const pattern = `${relative ? `${relative}/` : ''}${assetPattern(options.output ?? [])}`
-  const added = [...new Set([...inherited, pattern])].filter(rule => !previous.includes(rule))
-  config.watchOptions = {
-    ...(config.watchOptions ?? options.inheritedWatchOptions),
-    ignore: [...previous, ...added],
-  }
   const owner = randomUUID()
-  const journal = ideAssetWatchLeasePath(configPath)
-  await fs.ensureDir(path.dirname(journal))
-  await fs.writeFile(journal, JSON.stringify({ owner, original, installed: config, added } satisfies WatchLease), { flag: 'wx' })
-  let writeStarted = false
-  try {
-    if (await fs.pathExists(classicJournal)) {
-      throw new Error('[weapp-vite] IDE classic 配置已由其他 owner 持有，拒绝安装 stateful 资产监听。')
+  await withClassicIdeConfigLock(configPath, async () => {
+    if (await fs.pathExists(classicIdeConfigLeasePath(configPath))) {
+      throw Object.assign(new Error('[weapp-vite] IDE classic 配置已由其他 owner 持有，拒绝安装 stateful 资产监听。'), { code: 'EEXIST' })
     }
-    writeStarted = true
-    await fs.writeFile(configPath, formatIdeConfig(config, original))
-  }
-  catch (error) {
+    await recoverStaleIdeAssetWatchLease(configPath)
+    const original = await readIdeConfig(configPath)
+    const config = parseIdeConfig(original) as IdeAssetWatchLease['installed']
+    const previous = config.watchOptions?.ignore ?? []
+    const inherited = config.watchOptions ? [] : options.inheritedWatchOptions?.ignore ?? []
+    const pattern = `${relative ? `${relative}/` : ''}${assetPattern(options.output ?? [])}`
+    const added = [...new Set([...inherited, pattern])].filter(rule => !previous.includes(rule))
+    config.watchOptions = { ...(config.watchOptions ?? options.inheritedWatchOptions), ignore: [...previous, ...added] }
+    const saved: IdeAssetWatchLease = { schemaVersion: 1, pid: process.pid, configFile: path.basename(configPath), owner, original, installed: config, added }
+    let published = false
     try {
-      if (writeStarted) {
-        await restoreIdeAssetWatch(configPath, owner)
-      }
-      else {
-        const saved = await fs.readJSON(journal) as WatchLease
-        if (saved.owner !== owner) {
-          throw new Error('[weapp-vite] IDE 资产配置租约身份已改变，拒绝释放其他 owner。')
+      await writeAtomic(ideAssetWatchLeasePath(configPath), JSON.stringify(saved), true, false, () => {
+        published = true
+      })
+      await writeClassicIdeConfig(configPath, formatIdeConfig(config, original))
+    }
+    catch (error) {
+      if (published) {
+        try {
+          await restoreLockedIdeAssetWatch(configPath, saved)
         }
-        await fs.remove(journal)
+        catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], 'IDE asset config installation and cleanup failed', { cause: error })
+        }
       }
+      throw error
     }
-    catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], 'IDE asset config installation and cleanup failed', { cause: error })
-    }
-    throw error
-  }
+  })
   let closing: Promise<void> | undefined
-  return classic => closing ??= restoreIdeAssetWatch(configPath, owner, classic, outDir)
+  return classic => closing ??= classic
+    ? classic.addPendingAssetHandoff(configPath, { assetOwner: owner, outDir })
+    : restoreOwnedIdeAssetWatch(configPath, owner)
 }

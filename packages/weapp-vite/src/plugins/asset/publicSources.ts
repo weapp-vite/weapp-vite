@@ -9,7 +9,7 @@ export interface PublicAssetOptions {
 }
 
 /** public 保留 Vite 的任意扩展名与点文件语义，不套用源码 copy 的过滤规则。 */
-export function createPublicAssetSourcePlan(options: PublicAssetOptions | undefined, outDir: string) {
+export function createPublicAssetSourcePlan(options: PublicAssetOptions | undefined, outDir: string, ignoresWatchDirectory?: (directory: string) => boolean) {
   const publicRoot = options?.copyPublicDir && options.publicDir ? normalizePath(options.publicDir) : undefined
   const outputRoot = normalizePath(outDir)
   const contains = (root: string, file: string) => {
@@ -24,7 +24,7 @@ export function createPublicAssetSourcePlan(options: PublicAssetOptions | undefi
     ignoresDirectory: isIgnored,
     outputName: (file: string) => path.relative(publicRoot!, normalizePath(file)),
     async scan(): Promise<string[]> {
-      if (!publicRoot) {
+      if (!publicRoot || ignoresWatchDirectory?.(publicRoot)) {
         return []
       }
       try {
@@ -40,7 +40,7 @@ export function createPublicAssetSourcePlan(options: PublicAssetOptions | undefi
         .withFullPaths()
         .withErrors()
         .withSymlinks({ resolvePaths: false })
-        .exclude((_name, directory) => isIgnored(directory))
+        .exclude((_name, directory) => isIgnored(directory) || ignoresWatchDirectory?.(directory) === true)
         .filter(file => matchesPath(file))
         .crawl(publicRoot)
         .withPromise()

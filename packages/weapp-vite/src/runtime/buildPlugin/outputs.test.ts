@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cleanOutputs, isOutputRootInsideOutDir, resetEmittedOutputCaches, shouldCleanOutputs, syncExternalPluginOutputs } from './outputs'
@@ -22,6 +23,7 @@ vi.mock('node:fs/promises', () => {
   return {
     stat: statMock,
     mkdir: mkdirMock,
+    realpath: async (file: string) => file,
     readdir: readdirMock,
     rm: rmMock,
     cp: cpMock,
@@ -47,6 +49,7 @@ function createConfigService(overrides: Record<string, unknown> = {}) {
     weappViteConfig: {},
     inlineConfig: {},
     isDev: true,
+    cwd: '/project',
     outDir: '/project/dist',
     mpDistRoot: '/project/dist',
     absolutePluginOutputRoot: undefined,
@@ -98,19 +101,19 @@ describe('buildPlugin outputs', () => {
   it('cleans mp output and keeps miniprogram_npm for default mini-program platform', async () => {
     const configService = createConfigService()
     readdirMock.mockResolvedValue([
-      { name: 'pages' },
-      { name: 'miniprogram_npm' },
-      { name: '.tea' },
+      'pages',
+      'miniprogram_npm',
+      '.tea',
     ])
 
     await cleanOutputs(configService)
 
     expect(rmMock).toHaveBeenCalledTimes(2)
-    expect(rmMock).toHaveBeenCalledWith('/project/dist/pages', {
+    expect(rmMock).toHaveBeenCalledWith(join('/project/dist', 'pages'), {
       recursive: true,
       force: true,
     })
-    expect(rmMock).toHaveBeenCalledWith('/project/dist/.tea', {
+    expect(rmMock).toHaveBeenCalledWith(join('/project/dist', '.tea'), {
       recursive: true,
       force: true,
     })
@@ -127,8 +130,8 @@ describe('buildPlugin outputs', () => {
       },
     })
     readdirMock.mockResolvedValue([
-      { name: 'miniprogram_npm_alipay' },
-      { name: 'miniprogram_npm' },
+      'miniprogram_npm_alipay',
+      'miniprogram_npm',
     ])
     getPreservedNpmDirNamesMock.mockReturnValue(['miniprogram_npm_alipay'])
 
@@ -138,25 +141,23 @@ describe('buildPlugin outputs', () => {
       alipayNpmMode: 'plugin',
     })
     expect(rmMock).toHaveBeenCalledTimes(1)
-    expect(rmMock).toHaveBeenCalledWith('/project/dist/miniprogram_npm', {
+    expect(rmMock).toHaveBeenCalledWith(join('/project/dist', 'miniprogram_npm'), {
       recursive: true,
       force: true,
     })
   })
 
   it('cleans legacy npm leftovers before production emission while preserving development caches', async () => {
-    readdirMock.mockResolvedValue([{ name: 'miniprogram_npm' }])
+    readdirMock.mockResolvedValue(['miniprogram_npm'])
     await cleanOutputs(createConfigService({ isDev: false }))
-    expect(rmMock).toHaveBeenCalledWith('/project/dist/miniprogram_npm', { recursive: true, force: true })
+    expect(rmMock).toHaveBeenCalledWith(join('/project/dist', 'miniprogram_npm'), { recursive: true, force: true })
   })
 
   it('cleans plugin output only when plugin output root is outside outDir', async () => {
     const outsideConfig = createConfigService({
       absolutePluginOutputRoot: '/project/plugin-dist',
     })
-    readdirMock.mockResolvedValue([
-      { name: 'index.js' },
-    ])
+    readdirMock.mockResolvedValue(['index.js'])
 
     await cleanOutputs(outsideConfig)
     expect(rmMock).toHaveBeenCalledTimes(2)

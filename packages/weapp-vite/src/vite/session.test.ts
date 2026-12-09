@@ -56,6 +56,23 @@ it('rejects starting an already closed session before creating registration obse
   await expect(session.startDev({} as ViteDevServer)).rejects.toThrow('已关闭')
 })
 
+it('warns that source watching is disabled without skipping the initial build', async () => {
+  const session = new WeappBuildSession()
+  session.state = 'ready'
+  const warn = vi.fn()
+  const build = vi.spyOn(session.context.buildService, 'build').mockResolvedValue(undefined)
+  vi.spyOn(session, 'validateEntries').mockResolvedValue(undefined)
+  const server = { watcher: new EventEmitter(), config: { server: { watch: null }, experimental: {}, logger: { warn, info: vi.fn() } } } as unknown as ViteDevServer
+  try {
+    await session.startDev(server)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('保存更改将不会触发自动重建'))
+    expect(build).toHaveBeenCalledOnce()
+  }
+  finally {
+    await session.close()
+  }
+})
+
 it('cancels registration before waiting for in-flight startup on close', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'host-startup-registration-'))
   const session = new WeappBuildSession()

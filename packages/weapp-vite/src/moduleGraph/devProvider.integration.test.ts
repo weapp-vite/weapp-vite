@@ -289,7 +289,7 @@ describe('dev module graph provider integration', () => {
     } as unknown as MutableCompilerContext
     const onChange = vi.fn()
     const provider = await createDevModuleGraphProvider(ctx, { root: project }, onChange)
-    let registration: { ready: Promise<'registered' | 'closed'>, close: () => Promise<void> } | undefined
+    let registration: ReturnType<NonNullable<typeof provider.createInputRegistration>> | undefined
     try {
       expect(provider.addWatchTargets).toBeTypeOf('function')
       expect(provider.createInputRegistration).toBeTypeOf('function')

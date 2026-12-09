@@ -86,7 +86,7 @@ describe('runtime config merge miniprogram', () => {
     if (process.platform === 'darwin') {
       expect(result.server?.watch).toMatchObject({ usePolling: true, interval: 100 })
       expect((result.build?.watch as any)?.chokidar).toMatchObject({ usePolling: true, interval: 100 })
-      expect(result.build?.watch?.watcher).toMatchObject({ usePolling: true, pollInterval: 100 })
+      expect(result.build?.watch?.watcher).toBeUndefined()
       return
     }
 
@@ -264,9 +264,7 @@ describe('runtime config merge miniprogram', () => {
     expect((result.build as any).rollupOptions).toBeUndefined()
     expect(result.build?.watch?.include).toEqual(['../shared/**'])
     expect(result.build?.watch?.buildDelay).toBe(10)
-    if (process.platform === 'darwin') {
-      expect(result.build?.watch?.watcher).toMatchObject({ usePolling: true, pollInterval: 100 })
-    }
+    expect(result.build?.watch?.watcher).toBeUndefined()
     expect(result.build?.watch?.exclude).toContain('**/ignored/**')
     expect(result.build?.watch?.exclude).toContain('/project/custom-dist/**')
     expect((result.build as any).rolldownOptions.tsconfig).toBe(false)

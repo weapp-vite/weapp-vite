@@ -188,7 +188,7 @@ export function createOutputPublicationPlugin(
           for (const [file, source] of pending.sources ?? []) {
             scope?.cache?.set(file, source)
           }
-          pending.generation?.()
+          pending.generation?.(Object.keys(bundle).filter(file => file.endsWith('.js')))
           scope?.observation.commit(pending.epoch, bundle as unknown as OutputBundle, pending.observedAssets, observedEpoch === pending.epoch)
         }
         const task = write()

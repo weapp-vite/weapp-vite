@@ -7,6 +7,7 @@ import path from 'node:path'
 import { cac } from 'cac'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { callWriteBundleHooks } from '../../../test/pluginHook'
+import logger from '../../logger'
 import { UploadExecutionError } from '../upload/executionError'
 import { UploadCommandError } from '../upload/report'
 import { registerPreviewCommand, registerUploadCommand, runUploadCommand } from './upload'
@@ -22,7 +23,7 @@ vi.mock('../upload', async importOriginal => ({
   prepareUpload: state.prepare,
 }))
 vi.mock('../upload/process', () => ({ executeUpload: state.execute }))
-vi.mock('../../logger', () => ({ default: { info: vi.fn(), success: vi.fn() } }))
+vi.mock('../../logger', () => ({ default: { info: vi.fn(), success: vi.fn(), warn: vi.fn() } }))
 vi.mock('./build', () => ({ scheduleCompletedProductionBuildExit: vi.fn() }))
 
 let root: string
@@ -139,6 +140,30 @@ describe('build and upload transitions', () => {
     expect(events).toEqual(['build:jd', 'close:jd'])
     expect(state.prepare).not.toHaveBeenCalled()
     expect(state.execute).not.toHaveBeenCalled()
+  })
+
+  it('awaits cleanup and preserves a compiler failure when cleanup rejects', async () => {
+    failBuild = true
+    const ctx = await state.createContext({ cliPlatform: 'jd' })
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const failure = new Error('cleanup failed')
+    ctx.watcherService.closeAll = () => {
+      entered.resolve()
+      return release.promise
+    }
+    state.createContext.mockResolvedValueOnce(ctx)
+    let settled = false
+    const outcome = runUploadCommand(root, { platform: 'jd' }).finally(() => {
+      settled = true
+    })
+    const assertion = expect(outcome).rejects.toThrow('compiler rejected source')
+    await entered.promise
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    release.reject(failure)
+    await assertion
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('清理失败'), failure)
   })
 
   it.each(['upload', 'preview'] as const)('does not load credentials or invoke an SDK in %s dry-run mode', async (action) => {

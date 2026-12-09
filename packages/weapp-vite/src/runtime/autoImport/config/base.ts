@@ -4,7 +4,7 @@ import path from 'pathe'
 export const DEFAULT_AUTO_IMPORT_MANIFEST_FILENAME = 'auto-import-components.json'
 export const WEAPP_VITE_INTERNAL_DIRNAME = '.weapp-vite'
 
-export function resolveBaseDir(configService: NonNullable<MutableCompilerContext['configService']>) {
+export function resolveBaseDir(configService: Pick<NonNullable<MutableCompilerContext['configService']>, 'configFilePath' | 'cwd'>) {
   const configFilePath = configService.configFilePath
   if (configFilePath) {
     return path.dirname(configFilePath)

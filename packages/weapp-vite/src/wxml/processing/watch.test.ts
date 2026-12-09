@@ -1,10 +1,11 @@
 import type { ViteDevServer } from 'vite'
 import type { CompilerContext } from '../../context'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { expect, it, vi } from 'vitest'
+import { createServer as createViteServer } from 'vite'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { createRuntimeState } from '../../runtime/runtimeState'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { beginWxmlDependencies } from './dependencies'
@@ -175,6 +176,41 @@ describe('WXML dependency watcher ownership', () => {
     await close.ready
     expect(watcher.add).not.toHaveBeenCalled()
     await close()
+  })
+
+  it('delivers saves for an external dependency below the host watch depth', async () => {
+    const container = await realpath(await mkdtemp(path.join(tmpdir(), 'wxml-watch-depth-')))
+    onTestFinished(() => rm(container, { recursive: true, force: true }))
+    const root = path.join(container, 'project')
+    const publicDir = path.join(container, 'shared')
+    const nested = path.join(publicDir, 'templates')
+    const template = path.join(nested, 'fragment.wxml')
+    await mkdir(root)
+    await mkdir(nested, { recursive: true })
+    await writeFile(template, '<view>before</view>')
+    const server = await createViteServer({
+      root,
+      publicDir,
+      configFile: false,
+      envDir: false,
+      server: { middlewareMode: true, ws: false, watch: { depth: 0, usePolling: true, interval: 25 } },
+    })
+    onTestFinished(() => server.close())
+
+    await vi.waitFor(() => expect(server.watcher.getWatched()[nested]).toEqual([]))
+    const ctx = createContext()
+    registerExternal(ctx, [template])
+    const onChange = vi.fn()
+    const close = bindWxmlDependencyWatch(ctx, server, onChange)
+    onTestFinished(close)
+
+    await vi.waitFor(() => expect(server.watcher.getWatched()[nested]).toContain('fragment.wxml'))
+    await expect(close.ready).resolves.toBe('ready')
+    await writeFile(template, '<view>after save</view>')
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith({
+      event: 'update',
+      file: normalizeFsResolvedId(template),
+    }))
   })
 
   it('recovers a save that lands while a newly added external parent is still registering', async () => {

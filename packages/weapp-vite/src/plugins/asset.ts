@@ -13,6 +13,7 @@ import {
   WEVU_SLOT_SCOPE_KEY,
 } from '@weapp-core/constants'
 import { fs } from '@weapp-core/shared/fs'
+import { getHmrRuntimeSession } from '../runtime/hmrRuntimeSession'
 import { resolveJson, WEAPP_SCOPED_SLOT_GENERIC_COMPONENT_PLACEHOLDER } from '../utils'
 import { applyOutputChunkTransform, replaceOutputChunkCode, resolveOutputChunkTransformCode } from '../utils/outputChunk'
 import { normalizePath, toPosixPath } from '../utils/path'
@@ -407,7 +408,8 @@ function createAssetCollector(state: AssetPluginState): [Plugin, Plugin] {
         return
       }
 
-      state.pendingAssets = createAssetSourcePlan(configService, config.build.outDir, state.buildTarget).scan()
+      const { projectConfigOutput } = getHmrRuntimeSession(ctx)
+      state.pendingAssets = createAssetSourcePlan(configService, config.build.outDir, state.buildTarget, file => projectConfigOutput.has(file)).scan()
     },
 
     async generateBundle(_options, bundle) {

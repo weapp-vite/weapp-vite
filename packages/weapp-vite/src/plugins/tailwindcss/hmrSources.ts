@@ -1,6 +1,7 @@
 import type { ViteDevServer } from 'vite'
 import type { CompilerGenerateResult } from 'weapp-tailwindcss/core'
 import type { CompilerContext } from '../../context'
+import { addHostWatchTargets } from '../../runtime/watch/nativeWatch'
 import { normalizeAtomicDeleteEvent } from '../../utils/atomicWatchEvent'
 import { isPathInside } from '../../utils/path'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
@@ -137,7 +138,11 @@ export function createTailwindHmrSources(
   return {
     captureFile,
     configureServer,
-    watch: (files: string[]) => server?.watcher.add(files),
+    watch(files: string[]) {
+      if (server) {
+        addHostWatchTargets(server, files)
+      }
+    },
     prune() {
       for (const file of discovered) {
         if (!matches(file)) {

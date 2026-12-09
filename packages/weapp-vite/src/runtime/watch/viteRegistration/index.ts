@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { compileIgnored } from '../ignored'
 
-type RegistrationState = 'registered' | 'closed'
+type RegistrationState = 'registered' | 'disabled' | 'closed'
 const editorTemporaryFile = /\..*\.(?:swp|swx)$|~$|\.subl.*\.tmp/
 
 function missing(error: unknown) {
@@ -146,7 +146,10 @@ export function createViteInputRegistration(server: ViteDevServer, roots: string
       fail(error)
     }
   }
-  if (server.config.server.watch === null || server.config.experimental.bundledDev) {
+  if (server.config.server.watch === null) {
+    finish('disabled')
+  }
+  else if (server.config.experimental.bundledDev) {
     finish('registered')
   }
   else {
