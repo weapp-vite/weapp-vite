@@ -88,6 +88,107 @@ it('resumes the same game with normalized entry data and releases its own frame 
   expect([...touch]).toEqual([])
 })
 
+it('applies the new viewport on a native rotation without recreating the game or replaying entry', () => {
+  const { sdk, touch } = fakeDouyin()
+  type OrientationListener = (event: { value: 'landscape' | 'portrait' }) => void
+  const otherGame = vi.fn()
+  const orientation = new Set<OrientationListener>([otherGame])
+  const portrait = { windowWidth: 390, windowHeight: 720, pixelRatio: 2, safeArea: { top: 0, bottom: 720 } }
+  const landscape = { windowWidth: 900, windowHeight: 600, pixelRatio: 2, safeArea: { top: 0, bottom: 600 } }
+  let systemInfo = portrait
+  const native = Object.assign(sdk, {
+    getSystemInfoSync: vi.fn(() => systemInfo),
+    canIUse(api: string) {
+      expect(this).toBe(native)
+      return api === 'onDeviceOrientationChange' || api === 'offDeviceOrientationChange'
+    },
+    onDeviceOrientationChange(callback: OrientationListener) {
+      expect(this).toBe(native)
+      orientation.add(callback)
+    },
+    offDeviceOrientationChange(callback: OrientationListener) {
+      expect(this).toBe(native)
+      orientation.delete(callback)
+    },
+  })
+  vi.stubGlobal('tt', native)
+  const draw = clock()
+  const received: unknown[][] = []
+  let dimensions: number[] = []
+  const stop = startDouyinGame(() => ({
+    frameMode: 'on-demand',
+    enter: (_, reason) => received.push([reason]),
+    resize(view) {
+      dimensions = [view.width, view.height]
+      received.push(['resize', ...dimensions])
+    },
+    input: (kind, x, y) => received.push([kind, x, y]),
+    frame: () => received.push(['draw', ...dimensions]),
+  }))
+  const event = { value: 'landscape' } as const
+  try {
+    draw()
+    const point = { identifier: 12, clientX: 30, clientY: 40 }
+    touch.forEach(callback => callback({ changedTouches: [point], touches: [point] }))
+    systemInfo = landscape
+    orientation.forEach(callback => callback(event))
+    orientation.forEach(callback => callback(event))
+    draw()
+    draw()
+    expect(received).toEqual([
+      ['resize', 390, 720],
+      ['start'],
+      ['draw', 390, 720],
+      ['start', 30, 40],
+      ['resize', 900, 600],
+      ['cancel', 30, 40],
+      ['draw', 900, 600],
+    ])
+    const previousEventCount = received.length
+    const retired = [...orientation].find(callback => callback !== otherGame)!
+    stop()
+    native.getSystemInfoSync.mockClear()
+    retired({ value: 'portrait' })
+    draw()
+    expect([...orientation]).toEqual([otherGame])
+    expect(native.getSystemInfoSync).not.toHaveBeenCalled()
+    expect(received).toHaveLength(previousEventCount)
+  }
+  finally {
+    stop()
+  }
+})
+
+it.each(['missing removal', 'unsupported registration', 'unsupported removal'])('keeps manual layout available with %s', (mode) => {
+  const { sdk } = fakeDouyin()
+  const registered = vi.fn()
+  let windowWidth = 390
+  vi.stubGlobal('tt', Object.assign(sdk, {
+    getSystemInfoSync: () => ({ windowWidth, windowHeight: 720, pixelRatio: 2 }),
+    onDeviceOrientationChange: registered,
+    offDeviceOrientationChange: mode === 'missing removal' ? undefined : vi.fn(),
+    canIUse: (api: string) => api !== (mode === 'unsupported registration' ? 'onDeviceOrientationChange' : 'offDeviceOrientationChange'),
+  }))
+  const draw = clock()
+  const widths: number[] = []
+  let invalidate: (() => void) | undefined
+  const stop = startDouyinGame((_, context) => {
+    invalidate = context.invalidateLayout
+    return { frameMode: 'on-demand', frame() {}, resize: view => widths.push(view.width) }
+  })
+  try {
+    draw()
+    windowWidth = 480
+    invalidate?.()
+    draw()
+    expect(widths).toEqual([390, 480])
+    expect(registered).not.toHaveBeenCalled()
+  }
+  finally {
+    stop()
+  }
+})
+
 it('plays with the native default volume without mutating the read-only setting', () => {
   const { sdk, foreground, background } = fakeDouyin()
   const played: [string, boolean][] = []

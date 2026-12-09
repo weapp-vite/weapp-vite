@@ -30,6 +30,9 @@ declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'loadFont'
   setStorageSync?: MiniGameStorage['set']
   removeStorageSync?: MiniGameStorage['remove']
   getSystemInfoSync: () => MiniGameWindowInfo & { appName?: string, platform?: string }
+  canIUse?: (api: string) => boolean
+  onDeviceOrientationChange?: (callback: () => void) => void
+  offDeviceOrientationChange?: (callback: () => void) => void
   getLaunchOptionsSync?: () => DouyinEntry
   getFileSystemManager?: () => WholeGameFileSystem
   onShow: (callback: DouyinShowCallback) => void
@@ -54,6 +57,10 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
   const haptics = bindFixedGameHaptics(sdk)
+  const { onDeviceOrientationChange, offDeviceOrientationChange } = sdk
+  const canWatchOrientation = onDeviceOrientationChange && offDeviceOrientationChange
+    && sdk.canIUse?.('onDeviceOrientationChange') !== false
+    && sdk.canIUse?.('offDeviceOrientationChange') !== false
   let isPcHost: boolean | undefined
   function bindPcInput<Event>(native: ((listener: (event: Event) => void) => void) | undefined) {
     return native && ((callback: (event: Event) => void) => {
@@ -94,6 +101,9 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         isPcHost ??= info.appName === 'douyin_web' || info.platform === 'windows'
         return info
       },
+      // 转屏回调只作通知；视口仍取 getSystemInfoSync 的逻辑尺寸，而非事件中的方向。
+      onWindowResize: canWatchOrientation ? onDeviceOrientationChange.bind(sdk) : undefined,
+      offWindowResize: canWatchOrientation ? offDeviceOrientationChange.bind(sdk) : undefined,
       get vibrateShort() {
         return isPcHost ? undefined : haptics?.vibrateShort
       },

@@ -80,6 +80,8 @@ startDouyinGame(createGame)
 
 入口复用窗口逻辑像素、`tt.onTouch*`、前后台和原生帧调度。宿主第一个 Canvas 上屏；如果项目已创建上屏画布，用 `startDouyinGame(createGame, canvas)`，不要再获取一张当作屏幕。停止上一轮再复用原画布。返回的停止函数解除当前实例的监听。
 
+基础库 3.66.0 起，支持[转屏监听](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/orientation/on-device-orientation-change)且可移除监听的宿主，在转屏后会按实际窗口尺寸更新同一个 `resize(viewport)`。库不主动转屏，也不把方向值当作尺寸。较旧或不支持监听的宿主仍可在新尺寸可读取后调用 `context.invalidateLayout()`。
+
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
 图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。支持[原生下载](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)和[原生分包加载](#按需加载小游戏分包)，不接管分享和音频。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
