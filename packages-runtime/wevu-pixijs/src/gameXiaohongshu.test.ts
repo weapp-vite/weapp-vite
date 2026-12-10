@@ -1,7 +1,7 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameNativeShareCard } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameNativeShareCard } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
-import { startXiaohongshuGame } from './gameEntry'
+import { MiniGameDownloadHttpError, startXiaohongshuGame } from './gameEntry'
 
 function fakeXiaohongshu() {
   const show = new Set<(entry?: MiniGameEntry) => void>()
@@ -129,6 +129,95 @@ it('uses portable menu cards and detaches only the Xiaohongshu game callback', (
     stop()
     expect([...listeners].map(listener => listener())).toEqual([{ title: '另一个项目的转发' }])
     expect(read()).toEqual({})
+  }
+  finally {
+    stop()
+  }
+})
+
+it('verifies Xiaohongshu download status and preserves native request options and paths', async () => {
+  const { sdk } = fakeXiaohongshu()
+  type Request = Parameters<NonNullable<MiniGameHost['downloadFile']>>[0]
+  const downloadFile = vi.fn(function (this: unknown, { url, filePath, success, fail }: Request) {
+    expect(this).toBe(sdk)
+    if (url.endsWith('offline.png')) {
+      fail({ errMsg: 'network unavailable' })
+    }
+    else {
+      success({
+        statusCode: url.endsWith('missing.png') ? 404 : 200,
+        ...(filePath ? { filePath } : { tempFilePath: 'xhsfile://tmp/game%20tile.png' }),
+      })
+    }
+    return { code: 0, msg: '', data: {} }
+  })
+  Object.assign(sdk, { downloadFile })
+  let assets!: MiniGameContext
+  const stop = startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  const url = 'https://assets.test/tile.png?title=%E6%A1%A5'
+  const options = { timeout: 750, header: { Accept: 'image/png' }, filePath: 'xhsfile://user/tile.png' }
+  try {
+    await expect(assets.downloadAsset(url, options)).resolves.toBe(options.filePath)
+    expect(downloadFile).toHaveBeenCalledExactlyOnceWith({
+      ...options,
+      url,
+      success: expect.any(Function),
+      fail: expect.any(Function),
+    })
+    await expect(assets.downloadAsset(url)).resolves.toBe('xhsfile://tmp/game%20tile.png')
+    const missing = await assets.downloadAsset('https://assets.test/missing.png').catch(error => error)
+    expect(missing).toBeInstanceOf(MiniGameDownloadHttpError)
+    expect(missing).toHaveProperty('statusCode', 404)
+    await expect(assets.downloadAsset('https://assets.test/offline.png')).rejects.toEqual({ errMsg: 'network unavailable' })
+    await expect(assets.downloadAsset(url, { enableHttp2: false })).rejects.toThrow('does not support enableHttp2 or enableQuic')
+    await expect(assets.downloadAsset(url, { enableQuic: true })).rejects.toThrow('does not support enableHttp2 or enableQuic')
+    await expect(assets.loadJson({ url })).rejects.toThrow('does not provide getFileSystemManager')
+    await expect(assets.loadText({ url })).rejects.toThrow('does not provide getFileSystemManager')
+    await expect(assets.loadBytes({ url })).rejects.toThrow('does not provide getFileSystemManager')
+    expect(downloadFile).toHaveBeenCalledTimes(4)
+  }
+  finally {
+    stop()
+  }
+})
+
+it('cancels waiting for native file results on abort and stop without assuming a download task', async () => {
+  const { sdk } = fakeXiaohongshu()
+  type Request = Parameters<NonNullable<MiniGameHost['downloadFile']>>[0]
+  const pending: Request['success'][] = []
+  const abort = vi.fn()
+  const onProgressUpdate = vi.fn()
+  const onProgress = vi.fn()
+  const createImage = vi.fn()
+  Object.assign(sdk, {
+    createImage,
+    downloadFile({ success }: Request) {
+      pending.push(success)
+      return { code: 0, data: {}, msg: '', abort, onProgressUpdate }
+    },
+  })
+  let assets!: MiniGameContext
+  const stop = startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  try {
+    const controller = new AbortController()
+    const reason = new Error('Left the loading screen')
+    const canceled = expect(assets.downloadAsset('https://assets.test/tile.png', { signal: controller.signal, onProgress })).rejects.toBe(reason)
+    controller.abort(reason)
+    await canceled
+    const stopped = expect(assets.loadImage({ url: 'https://assets.test/portrait.png' })).rejects.toThrow('Game stopped')
+    stop()
+    pending.forEach(success => success({ statusCode: 200, tempFilePath: 'xhsfile://tmp/late.png' }))
+    await stopped
+    expect(abort).not.toHaveBeenCalled()
+    expect(onProgressUpdate).not.toHaveBeenCalled()
+    expect(onProgress).not.toHaveBeenCalled()
+    expect(createImage).not.toHaveBeenCalled()
   }
   finally {
     stop()

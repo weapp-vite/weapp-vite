@@ -5,9 +5,11 @@ import { bindPortableGameShare } from './gameShare'
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }
+type XiaohongshuDownloadRequest = Omit<Parameters<NonNullable<MiniGameHost['downloadFile']>>[0], 'enableHttp2' | 'enableQuic'>
 
 declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage' | 'onShareAppMessage' | 'offShareAppMessage'> & {
   createCanvas: () => CanvasTarget
+  downloadFile?: (request: XiaohongshuDownloadRequest) => void
   getSystemInfoSync: MiniGameHost['getWindowInfo']
   getEnterOptionsSync?: () => XiaohongshuEntry | undefined
   getLaunchOptionsSync?: () => XiaohongshuEntry | undefined
@@ -28,6 +30,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
   }
   const sdk = xhs
   const createCanvas = sdk.createCanvas.bind(sdk)
+  const downloadFile = sdk.downloadFile
   const getEnterOptions = sdk.getEnterOptionsSync?.bind(sdk)
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   return startMiniGame(create, {
@@ -37,6 +40,13 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
       createCanvas,
       ...bindPortableGameShare(sdk),
       createImage: sdk.createImage?.bind(sdk),
+      downloadFile: downloadFile && (({ enableHttp2, enableQuic, ...request }) => {
+        if (enableHttp2 !== undefined || enableQuic !== undefined) {
+          throw new TypeError('Xiaohongshu downloadAsset does not support enableHttp2 or enableQuic')
+        }
+        // 官方只提供回调结果，不承诺返回可取消或监听进度的任务。
+        downloadFile.call(sdk, request)
+      }),
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
       getEnterOptionsSync: getEnterOptions && (() => nativeEntry(getEnterOptions())),
       getLaunchOptionsSync: getLaunchOptions && (() => nativeEntry(getLaunchOptions())),

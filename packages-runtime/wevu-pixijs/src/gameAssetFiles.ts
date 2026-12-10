@@ -160,12 +160,15 @@ export function createGameAssetFiles(
     return readAssetText ? readAssetText(path) : readNativeAsset(host, isStopped, path, 'utf8')
   }
 
-  async function readRemote<T>(url: string, readLocal: (path: string) => T | PromiseLike<T>, fetchRemote?: (url: string) => T | PromiseLike<T>) {
+  async function readRemote<T>(url: string, readLocal: (path: string) => T | PromiseLike<T>, hasCustomLocalReader: boolean, fetchRemote?: (url: string) => T | PromiseLike<T>) {
     if (!isHttpsAssetUrl(url)) {
       throw new TypeError('Remote game assets require an absolute HTTPS URL')
     }
     if (fetchRemote) {
       return fetchRemote(url)
+    }
+    if (!hasCustomLocalReader && !host.getFileSystemManager) {
+      throw new Error(`Mini-game host does not provide getFileSystemManager: ${url}`)
     }
     return readDownloadedAsset(url, readLocal)
   }
@@ -174,7 +177,7 @@ export function createGameAssetFiles(
     return readAsset(
       kind,
       source,
-      (path, remote) => remote ? readRemote(path, readUtf8, readRemoteAssetText) : readUtf8(path),
+      (path, remote) => remote ? readRemote(path, readUtf8, readAssetText !== undefined, readRemoteAssetText) : readUtf8(path),
       (data, path) => decode(validateText(data, path)),
       awaitDecode,
     )
@@ -213,6 +216,7 @@ export function createGameAssetFiles(
     return readRemote<ArrayBuffer | string>(
       path,
       local => readAssetBytes ? readAssetBytes(local, bounds) : readNativeAsset(host, isStopped, local, undefined, position, length),
+      readAssetBytes !== undefined,
       readRemoteAssetBytes && (url => readRemoteAssetBytes(url, bounds)),
     )
   }, validateBytes)

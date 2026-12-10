@@ -162,7 +162,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
-入口接入窗口、画布、图片、触控、前后台、入口参数及[原生菜单转发](#原生菜单转发)，未接入文件读取或音频，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+入口接入窗口、画布、图片、触控、前后台、入口参数及[原生菜单转发](#原生菜单转发)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取或音频，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
@@ -451,18 +451,21 @@ const image = await context.loadImage([
 
 需要下载后自行处理宿主临时文件时，使用 `downloadAsset(url)`。
 
-微信、抖音、支付宝、百度和京东使用各自的原生下载接口：[`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r)、[`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/) 或 [`jd.downloadFile`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2995)。项目仍需配置目标宿主的下载域名。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
+微信、抖音、支付宝、百度、京东和小红书使用各自的原生下载接口：[`wx.downloadFile`](https://developers.weixin.qq.com/minigame/dev/api/network/download/wx.downloadFile.html)、[`tt.downloadFile`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)、[`my.downloadFile`](https://opendocs.alipay.com/mini-game/08uo7r)、[`swan.downloadFile`](https://smartprogram.baidu.com/docs/game/api/net/downloadFile/)、[`jd.downloadFile`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2995) 或 [`xhs.downloadFile`](https://miniapp.xiaohongshu.com/doc/DC597780)。项目仍需遵守目标宿主的下载域名规定。宿主报告非 2xx HTTP 状态时，用 `MiniGameDownloadHttpError`（带 `statusCode`）拒绝；支付宝从 `fail` 报告的 HTTP 错误保留原始响应于 `error.cause`。未报告 HTTP 错误状态的原生失败原样传出。临时路径由宿主管理，不保证跨启动；库不自动持久保存、删文件、重试或复用请求。
 
 | 选项 | 支持范围 |
 | --- | --- |
-| `header`、`signal`、`onProgress` | 上述五个宿主共用；进度是否可用取决于原生任务，数值保持原样 |
-| `filePath` | 微信、支付宝、百度、京东；省略时返回临时路径 |
-| `timeout` | 微信、支付宝、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
+| `header`、`signal` | 上述六个宿主共用；`signal` 至少可取消等待 |
+| `onProgress` | 仅当宿主返回可监听进度的下载任务时报告，数值保持原样 |
+| `filePath` | 微信、支付宝、百度、京东、小红书；省略时返回临时路径 |
+| `timeout` | 微信、支付宝、小红书、抖音（抖音基础库 3.83.0+）；使用宿主超时机制 |
 | `enableHttp2`、`enableQuic` | 微信；其他原生入口会拒绝这些选项，不默默忽略 |
 
 支付宝只在 HTTP 200 时调用原生 `success`；旧基础库可能只返回 `apFilePath` 而省略 `statusCode`，库仍会返回该临时路径。指定写入路径、超时和原生取消的最低版本见支付宝文档。
 
 京东要求 HTTPS，请求头不能设置 `Referer`，单次下载上限为 50 MB。京东回调 `success` 不代表 HTTP 成功，仍会检查 `statusCode`；`timeout`、`enableHttp2`、`enableQuic` 不受支持。
+
+小红书小游戏没有公开可监听进度或中止传输的下载任务。`signal` 或停局会结束等待并忽略晚到回调，宿主传输和临时文件由平台管理。小红书入口没有接入文件读取，因此 `loadJson({ url })`、`loadText({ url })` 和 `loadBytes({ url })` 会在请求前拒绝；远程图片不受此限制。
 
 游戏停止或 `signal` 取消时，拒绝在途 Promise 并停止派发进度；宿主提供 `abort()` 时中止原生任务。自定义宿主可只实现 `host.downloadFile`；原生任务没有进度解绑方法时，库仍会在结算后断开玩法回调。`downloadAsset` 不在 H5／App WebView 伪造本地路径。
 

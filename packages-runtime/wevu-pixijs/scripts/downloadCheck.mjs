@@ -3,10 +3,12 @@ import { Buffer } from 'node:buffer'
 
 async function verifyAssetDownload(page, origin, platform) {
   const result = await page.evaluate(async ({ origin, platform }) => {
-    const { startMiniGame, startAlipayGame, startBaiduGame, startDouyinGame, MiniGameDownloadHttpError } = await import('/game.mjs')
+    const { startMiniGame, startAlipayGame, startBaiduGame, startDouyinGame, startXiaohongshuGame, MiniGameDownloadHttpError } = await import('/game.mjs')
     const { createRenderer2D } = await import('/2d.mjs')
     const canvas = document.createElement('canvas')
     let assets
+    const callbackOnly = platform === 'xhs'
+    let downloadRequests = 0
     let imageRequests = 0
     const paths = []
     const progress = []
@@ -49,6 +51,7 @@ async function verifyAssetDownload(page, origin, platform) {
         },
       }),
       downloadFile({ url, success, fail }) {
+        downloadRequests++
         const transport = new AbortController()
         void fetch(url, { signal: transport.signal }).then(async (response) => {
           const body = await response.blob()
@@ -60,10 +63,19 @@ async function verifyAssetDownload(page, origin, platform) {
           paths.push(tempFilePath)
           success(platform === 'my' ? { apFilePath: tempFilePath } : { statusCode: response.status, tempFilePath })
         }).catch(fail)
+        if (callbackOnly) {
+          return { code: 0, data: {}, msg: '' }
+        }
         return { abort: () => transport.abort() }
       },
     }
     async function placeSprite(url) {
+      if (callbackOnly) {
+        const image = await assets.loadImage({ url })
+        renderer.stage.sprite(image, { x: 8, y: 8 })
+        renderer.render()
+        return
+      }
       const path = await assets.downloadAsset(url)
       const { header, image } = await assets.loadBundle({
         header: () => assets.loadBytes(path, { position: 1, length: 3 }),
@@ -79,11 +91,14 @@ async function verifyAssetDownload(page, origin, platform) {
       }
       else {
         const sdk = { ...host, getSystemInfoSync: host.getWindowInfo, createCanvas: () => canvas }
+        if (callbackOnly) {
+          delete sdk.getFileSystemManager
+        }
         for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
           sdk[`onTouch${phase}`] = sdk[`offTouch${phase}`] = () => {}
         }
         globalThis[platform] = sdk
-        const startGame = { my: startAlipayGame, tt: startDouyinGame, swan: startBaiduGame }[platform]
+        const startGame = { my: startAlipayGame, tt: startDouyinGame, swan: startBaiduGame, xhs: startXiaohongshuGame }[platform]
         stop = startGame(create)
       }
       const header = await placeSprite(`${origin}/tile.png`)
@@ -94,7 +109,7 @@ async function verifyAssetDownload(page, origin, platform) {
         error => error instanceof MiniGameDownloadHttpError ? error.statusCode : error.message,
       )
       const retained = Array.from(context.getImageData(20, 20, 1, 1).data)
-      return { loaded, missing, retained, imageRequests, header, progress }
+      return { loaded, missing, retained, imageRequests, downloadRequests, header, progress }
     }
     finally {
       stop?.()
@@ -109,10 +124,11 @@ async function verifyAssetDownload(page, origin, platform) {
     missing: 404,
     retained: [19, 220, 160, 255],
     imageRequests: 1,
-    header: [80, 78, 71],
-    progress: [[1, 2], [2, 2]],
-  }, `${platform}: imported PNG renders, ranged header matches, and HTTP errors preserve the scene`)
-  console.log(`Downloaded artwork (${platform}): downloaded PNG and bytes match; HTTP error body is not decoded`)
+    downloadRequests: 2,
+    header: platform === 'xhs' ? undefined : [80, 78, 71],
+    progress: platform === 'xhs' ? [] : [[1, 2], [2, 2]],
+  }, `${platform}: downloaded PNG renders and HTTP error bodies are not decoded`)
+  console.log(`Downloaded artwork (${platform}): real PNG pixels render; missing image preserves the scene`)
 }
 
 export async function verifyDownloadedArtwork(page) {
@@ -134,7 +150,7 @@ export async function verifyDownloadedArtwork(page) {
   })
   await page.route(routePattern, respond)
   try {
-    for (const platform of ['custom', 'tt', 'swan', 'my']) {
+    for (const platform of ['custom', 'tt', 'swan', 'my', 'xhs']) {
       await verifyAssetDownload(page, origin, platform)
     }
   }
