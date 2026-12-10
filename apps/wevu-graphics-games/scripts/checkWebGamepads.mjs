@@ -55,7 +55,7 @@ async function probe(page, mode) {
         resize() {},
         frame() { frames++ },
       }
-    }, canvas)
+    }, { canvas })
     await nextFrame()
     await nextFrame()
     const readsOnStart = reads

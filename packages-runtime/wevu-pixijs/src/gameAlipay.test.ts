@@ -358,7 +358,7 @@ it('reuses the supplied screen and reads UTF-8 and ranged binary assets through 
     expect(canvas).toBe(screen)
     context = services
     return { resize() {}, frame() {} }
-  }, screen)
+  }, { canvas: screen })
   expect(context.createOffscreenCanvas({ width: 20, height: 10 })).toMatchObject({ width: 20, height: 10 })
   expect(sdk.createCanvas).toHaveBeenCalledTimes(2)
   await expect(context.loadJson('./assets/torches.json')).resolves.toEqual({ torch: 2 })

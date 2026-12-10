@@ -56,7 +56,7 @@ async function probe(page, mode) {
       frame() {},
       resize() {},
       ...(mode !== 'opt-out' && { accelerometer: { interval: 'game', onSample: sample => samples.push(sample) } }),
-    }), canvas)
+    }), { canvas })
     const listenerCounts = []
     try {
       await nextFrame()

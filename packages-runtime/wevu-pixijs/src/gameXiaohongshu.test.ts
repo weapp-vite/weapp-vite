@@ -104,7 +104,11 @@ it('uses current entry options and keeps the supplied screen separate from an of
     expect(context.createOffscreenCanvas({ width: 53, height: 31 })).toMatchObject({ width: 53, height: 31 })
     return { resize() {}, frame() {}, enter }
   })
-  const stop = startXiaohongshuGame(create, screen)
+  expect(() => Reflect.apply(startXiaohongshuGame, undefined, [create, screen])).toThrow('{ canvas }')
+  expect(() => Reflect.apply(startXiaohongshuGame, undefined, [create, { canvas: '#game' }])).toThrow('must be a canvas object')
+  expect(sdk.createCanvas).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+  const stop = startXiaohongshuGame(create, { canvas: screen })
   try {
     expect(create).toHaveBeenCalledExactlyOnceWith(screen, expect.any(Object))
     expect(sdk.createCanvas).toHaveBeenCalledOnce()

@@ -1,9 +1,9 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameHost, MiniGameOptions, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameSubpackageProgress } from './gameSubpackages'
-import { startHostedGame } from './game'
+import { checkGameStartOptions, startHostedGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { createNativeJsonStorage } from './gameSave'
@@ -66,7 +66,8 @@ function reportSubpackageProgress(source: JdSubpackageProgress, listener: (progr
 }
 
 /** 在京东小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
-export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
+export function startJdGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+  checkGameStartOptions(options)
   if (typeof jd === 'undefined') {
     throw new Error('startJdGame requires the JD Mini Game runtime (jd)')
   }
@@ -80,7 +81,7 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
   const loadSubpackage = sdk.loadSubpackage?.bind(sdk)
   const haptics = bindFixedGameHaptics(sdk)
   return startHostedGame(create, {
-    canvas,
+    canvas: options?.canvas,
     createOffscreenCanvas: createCanvas,
     storage: getSave && setSave && removeSave ? createNativeJsonStorage(getSave, setSave, removeSave, sdk.getStorageInfoSync?.bind(sdk)) : undefined,
     readAssetText: files && (async (filePath) => {

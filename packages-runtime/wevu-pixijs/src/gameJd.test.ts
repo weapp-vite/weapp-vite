@@ -193,7 +193,7 @@ it('keeps native layers available with a caller-owned screen and legacy window a
     expect(layer).not.toBe(canvas)
     expect(layer).toMatchObject({ width: 12, height: 8 })
     return { frame() {}, resize: renderSize, enter }
-  }, suppliedScreen)
+  }, { canvas: suppliedScreen })
   expect(sdk.createCanvas).toHaveBeenCalledTimes(2)
   expect(renderSize).toHaveBeenCalledWith(expect.objectContaining({ width: 360, height: 600, pixelRatio: 1.5 }))
   expect(enter).toHaveBeenCalledWith(launch, 'start')

@@ -23,7 +23,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
           events.push([id, kind, event.key, event.repeat, event.shiftKey, event.timeStamp !== undefined]);
         }
       },
-    }), document.getElementById(id));
+    }), { canvas: document.getElementById(id) });
   }
   document.querySelector('#stop').onclick = mount('first');
   mount('second');

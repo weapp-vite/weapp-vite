@@ -48,7 +48,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
       wheelInput({ x, y, deltaX, deltaY, deltaZ, deltaMode }) {
         wheels.push([id, x, y, deltaX, deltaY, deltaZ, deltaMode]);
       },
-    }), canvas);
+    }), { canvas });
   }
   document.querySelector('#stop').onclick = mount('first');
   mount('second');

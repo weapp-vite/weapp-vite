@@ -4,7 +4,7 @@ import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
 import { setCanvasBackingSize } from './canvas'
-import { MiniGameDownloadHttpError, startHostedGame } from './game'
+import { checkGameStartOptions, MiniGameDownloadHttpError, startHostedGame } from './game'
 import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
@@ -44,9 +44,14 @@ function sameQuery(previous: EntryQuery | undefined, current: EntryQuery | undef
 type WebCanvas = typeof globalThis extends { HTMLCanvasElement: { prototype: infer Canvas } } ? Canvas : never
 
 /** 在已有 CSS 宽高、已挂载的无边框画布上运行小游戏。若需接管触摸拖动，请为画布设置 touch-action: none。 */
-export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => void {
+export function startWebGame(create: CreateMiniGame, options: { canvas: WebCanvas }): () => void {
+  checkGameStartOptions(options)
+  const canvas = options?.canvas
+  if (!canvas) {
+    throw new TypeError('startWebGame requires options.canvas')
+  }
   const document = canvas.ownerDocument
-  const ownerWindow = document.defaultView
+  const ownerWindow = document?.defaultView
   if (!ownerWindow || !canvas.isConnected) {
     throw new Error('Web game requires a canvas attached to a browser document')
   }

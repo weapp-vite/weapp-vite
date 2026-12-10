@@ -37,3 +37,5 @@ Wevu 页面从 `@wevu/pixijs` 直接导入 `useGraphicsPage()`，即可自动管
 微信折叠屏变化时，小游戏在下一前台帧重新测量窗口和安全区；同一份玩法继续使用 `resize(viewport)`，无需单独监听微信事件。
 
 小游戏和 H5 的截图入口可用 `captureCanvas(canvas, { as: 'data-url' })` 输出整张画布供小图预览，不新建临时文件。
+
+六个原生小游戏、H5 和 App WebView 复用已有画布时，统一传 `start…Game(createGame, { canvas })`，不再传裸画布。原生小游戏仍可省略选项，由宿主创建上屏画布。

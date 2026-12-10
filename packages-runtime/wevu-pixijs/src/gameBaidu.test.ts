@@ -115,7 +115,7 @@ it('reuses the supplied screen and reads root paths, whole buffers and byte rang
     expect(canvas).toBe(screen)
     context = assets
     return { resize() {}, frame() {} }
-  }, screen)
+  }, { canvas: screen })
   const layer = context.createOffscreenCanvas({ width: 18, height: 24 })
   expect(layer).not.toBe(screen)
   expect(layer).toMatchObject({ width: 18, height: 24 })

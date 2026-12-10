@@ -20,7 +20,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
         startup = context.vibrate(document.hidden ? 'long' : 'light').then(accepted => ({ active, accepted }));
       },
     };
-  }, document.querySelector('canvas'));
+  }, { canvas: document.querySelector('canvas') });
   window.before = await startup;
   document.querySelector('#feedback').onclick = async () => {
     window.after = [await context.vibrate(), await context.vibrate('medium'), await context.vibrate('heavy'), await context.vibrate('long')];

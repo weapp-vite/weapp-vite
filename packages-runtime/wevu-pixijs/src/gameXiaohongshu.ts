@@ -1,7 +1,7 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameOptions } from './game'
 import type { MiniGameHapticsHost } from './gameHaptics'
-import { startHostedGame } from './game'
+import { checkGameStartOptions, startHostedGame } from './game'
 import { createNativeJsonStorage } from './gameSave'
 import { bindPortableGameShare } from './gameShare'
 
@@ -69,7 +69,8 @@ function createXiaohongshuStorage(sdk: typeof xhs) {
 }
 
 /** 在已有小红书小游戏宿主中启动玩法；可复用已创建的上屏画布，返回可重复调用的停止函数。 */
-export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
+export function startXiaohongshuGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+  checkGameStartOptions(options)
   if (typeof xhs === 'undefined') {
     throw new Error('startXiaohongshuGame requires the Xiaohongshu Mini Game runtime (xhs)')
   }
@@ -82,7 +83,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const onShow: XiaohongshuShowListener = entry => show?.(nativeEntry(entry))
   return startHostedGame(create, {
-    canvas,
+    canvas: options?.canvas,
     storage: createXiaohongshuStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: {

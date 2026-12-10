@@ -30,9 +30,11 @@ startMiniGame(createGame)
 import { startWebGame } from '@wevu/pixijs/game'
 import { createGame } from './game'
 
-const stop = startWebGame(createGame, document.querySelector<HTMLCanvasElement>('#game')!)
+const stop = startWebGame(createGame, { canvas: document.querySelector<HTMLCanvasElement>('#game')! })
 // 所在页面或组件卸载时调用 stop()。
 ```
+
+七个入口都把已创建的画布放在第二个参数的 `{ canvas }`，不传裸画布或选择器。原生小游戏可以省略选项，由宿主创建上屏画布；已有上屏画布时传入它，不再申请另一块画布。H5 和 App WebView 必须提供页面中的 `HTMLCanvasElement`。
 
 H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
@@ -104,7 +106,7 @@ import { createGame } from './game'
 startDouyinGame(createGame)
 ```
 
-入口复用窗口逻辑像素、`tt.onTouch*`、前后台和原生帧调度。宿主第一个 Canvas 上屏；如果项目已创建上屏画布，用 `startDouyinGame(createGame, canvas)`，不要再获取一张当作屏幕。停止上一轮再复用原画布。返回的停止函数解除当前实例的监听。
+入口复用窗口逻辑像素、`tt.onTouch*`、前后台和原生帧调度。宿主第一个 Canvas 上屏；如果项目已创建上屏画布，用 `startDouyinGame(createGame, { canvas })`，不要再获取一张当作屏幕。停止上一轮再复用原画布。返回的停止函数解除当前实例的监听。
 
 基础库 3.66.0 起，支持[转屏监听](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/orientation/on-device-orientation-change)且可移除监听的宿主，在转屏后会按实际窗口尺寸更新同一个 `resize(viewport)`。库不主动转屏，也不把方向值当作尺寸。较旧或不支持监听的宿主仍可在新尺寸可读取后调用 `context.invalidateLayout()`。
 
@@ -121,7 +123,7 @@ import { createGame } from './game'
 startAlipayGame(createGame)
 ```
 
-如果项目已创建上屏画布，传入 `startAlipayGame(createGame, canvas)`；返回的函数用于停止并解除当前游戏的监听。支付宝的 [`my.onTouchEnd`](https://opendocs.alipay.com/mini-game/08ux41?pathHash=3a6b61f2) 返回还在屏幕上的触点，入口根据触点 ID 计算变化，抬起和取消使用最后已知位置。玩法不用自行维护触点，也不依赖模拟的 `wx`。
+如果项目已创建上屏画布，传入 `startAlipayGame(createGame, { canvas })`；返回的函数用于停止并解除当前游戏的监听。支付宝的 [`my.onTouchEnd`](https://opendocs.alipay.com/mini-game/08ux41?pathHash=3a6b61f2) 返回还在屏幕上的触点，入口根据触点 ID 计算变化，抬起和取消使用最后已知位置。玩法不用自行维护触点，也不依赖模拟的 `wx`。
 
 窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。
 
@@ -140,7 +142,7 @@ import { createGame } from './game'
 startBaiduGame(createGame)
 ```
 
-已有上屏画布时传入 `startBaiduGame(createGame, canvas)`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
+已有上屏画布时传入 `startBaiduGame(createGame, { canvas })`，返回的函数可停止游戏并解除当前实例的监听。入口使用 `swan.getSystemInfoSync`、[全局帧调度](https://smartprogram.baidu.com/docs/game/api/render/framerate/)和[原生触点](https://smartprogram.baidu.com/docs/game/api/system/touchEvents/)；百度直接提供 `changedTouches` 和容器内坐标，`timestamp` 被统一为玩法的 `timeStamp`。冷启动和回前台保留数字 `scene`；回前台的百度 `appKey` 不冒充 `referrerInfo.appId`。
 
 图片和字体用 `swan.createImage`、`swan.loadFont`，包内文件使用[项目根目录路径](https://smartprogram.baidu.com/docs/game/tutorials/file_system/index/)（如 `assets/torch.json`）。百度与抖音的文件接口都不接受区间参数：`loadBytes` 仅在请求子区间时切片。支持[短音效](#跨端短音效)、[原生分包加载](#按需加载小游戏分包)和[原生菜单转发](#原生菜单转发)。构建与 IDE 导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
@@ -153,7 +155,7 @@ import { createGame } from './game'
 startJdGame(createGame)
 ```
 
-首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, canvas)`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
+首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, { canvas })`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
 
 用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。支持远程下载、[分包素材](#按需加载小游戏分包)和[原生菜单转发](#原生菜单转发)。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
 
@@ -166,7 +168,7 @@ import { createGame } from './game'
 const stop = startXiaohongshuGame(createGame)
 ```
 
-入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 在启动和回前台时都保留 `path`、`query` 和数字 `scene`；字符串场景不透传，也不转换成数字。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
+入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, { canvas })`；停局只移除本局绑定的监听。`enter()` 在启动和回前台时都保留 `path`、`query` 和数字 `scene`；字符串场景不透传，也不转换成数字。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
 入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)、[触感反馈](#跨端触感反馈)、[短音效](#跨端短音效)和[存档读写](#跨端小型本地存档)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 

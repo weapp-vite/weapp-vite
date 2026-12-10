@@ -333,6 +333,9 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   maxPixelRatio = 2,
   layout,
 }: MiniGameOptions, compatibility?: StartupCompatibility): () => void {
+  if (canvas !== undefined && typeof canvas?.getContext !== 'function') {
+    throw new TypeError('options.canvas must be a canvas object, not a selector')
+  }
   if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
     throw new RangeError('preferredFrameRate must be between 1 and 60')
   }
@@ -962,8 +965,16 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   }
 }
 
+/** 拒绝把裸画布认成空选项，避免在小游戏中误创建另一张画布。 */
+export function checkGameStartOptions(options: object | undefined) {
+  if (options !== undefined && (options === null || typeof options !== 'object' || 'getContext' in options)) {
+    throw new TypeError('Game starters take an options object; pass an existing canvas as { canvas }')
+  }
+}
+
 /** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
 export function startMiniGame(create: CreateMiniGame, options: MiniGameOptions = {}): () => void {
+  checkGameStartOptions(options)
   const suppliedHost = options.host
   const host: typeof wx = suppliedHost ?? getDefaultWeChatHost()
   const onFold = suppliedHost === undefined ? host.onFoldStateChange : undefined

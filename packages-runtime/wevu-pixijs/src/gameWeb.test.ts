@@ -39,6 +39,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
   })
   const canvas = {
     ownerDocument: document,
+    getContext: () => null,
     isConnected: true,
     getBoundingClientRect: () => ({ width: 360, height: 720 }),
     getClientRects: () => [{ width: 360, height: 720 }],
@@ -47,7 +48,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
   const stop = startWebGame((_, assets) => {
     context = assets
     return { resize() {}, frame() {}, enter, suspend, networkChange, keepScreenOn }
-  }, canvas)
+  }, { canvas })
   return {
     enter,
     suspend,
@@ -63,6 +64,14 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
     },
   }
 }
+
+it('rejects a positional canvas and explains how to provide the required Web screen', () => {
+  const create = vi.fn()
+  expect(() => Reflect.apply(startWebGame, undefined, [create, { getContext() {} }])).toThrow('{ canvas }')
+  expect(() => Reflect.apply(startWebGame, undefined, [create, {}])).toThrow('options.canvas')
+  expect(() => Reflect.apply(startWebGame, undefined, [create, { canvas: '#game' }])).toThrow('canvas attached')
+  expect(create).not.toHaveBeenCalled()
+})
 
 it('passes the owner URL query before requesting any frames in a hidden document', () => {
   const game = launch('?bridge=1&bridge=2&label=%E9%98%B6+%E6%A2%AF&empty&__proto__=entry#bridge=3', { hidden: true })

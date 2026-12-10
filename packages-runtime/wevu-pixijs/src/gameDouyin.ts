@@ -1,11 +1,11 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameOptions, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { MiniGameAudio } from './gameAudio'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
-import { startHostedGame } from './game'
+import { checkGameStartOptions, startHostedGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { resolveNativeStorage } from './gameSave'
@@ -49,7 +49,8 @@ function toGameEntry(entry?: DouyinEntry): MiniGameEntry | undefined {
 }
 
 /** 在抖音小游戏入口启动玩法。若已创建上屏画布，传入该画布；返回可重复调用的停止函数。 */
-export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
+export function startDouyinGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+  checkGameStartOptions(options)
   if (typeof tt === 'undefined') {
     throw new Error('startDouyinGame requires the Douyin Mini Game runtime (tt)')
   }
@@ -74,7 +75,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   }
   return startHostedGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
-    canvas,
+    canvas: options?.canvas,
     storage: resolveNativeStorage(sdk),
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,

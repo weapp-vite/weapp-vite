@@ -10,7 +10,7 @@ export async function verifyOffscreenCapture(page) {
     const stop = startWebGame((_, context) => {
       canvas = context.createOffscreenCanvas({ type: '2d', width: 16, height: 8 })
       return { resize() {}, frame() {}, frameMode: 'on-demand' }
-    }, screen)
+    }, { canvas: screen })
     try {
       const source = canvas.getContext('2d')
       source.fillStyle = '#ff0000'

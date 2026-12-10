@@ -32,7 +32,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
         if (kind === 'end') playSound('assets/hit.wav', { volume: 0.35, onError });
       },
     };
-  }, document.querySelector('canvas'));
+  }, { canvas: document.querySelector('canvas') });
   playSound('assets/hit.wav', { onError });
   document.querySelector('#mute').onclick = () => playSound('assets/hit.wav', { volume: 0, onError });
   document.querySelector('#pending').onclick = () => playSound('assets/pending.wav', { onError })?.();

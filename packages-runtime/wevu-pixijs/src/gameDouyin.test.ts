@@ -381,7 +381,7 @@ it('reuses a supplied screen and slices a binary file after the Douyin read', as
     expect(canvas).toBe(screen)
     context = assets
     return { resize() {}, frame() {} }
-  }, screen)
+  }, { canvas: screen })
   const layer = context.createOffscreenCanvas({ width: 64, height: 32 })
   expect(allocate).toHaveBeenCalledTimes(1)
   expect(layer).not.toBe(screen)
