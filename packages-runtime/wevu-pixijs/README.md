@@ -245,7 +245,9 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: fa
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
 
-知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项独立加载图片和 JSON。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
+同一份玩法需要走 CDN 时，可传 `await loadSpriteAtlas({ url: 'https://assets.example/level/atlas.json' }, assets)`。JSON 与图片都走现成的 HTTPS 素材加载；原生小游戏沿用宿主下载与临时文件读取，H5／App WebView 沿用浏览器请求。图片地址以 JSON 的**请求地址**为基准，不继承 JSON 的查询参数，也不随下载后的临时路径变化。远程模式下的字符串 `image` 覆盖项也按 JSON URL 解析；已解码图片或图片 Promise 不变。项目仍须按宿主配置下载域名或 CORS。
+
+包内图集知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项独立加载图片和 JSON。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
 
 ```ts
 const atlas = await loadSpriteAtlas('assets/torch.json', assets, {

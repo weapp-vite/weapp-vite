@@ -43,6 +43,60 @@ describe('loadSpriteAtlas', () => {
     expect(atlas.animation('flicker')[0]).toEqual({ image: bitmap, frame: { x: 0, y: 1, width: 3, height: 4 } })
   })
 
+  it.each([
+    ['../images/torch.png?scale=2', 'https://cdn.example.test/images/torch.png?scale=2'],
+    ['/textures/torch.png', 'https://cdn.example.test/textures/torch.png'],
+    ['//art.example.test/torch.png', 'https://art.example.test/torch.png'],
+  ])('loads remote atlas image %s through the explicit HTTPS source', async (image, expected) => {
+    const source = { url: 'https://cdn.example.test/level/torch.json?key=manifest#entry' }
+    const loadJson = vi.fn(() => ({ meta: { image }, frames }))
+    const loadImage = vi.fn(() => bitmap)
+    const atlas = await loadSpriteAtlas(source, { loadJson, loadImage })
+    expect(loadJson).toHaveBeenCalledExactlyOnceWith(source)
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith({ url: expected })
+    expect(atlas.image).toBe(bitmap)
+    expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4 })
+  })
+
+  it('uses the original requested URL even if the caller changes the source while loading metadata', async () => {
+    const source = { url: 'https://cdn.example.test/level/torch.json' }
+    const metadata = deferred<unknown>()
+    const loadJson = vi.fn(() => metadata.promise)
+    const loadImage = vi.fn(() => bitmap)
+    const pending = loadSpriteAtlas(source, { loadJson, loadImage })
+    source.url = 'https://other.example.test/wrong/torch.json'
+    metadata.resolve({ meta: { image: 'torch.png' }, frames })
+    await pending
+    expect(loadJson).toHaveBeenCalledExactlyOnceWith({ url: 'https://cdn.example.test/level/torch.json' })
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith({ url: 'https://cdn.example.test/level/torch.png' })
+  })
+
+  it('loads an explicit remote image in parallel and preserves a decoded image override', async () => {
+    const source = { url: 'https://cdn.example.test/level/torch.json' }
+    const metadata = deferred<unknown>()
+    const loadJson = vi.fn(() => metadata.promise)
+    const loadImage = vi.fn(() => bitmap)
+    const pending = loadSpriteAtlas(source, { loadJson, loadImage }, { image: '../fallback.png' })
+    expect(loadJson).toHaveBeenCalledWith(source)
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith({ url: 'https://cdn.example.test/fallback.png' })
+    metadata.resolve({ frames })
+    await expect(pending).resolves.toHaveProperty('image', bitmap)
+    await expect(loadSpriteAtlas(source, { loadJson }, { image: Promise.resolve(bitmap) })).resolves.toHaveProperty('image', bitmap)
+  })
+
+  it('rejects non-HTTPS remote references before giving them to the host loaders', async () => {
+    const source = { url: 'https://cdn.example.test/torch.json' }
+    const loadJson = vi.fn(() => ({ meta: { image: 'http://cdn.example.test/torch.png' }, frames }))
+    const loadImage = vi.fn(() => bitmap)
+    const loaders = { loadJson, loadImage }
+    await expect(loadSpriteAtlas({ url: 'http://cdn.example.test/torch.json' }, loaders)).rejects.toThrow('absolute HTTPS URL')
+    await expect(loadSpriteAtlas(source, loaders, { image: 'data:image/png;base64,abc' })).rejects.toThrow('absolute HTTPS URL')
+    expect(loadJson).not.toHaveBeenCalled()
+    await expect(loadSpriteAtlas(source, loaders)).rejects.toThrow('absolute HTTPS URL')
+    expect(loadJson).toHaveBeenCalledExactlyOnceWith(source)
+    expect(loadImage).not.toHaveBeenCalled()
+  })
+
   it('waits for metadata when it needs the image reference and preserves loader receivers', async () => {
     const metadata = deferred<unknown>()
     const loaders = {
