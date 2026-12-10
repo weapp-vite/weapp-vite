@@ -134,6 +134,8 @@ pnpm --filter wevu-graphics-games test:xhs-roof
 
 《榫卯营造》输出到 `apps/wevu-graphics-games/dist/xhs/architecture`，在 `game.json` 声明 [`roof` 普通分包](https://miniapp.xiaohongshu.com/doc/DC827859)。`test:xhs-roof` 在 Chromium 中验证可先开始建造，再加载屋顶纹理，分包失败仍可完成、重开；还检查正确安装构件时请求振动，宿主拒绝或没有振动接口也能通关。它不验证小红书客户端的分包交付或实体振动。
 
+短音效可用 `pnpm --filter wevu-graphics-games build training` 生成《靶场对抗》的测试音源，再运行 `pnpm --filter wevu-graphics-games test:xhs-audio`。此检查用 Chromium 播放器模拟 `xhs.createInnerAudioContext`，验证音效重叠与释放；不验证小红书客户端的音频格式、自动播放策略或真机出声。
+
 ## 在京东小游戏中构建示例
 
 ```sh

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { installAudioHarness } from './audioHarness.mjs'
 
 const origin = 'http://wevu-audio.test'
 const entry = `${origin}/example/game/`
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.resolve('@wevu/pixijs/game')))
 const sample = path.resolve(import.meta.dirname, '../dist/training/assets/hit.wav')
+const xhs = process.argv[2] === '--xhs'
+const starter = xhs ? 'startXiaohongshuGame' : 'startWebGame'
 const fixture = `<!doctype html><meta charset="utf-8">
 <canvas style="width:360px;height:720px;display:block;touch-action:none"></canvas>
 <button id="mute">Play muted</button>
@@ -15,11 +19,11 @@ const fixture = `<!doctype html><meta charset="utf-8">
 <button id="clear">Stop sounds</button>
 <button id="exit">Stop game</button>
 <script type="module">
-  import { startWebGame } from '/pixi/game.mjs';
+  import { ${starter} } from '/pixi/game.mjs';
   const failures = window.audioFailures = [];
   const onError = error => failures.push(error.name ?? error.code);
   let playSound, stopSounds, firstLoop;
-  const stop = startWebGame((_, assets) => {
+  const stop = ${starter}((_, assets) => {
     playSound = assets.playSound;
     stopSounds = assets.stopSounds;
     return {
@@ -70,6 +74,34 @@ try {
       return result
     }
   })
+  if (xhs) {
+    await page.addInitScript(installAudioHarness)
+    await page.addInitScript(() => {
+      const listeners = Object.fromEntries(['Start', 'Move', 'End', 'Cancel'].map(phase => [phase, new Set()]))
+      const sdk = {
+        createCanvas: () => document.querySelector('canvas'),
+        getSystemInfoSync: () => ({ windowWidth: 360, windowHeight: 720, pixelRatio: 1 }),
+        createInnerAudioContext: () => window.createNativeGameAudio(),
+        onShow() {},
+        offShow() {},
+        onHide() {},
+        offHide() {},
+      }
+      for (const [phase, callbacks] of Object.entries(listeners)) {
+        sdk[`onTouch${phase}`] = callback => callbacks.add(callback)
+        sdk[`offTouch${phase}`] = callback => callbacks.delete(callback)
+      }
+      window.xhs = sdk
+      for (const [event, phase] of [['pointerdown', 'Start'], ['pointerup', 'End']]) {
+        document.addEventListener(event, ({ target, clientX, clientY, pointerId }) => {
+          if (target instanceof HTMLCanvasElement) {
+            const changedTouches = [{ identifier: pointerId, clientX, clientY }]
+            listeners[phase].forEach(listener => listener({ changedTouches, touches: phase === 'Start' ? changedTouches : [] }))
+          }
+        })
+      }
+    })
+  }
   await page.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.href === entry) {
@@ -96,7 +128,8 @@ try {
   await canvas.tap()
   await page.waitForFunction(() => [...window.audioPlayers.values()].some(receipt => receipt.ended === 2))
   await page.getByRole('button', { name: 'Play muted' }).click()
-  await page.waitForFunction(() => [...window.audioPlayers.entries()].some(([audio, receipt]) => audio.muted && receipt.ended === 3))
+  await page.waitForFunction(xhs => [...window.audioPlayers.entries()]
+    .some(([audio, receipt]) => (xhs ? audio.volume === 0 : audio.muted) && receipt.ended === 3), xhs)
 
   const loop = page.getByRole('button', { name: 'Play loop' })
   await loop.click()
@@ -122,7 +155,7 @@ try {
     released: [...window.audioPlayers.keys()].every(audio => audio.paused && !audio.hasAttribute('src')),
   })), { errors: 2, released: true })
   assert.deepEqual(pageErrors, [])
-  console.log('H5 audio: blocked autoplay reported, WAV playback overlapped, stopSounds released the old loops and a new loop played')
+  console.log(`${xhs ? 'Xiaohongshu (Chromium xhs simulation)' : 'H5'} audio: blocked autoplay reported, WAV playback overlapped, stopSounds released the old loops and a new loop played`)
 }
 finally {
   await browser.close()

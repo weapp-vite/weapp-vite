@@ -9,7 +9,11 @@ type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string
 type XiaohongshuDownloadRequest = Omit<Parameters<NonNullable<MiniGameHost['downloadFile']>>[0], 'enableHttp2' | 'enableQuic'>
 type NativeSubpackage = NonNullable<MiniGameHost['loadSubpackage']>
 
-declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage' | 'onShareAppMessage' | 'offShareAppMessage'> & MiniGameHapticsHost & {
+type NativeMethod
+  = TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow'
+    | 'createImage' | 'createInnerAudioContext' | 'onShareAppMessage' | 'offShareAppMessage'
+
+declare const xhs: Pick<MiniGameHost, NativeMethod> & MiniGameHapticsHost & {
   createCanvas: () => CanvasTarget
   downloadFile?: (request: XiaohongshuDownloadRequest) => void
   loadSubpackage?: (options: Omit<Parameters<NativeSubpackage>[0], 'complete'>) => ReturnType<NativeSubpackage>
@@ -44,6 +48,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
       createCanvas,
       ...bindPortableGameShare(sdk),
       createImage: sdk.createImage?.bind(sdk),
+      createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
       downloadFile: downloadFile && (({ enableHttp2, enableQuic, ...request }) => {
         if (enableHttp2 !== undefined || enableQuic !== undefined) {
           throw new TypeError('Xiaohongshu downloadAsset does not support enableHttp2 or enableQuic')

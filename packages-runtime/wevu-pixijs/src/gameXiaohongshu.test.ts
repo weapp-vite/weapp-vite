@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameNativeShareCard, MiniGameSubpackageProgress } from './game'
+import type { MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameNativeShareCard, MiniGameSubpackageProgress } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MiniGameDownloadHttpError, startXiaohongshuGame } from './gameEntry'
@@ -278,4 +278,59 @@ it('shares a native subpackage request and waits for success even after progress
   finally {
     stop()
   }
+})
+
+it('keeps independent native sound instances and releases them on stop, hide, or playback failure', () => {
+  const { sdk, show, hide } = fakeXiaohongshu()
+  const played: [string, boolean, number][] = []
+  const destroyed: string[] = []
+  const errors: ((error: unknown) => void)[] = []
+  const createInnerAudioContext = vi.fn(function (this: unknown): MiniGameAudio {
+    expect(this).toBe(sdk)
+    return {
+      src: '',
+      loop: false,
+      volume: 1,
+      play() { played.push([this.src, this.loop, this.volume]) },
+      stop() {},
+      destroy() { destroyed.push(this.src) },
+      onEnded() {},
+      onError(callback) { errors.push(callback) },
+    }
+  })
+  Object.assign(sdk, { createInnerAudioContext })
+  let assets!: MiniGameContext
+  const stop = startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  try {
+    expect(createInnerAudioContext).not.toHaveBeenCalled()
+    const cancel = assets.playSound('assets/turn.mp3', { volume: 0.4 })
+    assets.playSound('assets/wind.mp3', { loop: true, volume: 0 })
+    expect(played).toEqual([
+      ['assets/turn.mp3', false, 0.4],
+      ['assets/wind.mp3', true, 0],
+    ])
+    cancel?.()
+    cancel?.()
+    expect(destroyed).toEqual(['assets/turn.mp3'])
+    hide.forEach(listener => listener())
+    expect(destroyed).toEqual(['assets/turn.mp3', 'assets/wind.mp3'])
+    expect(assets.playSound('assets/hidden.mp3')).toBeUndefined()
+    show.forEach(listener => listener())
+    expect(createInnerAudioContext).toHaveBeenCalledTimes(2)
+    const onError = vi.fn()
+    assets.playSound('assets/missing.mp3', { onError })
+    const failure = { errCode: 10003, errMsg: 'decode failure' }
+    errors[2](failure)
+    errors[2](failure)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    expect(destroyed).toEqual(['assets/turn.mp3', 'assets/wind.mp3', 'assets/missing.mp3'])
+    assets.playSound('assets/confirm.mp3')
+  }
+  finally {
+    stop()
+  }
+  expect(destroyed).toEqual(['assets/turn.mp3', 'assets/wind.mp3', 'assets/missing.mp3', 'assets/confirm.mp3'])
 })
