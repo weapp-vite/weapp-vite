@@ -867,6 +867,7 @@ try {
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
           playSound: () => undefined,
+          stopSounds: () => {},
           vibrate: async () => false,
           getGamepads: () => [],
           invalidate: () => imageReady?.(),

@@ -130,6 +130,8 @@ export interface MiniGameContext extends MiniGameAssets {
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage
   playSound: PlayMiniGameSound
+  /** 停止并释放本局通过 playSound 播放的音效；不影响之后的新请求。 */
+  stopSounds: () => void
   vibrate: VibrateMiniGame
   /** 在玩家操作中复制纯文本；仅宿主确认写入时返回 true。 */
   copyText: (text: string) => Promise<boolean>
@@ -522,6 +524,7 @@ export function startMiniGame(create: CreateMiniGame, {
       loadFont: fonts.loadFont,
       loadSubpackage: subpackages.loadSubpackage,
       playSound: audio.playSound,
+      stopSounds: () => audio.stopAll(),
       vibrate: createGameHaptics(host, () => state === 'running'),
       async copyText(text) {
         if (state !== 'running') {

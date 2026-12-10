@@ -150,9 +150,10 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
   let active: Set<Voice> | undefined
   let idle: Voice | undefined
   let focus: AudioFocus | undefined
+  let stopVersion = 0
 
-  function canPlay(generation: number) {
-    return !focus?.interrupted && generation === (focus?.generation ?? 0) && isRunning()
+  function canPlay(generation: number, version: number) {
+    return version === stopVersion && !focus?.interrupted && generation === (focus?.generation ?? 0) && isRunning()
   }
 
   function release(voice: Voice, reuse: boolean) {
@@ -174,7 +175,8 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
 
   const playSound: PlayMiniGameSound = (src, { loop = false, volume, onError } = {}) => {
     const generation = focus?.generation ?? 0
-    if (!canPlay(generation)) {
+    const version = stopVersion
+    if (!canPlay(generation, version)) {
       return
     }
     const report = onError ?? ((error: unknown) => {
@@ -200,8 +202,8 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
       if (!audio) {
         throw new Error('Mini-game host does not provide createInnerAudioContext')
       }
-      if (!cached && !canPlay(generation)) {
-        // 工厂可能同步派发中断，随后立即恢复；旧请求仍应取消。
+      if (!cached && !canPlay(generation, version)) {
+        // 工厂可能同步停止音效或派发中断；尚未启动的旧请求也应取消。
         destroyOwned(audio, src)
         return
       }
@@ -259,7 +261,7 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
       return clip.stop === stop ? stop : undefined
     }
     catch (error) {
-      if (!canPlay(generation)) {
+      if (!canPlay(generation, version)) {
         stop?.()
         return
       }
@@ -272,6 +274,9 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
   }
 
   function stopAll(before = Infinity) {
+    if (before === Infinity) {
+      stopVersion++
+    }
     const cached = idle && idle.generation < before ? idle : undefined
     if (cached) {
       idle = undefined

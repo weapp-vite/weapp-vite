@@ -12,14 +12,16 @@ const fixture = `<!doctype html><meta charset="utf-8">
 <button id="mute">Play muted</button>
 <button id="loop">Play loop</button><button id="pending">Stop pending clip</button>
 <button id="cancel">Cancel first loop</button><button id="missing">Play missing clip</button>
+<button id="clear">Stop sounds</button>
 <button id="exit">Stop game</button>
 <script type="module">
   import { startWebGame } from '/pixi/game.mjs';
   const failures = window.audioFailures = [];
   const onError = error => failures.push(error.name ?? error.code);
-  let playSound, firstLoop;
+  let playSound, stopSounds, firstLoop;
   const stop = startWebGame((_, assets) => {
     playSound = assets.playSound;
+    stopSounds = assets.stopSounds;
     return {
       frameMode: 'on-demand', resize() {}, frame() {},
       input(kind) {
@@ -36,6 +38,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
   };
   document.querySelector('#cancel').onclick = () => { firstLoop?.(); firstLoop?.(); };
   document.querySelector('#missing').onclick = () => playSound('assets/missing.wav', { onError });
+  document.querySelector('#clear').onclick = stopSounds;
   document.querySelector('#exit').onclick = () => { stop(); stop(); };
 </script>`
 
@@ -109,13 +112,17 @@ try {
   await page.waitForFunction(() => window.audioFailures.length === 2)
   await page.getByRole('button', { name: 'Stop pending clip' }).click()
   await page.waitForFunction(url => [...window.audioPlayers.values()].some(receipt => receipt.abortedSource === url), `${entry}assets/pending.wav`)
+  await page.getByRole('button', { name: 'Stop sounds' }).click()
+  assert.equal(await page.evaluate(() => [...window.audioPlayers.keys()].every(audio => audio.paused && !audio.hasAttribute('src'))), true)
+  await loop.click()
+  await page.waitForFunction(() => [...window.audioPlayers.keys()].some(audio => audio.loop && !audio.paused && audio.currentTime > 0))
   await page.getByRole('button', { name: 'Stop game' }).click()
   assert.deepEqual(await page.evaluate(() => ({
     errors: window.audioFailures.length,
     released: [...window.audioPlayers.keys()].every(audio => audio.paused && !audio.hasAttribute('src')),
   })), { errors: 2, released: true })
   assert.deepEqual(pageErrors, [])
-  console.log('H5 audio: blocked autoplay reported, actual WAV replayed and overlapped, bad URL reported once, handles released')
+  console.log('H5 audio: blocked autoplay reported, WAV playback overlapped, stopSounds released the old loops and a new loop played')
 }
 finally {
   await browser.close()

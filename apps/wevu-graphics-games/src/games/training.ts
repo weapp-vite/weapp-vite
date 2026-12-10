@@ -9,7 +9,7 @@ const WAVE_TIME = 7
 const RECHARGE = 0.6
 export const trainingBestScoreKey = 'training:best-score'
 
-export function createGame(canvas: CanvasTarget, { playSound, createSave }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { playSound, stopSounds, createSave }: MiniGameContext): Game {
   const board = createBoard(canvas)
   const left = 16
   let width = 0
@@ -63,6 +63,7 @@ export function createGame(canvas: CanvasTarget, { playSound, createSave }: Mini
       }
       if (y >= buttonY && y < buttonY + 48) {
         if (phase === 'won' || phase === 'lost') {
+          stopSounds()
           wave = 0
           targets = WAVES[0]
           ammo = CHARGES

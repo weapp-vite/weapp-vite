@@ -30,6 +30,82 @@ function interruptionFixture() {
   return { host, begin, end, interrupt: () => begin.forEach(listener => listener()), resume: () => end.forEach(listener => listener()) }
 }
 
+describe('stopping game sounds', () => {
+  it('retires only this game’s active and idle voices and allows fresh playback', () => {
+    const native = interruptionFixture()
+    const hit = nativeAudio()
+    const loop = nativeAudio()
+    const idle = nativeAudio()
+    const next = nativeAudio()
+    const other = nativeAudio()
+    const create = vi.fn().mockReturnValueOnce(hit.audio).mockReturnValueOnce(loop.audio).mockReturnValueOnce(idle.audio).mockReturnValueOnce(next.audio)
+    const game = createGameAudio(create, () => true, native.host)
+    const neighbor = createGameAudio(() => other.audio, () => true, native.host)
+    const onError = vi.fn()
+    game.attach()
+    neighbor.attach()
+    try {
+      const oldStop = game.playSound('hit.wav', { onError })
+      game.playSound('wind.wav', { loop: true })
+      game.playSound('chime.wav')
+      idle.end()
+      neighbor.playSound('other.wav')
+      game.stopAll()
+      game.stopAll()
+      hit.fail(new Error('late playback error'))
+      oldStop?.()
+      for (const clip of [hit, loop, idle]) {
+        expect(clip.audio.destroy).toHaveBeenCalledOnce()
+      }
+      expect(onError).not.toHaveBeenCalled()
+      expect(other.audio.destroy).not.toHaveBeenCalled()
+      game.playSound('hit.wav')
+      expect(next.audio.play).toHaveBeenCalledOnce()
+    }
+    finally {
+      game.dispose()
+      neighbor.dispose()
+    }
+  })
+
+  it('does not play a request that is stopped inside its native factory', () => {
+    const pending = nativeAudio()
+    const subsequent = nativeAudio()
+    const factory = vi.fn<() => MiniGameAudio>()
+    const game = createGameAudio(factory, () => true)
+    factory
+      .mockImplementationOnce(() => {
+        game.stopAll()
+        return pending.audio
+      })
+      .mockReturnValueOnce(subsequent.audio)
+    expect(game.playSound('before.wav')).toBeUndefined()
+    expect(pending.audio.play).not.toHaveBeenCalled()
+    expect(pending.audio.destroy).toHaveBeenCalledOnce()
+    game.playSound('after.wav')
+    expect(subsequent.audio.play).toHaveBeenCalledOnce()
+    game.dispose()
+  })
+
+  it('keeps a newer request made while releasing the previous sounds', () => {
+    const previous = nativeAudio()
+    const next = nativeAudio()
+    const create = vi.fn().mockReturnValueOnce(previous.audio).mockReturnValueOnce(next.audio)
+    const game = createGameAudio(create, () => true)
+    previous.audio.destroy.mockImplementationOnce(() => {
+      game.playSound('next.wav')
+    })
+    const staleStop = game.playSound('previous.wav', { loop: true })
+    game.stopAll()
+    staleStop?.()
+    expect(next.audio.play).toHaveBeenCalledOnce()
+    expect(next.audio.destroy).not.toHaveBeenCalled()
+    game.stopAll()
+    expect(previous.audio.destroy).toHaveBeenCalledOnce()
+    expect(next.audio.destroy).toHaveBeenCalledOnce()
+  })
+})
+
 describe('native audio interruption', () => {
   it('drops active and idle voices without replaying them', () => {
     const native = interruptionFixture()

@@ -476,6 +476,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
       onError: error => expectType<unknown>(error),
     }))
     expectError(assets.playSound('assets/hit.wav', { volume: 'quiet' }))
+    expectType<() => void>(assets.stopSounds)
     expectType<Promise<boolean>>(assets.vibrate())
     expectType<Promise<boolean>>(assets.vibrate('heavy'))
     expectType<Promise<boolean>>(assets.vibrate('long'))

@@ -485,6 +485,8 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 在玩家操作时调用 `context.playSound('assets/hit.wav')`。可用 `volume`、`loop` 调整单次播放，或调用返回的停止函数。多个音效可以重叠；顺序播放同一音效时可复用已结束的播放器。切后台或停止游戏时释放当前音效，返回前台不重播。返回停止函数表示已发起请求，不表示已出声；失败通过 `onError` 报告，未提供时记录警告。
 
+换关、离开场景或重开时，用 `context.stopSounds()` 一次停止并释放本局通过 `playSound()` 分配的音效，包括循环音效。它不停止游戏、不更改音量，也不影响其他游戏或项目自管的音乐；之后仍可播放新音效。《靶场对抗》重开时用它停止上一局残留的命中音。
+
 类似 [PixiJS Sound 的 `HTMLAudioInstance`](https://github.com/pixijs/sound/blob/main/src/htmlaudio/HTMLAudioInstance.ts)，每次并发播放使用独立播放器。这里不引入全局音效注册、混音器或 Web Audio 解锁流程。
 
 微信、百度和京东使用原生 `createInnerAudioContext()`（[微信](https://developers.weixin.qq.com/minigame/dev/api/media/audio/wx.createInnerAudioContext.html)、[百度](https://smartprogram.baidu.com/docs/game/api/media/audio/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3005)），不会修改系统静音或混音策略。京东 App 的 iOS 端不支持 WAV，跨设备短音效可用 MP3。H5 使用浏览器 [`HTMLMediaElement.play()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play)，路径相对于页面的 `baseURI`；优先在 `click`、`keydown` 或触点抬起事件内同步调用，别等素材回调后再播放。浏览器或 App WebView 可能限制自动播放、音量或音源；原生 App 的离线音频、来电中断尚未验收。
