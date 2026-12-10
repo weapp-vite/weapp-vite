@@ -163,13 +163,15 @@ export function createGameAudio(create: () => MiniGameAudio | undefined, isRunni
       // 仅保留最后一个自然结束的音效；不限制同时播放的数量。
       const previous = idle
       idle = voice
-      previous?.audio.destroy()
+      if (previous) {
+        destroyOwned(previous.audio, previous.src)
+      }
     }
     else {
       if (idle === voice) {
         idle = undefined
       }
-      voice.audio.destroy()
+      destroyOwned(voice.audio, voice.src)
     }
   }
 

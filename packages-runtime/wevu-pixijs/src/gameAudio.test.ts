@@ -104,6 +104,83 @@ describe('stopping game sounds', () => {
     expect(previous.audio.destroy).toHaveBeenCalledOnce()
     expect(next.audio.destroy).toHaveBeenCalledOnce()
   })
+
+  it.each(['native event', 'throw from play'] as const)('reports the original playback error when destroy also fails (%s)', (mode) => {
+    const clip = nativeAudio()
+    const next = nativeAudio()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const create = vi.fn().mockReturnValueOnce(clip.audio).mockReturnValueOnce(next.audio)
+    const game = createGameAudio(create, () => true)
+    const failure = new Error('decoder failed')
+    const cleanup = new Error('host destroy failed')
+    const onError = vi.fn()
+    clip.audio.destroy.mockImplementationOnce(() => {
+      throw cleanup
+    })
+    try {
+      if (mode === 'throw from play') {
+        clip.audio.play.mockImplementationOnce(() => {
+          throw failure
+        })
+        expect(game.playSound('bad.wav', { onError })).toBeUndefined()
+      }
+      else {
+        const stop = game.playSound('bad.wav', { onError })!
+        clip.fail(failure)
+        stop()
+      }
+      clip.fail(new Error('late decoder error'))
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+      expect(onError.mock.calls[0][0]).toBe(failure)
+      expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('bad.wav'), cleanup)
+      expect(clip.audio.destroy).toHaveBeenCalledOnce()
+
+      game.playSound('next.wav')
+      expect(next.audio.play).toHaveBeenCalledOnce()
+    }
+    finally {
+      game.dispose()
+      warning.mockRestore()
+    }
+  })
+
+  it('does not turn a manual stop or idle eviction failure into a playback error', () => {
+    const stopped = nativeAudio()
+    const previous = nativeAudio()
+    const next = nativeAudio()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const create = vi.fn().mockReturnValueOnce(stopped.audio).mockReturnValueOnce(previous.audio).mockReturnValueOnce(next.audio)
+    const game = createGameAudio(create, () => true)
+    const onError = vi.fn()
+    const cleanup = new Error('host destroy failed')
+    function failCleanup() {
+      throw cleanup
+    }
+    stopped.audio.destroy.mockImplementationOnce(failCleanup)
+    previous.audio.destroy.mockImplementationOnce(failCleanup)
+    try {
+      const stop = game.playSound('stopped.wav', { onError })!
+      stop()
+      stop()
+      game.playSound('previous.wav', { onError })
+      previous.end()
+      game.playSound('next.wav')
+      next.end()
+      game.playSound('next.wav')
+      expect(next.audio.play).toHaveBeenCalledTimes(2)
+      expect(previous.audio.destroy).toHaveBeenCalledOnce()
+      expect(stopped.audio.destroy).toHaveBeenCalledOnce()
+      expect(onError).not.toHaveBeenCalled()
+      expect(warning.mock.calls).toEqual([
+        [expect.stringContaining('stopped.wav'), cleanup],
+        [expect.stringContaining('previous.wav'), cleanup],
+      ])
+    }
+    finally {
+      game.dispose()
+      warning.mockRestore()
+    }
+  })
 })
 
 describe('native audio interruption', () => {
