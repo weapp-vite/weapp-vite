@@ -119,6 +119,23 @@ it('maps owner-window connection events to booleans without waking a hidden or s
   }
 })
 
+it('reads the canvas owner window’s current network state without emitting an event', async () => {
+  const networkChange = vi.fn()
+  const game = launch('', { hidden: true, networkChange })
+  try {
+    await expect(game.context.getNetworkStatus()).resolves.toBeUndefined()
+    Object.assign(game.view.navigator, { onLine: false })
+    await expect(game.context.getNetworkStatus()).resolves.toBe(false)
+    Object.assign(game.view.navigator, { onLine: true })
+    await expect(game.context.getNetworkStatus()).resolves.toBe(true)
+    expect(networkChange).not.toHaveBeenCalled()
+    expect(game.requestFrame).not.toHaveBeenCalled()
+  }
+  finally {
+    game.stop()
+  }
+})
+
 it('loads a named bundle from deployed Web files without reporting or simulating a native subpackage', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('{"tile":3}'))
   const game = launch('', { fetch })

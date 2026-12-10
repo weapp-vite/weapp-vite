@@ -49,6 +49,34 @@ function fakeDouyin() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads the native Douyin network snapshot even before a change event', async () => {
+  const { sdk } = fakeDouyin()
+  clock()
+  let networkType = 'none'
+  Object.assign(sdk, {
+    getNetworkType(this: unknown, { success }: Parameters<NonNullable<MiniGameHost['getNetworkType']>>[0]) {
+      expect(this).toBe(sdk)
+      success({ networkType })
+    },
+  })
+  vi.stubGlobal('tt', sdk)
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  try {
+    await expect(context.getNetworkStatus()).resolves.toBe(false)
+    networkType = 'unknown'
+    await expect(context.getNetworkStatus()).resolves.toBeUndefined()
+    networkType = '4g'
+    await expect(context.getNetworkStatus()).resolves.toBe(true)
+  }
+  finally {
+    stop()
+  }
+})
+
 it('resumes the same game with normalized entry data and releases its own frame and listeners', () => {
   const { sdk, foreground, background, touch } = fakeDouyin()
   const otherGame = () => {}

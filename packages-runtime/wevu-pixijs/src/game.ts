@@ -12,6 +12,7 @@ import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameI
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { MiniGameMouseHost, MiniGameMouseInput, MiniGameWheelEvent } from './gameMouse'
+import type { MiniGameNetworkHost } from './gameNetwork'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
@@ -31,6 +32,7 @@ import { createGameImages } from './gameImages'
 import { createGameInput } from './gameInput'
 import { createGameKeys } from './gameKeys'
 import { createGameMouse } from './gameMouse'
+import { createGameNetwork } from './gameNetwork'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
@@ -137,6 +139,8 @@ export interface MiniGameContext extends MiniGameAssets {
   copyText: (text: string) => Promise<boolean>
   /** 只在前台按需读取手柄；不支持时返回空数组，不注册事件或建立轮询。 */
   getGamepads: () => MiniGameGamepads
+  /** 查询本局宿主的网络状态；未知、失败或停局时返回 undefined，不探测服务器。 */
+  getNetworkStatus: () => Promise<boolean | undefined>
   createSave: CreateMiniGameSave
   /** 请求下一帧；一帧内多次调用只排队一次。 */
   invalidate: () => void
@@ -153,7 +157,7 @@ type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 type NetworkStatusCallback = (status: { readonly isConnected: boolean }) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameNetworkHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -324,6 +328,7 @@ export function startMiniGame(create: CreateMiniGame, {
   const frameClock = clock === undefined ? { ...nativeFrames, now: createElapsedTimeReader() } : clock
   let state: 'starting' | 'hidden' | 'running' | 'stopped' = 'starting'
   const isStopped = () => state === 'stopped'
+  const network = createGameNetwork(host, isStopped)
   const subpackages = createGameSubpackages(host)
   const bundles = createGameBundles(host, subpackages, isStopped)
   const downloads = createGameDownloads(host, isStopped)
@@ -357,13 +362,14 @@ export function startMiniGame(create: CreateMiniGame, {
       }
     : undefined)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host), remoteFont)
-  function disposeAssets(release: (operation: () => void) => void) {
+  function disposeServices(release: (operation: () => void) => void) {
     release(bundles.dispose)
     release(files.dispose)
     release(fonts.dispose)
     release(subpackages.dispose)
     release(images.dispose)
     release(downloads.dispose)
+    release(network.dispose)
   }
   let startupEntry: MiniGameEntry | undefined
   let startupHasResume = false
@@ -549,6 +555,7 @@ export function startMiniGame(create: CreateMiniGame, {
         }
       },
       getGamepads: createGamepadReader(() => state === 'running', host, readGamepads),
+      getNetworkStatus: network.getNetworkStatus,
       createSave,
       invalidate: frames.invalidate,
       invalidateLayout() {
@@ -562,7 +569,7 @@ export function startMiniGame(create: CreateMiniGame, {
   catch (error) {
     state = 'stopped'
     try {
-      releaseAll(disposeAssets)
+      releaseAll(disposeServices)
     }
     catch {
       // 清理失败不替换创建游戏时的原始错误。
@@ -794,7 +801,7 @@ export function startMiniGame(create: CreateMiniGame, {
       mouseFailure = { error }
     }
     releaseAll((release) => {
-      disposeAssets(release)
+      disposeServices(release)
       release(() => accelerometer?.dispose())
       release(frames.cancel)
       release(audio.dispose)

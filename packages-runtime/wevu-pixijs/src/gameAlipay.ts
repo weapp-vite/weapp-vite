@@ -42,7 +42,7 @@ type AlipayDownload = (options: Omit<Parameters<NativeDownload>[0], 'enableHttp2
 
 type AlipayLoadSubpackage = (options: Pick<Parameters<NonNullable<MiniGameHost['loadSubpackage']>>[0], 'name' | 'success' | 'fail'>) => void
 
-declare const my: Pick<MiniGameHost, 'createImage' | 'loadFont' | 'onHide' | 'offHide' | 'onMemoryWarning' | 'offMemoryWarning' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'vibrateLong'> & MiniGameAccelerometerHost & {
+declare const my: Pick<MiniGameHost, 'createImage' | 'getNetworkType' | 'loadFont' | 'onHide' | 'offHide' | 'onMemoryWarning' | 'offMemoryWarning' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'vibrateLong'> & MiniGameAccelerometerHost & {
   createCanvas: () => CanvasTarget
   downloadFile?: AlipayDownload
   loadSubpackage?: AlipayLoadSubpackage
@@ -229,6 +229,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       vibrateLong: sdk.vibrateLong?.bind(sdk),
       onMemoryWarning: sdk.onMemoryWarning?.bind(sdk),
       offMemoryWarning: sdk.offMemoryWarning?.bind(sdk),
+      get getNetworkType() { return sdk.getNetworkType?.bind(sdk) },
       get onNetworkStatusChange() { return sdk.onNetworkStatusChange?.bind(sdk) },
       get offNetworkStatusChange() { return sdk.offNetworkStatusChange?.bind(sdk) },
       get startAccelerometer() { return sdk.startAccelerometer?.bind(sdk) },

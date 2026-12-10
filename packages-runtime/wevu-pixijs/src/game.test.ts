@@ -3990,6 +3990,66 @@ describe('startMiniGame', () => {
     await rejected
   })
 
+  it('only reads a network snapshot on request and shares a pending check without caching it', async () => {
+    type Request = Parameters<NonNullable<MiniGameHost['getNetworkType']>>[0]
+    const requests: Request[] = []
+    const notify = vi.fn()
+    const game = fixture({}, undefined, (host, instance) => {
+      host.getNetworkType = function (options) {
+        expect(this).toBe(host)
+        requests.push(options)
+      }
+      instance.networkChange = notify
+    })
+    try {
+      expect(requests).toEqual([])
+      const first = game.assets.getNetworkStatus()
+      expect(game.assets.getNetworkStatus()).toBe(first)
+      expect(requests).toHaveLength(1)
+      requests[0].success({ networkType: 'unknown' })
+      await expect(first).resolves.toBeUndefined()
+
+      const offline = game.assets.getNetworkStatus()
+      requests[0].success({ networkType: 'wifi' })
+      requests[1].success({ networkType: 'none' })
+      await expect(offline).resolves.toBe(false)
+      const online = game.assets.getNetworkStatus()
+      requests[2].success({ networkType: '5g' })
+      await expect(online).resolves.toBe(true)
+      expect(notify).not.toHaveBeenCalled()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('yields unknown for missing and failed queries, and settles pending queries when stopped', async () => {
+    let request!: Parameters<NonNullable<MiniGameHost['getNetworkType']>>[0]
+    const fail = vi.fn()
+      .mockImplementationOnce(() => { throw new Error('native lookup failed') })
+      .mockImplementationOnce((pending: typeof request) => pending.fail())
+      .mockImplementationOnce((pending: typeof request) => { request = pending })
+    const game = fixture({}, undefined, (host) => {
+      host.getNetworkType = fail
+    })
+    const unsupported = fixture()
+    try {
+      await expect(unsupported.assets.getNetworkStatus()).resolves.toBeUndefined()
+      await expect(game.assets.getNetworkStatus()).resolves.toBeUndefined()
+      await expect(game.assets.getNetworkStatus()).resolves.toBeUndefined()
+      const pending = game.assets.getNetworkStatus()
+      game.stop()
+      await expect(pending).resolves.toBeUndefined()
+      request.success({ networkType: 'wifi' })
+      await expect(game.assets.getNetworkStatus()).resolves.toBeUndefined()
+      expect(fail).toHaveBeenCalledTimes(3)
+    }
+    finally {
+      unsupported.stop()
+      game.stop()
+    }
+  })
+
   it('only delivers changes in connectivity, including in the background, without scheduling a frame', () => {
     type Listener = Parameters<NonNullable<MiniGameHost['onNetworkStatusChange']>>[0]
     const unrelated: Listener = () => {}

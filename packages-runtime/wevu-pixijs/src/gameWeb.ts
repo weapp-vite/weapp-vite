@@ -480,6 +480,9 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     offHide() { hide = undefined },
     onWindowResize(callback) { resize = callback },
     offWindowResize() { resize = undefined },
+    getNetworkType({ success }) {
+      success({ networkAvailable: view.navigator.onLine })
+    },
     onNetworkStatusChange(listener) {
       networkStatus = listener
       view.addEventListener('online', notifyNetworkStatus, { signal })

@@ -56,11 +56,15 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 若一个触摸批次或一组按键取消中同步发生前后台切换，库会等该批输入完成，再通知仍在后台的玩法。如果输入回调中途抛错，库保留原异常，不用半清理的状态触发存档。
 
-### 提示网络连接变化
+### 查询与监听网络状态
 
 在游戏对象上实现 `networkChange(online)`，就能用同一份玩法显示离线提示。接入 [微信](https://developers.weixin.qq.com/minigame/dev/api/device/network/wx.onNetworkStatusChange.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/network/tt-on-network-status-change)、[支付宝](https://opendocs.alipay.com/mini-game/08ung1?pathHash=32a4f746)小游戏和 H5／App WebView 的浏览器 [`online` / `offline`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine) 事件。只有宿主同时支持注册和解绑时才监听；停局只移除本局监听。百度、京东、小红书不绑定未确认的接口。
 
-库不主动查询初始状态。前后台均可按宿主通知收到变化，连续相同的布尔状态只通知一次；Wi‑Fi 切到移动网络若仍保持连接，不单独通知。`online` 是宿主提示，不代表服务器可达。库不会探测、发起重试、暂停游戏或自动重绘；具体请求成败仍以请求结果为准。
+进入关卡或手动刷新时，可 `await context.getNetworkStatus()` 读取一次状态。`true` 表示宿主报告有连接，`false` 表示明确离线，`undefined` 表示未知、不支持、查询失败或停局。只在结果为 `false` 时显示离线提示；这不是服务器探活。支持 [微信 `wx.getNetworkType`](https://developers.weixin.qq.com/minigame/dev/api/device/network/wx.getNetworkType.html)、[抖音 `tt.getNetworkType`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/network/tt-get-network-type)、[支付宝 `my.getNetworkType`](https://opendoc.alipay.com/mini-game/08ujw5?pathHash=613f1df1) 和 H5／App WebView 的 `navigator.onLine`。百度、京东、小红书的既有入口不会猜测查询接口。
+
+同一局的并发查询合并，完成后不缓存。查询不会触发 `networkChange` 或自动重绘；如果玩法同时监听网络变化，应以更新的事件为准，不要用较早发出的查询覆盖它。
+
+库不主动查询初始状态。前后台均可按宿主通知收到变化，连续相同的布尔状态只通知一次；Wi‑Fi 切到移动网络若仍保持连接，不单独通知。库不会探测、发起重试或暂停游戏；具体请求成败仍以请求结果为准。
 
 ### 支持状态
 

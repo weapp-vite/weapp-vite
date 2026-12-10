@@ -43,6 +43,36 @@ function fakeAlipay() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads the native Alipay availability flag and recognizes uppercase network types', async () => {
+  const { sdk } = fakeAlipay()
+  type NetworkRequest = Parameters<NonNullable<MiniGameHost['getNetworkType']>>[0]
+  let result: Parameters<NetworkRequest['success']>[0] = {
+    networkAvailable: false,
+    networkType: 'WIFI',
+  }
+  Object.assign(sdk, {
+    getNetworkType(this: unknown, { success }: NetworkRequest) {
+      expect(this).toBe(sdk)
+      success(result)
+    },
+  })
+  let context!: MiniGameContext
+  const stop = startAlipayGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  try {
+    await expect(context.getNetworkStatus()).resolves.toBe(false)
+    result = { networkType: 'NOTREACHABLE' }
+    await expect(context.getNetworkStatus()).resolves.toBe(false)
+    result = { networkAvailable: true, networkType: 'UNKNOWN' }
+    await expect(context.getNetworkStatus()).resolves.toBe(true)
+  }
+  finally {
+    stop()
+  }
+})
+
 it('infers changed contacts without releasing the other finger, and discards background input on resume', () => {
   const { start, move, end, cancel, hide, show } = fakeAlipay()
   const otherStart = vi.fn()
