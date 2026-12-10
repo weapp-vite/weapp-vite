@@ -838,6 +838,8 @@ try {
       const { games, startMiniGame } = await import('/qa.mjs')
       async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
+        // 离屏参考画布不继承页面的 lang；屏幕与参考应使用同一套文字字形。
+        canvas.lang = document.documentElement.lang
         let value = savedRecord
         let imageReady
         let jsonRead
@@ -1383,6 +1385,26 @@ try {
       await drive(remaining.slice(1))
       assert.equal(await captureFrame(), winningFrame, 'training: two simultaneous touches clear both targets and reach the same victory')
       assert.deepEqual(failures, [], 'training: multi-touch does not throw')
+      await page.reload()
+      await drive(play.slice(0, -1))
+      const nextAudio = await page.evaluate(({ lastHit, restart }) => {
+        let pointerId = 0
+        function tap([clientX, clientY]) {
+          pointerId++
+          window.dispatchEvent(new PointerEvent('pointerdown', { clientX, clientY, pointerId, buttons: 1 }))
+          window.dispatchEvent(new PointerEvent('pointerup', { clientX, clientY, pointerId }))
+        }
+        // 同一任务内命中并重开，避免音效先自然结束。
+        tap(lastHit)
+        const active = window.gameAudioHistory.filter(clip => !clip.destroyed)
+        tap(restart)
+        return active.length > 0 && active.every(clip => clip.destroyed) ? window.gameAudioHistory.length : -1
+      }, { lastHit: play.at(-1), restart })
+      assert.ok(nextAudio > 0, 'training: immediate restart releases the previous round’s playing audio')
+      assert.equal(await captureFrame(), restartFrame, 'training: stopping sounds does not change the restarted board')
+      await drive([first])
+      await page.waitForFunction(index => window.gameAudioHistory[index]?.ends === 1, nextAudio, { polling: 25, timeout: 3000 })
+      console.log('training: immediate restart releases old audio; the next hit plays to completion')
       await page.reload()
       await page.evaluate(() => {
         window.onGameAudioPlaying = () => {
