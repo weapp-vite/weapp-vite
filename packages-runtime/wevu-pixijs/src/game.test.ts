@@ -3224,6 +3224,96 @@ describe('startMiniGame', () => {
     expect(createImage).not.toHaveBeenCalled()
   })
 
+  it('serializes late native screen-on and screen-off replies across background and resume', async () => {
+    type Request = Parameters<NonNullable<MiniGameHost['setKeepScreenOn']>>[0]
+    const requests: Request[] = []
+    const game = fixture({}, undefined, (host, instance) => {
+      instance.keepScreenOn = true
+      host.setKeepScreenOn = request => requests.push(request)
+    })
+    const desired = () => requests.map(request => request.keepScreenOn)
+    try {
+      expect(desired()).toEqual([true])
+      game.hide()
+      expect(desired()).toEqual([true])
+      requests[0].success()
+      await Promise.resolve()
+      expect(desired()).toEqual([true, false])
+      game.show()
+      expect(desired()).toEqual([true, false])
+      requests[1].fail()
+      await Promise.resolve()
+      expect(desired()).toEqual([true, false, true])
+      requests[2].success()
+      await Promise.resolve()
+      game.stop()
+      expect(desired()).toEqual([true, false, true, false])
+      requests[3].success()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('requests screen-on again when an old enable spans a full background transition', async () => {
+    type Request = Parameters<NonNullable<MiniGameHost['setKeepScreenOn']>>[0]
+    const requests: Request[] = []
+    const game = fixture({}, undefined, (host, instance) => {
+      host.setKeepScreenOn = request => requests.push(request)
+      instance.keepScreenOn = true
+    })
+    try {
+      game.hide()
+      game.show()
+      expect(requests).toHaveLength(1)
+      requests[0].success()
+      await Promise.resolve()
+      expect(requests.map(request => request.keepScreenOn)).toEqual([true, true])
+      game.stop()
+      requests[1].success()
+      await Promise.resolve()
+      expect(requests.map(request => request.keepScreenOn)).toEqual([true, true, false])
+      requests[2].success()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not keep the native screen awake for an opt-out or a background start', async () => {
+    type Request = Parameters<NonNullable<MiniGameHost['setKeepScreenOn']>>[0]
+    const requests: Request[] = []
+    const set = (request: Request) => {
+      requests.push(request)
+      request.fail()
+    }
+    const regular = fixture({}, undefined, (host) => {
+      host.setKeepScreenOn = set
+    })
+    const hidden = fixture({}, undefined, (host, instance) => {
+      host.setKeepScreenOn = set
+      const register = host.onHide
+      host.onHide = (listener) => {
+        register(listener)
+        listener()
+      }
+      instance.keepScreenOn = true
+    })
+    try {
+      expect(requests).toHaveLength(0)
+      hidden.show()
+      await Promise.resolve()
+      expect(requests.map(request => request.keepScreenOn)).toEqual([true])
+      hidden.hide()
+      hidden.stop()
+      expect(requests.map(request => request.keepScreenOn)).toEqual([true])
+    }
+    finally {
+      regular.stop()
+      hidden.stop()
+    }
+  })
+
   it('caps continuous callbacks without losing elapsed time or configuring the native frame rate', () => {
     const nativeRate = vi.fn()
     const game = fixture({}, undefined, (host, descriptor) => {

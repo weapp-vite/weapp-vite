@@ -343,6 +343,27 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
 
   const host: MiniGameHost = {
     ...haptics,
+    acquireScreenAwake() {
+      const wakeLock = view.navigator.wakeLock
+      if (!wakeLock) {
+        return
+      }
+      let canceled = false
+      let sentinel: WakeLockSentinel | undefined
+      void wakeLock.request('screen').then((lock) => {
+        if (canceled) {
+          return lock.release()
+        }
+        sentinel = lock
+      }).catch(() => {})
+      return () => {
+        canceled = true
+        if (sentinel && !sentinel.released) {
+          void sentinel.release().catch(() => {})
+        }
+        sentinel = undefined
+      }
+    },
     getLaunchOptionsSync: readEntry,
     getWindowInfo() {
       const bounds = canvas.getBoundingClientRect()

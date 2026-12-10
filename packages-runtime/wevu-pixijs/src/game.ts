@@ -14,6 +14,7 @@ import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from '.
 import type { MiniGameMouseHost, MiniGameMouseInput, MiniGameWheelEvent } from './gameMouse'
 import type { MiniGameNetworkHost } from './gameNetwork'
 import type { CreateMiniGameSave, MiniGameStorage } from './gameSave'
+import type { MiniGameScreenAwakeHost } from './gameScreenAwake'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
@@ -34,6 +35,7 @@ import { createGameKeys } from './gameKeys'
 import { createGameMouse } from './gameMouse'
 import { createGameNetwork } from './gameNetwork'
 import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
+import { createGameScreenAwake } from './gameScreenAwake'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
 import { readGameLayout, sameGameLayout, toGameViewport } from './gameViewport'
@@ -91,6 +93,8 @@ export interface MiniGame {
   frameMode?: 'continuous' | 'on-demand'
   /** 连续帧的平均频率上限（每秒至少 1 帧）；启动时读取，不修改宿主帧率。按需帧不受此限制。 */
   maxFrameRate?: number
+  /** 仅在游戏前台时申请屏幕常亮；默认关闭，宿主可拒绝。 */
+  keepScreenOn?: boolean
   resize: (viewport: MiniGameViewport) => void
   /** 由宿主逐个传入逻辑坐标及触点详情。 */
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
@@ -159,7 +163,7 @@ type MemoryWarningCallback = (warning?: MiniGameMemoryWarning) => void
 type NetworkStatusCallback = (status: { readonly isConnected: boolean }) => void
 
 /** 小游戏所需的画布、窗口和事件接口。窗口尺寸监听需要成对提供。 */
-export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameNetworkHost, MiniGameShareHost, MiniGameSubpackageHost {
+export interface MiniGameHost extends MiniGameAccelerometerHost, MiniGameAudioInterruptionHost, MiniGameDownloadHost, MiniGameFileSystemHost, MiniGameGamepadHost, MiniGameHapticsHost, MiniGameKeyboardHost, MiniGameMouseHost, MiniGameNetworkHost, MiniGameScreenAwakeHost, MiniGameShareHost, MiniGameSubpackageHost {
   /** 遵循微信约定：首次创建屏幕画布，后续创建离屏画布。 */
   createCanvas?: () => CanvasTarget
   /** 微信小游戏的 wx.createPath2D；没有路径支持的宿主可省略。 */
@@ -395,6 +399,13 @@ export function startMiniGame(create: CreateMiniGame, {
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame
   let useSimulatorPath: boolean | undefined
+  let screenAwake: ReturnType<typeof createGameScreenAwake> | undefined
+
+  function syncScreenAwake() {
+    if (state === 'running') {
+      screenAwake?.resume()
+    }
+  }
 
   function cancelRetiredFrame(id: number) {
     // 宿主可能在旧请求返回前复用已出队的句柄。
@@ -748,6 +759,7 @@ export function startMiniGame(create: CreateMiniGame, {
     game.enter?.(entry, reason)
     if (!bootstrapping) {
       syncAccelerometer()
+      syncScreenAwake()
     }
     frames.invalidate()
   }
@@ -781,6 +793,11 @@ export function startMiniGame(create: CreateMiniGame, {
         release(audio.stopAll)
         release(() => input?.cancel())
         release(() => keys?.cancel())
+        release(() => {
+          if (state !== 'running') {
+            screenAwake?.pause()
+          }
+        })
         if (suspension) {
           release(suspension.end)
         }
@@ -831,6 +848,7 @@ export function startMiniGame(create: CreateMiniGame, {
       release(() => accelerometer?.dispose())
       release(frames.cancel)
       release(audio.dispose)
+      release(() => screenAwake?.pause())
       if (watchResize) {
         release(() => host.offWindowResize?.(onWindowResize))
       }
@@ -861,6 +879,9 @@ export function startMiniGame(create: CreateMiniGame, {
       }
       minFrameInterval = 1000 / maxFrameRate
       continuousDeltaLimit = maxFrameDelta ?? Math.max(deltaLimit, Math.ceil(minFrameInterval) / 1000)
+    }
+    if (game.keepScreenOn === true) {
+      screenAwake = createGameScreenAwake(host)
     }
     audio.attach()
     host.onShow(onShow)
@@ -894,6 +915,7 @@ export function startMiniGame(create: CreateMiniGame, {
     // 初始化布局和入口处理完成后，才允许宿主接收首帧请求。
     bootstrapping = false
     syncAccelerometer()
+    syncScreenAwake()
     frames.invalidate()
     keys?.attach()
     if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {

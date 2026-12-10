@@ -56,6 +56,12 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 若一个触摸批次或一组按键取消中同步发生前后台切换，库会等该批输入完成，再通知仍在后台的玩法。如果输入回调中途抛错，库保留原异常，不用半清理的状态触发存档。
 
+### 前台屏幕常亮
+
+体感或很少触屏的玩法可在 `createGame()` 的返回值设置 `keepScreenOn: true`。默认不申请。库在前台申请常亮，隐藏画布、切到后台或停局时释放本局请求，回前台再申请。宿主不支持或拒绝时仍正常运行，不循环重试或改动系统设置。
+
+接入[微信](https://developers.weixin.qq.com/minigame/dev/api/device/screen/wx.setKeepScreenOn.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/screen-intensity/tt-set-keep-screen-on)和支持 [Screen Wake Lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) 的 H5／App WebView（需要安全上下文并受宿主权限限制）。同一原生 SDK 的多局游戏共享常亮开关，最后一局离开前台才关闭。若项目已直接管理原生常亮开关，请不要同时启用此字段；原生接口无法读取或恢复外部设置。其他小游戏宿主不会猜测同名接口。
+
 ### 查询与监听网络状态
 
 在游戏对象上实现 `networkChange(online)`，就能用同一份玩法显示离线提示。接入 [微信](https://developers.weixin.qq.com/minigame/dev/api/device/network/wx.onNetworkStatusChange.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/device/network/tt-on-network-status-change)、[支付宝](https://opendocs.alipay.com/mini-game/08ung1?pathHash=32a4f746)小游戏和 H5／App WebView 的浏览器 [`online` / `offline`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine) 事件。只有宿主同时支持注册和解绑时才监听；停局只移除本局监听。百度、京东、小红书不绑定未确认的接口。

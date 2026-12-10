@@ -9,6 +9,7 @@ import { startMiniGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { resolveNativeStorage } from './gameSave'
+import { acquireNativeScreenAwake } from './gameScreenAwake'
 import { createWholeFileAssetReaders } from './gameWholeFileAssets'
 
 interface DouyinEntry {
@@ -26,6 +27,7 @@ type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'getNetworkType' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'setClipboardData' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
   createInnerAudioContext?: () => Omit<MiniGameAudio, 'volume'> & { readonly volume: number }
   createCanvas: () => CanvasTarget
+  setKeepScreenOn?: MiniGameHost['setKeepScreenOn']
   getStorageSync?: MiniGameStorage['get']
   setStorageSync?: MiniGameStorage['set']
   removeStorageSync?: MiniGameStorage['remove']
@@ -78,6 +80,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     createOffscreenCanvas: createCanvas,
     host: withAccelerometerOwner(sdk, {
       createCanvas,
+      acquireScreenAwake: () => acquireNativeScreenAwake(sdk),
       createImage: sdk.createImage?.bind(sdk),
       createInnerAudioContext: sdk.createInnerAudioContext?.bind(sdk),
       supportsSoundVolume: false,

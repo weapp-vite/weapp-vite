@@ -49,6 +49,35 @@ function fakeDouyin() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('shares one native screen-on claim across two foreground games on the same Douyin SDK', async () => {
+  const { sdk } = fakeDouyin()
+  clock()
+  const calls: boolean[] = []
+  Object.assign(sdk, {
+    setKeepScreenOn(this: unknown, { keepScreenOn, success }: Parameters<NonNullable<MiniGameHost['setKeepScreenOn']>>[0]) {
+      expect(this).toBe(sdk)
+      calls.push(keepScreenOn)
+      success()
+    },
+  })
+  vi.stubGlobal('tt', sdk)
+  const create = () => ({ keepScreenOn: true, resize() {}, frame() {} })
+  const first = startDouyinGame(create)
+  const second = startDouyinGame(create)
+  try {
+    await Promise.resolve()
+    expect(calls).toEqual([true])
+    first()
+    expect(calls).toEqual([true])
+    second()
+    expect(calls).toEqual([true, false])
+  }
+  finally {
+    first()
+    second()
+  }
+})
+
 it('reads the native Douyin network snapshot even before a change event', async () => {
   const { sdk } = fakeDouyin()
   clock()

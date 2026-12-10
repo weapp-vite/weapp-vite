@@ -2,11 +2,13 @@ import type { MiniGame, MiniGameContext } from './game'
 import { expect, it, vi } from 'vitest'
 import { startWebGame } from './gameEntry'
 
-function launch(search: string, { hidden = false, clipboard, fetch, networkChange }: {
+function launch(search: string, { hidden = false, clipboard, fetch, networkChange, keepScreenOn, wakeLock }: {
   hidden?: boolean
   clipboard?: Pick<Clipboard, 'writeText'>
   fetch?: typeof globalThis.fetch
   networkChange?: MiniGame['networkChange']
+  keepScreenOn?: boolean
+  wakeLock?: { request: (type: 'screen') => Promise<Pick<WakeLockSentinel, 'released' | 'release'>> }
 } = {}) {
   const enter = vi.fn<NonNullable<MiniGame['enter']>>()
   const requestFrame = vi.fn().mockReturnValue(1)
@@ -23,7 +25,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
     fetch,
     performance,
     location,
-    navigator: { clipboard },
+    navigator: { clipboard, wakeLock },
     getComputedStyle: () => ({ width: '360px', height: '720px' }),
     matchMedia: () => new EventTarget(),
     requestAnimationFrame: requestFrame,
@@ -43,7 +45,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
   let context!: MiniGameContext
   const stop = startWebGame((_, assets) => {
     context = assets
-    return { resize() {}, frame() {}, enter, networkChange }
+    return { resize() {}, frame() {}, enter, networkChange, keepScreenOn }
   }, canvas)
   return {
     enter,
@@ -131,6 +133,36 @@ it('reads the canvas owner window’s current network state without emitting an 
     await expect(game.context.getNetworkStatus()).resolves.toBe(true)
     expect(networkChange).not.toHaveBeenCalled()
     expect(game.requestFrame).not.toHaveBeenCalled()
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it('releases an H5 wake lock delivered after hiding and acquires a fresh one on resume', async () => {
+  type Sentinel = Pick<WakeLockSentinel, 'released' | 'release'>
+  const requests: ((lock: Sentinel) => void)[] = []
+  const wakeLock = {
+    request: vi.fn<(type: 'screen') => Promise<Sentinel>>(() => new Promise<Sentinel>((resolve) => {
+      requests.push(resolve)
+    })),
+  }
+  const game = launch('', { hidden: true, keepScreenOn: true, wakeLock })
+  const active = { released: false, release: vi.fn(async () => {}) }
+  const late = { released: false, release: vi.fn(async () => {}) }
+  try {
+    expect(wakeLock.request).not.toHaveBeenCalled()
+    game.visibility(false)
+    game.visibility(true)
+    game.visibility(false)
+    expect(wakeLock.request.mock.calls).toEqual([['screen'], ['screen']])
+    requests[1](active)
+    requests[0](late)
+    await Promise.resolve()
+    expect(late.release).toHaveBeenCalledOnce()
+    expect(active.release).not.toHaveBeenCalled()
+    game.stop()
+    expect(active.release).toHaveBeenCalledOnce()
   }
   finally {
     game.stop()
