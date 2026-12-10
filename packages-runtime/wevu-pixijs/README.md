@@ -83,7 +83,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 | App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | iOS、Android 模拟器均验证了离线素材、切后台恢复、通关和重开；手机真机未验 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
-| 小红书小游戏 | `startXiaohongshuGame`，按官方文档适配 `xhs`；[小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入 | 《浮阶谜径》已构建并在 Chromium 模拟 `xhs` 验收，未验证小红书 IDE、客户端或发布 |
+| 小红书小游戏 | `startXiaohongshuGame`，按官方文档适配 `xhs`；[小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入 | 《火把地牢》《浮阶谜径》已有构建产物，通过 Chromium 的 `xhs` 模拟，未验证小红书 IDE、客户端或发布 |
 | 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 有《火把地牢》《榫卯营造》《弯道冲线》产物；仓库的 `test:jd` 和 `test:jd-roof` 只在 Chromium 模拟验收前两个，京东 IDE 和手机未验 |
 | 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》《浮阶谜径》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
@@ -167,6 +167,8 @@ const stop = startXiaohongshuGame(createGame)
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 在启动和回前台时都保留 `path`、`query` 和数字 `scene`；字符串场景不透传，也不转换成数字。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
 入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)、[触感反馈](#跨端触感反馈)、[短音效](#跨端短音效)和[存档读写](#跨端小型本地存档)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+
+在没有文件读取接口的宿主上，可把图集 JSON 随代码打包，再用 `createSpriteAtlas(await context.loadImage('assets/torch.png'), atlasData)` 装配图集。小红书的《火把地牢》示例使用这种方式，仍与其他端复用同一份玩法和素材。
 
 ## 在 Wevu 页面中使用
 

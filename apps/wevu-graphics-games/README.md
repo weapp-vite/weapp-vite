@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音小游戏、支付宝小游戏、百度小游戏、京东小游戏和 H5 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度小游戏和 H5 构建。
+12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音、支付宝、百度、京东、小红书小游戏和 H5／App WebView 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度、小红书小游戏和 H5 构建。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -135,6 +135,13 @@ pnpm --filter wevu-graphics-games test:xhs
 `build:xhs` 默认构建《浮阶谜径》到 `apps/wevu-graphics-games/dist/xhs/monument`，输出 `game.js` 和小游戏 `game.json`，不生成普通小程序配置或 AppID。示例需要 WebGL；仅在宿主具备成对的分享监听和移除接口时，用 [`xhs.showShareMenu({ shareTypes: 'normal' })`](https://miniapp.xiaohongshu.com/doc/DC750930) 显示站内转发，不主动发送卡片。
 
 `test:xhs` 以 Chromium 的 `xhs` 模拟验证从菜单分享当前桥段、接收方冷启动或回前台进入对应桥段、后台暂停、通关和重开。它不验证 IDE、真机菜单或平台投递。小红书[官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入；已有合法小游戏 AppID 的项目也须另行验收客户端。
+
+```sh
+pnpm --filter wevu-graphics-games build:xhs dungeon
+pnpm --filter wevu-graphics-games test:xhs-dungeon
+```
+
+《火把地牢》输出到 `dist/xhs/dungeon`。构建把同一份 `torch.json` 的帧数据嵌进 `game.js`，只需用 `loadImage()` 读取包内 `assets/torch.png`，再用 `createSpriteAtlas()` 装配图集，不依赖运行时文件读取。数字用系统字体。`test:xhs-dungeon` 的 Chromium 宿主不提供文件读取或字体接口，仍检查真实图集像素、后台暂停、通关存档和重开。
 
 ```sh
 pnpm --filter wevu-graphics-games build:xhs architecture

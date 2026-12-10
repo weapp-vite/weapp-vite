@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { build } from 'vite'
@@ -12,7 +13,7 @@ if (platform !== 'wx') {
     my: ['dungeon', 'architecture'],
     swan: ['dungeon', 'monument'],
     jd: ['dungeon', 'architecture', 'kart'],
-    xhs: ['monument', 'architecture'],
+    xhs: ['monument', 'architecture', 'dungeon'],
   }[platform]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
@@ -31,6 +32,7 @@ const startGame = {
   xhs: 'startXiaohongshuGame',
 }[platform]
 const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
+const torchImage = 'assets/torch.png'
 const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
 if (wechatAppId && wechatAppId !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(wechatAppId)) {
   throw new Error('WEVU_MINIGAME_APPID must be a WeChat Mini Game AppID')
@@ -39,10 +41,12 @@ if (wechatAppId && wechatAppId !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(w
 for (const [id, title] of entries) {
   const outDir = `dist/${platform === 'wx' ? '' : `${platform}/`}${id}`
   const hasRoof = id === 'architecture'
+  const gameAssets = path.join(root, 'public', id)
+  const embedTorchAtlas = platform === 'xhs' && id === 'dungeon'
   await build({
     root,
     configFile: false,
-    publicDir: path.join(root, 'public', id),
+    publicDir: embedTorchAtlas ? false : gameAssets,
     logLevel: 'warn',
     plugins: [{
       name: 'wevu-minigame-entry',
@@ -51,6 +55,15 @@ for (const [id, title] of entries) {
       },
       load(source) {
         if (source === entry) {
+          if (embedTorchAtlas) {
+            // 小红书试验入口只读取包内图片，图集帧数据随启动代码打包。
+            return `import { createSpriteAtlas } from '@wevu/pixijs/2d';
+import { ${startGame} } from '${hostModule}';
+import { createDungeon } from '/src/games/dungeon.ts';
+import torchAtlas from '/public/dungeon/assets/torch.json';
+const loadTorch = async assets => createSpriteAtlas(await assets.loadImage('${torchImage}'), torchAtlas);
+${startGame}((canvas, assets) => createDungeon(canvas, assets, loadTorch));`
+          }
           const showShareMenu = id === 'monument' && (platform === 'swan' || platform === 'xhs')
             ? `
 if (typeof ${platform}.onShareAppMessage === 'function'
@@ -64,7 +77,10 @@ import { ${startGame} } from '${hostModule}';
 ${startGame}(createGame);${showShareMenu}`
         }
       },
-      generateBundle() {
+      async generateBundle() {
+        if (embedTorchAtlas) {
+          this.emitFile({ type: 'asset', fileName: torchImage, source: await readFile(path.join(gameAssets, torchImage)) })
+        }
         const configs = {
           'game.json': {
             ...(platform === 'my' ? { screenOrientation: 'portrait' } : platform !== 'xhs' && { deviceOrientation: 'portrait' }),

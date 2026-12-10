@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import games from '../games.json' with { type: 'json' }
 import { hasDungeonRecord, journeys } from './journeys.mjs'
 
-const platformNames = { wx: 'WeChat', tt: 'Douyin', my: 'Alipay', swan: 'Baidu', jd: 'JD' }
+const platformNames = { wx: 'WeChat', tt: 'Douyin', my: 'Alipay', swan: 'Baidu', jd: 'JD', xhs: 'Xiaohongshu' }
 const platform = process.argv[2]
 assert.ok(Object.hasOwn(platformNames, platform), `expected one of: ${Object.keys(platformNames).join(', ')}`)
 if (platform === 'jd') {
@@ -17,9 +17,9 @@ const folder = path.resolve(import.meta.dirname, platform === 'wx' ? '../dist/du
 const origin = `http://${platformName.toLowerCase()}-game.test`
 const files = {
   '/game.js': 'text/javascript',
-  '/assets/torch.json': 'application/json',
+  ...(platform !== 'xhs' && { '/assets/torch.json': 'application/json' }),
   '/assets/torch.png': 'image/png',
-  ...(platform !== 'jd' && { '/assets/ember-digits.ttf': 'font/ttf' }),
+  ...(platform !== 'jd' && platform !== 'xhs' && { '/assets/ember-digits.ttf': 'font/ttf' }),
 }
 const safeArea = { top: 64, bottom: 700, left: 0, right: 360, width: 360, height: 636 }
 const windowInfo = {
@@ -78,6 +78,11 @@ else if (platform === 'jd') {
   assert.deepEqual(gameConfig, { deviceOrientation: 'portrait', canvasType: '2d' })
   assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
 }
+else if (platform === 'xhs') {
+  assert.deepEqual(gameConfig, {})
+  assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
+  assert.deepEqual(await readdir(path.join(folder, 'assets')), ['torch.png'])
+}
 else {
   assert.equal(gameConfig.screenOrientation, 'portrait')
   assert.ok(!Object.hasOwn(gameConfig, 'deviceOrientation'), 'expected Alipay game settings, not WeChat orientation')
@@ -117,9 +122,11 @@ try {
   await page.goto(origin)
   await page.evaluate(async ({ info, platform, includedFiles }) => {
     const isJd = platform === 'jd'
+    const isXhs = platform === 'xhs'
+    const scoped = platform === 'swan' || isJd || isXhs
     const fontPath = 'assets/ember-digits.ttf'
     // 原生 loadFont 同步返回字体名，先由 Chromium 解码真实字体。
-    const font = isJd ? undefined : await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
+    const font = isJd || isXhs ? undefined : await new FontFace('Wevu Ember Digits', `url(${fontPath})`).load()
     const screenTop = platform === 'my' ? 30 : 0
     const touchTimeKey = platform === 'swan' ? 'timestamp' : 'timeStamp'
     const callbacks = Object.fromEntries(['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide'].map(event => [event, new Set()]))
@@ -138,10 +145,15 @@ try {
           removeStorageSync: ({ key }) => { records.delete(key) },
         }
       : {
-          getStorageSync: key => platform === 'swan' ? { data: records.get(key) } : records.get(key),
-          ...(isJd || platform === 'swan' ? { getStorageInfoSync: () => ({ keys: [...records.keys()] }) } : {}),
+          getStorageSync: key => platform === 'swan' || isXhs ? { data: records.get(key) } : records.get(key),
+          ...(scoped && {
+            getStorageInfoSync() {
+              const info = { keys: [...records.keys()] }
+              return isXhs ? { data: info } : info
+            },
+          }),
           setStorageSync: (key, value) => { records.set(key, value) },
-          removeStorageSync(key) { records.delete(key) },
+          ...(!isXhs && { removeStorageSync(key) { records.delete(key) } }),
         }
     function emit(event, payload) {
       callbacks[event].forEach(callback => callback(payload))
@@ -176,30 +188,32 @@ try {
         image = new Image()
         return image
       },
-      getFileSystemManager: () => ({
-        readFile(options) {
-          const { filePath, encoding, success, fail } = options
-          const reject = errorMessage => fail(platform === 'my'
-            ? { error: 1, errorMessage }
-            : { errMsg: errorMessage })
-          if (filePath !== 'assets/torch.json' || (isJd ? Object.hasOwn(options, 'encoding') : encoding !== 'utf8')) {
-            reject(`Expected a native ${isJd ? 'binary' : 'utf8'} atlas read, received ${filePath} (${encoding})`)
-            return
-          }
-          if (platform === 'my' && !includedFiles.includes(filePath)) {
-            reject(`Alipay build does not include ${filePath} in mini.project.json`)
-            return
-          }
-          void fetch(filePath).then((response) => {
-            if (!response.ok) {
-              throw new Error(`Packaged atlas unavailable: ${response.status}`)
+      ...(!isXhs && {
+        getFileSystemManager: () => ({
+          readFile(options) {
+            const { filePath, encoding, success, fail } = options
+            const reject = errorMessage => fail(platform === 'my'
+              ? { error: 1, errorMessage }
+              : { errMsg: errorMessage })
+            if (filePath !== 'assets/torch.json' || (isJd ? Object.hasOwn(options, 'encoding') : encoding !== 'utf8')) {
+              reject(`Expected a native ${isJd ? 'binary' : 'utf8'} atlas read, received ${filePath} (${encoding})`)
+              return
             }
-            return isJd ? response.arrayBuffer() : response.text()
-          }).then((data) => {
-            atlasRead = true
-            success({ data })
-          }, error => reject(error.message))
-        },
+            if (platform === 'my' && !includedFiles.includes(filePath)) {
+              reject(`Alipay build does not include ${filePath} in mini.project.json`)
+              return
+            }
+            void fetch(filePath).then((response) => {
+              if (!response.ok) {
+                throw new Error(`Packaged atlas unavailable: ${response.status}`)
+              }
+              return isJd ? response.arrayBuffer() : response.text()
+            }).then((data) => {
+              atlasRead = true
+              success({ data })
+            }, error => reject(error.message))
+          },
+        }),
       }),
       ...(font && {
         loadFont(filePath) {
@@ -220,9 +234,8 @@ try {
     }
     window[platform] = sdk
     window.miniGameTest = {
-      assetsReady: () => atlasRead && image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
+      assetsReady: () => (isXhs || atlasRead) && image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
       recordedScore(key) {
-        const scoped = platform === 'swan' || isJd
         const value = records.get(scoped ? `wevu:save:v1:${key}` : key)
         return scoped && value !== undefined ? JSON.parse(value)[2] : value
       },

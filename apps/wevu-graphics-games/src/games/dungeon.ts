@@ -1,4 +1,4 @@
-import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D, SpriteAtlas2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
 import { createRasterLayer2D, createSpriteAnimation, loadSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
@@ -37,7 +37,11 @@ interface WallCache {
   ratio: number
 }
 
-export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
+function loadPackagedTorch(assets: MiniGameContext) {
+  return loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' })
+}
+
+export function createDungeon(canvas: CanvasTarget, assets: MiniGameContext, loadTorch: (context: MiniGameContext) => Promise<SpriteAtlas2D>): Game {
   const { createOffscreenCanvas, createPath2D, loadFont, invalidate } = assets
   let canSave = true
   const record = assets.createSave('dungeon:best-score', {
@@ -163,7 +167,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     }
   }
 
-  void loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' }).then((atlas) => {
+  void loadTorch(assets).then((atlas) => {
     const sprite = new Sprite2D(atlas.image)
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { loop: false, invalidate })
     artwork.addChild(sprite)
@@ -352,4 +356,8 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     },
     snapshot: () => ({ phase, score }),
   }
+}
+
+export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
+  return createDungeon(canvas, assets, loadPackagedTorch)
 }
