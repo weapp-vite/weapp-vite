@@ -59,8 +59,8 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     // 字体加载失败不阻塞玩法；用原有系统字体显示读数。
   })
   const playfield = board.overlay
-  const mapBounds = { width: 0, height: 0 }
-  const artwork = playfield.group({ clipRect: mapBounds, pickable: false })
+  // 墙层和火把不越出棋盘；抖音小游戏的 Canvas 2D 不提供 clip()。
+  const artwork = playfield.group({ pickable: false })
   const flame = createPath2D()
   if (flame) {
     flame.moveTo(0, -0.32)
@@ -83,6 +83,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   let view: Viewport
   let hasDrawnBoard = false
   let tile = 0
+  let mapSpan = 0
   let column = 1
   let row = 1
   let torch = START_TORCH
@@ -207,7 +208,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       if (!hasDrawnBoard) {
         return card
       }
-      const span = mapBounds.width
+      const span = mapSpan
       return {
         ...card,
         promise: captureCanvas(canvas, {
@@ -224,9 +225,9 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       playfield.y = viewport.topInset + 116
       const available = viewport.height - viewport.bottomInset - playfield.y - 106
       tile = Math.max(0, Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID)))
-      mapBounds.width = mapBounds.height = GRID * tile
-      playfield.x = (viewport.width - mapBounds.width) / 2
-      replay.width = mapBounds.width
+      mapSpan = GRID * tile
+      playfield.x = (viewport.width - mapSpan) / 2
+      replay.width = mapSpan
       replay.y = replay.width + 52
       replay.visible = phase !== 'playing' && replay.width > 0
       layoutWalls(viewport)
@@ -300,7 +301,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
         torchSprite.y = (row + 0.5) * tile
         torchSprite.width = torchSprite.height = size
       }
-      const span = mapBounds.width
+      const span = mapSpan
       board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
       board.text('火光', left, top - 34, torchLabelStyle)
       board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)

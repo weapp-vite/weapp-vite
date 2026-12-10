@@ -204,6 +204,8 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 小游戏复用[微信原生 Canvas 2D 上下文](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)的 `clip()`，不需要额外画布或 `Path2D`。渲染会恢复上下文的裁剪状态，但原生 Canvas 不保存当前路径：应用有效矩形裁剪时，库会重置当前路径。与手写 Canvas 绘图混用时，可持有自己的 `Path2D`，或在渲染调用之后重新开始路径。
 
+`clipRect` 依赖宿主实现 `CanvasRenderingContext2D.clip()`；[抖音小游戏](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/canvas-get-context)的 2D 接口不提供该方法。跨端玩法若能把图层布局在目标区域内，就不用额外配置裁剪。库不会在不支持裁剪的宿主上悄悄绘制本应裁掉的内容。
+
 Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px sans-serif', align: 'right', baseline: 'middle' })`。更新 `score.text` 即可换值；文本跟随容器的坐标、旋转和透明度，不挡住下层拾取。`font` 使用宿主 Canvas 简写，也可以使用 `loadFont` 返回的字体名。`maxWidth` 由 Canvas 拟合宽度，不自动换行；不生成文字纹理或启动额外渲染循环。[小游戏画板](../../apps/wevu-graphics-games/src/board.ts)用独立的文本层绘制 HUD。
 
 `stage.path(path, { fill: '#f49042', stroke: '#ffdf9a', lineWidth: 2 })` 直接绘制已有的 Canvas 路径。不填 `fill` 或 `stroke` 就跳过对应操作；颜色也可用原生渐变或图案。节点继承父容器变换与透明度，不拦截拾取。几何由宿主持有，同一路径可挂到多个节点，各自控制位置和配色；要改几何可编辑共享路径，或替换单个节点的 `path`。浏览器可传 `new Path2D()`，普通小程序可传兼容的 [`Canvas.createPath2D`](https://developers.weixin.qq.com/miniprogram/dev/api/canvas/Canvas.createPath2D.html) 返回值。只接受该 Canvas 宿主能绘制的原生路径，不解析 SVG、不重建纹理。

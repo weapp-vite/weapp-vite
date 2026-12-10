@@ -107,6 +107,13 @@ try {
       await route.abort()
     }
   })
+  if (platform === 'tt') {
+    await page.addInitScript(() => {
+      // Chromium 的 Canvas 2D 比抖音小游戏多出 clip()，不能让模拟器掩盖依赖。
+      Object.defineProperty(CanvasRenderingContext2D.prototype, 'clip', { value: undefined })
+      Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, 'clip', { value: undefined })
+    })
+  }
   await page.goto(origin)
   await page.evaluate(async ({ info, platform, includedFiles }) => {
     const isJd = platform === 'jd'
