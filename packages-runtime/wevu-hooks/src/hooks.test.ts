@@ -14,15 +14,15 @@ function channel<T>() {
   }
 }
 
-function networkHost() {
+function networkHost(platform: 'wx' | 'my' = 'wx') {
   const change = channel<{ networkType: string, isConnected: boolean }>()
-  let resolve!: (result: { networkType: string }) => void
-  vi.stubGlobal('wx', {
+  let resolve!: (result: { networkType: string, networkAvailable?: boolean }) => void
+  vi.stubGlobal(platform, {
     getNetworkType({ success }: { success: typeof resolve }) { resolve = success },
     onNetworkStatusChange: change.on,
     offNetworkStatusChange: change.off,
   })
-  return { change, resolve: (networkType: string) => resolve({ networkType }) }
+  return { change, resolve: (networkType: string, networkAvailable?: boolean) => resolve({ networkType, networkAvailable }) }
 }
 
 afterEach(() => {
@@ -96,15 +96,18 @@ describe('@wevu/hooks', () => {
     expect(network.isOnline.value).toBeUndefined()
   })
 
-  it('never overwrites a network event with an older initial query', () => {
-    const { change, resolve } = networkHost()
+  it.each([
+    { platform: 'wx', connected: 'wifi', disconnected: 'none' },
+    { platform: 'my', connected: 'WIFI', disconnected: 'NOTREACHABLE' },
+  ] as const)('never overwrites a network event with an older initial query on $platform', ({ platform, connected, disconnected }) => {
+    const { change, resolve } = networkHost(platform)
     const scope = effectScope()
     const status = scope.run(useNetworkStatus)!
     expect(status.isOnline.value).toBeUndefined()
-    change.emit({ networkType: 'wifi', isConnected: true })
-    resolve('none')
+    change.emit({ networkType: connected, isConnected: true })
+    resolve(disconnected)
     expect([status.isOnline.value, status.networkType.value]).toEqual([true, 'wifi'])
-    change.emit({ networkType: 'none', isConnected: false })
+    change.emit({ networkType: disconnected, isConnected: false })
     expect([status.isOnline.value, status.networkType.value]).toEqual([false, 'none'])
     const [queuedSignal] = change.listeners
     scope.stop()
@@ -127,6 +130,25 @@ describe('@wevu/hooks', () => {
     }
     finally {
       status.stop()
+    }
+  })
+
+  it.each([
+    { type: 'NOTREACHABLE', available: false, expected: [false, 'none'] },
+    { type: 'NOTREACHABLE', available: undefined, expected: [false, 'none'] },
+    { type: 'WIFI', available: false, expected: [false, 'wifi'] },
+    { type: 'UNKNOWN', available: true, expected: [true, 'unknown'] },
+    { type: 'UNKNOWN', available: undefined, expected: [undefined, 'unknown'] },
+  ])('reads the initial Alipay result $type with networkAvailable=$available', ({ type, available, expected }) => {
+    const { resolve } = networkHost('my')
+    const scope = effectScope()
+    const status = scope.run(useNetworkStatus)!
+    try {
+      resolve(type, available)
+      expect([status.isOnline.value, status.networkType.value]).toEqual(expected)
+    }
+    finally {
+      scope.stop()
     }
   })
 

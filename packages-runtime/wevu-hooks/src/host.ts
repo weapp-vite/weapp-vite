@@ -15,7 +15,7 @@ interface HooksHost {
   getWindowInfo?: () => WindowSize
   onWindowResize?: (listener: (event: { size: WindowSize }) => void) => void
   offWindowResize?: (listener: (event: { size: WindowSize }) => void) => void
-  getNetworkType?: (options: { success: (result: { networkType: string }) => void }) => void
+  getNetworkType?: (options: { success: (result: { networkType: string, networkAvailable?: boolean }) => void }) => void
   onNetworkStatusChange?: (listener: (event: HostNetworkStatus) => void) => void
   offNetworkStatusChange?: (listener: (event: HostNetworkStatus) => void) => void
 }

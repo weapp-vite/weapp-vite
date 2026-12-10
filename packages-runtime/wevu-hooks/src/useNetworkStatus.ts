@@ -13,7 +13,10 @@ export function useNetworkStatus() {
   const getNetworkType = host?.getNetworkType
   const canRead = typeof getNetworkType === 'function'
   let receivedChange = false
-  function update(networkType: string, isOnline: boolean | undefined) {
+  function update(hostType: string, connected: boolean | undefined) {
+    const type = hostType.toLowerCase()
+    const networkType = type === 'notreachable' ? 'none' : type
+    const isOnline = connected ?? (networkType === 'unknown' ? undefined : networkType !== 'none')
     const previous = status.value
     if (!previous || previous.networkType !== networkType || previous.isOnline !== isOnline) {
       status.value = { networkType, isOnline }
@@ -25,9 +28,9 @@ export function useNetworkStatus() {
   })
   if (canRead && !receivedChange) {
     getNetworkType.call(host, {
-      success({ networkType }) {
+      success({ networkType, networkAvailable }) {
         if (isActive() && !receivedChange) {
-          update(networkType, networkType === 'unknown' ? undefined : networkType !== 'none')
+          update(networkType, networkAvailable)
         }
       },
     })
