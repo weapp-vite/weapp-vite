@@ -51,10 +51,10 @@ func runGameVerification(_ webView: WKWebView, loadedPaths: @escaping () -> Set<
                 reportGameVerification("WEVU_IOS_RESTORE_PASS: saved best score is visible after restarting the app process")
                 return
             }
-            let expected: Set<String> = ["assets/torch.json", "assets/torch.png", "assets/ember-digits.ttf"]
+            let expected: Set<String> = ["assets/torch.png", "assets/ember-digits.ttf"]
             let missing = expected.subtracting(loadedPaths())
             if value as? Bool == true, missing.isEmpty {
-                reportGameVerification("WEVU_IOS_PASS: local atlas, sprite and font; paused, won, restarted, and won again")
+                reportGameVerification("WEVU_IOS_PASS: local sprite and font; paused, won, restarted, and won again")
             } else {
                 reportGameVerification("WEVU_IOS_FAIL: missing local assets \(missing.sorted()) or incomplete journey")
             }

@@ -468,8 +468,6 @@ try {
   let subpackageGate
   let marketGate
   let marketResponse
-  let atlasGate
-  let failAtlas = false
   let fontGate
   let failFont = false
   await page.route('http://games.test/**', async (route) => {
@@ -492,10 +490,8 @@ try {
       return
     }
     if (pathname === '/assets/torch.json') {
-      await atlasGate
-      await route.fulfill(failAtlas
-        ? { json: { frames: { steady: { frame: { x: 0, y: 0, w: 32, h: 32 } } } } }
-        : { path: path.join(root, 'dist', 'dungeon', pathname) })
+      // 单独验证公开的文件图集加载器；实际游戏不再运行时读取该 JSON。
+      await route.fulfill({ path: path.join(root, 'src/games/torch.json'), contentType: 'application/json' })
       return
     }
     if (pathname === '/qa/torch-upright.png') {
@@ -557,9 +553,6 @@ try {
   async function waitForGameImage(id) {
     if (id in gameImages) {
       await waitForNativeImage()
-    }
-    if (id === 'dungeon') {
-      await waitForGameFile('assets/torch.json')
     }
   }
 
@@ -1147,31 +1140,21 @@ try {
       assert.deepEqual(rasterPixels, [[20, 16], [[255, 0, 0, 255], [0, 0, 0, 0]], [255, 0, 0, 255], [0, 0, 255, 255]], 'offscreen requests from a supplied screen set backing size and refresh only when rendered')
       assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 128, 'bundled four-frame torch sheet decoded')
       let fallbackWithoutImage
-      for (const source of ['image', 'atlas']) {
-        failImage = source === 'image'
-        failAtlas = source === 'atlas'
-        try {
-          await page.reload()
-          await waitForGameImage(id)
-          assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), failImage ? 0 : 128, `dungeon: ${source} fails independently`)
-          const fallback = await captureFrame()
-          if (failImage) {
-            assert.notDeepEqual(await page.screenshot({ clip: torchClip }), readyTorch, 'dungeon: a missing image uses a distinct vector torch')
-            fallbackWithoutImage = fallback
-          }
-          else {
-            assert.equal(fallback, fallbackWithoutImage, 'dungeon: a missing animation uses the fallback board without painting the raw atlas')
-          }
-          await drive(play)
-          const fallbackVictory = await captureFrame()
-          await drive([restart])
-          assert.notEqual(await captureFrame(), fallbackVictory, `dungeon: ${source} failure still allows victory and restart`)
-          assert.deepEqual(failures, [], 'asset failure is handled by the emitted game')
-        }
-        finally {
-          failImage = false
-          failAtlas = false
-        }
+      try {
+        failImage = true
+        await page.reload()
+        await waitForGameImage(id)
+        assert.equal(await page.evaluate(() => window.gameImage.naturalWidth), 0, 'dungeon: the packaged PNG is unavailable')
+        fallbackWithoutImage = await captureFrame()
+        assert.notDeepEqual(await page.screenshot({ clip: torchClip }), readyTorch, 'dungeon: a missing image uses a distinct vector torch')
+        await drive(play)
+        const fallbackVictory = await captureFrame()
+        await drive([restart])
+        assert.notEqual(await captureFrame(), fallbackVictory, 'dungeon: missing PNG still allows victory and restart')
+        assert.deepEqual(failures, [], 'asset failure is handled by the emitted game')
+      }
+      finally {
+        failImage = false
       }
       try {
         failImage = true
@@ -1195,26 +1178,17 @@ try {
         await page.goto('http://games.test/')
       }
       console.log('dungeon: native path and legacy rectangle both allow victory and restart before the atlas is available')
-      for (const source of ['image', 'atlas']) {
-        let release
-        const gate = new Promise((resolve) => {
-          release = resolve
-        })
-        if (source === 'image') {
-          imageGate = gate
-        }
-        else {
-          atlasGate = gate
-        }
-        try {
-          const waitForFirst = source === 'image' ? () => waitForGameFile('assets/torch.json') : waitForNativeImage
-          await verifyDeferredTorch(page, torchClip, waitForFirst, release, () => waitForGameImage(id))
-          console.log(`dungeon: late ${source} wakes exactly one frame with the named sprite`)
-        }
-        finally {
-          release()
-          imageGate = atlasGate = undefined
-        }
+      let releaseImage
+      imageGate = new Promise((resolve) => {
+        releaseImage = resolve
+      })
+      try {
+        await verifyDeferredTorch(page, torchClip, () => page.waitForFunction(() => window.gameImage instanceof Image), releaseImage, () => waitForGameImage(id))
+        console.log('dungeon: late PNG wakes exactly one frame with the named sprite')
+      }
+      finally {
+        releaseImage()
+        imageGate = undefined
       }
       await verifyTorchFlicker(page, play[0])
       const namedPixels = await page.evaluate(async () => {

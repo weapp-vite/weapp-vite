@@ -42,11 +42,11 @@ for (const [id, title] of entries) {
   const outDir = `dist/${platform === 'wx' ? '' : `${platform}/`}${id}`
   const hasRoof = id === 'architecture'
   const gameAssets = path.join(root, 'public', id)
-  const embedTorchAtlas = platform === 'xhs' && id === 'dungeon'
+  const torchOnly = platform === 'xhs' && id === 'dungeon'
   await build({
     root,
     configFile: false,
-    publicDir: embedTorchAtlas ? false : gameAssets,
+    publicDir: torchOnly ? false : gameAssets,
     logLevel: 'warn',
     plugins: [{
       name: 'wevu-minigame-entry',
@@ -55,15 +55,6 @@ for (const [id, title] of entries) {
       },
       load(source) {
         if (source === entry) {
-          if (embedTorchAtlas) {
-            // 小红书试验入口只读取包内图片，图集帧数据随启动代码打包。
-            return `import { createSpriteAtlas } from '@wevu/pixijs/2d';
-import { ${startGame} } from '${hostModule}';
-import { createDungeon } from '/src/games/dungeon.ts';
-import torchAtlas from '/public/dungeon/assets/torch.json';
-const loadTorch = async assets => createSpriteAtlas(await assets.loadImage('${torchImage}'), torchAtlas);
-${startGame}((canvas, assets) => createDungeon(canvas, assets, loadTorch));`
-          }
           const showShareMenu = id === 'monument' && (platform === 'swan' || platform === 'xhs')
             ? `
 if (typeof ${platform}.onShareAppMessage === 'function'
@@ -78,7 +69,7 @@ ${startGame}(createGame);${showShareMenu}`
         }
       },
       async generateBundle() {
-        if (embedTorchAtlas) {
+        if (torchOnly) {
           this.emitFile({ type: 'asset', fileName: torchImage, source: await readFile(path.join(gameAssets, torchImage)) })
         }
         const configs = {
@@ -108,9 +99,6 @@ ${startGame}(createGame);${showShareMenu}`
             libVersion: 'latest',
             setting: { es6: false, enhance: false },
           }
-        }
-        else if (platform === 'my' && id === 'dungeon') {
-          configs['mini.project.json'] = { include: ['assets/torch.json'] }
         }
         for (const [fileName, value] of Object.entries(configs)) {
           this.emitFile({ type: 'asset', fileName, source: `${JSON.stringify(value, null, 2)}\n` })

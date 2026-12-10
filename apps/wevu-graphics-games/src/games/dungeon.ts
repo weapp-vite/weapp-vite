@@ -1,9 +1,10 @@
-import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D, SpriteAtlas2D } from '@wevu/pixijs/2d'
+import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
-import { createRasterLayer2D, createSpriteAnimation, loadSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
+import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
 import { captureCanvas, createTapGesture } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
+import torchAtlas from './torch.json'
 
 const MAP = [
   '#######',
@@ -37,11 +38,7 @@ interface WallCache {
   ratio: number
 }
 
-function loadPackagedTorch(assets: MiniGameContext) {
-  return loadSpriteAtlas('assets/torch.json', assets, { image: 'assets/torch.png' })
-}
-
-export function createDungeon(canvas: CanvasTarget, assets: MiniGameContext, loadTorch: (context: MiniGameContext) => Promise<SpriteAtlas2D>): Game {
+export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
   const { createOffscreenCanvas, createPath2D, loadFont, invalidate } = assets
   let canSave = true
   const record = assets.createSave('dungeon:best-score', {
@@ -167,7 +164,8 @@ export function createDungeon(canvas: CanvasTarget, assets: MiniGameContext, loa
     }
   }
 
-  void loadTorch(assets).then((atlas) => {
+  void assets.loadImage('assets/torch.png').then((image) => {
+    const atlas = createSpriteAtlas(image, torchAtlas)
     const sprite = new Sprite2D(atlas.image)
     const animation = createSpriteAnimation(sprite, atlas.animation('step'), { loop: false, invalidate })
     artwork.addChild(sprite)
@@ -356,8 +354,4 @@ export function createDungeon(canvas: CanvasTarget, assets: MiniGameContext, loa
     },
     snapshot: () => ({ phase, score }),
   }
-}
-
-export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game {
-  return createDungeon(canvas, assets, loadPackagedTorch)
 }

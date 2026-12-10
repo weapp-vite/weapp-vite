@@ -48,6 +48,8 @@ pnpm --filter wevu-graphics-games test:wx
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
+小型图集的元数据可直接 `import`。火把地牢的帧数据随玩法打包，六个小游戏、H5 和 App WebView 都用 `createSpriteAtlas(await loadImage('assets/torch.png'), torchAtlas)`，不需要运行时读取 JSON，也不用针对宿主改入口。需要独立更新或按需下载的图集仍可用 `loadSpriteAtlas()` 读取。
+
 《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 和 Android 离线示例都启用了 WebView 持久化存储，退出并重新启动 App 时可读回纪录。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布。主包不等分包就能绘制并开始拼装；分包加载成功后，游戏直接读取 `roof/roof-tiles.png`，不需要导入宿主执行的 `roof/game.js`。两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
@@ -91,7 +93,7 @@ pnpm --filter wevu-graphics-games build:my
 pnpm --filter wevu-graphics-games test:my
 ```
 
-`build:my` 默认构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。`mini.project.json` 的 `include` 声明由文件管理器读取的包内图集，不写 AppID。`test:my` 在 Chromium 中仅模拟支付宝 `my` 宿主，加载实际图集、PNG 和字体，检查切回前台保留位置、通关及重开再通关。
+`build:my` 默认构建《火把地牢》，输出 `apps/wevu-graphics-games/dist/my/dungeon`，包含 `game.js`、竖屏 `game.json` 和本地素材。火把帧数据随代码打包，不需要为这个图集配置 `mini.project.json` 的 `include`。`test:my` 在 Chromium 中模拟支付宝 `my` 宿主，检查 PNG 和字体、回前台保留位置、通关及重开。
 
 `pnpm --filter wevu-graphics-games build:my architecture` 构建《榫卯营造》到 `dist/my/architecture`。`game.json` 使用支付宝的 `screenOrientation` 和全小写 `subpackages`。运行 `pnpm --filter wevu-graphics-games test:my-roof` 可用实际构建产物验证分包晚到、下载失败后的纯色通关及重开。
 
@@ -141,7 +143,7 @@ pnpm --filter wevu-graphics-games build:xhs dungeon
 pnpm --filter wevu-graphics-games test:xhs-dungeon
 ```
 
-《火把地牢》输出到 `dist/xhs/dungeon`。构建把同一份 `torch.json` 的帧数据嵌进 `game.js`，只需用 `loadImage()` 读取包内 `assets/torch.png`，再用 `createSpriteAtlas()` 装配图集，不依赖运行时文件读取。数字用系统字体。`test:xhs-dungeon` 的 Chromium 宿主不提供文件读取或字体接口，仍检查真实图集像素、后台暂停、通关存档和重开。
+《火把地牢》输出到 `dist/xhs/dungeon`，与其他端共用内嵌火把帧和包内 PNG，不依赖文件读取。数字用系统字体。`test:xhs-dungeon` 检查真实图集像素、后台暂停、通关存档和重开；它不提供文件读取或字体接口，也不代表客户端验收。
 
 ```sh
 pnpm --filter wevu-graphics-games build:xhs architecture
@@ -229,7 +231,7 @@ pnpm --filter @wevu/pixijs build
 pnpm --filter wevu-graphics-games dev:web
 ```
 
-打开 Vite 打印的本地地址，不需要 AppID，也无需安装微信开发者工具。`pnpm --filter wevu-graphics-games build:web` 输出 `dist/web/dungeon`，可部署到任意静态站点的子路径。通过 HTTP(S) 浏览，不要双击 `index.html`：游戏从同源 URL 读取图集。
+打开 Vite 打印的本地地址，不需要 AppID，也无需安装微信开发者工具。`pnpm --filter wevu-graphics-games build:web` 输出 `dist/web/dungeon`，可部署到静态站点的子路径。通过 HTTP(S) 浏览，不要双击 `index.html`：游戏需要从同源 URL 加载包内图片和字体。
 
 先构建，再用 `pnpm --filter wevu-graphics-games test:web` 在 Chromium 分别用鼠标和触屏经过出口、重开、调整画布大小。这个入口直接使用浏览器 API，不构造 `window.wx`，与下面的微信产物回归不是同一个检查。
 

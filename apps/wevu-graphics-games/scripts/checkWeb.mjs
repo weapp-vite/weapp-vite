@@ -7,7 +7,7 @@ import { preview } from 'vite'
 import { hasDungeonRecord, journeys } from './journeys.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const assets = ['torch.json', 'torch.png', 'ember-digits.ttf']
+const assets = ['torch.png', 'ember-digits.ttf']
 const base = '/games/dungeon/'
 const server = await preview({
   configFile: false,
@@ -100,7 +100,7 @@ try {
           await page.bringToFront()
         }
         await page.waitForFunction(() => document.fonts.status === 'loaded')
-        assert.ok(assets.every(file => loaded.has(`${base}assets/${file}`)), 'atlas, sprite and font must load under the deployed subpath')
+        assert.ok(assets.every(file => loaded.has(`${base}assets/${file}`)), 'sprite and font must load under the deployed subpath')
         await page.waitForFunction(([x, y]) => {
           const ctx = document.querySelector('canvas').getContext('2d')
           const { data } = ctx.getImageData(2 * x - 12, 2 * (y - 64) - 12, 24, 24)

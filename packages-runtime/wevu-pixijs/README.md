@@ -168,7 +168,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)、[触感反馈](#跨端触感反馈)、[短音效](#跨端短音效)和[存档读写](#跨端小型本地存档)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
-在没有文件读取接口的宿主上，可把图集 JSON 随代码打包，再用 `createSpriteAtlas(await context.loadImage('assets/torch.png'), atlasData)` 装配图集。小红书的《火把地牢》示例使用这种方式，仍与其他端复用同一份玩法和素材。
+小型图集可将 JSON 随玩法打包，再用 `createSpriteAtlas(await context.loadImage('assets/torch.png'), atlasData)` 装配。这样不依赖宿主读取文本文件。《火把地牢》在六个小游戏、H5 和 App WebView 都用同一套写法，只有启动入口不同。
 
 ## 在 Wevu 页面中使用
 

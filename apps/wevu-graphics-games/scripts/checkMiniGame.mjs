@@ -17,7 +17,6 @@ const folder = path.resolve(import.meta.dirname, platform === 'wx' ? '../dist/du
 const origin = `http://${platformName.toLowerCase()}-game.test`
 const files = {
   '/game.js': 'text/javascript',
-  ...(platform !== 'xhs' && { '/assets/torch.json': 'application/json' }),
   '/assets/torch.png': 'image/png',
   ...(platform !== 'jd' && platform !== 'xhs' && { '/assets/ember-digits.ttf': 'font/ttf' }),
 }
@@ -47,7 +46,6 @@ async function readConfig(name) {
 }
 
 const gameConfig = await readConfig('game.json')
-const includedFiles = platform === 'my' ? (await readConfig('mini.project.json')).include : undefined
 if (platform === 'wx') {
   const { compileType, projectname } = await readConfig('project.config.json')
   assert.match(compileType, /^(?:minigame|game)$/)
@@ -87,7 +85,6 @@ else {
   assert.equal(gameConfig.screenOrientation, 'portrait')
   assert.ok(!Object.hasOwn(gameConfig, 'deviceOrientation'), 'expected Alipay game settings, not WeChat orientation')
   await assert.rejects(readConfig('project.config.json'), { code: 'ENOENT' })
-  assert.deepEqual(includedFiles, ['assets/torch.json'], 'expected the packaged atlas to be readable by Alipay')
 }
 
 const browser = await chromium.launch({ channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL })
@@ -120,7 +117,7 @@ try {
     })
   }
   await page.goto(origin)
-  await page.evaluate(async ({ info, platform, includedFiles }) => {
+  await page.evaluate(async ({ info, platform }) => {
     const isJd = platform === 'jd'
     const isXhs = platform === 'xhs'
     const scoped = platform === 'swan' || isJd || isXhs
@@ -132,7 +129,6 @@ try {
     const callbacks = Object.fromEntries(['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide'].map(event => [event, new Set()]))
     let screen
     let image
-    let atlasRead = false
     // 京东预置一个低于通关得分的旧纪录，同时验证启动读取和通关覆盖写入。
     const records = new Map(isJd ? [['dungeon:best-score', '1']] : [])
     const storage = platform === 'my'
@@ -188,33 +184,6 @@ try {
         image = new Image()
         return image
       },
-      ...(!isXhs && {
-        getFileSystemManager: () => ({
-          readFile(options) {
-            const { filePath, encoding, success, fail } = options
-            const reject = errorMessage => fail(platform === 'my'
-              ? { error: 1, errorMessage }
-              : { errMsg: errorMessage })
-            if (filePath !== 'assets/torch.json' || (isJd ? Object.hasOwn(options, 'encoding') : encoding !== 'utf8')) {
-              reject(`Expected a native ${isJd ? 'binary' : 'utf8'} atlas read, received ${filePath} (${encoding})`)
-              return
-            }
-            if (platform === 'my' && !includedFiles.includes(filePath)) {
-              reject(`Alipay build does not include ${filePath} in mini.project.json`)
-              return
-            }
-            void fetch(filePath).then((response) => {
-              if (!response.ok) {
-                throw new Error(`Packaged atlas unavailable: ${response.status}`)
-              }
-              return isJd ? response.arrayBuffer() : response.text()
-            }).then((data) => {
-              atlasRead = true
-              success({ data })
-            }, error => reject(error.message))
-          },
-        }),
-      }),
       ...(font && {
         loadFont(filePath) {
           if (filePath === fontPath) {
@@ -234,7 +203,7 @@ try {
     }
     window[platform] = sdk
     window.miniGameTest = {
-      assetsReady: () => (isXhs || atlasRead) && image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
+      assetsReady: () => image?.complete && image.naturalWidth > 0 && (!font || document.fonts.has(font)),
       recordedScore(key) {
         const value = records.get(scoped ? `wevu:save:v1:${key}` : key)
         return scoped && value !== undefined ? JSON.parse(value)[2] : value
@@ -252,7 +221,7 @@ try {
       hide: () => emit('Hide'),
       show: () => emit('Show', {}),
     }
-  }, { info: windowInfo, platform, includedFiles })
+  }, { info: windowInfo, platform })
   await page.addScriptTag({ url: `${origin}/game.js` })
   const globals = await page.evaluate(names => names.filter(name => name in window), Object.keys(platformNames))
   assert.deepEqual(globals, [platform], 'expected only the target mini-game SDK global')
