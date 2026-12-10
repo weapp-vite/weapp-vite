@@ -86,5 +86,16 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
+  },
+  "repoctl": {
+    "packageCheck": {
+      "runtimeContexts": {
+        "./precompiled": {
+          "kind": "expected-error",
+          "name": "Error",
+          "message": "@wevu/a2ui/precompiled requires the precompileA2ui Vite plugin."
+        }
+      }
+    }
   }
 }

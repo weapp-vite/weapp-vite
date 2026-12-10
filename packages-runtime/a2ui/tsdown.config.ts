@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     'index': 'src/index.ts',
     'precompiled': 'src/precompiled.ts',
+    'precompiledRuntime': 'src/precompiledRuntime.ts',
     'precompile/index': 'src/precompile/index.ts',
     'precompile/catalog/runtime': 'src/precompile/catalog/runtime.ts',
     'precompile/core/runtimeJson': 'src/precompile/core/runtimeJson.ts',

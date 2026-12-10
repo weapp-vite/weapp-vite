@@ -50,7 +50,7 @@ export function createPrecompiledPlugin(prepared: PreparedBuild): A2uiPrecompile
       enforce: 'pre',
       async resolveId(source, importer, options) {
         if (source === '@wevu/a2ui/precompiled') {
-          return toId('runtime/precompiled.mjs')
+          return toId('runtime/precompiledRuntime.mjs')
         }
         const parent = getModule(importer)
         if (parent === undefined) {

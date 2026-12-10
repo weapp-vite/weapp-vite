@@ -142,6 +142,17 @@ async function fixture() {
 const setupEntry: ConsumerEntry = { subpath: './setup', target: './setup.mjs', format: 'esm', runtime: true }
 
 describe('repoctl framework consumer context', () => {
+  it('declares the A2UI precompiled export as plugin-generated', async () => {
+    const manifest = JSON.parse(await readFile(new URL('../packages-runtime/a2ui/package.json', import.meta.url), 'utf8')) as Record<string, unknown>
+    expect(consumerRuntimeContexts(manifest)).toEqual(new Map([
+      ['./precompiled', {
+        kind: 'expected-error',
+        name: 'Error',
+        message: '@wevu/a2ui/precompiled requires the precompileA2ui Vite plugin.',
+      }],
+    ]))
+  })
+
   it('preserves the default Node context unless an exact framework setup is declared', () => {
     expect(consumerRuntimeContexts({})).toEqual(new Map())
     expect(consumerRuntimeContexts({
