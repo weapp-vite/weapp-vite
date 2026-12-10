@@ -243,6 +243,8 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-gamepads` 验证 H5 使用画布所在窗口的手柄 API，保留原始手柄槽位和数值，且被浏览器权限策略禁止时返回空列表。测试在 Chromium 注入控制器读数，权限拦截由浏览器实际执行；不代表实体手柄或 App WebView 验收。
 
+`pnpm --filter wevu-graphics-games test:web-accelerometer` 向 Chromium 的画布所属窗口派发运动事件，检查三轴读数、前后台和停局解绑。测试不代表真实传感器、系统授权提示或 App WebView 验收。
+
 ## 在 H5 中打开《浮阶谜径》的桥段挑战
 
 ```sh

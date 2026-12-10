@@ -1,4 +1,5 @@
 import type { CreateMiniGame, MiniGameAssetByteRange, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
+import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
@@ -7,6 +8,7 @@ import { MiniGameDownloadHttpError, startHostedGame } from './game'
 import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
+import { createWebAccelerometer } from './gameWebAccelerometer'
 import { toWebLayoutOffset } from './gameWebGeometry'
 import { createWebSafeArea } from './gameWebSafeArea'
 
@@ -351,8 +353,17 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       })
     : undefined
 
+  let webAccelerometer: MiniGameAccelerometerHost | undefined
+  function getWebAccelerometer() {
+    return webAccelerometer ??= createWebAccelerometer(view, canUseCanvas)
+  }
+
   const host: MiniGameHost = {
     ...haptics,
+    get startAccelerometer() { return getWebAccelerometer()?.startAccelerometer },
+    get stopAccelerometer() { return getWebAccelerometer()?.stopAccelerometer },
+    get onAccelerometerChange() { return getWebAccelerometer()?.onAccelerometerChange },
+    get offAccelerometerChange() { return getWebAccelerometer()?.offAccelerometerChange },
     acquireScreenAwake() {
       const wakeLock = view.navigator.wakeLock
       if (!wakeLock) {
