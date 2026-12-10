@@ -218,6 +218,10 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 
 用 `stage.sprite(image, { x, y, anchorX: 0.5, anchorY: 1 })` 把 `(x, y)` 设为精灵底部中心；两轴都为 `0.5` 时定位中心。未指定的轴跟随当前图集帧的 `anchor: { x, y }`；帧未提供有效锚点时按 `0`（左上角）。锚点按显示宽高计算，裁边帧使用裁边前尺寸；绘制、旋转、缩放和 `hitTest()` 共用同一原点。可单独修改任一轴，包括显式设为 `0`、小于 `0` 或大于 `1`；赋值 `undefined` 则恢复跟随素材。播放动画时，没有覆盖的轴会跟随各帧的素材锚点，无需在每次切帧时手工对齐。
 
+可拉伸的按钮或面板沿用精灵：`stage.sprite(image, { width: 180, height: 56, slice: { left: 12, right: 12, top: 12, bottom: 12 } })`。与 [PixiJS `NineSliceSprite`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-nine-slice/NineSliceSprite.ts) 一样，拉伸只改变边条和中心；显示尺寸太小时，四角等比缩小而不互相覆盖。边宽以**转正、未裁边的源图像素**计（`@2x` 图集的 12 源图像素是 6 逻辑像素）；省略的边为 0。横向和纵向都必须给源图留出可拉伸的中段。
+
+同一个 `slice` 可用于整张图、图集帧、旋转帧和裁边帧。锚点和 `hitTest()` 继续使用显示矩形，透明留白也在这个范围内。绘制依赖宿主 Canvas 的 [`drawImage()`](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage) 源／目标矩形；各块独立合成，不依赖 `Path2D`，也不创建额外画布。
+
 ```ts
 const torch = stage.sprite(image)
 const flicker = createSpriteAnimation(torch, sliceSpriteSheet(image, 4), { fps: 16, loop: false })

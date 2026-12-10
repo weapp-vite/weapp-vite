@@ -369,3 +369,80 @@ export async function verifyAtlasResolution(page) {
   }, '2x atlas keeps decoded/source pixels and respects logical sizing, DPR, authored origins, and per-axis overrides')
   console.log('2D atlas: decoded 2x PNG uses logical dimensions and authored anchors for real pixels and picks')
 }
+
+export async function verifySlicedSprites(page) {
+  const result = await page.evaluate(async () => {
+    const { createRenderer2D } = await import('/2d.mjs')
+    const source = document.createElement('canvas')
+    source.width = 8
+    source.height = 6
+    const ink = source.getContext('2d')
+    const colors = ['#f00', '#0f0', '#00f', '#ff0', '#fff', '#0ff', '#f0f', '#000', '#888']
+    let i = 0
+    for (const [y, h] of [[0, 1], [1, 4], [5, 1]]) {
+      for (const [x, w] of [[0, 2], [2, 4], [6, 2]]) {
+        ink.fillStyle = colors[i++]
+        ink.fillRect(x, y, w, h)
+      }
+    }
+    const atlas = document.createElement('canvas')
+    atlas.width = 10
+    atlas.height = 12
+    const packed = atlas.getContext('2d')
+    packed.translate(7, 2)
+    packed.rotate(Math.PI / 2)
+    packed.drawImage(source, 0, 0)
+
+    const canvas = document.createElement('canvas')
+    const renderer = createRenderer2D(canvas)
+    renderer.resize(38, 22, 2)
+    const context = canvas.getContext('2d')
+    context.imageSmoothingEnabled = false
+    const panel = renderer.stage.sprite(atlas, {
+      x: 18,
+      y: 10,
+      width: 26,
+      height: 14,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      frame: {
+        x: 1,
+        y: 2,
+        width: 6,
+        height: 8,
+        rotated: true,
+        resolution: 2,
+        trim: { offsetX: 2, offsetY: 2, originalWidth: 12, originalHeight: 10 },
+      },
+      slice: { left: 4, right: 4, top: 3, bottom: 3 },
+    })
+    renderer.render()
+    const pixel = (x, y) => [...context.getImageData(x * 2, y * 2, 1, 1).data]
+    const patches = [4, 10, 15.5].flatMap(y => [6.5, 18, 29.5].map(x => pixel(x, y)))
+    return {
+      patches,
+      leftMargin: pixel(5.5, 10),
+      topMargin: pixel(18, 3.5),
+      hitMargin: renderer.stage.hitTest(5.5, 10) === panel,
+      hitBeyond: renderer.stage.hitTest(31, 10) !== undefined,
+    }
+  })
+  assert.deepEqual(result, {
+    patches: [
+      [255, 0, 0, 255],
+      [0, 255, 0, 255],
+      [0, 0, 255, 255],
+      [255, 255, 0, 255],
+      [255, 255, 255, 255],
+      [0, 255, 255, 255],
+      [255, 0, 255, 255],
+      [0, 0, 0, 255],
+      [136, 136, 136, 255],
+    ],
+    leftMargin: [0, 0, 0, 0],
+    topMargin: [0, 0, 0, 0],
+    hitMargin: true,
+    hitBeyond: false,
+  }, 'nine-slice preserves the orientation, margins, and logical border widths of a trimmed, rotated @2x frame')
+  console.log('2D nine-slice: nine real pixel regions from a rotated, trimmed @2x atlas preserve the original margins and hits')
+}

@@ -140,6 +140,49 @@ describe('createRenderer2D', () => {
     expect(context.drawImage).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps asymmetric slice corners at their original size, then shrinks them uniformly when the panel is narrow', () => {
+    const { renderer, context } = testRenderer(false)
+    const image = { width: 12, height: 8 }
+    const panel = renderer.stage.sprite(image, {
+      width: 30,
+      height: 18,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      slice: { left: 2, right: 4, top: 2, bottom: 2 },
+    })
+    renderer.render()
+    expect(context.drawImage.mock.calls).toHaveLength(9)
+    expect(context.drawImage).toHaveBeenNthCalledWith(1, image, 0, 0, 2, 2, -15, -9, 2, 2)
+    expect(context.drawImage).toHaveBeenNthCalledWith(5, image, 2, 2, 6, 4, -13, -7, 24, 14)
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 8, 6, 4, 2, 11, 7, 4, 2)
+    expect(renderer.stage.hitTest(-15, -9)).toBe(panel)
+    expect(renderer.stage.hitTest(15, 0)).toBeUndefined()
+
+    panel.width = 3
+    context.drawImage.mockClear()
+    renderer.render()
+    expect(context.drawImage.mock.calls).toHaveLength(6)
+    expect(context.drawImage).toHaveBeenNthCalledWith(1, image, 0, 0, 2, 2, -1.5, -9, 1, 1)
+    expect(context.drawImage).toHaveBeenNthCalledWith(2, image, 8, 0, 4, 2, -0.5, -9, 2, 1)
+    expect(context.drawImage).toHaveBeenLastCalledWith(image, 8, 6, 4, 2, -0.5, 8, 2, 1)
+  })
+
+  it.each([
+    { left: -1 },
+    { top: Number.NaN },
+    { left: 3, right: 5 },
+    { bottom: 12 },
+    { right: '2' as unknown as number },
+  ])('rejects a slice without a valid source center: %j', (slice) => {
+    const { renderer, context } = testRenderer(false)
+    const panel = renderer.stage.sprite({ width: 8, height: 8 }, { slice })
+    expect(() => renderer.render()).toThrow(/leave a stretchable center/)
+    expect(context.drawImage).not.toHaveBeenCalled()
+    panel.slice = undefined
+    renderer.render()
+    expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(panel.image, 0, 0, 8, 8)
+  })
+
   it('uses the original trimmed frame bounds for picking and scales the offset per axis', () => {
     const { renderer, context } = testRenderer(false)
     const image = { width: 32, height: 24 }

@@ -1,7 +1,9 @@
 import type { CanvasPath2D, CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
+import type { SpriteSlice2D } from './spriteSlice'
 import { resizeCanvas } from '../canvas'
 import { fitsSpriteTrim, isSpriteResolution, spriteFrameAnchor, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
+import { drawSlicedSprite } from './spriteSlice'
 
 export type { CanvasPath2D } from '../canvas'
 export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
@@ -9,6 +11,7 @@ export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
 export type { SpriteAtlas2D, SpriteAtlasLoaders, SpriteAtlasLoadOptions, SpriteAtlasOptions } from './spriteAtlas'
 export { createSpriteAtlas, loadSpriteAtlas } from './spriteAtlas'
 export type { SpriteFrame2D, SpriteFrameTrim2D } from './spriteFrame'
+export type { SpriteSlice2D } from './spriteSlice'
 
 const parents = new WeakMap<Transform2D, Container2D | null>()
 const children = Symbol('children')
@@ -45,7 +48,7 @@ export interface ClipRect2D {
 export type Container2DOptions = Transform2DOptions & Partial<Pick<Container2D, 'clipRect' | 'sortableChildren'>>
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea' | 'cornerRadius'>
-export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
+export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea' | 'slice'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
 export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
 export type Path2DNodeOptions = Transform2DOptions & Pick<Path2DNode, 'fill' | 'fillRule' | 'stroke' | 'lineWidth'>
 
@@ -204,6 +207,8 @@ export class Rect2D extends Transform2D {
 
 export class Sprite2D extends Transform2D {
   frame?: SpriteFrame2D
+  /** 用九宫格拉伸边和中心；默认整张缩放。 */
+  declare slice?: SpriteSlice2D
   declare private anchorOverrideX?: number | undefined
   declare private anchorOverrideY?: number | undefined
   /** 相对锚点的拾取范围，不受图集裁边或打包旋转影响。 */
@@ -629,13 +634,16 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       }
     }
     else if (hasSpriteSource(node)) {
-      const { image, frame } = node
+      const { image, frame, slice } = node
       const width = spriteWidth(node)
       const height = spriteHeight(node)
       if (width > 0 && height > 0) {
         const left = spriteOrigin(node.anchorX, width)
         const top = spriteOrigin(node.anchorY, height)
-        if (frame) {
+        if (slice) {
+          drawSlicedSprite(context, image, frame, slice, left, top, width, height)
+        }
+        else if (frame) {
           const { trim } = frame
           let dx = left
           let dy = top
