@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAcceleratio
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 const { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } = graphicsRoot
@@ -26,6 +26,10 @@ expectType<() => void>(startJdGame(portableGame))
 expectType<() => void>(startJdGame(portableGame, portableScreen))
 expectError(startJdGame(portableGame, '#canvas'))
 expectError(graphicsRoot.startJdGame)
+expectType<typeof startDouyinGame>(startXiaohongshuGame)
+expectType<() => void>(startXiaohongshuGame(portableGame, portableScreen))
+expectError(startXiaohongshuGame(portableGame, '#canvas'))
+expectError(graphicsRoot.startXiaohongshuGame)
 
 expectAssignable<MiniGameFileSystemHost>({ getFileSystemManager: wx.getFileSystemManager })
 declare function legacyTextRead(options: { filePath: string, encoding: 'utf8', success: (result: { data: string | ArrayBuffer }) => void, fail: (error: unknown) => void }): void

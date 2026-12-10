@@ -1,4 +1,20 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
+import { PNG } from 'pngjs'
+
+export function hasRaisedMonumentBeacon(frame, [x, y]) {
+  const { data, width } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
+  // 通关时金色终点信标升高；检查原来信标上方的一小块画面。
+  for (let row = y - 12; row <= y - 9; row++) {
+    for (let column = x - 3; column <= x + 3; column++) {
+      const index = (row * width + column) * 4
+      if (data[index] >= 130 && data[index] - data[index + 1] >= 12 && data[index + 1] - data[index + 2] >= 28) {
+        return true
+      }
+    }
+  }
+  return false
+}
 
 export async function verifyMonumentEntry({ page, play, restart, drive, frame, firstFrame, winningFrame }) {
   const secondBridge = play.slice(-3)

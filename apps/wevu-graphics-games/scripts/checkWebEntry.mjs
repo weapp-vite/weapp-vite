@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import { Buffer } from 'node:buffer'
 import path from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
-import { PNG } from 'pngjs'
 import { preview } from 'vite'
 import { journeys } from './journeys.mjs'
+import { hasRaisedMonumentBeacon } from './monumentEntryCheck.mjs'
 
 const viewport = { width: 360, height: 720 }
 const { play, restart } = journeys.monument
@@ -20,21 +19,6 @@ const server = await preview({
   preview: { host: '127.0.0.1', port: 0 },
 })
 const url = `http://127.0.0.1:${server.httpServer.address().port}${base}index.html`
-
-function raisedBeacon(frame) {
-  const { data, width } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
-  const [x, y] = secondBridge[1]
-  // 通关时金色终点信标升高；检查原来信标上方的一小块画面。
-  for (let row = y - 12; row <= y - 9; row++) {
-    for (let column = x - 3; column <= x + 3; column++) {
-      const index = (row * width + column) * 4
-      if (data[index] >= 130 && data[index] - data[index + 1] >= 12 && data[index + 1] - data[index + 2] >= 28) {
-        return true
-      }
-    }
-  }
-  return false
-}
 
 try {
   const browser = await chromium.launch({
@@ -143,10 +127,10 @@ try {
     assert.notEqual(checkpoint, first, 'the first bridge can be crossed and hash text does not set the entry')
     await open('?bridge=2')
     assert.equal(await frame(), checkpoint, 'the first frame of a cold link is already on bridge 2')
-    assert.equal(raisedBeacon(checkpoint), false)
+    assert.equal(hasRaisedMonumentBeacon(checkpoint, secondBridge[1]), false)
     await drive(secondBridge)
     const victory = await frame()
-    assert.ok(raisedBeacon(victory), 'the bridge 2 link can be played through to the raised victory beacon')
+    assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), 'the bridge 2 link can be played through to the raised victory beacon')
     await drive([restart])
     assert.equal(await frame(), checkpoint, 'replay returns to the linked bridge')
 

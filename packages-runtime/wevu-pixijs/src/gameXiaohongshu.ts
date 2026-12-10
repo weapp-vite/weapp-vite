@@ -1,0 +1,55 @@
+import type { CanvasTarget } from './canvas'
+import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
+import { startMiniGame } from './game'
+
+type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
+type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }
+
+declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage'> & {
+  createCanvas: () => CanvasTarget
+  getSystemInfoSync: MiniGameHost['getWindowInfo']
+  getEnterOptionsSync?: () => XiaohongshuEntry | undefined
+  getLaunchOptionsSync?: () => XiaohongshuEntry | undefined
+}
+
+function nativeEntry(entry?: XiaohongshuEntry): MiniGameEntry | undefined {
+  if (entry) {
+    const { path, query, scene } = entry
+    // 冷启动接口可能返回字符串场景；不要把它转换成数字场景。
+    return { path, query, ...(typeof scene === 'number' && { scene }) }
+  }
+}
+
+/** 在已有小红书小游戏宿主中启动玩法；可复用已创建的上屏画布，返回可重复调用的停止函数。 */
+export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarget): () => void {
+  if (typeof xhs === 'undefined') {
+    throw new Error('startXiaohongshuGame requires the Xiaohongshu Mini Game runtime (xhs)')
+  }
+  const sdk = xhs
+  const createCanvas = sdk.createCanvas.bind(sdk)
+  const getEnterOptions = sdk.getEnterOptionsSync?.bind(sdk)
+  const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
+  return startMiniGame(create, {
+    canvas,
+    createOffscreenCanvas: createCanvas,
+    host: {
+      createCanvas,
+      createImage: sdk.createImage?.bind(sdk),
+      getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
+      getEnterOptionsSync: getEnterOptions && (() => nativeEntry(getEnterOptions())),
+      getLaunchOptionsSync: getLaunchOptions && (() => nativeEntry(getLaunchOptions())),
+      onShow: sdk.onShow.bind(sdk),
+      offShow: sdk.offShow.bind(sdk),
+      onHide: sdk.onHide.bind(sdk),
+      offHide: sdk.offHide.bind(sdk),
+      onTouchStart: sdk.onTouchStart.bind(sdk),
+      offTouchStart: sdk.offTouchStart.bind(sdk),
+      onTouchMove: sdk.onTouchMove.bind(sdk),
+      offTouchMove: sdk.offTouchMove.bind(sdk),
+      onTouchEnd: sdk.onTouchEnd.bind(sdk),
+      offTouchEnd: sdk.offTouchEnd.bind(sdk),
+      onTouchCancel: sdk.onTouchCancel.bind(sdk),
+      offTouchCancel: sdk.offTouchCancel.bind(sdk),
+    },
+  })
+}

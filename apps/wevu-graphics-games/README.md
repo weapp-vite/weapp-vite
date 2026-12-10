@@ -115,6 +115,16 @@ pnpm --filter wevu-graphics-games test:swan-share
 
 `test:swan-share` 在 Chromium 中仅模拟 `swan`，运行实际构建产物，检查 WebGL 场景、转发卡片的标题和当前桥段、后台不覆盖默认卡片，以及打开挑战后继续游玩。它不验证百度开发者工具、真机菜单或卡片投递。
 
+## 小红书小游戏构建与模拟
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games build:xhs
+pnpm --filter wevu-graphics-games test:xhs
+```
+
+`build:xhs` 构建《浮阶谜径》到 `apps/wevu-graphics-games/dist/xhs/monument`，输出 `game.js` 和小游戏 `game.json`，不生成普通小程序配置或 AppID。示例需要 WebGL。`test:xhs` 以 Chromium 的 `xhs` 模拟验证打开关卡、后台暂停、继续通关和重开，不验证 IDE 导入或真机发布。小红书[官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入；已有合法小游戏 AppID 的项目也须另行验收客户端。
+
 ## 在京东小游戏中构建示例
 
 ```sh

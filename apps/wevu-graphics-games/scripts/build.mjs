@@ -5,19 +5,20 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const platform = ['--tt', '--my', '--swan', '--jd'].includes(args[0]) ? args.shift().slice(2) : 'wx'
+const platform = ['--tt', '--my', '--swan', '--jd', '--xhs'].includes(args[0]) ? args.shift().slice(2) : 'wx'
 if (platform !== 'wx') {
   const supported = {
     tt: ['dungeon', 'architecture'],
     my: ['dungeon', 'architecture'],
     swan: ['dungeon', 'monument'],
     jd: ['dungeon', 'architecture', 'kart'],
+    xhs: ['monument'],
   }[platform]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
   }
 }
-const entries = selectGames(platform === 'wx' || args.length ? args : ['dungeon'])
+const entries = selectGames(platform === 'wx' || args.length ? args : [platform === 'xhs' ? 'monument' : 'dungeon'])
 const entryName = `wevu-${platform}-game`
 const entryId = `virtual:${entryName}`
 const entry = `\0${entryName}`
@@ -27,6 +28,7 @@ const startGame = {
   my: 'startAlipayGame',
   swan: 'startBaiduGame',
   jd: 'startJdGame',
+  xhs: 'startXiaohongshuGame',
 }[platform]
 const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
 const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
@@ -65,7 +67,7 @@ ${startGame}(createGame);${showShareMenu}`
       generateBundle() {
         const configs = {
           'game.json': {
-            ...(platform === 'my' ? { screenOrientation: 'portrait' } : { deviceOrientation: 'portrait' }),
+            ...(platform === 'my' ? { screenOrientation: 'portrait' } : platform !== 'xhs' && { deviceOrientation: 'portrait' }),
             ...(platform === 'jd' && id === 'dungeon' && { canvasType: '2d' }),
             ...(hasRoof && { [platform === 'tt' ? 'subPackages' : 'subpackages']: [{ name: 'roof', root: 'roof/' }] }),
           },

@@ -9,7 +9,7 @@
 | `@wevu/pixijs` | `useGraphicsPage()`：在同步 `setup` 中挂载画布，不用手动传入生命周期钩子 |
 | `@wevu/pixijs/2d` | `createRenderer2D`：用 `stage.rect()`、`stage.sprite()`、`stage.group()` 组成场景，用 `hitTest()` 拾取 |
 | `@wevu/pixijs/3d` | `createScene3D`：用 `scene.box()` 添加立体对象，通过 `pick()` 拾取或用 `project()` 放置屏幕标记 |
-| `@wevu/pixijs/game` | 按宿主命名导入：微信 `startMiniGame`、抖音 `startDouyinGame`、支付宝 `startAlipayGame`、百度 `startBaiduGame`、京东 `startJdGame`、H5 或 App WebView `startWebGame` |
+| `@wevu/pixijs/game` | 按宿主命名导入：微信 `startMiniGame`、抖音 `startDouyinGame`、支付宝 `startAlipayGame`、百度 `startBaiduGame`、京东 `startJdGame`、小红书试验入口 `startXiaohongshuGame`、H5 或 App WebView `startWebGame` |
 
 ## 同一份玩法，换一个入口
 
@@ -83,7 +83,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 | App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | iOS、Android 模拟器均验证了离线素材、切后台恢复、通关和重开；手机真机未验 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
-| 小红书小游戏 | [小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)当前写明暂不支持接入 | 不提供未经验证的原生入口 |
+| 小红书小游戏 | `startXiaohongshuGame`，按官方文档适配 `xhs`；[小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入 | 《浮阶谜径》已构建并在 Chromium 模拟 `xhs` 验收，未验证小红书 IDE、客户端或发布 |
 | 京东小游戏 | `startJdGame`、[原生画布](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)和[小游戏工程](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232) | 有《火把地牢》《榫卯营造》《弯道冲线》产物；仓库的 `test:jd` 和 `test:jd-roof` 只在 Chromium 模拟验收前两个，京东 IDE 和手机未验 |
 | 百度小游戏 | `startBaiduGame`、[官方小游戏工程](https://smartprogram.baidu.com/docs/game/tutorials/howto/dev/)和[原生 Canvas](https://smartprogram.baidu.com/docs/game/api/render/createCanvas/) | 《火把地牢》《浮阶谜径》有百度构建产物；Chromium 以 `swan` 形态回归，百度 IDE 和手机未验 |
 
@@ -150,6 +150,19 @@ startJdGame(createGame)
 首次调用 [`jd.createCanvas()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992) 创建上屏画布，其余画布离屏。如果项目已创建上屏画布，传入 `startJdGame(createGame, canvas)`；返回的停止函数只解除本局监听。入口使用[原生触点](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3014)和[前后台事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3202)，窗口信息优先取自 [`jd.getWindowInfo()`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2988)。官方基础 API 要求京东 App 13.2.0 起；[窗口变化事件](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3209)从 15.7.0 起支持，且只在半屏模式触发。
 
 用 `loadImage()` 加载图片，`loadJson()` 读取 UTF-8 JSON，`loadBytes()` 用[文件管理器](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3213)原生读取字节区间。支持远程下载、[分包素材](#按需加载小游戏分包)和[原生菜单转发](#原生菜单转发)。小型存档和短音效继续用 `createSave()`、`playSound()`；当前入口不接管字体。构建见[小游戏示例](../../apps/wevu-graphics-games/README.md)；京东真机预览须使用独立的小游戏 AppID 和[上传密钥](https://mp-docs.jd.com/doc/minigame/gamdedev/gamedevtools/3036#heading-1)。
+
+## 在已有的小红书小游戏工程中试用
+
+```ts
+import { startXiaohongshuGame } from '@wevu/pixijs/game'
+import { createGame } from './game'
+
+const stop = startXiaohongshuGame(createGame)
+```
+
+入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
+
+当前只接入窗口、画布、图片、触控和前后台／入口参数。不猜测文件读取、转发、音频等能力，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
