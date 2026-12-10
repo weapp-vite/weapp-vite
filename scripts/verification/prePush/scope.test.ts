@@ -3,7 +3,10 @@ import { requiresAffectedVerification } from './scope.ts'
 
 it.each([
   [['docs/guide.md', 'website/src/pages/index.tsx'], false],
-  [['.github/workflows/ci-pr.yml', 'skills/weapp-devtools-e2e-best-practices/SKILL.md'], false],
+  [['skills/weapp-devtools-e2e-best-practices/SKILL.md', 'docs/guide.md'], false],
+  [['.github/workflows/ci-pr.yml', '.github/actions/setup-node/action.yml'], true],
+  [['.github/scripts/publish-ci-overview.mjs'], true],
+  [['.github/ci-toolchain.json'], true],
   [['AGENTS.md', 'CONTRIBUTING.md', 'README.md', 'README.zh-CN.md'], false],
   [['CHANGELOG.md'], true],
   [['packages/weapp-vite/src/index.ts'], true],
