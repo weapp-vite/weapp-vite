@@ -43,7 +43,8 @@ let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
 let cancel: (() => void) | undefined
 let phase = 1
-let stageDrag: { identifier: number, startX: number, lastX?: number } | undefined
+let stageDrag: { identifier: number, startX: number, startY: number, lastX?: number } | undefined
+let blockStageTap = false
 
 function loops(mode: Mode) {
   return mode !== 'slash' && mode !== 'burst'
@@ -82,6 +83,7 @@ function changeMode(mode: Mode) {
   cancel?.()
   cancel = undefined
   stageDrag = undefined
+  blockStageTap = false
   active.value = mode
   phase = loops(mode) ? 0.24 : 1
   controlsOpen.value = false
@@ -221,9 +223,17 @@ function orbit(delta = Math.PI / 5) {
 }
 
 function startDrag(event: WechatMiniprogram.TouchEvent) {
+  if (!isSlash.value) {
+    return
+  }
+  if (stageDrag) {
+    blockStageTap = true
+    return
+  }
   const point = event.changedTouches[0]
-  if (isSlash.value && !stageDrag && point) {
-    stageDrag = { identifier: point.identifier, startX: point.clientX }
+  if (point) {
+    blockStageTap = event.touches.length > 1
+    stageDrag = { identifier: point.identifier, startX: point.clientX, startY: point.clientY }
   }
 }
 
@@ -233,7 +243,12 @@ function moveDrag(event: WechatMiniprogram.TouchEvent) {
     return
   }
   const point = event.changedTouches.find(point => point.identifier === currentDrag.identifier)
-  if (!point || (currentDrag.lastX === undefined && Math.abs(point.clientX - currentDrag.startX) < 8)) {
+  if (!point) {
+    return
+  }
+  const dx = Math.abs(point.clientX - currentDrag.startX)
+  blockStageTap ||= dx >= 8 || Math.abs(point.clientY - currentDrag.startY) >= 8
+  if (currentDrag.lastX === undefined && dx < 8) {
     return
   }
   orbit(((currentDrag.lastX ?? currentDrag.startX) - point.clientX) * 0.014)
@@ -242,19 +257,26 @@ function moveDrag(event: WechatMiniprogram.TouchEvent) {
 
 function endDrag(event: WechatMiniprogram.TouchEvent) {
   const currentDrag = stageDrag
-  if (!currentDrag || !event.changedTouches.some(point => point.identifier === currentDrag.identifier)) {
+  if (!currentDrag) {
+    return
+  }
+  const point = event.changedTouches.find(point => point.identifier === currentDrag.identifier)
+  if (!point) {
     return
   }
   stageDrag = undefined
-  // 触控和 H5 合成的鼠标触点共用此路径，避免 bindtap 重复播放。
-  if (event.type === 'touchend' && currentDrag.lastX === undefined) {
-    playSlash()
-  }
+  blockStageTap ||= event.type === 'touchcancel'
+    || Math.abs(point.clientX - currentDrag.startX) >= 8
+    || Math.abs(point.clientY - currentDrag.startY) >= 8
 }
 
 function tapSpaceStage() {
   if (!isSlash.value) {
     orbit()
+  }
+  else if (!stageDrag && !blockStageTap) {
+    // 宿主 tap 按实际命中派发；H5 合成的 touchend 可能来自画布外。
+    playSlash()
   }
 }
 
