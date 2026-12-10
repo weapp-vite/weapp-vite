@@ -23,7 +23,7 @@ const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
-const roofPlatform = ['--tt-roof', '--my-roof', '--jd-roof'].includes(args[0]) ? args[0].slice(2, -5) : undefined
+const roofPlatform = ['--tt-roof', '--my-roof', '--jd-roof', '--xhs-roof'].includes(args[0]) ? args[0].slice(2, -5) : undefined
 assert.ok(!roofPlatform || args.length === 1, `${args[0]} does not take game IDs`)
 const entries = selectGames(roofPlatform ? ['architecture'] : args)
 const dist = path.join(root, 'dist', roofPlatform ?? '')
@@ -596,11 +596,11 @@ try {
       assert.equal(gameConfig.screenOrientation, 'portrait')
       assert.equal(gameConfig.deviceOrientation, undefined)
     }
-    else if (roofPlatform === 'jd') {
+    else if (roofPlatform === 'jd' || roofPlatform === 'xhs') {
       assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
-      assert.equal(gameConfig.deviceOrientation, 'portrait')
+      assert.equal(gameConfig.deviceOrientation, roofPlatform === 'jd' ? 'portrait' : undefined)
       assert.equal(gameConfig.screenOrientation, undefined)
-      assert.equal(gameConfig.canvasType, undefined, 'JD Architecture selects WebGL at runtime')
+      assert.equal(gameConfig.canvasType, undefined, 'Architecture selects WebGL at runtime')
     }
     else {
       const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
@@ -623,7 +623,7 @@ try {
       assert.equal(await page.evaluate(() => window.gameSubpackageReady), 'roof')
       assert.ok(await page.evaluate(() => window.gameImage.naturalWidth > 0), 'the real roof image was decoded')
       const initial = await captureFrame()
-      if (roofPlatform === 'jd') {
+      if (roofPlatform === 'jd' || roofPlatform === 'xhs') {
         const canvas = await page.evaluate(() => {
           const screen = document.querySelector('canvas')
           return {
@@ -636,7 +636,7 @@ try {
           width: viewport.width * viewport.pixelRatio,
           height: viewport.height * viewport.pixelRatio,
           depth: true,
-        }, 'JD Architecture renders WebGL with depth at the SDK viewport size and pixel ratio')
+        }, `${roofPlatform} Architecture renders WebGL with depth at the SDK viewport size and pixel ratio`)
       }
       const { play, restart } = journeys.architecture
       await drive(play)

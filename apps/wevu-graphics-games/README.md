@@ -123,9 +123,16 @@ pnpm --filter wevu-graphics-games build:xhs
 pnpm --filter wevu-graphics-games test:xhs
 ```
 
-`build:xhs` 构建《浮阶谜径》到 `apps/wevu-graphics-games/dist/xhs/monument`，输出 `game.js` 和小游戏 `game.json`，不生成普通小程序配置或 AppID。示例需要 WebGL；仅在宿主具备成对的分享监听和移除接口时，用 [`xhs.showShareMenu({ shareTypes: 'normal' })`](https://miniapp.xiaohongshu.com/doc/DC750930) 显示站内转发，不主动发送卡片。
+`build:xhs` 默认构建《浮阶谜径》到 `apps/wevu-graphics-games/dist/xhs/monument`，输出 `game.js` 和小游戏 `game.json`，不生成普通小程序配置或 AppID。示例需要 WebGL；仅在宿主具备成对的分享监听和移除接口时，用 [`xhs.showShareMenu({ shareTypes: 'normal' })`](https://miniapp.xiaohongshu.com/doc/DC750930) 显示站内转发，不主动发送卡片。
 
 `test:xhs` 以 Chromium 的 `xhs` 模拟验证从菜单分享当前桥段、接收方冷启动或回前台进入对应桥段、后台暂停、通关和重开。它不验证 IDE、真机菜单或平台投递。小红书[官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入；已有合法小游戏 AppID 的项目也须另行验收客户端。
+
+```sh
+pnpm --filter wevu-graphics-games build:xhs architecture
+pnpm --filter wevu-graphics-games test:xhs-roof
+```
+
+《榫卯营造》输出到 `apps/wevu-graphics-games/dist/xhs/architecture`，在 `game.json` 声明 [`roof` 普通分包](https://miniapp.xiaohongshu.com/doc/DC827859)。`test:xhs-roof` 在 Chromium 中验证可先开始建造，再加载屋顶纹理；分包失败仍可完成、重开。它不验证小红书客户端从平台加载分包。
 
 ## 在京东小游戏中构建示例
 

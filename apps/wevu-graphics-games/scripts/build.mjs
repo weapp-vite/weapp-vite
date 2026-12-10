@@ -12,7 +12,7 @@ if (platform !== 'wx') {
     my: ['dungeon', 'architecture'],
     swan: ['dungeon', 'monument'],
     jd: ['dungeon', 'architecture', 'kart'],
-    xhs: ['monument'],
+    xhs: ['monument', 'architecture'],
   }[platform]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)

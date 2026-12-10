@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameNativeShareCard } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameNativeShareCard, MiniGameSubpackageProgress } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MiniGameDownloadHttpError, startXiaohongshuGame } from './gameEntry'
@@ -218,6 +218,62 @@ it('cancels waiting for native file results on abort and stop without assuming a
     expect(onProgressUpdate).not.toHaveBeenCalled()
     expect(onProgress).not.toHaveBeenCalled()
     expect(createImage).not.toHaveBeenCalled()
+  }
+  finally {
+    stop()
+  }
+})
+
+it('shares a native subpackage request and waits for success even after progress reaches 100%', async () => {
+  const { sdk } = fakeXiaohongshu()
+  type Request = Omit<Parameters<NonNullable<MiniGameHost['loadSubpackage']>>[0], 'complete'>
+  let request!: Request
+  let emit!: (value: MiniGameSubpackageProgress) => void
+  const task = {
+    onProgressUpdate(this: unknown, listener: typeof emit) {
+      expect(this).toBe(task)
+      emit = listener
+    },
+  }
+  const loadSubpackage = vi.fn(function (this: unknown, options: Request) {
+    expect(this).toBe(sdk)
+    request = options
+    return task
+  })
+  Object.assign(sdk, { loadSubpackage })
+  let assets!: MiniGameContext
+  const stop = startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  try {
+    const preloading = assets.loadSubpackage('roof')
+    const readTile = vi.fn(() => 'tile')
+    const onPackageProgress = vi.fn()
+    const bundle = assets.loadBundle({ tile: readTile }, { subpackage: 'roof', onPackageProgress })
+    const finishedBytes = { progress: 100, totalBytesWritten: 80, totalBytesExpectedToWrite: 80 }
+    expect(loadSubpackage).toHaveBeenCalledExactlyOnceWith({ name: 'roof', success: expect.any(Function), fail: expect.any(Function) })
+    emit(finishedBytes)
+    await Promise.resolve()
+    expect(onPackageProgress).toHaveBeenCalledExactlyOnceWith(finishedBytes)
+    expect(readTile).not.toHaveBeenCalled()
+    request.success()
+    await expect(preloading).resolves.toBeUndefined()
+    await expect(bundle).resolves.toEqual({ tile: 'tile' })
+    emit(finishedBytes)
+    expect(onPackageProgress).toHaveBeenCalledOnce()
+
+    const failure = { errMsg: 'loadSubpackage:fail no network' }
+    const failed = expect(assets.loadSubpackage('level2')).rejects.toBe(failure)
+    request.fail(failure)
+    await failed
+    const retried = expect(assets.loadSubpackage('level2', { onProgress: onPackageProgress })).rejects.toThrow('Game stopped')
+    expect(loadSubpackage).toHaveBeenCalledTimes(3)
+    stop()
+    emit(finishedBytes)
+    request.success()
+    await retried
+    expect(onPackageProgress).toHaveBeenCalledOnce()
   }
   finally {
     stop()

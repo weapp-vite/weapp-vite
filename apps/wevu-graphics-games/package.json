@@ -26,6 +26,7 @@
     "test:jd": "node scripts/checkMiniGame.mjs jd",
     "test:jd-roof": "node scripts/checkRender.mjs --jd-roof",
     "test:xhs": "node scripts/checkXiaohongshu.mjs",
+    "test:xhs-roof": "node scripts/checkRender.mjs --xhs-roof",
     "test:web": "node scripts/checkWeb.mjs",
     "test:web-entry": "node scripts/checkWebEntry.mjs",
     "test:web-audio": "node scripts/checkWebAudio.mjs",

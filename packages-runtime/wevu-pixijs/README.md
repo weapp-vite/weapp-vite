@@ -162,7 +162,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
-入口接入窗口、画布、图片、触控、前后台、入口参数及[原生菜单转发](#原生菜单转发)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取或音频，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)和[普通分包](#按需加载小游戏分包)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取或音频，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
@@ -629,7 +629,7 @@ renderer.render()
 
 ## 按需加载小游戏分包
 
-微信、抖音、支付宝、百度和京东小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
+微信、抖音、支付宝、百度、京东和小红书小游戏的启动入口共用 `loadBundle` 和 `loadSubpackage`。各项目按宿主的规则声明分包，玩法传同一个分包名：
 
 ```ts
 const { map, palette } = await assets.loadBundle({
@@ -658,12 +658,15 @@ const { map, palette } = await assets.loadBundle({
 | 支付宝 | [`my.loadSubpackage`](https://opendocs.alipay.com/mini-game/0iq1me?pathHash=5a7e4100)，基础库 2.1.15+ | `game.json` 的 [`subpackages`](https://opendocs.alipay.com/mini-game/08uo7z?pathHash=55a76c85) 使用分包名 |
 | 百度 | [`swan.loadSubpackage`](https://smartprogram.baidu.com/docs/game/api/subpackages/loadSubpackage/) | 使用文档支持的分包名，不依赖 `root` 别名 |
 | 京东 | [`jd.loadSubpackage`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3207)，京东 App 13.2.0+ | 使用 `game.json` 的 [`subpackages`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3233) 所声明的 `name`；宿主自动执行分包入口 |
+| 小红书 | [分包加载指南](https://miniapp.xiaohongshu.com/doc/DC827859)中的 `xhs.loadSubpackage` | 使用 [`game.json`](https://miniapp.xiaohongshu.com/doc/DC519814) 声明的普通分包 `name`；不支持独立分包 |
 
 如果只需要加载分包，用 `await loadSubpackage('level2', { onProgress })`。同一游戏实例、同一参数共享加载结果；原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。游戏停止会拒绝未完成的请求并停止接收进度，不会取消宿主系统下载。
 
 支付宝的加载接口只提供成功和失败回调，不报告进度。成功表示已经下载并执行，不把 `my.preDownloadSubpackage()` 当作加载完成。
 
 京东分包进度中的数字字符串会转成数字。没有有效百分比或字节数的进度事件不派发，不影响加载结果。
+
+小红书使用原生任务报告分包进度，不把 100% 当作可用信号；只有宿主调用 `success` 后才读包内素材。小红书入口仍为试验状态，示例只完成模拟验收。
 
 H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称，不用在玩法里判断平台。项目仍需部署对应的文件；`onPackageProgress` 不会触发，独立调用 `loadSubpackage()` 也仍会被拒绝。原生小游戏缺少原生方法时，显式分包请求（包括 `loadBundle` 的分包门槛）会被拒绝；整包兼容和降级策略仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
 
