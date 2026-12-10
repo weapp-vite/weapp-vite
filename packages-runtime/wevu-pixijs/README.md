@@ -50,7 +50,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 ### 暂停时保存进度
 
-在游戏对象上实现 `suspend()`，就能在宿主暂停本局时同步存档或暂停自管资源，不用在玩法里分别注册 [微信 `wx.onHide`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)、其他小游戏的后台事件或浏览器 [`visibilitychange`](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event)。H5／App WebView 收起画布也按同一规则暂停。
+在游戏对象上实现 `suspend()`，就能在宿主暂停本局时同步存档或暂停自管资源，不用在玩法里分别注册 [微信 `wx.onHide`](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)、其他小游戏的后台事件或浏览器事件。H5／App WebView 收起画布、文档隐藏或收到 [`pagehide`](https://developer.mozilla.org/en-US/docs/Web/API/Window/pagehide_event) 时按同一规则暂停。从历史缓存恢复时，收到 `pageshow`、文档可见且画布可绘制后才恢复；同时收到 `visibilitychange` 不会重复通知玩法。
 
 库先取消待绘制的帧、释放音效、停止向玩法派发加速度采样并取消仍按住的输入，然后调用一次 `suspend()`。如果启动时宿主已在后台，顺序为 `enter(..., 'start')`、`suspend()`，不绘制首帧；恢复仍通过 `enter(..., 'resume')`。`stop()` 清理时调用 `dispose()`，不会再发送暂停通知。`suspend()` 不等待异步任务，也不会替玩法自动存档；小型进度可直接用 [`createSave()`](#跨端小型本地存档) 写入。
 

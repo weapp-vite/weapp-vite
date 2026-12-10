@@ -11,6 +11,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
   wakeLock?: { request: (type: 'screen') => Promise<Pick<WakeLockSentinel, 'released' | 'release'>> }
 } = {}) {
   const enter = vi.fn<NonNullable<MiniGame['enter']>>()
+  const suspend = vi.fn()
   const requestFrame = vi.fn().mockReturnValue(1)
   const location = new URL(`https://game.test/play${search}`)
   const view = Object.assign(new EventTarget(), {
@@ -45,10 +46,11 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
   let context!: MiniGameContext
   const stop = startWebGame((_, assets) => {
     context = assets
-    return { resize() {}, frame() {}, enter, networkChange, keepScreenOn }
+    return { resize() {}, frame() {}, enter, suspend, networkChange, keepScreenOn }
   }, canvas)
   return {
     enter,
+    suspend,
     context,
     requestFrame,
     location,
@@ -98,6 +100,47 @@ it('consumes changed queries only on foreground transitions, including clearing 
     game.visibility(true)
     game.visibility(false)
     expect(game.enter).toHaveBeenNthCalledWith(5, undefined, 'resume')
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it.each([false, true])('resumes exactly once after both history and visibility allow it (visible first: %s)', (visibleFirst) => {
+  const game = launch('?bridge=1')
+  const transition = (type: 'pagehide' | 'pageshow') => game.view.dispatchEvent(new Event(type))
+  try {
+    transition('pageshow')
+    expect(game.enter).toHaveBeenCalledExactlyOnceWith({ query: { bridge: '1' } }, 'start')
+    transition('pagehide')
+    expect(game.suspend).toHaveBeenCalledOnce()
+    game.visibility(true)
+    game.location.search = '?bridge=2'
+    if (visibleFirst) {
+      game.visibility(false)
+    }
+    else {
+      transition('pageshow')
+    }
+    expect(game.enter).toHaveBeenCalledTimes(1)
+    expect(game.requestFrame).toHaveBeenCalledTimes(1)
+    if (visibleFirst) {
+      transition('pageshow')
+    }
+    else {
+      game.visibility(false)
+    }
+    transition('pageshow')
+    expect(game.suspend).toHaveBeenCalledOnce()
+    expect(game.enter.mock.calls[1]).toEqual([{ query: { bridge: '2' } }, 'resume'])
+    expect(game.enter).toHaveBeenCalledTimes(2)
+    expect(game.requestFrame).toHaveBeenCalledTimes(2)
+    game.stop()
+    transition('pagehide')
+    transition('pageshow')
+    expect(game.suspend).toHaveBeenCalledOnce()
+    expect(game.enter).toHaveBeenCalledTimes(2)
+    expect(game.requestFrame).toHaveBeenCalledTimes(2)
   }
   finally {
     game.stop()

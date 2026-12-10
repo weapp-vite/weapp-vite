@@ -63,8 +63,9 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   let hide: (() => void) | undefined
   let resize: (() => void) | undefined
   let networkStatus: Parameters<NonNullable<MiniGameHost['onNetworkStatusChange']>>[0] | undefined
-  let documentHidden = document.hidden
-  let hidden = documentHidden
+  let pageHidden = false
+  let documentInactive = document.hidden
+  let hidden = documentInactive
   let canvasCollapsed = false
   let readEntryOnShow = false
   let lastSearch: string | undefined
@@ -270,15 +271,15 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   }
 
   function notifyVisibility(): boolean {
-    const nextDocumentHidden = document.hidden
-    if (documentHidden && !nextDocumentHidden) {
-      // 后台期间 ResizeObserver 可能还未报告收起；回前台前先确认画布仍能绘制。
+    const nextDocumentInactive = pageHidden || document.hidden
+    if (documentInactive && !nextDocumentInactive) {
+      // 后台期间 ResizeObserver 可能还未报告收起；恢复前先确认画布仍能绘制。
       const css = view.getComputedStyle(canvas)
       canvasCollapsed = !hasLayoutSize(Number.parseFloat(css.width), Number.parseFloat(css.height)) || !canvas.getClientRects().length
       readEntryOnShow = true
     }
-    documentHidden = nextDocumentHidden
-    const next = documentHidden || canvasCollapsed
+    documentInactive = nextDocumentInactive
+    const next = documentInactive || canvasCollapsed
     if (hidden === next) {
       return false
     }
@@ -293,6 +294,15 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
       show?.(entry)
     }
     return true
+  }
+
+  function notifyPageTransition(event: PageTransitionEvent) {
+    const next = event.type === 'pagehide'
+    // 页面恢复不等于文档已可见；首次加载的 pageshow 也不是恢复。
+    if (pageHidden !== next) {
+      pageHidden = next
+      notifyVisibility()
+    }
   }
 
   function notifyResize() {
@@ -594,6 +604,8 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
   try {
     safeArea = createWebSafeArea(document, view, observer, notifyResize, signal)
     document.addEventListener('visibilitychange', notifyVisibility, { signal })
+    view.addEventListener('pagehide', notifyPageTransition, { signal })
+    view.addEventListener('pageshow', notifyPageTransition, { signal })
     stopGame = startMiniGame(create, {
       canvas,
       host: withWebBundleAssets(host),

@@ -160,10 +160,16 @@ try {
     await drive([turn, cross, 4])
     const crossing = await frame()
     assert.notEqual(crossing, checkpoint, 'the walker has begun crossing')
-    await setHidden(true)
+    const transition = type => page.evaluate(type => window.dispatchEvent(new PageTransitionEvent(type, { persisted: true })), type)
+    await transition('pagehide')
+    const historyRequests = await page.evaluate(() => window.webEntryCheck.requests())
     await advance(20)
+    assert.equal(await page.evaluate(() => window.webEntryCheck.requests()), historyRequests, 'pagehide pauses frame scheduling even before document visibility changes')
+    await setHidden(true)
+    await transition('pageshow')
+    assert.equal(await page.evaluate(() => window.webEntryCheck.requests()), historyRequests, 'pageshow does not wake the crossing while the document is still hidden')
     await setHidden(false)
-    assert.equal(await frame(), crossing, 'ordinary resume preserves an in-flight crossing')
+    assert.equal(await frame(), crossing, 'a history restore preserves the in-flight crossing')
 
     await setCanvasVisible(false)
     await push('?bridge=1')
@@ -204,7 +210,7 @@ try {
     assert.equal(await frame(), checkpoint, 'the last duplicate bridge value wins on cold entry')
     assert.deepEqual(await page.evaluate(() => ['wx', 'tt', 'my', 'swan', 'jd', 'xhs'].filter(name => name in window)), [])
     assert.deepEqual(errors, [])
-    console.log('Monument H5: cold challenge, victory, visibility resume, and history behavior passed')
+    console.log('Monument H5: cold challenge, victory, visibility and history resume passed')
   }
   finally {
     await browser.close()
