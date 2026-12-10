@@ -570,6 +570,8 @@ function finish(score: number) {
 
 微信小游戏则用启动上下文的 `createOffscreenCanvas()`。[`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 第一次创建屏幕、后续才创建离屏画布；传入已有 `{ canvas }` 时，库不会再调用它。已确认小游戏原生屏幕已创建时，可传 `{ createOffscreenCanvas: () => wx.createCanvas() }`；这个旧工厂继续无参调用。新项目需要按类型选择自定义后端时，可传 `offscreenCanvasFactory(options)`，它优先于旧工厂。创建请求的宽高是非负整数物理像素；库不提前调用 `getContext`，无参请求保留初始尺寸。
 
+H5／App WebView 使用同一个 `context.createOffscreenCanvas()`。未指定类型或指定 `2d` 时，优先用浏览器的 `OffscreenCanvas`，缺少构造器时用屏幕画布所属文档中未挂载的 `<canvas>`。显式指定 `webgl` 时也使用未挂载的 `<canvas>`，避免部分 WebView 的 `OffscreenCanvas` 只支持 2D。Web 端默认初始大小为 1×1，不会向页面插入第二块画布，也不会先占用绘图上下文；实际能否获取 `webgl` 仍取决于宿主。
+
 ```ts
 import { createRasterLayer2D, createRenderer2D } from '@wevu/pixijs/2d'
 

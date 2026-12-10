@@ -51,6 +51,7 @@ function launch(search: string, { hidden = false, clipboard, fetch, networkChang
     requestFrame,
     location,
     view,
+    document,
     stop,
     visibility(hidden: boolean) {
       document.hidden = hidden
@@ -130,6 +131,52 @@ it('reads the canvas owner window’s current network state without emitting an 
     await expect(game.context.getNetworkStatus()).resolves.toBe(true)
     expect(networkChange).not.toHaveBeenCalled()
     expect(game.requestFrame).not.toHaveBeenCalled()
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it('returns an independently sized canvas from the owner document when OffscreenCanvas is missing', () => {
+  const game = launch('')
+  const createCanvas = vi.fn(() => ({ width: 300, height: 150, getContext: vi.fn() }))
+  Object.assign(game.document, { createElement: createCanvas })
+  try {
+    const explicit = game.context.createOffscreenCanvas({ type: '2d', width: 0, height: 27 })
+    const defaults = game.context.createOffscreenCanvas()
+    expect(explicit).toMatchObject({ width: 0, height: 27 })
+    expect(defaults).toMatchObject({ width: 1, height: 1 })
+    expect(explicit).not.toBe(defaults)
+    expect(explicit?.getContext).not.toHaveBeenCalled()
+    expect(game.context.createOffscreenCanvas({ width: -1 })).toBeUndefined()
+    game.stop()
+    expect(game.context.createOffscreenCanvas()).toBeUndefined()
+    expect(createCanvas).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it('keeps the native 2D path but leaves WebGL context creation to the caller on a DOM canvas', () => {
+  const game = launch('')
+  const createCanvas = vi.fn(() => ({ width: 300, height: 150, getContext: vi.fn() }))
+  class Offscreen {
+    getContext = vi.fn()
+    constructor(public width: number, public height: number) {}
+  }
+  Object.assign(game.document, { createElement: createCanvas })
+  Object.assign(game.view, { OffscreenCanvas: Offscreen })
+  try {
+    const native = game.context.createOffscreenCanvas({ type: '2d', width: 64, height: 32 })
+    expect(native).toBeInstanceOf(Offscreen)
+    expect(native).toMatchObject({ width: 64, height: 32 })
+    expect(native?.getContext).not.toHaveBeenCalled()
+    const webgl = game.context.createOffscreenCanvas({ type: 'webgl', width: 128, height: 72 })
+    expect(webgl).not.toBeInstanceOf(Offscreen)
+    expect(webgl).toMatchObject({ width: 128, height: 72 })
+    expect(webgl?.getContext).not.toHaveBeenCalled()
+    expect(createCanvas).toHaveBeenCalledExactlyOnceWith('canvas')
   }
   finally {
     game.stop()

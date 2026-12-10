@@ -2,6 +2,7 @@ import type { CreateMiniGame, MiniGameAssetByteRange, MiniGameEntry, MiniGameHos
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
+import { setCanvasBackingSize } from './canvas'
 import { MiniGameDownloadHttpError, startMiniGame } from './game'
 import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
@@ -590,7 +591,16 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
         set: (key, value) => view.localStorage.setItem(`wevu:save:${key}`, stringifySaveValue(value)),
         remove: key => view.localStorage.removeItem(`wevu:save:${key}`),
       },
-      offscreenCanvasFactory: ({ width = 1, height = 1 } = {}) => new view.OffscreenCanvas(width, height),
+      offscreenCanvasFactory({ type, width = 1, height = 1 } = {}) {
+        // 部分 WebView 的 OffscreenCanvas 只支持 2D；不预先占用 WebGL 上下文。
+        const Offscreen = type === 'webgl' ? undefined : view.OffscreenCanvas
+        if (typeof Offscreen === 'function') {
+          return new Offscreen(width, height)
+        }
+        const surface = document.createElement('canvas')
+        setCanvasBackingSize(surface, width, height)
+        return surface
+      },
       readAssetText: fetchAssetText,
       readRemoteAssetText: async url => (await fetchAsset(url, true)).text(),
       readAssetBytes: fetchAssetBytes,
