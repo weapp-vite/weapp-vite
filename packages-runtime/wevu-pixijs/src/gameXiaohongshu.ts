@@ -1,11 +1,12 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
 import { startMiniGame } from './game'
+import { bindPortableGameShare } from './gameShare'
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }
 
-declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage'> & {
+declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage' | 'onShareAppMessage' | 'offShareAppMessage'> & {
   createCanvas: () => CanvasTarget
   getSystemInfoSync: MiniGameHost['getWindowInfo']
   getEnterOptionsSync?: () => XiaohongshuEntry | undefined
@@ -34,6 +35,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
     createOffscreenCanvas: createCanvas,
     host: {
       createCanvas,
+      ...bindPortableGameShare(sdk),
       createImage: sdk.createImage?.bind(sdk),
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
       getEnterOptionsSync: getEnterOptions && (() => nativeEntry(getEnterOptions())),

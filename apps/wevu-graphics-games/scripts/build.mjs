@@ -51,12 +51,12 @@ for (const [id, title] of entries) {
       },
       load(source) {
         if (source === entry) {
-          const showShareMenu = platform === 'swan' && id === 'monument'
+          const showShareMenu = id === 'monument' && (platform === 'swan' || platform === 'xhs')
             ? `
-if (typeof swan.onShareAppMessage === 'function'
-    && typeof swan.offShareAppMessage === 'function'
-    && typeof swan.showShareMenu === 'function') {
-  swan.showShareMenu({});
+if (typeof ${platform}.onShareAppMessage === 'function'
+    && typeof ${platform}.offShareAppMessage === 'function'
+    && typeof ${platform}.showShareMenu === 'function') {
+  ${platform}.showShareMenu(${platform === 'xhs' ? '{ shareTypes: "normal" }' : '{}'});
 }`
             : ''
           return `import { createGame } from '/src/games/${id}.ts';

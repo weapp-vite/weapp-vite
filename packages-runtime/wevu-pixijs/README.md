@@ -162,7 +162,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
-当前只接入窗口、画布、图片、触控和前后台／入口参数。不猜测文件读取、转发、音频等能力，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+入口接入窗口、画布、图片、触控、前后台、入口参数及[原生菜单转发](#原生菜单转发)，未接入文件读取或音频，也不把普通小程序当作小游戏。示例构建、模拟命令和权限说明见[《浮阶谜径》示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
@@ -321,6 +321,7 @@ startMiniGame(createGame, {
 | 微信 | `title`、`imageUrl`、`query`；也可传微信专有 `imageUrlId`、`path`、`toCurrentGroup` 或 `promise`。 |
 | 百度 | [菜单转发](https://smartprogram.baidu.com/docs/game/api/share/onShareAppMessage/)只使用 `title`、网络 `imageUrl` 和 `query`；本地图片路径不转发。 |
 | 京东 | [菜单分享](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3015)从京东 App 13.2.2 起可用，使用 `title`、网络 `imageUrl` 和 `query`；没有网络封面时不提交自定义卡片，默认卡片由宿主决定。 |
+| 小红书 | [站内菜单转发](https://miniapp.xiaohongshu.com/doc/DC550690)复用 `title`、网络 `imageUrl` 和 `query`。此入口不转发本地封面或独立分包 `path`。 |
 
 何时显示菜单由项目通过各宿主的 `showShareMenu()` 决定。库要求监听和解绑同时可用，停止时只移除本局回调，不主动发消息或改菜单状态。H5／App WebView、抖音和支付宝入口暂不接管此菜单；已有转发接入时可省略 `share`。
 

@@ -1,4 +1,4 @@
-import type { MiniGameContext, MiniGameEntry } from './game'
+import type { MiniGameContext, MiniGameEntry, MiniGameNativeShareCard } from './game'
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startXiaohongshuGame } from './gameEntry'
@@ -89,6 +89,46 @@ it('uses current entry options and keeps the supplied screen separate from an of
     expect(sdk.createCanvas).toHaveBeenCalledOnce()
     expect(enter).toHaveBeenCalledExactlyOnceWith(open, 'start')
     expect(screen).toMatchObject({ width: 2, height: 2 })
+  }
+  finally {
+    stop()
+  }
+})
+
+it('uses portable menu cards and detaches only the Xiaohongshu game callback', () => {
+  const { sdk } = fakeXiaohongshu()
+  const other = () => ({ title: '另一个项目的转发' })
+  const listeners = new Set<() => MiniGameNativeShareCard>([other])
+  Object.assign(sdk, {
+    onShareAppMessage(this: unknown, listener: () => MiniGameNativeShareCard) {
+      expect(this).toBe(sdk)
+      listeners.add(listener)
+    },
+    offShareAppMessage(this: unknown, listener: () => MiniGameNativeShareCard) {
+      expect(this).toBe(sdk)
+      listeners.delete(listener)
+    },
+  })
+  let bridge = 1
+  let imageUrl = 'assets/local-cover.png'
+  const share = () => ({
+    title: `挑战 ${bridge}`,
+    query: { bridge, name: '桥 & %#' },
+    imageUrl,
+    imageUrlId: 'wx-cover-id',
+    path: '/level',
+    toCurrentGroup: true,
+  })
+  const stop = startXiaohongshuGame(() => ({ resize() {}, frame() {}, share }))
+  try {
+    const read = [...listeners].find(listener => listener !== other)!
+    expect(read()).toEqual({ title: '挑战 1', query: 'bridge=1&name=%E6%A1%A5%20%26%20%25%23' })
+    bridge = 2
+    imageUrl = 'https://game.test/cover.png'
+    expect(read()).toEqual({ title: '挑战 2', imageUrl, query: 'bridge=2&name=%E6%A1%A5%20%26%20%25%23' })
+    stop()
+    expect([...listeners].map(listener => listener())).toEqual([{ title: '另一个项目的转发' }])
+    expect(read()).toEqual({})
   }
   finally {
     stop()
