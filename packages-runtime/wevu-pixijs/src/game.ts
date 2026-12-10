@@ -93,6 +93,8 @@ export interface MiniGame {
   frameMode?: 'continuous' | 'on-demand'
   /** 连续帧的平均频率上限（每秒至少 1 帧）；启动时读取，不修改宿主帧率。按需帧不受此限制。 */
   maxFrameRate?: number
+  /** 每局画布的像素倍率上限（正有限数）；启动时读取，不改变逻辑坐标。 */
+  maxPixelRatio?: number
   /** 仅在游戏前台时申请屏幕常亮；默认关闭，宿主可拒绝。 */
   keepScreenOn?: boolean
   resize: (viewport: MiniGameViewport) => void
@@ -393,6 +395,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   let nextFrameAt: number | undefined
   let minFrameInterval = 0
   let continuousDeltaLimit = deltaLimit
+  let gamePixelRatioLimit: number | undefined
   let layoutPending = false
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
@@ -695,6 +698,9 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       throw new TypeError(`Mini-game host must provide getWindowInfo${compatibility ? ' (WeChat can also use getSystemInfoSync)' : ''}`)
     }
     const next = readGameLayout(readWindowInfo.call(host), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
+    if (gamePixelRatioLimit !== undefined) {
+      next.pixelRatio = Math.min(next.pixelRatio, gamePixelRatioLimit)
+    }
     if (isStopped() || sameGameLayout(viewport, next)) {
       return
     }
@@ -876,6 +882,10 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       }
       minFrameInterval = 1000 / maxFrameRate
       continuousDeltaLimit = maxFrameDelta ?? Math.max(deltaLimit, Math.ceil(minFrameInterval) / 1000)
+    }
+    gamePixelRatioLimit = game.maxPixelRatio
+    if (gamePixelRatioLimit !== undefined && !(Number.isFinite(gamePixelRatioLimit) && gamePixelRatioLimit > 0)) {
+      throw new RangeError('maxPixelRatio must be positive and finite')
     }
     if (game.keepScreenOn === true) {
       screenAwake = createGameScreenAwake(host)

@@ -294,6 +294,65 @@ describe('mini-game accelerometer input', () => {
 })
 
 describe('startMiniGame', () => {
+  it('caps game pixel density without changing logical coordinates or forcing a low-DPR display to upscale', () => {
+    let pixelRatio = 3
+    const game = fixture({}, undefined, (host, descriptor) => {
+      const getWindowInfo = host.getWindowInfo
+      host.getWindowInfo = () => ({ ...getWindowInfo(), pixelRatio })
+      descriptor.maxPixelRatio = 1.25
+    })
+    try {
+      expect(game.viewports[0]).toEqual({ width: 360, height: 720, pixelRatio: 1.25, topInset: 66, bottomInset: 14 })
+      game.tap(40, 70)
+      expect(game.touches.at(-1)).toEqual(['start', 40, 70, 1])
+      pixelRatio = 4
+      game.assets.invalidateLayout()
+      game.draw(16)
+      expect(game.viewports).toHaveLength(1)
+      pixelRatio = 1
+      game.assets.invalidateLayout()
+      game.draw(32)
+      expect(game.viewports.at(-1)).toEqual({ ...game.viewports[0], pixelRatio: 1 })
+      pixelRatio = 3
+      game.hide()
+      game.show()
+      expect(game.viewports.at(-1)).toEqual(game.viewports[0])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([
+    { hostLimit: 1, configured: undefined, expected: 1 },
+    { hostLimit: undefined, configured: 3, expected: 1.25 },
+  ])('combines the game cap with host layout and startup options ($expected)', ({ hostLimit, configured, expected }) => {
+    const game = fixture({
+      maxPixelRatio: hostLimit,
+      layout: () => ({ scale: 0.5, pixelRatio: configured }),
+    }, undefined, (_host, descriptor) => {
+      descriptor.maxPixelRatio = 1.25
+    })
+    try {
+      expect(game.viewports[0]).toMatchObject({ width: 720, height: 1440, pixelRatio: expected * 0.5 })
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([0, -1, Infinity, NaN])('rejects invalid game pixel density %s before sizing or requesting frames', (maxPixelRatio) => {
+    const onRequestFrame = vi.fn()
+    const resize = vi.fn()
+    const dispose = vi.fn()
+    expect(() => fixture({ onRequestFrame }, undefined, (_host, descriptor) => {
+      Object.assign(descriptor, { maxPixelRatio, resize, dispose })
+    })).toThrow('maxPixelRatio must be positive and finite')
+    expect(resize).not.toHaveBeenCalled()
+    expect(onRequestFrame).not.toHaveBeenCalled()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
   it.each(['modern', 'legacy'] as const)('reads fresh %s WeChat window metrics on start, resize and resume', (api) => {
     let width = 360
     const onShow = new Set<Parameters<MiniGameHost['onShow']>[0]>()

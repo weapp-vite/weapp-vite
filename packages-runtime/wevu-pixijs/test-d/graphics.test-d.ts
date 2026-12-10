@@ -335,12 +335,14 @@ expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())
 expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
 expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
+expectError(startMiniGame(() => ({ resize() {}, frame() {}, maxPixelRatio: 'high' })))
 expectType<() => void>(startMiniGame((canvas, assets) => ({
   multiTouch: true,
   frameMode: 'on-demand',
   resize: viewport => expectType<MiniGameViewport>(viewport),
   frame: seconds => expectType<number>(seconds),
   maxFrameRate: 30,
+  maxPixelRatio: 1.5,
   keepScreenOn: true,
   enter: (entry, reason) => {
     expectType<MiniGameEntry | undefined>(entry)

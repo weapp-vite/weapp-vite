@@ -424,6 +424,10 @@ H5 仅派发指针位于当前画布内的滚轮事件，不拦截页面滚动�
 
 **每局限帧**：在 `createGame()` 返回的对象上写 `maxFrameRate: 30`，同一份玩法可在 H5、App WebView 和原生小游戏使用。值须为至少 1 的有限数字，启动时读取。它限制连续 `frame()` 的平均频率，不保证每两帧的间距完全相同，不修改宿主的 `requestAnimationFrame`，也不影响按需重绘。实际布局变化和回前台会在下一宿主帧立即重画；宿主慢于目标时不追帧。
 
+**每局像素上限**：在同一个返回对象上写 `maxPixelRatio: 1.5`，用 `resize({ width, height, pixelRatio })` 收到的倍率调整渲染器。类似 [PixiJS `ViewSystem.resolution`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/view/ViewSystem.ts)，画布缓冲区和逻辑坐标是两回事。值须为正有限数，启动时读取；低于上限的设备不会被放大。该字段只会进一步降低宿主布局算出的像素倍率（包括显式布局与微信启动选项），不改变逻辑宽高、触点或安全区。六个原生小游戏入口和 H5／App WebView 均复用此规则，无需在启动代码中写平台分支。
+
+上限相对于**窗口逻辑像素**。短屏布局若把玩法逻辑宽高放大两倍，`resize()` 收到的像素倍率会再减半，两者相乘仍得到正确的画布缓冲区大小。
+
 需要改变**原生宿主**的动画帧回调频率时，仍可用 `startMiniGame(createGame, { preferredFrameRate: 30 })`。使用默认时钟且宿主支持时，启动后调用一次微信 [`wx.setPreferredFramesPerSecond`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/wx.setPreferredFramesPerSecond.html)，有效范围 1–60。不保证设备达到指定帧率；宿主不支持时仍按原有频率运行。该设置作用于宿主，不随单个游戏停止自动重置；项目已管理帧率时不要传这个选项，或传自己的 `clock`。
 
 `frame(seconds)` 接收两次实际绘制之间的实测时间差，不根据目标帧率伪造时间。默认优先使用标准 `performance.now()` 毫秒时钟，宿主不提供时沿用 `Date.now()`。微信小游戏的性能分析接口 `wx.getPerformance().now()` 返回微秒，不会自动接入；自定义 `clock.now()` 仍应返回毫秒。时间差默认上限为 0.05 秒；限帧或设定较低的 `preferredFrameRate` 后，默认上限至少容纳一个预期间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断）。首帧、回前台及按需唤醒仍以零时间差开始。
