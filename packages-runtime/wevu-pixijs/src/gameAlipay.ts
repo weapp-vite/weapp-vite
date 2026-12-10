@@ -7,6 +7,7 @@ import type { MiniGameStorage } from './gameSave'
 import { startMiniGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { MiniGameDownloadHttpError } from './gameDownloads'
+import { acquireNativeScreenAwake } from './gameScreenAwake'
 
 type TouchPhase = 'Start' | 'Move' | 'End' | 'Cancel'
 type AlipayTouch = Pick<GameTouch, 'touches' | 'timeStamp'>
@@ -44,6 +45,7 @@ type AlipayLoadSubpackage = (options: Pick<Parameters<NonNullable<MiniGameHost['
 
 declare const my: Pick<MiniGameHost, 'createImage' | 'getNetworkType' | 'loadFont' | 'onHide' | 'offHide' | 'onMemoryWarning' | 'offMemoryWarning' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'vibrateLong'> & MiniGameAccelerometerHost & {
   createCanvas: () => CanvasTarget
+  setKeepScreenOn?: MiniGameHost['setKeepScreenOn']
   downloadFile?: AlipayDownload
   loadSubpackage?: AlipayLoadSubpackage
   setClipboard?: (options: { text: string, success: () => void, fail: (error: { error: number, errorMessage: string }) => void }) => void
@@ -180,6 +182,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     createOffscreenCanvas: createCanvas,
     host: withAccelerometerOwner(sdk, {
       createCanvas,
+      acquireScreenAwake: () => acquireNativeScreenAwake(sdk),
       createImage: sdk.createImage?.bind(sdk),
       get downloadFile(): MiniGameHost['downloadFile'] {
         const download = sdk.downloadFile

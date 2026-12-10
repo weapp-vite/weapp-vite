@@ -43,6 +43,53 @@ function fakeAlipay() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('shares Alipay screen-on across opted-in games and renews it only in the foreground', async () => {
+  const { sdk, hide, show } = fakeAlipay()
+  const writes: boolean[] = []
+  const nativeSet = function (this: unknown, { keepScreenOn, success }: Parameters<NonNullable<MiniGameHost['setKeepScreenOn']>>[0]) {
+    expect(this).toBe(sdk)
+    writes.push(keepScreenOn)
+    success()
+  }
+  const readSetter = vi.fn(() => nativeSet)
+  Object.defineProperty(sdk, 'setKeepScreenOn', { get: readSetter })
+  const defaultGame = startAlipayGame(() => ({ resize() {}, frame() {} }))
+  expect(readSetter).not.toHaveBeenCalled()
+  const create = () => ({ keepScreenOn: true, resize() {}, frame() {} })
+  const first = startAlipayGame(create)
+  const second = startAlipayGame(create)
+  try {
+    await Promise.resolve()
+    first()
+    expect(writes).toEqual([true])
+    hide.forEach(listener => listener())
+    expect(writes).toEqual([true, false])
+    await Promise.resolve()
+    show.forEach(listener => listener())
+    expect(writes).toEqual([true, false, true])
+    await Promise.resolve()
+    second()
+    expect(writes).toEqual([true, false, true, false])
+  }
+  finally {
+    first()
+    second()
+    defaultGame()
+  }
+})
+
+it('starts an opted-in Alipay game on an SDK without the screen-on API', () => {
+  fakeAlipay()
+  const resize = vi.fn()
+  const stop = startAlipayGame(() => ({ keepScreenOn: true, resize, frame() {} }))
+  try {
+    expect(resize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ width: 360, height: 720 }))
+  }
+  finally {
+    stop()
+  }
+})
+
 it('reads the native Alipay availability flag and recognizes uppercase network types', async () => {
   const { sdk } = fakeAlipay()
   type NetworkRequest = Parameters<NonNullable<MiniGameHost['getNetworkType']>>[0]

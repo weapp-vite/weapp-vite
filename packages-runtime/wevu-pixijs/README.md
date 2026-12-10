@@ -60,7 +60,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 体感或很少触屏的玩法可在 `createGame()` 的返回值设置 `keepScreenOn: true`。默认不申请。库在前台申请常亮，隐藏画布、切到后台或停局时释放本局请求，回前台再申请。宿主不支持或拒绝时仍正常运行，不循环重试或改动系统设置。
 
-接入[微信](https://developers.weixin.qq.com/minigame/dev/api/device/screen/wx.setKeepScreenOn.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/screen-intensity/tt-set-keep-screen-on)和支持 [Screen Wake Lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) 的 H5／App WebView（需要安全上下文并受宿主权限限制）。同一原生 SDK 的多局游戏共享常亮开关，最后一局离开前台才关闭。若项目已直接管理原生常亮开关，请不要同时启用此字段；原生接口无法读取或恢复外部设置。其他小游戏宿主不会猜测同名接口。
+接入[微信](https://developers.weixin.qq.com/minigame/dev/api/device/screen/wx.setKeepScreenOn.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/screen-intensity/tt-set-keep-screen-on)、[支付宝](https://opendocs.alipay.com/mini-game/08ung3?pathHash=6864c6e0)和支持 [Screen Wake Lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) 的 H5／App WebView（需要安全上下文并受宿主权限限制）。支付宝文档要求基础库 2.1.15、客户端 10.1.8 或更高，适用主体为企业。同一原生 SDK 的多局游戏共享常亮开关，最后一局离开前台才关闭。若项目已直接管理原生常亮开关，请不要同时启用此字段；原生接口无法读取或恢复外部设置。其他小游戏宿主不会猜测同名接口。
 
 ### 查询与监听网络状态
 
