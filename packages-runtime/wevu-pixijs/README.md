@@ -335,7 +335,7 @@ startMiniGame(createGame, {
 
 何时显示菜单由项目通过各宿主的 `showShareMenu()` 决定。库要求监听和解绑同时可用，停止时只移除本局回调，不主动发消息或改菜单状态。H5／App WebView、抖音和支付宝入口暂不接管此菜单；已有转发接入时可省略 `share`。
 
-微信和抖音小游戏可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出已绘制的画面，得到宿主临时路径。接口复用 [微信](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)和[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/canvas-to-temp-file-path)的 `Canvas.toTempFilePath()`，自动识别 `tempFilePath` 或 `toTempFilePath` 结果字段。库不自动重绘、转发或保存到相册。
+微信、抖音和京东小游戏（京东 App 13.2.2 起）可用 `captureCanvas(canvas, { output: { width: 500, height: 400 } })` 导出已绘制的画面，得到宿主临时路径。接口复用 [微信](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toTempFilePath.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/canvas-to-temp-file-path)和[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)的 `Canvas.toTempFilePath()`，自动识别 `tempFilePath` 或 `toTempFilePath` 结果字段。临时路径的用途由宿主决定；库不自动重绘、转发或保存到相册。
 
 - `frame` 是裁剪区；传入 `viewport` 时使用游戏逻辑坐标，不传时使用画布像素。可通过 `format` 和 `quality` 选择输出格式及 JPEG 画质。
 - 不传 `output` 时保留裁剪区的像素尺寸；传入尺寸默认居中裁剪、不拉伸，指定 `fit: 'stretch'` 则按目标尺寸拉伸指定裁剪区。
@@ -351,6 +351,8 @@ const image = await captureCanvas(canvas, {
 ```
 
 普通画布用 `HTMLCanvasElement.toBlob()`，`context.createOffscreenCanvas()` 返回的原生离屏画布用 [`OffscreenCanvas.convertToBlob()`](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas/convertToBlob)，两者都返回 `Blob`。`frame`、`viewport`、缩放和裁剪规则一致；无需裁剪或缩放时直接编码原画布。库不创建对象 URL、不发起下载。若业务用 `URL.createObjectURL(image)` 预览，预览结束后自行释放。浏览器不允许读取受跨域污染的画布时，请求会拒绝，不会返回空白图掩盖错误。
+
+小图预览可用 `await captureCanvas(canvas, { as: 'data-url' })` 直接得到可作为图片来源的字符串。它用宿主 `toDataURL()` 编码整张画布，不接受裁剪、缩放或格式选项，不生成临时路径。已确认 [微信小游戏](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toDataURL.html) 2.11.0 起、[京东小游戏](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)及 H5／App WebView 的 [`HTMLCanvasElement`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL) 提供此接口。其他画布若没有该方法，请求会拒绝；浏览器 `OffscreenCanvas` 继续用 `blob`。大图优先用 Blob 或临时文件，不要把 data URL 当作小游戏分享封面路径。
 
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 

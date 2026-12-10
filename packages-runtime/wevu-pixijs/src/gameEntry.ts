@@ -2,6 +2,7 @@ export type {
   CanvasBlobCaptureOptions,
   CanvasCaptureOptions,
   CanvasCaptureTarget,
+  CanvasDataUrlCaptureOptions,
   CanvasFileOptions,
   CreateMiniGame,
   CreateMiniGameSave,

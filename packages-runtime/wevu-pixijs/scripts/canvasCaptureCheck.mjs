@@ -53,3 +53,31 @@ export async function verifyOffscreenCapture(page) {
     source: [16, 8, 255, 0, 0, 255],
   }, 'offscreen captures encode the original pixels or a scaled logical crop without changing the source')
 }
+
+export async function verifyDataUrlCapture(page) {
+  const result = await page.evaluate(async () => {
+    const { captureCanvas } = await import('/game.mjs')
+    const canvas = document.createElement('canvas')
+    canvas.width = 16
+    canvas.height = 8
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#38b96f'
+    ctx.fillRect(8, 0, 8, 8)
+    const capture = captureCanvas(canvas, { as: 'data-url' })
+    ctx.clearRect(0, 0, 16, 8)
+    const image = new Image()
+    image.src = await capture
+    await image.decode()
+    ctx.drawImage(image, 0, 0)
+    return {
+      image: [image.naturalWidth, image.naturalHeight],
+      transparent: [...ctx.getImageData(2, 2, 1, 1).data],
+      colored: [...ctx.getImageData(12, 2, 1, 1).data],
+    }
+  })
+  assert.deepEqual(result, {
+    image: [16, 8],
+    transparent: [0, 0, 0, 0],
+    colored: [56, 185, 111, 255],
+  }, 'an embeddable data URL preserves the entire frame at the moment of capture')
+}

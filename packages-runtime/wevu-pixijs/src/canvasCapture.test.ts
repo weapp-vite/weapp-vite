@@ -1,4 +1,4 @@
-import type { CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
+import type { CanvasCaptureTarget, CanvasDataUrlCaptureOptions, CanvasFileOptions } from './canvasCapture'
 import { expect, it, vi } from 'vitest'
 import { captureCanvas } from './canvasCapture'
 
@@ -138,4 +138,39 @@ it('captures into a canvas owned by the same document without resizing the origi
   expect(canvas).toMatchObject({ width: 200, height: 100 })
   expect(canvas.toBlob).not.toHaveBeenCalled()
   await expect(captureCanvas({ width: 100, height: 100 }, { as: 'blob' })).rejects.toThrow('toBlob')
+})
+
+it('encodes the current frame immediately without requesting a temporary file', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  let encoded = 'data:image/png;base64,YQ=='
+  const toDataURL = vi.fn(() => encoded)
+  canvas.toDataURL = toDataURL
+  const result = captureCanvas(canvas, { as: 'data-url' })
+  encoded = 'data:image/png;base64,Yg=='
+  await expect(result).resolves.toBe('data:image/png;base64,YQ==')
+  expect(toDataURL).toHaveBeenCalledExactlyOnceWith()
+  expect(toDataURL.mock.contexts[0]).toBe(canvas)
+  expect(toTempFilePath).not.toHaveBeenCalled()
+})
+
+it('rejects missing encoders, empty canvases and options that would change the output', async () => {
+  await expect(captureCanvas(nativeCanvas().canvas, { as: 'data-url' })).rejects.toThrow('toDataURL')
+  const toDataURL = vi.fn(() => 'data:image/png;base64,YQ==')
+  await expect(captureCanvas({ width: 0, height: 8, toDataURL }, { as: 'data-url' })).rejects.toThrow('non-empty canvas')
+  await expect(captureCanvas({ width: 16, height: 8, toDataURL }, {
+    as: 'data-url',
+    output: { width: 8, height: 8 },
+  } as unknown as CanvasDataUrlCaptureOptions)).rejects.toThrow('whole canvas')
+  expect(toDataURL).not.toHaveBeenCalled()
+})
+
+it('rejects a misspelled mode without silently creating a native file', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  const options = { as: 'dataUrl' }
+  await expect(captureCanvas(canvas, options as unknown as CanvasDataUrlCaptureOptions)).rejects.toThrow('Unknown canvas capture mode')
+  expect(toTempFilePath).not.toHaveBeenCalled()
+})
+
+it.each(['data:,', 'data:text/plain,foo', 'data:image/png;base64,', 'data:image/png'])('rejects a non-image result from the host: %s', async (image) => {
+  await expect(captureCanvas({ width: 16, height: 8, toDataURL: () => image }, { as: 'data-url' })).rejects.toThrow('did not encode')
 })

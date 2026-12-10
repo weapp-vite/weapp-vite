@@ -41,7 +41,7 @@ import { createGameSubpackages } from './gameSubpackages'
 import { readGameLayout, sameGameLayout, toGameViewport } from './gameViewport'
 
 export type { OffscreenCanvasOptions } from './canvas'
-export type { CanvasBlobCaptureOptions, CanvasCaptureOptions, CanvasCaptureTarget, CanvasFileOptions } from './canvasCapture'
+export type { CanvasBlobCaptureOptions, CanvasCaptureOptions, CanvasCaptureTarget, CanvasDataUrlCaptureOptions, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
 export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'

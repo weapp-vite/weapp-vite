@@ -25,6 +25,10 @@ export interface CanvasBlobCaptureOptions extends CanvasCaptureGeometryOptions {
   readonly as: 'blob'
 }
 
+/** 以宿主默认格式编码整张画布，供小图预览；不裁剪、缩放或生成路径。 */
+export type CanvasDataUrlCaptureOptions = { readonly as: 'data-url' }
+  & { readonly [K in keyof CanvasCaptureGeometryOptions]?: never }
+
 type CanvasBlob = typeof globalThis extends { Blob: { prototype: infer WebBlob } } ? WebBlob : never
 
 interface CanvasFilePath {
@@ -51,9 +55,10 @@ export interface CanvasFileOptions<Result = CanvasFilePath> {
   fail: (error: unknown) => void
 }
 
-/** 支持导出临时文件的小游戏画布；自定义渲染器也可提供这个接口。 */
+/** 导出时按请求使用宿主编码能力；自定义画布可提供对应方法。 */
 export interface CanvasCaptureTarget<Result = CanvasFilePath> extends CaptureSize {
   toTempFilePath?: (options: CanvasFileOptions<Result>) => void
+  toDataURL?: (type: string, quality: number) => string
 }
 
 function positiveSize(width: number, height: number) {
@@ -154,13 +159,43 @@ function captureBlob(canvas: BrowserCanvas, options: CanvasBlobCaptureOptions): 
   })
 }
 
+async function captureDataUrl(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasDataUrlCaptureOptions): Promise<string> {
+  if (options.viewport !== undefined || options.frame !== undefined || options.output !== undefined
+    || options.format !== undefined || options.quality !== undefined) {
+    throw new TypeError('Canvas data URL capture uses the whole canvas and its default encoding; use blob or a temporary file to customize the output')
+  }
+  if (!positiveSize(canvas.width, canvas.height)) {
+    throw new RangeError('Canvas data URL capture requires a non-empty canvas')
+  }
+  const encode = canvas.toDataURL
+  if (typeof encode !== 'function') {
+    throw new TypeError('Canvas does not provide toDataURL')
+  }
+  // 微信类型声明把有默认值的参数标为必填，京东只公开无参写法。
+  const image = (encode as () => string).call(canvas)
+  const prefix = 'data:image/'
+  const comma = typeof image === 'string' ? image.indexOf(',') : -1
+  if (comma <= prefix.length || !image.startsWith(prefix) || comma === image.length - 1) {
+    throw new Error('Canvas export did not encode an image data URL')
+  }
+  return image
+}
+
 /** 将浏览器画布编码成图片 Blob。不会生成 URL、下载或修改源画布。 */
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasBlobCaptureOptions): Promise<CanvasBlob>
+/** 直接编码整张画布为可嵌入预览的图片 data URL；不请求临时文件。 */
+export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasDataUrlCaptureOptions): Promise<string>
 /** 导出画布当前像素至小游戏宿主临时文件；不会重绘、预览或保存到相册。 */
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options?: CanvasCaptureOptions): Promise<string>
-export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasCaptureOptions | CanvasBlobCaptureOptions = {}): Promise<string | Blob> {
+export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasCaptureOptions | CanvasBlobCaptureOptions | CanvasDataUrlCaptureOptions = {}): Promise<string | Blob> {
   if (options.as === 'blob') {
     return captureBlob(canvas as BrowserCanvas, options)
+  }
+  if (options.as === 'data-url') {
+    return captureDataUrl(canvas, options)
+  }
+  if (options.as !== undefined) {
+    return Promise.reject(new TypeError('Unknown canvas capture mode; use blob, data-url, or omit as for a temporary file'))
   }
   return new Promise((resolve, reject) => {
     if (!canvas.toTempFilePath) {

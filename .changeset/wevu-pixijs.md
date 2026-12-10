@@ -35,3 +35,5 @@ Wevu 页面从 `@wevu/pixijs` 直接导入 `useGraphicsPage()`，即可自动管
 小游戏可在玩法对象设置 `maxPixelRatio`，在各小游戏宿主、H5 和 App WebView 限制画布像素倍率，不影响逻辑布局或触点。
 
 微信折叠屏变化时，小游戏在下一前台帧重新测量窗口和安全区；同一份玩法继续使用 `resize(viewport)`，无需单独监听微信事件。
+
+小游戏和 H5 的截图入口可用 `captureCanvas(canvas, { as: 'data-url' })` 输出整张画布供小图预览，不新建临时文件。
