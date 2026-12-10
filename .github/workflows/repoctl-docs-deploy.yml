@@ -49,7 +49,7 @@ jobs:
       - name: Setup Node and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: default
+          node-version: lts
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 

@@ -24,11 +24,13 @@ export function assertFrozenConsumerIdentity(identity) {
   assert(/^\d+\.\d+\.\d+$/u.test(identity.builderNode) && /^pnpm@\d+\.\d+\.\d+/u.test(identity.packageManager), 'Missing consumer builder toolchain')
 }
 
+/** 同一 run 的重跑可以复用首轮冻结计划；聚合再按分片取当前 run 内最新的 attempt 报告。 */
 export function assertConsumerExecutionIdentity(identity, env = process.env) {
   assertFrozenConsumerIdentity(identity)
   assert.equal(identity.repository, env.GITHUB_REPOSITORY, 'Consumer repository mismatch')
   assert.equal(identity.runId, env.GITHUB_RUN_ID, 'Consumer run mismatch')
-  assert.equal(String(identity.runAttempt), env.GITHUB_RUN_ATTEMPT, 'Consumer run attempt mismatch')
+  const currentAttempt = Number(env.GITHUB_RUN_ATTEMPT)
+  assert(Number.isSafeInteger(currentAttempt) && currentAttempt > 0 && identity.runAttempt <= currentAttempt, 'Consumer run attempt mismatch')
   assert.equal(identity.os, process.platform, 'Consumer OS mismatch')
   assert.equal(identity.arch, process.arch, 'Consumer architecture mismatch')
 }

@@ -2,14 +2,7 @@ name: Validate Tutorial E2E
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
       source:
@@ -25,17 +18,8 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-tutorial-e2e
 
   tutorial-e2e:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-tutorial-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    needs: pr-context
     name: Tutorial E2E (${{ matrix.source }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -43,27 +27,20 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        source: ${{ fromJSON((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && '["workspace"]' || github.event_name == 'schedule' && '["workspace","npm"]' || github.event.inputs.source == 'both' && '["workspace","npm"]' || format('["{0}"]', github.event.inputs.source || 'workspace')) }}
+        source: ${{ fromJSON(fromJSON(inputs.pr_context).isPr && '["workspace"]' || github.event_name == 'schedule' && '["workspace","npm"]' || github.event.inputs.source == 'both' && '["workspace","npm"]' || format('["{0}"]', github.event.inputs.source || 'workspace')) }}
 
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-tutorial-e2e
-      - name: Set up Node.js
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: '22'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -100,7 +77,7 @@ jobs:
         with:
           name: tutorial-e2e-${{ matrix.source }}
           path: .tmp/tutorial-e2e-report
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: warn
 
       - name: Append tutorial report to summary

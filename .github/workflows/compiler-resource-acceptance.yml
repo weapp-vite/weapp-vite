@@ -106,7 +106,7 @@ jobs:
           NODE
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24.18.0
+          node-version: lts-1
       - uses: ./.github/actions/refresh-workspace-deps
         with:
           build-command: ${{ matrix.build }}

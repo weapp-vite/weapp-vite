@@ -20,19 +20,18 @@ describe('trusted Playwright revision cache', () => {
   })
 })
 
-it('allows trusted default-branch writes while keeping PR v1 cache execution unchanged', async () => {
+it('allows trusted default-branch writes while keeping the frozen browser cache', async () => {
   const command = parse(await readFile(new URL('../.github/workflows/reusable-node-command.yml', import.meta.url), 'utf8'))
   const steps = command.jobs.run.steps
   const restore = steps.find(step => step.name === 'Restore trusted Playwright browser revisions')
-  expect(restore.if).toBe('inputs.verification_topology == \'optimized-v2\' && inputs.install_playwright')
+  expect(restore.if).toBe('inputs.install_playwright')
   const save = steps.find(step => step.name === 'Save trusted Playwright browser revisions')
+  expect(save.if).toContain('inputs.install_playwright')
   expect(save.if).toContain('github.event_name != \'pull_request\'')
   expect(save.if).toContain('github.event_name != \'pull_request_target\'')
   expect(save.if).toContain('github.ref == format(\'refs/heads/{0}\', github.event.repository.default_branch)')
-  expect(save.if).not.toContain('inputs.verification_topology == \'optimized-v2\'')
   const identity = steps.find(step => step.id === 'playwright-cache')
-  expect(identity.if).toContain('inputs.verification_topology == \'optimized-v2\'')
-  expect(identity.if).toContain('github.event_name != \'pull_request\'')
+  expect(identity.if).toBe('inputs.install_playwright')
   const action = parse(await readFile(new URL('../.github/actions/setup-playwright-browsers/action.yml', import.meta.url), 'utf8'))
   const actionSave = action.runs.steps.find(step => step.uses?.startsWith('actions/cache/save@'))
   expect(actionSave.if).toContain('github.event_name != \'pull_request\'')

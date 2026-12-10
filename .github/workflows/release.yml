@@ -101,7 +101,7 @@ jobs:
       - name: Set up Node.js
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: default
+          node-version: lts
           install-dependencies: 'false'
           freeze-toolchain: 'false'
       - name: Install dependencies without lifecycle builds
@@ -160,7 +160,8 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          # 发布工具固定在上一支持线（lts-1）并随 LTS 安全补丁浮动；发布内容由锁文件与构建产物固定。
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
           registry-url: 'https://registry.npmjs.org'
@@ -307,7 +308,8 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          # 镜像同步复用发布工具同一条上一支持线（lts-1），版本随 LTS 安全补丁浮动。
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -393,7 +395,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: default
+          node-version: lts
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -471,7 +473,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: default
+          node-version: lts
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -503,7 +505,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: default
+          node-version: lts
           install-dependencies: 'false'
           freeze-toolchain: 'false'
 
@@ -557,7 +559,8 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.2
+          # 引导发布工具只依赖 Node.js 运行环境，固定在 lts/-1 并随其安全补丁浮动。
+          node-version: lts/-1
 
       - name: Install official bootstrap publisher
         id: bootstrap-tool
@@ -600,7 +603,8 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.2
+          # 引导校验与发布共用同一 lts/-1 运行环境，保证核对到的正是本轮发布所用工具链。
+          node-version: lts/-1
 
       - name: Install official bootstrap verifier
         id: bootstrap-tool

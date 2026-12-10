@@ -14,7 +14,7 @@ import { renderFailureComment, renderSuccessComment, upsertComment, validateArti
 export function nativeReportJobs(jobs) {
   return {
     smoke: jobs.find(job => job.name.startsWith('Performance Smoke /') && job.steps?.some(step => step.name === 'Run correctness smoke')),
-    runtime: jobs.find(job => job.name.startsWith('Wevu Runtime Size /') && job.name.endsWith('Runtime Size (Ubuntu / Node 24)')),
+    runtime: jobs.find(job => job.name.startsWith('Wevu Runtime Size /') && job.name.endsWith('Runtime Size (Ubuntu / Node LTS-1)')),
   }
 }
 

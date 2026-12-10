@@ -138,6 +138,23 @@ describe('IDE full CLI acceptance policy', () => {
     expect(runTaskSuite).not.toHaveBeenCalled()
   })
 
+  it('returns the runner exit code instead of claiming a successful run', async () => {
+    vi.mocked(runTaskSuite).mockImplementationOnce(async () => 7)
+    // 调用方（run-devtools-matrix）直接把返回值当退出码，不能在这里被吞成 0。
+    expect(await runE2ESuiteCli(['ide-full'])).toBe(7)
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('rethrows runner failures after restoring the caller selection environment', async () => {
+    vi.stubEnv('WEAPP_VITE_E2E_DEVTOOLS_CHANNEL', 'nightly')
+    vi.mocked(runTaskSuite).mockImplementationOnce(async () => {
+      throw new Error('suite runner blew up')
+    })
+    await expect(runE2ESuiteCli(['ide-full'])).rejects.toThrow('suite runner blew up')
+    expect(process.env.WEAPP_VITE_E2E_DEVTOOLS_CHANNEL).toBe('nightly')
+    expect(process.exitCode).toBe(0)
+  })
+
   it('applies an explicit DevTools selection only while dispatching the selected task', async () => {
     vi.stubEnv('WEAPP_VITE_E2E_DEVTOOLS_CHANNEL', 'nightly')
     vi.stubEnv('WEAPP_IDE_DEVTOOLS_CHANNEL', 'rc')

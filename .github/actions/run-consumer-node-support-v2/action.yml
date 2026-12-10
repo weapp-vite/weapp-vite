@@ -1,0 +1,67 @@
+name: Run consumer Node support (frozen plan)
+description: 以冻结计划中的精确 Node 版本复核 consumer 包，供按支持线分波串行的 v2 node-support 作业复用。
+inputs:
+  pr_context:
+    required: true
+  builder_node:
+    required: true
+  runs_on:
+    required: true
+  node_version:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ fromJSON(inputs.pr_context).checkoutSha }}
+        persist-credentials: false
+    - name: Validate frozen identity in the executing job
+      uses: ./.github/actions/verify-frozen-job-context
+      with:
+        context: ${{ inputs.pr_context }}
+        profile: ci-vite-host-consumer
+    - uses: ./.github/actions/setup-node-pnpm
+      with:
+        node-version: ${{ inputs.builder_node }}
+        install-dependencies: 'false'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: consumer-${{ inputs.runs_on }}-node-lts-1-build
+        path: .
+    - uses: ./.github/actions/install-workspace-deps
+    - name: Verify immutable builder identity after the single complete install
+      shell: bash
+      run: |-
+        node scripts/verify-build-artifact-manifest.mjs
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: consumer-tarballs-${{ inputs.runs_on }}
+        path: .cache/node-support-tarballs
+    - name: Verify immutable candidate archives
+      shell: bash
+      run: node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: consumer-plans-${{ inputs.runs_on }}
+        path: .tmp/consumer-plan
+    - uses: ./.github/actions/setup-playwright-browsers
+      with:
+        browsers: chromium
+    - uses: ./.github/actions/verify-consumer-node-support
+      with:
+        node_version: ${{ inputs.node_version }}
+    - name: Require consumer and public type evidence for every resolved Node role
+      shell: bash
+      env:
+        SUPPORT_NODE: ${{ inputs.node_version }}
+      run: node scripts/nodeSupport/index.mjs record .tmp/consumer-plan/node-support.json "$SUPPORT_NODE" .cache/consumer-evidence.json .cache/dashboard-public-types.json .cache/node-support.json
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: ${{ !cancelled() }}
+      with:
+        name: node-support-v2-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ github.run_attempt }}
+        path: |
+          .cache/consumer-evidence.json
+          .cache/node-support.json
+          .cache/dashboard-public-types.json
+          .cache/web-consumer-diagnostic/wv.json

@@ -78,8 +78,8 @@ describe('template formatting runtime coverage', () => {
     ['ide-dom-headless', 'headless'],
     ['ide-headless-full', 'headless'],
   ] as const)('preserves the complete formatting task and provider in %s:classic', async (suite, provider) => {
-    const original = (await getSuiteTasks(suite, { topology: 'optimized-v1' })).filter(task => task.label === label)
-    const supported = (await getSuiteTasks(`${suite}:classic`, { topology: 'optimized-v1' })).filter(task => task.label === label)
+    const original = (await getSuiteTasks(suite)).filter(task => task.label === label)
+    const supported = (await getSuiteTasks(`${suite}:classic`)).filter(task => task.label === label)
     expect(original).toHaveLength(1)
     expect(supported).toEqual(original)
     // 格式化语义独立于 HMR 模式；两个 provider 都执行原始完整用例，不筛选或排除。
@@ -98,7 +98,7 @@ describe('template formatting runtime coverage', () => {
 
   it.each(['hmr-build', 'ide-hmr', 'ide-hmr-headless'])('keeps the formatting comparison outside the HMR-only %s suite', async (suite) => {
     for (const scope of [suite, `${suite}:classic`]) {
-      expect((await getSuiteTasks(scope, { topology: 'optimized-v1' })).some(task => task.label === label)).toBe(false)
+      expect((await getSuiteTasks(scope)).some(task => task.label === label)).toBe(false)
     }
   })
 })

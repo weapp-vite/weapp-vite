@@ -2,14 +2,7 @@ name: Validate VSCode Extension CI
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
 permissions:
@@ -17,64 +10,41 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-vscode-extension
 
   vscode-extension:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    needs: pr-context
-    name: VSCode Extension Checks (Node 24)
+    name: VSCode Extension Checks (Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-vscode-extension
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ubuntu-latest
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+      node_version: lts-1
       timeout_minutes: 10
       main_command: |
         pnpm --dir extensions/vscode run check:publish
     secrets: inherit
 
   vscode-extension-package:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    name: VSCode Extension Package Dry Run (Node 24)
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' }}
+    name: VSCode Extension Package Dry Run (Node LTS-1)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs:
-      - pr-context
       - vscode-extension
       - vscode-extension-host-smoke
       - vscode-extension-vsix-e2e
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
+          node-version: lts-1
 
       - name: Build VSIX dry run
         run: pnpm --dir extensions/vscode run package:dry-run
@@ -82,63 +52,52 @@ jobs:
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          retention-days: 7
           name: vscode-extension-vsix
           path: extensions/vscode/.artifacts/*.vsix
           if-no-files-found: error
           include-hidden-files: true
 
   vscode-extension-host-smoke:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.vscode-extension.result == 'success' && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    name: VSCode Extension Host Smoke (Node 24)
-    runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
+    name: VSCode Extension Host Smoke (Node LTS-1)
+    runs-on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     timeout-minutes: 15
-    needs: [pr-context, vscode-extension]
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
+    needs: [vscode-extension]
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          node-version: lts-1
 
       - name: Run VS Code host smoke test
         run: pnpm --dir extensions/vscode run test:host:smoke
 
   vscode-extension-vsix-e2e:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.vscode-extension.result == 'success' && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-vscode-extension'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    name: VSCode Extension VSIX E2E (Node 24)
-    runs-on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' }}
+    name: VSCode Extension VSIX E2E (Node LTS-1)
+    runs-on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     timeout-minutes: 20
-    needs: [pr-context, vscode-extension, vscode-extension-host-smoke]
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
+    needs: [vscode-extension, vscode-extension-host-smoke]
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci-vscode-extension
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
+          node-version: lts-1
 
       - name: Run VSIX install-mode e2e
         run: pnpm --dir extensions/vscode run test:vsix:e2e

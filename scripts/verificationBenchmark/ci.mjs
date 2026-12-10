@@ -131,7 +131,7 @@ export async function collectCiEvidence(repository, runId, configuration, execut
     const contextArtifact = await download('pr-context')
     const { context, sourceFingerprint } = await validateCiContext(contextArtifact.directory, run, configuration.identity, get)
     const workload = await readCiWorkload(context, get)
-    const contract = configuration.contract ? await readCiContract(configuration.contract, context, get, configuration) : null
+    const contract = configuration.contract ? await readCiContract(configuration.contract, context, get) : null
     const execution = contract ? await readExecutionEvidence(contract.value, context, download, configuration) : { complete: false, reason: 'Missing immutable benchmark contract' }
     const evidence = { run, jobs, deploymentStatuses, context, workload, artifactInventory: allArtifacts, artifacts: [...downloads.values()].map(value => value.artifact), contract: contract?.receipt ?? null, execution }
     const sample = execution.complete
@@ -140,7 +140,6 @@ export async function collectCiEvidence(repository, runId, configuration, execut
           id: configuration.cohort.id,
           variant: configuration.cohort.variant,
           measurement: 'ci',
-          ...contract.comparison,
           revision: context.checkoutSha,
           sourceFingerprint,
           inputDigest: contract.inputDigest,

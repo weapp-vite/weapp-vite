@@ -4,7 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
-import { matchesFilters, resolvePrContext, validatePrContext } from '../.github/scripts/pr-context.mjs'
+import { createGitHubGet } from '../.github/scripts/github-api.mjs'
+import { resolvePrCheckPolicy } from '../.github/scripts/pr-check-policy.mjs'
+import { matchesFilters, profilePaths, resolvePrContext, validatePrContext } from '../.github/scripts/pr-context.mjs'
 
 const driverSha = 'a'.repeat(40)
 const headSha = 'b'.repeat(40)
@@ -21,7 +23,51 @@ const pull = {
 const merge = { sha: mergeSha, parents: [{ sha: baseSha }, { sha: headSha }] }
 const respond = endpoint => endpoint.startsWith('/git/ref/') ? { object: { sha: baseSha } } : endpoint.startsWith('/git/commits/') ? merge : pull
 
+describe('shared GitHub API client', () => {
+  it('prefixes the repository and forwards the optional API version', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ id: 1 }) }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const get = createGitHubGet({ repository: 'example/project', token: 'secret', apiUrl: 'https://api.example', apiVersion: '2022-11-28' })
+      await expect(get('/pulls/42')).resolves.toEqual({ id: 1 })
+      const [url, options] = fetch.mock.calls[0]
+      expect(url).toBe('https://api.example/repos/example/project/pulls/42')
+      expect(options.headers).toEqual({ 'authorization': 'Bearer secret', 'accept': 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' })
+      expect(options.signal).toBeInstanceOf(AbortSignal)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('fails closed with the endpoint when the API rejects the request', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })))
+    try {
+      const get = createGitHubGet({ repository: 'example/project', token: 'secret' })
+      await expect(get('/pulls/42')).rejects.toThrow('GitHub API 404: /pulls/42')
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('manual PR target resolution', () => {
+  it('keeps shared workflow, action and script changes inside the always-run selection', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8')))
+    // 共享基础设施被任一 profile 引用；遗漏覆盖会让“改了共享工作流却不重跑相关检查”静默发生。
+    for (const shared of ['.github/workflows/reusable-node-command.yml', '.github/actions/setup-node/action.yml', '.github/scripts/ci-toolchain.mjs', '.github/ci-toolchain.json', '.node-version']) {
+      expect(policy.alwaysPaths.some(pattern => matchesFilters([shared], [pattern])), shared).toBe(true)
+    }
+  })
+
+  it('accepts at most one conservative fallback profile for unclassified inputs', () => {
+    const document = { alwaysPaths: [], pathGroups: {}, profiles: { ci: { paths: ['packages/**'], fallback: true }, smoke: { paths: ['docs/**'] } } }
+    expect(resolvePrCheckPolicy(document).prProfiles.ci.fallback).toBe(true)
+    document.profiles.smoke.fallback = true
+    expect(() => resolvePrCheckPolicy(document)).toThrow('fallback profile')
+  })
+
   it('uses the invocation commit for standalone or scheduled validation without querying PRs', async () => {
     const get = vi.fn()
     expect(await resolvePrContext({ ...input, prNumber: '' }, get)).toMatchObject({
@@ -166,6 +212,16 @@ describe('manual PR target resolution', () => {
     expect(matchesFilters(['packages/agent-core/src/index.ts'], ['packages/agent-*/**'])).toBe(true)
     expect(matchesFilters(['packages/core/test/example.ts'], ['packages/**', '!packages/**/test/**'])).toBe(false)
     expect(matchesFilters(['packages/core/test/public.ts'], ['packages/**', '!packages/**/test/**', 'packages/**/test/public.ts'])).toBe(true)
+  })
+
+  it('applies shared trigger paths and derived entrypoints only when the profile has its own path filter', () => {
+    expect(profilePaths('ci', { paths: [] }, ['.github/workflows/ci-pr.yml'])).toEqual([])
+    expect(profilePaths('ci', { paths: ['packages/**'] }, ['.github/workflows/ci-pr.yml'])).toEqual([
+      '.github/workflows/ci-pr.yml',
+      '.github/workflows/ci.yml',
+      '.github/workflows/validate-ci.yml',
+      'packages/**',
+    ])
   })
 })
 

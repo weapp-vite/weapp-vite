@@ -74,7 +74,7 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          node-version: lts-1
 
       - name: Install workspace dependencies
         run: pnpm install --config.confirmModulesPurge=false

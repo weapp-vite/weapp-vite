@@ -13,7 +13,7 @@ defaults:
     shell: bash
 
 env:
-  SNAPSHOT_BUILDER_SHA256: 780aac7d7a55f2b8eeda5870cc0ffa87d6770dfb91068c228855ba824c6e33f3
+  SNAPSHOT_BUILDER_SHA256: e60533dd735c7a6874e97a4f678da19e853d59acecc8e773c09daaba0eed335f
   SNAPSHOT_BUILDER_WORKFLOW: ".github/workflows/repoctl-snapshot-build.yml"
   SNAPSHOT_PUBLISHER_WORKFLOW: ".github/workflows/repoctl-snapshot-publish.yml"
   SNAPSHOT_BUILD_ENVIRONMENT: "pr-ci-approval"
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.1
+          node-version: lts/-1
       - name: Install the pinned verifier without candidate code
         working-directory: ${{ runner.temp }}
         run: npm install --prefix "$RUNNER_TEMP/repoctl-tools" --ignore-scripts --no-audit --no-fund --package-lock=false "repoctl@$REPOCTL_VERSION" "pnpm@$PNPM_VERSION"
@@ -54,11 +54,9 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           "$RUNNER_TEMP/repoctl-tools/node_modules/.bin/repo" release snapshot verify --run-id "$SOURCE_RUN_ID" --run-attempt "$SOURCE_RUN_ATTEMPT" --builder-workflow "$SNAPSHOT_BUILDER_WORKFLOW" --builder-sha256 "$SNAPSHOT_BUILDER_SHA256" --environment "$SNAPSHOT_BUILD_ENVIRONMENT" --out "$RUNNER_TEMP/snapshot-verified.json" --json
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const result = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/snapshot-verified.json`, 'utf8'));
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `pull_request=${result.plan.source.pullRequest}\nartifact_id=${result.evidence.buildArtifact.id}\n`);
-          NODE
+          printf 'pull_request=%s\nartifact_id=%s\n' \
+            "$(jq -r '.plan.source.pullRequest' "$RUNNER_TEMP/snapshot-verified.json")" \
+            "$(jq -r '.evidence.buildArtifact.id' "$RUNNER_TEMP/snapshot-verified.json")" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish the verified prepared tarballs
@@ -81,7 +79,7 @@ jobs:
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.1
+          node-version: lts/-1
       - name: Install only the pinned trusted publisher
         working-directory: ${{ runner.temp }}
         run: |
@@ -121,7 +119,7 @@ jobs:
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.1
+          node-version: lts/-1
       - name: Install the pinned consumer verifier
         working-directory: ${{ runner.temp }}
         run: |

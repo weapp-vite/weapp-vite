@@ -18,7 +18,9 @@ on:
       - Performance Smoke
       - Wevu Runtime Size
       - Nightly Performance
-    types: [in_progress, completed]
+      - CI Performance
+      - PR CI
+    types: [completed]
   workflow_dispatch:
     inputs:
       run-id:
@@ -38,35 +40,255 @@ permissions:
   pull-requests: read
   statuses: write
 
-concurrency:
-  group: manual-pr-status-${{ github.event.workflow_run.id || inputs.run-id || format('pr-{0}', inputs.pr-number) }}
-  cancel-in-progress: false
-
 jobs:
   report:
+    # 同一提交对应一份结果：PR 与调度完成事件按 head 聚合；默认分支手动检查共享控制提交，
+    # 因此按来源运行隔离，避免互相取消彼此的状态回写。
+    concurrency:
+      group: manual-pr-status-${{ (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && format('run-{0}', github.event.workflow_run.id)) || github.event.workflow_run.head_sha || inputs.run-id || format('pr-{0}', inputs.pr-number) }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
+    # 概览评论在失败的完成事件上也必须写回；原生报告步骤仍由 source 单独要求成功运行。
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
       || (github.event.workflow_run.event == 'workflow_dispatch'
       && github.event.workflow_run.head_branch == github.event.repository.default_branch
       && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
+      && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      statuses: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out trusted reporting scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: lts-1
+      # 手动补报先解析输入模式与来源运行，后续步骤只调用与该模式对应的发布器。
+      - name: Resolve manual report mode
+        id: mode
+        if: >-
+          github.event_name == 'workflow_dispatch'
+          && github.ref_type == 'branch'
+          && github.ref_name == github.event.repository.default_branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/resolve-ci-pr-status-mode.mjs
+      # 同一入口内按事件分流：手动回写只接受默认分支的可信入口，PR CI refresh 不发布诊断状态。
+      - name: Publish or reconcile manual PR statuses
+        if: >-
+          (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+          || (github.event.workflow_run.event == 'workflow_dispatch'
+          && github.event.workflow_run.path != '.github/workflows/ci-pr.yml'
+          && github.event.workflow_run.head_branch == github.event.repository.default_branch
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_STATUS_MODE: ${{ steps.mode.outputs.mode }}
+          PR_STATUS_RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+          PR_STATUS_PR_NUMBER: ${{ inputs.pr-number || '' }}
+        run: |
+          if [ "$PR_STATUS_MODE" = native ]; then
+            echo "Skipping manual status publication for a native PR CI run."
+          elif [ -n "$PR_STATUS_PR_NUMBER" ]; then
+            node .github/scripts/reconcile-pr-status.mjs
+          else
+            node .github/scripts/publish-pr-status.mjs
+          fi
+      # 概览评论是 PR 上唯一一条 CI 汇总：门禁状态、耗时与重跑提示都由这一个作业写回。
+      - name: Download timing evidence
+        if: github.event_name == 'workflow_run'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: timing-*
+          path: timing-artifacts
+          merge-multiple: false
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - name: Publish CI overview
+        if: github.event_name == 'workflow_run'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          TIMING_ARTIFACT_ROOT: timing-artifacts
+        run: node .github/scripts/publish-ci-overview.mjs
+      - name: Validate approved native PR report source
+        id: source
+        if: >-
+          (github.event_name == 'workflow_run'
+          && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
+          && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
+          && github.event.workflow_run.conclusion == 'success')
+          || (github.event_name == 'workflow_dispatch'
+          && github.ref_type == 'branch'
+          && github.ref_name == github.event.repository.default_branch)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_STATUS_MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$PR_STATUS_MODE" != native ]; then
+            echo "should_report=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node .github/scripts/publish-native-pr-report.mjs resolve
+      - name: Download native pr-context
+        if: steps.source.outputs.should_report == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: pr-context
+          path: native-pr-artifacts/pr-context
+          merge-multiple: false
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run_id }}
+      - name: Download native performance-smoke-report
+        if: steps.source.outputs.should_report == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: performance-smoke-report
+          path: native-pr-artifacts/performance-smoke-report
+          merge-multiple: false
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run_id }}
+      - name: Download native wevu-runtime-size-report
+        if: steps.source.outputs.should_report == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: wevu-runtime-size-report
+          path: native-pr-artifacts/wevu-runtime-size-report
+          merge-multiple: false
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run_id }}
+      - name: Publish native PR performance and size results
+        if: steps.source.outputs.should_report == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NATIVE_PR_ARTIFACTS: native-pr-artifacts
+        run: node .github/scripts/publish-native-pr-report.mjs
+
+  # 报告入口按来源分流：基准对比评论只处理既有完成运行，门禁发布只处理冒烟与 Nightly。
+  performance:
+    # 性能门禁会写入检查状态与评论，取消半途的运行会留下不一致证据，因此按运行隔离且不取消。
+    concurrency:
+      group: performance-report-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'workflow_run'
+      && contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name)
+      && github.event.workflow_run.event == 'workflow_dispatch')
+      || (github.event_name == 'workflow_run'
+      && ((github.event.workflow_run.path == '.github/workflows/ci-performance.yml'
+      && github.event.workflow_run.event == 'workflow_dispatch')
+      || (github.event.workflow_run.path == '.github/workflows/nightly-performance.yml'
+      && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Check out trusted reporting scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
-      - name: Publish or reconcile manual PR statuses
+          node-version: lts/-1
+
+      - name: Resolve matching benchmark runs
+        id: resolve
+        if: contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name) && github.event.workflow_run.event == 'workflow_dispatch'
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_STATUS_RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
-          PR_STATUS_PR_NUMBER: ${{ inputs.pr-number || '' }}
-        run: |
-          if [ -n "$PR_STATUS_PR_NUMBER" ]; then
-            node .github/scripts/reconcile-pr-status.mjs
-          else
-            node .github/scripts/publish-pr-status.mjs
-          fi
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          WORKFLOW_EVENT_JSON: ${{ toJSON(github.event) }}
+        run: node .github/scripts/resolve-performance-runs.mjs
+
+      - name: Download CI Performance artifacts
+        # 仅可信默认分支 dispatch 的固定 PR 上下文可用于发布报告。
+        if: steps.resolve.outputs.pr_number != '' && steps.resolve.outputs.performance_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*performance-report*'
+          path: performance-artifacts
+          merge-multiple: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.resolve.outputs.performance_run_id }}
+
+      - name: Download Wevu Runtime Size artifact
+        if: steps.resolve.outputs.pr_number != '' && steps.resolve.outputs.runtime_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wevu-runtime-size-report
+          path: runtime-artifacts
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.resolve.outputs.runtime_run_id }}
+
+      - name: Create or update PR performance comment
+        if: steps.resolve.outputs.pr_number != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+          PERFORMANCE_RUN_ID: ${{ steps.resolve.outputs.performance_run_id }}
+          PERFORMANCE_RUN_URL: ${{ steps.resolve.outputs.performance_run_url }}
+          PERFORMANCE_CONCLUSION: ${{ steps.resolve.outputs.performance_conclusion }}
+          PERFORMANCE_DURATION_MS: ${{ steps.resolve.outputs.performance_duration_ms }}
+          RUNTIME_RUN_ID: ${{ steps.resolve.outputs.runtime_run_id }}
+          RUNTIME_RUN_URL: ${{ steps.resolve.outputs.runtime_run_url }}
+          RUNTIME_CONCLUSION: ${{ steps.resolve.outputs.runtime_conclusion }}
+          RUNTIME_DURATION_MS: ${{ steps.resolve.outputs.runtime_duration_ms }}
+          PERFORMANCE_ARTIFACT_ROOT: performance-artifacts
+          RUNTIME_ARTIFACT_ROOT: runtime-artifacts
+        run: node .github/scripts/upsert-performance-comment.mjs
+
+      - name: Download manual PR provenance
+        if: github.event.workflow_run.name == 'Performance Smoke'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-context
+          path: performance-artifacts/pr-context
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+      # 唯一匹配会直接解压至 path，显式保留发布器约定的 artifact 目录。
+      # 使用精确 pattern，允许无需冒烟或采集失败时没有 artifact。
+      - name: Download smoke evidence
+        if: github.event.workflow_run.name == 'Performance Smoke'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: performance-smoke-report
+          path: performance-artifacts/performance-smoke-report
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - name: Download nightly evidence
+        if: github.event.workflow_run.name == 'Nightly Performance'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: performance-*
+          path: performance-artifacts
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+      # 基准对比评论与门禁发布共用入口，但发布器只接受冒烟与 Nightly 的来源。
+      - name: Validate provenance and publish current HEAD only
+        if: contains(fromJSON('["Performance Smoke","Nightly Performance"]'), github.event.workflow_run.name)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PERFORMANCE_ARTIFACTS: performance-artifacts
+        run: node scripts/performanceGate/publish.mjs

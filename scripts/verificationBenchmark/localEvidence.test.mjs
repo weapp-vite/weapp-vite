@@ -254,8 +254,8 @@ it.each(['plan', 'report', 'receipt', 'effective-env', 'nested-suite'])(
     const targets = {
       'plan': ['.tmp/run/verification/plan.json', document => delete document.executionTopology],
       'report': ['.tmp/run/verification/report.json', document => delete document.executionTopology],
-      'receipt': ['.tmp/run/tasks/runtime-full/receipt.json', document => document.executionTopology.id = 'legacy-v1'],
-      'effective-env': ['.tmp/run/tasks/runtime-full/receipt.json', document => document.effectiveTopology.WEAPP_VITE_VERIFICATION_TOPOLOGY = 'legacy-v1'],
+      'receipt': ['.tmp/run/tasks/runtime-full/receipt.json', document => document.executionTopology.id = 'optimized-v1'],
+      'effective-env': ['.tmp/run/tasks/runtime-full/receipt.json', document => document.effectiveTopology.WEAPP_VITE_VERIFICATION_TOPOLOGY = 'optimized-v1'],
       'nested-suite': [value.suitePath('hmr-guard:full'), document => delete document.execution.executionTopology],
     }
     await mutate(value, ...targets[fault])

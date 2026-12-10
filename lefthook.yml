@@ -77,4 +77,6 @@ pre-push:
   jobs:
     - name: affected-verification
       use_stdin: true
+      # 是否跳过由 verify:push 依据 stdin 中的待推提交逐个判断：仅当每个 ref 的差异都只涉及
+      # 非代码路径时才整体跳过；比较基线缺失或差异不可读时照旧执行验证。
       run: pnpm verify:push -- "{1}" "{2}"

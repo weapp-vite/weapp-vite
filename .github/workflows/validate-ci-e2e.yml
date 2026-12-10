@@ -2,14 +2,7 @@ name: Validate CI E2E
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
       hmr-diagnostic:
@@ -29,238 +22,165 @@ permissions:
   pull-requests: read
   actions: read
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-e2e
   native-compiler-batch-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch')) }}
-    name: Native Compiler Batch Diagnostic (${{ matrix.os }} / Node 24)
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch') }}
+    name: Native Compiler Batch Diagnostic (${{ matrix.os }} / Node LTS-1)
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 20
       build_command: pnpm exec turbo run build --filter=weapp-vite...
       main_command: pnpm vitest run packages/weapp-vite/src/runtime/statefulHmr/compilerBatch.native.test.ts packages/weapp-vite/src/plugins/tailwindcss/contentInvalidation.test.ts packages/weapp-vite/src/plugins/tailwindcss/moduleDependencies.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/native-compiler-batch-report.json
-      artifact_name: native-compiler-batch-${{ matrix.os }}-node-24-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: native-compiler-batch-${{ matrix.os }}-node-lts-1-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/native-compiler-batch-report.json
     secrets: inherit
   windows-dev-cleanup-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-dev-cleanup') }}
     name: Dev Process Cleanup Shard Diagnostic (Windows / Node ${{ matrix.node-version }} / shard ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - node-version: 22
+          - node-version: lts-1
             shard: 3
-          - node-version: 22
-            shard: 1
-          - node-version: 24
+          - node-version: lts-1
             shard: 1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 40
       build_command: pnpm build:ci:windows
       e2e_native_tools: true
       main_command: pnpm exec cross-env WEAPP_VITE_E2E_CLEANUP_TRACE=1 pnpm e2e:ci:full -- --shard-index=${{ matrix.shard }} --shard-total=4
       e2e_platform: weapp
-      artifact_name: windows-dev-cleanup-node-${{ matrix.node-version }}-shard-${{ matrix.shard }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: windows-dev-cleanup-node-${{ matrix.node-version }}-shard-${{ matrix.shard }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: docs/reports/*-e2e-ci-full-*-suite-report/**
     secrets: inherit
   windows-process-narrow-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-process-narrow') }}
     name: Suite Runner Process Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
       matrix:
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 15
       build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
       main_command: pnpm exec cross-env NODE_DEBUG=weapp-ide-journal-writer pnpm vitest run -c e2e/vitest.e2e.internal.config.ts e2e/scripts/suiteRunner/process.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/windows-process-narrow-report.json
-      artifact_name: windows-process-narrow-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: windows-process-narrow-node-${{ matrix.node-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/windows-process-narrow-report.json
     secrets: inherit
   windows-native-runtime-cleanup-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-native-runtime-cleanup') }}
     name: Native Runtime Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
       matrix:
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 15
       build_command: pnpm exec turbo run build --filter=weapp-vite...
       e2e_native_tools: true
       main_command: pnpm exec cross-env WEAPP_VITE_E2E_CLEANUP_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE=1 WEAPP_VITE_E2E_DEV_SHUTDOWN_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE_DIR=.tmp/windows-native-runtime-cleanup/dev-process pnpm vitest run -c e2e/vitest.e2e.internal.config.ts e2e/utils/runtimeDevProcess.integration.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/windows-native-runtime-cleanup/report.json
-      artifact_name: windows-native-runtime-cleanup-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: windows-native-runtime-cleanup-node-${{ matrix.node-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/windows-native-runtime-cleanup/**
     secrets: inherit
   windows-startup-fallback-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback')) }}
-    name: Startup Fallback Cleanup Diagnostic (Windows / Node ${{ matrix.node-version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [22, 24]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback') }}
+    name: Startup Fallback Cleanup Diagnostic (Windows / Node lts-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: lts-1
       timeout_minutes: 20
       build_command: pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/simulator...
       e2e_native_tools: true
       main_command: pnpm exec cross-env WEAPP_VITE_E2E_RUNTIME_PROVIDER=headless WEAPP_VITE_E2E_DOM_ACCEPTANCE=1 WEAPP_VITE_E2E_CLEANUP_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE=1 WEAPP_VITE_E2E_DEV_SHUTDOWN_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE_DIR=.tmp/windows-startup-fallback/dev-process pnpm vitest run -c e2e/vitest.e2e.headless.config.ts e2e/ide/hmr-startup-fallback.runtime.test.ts --reporter=default --reporter=json --reporter=./e2e/scripts/domAcceptanceReport/reporter.ts --outputFile=.tmp/windows-startup-fallback/report.json
       e2e_platform: weapp
-      artifact_name: windows-startup-fallback-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: windows-startup-fallback-node-lts-1-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: |
         .tmp/windows-startup-fallback/**
         docs/reports/dom-acceptance/**
     secrets: inherit
   plugin-watch-readiness-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'plugin-watch-readiness') }}
     name: Plugin Watch Readiness (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 20
       build_command: pnpm exec turbo run build --filter=weapp-vite...
       main_command: pnpm vitest run packages/weapp-vite/test/vite-plugin-project.test.ts --reporter=default --reporter=json --outputFile=.tmp/plugin-watch-readiness-report.json
-      artifact_name: plugin-watch-readiness-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: plugin-watch-readiness-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/plugin-watch-readiness-report.json
     secrets: inherit
   runtime-publication-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'runtime-publication') }}
     name: Runtime Publication Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 30
       build_command: pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/simulator...
       e2e_native_tools: true
@@ -270,38 +190,29 @@ jobs:
         pnpm vitest run -c e2e/vitest.e2e.ci.config.ts e2e/ci/auto-import-vue-sfc.test.ts e2e/ci/external-linked-vue-component.hmr.test.ts
         pnpm exec cross-env WEAPP_VITE_E2E_RUNTIME_PROVIDER=headless WEAPP_VITE_E2E_DOM_ACCEPTANCE=1 pnpm vitest run -c e2e/vitest.e2e.headless.config.ts e2e/ide/issue-1134-native-topology.runtime.test.ts e2e/ide/script-setup-external-src.runtime.test.ts e2e/ide/issue-1015-css-hmr.runtime.test.ts e2e/ide/issue-1140-mode-cache.runtime.test.ts e2e/ide/issue-1058-template-tags.runtime.test.ts
       e2e_platform: weapp
-      artifact_name: runtime-publication-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: runtime-publication-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: docs/reports/dom-acceptance/**
     secrets: inherit
   lifecycle-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'lifecycle') }}
     name: HMR Lifecycle Regression (${{ matrix.os }} / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.macos }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 30
       build_command: pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/simulator...
       e2e_native_tools: true
@@ -309,33 +220,24 @@ jobs:
         pnpm vitest run packages/weapp-vite/src/utils/watchDependencies.test.ts packages/weapp-vite/src/runtime/statefulHmr/snapshotInputs.test.ts packages/weapp-vite/src/runtime/statefulHmr/snapshotBuild.integration.test.ts scripts/editSequence/processTree.test.ts scripts/editSequence/processTree.windows.integration.test.ts scripts/editSequence/processObserver.test.ts scripts/editSequence/processObserverClose.test.ts scripts/editSequence/worker.test.ts scripts/utils/atomicRename.test.ts scripts/editSequence/buildSources.test.ts scripts/editSequence/frameworkSources.test.ts
         pnpm vitest run -c e2e/vitest.e2e.ci.config.ts e2e/ci/edit-sequence.test.ts --reporter=default --reporter=json --outputFile=.tmp/hmr-lifecycle-report.json
       e2e_platform: weapp
-      artifact_name: hmr-lifecycle-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: hmr-lifecycle-${{ matrix.os }}-node-${{ matrix.node-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: .tmp/hmr-lifecycle-report.json
     secrets: inherit
   shared-layout-windows-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'shared-layout-windows') }}
     name: Shared Layout HMR Diagnostic (Windows / Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
       matrix:
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: windows-latest
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 30
       build_command: pnpm build:pkgs:ci:windows
       e2e_native_tools: true
@@ -343,30 +245,22 @@ jobs:
       e2e_platform: weapp
     secrets: inherit
   shared-compiler-hosts:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Shared Compiler Hosts (${{ matrix.os }} / Node 24)
+    if: ${{ !cancelled() && ((fromJSON(inputs.pr_context).isPr || github.event_name == 'workflow_dispatch') && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Shared Compiler Hosts (${{ matrix.os }} / Node LTS-1)
     strategy:
       fail-fast: false
       matrix:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 30
       build_command: pnpm --filter weapp-vite... --filter @mpcore/simulator... build
       e2e_native_tools: true
@@ -381,32 +275,54 @@ jobs:
         docs/reports/dom-acceptance/**
         .tmp/shared-hosts/artifacts.json
     secrets: inherit
-  miniapp-platform-build-gate:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Miniapp Platform Build Gate (Ubuntu / Node 22)
+  e2e-workspace-build-ubuntu:
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}
+    name: Shared Workspace Build (Ubuntu / Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '22'
-      timeout_minutes: 30
+      node_version: lts-1
+      timeout_minutes: 40
       build_command: pnpm build:pkgs:ci
+      main_command: node --version
+      build_artifact_name: e2e-workspace-ubuntu-node-lts-1-weapp-build
+    secrets: inherit
+  e2e-workspace-build-macos:
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Shared Workspace Build (macOS / Node LTS-1)
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      pr_profile: ci-e2e
+      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
+      runs_on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+      node_version: lts-1
+      timeout_minutes: 40
+      build_command: pnpm build:pkgs:ci
+      main_command: node --version
+      build_artifact_name: e2e-workspace-macos-node-lts-1-weapp-build
+    secrets: inherit
+  miniapp-platform-build-gate:
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Miniapp Platform Build Gate (Ubuntu / Node LTS-1)
+    needs: e2e-workspace-build-ubuntu
+    uses: ./.github/workflows/reusable-node-command.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      pr_profile: ci-e2e
+      e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
+      runs_on: ubuntu-latest
+      node_version: lts-1
+      timeout_minutes: 30
+      consume_build_artifact: e2e-workspace-ubuntu-node-lts-1-weapp-build
       main_command: pnpm e2e:platform:build
     secrets: inherit
   bun-build-diagnostic:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli')) }}
-    name: Bun Build Artifact (${{ matrix.os }} / Node 22)
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli') }}
+    name: Bun Build Artifact (${{ matrix.os }} / Node LTS-1)
     strategy:
       fail-fast: false
       matrix:
@@ -415,48 +331,34 @@ jobs:
             build-command: pnpm build:pkgs:ci
           - os: windows-latest
             build-command: pnpm build:pkgs:ci:windows
-          - os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+          - os: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
             build-command: pnpm build:pkgs:ci:macos
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '22'
+      node_version: lts-1
       timeout_minutes: 40
       build_command: ${{ matrix.build-command }}
       e2e_native_tools: true
       main_command: node -e "console.log('Bun workspace build artifact ready')"
-      build_artifact_name: miniapp-${{ matrix.os }}-node-22-weapp-build
+      build_artifact_name: miniapp-${{ matrix.os }}-node-lts-1-weapp-build
     secrets: inherit
   web-e2e-baseline-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Web E2E Baseline (Node 24)
+    if: ${{ !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Web E2E Baseline (Node LTS-1)
+    needs: e2e-workspace-build-macos
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      runs_on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-      node_version: '24'
+      runs_on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+      node_version: lts-1
       timeout_minutes: 35
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-macos-node-lts-1-weapp-build
       main_command: pnpm e2e:web
       install_playwright: true
       artifact_name: web-runtime-visual-pr
@@ -467,95 +369,66 @@ jobs:
         .tmp/wot-ui-compat/web/**
     secrets: inherit
   web-project-builds:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Web Project Builds (Node 24)
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Web Project Builds (Node LTS-1)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 45
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-lts-1-weapp-build
       main_command: pnpm e2e:web:build-projects
     secrets: inherit
   web-browser-smoke:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    name: Web Browser Smoke (Firefox / WebKit / Node 24)
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    name: Web Browser Smoke (Firefox / WebKit / Node LTS-1)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 45
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-lts-1-weapp-build
       main_command: pnpm e2e:web:browser-smoke
       install_playwright: true
       playwright_browsers: firefox webkit
     secrets: inherit
   workspace-hmr-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref), 'release/pnpm-version'))) }}
-    name: Workspace HMR Changed Projects (Node 24)
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
+    name: Workspace HMR Changed Projects (Node LTS-1)
+    needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 60
       fetch_depth: 0
-      build_command: pnpm build:pkgs:ci
+      consume_build_artifact: e2e-workspace-ubuntu-node-lts-1-weapp-build
       main_command: pnpm audit:hmr:changed
       increase_ulimit: true
       artifact_name: workspace-hmr-pr
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   workspace-hmr-nightly:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr'))) }}
-    name: ${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node 24)' || 'Workspace HMR Nightly Full (Node 24)' }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}
+    name: ${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node LTS-1)' || 'Workspace HMR Nightly Full (Node LTS-1)' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ubuntu-latest
-      node_version: '24'
+      node_version: lts-1
       timeout_minutes: 120
       fetch_depth: 0
       build_command: pnpm build:pkgs:ci
@@ -565,30 +438,21 @@ jobs:
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   web-e2e-baseline-full:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
       matrix:
         node-version:
-          - 22
-          - 24
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
-      runs_on: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      runs_on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+      node_version: '${{ matrix.node-version }}'
       timeout_minutes: 35
       build_command: pnpm build:pkgs:ci
       main_command: pnpm e2e:web
@@ -600,10 +464,9 @@ jobs:
         .tmp/uview-plus-compat/web/**
         .tmp/wot-ui-compat/web/**
     secrets: inherit
-  miniapp-platform-pr:
+  miniapp-platform:
     name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full') }}
     strategy:
       fail-fast: false
       matrix:
@@ -611,73 +474,27 @@ jobs:
           - platform: weapp
             os: ubuntu-latest
             build-command: pnpm build:pkgs:ci
-            node-version: 22
+            node-version: lts-1
           - platform: weapp
             os: windows-latest
             build-command: pnpm build:pkgs:ci:windows
-            node-version: 22
+            node-version: lts-1
           - platform: weapp
-            os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
+            os: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
             build-command: pnpm build:pkgs:ci:macos
-            node-version: 22
+            node-version: lts-1
     uses: ./.github/workflows/reusable-miniapp-platform.yml
     with:
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
-      ci_toolchain: ${{ inputs.ci_toolchain }}
       runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
+      node_version: '${{ matrix.node-version }}'
       build_command: ${{ matrix.build-command }}
-      mode: pr
-      exclude_projects: ${{ inputs.exclude-e2e-projects }}
-    secrets: inherit
-  miniapp-platform-full:
-    name: Miniapp (${{ matrix.os }} / Node ${{ matrix.node-version }})
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full'))) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: weapp
-            os: ubuntu-latest
-            node-version: 22
-            build-command: pnpm build:pkgs:ci
-          - platform: weapp
-            os: windows-latest
-            node-version: 22
-            build-command: pnpm build:pkgs:ci:windows
-          - platform: weapp
-            os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: 22
-            build-command: pnpm build:pkgs:ci:macos
-          - platform: weapp
-            os: ubuntu-latest
-            node-version: 24
-            build-command: pnpm build:pkgs:ci
-          - platform: weapp
-            os: windows-latest
-            node-version: 24
-            build-command: pnpm build:pkgs:ci:windows
-          - platform: weapp
-            os: ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-            node-version: 24
-            build-command: pnpm build:pkgs:ci:macos
-    uses: ./.github/workflows/reusable-miniapp-platform.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      ci_toolchain: ${{ inputs.ci_toolchain }}
-      runs_on: ${{ matrix.os }}
-      node_version: ${{ format('{0}', matrix.node-version) }}
-      build_command: ${{ matrix.build-command }}
-      mode: full
+      mode: ${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}
       exclude_projects: ${{ inputs.exclude-e2e-projects }}
     secrets: inherit
   bun-cli:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-e2e'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && needs.bun-build-diagnostic.result == 'success' }}
+    if: ${{ !cancelled() && needs.bun-build-diagnostic.result == 'success' }}
     needs:
-      - pr-context
       - bun-build-diagnostic
     name: Bun CLI (${{ matrix.os }} / Bun ${{ matrix.bun-version }})
     strategy:
@@ -686,30 +503,23 @@ jobs:
         os:
           - ubuntu-latest
           - windows-latest
-          - ${{ fromJSON(inputs.ci_toolchain).runners.macos }}
-        bun-version: ${{ fromJSON(inputs.ci_toolchain).bun.matrix }}
+          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+        bun-version: ${{ fromJSON(inputs.pr_context).ciToolchain.bun.matrix }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-e2e
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
       runs_on: ${{ matrix.os }}
-      node_version: '22'
+      node_version: lts-1
       bun_version: ${{ matrix.bun-version }}
       timeout_minutes: 15
-      consume_build_artifact: miniapp-${{ matrix.os }}-node-22-weapp-build
+      consume_build_artifact: miniapp-${{ matrix.os }}-node-lts-1-weapp-build
       e2e_native_tools: true
       main_command: |
         bun --version
         pnpm e2e:bun
-      artifact_name: bun-cli-${{ matrix.os }}-${{ matrix.bun-version }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+      artifact_name: bun-cli-${{ matrix.os }}-${{ matrix.bun-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
       artifact_path: |
         .tmp/bun-cli/**
         docs/reports/*-e2e-bun-*-suite-report/**

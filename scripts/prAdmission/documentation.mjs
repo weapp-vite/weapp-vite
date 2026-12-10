@@ -1,6 +1,5 @@
 /* eslint-disable no-template-curly-in-string -- 冻结输入按 GitHub Actions 表达式字面量核验。 */
 const context = '${{ needs.plan.outputs.pr_context }}'
-const topology = '${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}'
 const selected = 'fromJSON(needs.plan.outputs.pr_context).documentationOnly'
 const installGuard = 'fromJSON(needs.plan.outputs.pr_context).documentationPaths[0] != null || fromJSON(needs.plan.outputs.pr_context).documentationChecks[0] != null'
 
@@ -36,8 +35,8 @@ export function checkDocumentationAdmission(workflow, job, add, expression) {
     'ref': '${{ fromJSON(needs.plan.outputs.pr_context).checkoutSha }}',
     'persist-credentials': false,
   }, step('checkout').with)
-  add('documentation 校验冻结身份及拓扑', { context, 'profile': 'documentation', 'verification-topology': topology }, step('identity').with)
-  add('documentation 安装固定工具链且只安装一次', { 'node-version': '24', 'install-dependencies': 'false' }, step('setup').with)
+  add('documentation 校验冻结身份', { context, profile: 'documentation' }, step('identity').with)
+  add('documentation 安装固定工具链且只安装一次', { 'node-version': 'lts-1', 'install-dependencies': 'false' }, step('setup').with)
   add('documentation 冻结安装不执行生命周期', { 'ignore-scripts': 'true' }, step('install').with)
   for (const name of ['checkout', 'identity', 'verify']) {
     add(`documentation ${name} 不跳过必需验证`, undefined, step(name).if)
@@ -49,5 +48,4 @@ export function checkDocumentationAdmission(workflow, job, add, expression) {
     PR_DOCUMENTATION_PATHS: '${{ toJSON(fromJSON(needs.plan.outputs.pr_context).documentationPaths) }}',
     PR_DOCUMENTATION_CHECKS: '${{ toJSON(fromJSON(needs.plan.outputs.pr_context).documentationChecks) }}',
   }, step('verify').env)
-  add('documentation 使用冻结的执行拓扑', { WEAPP_VITE_VERIFICATION_TOPOLOGY: topology }, job.env)
 }

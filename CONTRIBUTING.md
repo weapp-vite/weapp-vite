@@ -4,6 +4,34 @@
 
 本地 Node.js 使用 [`.node-version`](.node-version)；支持的 Node.js 范围和所用 pnpm 版本以根 [`package.json`](package.json) 为准。
 
+CI 的 Node.js 支持线登记在 [`.github/ci-toolchain.json`](.github/ci-toolchain.json) 的 `node.support` 单表中，`minimum` 与 `preferred` 成对声明，最高一条的 `preferred` 必须与 `.node-version` 一致。两条支持线必须是相邻的偶数 LTS 主版本；Node.js 进入新的 LTS 时，同轮更新支持线表和 `.node-version`，否则 node-support 计划会因浮动主版本不符而失败。
+
+### Node 版本选择器
+
+`.github/actions/setup-node/selector.mjs` 是版本解析的唯一出口，只接受三类输入，其余一律抛错（避免拼写错误静默透传给 `actions/setup-node`）：
+
+| 写法 | 解析结果 | 语义 |
+| --- | --- | --- |
+| `default` | `.node-version` 精确值 | 钉版本，仅用于需要与仓库声明基线严格一致的步骤 |
+| `lts` / `lts/*` | `lts/*` | **浮动**，最新支持线 |
+| `lts-1` / `lts/-1` | `lts/-1` | **浮动**，上一支持线 |
+| 精确 semver | 原样 | 策略 minimum，或跨作业冻结的当轮解析结果 |
+
+空串一律拒绝：三个调用方 action 的 `node-version` 都是必填、没有默认值。此前空串等价于 `default`，一旦某个表达式展开为空（矩阵缺键、output 未产出）就会静默钉到仓库基线，把配置错误伪装成一次正常的基线运行。
+
+裸 major（`24` / `26`）与任何未知写法都会被拒绝：仓库没有调用点传裸 major，且钉 preferred 会让 `check-latest` 恒真，破坏「别名浮动、精确版本钉死」的分层。精确版本还必须落在已登记支持线内且不低于该线 `minimum`，否则同样拒绝（`lts`/`lts-1` 当轮解析出的主版本若不在表内，说明 LTS 已换代，应先更新 `node.support`）。
+
+两条别名必须保持浮动：node-support 计划靠 `lts`/`lts-1` 当轮解析出的实际主版本与策略表比对来发现 LTS 换代，若在选择器里把别名钉回策略表，漂移探测会失效。
+
+写法按调用点分类，由 `scripts/ci-node-minimum.test.ts` 双向守卫（两侧都必须真的被覆盖，避免守卫被悄悄架空）：
+
+- **仓库 composite 与 reusable workflow**（`./.github/actions/setup-node`、`setup-node-pnpm`、`setup-frozen-job`，以及跨 checkout 的 `./driver/`、`./candidate/`、`.tmp/pr-driver/` 副本）统一写 `lts` / `lts-1`。
+- **官方 `actions/setup-node@`** 不认 `lts-1`，只能用原生 `lts/*` / `lts/-1`（checkout 之前或上游自有的边界）。
+
+`setup-node-pnpm` 用 `$GITHUB_ACTION_PATH/../setup-node/selector.mjs` 引用选择器，而不是 `uses: ./.github/actions/setup-node`：跨 checkout 的 driver 副本必须运行**该 action 自己所属 ref** 的选择器与策略表，而 `uses:` 解析的是运行时 workspace，会指到被测 ref 的实现，破坏可信 driver 边界。调整 `.github/actions` 目录结构时必须同步这条引用。
+
+`declaredOnlyMajors` 只参与策略自检（`validateCiToolchain` 把它与根 `engines.node` 声明的 major 双向绑定，防止「声明兼容」与「CI 验证」静默漂移），选择器并不读它 —— 未登记 major 的精确版本被拒绝是支持线表的直接结果，与 `declaredOnlyMajors` 无关。低于策略 `minimum` 的精确版本同样拒绝。仓库内不存在历史基线豁免清单：需要固定版本时，要么用 `default`，要么在 `ci-toolchain.json` 里登记一条支持线。
+
 ## PR 合并
 
 所有 PR（包括发布和依赖升级 PR）统一使用 Squash merge，在目标分支形成一个提交。仓库仅允许 Squash merge；PR 内可保留开发过程中的多个提交，合并提交信息沿用仓库当前默认设置。

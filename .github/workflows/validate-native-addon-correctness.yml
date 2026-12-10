@@ -2,14 +2,7 @@ name: Validate Native Addon Correctness
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
 permissions:
@@ -17,37 +10,20 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: native-addon-correctness
 
-  actual-addon:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['native-addon-correctness'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true') }}
-    needs: pr-context
-    name: Actual N-API Addon (${{ matrix.id }} / default Node)
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
-      NATIVE_CORRECTNESS_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      NATIVE_CORRECTNESS_DRIVER_COMMIT: ${{ github.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(inputs.ci_toolchain).nativeAddon.targets }}
+  # 契约门禁只依赖冻结上下文，与目标平台无关：集中跑一次，任何一条失败都不再启动 Rust 构建矩阵。
+  evidence-gate:
+    name: Correctness evidence gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
 
       - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -73,6 +49,49 @@ jobs:
 
       - name: Check the correctness evidence gate
         run: pnpm exec vitest run --root .tmp/pr-driver --config scripts/vitest.config.mjs scripts/verify-native-addon-correctness.test.mjs scripts/nativeAddonCorrectness --maxWorkers=1 --no-file-parallelism
+
+  actual-addon:
+    name: Actual N-API Addon (${{ matrix.id }} / default Node)
+    needs: evidence-gate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      NATIVE_CORRECTNESS_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      NATIVE_CORRECTNESS_DRIVER_COMMIT: ${{ github.sha }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(inputs.pr_context).ciToolchain.nativeAddon.targets }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+          persist-credentials: false
+
+      - name: Validate frozen identity in the executing job
+        uses: ./.github/actions/verify-frozen-job-context
+        with:
+          context: ${{ inputs.pr_context }}
+          profile: native-addon-correctness
+      - name: Check out the trusted correctness driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .tmp/pr-driver
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: ./.tmp/pr-driver/.github/actions/setup-node-pnpm
+        with:
+          node-version: default
+          install-dependencies: 'false'
+          freeze-toolchain: 'false'
+          package-json-file: package.json
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies without lifecycle builds
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Freeze and validate the candidate correctness manifest
         run: node .tmp/pr-driver/scripts/verify-native-addon-correctness.mjs plan .tmp/native-addon-correctness
@@ -101,7 +120,8 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-addon-correctness-${{ matrix.id }}-${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          retention-days: 7
+          name: native-addon-correctness-${{ matrix.id }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           include-hidden-files: true
           path: |
             .tmp/native-addon-correctness/binding.json

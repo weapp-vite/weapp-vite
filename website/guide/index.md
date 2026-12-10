@@ -41,7 +41,7 @@ CLI（含 `prepare`）与 Tailwind 集成发现实际 Node 版本超出该范围
 
 `create-weapp-vite` 与框架采用相同的 Node 支持范围；Vite+ 模板要求 `^24.22.1 || >=26.12.1`。
 
-发布候选在构建环境中打包，再在独立临时消费者中以严格 engines/peer 校验安装；CI 覆盖 Linux、Windows、macOS 的 Node 22.23.4、24.22.1、26.12.1 及 22/24 当前补丁版本，验证原生和 SFC 构建、prepare 与公开类型。
+发布候选在构建环境中打包，再在独立临时消费者中以严格 engines/peer 校验安装；CI 覆盖 Linux、Windows、macOS 的 Node 24.22.1、26.12.1 及 24/26 当前补丁版本，验证原生和 SFC 构建、prepare 与公开类型；Node 22 仍在支持范围内，但 CI 不再对其执行验证。
 
 ## 0. 准备工作
 

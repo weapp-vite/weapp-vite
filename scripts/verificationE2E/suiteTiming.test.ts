@@ -46,7 +46,7 @@ afterEach(async () => {
 
 it('freezes inherited topology and exact task definitions before adding journal or child resources', async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  const topology = resolveVerificationTopology('legacy-v1')
+  const topology = resolveVerificationTopology('optimized-v2')
   for (const [key, value] of Object.entries(topologyEnvironment(topology))) {
     vi.stubEnv(key, value)
   }

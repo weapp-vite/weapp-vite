@@ -1,6 +1,8 @@
+import { Buffer } from 'node:buffer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { authenticatePrContextArtifact, readVerifiedPrContext } from '../.github/scripts/pr-context-provenance.mjs'
 import { downloadPrContext } from '../.github/scripts/resolve-performance-runs.mjs'
+import { expression } from './workflowFixture.mjs'
 
 const repository = 'example/project'
 const driverSha = 'a'.repeat(40)
@@ -56,13 +58,38 @@ const context = {
   headRepository: 'contributor/project',
 }
 
-function optionsFor({ source = run, candidate = artifact, jobs = [job], logs = log } = {}) {
+function resolverWorkflow({ checkoutId = checkout, uploadId = upload, artifactName = 'pr-context', artifactPath = '.tmp/pr-context/context.json' } = {}) {
+  return [
+    'jobs:',
+    '  resolve:',
+    '    steps:',
+    `      - uses: ${checkoutId} # v7.0.1`,
+    '        with:',
+    `          ref: ${expression('github.event.repository.default_branch')}`,
+    '          persist-credentials: false',
+    '      - id: context',
+    '        env:',
+    `          GITHUB_TOKEN: ${expression('github.token')}`,
+    '        run: node .github/scripts/pr-context.mjs',
+    `      - uses: ${uploadId} # v7.0.2`,
+    '        with:',
+    `          name: ${artifactName}`,
+    '          overwrite: true',
+    `          path: ${artifactPath}`,
+    '          if-no-files-found: error',
+  ].join('\n')
+}
+
+function optionsFor({ source = run, candidate = artifact, jobs = [job], logs = log, workflow = resolverWorkflow() } = {}) {
   const request = vi.fn(async (pathname, options) => {
     if (pathname.includes('/artifacts?')) {
       return { artifacts: [candidate], total_count: 1 }
     }
     if (pathname.includes('/jobs?')) {
       return { jobs }
+    }
+    if (pathname.startsWith(`/repos/${repository}/contents/`)) {
+      return { encoding: 'base64', content: Buffer.from(workflow).toString('base64') }
     }
     if (pathname.endsWith('/logs') && options?.responseType === 'text') {
       return logs
@@ -79,6 +106,32 @@ describe('trusted PR context artifact provenance', () => {
     const options = optionsFor()
     expect(await authenticatePrContextArtifact(options)).toEqual({ artifact, runAttempt: 1, jobId: 789 })
     expect(options.request).toHaveBeenCalledWith(`/repos/${repository}/actions/jobs/789/logs`, { responseType: 'text' })
+  })
+
+  it('derives action pins from the resolver workflow at the run SHA instead of a local copy', async () => {
+    const altCheckout = `actions/checkout@${'1'.repeat(40)}`
+    const altUpload = `actions/upload-artifact@${'2'.repeat(40)}`
+    const steps = job.steps.map(step => ({ ...step, name: step.name.replace(checkout, altCheckout).replace(upload, altUpload) }))
+    const logs = log.replaceAll(checkout, altCheckout).replaceAll(upload, altUpload)
+    const options = optionsFor({ jobs: [{ ...job, steps }], logs, workflow: resolverWorkflow({ checkoutId: altCheckout, uploadId: altUpload }) })
+    expect(await authenticatePrContextArtifact(options)).toMatchObject({ artifact, runAttempt: 1, jobId: 789 })
+    expect(options.request).toHaveBeenCalledWith(`/repos/${repository}/contents/.github/workflows/reusable-pr-context.yml?ref=${driverSha}`)
+  })
+
+  it.each([
+    ['missing upload step', resolverWorkflow().replace(`      - uses: ${upload} # v7.0.2`, '      - run: echo skipped')],
+    ['duplicate checkout step', `${resolverWorkflow()}\n      - uses: ${checkout}`],
+    ['reordered steps', ['jobs:', '  resolve:', '    steps:', `      - uses: ${upload}`, `      - uses: ${checkout}`, '        run: node .github/scripts/pr-context.mjs'].join('\n')],
+    ['wrong artifact name', resolverWorkflow({ artifactName: 'other' })],
+    ['wrong artifact path', resolverWorkflow({ artifactPath: '.tmp/other/context.json' })],
+    ['checkout pin that differs from the logged step', resolverWorkflow({ checkoutId: `actions/checkout@${'3'.repeat(40)}` })],
+  ])('rejects a resolver workflow with %s', async (_label, workflow) => {
+    await expect(authenticatePrContextArtifact(optionsFor({ workflow }))).rejects.toMatchObject({ code: 'PR_CONTEXT_UNTRUSTED' })
+  })
+
+  it('rejects log groups that do not match the actions pinned by the workflow', async () => {
+    const forged = log.replace(`##[group]Run ${checkout}`, `##[group]Run actions/checkout@${'f'.repeat(40)}`)
+    await expect(authenticatePrContextArtifact(optionsFor({ logs: forged }))).rejects.toMatchObject({ code: 'PR_CONTEXT_UNTRUSTED' })
   })
 
   it('downloads the exact authenticated artifact without reselecting by name', async () => {
@@ -178,6 +231,9 @@ describe('trusted PR context artifact provenance', () => {
       }
       if (pathname.endsWith('page=2')) {
         return { jobs: [job] }
+      }
+      if (pathname.startsWith(`/repos/${repository}/contents/`)) {
+        return { encoding: 'base64', content: Buffer.from(resolverWorkflow()).toString('base64') }
       }
       if (requestOptions?.responseType === 'text') {
         return log

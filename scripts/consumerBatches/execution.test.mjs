@@ -98,9 +98,25 @@ describe('consumer completion and downloaded evidence', () => {
     expect(execute).toHaveBeenCalledTimes(1)
   })
 
-  it('rejects another attempt before executing or aggregating any scenario', async () => {
+  it('reuses the frozen plan for a later attempt and aggregates the latest report per shard', async () => {
     const { directory, identity, plan } = await fixture()
+    const execute = executor(identity)
+    for (const shard of [2, 3, 4]) {
+      await runConsumerBatch(plan, shard, path.join(directory, `attempt-2-shard-${shard}`), { execute })
+    }
     vi.stubEnv('GITHUB_RUN_ATTEMPT', '3')
+    await runConsumerBatch(plan, 1, path.join(directory, 'attempt-3-shard-1'), { execute })
+    expect(JSON.parse(await readFile(path.join(directory, 'attempt-3-shard-1', 'report.json'), 'utf8')).runAttempt).toBe(3)
+    expect((await aggregateConsumerBatchDirectory(plan, directory, identity.commit)).scenarios).toHaveLength(35)
+    const duplicate = path.join(directory, 'attempt-3-shard-1-copy')
+    await mkdir(duplicate)
+    await writeFile(path.join(duplicate, 'report.json'), await readFile(path.join(directory, 'attempt-3-shard-1', 'report.json')))
+    await expect(aggregateConsumerBatchDirectory(plan, directory, identity.commit)).rejects.toThrow('Duplicate consumer batch attempt')
+  })
+
+  it('rejects a frozen plan newer than the executing attempt before running anything', async () => {
+    const { directory, identity, plan } = await fixture()
+    vi.stubEnv('GITHUB_RUN_ATTEMPT', '1')
     const execute = executor(identity)
     await expect(runConsumerBatch(plan, 1, directory, { execute })).rejects.toThrow('attempt')
     await expect(aggregateConsumerBatchDirectory(plan, directory, identity.commit)).rejects.toThrow('attempt')
@@ -121,10 +137,34 @@ it('rereads Node role evidence and refuses missing or mutated consumer and Dashb
     await writeFile(path.join(output, 'dashboard-public-types.json'), dashboard)
     await writeFile(path.join(output, 'node-support.json'), json({ schemaVersion: 1, identity, planHash: plan.planHash, node: row.node, roles: row.roles, status: 'passed', consumerHash: digest(consumer), dashboardHash: digest(dashboard) }))
   }
-  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(6)
+  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(4)
   const target = path.join(directory, plan.matrix[0].id, 'dashboard-public-types.json')
   await writeFile(target, json({ node: `v${plan.matrix[0].node}`, passed: false }))
   await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toThrow('digest')
   await rm(target)
   await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('selects the latest Node support execution per version and refuses duplicate attempts', async () => {
+  const { directory, identity } = await fixture()
+  const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }
+  const plan = createNodeSupportPlan(identity, minimums, minimums)
+  for (const row of plan.matrix) {
+    const output = path.join(directory, row.id)
+    await mkdir(output)
+    const consumer = json(rawConsumer(identity, 'wv', row.node))
+    const dashboard = json({ node: `v${row.node}`, passed: true })
+    await writeFile(path.join(output, 'consumer-evidence.json'), consumer)
+    await writeFile(path.join(output, 'dashboard-public-types.json'), dashboard)
+    await writeFile(path.join(output, 'node-support.json'), json({ schemaVersion: 1, identity, planHash: plan.planHash, node: row.node, runAttempt: 2, roles: row.roles, status: 'passed', consumerHash: digest(consumer), dashboardHash: digest(dashboard) }))
+  }
+  const retry = path.join(directory, 'retry-attempt-3')
+  await mkdir(retry)
+  const failed = { schemaVersion: 1, identity, planHash: plan.planHash, node: plan.matrix[0].node, runAttempt: 3, roles: plan.matrix[0].roles, status: 'failed' }
+  await writeFile(path.join(retry, 'node-support.json'), json(failed))
+  await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toThrow('failed')
+  const duplicate = path.join(directory, 'retry-attempt-3-copy')
+  await mkdir(duplicate)
+  await writeFile(path.join(duplicate, 'node-support.json'), json(failed))
+  await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toThrow('Duplicate Node support execution attempt')
 })

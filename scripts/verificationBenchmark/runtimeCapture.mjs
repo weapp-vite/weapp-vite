@@ -8,19 +8,19 @@ import process from 'node:process'
 import { execa } from 'execa'
 import { verificationSuiteReportSchema } from '../../e2e/scripts/verification/validation.ts'
 import { createBuildArtifactManifest, verifyBuildArtifactManifest } from '../buildArtifact/index.mjs'
-import { formalVerificationTopology, topologyEnvironment } from '../verification/topology.ts'
+import { resolveVerificationTopology, topologyEnvironment } from '../verification/topology.ts'
 import { reserveCaptureOutput, writeCaptureJson } from './captureOutput.mjs'
 import { validateSample } from './compare.mjs'
 import { artifactSnapshot, evidenceDigest, runtimeScope } from './evidence.mjs'
 import { LOCAL_FRAMEWORK_INPUT_POLICY, localFrameworkInputs } from './localFramework.mjs'
-import { assertRuntimeCaseInventory, assertRuntimeTaskInventory, createRuntimeInventory, logicalRuntimeTaskInventory } from './runtimeInventory.mjs'
+import { assertRuntimeCaseInventory, assertRuntimeTaskInventory, createRuntimeInventory } from './runtimeInventory.mjs'
 
 const suites = {
   'ide-full': ['e2e:ide:full', 'node --import tsx ./e2e/scripts/run-sleep-inhibited-e2e-suite.ts ide-full'],
   'ide-full:exhaustive': ['e2e:ide:full:exhaustive', 'node --import tsx ./e2e/scripts/run-sleep-inhibited-e2e-suite.ts "ide-full:exhaustive"'],
 }
 const partialEnvironment = ['TASK_FILTER', 'TASK_FROM', 'TASK_ROLL_FROM', 'SHARD_INDEX', 'SHARD_TOTAL', 'TEMPLATE', 'TARGET_FILE', 'EXCLUDE_PROJECTS', 'ACCEPTANCE_CASES']
-const configurationKeys = ['schemaVersion', 'id', 'variant', 'cachePolicy', 'suite', 'toolchain', 'inputPolicy', 'artifactDirectories', 'topology', 'comparisonProtocol']
+const configurationKeys = ['schemaVersion', 'id', 'variant', 'cachePolicy', 'suite', 'toolchain', 'inputPolicy', 'artifactDirectories']
 const suitePath = /^docs\/reports\/\d{4}-\d{2}-\d{2}-\d{6}-[\w.](?:[\w.-]*[\w.])?-suite-report\/index\.json$/u
 
 function configuration(config) {
@@ -130,8 +130,7 @@ async function executionEvidence(root, config, stdout, identity, previousReports
     files.push(`${prefix}${file.replaceAll('\\', '/')}`)
   }
   assert.deepEqual(files.sort(), acceptance.map(value => value.path).sort(), 'Runtime benchmark must include all fresh DOM evidence exactly once')
-  const cases = runtimeScope(report, acceptance.map(document => document.value))
-  const scope = config.comparisonProtocol ? { tasks: logicalRuntimeTaskInventory(inventory), cases } : cases
+  const scope = runtimeScope(report, acceptance.map(document => document.value))
   const profile = actualRuntimeProfile(report, acceptance, toolchain, config.cachePolicy)
   return { scope, profile, suite, acceptance }
 }
@@ -139,7 +138,7 @@ async function executionEvidence(root, config, stdout, identity, previousReports
 /** 只调用正式完整 suite；本轮原始报告、工具链和前后输入共同决定样本是否成立。 */
 export async function captureRuntimeSample(config, output, root = process.cwd()) {
   const [script, expectedScript] = configuration(config)
-  const executionTopology = formalVerificationTopology(config)
+  const executionTopology = resolveVerificationTopology()
   const outputRelative = path.relative(root, path.resolve(root, output)).replaceAll('\\', '/')
   root = await realpath(root)
   relativeFile(outputRelative, '.tmp/')
@@ -156,7 +155,7 @@ export async function captureRuntimeSample(config, output, root = process.cwd())
   const identity = { runId, commitSha: before.commitSha, executionTopology }
   await writeCaptureJson(path.join(root, inputReceiptRelative), { schemaVersion: 1, ...before })
   const inputReceipt = await readDocument(root, inputReceiptRelative, '.tmp/')
-  const inventory = await createRuntimeInventory(root, config.suite, executionTopology)
+  const inventory = await createRuntimeInventory(root, config.suite)
   const pnpm = (await execa('pnpm', ['--version'], { cwd: root })).stdout.trim()
   assert(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(pnpm), 'Cannot identify the actual pnpm toolchain')
   const buildEnvironment = { BUILD_ARTIFACT_EXPECTED_COMMIT: before.commitSha, BUILD_ARTIFACT_PACKAGE_MANAGER: `pnpm@${pnpm}` }
@@ -174,7 +173,7 @@ export async function captureRuntimeSample(config, output, root = process.cwd())
   }))
   const env = { ...process.env, ...topologyEnvironment(executionTopology), WEAPP_VITE_E2E_ACCEPTANCE_RUN_ID: runId, WEAPP_VITE_E2E_ACCEPTANCE_SHA: before.commitSha, WEAPP_VITE_E2E_REPORT_MARKERS: '1', WEAPP_VITE_E2E_RUNNER_CLASS: 'local' }
   delete env.WEAPP_VITE_E2E_ACCEPTANCE_DIRTY
-  const args = ['run', script, `--topology=${executionTopology.id}`]
+  const args = ['run', script]
   await writeCaptureJson(path.join(root, frozenRelative), { schemaVersion: 1, runId, suite: config.suite, executionTopology, revision: before.commitSha, sourceFingerprint: before.sourceFingerprint, inputDigest: before.inputDigest, cachePolicy: config.cachePolicy, command: 'pnpm', args, effectiveTopology: topologyEnvironment(executionTopology), inventory, toolchain: { report: toolchain.path, digest: toolchain.digest } })
   const frozen = await readDocument(root, frozenRelative, '.tmp/')
   const start = Date.now()
@@ -218,7 +217,6 @@ export async function captureRuntimeSample(config, output, root = process.cwd())
     schemaVersion: 1,
     id: config.id,
     variant: config.variant,
-    comparisonProtocol: config.comparisonProtocol,
     executionTopology,
     revision: before.commitSha,
     sourceFingerprint: before.sourceFingerprint,

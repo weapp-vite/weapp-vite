@@ -3,9 +3,8 @@ description: Enable pnpm, setup Node.js cache, and install dependencies after ch
 
 inputs:
   node-version:
-    description: Exact version, floating supported major, or default for the exact .node-version
-    required: false
-    default: default
+    description: Node.js selector — `default` pins .node-version, `lts` / `lts-1` float to the current and previous support line, or an exact policy version.
+    required: true
   package-json-file:
     description: Manifest used by pnpm/action-setup, relative to the workspace
     required: false
@@ -35,6 +34,9 @@ outputs:
   node-version:
     description: Actual full Node.js version installed for this job
     value: ${{ steps.toolchain.outputs.node-version }}
+  node-major:
+    description: Actual Node.js major installed for this job
+    value: ${{ steps.toolchain.outputs.node-major }}
 
 runs:
   using: composite
@@ -62,6 +64,8 @@ runs:
         npm_config_fetch_timeout: '120000'
       with:
         package_json_file: ${{ inputs.package-json-file }}
+    # 用 $GITHUB_ACTION_PATH/.. 而非 uses: ./.github/actions/setup-node：跨 checkout 的 driver 副本
+    # 必须运行本 action 所属 ref 的选择器与策略表，uses: 会解析到运行时 workspace（被测 ref）。
     - name: Resolve Node selector
       id: selector
       shell: bash
@@ -73,14 +77,13 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ steps.selector.outputs.node-version }}
-        check-latest: ${{ steps.selector.outputs.check-latest == 'true' }}
         cache: ${{ inputs.cache }}
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
         registry-url: ${{ inputs.registry-url }}
     - name: Record actual Node version
       id: toolchain
       shell: bash
-      run: node -e "process.stdout.write('node-version=' + process.versions.node + '\n')" >> "$GITHUB_OUTPUT"
+      run: node -e "process.stdout.write('node-version=' + process.versions.node + '\nnode-major=' + process.versions.node.split('.')[0] + '\n')" >> "$GITHUB_OUTPUT"
     - name: Freeze actual toolchain identity
       if: inputs.freeze-toolchain == 'true'
       shell: bash
@@ -91,7 +94,6 @@ runs:
     - name: Install dependencies
       if: inputs.install-dependencies == 'true'
       shell: bash
-      run: |-
-        node .github/scripts/ci-timing.mjs start install
-        trap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish install "$phase_exit"; exit "$phase_exit"' EXIT
-        pnpm install --frozen-lockfile
+      env:
+        CI_TIMED_COMMAND: pnpm install --frozen-lockfile
+      run: node .github/scripts/ci-timing.mjs run install

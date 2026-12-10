@@ -2,14 +2,7 @@ name: Validate CI Policy
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
 permissions:
@@ -17,82 +10,21 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci-policy
 
-  policy-pr:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-policy'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true')) }}
-    name: Policy Checks (Node ${{ fromJSON(inputs.ci_toolchain).node.ci }})
-    uses: ./.github/workflows/reusable-node-command.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      pr_profile: ci-policy
-      fetch_base: true
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
-      runs_on: ubuntu-latest
-      node_version: ${{ fromJSON(inputs.ci_toolchain).node.ci }}
-      timeout_minutes: 10
-      build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
-      main_command: |
-        pnpm test:release
-        if [[ -f scripts/manual-pr-actions.test.mjs ]]; then
-          pnpm test:pr-actions
-        fi
-        pnpm check:changeset:frontmatter
-        pnpm agents:check
-        pnpm test:repository-policy
-        pnpm check:create-weapp-vite-changeset
-        pnpm check:publishable-workspace-changeset
-        pnpm check:publishable-workspace-dependency-protocols
-        pnpm check:weapp-core-constants-changeset
-        pnpm check:weapp-core-constants-dependency-range
-        pnpm check:rolldown:single-version
-        pnpm check:vscode-extension-changeset
-        if [[ "${{ (inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) }}" == "true" ]]; then
-          pnpm seo:quality:strict -- --git-diff-base "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}"
-        elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-          pnpm seo:quality:strict -- --git-diff-base "HEAD~1"
-        else
-          pnpm seo:quality:strict
-        fi
-        pnpm audit --audit-level=moderate || true
-    secrets: inherit
-
-  policy-full:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['ci-policy'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true')) }}
+  policy:
     name: Policy Checks (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.ci_toolchain).parallel.default }}
+      max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
       matrix:
-        node-version:
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[0] }}
-          - ${{ fromJSON(inputs.ci_toolchain).node.supportMajors[1] }}
+        node-version: ${{ fromJSON(fromJSON(inputs.pr_context).isPr && '["lts-1"]' || '["lts-1","lts"]') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
-      verification_topology: ${{ inputs.verification_topology }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci-policy
       fetch_base: true
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
+      # changeset 检查用 git merge-base 定位基线，浅克隆取不到公共祖先，这里固定取全历史。
+      fetch_depth: 0
       runs_on: ubuntu-latest
       node_version: '${{ matrix.node-version }}'
       timeout_minutes: 10
@@ -112,8 +44,8 @@ jobs:
         pnpm check:weapp-core-constants-dependency-range
         pnpm check:rolldown:single-version
         pnpm check:vscode-extension-changeset
-        if [[ "${{ (inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) }}" == "true" ]]; then
-          pnpm seo:quality:strict -- --git-diff-base "${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}"
+        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
+          pnpm seo:quality:strict -- --git-diff-base "${{ (fromJSON(inputs.pr_context).baseSha) }}"
         elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
           pnpm seo:quality:strict -- --git-diff-base "HEAD~1"
         else

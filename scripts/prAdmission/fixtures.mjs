@@ -32,9 +32,9 @@ export async function writeLocalFixture() {
   const root = await mkdtemp(path.join(tmpdir(), 'pr-admission-'))
   const github = path.join(root, '.github')
   await mkdir(path.join(github, 'workflows'), { recursive: true })
-  const { policy, profiles, workflows } = localFixture()
+  const { policy, alwaysPaths, profiles, workflows } = localFixture()
   await writeFile(path.join(github, 'pr-admission.json'), JSON.stringify(policy))
-  await writeFile(path.join(github, 'pr-checks.json'), JSON.stringify(profiles))
+  await writeFile(path.join(github, 'pr-checks.json'), JSON.stringify({ alwaysPaths, profiles }))
   for (const [name, workflow] of Object.entries(workflows)) {
     await writeFile(path.join(github, 'workflows', name), stringify(workflow))
   }

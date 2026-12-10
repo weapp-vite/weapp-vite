@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { evaluateAcceptanceCase, summarizeAcceptanceCases } from '../../../e2e/scripts/domAcceptanceReport/helpers.ts'
+import { resolveVerificationTopology } from '../../verification/topology.ts'
 import { classifyCoverageScope, coverageScopePolicy } from '../../verificationTelemetry/coveragePolicy.mjs'
 import { coverageLogicalScope } from '../../verificationTelemetry/logicalCoverage.mjs'
 import { collectCiEvidence } from '../ci.mjs'
@@ -80,7 +81,7 @@ function runtimeDiscoveryFixture() {
     strict: true,
     coverage: 'complete',
     acceptance: 'passed',
-    execution: { scope: 'full', status: 'passed', profile: { os: 'linux', arch: 'x64', nodeMajor: 24, provider: 'headless' }, assignedTasks: ['runtime'] },
+    execution: { scope: 'full', status: 'passed', executionTopology: resolveVerificationTopology(), profile: { os: 'linux', arch: 'x64', nodeMajor: 24, provider: 'headless' }, assignedTasks: ['runtime'] },
     tasks: [{ label: 'runtime', durationMs: 1000, exitCode: 0, status: 'passed', artifacts: [{ kind: 'dom-acceptance-report', indexPath: `docs/reports/${acceptancePath}` }] }],
   }
   value.files['ide-dom-headless-linux-node-24'] = {

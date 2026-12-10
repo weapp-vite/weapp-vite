@@ -17,6 +17,7 @@ export async function runConsumerBatch(plan, shardIndex, output, { execute = exe
   assert.equal(process.versions.node, plan.identity.builderNode, 'Consumer batch builder Node mismatch')
   assert(Number.isInteger(shardIndex) && shardIndex >= 1 && shardIndex <= plan.shards, 'Invalid consumer batch index')
   assert.equal(plan.identity.commit, process.env.BUILD_ARTIFACT_EXPECTED_COMMIT, 'Consumer batch checkout mismatch')
+  const runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT ?? 1)
   const tasks = plan.tasks.filter(task => task.shardIndex === shardIndex)
   const results = []
   let failed = false
@@ -64,9 +65,9 @@ export async function runConsumerBatch(plan, shardIndex, output, { execute = exe
       failed = true
     }
     results.push({ id: task.id, profile: task.profile, status: failed ? 'failed' : 'passed', exitCode, durationMs: now() - started, evidence: path.basename(evidence), evidenceHash, failureReason })
-    await writeFile(path.join(output, 'report.json'), `${JSON.stringify({ schemaVersion: 1, identity: plan.identity, planHash: plan.planHash, shardIndex, status: 'partial', results }, null, 2)}\n`)
+    await writeFile(path.join(output, 'report.json'), `${JSON.stringify({ schemaVersion: 1, identity: plan.identity, planHash: plan.planHash, shardIndex, runAttempt, status: 'partial', results }, null, 2)}\n`)
   }
-  const report = { schemaVersion: 1, identity: plan.identity, planHash: plan.planHash, shardIndex, status: failed || signal?.aborted ? 'failed' : 'passed', results }
+  const report = { schemaVersion: 1, identity: plan.identity, planHash: plan.planHash, shardIndex, runAttempt, status: failed || signal?.aborted ? 'failed' : 'passed', results }
   await writeFile(path.join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
   assert.equal(report.status, 'passed', 'Consumer batch incomplete; see per-scenario evidence')
   return report

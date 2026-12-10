@@ -5,6 +5,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 // eslint-disable-next-line e18e/ban-dependencies -- 精确 artifact ID 下载历史报告，兼容 Windows 的 gh 启动器。
 import { execa } from 'execa'
+import { createGitHubGet } from './github-api.mjs'
 import { currentAttemptArtifacts, extractArtifactArchive, validateCurrentAttemptJobs } from './verification-artifacts.mjs'
 
 /** 仅接受默认分支成功运行；报告内容不能自行宣称来源可信。 */
@@ -22,14 +23,7 @@ export async function downloadVerificationHistory({ repository, defaultBranch, o
   const oldest = now - 30 * 86_400_000
   await rm(output, { recursive: true, force: true })
   await mkdir(output, { recursive: true })
-  const get = async (resource) => {
-    const response = await request(`${api}/repos/${repository}${resource}`, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
-      signal: AbortSignal.timeout(30_000),
-    })
-    assert(response.ok, `History API returned ${response.status}`)
-    return response.json()
-  }
+  const get = createGitHubGet({ repository, token, apiUrl: api, request })
   const page = async (endpoint, field, index) => {
     const value = await get(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${index}`)
     assert(Number.isSafeInteger(value.total_count) && value.total_count >= 0 && Array.isArray(value[field]), 'Incomplete history paginated listing')

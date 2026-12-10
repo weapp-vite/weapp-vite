@@ -39,13 +39,7 @@ export function isGithubIssuesBuildGroup(value: unknown): value is GithubIssuesB
   return (GITHUB_ISSUES_BUILD_GROUPS as readonly unknown[]).includes(value)
 }
 
-/** 旧聚合入口与新的独立任务只允许其中一组进入正式发现范围。 */
-export function includesGithubIssuesBuildTask(label: string, topology: string) {
-  if (label === GITHUB_ISSUES_BUILD_BASELINE_LABEL) {
-    return topology !== 'optimized-v2'
-  }
-  if (GITHUB_ISSUES_BUILD_TASK_LABELS.includes(label)) {
-    return topology === 'optimized-v2'
-  }
-  return true
+/** 旧聚合入口不再进入正式发现范围，独立分组是唯一构建任务来源。 */
+export function includesGithubIssuesBuildTask(label: string) {
+  return label !== GITHUB_ISSUES_BUILD_BASELINE_LABEL
 }

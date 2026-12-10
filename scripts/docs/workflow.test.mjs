@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { expression } from '../workflowFixture.mjs'
 
 const workflow = name => parse(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8'))
-const expression = value => `$${'{{'} ${value} }}`
 
 describe('repoctl documentation workflows', () => {
   it('routes main pushes to preview with the exact triggering commit', () => {

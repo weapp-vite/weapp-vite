@@ -1,6 +1,6 @@
-/** 仅根贡献、代理约定和 skill 专属内容属于独立轻量校验；包文档和生成规则继续交给所属检查。 */
+/** 仅根贡献、代理约定、仓库文档和 skill 专属内容属于独立轻量校验；包文档和生成规则继续交给所属检查。 */
 export function isRootPolicyDocument(file) {
-  return typeof file === 'string' && /^(?:CONTRIBUTING\.md|AGENTS(?:\.local)?\.md|CLAUDE\.md|README(?:[.-][\w-]+)?\.md|LICENSE(?:\.md|\.txt)?)$/u.test(file)
+  return typeof file === 'string' && (/^(?:docs\/.+\.md|CODE_OF_CONDUCT\.md|SECURITY\.md|CONTRIBUTING\.md|AGENTS(?:\.local)?\.md|CLAUDE\.md|README(?:[.-][\w-]+)?\.md|LICENSE(?:\.md|\.txt)?)$/u.test(file))
 }
 
 export const DOCUMENT_CONTRACTS = {
@@ -24,7 +24,7 @@ const SKILL_TOOLING = /^skills\/scripts\//u
 
 /** skill 新增或调整只影响技能正文、触发回归、发布说明与 skill 文档，不触及构建产物；`skills/scripts/` 是被生成器和单测引用的代码，保留完整验证。 */
 export function isSkillOnlyFile(file) {
-  return typeof file === 'string' && (/^(?:\.changeset\/|maintainers\/skillValidation\/)/u.test(file)
+  return typeof file === 'string' && (/^(?:\.changeset\/|maintainers\/skillValidation\/|maintainers\/skills\/)/u.test(file)
     || (file.startsWith('skills/') && !SKILL_TOOLING.test(file))
     || PACKAGE_SKILL_PATH.test(file) || SKILL_WEBSITE_DOCUMENT.test(file))
 }

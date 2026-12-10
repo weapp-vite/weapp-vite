@@ -31,3 +31,20 @@ it('keeps project identity when checking duplicate logical cases', () => {
   ]
   expect(() => coverageLogicalScope({ ...plan, planHash: 'plan' }, reports)).not.toThrow()
 })
+
+it('allows project reassignment only after each variant proves its exact unique assignment', () => {
+  const run = (projectName) => {
+    const inventory = [{ file: 'example.test.mjs', projectName }]
+    const plan = { schemaVersion: 1, shards: 1, planHash: `plan-${projectName}`, inventory }
+    const report = { planHash: plan.planHash, index: 1, status: 'passed', inventory, cases: [{ ...inventory[0], name: 'works', state: 'passed' }] }
+    return { plan, report }
+  }
+  const baseline = run('serial')
+  const candidate = run('fast')
+  expect(coverageLogicalScope(baseline.plan, [baseline.report])).toEqual(coverageLogicalScope(candidate.plan, [candidate.report]))
+  // 该函数仍在生产路径上（coverageShards 与 benchmark evidence），负例必须和它一起留在本文件。
+  expect(() => coverageLogicalScope(candidate.plan, [{ ...candidate.report, inventory: [...candidate.report.inventory, ...candidate.report.inventory] }])).toThrow(/duplicate/u)
+  expect(() => coverageLogicalScope(candidate.plan, [{ ...candidate.report, cases: [{ ...candidate.report.cases[0], projectName: 'serial' }] }])).toThrow(/assignment/u)
+  expect(() => coverageLogicalScope(candidate.plan, [{ ...candidate.report, cases: [...candidate.report.cases, ...candidate.report.cases] }])).toThrow(/duplicate/u)
+  expect(() => coverageLogicalScope(candidate.plan, [{ ...candidate.report, cases: [{ ...candidate.report.cases[0], state: 'pending' }] }])).toThrow(/unfinished/u)
+})

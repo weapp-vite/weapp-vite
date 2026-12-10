@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
-import { discoverBaselineTaskSuites } from '../../verificationTelemetry/baselineEvidence.mjs'
 import { readArtifactDocuments } from './artifacts.mjs'
 import { readExecutionEvidence } from './evidence.mjs'
 import { taskSuiteScope } from './taskSuite.mjs'
 
-/** 由真实 plan 自动定位同轮 shards/verdict，不从配置声称任务已经执行。 */
+/** 由真实 plan 自动定位同轮 shards/aggregate，不从配置声称任务已经执行。 */
 export async function discoverTaskSuites(artifacts, download, context, configuration) {
   const evidence = []
   const gaps = []
   for (const artifact of artifacts.filter(value => value.name.startsWith('miniapp-plan-'))) {
     const suffix = artifact.name.slice('miniapp-plan-'.length)
     try {
-      const match = /^(.*-node-\d+)-(pr|full)$/u.exec(suffix)
+      // 资源身份既可能是具体 major（node-24），也可能是策略冻结的别名（node-lts、node-lts-1）。
+      const match = /^(.*-node-(?:\d+|lts(?:-\d+)?))-(pr|full)$/u.exec(suffix)
       assert(match, 'Unsupported miniapp plan resource identity')
       const [, resource, mode] = match
       const reference = { artifact: artifact.name, file: 'plan.json' }
@@ -36,11 +36,8 @@ export async function discoverTaskSuites(artifacts, download, context, configura
       gaps.push({ id: `task-suite-${suffix}`, reason: error.message })
     }
   }
-  const baseline = await discoverBaselineTaskSuites(artifacts, async reference => JSON.parse((await readArtifactDocuments(reference, download))[0].toString('utf8')))
-  evidence.push(...baseline.evidence)
-  gaps.push(...baseline.gaps)
   if (!evidence.length) {
-    gaps.push({ id: 'task-suites', reason: 'No complete non-strict suite plan, actual shard task results, aggregate verdict and matching full toolchain; baseline must add the same evidence instrumentation while preserving its original commands' })
+    gaps.push({ id: 'task-suites', reason: 'No complete non-strict suite plan, actual shard task results, aggregate verdict and matching full toolchain' })
   }
   return { evidence, gaps }
 }
