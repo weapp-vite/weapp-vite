@@ -113,6 +113,11 @@ async function waitForLog(file, marker, signal) {
   throw new Error(`iOS game did not report ${marker}\n${logs}`)
 }
 
+async function capturePrimaryDisplay(device, directory, name) {
+  await mkdir(directory, { recursive: true })
+  console.log(simctl(['io', device, 'screenshot', '--display=primary', path.join(directory, name)]))
+}
+
 async function verifyApp(app, scratch, signal) {
   signal.throwIfAborted()
   const device = simctl(['create', 'Wevu Dungeon integration', ...selectDevice()])
@@ -133,8 +138,7 @@ async function verifyApp(app, scratch, signal) {
     await waitForLog(stdout, 'WEVU_IOS_PASS:', signal)
     console.log(await readFile(stdout, 'utf8'))
     if (screenshots) {
-      await mkdir(screenshots, { recursive: true })
-      console.log(simctl(['io', device, 'screenshot', path.join(screenshots, 'dungeon-ios-simulator.png')]))
+      await capturePrimaryDisplay(device, screenshots, 'dungeon-ios-simulator.png')
     }
     simctl(['terminate', device, bundleId])
     simctl(['launch', device, bundleId, '--wevu-verify-restored-score'])
@@ -149,8 +153,7 @@ async function verifyApp(app, scratch, signal) {
     }
     if (screenshots) {
       try {
-        await mkdir(screenshots, { recursive: true })
-        console.log(simctl(['io', device, 'screenshot', path.join(screenshots, 'dungeon-ios-failure.png')]))
+        await capturePrimaryDisplay(device, screenshots, 'dungeon-ios-failure.png')
       }
       catch (captureError) {
         console.error(`Could not capture the failing simulator: ${captureError.message}`)

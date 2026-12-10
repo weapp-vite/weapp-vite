@@ -80,7 +80,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 | --- | --- | --- |
 | 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
 | H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 验证鼠标、触屏、重开和缩放；《浮阶谜径》验证挑战链接和回前台 |
-| App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | iOS、Android 模拟器均验证了离线素材、切后台恢复、通关和重开；手机真机未验 |
+| App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md#验收-app-webview)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | `test:app` 从源码重建后串行验收两端，覆盖离线素材、前后台、通关重开和结束 App 进程后恢复最高分；手机真机未验 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
 | 支付宝小游戏 | `startAlipayGame`、[原生 Canvas](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[原生触摸](https://opendocs.alipay.com/mini-game/08urvd?pathHash=f1a08050)；不套用支付宝普通小程序或微信小游戏配置 | 《火把地牢》有支付宝构建产物；Chromium 以 `my` 形态回归，支付宝 IDE 和手机未验 |
 | 小红书小游戏 | `startXiaohongshuGame`，按官方文档适配 `xhs`；[小游戏官方概述](https://miniapp.xiaohongshu.com/doc/DC102989)仍写明暂不支持接入 | 《火把地牢》《浮阶谜径》已有构建产物，通过 Chromium 的 `xhs` 模拟，未验证小红书 IDE、客户端或发布 |

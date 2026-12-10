@@ -48,7 +48,7 @@ pnpm --filter wevu-graphics-games test:wx
 
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
-《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。重新进入游戏后可读回本机纪录；存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 离线示例使用非持久 WebView，不保证退出 App 后保留纪录。
+《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 和 Android 离线示例都启用了 WebView 持久化存储，退出并重新启动 App 时可读回纪录。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布。主包不等分包就能绘制并开始拼装；分包加载成功后，游戏直接读取 `roof/roof-tiles.png`，不需要导入宿主执行的 `roof/game.js`。两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
 
@@ -174,6 +174,18 @@ pnpm --filter wevu-graphics-games test:jd-roof
 `test:jd-roof` 在 Chromium 中仅模拟 `jd` 宿主：用实际产物验证先拼装、再由宿主执行分包入口并显示瓦纹，以及分包失败后纯色通关、重开再通关。这不是京东开发者工具或真机验收；真机需在支持 WebGL 的设备上使用京东 App 13.2.0 或更高版本。
 
 `pnpm --filter wevu-graphics-games build:jd kart` 将《弯道冲线》输出到 `dist/jd/kart`。触屏开赛后，可用手动换道或左右倾斜；只有京东宿主同时提供[加速度计的启动、停止、监听和解绑](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3226)，游戏才会开启体感。
+
+## 验收 App WebView
+
+在同时具备 Xcode、iOS Simulator 和下文 Android SDK／JDK／Emulator 环境的 macOS 上，运行：
+
+```sh
+pnpm --filter wevu-graphics-games test:app
+```
+
+命令从当前代码重建 `@wevu/pixijs` 和一份 H5《火把地牢》，再串行运行 iOS 与 Android 的独立模拟器验收，不使用手动打开的模拟器。两端都检查包内素材离线可用、切后台恢复、通关重开和结束进程后读回最高分。只验一端时，先重建包和 H5，再使用 `test:ios` 或 `test:android`；它们直接消费已构建的 H5 产物。
+
+如需指定 iOS 运行时，把 `WEVU_IOS_RUNTIME` 设为 `xcrun simctl list runtimes` 中已安装的运行时标识；不指定时使用列表中第一个可用的 iPhone 运行时。如需截图，用 `WEVU_GAME_SCREENSHOTS` 指向已存在目录的真实路径（可用 `realpath` 获取）；iOS 保存模拟器主屏。
 
 ## 在 iOS App 中离线玩《火把地牢》
 
