@@ -144,6 +144,7 @@ customNativeCapture.toTempFilePath?.({
 expectError(captureCanvas(canvas, { format: 'webp' }))
 expectAssignable<CanvasTarget>(document.createElement('canvas'))
 expectType<Promise<Blob>>(captureCanvas(document.createElement('canvas'), { as: 'blob' }))
+expectType<Promise<Blob>>(captureCanvas(new OffscreenCanvas(64, 32), { as: 'blob' }))
 expectError(captureCanvas(canvas, { as: 'data-url' }))
 declare const createGame: CreateMiniGame
 expectType<() => void>(startWebGame(createGame, document.createElement('canvas')))

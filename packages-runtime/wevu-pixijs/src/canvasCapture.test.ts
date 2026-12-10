@@ -100,6 +100,21 @@ it('encodes an unmodified browser canvas directly and honors encoder failures', 
   await expect(captureCanvas(canvas, { as: 'blob' })).rejects.toBe(tainted)
 })
 
+it('exports an offscreen canvas at its original size and propagates encoder rejections', async () => {
+  const encoded = new Blob(['image bytes'], { type: 'image/jpeg' })
+  const convertToBlob = vi.fn<OffscreenCanvas['convertToBlob']>().mockResolvedValueOnce(encoded)
+  const canvas = { width: 200, height: 100, convertToBlob }
+  await expect(captureCanvas(canvas, { as: 'blob', format: 'jpg', quality: 0.7 })).resolves.toBe(encoded)
+  expect(convertToBlob).toHaveBeenCalledExactlyOnceWith({ type: 'image/jpeg', quality: 0.7 })
+  expect(convertToBlob.mock.contexts[0]).toBe(canvas)
+
+  const tainted = new DOMException('Tainted canvases may not be exported', 'SecurityError')
+  convertToBlob.mockRejectedValueOnce(tainted)
+  await expect(captureCanvas(canvas, { as: 'blob' })).rejects.toBe(tainted)
+  await expect(captureCanvas(canvas, { as: 'blob', frame: { x: 200, y: 0, width: 1, height: 1 } })).rejects.toThrow(RangeError)
+  expect(convertToBlob).toHaveBeenCalledTimes(2)
+})
+
 it('captures into a canvas owned by the same document without resizing the original', async () => {
   const image = new Blob(['fallback pixels'], { type: 'image/png' })
   const drawImage = vi.fn()

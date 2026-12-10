@@ -109,22 +109,39 @@ function captureRegion(canvas: CaptureSize, options: CanvasCaptureGeometryOption
   }
 }
 
-function captureBlob(canvas: HTMLCanvasElement, options: CanvasBlobCaptureOptions): Promise<Blob> {
+type BrowserCanvas = HTMLCanvasElement | OffscreenCanvas
+
+function isOffscreenCanvas(canvas: BrowserCanvas): canvas is OffscreenCanvas {
+  return 'convertToBlob' in canvas && typeof canvas.convertToBlob === 'function'
+}
+
+function captureBlob(canvas: BrowserCanvas, options: CanvasBlobCaptureOptions): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    if (!canvas.toBlob) {
-      throw new Error('Canvas does not provide toBlob')
+    const offscreen = isOffscreenCanvas(canvas)
+    if (!offscreen && typeof canvas.toBlob !== 'function') {
+      throw new Error('Canvas does not provide toBlob or convertToBlob')
     }
     const { x, y, width, height, destWidth, destHeight } = captureRegion(canvas, options)
     let target = canvas
     if (x !== 0 || y !== 0 || width !== canvas.width || height !== canvas.height || destWidth !== width || destHeight !== height) {
-      target = canvas.ownerDocument.createElement('canvas')
-      target.width = destWidth
-      target.height = destHeight
+      if (offscreen) {
+        target = new OffscreenCanvas(destWidth, destHeight)
+      }
+      else {
+        target = canvas.ownerDocument.createElement('canvas')
+        target.width = destWidth
+        target.height = destHeight
+      }
       const context = target.getContext('2d')
       if (!context) {
         throw new Error('Cannot create a 2D context for canvas capture')
       }
       context.drawImage(canvas, x, y, width, height, 0, 0, destWidth, destHeight)
+    }
+    const type = options.format === 'jpg' ? 'image/jpeg' : 'image/png'
+    if (isOffscreenCanvas(target)) {
+      resolve(target.convertToBlob({ type, quality: options.quality }))
+      return
     }
     target.toBlob((blob) => {
       if (blob) {
@@ -133,7 +150,7 @@ function captureBlob(canvas: HTMLCanvasElement, options: CanvasBlobCaptureOption
       else {
         reject(new Error('Canvas export did not encode an image'))
       }
-    }, options.format === 'jpg' ? 'image/jpeg' : 'image/png', options.quality)
+    }, type, options.quality)
   })
 }
 
@@ -143,7 +160,7 @@ export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options?: CanvasCaptureOptions): Promise<string>
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasCaptureOptions | CanvasBlobCaptureOptions = {}): Promise<string | Blob> {
   if (options.as === 'blob') {
-    return captureBlob(canvas as HTMLCanvasElement, options)
+    return captureBlob(canvas as BrowserCanvas, options)
   }
   return new Promise((resolve, reject) => {
     if (!canvas.toTempFilePath) {
