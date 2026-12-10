@@ -53,6 +53,7 @@ declare const my: Pick<MiniGameHost, 'createImage' | 'getNetworkType' | 'loadFon
   vibrateShort?: (options: VibrationCallbacks & { type?: Exclude<MiniGameVibration, 'long'> }) => VibrationCompletion
   getSystemInfoSync: () => MiniGameWindowInfo
   getWindowInfo?: () => MiniGameWindowInfo
+  getEnterOptionsSync?: () => AlipayEntry
   getLaunchOptionsSync?: () => AlipayEntry
   getStorageSync?: (options: { key: string }) => AlipayStorageResult
   setStorageSync?: (options: { key: string, data: unknown }) => AlipayStorageResult
@@ -99,6 +100,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
   const sdk = my
   const createCanvas = sdk.createCanvas.bind(sdk)
   const readWindow = (sdk.getWindowInfo ?? sdk.getSystemInfoSync).bind(sdk)
+  const getEnterOptions = sdk.getEnterOptionsSync?.bind(sdk)
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const getFiles = sdk.getFileSystemManager?.bind(sdk)
   const setClipboard = sdk.setClipboard
@@ -244,6 +246,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
         screenTop = info.screenTop ?? 0
         return info
       },
+      getEnterOptionsSync: getEnterOptions && (() => toGameEntry(getEnterOptions())),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
       getFileSystemManager: files && (() => files),
       onShow(listener) {

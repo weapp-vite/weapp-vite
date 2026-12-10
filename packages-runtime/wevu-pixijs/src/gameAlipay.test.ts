@@ -172,6 +172,33 @@ it('infers changed contacts without releasing the other finger, and discards bac
   expect([start.size, move.size, end.size, cancel.size, hide.size, show.size]).toEqual([1, 0, 0, 0, 0, 0])
 })
 
+it.each([
+  { name: 'with a challenge query', current: { query: { level: 'latest' }, referrerInfo: { appId: 'friend-game' } }, expected: { query: { level: 'latest' }, referrerInfo: { appId: 'friend-game' } } },
+  { name: 'without a query', current: {}, expected: {} },
+])('uses the current Alipay entry $name instead of replaying the cold launch', ({ current, expected }) => {
+  const { sdk, hide, show } = fakeAlipay()
+  Object.assign(sdk, {
+    getEnterOptionsSync(this: unknown) {
+      expect(this).toBe(sdk)
+      return { ...current, scene: '1023' }
+    },
+  })
+  const enter = vi.fn()
+  const stop = startAlipayGame(() => ({ resize() {}, frame() {}, enter }))
+  try {
+    expect(enter).toHaveBeenCalledExactlyOnceWith(expected, 'start')
+
+    hide.forEach(listener => listener())
+    show.forEach(listener => listener({ query: { level: 'resume' }, scene: '1023' }))
+    hide.forEach(listener => listener())
+    show.forEach(listener => listener())
+    expect(enter.mock.calls).toEqual([[expected, 'start'], [{ query: { level: 'resume' } }, 'resume'], [undefined, 'resume']])
+  }
+  finally {
+    stop()
+  }
+})
+
 it('copies plain text from a tap and waits for Alipay to confirm the write', async () => {
   const { sdk, start, end, hide, show } = fakeAlipay()
   const text = ' 关卡 ?level=2 🧩\n'

@@ -121,7 +121,11 @@ startAlipayGame(createGame)
 
 如果项目已创建上屏画布，传入 `startAlipayGame(createGame, canvas)`；返回的函数用于停止并解除当前游戏的监听。支付宝的 [`my.onTouchEnd`](https://opendocs.alipay.com/mini-game/08ux41?pathHash=3a6b61f2) 返回还在屏幕上的触点，入口根据触点 ID 计算变化，抬起和取消使用最后已知位置。玩法不用自行维护触点，也不依赖模拟的 `wx`。
 
-窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。进入参数保留 `query` 和 `referrerInfo`；支付宝字符串 `scene` 留在宿主层。
+窗口与安全区优先读取 [`my.getWindowInfo`](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo?pathHash=c369f8d3)，旧宿主沿用 `my.getSystemInfoSync`。触点坐标会按窗口原点换算成游戏坐标。
+
+`enter(entry, 'start')` 优先读取[本次进入参数](https://opendocs.alipay.com/mini-game/1fcb94b4_my.getEnterOptionsSync)（官方标注为企业主体、基础库 2.1.15 起）；没有此接口的宿主继续读取[冷启动参数](https://opendocs.alipay.com/mini-game/093j2b)。本次进入没有 `query` 时不会重放冷启动参数。
+
+已有实例回前台时，`enter(entry, 'resume')` 接收本次前台事件的参数。两者都保留 `query` 和 `referrerInfo`，不把支付宝字符串 `scene` 当作微信数字场景。
 
 素材继续用 `assets/...`，按小游戏包根目录解析。图片和字体走 `my.createImage`、`my.loadFont`；使用[文件管理器](https://opendocs.alipay.com/mini-game/08urvh?pathHash=b00166fe)读取包内文本或二进制时，用项目根目录的 `mini.project.json` 的 `include` 声明素材路径。原生字节区间读取要求支付宝 10.5.16 或更新版本。可以用 `downloadAsset()` 下载远程素材，也可[按需加载分包](#按需加载小游戏分包)；入口不接管分享或音频。构建与导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
