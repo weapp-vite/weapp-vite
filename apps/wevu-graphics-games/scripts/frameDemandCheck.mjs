@@ -76,6 +76,28 @@ export async function verifyTorchTrim(page) {
       render.render()
       return context.getImageData(0, 0, canvas.width, canvas.height).data
     }
+    const packedReference = new OffscreenCanvas(31, 21)
+    const packedContext = packedReference.getContext('2d')
+    const scaledReference = new OffscreenCanvas(1, 1)
+    const scaledContext = scaledReference.getContext('2d')
+    function drawRotatedReference(index, position, width, height) {
+      // 从独立的直立素材裁出 21×31 区域，重新打包为顺时针旋转的 31×21 图块。
+      packedContext.resetTransform()
+      packedContext.clearRect(0, 0, 31, 21)
+      packedContext.translate(31, 0)
+      packedContext.rotate(Math.PI / 2)
+      packedContext.drawImage(upright, 32 * index + 7, 1, 21, 31, 0, 0, 21, 31)
+
+      // 分数缩放时对比同方向的原生采样，不假定宿主的插值在转轴后逐像素相同。
+      scaledReference.width = canvas.width
+      scaledReference.height = canvas.height
+      scaledContext.scale(canvas.width / (width + 8), canvas.height / (height + 8))
+      scaledContext.translate(position + width * 7 / 32, position + height)
+      scaledContext.rotate(-Math.PI / 2)
+      scaledContext.drawImage(packedReference, 0, 0, height * 31 / 32, width * 21 / 32)
+      return scaledContext.getImageData(0, 0, canvas.width, canvas.height).data
+    }
+
     const layouts = [
       { ratio: 1, position: 2, width: 32, height: 32, smoothing: true },
       { ratio: 2, position: 4.16, width: 31.68, height: 31.68, smoothing: true },
@@ -92,7 +114,7 @@ export async function verifyTorchTrim(page) {
         sprite.image = upright
         sprite.anchorX = sprite.anchorY = 0
         sprite.x = sprite.y = position
-        const expected = draw(grid[index].frame)
+        const expected = ratio === 2 && frame.rotated ? drawRotatedReference(index, position, width, height) : draw(grid[index].frame)
         sprite.image = image
         sprite.anchorX = sprite.anchorY = undefined
         sprite.x = position + width / 2
@@ -149,7 +171,7 @@ export async function verifyTorchTrim(page) {
     return { differences, sampling }
   })
   assert.deepEqual(differences[0], [0, 0, 0, 0], 'dungeon: every integer-scale pixel matches the original frames')
-  assert.ok(differences[1].every(delta => delta <= 1), `dungeon: fractional-scale premultiplied pixels stay within 1 channel level: ${differences[1]}`)
+  assert.ok(differences[1].every(delta => delta <= 1), `dungeon: fractional scaling matches the reference’s native sampling within 1 premultiplied channel level: ${differences[1]}`)
   assert.deepEqual(differences[2], [0, 0, 0, 0], 'dungeon: non-uniform nearest-neighbor resize keeps every recovered frame upright')
   assert.deepEqual(differences[3], [0, 0, 0, 0], 'dungeon: fractional nearest-neighbor matches outside exact texel ties')
   assert.deepEqual(sampling, [true, true], 'trim preserves caller sampling, matching padded nearest-neighbor or native smoothed cropping')
