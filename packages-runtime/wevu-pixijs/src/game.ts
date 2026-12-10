@@ -89,6 +89,8 @@ export interface MiniGame {
   multiTouch?: boolean
   /** 默认持续更新；无动画时可按需请求下一帧。 */
   frameMode?: 'continuous' | 'on-demand'
+  /** 连续帧的平均频率上限（每秒至少 1 帧）；启动时读取，不修改宿主帧率。按需帧不受此限制。 */
+  maxFrameRate?: number
   resize: (viewport: MiniGameViewport) => void
   /** 由宿主逐个传入逻辑坐标及触点详情。 */
   input?: (kind: MiniGameInputPhase, x: number, y: number, pointerId: number, touch?: MiniGameTouchDetails) => void
@@ -380,6 +382,9 @@ export function startMiniGame(create: CreateMiniGame, {
   let frameId: number | typeof requestingFrame | undefined
   let frameCallback: (() => void) | undefined
   let lastFrame: number | undefined
+  let nextFrameAt: number | undefined
+  let minFrameInterval = 0
+  let continuousDeltaLimit = deltaLimit
   let layoutPending = false
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
@@ -441,7 +446,24 @@ export function startMiniGame(create: CreateMiniGame, {
             return
           }
         }
-        const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(deltaLimit, (now - lastFrame) / 1000))
+        const capped = minFrameInterval > 0 && game.frameMode !== 'on-demand'
+        if (capped) {
+          const due = nextFrameAt === undefined || (lastFrame !== undefined && now < lastFrame) ? now : nextFrameAt
+          // 时钟以毫秒计：容忍 1 纳秒浮点误差，不改变传给玩法的实测时间。
+          const checkedTime = now + 1e-6
+          const elapsed = checkedTime - due
+          if (elapsed < 0) {
+            frames.invalidate()
+            return
+          }
+          // 以原截止点为基准跳到下一个节拍；主线程阻塞后不补历史帧。
+          nextFrameAt = checkedTime - (elapsed % minFrameInterval) + minFrameInterval
+        }
+        else {
+          nextFrameAt = undefined
+        }
+        const limit = capped ? continuousDeltaLimit : deltaLimit
+        const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(limit, (now - lastFrame) / 1000))
         lastFrame = now
         game.frame(seconds)
       }
@@ -459,6 +481,7 @@ export function startMiniGame(create: CreateMiniGame, {
       }
       if (frameId === undefined) {
         lastFrame = undefined
+        nextFrameAt = undefined
       }
     },
     cancel() {
@@ -466,6 +489,7 @@ export function startMiniGame(create: CreateMiniGame, {
       frameId = undefined
       frameCallback = undefined
       lastFrame = undefined
+      nextFrameAt = undefined
       if (id !== undefined && id !== requestingFrame) {
         frameClock.cancel(id)
       }
@@ -666,6 +690,8 @@ export function startMiniGame(create: CreateMiniGame, {
     if (isStopped() || sameGameLayout(viewport, next)) {
       return
     }
+    // 改变 backing store 可能清空画布，下一宿主帧先补画。
+    nextFrameAt = undefined
     game.resize(toGameViewport(next, layout !== undefined))
     viewport = next
     // 旧触点的取消仍使用原位置；新的触点只在布局更新完成后接收。
@@ -828,6 +854,14 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   try {
+    const { maxFrameRate } = game
+    if (maxFrameRate !== undefined) {
+      if (!Number.isFinite(maxFrameRate) || maxFrameRate < 1) {
+        throw new RangeError('maxFrameRate must be a finite number of at least 1')
+      }
+      minFrameInterval = 1000 / maxFrameRate
+      continuousDeltaLimit = maxFrameDelta ?? Math.max(deltaLimit, Math.ceil(minFrameInterval) / 1000)
+    }
     audio.attach()
     host.onShow(onShow)
     host.onHide(onHide)

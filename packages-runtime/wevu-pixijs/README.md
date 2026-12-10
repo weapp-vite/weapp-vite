@@ -381,9 +381,11 @@ H5 仅派发指针位于当前画布内的滚轮事件，不拦截页面滚动�
 
 [雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
 
-希望原生小游戏降低绘制频率时，用 `startMiniGame(createGame, { preferredFrameRate: 30 })`。使用默认时钟且宿主支持时，启动后调用一次微信 [`wx.setPreferredFramesPerSecond`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/wx.setPreferredFramesPerSecond.html)，有效范围 1–60。它改变宿主的动画帧回调频率，不保证设备实际达到指定帧率；宿主不支持时仍按原有频率运行。该设置作用于宿主，不随单个游戏停止自动重置；项目已管理帧率时不要传这个选项，或传自己的 `clock`，库不会改动宿主。
+**每局限帧**：在 `createGame()` 返回的对象上写 `maxFrameRate: 30`，同一份玩法可在 H5、App WebView 和原生小游戏使用。值须为至少 1 的有限数字，启动时读取。它限制连续 `frame()` 的平均频率，不保证每两帧的间距完全相同，不修改宿主的 `requestAnimationFrame`，也不影响按需重绘。实际布局变化和回前台会在下一宿主帧立即重画；宿主慢于目标时不追帧。
 
-`frame(seconds)` 接收实测时间差，不根据目标帧率伪造时间。默认优先使用标准 `performance.now()` 毫秒时钟，宿主不提供时沿用 `Date.now()`。微信小游戏的性能分析接口 `wx.getPerformance().now()` 返回微秒，不会自动接入；使用自定义 `clock` 时，`now()` 仍应返回毫秒。长帧默认最多计入 0.05 秒；设定较低的 `preferredFrameRate` 后，上限至少容纳一个预期帧间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断），不会绕过首帧、回前台和按需唤醒的零时间差。
+需要改变**原生宿主**的动画帧回调频率时，仍可用 `startMiniGame(createGame, { preferredFrameRate: 30 })`。使用默认时钟且宿主支持时，启动后调用一次微信 [`wx.setPreferredFramesPerSecond`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/wx.setPreferredFramesPerSecond.html)，有效范围 1–60。不保证设备达到指定帧率；宿主不支持时仍按原有频率运行。该设置作用于宿主，不随单个游戏停止自动重置；项目已管理帧率时不要传这个选项，或传自己的 `clock`。
+
+`frame(seconds)` 接收两次实际绘制之间的实测时间差，不根据目标帧率伪造时间。默认优先使用标准 `performance.now()` 毫秒时钟，宿主不提供时沿用 `Date.now()`。微信小游戏的性能分析接口 `wx.getPerformance().now()` 返回微秒，不会自动接入；自定义 `clock.now()` 仍应返回毫秒。时间差默认上限为 0.05 秒；限帧或设定较低的 `preferredFrameRate` 后，默认上限至少容纳一个预期间隔。可用 `maxFrameDelta` 显式指定秒数上限（`Infinity` 不截断）。首帧、回前台及按需唤醒仍以零时间差开始。
 
 物理、碰撞等需要固定步长时，可在现有 `frame(seconds)` 内用 `createFixedStep()`，不另起定时器：
 

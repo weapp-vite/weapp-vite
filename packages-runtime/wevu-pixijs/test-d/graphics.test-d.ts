@@ -328,6 +328,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
   frameMode: 'on-demand',
   resize: viewport => expectType<MiniGameViewport>(viewport),
   frame: seconds => expectType<number>(seconds),
+  maxFrameRate: 30,
   enter: (entry, reason) => {
     expectType<MiniGameEntry | undefined>(entry)
     expectType<'start' | 'resume'>(reason)

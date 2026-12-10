@@ -3224,6 +3224,126 @@ describe('startMiniGame', () => {
     expect(createImage).not.toHaveBeenCalled()
   })
 
+  it('caps continuous callbacks without losing elapsed time or configuring the native frame rate', () => {
+    const nativeRate = vi.fn()
+    const game = fixture({}, undefined, (host, descriptor) => {
+      host.setPreferredFramesPerSecond = nativeRate
+      descriptor.maxFrameRate = 30
+    })
+    try {
+      for (const stamp of [0, 9, 17, 34, 45, 65, 67, 88, 101]) {
+        game.draw(stamp)
+      }
+      expect(game.seconds).toEqual([0, 0.034, 0.033, 0.034])
+      expect(game.pendingFrames()).toBe(1)
+      expect(nativeRate).not.toHaveBeenCalled()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('keeps a regular 60 fps cadence on a 120 Hz clock with a fractional origin', () => {
+    const rendered: number[] = []
+    let time = 0
+    const game = fixture({}, () => rendered.push(time), (_host, descriptor) => {
+      descriptor.maxFrameRate = 60
+    })
+    try {
+      const ticks = Array.from({ length: 121 }, (_, index) => 123.5 + index * (1000 / 120))
+      for (time of ticks) {
+        game.draw(time)
+      }
+      expect(rendered).toEqual(ticks.filter((_, index) => index % 2 === 0))
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('paints after a true resize or resume before the limit and rebases a backward clock', () => {
+    const game = fixture({}, undefined, (_host, descriptor) => {
+      descriptor.maxFrameRate = 10
+    })
+    try {
+      game.draw(100)
+      game.assets.invalidateLayout()
+      game.draw(105)
+      expect(game.seconds).toEqual([0])
+      game.changeWidth(400)
+      game.draw(110)
+      expect(game.seconds).toEqual([0, 0.01])
+
+      const late = game.dequeueFrame()
+      game.hide()
+      game.show()
+      late()
+      game.draw(900)
+      game.draw(850)
+      game.draw(920)
+      game.draw(950)
+      expect(game.seconds).toEqual([0, 0.01, 0, 0, 0.1])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([undefined, 0.025, Infinity])('respects the delta limit %s at a low frame cap', (maxFrameDelta) => {
+    const game = fixture({ maxFrameDelta }, undefined, (_host, descriptor) => {
+      descriptor.maxFrameRate = 5
+    })
+    try {
+      for (const stamp of [0, 100, 200, 900]) {
+        game.draw(stamp)
+      }
+      const limit = maxFrameDelta ?? 0.2
+      expect(game.seconds).toEqual([0, Math.min(0.2, limit), Math.min(0.7, limit)])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not throttle or keep alive explicitly requested frames', () => {
+    let invalidate!: () => void
+    let chained = 0
+    const game = fixture({
+      onCreate(context) {
+        invalidate = context.invalidate
+      },
+    }, () => {
+      if (++chained < 3) {
+        invalidate()
+      }
+    }, (_host, descriptor) => {
+      descriptor.frameMode = 'on-demand'
+      descriptor.maxFrameRate = 1
+    })
+    try {
+      game.draw(0)
+      game.draw(10)
+      game.draw(200)
+      expect(game.pendingFrames()).toBe(0)
+      game.draw(300)
+      expect(game.seconds).toEqual([0, 0.01, 0.05])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each([0, Infinity, NaN])('rejects an invalid game frame cap %s before starting frames', (maxFrameRate) => {
+    const onRequestFrame = vi.fn()
+    const dispose = vi.fn()
+    expect(() => fixture({ onRequestFrame }, undefined, (_host, descriptor) => {
+      descriptor.maxFrameRate = maxFrameRate
+      descriptor.dispose = dispose
+    })).toThrow(RangeError)
+    expect(onRequestFrame).not.toHaveBeenCalled()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
   it('requests the preferred rate once with the native clock, without resetting a shared host on hide or stop', () => {
     const requested: number[] = []
     const request = vi.fn(() => 1)
