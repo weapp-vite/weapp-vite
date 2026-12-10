@@ -8,9 +8,6 @@
   "forkApprovalPolicy": "all_external_contributors",
   "mergeProtection": {
     "branch": "main",
-    "requiredStatusCheck": "PR snapshot checks",
-    "integrationId": 15368,
-    "strict": true,
-    "enforceAdmins": true
+    "forbiddenRequiredStatusCheck": "PR snapshot checks"
   }
 }

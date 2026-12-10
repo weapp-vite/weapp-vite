@@ -22,12 +22,8 @@ export function liveFixture() {
     }],
   }
   const protection = {
-    required_status_checks: {
-      strict: policy.mergeProtection.strict,
-      contexts: [policy.mergeProtection.requiredStatusCheck],
-      checks: [{ context: policy.mergeProtection.requiredStatusCheck, app_id: policy.mergeProtection.integrationId }],
-    },
-    enforce_admins: { enabled: policy.mergeProtection.enforceAdmins },
+    required_status_checks: null,
+    enforce_admins: { enabled: true },
   }
   return { policy, environment, protection, fork: { approval_policy: policy.forkApprovalPolicy } }
 }

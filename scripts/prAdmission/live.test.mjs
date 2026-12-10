@@ -20,6 +20,9 @@ function fixture() {
     if (endpoint.endsWith('/protection')) {
       return JSON.stringify(state.protection)
     }
+    if (endpoint.includes('/rules/branches/')) {
+      return JSON.stringify([])
+    }
     return JSON.stringify(state.fork)
   })
   return { ...state, gh, options: { root: '.', gh } }
@@ -34,13 +37,14 @@ describe('read-only live approval audit', () => {
       ['api', '--method', 'GET', `repos/example/project/environments/${policy.environment}`],
       ['api', '--method', 'GET', 'repos/example/project/actions/permissions/fork-pr-contributor-approval'],
       ['api', '--method', 'GET', 'repos/example/project/branches/main/protection'],
+      ['api', '--method', 'GET', 'repos/example/project/rules/branches/main?per_page=100&page=1'],
     ])
   })
 
   it('uses --repo without consulting the current repository', async () => {
     const { policy, options, gh } = fixture()
     expect(exitCode(await checkLiveAdmission(policy, { ...options, repository: 'chosen/project' }))).toBe(0)
-    expect(gh.mock.calls).toHaveLength(3)
+    expect(gh.mock.calls).toHaveLength(4)
     expect(gh.mock.calls.every(([args]) => args.at(-1).startsWith('repos/chosen/project/'))).toBe(true)
   })
 
@@ -111,7 +115,7 @@ describe('read-only live approval audit', () => {
     expect(exitCode(results)).toBe(2)
     expect(results).toContainEqual(expect.objectContaining({ name: '线上审批 Environment', status: 'pass' }))
     expect(results).toContainEqual(expect.objectContaining({ name: 'fork 审核策略', status: 'pass' }))
-    expect(results.at(-1)).toMatchObject({ name: 'example/project: 合并新鲜度保护', status: 'error' })
+    expect(results.at(-1)).toMatchObject({ name: 'example/project: main 分支状态检查保护', status: 'error' })
   })
 
   it('marks invalid JSON as incomplete and still checks the other endpoint', async () => {

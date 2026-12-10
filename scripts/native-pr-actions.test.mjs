@@ -291,7 +291,7 @@ describe('native approval workflow graph', () => {
     expect(plan.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.name)).toEqual(['pr-context'])
     const profiles = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
-    expect(verdict.name).toBe(admissionPolicy.mergeProtection.requiredStatusCheck)
+    expect(verdict.name).toBe(admissionPolicy.mergeProtection.forbiddenRequiredStatusCheck)
     for (const [name, check] of Object.entries(checks)) {
       expect(check.needs).toBe('plan')
       expect(check.if).toContain(`selections['${name}']`)

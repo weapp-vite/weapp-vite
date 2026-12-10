@@ -14,15 +14,13 @@
 
 ## 固定快照与合并期新鲜度
 
-普通 CI 成功只证明本轮已批准的 `[base, head, merge]` 快照，不证明它仍基于最新 main。终端 **PR snapshot checks** 汇总本轮冻结选择：批准及 plan 必须成功，选中的 profile 必须成功，未选中的 profile 必须按条件跳过；缺失、失败、取消或意外跳过不能产生成功裁决。文档专用切片也使用同一裁决。GitHub 将按条件 skipped 的必需 job 视为通过，因此失败、拒绝或取消路径不能跳过这个必需检查；终态 job 始终收尾，只有批准且成功规划、未取消的路径才执行 checkout 和完整快照脚本，异常路径只以固定状态检查返回失败。关闭事件仍全部跳过，不分配 runner。
+普通 CI 成功只证明本轮已批准的 `[base, head, merge]` 快照，不证明它仍基于最新 main。终端 **PR snapshot checks** 汇总本轮冻结选择：批准及 plan 必须成功，选中的 profile 必须成功，未选中的 profile 必须按条件跳过；缺失、失败、取消或意外跳过不能产生成功裁决。文档专用切片也使用同一裁决。终态 job 始终收尾，只有批准且成功规划、未取消的路径才执行 checkout 和完整快照脚本，异常路径只以固定状态检查返回失败。关闭事件仍全部跳过，不分配 runner。该检查保留为 CI 结果，但不再阻止 PR 合并。
 
 终态取消检测使用 GitHub 支持的 `if: cancelled()` 固定失败步骤，不在 `env` 中调用状态函数。修改此 workflow 时必须验证 Actions 的表达式可用位置；YAML 能解析或合成状态测试通过，不代表 GitHub 能接受 workflow。
 
-仓库管理员必须在 main 的分支保护中，将 **PR snapshot checks** 设置为必需检查，来源固定为 **GitHub Actions**（App ID `15368`），启用 **Require branches to be up to date before merging**（`required_status_checks.strict: true`），并将规则同样应用于管理员，不允许绕过。也可使用覆盖 main、实际处于 active 状态且无 bypass actors 的等价 ruleset；仅有 evaluate、disabled 或名称相同的普通 check 不足以证明强制生效。不要覆盖仓库已有的其它保护规则或必需检查。
+`main` 的经典分支保护和所有适用的 active ruleset 都不得将 **PR snapshot checks** 设为必需状态检查。该约束记录在 `.github/pr-admission.json` 的 `mergeProtection.forbiddenRequiredStatusCheck`。`pnpm check:pr-admission --live` 会读取经典分支保护和适用规则集，确认这个检查未被强制要求。仓库已有的其他保护规则和必需检查保持原样。权限、网络或 API 响应不完整时，核验结果为未完成，不得记为通过。
 
-预期值记录在 `.github/pr-admission.json` 的 `mergeProtection`。`pnpm check:pr-admission --live` 独立读取真实保护配置并核对必需检查名称、App、严格新鲜度及管理员／bypass 边界。配置缺失或较弱返回失败；权限、网络或响应不完整时返回未完成，不得写成通过。本地 YAML、测试通过或 PR 中新增了 job 都不代表线上规则已经启用。没有管理权限时，由管理员完成设置后重新只读核验；门禁生效前不宣称该策略完整落地或 PR 可合并。
-
-main 推进后，已完成的快照结果保留为历史证据；强制合并门禁负责阻止旧基线直接合并。可信完成报告在发布前仍会检查当前 PR／基线，不能把旧快照包装成最新基线通过。需要重新验证时必须创建并批准真正的新目标，不能 rerun 旧事件来更换其 SHA。已失败运行也不会因为后来提交了脚本修复而变为成功，应观察修复提交触发的新运行。
+main 推进后，已完成的快照结果保留为历史证据。可信完成报告在发布前仍会检查当前 PR／基线，不能把旧快照包装成最新基线通过。需要重新验证时必须创建并批准真正的新目标，不能 rerun 旧事件来更换其 SHA。已失败运行也不会因为后来提交了脚本修复而变为成功，应观察修复提交触发的新运行。
 
 Benchmark 证据归档同样认证运行的不可变 invocation 和实际 merge 父提交，不把关联 PR 元数据中的 `base.sha` 当作冻结基线；缺失或被替换的 invocation proof 仍然拒绝。
 
@@ -62,7 +60,7 @@ pnpm check:pr-admission --live --repo weapp-vite/weapp-vite
 
 默认命令离线核对当前 checkout 的 workflow：唯一 PR 入口、审批及冻结目标的依赖关系、关闭事件跳过全部任务、PR 并发隔离、完整性能验收独立，以及原生报告只在成功后自动运行。核验保护结构和约定的报告条件，不执行 YAML 中的表达式；改写这些条件时需同步审阅核验逻辑及回归测试。
 
-`--live` 额外通过已登录的 `gh` 查询指定 Environment、fork 审核和 main 的合并保护配置，分别核对审批人、自行批准、管理员绕过、等待计时器、分支限制及严格必需的快照裁决。省略 `--repo` 时使用当前仓库。所有 API 请求均为 GET，不会批准 PR、调度任务或修改仓库设置；本地 workflow 的核验结果仍属于当前 checkout，不代表远端分支的文件内容。
+`--live` 额外通过已登录的 `gh` 查询指定 Environment、fork 审核和 main 的分支保护，分别核对审批人、自行批准、管理员绕过、等待计时器、分支限制及 **PR snapshot checks** 未被设为必需状态检查。省略 `--repo` 时使用当前仓库。所有 API 请求均为 GET，不会批准 PR、调度任务或修改仓库设置；本地 workflow 的核验结果仍属于当前 checkout，不代表远端分支的文件内容。
 
 每项结果输出预期值和实际值。退出码 `0` 表示全部通过，`1` 表示规则偏离，`2` 表示参数、文件、认证、权限或接口问题导致核验未完成。出现 `1` 时，根据具体差异修复 workflow 或前述 GitHub Settings；出现 `2` 时先修复所报问题，线上查询需要能读取这些管理配置的账号权限，不能把未完成核验视为通过。
 

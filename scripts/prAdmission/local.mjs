@@ -68,10 +68,10 @@ export async function readLocalAdmission(root) {
 }
 
 /** 必需检查始终给出终态；只有批准且成功规划、未取消的路径能执行候选步骤。 */
-function checkVerdictAdmission(job, profiles, add) {
+function checkVerdictAdmission(job, profiles, policy, add) {
   const admitted = 'github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'
   const candidate = '${{ success() && !cancelled() && needs.approval.result == \'success\' && needs.plan.result == \'success\' }}'
-  add('verdict 绑定唯一汇总检查', 'PR snapshot checks', job.name)
+  add('verdict 绑定唯一汇总检查', policy.mergeProtection.forbiddenRequiredStatusCheck, job.name)
   add('verdict 等待全部冻结检查', sorted(['approval', 'plan', ...Object.keys(profiles), 'documentation']), sorted(list(job.needs)))
   add('verdict 在所有准入终态运行且跳过关闭事件', expression(`always() && (${admitted})`), expression(job.if))
   add('verdict 保持静态只读任务', {
@@ -138,7 +138,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   add('冻结目标使用触发控制 SHA', { 'ref': '${{ github.sha }}', 'persist-credentials': false }, controlCheckout?.with)
   add('冻结目标等待审批', ['approval'], list(plan.needs))
   add('冻结目标不覆盖默认依赖条件', undefined, plan.if)
-  checkVerdictAdmission(jobs.verdict ?? {}, profiles, add)
+  checkVerdictAdmission(jobs.verdict ?? {}, profiles, policy, add)
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'verdict') {
       continue
