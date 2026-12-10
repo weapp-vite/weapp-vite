@@ -1,3 +1,4 @@
+import type { MiniGameAssetSource } from '../gameAssetSource'
 import { describe, expect, it, vi } from 'vitest'
 import { loadSpriteAtlas } from './index'
 
@@ -94,6 +95,66 @@ describe('loadSpriteAtlas', () => {
     expect(loadJson).not.toHaveBeenCalled()
     await expect(loadSpriteAtlas(source, loaders)).rejects.toThrow('absolute HTTPS URL')
     expect(loadJson).toHaveBeenCalledExactlyOnceWith(source)
+    expect(loadImage).not.toHaveBeenCalled()
+  })
+
+  it('falls back to a complete packaged atlas if the remote image fails, using the original candidates and options', async () => {
+    const first = { url: 'https://cdn.example.test/level/torch.json' }
+    const sources = [first, 'assets/offline/torch.json', 'unused.json']
+    const options = { resolution: 2 }
+    const remoteImage = deferred<typeof bitmap>()
+    const packaged = { width: 5, height: 3 }
+    const loadJson = vi.fn((source: MiniGameAssetSource) => typeof source === 'string'
+      ? { meta: { image: 'small.png' }, frames: { flame: { frame: { x: 1, y: 0, w: 4, h: 2 } } } }
+      : { meta: { image: 'hd.png' }, frames })
+    const loadImage = vi.fn((source: MiniGameAssetSource) => typeof source === 'string' ? packaged : remoteImage.promise)
+    const pending = loadSpriteAtlas(sources, { loadJson, loadImage }, options)
+    await Promise.resolve()
+    expect(loadJson.mock.calls).toEqual([[first]])
+    expect(loadImage.mock.calls).toEqual([[{ url: 'https://cdn.example.test/level/hd.png' }]])
+    sources.splice(1)
+    Object.assign(options, { resolution: 4, image: 'unrelated.png' })
+    remoteImage.reject(new Error('Image fetch failed'))
+    const atlas = await pending
+    expect(loadJson.mock.calls).toEqual([[first], ['assets/offline/torch.json']])
+    expect(loadImage.mock.calls).toEqual([[{ url: 'https://cdn.example.test/level/hd.png' }], ['assets/offline/small.png']])
+    expect(atlas.image).toBe(packaged)
+    expect(atlas.frame('flame')).toEqual({ x: 1, y: 0, width: 4, height: 2, resolution: 2 })
+  })
+
+  it('tries the next complete atlas when decoded pixels do not contain the declared frame', async () => {
+    const smaller = { width: 2, height: 2 }
+    const result = await loadSpriteAtlas(['wrong/torch.json', 'correct/torch.json'], {
+      loadJson: () => ({ meta: { image: 'torch.png' }, frames }),
+      loadImage: path => path.startsWith('wrong/') ? smaller : bitmap,
+    })
+    expect(result.image).toBe(bitmap)
+    expect(result.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4 })
+  })
+
+  it('skips duplicate sources and preserves each failed candidate’s error in attempt order', async () => {
+    const url = 'https://cdn.example.test/torch.json'
+    const remoteError = new Error('offline')
+    const localError = new Error('missing image')
+    const loadJson = vi.fn()
+      .mockRejectedValueOnce(remoteError)
+      .mockReturnValue({ meta: { image: 'torch.png' }, frames })
+    const loadImage = vi.fn().mockRejectedValue(localError)
+    const pending = loadSpriteAtlas([{ url }, { url }, 'torch.json', 'torch.json'], { loadJson, loadImage })
+    await expect(pending).rejects.toMatchObject({ message: expect.stringContaining(`${url}, torch.json`), cause: [remoteError, localError] })
+    expect(loadJson.mock.calls).toEqual([[{ url }], ['torch.json']])
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith('torch.png')
+  })
+
+  it('validates the whole candidate list and shared resolution before starting requests', async () => {
+    const loadJson = vi.fn()
+    const loadImage = vi.fn()
+    const loaders = { loadJson, loadImage }
+    await expect(loadSpriteAtlas([], loaders)).rejects.toThrow('candidates must not be empty')
+    const insecure = loadSpriteAtlas(['torch.json', { url: 'http://cdn.example.test/torch.json' }], loaders)
+    await expect(insecure).rejects.toThrow('absolute HTTPS URL')
+    await expect(loadSpriteAtlas(['torch.json'], loaders, { resolution: 0 })).rejects.toThrow('resolution')
+    expect(loadJson).not.toHaveBeenCalled()
     expect(loadImage).not.toHaveBeenCalled()
   })
 

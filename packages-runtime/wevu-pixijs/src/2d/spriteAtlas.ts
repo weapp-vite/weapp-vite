@@ -2,7 +2,7 @@ import type { MiniGameAssetSource } from '../gameAssetSource'
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D } from './spriteFrame'
-import { remoteGameAssetUrl } from '../gameAssetSource'
+import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from '../gameAssetSource'
 import { isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
 /** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
@@ -337,8 +337,29 @@ function atlasLoaderPath<Source extends MiniGameAssetSource>(source: Source, ima
 /** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
 export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'>, options: SpriteAtlasOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlas2D>
 export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
-export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasOptions & { image?: never }): Promise<SpriteAtlas2D>
+export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source | readonly Source[], loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
   const image = options?.image
+  if (isGameAssetCandidateList(source)) {
+    if (image !== undefined) {
+      throw new TypeError('Sprite atlas candidates must each declare meta.image; use a single source to override the image')
+    }
+    const candidates = collectGameAssetCandidates(source, 'sprite atlas')
+    const resolution = options?.resolution
+    const candidateOptions = resolution === undefined ? undefined : { resolution: atlasResolution(undefined, resolution) }
+    // 去重与快照只复制来源，不改变加载器接受的路径类别。
+    const candidateLoaders = loaders as AtlasLoaders<MiniGameAssetSource>
+    let failures: unknown[] | undefined
+    for (const candidate of candidates) {
+      try {
+        return await loadSpriteAtlas(candidate, candidateLoaders, candidateOptions)
+      }
+      catch (error) {
+        (failures ??= []).push(error)
+      }
+    }
+    throw failedGameAssetCandidates('sprite atlas', candidates, failures)
+  }
   if (image !== undefined && typeof image !== 'string') {
     // JSON 读取即使同步抛错，也要订阅图片加载可能发生的拒绝。
     const loadMetadata = async () => loaders.loadJson(atlasLoaderPath(source))

@@ -249,6 +249,8 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: fa
 
 同一份玩法需要走 CDN 时，可传 `await loadSpriteAtlas({ url: 'https://assets.example/level/atlas.json' }, assets)`。JSON 与图片都走现成的 HTTPS 素材加载；原生小游戏沿用宿主下载与临时文件读取，H5／App WebView 沿用浏览器请求。图片地址以 JSON 的**请求地址**为基准，不继承 JSON 的查询参数，也不随下载后的临时路径变化。远程模式下的字符串 `image` 覆盖项也按 JSON URL 解析；已解码图片或图片 Promise 不变。项目仍须按宿主配置下载域名或 CORS。
 
+需要离线备用时，可传 `await loadSpriteAtlas([{ url: 'https://assets.example/level/atlas.json' }, 'assets/level/atlas.json'], assets)`。按顺序尝试**整套图集**，每个候选从自己的 JSON 解析图片地址。读取、解码或帧校验失败才换下一套，不会将不同来源的 JSON 和图片混用；重复候选只尝试一次，不重试。候选模式可统一传 `resolution`，不允许覆盖 `image`；全部失败时，`error.cause` 按尝试顺序保留各次错误。备用素材要提前随代码包或 WebView 本地资源部署。
+
 包内图集知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项独立加载图片和 JSON。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
 
 ```ts

@@ -29,7 +29,9 @@ export function isGameAssetCandidateList(source: MiniGameAssetSource | readonly 
   return Array.isArray(source)
 }
 
-export function collectGameAssetCandidates(sources: readonly MiniGameAssetSource[], kind: 'image' | 'font') {
+type GameAssetCandidateKind = 'image' | 'font' | 'sprite atlas'
+
+export function collectGameAssetCandidates(sources: readonly MiniGameAssetSource[], kind: GameAssetCandidateKind) {
   if (sources.length === 0) {
     throw new TypeError(`Game ${kind} candidates must not be empty`)
   }
@@ -54,7 +56,7 @@ export function collectGameAssetCandidates(sources: readonly MiniGameAssetSource
   return candidates
 }
 
-export function failedGameAssetCandidates(kind: 'image' | 'font', candidates: Set<MiniGameAssetSource>, failures: unknown[] | undefined): Error {
+export function failedGameAssetCandidates(kind: GameAssetCandidateKind, candidates: Set<MiniGameAssetSource>, failures: unknown[] | undefined): Error {
   const paths = Array.from(candidates, source => typeof source === 'string' ? source : source.url)
   return Object.assign(new Error(`Failed to load all game ${kind} candidates: ${paths.join(', ')}`), { cause: failures })
 }
