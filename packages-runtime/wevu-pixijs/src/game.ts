@@ -270,6 +270,9 @@ type RuntimeHost = Omit<MiniGameHost, 'getWindowInfo'> & { getWindowInfo?: MiniG
 declare const wx: RuntimeHost & {
   getSystemInfoSync?: MiniGameHost['getWindowInfo']
   getDeviceInfo?: () => { platform: string }
+  canIUse?: (schema: string) => boolean
+  onFoldStateChange?: (listener: () => void) => void
+  offFoldStateChange?: (listener: () => void) => void
 }
 
 function getDefaultWeChatHost() {
@@ -304,6 +307,7 @@ function releaseAll(cleanup: (release: (operation: () => void) => void) => void)
 interface StartupCompatibility {
   readonly legacyWindowInfo?: MiniGameHost['getWindowInfo']
   readonly defaultDownloadedFonts: boolean
+  readonly foldLayout?: { on: (listener: () => void) => void, off: (listener: () => void) => void }
   createPath2D: MiniGameContext['createPath2D']
 }
 
@@ -513,6 +517,13 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     },
   }
 
+  function invalidateLayout() {
+    if (!isStopped()) {
+      layoutPending = true
+      frames.invalidate()
+    }
+  }
+
   try {
     const screenCanvas = canvas ?? host.createCanvas?.()
     if (!screenCanvas) {
@@ -594,12 +605,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       getNetworkStatus: network.getNetworkStatus,
       createSave,
       invalidate: frames.invalidate,
-      invalidateLayout() {
-        if (!isStopped()) {
-          layoutPending = true
-          frames.invalidate()
-        }
-      },
+      invalidateLayout,
     })
   }
   catch (error) {
@@ -613,6 +619,8 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     throw error
   }
   const watchResize = Boolean(host.onWindowResize && host.offWindowResize)
+  const foldLayout = compatibility?.foldLayout
+  let watchingFoldLayout = false
   let viewport: ReturnType<typeof readGameLayout> | undefined
   let resizing = false
   let resizeQueued = false
@@ -855,6 +863,9 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       if (watchResize) {
         release(() => host.offWindowResize?.(onWindowResize))
       }
+      if (watchingFoldLayout && foldLayout) {
+        release(() => foldLayout.off(invalidateLayout))
+      }
       if (watchingMemory) {
         release(() => host.offMemoryWarning?.(onMemoryWarning))
       }
@@ -897,6 +908,10 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     share?.attach()
     if (watchResize) {
       host.onWindowResize?.(onWindowResize)
+    }
+    if (foldLayout) {
+      watchingFoldLayout = true
+      foldLayout.on(invalidateLayout)
     }
     registeringLifecycle = false
     let entry: MiniGameEntry | undefined
@@ -950,13 +965,19 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
 /** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
 export function startMiniGame(create: CreateMiniGame, options: MiniGameOptions = {}): () => void {
   const suppliedHost = options.host
-  const host = suppliedHost ?? getDefaultWeChatHost()
+  const host: typeof wx = suppliedHost ?? getDefaultWeChatHost()
+  const onFold = suppliedHost === undefined ? host.onFoldStateChange : undefined
+  const offFold = onFold && host.offFoldStateChange
+  const foldLayout = onFold && offFold && host.canIUse?.('onFoldStateChange') !== false
+    ? { on: onFold.bind(host), off: offFold.bind(host) }
+    : undefined
   let useSimulatorPath: boolean | undefined
   return runGame(create, host, options, {
     get legacyWindowInfo() {
       return suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined
     },
     defaultDownloadedFonts: suppliedHost === undefined,
+    foldLayout,
     createPath2D() {
       // 微信模拟器的原生工厂可能报错；2D 上下文可直接绘制全局 Path2D。
       useSimulatorPath ??= typeof wx !== 'undefined' && host === wx && wx.getDeviceInfo?.().platform === 'devtools'

@@ -44,6 +44,8 @@ H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-act
 
 宿主或容器没有通知布局变化时，在新尺寸可读取后调用 `context.invalidateLayout()`。类似 [PixiJS 的 `queueResize()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/ResizePlugin.ts)，同一帧内的请求合并，复用游戏自己的帧调度；在绘制前重新测量，只有布局确实变化才调用 `resize(viewport)`。小游戏和 H5／App WebView 使用同一个方法。它不改变窗口大小或方向、不启动轮询；后台不请求帧，恢复时用最新布局。只需重绘而不重新测量时，用 `context.invalidate()`。
 
+微信折叠屏（基础库 3.18.0 起）收到 [`wx.onFoldStateChange`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.onFoldStateChange.html) 后也走这条合帧路径。折叠事件只标记布局待更新；下一前台帧重新读取窗口与安全区，不用折叠状态推测尺寸。业务仍只实现 `resize(viewport)`。宿主缺少任一注册或解绑接口时不主动监听；停局只移除本局监听，不影响应用自己的回调。
+
 H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打开《浮阶谜径》的 `index.html?bridge=2`，`enter(entry, 'start')` 会在首帧前收到 `entry.query.bridge === '2'`。读取的是画布所属文档 URL 的查询参数；值保持字符串，同名参数取最后一个，不读取 `#` 后的片段，也不伪造原生场景值。仍在后台初始化时不会请求首帧，直到文档可见。
 
 普通回到页面不会重放入口。URL 查询改变后，下一次回到前台才会向 `resume` 交付新的入口；清空查询时收到不含 `query` 的入口。仅改变键顺序或等价的 URL 编码，不算新的挑战。页面可见时修改地址不会立即重开游戏。App 如何打开该 URL 由 WebView 容器决定，库不注册系统深链或接管路由。

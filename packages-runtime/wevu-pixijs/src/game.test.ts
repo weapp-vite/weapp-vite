@@ -408,6 +408,111 @@ describe('startMiniGame', () => {
     }
   })
 
+  it.each(['supported', 'missing-on', 'missing-off', 'disabled', 'custom'] as const)('handles a %s WeChat fold API without changing the game layout callback', (capability) => {
+    let width = 360
+    let safeTop = 44
+    let nextFrame: (() => void) | undefined
+    let show: (() => void) | undefined
+    let hide: (() => void) | undefined
+    const otherListener = vi.fn()
+    const listeners = new Set<() => void>([otherListener])
+    const on = vi.fn((listener: () => void) => listeners.add(listener))
+    const off = vi.fn((listener: () => void) => listeners.delete(listener))
+    const updates: (MiniGameViewport | 'frame')[] = []
+    const getWindowInfo = vi.fn(() => ({ windowWidth: width, windowHeight: 720, pixelRatio: 2, safeArea: { top: safeTop, bottom: 700 } }))
+    const sdk = {
+      createCanvas: () => ({ width: 0, height: 0, getContext: () => null }),
+      getWindowInfo,
+      onTouchStart() {},
+      offTouchStart() {},
+      onTouchMove() {},
+      offTouchMove() {},
+      onTouchEnd() {},
+      offTouchEnd() {},
+      onTouchCancel() {},
+      offTouchCancel() {},
+      onShow: (listener: () => void) => { show = listener },
+      onHide: (listener: () => void) => { hide = listener },
+      offShow() {},
+      offHide() {},
+      onFoldStateChange: capability === 'missing-on' ? undefined : on,
+      offFoldStateChange: capability === 'missing-off' ? undefined : off,
+      canIUse: (schema: string) => schema === 'onFoldStateChange' && capability !== 'disabled',
+    }
+    vi.stubGlobal('wx', sdk)
+    function draw() {
+      const callback = nextFrame
+      nextFrame = undefined
+      callback?.()
+    }
+    function fold() {
+      listeners.forEach(listener => listener())
+    }
+    try {
+      const stop = startMiniGame(() => ({
+        frameMode: 'on-demand',
+        resize: view => updates.push(view),
+        frame: () => updates.push('frame'),
+      }), {
+        ...(capability === 'custom' && { host: sdk }),
+        clock: {
+          now: () => 0,
+          request(callback) {
+            nextFrame = callback
+            return 1
+          },
+          cancel: () => { nextFrame = undefined },
+        },
+      })
+      try {
+        draw()
+        expect(updates).toEqual([{ width: 360, height: 720, pixelRatio: 2, topInset: 44, bottomInset: 20 }, 'frame'])
+        if (capability !== 'supported') {
+          expect(on).not.toHaveBeenCalled()
+          expect(off).not.toHaveBeenCalled()
+          fold()
+          expect(nextFrame).toBeUndefined()
+          expect(getWindowInfo).toHaveBeenCalledOnce()
+          return
+        }
+
+        fold()
+        width = 680
+        safeTop = 58
+        fold()
+        expect(getWindowInfo).toHaveBeenCalledOnce()
+        draw()
+        expect(getWindowInfo).toHaveBeenCalledTimes(2)
+        expect(updates.slice(2)).toEqual([{ width: 680, height: 720, pixelRatio: 2, topInset: 58, bottomInset: 20 }, 'frame'])
+        expect(nextFrame).toBeUndefined()
+
+        hide?.()
+        width = 400
+        fold()
+        expect(nextFrame).toBeUndefined()
+        expect(getWindowInfo).toHaveBeenCalledTimes(2)
+        show?.()
+        draw()
+        expect(updates.at(-2)).toMatchObject({ width: 400 })
+        const stale = on.mock.calls[0]![0]
+        stop()
+        expect(off).toHaveBeenCalledExactlyOnceWith(stale)
+        expect(on.mock.contexts[0]).toBe(sdk)
+        expect(off.mock.contexts[0]).toBe(sdk)
+        expect([...listeners]).toEqual([otherListener])
+        stale()
+        expect(nextFrame).toBeUndefined()
+      }
+      finally {
+        stop()
+      }
+      expect(off).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('explains a wrong Web entry without creating a game and leaves injected hosts usable', () => {
     const create = vi.fn()
     vi.stubGlobal('wx', undefined)
