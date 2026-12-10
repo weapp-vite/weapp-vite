@@ -396,10 +396,18 @@ it.each(['ios', 'android'])('reads and writes native saves without clobbering un
   }
 })
 
-it('does not create an unverified native save key when storage metadata has no keys', () => {
+const sparseKeys: string[] = []
+sparseKeys.length = 1
+
+it.each([
+  { case: 'missing keys', info: {} },
+  { case: 'string instead of keys', info: { keys: 'owned' } },
+  { case: 'non-string member', info: { keys: ['legacy', null] } },
+  { case: 'sparse keys', info: { keys: sparseKeys } },
+])('does not overwrite an ambiguous empty save key with $case', ({ info }) => {
   const { sdk } = fakeXiaohongshu()
   const setStorageSync = vi.fn()
-  Object.assign(sdk, { getStorageSync: () => ({ data: undefined }), setStorageSync, getStorageInfoSync: () => ({ data: {} }) })
+  Object.assign(sdk, { getStorageSync: () => ({ data: '' }), setStorageSync, getStorageInfoSync: () => ({ data: info }) })
   let assets!: MiniGameContext
   const stop = startXiaohongshuGame((_, context) => {
     assets = context
@@ -410,7 +418,7 @@ it('does not create an unverified native save key when storage metadata has no k
     const record = assets.createSave('new', { decode: (value: unknown) => value, onError })
     expect(record.write(15)).toBe(false)
     expect(setStorageSync).not.toHaveBeenCalled()
-    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Xiaohongshu storage info did not return keys' }), 'write')
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('Xiaohongshu storage info') }), 'write')
   }
   finally {
     stop()

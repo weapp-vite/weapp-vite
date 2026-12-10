@@ -53,7 +53,12 @@ function createXiaohongshuStorage(sdk: typeof xhs) {
       // Android 把信息放在 data 里，iOS 直接返回。
       const info = result && 'keys' in result ? result : result?.data
       if (!info || !Array.isArray(info.keys)) {
-        throw new Error('Xiaohongshu storage info did not return keys')
+        throw new TypeError('Xiaohongshu storage info did not return keys')
+      }
+      for (const key of info.keys) {
+        if (typeof key !== 'string') {
+          throw new TypeError('Xiaohongshu storage info returned a non-string key')
+        }
       }
       return info
     }),
