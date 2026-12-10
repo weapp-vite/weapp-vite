@@ -329,7 +329,7 @@ describe('strict native terminal process evidence', () => {
       identity: reason === 'reused-parent' ? { startedMicroseconds: '999999' } : undefined,
     })
     gone.enumeratedIdentity.parentPid = parent.pid
-    const report = await rejected([], [], reason === 'last-frame' ? [parent] : [gone, parent], reason === 'last-frame' ? [gone, parent] : reason === 'reused-pid' ? [entry(33, { identity: { startedMicroseconds: '1000' } })] : [])
+    const report = await rejected([], [], [gone, parent], reason === 'reused-pid' ? [entry(33, { identity: { startedMicroseconds: '1000' } })] : [])
     expect(report.closureOwnership?.status).toBe('unavailable')
   })
 

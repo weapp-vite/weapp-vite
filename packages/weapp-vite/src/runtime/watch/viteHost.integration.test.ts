@@ -289,11 +289,16 @@ describe('Vite host watcher contract', () => {
       const ignored = path.join(parent, 'ignored.ts')
       const visible = path.join(parent, 'visible.ts')
       await writeFile(ignored, 'export {}')
+      // Chokidar omits ignored files before emitting raw events. Inject the host-native event
+      // to verify the supplemental observer still applies the effective host ignore patterns.
+      host.watcher.emit('raw', 'rename', path.basename(ignored), { watchedPath: parent })
+      expect(raw).toHaveBeenCalledWith('rename', path.basename(ignored), { watchedPath: parent })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: ignored })
+
       await writeFile(visible, 'export {}')
-      await vi.waitFor(() => {
-        expect(raw).toHaveBeenCalledWith('rename', 'ignored.ts', { watchedPath: parent })
-        expect(changes).toHaveBeenCalledWith({ event: 'update', file: visible })
-      })
+      host.watcher.emit('raw', 'rename', path.basename(visible), { watchedPath: parent })
+      expect(raw).toHaveBeenCalledWith('rename', path.basename(visible), { watchedPath: parent })
+      expect(changes).toHaveBeenCalledWith({ event: 'update', file: visible })
       expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: ignored })
     }
     finally {

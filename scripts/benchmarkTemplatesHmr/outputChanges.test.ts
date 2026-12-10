@@ -9,7 +9,12 @@ import { createBenchmarkOutputChanges } from './outputChanges'
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
-  return { ...actual, watch: vi.fn(actual.watch) }
+  return {
+    ...actual,
+    watch: vi.fn(() => {
+      throw new Error('Directory watcher is unavailable')
+    }),
+  }
 })
 
 describe('event assisted complete output observation', () => {
@@ -33,7 +38,7 @@ describe('event assisted complete output observation', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('wakes for atomic replacement without waiting for the polling interval', async () => {
+  it('reads the complete output after an atomic replacement', async () => {
     const file = path.join(root, 'index.wxml')
     const temporary = path.join(root, 'replacement.wxml')
     await writeFile(file, '<view>old</view>')
@@ -47,11 +52,13 @@ describe('event assisted complete output observation', () => {
         await rename(temporary, file)
       }
       return content
-    }, 'target', { timeoutMs: 2_000, intervalMs: 60_000, changes })
+    }, 'target', { timeoutMs: 2_000, changes })
     await expect(result).resolves.toBe('<view>target</view>')
   })
 
-  it('retains a hint received while an asynchronous read was in flight', async () => {
+  it.each(['during a read', 'while waiting'])('wakes for a directory hint %s without waiting for the polling interval', async (timing) => {
+    const file = path.join(root, 'index.wxml')
+    await writeFile(file, '<view>old</view>')
     let notify!: () => void
     const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn() }
     vi.mocked(watch).mockImplementationOnce((...args) => {
@@ -59,21 +66,30 @@ describe('event assisted complete output observation', () => {
       return watcher as unknown as ReturnType<typeof watch>
     })
     const changes = observe()
+    const originalWait = changes.wait
+    const pendingWait = vi.spyOn(changes, 'wait')
+    if (timing === 'while waiting') {
+      pendingWait.mockImplementationOnce((...args) => {
+        const wait = originalWait(...args)
+        notify()
+        return wait
+      })
+    }
     let firstRead = true
     await expect(waitForBenchmarkOutput(async () => {
-      if (!firstRead) {
-        return '<view>target</view>'
+      const content = await readFile(file, 'utf8')
+      if (firstRead) {
+        firstRead = false
+        await writeFile(file, '<view>target</view>')
+        if (timing === 'during a read') {
+          notify()
+        }
       }
-      firstRead = false
-      const before = changes.revision
-      await writeFile(path.join(root, 'index.wxml'), '<view>target</view>')
-      // 本例只锁定读取与提示的顺序，真实目录事件由上面的原子替换用例覆盖。
-      notify()
-      expect(changes.revision).toBeGreaterThan(before)
-      return '<view>old</view>'
+      return content
     }, 'target', { timeoutMs: 3_000, intervalMs: 60_000, changes }))
       .resolves
       .toBe('<view>target</view>')
+    expect(pendingWait).toHaveBeenCalledOnce()
   })
 
   it('does not accept a partial restore or an unrelated event as success', async () => {

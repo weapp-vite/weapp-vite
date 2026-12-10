@@ -98,7 +98,6 @@ describe('enumeration identity cannot be joined to another native row identity',
       unclassifiedProcessCount: 0,
       uninspectedNewProcessCount: 0,
       verifiedNewForeignProcessCount: 1,
-      newProcesses: [{ pid: 22, classification: 'verified-foreign' }],
       identityChangedProcesses: [],
       newProcesses: [{ pid: 22, classification: 'verified-foreign' }],
     })

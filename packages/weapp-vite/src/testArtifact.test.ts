@@ -87,8 +87,8 @@ describe('test artifact build API', () => {
       expect(buildMock).toHaveBeenCalledTimes(1)
       await fs.writeFile(sourceFile, 'two')
       // 内容轮询：只有输入摘要真实变化时才允许产生新的构建与发布。
-      await expect.poll(() => buildMock.mock.calls.length, { timeout: 10_000, interval: 50 }).toBe(2)
-      expect(onRebuilt).toHaveBeenCalledWith(watcher.artifact)
+      await vi.waitFor(() => expect(onRebuilt).toHaveBeenCalledWith(watcher.artifact), { timeout: 10_000 })
+      expect(buildMock).toHaveBeenCalledTimes(2)
     }
     finally {
       await watcher.close()

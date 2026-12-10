@@ -1,6 +1,6 @@
 import type { MachineE2EChildScope } from '../../../packages/devtools-runtime/src/lease/machine'
 import type { ManagedWechatProjectRecord } from '../../../packages/weapp-ide-cli/src/devtoolsProjectOwnership/types'
-import type { DevtoolsHostExitEvidence, DevtoolsHostLease } from '../devtoolsHostLifecycle'
+import type { DevtoolsHostExitEvidence, DevtoolsHostLease, DevtoolsHostSnapshot } from '../devtoolsHostLifecycle'
 import type { InstallationProcessSample, TaskResourceReport } from './types'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -188,7 +188,7 @@ describe('per-task IDE resource attachment', () => {
   })
 
   it('retains the exact host identity that was recovered before the task started', async () => {
-    const recoveredHost = { state: 'selected', identities: [{ pid: 42, executable: '/selected/Electron', started: 'first' }] } as const
+    const recoveredHost: DevtoolsHostSnapshot = { state: 'selected', identities: [{ pid: 42, executable: '/selected/Electron', started: 'first' }] }
     const recorder = await observe({ ...lease, recoveredFrom: recoveredHost })
     const result = await recorder.finish({ hostExit })
     const report = await readReport(result.indexPath)

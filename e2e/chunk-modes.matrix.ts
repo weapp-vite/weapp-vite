@@ -90,7 +90,6 @@ export const moduleMeta = {
     pathRel: 'shared/vendor',
     marker: markers.vendor,
     hasMain: true,
-    isVendor: true,
   },
 } as const
 
@@ -171,9 +170,6 @@ export function expectedFilesForModule(
     return [`${('pathRel' in module ? module.pathRel : module.rel)}.js`]
   }
 
-  if ('isVendor' in module && module.isVendor) {
-    return ['common.js']
-  }
   if (module.hasMain) {
     return ['common.js']
   }

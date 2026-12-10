@@ -1,5 +1,6 @@
+import type { RolldownWatcher, RolldownWatcherEvent } from 'rolldown'
 import type { Plugin } from 'vite'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -13,10 +14,10 @@ import { createNativeWriteLifecycle } from './testHelpers/nativeWriteLifecycle'
 
 let project: string
 let output: string
-let watcher: { close: () => Promise<void> } | undefined
+let watcher: RolldownWatcher | undefined
 
 beforeEach(async () => {
-  project = await mkdtemp(path.join(tmpdir(), 'native-publication-'))
+  project = await realpath(await mkdtemp(path.join(tmpdir(), 'native-publication-')))
   await mkdir(path.join(project, 'src'))
   await writeFile(path.join(project, 'src/app.js'), 'console.info("BASE")')
   await writeFile(path.join(project, 'src/app.json'), '{"pages":["pages/index"]}')
@@ -46,6 +47,29 @@ function dev() {
   }
 }
 
+async function waitForInitialWatchEnd(watcher: RolldownWatcher) {
+  let ended = false
+  let failure: unknown
+  const recordEvent = (event: RolldownWatcherEvent) => {
+    if (event.code === 'END') {
+      ended = true
+    }
+    else if (event.code === 'ERROR') {
+      failure = event.error
+    }
+  }
+  watcher.on('event', recordEvent)
+  try {
+    await vi.waitFor(() => expect(ended || failure !== undefined, 'the initial native watch build must emit END before a source edit').toBe(true), { timeout: 10_000 })
+    if (failure !== undefined) {
+      throw failure
+    }
+  }
+  finally {
+    watcher.off('event', recordEvent)
+  }
+}
+
 async function nativeBuild(options: { write?: boolean, watch?: boolean, observe?: boolean, profilePath?: string, plugins?: Plugin[], afterObserverPlugins?: Plugin[] } = {}) {
   return await build({
     root: project,
@@ -64,7 +88,14 @@ async function nativeBuild(options: { write?: boolean, watch?: boolean, observe?
     ],
     build: {
       write: options.write,
-      ...(options.watch ? { watch: { buildDelay: 10 } } : {}),
+      ...(options.watch
+        ? {
+            watch: {
+              buildDelay: 10,
+              ...(process.platform === 'darwin' ? { chokidar: { usePolling: true, interval: 100 } } : {}),
+            },
+          }
+        : {}),
       minify: false,
       rolldownOptions: {
         input: path.join(project, 'src/app.js'),
@@ -250,28 +281,35 @@ it('closes every native watch publication before watcher shutdown, including con
     throw new Error('Expected a real native build watcher')
   }
   watcher = result
-  await first.wait(10_000)
-  for (const marker of ['NEXT', 'FINAL']) {
-    const pending = captureNativePublication(dev(), project)
-    const source = `console.info("${marker}")`
-    await writeFile(path.join(project, 'src/app.js'), source)
-    const receipt = await pending.wait(10_000)
-    expect(receipt.boundary).toBe('native-byte-write')
-    expect(receipt.outputs).toEqual({ 'pages/native/index.js': nativePublicationHash(source) })
-  }
-  // buildStart 后仍可因关闭而取消，也可因来源被替代而拒绝收据；逐一核对真实写出钩子的完成。
-  await watcher.close()
-  watcher = undefined
-  expect(builds).toBeGreaterThanOrEqual(3)
-  expect(lifecycle.pending.size).toBe(0)
-  expect(lifecycle.writes.length).toBeGreaterThanOrEqual(3)
-  expect(lifecycle.writes.every(write => write.settled)).toBe(true)
-  expect(lifecycle.writes.flatMap(write => write.receipts)).toEqual(lifecycle.receipts())
-  for (const write of lifecycle.writes) {
-    for (const receipt of write.receipts) {
+  try {
+    await waitForInitialWatchEnd(watcher)
+    await first.wait(10_000)
+    for (const marker of ['NEXT', 'FINAL']) {
+      const pending = captureNativePublication(dev(), project)
+      const source = `console.info("${marker}")`
+      await writeFile(path.join(project, 'src/app.js'), source)
+      const receipt = await pending.wait(10_000)
       expect(receipt.boundary).toBe('native-byte-write')
-      expect(receipt.outputs).toEqual(write.outputs)
+      expect(receipt.outputs).toEqual({ 'pages/native/index.js': nativePublicationHash(source) })
     }
+    // buildStart 后仍可因关闭而取消，也可因来源被替代而拒绝收据；逐一核对真实写出钩子的完成。
+    await watcher.close()
+    watcher = undefined
+    expect(builds).toBeGreaterThanOrEqual(3)
+    expect(lifecycle.pending.size).toBe(0)
+    expect(lifecycle.writes.length).toBeGreaterThanOrEqual(3)
+    expect(lifecycle.writes.every(write => write.settled)).toBe(true)
+    expect(lifecycle.writes.flatMap(write => write.receipts)).toEqual(lifecycle.receipts())
+    for (const write of lifecycle.writes) {
+      for (const receipt of write.receipts) {
+        expect(receipt.boundary).toBe('native-byte-write')
+        expect(receipt.outputs).toEqual(write.outputs)
+      }
+    }
+  }
+  finally {
+    await watcher?.close()
+    watcher = undefined
   }
 }, 30_000)
 
@@ -311,6 +349,7 @@ it('rejects an obsolete watch write and settles the final native publication bef
       throw new Error('Expected a real native build watcher')
     }
     watcher = result
+    await waitForInitialWatchEnd(watcher)
     await first.wait(10_000)
     await writeFile(source, next)
     await vi.waitFor(() => expect(obsoleteIndex).toBeDefined(), { timeout: 10_000 })

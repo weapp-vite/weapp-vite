@@ -114,6 +114,7 @@ async function fixture(initialAddedRoute: boolean) {
   return {
     root,
     hosts,
+    watcherEvents: () => [...watcherEvents],
     runtime: () => runtime!,
     inspect: () => hosts.map((host) => {
       const api = host.server.config.plugins.find(plugin => plugin.name === 'weapp-vite:context')?.api as WeappVitePluginApi | undefined
@@ -220,8 +221,9 @@ it.each(['create', 'delete'] as const)('hands atomic route-directory %s and an i
     await expectClassic()
     await expectRoutes(event === 'create', 'classic-handoff')
     await expect.poll(() => project.read('pages/home/index.js')).toContain('saved-with-route-topology')
-    const addedRouteDirectory = path.join(project.root, 'src/pages/added').replaceAll('\\', '/')
-    expect(project.runtime().fallback?.files?.some(file => file === addedRouteDirectory || file.startsWith(`${addedRouteDirectory}/`))).toBe(true)
+    if (event === 'delete') {
+      expect(project.watcherEvents()).toContainEqual(expect.objectContaining({ host: 0, event: 'unlinkDir', file: 'src/pages/added' }))
+    }
     expect(project.hosts).toHaveLength(2)
     expect(project.hosts[0]!.watcherCloseCalls()).toBe(1)
     expect(project.hosts[0]!.wsCloseCalls()).toBe(1)

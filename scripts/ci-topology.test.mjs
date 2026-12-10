@@ -206,6 +206,10 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
     }
     const child = read('reusable-consumer-platform.yml')
+    const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
+    const consumerRunnerReferences = Object.values(child.jobs).flatMap(job => [job['runs-on'], job.with?.runs_on]).filter(Boolean)
+    expect(consumerRunnerReferences.length).toBeGreaterThan(0)
+    expect(consumerRunnerReferences.every(runner => runner === linuxConsumerRunner)).toBe(true)
     expect(child.jobs.prepare.with.node_version).toBe(ciNode)
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support'].strategy.matrix.node).toEqual(nodeSupportMatrix)
@@ -227,6 +231,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('runs all package imports hosts from the prepared candidate in the legacy Ubuntu lane', () => {
     const child = read('reusable-consumer-platform.yml')
+    const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
     const imports = child.jobs['imports-runtime']
     expect(imports.if).toBe(`\${{ inputs.verification_topology != 'optimized-v2' && !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.prepare.result == 'success' && (inputs.runs_on == 'ubuntu-latest') }}`)
     expect(imports.needs).toEqual(['pr-context', 'prepare'])
@@ -237,7 +242,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       pr_context: `\${{ inputs.pr_context }}`,
       pr_profile: 'ci-vite-host-consumer',
       verification_topology: `\${{ inputs.verification_topology }}`,
-      runs_on: `\${{ inputs.runs_on }}`,
+      runs_on: linuxConsumerRunner,
       node_version: ciNode,
       timeout_minutes: 30,
       build_command: '',

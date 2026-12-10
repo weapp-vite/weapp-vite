@@ -1,6 +1,6 @@
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { DevServerCloseRecord } from './server'
-import { existsSync } from 'node:fs'
+import { existsSync, unwatchFile, watchFile } from 'node:fs'
 import path from 'node:path'
 import { createServer, mergeConfig, resolveConfig } from 'vite'
 import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
@@ -41,24 +41,13 @@ function installEnvWatch(server: ViteDevServer) {
   const directory = path.resolve(config.envDir ?? config.root)
   const mode = config.mode
   const files = ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`].map(file => path.join(directory, file))
-  let root = directory
-  while (!existsSync(root) && path.dirname(root) !== root) {
-    root = path.dirname(root)
-  }
   // Vite 已递归观察项目根；重复 add 根目录会重置宿主 watcher 的轮询基线，吞掉紧随其后的保存。
   const configRoot = path.resolve(config.root)
-  const relative = path.relative(configRoot, root)
+  const relative = path.relative(configRoot, directory)
   const insideRoot = relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  addHostWatchTargets(server, insideRoot ? files : [root, ...files])
+  const missingEnvFileWatchers = new Map<string, () => void>()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const changed = (file: string) => {
-    const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
-    return files.some(candidate => path.resolve(candidate) === resolved)
-  }
-  const onAdd = (file: string) => {
-    if (!changed(file)) {
-      return
-    }
+  const scheduleRestart = () => {
     if (timer) {
       clearTimeout(timer)
     }
@@ -67,17 +56,70 @@ function installEnvWatch(server: ViteDevServer) {
       void server.restart().catch(() => {})
     }, 30)
   }
+  const watchForMissingEnvFiles = () => {
+    for (const file of files) {
+      if (existsSync(file)) {
+        continue
+      }
+      const onFileCreated = () => {
+        if (!missingEnvFileWatchers.has(file) || !existsSync(file)) {
+          return
+        }
+        unwatchFile(file, onFileCreated)
+        missingEnvFileWatchers.delete(file)
+        scheduleRestart()
+      }
+      missingEnvFileWatchers.set(file, onFileCreated)
+      watchFile(file, { interval: 100, persistent: false }, onFileCreated)
+      // The env file may appear between the initial stat and watchFile registration.
+      onFileCreated()
+    }
+  }
+  if (!insideRoot && existsSync(directory)) {
+    addHostWatchTargets(server, [directory, ...files])
+  }
+  else {
+    addHostWatchTargets(server, files)
+  }
+  if (!existsSync(directory)) {
+    watchForMissingEnvFiles()
+  }
+  const changed = (file: string) => {
+    const resolved = path.resolve(watcher.options?.cwd ?? config.root, file)
+    return files.some(candidate => path.resolve(candidate) === resolved)
+  }
+  const onAdd = (file: string) => {
+    if (!changed(file)) {
+      return
+    }
+    scheduleRestart()
+  }
   const onUnlink = onAdd
   watcher.on('add', onAdd)
   watcher.on('unlink', onUnlink)
-  ;(server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE] = () => {
+  let disposed = false
+  const dispose = () => {
+    if (disposed) {
+      return
+    }
+    disposed = true
     if (timer) {
       clearTimeout(timer)
       timer = undefined
     }
     watcher.off('add', onAdd)
     watcher.off('unlink', onUnlink)
+    for (const [file, onFileCreated] of missingEnvFileWatchers) {
+      unwatchFile(file, onFileCreated)
+    }
+    missingEnvFileWatchers.clear()
   }
+  const closeWatcher = watcher.close.bind(watcher)
+  watcher.close = async () => {
+    dispose()
+    await closeWatcher()
+  }
+  ;(server as ViteDevServer & { [ENV_WATCH_DISPOSE]?: () => void })[ENV_WATCH_DISPOSE] = dispose
 }
 
 /** 启动屏障的失败上限；正常启动会在首轮登记完成后立即通过。 */
