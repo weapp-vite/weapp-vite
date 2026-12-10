@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 import type { NativeOutputPublicationApi, NativeOutputPublicationSnapshot } from '../../../packages/weapp-vite/src/plugins/outputFinalizer/publicationObservation'
 import type { WeappVitePluginApi } from '../../../packages/weapp-vite/src/types/plugin'
-import type { NativePublicationOptions } from './files'
+import type { NativePublicationOptions } from './files.ts'
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { WEAPP_VITE_OUTPUT_PUBLICATION_PLUGIN_NAME } from '@weapp-core/constants'
@@ -12,7 +12,7 @@ import {
   nativePublicationGeneration,
   nativePublicationHash,
   readNativePublicationInputs,
-} from './files'
+} from './files.ts'
 
 interface NativeWrite {
   project: string
