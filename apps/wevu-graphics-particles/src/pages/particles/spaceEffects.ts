@@ -1,9 +1,10 @@
 import type { CanvasTarget } from '@wevu/pixijs'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import { createRenderer3D } from '@wevu/pixijs/3d'
+import { createSlashEffect } from './slashEffect'
 import { roundedCylinder, sparkGeometry } from './studioGeometry'
 
-export type SpaceEffect = 'fountain' | 'helix'
+export type SpaceEffect = 'slash' | 'fountain' | 'helix'
 
 const turn = Math.PI * 2
 const poolSize = 180
@@ -39,6 +40,8 @@ export function createSpaceEffects(canvas: CanvasTarget) {
   })
   const point: [number, number, number] = [0, 0, 0]
   let yaw = 0
+  let slash: ReturnType<typeof createSlashEffect> | undefined
+  let activeMeshes: readonly Mesh3D[] = meshes
   let span = 8.8
 
   function aim() {
@@ -63,10 +66,17 @@ export function createSpaceEffects(canvas: CanvasTarget) {
       return renderer.project(point, camera, out)
     },
     render(active: boolean) {
-      renderer.render(active ? meshes : [], camera)
+      renderer.render(active ? activeMeshes : [], camera)
     },
     dispose: renderer.dispose,
     paint(effect: SpaceEffect, phase: number, density: number, gravity: number, drag: number) {
+      if (effect === 'slash') {
+        slash ??= createSlashEffect(renderer)
+        slash.paint(phase)
+        activeMeshes = slash.meshes
+        return
+      }
+      activeMeshes = meshes
       const helix = effect === 'helix'
       const limit = helix ? poolSize : Math.round(poolSize * density)
       for (let i = 0; i < particles.length; i++) {

@@ -175,7 +175,13 @@ export function createStudioBackdrop(canvas: CanvasTarget) {
       drag = damping
       dirty = true
     },
-    render() {
+    render(active: boolean) {
+      if (!active) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        dirty = true
+        return
+      }
       if (!dirty) {
         return
       }

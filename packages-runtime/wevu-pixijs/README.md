@@ -233,7 +233,7 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
 
-粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 喷泉与双螺旋、2D 火焰和烟雾、触点触发的粒子爆发。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可导入 `apps/wevu-graphics-particles`。
+粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 次元斩、喷泉与双螺旋，2D 火焰和触点爆发。次元斩使用真实透视、带厚度的刀光网格和飞散晶片；点按舞台或「释放斩击」重播，横向拖动或按「旋转视角」观察景深，也可切换静帧。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可按普通小程序导入 `apps/wevu-graphics-particles`。
 
 精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。传完整图片的精灵不受影响。
 

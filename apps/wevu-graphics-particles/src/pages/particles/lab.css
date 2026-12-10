@@ -26,6 +26,15 @@
   background: linear-gradient(180deg, #eeebf6 0%, #f5f0fb 49%, #ebe1f9 100%);
 }
 
+.stage.slash-stage {
+  background: radial-gradient(ellipse at 50% 59%, #222764 0%, #101435 47%, #080b20 83%);
+}
+
+.slash-stage .surface { touch-action: pan-y; }
+
+.slash-mode:not(.native) .wordmark { color: #b6bef4; }
+.slash-mode:not(.native) .title { color: #f7f6ff; }
+
 .surface {
   display: block;
   width: 100%;

@@ -5,10 +5,12 @@ import { useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D } from '@wevu/pixijs/2d'
 import { computed, onReady, ref } from 'wevu'
 import { createFlatEffects } from './flatEffects'
+import { slashDuration, slashStill } from './slashEffect'
 import { createSpaceEffects } from './spaceEffects'
 import { createStudioBackdrop } from './studioBackdrop'
 
 const modes = [
+  { id: 'slash', name: '次元斩', type: 'WebGL 3D', description: '点按释放刀光，横向拖动舞台观察刀光与晶片的景深。' },
   { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '对比同一束粒子在重力和阻力下的轨迹。' },
   { id: 'helix', name: '双螺旋', type: 'WebGL 3D', description: '点按舞台，从另一侧观察两股上升的粒子流。' },
   { id: 'campfire', name: '篝火烟雾', type: 'Canvas 2D', description: '火焰重叠处更亮，烟雾散开后淡出。' },
@@ -16,9 +18,10 @@ const modes = [
 ] as const
 
 type Mode = FlatEffect | SpaceEffect
-const active = ref<Mode>('fountain')
+const active = ref<Mode>('slash')
 const current = computed(() => modes.find(mode => mode.id === active.value)!)
-const isSpace = computed(() => active.value === 'fountain' || active.value === 'helix')
+const isSpace = computed(() => current.value.type === 'WebGL 3D')
+const isSlash = computed(() => active.value === 'slash')
 const paused = ref(import.meta.env.PLATFORM === 'web' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
 const density = ref(80)
 const gravity = ref(95)
@@ -39,15 +42,25 @@ let backdrop: ReturnType<typeof createStudioBackdrop> | undefined
 let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
 let cancel: (() => void) | undefined
-let phase = 0.24
+let phase = 1
+let dragStart: number | undefined
+let dragLast: number | undefined
+
+function loops(mode: Mode) {
+  return mode !== 'slash' && mode !== 'burst'
+}
+
+function modeDisabled(mode: typeof modes[number]) {
+  return mode.type === 'WebGL 3D' ? error3D.value : error2D.value
+}
 
 function updateBackdrop() {
-  backdrop?.update(isSpace.value ? space?.project : undefined, active.value === 'fountain' && guides.value, gravity.value / 10, drag.value / 100)
+  backdrop?.update(isSpace.value && !isSlash.value ? space?.project : undefined, active.value === 'fountain' && guides.value, gravity.value / 10, drag.value / 100)
 }
 
 function paint() {
   const effect = active.value
-  if (effect === 'fountain' || effect === 'helix') {
+  if (effect === 'slash' || effect === 'fountain' || effect === 'helix') {
     space?.paint(effect, phase, density.value / 100, gravity.value / 10, drag.value / 100)
   }
   else {
@@ -64,15 +77,17 @@ function runLoop() {
 }
 
 function changeMode(mode: Mode) {
-  if (active.value === mode || ((mode === 'fountain' || mode === 'helix') ? error3D.value : error2D.value)) {
+  if (active.value === mode || modeDisabled(modes.find(entry => entry.id === mode)!)) {
     return
   }
   cancel?.()
+  cancel = undefined
+  dragStart = dragLast = undefined
   active.value = mode
-  phase = mode === 'burst' ? 1 : 0.24
+  phase = loops(mode) ? 0.24 : 1
   controlsOpen.value = false
   updateBackdrop()
-  if (mode !== 'burst' && !paused.value) {
+  if (loops(mode) && !paused.value) {
     runLoop()
   }
   else {
@@ -84,9 +99,31 @@ function toggleAnimation() {
   paused.value = !paused.value
   if (paused.value) {
     cancel?.()
+    cancel = undefined
+    if (isSlash.value) {
+      phase = slashStill
+      graphics.update(paint)
+    }
   }
-  else if (active.value !== 'burst') {
+  else if (loops(active.value)) {
     runLoop()
+  }
+}
+
+function playSlash() {
+  if (!space) {
+    return
+  }
+  cancel?.()
+  if (paused.value) {
+    phase = slashStill
+    graphics.update(paint)
+  }
+  else {
+    cancel = graphics.animate(slashDuration, (progress) => {
+      phase = progress
+      paint()
+    })
   }
 }
 
@@ -125,7 +162,10 @@ function renderLayer(isActive: () => boolean, draw: (active: boolean) => void) {
   }
 }
 
-graphics.mount('#studio-surface', createStudioBackdrop, (layer) => {
+graphics.mount('#studio-surface', (canvas) => {
+  const layer = createStudioBackdrop(canvas)
+  return { ...layer, render: renderLayer(() => !isSlash.value, layer.render) }
+}, (layer) => {
   backdrop = layer
   updateBackdrop()
 }, () => {
@@ -157,7 +197,7 @@ graphics.mount('#space-surface', (canvas) => {
   return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
 }, ({ scene }) => {
   space = scene
-  if (!paused.value && isSpace.value && !cancel) {
+  if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
     runLoop()
   }
   return () => graphics.update(() => {
@@ -173,23 +213,53 @@ graphics.mount('#space-surface', (canvas) => {
   }
 })
 
-function orbit() {
+function orbit(delta = Math.PI / 5) {
   graphics.update(() => {
-    space?.orbit(Math.PI / 5)
+    space?.orbit(delta)
     updateBackdrop()
     paint()
   })
 }
 
-function touchStage(event: WechatMiniprogram.TouchEvent) {
+function startDrag(event: WechatMiniprogram.TouchEvent) {
+  if (isSlash.value) {
+    dragStart = event.touches[0]?.clientX
+    dragLast = undefined
+  }
+}
+
+function moveDrag(event: WechatMiniprogram.TouchEvent) {
+  const x = event.touches[0]?.clientX
+  if (dragStart === undefined || x === undefined) {
+    return
+  }
+  if (dragLast === undefined && Math.abs(x - dragStart) < 8) {
+    return
+  }
+  orbit(((dragLast ?? dragStart) - x) * 0.014)
+  dragLast = x
+}
+
+function endDrag() {
+  dragStart = undefined
+}
+
+function tapSpaceStage() {
+  if (!isSlash.value) {
+    orbit()
+  }
+  else if (dragLast === undefined) {
+    playSlash()
+  }
+  dragLast = undefined
+}
+
+function touchFlatStage(event: WechatMiniprogram.TouchEvent) {
   if (active.value === 'burst') {
     const point = flatSurface.point(event)
     if (point) {
       fire(point.x, point.y)
     }
-  }
-  else if (isSpace.value) {
-    orbit()
   }
 }
 
@@ -221,11 +291,21 @@ function toggleGuides() {
 </script>
 
 <template>
-  <view class="lab" :class="{ native }" :style="{ '--chrome-inset': `${chromeInset}px` }">
-    <view class="stage">
+  <view class="lab" :class="{ native, 'slash-mode': isSlash }" :style="{ '--chrome-inset': `${chromeInset}px` }">
+    <view class="stage" :class="{ 'slash-stage': isSlash }">
       <canvas id="studio-surface" type="2d" class="surface backdrop" aria-hidden="true" />
-      <canvas id="flat-surface" type="2d" class="surface" :class="{ hidden: isSpace }" @touchend="touchStage" />
-      <canvas id="space-surface" type="webgl" class="surface" :class="{ hidden: !isSpace }" @touchend="touchStage" />
+      <canvas id="flat-surface" type="2d" class="surface" :class="{ hidden: isSpace }" @touchend="touchFlatStage" />
+      <canvas
+        id="space-surface"
+        type="webgl"
+        class="surface"
+        :class="{ hidden: !isSpace }"
+        @touchstart="startDrag"
+        @touchmove="moveDrag"
+        @touchend="endDrag"
+        @touchcancel="endDrag"
+        @tap="tapSpaceStage"
+      />
     </view>
 
     <view class="chrome">
@@ -241,11 +321,11 @@ function toggleGuides() {
       </view>
       <view class="tabs">
         <button
-          v-for="(mode, index) in modes"
+          v-for="mode in modes"
           :key="mode.id"
           class="tab"
-          :class="{ selected: active === mode.id, unavailable: index < 2 ? error3D : error2D }"
-          :disabled="index < 2 ? error3D : error2D"
+          :class="{ selected: active === mode.id, unavailable: modeDisabled(mode) }"
+          :disabled="modeDisabled(mode)"
           :aria-pressed="active === mode.id"
           @tap="changeMode(mode.id)"
         >
@@ -283,10 +363,11 @@ function toggleGuides() {
       </text>
       <view class="actions">
         <button v-if="active === 'burst'" class="control primary" @tap="fire()">中央发射</button>
+        <button v-else-if="isSlash" class="control primary" @tap="playSlash">释放斩击</button>
         <button v-else class="control" @tap="toggleAnimation">{{ paused ? '播放动画' : '暂停动画' }}</button>
-        <button v-if="active === 'helix'" class="control" @tap="orbit">旋转视角</button>
+        <button v-if="isSlash || active === 'helix'" class="control" @tap="orbit()">旋转视角</button>
         <button v-if="active === 'fountain'" class="control" :aria-pressed="guides" @tap="toggleGuides">{{ guides ? '隐藏标注' : '显示标注' }}</button>
-        <button v-if="active === 'burst'" class="control" @tap="toggleAnimation">{{ paused ? '启用动画' : '使用静帧' }}</button>
+        <button v-if="isSlash || active === 'burst'" class="control" @tap="toggleAnimation">{{ paused ? '启用动画' : '使用静帧' }}</button>
       </view>
     </view>
   </view>
