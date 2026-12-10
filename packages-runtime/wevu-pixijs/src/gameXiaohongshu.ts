@@ -2,12 +2,17 @@ import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
 import type { MiniGameHapticsHost } from './gameHaptics'
 import { startMiniGame } from './game'
+import { createNativeJsonStorage } from './gameSave'
 import { bindPortableGameShare } from './gameShare'
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }
 type XiaohongshuDownloadRequest = Omit<Parameters<NonNullable<MiniGameHost['downloadFile']>>[0], 'enableHttp2' | 'enableQuic'>
 type NativeSubpackage = NonNullable<MiniGameHost['loadSubpackage']>
+
+interface XiaohongshuStorageInfo {
+  keys: readonly string[]
+}
 
 type NativeMethod
   = TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow'
@@ -20,6 +25,9 @@ declare const xhs: Pick<MiniGameHost, NativeMethod> & MiniGameHapticsHost & {
   getSystemInfoSync: MiniGameHost['getWindowInfo']
   getEnterOptionsSync?: () => XiaohongshuEntry | undefined
   getLaunchOptionsSync?: () => XiaohongshuEntry | undefined
+  getStorageSync?: (key: string) => { data?: unknown } | undefined
+  setStorageSync?: (key: string, data: string) => void
+  getStorageInfoSync?: () => XiaohongshuStorageInfo | { data?: XiaohongshuStorageInfo } | undefined
 }
 
 function nativeEntry(entry?: XiaohongshuEntry): MiniGameEntry | undefined {
@@ -28,6 +36,28 @@ function nativeEntry(entry?: XiaohongshuEntry): MiniGameEntry | undefined {
     // 冷启动接口可能返回字符串场景；不要把它转换成数字场景。
     return { path, query, ...(typeof scene === 'number' && { scene }) }
   }
+}
+
+function createXiaohongshuStorage(sdk: typeof xhs) {
+  const { getStorageSync, setStorageSync, getStorageInfoSync } = sdk
+  if (!getStorageSync || !setStorageSync) {
+    return
+  }
+  // 小红书小游戏公开了同步读写示例，但未给出同步删除的调用契约。
+  return createNativeJsonStorage(
+    key => getStorageSync.call(sdk, key)?.data,
+    setStorageSync.bind(sdk),
+    undefined,
+    getStorageInfoSync && (() => {
+      const result = getStorageInfoSync.call(sdk)
+      // Android 把信息放在 data 里，iOS 直接返回。
+      const info = result && 'keys' in result ? result : result?.data
+      if (!info || !Array.isArray(info.keys)) {
+        throw new Error('Xiaohongshu storage info did not return keys')
+      }
+      return info
+    }),
+  )
 }
 
 /** 在已有小红书小游戏宿主中启动玩法；可复用已创建的上屏画布，返回可重复调用的停止函数。 */
@@ -43,6 +73,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   return startMiniGame(create, {
     canvas,
+    storage: createXiaohongshuStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: {
       createCanvas,

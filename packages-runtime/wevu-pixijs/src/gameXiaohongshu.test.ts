@@ -334,3 +334,85 @@ it('keeps independent native sound instances and releases them on stop, hide, or
   }
   expect(destroyed).toEqual(['assets/turn.mp3', 'assets/wind.mp3', 'assets/missing.mp3', 'assets/confirm.mp3'])
 })
+
+it.each(['ios', 'android'])('reads and writes native saves without clobbering unrelated data on %s', (platform) => {
+  const { sdk } = fakeXiaohongshu()
+  const values = new Map<string, unknown>([['best', 41], ['wevu:save:v1:occupied', ''], ['settings', { muted: true }]])
+  const denied = new Error('quota exceeded')
+  const setStorageSync = vi.fn(function (this: unknown, key: string, value: string) {
+    expect(this).toBe(sdk)
+    values.set(key, value)
+  })
+  const removeStorage = vi.fn()
+  Object.assign(sdk, {
+    getStorageSync(this: unknown, key: string) {
+      expect(this).toBe(sdk)
+      return { data: values.get(key) }
+    },
+    setStorageSync,
+    getStorageInfoSync(this: unknown) {
+      expect(this).toBe(sdk)
+      const info = { keys: [...values.keys()] }
+      return platform === 'android' ? { data: info } : info
+    },
+    removeStorage,
+  })
+  let assets!: MiniGameContext
+  const start = () => startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  const onError = vi.fn()
+  const options = { onError, decode: (value: unknown) => typeof value === 'number' ? value : undefined }
+  const stop = start()
+  try {
+    const record = assets.createSave('best', options)
+    expect(record.read()).toBe(41)
+    expect(record.write(0)).toBe(true)
+    expect(values.get('best')).toBe(41)
+    expect(assets.createSave('occupied', options).write(10)).toBe(false)
+    expect(values.get('wevu:save:v1:occupied')).toBe('')
+    expect(record.remove()).toBe(false)
+    expect(onError).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('synchronous save removal') }), 'remove')
+    expect(removeStorage).not.toHaveBeenCalled()
+  }
+  finally {
+    stop()
+  }
+  const close = start()
+  try {
+    const reopened = assets.createSave('best', options)
+    expect(reopened.read()).toBe(0)
+    setStorageSync.mockImplementationOnce(() => {
+      throw denied
+    })
+    expect(reopened.write(25)).toBe(false)
+    expect(onError).toHaveBeenLastCalledWith(denied, 'write')
+    expect(reopened.read()).toBe(0)
+    expect(values.get('settings')).toEqual({ muted: true })
+  }
+  finally {
+    close()
+  }
+})
+
+it('does not create an unverified native save key when storage metadata has no keys', () => {
+  const { sdk } = fakeXiaohongshu()
+  const setStorageSync = vi.fn()
+  Object.assign(sdk, { getStorageSync: () => ({ data: undefined }), setStorageSync, getStorageInfoSync: () => ({ data: {} }) })
+  let assets!: MiniGameContext
+  const stop = startXiaohongshuGame((_, context) => {
+    assets = context
+    return { resize() {}, frame() {} }
+  })
+  try {
+    const onError = vi.fn()
+    const record = assets.createSave('new', { decode: (value: unknown) => value, onError })
+    expect(record.write(15)).toBe(false)
+    expect(setStorageSync).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Xiaohongshu storage info did not return keys' }), 'write')
+  }
+  finally {
+    stop()
+  }
+})

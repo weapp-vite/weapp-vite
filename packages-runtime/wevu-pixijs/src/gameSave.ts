@@ -76,7 +76,7 @@ function readNativeSaveRecord(json: unknown, key: string): unknown[] | undefined
 export function createNativeJsonStorage(
   get: MiniGameStorage['get'],
   set: (key: string, json: string) => void,
-  remove: MiniGameStorage['remove'],
+  remove: MiniGameStorage['remove'] | undefined,
   readInfo?: () => { keys: readonly string[] },
 ): MiniGameStorage {
   return {
@@ -100,6 +100,9 @@ export function createNativeJsonStorage(
       set(storedKey, encoded)
     },
     remove(key) {
+      if (!remove) {
+        throw new Error('Mini-game host does not provide synchronous save removal')
+      }
       const storedKey = getNativeSaveKey(key)
       const owned = readNativeSaveRecord(get(storedKey), key)
       // 先删除旧值，避免删除新版后又读到旧存档。

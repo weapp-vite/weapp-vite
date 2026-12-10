@@ -162,7 +162,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
-入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)、[触感反馈](#跨端触感反馈)和[短音效](#跨端短音效)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)、[触感反馈](#跨端触感反馈)、[短音效](#跨端短音效)和[存档读写](#跨端小型本地存档)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
@@ -595,6 +595,8 @@ function finish(score: number) {
 微信、抖音、支付宝、百度和京东使用各自的原生同步存储（[微信](https://developers.weixin.qq.com/minigame/dev/api/storage/wx.getStorageSync.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/data-caching/tt-get-storage-sync)、[支付宝](https://opendocs.alipay.com/mini-game/08uvp0?pathHash=99a63bf2)、[百度](https://smartprogram.baidu.com/docs/game/api/storage/getStorageSync/)、[京东](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3212)）。H5 使用当前页面同源的 [`localStorage`](https://html.spec.whatwg.org/multipage/webstorage.html#the-localstorage-getter)，键名使用 `wevu:save:` 前缀；App WebView 是否持久化取决于 App 容器。iOS 和 Android 离线示例都启用了持久化，不需要为玩法另写存档接口。自定义宿主可以在 `startMiniGame(createGame, { storage })` 中替换后端。
 
 京东和百度使用保留的 `wevu:save:v1:` 键前缀存储新纪录，且只认标记为同一业务键的记录。没有可信的新纪录时，`read()` 把旧原生值原样交给 `decode`。新键被其他数据占用时，`write()` 返回 `false`，应用可选用未占用的业务键并自行迁移；宿主缺少键枚举时也不能创建新纪录，但仍可读取旧值或更新已有的可信纪录。`remove()` 删除旧键和已确认属于当前存档的新键，保留其他原生数据。
+
+小红书试验入口使用原生[同步读取](https://miniapp.xiaohongshu.com/doc/DC333340)、[同步写入](https://miniapp.xiaohongshu.com/doc/DC880701)和[键枚举](https://miniapp.xiaohongshu.com/doc/DC058198)，新纪录使用相同的保留键前缀。无法确认新键空闲时不覆盖已有数据。同步删除的调用契约未确认；`remove()` 返回 `false` 并通过 `onError` 报告，不尝试异步删除。
 
 跨端存档用 JSON 数据，键按游戏取名，例如 `dungeon:best-score`。它是本机数据，不在账号、设备或宿主之间同步。只在开局、结算或设置变化时读写，不要在每帧读写。
 
