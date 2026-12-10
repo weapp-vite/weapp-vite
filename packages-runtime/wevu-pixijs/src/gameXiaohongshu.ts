@@ -7,6 +7,7 @@ import { bindPortableGameShare } from './gameShare'
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
 type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }
+type XiaohongshuShowListener = (entry?: XiaohongshuEntry) => void
 type XiaohongshuDownloadRequest = Omit<Parameters<NonNullable<MiniGameHost['downloadFile']>>[0], 'enableHttp2' | 'enableQuic'>
 type NativeSubpackage = NonNullable<MiniGameHost['loadSubpackage']>
 
@@ -15,7 +16,7 @@ interface XiaohongshuStorageInfo {
 }
 
 type NativeMethod
-  = TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow'
+  = TouchMethod | 'onHide' | 'offHide'
     | 'createImage' | 'createInnerAudioContext' | 'onShareAppMessage' | 'offShareAppMessage'
 
 declare const xhs: Pick<MiniGameHost, NativeMethod> & MiniGameHapticsHost & {
@@ -25,6 +26,8 @@ declare const xhs: Pick<MiniGameHost, NativeMethod> & MiniGameHapticsHost & {
   getSystemInfoSync: MiniGameHost['getWindowInfo']
   getEnterOptionsSync?: () => XiaohongshuEntry | undefined
   getLaunchOptionsSync?: () => XiaohongshuEntry | undefined
+  onShow: (listener: XiaohongshuShowListener) => void
+  offShow: (listener: XiaohongshuShowListener) => void
   getStorageSync?: (key: string) => { data?: unknown } | undefined
   setStorageSync?: (key: string, data: string) => void
   getStorageInfoSync?: () => XiaohongshuStorageInfo | { data?: XiaohongshuStorageInfo } | undefined
@@ -33,7 +36,7 @@ declare const xhs: Pick<MiniGameHost, NativeMethod> & MiniGameHapticsHost & {
 function nativeEntry(entry?: XiaohongshuEntry): MiniGameEntry | undefined {
   if (entry) {
     const { path, query, scene } = entry
-    // 冷启动接口可能返回字符串场景；不要把它转换成数字场景。
+    // 数字场景原样保留，不把宿主字符串强转成数字。
     return { path, query, ...(typeof scene === 'number' && { scene }) }
   }
 }
@@ -76,6 +79,8 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
   const loadSubpackage = sdk.loadSubpackage
   const getEnterOptions = sdk.getEnterOptionsSync?.bind(sdk)
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
+  let show: Parameters<MiniGameHost['onShow']>[0] | undefined
+  const onShow: XiaohongshuShowListener = entry => show?.(nativeEntry(entry))
   return startMiniGame(create, {
     canvas,
     storage: createXiaohongshuStorage(sdk),
@@ -98,8 +103,14 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
       getEnterOptionsSync: getEnterOptions && (() => nativeEntry(getEnterOptions())),
       getLaunchOptionsSync: getLaunchOptions && (() => nativeEntry(getLaunchOptions())),
-      onShow: sdk.onShow.bind(sdk),
-      offShow: sdk.offShow.bind(sdk),
+      onShow(listener) {
+        show = listener
+        sdk.onShow(onShow)
+      },
+      offShow() {
+        show = undefined
+        sdk.offShow(onShow)
+      },
       onHide: sdk.onHide.bind(sdk),
       offHide: sdk.offHide.bind(sdk),
       onTouchStart: sdk.onTouchStart.bind(sdk),

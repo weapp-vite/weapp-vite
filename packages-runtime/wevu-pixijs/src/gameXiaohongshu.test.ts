@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { MiniGameDownloadHttpError, startXiaohongshuGame } from './gameEntry'
 
 function fakeXiaohongshu() {
-  const show = new Set<(entry?: MiniGameEntry) => void>()
+  const show = new Set<(entry?: Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string | number }) => void>()
   const hide = new Set<() => void>()
   const start = new Set<(event: GameTouch) => void>()
   const sdk = {
@@ -71,6 +71,27 @@ it('promotes only the documented launch fields, ignores touches while hidden and
     stop()
   }
   expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('normalizes current and foreground entry fields the same way without replaying a previous challenge', () => {
+  const { sdk, show, hide } = fakeXiaohongshu()
+  Object.assign(sdk, { getEnterOptionsSync: () => ({ path: 'game.js', query: { bridge: '3' }, scene: '0042' }) })
+  const enter = vi.fn()
+  const stop = startXiaohongshuGame(() => ({ enter, resize() {}, frame() {} }))
+  try {
+    hide.forEach(listener => listener())
+    show.forEach(listener => listener({ path: 'game.js', query: { bridge: '1' }, scene: '0042' }))
+    hide.forEach(listener => listener())
+    show.forEach(listener => listener())
+    expect(enter.mock.calls).toEqual([
+      [{ path: 'game.js', query: { bridge: '3' } }, 'start'],
+      [{ path: 'game.js', query: { bridge: '1' } }, 'resume'],
+      [undefined, 'resume'],
+    ])
+  }
+  finally {
+    stop()
+  }
 })
 
 it('uses current entry options and keeps the supplied screen separate from an offscreen canvas', () => {
