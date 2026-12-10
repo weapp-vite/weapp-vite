@@ -43,8 +43,7 @@ let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
 let cancel: (() => void) | undefined
 let phase = 1
-let dragStart: number | undefined
-let dragLast: number | undefined
+let stageDrag: { identifier: number, startX: number, lastX?: number } | undefined
 
 function loops(mode: Mode) {
   return mode !== 'slash' && mode !== 'burst'
@@ -82,7 +81,7 @@ function changeMode(mode: Mode) {
   }
   cancel?.()
   cancel = undefined
-  dragStart = dragLast = undefined
+  stageDrag = undefined
   active.value = mode
   phase = loops(mode) ? 0.24 : 1
   controlsOpen.value = false
@@ -222,36 +221,41 @@ function orbit(delta = Math.PI / 5) {
 }
 
 function startDrag(event: WechatMiniprogram.TouchEvent) {
-  if (isSlash.value) {
-    dragStart = event.touches[0]?.clientX
-    dragLast = undefined
+  const point = event.changedTouches[0]
+  if (isSlash.value && !stageDrag && point) {
+    stageDrag = { identifier: point.identifier, startX: point.clientX }
   }
 }
 
 function moveDrag(event: WechatMiniprogram.TouchEvent) {
-  const x = event.touches[0]?.clientX
-  if (dragStart === undefined || x === undefined) {
+  const currentDrag = stageDrag
+  if (!currentDrag) {
     return
   }
-  if (dragLast === undefined && Math.abs(x - dragStart) < 8) {
+  const point = event.changedTouches.find(point => point.identifier === currentDrag.identifier)
+  if (!point || (currentDrag.lastX === undefined && Math.abs(point.clientX - currentDrag.startX) < 8)) {
     return
   }
-  orbit(((dragLast ?? dragStart) - x) * 0.014)
-  dragLast = x
+  orbit(((currentDrag.lastX ?? currentDrag.startX) - point.clientX) * 0.014)
+  currentDrag.lastX = point.clientX
 }
 
-function endDrag() {
-  dragStart = undefined
+function endDrag(event: WechatMiniprogram.TouchEvent) {
+  const currentDrag = stageDrag
+  if (!currentDrag || !event.changedTouches.some(point => point.identifier === currentDrag.identifier)) {
+    return
+  }
+  stageDrag = undefined
+  // 触控和 H5 合成的鼠标触点共用此路径，避免 bindtap 重复播放。
+  if (event.type === 'touchend' && currentDrag.lastX === undefined) {
+    playSlash()
+  }
 }
 
 function tapSpaceStage() {
   if (!isSlash.value) {
     orbit()
   }
-  else if (dragLast === undefined) {
-    playSlash()
-  }
-  dragLast = undefined
 }
 
 function touchFlatStage(event: WechatMiniprogram.TouchEvent) {
