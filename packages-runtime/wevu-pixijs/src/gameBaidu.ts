@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameOptions, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, GameStartOptions, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
@@ -64,7 +64,7 @@ function createBaiduStorage(sdk: typeof swan): MiniGameStorage | undefined {
 }
 
 /** 在百度小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
-export function startBaiduGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+export function startBaiduGame(create: CreateMiniGame, options?: GameStartOptions): () => void {
   checkGameStartOptions(options)
   if (typeof swan === 'undefined') {
     throw new Error('startBaiduGame requires the Baidu Mini Game runtime (swan)')
@@ -96,6 +96,7 @@ export function startBaiduGame(create: CreateMiniGame, options?: Pick<MiniGameOp
   return startHostedGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Baidu'),
     canvas: options?.canvas,
+    maxCachedImages: options?.maxCachedImages,
     storage: createBaiduStorage(sdk),
     manageAudioInterruption: false,
     createOffscreenCanvas: createCanvas,

@@ -220,11 +220,16 @@ export interface MiniGameClock {
   cancel: (id: number) => void
 }
 
-export interface MiniGameOptions {
-  /** 默认使用微信小游戏的 wx 接口。 */
-  host?: MiniGameHost
+export interface GameStartOptions {
   /** 复用调用方创建的屏幕画布；默认不再调用宿主的 createCanvas。 */
   canvas?: CanvasTarget
+  /** 本地和远程已解码图片共用的缓存项数；省略不限，0 只合并在途请求。 */
+  maxCachedImages?: number
+}
+
+export interface MiniGameOptions extends GameStartOptions {
+  /** 默认使用微信小游戏的 wx 接口。 */
+  host?: MiniGameHost
   /** 保留无参调用的离屏画布工厂；传入 canvas 时也可单独提供。 */
   createOffscreenCanvas?: () => CanvasTarget | undefined
   /** 接收完整离屏请求的工厂。若同时提供，优先于无参工厂。 */
@@ -313,6 +318,7 @@ interface StartupCompatibility {
 
 function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
+  maxCachedImages,
   createOffscreenCanvas,
   offscreenCanvasFactory,
   readAssetText,
@@ -360,6 +366,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     return createImage
   }
   const images = createGameImages(src => nativeImageFactory(src).call(host), loadImage, {
+    maxCachedImages,
     loadRemoteImage,
     readDownloadedAsset(url, readLocal) {
       if (!loadImage) {

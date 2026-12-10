@@ -2,14 +2,14 @@ import type { MiniGameImage } from './gameImages'
 import { describe, expect, it, vi } from 'vitest'
 import { createGameImages } from './gameImages'
 
-function fixture() {
+function fixture(maxCachedImages?: number) {
   const pending: MiniGameImage[] = []
   const create = vi.fn(() => {
     const image: MiniGameImage = { width: 32, height: 32, src: '' }
     pending.push(image)
     return image
   })
-  return { create, pending, ...createGameImages(create) }
+  return { create, pending, ...createGameImages(create, undefined, { maxCachedImages }) }
 }
 
 const sprite = 'assets/torch.png'
@@ -31,6 +31,66 @@ describe('game images', () => {
     expect(loader.assets.loadImage(sprite)).toBe(first)
     expect(loader.pending[0]?.onload).toBeNull()
     expect(loader.pending[0]?.onerror).toBeNull()
+  })
+
+  it('can disable decoded caching without duplicating a pending decode', async () => {
+    const loader = fixture(0)
+    const first = loader.assets.loadImage(sprite)
+    expect(loader.assets.loadImage(sprite)).toBe(first)
+    loader.pending[0].onload?.()
+    const original = await first
+    expect(loader.assets.clearImageCache()).toBe(0)
+    const next = loader.assets.loadImage(sprite)
+    loader.pending[1].onload?.()
+    await expect(next).resolves.not.toBe(original)
+    expect(original).toMatchObject({ width: 32, height: 32, src: sprite })
+  })
+
+  it.each([-1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid image cache limit %s', (maxCachedImages) => {
+    expect(() => fixture(maxCachedImages)).toThrow('non-negative safe integer')
+  })
+
+  it('evicts the least recently reused decoded image across local and remote paths', async () => {
+    const source = { url: 'https://cdn.example/gate.png' }
+    const local = vi.fn(() => ({ width: 8, height: 4 }))
+    const remote = vi.fn(() => ({ width: 6, height: 3 }))
+    const { assets, dispose } = createGameImages(() => {
+      throw new Error('expected the supplied decoder')
+    }, local, { loadRemoteImage: remote, maxCachedImages: 2 })
+    try {
+      const original = await assets.loadImage(sprite)
+      const firstRemote = await assets.loadImage(source)
+      expect(await assets.loadImage(sprite)).toBe(original)
+      await assets.loadImage('wall.png')
+      expect(assets.clearImageCache(source)).toBe(0)
+      expect(assets.clearImageCache(sprite)).toBe(1)
+      expect(await assets.loadImage(source)).not.toBe(firstRemote)
+      expect(remote).toHaveBeenCalledTimes(2)
+      await assets.loadImage('floor.png')
+      expect(assets.clearImageCache(source)).toBe(1)
+      expect(assets.clearImageCache()).toBe(1)
+      const reloaded = await assets.loadImage('floor.png')
+      await assets.loadImage(source)
+      expect(await assets.loadImage('floor.png')).toBe(reloaded)
+      expect(original.width).toBe(8)
+    }
+    finally {
+      dispose()
+    }
+  })
+
+  it('leaves other pending images in place even when the decoded cache is full', async () => {
+    const loader = fixture(1)
+    const first = loader.assets.loadImage(sprite)
+    const wait = loader.assets.loadImage('gate.png')
+    const latest = loader.assets.loadImage('roof.png')
+    loader.pending[0].onload?.()
+    loader.pending[2].onload?.()
+    await Promise.all([first, latest])
+    expect(loader.assets.loadImage('gate.png')).toBe(wait)
+    expect(loader.assets.clearImageCache()).toBe(1)
+    loader.pending[1].onload?.()
+    await expect(wait).resolves.toBe(loader.pending[1])
   })
 
   it('tries alternatives in order, skips a duplicate, and shares the successful path cache', async () => {

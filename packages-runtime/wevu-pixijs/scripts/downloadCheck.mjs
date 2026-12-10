@@ -158,3 +158,44 @@ export async function verifyDownloadedArtwork(page) {
     await page.unroute(routePattern, respond)
   }
 }
+
+export async function verifyBoundedImageCache(page) {
+  const result = await page.evaluate(async () => {
+    const { startWebGame } = await import('/game.mjs')
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'width: 80px; height: 80px; display: block'
+    document.body.append(canvas)
+    let assets
+    const stop = startWebGame((_, context) => {
+      assets = context
+      return { resize() {}, frame() {}, frameMode: 'on-demand' }
+    }, { canvas, maxCachedImages: 1 })
+    try {
+      const ctx = canvas.getContext('2d')
+      function pixelSource(color) {
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, 4, 4)
+        return canvas.toDataURL()
+      }
+      const red = pixelSource('#ff0000')
+      const green = pixelSource('#00ff00')
+      const first = await assets.loadImage(red)
+      const reused = await assets.loadImage(red) === first
+      await assets.loadImage(green)
+      const reloaded = await assets.loadImage(red) !== first
+      ctx.clearRect(0, 0, 4, 4)
+      ctx.drawImage(first, 0, 0)
+      return { reused, reloaded, retained: assets.clearImageCache(), pixels: [...ctx.getImageData(2, 2, 1, 1).data] }
+    }
+    finally {
+      stop()
+      canvas.remove()
+    }
+  })
+  assert.deepEqual(result, {
+    reused: true,
+    reloaded: true,
+    retained: 1,
+    pixels: [255, 0, 0, 255],
+  }, 'H5 reloads evicted images without invalidating those already handed to the game')
+}

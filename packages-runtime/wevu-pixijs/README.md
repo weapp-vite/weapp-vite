@@ -539,6 +539,8 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 `clearImageCache(source?)` 只移除本局已解码的缓存项，返回实际移除数。可直接复用 `loadImage()` 的路径、`{ url }` 或候选列表，不必记录哪个候选加载成功。重复项只计一次，空列表不清理，省略参数才清除整局图片缓存。
 
+六个小游戏、H5 和 App WebView 都可在启动选项传 `{ maxCachedImages: 32 }`（已有画布时与 `canvas` 一起传）。值须为非负安全整数；本地和 HTTPS 图片共用上限，优先保留最近经 `loadImage()` 读取的已解码图片。`0` 只合并在途请求，省略则保持不限。此规则借鉴 [PixiJS 的资源闲置回收](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/GCSystem.ts)，但仅移除本局加载器的引用，不跟踪渲染、不启动定时任务，也不销毁场景中的图片或 GPU 纹理。它不限制总内存；淘汰后再次加载可能重新解码或走宿主网络。
+
 清理不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
 
 ## 跨端短音效

@@ -78,11 +78,18 @@ function startNativeImage(
 export function createGameImages(
   createImage: (src: string) => MiniGameImage,
   loadDecodedImage?: MiniGameImageLoader,
-  { readDownloadedAsset, loadRemoteImage }: {
+  { readDownloadedAsset, loadRemoteImage, maxCachedImages }: {
     readDownloadedAsset?: ReadDownloadedGameAsset
     loadRemoteImage?: MiniGameImageLoader
+    maxCachedImages?: number
   } = {},
 ) {
+  if (maxCachedImages !== undefined && (!Number.isSafeInteger(maxCachedImages) || maxCachedImages < 0)) {
+    throw new RangeError('maxCachedImages must be a non-negative safe integer')
+  }
+  const limit = maxCachedImages ?? Infinity
+  // 在途请求不进入淘汰队列；不限容量时不维护访问顺序。
+  const recent = limit > 0 && limit < Infinity ? new Map<LoadingImage, { cache: ImageCache, src: string }>() : undefined
   let images: ImageCache | undefined
   let remoteImages: ImageCache | undefined
   let stopped = false
@@ -97,6 +104,11 @@ export function createGameImages(
     const cache = remote ? (remoteImages ??= new Map()) : (images ??= new Map())
     const cached = cache.get(src)
     if (cached) {
+      const location = recent?.get(cached)
+      if (recent && location) {
+        recent.delete(cached)
+        recent.set(cached, location)
+      }
       return cached.promise
     }
 
@@ -119,6 +131,17 @@ export function createGameImages(
 
     function succeed(image: Image2D) {
       if (!stopped && finish()) {
+        if (limit === 0) {
+          cache.delete(src)
+        }
+        else if (recent) {
+          recent.set(entry, { cache, src })
+          if (recent.size > limit) {
+            const [oldest, location] = recent.entries().next().value!
+            location.cache.delete(location.src)
+            recent.delete(oldest)
+          }
+        }
         resolveImage(image)
         detach?.()
       }
@@ -216,11 +239,16 @@ export function createGameImages(
     const cache = local ? images : remoteImages
     const path = local ? source : source.url
     const entry = cache?.get(path)
-    return entry && !entry.cancel && cache?.delete(path) ? 1 : 0
+    if (!entry || entry.cancel || !cache?.delete(path)) {
+      return 0
+    }
+    recent?.delete(entry)
+    return 1
   }
 
   function clearImageCache(source?: MiniGameAssetSource | readonly MiniGameAssetSource[]): number {
     if (source === undefined) {
+      recent?.clear()
       return clearLoadedImages(images) + clearLoadedImages(remoteImages)
     }
     if (!isGameAssetCandidateList(source)) {
@@ -235,6 +263,7 @@ export function createGameImages(
 
   function dispose() {
     stopped = true
+    recent?.clear()
     cancelImages(images)
     cancelImages(remoteImages)
   }

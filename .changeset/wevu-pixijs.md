@@ -39,3 +39,5 @@ Wevu 页面从 `@wevu/pixijs` 直接导入 `useGraphicsPage()`，即可自动管
 小游戏和 H5 的截图入口可用 `captureCanvas(canvas, { as: 'data-url' })` 输出整张画布供小图预览，不新建临时文件。
 
 六个原生小游戏、H5 和 App WebView 复用已有画布时，统一传 `start…Game(createGame, { canvas })`，不再传裸画布。原生小游戏仍可省略选项，由宿主创建上屏画布。
+
+跨端启动选项支持通过 `maxCachedImages` 限制每局已解码图片缓存；不取消在途加载，不销毁已交付的图片。

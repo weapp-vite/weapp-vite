@@ -10,6 +10,7 @@ export type {
   DragGestureOptions,
   FixedStep,
   FixedStepOptions,
+  GameStartOptions,
   LoadMiniGameBundle,
   LoadMiniGameBytes,
   LoadMiniGameFont,

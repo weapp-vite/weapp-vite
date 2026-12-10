@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameOptions, MiniGameVibration, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, GameStartOptions, MiniGameEntry, MiniGameFileSystemHost, MiniGameHost, MiniGameVibration, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
@@ -93,7 +93,7 @@ function createAlipayStorage(sdk: typeof my): MiniGameStorage | undefined {
 }
 
 /** 在支付宝小游戏启动玩法；可传入已有上屏画布，返回可重复调用的停止函数。 */
-export function startAlipayGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptions): () => void {
   checkGameStartOptions(options)
   if (typeof my === 'undefined') {
     throw new Error('startAlipayGame requires the Alipay Mini Game runtime (my)')
@@ -181,6 +181,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: Pick<MiniGameO
 
   return startHostedGame(create, {
     canvas: options?.canvas,
+    maxCachedImages: options?.maxCachedImages,
     storage: createAlipayStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: withAccelerometerOwner(sdk, {

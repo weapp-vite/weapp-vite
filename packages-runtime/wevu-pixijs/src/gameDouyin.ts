@@ -1,5 +1,5 @@
 import type { CanvasTarget } from './canvas'
-import type { CreateMiniGame, MiniGameEntry, MiniGameHost, MiniGameOptions, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, GameStartOptions, MiniGameEntry, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { MiniGameAudio } from './gameAudio'
 import type { FixedGameHapticsHost } from './gameHaptics'
@@ -49,7 +49,7 @@ function toGameEntry(entry?: DouyinEntry): MiniGameEntry | undefined {
 }
 
 /** 在抖音小游戏入口启动玩法。若已创建上屏画布，传入该画布；返回可重复调用的停止函数。 */
-export function startDouyinGame(create: CreateMiniGame, options?: Pick<MiniGameOptions, 'canvas'>): () => void {
+export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptions): () => void {
   checkGameStartOptions(options)
   if (typeof tt === 'undefined') {
     throw new Error('startDouyinGame requires the Douyin Mini Game runtime (tt)')
@@ -76,6 +76,7 @@ export function startDouyinGame(create: CreateMiniGame, options?: Pick<MiniGameO
   return startHostedGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas: options?.canvas,
+    maxCachedImages: options?.maxCachedImages,
     storage: resolveNativeStorage(sdk),
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,

@@ -1,4 +1,4 @@
-import type { CreateMiniGame, MiniGameAssetByteRange, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
+import type { CreateMiniGame, GameStartOptions, MiniGameAssetByteRange, MiniGameEntry, MiniGameHost, MiniGameInputPhase, MiniGameWheelEvent, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
@@ -44,7 +44,7 @@ function sameQuery(previous: EntryQuery | undefined, current: EntryQuery | undef
 type WebCanvas = typeof globalThis extends { HTMLCanvasElement: { prototype: infer Canvas } } ? Canvas : never
 
 /** 在已有 CSS 宽高、已挂载的无边框画布上运行小游戏。若需接管触摸拖动，请为画布设置 touch-action: none。 */
-export function startWebGame(create: CreateMiniGame, options: { canvas: WebCanvas }): () => void {
+export function startWebGame(create: CreateMiniGame, options: GameStartOptions & { canvas: WebCanvas }): () => void {
   checkGameStartOptions(options)
   const canvas = options?.canvas
   if (!canvas) {
@@ -624,6 +624,7 @@ export function startWebGame(create: CreateMiniGame, options: { canvas: WebCanva
     view.addEventListener('pageshow', notifyPageTransition, { signal })
     stopGame = startHostedGame(create, {
       canvas,
+      maxCachedImages: options.maxCachedImages,
       host: withWebBundleAssets(host),
       manageAudioInterruption: false,
       clock: {

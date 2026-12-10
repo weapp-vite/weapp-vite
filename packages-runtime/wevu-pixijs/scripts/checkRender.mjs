@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { verifyDataUrlCapture, verifyOffscreenCapture } from './canvasCaptureCheck.mjs'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
-import { verifyDownloadedArtwork } from './downloadCheck.mjs'
+import { verifyBoundedImageCache, verifyDownloadedArtwork } from './downloadCheck.mjs'
 import { verifyAtlasResolution, verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot, verifyRoundedRects, verifySlicedSprites } from './layoutCheck.mjs'
 import { verifyMeshAlpha, verifyTransparentSort } from './meshAlphaCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
@@ -250,6 +250,7 @@ try {
   await verifyOffscreenCapture(page)
   await verifyDataUrlCapture(page)
   await verifyDownloadedArtwork(page)
+  await verifyBoundedImageCache(page)
   console.log('2D and WebGL pixel checks passed:', result)
 }
 finally {
