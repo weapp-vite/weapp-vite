@@ -15,7 +15,7 @@
 
 编写 `createGame(canvas, context)`，返回 `resize(viewport)`、`frame(seconds)`，按需实现触屏 `input(kind, x, y, pointerId)`、实体键盘 `keyInput(kind, event)` 和 `dispose()`。逻辑坐标不乘 DPR；素材用 `context.loadImage`、`context.loadJson` 和 `context.loadFont`，小型本地存档用 [`context.createSave`](#跨端小型本地存档)。不要在玩法文件里直接访问 `wx` 或 `document`。
 
-所有启动函数都从 `@wevu/pixijs/game` 命名导入。每个目标的入口只导入自己用到的函数，让支持 tree-shaking 的 ESM 构建器移除其他宿主适配；不要在同一个入口导入全部启动函数再在运行时选平台。
+所有启动函数都从 `@wevu/pixijs/game` 命名导入。每个目标的入口只导入自己用到的函数，交给构建器按 ESM 的命名导入裁剪其他宿主适配；不要在同一个入口导入全部启动函数再在运行时选平台。小游戏项目导入构建后的 `game.js`，例如[微信小游戏的模块化规则](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/module.html)不支持直接从 `node_modules` 引入。见[七个入口的产物检查](../../apps/wevu-graphics-games/README.md#检查各宿主的入口包)。
 
 ```ts
 // 微信小游戏的 game.js 入口

@@ -4,7 +4,7 @@ import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks, VibrationCompletion } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
-import { startMiniGame } from './game'
+import { startHostedGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { MiniGameDownloadHttpError } from './gameDownloads'
 import { acquireNativeScreenAwake } from './gameScreenAwake'
@@ -178,7 +178,7 @@ export function startAlipayGame(create: CreateMiniGame, canvas?: CanvasTarget): 
     hide?.()
   }
 
-  return startMiniGame(create, {
+  return startHostedGame(create, {
     canvas,
     storage: createAlipayStorage(sdk),
     createOffscreenCanvas: createCanvas,

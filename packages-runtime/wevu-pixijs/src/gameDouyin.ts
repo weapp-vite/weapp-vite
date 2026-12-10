@@ -5,7 +5,7 @@ import type { MiniGameAudio } from './gameAudio'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
-import { startMiniGame } from './game'
+import { startHostedGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { resolveNativeStorage } from './gameSave'
@@ -72,7 +72,7 @@ export function startDouyinGame(create: CreateMiniGame, canvas?: CanvasTarget): 
       }
     })
   }
-  return startMiniGame(create, {
+  return startHostedGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas,
     storage: resolveNativeStorage(sdk),

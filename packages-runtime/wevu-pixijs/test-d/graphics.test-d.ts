@@ -8,6 +8,9 @@ import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs
 import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
+// @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
+export type { startHostedGame } from '@wevu/pixijs/game'
+
 const { createGraphicsPage, createWeappOffscreenCanvas, getWeappCanvas, useGraphicsPage } = graphicsRoot
 
 declare const portableGame: CreateMiniGame

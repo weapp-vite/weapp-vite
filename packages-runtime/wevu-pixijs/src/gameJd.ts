@@ -3,7 +3,7 @@ import type { CreateMiniGame, MiniGameHost, MiniGameWindowInfo } from './game'
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { FixedGameHapticsHost } from './gameHaptics'
 import type { MiniGameSubpackageProgress } from './gameSubpackages'
-import { startMiniGame } from './game'
+import { startHostedGame } from './game'
 import { withAccelerometerOwner } from './gameAccelerometer'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { createNativeJsonStorage } from './gameSave'
@@ -79,7 +79,7 @@ export function startJdGame(create: CreateMiniGame, canvas?: CanvasTarget): () =
   const download = sdk.downloadFile?.bind(sdk)
   const loadSubpackage = sdk.loadSubpackage?.bind(sdk)
   const haptics = bindFixedGameHaptics(sdk)
-  return startMiniGame(create, {
+  return startHostedGame(create, {
     canvas,
     createOffscreenCanvas: createCanvas,
     storage: getSave && setSave && removeSave ? createNativeJsonStorage(getSave, setSave, removeSave, sdk.getStorageInfoSync?.bind(sdk)) : undefined,

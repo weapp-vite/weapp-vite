@@ -52,6 +52,15 @@ pnpm --filter wevu-graphics-games test:wx
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布。主包不等分包就能绘制并开始拼装；分包加载成功后，游戏直接读取 `roof/roof-tiles.png`，不需要导入宿主执行的 `roof/game.js`。两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。
 
+### 检查各宿主的入口包
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games test:entry-bundles
+```
+
+检查六个小游戏入口和 H5／App WebView 从 `@wevu/pixijs/game` 各自命名导入启动函数时，Vite 产物只保留对应适配器和不依赖微信的共用运行逻辑。检查在内存中构建最小入口，不覆盖示例产物，不检查上传包的体积上限，也不替代原生验收。
+
 ## 在抖音小游戏中玩《火把地牢》
 
 ```sh

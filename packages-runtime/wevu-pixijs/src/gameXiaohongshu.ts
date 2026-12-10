@@ -1,7 +1,7 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
 import type { MiniGameHapticsHost } from './gameHaptics'
-import { startMiniGame } from './game'
+import { startHostedGame } from './game'
 import { createNativeJsonStorage } from './gameSave'
 import { bindPortableGameShare } from './gameShare'
 
@@ -81,7 +81,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const onShow: XiaohongshuShowListener = entry => show?.(nativeEntry(entry))
-  return startMiniGame(create, {
+  return startHostedGame(create, {
     canvas,
     storage: createXiaohongshuStorage(sdk),
     createOffscreenCanvas: createCanvas,

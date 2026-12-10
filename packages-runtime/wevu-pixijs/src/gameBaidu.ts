@@ -4,7 +4,7 @@ import type { FixedGameHapticsHost } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
-import { startMiniGame } from './game'
+import { startHostedGame } from './game'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { createNativeJsonStorage } from './gameSave'
 import { bindPortableGameShare } from './gameShare'
@@ -92,7 +92,7 @@ export function startBaiduGame(create: CreateMiniGame, canvas?: CanvasTarget): (
     }
   }
 
-  return startMiniGame(create, {
+  return startHostedGame(create, {
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Baidu'),
     canvas,
     storage: createBaiduStorage(sdk),

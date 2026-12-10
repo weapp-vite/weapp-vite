@@ -15,6 +15,7 @@
     "build:web-monument": "vite build --config vite.web.config.ts --mode monument",
     "build:ios": "node scripts/ios.mjs",
     "build:android": "node scripts/android.mjs",
+    "test:entry-bundles": "node scripts/checkEntryBundles.mjs",
     "test:render": "node scripts/checkRender.mjs",
     "test:wx": "node scripts/checkMiniGame.mjs wx",
     "test:tt": "node scripts/checkMiniGame.mjs tt",

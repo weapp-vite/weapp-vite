@@ -263,8 +263,9 @@ export interface MiniGameOptions {
   layout?: ResolveMiniGameLayout
 }
 
-declare const wx: Omit<MiniGameHost, 'getWindowInfo'> & {
-  getWindowInfo?: MiniGameHost['getWindowInfo']
+type RuntimeHost = Omit<MiniGameHost, 'getWindowInfo'> & { getWindowInfo?: MiniGameHost['getWindowInfo'] }
+
+declare const wx: RuntimeHost & {
   getSystemInfoSync?: MiniGameHost['getWindowInfo']
   getDeviceInfo?: () => { platform: string }
 }
@@ -298,9 +299,13 @@ function releaseAll(cleanup: (release: (operation: () => void) => void) => void)
   }
 }
 
-/** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
-export function startMiniGame(create: CreateMiniGame, {
-  host: suppliedHost,
+interface StartupCompatibility {
+  readonly legacyWindowInfo?: MiniGameHost['getWindowInfo']
+  readonly defaultDownloadedFonts: boolean
+  createPath2D: MiniGameContext['createPath2D']
+}
+
+function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
   createOffscreenCanvas,
   offscreenCanvasFactory,
@@ -321,8 +326,7 @@ export function startMiniGame(create: CreateMiniGame, {
   minContentHeight = 480,
   maxPixelRatio = 2,
   layout,
-}: MiniGameOptions = {}): () => void {
-  const host = suppliedHost ?? getDefaultWeChatHost()
+}: MiniGameOptions, compatibility?: StartupCompatibility): () => void {
   if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
     throw new RangeError('preferredFrameRate must be between 1 and 60')
   }
@@ -361,7 +365,7 @@ export function startMiniGame(create: CreateMiniGame, {
     readAssetBytes,
     readRemoteAssetBytes,
   })
-  const remoteFont = loadRemoteFont ?? (suppliedHost === undefined || host.supportsDownloadedFonts
+  const remoteFont = loadRemoteFont ?? (compatibility?.defaultDownloadedFonts || host.supportsDownloadedFonts
     ? (url: string) => {
         const loadNativeFont = host.loadFont
         return loadNativeFont && host.downloadFile ? readDownloadedAsset(url, path => loadNativeFont.call(host, path)) : null
@@ -398,7 +402,6 @@ export function startMiniGame(create: CreateMiniGame, {
   )
   const createSave = createGameSaveFactory(() => storage ??= resolveNativeStorage(host))
   let game: MiniGame
-  let useSimulatorPath: boolean | undefined
   let screenAwake: ReturnType<typeof createGameScreenAwake> | undefined
 
   function syncScreenAwake() {
@@ -545,12 +548,7 @@ export function startMiniGame(create: CreateMiniGame, {
           return
         }
         try {
-          // 微信模拟器的工厂可能在 SDK 内部报错；其 2D 上下文可直接绘制全局 Path2D。
-          useSimulatorPath ??= typeof wx !== 'undefined' && host === wx && wx.getDeviceInfo?.().platform === 'devtools'
-          if (useSimulatorPath) {
-            return typeof Path2D === 'function' ? new Path2D() : undefined
-          }
-          return host.createPath2D?.()
+          return compatibility ? compatibility.createPath2D() : host.createPath2D?.()
         }
         catch {
           return undefined
@@ -692,10 +690,9 @@ export function startMiniGame(create: CreateMiniGame, {
   }
 
   function applyLayout(requestFrame: boolean) {
-    const readWindowInfo = host.getWindowInfo
-      ?? (suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined)
+    const readWindowInfo = host.getWindowInfo ?? compatibility?.legacyWindowInfo
     if (!readWindowInfo) {
-      throw new TypeError('Mini-game host must provide getWindowInfo (WeChat can also use getSystemInfoSync)')
+      throw new TypeError(`Mini-game host must provide getWindowInfo${compatibility ? ' (WeChat can also use getSystemInfoSync)' : ''}`)
     }
     const next = readGameLayout(readWindowInfo.call(host), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
     if (isStopped() || sameGameLayout(viewport, next)) {
@@ -938,4 +935,29 @@ export function startMiniGame(create: CreateMiniGame, {
     }
     throw error
   }
+}
+
+/** 创建屏幕画布并启动小游戏；切到后台会暂停，返回的停止函数可重复调用。 */
+export function startMiniGame(create: CreateMiniGame, options: MiniGameOptions = {}): () => void {
+  const suppliedHost = options.host
+  const host = suppliedHost ?? getDefaultWeChatHost()
+  let useSimulatorPath: boolean | undefined
+  return runGame(create, host, options, {
+    get legacyWindowInfo() {
+      return suppliedHost === undefined && 'getSystemInfoSync' in host ? host.getSystemInfoSync : undefined
+    },
+    defaultDownloadedFonts: suppliedHost === undefined,
+    createPath2D() {
+      // 微信模拟器的原生工厂可能报错；2D 上下文可直接绘制全局 Path2D。
+      useSimulatorPath ??= typeof wx !== 'undefined' && host === wx && wx.getDeviceInfo?.().platform === 'devtools'
+      if (useSimulatorPath) {
+        return typeof Path2D === 'function' ? new Path2D() : undefined
+      }
+      return host.createPath2D?.()
+    },
+  })
+}
+
+export function startHostedGame(create: CreateMiniGame, options: MiniGameOptions & { host: MiniGameHost }): () => void {
+  return runGame(create, options.host, options)
 }

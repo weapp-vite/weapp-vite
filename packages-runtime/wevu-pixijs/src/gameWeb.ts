@@ -3,7 +3,7 @@ import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
 import { setCanvasBackingSize } from './canvas'
-import { MiniGameDownloadHttpError, startMiniGame } from './game'
+import { MiniGameDownloadHttpError, startHostedGame } from './game'
 import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
@@ -606,7 +606,7 @@ export function startWebGame(create: CreateMiniGame, canvas: WebCanvas): () => v
     document.addEventListener('visibilitychange', notifyVisibility, { signal })
     view.addEventListener('pagehide', notifyPageTransition, { signal })
     view.addEventListener('pageshow', notifyPageTransition, { signal })
-    stopGame = startMiniGame(create, {
+    stopGame = startHostedGame(create, {
       canvas,
       host: withWebBundleAssets(host),
       manageAudioInterruption: false,
