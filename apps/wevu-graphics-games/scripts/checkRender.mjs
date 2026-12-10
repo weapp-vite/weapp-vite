@@ -687,7 +687,6 @@ try {
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     assert.equal(await page.evaluate(() => window.readMouseMoveListeners()), id === 'architecture' ? 1 : 0, `${id}: only mouse consumers register native movement`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
-    const initialDungeon = id === 'dungeon' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined
     const screen = page.locator('canvas')
@@ -1021,7 +1020,8 @@ try {
       for (const mode of ['unavailable', 'no-context', 'no-backing']) {
         await page.goto(`http://games.test/?offscreen=${mode}`)
         await waitForGameImage(id)
-        assert.equal(await captureFrame(), initialDungeon, `dungeon: ${mode} preserves the initial canvas buffer`)
+        // 重载会读取本轮已保存的最高分；和带同一纪录的重开帧比较。
+        assert.equal(await captureFrame(), restartFrame, `dungeon: ${mode} preserves the starting frame with the saved record`)
         await drive(play)
         assert.equal(await captureFrame(), winningFrame, `dungeon: ${mode} preserves winning pixels`)
         await page.evaluate(() => window.resizeGame(300))
