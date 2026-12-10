@@ -21,6 +21,7 @@ const dungeonFontPath = 'assets/ember-digits.ttf'
 const dungeonBoardClip = { x: 0, y: 166, width: 360, height: 530 }
 const torchNumberClip = { x: 64, y: 134, width: 58, height: 24 }
 const torchClip = { x: 70, y: 224, width: 44, height: 44 }
+const architecturePulses = ['light', 'light', 'medium']
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
 const roofPlatform = ['--tt-roof', '--my-roof', '--jd-roof', '--xhs-roof'].includes(args[0]) ? args[0].slice(2, -5) : undefined
@@ -404,6 +405,9 @@ try {
         sdk.onMemoryWarning = native.onMemoryWarning
         sdk.offMemoryWarning = native.offMemoryWarning
       }
+      if (roofPlatform === 'xhs' && native.vibrateShort) {
+        sdk.vibrateShort = native.vibrateShort
+      }
       for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
         sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
         sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
@@ -586,6 +590,20 @@ try {
     }
   }
 
+  async function checkArchitectureHaptics(play, winningFrame) {
+    for (const hapticsMode of ['failure', 'unavailable']) {
+      await page.goto(`http://games.test/architecture?haptics=${hapticsMode}`)
+      await waitForGameImage('architecture')
+      await captureFrame()
+      await drive(play)
+      assert.equal(await captureFrame(), winningFrame, `${hapticsMode}: assembly victory is independent of the vibration driver`)
+      const requested = await page.evaluate(() => window.readHapticRequests())
+      assert.deepEqual(requested, hapticsMode === 'unavailable' ? [] : architecturePulses)
+      assert.deepEqual(failures, [], `${hapticsMode}: no unhandled haptic error`)
+    }
+    console.log('architecture: two light requests then a medium; failed or unavailable haptics do not change victory')
+  }
+
   for (const [id, title] of entries) {
     const folder = path.join(dist, id)
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
@@ -639,9 +657,15 @@ try {
         }, `${roofPlatform} Architecture renders WebGL with depth at the SDK viewport size and pixel ratio`)
       }
       const { play, restart } = journeys.architecture
+      if (roofPlatform === 'xhs') {
+        assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], 'Xiaohongshu does not vibrate before the player acts')
+      }
       await drive(play)
       const won = await captureFrame()
       assert.notEqual(won, initial, 'gameplay changes the delivered architecture scene')
+      if (roofPlatform === 'xhs') {
+        assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), architecturePulses, 'Xiaohongshu requests one vibration per successful part')
+      }
       await checkRoofDelivery(play, won)
       let afterMemoryWarning
       if (roofPlatform === 'my') {
@@ -676,6 +700,10 @@ try {
       await drive(play)
       assert.equal(await captureFrame(), untextured, 'the untextured game can be completed again after restarting')
       assert.deepEqual(failures, [])
+      failSubpackage = false
+      if (roofPlatform === 'xhs') {
+        await checkArchitectureHaptics(play, won)
+      }
       console.log(`architecture (Chromium ${roofPlatform} simulation): construction starts before roof download, finishes with the texture, and still works when the package fails`)
       continue
     }
@@ -737,7 +765,7 @@ try {
         }
       }, { viewport, point: play[0] })
       assert.deepEqual(handoff, { phase: 'playing', score: 1 }, 'architecture: a previously ignored finger does not block a fresh assembly tap')
-      assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), ['light', 'light', 'medium'], 'architecture: exactly one haptic per successful part')
+      assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), architecturePulses, 'architecture: exactly one haptic per successful part')
       async function scroll(deltaX, deltaY) {
         const before = await page.evaluate(() => window.readWheelEvents())
         await page.mouse.wheel(deltaX, deltaY)
@@ -1342,17 +1370,7 @@ try {
       }
       console.log('architecture: memory warning releases the roof texture; warnings before and during decode preserve victory')
       console.log('architecture: built the first part before the subpackage arrived; package and image failures still allow completion')
-      for (const hapticsMode of ['failure', 'unavailable']) {
-        await page.goto(`http://games.test/architecture?haptics=${hapticsMode}`)
-        await waitForGameImage(id)
-        await captureFrame()
-        await drive(play)
-        assert.equal(await captureFrame(), winningFrame, `${hapticsMode}: assembly victory is independent of the vibration driver`)
-        const requested = await page.evaluate(() => window.readHapticRequests())
-        assert.deepEqual(requested, hapticsMode === 'unavailable' ? [] : ['light', 'light', 'medium'])
-        assert.deepEqual(failures, [], `${hapticsMode}: no unhandled haptic error`)
-      }
-      console.log('architecture: two light requests then a medium; failed or unavailable haptics do not change victory')
+      await checkArchitectureHaptics(play, winningFrame)
       await page.goto('http://games.test/architecture?no-mouse')
       await waitForGameImage(id)
       const noMouseStart = await captureFrame()

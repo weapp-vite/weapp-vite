@@ -1,9 +1,9 @@
 import type { MiniGameContext, MiniGameVibration } from './game'
 import type { VibrationCallbacks } from './gameHaptics'
 import { afterEach, expect, it, vi } from 'vitest'
-import { startAlipayGame, startBaiduGame, startDouyinGame, startJdGame } from './gameEntry'
+import { startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startXiaohongshuGame } from './gameEntry'
 
-const starters = { tt: startDouyinGame, my: startAlipayGame, swan: startBaiduGame, jd: startJdGame }
+const starters = { tt: startDouyinGame, my: startAlipayGame, swan: startBaiduGame, jd: startJdGame, xhs: startXiaohongshuGame }
 function ignore() {}
 
 afterEach(() => vi.unstubAllGlobals())
@@ -15,9 +15,12 @@ it.each([
   { namespace: 'jd', platform: 'android', enabled: true },
   { namespace: 'my', platform: 'android', enabled: true },
   { namespace: 'my', platform: 'android', enabled: true, strength: true },
+  { namespace: 'xhs', platform: 'ios', enabled: true, strength: true },
+  { namespace: 'xhs', platform: 'android', enabled: true, strength: true, promiseOnly: true },
 ] as const)('bridges only supported haptics: $namespace $platform strength=$strength', async (target) => {
   const { namespace, platform, enabled } = target
   const strength = 'strength' in target && target.strength
+  const promiseOnly = 'promiseOnly' in target && target.promiseOnly
   const sequence: string[] = []
   let approve = true
   let hide!: () => void
@@ -32,6 +35,9 @@ it.each([
     vibrateShort(options: VibrationCallbacks & { type?: MiniGameVibration }) {
       expect(this).toBe(sdk)
       sequence.push('type' in options ? `short:${options.type}` : 'short')
+      if (promiseOnly) {
+        return approve ? Promise.resolve() : Promise.reject(new Error('vibrator disabled'))
+      }
       if (approve) {
         options.success()
       }
@@ -42,6 +48,9 @@ it.each([
     vibrateLong({ success }: VibrationCallbacks) {
       expect(this).toBe(sdk)
       sequence.push('long')
+      if (promiseOnly) {
+        return Promise.resolve()
+      }
       success()
     },
     onShow(callback: () => void) { show = callback },
@@ -80,5 +89,6 @@ it.each([
     stop()
   }
   await expect(services.vibrate('long')).resolves.toBe(false)
-  expect(sequence).toEqual(enabled ? ['short', ...(strength ? ['short:medium', 'short:heavy'] : []), 'long', 'short'] : [])
+  const light = namespace === 'xhs' ? 'short:light' : 'short'
+  expect(sequence).toEqual(enabled ? [light, ...(strength ? ['short:medium', 'short:heavy'] : []), 'long', light] : [])
 })

@@ -1,5 +1,6 @@
 import type { CanvasTarget } from './canvas'
 import type { CreateMiniGame, MiniGameEntry, MiniGameHost } from './game'
+import type { MiniGameHapticsHost } from './gameHaptics'
 import { startMiniGame } from './game'
 import { bindPortableGameShare } from './gameShare'
 
@@ -8,7 +9,7 @@ type XiaohongshuEntry = Pick<MiniGameEntry, 'path' | 'query'> & { scene?: string
 type XiaohongshuDownloadRequest = Omit<Parameters<NonNullable<MiniGameHost['downloadFile']>>[0], 'enableHttp2' | 'enableQuic'>
 type NativeSubpackage = NonNullable<MiniGameHost['loadSubpackage']>
 
-declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage' | 'onShareAppMessage' | 'offShareAppMessage'> & {
+declare const xhs: Pick<MiniGameHost, TouchMethod | 'onHide' | 'offHide' | 'onShow' | 'offShow' | 'createImage' | 'onShareAppMessage' | 'offShareAppMessage'> & MiniGameHapticsHost & {
   createCanvas: () => CanvasTarget
   downloadFile?: (request: XiaohongshuDownloadRequest) => void
   loadSubpackage?: (options: Omit<Parameters<NativeSubpackage>[0], 'complete'>) => ReturnType<NativeSubpackage>
@@ -51,6 +52,8 @@ export function startXiaohongshuGame(create: CreateMiniGame, canvas?: CanvasTarg
         downloadFile.call(sdk, request)
       }),
       loadSubpackage: loadSubpackage && (({ name, success, fail }) => loadSubpackage.call(sdk, { name, success, fail })),
+      vibrateShort: sdk.vibrateShort?.bind(sdk),
+      vibrateLong: sdk.vibrateLong?.bind(sdk),
       getWindowInfo: sdk.getSystemInfoSync.bind(sdk),
       getEnterOptionsSync: getEnterOptions && (() => nativeEntry(getEnterOptions())),
       getLaunchOptionsSync: getLaunchOptions && (() => nativeEntry(getLaunchOptions())),

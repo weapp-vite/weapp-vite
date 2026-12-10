@@ -162,7 +162,7 @@ const stop = startXiaohongshuGame(createGame)
 
 入口使用小游戏的 [`xhs.createCanvas()`](https://miniapp.xiaohongshu.com/doc/DC587000)、[触点事件](https://miniapp.xiaohongshu.com/doc/DC025551)和 [前后台事件](https://miniapp.xiaohongshu.com/doc/DC095600)。项目已经创建上屏画布时，传入 `startXiaohongshuGame(createGame, canvas)`；停局只移除本局绑定的监听。`enter()` 可读取 `path` 和 `query`；字符串场景不强转为数字 `scene`。包内图片用 `loadImage('assets/icon.png')`，路径相对[游戏包根目录](https://miniapp.xiaohongshu.com/doc/DC553443)，不是模块目录。
 
-入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)和[普通分包](#按需加载小游戏分包)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取或音频，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
+入口接入窗口、画布、图片、触控、前后台、入口参数、[原生菜单转发](#原生菜单转发)、[普通分包](#按需加载小游戏分包)和[触感反馈](#跨端触感反馈)。远程图片沿用 `loadImage({ url })`；用 `downloadAsset(url)` 可取得宿主返回的路径。不接入文件读取或音频，也不把普通小程序当作小游戏。构建、模拟命令和权限说明见[小游戏示例](../../apps/wevu-graphics-games/README.md#小红书小游戏构建与模拟)。
 
 ## 在 Wevu 页面中使用
 
@@ -548,6 +548,7 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 | 支付宝 | 默认短振和长振使用原生接口。[`my.vibrateShort`](https://opendocs.alipay.com/mini-game/08v96s?pathHash=38e92cdc) 确认接收 `type` 后才发送中振或重振（支付宝客户端 10.5.10+）；设备不支持强度时，支付宝可能按默认强度振动。 |
 | 抖音、百度 | [抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/device/shake/tt-vibrate-short)和[百度](https://smartprogram.baidu.com/docs/game/api/device/vibrate/)只有固定短振／长振：支持 `light` 和 `long`，不支持 `medium` 与 `heavy`。抖音 PC 不调用振动接口；部分手机上的抖音 SDK 可能自行把短振换成长振。 |
 | 京东 | [固定短振和长振](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3230)对应 `light` 和 `long`（京东 App 13.2.0+）；不将 `medium`、`heavy` 降级成短振。 |
+| 小红书 | `light`、`medium`、`heavy` 调用 [`xhs.vibrateShort`](https://miniapp.xiaohongshu.com/doc/DC007898)（15 ms，文档注明 iPhone 7／7 Plus 及更新机型、Android 机型）；`long` 调用 [`xhs.vibrateLong`](https://miniapp.xiaohongshu.com/doc/DC537276)（400 ms）。 |
 | H5 / App WebView | 宿主提供 [`navigator.vibrate`](https://w3c.github.io/vibration/#vibration-interface) 时，`light` 请求 15 ms，`long` 请求 400 ms；不模拟中振或重振。浏览器要求先有用户操作，Safari 等宿主不提供此接口；不加 App 原生桥。 |
 
 库不会自动触发、重试、替换失败的振动或恢复前台后补振；停止游戏也不会主动取消设备上其他振动。自定义宿主可提供 `host.vibrateShort` 和／或 `host.vibrateLong`，使用回调或 Promise，以首次完成为准。《榫卯营造》仅在构件装到正确位置时给出反馈。
