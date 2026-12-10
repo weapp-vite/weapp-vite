@@ -221,6 +221,8 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px sans-serif', align: 'right', baseline: 'middle' })`。更新 `score.text` 即可换值；文本跟随容器的坐标、旋转和透明度，不挡住下层拾取。`font` 使用宿主 Canvas 简写，也可以使用 `loadFont` 返回的字体名。`maxWidth` 由 Canvas 拟合宽度，不自动换行；不生成文字纹理或启动额外渲染循环。[小游戏画板](../../apps/wevu-graphics-games/src/board.ts)用独立的文本层绘制 HUD。
 
+需要多行提示时，用 `stage.text('第 2 关\n躲避落石\n\n点击继续', { lineHeight: 24, maxWidth: 180 })`。`lineHeight` 是相邻基线的局部逻辑像素距离，须为正有限数。识别 LF、CRLF 和 CR，空行保留间距；每行复用同一字体、对齐、基线和 `maxWidth`。省略 `lineHeight` 仍按原有的原生单行绘制。此功能只调用 Canvas `fillText()`，不测量文字，也不自动折行。
+
 `stage.path(path, { fill: '#f49042', stroke: '#ffdf9a', lineWidth: 2 })` 直接绘制已有的 Canvas 路径。不填 `fill` 或 `stroke` 就跳过对应操作；颜色也可用原生渐变或图案。节点继承父容器变换与透明度，不拦截拾取。几何由宿主持有，同一路径可挂到多个节点，各自控制位置和配色；要改几何可编辑共享路径，或替换单个节点的 `path`。浏览器可传 `new Path2D()`，普通小程序可传兼容的 [`Canvas.createPath2D`](https://developers.weixin.qq.com/miniprogram/dev/api/canvas/Canvas.createPath2D.html) 返回值。只接受该 Canvas 宿主能绘制的原生路径，不解析 SVG、不重建纹理。
 
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。

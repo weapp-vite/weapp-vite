@@ -30,7 +30,8 @@ export async function verifyTextNodes(page) {
     function pixels() {
       return context.getImageData(0, 0, canvas.width, canvas.height).data
     }
-    function checkNative(value, font, width) {
+    function checkNative(lines, font, width) {
+      // 校验公开输出与逐行调用原生 Canvas 的像素完全一致。
       expected.clearRect(0, 0, reference.width, reference.height)
       expected.save()
       expected.scale(1.5, 1.5)
@@ -43,11 +44,13 @@ export async function verifyTextNodes(page) {
       expected.fillStyle = '#e89f50'
       expected.textAlign = 'center'
       expected.textBaseline = 'middle'
-      if (width === undefined) {
-        expected.fillText(value, 0, 0)
-      }
-      else {
-        expected.fillText(value, 0, 0, width)
+      for (const [value, y] of lines) {
+        if (width === undefined) {
+          expected.fillText(value, 0, y)
+        }
+        else {
+          expected.fillText(value, 0, y, width)
+        }
       }
       expected.restore()
       const rgba = expected.getImageData(0, 0, reference.width, reference.height).data
@@ -55,16 +58,22 @@ export async function verifyTextNodes(page) {
     }
 
     renderer.render()
-    const matched = checkNative('10/12', 'bold 20px monospace', 31)
+    const matched = checkNative([['10/12', 0]], 'bold 20px monospace', 31)
     label.text = 0
     label.font = '26px serif'
     label.maxWidth = undefined
     renderer.render()
-    const changed = checkNative('0', '26px serif')
+    const changed = checkNative([['0', 0]], '26px serif')
+    label.text = '\r任务\r\n桥 2\n\nOK ✓\n'
+    label.font = '16px sans-serif'
+    label.lineHeight = 9.5
+    label.maxWidth = 50
+    renderer.render()
+    const multiline = checkNative([['任务', 9.5], ['桥 2', 19], ['OK ✓', 38]], label.font, label.maxWidth)
     parent.removeChild(label)
     renderer.render()
-    return { matched, changed, detached: pixels().every(value => value === 0), state: [context.font, context.textAlign, context.textBaseline, context.fillStyle] }
+    return { matched, changed, multiline, detached: pixels().every(value => value === 0), state: [context.font, context.textAlign, context.textBaseline, context.fillStyle] }
   })
-  assert.deepEqual(result, { matched: true, changed: true, detached: true, state: ['10px serif', 'left', 'top', '#123456'] }, 'text inherits mirrored transforms and DPR, updates, and restores Canvas state')
-  console.log('Canvas text matches native glyph pixels under parent transforms and fractional DPR')
+  assert.deepEqual(result, { matched: true, changed: true, multiline: true, detached: true, state: ['10px serif', 'left', 'top', '#123456'] }, 'single and multiline text matches Canvas and restores host state')
+  console.log('Canvas text: single and multiline glyph pixels match under parent transforms and fractional DPR')
 }

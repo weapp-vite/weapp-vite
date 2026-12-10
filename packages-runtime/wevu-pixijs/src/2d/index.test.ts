@@ -529,6 +529,30 @@ describe('createRenderer2D', () => {
     expect(renderer.stage.hitTest(1, 1)).toBeUndefined()
   })
 
+  it('draws explicit line breaks at the same baseline spacing without measuring text', () => {
+    const { renderer, context } = testRenderer()
+    const text = '\n幕一\r\n\r\n🎮 下一关\r终点\n'
+    const label = renderer.stage.text(text, { lineHeight: 12.5, maxWidth: 88 })
+    renderer.render()
+    expect(context.fillText.mock.calls).toEqual([
+      ['幕一', 0, 12.5, 88],
+      ['🎮 下一关', 0, 37.5, 88],
+      ['终点', 0, 50, 88],
+    ])
+    context.fillText.mockClear()
+    label.lineHeight = undefined
+    label.maxWidth = undefined
+    renderer.render()
+    expect(context.fillText).toHaveBeenCalledExactlyOnceWith(text, 0, 0)
+  })
+
+  it.each([0, -1, Number.NaN, Infinity])('rejects invalid line spacing before drawing glyphs: %s', (lineHeight) => {
+    const { renderer, context } = testRenderer()
+    renderer.stage.text('a\nb', { lineHeight })
+    expect(() => renderer.render()).toThrow('Text lineHeight must be positive and finite')
+    expect(context.fillText).not.toHaveBeenCalled()
+  })
+
   it('keeps default positioning when an optional anchor is undefined', () => {
     const { renderer, context } = testRenderer(false)
     const image = { width: 10, height: 8 }

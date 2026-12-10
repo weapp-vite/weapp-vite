@@ -49,7 +49,7 @@ export type Container2DOptions = Transform2DOptions & Partial<Pick<Container2D, 
 
 export type Rect2DOptions = Transform2DOptions & Pick<Rect2D, 'width' | 'height' | 'color' | 'hitArea' | 'cornerRadius'>
 export type Sprite2DOptions = Transform2DOptions & Pick<Sprite2D, 'width' | 'height' | 'frame' | 'hitArea' | 'slice'> & Partial<Pick<Sprite2D, 'anchorX' | 'anchorY'>>
-export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth'>
+export type Text2DOptions = Transform2DOptions & Pick<Text2D, 'font' | 'color' | 'align' | 'baseline' | 'maxWidth' | 'lineHeight'>
 export type Path2DNodeOptions = Transform2DOptions & Pick<Path2DNode, 'fill' | 'fillRule' | 'stroke' | 'lineWidth'>
 
 export interface Image2D {
@@ -237,15 +237,17 @@ export class Sprite2D extends Transform2D {
   }
 }
 
-/** 直接用宿主 Canvas 绘制的一行文字，不占用拾取区域。 */
+/** 直接用宿主 Canvas 绘制文字，不占用拾取区域。 */
 export class Text2D extends Transform2D {
   /** Canvas font 简写，可使用宿主或应用加载的字体；默认 16px sans-serif。 */
   font?: string
   color?: CanvasRenderingContext2D['fillStyle']
   align?: CanvasTextAlign
   baseline?: CanvasTextBaseline
-  /** 交给 Canvas 的可选绘制宽度限制；不会自动换行。 */
+  /** 交给 Canvas 的单行宽度限制；不会自动换行。 */
   maxWidth?: number
+  /** 显式换行的行距，单位为局部逻辑像素；省略时按原生单行绘制。 */
+  declare lineHeight?: number
 
   constructor(public text: string | number) {
     super()
@@ -430,7 +432,7 @@ export class Container2D extends Transform2D {
     return this.append(Object.assign(new Sprite2D(image), options))
   }
 
-  /** 创建一行随容器变换的文本；可直接修改返回节点的内容或样式。 */
+  /** 创建随容器变换的文本；可直接修改返回节点的内容或样式。 */
   text(value: string | number, options?: Text2DOptions): Text2D {
     return this.append(Object.assign(new Text2D(value), options))
   }
@@ -535,6 +537,54 @@ function fillRectNode(context: CanvasRenderingContext2D, { width, height, color,
   }
 }
 
+function fillTextLine(context: CanvasRenderingContext2D, value: string, y: number, maxWidth: number | undefined): void {
+  if (maxWidth === undefined) {
+    context.fillText(value, 0, y)
+  }
+  else {
+    context.fillText(value, 0, y, maxWidth)
+  }
+}
+
+function fillTextNode(context: CanvasRenderingContext2D, node: Text2D): void {
+  if (node.text === '') {
+    return
+  }
+  const { lineHeight, maxWidth } = node
+  if (lineHeight !== undefined && (!Number.isFinite(lineHeight) || lineHeight <= 0)) {
+    throw new RangeError('Text lineHeight must be positive and finite')
+  }
+  context.fillStyle = node.color ?? '#000'
+  context.font = node.font ?? '16px sans-serif'
+  context.textAlign = node.align ?? 'left'
+  context.textBaseline = node.baseline ?? 'alphabetic'
+  const value = String(node.text)
+  if (lineHeight === undefined) {
+    fillTextLine(context, value, 0, maxWidth)
+    return
+  }
+  let line = 0
+  let start = 0
+  for (let end = 0; end < value.length; end++) {
+    const code = value.charCodeAt(end)
+    if (code !== 10 && code !== 13) {
+      continue
+    }
+    if (end > start) {
+      fillTextLine(context, value.slice(start, end), line * lineHeight, maxWidth)
+    }
+    // CRLF 只换一行；独立 CR、LF 和空白行都各占一行。
+    if (code === 13 && value.charCodeAt(end + 1) === 10) {
+      end++
+    }
+    start = end + 1
+    line++
+  }
+  if (start < value.length) {
+    fillTextLine(context, start === 0 ? value : value.slice(start), line * lineHeight, maxWidth)
+  }
+}
+
 function applyBlendMode(context: CanvasRenderingContext2D, mode: GlobalCompositeOperation): void {
   const active = context.globalCompositeOperation
   if (typeof active === 'string' && active !== mode) {
@@ -600,19 +650,7 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
       fillRectNode(context, node)
     }
     else if (node instanceof Text2D) {
-      if (node.text !== '') {
-        context.fillStyle = node.color ?? '#000'
-        context.font = node.font ?? '16px sans-serif'
-        context.textAlign = node.align ?? 'left'
-        context.textBaseline = node.baseline ?? 'alphabetic'
-        const value = String(node.text)
-        if (node.maxWidth === undefined) {
-          context.fillText(value, 0, 0)
-        }
-        else {
-          context.fillText(value, 0, 0, node.maxWidth)
-        }
-      }
+      fillTextNode(context, node)
     }
     else if (node instanceof Path2DNode) {
       const { fill, fillRule, stroke, lineWidth } = node

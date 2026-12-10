@@ -264,6 +264,8 @@ expectAssignable<Node2D>(counter)
 counter.text = '10'
 flat.stage.removeChild(counter)
 expectError(flat.stage.text('status', { align: 'middle' }))
+expectType<Text2D>(flat.stage.text('关卡\n就绪', { lineHeight: 24 }))
+expectError(flat.stage.text('关卡\n就绪', { lineHeight: '24px' }))
 expectError(flat.stage.sprite(canvas.createImage(), { hitArea: { contains: () => 'yes' } }))
 const centeredSprite = flat.stage.sprite(canvas.createImage(), { anchorX: 0.5, anchorY: 1 })
 expectType<number>(centeredSprite.anchorX)
