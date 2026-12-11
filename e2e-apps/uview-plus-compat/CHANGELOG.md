@@ -1,5 +1,12 @@
 # e2e-app-uview-plus-compat
 
+## 0.0.23
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.14.0
+
 ## 0.0.22
 
 ### Patch Changes

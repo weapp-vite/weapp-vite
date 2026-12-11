@@ -1,5 +1,93 @@
 # @mpcore/simulator
 
+## 1.3.9
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @vitejs/plugin-vue, @wot-ui/ui, ai, stylelint, tailwind-merge, tsdown, vite, vue-eslint-parser, vue-router, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/openai, @babel/core, @babel/generator, @babel/parser, @babel/preset-env, @babel/preset-typescript, @babel/traverse, @babel/types, @vue/compiler-core, @vue/compiler-dom, @vue/reactivity, @vue/runtime-core, @vue/shared, ai, axios, vite-plus, vue。命名 catalog 变更键：无。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @modelcontextprotocol/client, @modelcontextprotocol/server, @swc/core, @tanstack/vue-query, @typescript-eslint/parser, ai, get-tsconfig, oxc-parser, postcss, shiki, tinyexec, tsdown, vue-tsc。命名 catalog 变更键：无。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/simulator：dependencies.css-what
+  - @wevu/a2ui：dependencies.@a2ui/web_core
+  - @weapp-vite/glass-easel-web-adapter：devDependencies.playwright
+  - @weapp-vite/ast-native：Rust Oxc 0.161 AST API 迁移
+  - weapp-vite：dependencies.rolldown-plugin-dts、dependencies.vite-tsconfig-paths
+  - socket-io-chat 与 website：通过 workspace overrides 修复 engine.io、Wrangler/miniflare 与 ws 高危依赖
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @weapp-vite/volar：dependencies.@vue/compiler-sfc
+  - weapp-vite：dependencies.@babel/plugin-transform-dynamic-import、dependencies.@babel/plugin-transform-modules-commonjs
+  - @weapp-vite/wxml：devDependencies.dom-serializer
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - @weapp-vite/volar：dependencies.@vue/language-core
+  - weapp-vite：dependencies.@volar/language-service、dependencies.@volar/typescript、dependencies.@vue/language-core、dependencies.rolldown-plugin-dts、dependencies.vue-tsc、devDependencies.glass-easel
+
+- fix: 修复用 v-for 声明动态具名插槽时内容为空的问题，并让模拟器按每项实际名称投影插槽。
+
+- fix(simulator): 表单提交读取原生输入和 picker 的实际编辑值
+
+  无需在输入或选择事件中将值写回页面 data。提交时也会读取 `input` 处理函数同步返回的替换字符串。无关的重渲染保留编辑值；控件移除、value 绑定变化或所属表单重置时清除对应编辑状态。
+
+- fix(simulator): 支持 rpx 尺寸的滚动内容盒和固定宽度的横向 flex 行
+
+  滚动范围按窗口宽度换算内联 rpx 尺寸，支持多块纵向堆叠和明确开启 `enable-flex` 的不缩放横向布局。未知样式布局不做推测。
+
+  滚动容器或内容盒显式设置零 `margin`、`padding` 时，双轴滚动范围与省略相应声明时一致；遇到非零或无法确定的间距，仍不推算滚动范围。
+
+  滚动容器或内容盒只设置圆角时，保留横向和纵向滚动范围。
+
+  滚动容器或内容盒仅改变边框颜色，或明确设置零宽度、禁用边框时，仍可测量双轴偏移。
+
+  滚动容器或内容盒使用无偏移的相对定位时，保留双轴滚动范围。内容盒采用显式 `border-box` 尺寸且边框未超出该尺寸时，按声明的外尺寸计算对应轴的偏移。
+
+  采用显式 `content-box` 尺寸的滚动容器即使带边框，也按声明的内尺寸计算双轴偏移。带浮动或清除浮动声明的内容不参与普通块堆叠的滚动范围推算。
+
+- fix(simulator): 点击原生表单中的 `form-type="reset"` 按钮时触发所属表单的 `reset` 事件，使页面可以在 `bind:reset` 中恢复受控字段。禁用或不属于表单的按钮不会触发重置。
+
+- fix(simulator): 修复节点查询结果缺少 `id` 和 `dataset` 的问题。
+
+  `select` 和 `selectAll` 的 `boundingClientRect`、`scrollOffset` 回调现在会返回每个匹配节点自己的标识和数据集，保留绑定值的类型。
+
+- fix(simulator): 支持微信小程序 `navigateTo` 的页面通信通道。打开页和目标页可通过 `eventChannel` 双向收发消息；嵌套打开同一路由时，回复仍发回各自的打开页。
+
+- fix(simulator): 修复原生 `scroll-view` 的 `scroll-left` 和 `scroll-top` 将带 `px` 或 `rpx` 的偏移当作零的问题。查询偏移和滚动事件返回应用视窗尺寸换算后的像素值，仍遵守滚动轴及内容范围。
+
+- fix(simulator): 修复微信小程序模拟器中 `wx.createSelectorQuery()` 的作用域。普通选择器只查询页面或指定组件所声明的节点；使用 `>>>` 可显式跨组件查询，不再触发 CSS 解析错误。
+
+- fix(simulator): 原生点击先从外向内触发捕获监听器，再从内向外冒泡。事件跨组件或插槽时，`target` 和 `mark` 只包含当前监听器所在模板可见的目标和标记。
+
+- fix(simulator): 修复 WXS 在运行时以 `constructor` 为下标读取时返回原生构造函数而不是类型名称的问题。
+
+- fix(simulator): 修复 WXS 静态读取 `constructor` 得不到类型名称的问题，使 Vant 等组件能按数组参数渲染按钮修饰类名。
+
+- fix(wevu): 修复 Vue 模板中未指定处理函数的 `@click.stop` 等事件绑定被忽略，导致点击仍向父节点冒泡的问题。
+
+  无 `<script>` 的 Vue 页面和组件也会注册拦截所需的方法，不再生成指向缺失方法的事件绑定。
+
+  修复继承配置中的 TypeScript 通配路径在消费者构建中无法解析的问题。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.5
+  - @weapp-core/shared@3.6.1
+  - @weapp-vite/wxml@0.0.7
+
 ## 1.3.8
 
 ### Patch Changes

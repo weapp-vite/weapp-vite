@@ -1,5 +1,12 @@
 # weapp-vite-wevu-tailwindcss-tdesign-retail-template
 
+## 1.0.154
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.14.0
+
 ## 1.0.153
 
 ### Patch Changes

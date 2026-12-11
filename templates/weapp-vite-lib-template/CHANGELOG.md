@@ -1,5 +1,12 @@
 # weapp-vite-lib-template
 
+## 11.0.17
+
+### Patch Changes
+
+- Updated dependencies:
+  - wevu@7.14.0
+
 ## 11.0.16
 
 ### Patch Changes
