@@ -1,4 +1,5 @@
 import type { MiniGameLayout } from './gameViewport'
+import type { WebCanvasBounds } from './gameWebGeometry'
 import { toWebLayoutOffset } from './gameWebGeometry'
 
 function createProbe(document: Document, horizontal: 'left' | 'right', vertical: 'top' | 'bottom') {
@@ -45,7 +46,7 @@ export function createWebSafeArea(document: Document, view: Window, observer: Re
   let watchingScroll = false
   return {
     layout,
-    measure(bounds: DOMRect, width: number, height: number) {
+    measure(bounds: WebCanvasBounds, width: number, height: number) {
       const near = view.getComputedStyle(start)
       const far = view.getComputedStyle(end)
       const left = Number.parseFloat(near.width) || 0

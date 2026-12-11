@@ -36,11 +36,13 @@ const stop = startWebGame(createGame, { canvas: document.querySelector<HTMLCanva
 
 七个入口都把已创建的画布放在第二个参数的 `{ canvas }`，不传裸画布或选择器。原生小游戏可以省略选项，由宿主创建上屏画布；已有上屏画布时传入它，不再申请另一块画布。H5 和 App WebView 必须提供页面中的 `HTMLCanvasElement`。
 
-H5 画布应已挂载、可测量、无边框和内边距，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
+H5 画布应已挂载、有非零 CSS 内容宽高，并设置 `touch-action: none`。库处理鼠标／触屏坐标、画布像素比、尺寸变化和文档前后台；不会创建屏幕 Canvas、改动页面布局或接管 App 外壳。素材路径相对于页面 URL 解析；部署时让文件随页面同源，或配置服务器 CORS。小游戏分包、原生转发、截图临时文件等宿主能力不是 H5 或 App WebView 契约。
 
 已启动的画布如果被 `display: none` 收起或布局宽高变为零，库会暂停本局帧循环和音效、取消当前输入。画布恢复尺寸且页面在前台后继续，不销毁场景；只收起和展开画布不会重新应用挑战链接。启动时仍需提供非零尺寸。仅透明、滚出视口或用 CSS 变换缩小的画布不算收起。
 
-宿主用 CSS 平移或按轴正向缩放画布时，玩法仍使用画布布局盒的宽高。触摸、鼠标和滚轮的位置按实际显示矩形换算；DPR、鼠标原始移动量和滚轮增量不乘 CSS 缩放。画布或祖先的旋转、翻转、倾斜及透视不在此坐标契约内。
+画布有 CSS 边框或内边距时，`resize(viewport)` 和输入都以绘制内容区为准，支持 `content-box` 与 `border-box`。边框和内边距不触发游戏的按下或滚轮；从内容区开始的拖动仍可移出并正常松手。宿主用 CSS 平移或按轴正向缩放时，只改变显示尺寸，不改变玩法逻辑宽高、DPR、鼠标原始移动量或滚轮增量。画布或祖先的旋转、翻转、倾斜及透视不在此坐标契约内。
+
+若运行中只移动内边距的位置、内容宽高不变，例如左右内边距互换，可在更新 CSS 后调用 `context.invalidateLayout()` 重新测量输入原点。
 
 全屏 H5 或 App WebView 可在页面的 `<meta name="viewport">` 加上 [`viewport-fit=cover`](https://webkit.org/blog/7929/designing-websites-for-iphone-x/)。库读取画布所属文档的 CSS 安全区，把与画布重叠的部分交给 `resize(viewport)` 的 `topInset`、`bottomInset`、`leftInset` 和 `rightInset`。玩法与原生小游戏共用布局回调；已经由页面或 App 外壳让出的空间不会重复扣除。安全区不会改变画布尺寸、像素倍率或触点原点。未启用铺满屏幕或浏览器没有给出安全区时，不额外留白。
 

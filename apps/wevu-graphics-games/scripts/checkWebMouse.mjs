@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
@@ -30,10 +31,11 @@ const fixture = `<!doctype html><meta charset="utf-8">
     const canvas = document.getElementById(id);
     const renderer = id === 'second' ? createRenderer2D(canvas) : undefined;
     renderer?.stage.rect({ x: 58, y: 66, width: 12, height: 12, color: '#ff0000' });
-    return startWebGame(() => ({
+    return startWebGame((_, { invalidateLayout }) => ({
       frameMode: 'on-demand',
       resize(viewport) {
         if (renderer) {
+          window.refreshCanvasLayout = invalidateLayout;
           window.viewport = viewport;
           renderer.resize(viewport.width, viewport.height, viewport.pixelRatio);
         }
@@ -55,7 +57,7 @@ const fixture = `<!doctype html><meta charset="utf-8">
   window.addEventListener('resize', () => { window.measuredWidth = innerWidth; });
 </script>`
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL })
 try {
   const page = await browser.newPage({ viewport: { width: 800, height: 540 }, deviceScaleFactor: 2, hasTouch: true })
   const errors = []
@@ -184,6 +186,61 @@ try {
   await page.waitForFunction(() => window.measuredWidth === 820)
   assert.deepEqual(await second.evaluate(canvas => [window.viewport.width, window.viewport.height, canvas.width, canvas.height]), [220, 180, 440, 360])
   assert.deepEqual(await second.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(128, 144, 1, 1).data)), [255, 0, 0, 255])
+
+  await second.evaluate((canvas) => {
+    canvas.style.boxSizing = 'border-box'
+    canvas.style.padding = '12px 18px 8px 10px'
+    canvas.style.border = 'solid transparent'
+    canvas.style.borderWidth = '4px 6px 2px 8px'
+  })
+  await page.waitForFunction(() => window.viewport.width === 178 && window.viewport.height === 154)
+  assert.deepEqual(await second.evaluate(canvas => [canvas.width, canvas.height]), [356, 308])
+  const decorated = await second.boundingBox()
+  const marker = { x: decorated.x + 41, y: decorated.y + 132 }
+  await page.mouse.move(marker.x, marker.y)
+  assert.deepEqual((await readMouse()).at(-1).slice(0, 4), ['second', 'move', 64, 72])
+  await page.touchscreen.tap(marker.x, marker.y)
+  assert.deepEqual(await page.evaluate(() => window.touches.slice(-2)), [['start', 64, 72], ['end', 64, 72]])
+  assert.deepEqual(await second.evaluate(canvas => [...canvas.getContext('2d').getImageData(128, 144, 1, 1).data]), [255, 0, 0, 255])
+  const beforeDecoratedWheel = await page.evaluate(() => window.wheels.length)
+  await page.mouse.wheel(0, 30)
+  await page.waitForFunction(before => window.wheels.length === before + 1, beforeDecoratedWheel)
+  assert.deepEqual(await page.evaluate(() => window.wheels.at(-1).slice(0, 3)), ['second', 64, 72])
+
+  const beforePadding = await page.evaluate(() => ({ wheel: window.wheels.length, native: window.nativeWheels.length, touch: window.touches.length }))
+  const beforePaddingButtons = (await readMouse()).filter(event => event[1] !== 'move')
+  await page.mouse.move(decorated.x + 6, marker.y)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.mouse.wheel(0, 30)
+  await page.waitForFunction(before => window.nativeWheels.length > before, beforePadding.native)
+  assert.deepEqual((await readMouse()).filter(event => event[1] !== 'move'), beforePaddingButtons, 'CSS padding must not start a game click')
+  assert.deepEqual(await page.evaluate(() => ({ wheel: window.wheels.length, touch: window.touches.length })), { wheel: beforePadding.wheel, touch: beforePadding.touch })
+
+  await page.mouse.move(marker.x, marker.y)
+  await page.mouse.down()
+  await page.mouse.move(decorated.x + 6, marker.y)
+  await page.mouse.up()
+  assert.deepEqual((await readMouse()).at(-1), ['second', 'up', -6, 72, 0], 'a drag can still release over padding')
+  assert.deepEqual(await page.evaluate(() => window.touches.at(-1)), ['end', -6, 72])
+
+  await second.evaluate(canvas => canvas.style.boxSizing = 'content-box')
+  await page.waitForFunction(() => window.viewport.width === 220 && window.viewport.height === 180)
+  const contentBox = await second.boundingBox()
+  await page.touchscreen.tap(contentBox.x + 41, contentBox.y + 132)
+  assert.deepEqual(await page.evaluate(() => window.touches.slice(-2)), [['start', 64, 72], ['end', 64, 72]])
+
+  await second.evaluate((canvas) => {
+    canvas.style.paddingLeft = '18px'
+    canvas.style.paddingRight = '10px'
+    window.refreshCanvasLayout()
+  })
+  // 内容尺寸和外框都不变；下一宿主帧处理显式布局请求。
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const beforePaddingSwap = await page.evaluate(() => window.touches.length)
+  await page.touchscreen.tap(contentBox.x + 45, contentBox.y + 132)
+  assert.deepEqual(await page.evaluate(before => window.touches.slice(before), beforePaddingSwap), [['start', 64, 72], ['end', 64, 72]])
+  console.log('H5 inputs and backing pixels share the content box under both CSS box-sizing modes')
   assert.deepEqual(errors, [])
   console.log('H5 input: CSS-scaled pointer and wheel positions match layout coordinates; raw deltas and backing size stay unchanged')
 }

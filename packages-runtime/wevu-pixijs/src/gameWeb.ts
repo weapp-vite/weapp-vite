@@ -3,13 +3,14 @@ import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { VibrationCallbacks } from './gameHaptics'
 import type { GameTouch } from './gameInput'
 import type { MiniGameMouseInput } from './gameMouse'
+import type { WebCanvasBounds } from './gameWebGeometry'
 import { setCanvasBackingSize } from './canvas'
 import { checkGameStartOptions, MiniGameDownloadHttpError, startHostedGame } from './game'
 import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
 import { createWebAccelerometer } from './gameWebAccelerometer'
-import { toWebLayoutOffset } from './gameWebGeometry'
+import { containsWebCanvasPoint, readWebCanvasBox, toWebLayoutOffset, webCanvasContentBounds } from './gameWebGeometry'
 import { createWebSafeArea } from './gameWebSafeArea'
 
 function hasLayoutSize(width: number, height: number): boolean {
@@ -43,7 +44,7 @@ function sameQuery(previous: EntryQuery | undefined, current: EntryQuery | undef
 // 统一入口也供原生宿主使用，不要求它们声明 HTMLCanvasElement。
 type WebCanvas = typeof globalThis extends { HTMLCanvasElement: { prototype: infer Canvas } } ? Canvas : never
 
-/** 在已有 CSS 宽高、已挂载的无边框画布上运行小游戏。若需接管触摸拖动，请为画布设置 touch-action: none。 */
+/** 在已挂载且有非零 CSS 内容区的画布上运行小游戏。接管拖动时设置 touch-action: none。 */
 export function startWebGame(create: CreateMiniGame, options: GameStartOptions & { canvas: WebCanvas }): () => void {
   checkGameStartOptions(options)
   const canvas = options?.canvas
@@ -79,6 +80,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
   let lastQuery: EntryQuery | undefined
   let gamepadsBlocked = false
   let windowInfo: MiniGameWindowInfo | undefined
+  let canvasBox: ReturnType<typeof readWebCanvasBox> | undefined
   let dprQuery: MediaQueryList | undefined
   let stopGame: (() => void) | undefined
   let safeArea: ReturnType<typeof createWebSafeArea>
@@ -94,11 +96,15 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     }
   }
 
-  function canvasX(clientX: number, bounds: DOMRect) {
+  function contentBounds() {
+    return webCanvasContentBounds(canvas.getBoundingClientRect(), canvasBox)
+  }
+
+  function canvasX(clientX: number, bounds: WebCanvasBounds) {
     return toWebLayoutOffset(clientX - bounds.left, bounds.width, windowInfo?.windowWidth ?? bounds.width)
   }
 
-  function canvasY(clientY: number, bounds: DOMRect) {
+  function canvasY(clientY: number, bounds: WebCanvasBounds) {
     return toWebLayoutOffset(clientY - bounds.top, bounds.height, windowInfo?.windowHeight ?? bounds.height)
   }
 
@@ -106,7 +112,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     return !hidden && !document.hidden
   }
 
-  function dispatchPointer(kind: MiniGameInputPhase, event: PointerEvent) {
+  function dispatchPointer(kind: MiniGameInputPhase, event: PointerEvent, startBounds?: WebCanvasBounds) {
     const listener = touch[kind]
     if (!listener || !canUseCanvas()) {
       return
@@ -121,7 +127,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
       point = pointer.point
     }
     else {
-      const bounds = canvas.getBoundingClientRect()
+      const bounds = startBounds ?? contentBounds()
       point = { identifier: id, clientX: canvasX(event.clientX, bounds), clientY: canvasY(event.clientY, bounds) }
       if (event.pointerType === 'touch' || event.pointerType === 'pen') {
         point.force = event.pressure
@@ -145,7 +151,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     listener({ touches: Array.from(pointers.values(), active => active.point), changedTouches: [point], timeStamp: event.timeStamp })
   }
 
-  function dispatchMouse(kind: 'start' | 'move' | 'end', event: PointerEvent) {
+  function dispatchMouse(kind: 'start' | 'move' | 'end', event: PointerEvent, startBounds?: WebCanvasBounds) {
     if (!canUseCanvas()) {
       return
     }
@@ -154,7 +160,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     if (kind === 'move' && button === -1) {
       const listener = mouse.move
       if (listener) {
-        const bounds = canvas.getBoundingClientRect()
+        const bounds = contentBounds()
         listener({ x: canvasX(event.clientX, bounds), y: canvasY(event.clientY, bounds), movementX: event.movementX, movementY: event.movementY, timeStamp })
       }
       return
@@ -164,14 +170,14 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     const down = kind === 'start' || (kind === 'move' && (buttons & buttonMask) !== 0)
     const listener = down ? mouse.down : mouse.up
     if (listener) {
-      const bounds = canvas.getBoundingClientRect()
+      const bounds = startBounds ?? contentBounds()
       listener({ x: canvasX(event.clientX, bounds), y: canvasY(event.clientY, bounds), button, timeStamp })
     }
   }
 
   const mouseDrag = {
     pointerId: undefined as number | undefined,
-    start(event: PointerEvent) {
+    start(event: PointerEvent, bounds: WebCanvasBounds) {
       if (event.pointerType !== 'mouse' || !canUseCanvas() || !(mouse.move || mouse.down || mouse.up)) {
         return
       }
@@ -181,7 +187,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
       view.addEventListener('pointerup', this, true)
       view.addEventListener('pointercancel', this, true)
       view.addEventListener('blur', this)
-      dispatchMouse('start', event)
+      dispatchMouse('start', event, bounds)
     },
     stop() {
       if (this.pointerId === undefined) {
@@ -237,18 +243,16 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     if (!listener || event.target !== canvas || !canUseCanvas() || event.ctrlKey || event.metaKey) {
       return
     }
-    const bounds = canvas.getBoundingClientRect()
-    const x = event.clientX - bounds.left
-    const y = event.clientY - bounds.top
+    const bounds = contentBounds()
     // 同一次滚动过程中，浏览器可以将后续事件继续派发给最初的目标。
-    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) {
+    if (!containsWebCanvasPoint(bounds, event.clientX, event.clientY)) {
       return
     }
     // 先读滚动量再读单位，与 PixiJS 的 Firefox 兼容顺序一致。
     const { deltaX, deltaY, deltaZ, deltaMode, timeStamp } = event
     listener({
-      x: toWebLayoutOffset(x, bounds.width, windowInfo?.windowWidth ?? bounds.width),
-      y: toWebLayoutOffset(y, bounds.height, windowInfo?.windowHeight ?? bounds.height),
+      x: canvasX(event.clientX, bounds),
+      y: canvasY(event.clientY, bounds),
       deltaX,
       deltaY,
       deltaZ,
@@ -281,8 +285,8 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     const nextDocumentInactive = pageHidden || document.hidden
     if (documentInactive && !nextDocumentInactive) {
       // 后台期间 ResizeObserver 可能还未报告收起；恢复前先确认画布仍能绘制。
-      const css = view.getComputedStyle(canvas)
-      canvasCollapsed = !hasLayoutSize(Number.parseFloat(css.width), Number.parseFloat(css.height)) || !canvas.getClientRects().length
+      const { width, height } = readWebCanvasBox(view.getComputedStyle(canvas))
+      canvasCollapsed = !hasLayoutSize(width, height) || !canvas.getClientRects().length
       readEntryOnShow = true
     }
     documentInactive = nextDocumentInactive
@@ -393,10 +397,8 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     getLaunchOptionsSync: readEntry,
     getWindowInfo() {
       const bounds = canvas.getBoundingClientRect()
-      // 逻辑尺寸取布局盒；正向 CSS 缩放只改变显示盒。
-      const css = view.getComputedStyle(canvas)
-      const windowWidth = Number.parseFloat(css.width)
-      const windowHeight = Number.parseFloat(css.height)
+      const box = readWebCanvasBox(view.getComputedStyle(canvas))
+      const { width: windowWidth, height: windowHeight } = box
       const pixelRatio = view.devicePixelRatio
       if (!hasLayoutSize(windowWidth, windowHeight)
         || ((!bounds.width || !bounds.height) && !canvas.getClientRects().length)) {
@@ -405,7 +407,8 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
         }
         throw new RangeError('Web game canvas must have positive CSS width and height')
       }
-      safeArea?.measure(bounds, windowWidth, windowHeight)
+      canvasBox = box
+      safeArea?.measure(webCanvasContentBounds(bounds, box), windowWidth, windowHeight)
       if (!windowInfo || windowInfo.windowWidth !== windowWidth || windowInfo.windowHeight !== windowHeight || windowInfo.pixelRatio !== pixelRatio) {
         windowInfo = { windowWidth, windowHeight, pixelRatio }
       }
@@ -706,8 +709,11 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
 
     if (touch.start || mouse.move || mouse.down || mouse.up) {
       canvas.addEventListener('pointerdown', (event) => {
-        dispatchPointer('start', event)
-        mouseDrag.start(event)
+        const bounds = contentBounds()
+        if (containsWebCanvasPoint(bounds, event.clientX, event.clientY)) {
+          dispatchPointer('start', event, bounds)
+          mouseDrag.start(event, bounds)
+        }
       }, { signal })
       canvas.addEventListener('pointermove', (event) => {
         dispatchPointer('move', event)
