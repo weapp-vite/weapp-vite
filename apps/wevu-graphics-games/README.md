@@ -247,7 +247,7 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-accelerometer` 向 Chromium 的画布所属窗口派发运动事件，检查三轴读数、前后台和停局解绑。测试不代表真实传感器、系统授权提示或 App WebView 验收。
 
-## 六个小游戏宿主和 H5 共用《浮阶谜径》
+## 六个小游戏宿主、H5 和 App 共用《浮阶谜径》
 
 《浮阶谜径》只用共享的 3D 场景、触控和入口参数，不直接调用宿主 SDK。微信用 `build monument`；抖音、支付宝、百度、京东、小红书用对应的 `build:tt`、`build:my`、`build:swan`、`build:jd`、`build:xhs` 加上 `monument`。在需要的宿主上导入各自产物，不能混用项目配置。
 
@@ -265,9 +265,18 @@ done
 pnpm --filter wevu-graphics-games build:web-monument
 ```
 
-先构建 `@wevu/pixijs`。此命令使用 Vite 的 `monument` 模式，将与小游戏共用的玩法构建到 `apps/wevu-graphics-games/dist/web/monument`；默认 `dev:web`、`build:web` 和 iOS、Android 离线示例仍使用《火把地牢》。
+先构建 `@wevu/pixijs`。此命令使用 Vite 的 `monument` 模式，将与小游戏共用的玩法构建到 `apps/wevu-graphics-games/dist/web/monument`。默认 `dev:web`、`build:web` 和 App 打包命令仍使用《火把地牢》。
 
 通过 HTTP(S) 提供该目录，在支持带深度缓冲的 WebGL 1 的浏览器打开 `index.html?bridge=2`，直接挑战第二段桥。不带 `bridge` 时从第一段开始。构建后可运行 `pnpm --filter wevu-graphics-games test:web-entry`，在 Chromium 中检查从链接进入挑战和切回前台的行为。
+
+同一份 H5 构建也可交给离线 App 壳，不需要另写 Swift、Java 或游戏入口：
+
+```sh
+pnpm --filter wevu-graphics-games build:ios --game monument
+pnpm --filter wevu-graphics-games build:android --game monument
+```
+
+产物为 `dist/ios/Monument.app`（iOS 模拟器）和 `dist/android/Monument.apk`（本地签名）。两者用 `dev.wevu.monument`，不会替换《火把地牢》的 `dev.wevu.dungeon`。安装仍按上面的平台说明；《火把地牢》的 `test:ios` 和 `test:android` 存档旅程不变。
 
 ## 在 H5 中玩《榫卯营造》
 

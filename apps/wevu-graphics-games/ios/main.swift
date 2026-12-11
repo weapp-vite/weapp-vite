@@ -175,7 +175,7 @@ private final class GameViewController: UIViewController, WKNavigationDelegate {
         webView.isHidden = true
 
         let message = UILabel()
-        message.text = "Could not load Dungeon.\n\(detail)"
+        message.text = "Could not load the game.\n\(detail)"
         message.numberOfLines = 0
         message.textAlignment = .center
         message.translatesAutoresizingMaskIntoConstraints = false

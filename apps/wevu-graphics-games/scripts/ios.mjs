@@ -6,15 +6,13 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { journeys } from './journeys.mjs'
+import { resolveNativeGame } from './nativeGame.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const input = path.join(root, 'dist/web/dungeon')
+const { game, verify, appName, appId: bundleId, webBuild } = resolveNativeGame(process.argv.slice(2))
+const input = path.join(root, 'dist', 'web', game)
+const appFile = `${appName}.app`
 const sources = path.join(root, 'ios')
-const bundleId = 'dev.wevu.dungeon'
-const verify = process.argv[2] === '--verify'
-if (process.argv.length > (verify ? 3 : 2)) {
-  throw new Error('Usage: node scripts/ios.mjs [--verify]')
-}
 if (process.platform !== 'darwin' || (process.arch !== 'arm64' && process.arch !== 'x64')) {
   throw new Error('The iOS example requires macOS with Xcode and an iOS Simulator runtime')
 }
@@ -37,7 +35,7 @@ catch (error) {
   if (error.code !== 'ENOENT') {
     throw error
   }
-  throw new Error('Run pnpm --filter wevu-graphics-games build:web before building the iOS example')
+  throw new Error(`Run pnpm --filter wevu-graphics-games ${webBuild} before building the iOS example`)
 }
 
 function run(command, args, timeout = 30_000) {
@@ -51,7 +49,12 @@ function simctl(args, timeout) {
 async function buildApp(app) {
   const sdk = run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path'])
   await mkdir(app)
-  await cp(path.join(sources, 'Info.plist'), path.join(app, 'Info.plist'))
+  const plist = path.join(app, 'Info.plist')
+  await cp(path.join(sources, 'Info.plist'), plist)
+  if (game !== 'dungeon') {
+    run('plutil', ['-replace', 'CFBundleIdentifier', '-string', bundleId, plist])
+    run('plutil', ['-replace', 'CFBundleName', '-string', appName, plist])
+  }
   const bundledGame = path.join(app, 'Game')
   await cp(input, bundledGame, {
     recursive: true,
@@ -173,7 +176,7 @@ async function verifyApp(app, scratch, signal) {
 
 const scratch = await mkdtemp(path.join(os.tmpdir(), 'wevu-ios-'))
 try {
-  const app = path.join(scratch, 'Dungeon.app')
+  const app = path.join(scratch, appFile)
   await buildApp(app)
   if (verify) {
     const { withMachineE2ELease } = await import('../../../packages/devtools-runtime/src/lease/machine.ts')
@@ -191,10 +194,10 @@ try {
     const parent = path.join(outputRoot, 'ios')
     await mkdir(parent, { recursive: true })
     await realDirectory(parent)
-    const output = path.join(parent, 'Dungeon.app')
+    const output = path.join(parent, appFile)
     const staging = await mkdtemp(path.join(parent, '.staging-'))
     try {
-      const candidate = path.join(staging, 'Dungeon.app')
+      const candidate = path.join(staging, appFile)
       await cp(app, candidate, { recursive: true })
       try {
         await realDirectory(output)
@@ -210,7 +213,7 @@ try {
     finally {
       await rm(staging, { recursive: true, force: true })
     }
-    console.log('iOS Simulator: dist/ios/Dungeon.app')
+    console.log(`iOS Simulator: dist/ios/${appFile} (${bundleId})`)
   }
 }
 finally {

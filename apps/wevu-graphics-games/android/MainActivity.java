@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
             destroyWebView();
             TextView message = new TextView(this);
             message.setGravity(Gravity.CENTER);
-            message.setText("Could not load Dungeon.\n" + detail);
+            message.setText("Could not load the game.\n" + detail);
             setContentView(message);
         }
     }

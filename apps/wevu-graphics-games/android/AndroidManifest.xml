@@ -10,7 +10,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
         android:usesCleartextTraffic="false">
         <activity
-            android:name=".MainActivity"
+            android:name="dev.wevu.dungeon.MainActivity"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>

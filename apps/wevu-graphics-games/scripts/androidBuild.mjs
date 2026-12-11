@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, copyFile, cp, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { access, copyFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,7 +11,6 @@ const exec = promisify(execFile)
 const root = path.resolve(import.meta.dirname, '..')
 const dist = path.join(root, 'dist')
 const web = path.join(dist, 'web')
-const game = path.join(web, 'dungeon')
 const sources = path.join(root, 'android')
 const buildToolsVersion = '35.0.0'
 const platformVersion = 'android-35'
@@ -110,7 +109,7 @@ async function publishApk(signed, destination, tempRoot, canonicalTempRoot) {
   // 编译暂存与目标可能不在同一文件系统；在目标同目录原子替换已校验的 APK。
   const staging = await mkdtemp(path.join(canonicalParent, '.wevu-android-'))
   try {
-    const candidate = path.join(staging, 'Dungeon.apk')
+    const candidate = path.join(staging, path.basename(output))
     await copyFile(signed, candidate)
     await rename(candidate, output)
   }
@@ -119,7 +118,8 @@ async function publishApk(signed, destination, tempRoot, canonicalTempRoot) {
   }
 }
 
-export async function buildAndroid(destination, toolchain = androidToolchain()) {
+export async function buildAndroid(destination, { game: gameId, appName, appId, webBuild }, toolchain) {
+  const game = path.join(web, gameId)
   const output = path.resolve(destination)
   try {
     for (const directory of [dist, web, game]) {
@@ -131,7 +131,7 @@ export async function buildAndroid(destination, toolchain = androidToolchain()) 
     if (cause.code !== 'ENOENT') {
       throw cause
     }
-    throw new Error('Run pnpm --filter wevu-graphics-games build:web before packaging the Android APK', { cause })
+    throw new Error(`Run pnpm --filter wevu-graphics-games ${webBuild} before packaging the Android APK`, { cause })
   }
 
   const manifest = path.join(sources, 'AndroidManifest.xml')
@@ -182,7 +182,15 @@ export async function buildAndroid(destination, toolchain = androidToolchain()) 
     await mkdir(dex)
 
     const sdkRun = (tool, args, childEnv = env) => run(path.join(tools, tool), args, scratch, childEnv)
-    await sdkRun('aapt2', ['link', '-I', androidJar, '--manifest', manifest, '-A', assets, '-o', unsigned])
+    let packageManifest = manifest
+    const applicationId = []
+    if (gameId !== 'dungeon') {
+      packageManifest = path.join(scratch, 'AndroidManifest.xml')
+      const manifestXml = await readFile(manifest, 'utf8')
+      await writeFile(packageManifest, manifestXml.replace('android:label="Dungeon"', `android:label="${appName}"`))
+      applicationId.push('--rename-manifest-package', appId)
+    }
+    await sdkRun('aapt2', ['link', '-I', androidJar, '--manifest', packageManifest, ...applicationId, '-A', assets, '-o', unsigned])
     await run(path.join(javaBin, 'javac'), [
       '-source',
       '8',

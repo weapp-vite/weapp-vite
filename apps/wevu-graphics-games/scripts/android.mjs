@@ -10,16 +10,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { androidToolchain, buildAndroid } from './androidBuild.mjs'
 import { journeys } from './journeys.mjs'
+import { resolveNativeGame } from './nativeGame.mjs'
 
 const run = promisify(execFile)
-const appId = 'dev.wevu.dungeon'
-const component = `${appId}/.MainActivity`
+const app = resolveNativeGame(process.argv.slice(2))
+const { verify, appId } = app
+const component = `${appId}/dev.wevu.dungeon.MainActivity`
+const apkFile = `${app.appName}.apk`
 const root = path.resolve(import.meta.dirname, '..')
-const args = process.argv.slice(2)
-const verify = args[0] === '--verify'
-if (args.length > (verify ? 1 : 0)) {
-  throw new Error('Usage: node scripts/android.mjs [--verify]')
-}
 
 async function freePort(port = 0) {
   const listener = createServer()
@@ -387,8 +385,8 @@ if (verify) {
   const scope = createSuiteSignalScope()
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'wevu-android-'))
   try {
-    const apk = path.join(scratch, 'Dungeon.apk')
-    await buildAndroid(apk, toolchain)
+    const apk = path.join(scratch, apkFile)
+    await buildAndroid(apk, app, toolchain)
     await withMachineE2ELease(() => verifyAndroid(apk, scratch, toolchain, scope.signal))
   }
   finally {
@@ -397,6 +395,6 @@ if (verify) {
   }
 }
 else {
-  await buildAndroid(path.join(root, 'dist/android/Dungeon.apk'), toolchain)
-  console.log('Android example: dist/android/Dungeon.apk')
+  await buildAndroid(path.join(root, 'dist', 'android', apkFile), app, toolchain)
+  console.log(`Android example: dist/android/${apkFile} (${appId})`)
 }
