@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { frozenJobCondition, readVerificationTopologyVariant } from './workflowFixture.mjs'
+import { frozenJobCondition } from './workflowFixture.mjs'
 
 interface Workflow {
   on: Record<string, { inputs: Record<string, unknown> }>
@@ -30,7 +30,7 @@ describe('manual CI E2E project scope', () => {
     expect(platform.on.workflow_call?.inputs.e2e_exclude_projects).toMatchObject({ default: '', required: false, type: 'string' })
     expect(wrapper.jobs.validation?.with?.['exclude-e2e-projects']).toBe('${{ inputs.exclude-e2e-projects || \'\' }}')
     const qualityJobs = Object.values(shared.jobs).filter(job => job.uses === './.github/workflows/reusable-quality-platform.yml')
-    expect(qualityJobs).toHaveLength(3)
+    expect(qualityJobs).toHaveLength(2)
     for (const job of qualityJobs) {
       expect(job.with?.e2e_exclude_projects).toBe('${{ inputs.exclude-e2e-projects }}')
     }
@@ -56,8 +56,8 @@ describe('manual CI E2E project scope', () => {
   it('keeps every job enabled and changes only the explicit nightly audit scope and label', async () => {
     const shared = await readWorkflow('validate-ci-e2e.yml')
     const nightly = shared.jobs['workspace-hmr-nightly']!
-    expect(nightly.if).toBe(frozenJobCondition('needs.pr-context.outputs.should_run == \'true\' && (needs.pr-context.outputs.is_pr != \'true\' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\' || inputs.hmr-diagnostic == \'workspace-hmr\'))', 'ci-e2e'))
-    expect(nightly.name).toBe('${{ inputs.workspace-hmr-audit == \'functional-only\' && \'Workspace HMR Functional (Node 24)\' || \'Workspace HMR Nightly Full (Node 24)\' }}')
+    expect(nightly.if).toBe(frozenJobCondition('needs.pr-context.outputs.is_pr != \'true\' && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\' || inputs.hmr-diagnostic == \'workspace-hmr\')', 'ci-e2e'))
+    expect(nightly.name).toBe('${{ inputs.workspace-hmr-audit == \'functional-only\' && \'Workspace HMR Functional (Node LTS-1)\' || \'Workspace HMR Nightly Full (Node LTS-1)\' }}')
     expect(nightly.with?.main_command).toBe('${{ inputs.workspace-hmr-audit == \'functional-only\' && \'pnpm exec cross-env WEAPP_VITE_HMR_AUDIT_FUNCTIONAL_ONLY=1 pnpm audit:hmr:nightly\' || \'pnpm audit:hmr:nightly\' }}')
     for (const [name, job] of Object.entries(shared.jobs)) {
       expect(job.if ?? '', name).not.toContain('workspace-hmr-audit')
@@ -87,10 +87,7 @@ describe('manual CI E2E project scope', () => {
     for (const [name, job] of jobs) {
       expect(job.with?.e2e_exclude_projects, name).toBe('${{ inputs.exclude-e2e-projects }}')
     }
-    const baseline = readVerificationTopologyVariant() === 'baseline'
-    for (const name of baseline ? ['miniapp-e2e-build-pr', 'miniapp-e2e-build-full', 'miniapp-e2e-ci-pr', 'miniapp-e2e-ci-full'] : ['miniapp-platform-pr', 'miniapp-platform-full']) {
-      expect(shared.jobs[name]?.with?.[baseline ? 'e2e_exclude_projects' : 'exclude_projects']).toBe('${{ inputs.exclude-e2e-projects }}')
-    }
+    expect(shared.jobs['miniapp-platform']?.with?.exclude_projects).toBe('${{ inputs.exclude-e2e-projects }}')
     const child = await readWorkflow('reusable-miniapp-platform.yml')
     for (const [name, job] of Object.entries(child.jobs).filter(([, job]) => job.uses === './.github/workflows/reusable-node-command.yml')) {
       expect(job.with?.e2e_exclude_projects, name).toBe('${{ inputs.exclude_projects }}')

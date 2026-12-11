@@ -2,14 +2,7 @@ name: Validate Wevu Runtime Size
 on:
   workflow_call:
     inputs:
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
-        required: true
-        type: string
-      ci_toolchain:
         required: true
         type: string
 permissions:
@@ -17,37 +10,27 @@ permissions:
   pull-requests: read
 
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: wevu-runtime-size
 
   measure:
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && ((inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) == 'true' && (inputs.verification_topology == 'optimized-v2' && ((contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).selections['wevu-runtime-size'] || !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event) && fromJSON(inputs.pr_context).shouldRun) && 'true' || 'false') || needs.pr-context.outputs.should_run) == 'true' && !startsWith((inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref), 'release/pnpm-version')) }}
-    name: Runtime Size (Ubuntu / Node 24)
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
+    name: Runtime Size (Ubuntu / Node LTS-1)
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
     steps:
       - name: Check out head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head
-          repository: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRepository || needs.pr-context.outputs.head_repository) }}
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
+          repository: ${{ (fromJSON(inputs.pr_context).headRepository) }}
+          ref: ${{ (fromJSON(inputs.pr_context).headSha) }}
           persist-credentials: false
 
       - name: Check out baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: baseline
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).baseSha) }}
           persist-credentials: false
 
       - name: Check out frozen validation driver independently of the PR head
@@ -56,12 +39,13 @@ jobs:
           ref: ${{ github.sha }}
           path: .tmp/pr-validation-driver
           sparse-checkout: |
+            package.json
+            scripts/nativeAddonPublication/targets.mjs
             .github
             .node-version
             scripts/verification/documentPolicy.mjs
           persist-credentials: false
       - name: Validate frozen head using the approved merge driver
-        if: inputs.verification_topology == 'optimized-v2'
         uses: ./.tmp/pr-validation-driver/.github/actions/verify-frozen-job-context
         with:
           context: ${{ inputs.pr_context }}
@@ -71,7 +55,7 @@ jobs:
       - name: Setup Node.js environment
         uses: ./.tmp/pr-validation-driver/.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
           package-json-file: head/package.json
@@ -99,9 +83,9 @@ jobs:
       - name: Measure head and baseline
         working-directory: head
         env:
-          BASE_SHA: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-          HEAD_SHA: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-          PR_NUMBER: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
+          BASE_SHA: ${{ (fromJSON(inputs.pr_context).baseSha) }}
+          HEAD_SHA: ${{ (fromJSON(inputs.pr_context).headSha) }}
+          PR_NUMBER: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
           REPOSITORY: ${{ github.repository }}
         run: |
           pnpm exec tsx scripts/report-wevu-runtime-size.ts \
@@ -127,6 +111,7 @@ jobs:
         with:
           name: wevu-runtime-size-report
           path: runtime-size-artifact
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload complete runtime size report
@@ -137,4 +122,5 @@ jobs:
           path: |
             runtime-size-artifact/report-full.json
             runtime-size-artifact/report.md
+          retention-days: 7
           if-no-files-found: error

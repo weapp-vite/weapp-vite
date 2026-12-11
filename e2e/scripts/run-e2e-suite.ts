@@ -7,13 +7,11 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { excludedE2EProjects, isExcludedE2EProject } from '../../scripts/e2eProjectScope'
-import { resolveVerificationTopology } from '../../scripts/verification/topology.ts'
 import { withWechatE2ESelectionEnvironment } from '../utils/devtoolsCli'
 import { cleanupResidualIdeProcesses } from '../utils/ide-devtools-cleanup'
 import { createAcceptanceIdentity, isStrictDomAcceptanceSuite } from './domAcceptanceReport/helpers'
 import { getSuiteTasks, listE2ESuites, partitionE2ETasks } from './e2e-suite-manifest'
 import { parseE2ESuiteArguments } from './run-e2e-suite/arguments'
-import { loadBaselineSuiteExecution } from './run-e2e-suite/baselineTelemetry'
 import { isDevtoolsVitestTask, runTaskSuite } from './suiteRunner'
 import { createSuiteSignalScope } from './suiteRunner/signals'
 import { assertVerificationPlan, createVerificationIdentity, taskDefinitionHash } from './verification/plan'
@@ -138,9 +136,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
   }
   const { allowFailures, filter, from, rollFrom, planFile, expectedPlanHash, mode } = parsed
   let { shardIndex, shardTotal } = parsed
-  const executionTopology = resolveVerificationTopology(parsed.topology)
   let frozenPlan: VerificationPlan | undefined
-  let baseline: Awaited<ReturnType<typeof loadBaselineSuiteExecution>>
 
   if (mode === 'list') {
     const suites = await listE2ESuites()
@@ -151,7 +147,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     return 0
   }
 
-  let tasks = await getSuiteTasks(mode, { topology: executionTopology.id })
+  let tasks = await getSuiteTasks(mode)
   callbacks.signal?.throwIfAborted()
   const excludedProjects = excludedE2EProjects()
   tasks = tasks.map(task => isExcludedE2EProject(task.label, excludedProjects)
@@ -169,13 +165,12 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     return
   }
   try {
-    baseline = await loadBaselineSuiteExecution({ suite: mode, tasks, topology: executionTopology.id, filtered: Boolean(filter || from || rollFrom || process.env.WEAPP_VITE_E2E_TEMPLATE), frozenPlan: Boolean(planFile) })
     if (planFile) {
       if (filter || from || rollFrom || process.env.WEAPP_VITE_E2E_TEMPLATE || shardTotal) {
         throw new Error('Frozen shard plans cannot be combined with ad-hoc filters or a separate shard total')
       }
       frozenPlan = verificationPlanSchema.parse(JSON.parse(await fs.readFile(planFile, 'utf8')))
-      assertVerificationPlan(frozenPlan, { suite: mode, profile: currentVerificationProfile(mode), tasks, identity: createVerificationIdentity(), topology: executionTopology.id })
+      assertVerificationPlan(frozenPlan, { suite: mode, profile: currentVerificationProfile(mode), tasks, identity: createVerificationIdentity() })
       if (expectedPlanHash && frozenPlan.planHash !== expectedPlanHash) {
         throw new Error('Frozen verification plan hash does not match the expected artifact')
       }
@@ -217,7 +212,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
 
   const cleanupHooks = createIdeSuiteCleanupHooks(tasks)
   callbacks.signal?.throwIfAborted()
-  const reportPlan = frozenPlan ?? baseline?.plan
+  const reportPlan = frozenPlan
   const execute = (onReport = callbacks.onReport) => runTaskSuite(`e2e:${mode}${shardLabel.replace('/', '-')}`, tasks, {
     ...cleanupHooks,
     ...callbacks,
@@ -226,12 +221,10 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
     stopOnTaskFailure: !allowFailures && shouldStopIdeSuiteAfterTaskFailure(tasks),
     reportContext: {
       ...(reportPlan ? { runId: reportPlan.runId, commitSha: reportPlan.commitSha, workingTreeDirty: reportPlan.workingTreeDirty } : createAcceptanceIdentity()),
-      executionTopology,
       taskDefinitions: Object.fromEntries(plannedTasks.map(task => [task.label, taskDefinitionHash(task)])),
       strict: isStrictDomAcceptanceSuite(mode),
       partial: Boolean(filter || from || shardIndex || shardTotal || process.env.WEAPP_VITE_E2E_TEMPLATE),
       plannedTasks: frozenPlan ? tasks : plannedTasks,
-      ...(baseline ? { plannedCases: Object.fromEntries(baseline.plan.tasks.filter(task => task.cases).map(task => [task.label, task.cases!])) } : {}),
       ...(frozenPlan
         ? {
             taskDefinitions: Object.fromEntries(frozenPlan.tasks.map(task => [task.label, task.definitionHash])),
@@ -241,9 +234,7 @@ async function runSelectedE2ESuiteCli(args: string[], callbacks: SuiteCallbacks)
         : {}),
     },
   })
-  return baseline
-    ? await baseline.run(tasks, Number(shardIndex || '1'), Number(shardTotal || '1'), execute, callbacks.onReport)
-    : await execute()
+  return await execute()
 }
 
 /** 选择仅在本轮 suite 生效，失败与取消同样恢复调用方环境。 */

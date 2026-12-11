@@ -1,25 +1,15 @@
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { validatePrContext } from './pr-context.mjs'
 import { createPrStatusClient } from './pr-status-client.mjs'
 
+const registry = JSON.parse(readFileSync(new URL('../pr-checks.json', import.meta.url), 'utf8'))
 const workflows = new Map([
-  ['CI', 'ci.yml'],
-  ['CI Policy', 'ci-policy.yml'],
-  ['CI E2E', 'ci-e2e.yml'],
-  ['Create Weapp Vite Smoke', 'ci-create-weapp-vite.yml'],
-  ['Acceptance HTTP', 'ci-acceptance-http.yml'],
-  ['Acceptance and Agent', 'ci-acceptance.yml'],
-  ['Dimina Web Experiment', 'ci-dimina.yml'],
-  ['Vite Host Consumer', 'ci-vite-host-consumer.yml'],
-  ['VSCode Extension CI', 'ci-vscode-extension.yml'],
-  ['Tutorial E2E', 'ci-tutorial-e2e.yml'],
-  ['Deploy Website', 'deploy-website.yml'],
-  ['Native Addon Correctness', 'native-addon-correctness.yml'],
-  ['Performance Smoke', 'ci-performance.yml'],
-  ['Wevu Runtime Size', 'wevu-runtime-size.yml'],
+  ...Object.entries(registry.profiles).map(([profile, entry]) => [entry.name, `${profile}.yml`]),
+  // Nightly Performance 是独立的定时验证入口，不属于 PR 路径 profile。
   ['Nightly Performance', 'nightly-performance.yml'],
 ])
 

@@ -1,0 +1,46 @@
+name: Validate Website Preview
+on:
+  workflow_call:
+    inputs:
+      pr_context:
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  LEFTHOOK: '0'
+
+jobs:
+
+  # 无凭证的 Cloudflare 预览校验只提供建议性信号，因此独立于构建任务并允许失败，
+  # 避免把每条 PR 的构建关键路径拖长到一个随时可能因上游配置变化的部署自检上。
+  preview:
+    name: Cloudflare preview dry run
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPO_DOCS_CHANNEL: preview
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-frozen-job
+        with:
+          context: ${{ inputs.pr_context }}
+          profile: deploy-website
+          node-version: lts-1
+
+      - name: Download website build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website-${{ (fromJSON(inputs.pr_context).checkoutSha) }}-${{ github.run_attempt }}
+          path: website/dist
+
+      - name: Validate Cloudflare deployment without credentials
+        run: pnpm --filter website-weapp-vite deploy:preview:dry-run

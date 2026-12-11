@@ -6,10 +6,6 @@ on:
         required: false
         type: string
         default: ''
-      verification_topology:
-        required: false
-        type: string
-        default: optimized-v1
       pr_context:
         type: string
         required: true
@@ -34,39 +30,54 @@ on:
         type: boolean
         required: false
         default: false
+      run_weapi_compat:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
   pull-requests: read
 jobs:
-  pr-context:
-    if: inputs.verification_topology != 'optimized-v2'
-    uses: ./.github/workflows/reusable-frozen-pr-context.yml
-    with:
-      verification_topology: ${{ inputs.verification_topology }}
-      pr_context: ${{ inputs.pr_context }}
-      profile: ci
   build:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') }}
     name: Build packages and fixtures
-    needs: pr-context
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ inputs.node_version }}
-      timeout_minutes: 40
+      node_version: '${{ inputs.node_version }}'
+      timeout_minutes: ${{ inputs.run_weapi_compat && 60 || 40 }}
       build_command: ${{ inputs.build_command }}
       e2e_native_tools: true
-      main_command: ${{ inputs.run_coverage && 'node scripts/coverageShards/index.mjs plan --shards=4 --output=.tmp/coverage-plan/plan.json' || 'node --version' }}
+      main_command: |
+        ${{ inputs.run_coverage && 'node scripts/coverageShards/index.mjs plan --shards=4 --output=.tmp/coverage-plan/plan.json' || 'node --version' }}
+        if [[ '${{ inputs.run_weapi_compat }}' == 'true' ]]; then
+          pnpm --filter @weapp-core/api catalog:check
+          pnpm --filter @weapp-core/api docs:check
+          pnpm --filter @weapp-core/api lint
+          pnpm --filter @weapp-core/api typecheck
+          pnpm --filter @weapp-core/api typecheck:test
+          pnpm --filter @weapp-core/api structure:check
+          pnpm --filter @weapp-core/api strict-alias:check
+          pnpm --filter @weapp-core/api coverage:check
+          pnpm --filter @weapp-core/api test
+          pnpm --filter @weapp-core/api test:types
+          pnpm --filter @weapp-core/api report:api
+          pnpm --filter @wevu/api lint
+          pnpm --filter @wevu/api typecheck
+          pnpm --filter @wevu/api typecheck:test
+          pnpm --filter @wevu/api test
+          pnpm --filter @wevu/api test:types
+          git diff --exit-code -- \
+            @weapp-core/api/README.md \
+            @weapp-core/api/src/core/apiCatalog.ts \
+            @weapp-core/api/src/core/types.ts \
+            @weapp-core/api/src/index.ts \
+            @weapp-core/api/types/index.d.ts \
+            @weapp-core/api/reports/api-compat \
+            packages-runtime/weapi/types/index.d.ts
+        fi
       build_artifact_name: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       artifact_name: ${{ inputs.run_coverage && format('coverage-plan-{0}-node-{1}', inputs.runs_on, inputs.node_version) || '' }}
       artifact_path: .tmp/coverage-plan
@@ -74,52 +85,36 @@ jobs:
     secrets: inherit
   lint:
     name: Lint
-    needs: pr-context
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && (inputs.lint_command != '') }}
+    if: ${{ !cancelled() && (inputs.lint_command != '') }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ inputs.node_version }}
+      node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
       lint_command: ${{ inputs.lint_command }}
       main_command: node --version
       timing_artifact_name: timing-lint-${{ inputs.runs_on }}-${{ inputs.node_version }}
     secrets: inherit
   contracts:
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     name: Dependency contracts
     needs:
-      - pr-context
       - build
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ inputs.node_version }}
+      node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
       consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       main_command: |-
         pnpm test:dependency-contracts
-        if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' && '${{ inputs.node_version }}' == '24' ]]; then
+        if [[ '${{ inputs.runs_on }}' == 'ubuntu-latest' ]]; then
           pnpm exec vitest run --config scripts/vitest.config.mjs scripts/coverageShards scripts/testFixtures scripts/consumerArtifacts scripts/ci-timing.test.mjs scripts/ci-topology.test.mjs scripts/verification-history.test.mjs scripts/verificationBenchmark/ci/archive.test.mjs scripts/ci-types.test.mjs
         fi
       artifact_name: dependency-contracts-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
@@ -129,23 +124,15 @@ jobs:
   types:
     name: Public type contracts
     needs:
-      - pr-context
       - build
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && (inputs.run_types) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.run_types) }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ inputs.node_version }}
+      node_version: '${{ inputs.node_version }}'
       timeout_minutes: 40
       consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       build_artifact_scope: packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator
@@ -157,23 +144,15 @@ jobs:
   template-corpus:
     name: Frozen template corpus, fuzz and source coverage
     needs:
-      - pr-context
       - build
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' && inputs.node_version == '24' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ inputs.node_version }}
+      node_version: '${{ inputs.node_version }}'
       timeout_minutes: 60
       consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       build_artifact_scope: packages/wxml
@@ -189,9 +168,8 @@ jobs:
   coverage:
     name: Coverage shard ${{ matrix.shard }}
     needs:
-      - pr-context
       - build
-    if: ${{ !cancelled() && (inputs.verification_topology == 'optimized-v2' || needs.pr-context.result == 'success') && needs.build.result == 'success' && (inputs.run_coverage) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.run_coverage) }}
     strategy:
       fail-fast: false
       matrix:
@@ -205,15 +183,8 @@ jobs:
       e2e_exclude_projects: ${{ inputs.e2e_exclude_projects }}
       pr_context: ${{ inputs.pr_context }}
       pr_profile: ci
-      verification_topology: ${{ inputs.verification_topology }}
-      checkout_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      base_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseSha || needs.pr-context.outputs.base_sha) }}
-      head_sha: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-      pr_number: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-      head_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
-      base_ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).baseRef || needs.pr-context.outputs.base_ref) }}
       runs_on: ${{ inputs.runs_on }}
-      node_version: ${{ needs.build.outputs.node_version }}
+      node_version: '${{ needs.build.outputs.node_version }}'
       timeout_minutes: 40
       consume_build_artifact: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
       consume_aux_artifact: coverage-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
@@ -229,46 +200,32 @@ jobs:
   coverage-merge:
     name: Coverage complete inventory and thresholds
     needs:
-      - pr-context
       - build
       - coverage
     if: ${{ !cancelled() && inputs.run_coverage && needs.build.result == 'success' }}
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 15
     env:
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: ${{ inputs.verification_topology }}
-      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
-      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ inputs.node_version }}
+      BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
+      BUILD_ARTIFACT_EXPECTED_NODE_MAJOR: ${{ needs.build.outputs.node_major }}
       BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}
+          ref: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
           persist-credentials: false
-      - name: Validate frozen identity in the executing job
-        if: inputs.verification_topology == 'optimized-v2'
-        uses: ./.github/actions/verify-frozen-job-context
+      - uses: ./.github/actions/setup-frozen-job
         with:
           context: ${{ inputs.pr_context }}
           profile: ci
-      - uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ needs.build.outputs.node_version }}
-          install-dependencies: ${{ inputs.verification_topology != 'optimized-v2' }}
+          node-version: '${{ needs.build.outputs.node_version }}'
+          install-dependencies: 'false'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: quality-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-build
           path: .
-      - name: Verify build identity and refresh workspace links
-        if: inputs.verification_topology != 'optimized-v2'
-        shell: bash
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          node scripts/verify-build-artifact-manifest.mjs
       - uses: ./.github/actions/install-workspace-deps
-        if: inputs.verification_topology == 'optimized-v2'
       - name: Verify restored workspace identity after the single complete install
-        if: inputs.verification_topology == 'optimized-v2'
         run: node scripts/verify-build-artifact-manifest.mjs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -283,15 +240,16 @@ jobs:
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
-          override_commit: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headSha || needs.pr-context.outputs.head_sha) }}
-          override_pr: ${{ (inputs.verification_topology == 'optimized-v2' && format('{0}', fromJSON(inputs.pr_context).prNumber || '') || needs.pr-context.outputs.pr_number) }}
-          override_branch: ${{ (inputs.verification_topology == 'optimized-v2' && fromJSON(inputs.pr_context).headRef || needs.pr-context.outputs.head_ref) }}
+          override_commit: ${{ (fromJSON(inputs.pr_context).headSha) }}
+          override_pr: ${{ (format('{0}', fromJSON(inputs.pr_context).prNumber || '')) }}
+          override_branch: ${{ (fromJSON(inputs.pr_context).headRef) }}
         env:
-          CODECOV_TOKEN: ${{ (inputs.verification_topology == 'optimized-v2' && (fromJSON(inputs.pr_context).isPr && 'true' || 'false') || needs.pr-context.outputs.is_pr) != 'true' && secrets.CODECOV_TOKEN || '' }}
+          CODECOV_TOKEN: ${{ !fromJSON(inputs.pr_context).isPr && secrets.CODECOV_TOKEN || '' }}
       - name: Upload complete coverage verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          retention-days: 7
           name: coverage-complete-${{ inputs.runs_on }}-node-${{ inputs.node_version }}
           path: coverage
           if-no-files-found: error

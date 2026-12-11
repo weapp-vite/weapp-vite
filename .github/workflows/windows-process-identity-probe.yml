@@ -13,6 +13,9 @@ on:
           - process-rows
           - writer-full
 
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 
@@ -23,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -42,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -63,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -83,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       runs_on: windows-latest
@@ -102,10 +105,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
     steps:
       - name: Enable Git long paths
-        shell: bash
         run: git config --system core.longpaths true
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,36 +117,30 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '${{ matrix.node }}'
 
       - uses: ./.github/actions/refresh-workspace-deps
         with:
           build-command: pnpm exec turbo run build --filter=weapp-ide-cli...
 
       - name: Verify first production writer query and exact legacy identity
-        shell: bash
         run: node --import tsx scripts/windowsProcessIdentityProbe/checkSelfWriter.ts
 
       - name: Verify writer and journal ownership contracts
-        shell: bash
         run: pnpm --filter weapp-ide-cli exec vitest run src/devtoolsProjectOwnership
 
       - name: Prepare E2E bridge dependencies
-        shell: bash
         run: pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/simulator...
 
       - name: Build private Windows E2E native tools
-        shell: bash
         run: pnpm e2e:build-tools
 
       - name: Verify isolated E2E journal and bridge contracts
-        shell: bash
         run: |
           pnpm vitest run -c e2e/vitest.e2e.utils.config.ts e2e/utils/devtoolsProcessOwnership.scope.test.ts e2e/utils/machineGlobalSetup.test.ts
           pnpm vitest run -c e2e/vitest.e2e.ci.config.ts e2e/ci/automator-launch-resilience.test.ts
 
       - name: Diagnose stateful cleanup with the existing DOM manifest
-        shell: bash
         env:
           WEAPP_VITE_E2E_CLEANUP_TRACE: '1'
         # DOM case/checkpoint 仍严格校验；此诊断只门禁选中任务，报告保留全量清单的 partial/incomplete。
@@ -196,11 +192,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [lts-1]
         firstProvider: [cim, candidate]
     steps:
       - name: Enable Git long paths
-        shell: bash
         run: git config --system core.longpaths true
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -210,14 +205,13 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '${{ matrix.node }}'
 
       - uses: ./.github/actions/refresh-workspace-deps
         with:
           build-command: pnpm exec turbo run build --filter=weapp-ide-cli...
 
       - name: Collect bounded identity diagnostics without launching DevTools
-        shell: bash
         env:
           WEAPP_IDENTITY_PROBE_FIRST_PROVIDER: ${{ matrix.firstProvider }}
         run: node --import tsx scripts/windowsProcessIdentityProbe/index.ts

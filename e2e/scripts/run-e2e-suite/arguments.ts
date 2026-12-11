@@ -7,7 +7,6 @@ const valueOptions = new Set([
   'roll-from',
   'shard-index',
   'shard-total',
-  'topology',
   'plan',
   'expected-plan-hash',
   'cli-path',
@@ -74,7 +73,6 @@ export function parseE2ESuiteArguments(args: readonly string[], env: NodeJS.Proc
     rollFrom: values.get('roll-from') ?? env.WEAPP_VITE_E2E_TASK_ROLL_FROM ?? '',
     shardIndex: values.get('shard-index') ?? env.WEAPP_VITE_E2E_SHARD_INDEX ?? '',
     shardTotal: values.get('shard-total') ?? env.WEAPP_VITE_E2E_SHARD_TOTAL ?? '',
-    topology: values.get('topology'),
     planFile: values.get('plan'),
     expectedPlanHash: values.get('expected-plan-hash'),
   }

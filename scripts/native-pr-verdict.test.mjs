@@ -4,10 +4,13 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
-import { assertNativePrVerdict } from '../.github/scripts/native-pr-verdict.mjs'
+import { assertNativePrVerdict, parseDeferredJobs } from '../.github/scripts/native-pr-verdict.mjs'
 
-const profiles = JSON.parse(readFileSync(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+const { profiles: declared } = JSON.parse(readFileSync(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+const profiles = Object.fromEntries(Object.entries(declared).filter(([, profile]) => profile?.pr !== false))
 const names = Object.keys(profiles)
+// 后置任务只来自策略声明，测试与 workflow 使用同一份派生结果。
+const deferred = new Set(names.filter(name => (profiles[name].tier ?? 1) > 1))
 const sha = value => value.repeat(40)
 const execute = promisify(execFile)
 const script = fileURLToPath(new URL('../.github/scripts/native-pr-verdict.mjs', import.meta.url))
@@ -30,6 +33,7 @@ function fixture(selected = ['ci', 'ci-performance'], documentationOnly = false)
     headRef: 'feature',
     baseRef: 'main',
     headRepository: 'example/fork',
+    deferredJobs: [...deferred].sort(),
     selections: Object.fromEntries(names.map(name => [name, selected.includes(name)])),
     documentationOnly,
     documentationPaths: documentationOnly ? ['README.md'] : [],
@@ -87,6 +91,20 @@ describe('native PR frozen snapshot verdict', () => {
       state.needs[name].result = result
       expect(() => assertFixture(state)).toThrow(`Native PR job ${name} must be success`)
     }
+  })
+
+  it('rejects a skipped selected job when no job has failed', () => {
+    const state = fixture(['ci'])
+    state.needs.ci.result = 'skipped'
+    expect(() => assertFixture(state)).toThrow('Native PR job ci must be success')
+  })
+
+  it('rejects a skipped tier 1 job even when another job has already failed', () => {
+    const state = fixture(['ci', 'ci-performance'])
+    state.needs.ci.result = 'skipped'
+    state.needs['ci-performance'].result = 'failure'
+    // 前置任务不等待其他验证，跳过只能来自取消或未执行，不能当作已验收。
+    expect(() => assertFixture(state)).toThrow('Native PR job ci must be success')
   })
 
   it.each(names.filter(name => !['ci', 'ci-performance'].includes(name)))('requires nonselected job %s to be exactly skipped', (name) => {
@@ -173,12 +191,41 @@ describe('native PR frozen snapshot verdict', () => {
   })
 })
 
+describe('deferred job declaration', () => {
+  it('accepts the declaration derived from the profile tiers', () => {
+    expect(parseDeferredJobs([...deferred].sort(), profiles)).toEqual(deferred)
+  })
+
+  // 声明漂移会让裁决放宽错误的任务，比缺少声明更危险。
+  it.each([undefined, null, '["ci-dimina"]', {}, [null], 'ci-dimina', ['unknown'], ['ci-dimina', 'ci-dimina'], ['ci']])('rejects the drifted declaration %j', (value) => {
+    expect(() => parseDeferredJobs(value, profiles)).toThrow()
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['unknown job', ['unknown']],
+    ['tier 1 job', ['ci']],
+  ])('fails closed when the frozen context has a %s declaration', (_, value) => {
+    const state = fixture()
+    if (value === undefined) {
+      delete state.context.deferredJobs
+    }
+    else {
+      state.context.deferredJobs = value
+    }
+    expect(() => assertFixture(state)).toThrow()
+  })
+})
+
 describe('native PR verdict CLI', () => {
   it.each([false, true])('runs the real entry for documentationOnly=%s', async (documentationOnly) => {
     const { context, needs } = fixture(documentationOnly ? [] : ['ci'], documentationOnly)
     const result = await execute(process.execPath, [script], { env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: JSON.stringify(needs) } })
     expect(result.stderr).toBe('')
     expect(result.stdout).toContain(`PR snapshot checks passed for frozen merge ${context.checkoutSha}`)
+    // 摘要按层级分组，让前置失败不会藏在后置跳过之后。
+    expect(result.stdout).toContain('tier 1 前置：')
+    expect(result.stdout).toContain(`tier 2 后置：${[...deferred].map(name => `${name}=${needs[name].result}`).join(', ')}`)
   })
 
   it('exits nonzero without a success message for failed selected work', async () => {

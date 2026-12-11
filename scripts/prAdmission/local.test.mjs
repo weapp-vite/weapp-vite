@@ -34,6 +34,48 @@ describe('offline PR admission contract', () => {
     }
   })
 
+  it.each([0, 3, '2', null])('rejects the invalid profile tier %j', async (tier) => {
+    const root = await writeLocalFixture()
+    try {
+      const { alwaysPaths, profiles } = localFixture()
+      profiles.ci.tier = tier
+      await writeFile(path.join(root, '.github', 'pr-checks.json'), JSON.stringify({ alwaysPaths, profiles }))
+      await expect(readLocalAdmission(root)).rejects.toBeInstanceOf(TypeError)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  async function readWithPrChecks(document) {
+    const root = await writeLocalFixture()
+    try {
+      await writeFile(path.join(root, '.github', 'pr-checks.json'), JSON.stringify(document))
+      return await readLocalAdmission(root)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+
+  it('expands registered path groups once for local admission', async () => {
+    const state = await readWithPrChecks({
+      alwaysPaths: ['.github/workflows/ci-pr.yml', '$shared'],
+      pathGroups: { shared: ['.github/actions/**'], deps: ['package.json', 'pnpm-lock.yaml'] },
+      profiles: { ci: { name: 'CI', paths: ['$deps', '$shared'] } },
+    })
+    expect(state.alwaysPaths).toEqual(['.github/workflows/ci-pr.yml', '.github/actions/**'])
+    expect(state.profiles.ci.paths).toEqual(['package.json', 'pnpm-lock.yaml', '.github/actions/**'])
+  })
+
+  it.each([
+    ['未知的', { alwaysPaths: ['$ghost'], pathGroups: { known: ['docs/**'] }, profiles: { ci: { name: 'CI' } } }],
+    ['无效的', { alwaysPaths: ['$empty'], pathGroups: { empty: [] }, profiles: { ci: { name: 'CI' } } }],
+    ['未被引用的', { alwaysPaths: ['.github/workflows/ci-pr.yml'], pathGroups: { ghost: ['docs/**'] }, profiles: { ci: { name: 'CI' } } }],
+  ])('rejects %s path group declarations', async (message, document) => {
+    await expect(readWithPrChecks(document)).rejects.toThrow(message)
+  })
+
   it.each(['pull_request', ['pull_request'], { pull_request: null }])('detects another PR entry using on: %j', (on) => {
     expect(failures(({ workflows }) => {
       workflows['unexpected.yaml'] = { on, jobs: { build: { 'runs-on': 'ubuntu-latest' } } }
@@ -80,9 +122,9 @@ describe('offline PR admission contract', () => {
 
   it.each(['ci-performance.yml', 'wevu-runtime-size.yml'])('does not promote %s diagnostics to native reports', (name) => {
     expect(failures(({ workflows }) => {
-      const job = workflows['ci-performance-comment.yml'].jobs['native-pr-report']
+      const job = workflows['ci-pr-status.yml'].jobs.report
       job.if = job.if.replace('path == \'.github/workflows/ci-pr.yml\'', `path == '.github/workflows/${name}'`)
-    })).toContainEqual(expect.objectContaining({ name: 'native-pr-report 报告准入条件' }))
+    })).toContainEqual(expect.objectContaining({ name: 'report 报告准入条件' }))
   })
 
   it.each(['checkout', 'discovery', 'environment'])('rejects preapproval %s execution', (change) => {
@@ -162,10 +204,31 @@ describe('offline PR admission contract', () => {
     })).toContainEqual(expect.objectContaining({ name: '单一审批后的任务清单' }))
   })
 
+  it('keeps the advisory website preview outside the terminal verdict', () => {
+    const { workflows } = localFixture()
+    const preview = workflows['ci-pr.yml'].jobs['website-preview']
+    expect(preview.needs).toEqual(['plan', 'deploy-website'])
+    expect(workflows['ci-pr.yml'].jobs.verdict.needs).not.toContain('website-preview')
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].jobs.verdict.needs.push('website-preview')
+    })).toContainEqual(expect.objectContaining({ name: 'verdict 等待全部冻结检查' }))
+    expect(failures(({ workflows }) => {
+      workflows['ci-pr.yml'].jobs['website-preview'].needs = 'plan'
+    })).toContainEqual(expect.objectContaining({ name: 'website-preview 复用已选中检查的产物' }))
+  })
+
   it.each(['approval', 'plan', 'ci', 'documentation'])('rejects status functions that can run %s after a skipped or cancelled dependency', (job) => {
     expect(failures(({ workflows }) => {
       workflows['ci-pr.yml'].jobs[job].if = '!cancelled()'
     })).toContainEqual(expect.objectContaining({ name: `${job} 不绕过跳过或取消的依赖` }))
+  })
+
+  it('rejects deferring a check that the entry does not declare or order', () => {
+    // 策略声明升级为后置时，workflow 的 needs、if 与入口声明都必须同步，准入要在本地而不是运行时才发现。
+    const names = failures(({ profiles }) => {
+      profiles['ci-policy'].tier = 2
+    }).map(row => row.name)
+    expect(names).toContain('ci-policy 等待全部其他检查')
   })
 
   it('requires the exact terminal verdict node rather than another named always job', () => {
@@ -340,7 +403,7 @@ describe('offline PR admission contract', () => {
   it.each([
     ['selection', 'documentation 使用冻结的文档选择'],
     ['checkout', 'documentation 使用冻结的 merge checkout'],
-    ['identity', 'documentation 校验冻结身份及拓扑'],
+    ['identity', 'documentation 校验冻结身份'],
     ['permissions', 'documentation 仅使用只读权限'],
     ['extra-step', 'documentation 验证步骤及顺序'],
     ['skip-identity', 'documentation identity 不跳过必需验证'],
@@ -412,6 +475,13 @@ describe('offline PR admission contract', () => {
     })).toContainEqual(expect.objectContaining({ name: '冻结目标不覆盖默认依赖条件' }))
   })
 
+  it('rejects verdict wiring beyond the platform need limit', () => {
+    expect(failures(({ workflows }) => {
+      const { verdict, ...checks } = workflows['ci-pr.yml'].jobs
+      verdict.needs = [...Object.keys(checks), ...Array.from({ length: 21 }, (_, index) => `edge-${index}`)]
+    })).toContainEqual(expect.objectContaining({ name: 'verdict 槽位不超过平台上限' }))
+  })
+
   it.each(['global-ci', 'pr-ci-${{ github.sha }}'])('rejects a concurrency group that does not isolate the PR: %s', (group) => {
     expect(failures(({ workflows }) => {
       workflows['ci-pr.yml'].concurrency.group = group
@@ -430,16 +500,40 @@ describe('offline PR admission contract', () => {
     })).toContainEqual(expect.objectContaining({ name: '完整性能验收不纳入 PR 审批' }))
   })
 
-  it.each(['failure', 'cancelled'])('detects a native report guard changed to %s', (conclusion) => {
+  it.each(['failure', 'cancelled'])('detects a native report source guard changed to %s', (conclusion) => {
     expect(failures(({ workflows }) => {
-      const job = workflows['ci-performance-comment.yml'].jobs['native-pr-report']
-      job.if = job.if.replace('conclusion == \'success\'', `conclusion == '${conclusion}'`)
-    })).toContainEqual(expect.objectContaining({ name: 'native-pr-report 报告准入条件' }))
+      const step = workflows['ci-pr-status.yml'].jobs.report.steps.find(step => step.id === 'source')
+      step.if = step.if.replace('conclusion == \'success\'', `conclusion == '${conclusion}'`)
+    })).toContainEqual(expect.objectContaining({ name: '原生报告来源仅消费成功运行' }))
+  })
+
+  it('detects a native report source guard that drops the success requirement', () => {
+    expect(failures(({ workflows }) => {
+      const step = workflows['ci-pr-status.yml'].jobs.report.steps.find(step => step.id === 'source')
+      step.if = step.if.replace('conclusion == \'success\'', '')
+    })).toContainEqual(expect.objectContaining({ name: '原生报告来源仅消费成功运行' }))
+  })
+
+  it('rejects publishing manual statuses for PR CI refresh runs', () => {
+    expect(failures(({ workflows }) => {
+      const step = workflows['ci-pr-status.yml'].jobs.report.steps.find(step => /manual PR statuses/iu.test(step.name ?? ''))
+      step.if = step.if.replace('.github/workflows/ci-pr.yml', '.github/workflows/other.yml')
+    })).toContainEqual(expect.objectContaining({ name: '手动状态回写排除 PR CI refresh' }))
+  })
+
+  it('rejects gating the overview back to successful ci-pr runs', () => {
+    expect(failures(({ workflows }) => {
+      const job = workflows['ci-pr-status.yml'].jobs.report
+      job.if = job.if.replace(
+        'github.event.workflow_run.event == \'pull_request\' || github.event.workflow_run.event == \'workflow_dispatch\'',
+        'github.event.workflow_run.event == \'pull_request\' && github.event.workflow_run.conclusion == \'success\'',
+      )
+    })).toContainEqual(expect.objectContaining({ name: 'report 报告准入条件' }))
   })
 
   it('detects a new report runner and an additional workflow_run listener', () => {
     expect(failures(({ workflows }) => {
-      workflows['ci-performance-comment.yml'].jobs.extra = { 'runs-on': 'ubuntu-latest' }
+      workflows['ci-pr-status.yml'].jobs.extra = { 'runs-on': 'ubuntu-latest' }
       workflows['extra-report.yml'] = { on: { workflow_run: { workflows: ['PR CI'], types: ['requested'] } } }
     })).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: '原生报告任务清单' }),
@@ -447,10 +541,10 @@ describe('offline PR admission contract', () => {
     ]))
   })
 
-  it('checks guards on legacy report jobs as well as the native job', () => {
+  it('checks guards on every reporting job as well as the native job', () => {
     expect(failures(({ workflows }) => {
-      delete workflows['ci-performance-comment.yml'].jobs['report-v2'].if
-    })).toContainEqual(expect.objectContaining({ name: 'report-v2 报告准入条件' }))
+      delete workflows['ci-pr-status.yml'].jobs.performance.if
+    })).toContainEqual(expect.objectContaining({ name: 'performance 报告准入条件' }))
   })
 
   it('accepts whitespace and expression wrappers without evaluating YAML code', () => {

@@ -1,5 +1,4 @@
 /* eslint-disable no-template-curly-in-string -- GitHub Actions 表达式是待验证的字面量，不是 JavaScript 插值。 */
-import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { readWorkflowFixture } from '../workflowFixture.mjs'
 
@@ -15,13 +14,13 @@ interface WorkflowJob {
   needs?: string[]
   if?: string
   env?: Record<string, string>
-  strategy?: { 'fail-fast': boolean, 'max-parallel'?: string, 'matrix': { shard: number[] } }
+  strategy?: { 'fail-fast': boolean, 'max-parallel'?: string, 'matrix': { shard?: number[], include?: Record<string, unknown>[] } }
   with?: Record<string, unknown>
   steps?: WorkflowStep[]
 }
 
-const frozenCheckout = '${{ (inputs.verification_topology == \'optimized-v2\' && fromJSON(inputs.pr_context).checkoutSha || needs.pr-context.outputs.checkout_sha) }}'
-const macosParallel = '${{ inputs.runs_on == fromJSON(inputs.ci_toolchain).runners.macos && fromJSON(inputs.ci_toolchain).parallel.macos || fromJSON(inputs.ci_toolchain).parallel.default }}'
+const frozenCheckout = '${{ (fromJSON(inputs.pr_context).checkoutSha) }}'
+const macosParallel = '${{ inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}'
 
 function workflow() {
   return readWorkflowFixture('reusable-miniapp-platform.yml') as { jobs: Record<string, WorkflowJob> }
@@ -31,10 +30,9 @@ describe('complete headless DOM workflow sharding', () => {
   it('freezes an independent headless plan for the same checkout, platform and exclusions', () => {
     const { jobs } = workflow()
     const plan = jobs.plan!
-    expect(plan.env).toMatchObject({
+    expect(plan.env).toEqual({
       BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout,
       WEAPP_VITE_E2E_EXCLUDE_PROJECTS: '${{ inputs.exclude_projects }}',
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: '${{ inputs.verification_topology }}',
     })
     const profiles = plan.steps!.find(step => step.name === 'Create runner profiles')!.run!
     expect(profiles).toContain('provider: \'none\'')
@@ -50,11 +48,10 @@ describe('complete headless DOM workflow sharding', () => {
   it('keeps the original job budget and Windows cleanup checks while consuming every frozen shard', () => {
     const { jobs } = workflow()
     const job = jobs['ide-dom-headless']!
-    expect(job.needs).toEqual(['pr-context', 'build', 'plan'])
+    expect(job.needs).toEqual(['build', 'plan'])
     expect(job.strategy).toEqual({ 'fail-fast': false, 'max-parallel': macosParallel, 'matrix': { shard: [1, 2] } })
     expect(job.with).toMatchObject({
       timeout_minutes: 30,
-      checkout_ref: frozenCheckout,
       e2e_exclude_projects: '${{ inputs.exclude_projects }}',
       consume_build_artifact: jobs.build!.with!.build_artifact_name,
       consume_aux_artifact: 'miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}',
@@ -67,7 +64,7 @@ describe('complete headless DOM workflow sharding', () => {
     const runtimeCommand = commands.find(command => command.includes('e2e/scripts/run-e2e-suite.ts'))!
     expect(commands.filter(command => command.includes('pnpm vitest run'))).toHaveLength(1)
     expect(commands.filter(command => command.includes('e2e/scripts/run-e2e-suite.ts'))).toHaveLength(1)
-    const preparationIndex = commands.findIndex(command => command.includes('mkdirSync(\'.tmp/ide-dom-headless-preflight\''))
+    const preparationIndex = commands.findIndex(command => command.includes('mkdir -p .tmp/ide-dom-headless-preflight'))
     expect(preparationIndex).toBeGreaterThanOrEqual(0)
     expect(preparationIndex).toBeLessThan(commands.indexOf(cleanupCommand))
     expect(commands.indexOf(cleanupCommand)).toBeLessThan(commands.indexOf(runtimeCommand))
@@ -88,42 +85,32 @@ describe('complete headless DOM workflow sharding', () => {
       'docs/reports/*-ide-warning-report/dev-process/**',
       'docs/reports/*-e2e-ide-dom-headless-*-suite-report/**',
     ])
-    expect(job.with!.verification_telemetry).toBeUndefined()
   })
 
-  it('requires strict aggregation of both complete evidence artifacts after ordinary failures', () => {
+  it('requires strict aggregation of the frozen bundle after ordinary failures', () => {
     const { jobs } = workflow()
-    const job = jobs['ide-dom-headless-aggregate']!
-    expect(job.needs).toEqual(['pr-context', 'build', 'plan', 'ide-dom-headless'])
+    const job = jobs.aggregate!
+    expect(job.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(job.if).toBe('${{ !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
-    expect(job.env).toMatchObject({
-      BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout,
-      WEAPP_VITE_VERIFICATION_TOPOLOGY: '${{ inputs.verification_topology }}',
+    expect(job.env).toEqual({ BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout })
+    expect(job.strategy!.matrix.include!.find(row => row.plan === 'ide-dom-headless.json')).toMatchObject({
+      bundle: 'headless-runner',
+      reports: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*',
+      reports_path: '.tmp/ide-dom-headless-reports',
+      output: '.tmp/ide-dom-headless-aggregate/report.json',
+      artifact_path: '.tmp/ide-dom-headless-aggregate',
     })
     const downloads = job.steps!.filter(step => step.uses?.startsWith('actions/download-artifact@'))
     expect(downloads.map(step => step.with)).toEqual([
       { name: jobs['ide-dom-headless']!.with!.consume_aux_artifact, path: '.tmp/verification-plan' },
-      { pattern: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-*', path: '.tmp/ide-dom-headless-reports' },
+      { pattern: '${{ matrix.reports }}', path: '${{ matrix.reports_path }}' },
     ])
-    expect(job.steps!.find(step => step.name === 'Validate complete headless DOM inventory and evidence')!.run).toBe('node --import tsx e2e/scripts/verification/cli.ts aggregate --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json')
-    const original = job.steps!.find(step => step.name === 'Validate complete headless DOM inventory and evidence')!
-    expect(original.if).toBe('inputs.verification_topology != \'optimized-v2\'')
     const bundled = job.steps!.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence')!
-    expect(bundled.if).toBe('inputs.verification_topology == \'optimized-v2\'')
-    expect(bundled.run).toBe('node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/headless-runner --plan=.tmp/verification-plan/ide-dom-headless.json --reports=.tmp/ide-dom-headless-reports --output=.tmp/ide-dom-headless-aggregate/report.json --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
-    expect(job.steps!.find(step => step.uses === './.github/actions/setup-node-pnpm')!.with!['install-dependencies']).toBe('${{ inputs.verification_topology != \'optimized-v2\' }}')
-    const upload = job.steps!.find(step => step.name === 'Upload complete headless DOM verdict')!
+    expect(bundled.if).toBeUndefined()
+    expect(bundled.run).toBe('node .github/scripts/run-verification-aggregate.mjs --bundle=.tmp/verification-plan/${{ matrix.bundle }} --plan=.tmp/verification-plan/${{ matrix.plan }} --reports=${{ matrix.reports_path }} --output=${{ matrix.output }} --sha="$BUILD_ARTIFACT_EXPECTED_COMMIT"')
+    expect(job.steps!.find(step => step.uses === './.github/actions/setup-frozen-job')!.with!['install-dependencies']).toBe('false')
+    const upload = job.steps!.find(step => step.name === 'Upload complete ${{ matrix.verdict }} verdict')!
     expect(upload.if).toBe('${{ !cancelled() }}')
-    expect(upload.with).toMatchObject({ 'path': '.tmp/ide-dom-headless-aggregate', 'if-no-files-found': 'error' })
-  })
-
-  it('retains the separate original baseline telemetry command and provider inventory', async () => {
-    const value: unknown = JSON.parse(await readFile(new URL('../verificationTelemetry/baseline-topology.json', import.meta.url), 'utf8'))
-    const baseline = value as Record<string, Record<string, WorkflowJob>>
-    const job = baseline['.github/workflows/validate-ci-e2e.yml']!['ide-dom-headless']!
-    expect(job.with!.verification_telemetry).toBe(true)
-    expect(job.with!.timeout_minutes).toBe(30)
-    expect(String(job.with!.main_command).trim().split('\n').at(-1)).toBe('pnpm exec cross-env WEAPP_VITE_E2E_CLEANUP_TRACE=1 node --import tsx e2e/scripts/run-e2e-suite.ts ide-dom-headless')
-    expect(String(job.with!.main_command)).not.toContain('--plan=')
+    expect(upload.with).toMatchObject({ 'path': '${{ matrix.artifact_path }}', 'if-no-files-found': 'error' })
   })
 })

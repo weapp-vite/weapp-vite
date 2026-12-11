@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
+import { expression, readWorkflowFixture } from './workflowFixture.mjs'
 
 const workflows = [
   'ci.yml',
@@ -21,7 +21,6 @@ const workflows = [
   'wevu-runtime-size.yml',
 ]
 const workflowRoot = path.resolve(import.meta.dirname, '../.github/workflows')
-const expression = value => `$${'{{'} ${value} }}`
 const readWorkflow = async name => parse(await readFile(path.join(workflowRoot, name), 'utf8'))
 
 describe('manual PR workflow entry points', () => {
@@ -86,7 +85,9 @@ describe('manual PR workflow entry points', () => {
             expect(step.with['persist-credentials']).toBe(false)
             continue
           }
-          expect(step.with?.ref, `${name}/${jobName} checkout`).toMatch(/needs\.pr-context\.outputs\.(?:checkout_sha|head_sha|base_sha)/u)
+          // 冻结检查只能检出上下文里的 checkout/head/base SHA，不能退回触发引用；内联任务直接读取冻结 JSON。
+          expect(step.with?.ref, `${name}/${jobName} checkout`)
+            .toMatch(/needs\.pr-context\.outputs\.(?:pr_context\)\.(?:checkoutSha|headSha|baseSha)|checkout_sha|head_sha|base_sha)/u)
           expect(step.with?.['persist-credentials']).toBe(false)
         }
       }
@@ -103,7 +104,7 @@ describe('manual PR workflow entry points', () => {
     expect(pending.if).toContain('always()')
     expect(pending.if).toContain('context_available')
     const report = await readWorkflow('ci-pr-status.yml')
-    expect(report.on.workflow_run.types).toEqual(['in_progress', 'completed'])
+    expect(report.on.workflow_run.types).toEqual(['completed'])
     for (const name of [...workflows, 'nightly-performance.yml']) {
       expect(report.on.workflow_run.workflows).toContain((await readWorkflow(name)).name)
       expect((await readWorkflow(name)).permissions.statuses).not.toBe('write')
@@ -114,6 +115,25 @@ describe('manual PR workflow entry points', () => {
       .toBe(expression('github.event.repository.default_branch'))
   })
 
+  it('keeps manual status identities aligned with the profile registry', async () => {
+    const { profiles } = JSON.parse(await readFile(path.resolve(import.meta.dirname, '../.github/pr-checks.json'), 'utf8'))
+    const identities = new Map()
+    for (const [profile, entry] of Object.entries(profiles)) {
+      const workflow = await readWorkflow(`${profile}.yml`)
+      expect(workflow.name, profile).toBe(entry.name)
+      expect(identities.has(workflow.name), workflow.name).toBe(false)
+      identities.set(workflow.name, `${profile}.yml`)
+    }
+    expect((await readWorkflow('nightly-performance.yml')).name).toBe('Nightly Performance')
+  })
+
+  it('keeps the manual status workflow list aligned with the profile registry', async () => {
+    const report = await readWorkflow('ci-pr-status.yml')
+    const { profiles: declared } = JSON.parse(await readFile(path.resolve(import.meta.dirname, '../.github/pr-checks.json'), 'utf8'))
+    const prProfiles = Object.fromEntries(Object.entries(declared).filter(([, entry]) => entry?.pr !== false))
+    expect(new Set(report.on.workflow_run.workflows)).toEqual(new Set([...Object.values(prProfiles).map(entry => entry.name), 'Dimina Web Experiment', 'Nightly Performance', 'CI Performance', 'PR CI']))
+  })
+
   it('retains scheduled checks and production push triggers', async () => {
     for (const name of ['ci.yml', 'ci-policy.yml', 'ci-e2e.yml', 'ci-tutorial-e2e.yml', 'ci-create-weapp-vite.yml', 'nightly-performance.yml']) {
       expect((await readWorkflow(name)).on.schedule, name).toHaveLength(1)
@@ -121,18 +141,22 @@ describe('manual PR workflow entry points', () => {
     expect((await readWorkflow('deploy-website.yml')).on).not.toHaveProperty('push')
     expect((await readWorkflow('repoctl-docs.yml')).on.push.branches).toEqual(['main'])
     expect((await readWorkflow('release.yml')).on.push.branches).toContain('main')
-    expect((await readWorkflow('ci-dimina.yml')).on.push.branches).toEqual(['main'])
+    expect((await readWorkflow('ci-dimina.yml')).on.schedule).toHaveLength(1)
+    expect((await readWorkflow('ci-dimina.yml')).on).not.toHaveProperty('push')
   })
 
   it('preserves PR profiles while standalone checks keep their existing matrices', async () => {
     const ci = readWorkflowFixture('ci.yml')
-    expect(ci.jobs['build-pr'].if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr == \'true\'', 'ci'))
-    expect(ci.jobs['build-pr'].strategy.matrix.include).toHaveLength(4)
-    expect(ci.jobs['build-release-pr'].strategy.matrix.include).toHaveLength(2)
-    expect(ci.jobs['build-full'].if).toContain(frozenWorkflowText('needs.pr-context.outputs.is_pr != \'true\'', 'ci'))
-    expect(ci.jobs['build-full'].strategy.matrix.include).toHaveLength(6)
+    const build = ci.jobs.build
+    expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
+    expect(build.strategy.matrix.include).toHaveLength(3)
+    expect(build.strategy.matrix.include.map(row => row.run_coverage)).toEqual([true, expression('!fromJSON(inputs.pr_context).isPr'), expression('!fromJSON(inputs.pr_context).isPr')])
+    expect(ci.jobs['build-release-pr'].strategy).toBeUndefined()
+    expect(ci.jobs['build-release-pr'].with).toMatchObject({ run_types: false, run_coverage: true })
+    expect(ci.jobs['build-pr']).toBeUndefined()
+    expect(ci.jobs['build-full']).toBeUndefined()
     const tutorial = readWorkflowFixture('ci-tutorial-e2e.yml')
-    expect(tutorial.jobs['tutorial-e2e'].strategy.matrix.source).toContain(frozenWorkflowText(`needs.pr-context.outputs.is_pr == 'true' && '["workspace"]'`, 'ci-tutorial-e2e'))
+    expect(tutorial.jobs['tutorial-e2e'].strategy.matrix.source).toContain(`fromJSON(fromJSON(inputs.pr_context).isPr && '["workspace"]'`)
   })
 
   it('keeps manual and PR website validation free of deployment credentials', async () => {
@@ -140,34 +164,39 @@ describe('manual PR workflow entry points', () => {
     const steps = workflow.jobs.website.steps
     expect(steps.some(step => step.name === 'Deploy website to Cloudflare')).toBe(false)
     expect(JSON.stringify(steps)).not.toContain('secrets.CLOUDFLARE')
-    expect(steps.find(step => step.name === 'Validate Cloudflare deployment without credentials').run)
+    const preview = await readWorkflow('validate-website-preview.yml')
+    const previewSteps = preview.jobs.preview.steps
+    expect(preview.jobs.preview['continue-on-error']).toBe(true)
+    expect(JSON.stringify(previewSteps)).not.toContain('secrets.CLOUDFLARE')
+    expect(previewSteps.find(step => step.name === 'Validate Cloudflare deployment without credentials').run)
       .toBe('pnpm --filter website-weapp-vite deploy:preview:dry-run')
+    expect(steps.some(step => step.name === 'Validate Cloudflare deployment without credentials')).toBe(false)
   })
 
-  it('uses candidate artifact identity and exports frozen base after runner environment setup', async () => {
+  it('resolves candidate identity from the frozen context before using it', async () => {
     const reusable = await readWorkflow('reusable-node-command.yml')
     const job = reusable.jobs.run
-    expect(job.env.BUILD_ARTIFACT_EXPECTED_COMMIT).toBe(expression('inputs.checkout_ref || github.sha'))
+    expect(job.env.BUILD_ARTIFACT_EXPECTED_COMMIT).toBe(expression(`fromJSON(inputs.pr_context || '{}').checkoutSha || github.sha`))
     expect(job.env).not.toHaveProperty('GITHUB_BASE_REF')
-    expect(job.env.TURBO_TOKEN).toBe(expression('inputs.pr_number == \'\' && secrets.TURBO_TOKEN || \'\''))
+    // PR 运行不得拿到可写远程缓存令牌，只能使用只读令牌（缺失时退化为本地缓存）。
+    expect(job.env.TURBO_TOKEN).toBe(expression(`format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '') == '' && secrets.TURBO_TOKEN || secrets.TURBO_READ_ONLY_TOKEN || ''`))
+    expect(job.env.PR_BASE_SHA).toBe(expression(`fromJSON(inputs.pr_context || '{}').baseSha`))
+    expect(job.env.PR_HEAD_REF).toBe(expression(`fromJSON(inputs.pr_context || '{}').headRef`))
+    expect(job.env.RESOLVED_PR_NUMBER).toBe(expression(`format('{0}', fromJSON(inputs.pr_context || '{}').prNumber || '')`))
     const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'))
-    expect(checkout.with.ref).toBe(expression('inputs.checkout_ref || github.sha'))
-    expect(checkout.with['fetch-depth']).toBe(expression('inputs.verification_topology != \'optimized-v2\' && inputs.pr_number != \'\' && \'0\' || inputs.require_history && \'0\' || inputs.fetch_depth'))
+    expect(checkout.with.ref).toBe(expression('env.BUILD_ARTIFACT_EXPECTED_COMMIT'))
+    expect(checkout.with['fetch-depth']).toBe(expression('inputs.fetch_depth'))
     const base = job.steps.find(step => step.name === 'Fetch frozen PR base')
-    expect(base.if).toBe('inputs.base_sha != \'\' && (inputs.verification_topology != \'optimized-v2\' || inputs.fetch_base)')
+    expect(base.if).toBe(`env.PR_BASE_SHA != '' && inputs.fetch_base`)
     const validate = job.steps.find(step => step.name === 'Validate frozen identity in the executing job')
-    expect(validate.if).toBe('inputs.verification_topology == \'optimized-v2\'')
+    expect(validate.if).toBe(`inputs.pr_context != ''`)
     expect(validate.with).toEqual({ context: expression('inputs.pr_context'), profile: expression('inputs.pr_profile') })
-    const command = job.steps.find(step => step.name === 'Run command').run
+    const runStep = job.steps.find(step => step.name === 'Run command')
+    const command = runStep.run
     expect(command).toContain('export GITHUB_BASE_REF="$PR_BASE_SHA"')
-    expect(command.indexOf('export GITHUB_BASE_REF')).toBeLessThan(command.indexOf(expression('inputs.main_command')))
-    const coverage = job.steps.find(step => step.name === 'Upload coverage reports to Codecov')
-    expect(coverage.with).toEqual({
-      override_commit: expression('inputs.head_sha || inputs.checkout_ref || github.sha'),
-      override_pr: expression('inputs.pr_number'),
-      override_branch: expression('inputs.head_ref || github.ref_name'),
-    })
-    expect(coverage.env.CODECOV_TOKEN).toBe(expression('inputs.pr_number == \'\' && secrets.CODECOV_TOKEN || \'\''))
+    expect(command.indexOf('export GITHUB_BASE_REF')).toBeLessThan(command.indexOf('node .github/scripts/ci-timing.mjs run main'))
+    expect(runStep.env.CI_TIMED_COMMAND).toBe(expression('inputs.main_command'))
+    expect(job.steps.find(step => step.uses?.startsWith('codecov/'))).toBeUndefined()
     const manifest = job.steps.find(step => step.name === 'Create workspace build artifact manifest')
     expect(manifest.shell).toBe('bash')
     expect(manifest.run).toContain('export GITHUB_SHA="$BUILD_ARTIFACT_EXPECTED_COMMIT"')

@@ -127,6 +127,24 @@ it('isReleaseWorthyWorkspaceFile ignores test and docs noise', () => {
   assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/test/index.test.ts', 'packages/demo'), false)
   assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/README.md', 'packages/demo'), false)
   assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/vitest.config.ts', 'packages/demo'), false)
+  assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/vitest/partition.ts', 'packages/demo'), false)
+  assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/src/vitest/partition.ts', 'packages/demo'), true)
+  // 包根 scripts/ 只是仓库工具入口，不进入发布产物；src 内同名目录仍是源码。
+  assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/scripts/build.mjs', 'packages/demo'), false)
+  assert.equal(isReleaseWorthyWorkspaceFile('packages/demo/src/scripts/build.mjs', 'packages/demo'), true)
+})
+
+it('keeps the scripts exemption valid: no publishable package ships scripts', async () => {
+  const packages = await collectPublishableWorkspacePackages()
+  for (const pkg of packages) {
+    const hasScriptsDir = await fs.stat(path.join(pkg.dir, 'scripts')).then(() => true, () => false)
+    if (!hasScriptsDir) {
+      continue
+    }
+    const manifest = JSON.parse(await fs.readFile(path.join(pkg.dir, 'package.json'), 'utf8'))
+    assert.equal(Array.isArray(manifest.files), true, `${pkg.name} 有 scripts/ 时必须显式声明 files`)
+    assert.equal(manifest.files.some((entry: string) => entry === 'scripts' || entry.startsWith('scripts/')), false, pkg.name)
+  }
 })
 
 it('requires a changeset for packaged skill instructions but not package-root contributor instructions', () => {

@@ -6,7 +6,11 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 // eslint-disable-next-line e18e/ban-dependencies -- 消费端按冻结源码重新核验 workspace 闭包，不重新打包。
 import { execa } from 'execa'
+import { readCiToolchain, supportedNodeMajors } from '../../.github/scripts/ci-toolchain.mjs'
 import { packConsumerTarballs } from '../../packages/weapp-vite/scripts/consumerTarballs.mjs'
+
+/** consumer 归档固定由 lts-1 波次打包，消费端可在其他支持版本上核验同一身份。 */
+export const consumerBuilderNodeMajor = String(supportedNodeMajors(readCiToolchain()).at(-2))
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const fileDigest = async filename => digest(await readFile(filename))
@@ -16,7 +20,7 @@ export const consumerEntryPackages = ['weapp-vite', 'wevu', '@weapp-vite/react']
 export async function consumerIdentity(root, commit = process.env.BUILD_ARTIFACT_EXPECTED_COMMIT || process.env.GITHUB_SHA) {
   assert(/^[a-f\d]{40}$/u.test(commit ?? ''), 'Tarballs require an immutable commit')
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
-  return { commit, os: process.platform, arch: process.arch, builderNodeMajor: '24', packageManager: process.env.BUILD_ARTIFACT_PACKAGE_MANAGER || manifest.packageManager, lockfileHash: await fileDigest(path.join(root, 'pnpm-lock.yaml')) }
+  return { commit, os: process.platform, arch: process.arch, builderNodeMajor: consumerBuilderNodeMajor, packageManager: process.env.BUILD_ARTIFACT_PACKAGE_MANAGER || manifest.packageManager, lockfileHash: await fileDigest(path.join(root, 'pnpm-lock.yaml')) }
 }
 
 async function packedFiles(directory) {
@@ -68,7 +72,7 @@ function verifyClosure(packages, expectedPackages) {
 
 export async function createConsumerArtifact(root, directory, { pack = true, identity, expectedPackages } = {}) {
   if (pack) {
-    assert.equal(process.versions.node.split('.')[0], '24', 'Consumer artifacts must be built on Node 24')
+    assert.equal(process.versions.node.split('.')[0], consumerBuilderNodeMajor, `Consumer artifacts must be built on Node ${consumerBuilderNodeMajor}`)
     await packConsumerTarballs(root, directory, consumerEntryPackages)
   }
   const manifest = { schemaVersion: 1, identity: identity ?? await consumerIdentity(root), packages: await packedFiles(directory) }

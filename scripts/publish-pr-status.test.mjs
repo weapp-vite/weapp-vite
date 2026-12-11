@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { publishPrStatus } from '../.github/scripts/publish-pr-status.mjs'
 
@@ -125,22 +126,11 @@ describe('manual PR commit status publication', () => {
     expect(await publishPrStatus(options)).toMatchObject({ context: 'Manual PR / CI Policy' })
   })
 
-  it('permits all current manual PR workflows including nightly performance', async () => {
-    for (const [name, file] of [
-      ['CI E2E', 'ci-e2e'],
-      ['Create Weapp Vite Smoke', 'ci-create-weapp-vite'],
-      ['Acceptance HTTP', 'ci-acceptance-http'],
-      ['Acceptance and Agent', 'ci-acceptance'],
-      ['Dimina Web Experiment', 'ci-dimina'],
-      ['Vite Host Consumer', 'ci-vite-host-consumer'],
-      ['VSCode Extension CI', 'ci-vscode-extension'],
-      ['Tutorial E2E', 'ci-tutorial-e2e'],
-      ['Deploy Website', 'deploy-website'],
-      ['Native Addon Correctness', 'native-addon-correctness'],
-      ['Performance Smoke', 'ci-performance'],
-      ['Wevu Runtime Size', 'wevu-runtime-size'],
-      ['Nightly Performance', 'nightly-performance'],
-    ]) {
+  it('permits every registered manual profile and nightly performance', async () => {
+    const { profiles } = JSON.parse(readFileSync(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+    const entries = Object.entries(profiles).map(([profile, { name }]) => [name, profile])
+    expect(entries).toHaveLength(14)
+    for (const [name, file] of [...entries, ['Nightly Performance', 'nightly-performance']]) {
       const { options } = await harness({ source: { ...run, name, path: `.github/workflows/${file}.yml` } })
       expect(await publishPrStatus(options)).toMatchObject({ published: true, context: `Manual PR / ${name}` })
     }

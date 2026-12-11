@@ -10,10 +10,5 @@ runs:
   steps:
     - shell: bash
       env:
-        INSTALL_IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
-      run: |-
-        node .github/scripts/ci-timing.mjs start install
-        trap 'phase_exit=$?; node .github/scripts/ci-timing.mjs finish install "$phase_exit"; exit "$phase_exit"' EXIT
-        args=(install --frozen-lockfile)
-        if [[ "$INSTALL_IGNORE_SCRIPTS" == 'true' ]]; then args+=(--ignore-scripts); fi
-        pnpm "${args[@]}"
+        CI_TIMED_COMMAND: pnpm install --frozen-lockfile${{ inputs.ignore-scripts == 'true' && ' --ignore-scripts' || '' }}
+      run: node .github/scripts/ci-timing.mjs run install

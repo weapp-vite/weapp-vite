@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: '24'
+          node-version: lts-1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -118,7 +118,7 @@ jobs:
       - name: Setup Node and pnpm
         uses: ./driver/.github/actions/setup-node-pnpm
         with:
-          node-version: '24'
+          node-version: lts-1
           install-dependencies: 'false'
           freeze-toolchain: 'false'
           package-json-file: driver/package.json
@@ -170,7 +170,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: '24'
+          node-version: lts-1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

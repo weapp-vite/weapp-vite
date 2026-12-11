@@ -1,18 +1,15 @@
 import path from 'node:path'
 import { configDefaults, defineConfig } from 'vitest/config'
 import { excludedE2ETestPatterns } from '../scripts/e2eProjectScope.ts'
-import { resolveVerificationTopology } from '../scripts/verification/topology'
 import { localReporters, localTestPolicy } from '../scripts/verificationBenchmark/localReporterConfig.mjs'
-import { GITHUB_ISSUES_BUILD_BASELINE_LABEL, GITHUB_ISSUES_BUILD_TASK_LABELS } from './ci/githubIssuesBuild/groups'
+import { GITHUB_ISSUES_BUILD_BASELINE_LABEL } from './ci/githubIssuesBuild/groups'
 import { DEV_PROCESS_CLEANUP_HOOK_TIMEOUT_MS } from './utils/devProcessCleanup/shutdown.ts'
 import { resolveE2EMaxWorkers } from './utils/max-workers.ts'
 import { resolveVitestIncludePatterns } from './utils/vitestTargetFile.ts'
 
 const CI_TEST_GLOB = path.resolve(import.meta.dirname, './ci/**/*.test.ts').replaceAll('\\', '/')
-const topology = resolveVerificationTopology()
-const excludedGithubIssueBuilds = topology.id === 'optimized-v2'
-  ? [GITHUB_ISSUES_BUILD_BASELINE_LABEL]
-  : GITHUB_ISSUES_BUILD_TASK_LABELS
+// 旧聚合入口已拆分为独立分组任务，永远不进入正式发现范围。
+const excludedGithubIssueBuilds = [GITHUB_ISSUES_BUILD_BASELINE_LABEL]
 
 export default defineConfig({
   test: {

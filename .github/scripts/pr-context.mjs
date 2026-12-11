@@ -2,6 +2,9 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { exportCiToolchain, readCiToolchain } from './ci-toolchain.mjs'
+import { createGitHubGet } from './github-api.mjs'
+import { resolvePrCheckPolicy } from './pr-check-policy.mjs'
 import { matchesMergeParents, samePullIdentity } from './pr-target-identity.mjs'
 
 function sha(value) {
@@ -34,6 +37,13 @@ export function matchesFilters(values, filters) {
     }
     return matched
   })
+}
+
+/** 公共触发路径只对已有路径过滤的 profile 生效；包装与共享验证入口按 profile 名约定派生，空列表仍表示始终运行。 */
+export function profilePaths(name, profile, alwaysPaths = []) {
+  return profile.paths?.length
+    ? [...alwaysPaths, `.github/workflows/${name}.yml`, `.github/workflows/validate-${name}.yml`, ...profile.paths]
+    : []
 }
 
 /** 手动 PR 验证只读解析一次目标，后续任务消费固定的提交信息。 */
@@ -151,23 +161,10 @@ export function validatePrContext(context, run, repository) {
 
 async function main() {
   const repository = process.env.GITHUB_REPOSITORY
-  const get = async (endpoint) => {
-    const response = await fetch(`${process.env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${repository}${endpoint}`, {
-      headers: {
-        'authorization': `Bearer ${process.env.GITHUB_TOKEN}`,
-        'accept': 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-      },
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!response.ok) {
-      throw new Error(`GitHub API ${response.status}: ${endpoint}`)
-    }
-    return response.json()
-  }
+  const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL, apiVersion: '2022-11-28' })
   let context
   try {
-    const profiles = JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8'))
+    const { profiles, alwaysPaths } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../pr-checks.json', import.meta.url), 'utf8')))
     const profile = process.env.PR_PROFILE ? profiles[process.env.PR_PROFILE] : undefined
     if (process.env.PR_PROFILE && !profile) {
       throw new Error('Unknown PR validation profile')
@@ -179,9 +176,9 @@ async function main() {
       driverSha: process.env.GITHUB_SHA,
       refName: process.env.GITHUB_REF_NAME,
       prNumber: process.env.PR_NUMBER,
-      paths: profile?.paths ?? process.env.PR_PATHS,
-      baseBranches: profile?.baseBranches ?? process.env.PR_BASE_BRANCHES,
-      checkoutMode: profile?.checkoutMode ?? process.env.PR_CHECKOUT_MODE ?? 'merge',
+      paths: profile ? profilePaths(process.env.PR_PROFILE, profile, alwaysPaths) : [],
+      baseBranches: profile ? (profile.baseBranches ?? []) : [],
+      checkoutMode: profile ? (profile.checkoutMode ?? 'merge') : process.env.PR_CHECKOUT_MODE ?? 'merge',
     }, get)
   }
   catch (error) {
@@ -192,17 +189,12 @@ async function main() {
     }
     throw error
   }
+  // 工具链路随冻结上下文下发，验证任务不再单独接收参数。
+  context = { ...context, ciToolchain: exportCiToolchain(readCiToolchain()) }
   const outputs = {
     context_available: 'true',
-    is_pr: String(context.isPr),
     should_run: String(context.shouldRun),
     pr_number: context.prNumber === null ? '' : String(context.prNumber),
-    head_sha: context.headSha,
-    base_sha: context.baseSha,
-    head_ref: context.headRef,
-    base_ref: context.baseRef,
-    head_repository: context.headRepository,
-    checkout_sha: context.checkoutSha,
     pr_context: JSON.stringify(context),
   }
   if (Object.values(outputs).some(value => typeof value !== 'string' || /[\r\n]/u.test(value))) {

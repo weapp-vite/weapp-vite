@@ -3,10 +3,10 @@ import { verifyFrozenDocumentation } from '../../.github/scripts/lint-frozen-doc
 import { isRootPolicyDocument, isSkillOnlyFile, lightweightChanges, requiredDocumentContracts, requiredLightweightContracts } from './documentPolicy.mjs'
 
 it('assigns only known root documents to standalone static validation', () => {
-  for (const file of ['CONTRIBUTING.md', 'AGENTS.md', 'AGENTS.local.md', 'CLAUDE.md', 'README.md', 'README.en.md', 'LICENSE', 'LICENSE.md']) {
+  for (const file of ['CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md', 'AGENTS.md', 'AGENTS.local.md', 'CLAUDE.md', 'README.md', 'README.en.md', 'LICENSE', 'LICENSE.md', 'docs/guide.md', 'docs/alien-signals/index.md']) {
     expect(isRootPolicyDocument(file)).toBe(true)
   }
-  for (const file of ['packages/core/README.md', 'docs/guide.md', 'website/index.md', 'scripts/generate-agents.mjs', 'pnpm-lock.yaml', 'README.md/package.json', 'README.unknown.json']) {
+  for (const file of ['packages/core/README.md', 'website/index.md', 'scripts/generate-agents.mjs', 'pnpm-lock.yaml', 'README.md/package.json', 'README.unknown.json', 'docs/guide.mjs']) {
     expect(isRootPolicyDocument(file)).toBe(false)
   }
 })
@@ -17,6 +17,7 @@ it('limits skill-only files to skill content, trigger regression, release notes 
     'packages-runtime/wevu/skills/wevu-best-practices/agents/openai.yaml',
     'skills/skill-trigger-regression-checklist.md',
     'maintainers/skillValidation/cases.json',
+    'maintainers/skills/weapp-vite-website-curator/SKILL.md',
     '.changeset/common-package-skills.md',
     'website/guide/skills.md',
     'website/packages/mpcore-test.md',

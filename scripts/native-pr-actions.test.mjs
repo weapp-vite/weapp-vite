@@ -1,11 +1,13 @@
 /* eslint-disable no-template-curly-in-string -- GitHub Actions 表达式必须按字面量核验。 */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
-import { assertPrTopology, projectPrContext, resolveNativePrContext, validateNativePrContext } from '../.github/scripts/native-pr-context.mjs'
-import { NATIVE_PR_WORKLOAD_PATH, readNativePrWorkload, verificationTopologyForAttempt } from '../.github/scripts/native-pr-workload.mjs'
+import { projectPrContext, resolveNativePrContext, validateNativePrContext } from '../.github/scripts/native-pr-context.mjs'
+import { NATIVE_PR_WORKLOAD_PATH, readNativePrWorkload } from '../.github/scripts/native-pr-workload.mjs'
+import { resolvePrCheckPolicy } from '../.github/scripts/pr-check-policy.mjs'
+import { matchesFilters } from '../.github/scripts/pr-context.mjs'
 
 const repository = 'example/project'
 const headSha = 'a'.repeat(40)
@@ -67,11 +69,44 @@ describe('native PR approval context', () => {
     expect(context.checkoutSha).toBe(driverSha)
   })
 
+  it('treats omitted profile defaults as empty filters and merge checkout', async () => {
+    const { options, get, state } = fixture()
+    const bare = {}
+    state.files = [{ filename: 'packages/source.ts', status: 'modified' }]
+    state.workload = { ...workload, pullRequests: [42], profiles: ['bare'] }
+    const context = await resolveNativePrContext({ ...options, profiles: { bare } }, get)
+    expect(context.selectionSources).toEqual({ bare: 'path+workload' })
+    expect(projectPrContext(context, bare, 'bare')).toMatchObject({ shouldRun: true, checkoutMode: 'merge', checkoutSha: driverSha })
+  })
+
+  it('selects filtered profiles for shared workflow changes', async () => {
+    const { options, get, state } = fixture()
+    options.alwaysPaths = ['.github/workflows/ci-pr.yml']
+    state.files = [{ filename: '.github/workflows/ci-pr.yml', status: 'modified' }]
+    expect((await resolveNativePrContext(options, get)).selections).toEqual({ ci: true, smoke: true, excluded: false })
+  })
+
+  it('selects root configuration paths explicitly and falls back for unclassified inputs', async () => {
+    const { options, get, state } = fixture()
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8')))
+    options.profiles = policy.prProfiles
+    options.alwaysPaths = policy.alwaysPaths
+    state.workload = { ...workload, profiles: ['ci'] }
+    state.files = [{ filename: 'stylelint.config.js', status: 'modified' }]
+    const config = await resolveNativePrContext(options, get)
+    expect(config.selections['ci-policy']).toBe(true)
+    expect(config.selections.ci).toBe(false)
+    state.files = [{ filename: '.unclassified-root-input', status: 'modified' }]
+    const unknown = await resolveNativePrContext(options, get)
+    expect(unknown.selections.ci).toBe(true)
+    expect(unknown.selectionSources.ci).toBe('fallback')
+  })
+
   it('routes root policy documentation to the frozen lint paths without scheduling product checks', async () => {
     const { options, get, state } = fixture()
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'modified' }]
     const context = await resolveNativePrContext(options, get)
-    expect(context).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: [], verificationTopology: 'optimized-v1', selections: { ci: false, smoke: false, excluded: false } })
+    expect(context).toMatchObject({ documentationOnly: true, documentationPaths: ['CONTRIBUTING.md'], documentationChecks: [], selections: { ci: false, smoke: false, excluded: false } })
     state.files = [{ filename: 'CONTRIBUTING.md', previous_filename: 'packages/source.ts', status: 'renamed' }]
     expect((await resolveNativePrContext(options, get)).documentationOnly).toBe(false)
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'removed' }]
@@ -105,41 +140,13 @@ describe('native PR approval context', () => {
     expect((await resolveNativePrContext(options, get)).documentationOnly).toBe(false)
   })
 
-  it('freezes an explicitly reviewed v2 topology only for the listed workload PRs', async () => {
+  it('applies the approved workload to its listed PR instead of treating it as documentation-only', async () => {
     const { options, get, state } = fixture()
-    state.workload = { ...workload, verificationTopology: 'optimized-v2' }
-    expect((await resolveNativePrContext(options, get)).verificationTopology).toBe('optimized-v1')
-    state.workload.pullRequests = [42]
+    state.workload = { ...workload, pullRequests: [42] }
     state.files = [{ filename: 'CONTRIBUTING.md', status: 'modified' }]
     const context = await resolveNativePrContext(options, get)
-    expect(context).toMatchObject({ documentationOnly: false, verificationTopology: 'optimized-v2', selections: { ci: true, smoke: true, excluded: false } })
+    expect(context).toMatchObject({ documentationOnly: false, selections: { ci: true, smoke: true, excluded: false } })
     expect(context.benchmarkWorkload.manifest.sha256).toBe(createHash('sha256').update(JSON.stringify(state.workload)).digest('hex'))
-  })
-
-  it('chooses a reviewed topology by the actual rerun attempt without changing source or manifest bytes', async () => {
-    const { options, get, state } = fixture()
-    state.workload = { ...workload, pullRequests: [42], verificationTopology: 'optimized-v1', verificationTopologyByAttempt: { 1: 'optimized-v1', 2: 'optimized-v2', 4: 'optimized-v2' } }
-    const first = await resolveNativePrContext(options, get)
-    state.run.run_attempt = 2
-    const second = await resolveNativePrContext({ ...options, runAttempt: 2 }, get)
-    expect(first.verificationTopology).toBe('optimized-v1')
-    expect(second.verificationTopology).toBe('optimized-v2')
-    expect(first.driverSha).toBe(second.driverSha)
-    expect(first.benchmarkWorkload.manifest).toEqual(second.benchmarkWorkload.manifest)
-    expect(verificationTopologyForAttempt(state.workload, 3)).toBe('optimized-v1')
-    expect(() => verificationTopologyForAttempt(state.workload, 0)).toThrow('attempt')
-    expect(verificationTopologyForAttempt({ verificationTopologyByAttempt: { 2: 'optimized-v2' } }, 1)).toBe('optimized-v1')
-    state.workload.pullRequests = [99]
-    expect((await resolveNativePrContext({ ...options, runAttempt: 2 }, get)).verificationTopology).toBe('optimized-v1')
-  })
-
-  it('refuses a downstream topology that differs from the approved native context', async () => {
-    const { options, get, state } = fixture()
-    state.workload = { ...workload, verificationTopology: 'optimized-v2', pullRequests: [42] }
-    const context = await resolveNativePrContext(options, get)
-    expect(() => assertPrTopology(context, 'optimized-v1')).toThrow('topology mismatch')
-    expect(() => assertPrTopology(context, 'optimized-v2')).not.toThrow()
-    expect(() => assertPrTopology(context, 'unknown')).toThrow('Unsupported')
   })
 
   it('refuses to retarget a waiting run after a new commit', async () => {
@@ -232,8 +239,8 @@ describe('native PR approval context', () => {
 
   it.each([
     { draft: true },
-    { verificationTopology: 'unknown-v1' },
-    ...[{}, [], null, { 0: 'optimized-v2' }, { '01': 'optimized-v2' }, { 1: 'legacy-v1' }, { '-1': 'optimized-v2' }, { 1.5: 'optimized-v2' }, { 9007199254740992: 'optimized-v2' }].map(verificationTopologyByAttempt => ({ verificationTopologyByAttempt })),
+    { verificationTopology: 'optimized-v2' },
+    { verificationTopologyByAttempt: { 1: 'optimized-v2' } },
     { id: '' },
     { unexpected: true },
     { baseBranch: '*' },
@@ -265,8 +272,9 @@ describe('native PR approval context', () => {
 
   it('keeps the reviewed repository workload exact instead of automatically including future profiles', async () => {
     const actual = JSON.parse(await readFile(new URL(`../${NATIVE_PR_WORKLOAD_PATH}`, import.meta.url), 'utf8'))
-    const configured = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
-    expect(actual).toEqual({ schemaVersion: 1, draft: false, id: 'verification-speedup-v1', pullRequests: [1239, 1242], baseBranch: 'main', profiles: Object.keys(configured) })
+    const { profiles: configured } = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+    const prProfiles = Object.entries(configured).filter(([, profile]) => profile?.pr !== false).map(([name]) => name)
+    expect(actual).toEqual({ schemaVersion: 1, draft: false, id: 'verification-speedup-v1', pullRequests: [1239, 1242], baseBranch: 'main', profiles: prProfiles })
   })
 })
 
@@ -280,7 +288,7 @@ describe('native approval workflow graph', () => {
     expect(workflow.on.workflow_dispatch.inputs).toEqual(Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])))
     expect(workflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number }}', 'cancel-in-progress': true })
     expect(workflow.permissions).toEqual({ 'contents': 'read', 'pull-requests': 'read', 'actions': 'read' })
-    const { approval, plan, documentation, verdict, ...checks } = workflow.jobs
+    const { approval, plan, documentation, verdict, 'website-preview': preview, ...checks } = workflow.jobs
     expect(approval.environment).toBe(admissionPolicy.environment)
     expect(approval.if).toBe('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)')
     expect(approval.needs).toBeUndefined()
@@ -289,17 +297,39 @@ describe('native approval workflow graph', () => {
     expect(plan.needs).toBe('approval')
     expect(plan.steps.find(step => step.uses?.startsWith('actions/checkout@')).with).toMatchObject({ 'ref': '${{ github.sha }}', 'persist-credentials': false })
     expect(plan.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.name)).toEqual(['pr-context'])
-    const profiles = JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8'))
+    const { prProfiles: profiles, alwaysPaths } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../.github/pr-checks.json', import.meta.url), 'utf8')))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
+    // 建议性任务复用构建产物，只提供信号，不能被裁决等待，也不能被当作独立验证入口。
+    expect(preview.needs).toEqual(['plan', 'deploy-website'])
+    expect(preview.if).toContain('selections[\'deploy-website\']')
+    expect(preview.uses).toBe('./.github/workflows/validate-website-preview.yml')
+    expect(verdict.needs).not.toContain('website-preview')
+    const previewFlow = await read('validate-website-preview.yml')
+    expect(previewFlow.on.workflow_call.inputs.pr_context).toEqual({ type: 'string', required: true })
+    expect(Object.values(previewFlow.permissions).every(permission => permission === 'read')).toBe(true)
+    expect(previewFlow.jobs.preview['continue-on-error']).toBe(true)
+    for (const shared of ['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH, '.github/actions/setup-frozen-job/action.yml']) {
+      expect(alwaysPaths.some(pattern => matchesFilters([shared], [pattern])), shared).toBe(true)
+    }
     expect(verdict.name).toBe(admissionPolicy.mergeProtection.forbiddenRequiredStatusCheck)
+    // GitHub 对单个 job 的 needs 上限为 20；超出后整份工作流无法解析，裁决会静默消失。
+    expect(verdict.needs.length).toBeLessThanOrEqual(20)
+    expect(new Set(verdict.needs).size).toBe(verdict.needs.length)
+    expect(verdict.needs.filter(name => !Object.hasOwn(workflow.jobs, name))).toEqual([])
+    // 后置层级来自策略声明，边缘验证新增时无需改动本断言。
+    const deferred = Object.entries(profiles).filter(([, profile]) => (profile.tier ?? 1) > 1).map(([name]) => name)
     for (const [name, check] of Object.entries(checks)) {
-      expect(check.needs).toBe('plan')
+      if (deferred.includes(name)) {
+        expect([...check.needs].sort()).toEqual(['plan', 'documentation', ...Object.keys(checks).filter(id => !deferred.includes(id))].sort())
+        expect(check.if).toContain('needs.plan.result == \'success\'')
+        expect(check.if).toContain('!contains(needs.*.result, \'failure\')')
+        expect(check.if).toContain('!contains(needs.*.result, \'cancelled\')')
+      }
+      else {
+        expect(check.needs).toBe('plan')
+      }
       expect(check.if).toContain(`selections['${name}']`)
-      expect(check.with).toEqual({
-        pr_context: '${{ needs.plan.outputs.pr_context }}',
-        ci_toolchain: '${{ needs.plan.outputs.ci_toolchain }}',
-        verification_topology: '${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}',
-      })
+      expect(check.with).toEqual({ pr_context: '${{ needs.plan.outputs.pr_context }}' })
       expect(check.secrets).toBeUndefined()
       const shared = await read(`validate-${name}.yml`)
       expect(shared.on.workflow_call.inputs.pr_context).toEqual({ type: 'string', required: true })
@@ -308,37 +338,66 @@ describe('native approval workflow graph', () => {
       const wrapper = await read(`${name}.yml`)
       expect(wrapper.jobs.validation.uses).toBe(check.uses)
       expect(wrapper.jobs['pr-context'].with.profile).toBe(name)
-      if (profiles[name].paths.length) {
-        expect(profiles[name].paths).toEqual(expect.arrayContaining(['.github/scripts/native-pr-workload.mjs', NATIVE_PR_WORKLOAD_PATH]))
-      }
     }
     expect(checks['nightly-performance']).toBeUndefined()
     expect(documentation.needs).toBe('plan')
     expect(documentation.if).toBe('${{ fromJSON(needs.plan.outputs.pr_context).documentationOnly }}')
     const install = documentation.steps.find(step => step.uses === './.github/actions/install-workspace-deps')
     expect(install.with['ignore-scripts']).toBe('true')
-    expect(documentation.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with['verification-topology']).toBe('${{ fromJSON(needs.plan.outputs.pr_context).verificationTopology }}')
+    expect(documentation.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with).toEqual({ context: '${{ needs.plan.outputs.pr_context }}', profile: 'documentation' })
     expect(documentation.steps.at(-1).run).toBe('node .github/scripts/lint-frozen-documentation.mjs')
   })
 
-  it('projects frozen contexts without artifacts, status writes or API tokens', async () => {
-    const shared = await read('reusable-frozen-pr-context.yml')
-    expect(shared.permissions).toEqual({ contents: 'read' })
-    const steps = shared.jobs.resolve.steps
-    expect(steps.some(step => step.uses?.startsWith('actions/upload-artifact@'))).toBe(false)
-    expect(steps.find(step => step.id === 'context').env).not.toHaveProperty('GITHUB_TOKEN')
+  it('keeps the single frozen topology without per-run topology selection', async () => {
+    const workflowRoot = new URL('../.github/workflows/', import.meta.url)
+    for (const name of await readdir(workflowRoot)) {
+      if (!name.endsWith('.yml')) {
+        continue
+      }
+      const text = await readFile(new URL(name, workflowRoot), 'utf8')
+      expect(text, name).not.toMatch(/verification[_-]topology|optimized-v1|verificationTopology/u)
+    }
+    const plan = (await read('ci-pr.yml')).jobs.plan
+    expect(plan.outputs).toEqual({ pr_context: '${{ steps.context.outputs.pr_context }}' })
+    expect(plan.steps.some(step => step.id === 'ci-toolchain')).toBe(false)
   })
 
   it('isolates native performance feedback in the trusted completion reporter', async () => {
-    const report = await read('ci-performance-comment.yml')
+    const report = await read('ci-pr-status.yml')
     expect(report.on.workflow_run.workflows).toContain('PR CI')
-    const job = report.jobs['native-pr-report']
-    expect(job.permissions).toEqual({ 'actions': 'read', 'contents': 'read', 'pull-requests': 'write' })
+    const job = report.jobs.report
+    expect(job.permissions).toEqual({ 'actions': 'read', 'contents': 'read', 'pull-requests': 'write', 'statuses': 'write' })
     expect(job.steps[0].with.ref).toBe('${{ github.event.repository.default_branch }}')
-    const downloads = job.steps.filter(step => step.uses?.startsWith('actions/download-artifact@'))
+    // PR 与调度完成事件按提交聚合；手动检查共享控制提交，按来源运行隔离且不取消。
+    expect(report.concurrency).toBeUndefined()
+    expect(job.concurrency).toEqual({
+      'group': 'manual-pr-status-${{ (github.event_name == \'workflow_run\' && github.event.workflow_run.event == \'workflow_dispatch\' && format(\'run-{0}\', github.event.workflow_run.id)) || github.event.workflow_run.head_sha || inputs.run-id || format(\'pr-{0}\', inputs.pr-number) }}',
+      'cancel-in-progress': '${{ github.event_name == \'workflow_run\' }}',
+    })
+    expect(report.jobs.performance.concurrency).toEqual({
+      'group': 'performance-report-${{ github.event.workflow_run.id }}',
+      'cancel-in-progress': false,
+    })
+    // 概览评论只是附加诊断：下载与发布都不得让状态回写失败。
+    const timing = job.steps.filter(step => /timing|overview/iu.test(step.name ?? ''))
+    expect(timing.map(step => step.name)).toEqual(['Download timing evidence', 'Publish CI overview'])
+    expect(timing[0].with).toMatchObject({ 'pattern': 'timing-*', 'run-id': '${{ github.event.workflow_run.id }}' })
+    expect(timing[1].env.RUN_ID).toBe('${{ github.event.workflow_run.id }}')
+    expect(timing.map(step => step['continue-on-error'])).toEqual([true, true])
+    const downloads = job.steps.filter(step => step.uses?.startsWith('actions/download-artifact@') && step.with.path.startsWith('native-pr-artifacts/'))
     expect(downloads.map(step => step.with.path)).toEqual(['native-pr-artifacts/pr-context', 'native-pr-artifacts/performance-smoke-report', 'native-pr-artifacts/wevu-runtime-size-report'])
     const source = job.steps.find(step => step.id === 'source')
-    expect(source.run).toBe('node .github/scripts/publish-native-pr-report.mjs resolve')
+    expect(source.run).toContain('node .github/scripts/publish-native-pr-report.mjs resolve')
+    expect(source.run).toContain('PR_STATUS_MODE')
+    const mode = job.steps.find(step => step.id === 'mode')
+    expect(mode.run).toBe('node .github/scripts/resolve-ci-pr-status-mode.mjs')
+    expect(mode.if).toContain('github.event_name == \'workflow_dispatch\'')
+    const manual = job.steps.find(step => step.name === 'Publish or reconcile manual PR statuses')
+    expect(manual.run).toContain('.github/scripts/reconcile-pr-status.mjs')
+    expect(manual.run).toContain('.github/scripts/publish-pr-status.mjs')
+    expect(manual.env.PR_STATUS_MODE).toBe('${{ steps.mode.outputs.mode }}')
+    // 概览评论可以在失败运行上写回，但原生性能/体积报告本身仍只消费成功运行。
+    expect(String(source.if)).toContain('conclusion == \'success\'')
     expect(job.steps.indexOf(source)).toBeLessThan(job.steps.indexOf(downloads[0]))
     for (const download of downloads) {
       expect(download.if).toBe('steps.source.outputs.should_report == \'true\'')

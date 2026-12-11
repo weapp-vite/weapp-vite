@@ -7,14 +7,30 @@ import { pathToFileURL } from 'node:url'
 import { assertConsumerEvidence, assertConsumerExecutionIdentity } from '../consumerBatches/identity.mjs'
 import { aggregateNodeSupport } from './contracts.mjs'
 
+/** 同一 run 的整轮重跑会为同一 Node 版本留下多份执行；按 attempt 取最新，同 attempt 重复视为篡改。 */
+export function selectLatestNodeSupportExecutions(entries) {
+  const latest = new Map()
+  for (const entry of entries) {
+    const attempt = Number.isSafeInteger(entry.report.runAttempt) && entry.report.runAttempt > 0 ? entry.report.runAttempt : 1
+    const current = latest.get(entry.report.node)
+    if (!current || attempt > current.attempt) {
+      latest.set(entry.report.node, { ...entry, attempt })
+    }
+    else if (attempt === current.attempt) {
+      throw new Error('Duplicate Node support execution attempt')
+    }
+  }
+  return [...latest.values()]
+}
+
 /** Node 角色验收必须同时回读消费者和 Dashboard 原始证据。 */
 export async function aggregateNodeSupportDirectory(plan, reportsRoot, commit) {
   assertConsumerExecutionIdentity(plan.identity)
   const directories = (await readdir(reportsRoot, { withFileTypes: true })).filter(entry => entry.isDirectory())
-  const entries = await Promise.all(directories.map(async (entry) => {
+  const entries = selectLatestNodeSupportExecutions(await Promise.all(directories.map(async (entry) => {
     const directory = path.join(reportsRoot, entry.name)
     return { directory, report: JSON.parse(await readFile(path.join(directory, 'node-support.json'), 'utf8')) }
-  }))
+  })))
   const result = aggregateNodeSupport(plan, entries.map(entry => entry.report), commit)
   for (const { report, directory } of entries) {
     const consumerBytes = await readFile(path.join(directory, 'consumer-evidence.json'))

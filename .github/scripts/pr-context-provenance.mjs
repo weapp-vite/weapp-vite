@@ -1,8 +1,6 @@
+import { Buffer } from 'node:buffer'
 import { validatePrContext } from './pr-context.mjs'
 import { downloadPrContext } from './resolve-performance-runs.mjs'
-
-const checkout = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-const upload = 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
 
 function reject(message) {
   throw Object.assign(new Error(message), { code: 'PR_CONTEXT_UNTRUSTED' })
@@ -30,8 +28,12 @@ function validArtifact(artifact, run, defaultBranch) {
 }
 
 function resolverJob(job, run) {
-  const names = [`Run ${checkout}`, 'Run node .github/scripts/pr-context.mjs', `Run ${upload}`]
-  const steps = names.map(name => job.steps?.filter(step => step.name === name) ?? [])
+  const patterns = [
+    /^Run actions\/checkout@[a-f\d]{40}$/u,
+    /^Run node \.github\/scripts\/pr-context\.mjs$/u,
+    /^Run actions\/upload-artifact@[a-f\d]{40}$/u,
+  ]
+  const steps = patterns.map(pattern => job.steps?.filter(step => pattern.test(step.name ?? '')) ?? [])
   return job.name === 'pr-context / resolve' && positive(job.id) && positive(job.run_attempt)
     && String(job.run_id) === String(run.id) && job.head_sha === run.head_sha
     && BigInt(job.run_attempt) <= BigInt(run.run_attempt ?? 1)
@@ -47,12 +49,50 @@ function normalizedLines(log) {
   return log.split(/\r?\n/u).map(line => line.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /u, ''))
 }
 
-function uploadedByDriver(log, artifact, run, repository, defaultBranch, serverUrl) {
+function stepEnd(content, match) {
+  const next = content.indexOf(`\n${match[1]}- `, match.index + match[0].length)
+  return next < 0 ? content.length : next
+}
+
+/** 从运行 SHA 上的可信上报入口解析步骤，避免在认证脚本里另存一份 action 版本。 */
+function resolverSteps(content) {
+  if (typeof content !== 'string' || content.length > 1_048_576) {
+    reject('Invalid resolver workflow content')
+  }
+  const single = (pattern, label) => {
+    const matches = [...content.matchAll(pattern)]
+    if (matches.length !== 1) {
+      reject(`Resolver workflow must define exactly one ${label}`)
+    }
+    return matches[0]
+  }
+  const checkout = single(/^(\s*)- uses: (actions\/checkout@[a-f\d]{40})(?: #.*)?$/gmu, 'pinned checkout')
+  const resolve = single(/^\s*run: (node \.github\/scripts\/pr-context\.mjs)$/gmu, 'resolver command')
+  const upload = single(/^(\s*)- uses: (actions\/upload-artifact@[a-f\d]{40})(?: #.*)?$/gmu, 'pinned artifact upload')
+  if (!(checkout.index < resolve.index && resolve.index < upload.index)) {
+    reject('Resolver workflow steps are not ordered checkout, resolve, upload')
+  }
+  const block = content.slice(upload.index, stepEnd(content, upload))
+  if (!/^\s{2,}name: pr-context$/mu.test(block) || !/^\s{2,}path: \.tmp\/pr-context\/context\.json$/mu.test(block)) {
+    reject('Resolver workflow upload must publish the pr-context artifact path')
+  }
+  return { checkout: checkout[2], resolve: resolve[1], upload: upload[2] }
+}
+
+async function readResolverWorkflow(request, repository, sha) {
+  const response = await request(`/repos/${repository}/contents/.github/workflows/reusable-pr-context.yml?ref=${sha}`)
+  if (response?.encoding !== 'base64' || typeof response.content !== 'string') {
+    reject('Invalid resolver workflow response')
+  }
+  return Buffer.from(response.content, 'base64').toString('utf8')
+}
+
+function uploadedByDriver(log, artifact, run, repository, defaultBranch, serverUrl, steps) {
   const lines = normalizedLines(log)
   const use = `Uses: ${repository}/.github/workflows/reusable-pr-context.yml@refs/heads/${defaultBranch} (${run.head_sha})`
-  const checkoutStart = lines.indexOf(`##[group]Run ${checkout}`)
-  const resolveStart = lines.indexOf('##[group]Run node .github/scripts/pr-context.mjs')
-  const uploadStart = lines.indexOf(`##[group]Run ${upload}`)
+  const checkoutStart = lines.indexOf(`##[group]Run ${steps.checkout}`)
+  const resolveStart = lines.indexOf(`##[group]Run ${steps.resolve}`)
+  const uploadStart = lines.indexOf(`##[group]Run ${steps.upload}`)
   if (!lines.includes(use) || checkoutStart < 0 || resolveStart <= checkoutStart || uploadStart <= resolveStart) {
     return false
   }
@@ -82,7 +122,7 @@ function uploadedByDriver(log, artifact, run, repository, defaultBranch, serverU
 }
 
 /** 旧运行没有状态凭据时，只接受可信解析任务日志中固定 ID 与摘要的不可变 artifact。 */
-export async function authenticatePrContextArtifact({ repository, run, artifact, defaultBranch, request, readJobLog, serverUrl = 'https://github.com' }) {
+export async function authenticatePrContextArtifact({ repository, run, artifact, defaultBranch, request, readJobLog, readWorkflow, serverUrl = 'https://github.com' }) {
   trustedDriver(run, repository, defaultBranch)
   if (!validArtifact(artifact, run, defaultBranch)) {
     reject('PR context artifact does not belong to the trusted driver')
@@ -102,10 +142,14 @@ export async function authenticatePrContextArtifact({ repository, run, artifact,
   if (new Set(candidates.map(job => String(job.run_attempt))).size !== candidates.length) {
     reject('Ambiguous trusted resolver jobs')
   }
+  if (!candidates.length) {
+    reject('PR context artifact has no authenticated resolver upload')
+  }
   const readLog = readJobLog ?? (pathname => request(pathname, { responseType: 'text' }))
+  const workflow = resolverSteps(await (readWorkflow ?? (sha => readResolverWorkflow(request, repository, sha)))(run.head_sha))
   for (const job of candidates) {
     const log = await readLog(`/repos/${repository}/actions/jobs/${job.id}/logs`)
-    if (uploadedByDriver(log, artifact, run, repository, defaultBranch, serverUrl)) {
+    if (uploadedByDriver(log, artifact, run, repository, defaultBranch, serverUrl, workflow)) {
       return { artifact, runAttempt: Number(job.run_attempt), jobId: job.id }
     }
   }
@@ -113,7 +157,7 @@ export async function authenticatePrContextArtifact({ repository, run, artifact,
 }
 
 /** 按上传来源读取历史上下文，避免同名 artifact 被候选提交替换后用于补写成功状态。 */
-export async function readVerifiedPrContext({ apiUrl, token, repository, run, defaultBranch, request, readJobLog, download = downloadPrContext, serverUrl = 'https://github.com' }) {
+export async function readVerifiedPrContext({ apiUrl, token, repository, run, defaultBranch, request, readJobLog, readWorkflow, download = downloadPrContext, serverUrl = 'https://github.com' }) {
   trustedDriver(run, repository, defaultBranch)
   const response = await request(`/repos/${repository}/actions/runs/${run.id}/artifacts?name=pr-context&per_page=100`)
   if (!Array.isArray(response.artifacts) || response.total_count > 100) {
@@ -126,7 +170,7 @@ export async function readVerifiedPrContext({ apiUrl, token, repository, run, de
   if (artifacts.length !== 1) {
     reject('Ambiguous PR context artifacts')
   }
-  const provenance = await authenticatePrContextArtifact({ repository, run, artifact: artifacts[0], defaultBranch, request, readJobLog, serverUrl })
+  const provenance = await authenticatePrContextArtifact({ repository, run, artifact: artifacts[0], defaultBranch, request, readJobLog, readWorkflow, serverUrl })
   const context = await download({ apiUrl, token, repository, run, artifact: provenance.artifact, request: (_url, _token, pathname) => request(pathname) })
   try {
     validatePrContext(context, run, repository)

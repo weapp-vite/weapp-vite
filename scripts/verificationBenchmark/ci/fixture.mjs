@@ -84,7 +84,7 @@ export function fixture() {
   const downloads = []
   const immutableFiles = {
     '.github/verification-workload.json': workloadSource,
-    '.github/pr-checks.json': JSON.stringify({ ci: { paths: [], baseBranches: [], checkoutMode: 'merge' } }),
+    '.github/pr-checks.json': JSON.stringify({ alwaysPaths: [], profiles: { ci: { paths: [], baseBranches: [], checkoutMode: 'merge' } } }),
   }
   const actualJobs = structuredClone(jobs)
   const archives = new Map()

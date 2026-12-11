@@ -3,14 +3,16 @@ description: Resolve the shared CI Node policy and install Node without pnpm, de
 
 inputs:
   node-version:
-    description: Exact version, floating supported major, or default for the exact .node-version
-    required: false
-    default: default
+    description: Node.js selector — `default` pins .node-version, `lts` / `lts-1` float to the current and previous support line, or an exact policy version.
+    required: true
 
 outputs:
   node-version:
     description: Actual full Node.js version installed for this job
     value: ${{ steps.setup.outputs.node-version }}
+  node-major:
+    description: Actual Node.js major installed for this job
+    value: ${{ steps.major.outputs.node-major }}
 
 runs:
   using: composite
@@ -26,4 +28,7 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ steps.selector.outputs.node-version }}
-        check-latest: ${{ steps.selector.outputs.check-latest == 'true' }}
+    - name: Record actual Node major
+      id: major
+      shell: bash
+      run: node -e "process.stdout.write('node-major=' + process.versions.node.split('.')[0] + '\n')" >> "$GITHUB_OUTPUT"

@@ -42,9 +42,9 @@ function smokeReport() {
 }
 
 it.each(['passed', 'missing', 'wrong-head', 'wrong-pr', 'skipped', 'failed', 'wrong-driver', 'stale-base', 'stale-head', 'non-pr', 'merge-checkout'] as const)('publishes smoke evidence downloaded by the workflow: %s', async (scenario) => {
-  const workflow = parse(await readFile(path.join(root, '.github/workflows/ci-performance-comment.yml'), 'utf8'))
-  const download = workflow.jobs['report-v2'].steps.find((step: { uses?: string, with: { pattern?: string } }) => step.uses?.startsWith('actions/download-artifact@') && step.with.pattern === 'performance-smoke-report')
-  const publish = workflow.jobs['report-v2'].steps.find((step: { run?: string }) => step.run === 'node scripts/performanceGate/publish.mjs')
+  const workflow = parse(await readFile(path.join(root, '.github/workflows/ci-pr-status.yml'), 'utf8'))
+  const download = workflow.jobs.performance.steps.find((step: { uses?: string, with: { pattern?: string } }) => step.uses?.startsWith('actions/download-artifact@') && step.with.pattern === 'performance-smoke-report')
+  const publish = workflow.jobs.performance.steps.find((step: { run?: string }) => step.run === 'node scripts/performanceGate/publish.mjs')
   const temp = await mkdtemp(path.join(os.tmpdir(), 'performance-publish-'))
   const comments: Array<{ body: string }> = []
   const unexpected: string[] = []

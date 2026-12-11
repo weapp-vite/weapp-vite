@@ -11,14 +11,6 @@ on:
         type: string
         required: false
         default: ''
-      paths:
-        type: string
-        required: false
-        default: '[]'
-      base_branches:
-        type: string
-        required: false
-        default: '[]'
       checkout_mode:
         type: string
         required: false
@@ -26,24 +18,10 @@ on:
     outputs:
       pr_context:
         value: ${{ jobs.resolve.outputs.pr_context }}
-      is_pr:
-        value: ${{ jobs.resolve.outputs.is_pr }}
       should_run:
         value: ${{ jobs.resolve.outputs.should_run }}
       pr_number:
         value: ${{ jobs.resolve.outputs.pr_number }}
-      head_sha:
-        value: ${{ jobs.resolve.outputs.head_sha }}
-      base_sha:
-        value: ${{ jobs.resolve.outputs.base_sha }}
-      head_ref:
-        value: ${{ jobs.resolve.outputs.head_ref }}
-      base_ref:
-        value: ${{ jobs.resolve.outputs.base_ref }}
-      head_repository:
-        value: ${{ jobs.resolve.outputs.head_repository }}
-      checkout_sha:
-        value: ${{ jobs.resolve.outputs.checkout_sha }}
 
 permissions:
   contents: read
@@ -57,30 +35,21 @@ jobs:
     timeout-minutes: 5
     outputs:
       pr_context: ${{ steps.context.outputs.pr_context }}
-      is_pr: ${{ steps.context.outputs.is_pr }}
       should_run: ${{ steps.context.outputs.should_run }}
       pr_number: ${{ steps.context.outputs.pr_number }}
-      head_sha: ${{ steps.context.outputs.head_sha }}
-      base_sha: ${{ steps.context.outputs.base_sha }}
-      head_ref: ${{ steps.context.outputs.head_ref }}
-      base_ref: ${{ steps.context.outputs.base_ref }}
-      head_repository: ${{ steps.context.outputs.head_repository }}
-      checkout_sha: ${{ steps.context.outputs.checkout_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-node
         with:
-          node-version: '24'
+          node-version: lts-1
       - id: context
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
           PR_PROFILE: ${{ inputs.profile }}
-          PR_PATHS: ${{ inputs.paths }}
-          PR_BASE_BRANCHES: ${{ inputs.base_branches }}
           PR_CHECKOUT_MODE: ${{ inputs.checkout_mode }}
         run: node .github/scripts/pr-context.mjs
       - name: Publish manual PR status

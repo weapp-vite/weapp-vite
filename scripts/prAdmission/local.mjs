@@ -2,6 +2,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse } from 'yaml'
+import { deferredProfiles, resolvePrCheckPolicy } from '../../.github/scripts/pr-check-policy.mjs'
 import { checkDocumentationAdmission } from './documentation.mjs'
 import { validateMergeProtectionPolicy } from './mergeProtection.mjs'
 import { checkReleaseIntentAdmission } from './releaseIntent.mjs'
@@ -17,20 +18,38 @@ function expression(value) {
 
 // 只核对已约定的保护表达式，不执行仓库 YAML 中的代码。
 const reportGuards = {
-  'comment': `contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name) && github.event.workflow_run.event == 'workflow_dispatch'`,
-  'report-v2': `github.event_name == 'workflow_run'
+  report: `(github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    || (github.event.workflow_run.event == 'workflow_dispatch'
+    && github.event.workflow_run.head_branch == github.event.repository.default_branch
+    && github.event.workflow_run.head_repository.full_name == github.repository)
+    || (github.event_name == 'workflow_run'
+    && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
+    && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch'))`,
+  performance: `(github.event_name == 'workflow_run'
+    && contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name)
+    && github.event.workflow_run.event == 'workflow_dispatch')
+    || (github.event_name == 'workflow_run'
     && ((github.event.workflow_run.path == '.github/workflows/ci-performance.yml'
     && github.event.workflow_run.event == 'workflow_dispatch')
     || (github.event.workflow_run.path == '.github/workflows/nightly-performance.yml'
-    && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule')))`,
-  'native-pr-report': `(github.event_name == 'workflow_run'
-    && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
-    && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
-    && github.event.workflow_run.conclusion == 'success')
-    || (github.event_name == 'workflow_dispatch'
-    && github.ref_type == 'branch'
-    && github.ref_name == github.event.repository.default_branch)`,
+    && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'))))`,
 }
+
+// 概览评论可以出现在失败运行上，但原生性能/体积报告仍只允许消费成功运行。
+const reportSourceGuard = `(github.event_name == 'workflow_run'
+  && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
+  && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
+  && github.event.workflow_run.conclusion == 'success')
+  || (github.event_name == 'workflow_dispatch'
+  && github.ref_type == 'branch'
+  && github.ref_name == github.event.repository.default_branch)`
+
+// PR CI refresh 只做原生完成报告，不发布独立诊断状态；状态回写仍保留给注册表内的手动运行。
+const reportStatusGuard = `(github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+  || (github.event.workflow_run.event == 'workflow_dispatch'
+  && github.event.workflow_run.path != '.github/workflows/ci-pr.yml'
+  && github.event.workflow_run.head_branch == github.event.repository.default_branch
+  && github.event.workflow_run.head_repository.full_name == github.repository)`
 
 /** 统一处理 Actions 允许的字符串、数组和映射触发语法，避免漏掉简写入口。 */
 function events(value) {
@@ -55,24 +74,34 @@ export async function readLocalAdmission(root) {
     throw new TypeError('无效的 .github/pr-admission.json 审批配置')
   }
   validateMergeProtectionPolicy(policy.mergeProtection)
-  const profiles = JSON.parse(await readFile(path.join(github, 'pr-checks.json'), 'utf8'))
-  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles) || Object.keys(profiles).length === 0) {
+  const { alwaysPaths, prProfiles, profiles } = resolvePrCheckPolicy(JSON.parse(await readFile(path.join(github, 'pr-checks.json'), 'utf8')))
+  if (!Array.isArray(alwaysPaths) || !alwaysPaths.every(path => typeof path === 'string' && path)
+    || !profiles || typeof profiles !== 'object' || Array.isArray(profiles) || Object.keys(profiles).length === 0) {
     throw new TypeError('无效的 .github/pr-checks.json 检查清单')
+  }
+  for (const [name, profile] of Object.entries(profiles)) {
+    // tier 1 前置执行，tier 2 等待全部前置检查后再执行；层级由策略声明而不是 workflow 手写。
+    if (!profile || typeof profile.name !== 'string' || !profile.name || (profile.tier !== undefined && ![1, 2].includes(profile.tier))) {
+      throw new TypeError(`无效的 .github/pr-checks.json 检查项：${name}`)
+    }
   }
   const directory = path.join(github, 'workflows')
   const workflows = {}
   for (const name of sorted((await readdir(directory)).filter(name => /\.ya?ml$/u.test(name)))) {
     workflows[name] = parse(await readFile(path.join(directory, name), 'utf8'))
   }
-  return { policy, profiles, workflows }
+  return { policy, alwaysPaths, profiles: prProfiles, workflows }
 }
 
+// 后置层级只由策略声明决定：tier 2 的边缘验证等待全部 tier 1 检查，workflow 的 needs 是静态 YAML，无法据此生成。
 /** 必需检查始终给出终态；只有批准且成功规划、未取消的路径能执行候选步骤。 */
 function checkVerdictAdmission(job, profiles, policy, add) {
   const admitted = 'github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'
   const candidate = '${{ success() && !cancelled() && needs.approval.result == \'success\' && needs.plan.result == \'success\' }}'
   add('verdict 绑定唯一汇总检查', policy.mergeProtection.forbiddenRequiredStatusCheck, job.name)
   add('verdict 等待全部冻结检查', sorted(['approval', 'plan', ...Object.keys(profiles), 'documentation']), sorted(list(job.needs)))
+  // GitHub 对单个 job 的 needs 上限为 20；余量用完前必须先替换或合并现有检查，否则整份工作流无法解析。
+  add('verdict 槽位不超过平台上限', true, list(job.needs).length <= 20)
   add('verdict 在所有准入终态运行且跳过关闭事件', expression(`always() && (${admitted})`), expression(job.if))
   add('verdict 保持静态只读任务', {
     runner: 'ubuntu-latest',
@@ -82,12 +111,15 @@ function checkVerdictAdmission(job, profiles, policy, add) {
   add('verdict 不接受额外执行配置', sorted(['name', 'needs', 'if', 'runs-on', 'timeout-minutes', 'permissions', 'steps']), sorted(Object.keys(job)))
   add('verdict 仅执行静态裁决脚本', [
     { uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', if: candidate, with: { 'ref': '${{ github.sha }}', 'persist-credentials': false } },
-    { uses: './.github/actions/setup-node', if: candidate, with: { 'node-version': '24' } },
+    { uses: './.github/actions/setup-node', if: candidate, with: { 'node-version': 'lts-1' } },
     {
       id: 'snapshot',
       name: 'Check frozen snapshot results',
       if: candidate,
-      env: { PR_FROZEN_CONTEXT: '${{ needs.plan.outputs.pr_context }}', PR_NEEDS_JSON: '${{ toJSON(needs) }}' },
+      env: {
+        PR_FROZEN_CONTEXT: '${{ needs.plan.outputs.pr_context }}',
+        PR_NEEDS_JSON: '${{ toJSON(needs) }}',
+      },
       run: 'node .github/scripts/native-pr-verdict.mjs',
     },
     {
@@ -99,6 +131,9 @@ function checkVerdictAdmission(job, profiles, policy, add) {
     { name: 'Reject cancelled run', if: 'cancelled()', run: 'exit 1' },
   ], job.steps)
 }
+
+/** 建议性任务复用已选检查的产物，只提供信号，不进入裁决依赖。 */
+const advisoryJobs = ['website-preview']
 
 /** 核对审批入口及依赖边界；新增任务必须显式登记，不能成为审批前的独立根节点。 */
 export function checkLocalAdmission({ policy, profiles, workflows }) {
@@ -126,7 +161,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   }, pr.concurrency)
   const jobs = pr.jobs ?? {}
   const { approval = {}, plan = {}, ...validations } = jobs
-  add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict']), sorted(Object.keys(validations)))
+  add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', ...advisoryJobs]), sorted(Object.keys(validations)))
   add('审批 Environment', policy.environment, typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
   add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
   add('审批为唯一根任务', [], list(approval.needs))
@@ -139,21 +174,44 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   add('冻结目标等待审批', ['approval'], list(plan.needs))
   add('冻结目标不覆盖默认依赖条件', undefined, plan.if)
   checkVerdictAdmission(jobs.verdict ?? {}, profiles, policy, add)
+  // 后置层级来自策略声明：tier 2 的边缘验证等待全部 tier 1 检查，新增边缘用例只需加一行 tier，不改准入逻辑。
+  const deferred = deferredProfiles(profiles)
+  add('保留至少一个前置检查', true, deferred.length < Object.keys(profiles).length)
+  const deferredDependencies = sorted(['plan', 'documentation', ...Object.keys(profiles).filter(name => !deferred.includes(name))])
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'verdict') {
       continue
     }
-    add(`${name} 不绕过跳过或取消的依赖`, false, /\b(?:always|cancelled|failure)\s*\(/u.test(job.if ?? ''))
+    const isDeferred = deferred.includes(name)
+    if (!isDeferred) {
+      add(`${name} 不绕过跳过或取消的依赖`, false, /\b(?:always|cancelled|failure)\s*\(/u.test(job.if ?? ''))
+    }
     if (name === 'approval' || name === 'plan') {
       continue
     }
-    add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
+    if (advisoryJobs.includes(name)) {
+      add(`${name} 复用已选中检查的产物`, sorted(['deploy-website', 'plan']), sorted(list(job.needs)))
+      add(`${name} 跟随所属检查的选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['deploy-website']`), expression(job.if))
+      add(`${name} 使用独立的建议性流程`, './.github/workflows/validate-website-preview.yml', job.uses)
+      add(`${name} 验证流程存在`, true, Boolean(workflows['validate-website-preview.yml']?.on?.workflow_call))
+      continue
+    }
+    if (isDeferred) {
+      add(`${name} 等待全部其他检查`, deferredDependencies, sorted(list(job.needs)))
+      // always() 仅用于越过被跳过（如 documentation）的依赖，仍需先由 plan 结果短路。
+      add(`${name} 仅在全部其他检查成功后执行`, expression(`always() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+    }
+    else {
+      add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
+    }
     if (name === 'documentation') {
       checkDocumentationAdmission(pr, job, add, expression)
       continue
     }
     add(`${name} 使用登记的验证流程`, `./.github/workflows/validate-${name}.yml`, job.uses)
-    add(`${name} 使用冻结的检查选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+    if (!isDeferred) {
+      add(`${name} 使用冻结的检查选择`, expression(`fromJSON(needs.plan.outputs.pr_context).selections['${name}']`), expression(job.if))
+    }
     add(`${name} 验证流程存在`, true, Boolean(workflows[`validate-${name}.yml`]?.on?.workflow_call))
   }
   add('完整性能验收不纳入 PR 审批', [], Object.entries(jobs)
@@ -163,12 +221,16 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     const run = triggers[name].workflow_run
     return run && list(run.workflows).some(workflow => workflow === pr.name || /[*?[]/u.test(workflow))
   })
-  add('原生完成报告入口', ['ci-performance-comment.yml'], sorted(reporters))
-  const report = workflows['ci-performance-comment.yml'] ?? {}
-  add('报告仅监听完成事件', ['completed'], list(triggers['ci-performance-comment.yml']?.workflow_run?.types))
+  add('原生完成报告入口', ['ci-pr-status.yml'], sorted(reporters))
+  const report = workflows['ci-pr-status.yml'] ?? {}
+  add('报告仅监听完成事件', ['completed'], list(triggers['ci-pr-status.yml']?.workflow_run?.types))
   add('原生报告任务清单', sorted(Object.keys(reportGuards)), sorted(Object.keys(report.jobs ?? {})))
   for (const [name, guard] of Object.entries(reportGuards)) {
     add(`${name} 报告准入条件`, expression(guard), expression(report.jobs?.[name]?.if))
   }
+  const reportSource = report.jobs?.report?.steps?.find(step => step.id === 'source')
+  add('原生报告来源仅消费成功运行', expression(reportSourceGuard), expression(reportSource?.if))
+  const reportStatus = report.jobs?.report?.steps?.find(step => /manual PR statuses/iu.test(step.name ?? ''))
+  add('手动状态回写排除 PR CI refresh', expression(reportStatusGuard), expression(reportStatus?.if))
   return results
 }

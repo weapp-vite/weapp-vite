@@ -10,6 +10,10 @@ async function addonJob() {
   return readWorkflowFixture('native-addon-correctness.yml').jobs['actual-addon']
 }
 
+async function gateJob() {
+  return readWorkflowFixture('native-addon-correctness.yml').jobs['evidence-gate']
+}
+
 function successfulReport() {
   const counts = baselineManifest.suites.map(suite => [suite.file, suite.minimumAssertions])
   const totalTests = counts.reduce((sum, [, count]) => sum + count, 0)
@@ -131,8 +135,11 @@ describe('actual-addon correctness evidence gate', () => {
 describe('actual-addon CI execution contract', () => {
   it('builds and validates every native target on its matching host runner', async () => {
     const job = await addonJob()
+    // 平台矩阵只在共享契约门禁通过后启动，且任一目标失败即停止其余目标。
+    expect(job.needs).toBe('evidence-gate')
+    expect(job.strategy['fail-fast']).toBe(true)
     // eslint-disable-next-line no-template-curly-in-string -- 验证 GitHub Actions 的表达式原文。
-    expect(job.strategy.matrix.include).toBe('${{ fromJSON(inputs.ci_toolchain).nativeAddon.targets }}')
+    expect(job.strategy.matrix.include).toBe('${{ fromJSON(inputs.pr_context).ciToolchain.nativeAddon.targets }}')
     // eslint-disable-next-line no-template-curly-in-string -- 验证 GitHub Actions 的表达式原文。
     expect(job['runs-on']).toBe('${{ matrix.runner }}')
     const node = job.steps.find(step => step.uses === './.tmp/pr-driver/.github/actions/setup-node-pnpm')
@@ -173,12 +180,41 @@ describe('actual-addon CI execution contract', () => {
     expect(tests.run).toBe('node .tmp/pr-driver/scripts/verify-native-addon-correctness.mjs run .tmp/native-addon-correctness')
     expect(tests.run).not.toContain('--passWithNoTests')
     expect(steps[gateIndex].if).toBe('$' + '{{ !cancelled() }}')
-    const selfTest = steps.find(step => step.run?.includes('scripts/verify-native-addon-correctness.test.mjs'))
-    expect(selfTest.run).toContain('--config scripts/vitest.config.mjs')
+    // 契约门禁只在 evidence-gate 中跑一次，矩阵内不得重复挂同一道门禁。
+    expect(steps.some(step => step.run?.includes('scripts/verify-native-addon-correctness.test.mjs'))).toBe(false)
+    expect(steps.some(step => step.run?.includes('turbo run build'))).toBe(false)
+  })
+
+  it('runs the trusted contract once as a cheap gate before the release matrix', async () => {
+    const job = await gateJob()
+    expect(job['runs-on']).toBe('ubuntu-latest')
+    expect(job['timeout-minutes']).toBeGreaterThan(0)
+    expect(job['timeout-minutes']).toBeLessThanOrEqual(120)
+    expect(job.strategy).toBeUndefined()
+    expect(job.steps.find(step => step.uses === './.github/actions/verify-frozen-job-context').with).toEqual({
+      context: '$' + '{{ inputs.pr_context }}',
+      profile: 'native-addon-correctness',
+    })
+    const driver = job.steps.find(step => step.with?.path === '.tmp/pr-driver')
+    // eslint-disable-next-line no-template-curly-in-string -- 可信 driver 必须来自执行 workflow 的冻结 revision。
+    expect(driver.with).toMatchObject({ 'ref': '${{ github.sha }}', 'persist-credentials': false })
+    const node = job.steps.find(step => step.uses === './.tmp/pr-driver/.github/actions/setup-node-pnpm')
+    expect(node.with).toMatchObject({
+      'node-version': 'default',
+      'install-dependencies': 'false',
+      'freeze-toolchain': 'false',
+      'package-json-file': 'package.json',
+      'cache-dependency-path': 'pnpm-lock.yaml',
+    })
+    expect(job.steps.indexOf(driver)).toBeLessThan(job.steps.indexOf(node))
+    const install = job.steps.find(step => step.run?.startsWith('pnpm install '))
+    expect(install.run).toContain('--frozen-lockfile')
+    expect(install.run).toContain('--ignore-scripts')
+    const selfTest = job.steps.find(step => step.run?.includes('scripts/verify-native-addon-correctness.test.mjs'))
     expect(selfTest['working-directory']).toBeUndefined()
     expect(selfTest.run).toContain('--root .tmp/pr-driver --config scripts/vitest.config.mjs')
     expect(selfTest.run).toContain('scripts/nativeAddonCorrectness')
-    expect(steps.some(step => step.run?.includes('turbo run build'))).toBe(false)
+    expect(job.steps.some(step => step.run?.includes('native:build') || step.run?.startsWith('rustup '))).toBe(false)
   })
 
   it('uses a trusted driver with a frozen candidate manifest instead of candidate YAML or verifier code', async () => {

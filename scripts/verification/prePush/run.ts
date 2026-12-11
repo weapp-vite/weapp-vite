@@ -5,6 +5,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 // eslint-disable-next-line e18e/ban-dependencies -- 同一执行器负责快照 worker 和取消传播。
 import { execa } from 'execa'
+import { parseChangedNames } from '../changes.ts'
 import { verificationGitArgs } from '../git.ts'
 import { getResourceBudget } from '../resources.ts'
 import { packageManagerEnvironment } from '../toolchain.ts'
@@ -13,6 +14,7 @@ import { clearedGitEnvironment } from './git.ts'
 import { withPushLease } from './lease.ts'
 import { pushReceiptKey, readPushReceipt, writePushReceipt } from './receipts.ts'
 import { parsePushRefs, resolvePushTargets } from './refs.ts'
+import { requiresAffectedVerification } from './scope.ts'
 import { withPushSnapshot } from './snapshot.ts'
 
 export interface PushOptions {
@@ -35,8 +37,32 @@ export async function verifyPush(root: string, input: string, options: PushOptio
     process.stdout.write('pre-push: 没有需要验证的候选提交\n')
     return
   }
+  const relevant = []
+  for (const target of targets) {
+    options.signal?.throwIfAborted()
+    let files: string[] | null = null
+    if (target.base) {
+      try {
+        files = parseChangedNames(await git(['diff', '--name-status', '-z', '--find-renames', target.base, target.head, '--']))
+      }
+      catch {
+        options.signal?.throwIfAborted()
+        // 差异不可读时无法证明只是非代码改动，继续执行验证。
+        files = null
+      }
+    }
+    if (files && !requiresAffectedVerification(files)) {
+      process.stdout.write(`pre-push: ${target.remoteRef} ${target.head.slice(0, 12)} 仅涉及非代码路径，跳过受影响验证\n`)
+      continue
+    }
+    relevant.push(target)
+  }
+  if (!relevant.length) {
+    process.stdout.write('pre-push: 待推提交仅涉及明确的非代码路径，跳过 quick 验证\n')
+    return
+  }
   await withPushLease(root, async () => {
-    for (const target of targets) {
+    for (const target of relevant) {
       options.signal?.throwIfAborted()
       const manifest = JSON.parse(await git(['show', `${target.head}:package.json`])) as { packageManager: string }
       const toolchain = await packageManagerEnvironment(manifest.packageManager, options.signal)

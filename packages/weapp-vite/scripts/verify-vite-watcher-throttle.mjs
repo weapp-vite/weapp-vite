@@ -32,10 +32,23 @@ try {
   await mkdir(path.dirname(output), { recursive: true })
   await writeFile(output, `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx' })
   outputOwned = true
-  requireFact(process.platform === 'linux' && process.version === 'v24.18.0', 'DIAGNOSTIC_HOST_MISMATCH')
+  requireFact(process.platform === 'linux', 'DIAGNOSTIC_HOST_MISMATCH')
+  // 主机钉子改为派生而非冻结：原断言写死 Node v24.18.0 与 Vite 8.3.2，依赖升级后 workflow 已无法供给该主机，
+  // 作业在第一道断言就失败并空转一个多月。现在只要求主机落在已登记的 CI 支持线内，
+  // 精确版本由 report.node / report.vite 记录进产物，证据自带身份。
+  const policy = JSON.parse(await readFile(new URL('../../../.github/ci-toolchain.json', import.meta.url), 'utf8'))
+  const supportedMajors = Object.keys(policy.node?.support ?? {}).map(Number)
+  requireFact(supportedMajors.includes(Number(process.versions.node.split('.')[0])), 'DIAGNOSTIC_NODE_UNSUPPORTED')
   const require = createRequire(path.join(repo, 'package.json'))
   report.vite = JSON.parse(await readFile(require.resolve('vite/package.json'), 'utf8')).version
-  requireFact(report.vite === '8.3.2', 'VITE_VERSION_MISMATCH')
+  const workspaceLines = (await readFile(path.join(repo, 'pnpm-workspace.yaml'), 'utf8')).split(/\r?\n/)
+  // 只在 catalog 块内取 vite 版本：importer 段也可能出现同名键，不能按全文首个匹配。
+  const catalogStart = workspaceLines.findIndex(line => line.trimEnd() === 'catalog:')
+  const catalogEnd = workspaceLines.findIndex((line, index) => index > catalogStart && /^\S/.test(line))
+  const catalogBlock = (catalogStart === -1 ? [] : workspaceLines.slice(catalogStart + 1, catalogEnd === -1 ? undefined : catalogEnd)).join('\n')
+  const catalog = /^\s+vite:\s*\^?(\d+)\./mu.exec(catalogBlock)
+  requireFact(catalog, 'VITE_CATALOG_MISSING')
+  requireFact(report.vite.split('.')[0] === catalog[1], 'VITE_VERSION_MISMATCH')
   const viteEntry = require.resolve('vite')
   report.viteEntrySha256 = sha256(await readFile(viteEntry))
   const { withMachineE2ELease } = await import(pathToFileURL(path.join(repo, 'packages/devtools-runtime/src/lease/machine.ts')).href)

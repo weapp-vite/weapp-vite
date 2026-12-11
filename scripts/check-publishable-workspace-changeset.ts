@@ -48,6 +48,8 @@ const NON_RELEASE_PREFIXES = [
   'coverage/',
   'docs/',
   'references/',
+  'scripts/',
+  'vitest/',
 ]
 
 const NON_RELEASE_BASENAMES = new Set([

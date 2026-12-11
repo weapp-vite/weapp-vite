@@ -44,7 +44,7 @@ it('rejects a PR absent from the committed explicit workload allowlist', async (
 
 it('rejects a workload profile whose immutable branch restriction excludes the frozen base', async () => {
   const value = fixture()
-  value.immutableFiles['.github/pr-checks.json'] = JSON.stringify({ ci: { paths: [], baseBranches: ['another-mainline'], checkoutMode: 'merge' } })
+  value.immutableFiles['.github/pr-checks.json'] = JSON.stringify({ alwaysPaths: [], profiles: { ci: { paths: [], baseBranches: ['another-mainline'], checkoutMode: 'merge' } } })
   await expect(collectCiEvidence(value.repository, 123, value.configuration, value.execute)).rejects.toThrow(/does not apply to base/u)
 })
 
@@ -58,7 +58,7 @@ it('rejects a head-projected child context before reading any substitute workloa
 it('requires exact selected profiles even when an additional normal path selection is valid', async () => {
   const value = fixture()
   const profile = { paths: [], baseBranches: [], checkoutMode: 'merge' }
-  value.immutableFiles['.github/pr-checks.json'] = JSON.stringify({ ci: profile, extra: profile })
+  value.immutableFiles['.github/pr-checks.json'] = JSON.stringify({ alwaysPaths: [], profiles: { ci: profile, extra: profile } })
   value.context.pathSelections.extra = true
   value.context.selections.extra = true
   value.context.selectionSources.extra = 'path'

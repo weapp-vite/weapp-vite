@@ -23,10 +23,26 @@ async function readReports(directory) {
   return reports.flat()
 }
 
+/** 同一 run 的整轮重跑会为同一逻辑分片留下多份报告；按 attempt 取最新，同 attempt 重复视为篡改。 */
+export function selectLatestConsumerBatches(entries) {
+  const latest = new Map()
+  for (const entry of entries) {
+    const attempt = Number.isSafeInteger(entry.report.runAttempt) && entry.report.runAttempt > 0 ? entry.report.runAttempt : 1
+    const current = latest.get(entry.report.shardIndex)
+    if (!current || attempt > current.attempt) {
+      latest.set(entry.report.shardIndex, { ...entry, attempt })
+    }
+    else if (attempt === current.attempt) {
+      throw new Error('Duplicate consumer batch attempt')
+    }
+  }
+  return [...latest.values()]
+}
+
 /** 汇总回读下载的原始字节与平台证据，缺失或篡改不能仅凭摘要字符串通过。 */
 export async function aggregateConsumerBatchDirectory(plan, reportsRoot, commit) {
   assertConsumerExecutionIdentity(plan.identity)
-  const entries = await readReports(reportsRoot)
+  const entries = selectLatestConsumerBatches(await readReports(reportsRoot))
   const result = aggregateConsumerBatches(plan, entries.map(entry => entry.report), commit)
   for (const { report, directory } of entries) {
     for (const scenario of report.results) {

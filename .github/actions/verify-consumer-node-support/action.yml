@@ -1,0 +1,29 @@
+name: Verify consumer packages on the target Node
+description: 切换到指定 Node 版本，复核已发布 consumer 包的 Dashboard 公开类型与原生、SFC、Tailwind、Web 消费。
+inputs:
+  node_version:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-node
+      with:
+        node-version: ${{ inputs.node_version }}
+    - name: Record actual consumer Node version
+      shell: bash
+      run: node -e "process.stdout.write('REPOCTL_RELEASE_NODE_VERSION=' + process.version + '\n')" >> "$GITHUB_ENV"
+    - name: Verify packed Dashboard public types without mini-program ambient globals
+      shell: bash
+      run: node packages/weapp-vite/scripts/verify-dashboard-public-types.mjs
+      env:
+        WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
+        WEAPP_VITE_DASHBOARD_TYPES_EVIDENCE: .cache/dashboard-public-types.json
+    - name: Install and verify published native, SFC, Tailwind and Web consumers
+      shell: bash
+      run: node packages/weapp-vite/scripts/verify-vite-host-install.mjs wv
+      env:
+        WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
+        WEAPP_VITE_CONSUMER_WEB: '1'
+        WEAPP_VITE_CONSUMER_WEB_DIAGNOSTICS: '1'
+        WEAPP_VITE_CONSUMER_EVIDENCE: .cache/consumer-evidence.json
+        WEAPP_VITE_CONSUMER_DEPENDENCIES: '1'
