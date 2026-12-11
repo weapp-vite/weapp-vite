@@ -6,9 +6,6 @@ import { APP_PRELUDE_REQUIRE_MARKER, WEAPP_VITE_INJECTED_API_IDENTIFIER } from '
 import { describe, expect, it } from 'vitest'
 import { buildFixture, createFixtureRoot, execute } from './utils/nativeFixture'
 
-const VENDOR_PREFIX = 'weapp-vendors/request-globals-'
-const SUB_PACKAGE_VENDOR_PREFIX = 'pkg/weapp-vendors/request-globals-'
-
 async function readVendorSourceMap(root: string, vendorCode: string, vendorFileName: string) {
   const match = vendorCode.match(/\/\/[#@]\s*sourceMappingURL=(\S+)/u)
   expect(match).not.toBeNull()
@@ -49,26 +46,15 @@ describe('native sub-package vendor localization', () => {
         subPackagePageSource: 'globalThis.__pkgVendorProbe = typeof fetch',
       })
 
-      const subPackageVendorFiles = [...files.keys()].filter(fileName => fileName.startsWith(SUB_PACKAGE_VENDOR_PREFIX))
-      expect(subPackageVendorFiles.length).toBeGreaterThan(0)
-      // 主包页面使用的 atob 仍保留在主包 vendor，混合场景不能整批下沉。
-      expect([...files.keys()].some(fileName => fileName.startsWith(VENDOR_PREFIX))).toBe(true)
-      const rootVendorFilesWithFetch = [...files.entries()]
-        .filter(([fileName, code]) => fileName.startsWith(VENDOR_PREFIX) && code.includes('fetch'))
-        .map(([fileName]) => fileName)
-      expect(rootVendorFilesWithFetch).toEqual([])
-
-      const pkgPageCode = files.get('pkg/pages/index/index.js')
-      expect(pkgPageCode).toContain(`require("../../${VENDOR_PREFIX}`)
-      expect(pkgPageCode).not.toContain(`require("../../../${VENDOR_PREFIX}`)
-
-      const pkgPageChunk = chunks.find(chunk => chunk.fileName === 'pkg/pages/index/index.js')
-      expect(pkgPageChunk?.imports.some(fileName => fileName.startsWith(SUB_PACKAGE_VENDOR_PREFIX))).toBe(true)
-      expect(pkgPageChunk?.imports.some(fileName => fileName.startsWith(VENDOR_PREFIX))).toBe(false)
-
-      const executed = execute(files, ['pages/index/index.js', 'pkg/pages/index/index.js'])
+      const executed = execute(files, ['pages/index/index.js'])
       expect((executed.context as any).__mainVendorProbe).toBe('function')
+      const mainFiles = new Set(executed.loaded)
+      executed.load('pkg/pages/index/index.js')
       expect((executed.context as any).__pkgVendorProbe).toBe('function')
+      const packageDependencies = [...executed.loaded].filter(file => !mainFiles.has(file) && file !== 'pkg/pages/index/index.js')
+      expect(packageDependencies.length).toBeGreaterThan(0)
+      expect(packageDependencies.every(file => file.startsWith('pkg/'))).toBe(true)
+      expect([...files.keys()].some(file => file.includes('request-globals-') || file.endsWith('app.prelude.js'))).toBe(false)
     }
     finally {
       await rm(root, { recursive: true, force: true })

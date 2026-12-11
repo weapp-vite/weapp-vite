@@ -50,7 +50,7 @@ usage 的行为固定为精确最优解，**无策略开关**：
 
 - **自由标识符与点号全局访问**：由 Rolldown `transform.inject` 精确绑定到实现模块，按需导入、可 tree-shake，不写全局；局部同名遮蔽由 Rolldown 保留。
 - **不可点号注入的显式全局访问**：`globalThis['fetch']` 等字符串计算属性、全局解构与别名按目标生成幂等桥接；`globalTargets` 声明的目标同样桥接。桥接使用 `globalThis[key]` 受保护读写，不依赖 `Reflect.get/set`。
-- **产物拆分**：绑定、桥接与实现的分包交给打包器自然分组，不强制额外 vendor；生成阶段会把仅被单个普通分包消费的框架 vendor chunk 下沉到该分包，启动期 App Prelude、wevu 运行时块和混合 common 分组仍保留在根级。自定义 App Prelude 独立成 `weapp-vendors/web-runtime-app-prelude.js`。独立分包保留自己构建根内的实现，不跨包引用主包 vendor。
+- **产物拆分**：绑定、桥接与 polyfill 使用普通模块依赖和分组规则。仅由一个普通分包消费且可以安全搬迁的依赖随该分包输出。目标脚本或映射路径已被占用时，依赖保留在原位置。独立分包使用自身构建根内的实现。
 - **不全量安装**：未使用的目标不会被安装，避免破坏精确性。无法静态推断的隐藏访问用 `globalTargets` 精确补充。
 
 用户只需通过 `targets` 选择作用域、`globalTargets` 精确补充隐藏访问：
@@ -212,10 +212,10 @@ export default defineConfig({
 
 | 产物 | 说明 |
 | --- | --- |
-| Web Runtime 绑定 chunk | `usage` 模式下精确导出供模块注入使用的绑定，自身不写全局（全局写入由目标桥接模块负责）；分包交给打包器自然分组，可能被合并；仅被单个普通分包消费的框架 vendor chunk 会在生成阶段下沉到该分包，启动期与需按根级名称后置解析的 vendor 块保持根级 |
+| Web Runtime 绑定 chunk | `usage` 模式下精确导出供模块注入使用的绑定。产物位置由消费者决定，写入全局由目标桥接模块负责。 |
 | 目标级全局桥接 | `usage` 为不可点号注入的显式全局访问或 `globalTargets` 涉及的目标安装全局能力；只覆盖声明/引用的目标，不全量安装 |
-| App Prelude 模块 | `usage` 下作为普通静态模块执行，不承担 Web Runtime 启动协调；该模式注册一条分组规则把它单独拆成 `weapp-vendors/web-runtime-app-prelude.js`，旧模式仍输出 `app.prelude.js` 并且不注册任何 Web Runtime 分组规则 |
-| 入口、业务模块或动态导入模块的静态依赖 | 由实际引用和全局语义决定；除只在 `usage` 生效的 app-prelude vendor 分组规则外，不额外固定 chunk 名称与优先级 |
+| App Prelude 模块 | `usage` 下作为普通静态模块执行。旧模式仍可通过 `app.prelude.js` 协调启动安装。 |
+| 入口、业务模块或动态导入模块的静态依赖 | 由实际引用和全局语义决定，使用普通分组规则。 |
 
 用户在 `build.rolldownOptions.transform.inject` 中提供的同名映射优先于 `usage` 框架默认值。自由标识符覆盖会同步到对应的 `globalThis.<target>`、`window.<target>` 等点号注入键；用户显式提供的 dotted 覆盖优先，仍走桥接的访问也遵循该顺序。桥接对四类全局对象的显式 dotted 覆盖按 `globalThis` → `global` → `self` → `window` → 裸标识符解析，并统一安装到 `globalThis`。`usage` 不生成 axios 环境 chunk 或 `__wvAXFE__` bundle patch。
 

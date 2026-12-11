@@ -16,7 +16,7 @@ interface OutputChunkRewriteOptions {
   hires?: boolean | 'boundary'
 }
 
-function resolveInlineSourceMap(code: string) {
+function resolveInlineSourceMapAny(code: string) {
   const match = INLINE_SOURCE_MAP_RE.exec(code)
   if (typeof match?.index !== 'number') {
     return null
@@ -33,7 +33,7 @@ function resolveInlineSourceMap(code: string) {
     const json = metadata.includes(';base64')
       ? Buffer.from(payload, 'base64').toString('utf8')
       : decodeURIComponent(payload)
-    const map = normalizeEncodedSourceMapLike(JSON.parse(json))
+    const map = JSON.parse(json) as unknown
     return map
       ? {
           code: code.slice(0, match.index),
@@ -47,7 +47,13 @@ function resolveInlineSourceMap(code: string) {
   }
 }
 
-function appendInlineSourceMap(code: string, map: EncodedSourceMapLike) {
+function resolveInlineSourceMap(code: string) {
+  const inline = resolveInlineSourceMapAny(code)
+  const map = normalizeEncodedSourceMapLike(inline?.map)
+  return inline && map ? { ...inline, map } : null
+}
+
+function appendInlineSourceMap(code: string, map: unknown) {
   const separator = code.endsWith('\n') ? '' : '\n'
   const payload = Buffer.from(JSON.stringify(map)).toString('base64')
   return `${code}${separator}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${payload}`
@@ -79,7 +85,8 @@ export function applyMagicStringChunkRewrite(
     return false
   }
 
-  const previousMap = normalizeEncodedSourceMapLike(chunk.map) ?? inlineSourceMap?.map
+  const previousMap = normalizeEncodedSourceMapLike(chunk.map)
+    ?? normalizeEncodedSourceMapLike(inlineSourceMap?.map)
   if (previousMap) {
     const nextMap = magicString.generateMap({
       hires: options?.hires ?? 'boundary',
@@ -224,7 +231,8 @@ export function applyOutputChunkTransform(
     return false
   }
 
-  const previousMap = normalizeEncodedSourceMapLike(chunk.map) ?? previousInlineSourceMap?.map
+  const previousMap = normalizeEncodedSourceMapLike(chunk.map)
+    ?? normalizeEncodedSourceMapLike(previousInlineSourceMap?.map)
   const transformedMap = normalizeEncodedSourceMapLike(map)
   if (previousMap && !transformedMap) {
     throw new Error(`Output chunk transform for ${chunk.fileName} must provide a source map`)
@@ -250,6 +258,11 @@ export function resolveOutputChunkInlineSourceMap(chunk: OutputChunk) {
   return resolveInlineSourceMap(chunk.code)?.map ?? null
 }
 
+/** 读取内联映射的原始数据，供分段映射重定基使用。 */
+export function resolveOutputChunkInlineSourceMapAny(chunk: OutputChunk) {
+  return resolveInlineSourceMapAny(chunk.code)?.map ?? null
+}
+
 /**
  * 把 chunk 当前映射重新写回代码中的内联 sourcemap，保持内联输出形式。
  */
@@ -257,6 +270,20 @@ export function syncOutputChunkInlineSourceMap(chunk: OutputChunk) {
   const inlineSourceMap = resolveInlineSourceMap(chunk.code)
   const map = normalizeEncodedSourceMapLike(chunk.map)
   if (!inlineSourceMap || !map) {
+    return false
+  }
+  const nextCode = appendInlineSourceMap(inlineSourceMap.code, map)
+  if (nextCode === chunk.code) {
+    return false
+  }
+  chunk.code = nextCode
+  return true
+}
+
+/** 将任意形态的映射写回内联 sourcemap。 */
+export function syncOutputChunkInlineSourceMapAny(chunk: OutputChunk, map: unknown) {
+  const inlineSourceMap = resolveInlineSourceMapAny(chunk.code)
+  if (!inlineSourceMap || !map || typeof map !== 'object') {
     return false
   }
   const nextCode = appendInlineSourceMap(inlineSourceMap.code, map)

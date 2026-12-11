@@ -16,9 +16,9 @@ import {
   resolveRequestRuntimeOptions,
 } from '../../../../runtime/config/internal/injectRequestGlobals'
 import {
-  createNativeWebRuntimeModuleMatcher,
   createWebRuntimeNativeGlobalImports,
   createWebRuntimeNativeInject,
+  isNativeWebRuntimeVirtualModuleId,
 } from '../../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { recordHmrProfileDuration } from '../../../../utils/hmrProfile'
 import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
@@ -43,7 +43,6 @@ function mayContainManualRequestGlobalsInstall(code: string) {
 
 export function createTransformHook(
   state: CorePluginState,
-  isNativeWebRuntimeInjectModuleId = createNativeWebRuntimeModuleMatcher(),
 ): Extract<NonNullable<Plugin['transform']>, (...args: never[]) => unknown> {
   const { configService } = state.ctx
   const astEngine = resolveAstEngine(configService.weappViteConfig)
@@ -117,7 +116,7 @@ export function createTransformHook(
   }
 
   function resolveNativeGlobalBridgeImports(id: string, code: string) {
-    if (!usesNativeWebRuntimeInject() || isNativeWebRuntimeInjectModuleId(id)) {
+    if (!usesNativeWebRuntimeInject() || isNativeWebRuntimeVirtualModuleId(id)) {
       return ''
     }
     const plan = state.nativeWebRuntimeInjectPlan

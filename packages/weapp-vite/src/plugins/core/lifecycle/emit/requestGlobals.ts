@@ -16,9 +16,12 @@ import {
   REQUEST_GLOBAL_SYNTHETIC_EXPORT_NAME,
 } from '@weapp-core/constants'
 import path from 'pathe'
+import { resolveSubPackagePrefix } from '../../../../runtime/chunkStrategy/collector'
+import { collectChunkImportSpecifiers, resolveRelativeChunkSpecifier } from '../../../../runtime/chunkStrategy/importSpecifiers'
 import {
   createRequestGlobalsInstallerOptionsCode,
   createRequestGlobalsPassiveBindingsCode,
+  createRequestGlobalsUsageCollector,
   resolveAutoRequestGlobalsTargets,
   resolveRequestGlobalsBindingTargets,
 } from '../../../../runtime/config/internal/injectRequestGlobals'
@@ -55,7 +58,25 @@ function resolveChunkRequestGlobalsTargets(
   mode: 'auto' | 'explicit',
   analysis?: RequestGlobalsAnalysisOptions,
   filename = '',
+  suppressWebSocketHint = false,
 ) {
+  if (mode === 'auto' && suppressWebSocketHint) {
+    let usage = getRequestGlobalsContentFacts(code, filename, analysis)?.usage
+    if (!usage) {
+      const collector = createRequestGlobalsUsageCollector(code, targets, true)
+      try {
+        traverse(parseJsLike(collector.source) as any, collector.visitor)
+        usage = collector.analysis()
+      }
+      catch {
+        usage = undefined
+      }
+    }
+    if (!usage) {
+      return resolveAutoRequestGlobalsTargets(code, targets)
+    }
+    return resolveAutoRequestGlobalsTargets(code, targets, { ...usage, hasWebSocketUsageHint: false })
+  }
   return mode === 'auto'
     ? resolveAutoRequestGlobalsTargets(code, targets, getRequestGlobalsContentFacts(code, filename, analysis)?.usage)
     : targets
@@ -113,29 +134,80 @@ function removeRequestGlobalsInstallerImplementation(code: string, installerName
   }
 }
 
+function collectPreludeReachableChunks(
+  chunks: Map<string, OutputChunk>,
+  subPackageRoots: string[],
+  root: string,
+) {
+  const sortedRoots = [...subPackageRoots].sort((a, b) => b.length - a.length)
+  const packageOf = (fileName: string) => resolveSubPackagePrefix(fileName, sortedRoots)
+  const pending = [...chunks.values()]
+    .filter(chunk => chunk.isEntry && packageOf(chunk.fileName) === root)
+    .map(chunk => chunk.fileName)
+  const visited = new Set<string>()
+  while (pending.length > 0) {
+    const fileName = pending.pop()!
+    if (visited.has(fileName)) {
+      continue
+    }
+    visited.add(fileName)
+    const chunk = chunks.get(fileName)
+    if (!chunk) {
+      continue
+    }
+    const dependencies = new Set(chunk.imports)
+    for (const { value, dynamic, loweredDynamic } of collectChunkImportSpecifiers(chunk.code)) {
+      const dependency = resolveRelativeChunkSpecifier(fileName, value, file => chunks.has(file))
+      if (dependency && !dynamic && !(loweredDynamic && chunk.dynamicImports?.includes(dependency))) {
+        dependencies.add(dependency)
+      }
+    }
+    const metadata = (chunk as any).viteMetadata
+    for (const collection of [metadata?.importedChunks, metadata?.importedScripts, metadata?.importedScriptsByUrl]) {
+      const dependenciesFromMetadata = collection instanceof Map ? collection.keys() : collection
+      if (collection instanceof Map || collection instanceof Set || Array.isArray(collection)) {
+        for (const dependency of dependenciesFromMetadata) {
+          if (typeof dependency === 'string') {
+            dependencies.add(dependency)
+          }
+        }
+      }
+    }
+    for (const dependency of dependencies) {
+      const dependencyRoot = packageOf(dependency)
+      if (chunks.has(dependency) && (!dependencyRoot || dependencyRoot === root)) {
+        pending.push(dependency)
+      }
+    }
+  }
+  return visited
+}
+
 export function resolveRequestGlobalsEagerTargets(
   bundle: OutputBundle,
   targets: WeappInjectRequestGlobalsTarget[],
   mode: 'auto' | 'explicit',
   eagerTargets: WeappInjectRequestGlobalsTarget[],
+  subPackageRoots: string[] = [],
   appPreludeCode?: string,
   analysis?: RequestGlobalsAnalysisOptions,
+  root = '',
 ) {
   if (mode !== 'auto') {
     return eagerTargets
   }
 
   const resolvedTargets = new Set(eagerTargets)
-  for (const output of Object.values(bundle)) {
-    if (output?.type !== 'chunk') {
-      continue
-    }
-    const chunk = output as OutputChunk
+  const chunks = new Map(Object.entries(bundle).filter((entry): entry is [string, OutputChunk] => entry[1]?.type === 'chunk'))
+  const reachable = collectPreludeReachableChunks(chunks, subPackageRoots, root)
+  for (const fileName of reachable) {
+    const chunk = chunks.get(fileName)!
     const installerName = resolveRequestGlobalsInstallerName(chunk.code, analysis, chunk.fileName)
     const usageCode = installerName
       ? removeRequestGlobalsInstallerImplementation(chunk.code, installerName)
       : chunk.code
-    for (const target of resolveChunkRequestGlobalsTargets(usageCode, targets, mode, analysis, chunk.fileName)) {
+    const usageTargets = resolveChunkRequestGlobalsTargets(usageCode, targets, mode, analysis, chunk.fileName, !chunk.isEntry)
+    for (const target of usageTargets) {
       resolvedTargets.add(target)
     }
   }
@@ -252,7 +324,6 @@ export function injectRequestGlobalsBundleRuntime(
   mode: 'auto' | 'explicit',
   networkDefaults?: MiniProgramNetworkDefaults,
   analysis?: RequestGlobalsAnalysisOptions,
-  _eagerTargets?: WeappInjectRequestGlobalsTarget[],
 ) {
   const installerChunks = new Map<string, string>()
   if (targets.length === 0) {
@@ -827,6 +898,7 @@ export function createRequestGlobalsPreludeCode(
   mode: 'auto' | 'explicit',
   networkDefaults?: MiniProgramNetworkDefaults,
   analysis?: RequestGlobalsAnalysisOptions,
+  root = '',
 ) {
   const chunkTargets = resolvePreludeRequestGlobalsTargets(chunk.code, targets, mode)
   if (chunkTargets.length === 0 || chunk.code.includes(REQUEST_GLOBAL_PRELUDE_MARKER)) {
@@ -852,13 +924,14 @@ export function createRequestGlobalsPreludeCode(
     installerHostCode = `${toRequestGlobalsInstallerModuleExpression(chunk.fileName, installerImport.installerChunkFileName)}[${JSON.stringify(installerImport.exportName)}](${createRequestGlobalsInstallerOptionsCode(chunkTargets, networkDefaults)}) || globalThis`
   }
 
+  const guard = JSON.stringify(root ? `${REQUEST_GLOBAL_PRELUDE_GUARD_KEY}:${root}` : REQUEST_GLOBAL_PRELUDE_GUARD_KEY)
   return [
     `/* ${REQUEST_GLOBAL_PRELUDE_MARKER} */`,
     `(() => {`,
-    `  if (globalThis[${JSON.stringify(REQUEST_GLOBAL_PRELUDE_GUARD_KEY)}]) {`,
+    `  if (globalThis[${guard}]) {`,
     `    return`,
     `  }`,
-    `  globalThis[${JSON.stringify(REQUEST_GLOBAL_PRELUDE_GUARD_KEY)}] = true`,
+    `  globalThis[${guard}] = true`,
     `  const ${REQUEST_GLOBAL_INSTALLER_HOST_REF} = ${installerHostCode}`,
     `  const ${REQUEST_GLOBAL_ACTUALS_KEY} = globalThis[${JSON.stringify(REQUEST_GLOBAL_ACTUALS_KEY)}] || (globalThis[${JSON.stringify(REQUEST_GLOBAL_ACTUALS_KEY)}] = Object.create(null))`,
     ...bindingTargets.map(target => `  ${REQUEST_GLOBAL_ACTUALS_KEY}[${JSON.stringify(target)}] = ${REQUEST_GLOBAL_INSTALLER_HOST_REF}.${target}`),
@@ -875,6 +948,7 @@ export function createRequestGlobalsPreludeAssetCode(
   mode: 'auto' | 'explicit',
   networkDefaults?: MiniProgramNetworkDefaults,
   analysis?: RequestGlobalsAnalysisOptions,
+  root = '',
 ) {
   const chunkTargets = resolvePreludeRequestGlobalsTargets(chunk.code, targets, mode)
   if (chunkTargets.length === 0) {
@@ -901,13 +975,14 @@ export function createRequestGlobalsPreludeAssetCode(
 
   const installerHostCode = `${toRequestGlobalsInstallerModuleExpression(preludeFileName, installerChunkFileName, { appRegisteredModule: false })}[${JSON.stringify(exportName)}](${createRequestGlobalsInstallerOptionsCode(chunkTargets, networkDefaults)}) || globalThis`
 
+  const guard = JSON.stringify(root ? `${REQUEST_GLOBAL_PRELUDE_GUARD_KEY}:${root}` : REQUEST_GLOBAL_PRELUDE_GUARD_KEY)
   return [
     `/* ${REQUEST_GLOBAL_PRELUDE_MARKER} */`,
     `(() => {`,
-    `  if (globalThis[${JSON.stringify(REQUEST_GLOBAL_PRELUDE_GUARD_KEY)}]) {`,
+    `  if (globalThis[${guard}]) {`,
     `    return`,
     `  }`,
-    `  globalThis[${JSON.stringify(REQUEST_GLOBAL_PRELUDE_GUARD_KEY)}] = true`,
+    `  globalThis[${guard}] = true`,
     `  const ${REQUEST_GLOBAL_INSTALLER_HOST_REF} = ${installerHostCode}`,
     `  const ${REQUEST_GLOBAL_ACTUALS_KEY} = globalThis[${JSON.stringify(REQUEST_GLOBAL_ACTUALS_KEY)}] || (globalThis[${JSON.stringify(REQUEST_GLOBAL_ACTUALS_KEY)}] = Object.create(null))`,
     ...bindingTargets.map(target => `  ${REQUEST_GLOBAL_ACTUALS_KEY}[${JSON.stringify(target)}] = ${REQUEST_GLOBAL_INSTALLER_HOST_REF}.${target}`),

@@ -40,7 +40,7 @@ interface ChunkImportRewriteOptions {
   targetFileName: string
   imports: string[]
   dynamicImports: string[]
-  runtimeFileName: string
+  runtimeFileName?: string
   resolveImportTarget?: (specifier: string) => string | undefined
   hasOutputFile?: (fileName: string) => boolean
   /**
@@ -68,7 +68,7 @@ export function createChunkImportSpecifiersRewrite(
   const specifiers = new Set([...imports, ...dynamicImports].filter(Boolean))
   const replacements = new Map<string, string>()
   for (const specifier of specifiers) {
-    const resolvedTargetSpecifier = path.basename(specifier) === ROLLDOWN_RUNTIME_FILE_NAME
+    const resolvedTargetSpecifier = runtimeFileName && path.basename(specifier) === ROLLDOWN_RUNTIME_FILE_NAME
       ? runtimeFileName
       : resolveImportTarget?.(specifier) ?? specifier
     const targetImportPath = createRelativeImport(targetFileName, resolvedTargetSpecifier)

@@ -6,8 +6,8 @@ import { posix as path } from 'pathe'
 import {
   applyMagicStringChunkRewrite,
   replaceOutputChunkCode,
-  resolveOutputChunkInlineSourceMap,
-  syncOutputChunkInlineSourceMap,
+  resolveOutputChunkInlineSourceMapAny,
+  syncOutputChunkInlineSourceMapAny,
 } from '../../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../../utils/sourcemap'
 import { WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME } from '../../config/internal/injectRequestGlobals/nativeInject'
@@ -24,9 +24,9 @@ import {
   resolveSourceMapSource,
 } from '../sourcemap'
 import { createRelativeImport } from '../utils'
-import { createChunkImportSpecifiersRewrite, createChunkSourceFileNameCandidates, reserveUniqueFileName } from './rewrite'
+import { createChunkImportSpecifiersRewrite, createChunkSourceFileNameCandidates } from './rewrite'
 
-// 仅识别框架生成的 vendor 产物：稳定规则拆出的 `weapp-vendors/*`，以及
+// 旧模式仅识别框架生成的 vendor 产物：稳定规则拆出的 `weapp-vendors/*`，以及
 // 跨包共享策略聚合出的根级 `vendors.js`。用户 `manualChunks` 等自定义名称
 // 无法判定是否为纯 vendor，继续留在原位置。
 const LOCALIZABLE_VENDOR_CHUNK_RE = /^(?:weapp-vendors\/[^/]+|vendors)\.js$/u
@@ -40,7 +40,6 @@ const ROOT_ONLY_VENDOR_PREFIXES = [
   // wevu 运行时块在生成后仍按 `weapp-vendors/wevu-*` 名称二次解析。
   'weapp-vendors/wevu-',
 ]
-const ROLLDOWN_RUNTIME_FILE_NAME = 'rolldown-runtime.js'
 
 export interface VendorChunkLocalizationDetail {
   sourceFileName: string
@@ -51,6 +50,8 @@ export interface VendorChunkLocalizationDetail {
 
 export interface ApplyVendorChunkLocalizationOptions {
   subPackageRoots: Iterable<string>
+  /** usage 模式按产物依赖图判定所有非入口依赖的归属。 */
+  usage?: boolean
   /**
    * 已通过 `emitFile` 落盘、但不再出现在 bundle 里的脚本代码。
    *
@@ -62,15 +63,13 @@ export interface ApplyVendorChunkLocalizationOptions {
 }
 
 /**
- * 把仅被单个普通分包消费的框架 vendor chunk 下沉到该分包。
+ * 把仅被单个普通分包消费的依赖 chunk 下沉到该分包。
  *
  * 主包文件对分包可见，但主包不能引用分包文件；因此只有入口可达集合恰好落在
- * 一个分包、且所有直接引用者都位于该分包或同批下沉集合内时才移动。启动期或
- * 需要按根级名称后置解析的 vendor 块始终保留在主包。
+ * 一个分包、且所有直接引用者都位于该分包或同批下沉集合内时才移动。
  *
- * 可移动范围只包含框架自己命名和分组的 vendor 产物（`weapp-vendors/*` 与
- * 根级 `vendors`）；其他自定义 chunk 名称无法可靠判定是否为纯 vendor，保持
- * 原有根级位置。
+ * usage 模式按消费者判定所有非入口依赖。旧模式只处理框架生成的 vendor，
+ * 并保留启动期和依赖根级名称解析的块。
  */
 export function applyVendorChunkLocalization(
   this: PluginContext | undefined,
@@ -106,10 +105,10 @@ export function applyVendorChunkLocalization(
     if (resolveSubPackagePrefix(fileName, subPackageRoots)) {
       continue
     }
-    if (!LOCALIZABLE_VENDOR_CHUNK_RE.test(fileName)) {
+    if (!options.usage && !LOCALIZABLE_VENDOR_CHUNK_RE.test(fileName)) {
       continue
     }
-    if (ROOT_ONLY_VENDOR_CHUNKS.has(fileName) || ROOT_ONLY_VENDOR_PREFIXES.some(prefix => fileName.startsWith(prefix))) {
+    if (!options.usage && (ROOT_ONLY_VENDOR_CHUNKS.has(fileName) || ROOT_ONLY_VENDOR_PREFIXES.some(prefix => fileName.startsWith(prefix)))) {
       continue
     }
     const roots = reachableRoots.get(fileName)
@@ -149,11 +148,40 @@ export function applyVendorChunkLocalization(
   const sourceMapAssets = new Map<string, ReturnType<typeof findSourceMapAsset>>()
   for (const fileName of candidates.keys()) {
     const chunk = chunks.get(fileName)!
-    const sourceMapKeys = collectSourceMapKeys(fileName, chunk)
-    const referencedMap = resolveReferencedSourceMap(fileName, chunk.code)
-    const mapKeys = new Set([referencedMap, chunk.sourcemapFileName, ...sourceMapKeys]
-      .filter((key): key is string => Boolean(key)))
-    sourceMapAssets.set(fileName, findSourceMapAsset(bundle, mapKeys))
+    sourceMapAssets.set(fileName, findChunkSourceMapAsset(bundle, fileName, chunk))
+  }
+
+  // 引用方的原映射必须能与路径改写组合，避免 require 已改写而原映射仍指向旧列号。
+  for (const [fileName] of candidates) {
+    const importerHasUnsupportedMap = findChunkImporters(bundle, fileName, index).some((importer) => {
+      const chunk = chunks.get(importer)
+      if (!chunk) {
+        return false
+      }
+      const asset = findChunkSourceMapAsset(bundle, importer, chunk)
+      const source = resolveSourceMapSource(chunk.map, asset?.asset.source)
+      let map: unknown = resolveOutputChunkInlineSourceMapAny(chunk)
+      if (source !== undefined) {
+        try {
+          map = JSON.parse(typeof source === 'string' ? source : Buffer.from(source).toString('utf8'))
+        }
+        catch {
+          // 无法读取原始映射时保留依赖，避免路径改写使旧映射失效。
+          return true
+        }
+      }
+      return hasLocalizedSourceMapInput(chunk, source) && !normalizeEncodedSourceMapLike(map)
+    })
+    if (importerHasUnsupportedMap) {
+      candidates.delete(fileName)
+    }
+  }
+  if (candidates.size === 0) {
+    return
+  }
+  movable = resolveMovableCandidates(bundle, candidates, index, subPackageRoots)
+  if (movable.size === 0) {
+    return
   }
 
   const emittedFileNames = options.emittedChunkSources?.keys()
@@ -209,6 +237,14 @@ export function applyVendorChunkLocalization(
     const remainingImporters = findChunkImporters(bundle, sourceFileName, index)
       .filter(importer => !movableFileNames.has(importer))
     if (remainingImporters.length > 0) {
+      for (const importer of remainingImporters) {
+        const chunk = chunks.get(importer)!
+        const asset = findChunkSourceMapAsset(bundle, importer, chunk)
+        const map = resolveEncodedSourceMap(chunk.map, asset?.asset.source)
+        if (map) {
+          chunk.map = map as OutputChunk['map']
+        }
+      }
       updateImporters(
         bundle,
         new Map(remainingImporters.map(importer => [importer, targetFileName])),
@@ -374,6 +410,15 @@ function resolveReferencedSourceMap(fileName: string, code: string) {
   }
 }
 
+function findChunkSourceMapAsset(bundle: OutputBundle, fileName: string, chunk: OutputChunk) {
+  const keys = new Set([
+    resolveReferencedSourceMap(fileName, chunk.code),
+    chunk.sourcemapFileName,
+    ...collectSourceMapKeys(fileName, chunk),
+  ].filter((key): key is string => Boolean(key)))
+  return findSourceMapAsset(bundle, keys)
+}
+
 const INLINE_SOURCE_MAP_RE = /\/\/[#@]\s*sourceMappingURL=data:application\/json/u
 
 function hasInlineSourceMap(chunk: OutputChunk) {
@@ -385,13 +430,15 @@ function rebaseInlineSourceMap(
   sourceFileName: string,
   targetFileName: string,
 ) {
-  const map = normalizeEncodedSourceMapLike(chunk.map) ?? resolveOutputChunkInlineSourceMap(chunk)
-  const rebased = rebaseSourceMapLocation(map, sourceFileName, targetFileName)
+  const map = normalizeEncodedSourceMapLike(chunk.map) ?? resolveOutputChunkInlineSourceMapAny(chunk)
+  const rebased = rebaseSourceMapLocationAny(map, sourceFileName, targetFileName)
   if (!rebased) {
     return false
   }
-  chunk.map = rebased as any
-  return syncOutputChunkInlineSourceMap(chunk)
+  if (normalizeEncodedSourceMapLike(rebased)) {
+    chunk.map = rebased as any
+  }
+  return syncOutputChunkInlineSourceMapAny(chunk, rebased)
 }
 
 function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileName: string) {
@@ -450,12 +497,21 @@ function prepareLocalizedChunks(
 ): PreparedLocalizedChunks {
   const reservedFileNames = new Set(occupiedFileNames)
   const targetFileNames = new Map<string, string>()
+  const unsafe = new Set<string>()
   for (const [fileName, root] of movable) {
-    targetFileNames.set(fileName, reserveUniqueFileName(reservedFileNames, path.join(root, fileName)))
+    const target = path.join(root, fileName)
+    if (reservedFileNames.has(target)) {
+      unsafe.add(fileName)
+      continue
+    }
+    reservedFileNames.add(target)
+    targetFileNames.set(fileName, target)
   }
 
   const plans: LocalizedChunkPlan[] = []
-  const unsafe = new Set<string>()
+  if (unsafe.size > 0) {
+    return { plans, targetFileNames, unsafe }
+  }
   for (const [sourceFileName] of movable) {
     const sourceChunk = chunks.get(sourceFileName)!
     const targetFileName = targetFileNames.get(sourceFileName)!
@@ -487,9 +543,14 @@ function prepareLocalizedChunks(
       ? resolveSourceMapSource(sourceChunk.map, sourceMapAssetSource)
       : undefined
     const sourceMapFileName = !inlineSourceMap && (localizedChunk.map || unchangedSourceMap)
-      ? reserveUniqueFileName(reservedFileNames, `${targetFileName}.map`)
+      ? `${targetFileName}.map`
       : undefined
     if (sourceMapFileName) {
+      if (reservedFileNames.has(sourceMapFileName)) {
+        unsafe.add(sourceFileName)
+        continue
+      }
+      reservedFileNames.add(sourceMapFileName)
       localizedChunk.sourcemapFileName = sourceMapFileName
       rewriteLocalizedSourceMapReference(localizedChunk, sourceMapFileName)
     }
@@ -540,7 +601,6 @@ function rewriteLocalizedChunk(
     targetFileName,
     imports: sourceChunk.imports,
     dynamicImports: sourceChunk.dynamicImports,
-    runtimeFileName: ROLLDOWN_RUNTIME_FILE_NAME,
     resolveImportTarget: specifier => targetFileNames.get(specifier) ?? specifier,
     hasOutputFile: fileName => occupiedFileNames.has(fileName),
     // npm 本地根改写等前序 hook 写入的相对引用不在 imports 元数据里，搬迁时必须一起重定基。

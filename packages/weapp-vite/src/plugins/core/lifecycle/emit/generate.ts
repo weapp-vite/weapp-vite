@@ -854,18 +854,23 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         : undefined
       // auto 模式下，依赖规则提供基础 eager 集合，业务 chunk 与用户 prelude 的实际引用补充启动期目标。
       // native 走精确绑定，不生成安装器，eager 集合只保留显式声明。
-      const requestGlobalsEagerTargets = injectRequestGlobalsOptions?.targets?.length
-        ? (usesNativeWebRuntimeInject
-            ? injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets
-            : resolveRequestGlobalsEagerTargets(
-                rolldownBundle,
-                injectRequestGlobalsOptions.targets,
-                injectRequestGlobalsOptions.mode,
-                injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets,
-                appPreludeCode,
-                requestGlobalsAnalysis,
-              ))
-        : []
+      const preludeRoot = subPackageMeta?.subPackage.root ?? ''
+      const requestGlobalsTargetsByRoot = new Map<string, NonNullable<typeof injectRequestGlobalsOptions>['targets']>()
+      if (shouldInjectRequestGlobalsPrelude && injectRequestGlobalsOptions?.targets.length) {
+        const roots = subPackageMeta ? [preludeRoot] : ['', ...subPackageRoots]
+        for (const root of roots) {
+          requestGlobalsTargetsByRoot.set(root, resolveRequestGlobalsEagerTargets(
+            rolldownBundle,
+            injectRequestGlobalsOptions.targets,
+            injectRequestGlobalsOptions.mode,
+            injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets,
+            subPackageRoots,
+            appPreludeCode,
+            requestGlobalsAnalysis,
+            root,
+          ))
+        }
+      }
       const installerChunks = !usesNativeWebRuntimeInject && injectRequestGlobalsOptions?.targets?.length
         ? injectRequestGlobalsBundleRuntime(
             rolldownBundle,
@@ -873,7 +878,6 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             injectRequestGlobalsOptions.mode,
             injectRequestGlobalsOptions.networkDefaults,
             requestGlobalsAnalysis,
-            requestGlobalsEagerTargets,
           )
         : new Map<string, string>()
       if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
@@ -890,7 +894,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         injectAxiosFetchAdapterEnv(rolldownBundle)
       }
 
-      if (!subPackageMeta && !configService.isDev) {
+      const localizeDependencies = () => {
         // 平台 API、动态全局、npm 导入以及 request-globals 运行时、透传绑定与 axios 适配都是
         // bundle 级脚本改写，必须先于搬迁完成；搬迁块以 emitFile 资产落盘，后续按 bundle
         // 遍历的注入看不到它。应用注册只处理未搬迁块，避免主包入口反过来引用分包文件。
@@ -901,6 +905,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
             : undefined,
           subPackageRoots,
+          usage: appPreludeOptions.mode === 'usage' && appPreludeOptions.enabled,
           onLocalize: ({ sourceFileName, targetFileName, subPackageRoot }: VendorChunkLocalizationDetail) => {
             analysisChunks?.delete(sourceFileName)
             // 安装器随后续 prelude 生成按产物路径反查；搬迁后把登记整体迁移到新路径，
@@ -911,6 +916,11 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             }
           },
         })
+      }
+      const canLocalizeDependencies = !subPackageMeta && !configService.isDev
+      const localizeUsageDependencies = canLocalizeDependencies && appPreludeOptions.mode === 'usage' && appPreludeOptions.enabled
+      if (canLocalizeDependencies && !localizeUsageDependencies) {
+        localizeDependencies()
       }
 
       if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
@@ -932,20 +942,19 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
               installerChunks,
               mode: injectRequestGlobalsOptions?.mode ?? 'explicit',
               networkDefaults: injectRequestGlobalsOptions?.networkDefaults,
-              targets: requestGlobalsEagerTargets,
+              targets: requestGlobalsTargetsByRoot.get(preludeRoot) ?? [],
+              targetsByRoot: requestGlobalsTargetsByRoot,
             },
             asset => this.emitFile(asset),
             requestGlobalsAnalysis,
           )
         : new Set<string>()
-      if (injectRequestGlobalsOptions?.targets?.length) {
+      if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
         inlineRequestGlobalsAppRegisteredInstallerChunks(rolldownBundle, installerChunks, preservedRequestGlobalsInstallerChunks)
       }
 
       checkpointRewrite('generateRewritePreludeMs')
-      // 后续运行时改写只遍历 chunk bundle。vendor 下沉块已作为 asset 落盘、不再参与
-      // 这些后置查找；其自身相对引用在搬迁时已统一重定基，且不会再被新生成的
-      // require 引用，因此跳过它们不会留下未同步的模块引用。
+      // usage 先解析运行时引用，再按最终依赖图搬迁。
       const runtimeRewriteBundle = resolveDevHmrRewriteBundle(rolldownBundle, state, activeImportedChunkIds)
       const finalBundleSnapshot = createDevHmrRuntimeRewriteSnapshot(rolldownBundle, runtimeRewriteBundle)
       rewriteWevuInternalRuntimeImports(runtimeRewriteBundle, {
@@ -970,6 +979,9 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
       }, finalBundleSnapshot)
       stabilizeWevuRuntimeChunkAccess(runtimeRewriteBundle, finalBundleSnapshot)
       syncChunkImportsFromRequireCalls(runtimeRewriteBundle, finalBundleSnapshot)
+      if (localizeUsageDependencies) {
+        localizeDependencies()
+      }
       normalizePreprocessorStyleAssets(
         rolldownBundle,
         state.ctx.configService.outputExtensions?.wxss,

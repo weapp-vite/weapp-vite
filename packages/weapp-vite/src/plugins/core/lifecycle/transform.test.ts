@@ -180,7 +180,11 @@ describe('core lifecycle transform hook injectWeapi', () => {
     )).resolves.toBeNull()
   })
 
-  it('adds a native global bridge for computed explicit global access', async () => {
+  it.each([
+    '/project/node_modules/.pnpm/axios@1.0.0/node_modules/axios/lib/adapters/fetch.js',
+    '/project/node_modules/@wevu/web-apis/dist/runtime.mjs',
+    '/project/packages-runtime/web-apis/src/runtime.ts',
+  ])('adds a native global bridge for computed explicit global access in %s', async (moduleId) => {
     const transform = createTransformHook({
       nativeWebRuntimeInjectEnabled: true,
       nativeWebRuntimeInjectPlan: createWebRuntimeNativeInject(['fetch', 'Request', 'Response']),
@@ -199,7 +203,7 @@ describe('core lifecycle transform hook injectWeapi', () => {
 
     const result = await transform(
       'export function read() { return globalThis["fetch"]("/api") }',
-      '/project/node_modules/.pnpm/axios@1.0.0/node_modules/axios/lib/adapters/fetch.js',
+      moduleId,
     )
     const code = result && typeof result === 'object' && 'code' in result ? result.code : ''
 

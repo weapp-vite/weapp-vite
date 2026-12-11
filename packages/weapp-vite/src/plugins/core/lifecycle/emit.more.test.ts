@@ -27,7 +27,7 @@ import { WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../runtime/config/internal
 import { createRuntimeState } from '../../../runtime/runtimeState'
 import { createGenerateBundleHook, createRenderStartHook } from './emit'
 import { collectActiveHmrImportedChunkIds, createSubPackageMatcher, shouldWarmupBundleScriptAnalysis } from './emit/generate'
-import { resolveRequestGlobalsExportName, resolveRequestGlobalsInstallerName } from './emit/requestGlobals'
+import { resolveRequestGlobalsEagerTargets, resolveRequestGlobalsExportName, resolveRequestGlobalsInstallerName } from './emit/requestGlobals'
 
 const readFileMock = vi.hoisted(() => vi.fn(async () => 'globalThis.__probe = (globalThis.__probe || 0) + 1'))
 const transformWithOxcMock = vi.hoisted(() => vi.fn(async (code: string) => ({ code })))
@@ -1919,6 +1919,7 @@ describe('core lifecycle emit hook extra branches', () => {
       entriesMap: new Map([
         ['app', { type: 'app', path: 'app' }],
         ['pages/request-globals/fetch', { type: 'page', path: 'pages/request-globals/fetch' }],
+        ['pkg/pages/socket', { type: 'page', path: 'pkg/pages/socket' }],
       ]),
       ctx: {
         configService: {
@@ -1931,7 +1932,7 @@ describe('core lifecycle emit hook extra branches', () => {
           relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
         },
         scanService: {
-          subPackageMap: new Map(),
+          subPackageMap: new Map([['pkg', { subPackage: { root: 'pkg' } }]]),
           appEntry: {},
         },
       },
@@ -1955,6 +1956,14 @@ describe('core lifecycle emit hook extra branches', () => {
         type: 'chunk',
         fileName: 'pages/request-globals/fetch.js',
         code: `const e=require("../../${installerFile}");const response = fetch("/api");Page({ response })`,
+        imports: [installerFile],
+        dynamicImports: [],
+      },
+      'pkg/pages/socket.js': {
+        type: 'chunk',
+        fileName: 'pkg/pages/socket.js',
+        isEntry: true,
+        code: `const e = require("../../${installerFile}"); Page({ socket: new WebSocket("wss://subpackage.invalid") })`,
         imports: [installerFile],
         dynamicImports: [],
       },
@@ -1985,6 +1994,55 @@ describe('core lifecycle emit hook extra branches', () => {
     const preludeSource = String((bundle['app.prelude.js'] as any).source)
     expect(preludeSource).toContain('"fetch"')
     expect(preludeSource.includes('"WebSocket"')).toBe(hasConsumerUsage)
+    const packagePrelude = String(bundle['pkg/app.prelude.js'].source)
+    expect(packagePrelude).toContain('"WebSocket"')
+    const installed: string[][] = []
+    const runtime = createContext({
+      require: () => ({
+        At: ({ targets }: { targets: string[] }) => {
+          installed.push(targets)
+          return {}
+        },
+      }),
+    })
+    runInContext(preludeSource, runtime)
+    runInContext(packagePrelude, runtime)
+    runInContext(packagePrelude, runtime)
+    expect(installed).toHaveLength(2)
+    expect(installed[0]?.includes('WebSocket')).toBe(hasConsumerUsage)
+    expect(installed[1]).toContain('WebSocket')
+  })
+
+  it('limits eager usage to main-reachable chunks and ignores dependency error-text hints', () => {
+    const bundle = {
+      'app.js': {
+        type: 'chunk',
+        fileName: 'app.js',
+        isEntry: true,
+        code: 'App({})',
+        imports: ['weapp-vendors/socket.js'],
+        dynamicImports: [],
+      },
+      'weapp-vendors/socket.js': {
+        type: 'chunk',
+        fileName: 'weapp-vendors/socket.js',
+        code: 'exports.error = new Error("WebSocket is not supported")',
+        imports: [],
+        dynamicImports: [],
+      },
+      'pkg/pages/socket.js': {
+        type: 'chunk',
+        fileName: 'pkg/pages/socket.js',
+        isEntry: true,
+        code: 'new WebSocket("wss://subpackage.invalid")',
+        imports: [],
+        dynamicImports: [],
+      },
+    } as any
+
+    expect(resolveRequestGlobalsEagerTargets(bundle, ['WebSocket'], 'auto', [], ['pkg'])).toEqual([])
+    bundle['weapp-vendors/socket.js'].code = 'exports.socket = new WebSocket("wss://main.invalid")'
+    expect(resolveRequestGlobalsEagerTargets(bundle, ['WebSocket'], 'auto', [], ['pkg'])).toEqual(['WebSocket'])
   })
 
   it('eagerly installs WebSocket used by an auto-mode app prelude', async () => {

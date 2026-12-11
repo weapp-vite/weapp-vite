@@ -1,4 +1,6 @@
 import type { OutputAsset, OutputBundle, OutputChunk, PluginContext } from 'rolldown'
+import { Buffer } from 'node:buffer'
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import MagicString from 'magic-string'
 import { posix as path } from 'pathe'
 import { describe, expect, it } from 'vitest'
@@ -74,13 +76,14 @@ function createPluginContext(emitted: Array<{ fileName: string, source: string }
   } as unknown as PluginContext
 }
 
-function apply(bundle: OutputBundle, subPackageRoots: string[], emittedChunkSources?: ReadonlyMap<string, string>) {
+function apply(bundle: OutputBundle, subPackageRoots: string[], emittedChunkSources?: ReadonlyMap<string, string>, usage = false) {
   const emitted: Array<{ fileName: string, source: string }> = []
   const localized: string[] = []
   const chunks: Array<{ fileName: string, chunk: OutputChunk }> = []
   applyVendorChunkLocalization.call(createPluginContext(emitted), bundle, {
     emittedChunkSources,
     subPackageRoots,
+    usage,
     onEmitChunk: (fileName, chunk) => chunks.push({ fileName, chunk }),
     onLocalize: detail => localized.push(detail.sourceFileName),
   })
@@ -88,6 +91,33 @@ function apply(bundle: OutputBundle, subPackageRoots: string[], emittedChunkSour
 }
 
 describe('applyVendorChunkLocalization', () => {
+  it.each(['ordinary.js', 'weapp-vendors/wevu-watch.js', 'weapp-vendors/web-runtime-app-prelude.js'])('uses the same consumer rules for %s in usage mode', (dependency) => {
+    const page = createChunk(PKG_PAGE, `require("../../../${dependency}")`, { isEntry: true, imports: [dependency] })
+    const bundle: OutputBundle = { [PKG_PAGE]: page, [dependency]: createChunk(dependency, 'exports.ready = true') }
+
+    const result = apply(bundle, ['pkg'], undefined, true)
+
+    expect(result.emitted.map(file => file.fileName)).toEqual([`pkg/${dependency}`])
+    expect(bundle[dependency]).toBeUndefined()
+    expect(page.imports).toEqual([`pkg/${dependency}`])
+  })
+
+  it.each(['', '.map'])('keeps the source dependency when the target%s is occupied', (extension) => {
+    const dependency = createChunk(VENDOR_GENERIC, 'exports.ready = true')
+    dependency.map = new MagicString(dependency.code).generateMap({ source: '../src/vendor.ts' }) as OutputChunk['map']
+    const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, { isEntry: true, imports: [VENDOR_GENERIC] })
+    const target = `pkg/${VENDOR_GENERIC}${extension}`
+    const bundle: OutputBundle = {
+      [PKG_PAGE]: page,
+      [VENDOR_GENERIC]: dependency,
+      [target]: { type: 'asset', fileName: target, source: 'occupied', names: [], originalFileNames: [] },
+    }
+
+    expect(apply(bundle, ['pkg'], undefined, true).emitted).toEqual([])
+    expect(bundle[VENDOR_GENERIC]).toBe(dependency)
+    expect(bundle[target]).toMatchObject({ source: 'occupied' })
+    expect(page.imports).toEqual([VENDOR_GENERIC])
+  })
   it('moves a vendor chunk consumed by one sub-package into that sub-package', () => {
     const vendor = createChunk(VENDOR_RUNTIME, 'export const fetch = 1')
     const pkgPage = createChunk(PKG_PAGE, `const runtime = require("../../../${VENDOR_RUNTIME}");Page({})`, {
@@ -517,6 +547,101 @@ describe('applyVendorChunkLocalization', () => {
     expect(bundle[VENDOR_GENERIC]).toBe(vendor)
     expect(bundle[`${VENDOR_GENERIC}.map`]).toBe(sectionedMap)
     expect(pkgPage.code).toContain(`require("../../../${VENDOR_GENERIC}")`)
+  })
+
+  it('rebases an inline sectioned source map when a usage dependency moves', () => {
+    const map = {
+      version: 3,
+      sections: [{
+        offset: { line: 0, column: 0 },
+        map: {
+          version: 3,
+          names: [],
+          sources: ['../src/acme-runtime.ts'],
+          mappings: 'AAAA',
+        },
+      }],
+    }
+    const inline = Buffer.from(JSON.stringify(map)).toString('base64')
+    const vendor = createChunk(VENDOR_GENERIC, `export const runtime = 1\n//# sourceMappingURL=data:application/json;base64,${inline}`)
+    const pkgPage = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, {
+      imports: [VENDOR_GENERIC],
+      isEntry: true,
+    })
+    const result = apply({ [VENDOR_GENERIC]: vendor, [PKG_PAGE]: pkgPage }, ['pkg'], undefined, true)
+    const emitted = result.emitted.find(file => file.fileName === `pkg/${VENDOR_GENERIC}`)!.source
+    const encoded = emitted.match(/base64,(\S+)$/u)![1]!
+    const emittedMap = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))
+    expect(emittedMap.sections[0].map.sources).toEqual(['../../src/acme-runtime.ts'])
+  })
+
+  it.each(['chunk', 'inline', 'external'])('keeps a usage dependency when its importer has an indexed %s source map beside another movable dependency', (kind) => {
+    const vendor = createChunk(VENDOR_GENERIC, 'export const runtime = 1')
+    const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}");\nglobalThis.answer = 1`, {
+      imports: [VENDOR_GENERIC],
+      isEntry: true,
+    })
+    const map = {
+      version: 3,
+      sections: [{
+        offset: { line: 0, column: 44 },
+        map: { version: 3, names: [], sources: ['../../src/page.ts'], mappings: 'AAAA' },
+      }],
+    }
+    const originalCode = page.code
+    const bundle: OutputBundle = {
+      [VENDOR_GENERIC]: vendor,
+      [PKG_PAGE]: page,
+      [VENDOR_FETCH]: createChunk(VENDOR_FETCH, 'exports.value = 2'),
+      'pkg/pages/other/index.js': createChunk('pkg/pages/other/index.js', `require("../../../${VENDOR_FETCH}")`, {
+        imports: [VENDOR_FETCH],
+        isEntry: true,
+      }),
+    }
+    if (kind === 'chunk') {
+      page.map = map as any
+    }
+    else if (kind === 'inline') {
+      page.code += `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}`
+    }
+    else {
+      bundle[`${PKG_PAGE}.map`] = {
+        type: 'asset',
+        fileName: `${PKG_PAGE}.map`,
+        source: JSON.stringify(map),
+        names: [],
+        originalFileNames: [],
+      }
+    }
+    const result = apply(bundle, ['pkg'], undefined, true)
+    expect(result.emitted.map(file => file.fileName)).toEqual([`pkg/${VENDOR_FETCH}`])
+    expect(bundle[VENDOR_GENERIC]).toBe(vendor)
+    expect(page.code.startsWith(originalCode)).toBe(true)
+    expect(page.imports).toEqual([VENDOR_GENERIC])
+  })
+
+  it('composes an importer map supplied only as an external asset when rewriting a usage dependency', () => {
+    const vendor = createChunk(VENDOR_GENERIC, 'exports.runtime = 1')
+    const originalCode = `require("../../../${VENDOR_GENERIC}");globalThis.answer = 1`
+    const page = createChunk(PKG_PAGE, originalCode, { imports: [VENDOR_GENERIC], isEntry: true })
+    const originalColumn = originalCode.indexOf('globalThis')
+    const sourceMap = new MagicString(originalCode).generateMap({ source: '../src/page.ts', hires: true })
+    const bundle: OutputBundle = {
+      [VENDOR_GENERIC]: vendor,
+      [PKG_PAGE]: page,
+      [`${PKG_PAGE}.map`]: {
+        type: 'asset',
+        fileName: `${PKG_PAGE}.map`,
+        source: sourceMap.toString(),
+        names: [],
+        originalFileNames: [],
+      },
+    }
+
+    expect(apply(bundle, ['pkg'], undefined, true).emitted).toHaveLength(1)
+    expect(page.code.indexOf('globalThis')).toBeLessThan(originalColumn)
+    const position = originalPositionFor(new TraceMap(page.map as any), { line: 1, column: page.code.indexOf('globalThis') })
+    expect(position).toMatchObject({ source: '../src/page.ts', line: 1, column: originalColumn })
   })
 
   it('emits a hidden source map asset without inventing a sourceMappingURL comment', () => {
