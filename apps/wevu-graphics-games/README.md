@@ -187,6 +187,8 @@ pnpm --filter wevu-graphics-games test:app
 
 命令从当前代码重建 `@wevu/pixijs` 和一份 H5《火把地牢》，再串行运行 iOS 与 Android 的独立模拟器验收，不使用手动打开的模拟器。两端都检查包内素材离线可用、切后台恢复、通关重开和结束进程后读回最高分。只验一端时，先重建包和 H5，再使用 `test:ios` 或 `test:android`；它们直接消费已构建的 H5 产物。
 
+在相同工具链下运行 `pnpm --filter wevu-graphics-games test:app-monument`，可串行验收《浮阶谜径》的 iOS 和 Android 离线包。它用系统截图验证 3D 桥面及金色机关已绘制，切出 App 后原场景消失，回到前台后恢复同一画面；Android 在飞行模式运行。只验一端时，重建包和 `build:web-monument`，再给 `test:ios` 或 `test:android` 加 `--game monument`。这个 3D 验收不覆盖通关。
+
 如需指定 iOS 运行时，把 `WEVU_IOS_RUNTIME` 设为 `xcrun simctl list runtimes` 中已安装的运行时标识；不指定时使用列表中第一个可用的 iPhone 运行时。如需截图，用 `WEVU_GAME_SCREENSHOTS` 指向已存在目录的真实路径（可用 `realpath` 获取）；iOS 保存模拟器主屏。
 
 ## 在 iOS App 中离线玩《火把地牢》

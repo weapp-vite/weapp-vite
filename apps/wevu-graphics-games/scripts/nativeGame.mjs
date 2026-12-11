@@ -13,9 +13,6 @@ export function resolveNativeGame(args) {
   if (!Object.hasOwn(games, game)) {
     throw new Error(`--game must be one of: ${Object.keys(games).join(', ')}`)
   }
-  if (verify && game !== 'dungeon') {
-    throw new Error('--verify runs the dungeon journey; use --game monument to build the 3D example')
-  }
   return {
     game,
     verify,

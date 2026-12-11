@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { androidToolchain, buildAndroid } from './androidBuild.mjs'
 import { journeys } from './journeys.mjs'
+import { verifyMonumentApp } from './monumentAppCheck.mjs'
 import { resolveNativeGame } from './nativeGame.mjs'
 
 const run = promisify(execFile)
@@ -163,12 +164,16 @@ function screenPixels({ width, height, data: bytes }) {
   }
 }
 
+function launchGame(adb) {
+  return adb('shell', 'am', 'start', '-W', '-f', '0x20000000', '-n', component)
+}
+
 async function verifyJourney(adb, signal) {
   const { PNG } = await import('pngjs')
   // Android 示例铺满 360×720 逻辑窗口；同一条微信旅程不再保留顶部 64px 胶囊区。
   const point = ([x, y]) => [x * 2, (y - 64) * 2]
   const { play, restart } = journeys.dungeon
-  const launch = () => adb('shell', 'am', 'start', '-W', '-f', '0x20000000', '-n', component)
+  const launch = () => launchGame(adb)
   const tap = position => adb('shell', 'input', 'touchscreen', 'tap', ...point(position).map(String))
   const wall = point([48, 202])
   const replayButton = point([60, restart[1]])
@@ -216,7 +221,7 @@ async function verifyJourney(adb, signal) {
   await waitForScreen('saved record restored in a new Android process', screen => !finished(screen) && screen.hasTorch(spawnPoint) && screen.hasRecord(), 25_000)
 }
 
-async function saveScreenshot(directory, bytes, name = 'dungeon-android-emulator.png') {
+async function saveScreenshot(directory, bytes, name) {
   const output = path.resolve(directory)
   if (await realpath(output) !== output || !(await lstat(output)).isDirectory()) {
     throw new Error('Android screenshots require a real existing directory')
@@ -247,7 +252,7 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
   const avdHome = path.join(owned, 'avd')
   const home = path.join(owned, 'home')
   const userHome = path.join(home, '.android')
-  const avdName = `WevuDungeon-${randomUUID()}`
+  const avdName = `Wevu${app.appName}-${randomUUID()}`
   await mkdir(avdHome, { recursive: true })
   await mkdir(userHome, { recursive: true })
   const port = await freePort()
@@ -349,10 +354,21 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     await adb('shell', 'svc', 'wifi', 'disable')
     assert.equal((await adb('shell', 'settings', 'get', 'global', 'airplane_mode_on')).toString().trim(), '1')
     await adb('install', apk)
-    await verifyJourney(adb, signal)
-    console.log('Android WebView: offline touch, resumed, won twice, and restored the record after a process restart')
+    if (app.game === 'monument') {
+      await verifyMonumentApp({
+        launch: () => launchGame(adb),
+        background: () => adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'),
+        capture: () => adb('exec-out', 'screencap', '-p'),
+        signal,
+      })
+      console.log('Android WebView: airplane-mode 3D scene rendered and restored after backgrounding')
+    }
+    else {
+      await verifyJourney(adb, signal)
+      console.log('Android WebView: offline touch, resumed, won twice, and restored the record after a process restart')
+    }
     if (screenshots) {
-      await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'))
+      await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'), `${app.game}-android-emulator.png`)
     }
   }
   catch (error) {
@@ -360,7 +376,7 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     console.error(logs.split('\n').slice(-12).join('\n'))
     if (screenshots && adb && !signal.aborted) {
       try {
-        await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'), 'dungeon-android-failure.png')
+        await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'), `${app.game}-android-failure.png`)
       }
       catch (captureError) {
         console.error(`Could not capture the failing emulator: ${captureError.message}`)
