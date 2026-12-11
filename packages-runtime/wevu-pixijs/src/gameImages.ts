@@ -32,6 +32,12 @@ interface LoadingImage {
 
 type ImageCache = Map<string, LoadingImage>
 
+type ReadImagePath = (src: string, remote?: boolean) => Promise<Readonly<Image2D>>
+interface ImageWaiter {
+  resolve: (image: Readonly<Image2D>) => void
+  reject: (error: unknown) => void
+}
+
 function clearLoadedImages(cache: ImageCache | undefined): number {
   let cleared = 0
   if (cache) {
@@ -100,6 +106,7 @@ export function createGameImages(
   let images: ImageCache | undefined
   let remoteImages: ImageCache | undefined
   let cacheGeneration = 0
+  let imageObservers: WeakMap<Promise<Readonly<Image2D>>, Set<ImageWaiter>> | undefined
   let stopped = false
 
   function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
@@ -210,17 +217,37 @@ export function createGameImages(
     return promise
   }
 
-  async function loadFirstImage(sources: readonly MiniGameAssetSource[], assertWaiting?: () => void): Promise<Readonly<Image2D>> {
+  function imageWaitersFor(request: Promise<Readonly<Image2D>>): Set<ImageWaiter> {
+    const observers = imageObservers ??= new WeakMap()
+    const existing = observers.get(request)
+    if (existing) {
+      return existing
+    }
+    const waiters = new Set<ImageWaiter>()
+    observers.set(request, waiters)
+    // 同一底层解码只保留一组可移除订阅，不为每次等待在共享 Promise 上挂一条链。
+    void request.then((image) => {
+      observers.delete(request)
+      waiters.forEach(waiter => waiter.resolve(image))
+      waiters.clear()
+    }, (error) => {
+      observers.delete(request)
+      waiters.forEach(waiter => waiter.reject(error))
+      waiters.clear()
+    })
+    return waiters
+  }
+
+  async function loadFirstImage(sources: readonly MiniGameAssetSource[], readPath: ReadImagePath, isAbandoned?: () => boolean): Promise<Readonly<Image2D>> {
     const candidates = collectGameAssetCandidates(sources, 'image')
 
     let failures: unknown[] | undefined
     for (const source of candidates) {
-      assertWaiting?.()
       try {
-        return await (typeof source === 'string' ? loadImagePath(source) : loadImagePath(source.url, true))
+        return await (typeof source === 'string' ? readPath(source) : readPath(source.url, true))
       }
       catch (error) {
-        if (stopped) {
+        if (stopped || isAbandoned?.()) {
           throw error
         }
         (failures ??= []).push(error)
@@ -229,17 +256,15 @@ export function createGameImages(
     throw failedGameAssetCandidates('image', candidates, failures)
   }
 
-  function loadImageSource(source: MiniGameAssetSource | readonly MiniGameAssetSource[], assertWaiting?: () => void): Promise<Readonly<Image2D>> {
+  function loadImageSource(source: MiniGameAssetSource | readonly MiniGameAssetSource[], readPath: ReadImagePath = loadImagePath, isAbandoned?: () => boolean): Promise<Readonly<Image2D>> {
     if (typeof source === 'string') {
-      return loadImagePath(source)
+      return readPath(source)
     }
     if (isGameAssetCandidateList(source)) {
-      return loadFirstImage(source, assertWaiting)
+      return loadFirstImage(source, readPath, isAbandoned)
     }
     try {
-      const url = remoteGameAssetUrl(source)
-      assertWaiting?.()
-      return loadImagePath(url, true)
+      return readPath(remoteGameAssetUrl(source), true)
     }
     catch (error) {
       return Promise.reject(error)
@@ -255,25 +280,46 @@ export function createGameImages(
       return Promise.reject(new Error('Cannot load image after the game stops'))
     }
     return new Promise((resolve, reject) => {
-      let waiter: { resolve: typeof resolve, reject: typeof reject } | undefined = { resolve, reject }
+      let waiter: ImageWaiter | undefined = { resolve, reject }
       let stopWatching: (() => void) | undefined
+      let cancelPathWait: ((reason: unknown) => void) | undefined
+      let canceledReason: unknown
       function takeWaiter() {
         const current = waiter
         waiter = undefined
         stopWatching?.()
         stopWatching = undefined
+        cancelPathWait = undefined
         return current
+      }
+      const readWhileWaiting: ReadImagePath = (src, remote) => {
+        if (!waiter) {
+          return Promise.reject(canceledReason)
+        }
+        const waiters = imageWaitersFor(loadImagePath(src, remote))
+        // 图片工厂可以同步触发取消。仍观察底层失败，但不登记已取消的等待。
+        if (!waiter) {
+          return Promise.reject(canceledReason)
+        }
+        return new Promise((resolvePath, rejectPath) => {
+          const pathWaiter: ImageWaiter = { resolve: resolvePath, reject: rejectPath }
+          waiters.add(pathWaiter)
+          cancelPathWait = (reason) => {
+            if (waiters.delete(pathWaiter)) {
+              rejectPath(reason)
+            }
+          }
+        })
       }
       const canceledMessage = 'Mini-game image loading canceled'
       try {
-        stopWatching = watchGameAbort(signal, reason => takeWaiter()?.reject(reason), canceledMessage)
+        stopWatching = watchGameAbort(signal, (reason) => {
+          canceledReason = reason
+          cancelPathWait?.(reason)
+          takeWaiter()?.reject(reason)
+        }, canceledMessage)
         if (waiter) {
-          void loadImageSource(source, () => {
-            // 候选列表解析或当前图片失败时，当前等待可能已经被取消。
-            if (!waiter) {
-              throw new Error(canceledMessage)
-            }
-          }).then(
+          void loadImageSource(source, readWhileWaiting, () => !waiter).then(
             image => takeWaiter()?.resolve(image),
             error => takeWaiter()?.reject(error),
           )

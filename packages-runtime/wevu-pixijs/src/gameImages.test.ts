@@ -236,12 +236,26 @@ describe('game images', () => {
     const controller = createGameAbortController()
     const failure = new Error('unsupported format')
     const abandoned = expect(loader.assets.loadImage([preferred, sprite], { signal: controller.signal })).rejects.toBeNull()
-    const shared = expect(loader.assets.loadImage(preferred)).rejects.toHaveProperty('cause', failure)
+    const shared = expect(loader.assets.loadImage(preferred, { signal: createGameAbortController().signal })).rejects.toHaveProperty('cause', failure)
     loader.pending[0].onerror?.(failure)
     controller.abort(null)
     await abandoned
     await shared
     expect(loader.pending.map(image => image.src)).toEqual([preferred])
+  })
+
+  it('can retry after an orphaned shared decode fails following cancellation', async () => {
+    const loader = fixture()
+    const controller = createGameAbortController()
+    const obsolete = expect(loader.assets.loadImage([sprite, 'assets/fallback.png'], { signal: controller.signal })).rejects.toThrow('image loading canceled')
+    controller.abort()
+    await obsolete
+    loader.pending[0].onerror?.(new Error('late native failure'))
+
+    const retry = loader.assets.loadImage(sprite)
+    loader.pending[1].onload?.()
+    await expect(retry).resolves.toBe(loader.pending[1])
+    expect(loader.pending.map(image => image.src)).toEqual([sprite, sprite])
   })
 
   it('does not allocate an image when canceled before loading or while resolving the remote URL', async () => {
