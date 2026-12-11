@@ -448,7 +448,7 @@ try {
         }
         callbacks.forEach(callback => callback(data))
         if (eventName === 'touchmove') {
-          window.lastTouchMove = data.touches.map(({ clientX, clientY }) => [clientX, clientY]).sort(([a], [b]) => a - b)
+          window.lastTouchMove = data.touches.map(({ clientX, clientY, identifier }) => [clientX, clientY, identifier]).sort(([a], [b]) => a - b)
         }
       })
     }
@@ -818,11 +818,25 @@ try {
 
         // 等长、等中心的斜向扭转；即使只看横向距离，缩放仍在上限。
         await moveFingers(100, 260, 465, 585)
-        assert.notEqual(await captureFrame(), pinched, 'architecture: a constant-span twist rotates the completed model')
+        const twisted = await captureFrame()
+        assert.notEqual(twisted, pinched, 'architecture: a constant-span twist rotates the completed model')
         await moveFingers(80, 280)
         assert.equal(await captureFrame(), pinched, 'architecture: reversing the twist restores the previous camera view')
+
+        // 用标准触摸事件模拟仅在抬手时才提供最后一组坐标的宿主。
+        await page.evaluate((points) => {
+          const target = document.querySelector('canvas')
+          const changedTouches = points.map(({ x, y }, i) => new Touch({
+            target,
+            identifier: window.lastTouchMove[i][2],
+            clientX: x,
+            clientY: y,
+          }))
+          target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches }))
+        }, fingers(100, 260, 465, 585))
+        assert.equal(await captureFrame(), twisted, 'architecture: a twist delivered only on release produces the same view as a move')
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        assert.equal(await captureFrame(), pinched, 'architecture: releasing both fingers does not replay')
+        assert.equal(await captureFrame(), twisted, 'architecture: releasing both fingers does not replay')
       }
       finally {
         await touch.detach()

@@ -18,6 +18,37 @@ describe('createPinchGesture', () => {
     expect(onPinch.mock.calls).toEqual([[1, 35, 24], [2, 40, 24], [1, 35, 24]])
   })
 
+  it('includes an ending finger in the final scale and never hands the gesture off', () => {
+    const onPinch = vi.fn()
+    const singleInput = vi.fn()
+    const input = createPinchGesture({ onPinch, singleInput })
+    const c = { pointerId: 7, x: 40, y: 6 }
+    input({ kind: 'start', touches: [a, b, c], changedTouches: [a, b, c] })
+    input({ kind: 'end', touches: [a, b], changedTouches: [c] })
+    input({ kind: 'end', touches: [a], changedTouches: [{ ...b, x: 20 }] })
+    input({ kind: 'move', touches: [{ ...a, x: 15 }], changedTouches: [{ ...a, x: 15 }] })
+    input({ kind: 'end', touches: [], changedTouches: [a] })
+    expect(onPinch.mock.calls).toEqual([[2, 10, 6]])
+    expect(singleInput).not.toHaveBeenCalled()
+  })
+
+  it('uses both release coordinates to finish a twist, without duplicating an unchanged release or reporting cancellation', () => {
+    const onTransform = vi.fn()
+    const input = createPinchGesture({ onTransform })
+    const raised = { ...a, x: 5, y: -4 }
+    const lowered = { ...b, x: 5, y: 16 }
+    input({ kind: 'start', touches: [a, b], changedTouches: [a, b] })
+    input({ kind: 'end', touches: [], changedTouches: [lowered, raised] })
+    expect(onTransform.mock.calls).toEqual([[2, 5, 6, Math.PI / 2]])
+
+    input({ kind: 'start', touches: [a, b], changedTouches: [a, b] })
+    input({ kind: 'move', touches: [raised, lowered], changedTouches: [raised, lowered] })
+    input({ kind: 'end', touches: [], changedTouches: [raised, lowered] })
+    input({ kind: 'start', touches: [a, b], changedTouches: [a, b] })
+    input({ kind: 'cancel', touches: [], changedTouches: [raised, lowered] })
+    expect(onTransform.mock.calls).toEqual([[2, 5, 6, Math.PI / 2], [2, 5, 6, Math.PI / 2]])
+  })
+
   it('keeps the legacy pinch callback when passed shared options with extra handlers', () => {
     const options = { onPinch: vi.fn(), onTransform: vi.fn() }
     const input = createPinchGesture(options)
