@@ -954,8 +954,6 @@ describe('runtime: scoped slots', () => {
       expect(inst.setData).toHaveBeenCalledWith({ [WEVU_SLOT_OWNER_KEY]: { shortcuts } })
 
       opts.lifetimes.attached.call(inst)
-      opts.lifetimes.ready.call(inst)
-
       expect(consoleError).not.toHaveBeenCalled()
       expect(inst.setData).toHaveBeenCalledWith(expect.objectContaining({
         __wv_bind_0: shortcuts,
@@ -966,6 +964,9 @@ describe('runtime: scoped slots', () => {
           { icon: '', extra: '' },
         ],
       }))
+
+      opts.lifetimes.ready.call(inst)
+      expect(consoleError).not.toHaveBeenCalled()
     }
     finally {
       consoleError.mockRestore()
