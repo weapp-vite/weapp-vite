@@ -3,6 +3,7 @@ import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D } from './spriteFrame'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from '../gameAssetSource'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
 /** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
@@ -236,7 +237,8 @@ function addTaggedAnimations(
 /** 读取对象或 filename 数组格式图集，不复制图片或访问宿主。 */
 export function createSpriteAtlas(image: Image2D, data: unknown, options?: SpriteAtlasOptions): SpriteAtlas2D {
   const { frames: rawFrames, meta, animations: namedAnimations } = readAtlasObject(data, 'metadata')
-  const { width: imageWidth, height: imageHeight } = image
+  const imageWidth = sourceImageWidth(image)
+  const imageHeight = sourceImageHeight(image)
   if (!isIntegerAtLeast(imageWidth, 1) || !isIntegerAtLeast(imageHeight, 1)) {
     throw new RangeError('Sprite atlas requires a decoded image')
   }

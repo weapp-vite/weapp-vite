@@ -15,7 +15,7 @@ export async function verifyMeshTextures(page) {
     art.height = 10
     const ink = art.getContext('2d')
     const decode = async () => {
-      const image = new Image()
+      const image = new Image(0, 0)
       image.src = art.toDataURL()
       await image.decode()
       return image
@@ -94,7 +94,7 @@ export async function verifyMeshTextures(page) {
       box.texture = image
     }, /Mesh has been disposed/)
     const invalidReplacement = rejects(() => {
-      roof.texture = new Image()
+      roof.texture = new Image(15, 10)
     }, /decoded/)
     renderer.render([roof])
     const retained = pixel(50, 40)

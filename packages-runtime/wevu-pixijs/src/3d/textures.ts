@@ -1,4 +1,5 @@
 import type { Image2D } from '../2d'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 
 export interface MeshTexture {
   image: Image2D
@@ -7,7 +8,7 @@ export interface MeshTexture {
 }
 
 export function assertTextureImage(image: Image2D): void {
-  if (!(image.width > 0 && image.height > 0)) {
+  if (!(sourceImageWidth(image) > 0 && sourceImageHeight(image) > 0)) {
     throw new RangeError('WebGL mesh textures require a decoded, non-empty image')
   }
 }

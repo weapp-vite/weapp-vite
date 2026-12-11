@@ -2,6 +2,7 @@ import type { CanvasPath2D, CanvasTarget } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import type { SpriteSlice2D } from './spriteSlice'
 import { resizeCanvas } from '../canvas'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { fitsSpriteTrim, isSpriteResolution, spriteFrameAnchor, spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 import { drawSlicedSprite } from './spriteSlice'
 
@@ -266,25 +267,25 @@ export class Path2DNode extends Transform2D {
   }
 }
 
-function hasSpriteSource({ image, frame }: Sprite2D): boolean {
-  return image.width > 0 && image.height > 0 && (!frame
+function hasSpriteSource(frame: SpriteFrame2D | undefined, width: number, height: number): boolean {
+  return width > 0 && height > 0 && (!frame
     || (frame.x >= 0 && frame.y >= 0 && frame.width > 0 && frame.height > 0
-      && frame.x + frame.width <= image.width && frame.y + frame.height <= image.height
+      && frame.x + frame.width <= width && frame.y + frame.height <= height
       && (frame.resolution === undefined || isSpriteResolution(frame.resolution))
       && (!frame.trim || fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), frame.trim))))
 }
 
-function spriteWidth({ width, frame, image }: Sprite2D): number {
+function spriteWidth({ width, frame }: Sprite2D, sourceWidth: number): number {
   if (width !== undefined || !frame) {
-    return width ?? image.width
+    return width ?? sourceWidth
   }
   const pixels = frame.trim?.originalWidth ?? spriteFrameWidth(frame)
   return frame.resolution === undefined ? pixels : pixels / frame.resolution
 }
 
-function spriteHeight({ height, frame, image }: Sprite2D): number {
+function spriteHeight({ height, frame }: Sprite2D, sourceHeight: number): number {
   if (height !== undefined || !frame) {
-    return height ?? image.height
+    return height ?? sourceHeight
   }
   const pixels = frame.trim?.originalHeight ?? spriteFrameHeight(frame)
   return frame.resolution === undefined ? pixels : pixels / frame.resolution
@@ -371,8 +372,14 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
     return undefined
   }
   const sprite = node instanceof Sprite2D
-  if (sprite && !hasSpriteSource(node)) {
-    return
+  let sourceWidth = 0
+  let sourceHeight = 0
+  if (sprite) {
+    sourceWidth = sourceImageWidth(node.image)
+    sourceHeight = sourceImageHeight(node.image)
+    if (!hasSpriteSource(node.frame, sourceWidth, sourceHeight)) {
+      return
+    }
   }
   const { hitArea } = node
   if (hitArea) {
@@ -381,8 +388,8 @@ function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFil
     }
   }
   else {
-    const width = sprite ? spriteWidth(node) : node.width
-    const height = sprite ? spriteHeight(node) : node.height
+    const width = sprite ? spriteWidth(node, sourceWidth) : node.width
+    const height = sprite ? spriteHeight(node, sourceHeight) : node.height
     const left = sprite ? spriteOrigin(node.anchorX, width) : 0
     const top = sprite ? spriteOrigin(node.anchorY, height) : 0
     if (!(x >= left + Math.min(0, width) && y >= top + Math.min(0, height)
@@ -671,15 +678,20 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
         context.stroke(path)
       }
     }
-    else if (hasSpriteSource(node)) {
+    else {
       const { image, frame, slice } = node
-      const width = spriteWidth(node)
-      const height = spriteHeight(node)
+      const sourceWidth = sourceImageWidth(image)
+      const sourceHeight = sourceImageHeight(image)
+      if (!hasSpriteSource(frame, sourceWidth, sourceHeight)) {
+        return
+      }
+      const width = spriteWidth(node, sourceWidth)
+      const height = spriteHeight(node, sourceHeight)
       if (width > 0 && height > 0) {
         const left = spriteOrigin(node.anchorX, width)
         const top = spriteOrigin(node.anchorY, height)
         if (slice) {
-          drawSlicedSprite(context, image, frame, slice, left, top, width, height)
+          drawSlicedSprite(context, image, frame, slice, left, top, width, height, sourceWidth, sourceHeight)
         }
         else if (frame) {
           const { trim } = frame

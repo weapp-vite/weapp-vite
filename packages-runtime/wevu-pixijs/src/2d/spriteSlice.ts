@@ -1,3 +1,4 @@
+import type { Image2D } from './index'
 import type { SpriteFrame2D } from './spriteFrame'
 import { spriteFrameHeight, spriteFrameWidth } from './spriteFrame'
 
@@ -15,17 +16,19 @@ function edge(index: number, start: number, end: number, extent: number): number
 
 export function drawSlicedSprite(
   context: CanvasRenderingContext2D,
-  image: { width: number, height: number },
+  image: Image2D,
   frame: SpriteFrame2D | undefined,
   { left: l = 0, top: t = 0, right: r = 0, bottom: b = 0 }: SpriteSlice2D,
   left: number,
   top: number,
   width: number,
   height: number,
+  imageWidth: number,
+  imageHeight: number,
 ): void {
   const trim = frame?.trim
-  const contentWidth = frame ? spriteFrameWidth(frame) : image.width
-  const contentHeight = frame ? spriteFrameHeight(frame) : image.height
+  const contentWidth = frame ? spriteFrameWidth(frame) : imageWidth
+  const contentHeight = frame ? spriteFrameHeight(frame) : imageHeight
   const sourceWidth = trim?.originalWidth ?? contentWidth
   const sourceHeight = trim?.originalHeight ?? contentHeight
   if (!(Number.isFinite(l) && Number.isFinite(t) && Number.isFinite(r) && Number.isFinite(b)

@@ -299,7 +299,7 @@ export async function verifyRoundedRects(page) {
 
 export async function verifyAtlasResolution(page) {
   const result = await page.evaluate(async () => {
-    const { createRenderer2D, loadSpriteAtlas } = await import('/2d.mjs')
+    const { createRenderer2D, loadSpriteAtlas, sliceSpriteSheet } = await import('/2d.mjs')
     const source = document.createElement('canvas')
     source.width = 16
     source.height = 10
@@ -308,7 +308,7 @@ export async function verifyAtlasResolution(page) {
     ink.fillRect(0, 0, 16, 10)
     ink.fillStyle = '#f00'
     ink.fillRect(4, 2, 8, 6)
-    const image = new Image()
+    const image = new Image(2, 1)
     image.src = source.toDataURL()
     await image.decode()
     const atlas = await loadSpriteAtlas('atlas.json', {
@@ -335,7 +335,7 @@ export async function verifyAtlasResolution(page) {
     renderer.render()
     const geometry = {
       defaultGeometry,
-      sourceSize: [image.width, sprite.frame.width, sprite.frame.height],
+      sheetFrame: sliceSpriteSheet(image, 2, 2)[3].frame,
       explicitWidth: [...context.getImageData(14, 6, 1, 1).data],
       explicitHeightNotApplied: [...context.getImageData(14, 8, 1, 1).data],
       pickedWithExplicitWidth: renderer.stage.hitTest(7, 3) === sprite,
@@ -353,21 +353,35 @@ export async function verifyAtlasResolution(page) {
     sprite.anchorX = 0
     renderer.render()
     const overridden = { left: sample(9, 7), right: sample(11, 7), below: sample(10, 8) }
-    return { ...geometry, anchored, overridden }
+    renderer.stage.removeChild(sprite)
+    renderer.stage.sprite(image, { width: 20, height: 12, slice: { left: 2, right: 2, top: 1, bottom: 1 } })
+    renderer.render()
+    const slicedImage = { center: sample(10, 6).color, corner: sample(0, 0).color }
+    // 放大元素后，源图外的裁剪框仍不能命中。
+    image.width = 64
+    image.height = 32
+    renderer.stage.sprite(image, { x: 22, frame: { x: 16, y: 0, width: 2, height: 2 } })
+    renderer.render()
+    const outsideSource = sample(22, 0).color
+    const pickedOutsideSource = renderer.stage.hitTest(22, 0) !== undefined
+    return { ...geometry, anchored, overridden, slicedImage, outsideSource, pickedOutsideSource }
   })
   const logicalTile = { inside: [255, 0, 0, 255], outside: [0, 0, 0, 0], pickedOutside: false }
   const hit = { color: [255, 0, 0, 255], picked: true }
   const miss = { color: [0, 0, 0, 0], picked: false }
   assert.deepEqual(result, {
     defaultGeometry: [logicalTile, logicalTile],
-    sourceSize: [16, 8, 6],
+    sheetFrame: { x: 8, y: 5, width: 8, height: 5 },
     explicitWidth: [255, 0, 0, 255],
     explicitHeightNotApplied: [0, 0, 0, 0],
     pickedWithExplicitWidth: true,
     anchored: { above: hit, below: miss },
     overridden: { left: miss, right: hit, below: miss },
-  }, '2x atlas keeps decoded/source pixels and respects logical sizing, DPR, authored origins, and per-axis overrides')
-  console.log('2D atlas: decoded 2x PNG uses logical dimensions and authored anchors for real pixels and picks')
+    slicedImage: { center: [255, 0, 0, 255], corner: [0, 0, 255, 255] },
+    outsideSource: [0, 0, 0, 0],
+    pickedOutsideSource: false,
+  }, 'atlas, grid, nine-slice, and picking use the decoded source instead of the HTML image dimensions')
+  console.log('2D atlas: cropped PNG keeps decoded dimensions, logical sizing, and picking after HTML resizing')
 }
 
 export async function verifySlicedSprites(page) {

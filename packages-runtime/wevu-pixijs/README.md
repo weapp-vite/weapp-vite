@@ -239,7 +239,9 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 次元斩、喷泉与双螺旋，2D 火焰和触点爆发。次元斩使用真实透视、带厚度的刀光网格和飞散晶片；点按舞台或「释放斩击」重播，横向拖动或按「旋转视角」观察景深，也可切换静帧。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可按普通小程序导入 `apps/wevu-graphics-particles`。
 
-精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。传完整图片的精灵不受影响。
+精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。
+
+图集、整图精灵、规则分帧和 3D 纹理使用图片源尺寸。浏览器图片的 `naturalWidth/naturalHeight` 优先；微信等原生小游戏图片仍使用 `width/height`。调整网页中图片元素的 CSS 或 HTML 宽高不会改变裁剪和拾取；想缩放游戏中的精灵，显式设置精灵自身的 `width/height`。
 
 用 `stage.sprite(image, { x, y, anchorX: 0.5, anchorY: 1 })` 把 `(x, y)` 设为精灵底部中心；两轴都为 `0.5` 时定位中心。未指定的轴跟随当前图集帧的 `anchor: { x, y }`；帧未提供有效锚点时按 `0`（左上角）。锚点按显示宽高计算，裁边帧使用裁边前尺寸；绘制、旋转、缩放和 `hitTest()` 共用同一原点。可单独修改任一轴，包括显式设为 `0`、小于 `0` 或大于 `1`；赋值 `undefined` 则恢复跟随素材。播放动画时，没有覆盖的轴会跟随各帧的素材锚点，无需在每次切帧时手工对齐。
 

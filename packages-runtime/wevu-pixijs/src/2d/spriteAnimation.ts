@@ -1,4 +1,5 @@
 import type { Image2D, Sprite2D, SpriteFrame2D } from './index'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 
 export interface SpriteAnimationFrame2D {
   /** 省略时使用精灵创建动画时的原图。 */
@@ -35,8 +36,8 @@ export interface SpriteAnimation2D {
 
 /** 将等大的整像素网格切为从左到右、从上到下的帧，不复制图像。 */
 export function sliceSpriteSheet(image: Image2D, columns: number, rows = 1): SpriteAnimationFrame2D[] {
-  const width = image.width / columns
-  const height = image.height / rows
+  const width = sourceImageWidth(image) / columns
+  const height = sourceImageHeight(image) / rows
   if (!Number.isSafeInteger(columns) || columns <= 0 || !Number.isSafeInteger(rows) || rows <= 0
     || !Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
     throw new RangeError('Sprite sheet must divide into a grid of whole pixels')
