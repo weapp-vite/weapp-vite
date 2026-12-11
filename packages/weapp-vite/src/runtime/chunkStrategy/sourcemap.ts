@@ -134,6 +134,35 @@ function normalizeIndexedSourceMapLike(value: unknown): IndexedSourceMapLike | n
   return sections.length === record.sections.length ? { ...value, version: record.version, sections } : null
 }
 
+/** 记录分段映射引用的输出文件，供搬迁后的清理逻辑使用。 */
+export function collectSourceMapSectionFiles(value: unknown, fileName: string, files: Set<string>) {
+  for (const section of normalizeIndexedSourceMapLike(value)?.sections ?? []) {
+    if (typeof section.url === 'string' && isRelativeSourcePath(section.url)) {
+      const pathname = section.url.split(/[?#]/u, 1)[0]!
+      try {
+        files.add(path.join(path.dirname(fileName), decodeURI(pathname)))
+      }
+      catch {
+        files.add(path.join(path.dirname(fileName), pathname))
+      }
+    }
+    collectSourceMapSectionFiles(section.map, fileName, files)
+  }
+}
+
+/** 读取文本或二进制映射资产中的 JSON。 */
+export function parseSourceMapAsset(source: unknown): unknown {
+  if (!isSourceLike(source)) {
+    return null
+  }
+  try {
+    return JSON.parse(typeof source === 'string' ? source : Buffer.from(source).toString('utf8'))
+  }
+  catch {
+    return null
+  }
+}
+
 /**
  * 重定基任意 sourcemap 形态：平铺映射与带 `sections` 的分段映射。
  *
@@ -202,19 +231,7 @@ export function resolveEncodedSourceMap(
   if (chunkMap) {
     return chunkMap
   }
-  if (!isSourceLike(assetSource)) {
-    return null
-  }
-
-  try {
-    const source = typeof assetSource === 'string'
-      ? assetSource
-      : Buffer.from(assetSource).toString('utf8')
-    return normalizeEncodedSourceMapLike(JSON.parse(source))
-  }
-  catch {
-    return null
-  }
+  return normalizeEncodedSourceMapLike(parseSourceMapAsset(assetSource))
 }
 
 export function emitSourceMapAsset(

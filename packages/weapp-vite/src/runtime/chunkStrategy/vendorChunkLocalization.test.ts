@@ -91,6 +91,59 @@ function apply(bundle: OutputBundle, subPackageRoots: string[], emittedChunkSour
 }
 
 describe('applyVendorChunkLocalization', () => {
+  it.each(['referencedFiles', 'implicitlyLoadedBefore', 'importedScriptsByUrl'] as const)('keeps a vendor referenced by main-package %s', (field) => {
+    const vendor = createChunk(VENDOR_GENERIC, 'exports.value = 1')
+    const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, { isEntry: true, imports: [VENDOR_GENERIC] })
+    const app = createChunk('app.js', 'App({})', { isEntry: true })
+    Object.assign(app, field === 'importedScriptsByUrl'
+      ? { viteMetadata: { importedScripts: new Set(), importedScriptsByUrl: new Set([VENDOR_GENERIC]) } }
+      : { [field]: [VENDOR_GENERIC] })
+    const bundle = { 'app.js': app, [VENDOR_GENERIC]: vendor, [PKG_PAGE]: page }
+
+    expect(apply(bundle, ['pkg']).emitted).toEqual([])
+    expect(bundle[VENDOR_GENERIC]).toBe(vendor)
+  })
+
+  it('retains the original map referenced by a sibling vendor section after both vendors move', () => {
+    const firstMap = `${VENDOR_GENERIC}.map`
+    const secondMap = `${VENDOR_FETCH}.map`
+    const asset = (fileName: string, value: unknown): OutputAsset => ({
+      type: 'asset',
+      fileName,
+      names: [],
+      originalFileNames: [],
+      source: JSON.stringify(value),
+    })
+    const bundle: OutputBundle = {
+      [VENDOR_GENERIC]: createChunk(VENDOR_GENERIC, `exports.value = 1\n//# sourceMappingURL=${path.basename(firstMap)}`),
+      [VENDOR_FETCH]: createChunk(VENDOR_FETCH, `exports.value = 2\n//# sourceMappingURL=${path.basename(secondMap)}`),
+      [firstMap]: asset(firstMap, { version: 3, sections: [{ offset: { line: 0, column: 0 }, url: path.basename(secondMap) }] }),
+      [secondMap]: asset(secondMap, { version: 3, names: [], sources: ['../src/acme.ts'], mappings: 'AAAA' }),
+      [PKG_PAGE]: createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}");require("../../../${VENDOR_FETCH}")`, {
+        isEntry: true,
+        imports: [VENDOR_GENERIC, VENDOR_FETCH],
+      }),
+    }
+
+    const { emitted } = apply(bundle, ['pkg'])
+    expect(emitted.some(file => file.fileName === `pkg/${secondMap}`)).toBe(true)
+    const localized = emitted.find(file => file.fileName === `pkg/${firstMap}`)!
+    const sectionUrl = JSON.parse(localized.source).sections[0].url
+    expect(bundle[path.join(path.dirname(localized.fileName), sectionUrl)]).toBeDefined()
+  })
+
+  it('rebases sources in an inline source map written as a block comment', () => {
+    const map = { version: 3, names: [], sources: ['../src/acme.ts'], mappings: 'AAAA' }
+    const inline = Buffer.from(JSON.stringify(map)).toString('base64')
+    const vendor = createChunk(VENDOR_GENERIC, `exports.value = 1\n/*# sourceMappingURL=data:application/json;base64,${inline} */`)
+    const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, { isEntry: true, imports: [VENDOR_GENERIC] })
+
+    const { emitted } = apply({ [VENDOR_GENERIC]: vendor, [PKG_PAGE]: page }, ['pkg'])
+    const code = emitted.find(file => file.fileName === `pkg/${VENDOR_GENERIC}`)!.source
+    const payload = code.match(/base64,([^\s*]+)/u)![1]!
+    expect(JSON.parse(Buffer.from(payload, 'base64').toString('utf8')).sources).toEqual(['../../src/acme.ts'])
+  })
+
   it.each(['ordinary.js', 'weapp-vendors/wevu-watch.js', 'weapp-vendors/web-runtime-app-prelude.js'])('uses the same consumer rules for %s in usage mode', (dependency) => {
     const page = createChunk(PKG_PAGE, `require("../../../${dependency}")`, { isEntry: true, imports: [dependency] })
     const bundle: OutputBundle = { [PKG_PAGE]: page, [dependency]: createChunk(dependency, 'exports.ready = true') }

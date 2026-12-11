@@ -1,6 +1,7 @@
-import type { NormalizedOutputOptions, OutputOptions, RenderedChunk, RolldownPluginOption } from 'rolldown'
+import type { NormalizedOutputOptions, OutputChunk, OutputOptions, RenderedChunk, RolldownPluginOption } from 'rolldown'
 import { applyOutputChunkTransform, resolveOutputChunkTransformCode, syncOutputChunkSourceMapAssets } from '../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../utils/sourcemap'
+import { resolveEncodedSourceMap } from '../chunkStrategy/sourcemap'
 
 interface SwcTransformResult {
   code: string
@@ -155,8 +156,16 @@ export function createLegacyEs5Plugin(): RolldownPluginOption<any> {
             if (!code) {
               continue
             }
-            const result = await transformWithSwc(code, { fileName: output.fileName } as RenderedChunk, { minify, sourcemap: false })
-            output.source = result.code
+            const mapAsset = bundle[`${output.fileName}.map`]
+            const externalMap = mapAsset?.type === 'asset' ? resolveEncodedSourceMap(null, mapAsset.source) : null
+            const chunk = { fileName: output.fileName, code, map: externalMap } as OutputChunk
+            const input = resolveOutputChunkTransformCode(chunk)
+            const result = await transformWithSwc(input, chunk, { minify, sourcemap: Boolean(externalMap) || input !== code })
+            applyOutputChunkTransform(chunk, result.code, normalizeEncodedSourceMapLike(result.map))
+            output.source = chunk.code
+            if (mapAsset?.type === 'asset' && externalMap && chunk.map) {
+              mapAsset.source = JSON.stringify(chunk.map)
+            }
           }
         }
         syncOutputChunkSourceMapAssets(bundle)

@@ -427,6 +427,21 @@ export const read = () => fetch()
     expect(plan.code).not.toContain('virtual:user-fetch')
   })
 
+  it('keeps the host binding while a dotted override is undefined', async () => {
+    const plan = createWebRuntimeNativeInject(['fetch'], undefined, {
+      'globalThis.fetch': 'virtual:user-optional-fetch',
+    })!
+    const code = await generateCjs(plan, 'import "virtual:weapp-vite-web-runtime:global:fetch"; export const ready = true', {
+      'virtual:user-optional-fetch': 'export default undefined',
+    })
+    const fetch = () => 'host fetch'
+    const hostGlobal = { fetch }
+    const module = { exports: {} }
+    runInNewContext(code, { module, exports: module.exports, globalThis: hostGlobal })
+
+    expect(hostGlobal.fetch).toBe(fetch)
+  })
+
   it('resolves dotted overrides from every global alias with a stable precedence', async () => {
     for (const [dottedKey, label] of [
       ['window.fetch', 'window'],
@@ -613,7 +628,14 @@ export const read = () => globalThis["TextDecoderStream"]
         transform: { inject: plan.inject },
       })
       const generated = await bundle.generate({ format: 'cjs', codeSplitting: false })
-      const preserved = await bundle.generate({ format: 'esm', preserveModules: true })
+      const preserved = await bundle.generate({
+        format: 'esm',
+        preserveModules: true,
+        // 临时目录和依赖可位于不同盘，保留模块图并将源码路径转换为合法的输出名称。
+        sanitizeFileName: name => name
+          .replace(/^[a-z]:\//iu, drive => `_drive_${drive[0]}/`)
+          .replace(/(^|\/)\.\.(?=\/|$)/gu, '$1_parent'),
+      })
 
       const output = generated.output.find(chunk => chunk.type === 'chunk' && chunk.isEntry)
       expect(output?.type).toBe('chunk')

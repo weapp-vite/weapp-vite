@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
 import {
   applyMagicStringChunkRewrite,
+  hasOutputChunkInlineSourceMap,
   replaceOutputChunkCode,
   resolveOutputChunkInlineSourceMapAny,
   syncOutputChunkInlineSourceMapAny,
@@ -17,7 +18,9 @@ import { collectChunkImportSpecifiers, resolveRelativeChunkSpecifier } from '../
 import {
   cloneSourceLike,
   collectSourceMapKeys,
+  collectSourceMapSectionFiles,
   findSourceMapAsset,
+  parseSourceMapAsset,
   rebaseSourceMapLocation,
   rebaseSourceMapLocationAny,
   resolveEncodedSourceMap,
@@ -261,7 +264,15 @@ export function applyVendorChunkLocalization(
   }
 
   const retainedMapKeys = new Set<string>()
+  for (const output of Object.values(bundle)) {
+    if (output?.type === 'asset' && output.fileName.endsWith('.map')) {
+      collectSourceMapSectionFiles(parseSourceMapAsset(output.source), output.fileName, retainedMapKeys)
+    }
+  }
   for (const [fileName, chunk] of chunks) {
+    const mapFileName = sourceMapAssets.get(fileName)?.key ?? resolveReferencedSourceMap(fileName, chunk.code) ?? chunk.sourcemapFileName ?? fileName
+    collectSourceMapSectionFiles(chunk.map, mapFileName, retainedMapKeys)
+    collectSourceMapSectionFiles(resolveOutputChunkInlineSourceMapAny(chunk), fileName, retainedMapKeys)
     if (!movable.has(fileName)) {
       for (const key of collectSourceMapKeys(fileName, chunk)) {
         retainedMapKeys.add(key)
@@ -273,6 +284,7 @@ export function applyVendorChunkLocalization(
     }
   }
   for (const [fileName, source] of emittedAssetSources) {
+    collectSourceMapSectionFiles(resolveOutputChunkInlineSourceMapAny({ code: source }), fileName, retainedMapKeys)
     const referencedMap = resolveReferencedSourceMap(fileName, source)
     if (referencedMap) {
       retainedMapKeys.add(referencedMap)
@@ -420,12 +432,6 @@ function findChunkSourceMapAsset(bundle: OutputBundle, fileName: string, chunk: 
   return findSourceMapAsset(bundle, keys)
 }
 
-const INLINE_SOURCE_MAP_RE = /\/\/[#@]\s*sourceMappingURL=data:application\/json/u
-
-function hasInlineSourceMap(chunk: OutputChunk) {
-  return INLINE_SOURCE_MAP_RE.test(chunk.code)
-}
-
 function rebaseInlineSourceMap(
   chunk: OutputChunk,
   sourceFileName: string,
@@ -540,7 +546,7 @@ function prepareLocalizedChunks(
       continue
     }
 
-    const inlineSourceMap = hasInlineSourceMap(sourceChunk)
+    const inlineSourceMap = hasOutputChunkInlineSourceMap(sourceChunk.code)
     if (inlineSourceMap) {
       // 内联映射保持在 JS 内，按新目录重定基；不能额外落一份 JS 未引用的 .map。
       if (!rebaseInlineSourceMap(localizedChunk, sourceFileName, targetFileName)) {

@@ -2,6 +2,7 @@ import type { NativeChunk } from './utils/nativeFixture'
 import { Buffer } from 'node:buffer'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import { APP_PRELUDE_REQUIRE_MARKER, WEAPP_VITE_INJECTED_API_IDENTIFIER } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
 import { buildFixture, createFixtureRoot, execute } from './utils/nativeFixture'
@@ -215,6 +216,41 @@ describe('native sub-package vendor localization', () => {
       expect(map.sources).not.toContain('../../node_modules/acme-runtime/dist/index-abcdef.js')
       expect(map.sources).toEqual(['../../../node_modules/acme-runtime/dist/index-abcdef.js'])
       await expectSourceMapResolvesTo(root, mapDir, map.sources, `export const acmeProbe = 'acme-runtime'`)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 600_000)
+
+  it.each([true, 'inline'] as const)('preserves original positions after lowering a localized vendor to ES5 with sourcemap %s', async (sourceMap) => {
+    const root = await createFixtureRoot('weapp-native-subpackage-vendor-es5-sourcemap-')
+    try {
+      const files = await buildFixture(root, false, [], {
+        appSource: 'App({})',
+        es5: true,
+        normalSubPackage: true,
+        pageSource: 'Page({})',
+        sourceMap,
+        stableVendor: true,
+        subPackageVendorSource: [
+          'globalThis.vendorSideEffect = globalThis.settings?.value ?? 7;',
+          'export const acmeProbe = globalThis.vendorSideEffect + 2;',
+          'globalThis.afterVendor = acmeProbe;',
+        ].join('\n'),
+        subPackagePageSource: 'import { acmeProbe } from "acme-runtime"; globalThis.result = acmeProbe; Page({})',
+      })
+
+      const fileName = [...files.keys()].find(file => file.startsWith('pkg/weapp-vendors/acme-runtime-'))!
+      const code = files.get(fileName)!
+      expect(code).not.toMatch(/\?\.|\?\?/u)
+      const map = sourceMap === 'inline'
+        ? readInlineSourceMap(code)
+        : (await readVendorSourceMap(root, code, fileName)).map
+      const lines = code.split('\n')
+      const line = lines.findIndex(line => line.includes('afterVendor'))
+      const column = lines[line]!.indexOf('afterVendor')
+      expect(originalPositionFor(new TraceMap(map as ConstructorParameters<typeof TraceMap>[0]), { line: line + 1, column }))
+        .toMatchObject({ source: expect.stringContaining('acme-runtime/dist/index-abcdef.js'), line: 3 })
     }
     finally {
       await rm(root, { recursive: true, force: true })

@@ -199,17 +199,17 @@ export function createChunkImporterIndex(
     for (const imported of chunk.dynamicImports ?? []) {
       addImporter(imported, fileName)
     }
+    const references = chunk as OutputChunk & { referencedFiles?: string[], implicitlyLoadedBefore?: string[] }
+    addCollectionImporters(directImporters, references.referencedFiles, fileName)
+    addCollectionImporters(directImporters, references.implicitlyLoadedBefore, fileName)
 
     addCodeImporters(codeImporters, chunk.code, fileName, file => Boolean(bundle[file]))
 
     const metadata = (chunk as any).viteMetadata
     if (metadata) {
       addCollectionImporters(directImporters, metadata.importedChunks, fileName)
-      addCollectionImporters(
-        directImporters,
-        metadata.importedScripts ?? metadata.importedScriptsByUrl,
-        fileName,
-      )
+      addCollectionImporters(directImporters, metadata.importedScripts, fileName)
+      addCollectionImporters(directImporters, metadata.importedScriptsByUrl, fileName)
     }
   }
 

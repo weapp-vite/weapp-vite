@@ -4,7 +4,12 @@ import { Buffer } from 'node:buffer'
 import MagicString from 'magic-string'
 import { composeSourceMaps, normalizeEncodedSourceMapLike } from './sourcemap'
 
-const INLINE_SOURCE_MAP_RE = /\n?\/\/[#@]\s*sourceMappingURL=(data:application\/json\S*)\s*$/u
+const INLINE_SOURCE_MAP_RE = /\n?(?:\/\/[#@][^\S\r\n]*sourceMappingURL=(data:application\/json\S*)|\/\*[#@]\s*sourceMappingURL=(data:application\/json[^\s*]*)\s*\*\/)\s*$/u
+
+/** 判断脚本末尾是否声明了内联映射，包括无法解析的数据。 */
+export function hasOutputChunkInlineSourceMap(code: string) {
+  return INLINE_SOURCE_MAP_RE.test(code)
+}
 
 export interface OutputChunkCodeReplacement {
   content: string
@@ -21,7 +26,7 @@ function resolveInlineSourceMapAny(code: string) {
   if (typeof match?.index !== 'number') {
     return null
   }
-  const dataUrl = match[1]
+  const dataUrl = (match[1] ?? match[2])!
   const commaIndex = dataUrl.indexOf(',')
   if (commaIndex < 0) {
     return null
@@ -259,7 +264,7 @@ export function resolveOutputChunkInlineSourceMap(chunk: OutputChunk) {
 }
 
 /** 读取内联映射的原始数据，供分段映射重定基使用。 */
-export function resolveOutputChunkInlineSourceMapAny(chunk: OutputChunk) {
+export function resolveOutputChunkInlineSourceMapAny(chunk: Pick<OutputChunk, 'code'>) {
   return resolveInlineSourceMapAny(chunk.code)?.map ?? null
 }
 
