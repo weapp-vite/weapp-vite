@@ -95,11 +95,25 @@ export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaV
     hmrRootInputIds,
   }
 
-  return [
+  const lifecycle = createCoreLifecyclePlugin(state)
+  const productionRoot = ctx.configService.isDev === false && !subPackageMeta
+  const generateBundle = productionRoot ? lifecycle.generateBundle : undefined
+  if (generateBundle) {
+    delete lifecycle.generateBundle
+  }
+  const plugins: Plugin[] = [
     createWxssResolverPlugin(state),
-    createCoreLifecyclePlugin(state),
+    lifecycle,
     createRequireAnalysisPlugin(state),
   ]
+  if (generateBundle) {
+    plugins.push({
+      name: 'weapp-vite:core-output',
+      enforce: 'post',
+      generateBundle,
+    })
+  }
+  return plugins
 }
 
 export function __removeImplicitPagePreloadsForTest(

@@ -244,6 +244,30 @@ export function applyOutputChunkTransform(
 }
 
 /**
+ * 读取 chunk 代码中内联 sourcemap 的映射数据。
+ */
+export function resolveOutputChunkInlineSourceMap(chunk: OutputChunk) {
+  return resolveInlineSourceMap(chunk.code)?.map ?? null
+}
+
+/**
+ * 把 chunk 当前映射重新写回代码中的内联 sourcemap，保持内联输出形式。
+ */
+export function syncOutputChunkInlineSourceMap(chunk: OutputChunk) {
+  const inlineSourceMap = resolveInlineSourceMap(chunk.code)
+  const map = normalizeEncodedSourceMapLike(chunk.map)
+  if (!inlineSourceMap || !map) {
+    return false
+  }
+  const nextCode = appendInlineSourceMap(inlineSourceMap.code, map)
+  if (nextCode === chunk.code) {
+    return false
+  }
+  chunk.code = nextCode
+  return true
+}
+
+/**
  * 将 generateBundle 阶段组合后的 chunk map 提交到 Rolldown 管理的 map asset。
  */
 export function syncOutputChunkSourceMapAssets(bundle: OutputBundle) {

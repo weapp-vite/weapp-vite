@@ -11,6 +11,8 @@ import {
   applyOutputChunkTransform,
   prependOutputChunkCode,
   replaceOutputChunkCode,
+  resolveOutputChunkInlineSourceMap,
+  syncOutputChunkInlineSourceMap,
   syncOutputChunkSourceMapAssets,
 } from './outputChunk'
 
@@ -183,6 +185,31 @@ describe('output chunk code rewrite', () => {
       expect(originalPosition.source).toBe(source)
       expect(originalPosition.line).toBe(expectedLine)
     }
+  })
+
+  it('reads and refreshes inline sourcemaps only when their data changes', () => {
+    const source = 'src/pages/inline/index.ts'
+    const chunk = createInlineMappedChunk('Page({})', source)
+
+    const map = resolveOutputChunkInlineSourceMap(chunk)
+    expect(map?.sources).toEqual([source])
+    expect(syncOutputChunkInlineSourceMap(chunk)).toBe(false)
+
+    chunk.map = { ...map!, sources: ['src/pages/inline/changed.ts'] }
+    expect(syncOutputChunkInlineSourceMap(chunk)).toBe(true)
+    expect(readInlineSourceMap(chunk.code).sources).toEqual(['src/pages/inline/changed.ts'])
+    expect(syncOutputChunkInlineSourceMap(chunk)).toBe(false)
+  })
+
+  it('reports no inline sourcemap for chunks that reference an external or missing map', () => {
+    const chunk = createMappedChunk('Page({})', 'src/pages/probe/index.ts')
+    expect(resolveOutputChunkInlineSourceMap(chunk)).toBeNull()
+    expect(syncOutputChunkInlineSourceMap(chunk)).toBe(false)
+
+    chunk.code = 'Page({})'
+    chunk.map = null
+    expect(resolveOutputChunkInlineSourceMap(chunk)).toBeNull()
+    expect(syncOutputChunkInlineSourceMap(chunk)).toBe(false)
   })
 
   it('forbids generateBundle code writes outside the shared rewrite boundary', async () => {

@@ -191,7 +191,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, bundle)
+    await core.generateBundle!.handler.call({} as any, {}, bundle)
 
     const importers = mocked.sharedChunkImporters?.get('common.js')
     expect(importers).toBeTruthy()
@@ -303,7 +303,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, firstBundle)
+    await core.generateBundle!.handler.call({} as any, {}, firstBundle)
 
     let importers = mocked.sharedChunkImporters?.get('common.js')
     expect(importers).toBeTruthy()
@@ -331,7 +331,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, secondBundle)
+    await core.generateBundle!.handler.call({} as any, {}, secondBundle)
 
     importers = mocked.sharedChunkImporters?.get('common.js')
     expect(importers).toBeTruthy()
@@ -399,7 +399,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, firstBundle)
+    await core.generateBundle!.handler.call({} as any, {}, firstBundle)
 
     mocked.setLastEmittedEntries?.(new Set([dataEntry]))
     const secondBundle = {
@@ -423,7 +423,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, secondBundle)
+    await core.generateBundle!.handler.call({} as any, {}, secondBundle)
 
     expect(Array.from(mocked.sharedChunkImporters?.get('common.js') ?? [])).toEqual([indexEntry])
     expect(Array.from(mocked.sharedChunkImporters?.get('common-next.js') ?? [])).toEqual([dataEntry])
@@ -494,7 +494,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, bundle)
+    await core.generateBundle!.handler.call({} as any, {}, bundle)
 
     expect(bundle['pages/data/index.js']).toBeDefined()
     expect(bundle['pages/index/index.js']).toBeUndefined()
@@ -561,7 +561,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, firstBundle)
+    await core.generateBundle!.handler.call({} as any, {}, firstBundle)
     expect(Array.from(mocked.sharedChunkImporters?.get('common.js') ?? []).sort()).toEqual([dataEntry, indexEntry].sort())
 
     mocked.setSkipSharedChunkRefresh?.(true)
@@ -578,7 +578,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, secondBundle)
+    await core.generateBundle!.handler.call({} as any, {}, secondBundle)
 
     expect(Array.from(mocked.sharedChunkImporters?.get('common.js') ?? []).sort()).toEqual([dataEntry, indexEntry].sort())
     expect(mocked.sharedChunkImporters?.has('common-next.js')).toBe(false)
@@ -645,7 +645,7 @@ describe('weapp-vite:pre load', () => {
       },
     } as any
 
-    await core.generateBundle!.call({} as any, {}, bundle)
+    await core.generateBundle!.handler.call({} as any, {}, bundle)
 
     expect(Array.from(mocked.sharedChunkImporters?.get('common.js') ?? [])).toEqual([layoutEntry])
   })

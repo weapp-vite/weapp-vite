@@ -20,6 +20,7 @@ vi.mock('../../../runtime/chunkStrategy', () => ({
   DEFAULT_SHARED_CHUNK_STRATEGY: 'copy',
   applySharedChunkStrategy: vi.fn(),
   applyRuntimeChunkLocalization: vi.fn(),
+  applyVendorChunkLocalization: vi.fn(),
 }))
 
 vi.mock('../../../ast', () => ({

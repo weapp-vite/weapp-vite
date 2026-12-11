@@ -43,6 +43,7 @@ export function arrangePlugins(
   const sourceCompilers: PluginOption[] = []
   const outputCompilers: PluginOption[] = []
   const cssPlugins: PluginOption[] = []
+  const coreOutputPlugins: PluginOption[] = []
 
   for (const entry of internal) {
     if (!entry) {
@@ -73,6 +74,10 @@ export function arrangePlugins(
       cssPlugins.push(entry)
       continue
     }
+    if (isNamedPlugin(entry, 'weapp-vite:core-output')) {
+      coreOutputPlugins.push(entry)
+      continue
+    }
     others.push(entry)
   }
 
@@ -95,5 +100,5 @@ export function arrangePlugins(
     others.push(entry)
   }
 
-  config.plugins = [...others, ...tsconfigPlugins, ...sourceCompilers, ...cssPlugins, ...finalizers, ...assetCopies, ...outputCompilers, ...publishers]
+  config.plugins = [...others, ...tsconfigPlugins, ...sourceCompilers, ...cssPlugins, ...coreOutputPlugins, ...finalizers, ...assetCopies, ...outputCompilers, ...publishers]
 }

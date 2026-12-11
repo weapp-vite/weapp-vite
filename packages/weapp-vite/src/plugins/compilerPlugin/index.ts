@@ -1,4 +1,4 @@
-import type { OutputBundle } from 'rolldown'
+import type { OutputBundle, OutputChunk } from 'rolldown'
 import type { Plugin, ResolvedConfig } from 'vite'
 import type { CompilerContext } from '../../context'
 import type {
@@ -12,7 +12,9 @@ import type { ControllerCleanupMethod, ControllerRecord } from './lifecycle'
 import { fs } from '@weapp-core/shared/fs'
 import { createLogger } from 'vite'
 import { deferWatcherResourceCleanup } from '../../runtime/watcherPlugin'
+import { applyOutputChunkTransform } from '../../utils/outputChunk'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
+import { normalizeEncodedSourceMapLike } from '../../utils/sourcemap'
 import {
   addManagedCompilerEntry,
   createManagedCompilerEntryMarker,
@@ -293,6 +295,15 @@ export function createCompilerPluginPlugins(ctx: CompilerContext): Plugin[] {
     return changed ? { code: current, map: map as any } : null
   }
 
+  function parseCompilerOutputSourceMap(source: string) {
+    try {
+      return normalizeEncodedSourceMapLike(JSON.parse(source))
+    }
+    catch {
+      return null
+    }
+  }
+
   const sourcePlugin = markWeappCompilerPlugin({
     name: 'weapp-vite:compiler:source',
     enforce: 'pre',
@@ -360,7 +371,26 @@ export function createCompilerPluginPlugins(ctx: CompilerContext): Plugin[] {
             const source = readCompilerOutputAsset(output)
             const result = await transformOutput(kind, output.fileName, source)
             if (result) {
-              output.source = result.code
+              if (kind === 'script' && result.map) {
+                const sourceMapAsset = outputBundle[`${output.fileName}.map`]
+                const previousMap = sourceMapAsset?.type === 'asset'
+                  ? parseCompilerOutputSourceMap(readCompilerOutputAsset(sourceMapAsset))
+                  : null
+                const transformedChunk = {
+                  type: 'chunk',
+                  fileName: output.fileName,
+                  code: source,
+                  map: previousMap,
+                } as OutputChunk
+                applyOutputChunkTransform(transformedChunk, result.code, normalizeEncodedSourceMapLike(result.map))
+                output.source = transformedChunk.code
+                if (sourceMapAsset?.type === 'asset' && transformedChunk.map) {
+                  sourceMapAsset.source = JSON.stringify(transformedChunk.map)
+                }
+              }
+              else {
+                output.source = result.code
+              }
             }
           }
           else if (kind === 'script') {

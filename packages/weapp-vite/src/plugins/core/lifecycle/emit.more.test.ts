@@ -22,7 +22,7 @@ import {
 } from '@weapp-core/constants'
 import MagicString from 'magic-string'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { FULL_REQUEST_GLOBAL_TARGETS, REQUEST_RUNTIME_REQUEST_TARGETS } from '../../../runtime/config/internal/injectRequestGlobals'
+import { FULL_REQUEST_GLOBAL_TARGETS } from '../../../runtime/config/internal/injectRequestGlobals'
 import { WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { createRuntimeState } from '../../../runtime/runtimeState'
 import { createGenerateBundleHook, createRenderStartHook } from './emit'
@@ -33,6 +33,7 @@ const readFileMock = vi.hoisted(() => vi.fn(async () => 'globalThis.__probe = (g
 const transformWithOxcMock = vi.hoisted(() => vi.fn(async (code: string) => ({ code })))
 const applySharedChunkStrategyMock = vi.hoisted(() => vi.fn())
 const applyRuntimeChunkLocalizationMock = vi.hoisted(() => vi.fn())
+const applyVendorChunkLocalizationMock = vi.hoisted(() => vi.fn())
 const emitWxmlAssetsWithCacheMock = vi.hoisted(() => vi.fn())
 const emitJsonAssetsMock = vi.hoisted(() => vi.fn())
 const createBundleChunkSnapshotMock = vi.hoisted(() => vi.fn((bundle: Record<string, any>) => ({
@@ -58,6 +59,7 @@ vi.mock('../../../runtime/chunkStrategy', () => ({
   DEFAULT_SHARED_CHUNK_STRATEGY: 'copy',
   applySharedChunkStrategy: applySharedChunkStrategyMock,
   applyRuntimeChunkLocalization: applyRuntimeChunkLocalizationMock,
+  applyVendorChunkLocalization: applyVendorChunkLocalizationMock,
 }))
 
 vi.mock('node:fs/promises', () => ({
@@ -1522,6 +1524,53 @@ describe('core lifecycle emit hook extra branches', () => {
     expect(state.watchFilesSnapshot).toEqual([])
   })
 
+  it('keeps localized vendor chunks discoverable for later analysis reads', async () => {
+    const localizedFileName = 'pkg/weapp-vendors/acme-runtime.js'
+    const sourceFileName = 'weapp-vendors/acme-runtime.js'
+    applyVendorChunkLocalizationMock.mockImplementationOnce((_bundle, options) => {
+      options.onEmitChunk?.(localizedFileName, {
+        type: 'chunk',
+        fileName: localizedFileName,
+        code: 'export const acmeProbe = 1',
+        imports: [],
+        dynamicImports: [],
+      })
+      options.onLocalize?.({
+        sourceFileName,
+        targetFileName: localizedFileName,
+        subPackageRoot: 'pkg',
+        importers: [],
+      })
+    })
+
+    const state = createState({
+      subPackageMeta: null,
+      ctx: {
+        scanService: {
+          subPackageMap: new Map([
+            ['pkg', {}],
+          ]),
+        },
+      },
+    })
+    const analysisChunks = new Map<string, any>()
+    state.ctx.runtimeState.build.output.analysisChunks = analysisChunks
+
+    await createGenerateBundleHook(state, false).call({}, {}, {
+      'common.js': {
+        type: 'chunk',
+        fileName: 'common.js',
+        code: 'module.exports = 1',
+        imports: [],
+        dynamicImports: [],
+      },
+    } as any)
+
+    // 搬迁块以 emitFile 落盘后不再出现在 bundle 中，分析阶段只能依赖这里登记的产物。
+    expect([...analysisChunks.keys()]).toEqual([localizedFileName])
+    expect(applyVendorChunkLocalizationMock).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores non-chunk outputs while rewriting alipay imports and platform api access', async () => {
     const state = createState({
       ctx: {
@@ -1864,7 +1913,7 @@ describe('core lifecycle emit hook extra branches', () => {
     expect(bundle['pages/request-globals/fetch.js'].code).toContain(`var WebSocket = ${REQUEST_GLOBAL_CHUNK_HOST_REF}.WebSocket`)
   })
 
-  it('keeps unrequested WebSocket out of auto-mode framework runtime chunk and app prelude', async () => {
+  it.each([false, true])('separates installer implementation from consumer usage in the same chunk (%s)', async (hasConsumerUsage) => {
     const state = createState({
       subPackageMeta: null,
       entriesMap: new Map([
@@ -1897,6 +1946,7 @@ describe('core lifecycle emit hook extra branches', () => {
           'function vn(e={}){const t=e.targets??[`fetch`,`Headers`,`Request`,`Response`,`TextEncoder`,`TextDecoder`,`AbortController`,`AbortSignal`,`XMLHttpRequest`,`WebSocket`];return { fetch: Promise.resolve, WebSocket: Object }}',
           `Object.defineProperty(vn,${JSON.stringify(REQUEST_GLOBAL_INSTALLER_MARKER)},{value:true});`,
           'Object.defineProperty(exports,`At`,{enumerable:!0,get:function(){return vn}})',
+          ...(hasConsumerUsage ? ['new WebSocket("wss://consumer.invalid/socket")'] : []),
         ].join(';'),
         imports: [],
         dynamicImports: [],
@@ -1928,15 +1978,13 @@ describe('core lifecycle emit hook extra branches', () => {
 
     await hook.call({ emitFile }, {}, bundle)
 
-    const eagerTargetsLiteral = JSON.stringify([...REQUEST_RUNTIME_REQUEST_TARGETS])
     const installerCode = bundle[installerFile].code
-    expect(installerCode).toContain(`= vn({ targets: ${eagerTargetsLiteral} }) || globalThis`)
-    expect(installerCode).not.toMatch(/targets: \[[^\]]*"WebSocket"/)
+    expect(installerCode).toContain('targets: ["TextEncoder","TextDecoder","WebSocket"]')
     expect(bundle['pages/request-globals/fetch.js'].code).toContain('var fetch =')
     expect(bundle['pages/request-globals/fetch.js'].code).not.toContain('"WebSocket"')
     const preludeSource = String((bundle['app.prelude.js'] as any).source)
     expect(preludeSource).toContain('"fetch"')
-    expect(preludeSource).not.toContain('"WebSocket"')
+    expect(preludeSource.includes('"WebSocket"')).toBe(hasConsumerUsage)
   })
 
   it('eagerly installs WebSocket used by an auto-mode app prelude', async () => {
@@ -2251,7 +2299,7 @@ describe('core lifecycle emit hook extra branches', () => {
     expect(code).toContain(REQUEST_GLOBAL_BUNDLE_MARKER)
     expect(code).toContain('function fetch(input){return input}')
     expect(code).not.toContain('var fetch =')
-    expect(code).toContain('var XMLHttpRequest =')
+    expect(code).not.toContain('var XMLHttpRequest =')
   })
 
   it('still injects top-level local bindings when chunk already contains setup-scoped request globals host bindings', async () => {
@@ -2604,7 +2652,7 @@ describe('core lifecycle emit hook extra branches', () => {
     }
   })
 
-  it('collapses hashed web-apis support chunks and rewrites runtime consumers', async () => {
+  it('keeps legacy web-apis support as a separate dependency of its consumers', async () => {
     const state = createState({
       subPackageMeta: null,
       entriesMap: new Map([
@@ -2655,10 +2703,9 @@ describe('core lifecycle emit hook extra branches', () => {
 
     await hook.call({}, {}, bundle)
 
-    expect(bundle['weapp-vendors/request-globals-wevu-web-apis-fetch.js']).toBeUndefined()
-    expect(bundle['weapp-vendors/request-globals-runtime.js'].code).toContain('resolveMiniProgramPlatform')
-    expect(bundle['weapp-vendors/wevu-reactivity.js'].code).toContain('require("./request-globals-runtime.js")')
-    expect(bundle['weapp-vendors/wevu-reactivity.js'].code).not.toContain('request-globals-wevu-web-apis-fetch.js')
+    expect(bundle['weapp-vendors/request-globals-wevu-web-apis-fetch.js'].code).toContain('resolveMiniProgramPlatform')
+    expect(bundle['weapp-vendors/request-globals-runtime.js'].code).toContain('require("./request-globals-wevu-web-apis-fetch.js")')
+    expect(bundle['weapp-vendors/wevu-reactivity.js'].code).toContain('require("./request-globals-wevu-web-apis-fetch.js")')
   })
 
   it('registers request globals installer chunks from app.js for page-only usage', async () => {

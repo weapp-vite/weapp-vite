@@ -47,11 +47,13 @@ describe('runtime config merge plugins', () => {
       'fake-output',
     )
     const outputFinalizer = { name: 'weapp-vite:output-finalizer' }
+    const coreOutput = { name: 'weapp-vite:core-output', enforce: 'post' }
     const outputPublication = { name: 'weapp-vite:output-publication' }
     vitePluginWeappMock.mockReturnValueOnce([
       { name: 'weapp-vite:context' },
       outputPublication,
       compilerSource,
+      coreOutput,
       { name: 'weapp-vite:css' },
       outputFinalizer,
       { name: 'weapp-vite:npm-pruning', enforce: 'post' },
@@ -65,6 +67,7 @@ describe('runtime config merge plugins', () => {
       'user-pre',
       'weapp-vite:compiler:source',
       'weapp-vite:css',
+      'weapp-vite:core-output',
       'weapp-vite:output-finalizer',
       'weapp-vite:npm-pruning',
       'weapp-vite:compiler:output',

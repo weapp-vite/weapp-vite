@@ -193,7 +193,10 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       handler: createTransformHook(state, isNativeWebRuntimeInjectModuleId),
     },
     renderStart: createRenderStartHook(state),
-    generateBundle: createGenerateBundleHook(state, isPluginBuild),
+    generateBundle: {
+      order: 'post',
+      handler: createGenerateBundleHook(state, isPluginBuild),
+    },
     writeBundle: {
       order: 'post',
       sequential: true,
