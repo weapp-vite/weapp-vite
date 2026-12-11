@@ -103,6 +103,25 @@ describe('native sub-package vendor localization', () => {
     }
   }, 600_000)
 
+  it('lowers scripts generated during production finalization to ES5', async () => {
+    const root = await createFixtureRoot('weapp-native-subpackage-final-es5-')
+    try {
+      const files = await buildFixture(root, false, [], {
+        appPreludeMode: 'require',
+        appPreludeSource: 'globalThis.__preludeValue = globalThis.__probe?.value ?? 42',
+        appSource: 'App({})',
+        es5: true,
+      })
+      const prelude = files.get('app.prelude.js')!
+      expect(prelude).toContain('__preludeValue')
+      expect(prelude).not.toMatch(/\?\.|\?\?|=>|\b(?:const|let)\s/u)
+      expect((execute(files, []).context as any).__preludeValue).toBe(42)
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 600_000)
+
   it('localizes the framework hoisted vendors chunk consumed by one sub-package', async () => {
     const root = await createFixtureRoot('weapp-native-subpackage-vendors-group-')
     const chunks: NativeChunk[] = []

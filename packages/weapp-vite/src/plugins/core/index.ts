@@ -116,9 +116,8 @@ export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaV
     plugins.push({
       name: 'weapp-vite:core-output',
       enforce: 'post',
-      // 插件位置保持在 post 组，以晚于消费插件发射页面资产；hook 本身仍按 normal 顺序执行，
-      // 使其后 order:'post' 的输出变换（如 ES5 降级与异步标记改写）能看到本次收尾写入的代码。
-      generateBundle: { order: null, handler: generateBundleHandler },
+      // 消费插件的 post hook 可能发射引用 vendor 的脚本，必须先收集完这些引用。
+      generateBundle: { order: 'post', handler: generateBundleHandler },
     })
   }
   return plugins

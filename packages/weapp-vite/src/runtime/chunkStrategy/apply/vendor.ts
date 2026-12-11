@@ -395,10 +395,11 @@ function resolveMovableCandidates(
   return movable
 }
 
-const SOURCE_MAPPING_URL_RE = /\/\/[#@]\s*sourceMappingURL=(?![a-z][a-z\d+.-]*:|\/)(\S+)\s*$/iu
+const SOURCE_MAPPING_URL_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)\S+)|\/\*[#@]\s*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)[^\s*]+)\s*\*\/)\s*$/iu
 
 function resolveReferencedSourceMap(fileName: string, code: string) {
-  const url = SOURCE_MAPPING_URL_RE.exec(code)?.[1]
+  const match = SOURCE_MAPPING_URL_RE.exec(code)
+  const url = match?.[1] ?? match?.[2]
   const pathname = url?.split(/[?#]/u, 1)[0]
   if (pathname) {
     try {
@@ -430,7 +431,11 @@ function rebaseInlineSourceMap(
   sourceFileName: string,
   targetFileName: string,
 ) {
-  const map = normalizeEncodedSourceMapLike(chunk.map) ?? resolveOutputChunkInlineSourceMapAny(chunk)
+  const inlineMap = resolveOutputChunkInlineSourceMapAny(chunk)
+  if (!inlineMap) {
+    return false
+  }
+  const map = normalizeEncodedSourceMapLike(chunk.map) ?? inlineMap
   const rebased = rebaseSourceMapLocationAny(map, sourceFileName, targetFileName)
   if (!rebased) {
     return false
@@ -438,7 +443,8 @@ function rebaseInlineSourceMap(
   if (normalizeEncodedSourceMapLike(rebased)) {
     chunk.map = rebased as any
   }
-  return syncOutputChunkInlineSourceMapAny(chunk, rebased)
+  syncOutputChunkInlineSourceMapAny(chunk, rebased)
+  return true
 }
 
 function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileName: string) {
@@ -449,8 +455,10 @@ function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileNam
     chunk,
     SOURCE_MAPPING_URL_RE,
     (match) => {
-      const prefix = match[0].slice(0, match[0].indexOf('=') + 1)
-      return prefix + createRelativeImport(chunk.fileName, sourceMapFileName).replace(/^\.\//u, '')
+      const url = match[1] ?? match[2]!
+      const start = match[0].indexOf('=') + 1
+      const nextUrl = createRelativeImport(chunk.fileName, sourceMapFileName).replace(/^\.\//u, '')
+      return match[0].slice(0, start) + nextUrl + match[0].slice(start + url.length)
     },
   )
 }

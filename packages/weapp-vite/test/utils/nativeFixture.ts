@@ -26,6 +26,7 @@ export interface FixtureOptions {
   appPreludeSource?: string
   axios?: boolean
   emittedAssets?: Record<string, string> | ((bundle: OutputBundle) => Record<string, string>)
+  es5?: boolean
   external?: string[]
   /** 额外写入项目根的源文件（相对项目根）。 */
   extraFiles?: Record<string, string>
@@ -325,6 +326,7 @@ export async function buildFixture(
       weapp: {
         srcRoot: 'src',
         autoRoutes: false,
+        ...(fixtureOptions.es5 ? { es5: true } : {}),
         vue: { enable: vue ?? false },
         npm: {
           enable: false,

@@ -413,12 +413,13 @@ describe('applyVendorChunkLocalization', () => {
     { hasMapMetadata: true, shared: false },
     { hasMapMetadata: false, shared: false },
     { hasMapMetadata: false, shared: true },
-  ])('rebases an external source map from its own directory ($hasMapMetadata, $shared)', ({ hasMapMetadata, shared }) => {
+    { hasMapMetadata: false, shared: false, blockComment: true },
+  ])('rebases an external source map from its own directory (%j)', ({ hasMapMetadata, shared, blockComment }) => {
     const mapFileName = 'maps/acme-runtime.js.map'
     const vendor = createChunk(VENDOR_GENERIC, [
       'const shared = require("../shared.js")',
       'module.exports = shared.value',
-      `//# sourceMappingURL=../${mapFileName}`,
+      blockComment ? `/*# sourceMappingURL=../${mapFileName} */` : `//# sourceMappingURL=../${mapFileName}`,
     ].join('\n'))
     // 外置映射可以和 JS 分处不同目录，`sources` 相对的是映射文件自身。
     vendor.sourcemapFileName = hasMapMetadata ? mapFileName : null
@@ -457,6 +458,9 @@ describe('applyVendorChunkLocalization', () => {
     ])
     const emittedMap = JSON.parse(result.emitted.find(file => file.fileName === `pkg/${VENDOR_GENERIC}.map`)!.source)
     expect(emittedMap.sources).toEqual(['../../maps/src/acme-runtime.js'])
+    const emittedVendor = result.emitted.find(file => file.fileName === `pkg/${VENDOR_GENERIC}`)!.source
+    const mapUrl = `sourceMappingURL=${path.basename(VENDOR_GENERIC)}.map`
+    expect(emittedVendor).toContain(blockComment ? `/*# ${mapUrl} */` : `//# ${mapUrl}`)
     expect(bundle[mapFileName]).toBe(shared ? sourceMap : undefined)
     expect(bundle[`${VENDOR_GENERIC}.map`]).toMatchObject({ source: 'other asset' })
   })
@@ -702,7 +706,23 @@ describe('applyVendorChunkLocalization', () => {
     expect(pageCode).toContain(`label = "../../../${VENDOR_GENERIC}"`)
   })
 
-  it('keeps a chunk with an unparseable inline source map when its code needs rewriting', () => {
+  it('moves a vendor whose valid inline source map needs no edits', () => {
+    const map = { version: 3, names: [], sources: ['/src/acme.ts'], mappings: 'AAAA' }
+    const inline = Buffer.from(JSON.stringify(map)).toString('base64')
+    const vendorCode = `exports.runtime = 1\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${inline}`
+    const vendor = createChunk(VENDOR_GENERIC, vendorCode)
+    const pkgPage = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, {
+      imports: [VENDOR_GENERIC],
+      isEntry: true,
+    })
+
+    const result = apply({ [VENDOR_GENERIC]: vendor, [PKG_PAGE]: pkgPage }, ['pkg'])
+
+    expect(result.emitted).toEqual([{ fileName: `pkg/${VENDOR_GENERIC}`, source: vendorCode }])
+    expect(pkgPage.code).toContain(`require("../../${VENDOR_GENERIC}")`)
+  })
+
+  it('keeps a chunk with an unparseable inline source map', () => {
     const vendorCode = 'export const fetch = 1\n//# sourceMappingURL=data:application/json;base64,%%%%'
     const vendor = createChunk(VENDOR_FETCH, vendorCode)
     const pkgPage = createChunk(PKG_PAGE, `require("../../../${VENDOR_FETCH}")`, {
