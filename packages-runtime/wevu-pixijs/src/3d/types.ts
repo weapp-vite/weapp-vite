@@ -1,4 +1,5 @@
 import type { Image2D } from '../2d'
+import type { SpriteFrame2D } from '../2d/spriteFrame'
 import type { ImageScaleMode } from '../canvas'
 
 type XYZ = [number, number, number]
@@ -42,7 +43,7 @@ export interface Box3DOptions {
 }
 
 /** 位于局部 XY 平面、以原点为中心的双面矩形。 */
-export interface Plane3DOptions {
+export type Plane3DOptions = {
   /** 世界单位尺寸，分别默认为 1；换图不会改变尺寸。 */
   width?: number
   height?: number
@@ -52,11 +53,21 @@ export interface Plane3DOptions {
   rotation?: Readonly<XYZ>
   /** 初始不透明度，默认 1。 */
   alpha?: number | undefined
-  /** 已解码的图片；省略时绘制顶点色，也可加载后再赋给网格。 */
-  texture?: Image2D
   /** 低于此贴图 alpha 的像素不绘制；取值 0–1，默认 0（不裁切）。 */
   alphaCutoff?: number
-}
+} & (
+  | {
+    /** 已解码的图片；省略时绘制顶点色，也可加载后再赋给网格。 */
+    texture?: Image2D
+    frame?: undefined
+  }
+  | {
+    /** 已解码的图集；换图须保持源图像素尺寸和图集布局。 */
+    texture: Image2D
+    /** 从图集取出的帧；打包旋转与裁边由渲染器处理。 */
+    frame: SpriteFrame2D
+  }
+)
 
 /** 自定义网格的材质选项；纯顶点色网格不需要纹理坐标。 */
 export type Mesh3DOptions = {

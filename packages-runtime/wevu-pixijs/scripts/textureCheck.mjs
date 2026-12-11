@@ -255,3 +255,93 @@ export async function verifyPlane(page) {
   }, 'plane dimensions, texture origin, cutout depth, disposal and picking')
   console.log('3D plane: native pixels preserve dimensions, orientation and cutout after swapping artwork')
 }
+
+export async function verifyPlaneAtlas(page) {
+  const result = await page.evaluate(async () => {
+    const { createSpriteAtlas } = await import('/2d.mjs')
+    const { createScene3D } = await import('/3d.mjs')
+    const atlasCanvas = document.createElement('canvas')
+    atlasCanvas.width = 12
+    atlasCanvas.height = 8
+    const paint = atlasCanvas.getContext('2d')
+    paint.fillStyle = '#0f0'
+    paint.fillRect(0, 0, 12, 8)
+    paint.fillStyle = '#00f'
+    paint.fillRect(4, 1, 2, 6)
+    paint.fillStyle = '#f00'
+    paint.fillRect(6, 1, 2, 6)
+    const image = new Image()
+    image.src = atlasCanvas.toDataURL()
+    await image.decode()
+    image.width = image.height = 2
+    const atlas = createSpriteAtlas(image, {
+      frames: {
+        badge: {
+          frame: { x: 4, y: 1, w: 6, h: 4 },
+          rotated: true,
+          trimmed: true,
+          spriteSourceSize: { x: 2, y: 1, w: 6, h: 4 },
+          sourceSize: { w: 12, h: 8 },
+        },
+      },
+      meta: { scale: '2' },
+    })
+    const canvas = document.createElement('canvas')
+    const scene = createScene3D(canvas)
+    scene.resize(120, 120)
+    const gl = canvas.getContext('webgl')
+    const frame = atlas.frame('badge')
+    const poster = scene.plane({ width: 3, height: 2, texture: atlas.image, frame })
+    const rgba = new Uint8Array(4)
+    function pixel(point) {
+      const { x, y } = scene.project(point)
+      gl.readPixels(Math.floor(x), canvas.height - 1 - Math.floor(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+      return [...rgba]
+    }
+    function sample() {
+      scene.render()
+      return [pixel([-0.96, 0.64, 0]), pixel([-0.6, -0.12, 0]), pixel([-1.28, 0.64, 0]), pixel([0.8, 0.64, 0])]
+    }
+    function rejects(action, message) {
+      try {
+        action()
+        return false
+      }
+      catch (error) {
+        return message.test(error.message)
+      }
+    }
+    const before = sample()
+    const wrongTexture = document.createElement('canvas')
+    wrongTexture.width = wrongTexture.height = 2
+    const rejectedReplacement = rejects(() => {
+      poster.texture = wrongTexture
+    }, /same source dimensions/)
+    const rejectedMissing = rejects(() => scene.plane({ frame }), /requires a decoded texture/)
+    const rejectedOutside = rejects(() => scene.plane({ texture: image, frame: { ...frame, x: 11 } }), /inside its texture/)
+    const rejectedTrim = rejects(() => scene.plane({
+      texture: image,
+      frame: { ...frame, trim: { ...frame.trim, offsetY: 7 } },
+    }), /inside the original frame/)
+    const after = sample()
+    paint.fillStyle = '#ff0'
+    paint.fillRect(6, 1, 2, 6)
+    poster.texture = atlasCanvas
+    const sameLayout = sample()
+    scene.dispose()
+    return { before, after, sameLayout, rejectedReplacement, rejectedMissing, rejectedOutside, rejectedTrim, error: gl.getError() }
+  })
+  // 源图的绿邻帧不应渗入；裁边丢弃的区域仍露出后方。
+  const expected = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0], [0, 0, 0, 0]]
+  assert.deepEqual(result, {
+    before: expected,
+    after: expected,
+    sameLayout: [[255, 255, 0, 255], ...expected.slice(1)],
+    rejectedReplacement: true,
+    rejectedMissing: true,
+    rejectedOutside: true,
+    rejectedTrim: true,
+    error: 0,
+  }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
+  console.log('3D atlas plane: rotated and trimmed frame, decoded image size and texel-edge filtering agree')
+}

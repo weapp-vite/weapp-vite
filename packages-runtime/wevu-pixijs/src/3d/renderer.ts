@@ -1,21 +1,23 @@
 import type { Image2D } from '../2d'
 import type { CanvasTarget } from '../canvas'
 import type { BoxRay } from './boxPicking'
+import type { PlaneFrameUVs } from './geometry'
 import type { ProjectionPickingScratch } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
 import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3DOptions, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { intersectBox } from './boxPicking'
 import { watchCanvasContext } from './contextRecovery'
-import { buildBoxGeometry, buildPlaneGeometry, createBoxUVs, createPlaneUVs, FLOATS_PER_VERTEX } from './geometry'
+import { buildBoxGeometry, buildPlaneGeometry, createBoxUVs, createPlaneFrameUVs, createPlaneUVs, FLOATS_PER_VERTEX } from './geometry'
 import { multiplyLeft, pickProjectedPoint, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { assertTextureImage, createTextureStore } from './textures'
 
 type GL = WebGLRenderingContext
 type MeshKind = 'mesh' | 'box' | 'plane'
-type MeshSetup = Omit<Plane3DOptions, 'color'> & Pick<Box3DOptions, 'size'> & { uvs?: Float32Array }
+type MeshSetup = Omit<Plane3DOptions, 'color' | 'frame'> & Pick<Box3DOptions, 'size'> & { uvs?: Float32Array }
 
 interface MeshBuffer {
   buffer?: WebGLBuffer
@@ -25,6 +27,7 @@ interface MeshBuffer {
   uvs?: WebGLBuffer
   texture?: MeshTexture
   image?: Image2D
+  frameImageSize?: readonly [number, number]
   source?: { vertices: Float32Array, uvs?: Float32Array }
 }
 
@@ -133,7 +136,7 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
     if (data.kind === 'box') {
       live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
     }
-    else if (data.kind === 'plane') {
+    else if (data.kind === 'plane' && !data.uvs) {
       live.planeUVs ??= uploadVertices(live.gl, createPlaneUVs(), live.isLost)
     }
     else if (!data.uvs) {
@@ -414,13 +417,13 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     }
   }
 
-  function registerMesh(live: RendererState, kind: MeshKind, vertices: Float32Array, options?: MeshSetup): Mesh3D {
+  function registerMesh(live: RendererState, kind: MeshKind, vertices: Float32Array, options?: MeshSetup, frame?: PlaneFrameUVs): Mesh3D {
     const { buffers } = live
     const placement = kind === 'mesh' ? undefined : options
     const position = placement?.position
     const rotation = placement?.rotation
     const size = kind === 'box' ? placement?.size : undefined
-    const uvs = kind === 'mesh' ? options?.uvs : undefined
+    const uvs = kind === 'mesh' ? options?.uvs : frame?.uvs
     const alphaCutoff = options?.alphaCutoff ?? 0
     if (!Number.isFinite(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 1) {
       throw new RangeError('Mesh alphaCutoff must be between 0 and 1')
@@ -430,12 +433,13 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       kind,
       alphaCutoff,
       image: options?.texture,
+      frameImageSize: frame?.imageSize,
     }
     if (data.image) {
       assertTextureImage(data.image)
     }
     if (recovery) {
-      data.source = { vertices: vertices.slice(), uvs: uvs?.slice() }
+      data.source = { vertices: vertices.slice(), uvs: frame?.uvs ?? uvs?.slice() }
     }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
@@ -455,6 +459,10 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         }
         if (image && image !== data.image) {
           assertTextureImage(image)
+          const size = data.frameImageSize
+          if (size && (size[0] !== sourceImageWidth(image) || size[1] !== sourceImageHeight(image))) {
+            throw new RangeError('A replacement plane atlas must have the same source dimensions')
+          }
         }
         if (isContextReady(current) && current.program && data.buffer) {
           try {
@@ -533,8 +541,10 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
         throw new RangeError('Plane width and height must be positive, finite Float32 values')
       }
-      live.planeVertices = buildPlaneGeometry(options.color, live.planeVertices)
-      return registerMesh(live, 'plane', live.planeVertices, options)
+      const frame = options.frame
+      const frameUVs = frame && createPlaneFrameUVs(frame, options.texture)
+      live.planeVertices = buildPlaneGeometry(options.color, live.planeVertices, frame)
+      return registerMesh(live, 'plane', live.planeVertices, options, frameUVs)
     },
     project(point, camera, out) {
       const live = requireLive()

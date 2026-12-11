@@ -1,3 +1,8 @@
+import type { Image2D } from '../2d'
+import type { SpriteFrame2D } from '../2d/spriteFrame'
+import { fitsSpriteTrim, spriteFrameHeight, spriteFrameWidth } from '../2d/spriteFrame'
+import { sourceImageHeight, sourceImageWidth } from '../imageSize'
+
 export const FLOATS_PER_VERTEX = 6
 
 const QUAD_CORNERS = [0, 1, 2, 0, 2, 3] as const
@@ -43,14 +48,26 @@ export function buildBoxGeometry(
 export function buildPlaneGeometry(
   color = 0xFFFFFF,
   vertices: Float32Array = new Float32Array(QUAD_CORNERS.length * FLOATS_PER_VERTEX),
+  frame?: SpriteFrame2D,
 ): Float32Array {
   const r = ((color >>> 16) & 255) / 255
   const g = ((color >>> 8) & 255) / 255
   const b = (color & 255) / 255
+  let left = -0.5
+  let right = 0.5
+  let top = 0.5
+  let bottom = -0.5
+  if (frame?.trim) {
+    const { offsetX, offsetY, originalWidth, originalHeight } = frame.trim
+    left += offsetX / originalWidth
+    right = left + spriteFrameWidth(frame) / originalWidth
+    top -= offsetY / originalHeight
+    bottom = top - spriteFrameHeight(frame) / originalHeight
+  }
   let i = 0
   for (const corner of QUAD_CORNERS) {
-    vertices[i++] = corner === 1 || corner === 2 ? 0.5 : -0.5
-    vertices[i++] = corner < 2 ? -0.5 : 0.5
+    vertices[i++] = corner === 1 || corner === 2 ? right : left
+    vertices[i++] = corner < 2 ? bottom : top
     vertices[i++] = 0
     vertices[i++] = r
     vertices[i++] = g
@@ -61,6 +78,37 @@ export function buildPlaneGeometry(
 
 export function createPlaneUVs(): Float32Array {
   return new Float32Array([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
+}
+
+export interface PlaneFrameUVs {
+  uvs: Float32Array
+  imageSize: readonly [number, number]
+}
+
+export function createPlaneFrameUVs(frame: SpriteFrame2D, texture: Image2D | undefined): PlaneFrameUVs {
+  if (!texture) {
+    throw new TypeError('A plane frame requires a decoded texture')
+  }
+  const imageWidth = sourceImageWidth(texture)
+  const imageHeight = sourceImageHeight(texture)
+  const { x, y, width, height, rotated, trim } = frame
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || !Number.isFinite(imageWidth) || !Number.isFinite(imageHeight)
+    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > imageWidth - x || height > imageHeight - y) {
+    throw new RangeError('Plane frame must be an integer pixel rectangle inside its texture')
+  }
+  if (trim && !fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), trim)) {
+    throw new RangeError('Plane frame trim must fit inside the original frame')
+  }
+  // UV 落在图集子矩形的边缘像素中心，线性采样不读取相邻帧。
+  const left = (x + 0.5) / imageWidth
+  const right = (x + width - 0.5) / imageWidth
+  const top = (y + 0.5) / imageHeight
+  const bottom = (y + height - 0.5) / imageHeight
+  const uvs = rotated === true
+    ? new Float32Array([left, top, left, bottom, right, bottom, left, top, right, bottom, right, top])
+    : new Float32Array([left, bottom, right, bottom, right, top, left, bottom, right, top, left, top])
+  return { uvs, imageSize: [imageWidth, imageHeight] }
 }
 
 export function createBoxUVs(): Float32Array {
