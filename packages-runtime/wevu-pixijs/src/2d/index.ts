@@ -19,8 +19,8 @@ const children = Symbol('children')
 const drawDepth = Symbol('drawDepth')
 const sortEnabled = Symbol('sortEnabled')
 let orderViews: WeakMap<Container2D, readonly Node2D[]> | undefined
-// 逆变换共用暂存点；递归访问子节点或写入调用方对象之前先取出完整坐标。
-const inversePoint: Point2D = { x: 0, y: 0 }
+// 坐标变换共用暂存点；继续遍历前，先取出当前变换的两个分量。
+const transformPoint: Point2D = { x: 0, y: 0 }
 
 /** 画布或节点局部坐标中的二维点。 */
 export interface Point2D {
@@ -75,19 +75,25 @@ function pivotOffset(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) ? value : 0
 }
 
+function writeLocalToParent(node: Transform2D, x: number, y: number): void {
+  x = (x - pivotOffset(node.pivotX)) * node.scaleX
+  y = (y - pivotOffset(node.pivotY)) * node.scaleY
+  if (node.rotation !== 0) {
+    const cos = Math.cos(node.rotation)
+    const sin = Math.sin(node.rotation)
+    const rotatedX = cos * x - sin * y
+    y = sin * x + cos * y
+    x = rotatedX
+  }
+  transformPoint.x = x + node.x
+  transformPoint.y = y + node.y
+}
+
 function writeGlobalPoint(node: Transform2D, x: number, y: number, out: Point2D): Point2D {
   for (let current: Transform2D | null = node; current; current = getParent(current)) {
-    x = (x - pivotOffset(current.pivotX)) * current.scaleX
-    y = (y - pivotOffset(current.pivotY)) * current.scaleY
-    if (current.rotation !== 0) {
-      const cos = Math.cos(current.rotation)
-      const sin = Math.sin(current.rotation)
-      const rotatedX = cos * x - sin * y
-      y = sin * x + cos * y
-      x = rotatedX
-    }
-    x += current.x
-    y += current.y
+    writeLocalToParent(current, x, y)
+    x = transformPoint.x
+    y = transformPoint.y
   }
   out.x = x
   out.y = y
@@ -101,20 +107,20 @@ function writeParentToLocal(node: Transform2D, x: number, y: number): void {
   const dy = y - node.y
   const { rotation, scaleX, scaleY } = node
   if (rotation === 0) {
-    inversePoint.x = dx / scaleX
-    inversePoint.y = dy / scaleY
+    transformPoint.x = dx / scaleX
+    transformPoint.y = dy / scaleY
   }
   else {
     const cos = Math.cos(rotation)
     const sin = Math.sin(rotation)
-    inversePoint.x = (cos * dx + sin * dy) / scaleX
-    inversePoint.y = (cos * dy - sin * dx) / scaleY
+    transformPoint.x = (cos * dx + sin * dy) / scaleX
+    transformPoint.y = (cos * dy - sin * dx) / scaleY
   }
   if (pivotX !== 0) {
-    inversePoint.x += pivotX
+    transformPoint.x += pivotX
   }
   if (pivotY !== 0) {
-    inversePoint.y += pivotY
+    transformPoint.y += pivotY
   }
 }
 
@@ -127,8 +133,8 @@ function writeLocalPoint(node: Transform2D, x: number, y: number): boolean {
     if (!writeLocalPoint(parent, x, y)) {
       return false
     }
-    x = inversePoint.x
-    y = inversePoint.y
+    x = transformPoint.x
+    y = transformPoint.y
   }
   writeParentToLocal(node, x, y)
   return true
@@ -185,7 +191,7 @@ class Transform2D {
     if (!writeLocalPoint(this, x, y)) {
       return undefined
     }
-    const { x: localX, y: localY } = inversePoint
+    const { x: localX, y: localY } = transformPoint
     if (!out) {
       return { x: localX, y: localY }
     }
@@ -350,12 +356,39 @@ function displayOrder(container: Container2D): readonly Node2D[] {
   return list
 }
 
+function canPick(node: Transform2D): boolean {
+  return node.pickable !== false && node.visible && node.alpha > 0 && node.scaleX !== 0 && node.scaleY !== 0
+}
+
+function allowsAncestorHit(parent: Container2D, x: number, y: number): boolean {
+  let space = parent
+  for (let ancestor: Container2D | null = parent; ancestor; ancestor = getParent(ancestor)) {
+    if (!canPick(ancestor)) {
+      return false
+    }
+    const { clipRect } = ancestor
+    if (clipRect) {
+      // 只换算到实际裁剪的祖先；未设置裁剪时不做坐标变换。
+      while (space !== ancestor) {
+        writeLocalToParent(space, x, y)
+        x = transformPoint.x
+        y = transformPoint.y
+        space = getParent(space)!
+      }
+      if (!containsClipPoint(clipRect, x, y)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFilter2D): HitTarget2D | undefined {
-  if (node.pickable === false || !node.visible || node instanceof Text2D || node instanceof Path2DNode || !(node.alpha > 0) || node.scaleX === 0 || node.scaleY === 0) {
+  if (!canPick(node) || node instanceof Text2D || node instanceof Path2DNode) {
     return
   }
   writeParentToLocal(node, parentX, parentY)
-  const { x, y } = inversePoint
+  const { x, y } = transformPoint
 
   if (children in node) {
     const { clipRect } = node
@@ -476,11 +509,14 @@ export class Container2D extends Transform2D {
     }
   }
 
-  /** 在父级坐标中拾取最上层符合筛选的矩形或精灵；对 stage 传入画布逻辑坐标。 */
+  /** 在父级坐标中拾取最上层的可见目标并遵守祖先裁剪；对 stage 传入画布逻辑坐标。 */
   hitTest(x: number, y: number, filter: HitFilter2D | undefined): HitTarget2D | undefined
   hitTest(x: number, y: number): HitTarget2D | undefined
   hitTest(x: number, y: number, filter: HitFilter2D | undefined = undefined): HitTarget2D | undefined {
-    getParent(this)
+    const parent = getParent(this)
+    if (parent && !allowsAncestorHit(parent, x, y)) {
+      return undefined
+    }
     // 直接接给小游戏拾取回调时，第三个参数可能是触点编号。
     return hitNode(this, x, y, typeof filter === 'function' ? filter : undefined)
   }

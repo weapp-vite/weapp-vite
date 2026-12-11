@@ -473,6 +473,43 @@ describe('createRenderer2D', () => {
     expect(pick(1, 5)).toBe(tile)
   })
 
+  it('keeps scoped picks inside every live ancestor clip and excludes disabled ancestors', () => {
+    const stage = new Container2D()
+    stage.clipRect = { y: 4, width: 20, height: 16 }
+    const view = stage.group({
+      x: 12,
+      y: 10,
+      rotation: Math.PI / 2,
+      scaleX: -1,
+      pivotX: 1,
+      clipRect: { width: 10, height: 10 },
+    })
+    const scroll = view.group({ x: 2, y: 2 })
+    const content = scroll.group({ x: 1, y: 1 })
+    const button = content.rect({ width: 14, height: 12, color: '#fff' })
+    const filter = vi.fn(() => true)
+    expect(content.hitTest(3, 3, filter)).toBe(button)
+    expect(content.hitTest(6, 3, filter)).toBeUndefined()
+    stage.clipRect = undefined
+    expect(content.hitTest(6, 3, filter)).toBe(button)
+    expect(content.hitTest(9, 3, filter)).toBeUndefined()
+    expect(filter).toHaveBeenCalledTimes(2)
+
+    view.visible = false
+    expect(content.hitTest(3, 3)).toBeUndefined()
+    view.visible = true
+    stage.pickable = false
+    expect(content.hitTest(3, 3)).toBeUndefined()
+    stage.pickable = true
+    view.scaleX = 0
+    expect(content.hitTest(3, 3)).toBeUndefined()
+    view.scaleX = -1
+    view.alpha = 0
+    expect(content.hitTest(3, 3)).toBeUndefined()
+    stage.addChild(scroll)
+    expect(content.hitTest(3, 3)).toBe(button)
+  })
+
   it('prunes empty and non-finite viewport bounds before drawing or picking children', () => {
     const { renderer, context, frame } = testRenderer()
     const underlay = renderer.stage.rect({ width: 8, height: 8, color: 'green' })

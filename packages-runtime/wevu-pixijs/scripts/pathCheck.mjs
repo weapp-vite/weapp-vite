@@ -84,6 +84,7 @@ export async function verifyPathNodes(page) {
 export async function verifyClippedContainers(page) {
   const result = await page.evaluate(async () => {
     const { createRenderer2D } = await import('/2d.mjs')
+    const { createTapGesture } = await import('/game.mjs')
     const canvas = document.createElement('canvas')
     const renderer = createRenderer2D(canvas)
     renderer.resize(72, 40, 1.5)
@@ -141,14 +142,25 @@ export async function verifyClippedContainers(page) {
     const hit = pick(5, 5) === tile
     const innerMiss = pick(2, 5) === background
     const outerMiss = pick(6, 13.5) === background
+    const scopedHit = pane.hitTest(9, 9) === tile
+    const scopedOuterMiss = pane.hitTest(10, 17.5) === undefined
+    let taps = 0
+    const tap = createTapGesture({ pick: pane.hitTest.bind(pane), onTap: () => taps++ })
+    tap('start', 10, 17.5, 1)
+    tap('end', 10, 17.5, 1)
+    tap('start', 9, 9, 1)
     bounds.height = 0
+    tap('end', 9, 9, 1)
+    const clippedTaps = taps
     renderer.render()
     const empty = pick(5, 5) === background
       && !readPixels(context).some((value, index) => index % 4 === 0 && value === 0xEE)
     view.clipRect = pane.clipRect = undefined
     renderer.render()
     const removed = matchesDirectDrawing(false) && pick(2, 5) === tile
-    return { clipped, currentPathCleared, hit, innerMiss, outerMiss, empty, removed }
+    tap('start', 10, 17.5, 1)
+    tap('end', 10, 17.5, 1)
+    return { clipped, currentPathCleared, hit, innerMiss, outerMiss, scopedHit, scopedOuterMiss, empty, removed, clippedTaps, taps }
   })
   assert.deepEqual(result, {
     clipped: true,
@@ -156,8 +168,12 @@ export async function verifyClippedContainers(page) {
     hit: true,
     innerMiss: true,
     outerMiss: true,
+    scopedHit: true,
+    scopedOuterMiss: true,
     empty: true,
     removed: true,
+    clippedTaps: 0,
+    taps: 1,
   }, 'nested transformed clips match native drawing, exclude offscreen hits, and do not clip siblings')
   console.log('2D container clipping: nested native clips match pixels and hit tests at fractional DPR')
 }
