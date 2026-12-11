@@ -1,8 +1,9 @@
+import type { Plane3D } from '../3d/types'
 import type { Image2D, Sprite2D, SpriteFrame2D } from './index'
 import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 
 export interface SpriteAnimationFrame2D {
-  /** 省略时使用精灵创建动画时的原图。 */
+  /** 省略时使用创建动画时的原图或纹理。 */
   readonly image?: Image2D
   readonly frame?: SpriteFrame2D
   /** 该帧停留的秒数；省略时使用 fps。 */
@@ -47,8 +48,8 @@ export function sliceSpriteSheet(image: Image2D, columns: number, rows = 1): Spr
   }))
 }
 
-/** 逐帧切换精灵的原图或裁剪区，不创建计时器或修改位置。 */
-export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteAnimationFrame2D[], {
+/** 用同一套序列播放 2D 精灵或 3D 贴片，不创建计时器或修改位置。 */
+export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readonly SpriteAnimationFrame2D[], {
   fps = 12,
   useFrameDurations = true,
   loop = true,
@@ -70,7 +71,7 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     }
     ends[index] = total = end
   }
-  const originalImage = sprite.image
+  const originalImage = 'setFrame' in target ? target.texture : target.image
   let elapsed = 0
   let current = -1
   let playing = false
@@ -123,8 +124,14 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
       return false
     }
     const frame = frames[index]!
-    sprite.image = frame.image ?? originalImage
-    sprite.frame = frame.frame
+    const image = frame.image ?? originalImage
+    if ('setFrame' in target) {
+      target.setFrame(frame.frame, image ?? null)
+    }
+    else {
+      target.image = image!
+      target.frame = frame.frame
+    }
     current = index
     return true
   }
@@ -133,19 +140,20 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     if (!Number.isInteger(index) || index < 0 || index >= frames.length) {
       throw new RangeError('Sprite frame index out of range')
     }
+    const changed = show(index)
     elapsed = index === 0 ? 0 : ends[index - 1]!
-    return show(index)
+    return changed
   }
 
-  function showElapsedFrame() {
-    if (elapsed >= (current === 0 ? 0 : ends[current - 1]!) && elapsed < ends[current]!) {
+  function showElapsedFrame(time: number) {
+    if (time >= (current === 0 ? 0 : ends[current - 1]!) && time < ends[current]!) {
       return
     }
     let low = 0
     let high = ends.length - 1
     while (low < high) {
       const middle = Math.floor((low + high) / 2)
-      if (elapsed < ends[middle]!) {
+      if (time < ends[middle]!) {
         high = middle
       }
       else {
@@ -163,16 +171,17 @@ export function createSpriteAnimation(sprite: Sprite2D, frames: readonly SpriteA
     const previous = current
     if (delta > 0) {
       if (!loop && delta >= total - elapsed) {
+        show(frames.length - 1)
         elapsed = total
         playing = false
-        show(frames.length - 1)
         notifyFrameChange(previous, onComplete)
         requestFrame?.(false)
         return current !== previous
       }
       const step = loop ? delta % total : delta
-      elapsed = step >= total - elapsed ? step - (total - elapsed) : elapsed + step
-      showElapsedFrame()
+      const time = step >= total - elapsed ? step - (total - elapsed) : elapsed + step
+      showElapsedFrame(time)
+      elapsed = time
     }
     // 首帧、回到前台时即使 delta 为 0，仍需续上下一帧。
     notifyFrameChange(previous)

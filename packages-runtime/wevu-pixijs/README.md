@@ -276,6 +276,8 @@ const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
 const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: false, invalidate: assets.invalidate })
 ```
 
+把 `torch` 换成 `scene.plane({ texture: atlas.image })`，3D 贴片也能用同一个 `createSpriteAnimation()` 和 `atlas.animation('step')`，`play()`、`update(seconds)` 与按需重绘写法不变。参考 [PixiJS AnimatedSprite](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts#L723-L746) 的换帧方式，但不订阅全局时钟。微信和[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/drawing/frame-rate/request-animation-frame)的原生帧回调仍由游戏入口处理；播放代码不引用宿主 API。
+
 图集帧条目的 `duration` 用毫秒（例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
@@ -720,8 +722,8 @@ H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称�
 - 路标、零件插槽等不必建拾取网格：`renderer.pickProjected(x, y, targets, target => target.anchor, { camera, radius: 32 })` 返回屏幕上最近的原始候选。锚点可以是业务坐标，也可以是网格的 `position`，返回 `undefined` 可跳过该候选。坐标与半径都用逻辑像素，不乘 DPR；半径边界不计入，同距保留列表中第一个。省略半径时可用于选择最近车道。它只比较投影距离，不检查遮挡或视口裁剪；需要按实际体积选取时用 `pickBox()`，需要其他规则可继续用 `project()` 自行决定。[榫卯营造](../../apps/wevu-graphics-games/src/games/architecture.ts)与[弯道冲线](../../apps/wevu-graphics-games/src/games/kart.ts)分别使用有限半径和最近车道。
 - 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色。
 - 路牌、叶片或特效贴片可用 `scene.plane({ width: 2, height: 1, texture: image, alphaCutoff: 0.5 })`，不需要手写顶点或 UV；自管渲染列表用 `renderer.createPlane()`。矩形位于局部 XY 平面、以原点为中心，两面可见，不随相机自动转向。宽高默认各为 1 个世界单位，换图保留尺寸；可先用 `color` 绘制，再赋值 `mesh.texture`。放置或转向用 `position` 和 `rotation`，平面不参与盒子拾取。
-- 2D 和 3D 可复用同一份图集：`scene.plane({ texture: atlas.image, frame: atlas.frame('spark'), alphaCutoff: 0.5 })`。图集旋转会转正，裁边留白仍占原来的世界尺寸；2D 的 `resolution` 和素材 `anchor` 不改变 3D 世界坐标。创建时须提供已解码的图集；换图时新图须使用相同的源像素尺寸与图集布局。
-- 同一张图集内用 `plane.setFrame(atlas.frame('next'))` 换帧，不用重新创建平面或换图。省略参数恢复整张图片；放置、尺寸和透明度仍由原网格控制。按需渲染的游戏在换帧后调用 `invalidate()`，库不会另起帧循环。
+- 2D 和 3D 可复用同一份图集：`scene.plane({ texture: atlas.image, frame: atlas.frame('spark'), alphaCutoff: 0.5 })`。图集旋转会转正，裁边留白仍占原来的世界尺寸；2D 的 `resolution` 和素材 `anchor` 不改变 3D 世界坐标。创建时须提供已解码的图集。只赋值 `plane.texture` 会保留当前帧，新图须使用相同的源像素尺寸与图集布局。
+- 用 `plane.setFrame(atlas.frame('next'))` 在同一图集内换帧；用 `plane.setFrame(otherAtlas.frame('next'), otherAtlas.image)` 同时换图和裁剪区，不需要重建平面。省略帧显示整图，省略图片保留当前纹理，第二个参数传 `null` 则恢复顶点色。放置、尺寸和透明度仍由原网格控制。手动换帧后可调用 `invalidate()`，或用同一套 `createSpriteAnimation()` 播放序列。
 - 纯顶点色的半透明网格可用 `renderer.createMesh(vertices, { alpha: 0.45 })`，不需要图片或占位 UV。若准备在图片加载后再赋值 `mesh.texture`，创建网格时仍需传入 `{ uvs }`。
 - 带透明边的路牌、叶片或特效贴片，可在创建时传 `{ texture: image, alphaCutoff: 0.5 }`；自定义网格还需传 `uvs`。图片 alpha 低于阈值的像素不写入颜色或深度，后景可透出；其余仍使用 `mesh.alpha`。阈值为 0–1，默认 `0`（继续忽略贴图 alpha）。这是硬边裁切，不是逐像素混合，也不改变盒子拾取范围。
 - `mesh.alpha = 0.45` 可淡入淡出，不用改尺寸或上传新网格。默认 `1`；非正值和 `NaN` 不绘制也不参与盒子拾取，超过 `1` 按 `1`。不透明网格先写入深度；半透明网格继续接受深度测试，不写入深度，默认按传入列表绘制。像[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/spaceEffects.ts)一样，在 `createRenderer3D` 或 `createScene3D` 配置 `transparentSort: 'back-to-front'`，即可按网格原点在当前相机视线方向上的深度从远到近绘制，等深保留原顺序。该选项不重排输入列表，也不逐三角面排序；有自定义叠放规则时继续用默认的 `'input'` 并传入自己的顺序。已有透明画布需沿用 WebGL 默认的预乘 alpha（`premultipliedAlpha: true`）；不透明渲染不受此限制。

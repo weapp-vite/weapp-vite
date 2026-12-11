@@ -24,10 +24,10 @@ export interface Mesh3D {
   dispose: () => void
 }
 
-/** 可使用同一张图集替换当前帧的平面。 */
+/** 可切换图集帧或整张图片的平面。 */
 export interface Plane3D extends Mesh3D {
-  /** 更新裁切帧，传 undefined 恢复整张图片；不会主动请求重绘。 */
-  setFrame: (frame?: SpriteFrame2D) => void
+  /** 省略帧时显示整图；省略纹理时使用当前图片，传 null 恢复顶点色。不主动请求重绘。 */
+  setFrame: (frame?: SpriteFrame2D, texture?: Image2D | null) => void
 }
 
 /** 以原点为中心的盒子及其初始变换。 */

@@ -316,6 +316,8 @@ expectType<Plane3D>(framedPlane)
 expectType<Plane3D>(createScene3D(canvas).plane({ texture: namedAtlas.image, frame: namedAtlas.frame('idle') }))
 expectType<void>(framedPlane.setFrame(namedAtlas.frame('idle')))
 expectType<void>(framedPlane.setFrame())
+expectType<void>(framedPlane.setFrame(namedAtlas.frame('idle'), namedAtlas.image))
+expectType<void>(framedPlane.setFrame(undefined, null))
 expectError(framedPlane.setFrame('idle'))
 expectError(space.createPlane({ texture: atlas, frame: 'idle' }))
 expectError(space.createPlane({ frame: namedAtlas.frame('idle') }))
@@ -326,6 +328,8 @@ expectType<Sprite2D>(flat.stage.sprite(atlas, {
   frame: { x: 0, y: 0, width: 8, height: 6, rotated: true, trim: { offsetX: 3, offsetY: 2, originalWidth: 16, originalHeight: 16 } },
 }))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
+expectType<SpriteAnimation2D>(createSpriteAnimation(framedPlane, namedAtlas.animation('step')))
+expectError(createSpriteAnimation(space.createBox(), namedAtlas.animation('step')))
 expectType<number | undefined>(namedAtlas.animation('step')[0]?.duration)
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { fps: 24, useFrameDurations: false }))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), {

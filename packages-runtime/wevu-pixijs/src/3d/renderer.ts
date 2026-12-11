@@ -127,29 +127,44 @@ function uploadVertices(gl: WebGLRenderingContext, vertices: Float32Array, isLos
   }
 }
 
-function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | undefined): void {
+function retainMeshTexture(live: RendererState, data: MeshBuffer, image: Image2D): MeshTexture {
+  if (data.kind === 'box') {
+    live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
+  }
+  else if (data.kind === 'mesh' && !data.uvs) {
+    throw new Error('Mesh textures require UV coordinates')
+  }
+  if (data.alphaCutoff > 0) {
+    live.cutoutProgram ??= createMeshProgram(live.gl, 'cutout', live.isLost)
+  }
+  else {
+    live.texturedProgram ??= createMeshProgram(live.gl, 'textured', live.isLost)
+  }
+  return (live.textures ??= createTextureStore(live.gl, live.textureFilter, live.isLost)).acquire(image)
+}
+
+function replaceMeshTexture(live: RendererState, data: MeshBuffer, texture: MeshTexture | undefined): void {
   const previous = data.texture
-  if (previous?.image === image) {
-    return
-  }
-  if (image) {
-    if (data.kind === 'box') {
-      live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
-    }
-    else if (data.kind === 'mesh' && !data.uvs) {
-      throw new Error('Mesh textures require UV coordinates')
-    }
-    if (data.alphaCutoff > 0) {
-      live.cutoutProgram ??= createMeshProgram(live.gl, 'cutout', live.isLost)
-    }
-    else {
-      live.texturedProgram ??= createMeshProgram(live.gl, 'textured', live.isLost)
-    }
-  }
-  // 先上传新图片；上传失败时原有纹理仍可绘制。
-  data.texture = image ? (live.textures ??= createTextureStore(live.gl, live.textureFilter, live.isLost)).acquire(image) : undefined
+  data.texture = texture
   if (previous) {
     live.textures!.release(previous)
+  }
+}
+
+function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | undefined): void {
+  if (data.texture?.image !== image) {
+    // 先上传新图片；上传失败时原有纹理仍可绘制。
+    replaceMeshTexture(live, data, image && retainMeshTexture(live, data, image))
+  }
+}
+
+function uploadPlaneFrame(live: RendererState, buffer: WebGLBuffer, vertices: Float32Array): void {
+  const { gl } = live
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
+  const error = gl.getError()
+  if (error !== gl.NO_ERROR) {
+    throw new Error(`Could not change WebGL plane frame (0x${error.toString(16)})`)
   }
 }
 
@@ -496,32 +511,51 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     return mesh
   }
 
-  function setPlaneFrame(plane: Plane3D, color: number | undefined, frame: SpriteFrame2D | undefined) {
+  function setPlaneFrame(plane: Plane3D, color: number | undefined, frame: SpriteFrame2D | undefined, texture: Image2D | null | undefined) {
     const live = requireLive()
     const data = live.buffers.get(plane)
     if (!data) {
       throw new Error('Mesh has been disposed')
     }
-    if (!frame && !data.frameImageSize) {
+    const image = texture === null ? undefined : texture ?? data.image
+    const imageChanged = image !== data.image
+    const vertices = frame || data.frameImageSize ? live.planeVertices! : undefined
+    if (!vertices && !imageChanged) {
       return
     }
-    const vertices = live.planeVertices!
-    const frameImageSize = writePlaneGeometry(vertices, color, data.image, frame, data.frameImageSize)
+    if (imageChanged && image) {
+      assertTextureImage(image)
+    }
+    const frameImageSize = vertices && writePlaneGeometry(vertices, color, image, frame, data.frameImageSize)
     if (isContextReady(live) && data.buffer) {
-      const { gl } = live
-      gl.bindBuffer(gl.ARRAY_BUFFER, data.buffer)
-      // 一次提交新矩形和 UV，不重建 GPU 缓冲或重新上传图集。
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
-      const error = gl.getError()
-      if (error !== gl.NO_ERROR) {
+      let next: MeshTexture | undefined
+      try {
+        // 验证和上传新图片成功后才更新几何；同一图集不重复上传。
+        if (imageChanged && image) {
+          next = retainMeshTexture(live, data, image)
+        }
+        if (vertices) {
+          uploadPlaneFrame(live, data.buffer, vertices)
+        }
+      }
+      catch (error) {
         if (!live.isLost?.()) {
-          throw new Error(`Could not change WebGL plane frame (0x${error.toString(16)})`)
+          if (next) {
+            live.textures!.release(next)
+          }
+          throw error
         }
         forgetGpu(live)
       }
+      if (imageChanged && data.buffer) {
+        replaceMeshTexture(live, data, next)
+      }
     }
+    data.image = image
     data.frameImageSize = frameImageSize
-    data.source?.vertices.set(vertices)
+    if (vertices) {
+      data.source?.vertices.set(vertices)
+    }
   }
 
   const renderer: CanvasRenderer3D = {
@@ -569,7 +603,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const color = options.color
       const frameImageSize = writePlaneGeometry(vertices, color, options.texture, options.frame)
       const plane = registerMesh(live, 'plane', vertices, options, frameImageSize) as Plane3D
-      plane.setFrame = frame => setPlaneFrame(plane, color, frame)
+      plane.setFrame = (frame, texture) => setPlaneFrame(plane, color, frame, texture)
       return plane
     },
     project(point, camera, out) {

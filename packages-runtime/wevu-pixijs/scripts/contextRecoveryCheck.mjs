@@ -230,9 +230,17 @@ export async function verifyContextRecovery(page) {
     eventless.render([framed])
     const atlasPixel = [...pixels().subarray(center, center + 4)]
     const atlasError = gl.getError()
+    const replacementAtlas = document.createElement('canvas')
+    replacementAtlas.width = 4
+    replacementAtlas.height = 6
+    const replacementInk = replacementAtlas.getContext('2d')
+    replacementInk.fillStyle = '#ff0'
+    replacementInk.fillRect(0, 0, 4, 3)
+    replacementInk.fillStyle = '#f0f'
+    replacementInk.fillRect(0, 3, 4, 3)
     const atlasCycle = gl.getExtension('WEBGL_lose_context')
     await loseWithoutNotification(atlasCycle)
-    framed.setFrame({ x: 0, y: 5, width: 8, height: 3 })
+    framed.setFrame({ x: 0, y: 4, width: 4, height: 2 }, replacementAtlas)
     await restore(atlasCycle)
     eventless.render([framed])
     const latestAtlasPixel = [...pixels().subarray(center, center + 4)]
@@ -280,7 +288,7 @@ export async function verifyContextRecovery(page) {
       uploadError: 0,
       atlasPixel: [255, 0, 0, 255],
       atlasError: 0,
-      latestAtlasPixel: [0, 0, 255, 255],
+      latestAtlasPixel: [255, 0, 255, 255],
       latestAtlasError: 0,
     },
   }, 'restores retained GPU state when loss and recovery happen between frames, with or without events')

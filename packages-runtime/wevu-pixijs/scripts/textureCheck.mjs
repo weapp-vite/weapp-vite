@@ -258,7 +258,7 @@ export async function verifyPlane(page) {
 
 export async function verifyPlaneAtlas(page) {
   const result = await page.evaluate(async () => {
-    const { createSpriteAtlas } = await import('/2d.mjs')
+    const { createSpriteAnimation, createSpriteAtlas } = await import('/2d.mjs')
     const { createScene3D } = await import('/3d.mjs')
     const atlasCanvas = document.createElement('canvas')
     atlasCanvas.width = 12
@@ -276,14 +276,17 @@ export async function verifyPlaneAtlas(page) {
     image.width = image.height = 2
     const atlas = createSpriteAtlas(image, {
       frames: {
+        green: { frame: { x: 0, y: 0, w: 4, h: 8 }, duration: 100 },
         badge: {
           frame: { x: 4, y: 1, w: 6, h: 4 },
           rotated: true,
           trimmed: true,
           spriteSourceSize: { x: 2, y: 1, w: 6, h: 4 },
           sourceSize: { w: 12, h: 8 },
+          duration: 150,
         },
       },
+      animations: { blink: ['green', 'badge'] },
       meta: { scale: '2' },
     })
     const canvas = document.createElement('canvas')
@@ -342,15 +345,81 @@ export async function verifyPlaneAtlas(page) {
     poster.texture = atlasCanvas
     poster.setFrame(frame)
     const reattachedAtlas = sample()
+    const secondPage = document.createElement('canvas')
+    secondPage.width = 3
+    secondPage.height = 2
+    const otherPaint = secondPage.getContext('2d')
+    otherPaint.fillStyle = '#0ff'
+    otherPaint.fillRect(0, 0, 3, 2)
+    const frames = [
+      ...atlas.animation('blink'),
+      { image: secondPage, frame: { x: 1, y: 0, width: 2, height: 2 } },
+      { image: secondPage, frame: { x: 2, y: 0, width: 2, height: 2 } },
+      {},
+    ]
+    const events = []
+    const clip = createSpriteAnimation(poster, frames, {
+      fps: 4,
+      loop: false,
+      onFrameChange: index => events.push(index),
+      onComplete: () => events.push('done'),
+    })
+    clip.play()
+    clip.update(0.075)
+    const heldFrame = sample()
+    clip.seek(2)
+    const nextPage = sample()
+    clip.seek(0)
+    clip.update(0.075)
+    const failedSeek = rejects(() => clip.seek(3), /inside its texture/)
+    const afterFailedSeek = sample()
+    clip.update(0.025)
+    const advancedFrame = sample()
+    clip.seek(4)
+    clip.update(0.25)
+    scene.render()
+    const completeFrame = [pixel([-1.28, 0.64, 0]), pixel([0.8, 0.64, 0])]
+    const restoredImage = poster.texture === atlasCanvas
+    poster.setFrame(undefined, null)
+    scene.render()
+    const solidPixel = pixel([0, 0, 0])
     poster.dispose()
     const rejectedDisposed = rejects(() => poster.setFrame(frame), /disposed/)
     scene.dispose()
-    return { before, after, sameLayout, nextFrame, rejectedFrame, afterRejectedFrame, originalFrame, fullTexture, reattachedAtlas, rejectedWithoutImage, rejectedDisposed, rejectedReplacement, rejectedMissing, rejectedOutside, rejectedTrim, error: gl.getError() }
+    return {
+      before,
+      after,
+      sameLayout,
+      nextFrame,
+      rejectedFrame,
+      afterRejectedFrame,
+      originalFrame,
+      fullTexture,
+      reattachedAtlas,
+      rejectedWithoutImage,
+      rejectedDisposed,
+      rejectedReplacement,
+      rejectedMissing,
+      rejectedOutside,
+      rejectedTrim,
+      heldFrame,
+      nextPage,
+      failedSeek,
+      afterFailedSeek,
+      advancedFrame,
+      completeFrame,
+      restoredImage,
+      solidPixel,
+      playing: clip.playing,
+      events,
+      error: gl.getError(),
+    }
   })
   // 源图的绿邻帧不应渗入；裁边丢弃的区域仍露出后方。
   const expected = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0], [0, 0, 0, 0]]
   const updated = [[255, 255, 0, 255], ...expected.slice(1)]
   const green = [0, 255, 0, 255]
+  const cyan = [0, 255, 255, 255]
   assert.deepEqual(result, {
     before: expected,
     after: expected,
@@ -367,7 +436,17 @@ export async function verifyPlaneAtlas(page) {
     rejectedMissing: true,
     rejectedOutside: true,
     rejectedTrim: true,
+    heldFrame: [green, green, green, green],
+    nextPage: [cyan, cyan, cyan, cyan],
+    failedSeek: true,
+    afterFailedSeek: [green, green, green, green],
+    advancedFrame: expected,
+    completeFrame: [green, green],
+    restoredImage: true,
+    solidPixel: [255, 255, 255, 255],
+    playing: false,
+    events: [2, 0, 1, 4, 'done'],
     error: 0,
   }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
-  console.log('3D atlas plane: rotated and trimmed frames, whole-image reset and atlas reattachment agree')
+  console.log('3D atlas plane: trimmed and rotated pixels, shared animation, page switches and rejected frames agree')
 }
