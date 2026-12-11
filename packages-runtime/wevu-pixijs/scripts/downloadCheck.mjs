@@ -159,6 +159,61 @@ export async function verifyDownloadedArtwork(page) {
   }
 }
 
+export async function verifySharedTextRead(page) {
+  const url = 'https://assets.wevu.test/level.json'
+  let requests = 0
+  const respond = (route) => {
+    const revision = ++requests
+    return route.fulfill({
+      status: revision === 1 ? 503 : 200,
+      contentType: 'application/json',
+      headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({ revision }),
+    })
+  }
+  await page.route(url, respond)
+  try {
+    const result = await page.evaluate(async (url) => {
+      const { startWebGame } = await import('/game.mjs')
+      const canvas = document.createElement('canvas')
+      canvas.style.cssText = 'width: 32px; height: 32px; display: block'
+      document.body.append(canvas)
+      let assets
+      const stop = startWebGame((_, context) => {
+        assets = context
+        return { resize() {}, frame() {}, frameMode: 'on-demand' }
+      }, { canvas })
+      try {
+        const errors = await Promise.all([
+          assets.loadText({ url }).catch(error => error.statusCode),
+          assets.loadJson({ url }).catch(error => error.statusCode),
+        ])
+        const [text, metadata] = await Promise.all([
+          assets.loadText({ url }),
+          assets.loadJson({ url }, value => value.revision),
+        ])
+        const fresh = await assets.loadJson({ url })
+        return { errors, text, metadata, fresh }
+      }
+      finally {
+        stop()
+        canvas.remove()
+      }
+    }, url)
+    assert.deepEqual(result, {
+      errors: [503, 503],
+      text: '{"revision":2}',
+      metadata: 2,
+      fresh: { revision: 3 },
+    }, 'H5 concurrent consumers share a fetch without caching a failed or previous response')
+    assert.equal(requests, 3)
+    console.log('H5 text assets: one fetch per concurrent group, retry after failure and fresh sequential reads')
+  }
+  finally {
+    await page.unroute(url, respond)
+  }
+}
+
 export async function verifyBoundedImageCache(page) {
   const result = await page.evaluate(async () => {
     const { startWebGame } = await import('/game.mjs')

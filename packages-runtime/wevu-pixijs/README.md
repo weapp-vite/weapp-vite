@@ -525,6 +525,8 @@ const family = await context.loadFont([
 
 用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；传入第二个参数时，调用方可同步或异步校验并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）。读取、解析和校验错误原样拒绝。
 
+同一局并发读取同一路径时，`loadText()` 和 `loadJson()` 共用一次底层读取，不用调用方自行缓存 Promise。本地路径与 `{ url }` 分开；每次 `loadJson()` 独立解析和校验，修改返回对象不会影响另一个调用。读取完成或失败后不保留内容；下一次调用重新读取。
+
 同一份玩法显式读取远程文本或关卡 JSON 时，传入绝对 HTTPS 地址：
 
 ```ts

@@ -775,6 +775,43 @@ describe('startMiniGame', () => {
     session.stop()
   })
 
+  it('shares a native read across text and JSON without sharing decoded objects or stale contents', async () => {
+    type Read = ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']
+    const replies: Parameters<Read>[0]['success'][] = []
+    const read = vi.fn<Read>(({ success }) => {
+      replies.push(success)
+    })
+    const session = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({ readFile: read })
+    })
+    const path = 'assets/market.json'
+    try {
+      const edited = session.assets.loadJson(path, (value) => {
+        Object.assign(value as object, { stock: 0 })
+        return value
+      })
+      const unchanged = session.assets.loadJson(path)
+      const text = session.assets.loadText(path)
+      for (const reply of replies.splice(0)) {
+        reply({ data: '{"stock":3}' })
+      }
+      await expect(edited).resolves.toEqual({ stock: 0 })
+      await expect(unchanged).resolves.toEqual({ stock: 3 })
+      await expect(text).resolves.toBe('{"stock":3}')
+      expect(read).toHaveBeenCalledTimes(1)
+
+      const next = session.assets.loadJson(path)
+      for (const reply of replies.splice(0)) {
+        reply({ data: '{"stock":7}' })
+      }
+      await expect(next).resolves.toEqual({ stock: 7 })
+      expect(read).toHaveBeenCalledTimes(2)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
   it('reads fresh UTF-8 text without parsing content or dropping layout whitespace', async () => {
     const request = vi.fn<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>()
     const scene = '  起点🌱\r\n   终点\n'
@@ -823,12 +860,17 @@ describe('startMiniGame', () => {
       }
     })
     try {
-      await expect(session.assets.loadJson({ url: jsonUrl }, async (value) => {
+      const pendingLevel = session.assets.loadJson({ url: jsonUrl }, async (value) => {
         if (value && typeof value === 'object' && 'level' in value && typeof value.level === 'number') {
           return value.level
         }
         throw new TypeError('expected a numeric level')
-      })).resolves.toBe(3)
+      })
+      const pendingBody = session.assets.loadText({ url: jsonUrl })
+      const nativePath = session.assets.loadText(jsonUrl)
+      await expect(pendingLevel).resolves.toBe(3)
+      await expect(pendingBody).resolves.toBe('{"level":3}')
+      await expect(nativePath).resolves.toBe('  关卡开始\n')
       await expect(session.assets.loadText({ url: textUrl })).resolves.toBe('  关卡开始\n')
       await expect(session.assets.loadText(textUrl)).resolves.toBe('  关卡开始\n')
       await expect(session.assets.loadJson({ url: 'https://assets.example/missing.json' })).rejects.toMatchObject({ statusCode: 404 })
@@ -837,7 +879,7 @@ describe('startMiniGame', () => {
       await expect(session.assets.loadJson({ url: 'https://assets.example:65536/level.json' })).rejects.toThrow('absolute HTTPS URL')
       await expect(session.assets.loadText({ url: 'https://127.0.0.256/intro.txt' })).rejects.toThrow('absolute HTTPS URL')
       expect(downloads).toEqual([jsonUrl, textUrl, 'https://assets.example/missing.json'])
-      expect(localReads).toEqual(['http://tmp/level.json', 'wxfile://tmp/intro.txt', textUrl])
+      expect(localReads).toEqual([jsonUrl, 'http://tmp/level.json', 'wxfile://tmp/intro.txt', textUrl])
     }
     finally {
       session.stop()
@@ -880,10 +922,15 @@ describe('startMiniGame', () => {
       }),
     })
     const reading = session.assets.loadText('virtual:dialogue')
+    const decode = vi.fn()
+    const sameRead = expect(session.assets.loadJson('virtual:dialogue', decode)).rejects.toThrow('Game stopped before loading JSON: virtual:dialogue')
     const rejected = expect(reading).rejects.toThrow('Game stopped before loading text: virtual:dialogue')
     session.stop()
     await rejected
+    await sameRead
     complete('旧对白')
+    await Promise.resolve()
+    expect(decode).not.toHaveBeenCalled()
     await expect(session.assets.loadText('virtual:new-dialogue')).rejects.toThrow('Cannot load text after the game stops')
   })
 

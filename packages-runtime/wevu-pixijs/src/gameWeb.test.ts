@@ -334,7 +334,10 @@ it('keeps explicit HTTPS and page-relative paths distinct, and rejects remote HT
   const game = launch('', { fetch })
   const decode = vi.fn()
   try {
-    await expect(game.context.loadJson({ url: 'https://cdn.test/level.json' })).resolves.toEqual({ stage: 2 })
+    const loading = game.context.loadJson({ url: 'https://cdn.test/level.json' })
+    const raw = game.context.loadText({ url: 'https://cdn.test/level.json' })
+    await expect(loading).resolves.toEqual({ stage: 2 })
+    await expect(raw).resolves.toBe('{"stage":2}')
     await expect(game.context.loadText('intro.txt')).resolves.toBe('  第一关\n')
     const missing = game.context.loadJson({ url: 'https://cdn.test/missing.json' }, decode)
     await expect(missing).rejects.toMatchObject({ name: 'MiniGameDownloadHttpError', statusCode: 404 })

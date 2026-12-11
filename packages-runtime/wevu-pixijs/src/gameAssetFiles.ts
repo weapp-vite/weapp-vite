@@ -114,6 +114,8 @@ export function createGameAssetFiles(
   },
 ) {
   let requests: Set<() => void> | undefined
+  let localTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
+  let remoteTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
 
   function readAsset<S, T>(
     kind: 'JSON' | 'bytes' | 'text',
@@ -173,11 +175,41 @@ export function createGameAssetFiles(
     return readDownloadedAsset(url, readLocal)
   }
 
+  function acquireText(path: string, remote: boolean) {
+    const reads = remote ? (remoteTextReads ??= new Map()) : (localTextReads ??= new Map())
+    const current = reads.get(path)
+    if (current) {
+      return current
+    }
+    let resolve!: (value: string | ArrayBuffer | PromiseLike<string | ArrayBuffer>) => void
+    let reject!: (error: unknown) => void
+    const shared = new Promise<string | ArrayBuffer>((finish, fail) => {
+      resolve = finish
+      reject = fail
+    })
+    // 先登记；自定义读取器可能在返回数据前同步请求同一路径。
+    reads.set(path, shared)
+    const forget = () => reads.delete(path)
+    void shared.then(forget, forget)
+    try {
+      const data = remote
+        ? readRemote<string | ArrayBuffer>(path, readUtf8, readAssetText !== undefined, readRemoteAssetText)
+        : readUtf8(path)
+      resolve(data)
+      // 同步文本仍可在原有微任务时序内解析。
+      return typeof data === 'string' ? data : shared
+    }
+    catch (error) {
+      reject(error)
+      return shared
+    }
+  }
+
   function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameAssetSource, decode: (text: string) => T, awaitDecode = false): Promise<T> {
     return readAsset(
       kind,
       source,
-      (path, remote) => remote ? readRemote(path, readUtf8, readAssetText !== undefined, readRemoteAssetText) : readUtf8(path),
+      acquireText,
       (data, path) => decode(validateText(data, path)),
       awaitDecode,
     )
@@ -229,6 +261,9 @@ export function createGameAssetFiles(
       requests?.forEach(cancel => cancel())
       requests?.clear()
       requests = undefined
+      localTextReads?.clear()
+      remoteTextReads?.clear()
+      localTextReads = remoteTextReads = undefined
     },
   }
 }
