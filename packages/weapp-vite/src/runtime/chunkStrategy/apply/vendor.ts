@@ -535,7 +535,11 @@ function prepareLocalizedChunks(
     const inlineSourceMap = hasInlineSourceMap(sourceChunk)
     if (inlineSourceMap) {
       // 内联映射保持在 JS 内，按新目录重定基；不能额外落一份 JS 未引用的 .map。
-      rebaseInlineSourceMap(localizedChunk, sourceFileName, targetFileName)
+      if (!rebaseInlineSourceMap(localizedChunk, sourceFileName, targetFileName)) {
+        // 无法解析的内联映射无法随 chunk 目录变化重定基，保留原始产物。
+        unsafe.add(sourceFileName)
+        continue
+      }
       localizedChunk.sourcemapFileName = null
     }
 

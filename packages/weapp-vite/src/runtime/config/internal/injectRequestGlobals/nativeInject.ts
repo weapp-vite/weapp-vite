@@ -19,6 +19,7 @@ export const WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID = 'weapp-vite:web-runtime:app-p
 export const WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID = 'virtual:weapp-vite-web-runtime:app-prelude-startup'
 export const WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID = 'weapp-vite:web-runtime:app-prelude-startup'
 export const WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME = 'weapp-vendors/web-runtime-app-prelude.js'
+export const NATIVE_APP_PRELUDE_CHUNK_PRIORITY = 91
 
 export interface WebRuntimeNativeInject {
   inject: Record<string, string | [string, string]>

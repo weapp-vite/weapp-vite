@@ -243,22 +243,6 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
       },
     },
 
-    generateBundle(_options, bundle) {
-      for (const output of Object.values(bundle as OutputBundle)) {
-        if (output?.type !== 'chunk') {
-          continue
-        }
-
-        const chunk = output as OutputChunk
-        const rewritten = rewriteRequireAsyncChunkPaths(chunk.code, chunk.fileName)
-        if (!rewritten) {
-          continue
-        }
-
-        applyOutputChunkTransform(chunk, rewritten.code, rewritten.map)
-      }
-    },
-
     async moduleParsed(moduleInfo) {
       const dependencies = moduleInfo.meta.requireAsyncDependencies as ResolvedAsyncDependency[]
       if (!Array.isArray(dependencies)) {
@@ -285,6 +269,35 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
           throw error
         }
       }
+    },
+  }
+}
+
+/**
+ * `require.async` 的占位路径必须在核心产物收尾读取异步发布依赖之后再改写，
+ * 否则局部重建会丢失异步目标，已更新的分包 chunk 也会被当作未发射产物裁掉。
+ */
+export function createRequireAsyncOutputPlugin(): Plugin {
+  return {
+    name: 'weapp-vite:require-async-output',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        for (const output of Object.values(bundle as OutputBundle)) {
+          if (output?.type !== 'chunk') {
+            continue
+          }
+
+          const chunk = output as OutputChunk
+          const rewritten = rewriteRequireAsyncChunkPaths(chunk.code, chunk.fileName)
+          if (!rewritten) {
+            continue
+          }
+
+          applyOutputChunkTransform(chunk, rewritten.code, rewritten.map)
+        }
+      },
     },
   }
 }

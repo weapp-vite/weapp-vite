@@ -144,6 +144,23 @@ describe('local root negative candidates', () => {
     expect(parseJsLike).not.toHaveBeenCalled()
   })
 
+  it('keeps JSON emitted by consumer plugins out of the local-root rewrite', () => {
+    const chunk = createChunk(`const dep = require(target)`)
+    const json = {
+      type: 'asset',
+      fileName: 'pages/consumer/index.json',
+      source: JSON.stringify({ usingComponents: { button: 'ui-lib/button' } }),
+    } as OutputAsset
+    const source = String(json.source)
+    rewriteBundleNpmImportsToLocalRoots({ [chunk.fileName]: chunk, [json.fileName]: json }, { 'ui-lib': '1.0.0' }, [], {
+      collectPlatformApiAccess: false,
+      preConsumerFileNames: new Set([chunk.fileName]),
+    })
+
+    expect(json.source).toBe(source)
+    expect(parseJsLike).not.toHaveBeenCalled()
+  })
+
   it.each([undefined, true])('leaves platform facts conservative until the API phase when collectPlatformApiAccess is %s', (collectPlatformApiAccess) => {
     const chunk = createChunk(`const dep = require('./relative'); function run(wx) { return wx.getStorageSync('key') }`)
     const analysisCache: ChunkScriptAnalysisCache = new WeakMap()

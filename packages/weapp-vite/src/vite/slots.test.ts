@@ -38,4 +38,21 @@ describe('createPluginSlots', () => {
       enforce: 'post',
     }])).toThrow(/插件槽不匹配/u)
   })
+
+  it('binds native entry ownership before consumers and core output before later output hooks', () => {
+    const slots = createPluginSlots(() => true)
+
+    expect(() => slots.bind([
+      { name: 'weapp-vite:entry-asset-owners', enforce: 'pre' },
+      { name: 'weapp-vite:core-output', enforce: 'post' },
+      { name: 'weapp-vite:require-async-output', enforce: 'post' },
+    ])).not.toThrow()
+
+    const names = slots.plugins.map(plugin => plugin.name)
+    expect(names.indexOf('weapp-vite:entry-asset-owners')).toBeLessThan(names.indexOf('weapp-vite:pre'))
+    expect(names.indexOf('weapp-vite:core-output')).toBeLessThan(names.indexOf('weapp-vite:output-finalizer'))
+    expect(names.indexOf('weapp-vite:core-output')).toBeLessThan(names.indexOf('weapp-vite:compiler:output'))
+    expect(names.indexOf('weapp-vite:require-async-output')).toBeGreaterThan(names.indexOf('weapp-vite:core-output'))
+    expect(names.indexOf('weapp-vite:require-async-output')).toBeLessThan(names.indexOf('weapp-vite:output-finalizer'))
+  })
 })

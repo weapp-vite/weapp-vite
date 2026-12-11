@@ -6,7 +6,8 @@ import type { CorePluginState, RemoveImplicitPagePreloadOptions } from './helper
 import { useLoadEntry } from '../hooks/useLoadEntry'
 import { removeImplicitPagePreloads } from './helpers'
 import { createCoreLifecyclePlugin } from './lifecycle'
-import { createRequireAnalysisPlugin } from './requireAnalysis'
+import { createNativeEntryAssetOwnersPlugin } from './lifecycle/emit/owners'
+import { createRequireAnalysisPlugin, createRequireAsyncOutputPlugin } from './requireAnalysis'
 import { createWxssResolverPlugin } from './wxss'
 
 export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaValue): Plugin[] {
@@ -103,14 +104,21 @@ export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaV
   }
   const plugins: Plugin[] = [
     createWxssResolverPlugin(state),
+    createNativeEntryAssetOwnersPlugin(state),
     lifecycle,
     createRequireAnalysisPlugin(state),
+    createRequireAsyncOutputPlugin(),
   ]
-  if (generateBundle) {
+  const generateBundleHandler = typeof generateBundle === 'function'
+    ? generateBundle
+    : generateBundle?.handler
+  if (generateBundleHandler) {
     plugins.push({
       name: 'weapp-vite:core-output',
       enforce: 'post',
-      generateBundle,
+      // 插件位置保持在 post 组，以晚于消费插件发射页面资产；hook 本身仍按 normal 顺序执行，
+      // 使其后 order:'post' 的输出变换（如 ES5 降级与异步标记改写）能看到本次收尾写入的代码。
+      generateBundle: { order: null, handler: generateBundleHandler },
     })
   }
   return plugins

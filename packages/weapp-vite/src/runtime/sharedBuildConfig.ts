@@ -14,6 +14,7 @@ import { normalizeViteId } from '../utils/viteId'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
 import { DEFAULT_SHARED_CHUNK_STRATEGY } from './chunkStrategy'
 import { resolveSubPackagePrefix } from './chunkStrategy/collector'
+import { NATIVE_APP_PRELUDE_CHUNK_PRIORITY, WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from './config/internal/injectRequestGlobals/nativeInject'
 import { createPreserveModulesGroup } from './preserveModules'
 import { resolveVirtualChunkFileName } from './sharedBuildConfig/virtualChunk'
 import { isWevuOwnedModuleId, isWevuStableVendorFileName, resolveWevuStableVendorFileName } from './wevuModules'
@@ -462,6 +463,7 @@ export function createSharedBuildOutput(
 ) {
   const preserveModulesGroup = createPreserveModulesGroup(configService, getSubPackageRoots)
   const usage = options.runtime !== 'web' && usesAppPreludeUsage(configService)
+  const nativeAppPreludeChunkEnabled = usage
   const { resolveAdvancedChunkName } = createSharedBuildResolver(
     configService,
     getSubPackageRoots,
@@ -483,6 +485,17 @@ export function createSharedBuildOutput(
             id: string,
           ) => resolveStableHashedDistChunkName({ facadeModuleId: id }, usage)!,
         },
+        ...(nativeAppPreludeChunkEnabled
+          ? [{
+              debugName: 'weapp-vite:web-runtime-app-prelude',
+              priority: NATIVE_APP_PRELUDE_CHUNK_PRIORITY,
+              test: (id: string) => id === WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID,
+              minShareCount: 1,
+              minSize: 0,
+              minModuleSize: 0,
+              name: WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, ''),
+            }]
+          : []),
         {
           debugName: 'weapp-vite:cross-package-shared-chunk',
           priority: CROSS_PACKAGE_SHARED_CHUNK_PRIORITY,
@@ -508,6 +521,9 @@ export function createSharedBuildOutput(
     },
     minifyInternalExports: false,
     chunkFileNames: (chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null }) => {
+      if (nativeAppPreludeChunkEnabled && chunk.name === WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, '')) {
+        return WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME
+      }
       if (!usage && isRequestGlobalsRuntimeChunk(chunk)) {
         return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME
       }

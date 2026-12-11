@@ -20,7 +20,6 @@ import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
 import { emitStyleSidecarAsset } from '../../../css'
 import { normalizePreprocessorStyleAssets, pruneUneventedDevHmrChunks } from '../../../outputFinalizer'
 import { shouldPublishClassicGeneration } from '../../../outputFinalizer/classicGeneration'
-import { captureNativeEntryAssetOwners } from '../../../utils/nativeEntryAssetOwners'
 import {
   createBundleChunkSnapshot,
   filterPluginBundleOutputs,
@@ -35,6 +34,7 @@ import {
 import { injectAppPreludeCode, resolveAppPreludeCode, resolveAppPreludeOptions } from './appPrelude'
 import { PRETTY_NODE_MODULES_RE } from './constants'
 import { collectNativePublicationDependencies, registerNativePublicationDependencies } from './nativePublicationDependencies'
+import { readPreConsumerOutputFileNames } from './preConsumerOutputs'
 import {
   injectAxiosFetchAdapterEnv,
   injectRequestGlobalsAppRegistration,
@@ -502,11 +502,6 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
       const rolldownBundle = bundle as unknown as OutputBundle
       // 策略属于整个编译 session；局部 HMR 产物可能不包含未变化的 shim chunk。
       const usesNativeWebRuntimeInject = state.nativeWebRuntimeInjectEnabled === true && nativeWebRuntimeInjectConfigured
-      const nativeAssetBundle = isPluginBuild ? { ...rolldownBundle } : rolldownBundle
-      if (isPluginBuild) {
-        filterPluginBundleOutputs(nativeAssetBundle, configService)
-      }
-      captureNativeEntryAssetOwners(ctx, this.environment, _options, nativeAssetBundle)
       const scriptAnalysisCache: ChunkScriptAnalysisCache = new WeakMap()
       scriptAnalysisCache.contentCache = contentAnalysisCache
       scriptAnalysisCache.profile = ctx.runtimeState?.build?.hmr?.profile
@@ -823,6 +818,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             analysisCache: scriptAnalysisCache,
             astEngine,
             basedir: configService.cwd,
+            preConsumerFileNames: readPreConsumerOutputFileNames(state),
           },
         )
       }

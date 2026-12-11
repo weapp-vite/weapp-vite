@@ -702,7 +702,7 @@ describe('applyVendorChunkLocalization', () => {
     expect(pageCode).toContain(`label = "../../../${VENDOR_GENERIC}"`)
   })
 
-  it('keeps a malformed inline source map untouched instead of failing the move', () => {
+  it('keeps a chunk with an unparseable inline source map when its code needs rewriting', () => {
     const vendorCode = 'export const fetch = 1\n//# sourceMappingURL=data:application/json;base64,%%%%'
     const vendor = createChunk(VENDOR_FETCH, vendorCode)
     const pkgPage = createChunk(PKG_PAGE, `require("../../../${VENDOR_FETCH}")`, {
@@ -714,11 +714,13 @@ describe('applyVendorChunkLocalization', () => {
       [PKG_PAGE]: pkgPage,
     }
 
-    const result = apply(bundle, ['pkg'])
+    // 搬迁会改变 chunk 相对源码的位置，无法解析映射时应保留原 chunk。
+    const result = apply(bundle, ['pkg'], undefined, true)
 
     // 无法解析的内联映射无法重定基，但也不能因此丢弃已编译代码或额外落盘 `.map`。
-    expect(result.emitted.map(file => file.fileName)).toEqual([`pkg/${VENDOR_FETCH}`])
-    expect(result.emitted[0]?.source).toContain('sourceMappingURL=data:application/json;base64,%%%%')
+    expect(result.emitted).toEqual([])
+    expect(bundle[VENDOR_FETCH]).toBe(vendor)
+    expect(pkgPage.code).toContain(`require("../../../${VENDOR_FETCH}")`)
   })
 
   it.each([
