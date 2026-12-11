@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm'
 import path from 'pathe'
 import { expect, it, vi } from 'vitest'
 import { createRuntimeState } from '../../../runtime/runtimeState'
-import { createRequireAnalysisPlugin } from '../requireAnalysis'
+import { createRequireAsyncOutputPlugin } from '../requireAnalysis'
 import { createRequireAsyncTargetMarker } from '../requireAsyncTarget'
 import { createGenerateBundleHook } from './emit/generate'
 
@@ -66,8 +66,10 @@ it('publishes an inactive native async target and its runtime during another pag
   }
   try {
     await createGenerateBundleHook(state, false).call({}, {}, output)
-    const rewrite = createRequireAnalysisPlugin(state).generateBundle as (options: unknown, bundle: OutputBundle) => void
-    rewrite({}, output)
+    const rewrite = createRequireAsyncOutputPlugin().generateBundle as {
+      handler: (options: unknown, bundle: OutputBundle) => void
+    }
+    rewrite.handler({}, output)
     expect(Object.keys(output).sort()).toEqual(['app.js', 'pages/active.js', 'shared/lazy.js', 'shared/leaf.js', 'shared/runtime.js'])
     const context = createContext({})
     const load = (file: string): Record<string, any> => {
