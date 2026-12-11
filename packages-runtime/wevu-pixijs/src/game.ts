@@ -38,7 +38,7 @@ import { createGameSaveFactory, resolveNativeStorage } from './gameSave'
 import { createGameScreenAwake } from './gameScreenAwake'
 import { createGameShare } from './gameShare'
 import { createGameSubpackages } from './gameSubpackages'
-import { readGameLayout, sameGameLayout, toGameViewport } from './gameViewport'
+import { readGameLayout, sameGameInputLayout, toGameViewport } from './gameViewport'
 
 export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasBlobCaptureOptions, CanvasCaptureOptions, CanvasCaptureTarget, CanvasDataUrlCaptureOptions, CanvasFileOptions } from './canvasCapture'
@@ -732,15 +732,19 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     if (gamePixelRatioLimit !== undefined) {
       next.pixelRatio = Math.min(next.pixelRatio, gamePixelRatioLimit)
     }
-    if (isStopped() || sameGameLayout(viewport, next)) {
+    const previous = viewport
+    const sameInput = previous !== undefined && sameGameInputLayout(previous, next)
+    if (isStopped() || (sameInput && previous.pixelRatio === next.pixelRatio)) {
       return
     }
     // 改变 backing store 可能清空画布，下一宿主帧先补画。
     nextFrameAt = undefined
     game.resize(toGameViewport(next, layout !== undefined))
     viewport = next
-    // 旧触点的取消仍使用原位置；新的触点只在布局更新完成后接收。
-    input?.cancel()
+    if (!sameInput) {
+      // 旧触点的取消仍使用原位置；只改变画布像素密度时继续原手势。
+      input?.cancel()
+    }
     if (requestFrame) {
       frames.invalidate()
     }

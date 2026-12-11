@@ -96,9 +96,9 @@ export function readGameLayout(
   return layout
 }
 
-export function sameGameLayout(previous: WindowLayout | undefined, next: WindowLayout): boolean {
-  return previous !== undefined && previous.width === next.width && previous.height === next.height
-    && previous.pixelRatio === next.pixelRatio && previous.scale === next.scale
+/** 画布像素倍率不参与坐标和控件布局的比较。 */
+export function sameGameInputLayout(previous: WindowLayout, next: WindowLayout): boolean {
+  return previous.width === next.width && previous.height === next.height && previous.scale === next.scale
     && previous.topInset === next.topInset && previous.bottomInset === next.bottomInset
     && previous.leftInset === next.leftInset && previous.rightInset === next.rightInset
 }

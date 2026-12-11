@@ -296,10 +296,12 @@ describe('mini-game accelerometer input', () => {
 describe('startMiniGame', () => {
   it('caps game pixel density without changing logical coordinates or forcing a low-DPR display to upscale', () => {
     let pixelRatio = 3
+    const batches: MiniGameTouchFrame[] = []
     const game = fixture({}, undefined, (host, descriptor) => {
       const getWindowInfo = host.getWindowInfo
       host.getWindowInfo = () => ({ ...getWindowInfo(), pixelRatio })
       descriptor.maxPixelRatio = 1.25
+      descriptor.touchInput = frame => batches.push(frame)
     })
     try {
       expect(game.viewports[0]).toEqual({ width: 360, height: 720, pixelRatio: 1.25, topInset: 66, bottomInset: 14 })
@@ -313,10 +315,39 @@ describe('startMiniGame', () => {
       game.assets.invalidateLayout()
       game.draw(32)
       expect(game.viewports.at(-1)).toEqual({ ...game.viewports[0], pixelRatio: 1 })
+      game.touch('move', 44, 72)
+      game.touch('end', 44, 72)
+      expect(game.touches).toEqual([['start', 40, 70, 1], ['move', 44, 72, 1], ['end', 44, 72, 1]])
+      expect(batches.map(batch => batch.kind)).toEqual(['start', 'move', 'end'])
       pixelRatio = 3
       game.hide()
       game.show()
       expect(game.viewports.at(-1)).toEqual(game.viewports[0])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it.each(['scale', 'safe-area'] as const)('still cancels touches when %s and pixel density change together', (change) => {
+    let pixelRatio = 1
+    let scale = 1
+    let topInset = 0
+    const game = fixture({ layout: () => ({ pixelRatio, scale, topInset }) })
+    try {
+      game.touch('start', 40, 60, 2)
+      pixelRatio = 2
+      if (change === 'scale') {
+        scale = 0.5
+      }
+      else {
+        topInset = 24
+      }
+      game.assets.invalidateLayout()
+      game.draw(16)
+      game.touch('end', 40, 60, 2)
+      expect(game.touches).toEqual([['start', 40, 60, 2], ['cancel', 40, 60, 2]])
+      expect(game.viewports.at(-1)).toMatchObject({ topInset: topInset / scale, pixelRatio: pixelRatio * scale })
     }
     finally {
       game.stop()
