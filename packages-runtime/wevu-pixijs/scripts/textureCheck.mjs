@@ -328,20 +328,46 @@ export async function verifyPlaneAtlas(page) {
     paint.fillRect(6, 1, 2, 6)
     poster.texture = atlasCanvas
     const sameLayout = sample()
+    poster.setFrame({ x: 0, y: 0, width: 4, height: 8 })
+    const nextFrame = sample()
+    const rejectedFrame = rejects(() => poster.setFrame({ ...frame, x: 11 }), /inside its texture/)
+    const afterRejectedFrame = sample()
+    poster.setFrame(frame)
+    const originalFrame = sample()
+    poster.setFrame()
+    scene.render()
+    const fullTexture = [pixel([-1.28, 0.64, 0]), pixel([0.8, 0.64, 0])]
+    poster.texture = undefined
+    const rejectedWithoutImage = rejects(() => poster.setFrame(frame), /requires a decoded texture/)
+    poster.texture = atlasCanvas
+    poster.setFrame(frame)
+    const reattachedAtlas = sample()
+    poster.dispose()
+    const rejectedDisposed = rejects(() => poster.setFrame(frame), /disposed/)
     scene.dispose()
-    return { before, after, sameLayout, rejectedReplacement, rejectedMissing, rejectedOutside, rejectedTrim, error: gl.getError() }
+    return { before, after, sameLayout, nextFrame, rejectedFrame, afterRejectedFrame, originalFrame, fullTexture, reattachedAtlas, rejectedWithoutImage, rejectedDisposed, rejectedReplacement, rejectedMissing, rejectedOutside, rejectedTrim, error: gl.getError() }
   })
   // 源图的绿邻帧不应渗入；裁边丢弃的区域仍露出后方。
   const expected = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0], [0, 0, 0, 0]]
+  const updated = [[255, 255, 0, 255], ...expected.slice(1)]
+  const green = [0, 255, 0, 255]
   assert.deepEqual(result, {
     before: expected,
     after: expected,
-    sameLayout: [[255, 255, 0, 255], ...expected.slice(1)],
+    sameLayout: updated,
+    nextFrame: [green, green, green, green],
+    rejectedFrame: true,
+    afterRejectedFrame: [green, green, green, green],
+    originalFrame: updated,
+    fullTexture: [green, green],
+    reattachedAtlas: updated,
+    rejectedWithoutImage: true,
+    rejectedDisposed: true,
     rejectedReplacement: true,
     rejectedMissing: true,
     rejectedOutside: true,
     rejectedTrim: true,
     error: 0,
   }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
-  console.log('3D atlas plane: rotated and trimmed frame, decoded image size and texel-edge filtering agree')
+  console.log('3D atlas plane: rotated and trimmed frames, whole-image reset and atlas reattachment agree')
 }

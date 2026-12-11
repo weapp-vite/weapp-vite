@@ -230,8 +230,15 @@ export async function verifyContextRecovery(page) {
     eventless.render([framed])
     const atlasPixel = [...pixels().subarray(center, center + 4)]
     const atlasError = gl.getError()
+    const atlasCycle = gl.getExtension('WEBGL_lose_context')
+    await loseWithoutNotification(atlasCycle)
+    framed.setFrame({ x: 0, y: 5, width: 8, height: 3 })
+    await restore(atlasCycle)
+    eventless.render([framed])
+    const latestAtlasPixel = [...pixels().subarray(center, center + 4)]
+    const latestAtlasError = gl.getError()
     eventless.dispose()
-    const silentRecovery = { direct, renderError, pending, afterRender, textured, textureError, created, uploadError, atlasPixel, atlasError }
+    const silentRecovery = { direct, renderError, pending, afterRender, textured, textureError, created, uploadError, atlasPixel, atlasError, latestAtlasPixel, latestAtlasError }
     return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes, restoreOnlyResult, delayedRestore, cleanup, silentRecovery }
   })
   assert.deepEqual(observed, {
@@ -273,6 +280,8 @@ export async function verifyContextRecovery(page) {
       uploadError: 0,
       atlasPixel: [255, 0, 0, 255],
       atlasError: 0,
+      latestAtlasPixel: [0, 0, 255, 255],
+      latestAtlasError: 0,
     },
   }, 'restores retained GPU state when loss and recovery happen between frames, with or without events')
   console.log('WebGL recovery: real context loss restored pixels through DOM events, custom notifications, and eventless Canvas')

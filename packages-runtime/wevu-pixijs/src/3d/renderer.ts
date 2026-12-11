@@ -1,16 +1,17 @@
 import type { Image2D } from '../2d'
+import type { SpriteFrame2D } from '../2d/spriteFrame'
 import type { CanvasTarget } from '../canvas'
 import type { BoxRay } from './boxPicking'
-import type { PlaneFrameUVs } from './geometry'
+import type { PlaneImageSize } from './geometry'
 import type { ProjectionPickingScratch } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3DOptions, Renderer3DOptions } from './types'
+import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
 import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { intersectBox } from './boxPicking'
 import { watchCanvasContext } from './contextRecovery'
-import { buildBoxGeometry, buildPlaneGeometry, createBoxUVs, createPlaneFrameUVs, createPlaneUVs, FLOATS_PER_VERTEX } from './geometry'
+import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX, PLANE_GEOMETRY_FLOATS, PLANE_VERTEX_FLOATS, writePlaneGeometry } from './geometry'
 import { multiplyLeft, pickProjectedPoint, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { assertTextureImage, createTextureStore } from './textures'
@@ -27,7 +28,7 @@ interface MeshBuffer {
   uvs?: WebGLBuffer
   texture?: MeshTexture
   image?: Image2D
-  frameImageSize?: readonly [number, number]
+  frameImageSize?: PlaneImageSize
   source?: { vertices: Float32Array, uvs?: Float32Array }
 }
 
@@ -42,7 +43,6 @@ interface RendererState {
   cutoutProgram?: MeshProgram
   textures?: ReturnType<typeof createTextureStore>
   boxUVs?: WebGLBuffer
-  planeUVs?: WebGLBuffer
   buffers: Map<Mesh3D, MeshBuffer>
   viewProjection: Float32Array
   transform: Float32Array
@@ -104,7 +104,7 @@ function createState(canvas: CanvasTarget, scaleMode: Renderer3DOptions['scaleMo
   }
 }
 
-function uploadVertices(gl: GL, vertices: Float32Array, isLost?: () => boolean): WebGLBuffer {
+function uploadVertices(gl: WebGLRenderingContext, vertices: Float32Array, isLost?: () => boolean, usage: GLenum = gl.STATIC_DRAW): WebGLBuffer {
   const buffer = gl.createBuffer()
   if (!buffer) {
     throw new Error('Could not create WebGL mesh buffer')
@@ -112,7 +112,7 @@ function uploadVertices(gl: GL, vertices: Float32Array, isLost?: () => boolean):
 
   try {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, usage)
     const error = gl.getError()
     if (error !== gl.NO_ERROR) {
       throw new Error(`Could not upload WebGL mesh vertices (0x${error.toString(16)})`)
@@ -136,10 +136,7 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
     if (data.kind === 'box') {
       live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
     }
-    else if (data.kind === 'plane' && !data.uvs) {
-      live.planeUVs ??= uploadVertices(live.gl, createPlaneUVs(), live.isLost)
-    }
-    else if (!data.uvs) {
+    else if (data.kind === 'mesh' && !data.uvs) {
       throw new Error('Mesh textures require UV coordinates')
     }
     if (data.alphaCutoff > 0) {
@@ -157,7 +154,7 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
 }
 
 function uploadMesh(live: RendererState, data: MeshBuffer, vertices: Float32Array, uvs?: Float32Array): void {
-  data.buffer = uploadVertices(live.gl, vertices, live.isLost)
+  data.buffer = uploadVertices(live.gl, vertices, live.isLost, data.kind === 'plane' ? live.gl.DYNAMIC_DRAW : undefined)
   if (uvs) {
     data.uvs = uploadVertices(live.gl, uvs, live.isLost)
   }
@@ -190,7 +187,6 @@ function forgetGpu(live: RendererState): void {
   live.texturedProgram = undefined
   live.cutoutProgram = undefined
   live.boxUVs = undefined
-  live.planeUVs = undefined
   live.textures = undefined
   for (const data of live.buffers.values()) {
     forgetMeshGpu(data)
@@ -208,7 +204,7 @@ function forgetInvalidGpu(live: RendererState): boolean {
 }
 
 function disposeGpu(live: RendererState): void {
-  const { gl, program, texturedProgram, cutoutProgram, boxUVs, planeUVs, buffers } = live
+  const { gl, program, texturedProgram, cutoutProgram, boxUVs, buffers } = live
   if (!program) {
     return
   }
@@ -226,9 +222,6 @@ function disposeGpu(live: RendererState): void {
   }
   if (boxUVs && !live.isLost?.()) {
     gl.deleteBuffer(boxUVs)
-  }
-  if (planeUVs && !live.isLost?.()) {
-    gl.deleteBuffer(planeUVs)
   }
   if (texturedProgram && !live.isLost?.()) {
     gl.deleteProgram(texturedProgram.handle)
@@ -281,7 +274,7 @@ function createDepthOrder() {
 }
 
 function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean, order?: readonly number[]): void {
-  const { gl, buffers, program, texturedProgram, cutoutProgram, viewProjection, transform, boxUVs, planeUVs } = live
+  const { gl, buffers, program, texturedProgram, cutoutProgram, viewProjection, transform, boxUVs } = live
   let boundProgram: MeshProgram | undefined
   let boundTexture: WebGLTexture | undefined
   let boundAlpha = 0
@@ -319,13 +312,16 @@ function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparen
         gl.bindTexture(gl.TEXTURE_2D, texture.handle)
         boundTexture = texture.handle
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? (kind === 'plane' ? planeUVs! : boxUVs!))
-      gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, 0)
+      gl.bindBuffer(gl.ARRAY_BUFFER, kind === 'plane' ? buffer! : (uvs ?? boxUVs!))
+      const uvOffset = kind === 'plane' ? PLANE_VERTEX_FLOATS * Float32Array.BYTES_PER_ELEMENT : 0
+      gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, uvOffset)
     }
     writeModel(transform, mesh)
     multiplyLeft(transform, viewProjection)
     gl.uniformMatrix4fv(nextProgram.matrix, false, transform)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer!)
+    if (kind !== 'plane' || !texture) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer!)
+    }
     gl.vertexAttribPointer(POSITION_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, 0)
     gl.vertexAttribPointer(COLOR_ATTRIBUTE, 3, gl.FLOAT, false, STRIDE, COLOR_OFFSET)
     gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
@@ -417,29 +413,29 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     }
   }
 
-  function registerMesh(live: RendererState, kind: MeshKind, vertices: Float32Array, options?: MeshSetup, frame?: PlaneFrameUVs): Mesh3D {
+  function registerMesh(live: RendererState, kind: MeshKind, vertices: Float32Array, options?: MeshSetup, frameImageSize?: PlaneImageSize): Mesh3D {
     const { buffers } = live
     const placement = kind === 'mesh' ? undefined : options
     const position = placement?.position
     const rotation = placement?.rotation
     const size = kind === 'box' ? placement?.size : undefined
-    const uvs = kind === 'mesh' ? options?.uvs : frame?.uvs
+    const uvs = kind === 'mesh' ? options?.uvs : undefined
     const alphaCutoff = options?.alphaCutoff ?? 0
     if (!Number.isFinite(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 1) {
       throw new RangeError('Mesh alphaCutoff must be between 0 and 1')
     }
     const data: MeshBuffer = {
-      vertexCount: vertices.length / FLOATS_PER_VERTEX,
+      vertexCount: (kind === 'plane' ? PLANE_VERTEX_FLOATS : vertices.length) / FLOATS_PER_VERTEX,
       kind,
       alphaCutoff,
       image: options?.texture,
-      frameImageSize: frame?.imageSize,
+      frameImageSize,
     }
     if (data.image) {
       assertTextureImage(data.image)
     }
     if (recovery) {
-      data.source = { vertices: vertices.slice(), uvs: frame?.uvs ?? uvs?.slice() }
+      data.source = { vertices: vertices.slice(), uvs: uvs?.slice() }
     }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
@@ -500,6 +496,34 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     return mesh
   }
 
+  function setPlaneFrame(plane: Plane3D, color: number | undefined, frame: SpriteFrame2D | undefined) {
+    const live = requireLive()
+    const data = live.buffers.get(plane)
+    if (!data) {
+      throw new Error('Mesh has been disposed')
+    }
+    if (!frame && !data.frameImageSize) {
+      return
+    }
+    const vertices = live.planeVertices!
+    const frameImageSize = writePlaneGeometry(vertices, color, data.image, frame, data.frameImageSize)
+    if (isContextReady(live) && data.buffer) {
+      const { gl } = live
+      gl.bindBuffer(gl.ARRAY_BUFFER, data.buffer)
+      // 一次提交新矩形和 UV，不重建 GPU 缓冲或重新上传图集。
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
+      const error = gl.getError()
+      if (error !== gl.NO_ERROR) {
+        if (!live.isLost?.()) {
+          throw new Error(`Could not change WebGL plane frame (0x${error.toString(16)})`)
+        }
+        forgetGpu(live)
+      }
+    }
+    data.frameImageSize = frameImageSize
+    data.source?.vertices.set(vertices)
+  }
+
   const renderer: CanvasRenderer3D = {
     get needsContextRecovery() {
       const live = requireLive()
@@ -541,10 +565,12 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
         throw new RangeError('Plane width and height must be positive, finite Float32 values')
       }
-      const frame = options.frame
-      const frameUVs = frame && createPlaneFrameUVs(frame, options.texture)
-      live.planeVertices = buildPlaneGeometry(options.color, live.planeVertices, frame)
-      return registerMesh(live, 'plane', live.planeVertices, options, frameUVs)
+      const vertices = live.planeVertices ??= new Float32Array(PLANE_GEOMETRY_FLOATS)
+      const color = options.color
+      const frameImageSize = writePlaneGeometry(vertices, color, options.texture, options.frame)
+      const plane = registerMesh(live, 'plane', vertices, options, frameImageSize) as Plane3D
+      plane.setFrame = frame => setPlaneFrame(plane, color, frame)
+      return plane
     },
     project(point, camera, out) {
       const live = requireLive()

@@ -1,6 +1,6 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { Camera3D, Mesh3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -218,9 +218,9 @@ expectType<Mesh3D>(createScene3D(canvas).box({ texture: nativeTexture, alphaCuto
 expectError(space.createMesh(createBoxGeometry(), { alphaCutoff: 0.5 }))
 expectError(space.createBox({ alphaCutoff: '50%' }))
 const sign = { width: 2, height: 1, texture: nativeTexture, alphaCutoff: 0.5 } satisfies Plane3DOptions
-expectType<Mesh3D>(space.createPlane(sign))
-expectType<Mesh3D>(createScene3D(canvas).plane(sign))
-expectType<Mesh3D>(createScene3D(canvas).plane())
+expectType<Plane3D>(space.createPlane(sign))
+expectType<Plane3D>(createScene3D(canvas).plane(sign))
+expectType<Plane3D>(createScene3D(canvas).plane())
 expectError(space.createPlane({ width: '2' }))
 expectError(createScene3D(canvas).plane({ texture: 'assets/roof.png' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
@@ -311,8 +311,12 @@ expectType<SpriteAnimation2D>(flipbook)
 const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } }, { resolution: 2 })
 expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))
-expectType<Mesh3D>(space.createPlane({ texture: namedAtlas.image, frame: namedAtlas.frame('idle') }))
-expectType<Mesh3D>(createScene3D(canvas).plane({ texture: namedAtlas.image, frame: namedAtlas.frame('idle') }))
+const framedPlane = space.createPlane({ texture: namedAtlas.image, frame: namedAtlas.frame('idle') })
+expectType<Plane3D>(framedPlane)
+expectType<Plane3D>(createScene3D(canvas).plane({ texture: namedAtlas.image, frame: namedAtlas.frame('idle') }))
+expectType<void>(framedPlane.setFrame(namedAtlas.frame('idle')))
+expectType<void>(framedPlane.setFrame())
+expectError(framedPlane.setFrame('idle'))
 expectError(space.createPlane({ texture: atlas, frame: 'idle' }))
 expectError(space.createPlane({ frame: namedAtlas.frame('idle') }))
 expectType<SpriteFrameTrim2D | undefined>(namedAtlas.frame('idle').trim)

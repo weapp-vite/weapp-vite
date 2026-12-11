@@ -8,7 +8,7 @@ export function createScene3D(canvas: CanvasTarget, options?: Scene3DOptions): S
   const camera = options?.camera
   const meshes: Mesh3D[] = []
 
-  function track(mesh: Mesh3D) {
+  function track<T extends Mesh3D>(mesh: T): T {
     const dispose = mesh.dispose
     mesh.dispose = () => {
       const index = meshes.indexOf(mesh)

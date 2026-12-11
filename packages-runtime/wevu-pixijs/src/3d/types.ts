@@ -24,6 +24,12 @@ export interface Mesh3D {
   dispose: () => void
 }
 
+/** 可使用同一张图集替换当前帧的平面。 */
+export interface Plane3D extends Mesh3D {
+  /** 更新裁切帧，传 undefined 恢复整张图片；不会主动请求重绘。 */
+  setFrame: (frame?: SpriteFrame2D) => void
+}
+
 /** 以原点为中心的盒子及其初始变换。 */
 export interface Box3DOptions {
   /** 0xRRGGBB 颜色；不指定时保留默认的六面配色。 */
@@ -138,7 +144,7 @@ export interface Renderer3D {
 /** `createRenderer3D` 返回的 Canvas 渲染器，包含独立于网格的坐标拾取。 */
 export interface CanvasRenderer3D extends Renderer3D {
   /** 创建已具备 UV 的矩形，可用 render() 和其他网格一起绘制。 */
-  createPlane: (options?: Plane3DOptions) => Mesh3D
+  createPlane: (options?: Plane3DOptions) => Plane3D
   /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
   pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: PickProjectedOptions) => T | undefined
 }
@@ -153,7 +159,7 @@ export interface Scene3D {
   /** 创建盒子并登记到场景；销毁盒子时自动从场景移除。 */
   box: (options?: Box3DOptions) => Mesh3D
   /** 创建矩形并登记到场景；它不参加盒子拾取。 */
-  plane: (options?: Plane3DOptions) => Mesh3D
+  plane: (options?: Plane3DOptions) => Plane3D
   resize: Renderer3D['resize']
   /** 先绘制不透明网格，再按 transparentSort 选定的规则绘制半透明网格。 */
   render: () => void

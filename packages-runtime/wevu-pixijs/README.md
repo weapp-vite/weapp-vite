@@ -721,6 +721,7 @@ H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称�
 - 3D 盒子直接指定 `{ texture: image }`，自定义网格通过 `createMesh(vertices, { uvs, texture: image })` 传入每个顶点的 UV。UV 使用左上角为 `(0, 0)` 的图片坐标，支持图集子区域；贴图 RGB 与顶点色相乘，白色保留原色。
 - 路牌、叶片或特效贴片可用 `scene.plane({ width: 2, height: 1, texture: image, alphaCutoff: 0.5 })`，不需要手写顶点或 UV；自管渲染列表用 `renderer.createPlane()`。矩形位于局部 XY 平面、以原点为中心，两面可见，不随相机自动转向。宽高默认各为 1 个世界单位，换图保留尺寸；可先用 `color` 绘制，再赋值 `mesh.texture`。放置或转向用 `position` 和 `rotation`，平面不参与盒子拾取。
 - 2D 和 3D 可复用同一份图集：`scene.plane({ texture: atlas.image, frame: atlas.frame('spark'), alphaCutoff: 0.5 })`。图集旋转会转正，裁边留白仍占原来的世界尺寸；2D 的 `resolution` 和素材 `anchor` 不改变 3D 世界坐标。创建时须提供已解码的图集；换图时新图须使用相同的源像素尺寸与图集布局。
+- 同一张图集内用 `plane.setFrame(atlas.frame('next'))` 换帧，不用重新创建平面或换图。省略参数恢复整张图片；放置、尺寸和透明度仍由原网格控制。按需渲染的游戏在换帧后调用 `invalidate()`，库不会另起帧循环。
 - 纯顶点色的半透明网格可用 `renderer.createMesh(vertices, { alpha: 0.45 })`，不需要图片或占位 UV。若准备在图片加载后再赋值 `mesh.texture`，创建网格时仍需传入 `{ uvs }`。
 - 带透明边的路牌、叶片或特效贴片，可在创建时传 `{ texture: image, alphaCutoff: 0.5 }`；自定义网格还需传 `uvs`。图片 alpha 低于阈值的像素不写入颜色或深度，后景可透出；其余仍使用 `mesh.alpha`。阈值为 0–1，默认 `0`（继续忽略贴图 alpha）。这是硬边裁切，不是逐像素混合，也不改变盒子拾取范围。
 - `mesh.alpha = 0.45` 可淡入淡出，不用改尺寸或上传新网格。默认 `1`；非正值和 `NaN` 不绘制也不参与盒子拾取，超过 `1` 按 `1`。不透明网格先写入深度；半透明网格继续接受深度测试，不写入深度，默认按传入列表绘制。像[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/spaceEffects.ts)一样，在 `createRenderer3D` 或 `createScene3D` 配置 `transparentSort: 'back-to-front'`，即可按网格原点在当前相机视线方向上的深度从远到近绘制，等深保留原顺序。该选项不重排输入列表，也不逐三角面排序；有自定义叠放规则时继续用默认的 `'input'` 并传入自己的顺序。已有透明画布需沿用 WebGL 默认的预乘 alpha（`premultipliedAlpha: true`）；不透明渲染不受此限制。

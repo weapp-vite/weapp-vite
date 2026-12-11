@@ -6,6 +6,10 @@ import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 export const FLOATS_PER_VERTEX = 6
 
 const QUAD_CORNERS = [0, 1, 2, 0, 2, 3] as const
+export const PLANE_VERTEX_FLOATS = QUAD_CORNERS.length * FLOATS_PER_VERTEX
+export const PLANE_GEOMETRY_FLOATS = PLANE_VERTEX_FLOATS + QUAD_CORNERS.length * 2
+export type PlaneImageSize = readonly [number, number]
+
 // Each face lists four counterclockwise corner indices, then its RGB color.
 const BOX_FACES = [
   [4, 5, 7, 6, 0.2, 0.65, 1],
@@ -45,11 +49,56 @@ export function buildBoxGeometry(
   return vertices
 }
 
-export function buildPlaneGeometry(
+function writePlaneUVs(vertices: Float32Array, left: number, right: number, top: number, bottom: number, rotated = false) {
+  let i = PLANE_VERTEX_FLOATS
+  for (const corner of QUAD_CORNERS) {
+    const atRight = corner === 1 || corner === 2
+    const atBottom = corner < 2
+    vertices[i++] = (rotated ? !atBottom : atRight) ? right : left
+    vertices[i++] = (rotated ? atRight : atBottom) ? bottom : top
+  }
+}
+
+function writePlaneAtlasUVs(
+  vertices: Float32Array,
+  frame: SpriteFrame2D,
+  texture: Image2D | undefined,
+  previousLayout: PlaneImageSize | undefined,
+): PlaneImageSize {
+  if (!texture) {
+    throw new TypeError('A plane frame requires a decoded texture')
+  }
+  const imageWidth = sourceImageWidth(texture)
+  const imageHeight = sourceImageHeight(texture)
+  const { x, y, width, height, rotated, trim } = frame
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || !Number.isFinite(imageWidth) || !Number.isFinite(imageHeight)
+    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > imageWidth - x || height > imageHeight - y) {
+    throw new RangeError('Plane frame must be an integer pixel rectangle inside its texture')
+  }
+  if (trim && !fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), trim)) {
+    throw new RangeError('Plane frame trim must fit inside the original frame')
+  }
+  // UV 落在图集子矩形的边缘像素中心，线性采样不读取相邻帧。
+  const left = (x + 0.5) / imageWidth
+  const right = (x + width - 0.5) / imageWidth
+  const top = (y + 0.5) / imageHeight
+  const bottom = (y + height - 0.5) / imageHeight
+  writePlaneUVs(vertices, left, right, top, bottom, rotated === true)
+  return previousLayout?.[0] === imageWidth && previousLayout[1] === imageHeight ? previousLayout : [imageWidth, imageHeight]
+}
+
+export function writePlaneGeometry(
+  vertices: Float32Array,
   color = 0xFFFFFF,
-  vertices: Float32Array = new Float32Array(QUAD_CORNERS.length * FLOATS_PER_VERTEX),
+  texture?: Image2D,
   frame?: SpriteFrame2D,
-): Float32Array {
+  previousLayout?: PlaneImageSize,
+): PlaneImageSize | undefined {
+  const layout = frame && writePlaneAtlasUVs(vertices, frame, texture, previousLayout)
+  if (!layout) {
+    writePlaneUVs(vertices, 0, 1, 0, 1)
+  }
   const r = ((color >>> 16) & 255) / 255
   const g = ((color >>> 8) & 255) / 255
   const b = (color & 255) / 255
@@ -73,42 +122,7 @@ export function buildPlaneGeometry(
     vertices[i++] = g
     vertices[i++] = b
   }
-  return vertices
-}
-
-export function createPlaneUVs(): Float32Array {
-  return new Float32Array([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
-}
-
-export interface PlaneFrameUVs {
-  uvs: Float32Array
-  imageSize: readonly [number, number]
-}
-
-export function createPlaneFrameUVs(frame: SpriteFrame2D, texture: Image2D | undefined): PlaneFrameUVs {
-  if (!texture) {
-    throw new TypeError('A plane frame requires a decoded texture')
-  }
-  const imageWidth = sourceImageWidth(texture)
-  const imageHeight = sourceImageHeight(texture)
-  const { x, y, width, height, rotated, trim } = frame
-  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
-    || !Number.isFinite(imageWidth) || !Number.isFinite(imageHeight)
-    || x < 0 || y < 0 || width <= 0 || height <= 0 || width > imageWidth - x || height > imageHeight - y) {
-    throw new RangeError('Plane frame must be an integer pixel rectangle inside its texture')
-  }
-  if (trim && !fitsSpriteTrim(spriteFrameWidth(frame), spriteFrameHeight(frame), trim)) {
-    throw new RangeError('Plane frame trim must fit inside the original frame')
-  }
-  // UV 落在图集子矩形的边缘像素中心，线性采样不读取相邻帧。
-  const left = (x + 0.5) / imageWidth
-  const right = (x + width - 0.5) / imageWidth
-  const top = (y + 0.5) / imageHeight
-  const bottom = (y + height - 0.5) / imageHeight
-  const uvs = rotated === true
-    ? new Float32Array([left, top, left, bottom, right, bottom, left, top, right, bottom, right, top])
-    : new Float32Array([left, bottom, right, bottom, right, top, left, bottom, right, top, left, top])
-  return { uvs, imageSize: [imageWidth, imageHeight] }
+  return layout
 }
 
 export function createBoxUVs(): Float32Array {
