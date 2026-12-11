@@ -124,7 +124,6 @@ function resolveRuntimeSlotBindings(instance: any, bindings: Record<string, any>
 function resolveComputedContext(instance: any) {
   return instance?.__wevu?.proxy
     ?? instance?.[WEVU_PUBLIC_RUNTIME_KEY]?.proxy
-    ?? instance
 }
 
 function collectComputedPayload(instance: any, computed?: ComputedDefinitions) {
@@ -132,7 +131,13 @@ function collectComputedPayload(instance: any, computed?: ComputedDefinitions) {
     return undefined
   }
 
+  // 微信原生属性 observer 会先于 attached 生命周期触发。此时 mountRuntimeInstance
+  // 尚未执行，原生实例上还没有 computed getter，求值会把同级 computed 读成
+  // undefined 并触发模板运行时错误。挂载后的 attached / ready 会重新同步，首帧不受影响。
   const context = resolveComputedContext(instance)
+  if (!context) {
+    return undefined
+  }
   const payload: Record<string, any> = {}
   for (const [key, definition] of Object.entries(computed)) {
     try {
