@@ -3946,6 +3946,44 @@ describe('startMiniGame', () => {
     session.stop()
   })
 
+  it('keeps queued touch coordinates, pressure and time when the host reuses a packet', () => {
+    const samples: unknown[] = []
+    const frames: MiniGameTouchFrame[] = []
+    const point = { identifier: 1, clientX: 24, clientY: 36, force: 0 }
+    const packet = { touches: [point], changedTouches: [point], timeStamp: 0 }
+    const session = fixture({}, undefined, (_host, game) => {
+      game.input = (kind, x, y, id, details) => {
+        if (kind === 'start') {
+          session.nativeTouch('move', packet)
+          point.clientX = 42
+          point.force = 0.5
+          packet.timeStamp = 12
+          session.nativeTouch('move', packet)
+          point.identifier = 9
+          packet.changedTouches.length = 0
+        }
+        else {
+          samples.push([kind, x, y, id, details?.deltaX, details?.timeStamp, details?.force])
+        }
+      }
+      game.touchInput = frame => frames.push(frame)
+    })
+    session.touch('start', 20, 36)
+    expect(samples).toEqual([
+      ['move', 24, 36, 1, 4, 0, 0],
+      ['move', 42, 36, 1, 18, 12, 0.5],
+    ])
+    const a = { pointerId: 1, x: 20, y: 36 }
+    const b = { pointerId: 1, x: 24, y: 36 }
+    const c = { pointerId: 1, x: 42, y: 36 }
+    expect(frames).toEqual([
+      { kind: 'start', touches: [a], changedTouches: [a] },
+      { kind: 'move', touches: [b], changedTouches: [b], timeStamp: 0 },
+      { kind: 'move', touches: [c], changedTouches: [c], timeStamp: 12 },
+    ])
+    session.stop()
+  })
+
   it('discards a queued old-layout start even after the last contact ends', () => {
     const frames: MiniGameTouchFrame[] = []
     const session = fixture({}, undefined, (_host, game) => {

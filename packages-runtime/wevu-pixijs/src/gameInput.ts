@@ -82,7 +82,12 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
   let publishedTouches: readonly MiniGameTouchPoint[] | undefined
   let detached = false
   let delivering = false
-  let pending: { kind: MiniGameInputPhase, event: GameTouch, generation: number }[] | undefined
+  let pending: {
+    kind: MiniGameInputPhase
+    changedTouches: TouchPoint[]
+    timeStamp: number | undefined
+    generation: number
+  }[] | undefined
 
   function emitFrame(kind: MiniGameInputPhase, changedTouches: MiniGameTouchPoint[], timeStamp?: number) {
     const touches = active ? Array.from(active, ([pointerId, { x, y }]) => ({ pointerId, x, y })) : []
@@ -124,7 +129,7 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
   }
 
-  function dispatch(kind: MiniGameInputPhase, { changedTouches, timeStamp }: GameTouch) {
+  function dispatch(kind: MiniGameInputPhase, changedTouches: readonly TouchPoint[], timeStamp?: number) {
     if (!isRunning()) {
       return
     }
@@ -171,7 +176,7 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     if (pending) {
       for (const packet of pending) {
         if (packet.generation === generation) {
-          dispatch(packet.kind, packet.event)
+          dispatch(packet.kind, packet.changedTouches, packet.timeStamp)
         }
       }
     }
@@ -197,19 +202,22 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
   }
 
-  function receive(kind: MiniGameInputPhase, event: GameTouch) {
+  function receive(kind: MiniGameInputPhase, { changedTouches, timeStamp }: GameTouch) {
     if (!isRunning()) {
       return
     }
     if (delivering) {
-      (pending ??= []).push({ kind, event, generation })
+      // 嵌套监听返回后，宿主可以复用触点对象和数组。
+      const snapshot = changedTouches.map(({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force }))
+      pending ??= []
+      pending.push({ kind, changedTouches: snapshot, timeStamp, generation })
       return
     }
     delivering = true
     batchObserver?.begin()
     let completed = false
     try {
-      dispatch(kind, event)
+      dispatch(kind, changedTouches, timeStamp)
       drain()
       completed = true
     }
