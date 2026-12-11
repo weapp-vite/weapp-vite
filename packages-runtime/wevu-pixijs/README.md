@@ -720,7 +720,7 @@ const assetsReady = assets.loadBundle(loaders, { subpackage: 'level2', signal: l
 | 京东 | [`jd.loadSubpackage`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3207)，京东 App 13.2.0+ | 使用 `game.json` 的 [`subpackages`](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3233) 所声明的 `name`；宿主自动执行分包入口 |
 | 小红书 | [分包加载指南](https://miniapp.xiaohongshu.com/doc/DC827859)中的 `xhs.loadSubpackage` | 使用 [`game.json`](https://miniapp.xiaohongshu.com/doc/DC519814) 声明的普通分包 `name`；不支持独立分包 |
 
-如果只需要加载分包，用 `await loadSubpackage('level2', { onProgress })`。同一游戏实例、同一参数共享加载结果；原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。游戏停止会拒绝未完成的请求并停止接收进度，不会取消宿主系统下载。
+只需要加载分包时，用 `await loadSubpackage('level2', { onProgress, signal: loading.signal })`。同一局、同一分包名共享原生加载；传 `signal` 只取消本次等待和进度，不取消宿主下载或其他调用。停局会拒绝本局所有未完成的等待。原生错误原样传出，失败不缓存。进度保留宿主百分比和字节数；素材是否可用以 Promise 为准，不以 `100%` 为准。
 
 支付宝的加载接口只提供成功和失败回调，不报告进度。成功表示已经下载并执行，不把 `my.preDownloadSubpackage()` 当作加载完成。
 
@@ -728,7 +728,7 @@ const assetsReady = assets.loadBundle(loaders, { subpackage: 'level2', signal: l
 
 小红书使用原生任务报告分包进度，不把 100% 当作可用信号；只有宿主调用 `success` 后才读包内素材。小红书入口仍为试验状态，示例只完成模拟验收。
 
-H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称，不用在玩法里判断平台。项目仍需部署对应的文件；`onPackageProgress` 不会触发，独立调用 `loadSubpackage()` 也仍会被拒绝。原生小游戏缺少原生方法时，显式分包请求（包括 `loadBundle` 的分包门槛）会被拒绝；整包兼容和降级策略仍由项目决定。自定义宿主可实现 `host.loadSubpackage`。
+H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称，不用在玩法里判断平台。项目仍需部署对应的文件；`onPackageProgress` 不会触发，独立调用 `loadSubpackage()` 也仍会被拒绝。除上述抖音旧整包兼容外，原生小游戏缺少 `loadSubpackage` 时，显式分包请求（包括 `loadBundle` 的分包门槛）会被拒绝。自定义宿主可实现 `host.loadSubpackage`。
 
 ## 底层和兼容范围
 

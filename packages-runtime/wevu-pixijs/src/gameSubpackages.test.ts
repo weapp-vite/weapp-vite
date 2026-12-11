@@ -1,5 +1,6 @@
 import type { MiniGameSubpackageHost, MiniGameSubpackageProgress } from './gameSubpackages'
 import { describe, expect, it, vi } from 'vitest'
+import { createGameAbortController } from './gameAbort'
 import { createGameSubpackages } from './gameSubpackages'
 
 function fixture() {
@@ -87,6 +88,106 @@ describe('mini-game subpackages', () => {
     await expect(game.loadSubpackage('roof')).rejects.toThrow(/after the game stops/)
     expect(events).toEqual([])
     expect(game.requests).toHaveLength(1)
+  })
+
+  it('cancels one waiter during native progress without disturbing shared or newly added waiters', async () => {
+    const game = fixture()
+    const first = createGameAbortController()
+    const second = createGameAbortController()
+    const onCanceledProgress = vi.fn()
+    const onOtherProgress = vi.fn()
+    const reason = new Error('left loading page')
+    let replacement!: Promise<void>
+    const shared = game.loadSubpackage('roof', {
+      onProgress(event) {
+        if (event.progress === 50) {
+          first.abort(reason)
+          replacement = game.loadSubpackage('roof', { signal: second.signal, onProgress: onOtherProgress })
+        }
+      },
+    })
+    const obsolete = expect(game.loadSubpackage('roof', {
+      signal: first.signal,
+      onProgress: onCanceledProgress,
+    })).rejects.toBe(reason)
+    game.requests[0].progress?.({ ...finished, progress: 50 })
+    expect(onCanceledProgress).not.toHaveBeenCalled()
+    expect(onOtherProgress).not.toHaveBeenCalled()
+    await obsolete
+    game.requests[0].progress?.(finished)
+    expect(onOtherProgress).toHaveBeenCalledExactlyOnceWith(finished)
+    game.requests[0].success()
+    await Promise.all([shared, replacement])
+    expect(game.requests.map(({ name }) => name)).toEqual(['roof'])
+  })
+
+  it('does not start a package if cancellation is already set, fires during subscription, or reenters a status read', async () => {
+    const game = fixture()
+    const controller = createGameAbortController()
+    controller.abort(null)
+    await expect(game.loadSubpackage('roof', { signal: controller.signal })).rejects.toBeNull()
+
+    const listeners = new Set<() => void>()
+    const reason = new Error('canceled during setup')
+    for (const cancelDuringSubscription of [true, false]) {
+      let reads = 0
+      const signal = {
+        get aborted() {
+          if (++reads === 2 && !cancelDuringSubscription) {
+            listeners.forEach(listener => listener())
+          }
+          return false
+        },
+        reason,
+        addEventListener(_type: 'abort', listener: () => void) {
+          if (cancelDuringSubscription) {
+            listener()
+          }
+          listeners.add(listener)
+        },
+        removeEventListener(_type: 'abort', listener: () => void) {
+          listeners.delete(listener)
+        },
+      }
+      await expect(game.loadSubpackage('roof', { signal })).rejects.toBe(reason)
+      expect(listeners.size).toBe(0)
+    }
+    expect(game.requests).toHaveLength(0)
+  })
+
+  it('can retry a native failure after its only waiter canceled, and detaches the new waiter on game stop', async () => {
+    const game = fixture()
+    const early = createGameAbortController()
+    const canceled = expect(game.loadSubpackage('roof', { signal: early.signal })).rejects.toThrow('loading canceled')
+    early.abort()
+    await canceled
+    game.requests[0].fail(new Error('native download failed after cancellation'))
+
+    const controller = new AbortController()
+    const remove = vi.spyOn(controller.signal, 'removeEventListener')
+    const retry = expect(game.loadSubpackage('roof', { signal: controller.signal })).rejects.toThrow('Game stopped before loading subpackage: roof')
+    expect(game.requests).toHaveLength(2)
+    game.dispose()
+    await retry
+    game.requests[1].success()
+    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a successful package ready even when its only caller abandoned the wait', async () => {
+    const game = fixture()
+    const obsolete = createGameAbortController()
+    const first = expect(game.loadSubpackage('roof', { signal: obsolete.signal })).rejects.toThrow('loading canceled')
+    obsolete.abort()
+    await first
+    game.requests[0].success()
+
+    const other = createGameAbortController()
+    const onProgress = vi.fn()
+    await game.loadSubpackage('roof', { signal: other.signal, onProgress })
+    await game.loadSubpackage('roof')
+    expect(game.requests).toHaveLength(1)
+    expect(onProgress).not.toHaveBeenCalled()
+    game.dispose()
   })
 
   it('isolates an observer that throws during synchronous progress registration', async () => {

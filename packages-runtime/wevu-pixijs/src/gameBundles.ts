@@ -1,5 +1,6 @@
 import type { MiniGameDownloadSignal } from './gameDownloads'
 import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSubpackages'
+import { createGameAbortController } from './gameAbort'
 import { notifyGameCallback } from './gameCallbacks'
 
 export interface MiniGameBundleOptions {
@@ -49,7 +50,7 @@ function removeAbortListener(signal: MiniGameDownloadSignal, listener: () => voi
 }
 
 export function createGameBundles(
-  { loadSubpackage, removeProgressListener }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage' | 'removeProgressListener'>,
+  { loadSubpackage }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage'>,
   isStopped: () => boolean,
   usesNativeSubpackages: boolean,
 ) {
@@ -73,14 +74,8 @@ export function createGameBundles(
       const requests = pending ??= new Set()
       let cancelOnStop: (() => void) | undefined
       let abortListener: (() => void) | undefined
-      let detachPackageProgress: (() => void) | undefined
+      let cancelPackageWait: (() => void) | undefined
       const isPending = () => !isStopped() && cancelOnStop !== undefined
-
-      function releasePackageProgress() {
-        const detach = detachPackageProgress
-        detachPackageProgress = undefined
-        detach?.()
-      }
 
       function finish() {
         const cancel = cancelOnStop
@@ -89,7 +84,7 @@ export function createGameBundles(
         }
         cancelOnStop = undefined
         requests.delete(cancel)
-        releasePackageProgress()
+        cancelPackageWait?.()
         if (signal && abortListener) {
           const listener = abortListener
           abortListener = undefined
@@ -150,14 +145,15 @@ export function createGameBundles(
               if (!isPending()) {
                 return
               }
-              if (signal && onProgress) {
-                const notify: NonNullable<MiniGameSubpackageOptions['onProgress']> = progress => isPending() ? onProgress(progress) : undefined
-                detachPackageProgress = () => removeProgressListener(subpackage, notify)
+              if (signal) {
+                // 分包等待可提前结束；调用方的信号仍只由整个素材组监听一次。
+                const controller = createGameAbortController()
+                cancelPackageWait = controller.abort
                 try {
-                  await loadSubpackage(subpackage, { onProgress: notify })
+                  await loadSubpackage(subpackage, { onProgress, signal: controller.signal })
                 }
                 finally {
-                  releasePackageProgress()
+                  cancelPackageWait = undefined
                 }
               }
               else {

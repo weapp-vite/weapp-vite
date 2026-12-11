@@ -530,6 +530,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(assets.loadBundle({ map: () => 'map' }, { subpackage: true }))
     expectError(assets.loadBundle({ map: () => 'map' }, { signal: {} }))
     expectType<Promise<void>>(assets.loadSubpackage('roof', {
+      signal: cancelLoad.signal,
       onProgress: (event) => {
         expectType<number>(event.progress)
         expectType<number>(event.totalBytesWritten)
@@ -538,6 +539,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     }))
     expectError(assets.loadSubpackage(1))
     expectError(assets.loadSubpackage('roof', { onProgress: 'loading' }))
+    expectError(assets.loadSubpackage('roof', { signal: {} }))
     expectType<(() => void) | undefined>(assets.playSound('assets/hit.wav', {
       volume: 0.35,
       loop: false,
