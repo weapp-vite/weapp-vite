@@ -767,10 +767,20 @@ describe('runtime: scoped slots', () => {
     }), expect.any(Function))
   })
 
-  it('keeps slot props readable for computed bindings before attach', () => {
+  it('defers slot props computed bindings until the runtime is attached', () => {
     const computed = {
       __wv_bind_0(this: any) {
-        return this.__wvSlotPropsData.items.map((item: string) => item.toUpperCase())
+        let list: any
+        try {
+          list = this.__wvSlotPropsData.items
+        }
+        catch {
+          list = []
+        }
+        if (!Array.isArray(list)) {
+          list = []
+        }
+        return list.map((item: string) => item.toUpperCase())
       },
     }
     createWevuScopedSlotComponent({ computed })
@@ -791,6 +801,12 @@ describe('runtime: scoped slots', () => {
     }).not.toThrow()
     expect(inst.__wvSlotPropsData).toEqual({ items: ['alpha'] })
     expect(inst.setData).toHaveBeenCalledWith({ __wvSlotPropsData: { items: ['alpha'] } })
+    expect(inst.setData).not.toHaveBeenCalledWith(expect.objectContaining({
+      __wv_bind_0: ['ALPHA'],
+    }))
+
+    opts.lifetimes.attached.call(inst)
+    opts.lifetimes.ready.call(inst)
     expect(inst.setData).toHaveBeenCalledWith(expect.objectContaining({
       __wv_bind_0: ['ALPHA'],
     }))
@@ -818,10 +834,20 @@ describe('runtime: scoped slots', () => {
     })
   })
 
-  it('keeps slot props readable when owner id arrives before slot prop observers', () => {
+  it('defers owner computed bindings when owner id arrives before slot prop observers', () => {
     const computed = {
       __wv_bind_0(this: any) {
-        return this.__wvSlotPropsData.items.map((item: string) => item.toUpperCase())
+        let list: any
+        try {
+          list = this.__wvSlotPropsData.items
+        }
+        catch {
+          list = []
+        }
+        if (!Array.isArray(list)) {
+          list = []
+        }
+        return list.map((item: string) => item.toUpperCase())
       },
     }
     createWevuScopedSlotComponent({ computed })
@@ -847,9 +873,104 @@ describe('runtime: scoped slots', () => {
     expect(inst.__wvSlotPropsData).toEqual({ items: ['alpha'] })
     expect(inst.__wvOwner).toEqual({ ready: true })
     expect(inst.setData).toHaveBeenCalledWith({ __wvOwner: { ready: true } })
+    expect(inst.setData).not.toHaveBeenCalledWith(expect.objectContaining({
+      __wv_bind_0: ['ALPHA'],
+    }))
+
+    opts.lifetimes.attached.call(inst)
+    opts.lifetimes.ready.call(inst)
     expect(inst.setData).toHaveBeenCalledWith(expect.objectContaining({
       __wv_bind_0: ['ALPHA'],
     }))
+  })
+
+  it('skips computed evaluation when property observers run before attach', () => {
+    const shortcuts = [
+      { 'title': 'scan', 'iconify': 'mdi:qrcode-scan', 'open-type': 'scan' },
+      { 'title': 'profile', 'iconify': '', 'open-type': '' },
+    ]
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    // 与编译器产物一致：v-for 数据源读取包在 try 中，汇总索引失败在 try 内上报 console.error。
+    const readShortcuts = (context: any): any[] => {
+      let list: any
+      try {
+        list = context[WEVU_SLOT_OWNER_PROXY_KEY].shortcuts
+      }
+      catch {
+        list = []
+      }
+      return Array.isArray(list) ? list : []
+    }
+    const computed = {
+      __wv_bind_0(this: any) {
+        return readShortcuts(this)
+      },
+      __wv_bind_1(this: any) {
+        return readShortcuts(this).map((item: any) => item.iconify)
+      },
+      __wv_bind_2(this: any) {
+        return readShortcuts(this).map((item: any) => item['open-type'])
+      },
+      __wv_bind_3(this: any) {
+        return readShortcuts(this).map((_: any, index: number) => {
+          try {
+            return { icon: this.__wv_bind_1[index], extra: this.__wv_bind_2[index] }
+          }
+          catch (error) {
+            consoleError('[wevu] 模板运行时表达式执行失败: __wv_bind_3', error)
+            return undefined
+          }
+        })
+      },
+    }
+    try {
+      createWevuScopedSlotComponent({ computed })
+      const opts = registeredComponents.pop()!
+      expect(opts).toBeTruthy()
+
+      const ownerId = allocateOwnerId()
+      const ownerProxy = { shortcuts }
+      updateOwnerSnapshot(ownerId, { shortcuts }, ownerProxy as any)
+
+      const inst: any = {
+        data: typeof opts.data === 'function' ? opts.data() : {},
+        properties: {
+          [WEVU_SLOT_OWNER_ID_PROP]: ownerId,
+          [WEVU_SLOT_SCOPE_KEY]: null,
+          [WEVU_SLOT_PROPS_KEY]: [],
+        },
+        setData: vi.fn(),
+      }
+
+      expect(() => {
+        opts.properties[WEVU_SLOT_OWNER_ID_PROP].observer.call(inst, ownerId)
+        opts.properties[WEVU_SLOT_SCOPE_KEY].observer.call(inst, null)
+        opts.properties[WEVU_SLOT_PROPS_KEY].observer.call(inst, [])
+      }).not.toThrow()
+      expect(consoleError).not.toHaveBeenCalled()
+
+      const preAttachPayloadKeys = inst.setData.mock.calls.flatMap(([payload]: any[]) => Object.keys(payload ?? {}))
+      expect(preAttachPayloadKeys.some((key: string) => key.startsWith('__wv_bind_'))).toBe(false)
+      expect(inst.setData).toHaveBeenCalledWith({ [WEVU_SLOT_OWNER_KEY]: { shortcuts } })
+
+      opts.lifetimes.attached.call(inst)
+      expect(consoleError).not.toHaveBeenCalled()
+      expect(inst.setData).toHaveBeenCalledWith(expect.objectContaining({
+        __wv_bind_0: shortcuts,
+        __wv_bind_1: ['mdi:qrcode-scan', ''],
+        __wv_bind_2: ['scan', ''],
+        __wv_bind_3: [
+          { icon: 'mdi:qrcode-scan', extra: 'scan' },
+          { icon: '', extra: '' },
+        ],
+      }))
+
+      opts.lifetimes.ready.call(inst)
+      expect(consoleError).not.toHaveBeenCalled()
+    }
+    finally {
+      consoleError.mockRestore()
+    }
   })
 
   it('writes scoped slot component refs back to the original owner', async () => {
