@@ -92,6 +92,22 @@ function apply(bundle: OutputBundle, subPackageRoots: string[], emittedChunkSour
 }
 
 describe('applyVendorChunkLocalization', () => {
+  it.each(['maps/fixture.map', 'data:application/json;base64,e30='])('preserves sourceMappingURL text in a relocated vendor string (%s)', (url) => {
+    const sourceMapText = `exports.value = \`//# sourceMappingURL=${url}\`;`
+    const vendor = createChunk(VENDOR_GENERIC, `require("../main-shared.js");${sourceMapText}`, { imports: ['main-shared.js'] })
+    const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}");${sourceMapText}`, {
+      isEntry: true,
+      imports: [VENDOR_GENERIC],
+    })
+
+    const app = createChunk('app.js', 'require("./main-shared.js")', { isEntry: true, imports: ['main-shared.js'] })
+    const shared = createChunk('main-shared.js', 'exports.ready = true')
+    const { emitted } = apply({ 'app.js': app, 'main-shared.js': shared, [VENDOR_GENERIC]: vendor, [PKG_PAGE]: page }, ['pkg'])
+
+    expect(emitted).toEqual([{ fileName: `pkg/${VENDOR_GENERIC}`, source: `require("../../main-shared.js");${sourceMapText}` }])
+    expect(page.code).toBe(`require("../../${VENDOR_GENERIC}");${sourceMapText}`)
+  })
+
   it.each(['referencedFiles', 'implicitlyLoadedBefore', 'importedScriptsByUrl'] as const)('keeps a vendor referenced by main-package %s', (field) => {
     const vendor = createChunk(VENDOR_GENERIC, 'exports.value = 1')
     const page = createChunk(PKG_PAGE, `require("../../../${VENDOR_GENERIC}")`, { isEntry: true, imports: [VENDOR_GENERIC] })

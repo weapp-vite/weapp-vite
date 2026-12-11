@@ -5,9 +5,10 @@ import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
 import {
   applyMagicStringChunkRewrite,
-  EXTERNAL_SOURCE_MAP_RE,
+  findOutputSourceMapComment,
+  findRelativeOutputSourceMapComment,
   hasOutputChunkInlineSourceMap,
-  replaceOutputChunkCode,
+  replaceOutputChunkCodeRanges,
   resolveOutputChunkInlineSourceMapAny,
   resolveReferencedSourceMap,
   syncOutputChunkInlineSourceMapAny,
@@ -440,19 +441,18 @@ function rebaseInlineSourceMap(
 }
 
 function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileName: string) {
-  if (!chunk.code.includes('sourceMappingURL=')) {
+  const comment = findRelativeOutputSourceMapComment(chunk.code)
+  if (!comment) {
     return
   }
-  replaceOutputChunkCode(
-    chunk,
-    EXTERNAL_SOURCE_MAP_RE,
-    (match) => {
-      const url = match[1] ?? match[2]!
-      const start = match[0].indexOf('=') + 1
-      const nextUrl = createRelativeImport(chunk.fileName, sourceMapFileName).replace(/^\.\//u, '')
-      return match[0].slice(0, start) + nextUrl + match[0].slice(start + url.length)
-    },
-  )
+  const content = createRelativeImport(chunk.fileName, sourceMapFileName).replace(/^\.\//u, '')
+  if (content !== comment.url) {
+    replaceOutputChunkCodeRanges(chunk, [{
+      start: comment.urlStart,
+      end: comment.urlStart + comment.url.length,
+      content,
+    }])
+  }
 }
 
 function rebaseSourceMapSource(source: SourceLike, sourceFileName: string, targetFileName: string) {
@@ -583,7 +583,7 @@ function prepareLocalizedChunks(
 function hasLocalizedSourceMapInput(chunk: OutputChunk, sourceMapAssetSource: unknown) {
   return Boolean(chunk.map)
     || sourceMapAssetSource !== undefined
-    || chunk.code.includes('sourceMappingURL=')
+    || Boolean(findOutputSourceMapComment(chunk.code))
 }
 
 function rewriteLocalizedChunk(

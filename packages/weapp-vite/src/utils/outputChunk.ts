@@ -6,26 +6,42 @@ import { posix as path } from 'pathe'
 import { parse } from './babel'
 import { composeSourceMaps, normalizeEncodedSourceMapLike } from './sourcemap'
 
-const INLINE_SOURCE_MAP_RE = /\n?(?:\/\/[#@][^\S\r\n]*sourceMappingURL=(data:application\/json\S*)|\/\*[#@]\s*sourceMappingURL=(data:application\/json[^\s*]*)\s*\*\/)\s*$/u
+const SOURCE_MAP_COMMENT_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=(\S+)|\/\*[#@]\s*sourceMappingURL=([^\s*]+)\s*\*\/)\s*$/iu
+const INLINE_MAP_URL_RE = /^data:application\/json(?=[;,]|$)/iu
 
-export const EXTERNAL_SOURCE_MAP_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)\S+)|\/\*[#@]\s*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)[^\s*]+)\s*\*\/)\s*$/iu
-
-const SOURCE_MAP_COMMENT_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=\S+|\/\*[#@]\s*sourceMappingURL=[^\s*]+\s*\*\/)\s*$/iu
+/** 查找脚本末尾真实的源码映射注释。 */
+export function findOutputSourceMapComment(code: string) {
+  const match = SOURCE_MAP_COMMENT_RE.exec(code)
+  if (!match) {
+    return
+  }
+  try {
+    const { comments } = parse(code, { sourceType: 'unambiguous', allowReturnOutsideFunction: true })
+    if (comments?.some(comment => comment.start === match.index)) {
+      const url = (match[1] ?? match[2])!
+      return { url, start: match.index, urlStart: match.index + match[0].indexOf('=') + 1 }
+    }
+  }
+  catch {
+    // 无法确认注释位置时保留原脚本。
+  }
+}
 
 /** 移除脚本末尾已无法随本轮代码转换更新的映射声明。 */
 export function stripOutputSourceMapReference(code: string) {
-  const match = SOURCE_MAP_COMMENT_RE.exec(code)
-  if (!match) {
-    return code
-  }
-  const { comments } = parse(code, { sourceType: 'unambiguous', allowReturnOutsideFunction: true })
-  return comments?.some(comment => comment.start === match.index) ? code.slice(0, match.index) : code
+  const comment = findOutputSourceMapComment(code)
+  return comment ? code.slice(0, comment.start) : code
+}
+
+/** 读取相对映射地址及其在脚本中的位置。 */
+export function findRelativeOutputSourceMapComment(code: string) {
+  const comment = findOutputSourceMapComment(code)
+  return comment && !/^(?:[a-z][a-z\d+.-]*:|\/)/iu.test(comment.url) ? comment : undefined
 }
 
 /** 从脚本末尾的映射注释解析 bundle 中相对的映射文件名。 */
 export function resolveReferencedSourceMap(fileName: string, code: string) {
-  const match = EXTERNAL_SOURCE_MAP_RE.exec(code)
-  const pathname = (match?.[1] ?? match?.[2])?.split(/[?#]/u, 1)[0]
+  const pathname = findRelativeOutputSourceMapComment(code)?.url.split(/[?#]/u, 1)[0]
   if (pathname) {
     try {
       return path.join(path.dirname(fileName), decodeURI(pathname))
@@ -38,7 +54,8 @@ export function resolveReferencedSourceMap(fileName: string, code: string) {
 
 /** 判断脚本末尾是否声明了内联映射，包括无法解析的数据。 */
 export function hasOutputChunkInlineSourceMap(code: string) {
-  return INLINE_SOURCE_MAP_RE.test(code)
+  const comment = findOutputSourceMapComment(code)
+  return Boolean(comment && INLINE_MAP_URL_RE.test(comment.url))
 }
 
 export interface OutputChunkCodeReplacement {
@@ -52,11 +69,12 @@ interface OutputChunkRewriteOptions {
 }
 
 function resolveInlineSourceMapAny(code: string) {
-  const match = INLINE_SOURCE_MAP_RE.exec(code)
-  if (typeof match?.index !== 'number') {
+  const comment = findOutputSourceMapComment(code)
+  if (!comment || !INLINE_MAP_URL_RE.test(comment.url)) {
     return null
   }
-  const dataUrl = (match[1] ?? match[2])!
+  const dataUrl = comment.url
+  const start = code[comment.start - 1] === '\n' ? comment.start - 1 : comment.start
   const commaIndex = dataUrl.indexOf(',')
   if (commaIndex < 0) {
     return null
@@ -71,9 +89,9 @@ function resolveInlineSourceMapAny(code: string) {
     const map = JSON.parse(json) as unknown
     return map
       ? {
-          code: code.slice(0, match.index),
+          code: code.slice(0, start),
           map,
-          start: match.index,
+          start,
         }
       : null
   }
