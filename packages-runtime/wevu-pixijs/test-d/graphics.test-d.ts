@@ -213,6 +213,10 @@ textured.texture = undefined
 textured.texture = nativeTexture
 expectError(space.createMesh(createBoxGeometry(), { texture: nativeTexture }))
 expectError(space.createBox({ texture: 'assets/roof.png' }))
+expectType<Mesh3D>(space.createMesh(createBoxGeometry(), { uvs: new Float32Array(72), texture: nativeTexture, alphaCutoff: 0.5 }))
+expectType<Mesh3D>(createScene3D(canvas).box({ texture: nativeTexture, alphaCutoff: 0.5 }))
+expectError(space.createMesh(createBoxGeometry(), { alphaCutoff: 0.5 }))
+expectError(space.createBox({ alphaCutoff: '50%' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
 expectType<Scene3D>(createScene3D(canvas, { transparentSort: 'back-to-front' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { transparentSort: 'input' }))

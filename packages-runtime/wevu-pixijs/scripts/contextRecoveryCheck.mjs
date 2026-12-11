@@ -191,7 +191,10 @@ export async function verifyContextRecovery(page) {
     const eventless = createRenderer3D({ width: canvas.width, height: canvas.height, getContext: () => gl }, { contextRecovery: true })
     const redTriangle = new Float32Array([-2, -2, 0, 1, 0, 0, 2, -2, 0, 1, 0, 0, 0, 2, 0, 1, 0, 0])
     const original = eventless.createMesh(redTriangle, { alpha: 0.5 })
-    const shown = [original]
+    const mask = document.createElement('canvas')
+    mask.width = mask.height = 2
+    const cutout = eventless.createMesh(redTriangle, { uvs: new Float32Array(6), texture: mask, alphaCutoff: 0.5 })
+    const shown = [cutout, original]
     eventless.render(shown)
     async function cycleWithoutEvents() {
       const cycle = gl.getExtension('WEBGL_lose_context')

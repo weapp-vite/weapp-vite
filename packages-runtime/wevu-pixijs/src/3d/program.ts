@@ -28,11 +28,20 @@ uniform float uMeshAlpha;
 #ifdef TEXTURED
 varying mediump vec2 vUV;
 uniform sampler2D uTexture;
+#ifdef CUTOUT
+uniform float uAlphaCutoff;
+#endif
 #endif
 
 void main() {
   #ifdef TEXTURED
-  vec3 color = vColor * texture2D(uTexture, vUV).rgb;
+  vec4 texel = texture2D(uTexture, vUV);
+  #ifdef CUTOUT
+  if (texel.a < uAlphaCutoff) {
+    discard;
+  }
+  #endif
+  vec3 color = vColor * texel.rgb;
   #else
   vec3 color = vColor;
   #endif
@@ -43,6 +52,7 @@ void main() {
 export interface MeshProgram {
   handle: WebGLProgram
   matrix: WebGLUniformLocation
+  cutoff?: WebGLUniformLocation
   alpha: WebGLUniformLocation
 }
 
@@ -70,8 +80,9 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string, 
   }
 }
 
-export function createMeshProgram(gl: WebGLRenderingContext, textured = false, isLost?: () => boolean): MeshProgram {
-  const define = textured ? '#define TEXTURED\n' : ''
+export function createMeshProgram(gl: WebGLRenderingContext, material: 'solid' | 'textured' | 'cutout', isLost?: () => boolean): MeshProgram {
+  const textured = material !== 'solid'
+  const define = material === 'cutout' ? '#define TEXTURED\n#define CUTOUT\n' : (textured ? '#define TEXTURED\n' : '')
   const vertex = compileShader(gl, gl.VERTEX_SHADER, define + VERTEX_SOURCE, isLost)
   let fragment: WebGLShader | null = null
   let handle: WebGLProgram | null = null
@@ -103,10 +114,14 @@ export function createMeshProgram(gl: WebGLRenderingContext, textured = false, i
     if (alpha === null) {
       throw new Error('Could not locate WebGL mesh alpha uniform')
     }
+    const cutoff = material === 'cutout' ? gl.getUniformLocation(handle, 'uAlphaCutoff') : undefined
+    if (cutoff === null) {
+      throw new Error('Could not locate WebGL texture alpha cutoff uniform')
+    }
 
     gl.detachShader(handle, vertex)
     gl.detachShader(handle, fragment)
-    return { handle, matrix, alpha }
+    return { handle, matrix, alpha, cutoff }
   }
   catch (error) {
     if (handle && !isLost?.()) {

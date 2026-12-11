@@ -52,7 +52,17 @@ export async function verifyMeshAlpha(page) {
     const zeroBox = renderer.pickBox(20, 20, [box]) === undefined
     box.alpha = 0.25
     const translucentBox = renderer.pickBox(20, 20, [box]) === box
+    const cutoutBox = renderer.createBox({ texture: source, color: 0xFFFFFF, alphaCutoff: 0.5 })
+    const holeInDepth = sample([cutoutBox, blue])
+    const uvs = new Float32Array([0, 0, 1, 0, 0.5, 1])
+    const maskedNear = renderer.createMesh(triangle(1, 1, 0, 0), { uvs, texture: source, alphaCutoff: 0.5 })
+    const retainedFar = renderer.createMesh(triangle(0, 1, 1, 1), { uvs, texture: source, alphaCutoff: 0.25 })
+    const mixedCutoffs = sample([maskedNear, retainedFar, blue])
+    retainedFar.alpha = 0.5
+    const fadedCutout = sample([retainedFar])
+    const cutoutHandle = gl.getParameter(gl.CURRENT_PROGRAM)
     renderer.dispose()
+    const releasedCutout = gl.getParameter(gl.CURRENT_PROGRAM) === null && !gl.isProgram(cutoutHandle)
 
     const customCanvas = document.createElement('canvas')
     const straight = customCanvas.getContext('webgl', { premultipliedAlpha: false })
@@ -71,7 +81,7 @@ export async function verifyMeshAlpha(page) {
     custom.render([customBox])
     const customOpaque = straight.getError() === straight.NO_ERROR
     custom.dispose()
-    return { overOpaque, redThenGreen, greenThenRed, blendRestored, retainedDpr, hidden, opaqueAgain, texturedWithPlain, composited, zeroBox, translucentBox, unsupportedCaught, customOpaque }
+    return { overOpaque, redThenGreen, greenThenRed, blendRestored, retainedDpr, hidden, opaqueAgain, texturedWithPlain, composited, zeroBox, translucentBox, unsupportedCaught, customOpaque, holeInDepth, mixedCutoffs, fadedCutout, releasedCutout }
   })
   function pixel(name, expected) {
     assert.ok(result[name].every((byte, i) => Math.abs(byte - expected[i]) <= 1), `${name}: ${result[name]} != ${expected}`)
@@ -83,8 +93,11 @@ export async function verifyMeshAlpha(page) {
   pixel('opaqueAgain', [255, 0, 0, 255])
   pixel('texturedWithPlain', [128, 32, 0, 160])
   pixel('composited', [204, 51, 0, 160])
+  pixel('holeInDepth', [0, 0, 255, 255])
+  pixel('mixedCutoffs', [0, 255, 0, 255])
+  pixel('fadedCutout', [0, 128, 0, 128])
   assert.deepEqual(result.retainedDpr, [60, 60])
-  for (const key of ['blendRestored', 'zeroBox', 'translucentBox', 'unsupportedCaught', 'customOpaque']) {
+  for (const key of ['blendRestored', 'zeroBox', 'translucentBox', 'unsupportedCaught', 'customOpaque', 'releasedCutout']) {
     assert.equal(result[key], true, key)
   }
   console.log('3D mesh alpha: opaque depth, caller ordering, texture composition and premultiplied canvas pixels agree')

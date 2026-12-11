@@ -35,8 +35,10 @@ export interface Box3DOptions {
   alpha?: number | undefined
   /** 按 +Z、-Z、+X、-X、+Y、-Y 排列的亮度系数，缺省面为 1。 */
   faceShade?: readonly number[]
-  /** 同一张图片铺满各面；RGB 乘以面颜色，忽略图片透明度。 */
+  /** 同一张图片铺满各面，RGB 乘以面颜色。 */
   texture?: Image2D
+  /** 贴图 alpha 小于此阈值的像素不绘制；取值 0–1，默认 0（不裁切）。 */
+  alphaCutoff?: number
 }
 
 /** 自定义网格的材质选项；纯顶点色网格不需要纹理坐标。 */
@@ -47,10 +49,12 @@ export type Mesh3DOptions = {
   | {
     /** 每个顶点一组归一化 U、V；(0, 0) 对应原图左上角，超出边缘的坐标取边缘颜色。 */
     uvs: Float32Array
-    /** 已加载的原生图片；RGB 乘以顶点颜色，忽略图片透明度。 */
+    /** 已加载的原生图片，RGB 乘以顶点颜色。 */
     texture?: Image2D
+    /** 贴图 alpha 小于此阈值的像素不绘制；取值 0–1，默认 0（不裁切）。 */
+    alphaCutoff?: number
   }
-  | { uvs?: undefined, texture?: undefined }
+  | { uvs?: undefined, texture?: undefined, alphaCutoff?: undefined }
 )
 
 /** 以画布左上角为原点的逻辑像素坐标。 */

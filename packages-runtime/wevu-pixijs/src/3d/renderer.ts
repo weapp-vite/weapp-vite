@@ -19,6 +19,7 @@ interface MeshBuffer {
   buffer?: WebGLBuffer
   vertexCount: number
   isBox: boolean
+  alphaCutoff: number
   uvs?: WebGLBuffer
   texture?: MeshTexture
   image?: Image2D
@@ -33,6 +34,7 @@ interface RendererState {
   isLost?: () => boolean
   program?: MeshProgram
   texturedProgram?: MeshProgram
+  cutoutProgram?: MeshProgram
   textures?: ReturnType<typeof createTextureStore>
   boxUVs?: WebGLBuffer
   buffers: Map<Mesh3D, MeshBuffer>
@@ -57,7 +59,7 @@ function initializeContext(gl: GL, isLost?: () => boolean): MeshProgram {
   gl.disable(gl.STENCIL_TEST)
   gl.colorMask(true, true, true, true)
   gl.depthRange(0, 1)
-  return createMeshProgram(gl, false, isLost)
+  return createMeshProgram(gl, 'solid', isLost)
 }
 
 function createState(canvas: CanvasTarget, scaleMode: Renderer3DOptions['scaleMode'], waitingForHost?: () => boolean): RendererState {
@@ -130,7 +132,12 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
     else if (!data.uvs) {
       throw new Error('Mesh textures require UV coordinates')
     }
-    live.texturedProgram ??= createMeshProgram(live.gl, true, live.isLost)
+    if (data.alphaCutoff > 0) {
+      live.cutoutProgram ??= createMeshProgram(live.gl, 'cutout', live.isLost)
+    }
+    else {
+      live.texturedProgram ??= createMeshProgram(live.gl, 'textured', live.isLost)
+    }
   }
   // 先上传新图片；上传失败时原有纹理仍可绘制。
   data.texture = image ? (live.textures ??= createTextureStore(live.gl, live.textureFilter, live.isLost)).acquire(image) : undefined
@@ -171,6 +178,7 @@ function disposeMeshGpu(live: RendererState, data: MeshBuffer): void {
 function forgetGpu(live: RendererState): void {
   live.program = undefined
   live.texturedProgram = undefined
+  live.cutoutProgram = undefined
   live.boxUVs = undefined
   live.textures = undefined
   for (const data of live.buffers.values()) {
@@ -189,15 +197,15 @@ function forgetInvalidGpu(live: RendererState): boolean {
 }
 
 function disposeGpu(live: RendererState): void {
-  const { gl, program, texturedProgram, boxUVs, buffers } = live
+  const { gl, program, texturedProgram, cutoutProgram, boxUVs, buffers } = live
   if (!program) {
     return
   }
   const current = gl.getParameter(gl.CURRENT_PROGRAM)
-  if (current === program.handle || (texturedProgram && current === texturedProgram.handle)) {
+  if (current === program.handle || (texturedProgram && current === texturedProgram.handle) || (cutoutProgram && current === cutoutProgram.handle)) {
     gl.disableVertexAttribArray(POSITION_ATTRIBUTE)
     gl.disableVertexAttribArray(COLOR_ATTRIBUTE)
-    if (texturedProgram) {
+    if (texturedProgram || cutoutProgram) {
       gl.disableVertexAttribArray(UV_ATTRIBUTE)
     }
     gl.useProgram(null)
@@ -210,6 +218,9 @@ function disposeGpu(live: RendererState): void {
   }
   if (texturedProgram && !live.isLost?.()) {
     gl.deleteProgram(texturedProgram.handle)
+  }
+  if (cutoutProgram && !live.isLost?.()) {
+    gl.deleteProgram(cutoutProgram.handle)
   }
   if (!live.isLost?.()) {
     gl.deleteProgram(program.handle)
@@ -256,24 +267,25 @@ function createDepthOrder() {
 }
 
 function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean, order?: readonly number[]): void {
-  const { gl, buffers, program, texturedProgram, viewProjection, transform, boxUVs } = live
+  const { gl, buffers, program, texturedProgram, cutoutProgram, viewProjection, transform, boxUVs } = live
   let boundProgram: MeshProgram | undefined
   let boundTexture: WebGLTexture | undefined
   let boundAlpha = 0
+  let boundCutoff = 0
   for (let i = 0, count = order?.length ?? meshes.length; i < count; i++) {
     const mesh = meshes[order ? order[i]! : i]!
     const alpha = meshAlpha(mesh)
     if (!(alpha > 0) || (alpha < 1) !== transparent) {
       continue
     }
-    const { buffer, vertexCount, uvs, texture } = buffers.get(mesh)!
-    const nextProgram = texture ? texturedProgram! : program!
+    const { buffer, vertexCount, uvs, texture, alphaCutoff } = buffers.get(mesh)!
+    const nextProgram = texture ? (alphaCutoff > 0 ? cutoutProgram! : texturedProgram!) : program!
     if (boundProgram !== nextProgram) {
       gl.useProgram(nextProgram.handle)
       if (texture) {
         gl.enableVertexAttribArray(UV_ATTRIBUTE)
       }
-      else if (texturedProgram) {
+      else if (texturedProgram || cutoutProgram) {
         gl.disableVertexAttribArray(UV_ATTRIBUTE)
       }
       boundProgram = nextProgram
@@ -284,6 +296,10 @@ function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparen
       boundAlpha = alpha
     }
     if (texture) {
+      if (nextProgram.cutoff && alphaCutoff !== boundCutoff) {
+        gl.uniform1f(nextProgram.cutoff, alphaCutoff)
+        boundCutoff = alphaCutoff
+      }
       if (boundTexture !== texture.handle) {
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, texture.handle)
@@ -393,9 +409,14 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     const rotation = box?.rotation
     const size = box?.size
     const isBox = box !== undefined
+    const alphaCutoff = box?.alphaCutoff ?? options?.alphaCutoff ?? 0
+    if (!Number.isFinite(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 1) {
+      throw new RangeError('Mesh alphaCutoff must be between 0 and 1')
+    }
     const data: MeshBuffer = {
       vertexCount: vertices.length / FLOATS_PER_VERTEX,
       isBox,
+      alphaCutoff,
       image: box?.texture ?? options?.texture,
     }
     if (data.image) {
@@ -479,6 +500,9 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const uvs = options?.uvs
       if (!uvs && options?.texture) {
         throw new Error('Mesh textures require UV coordinates')
+      }
+      if (!uvs && options?.alphaCutoff !== undefined) {
+        throw new Error('Mesh alphaCutoff requires UV coordinates')
       }
       if (uvs && uvs.length !== vertices.length / FLOATS_PER_VERTEX * 2) {
         throw new RangeError('Mesh UVs must contain one UV pair per vertex')

@@ -71,6 +71,10 @@ export async function verifyMeshTextures(page) {
     const uvs = new Float32Array([0.5, 0.1, 0.5, 0.1, 0.5, 0.1])
     const rejectsUVLength = rejects(() => renderer.createMesh(triangle, { uvs: uvs.subarray(0, 2) }), /one UV pair/)
     const rejectsMissingUVs = rejects(() => renderer.createMesh(triangle, { texture: image }), /require UV coordinates/)
+    const rejectsCutoffWithoutUV = rejects(() => renderer.createMesh(triangle, { alphaCutoff: 0.5 }), /requires UV coordinates/)
+    const rejectsInvalidCutoff = [-0.1, 1.1, Number.NaN, Infinity].every(alphaCutoff =>
+      rejects(() => renderer.createBox({ texture: image, alphaCutoff }), /between 0 and 1/),
+    )
     const roof = renderer.createMesh(triangle, { uvs })
     renderer.render([roof])
     const plain = pixel(50, 40)
@@ -135,6 +139,8 @@ export async function verifyMeshTextures(page) {
       restored,
       rejectsUVLength,
       rejectsMissingUVs,
+      rejectsCutoffWithoutUV,
+      rejectsInvalidCutoff,
       shared,
       invalidReplacement,
       uploadRejected,
@@ -162,6 +168,8 @@ export async function verifyMeshTextures(page) {
     disposedMeshRejected: true,
     rejectsUVLength: true,
     rejectsMissingUVs: true,
+    rejectsCutoffWithoutUV: true,
+    rejectsInvalidCutoff: true,
     shared: true,
     invalidReplacement: true,
     previousReleased: true,
