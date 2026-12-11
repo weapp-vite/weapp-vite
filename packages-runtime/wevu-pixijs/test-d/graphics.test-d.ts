@@ -452,6 +452,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage(['assets/torch.webp', 'assets/torch.png'] as const))
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage({ url: 'https://assets.example/torch.png' }))
     expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage([{ url: 'https://assets.example/torch.webp' }, 'assets/torch.png']))
+    expectType<Promise<{ readonly width: number, readonly height: number }>>(assets.loadImage('assets/torch.png', { signal: createGameAbortController().signal }))
+    expectError(assets.loadImage('assets/torch.png', { signal: {} }))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas({ url: 'https://assets.example/torch.json' }, assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas([{ url: 'https://assets.example/torch.json' }, 'assets/torch.json'] as const, assets))

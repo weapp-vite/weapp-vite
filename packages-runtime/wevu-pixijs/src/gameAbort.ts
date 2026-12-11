@@ -40,3 +40,65 @@ export function createGameAbortController(): MiniGameAbortController {
     },
   }
 }
+
+/** 共用自定义信号的监听生命周期；处理在注册或读取状态时同步取消的宿主。 */
+export function watchGameAbort(signal: MiniGameDownloadSignal, onCancel: (reason: unknown) => void, canceledMessage: string): (() => void) | undefined {
+  let active = true
+  let registered: (() => void) | undefined
+  function stop() {
+    active = false
+    const listener = registered
+    registered = undefined
+    if (listener) {
+      try {
+        signal.removeEventListener('abort', listener)
+      }
+      catch (error) {
+        // eslint-disable-next-line no-console -- 解绑异常不改变加载结果。
+        console.error('Could not detach mini-game abort listener', error)
+      }
+    }
+  }
+  const onAbort = () => {
+    if (!active) {
+      return
+    }
+    active = false
+    let reason: unknown
+    try {
+      reason = signal.reason
+    }
+    catch (error) {
+      reason = error
+    }
+    try {
+      onCancel(reason === undefined ? new Error(canceledMessage) : reason)
+    }
+    finally {
+      stop()
+    }
+  }
+  try {
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    try {
+      signal.addEventListener('abort', onAbort)
+    }
+    finally {
+      registered = onAbort
+      if (!active) {
+        stop()
+      }
+    }
+    if (active && signal.aborted) {
+      onAbort()
+    }
+    return active ? stop : undefined
+  }
+  catch (error) {
+    stop()
+    throw error
+  }
+}

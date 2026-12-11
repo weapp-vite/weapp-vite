@@ -1273,6 +1273,15 @@ describe('startMiniGame', () => {
     try {
       await expect(game.assets.loadBundle({ read }, { signal: AbortSignal.abort(null) })).rejects.toBeNull()
       await expect(game.assets.loadBundle({ read }, { signal })).rejects.toBe(reason)
+      await expect(game.assets.loadBundle({ read }, {
+        signal: {
+          ...signal,
+          addEventListener(_type, listener) {
+            game.stop()
+            listeners.add(listener)
+          },
+        },
+      })).rejects.toThrow('Game stopped before loading an asset bundle')
       expect(read).not.toHaveBeenCalled()
       expect(listeners.size).toBe(0)
     }

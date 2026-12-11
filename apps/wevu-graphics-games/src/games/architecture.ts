@@ -178,7 +178,7 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invali
 
   async function applyRoofTexture() {
     const { tile } = await loadBundle({
-      tile: () => loadImage(roofTexturePath),
+      tile: () => loadImage(roofTexturePath, { signal: roofLoad.signal }),
     }, { subpackage: 'roof', signal: roofLoad.signal })
     if (!roofLoad.signal.aborted) {
       for (const roof of roofs) {

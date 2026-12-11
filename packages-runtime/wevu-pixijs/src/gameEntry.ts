@@ -44,6 +44,7 @@ export type {
   MiniGameHost,
   MiniGameImage,
   MiniGameImageLoader,
+  MiniGameImageLoadOptions,
   MiniGameInputPhase,
   MiniGameKeyboardHost,
   MiniGameKeyEvent,

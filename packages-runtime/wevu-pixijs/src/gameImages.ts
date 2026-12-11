@@ -1,5 +1,7 @@
 import type { Image2D } from './2d'
 import type { MiniGameAssetSource, ReadDownloadedGameAsset } from './gameAssetSource'
+import type { MiniGameDownloadSignal } from './gameDownloads'
+import { watchGameAbort } from './gameAbort'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from './gameAssetSource'
 
 export interface MiniGameImage extends Image2D {
@@ -11,9 +13,14 @@ export interface MiniGameImage extends Image2D {
 /** 用自己的资源系统提供目标画布可直接绘制的已解码图片。 */
 export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D>
 
+/** 可选取消信号只影响当前调用，不会销毁或取消其他调用共用的图片。 */
+export interface MiniGameImageLoadOptions {
+  readonly signal?: MiniGameDownloadSignal
+}
+
 export interface MiniGameAssets {
   /** 加载可直接绘制的图片。多个本地或 HTTPS 候选按顺序尝试，返回第一张成功的图片。 */
-  loadImage: (source: MiniGameAssetSource | readonly MiniGameAssetSource[]) => Promise<Readonly<Image2D>>
+  loadImage: (source: MiniGameAssetSource | readonly MiniGameAssetSource[], options?: MiniGameImageLoadOptions) => Promise<Readonly<Image2D>>
   /** 移除已解码的缓存项，可传入加载时的候选列表；不取消加载或销毁图片。 */
   clearImageCache: (source?: MiniGameAssetSource | readonly MiniGameAssetSource[]) => number
 }
@@ -203,11 +210,12 @@ export function createGameImages(
     return promise
   }
 
-  async function loadFirstImage(sources: readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
+  async function loadFirstImage(sources: readonly MiniGameAssetSource[], assertWaiting?: () => void): Promise<Readonly<Image2D>> {
     const candidates = collectGameAssetCandidates(sources, 'image')
 
     let failures: unknown[] | undefined
     for (const source of candidates) {
+      assertWaiting?.()
       try {
         return await (typeof source === 'string' ? loadImagePath(source) : loadImagePath(source.url, true))
       }
@@ -221,19 +229,60 @@ export function createGameImages(
     throw failedGameAssetCandidates('image', candidates, failures)
   }
 
-  function loadImage(source: MiniGameAssetSource | readonly MiniGameAssetSource[]): Promise<Readonly<Image2D>> {
+  function loadImageSource(source: MiniGameAssetSource | readonly MiniGameAssetSource[], assertWaiting?: () => void): Promise<Readonly<Image2D>> {
     if (typeof source === 'string') {
       return loadImagePath(source)
     }
     if (isGameAssetCandidateList(source)) {
-      return loadFirstImage(source)
+      return loadFirstImage(source, assertWaiting)
     }
     try {
-      return loadImagePath(remoteGameAssetUrl(source), true)
+      const url = remoteGameAssetUrl(source)
+      assertWaiting?.()
+      return loadImagePath(url, true)
     }
     catch (error) {
       return Promise.reject(error)
     }
+  }
+
+  const loadImage: MiniGameAssets['loadImage'] = (source, options) => {
+    const signal = options?.signal
+    if (!signal) {
+      return loadImageSource(source)
+    }
+    if (stopped) {
+      return Promise.reject(new Error('Cannot load image after the game stops'))
+    }
+    return new Promise((resolve, reject) => {
+      let waiter: { resolve: typeof resolve, reject: typeof reject } | undefined = { resolve, reject }
+      let stopWatching: (() => void) | undefined
+      function takeWaiter() {
+        const current = waiter
+        waiter = undefined
+        stopWatching?.()
+        stopWatching = undefined
+        return current
+      }
+      const canceledMessage = 'Mini-game image loading canceled'
+      try {
+        stopWatching = watchGameAbort(signal, reason => takeWaiter()?.reject(reason), canceledMessage)
+        if (waiter) {
+          void loadImageSource(source, () => {
+            // 候选列表解析或当前图片失败时，当前等待可能已经被取消。
+            if (!waiter) {
+              throw new Error(canceledMessage)
+            }
+          }).then(
+            image => takeWaiter()?.resolve(image),
+            error => takeWaiter()?.reject(error),
+          )
+        }
+      }
+      catch (error) {
+        takeWaiter()?.reject(error)
+      }
+    })
   }
 
   function clearLoadedImage(source: MiniGameAssetSource): number {

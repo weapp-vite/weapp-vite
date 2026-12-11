@@ -1,4 +1,5 @@
 import type { MiniGameDownloadSignal } from './gameDownloads'
+import { watchGameAbort } from './gameAbort'
 import { notifyGameCallback } from './gameCallbacks'
 
 /** 宿主报告的分包下载百分比（0–100）和字节计数。 */
@@ -50,16 +51,6 @@ function forwardProgress(listeners: Set<ProgressListener> | undefined, progress:
       break
     }
     notifyGameCallback(listener, progress, 'Mini-game subpackage progress listener failed')
-  }
-}
-
-function detachAbort(signal: MiniGameDownloadSignal, listener: () => void) {
-  try {
-    signal.removeEventListener('abort', listener)
-  }
-  catch (error) {
-    // eslint-disable-next-line no-console -- 解绑异常不改变分包的结果。
-    console.error('Could not detach mini-game subpackage abort listener', error)
   }
 }
 
@@ -127,7 +118,7 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
   function waitWithSignal(name: string, signal: MiniGameDownloadSignal, onProgress?: ProgressListener): Promise<void> {
     return new Promise((resolve, reject) => {
       let entry: LoadEntry | undefined
-      let abortListener: (() => void) | undefined
+      let stopWatching: (() => void) | undefined
       let settled = false
       const notify: ProgressListener | undefined = onProgress && (progress => settled ? undefined : onProgress(progress))
       const finish: LoadWaiter = (successful, error) => {
@@ -141,9 +132,7 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
           // 进度回调可取消别的订阅者并添加新订阅者。派发结束前只屏蔽回调，不改变遍历边界。
           void Promise.resolve().then(() => listeners.delete(notify))
         }
-        if (abortListener) {
-          detachAbort(signal, abortListener)
-        }
+        stopWatching?.()
         if (successful) {
           resolve()
         }
@@ -151,36 +140,8 @@ export function createGameSubpackages(host: MiniGameSubpackageHost) {
           reject(error)
         }
       }
-      const onAbort = () => {
-        if (!settled) {
-          try {
-            const reason = signal.reason
-            finish(false, reason === undefined ? new Error(`Mini-game subpackage loading canceled: ${name}`) : reason)
-          }
-          catch (error) {
-            finish(false, error)
-          }
-        }
-      }
       try {
-        if (signal.aborted) {
-          onAbort()
-          return
-        }
-        try {
-          signal.addEventListener('abort', onAbort)
-        }
-        finally {
-          if (settled) {
-            detachAbort(signal, onAbort)
-          }
-          else {
-            abortListener = onAbort
-          }
-        }
-        if (!settled && signal.aborted) {
-          onAbort()
-        }
+        stopWatching = watchGameAbort(signal, error => finish(false, error), `Mini-game subpackage loading canceled: ${name}`)
         if (settled) {
           return
         }

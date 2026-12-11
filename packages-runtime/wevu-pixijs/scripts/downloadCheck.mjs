@@ -238,7 +238,7 @@ export async function verifySharedTextRead(page) {
 
 export async function verifyBoundedImageCache(page) {
   const result = await page.evaluate(async () => {
-    const { startWebGame } = await import('/game.mjs')
+    const { createGameAbortController, startWebGame } = await import('/game.mjs')
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'width: 80px; height: 80px; display: block'
     document.body.append(canvas)
@@ -256,13 +256,18 @@ export async function verifyBoundedImageCache(page) {
       }
       const red = pixelSource('#ff0000')
       const green = pixelSource('#00ff00')
-      const first = await assets.loadImage(red)
+      const controller = createGameAbortController()
+      const abandoned = assets.loadImage(red, { signal: controller.signal }).then(() => 'unexpected success', reason => reason)
+      const shared = assets.loadImage(red)
+      controller.abort('left scene')
+      const canceled = await abandoned
+      const first = await shared
       const reused = await assets.loadImage(red) === first
       await assets.loadImage(green)
       const reloaded = await assets.loadImage(red) !== first
       ctx.clearRect(0, 0, 4, 4)
       ctx.drawImage(first, 0, 0)
-      return { reused, reloaded, retained: assets.clearImageCache(), pixels: [...ctx.getImageData(2, 2, 1, 1).data] }
+      return { canceled, reused, reloaded, retained: assets.clearImageCache(), pixels: [...ctx.getImageData(2, 2, 1, 1).data] }
     }
     finally {
       stop()
@@ -270,9 +275,11 @@ export async function verifyBoundedImageCache(page) {
     }
   })
   assert.deepEqual(result, {
+    canceled: 'left scene',
     reused: true,
     reloaded: true,
     retained: 1,
     pixels: [255, 0, 0, 255],
-  }, 'H5 reloads evicted images without invalidating those already handed to the game')
+  }, 'H5 abandons a single decode waiter while still drawing the shared image after cache eviction')
+  console.log('H5 images: canceled waiter preserves the shared native image and its draw pixels')
 }

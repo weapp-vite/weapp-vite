@@ -1,6 +1,6 @@
 import type { MiniGameDownloadSignal } from './gameDownloads'
 import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSubpackages'
-import { createGameAbortController } from './gameAbort'
+import { createGameAbortController, watchGameAbort } from './gameAbort'
 import { notifyGameCallback } from './gameCallbacks'
 
 export interface MiniGameBundleOptions {
@@ -34,21 +34,6 @@ function isLoaderRecord(loaders: object): boolean {
     && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
 }
 
-function bundleAbortReason(signal: MiniGameDownloadSignal): unknown {
-  const reason = signal.reason
-  return reason === undefined ? new Error('Mini-game asset bundle canceled') : reason
-}
-
-function removeAbortListener(signal: MiniGameDownloadSignal, listener: () => void) {
-  try {
-    signal.removeEventListener('abort', listener)
-  }
-  catch (error) {
-    // eslint-disable-next-line no-console -- 监听解绑失败不覆盖已结算的加载结果。
-    console.error('Could not detach mini-game bundle abort listener', error)
-  }
-}
-
 export function createGameBundles(
   { loadSubpackage }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage'>,
   isStopped: () => boolean,
@@ -62,18 +47,13 @@ export function createGameBundles(
     }
     return new Promise<BundleAssets<T>>((resolve, reject) => {
       const signal = options?.signal
-      const alreadyAborted = signal?.aborted
       if (isStopped()) {
         reject(new Error('Cannot load an asset bundle after the game stops'))
         return
       }
-      if (signal && alreadyAborted) {
-        reject(bundleAbortReason(signal))
-        return
-      }
       const requests = pending ??= new Set()
       let cancelOnStop: (() => void) | undefined
-      let abortListener: (() => void) | undefined
+      let stopWatching: (() => void) | undefined
       let cancelPackageWait: (() => void) | undefined
       const isPending = () => !isStopped() && cancelOnStop !== undefined
 
@@ -85,48 +65,15 @@ export function createGameBundles(
         cancelOnStop = undefined
         requests.delete(cancel)
         cancelPackageWait?.()
-        if (signal && abortListener) {
-          const listener = abortListener
-          abortListener = undefined
-          removeAbortListener(signal, listener)
-        }
+        const detach = stopWatching
+        stopWatching = undefined
+        detach?.()
         return true
       }
 
       function fail(error: unknown) {
         if (finish()) {
           reject(error)
-        }
-      }
-
-      function watchAbort(source: MiniGameDownloadSignal) {
-        const onAbort = () => {
-          if (!isPending()) {
-            return
-          }
-          let reason: unknown
-          try {
-            reason = bundleAbortReason(source)
-          }
-          catch (error) {
-            reason = error
-          }
-          fail(reason)
-        }
-        try {
-          source.addEventListener('abort', onAbort)
-        }
-        finally {
-          if (cancelOnStop) {
-            abortListener = onAbort
-          }
-          else {
-            // 自定义信号可能在注册函数返回前触发取消。
-            removeAbortListener(source, onAbort)
-          }
-        }
-        if (source.aborted) {
-          onAbort()
         }
       }
 
@@ -225,7 +172,13 @@ export function createGameBundles(
       requests.add(cancelOnStop)
       try {
         if (signal && isPending()) {
-          watchAbort(signal)
+          const detach = watchGameAbort(signal, fail, 'Mini-game asset bundle canceled')
+          if (isPending()) {
+            stopWatching = detach
+          }
+          else {
+            detach?.()
+          }
         }
         if (isPending()) {
           void load()

@@ -1,5 +1,6 @@
 import type { MiniGameImage } from './gameImages'
 import { describe, expect, it, vi } from 'vitest'
+import { createGameAbortController } from './gameAbort'
 import { createGameImages } from './gameImages'
 
 function fixture(maxCachedImages?: number) {
@@ -227,6 +228,38 @@ describe('game images', () => {
     await expect(loading).rejects.toThrow(`Game stopped before loading image: ${preferred}`)
     await expect(loader.assets.loadImage([preferred, sprite])).rejects.toThrow('Cannot load image after the game stops')
     expect(loader.pending.map(image => image.src)).toEqual([preferred])
+  })
+
+  it('cancels only one candidate list, keeps the shared native load and does not start a fallback', async () => {
+    const loader = fixture()
+    const preferred = 'assets/torch.webp'
+    const controller = createGameAbortController()
+    const failure = new Error('unsupported format')
+    const abandoned = expect(loader.assets.loadImage([preferred, sprite], { signal: controller.signal })).rejects.toBeNull()
+    const shared = expect(loader.assets.loadImage(preferred)).rejects.toHaveProperty('cause', failure)
+    loader.pending[0].onerror?.(failure)
+    controller.abort(null)
+    await abandoned
+    await shared
+    expect(loader.pending.map(image => image.src)).toEqual([preferred])
+  })
+
+  it('does not allocate an image when canceled before loading or while resolving the remote URL', async () => {
+    const create = vi.fn<() => MiniGameImage>()
+    const decode = vi.fn()
+    const { assets } = createGameImages(create, undefined, { loadRemoteImage: decode })
+    const controller = createGameAbortController()
+    const reason = new Error('player left the scene')
+    const source = {
+      get url() {
+        controller.abort(reason)
+        return 'https://cdn.example/torch.png'
+      },
+    }
+    await expect(assets.loadImage(source, { signal: controller.signal })).rejects.toBe(reason)
+    await expect(assets.loadImage([sprite], { signal: controller.signal })).rejects.toBe(reason)
+    expect(decode).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('drops only decoded cache entries and leaves previously handed-out images intact', async () => {
