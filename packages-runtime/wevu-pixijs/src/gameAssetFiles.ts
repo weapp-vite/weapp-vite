@@ -1,13 +1,21 @@
 import type { MiniGameAssetSource, ReadDownloadedGameAsset } from './gameAssetSource'
+import type { MiniGameDownloadSignal } from './gameDownloads'
+import { watchGameAbort } from './gameAbort'
 import { isHttpsAssetUrl } from './gameAssetSource'
+import { createGamePromiseObservers } from './gamePromiseObservers'
 
 /** 自定义 UTF-8 文本和 JSON 素材的来源，可以使用虚拟路径或现有资源系统。 */
 export type MiniGameReadAssetText = (path: string) => string | PromiseLike<string>
 
+/** 只取消当前文件读取的等待，不中止已开始的底层读取。 */
+export interface MiniGameAssetReadOptions {
+  readonly signal?: MiniGameDownloadSignal
+}
+
 /** 读取并解析 JSON。传入解码器时，由调用方校验数据并决定结果类型。 */
 export interface LoadMiniGameJson {
-  (source: MiniGameAssetSource): Promise<unknown>
-  <T>(source: MiniGameAssetSource, decode: (value: unknown) => T): Promise<Awaited<T>>
+  (source: MiniGameAssetSource, options?: MiniGameAssetReadOptions): Promise<unknown>
+  <T>(source: MiniGameAssetSource, decode: (value: unknown) => T, options?: MiniGameAssetReadOptions): Promise<Awaited<T>>
 }
 
 /** 按字节读取文件区间；省略时从文件首字节读到末尾。 */
@@ -16,11 +24,14 @@ export interface MiniGameAssetByteRange {
   readonly length?: number
 }
 
+/** 读取二进制素材时，可独立设置字节范围和取消信号。 */
+export interface MiniGameAssetBytesOptions extends MiniGameAssetByteRange, MiniGameAssetReadOptions {}
+
 /** 自定义二进制素材来源；由调用方选择文件、内存缓存或其他读法。 */
 export type MiniGameReadAssetBytes = (path: string, range?: MiniGameAssetByteRange) => ArrayBuffer | PromiseLike<ArrayBuffer>
 
 /** 读取二进制素材，可传本地路径或 HTTPS 地址，不解码返回的 ArrayBuffer。 */
-export type LoadMiniGameBytes = (source: MiniGameAssetSource, range?: MiniGameAssetByteRange) => Promise<ArrayBuffer>
+export type LoadMiniGameBytes = (source: MiniGameAssetSource, options?: MiniGameAssetBytesOptions) => Promise<ArrayBuffer>
 
 interface NativeReadOptions {
   filePath: string
@@ -116,12 +127,14 @@ export function createGameAssetFiles(
   let requests: Set<() => void> | undefined
   let localTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
   let remoteTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
+  let observe: ReturnType<typeof createGamePromiseObservers> | undefined
 
   function readAsset<S, T>(
     kind: 'JSON' | 'bytes' | 'text',
     input: MiniGameAssetSource,
-    acquire: (path: string, remote: boolean) => S | PromiseLike<S>,
+    acquire: (path: string, remote: boolean, inactive: () => boolean) => S | PromiseLike<S>,
     decode: (source: S, path: string) => T,
+    signal?: MiniGameDownloadSignal,
     awaitDecode = false,
   ): Promise<T> {
     const remote = typeof input !== 'string'
@@ -134,27 +147,69 @@ export function createGameAssetFiles(
     }
     const pending = requests ??= new Set()
     return new Promise((resolve, reject) => {
-      const cancel = () => reject(new Error(`Game stopped before loading ${kind}: ${path}`))
-      async function consume() {
+      let detachRead: (() => void) | undefined
+      let detachSignal: (() => void) | undefined
+      let cancel: () => void
+      const inactive = () => !pending.has(cancel)
+      function finish() {
+        if (!pending.delete(cancel)) {
+          return false
+        }
+        detachRead?.()
+        detachRead = undefined
+        detachSignal?.()
+        detachSignal = undefined
+        return true
+      }
+      function fail(error: unknown) {
+        if (finish()) {
+          reject(error)
+        }
+      }
+      function succeed(value: T) {
+        if (finish()) {
+          resolve(value)
+        }
+      }
+      function listen<R>(task: R | PromiseLike<R>, receive: (value: Awaited<R>) => void) {
+        const detach = (observe ??= createGamePromiseObservers())(Promise.resolve(task), receive, fail)
+        if (inactive()) {
+          detach()
+        }
+        else {
+          detachRead = detach
+        }
+      }
+      function consume(data: Awaited<S>) {
         try {
-          const source = await acquire(path, remote)
-          if (!pending.has(cancel)) {
-            return
+          const decoded = decode(data, path)
+          if (awaitDecode) {
+            listen(decoded, succeed)
           }
-          const decoded = decode(source, path)
-          const result = awaitDecode ? await decoded : decoded
-          if (pending.delete(cancel)) {
-            resolve(result)
+          else {
+            succeed(decoded)
           }
         }
         catch (error) {
-          if (pending.delete(cancel)) {
-            reject(error)
-          }
+          fail(error)
         }
       }
+      cancel = () => fail(new Error(`Game stopped before loading ${kind}: ${path}`))
       pending.add(cancel)
-      void consume()
+      try {
+        if (signal) {
+          const detach = watchGameAbort(signal, fail, `Mini-game ${kind} loading canceled: ${path}`)
+          if (inactive()) {
+            detach?.()
+            return
+          }
+          detachSignal = detach
+        }
+        listen(acquire(path, remote, inactive), consume)
+      }
+      catch (error) {
+        fail(error)
+      }
     })
   }
 
@@ -205,53 +260,70 @@ export function createGameAssetFiles(
     }
   }
 
-  function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameAssetSource, decode: (text: string) => T, awaitDecode = false): Promise<T> {
+  function readTextAsset<T>(kind: 'JSON' | 'text', source: MiniGameAssetSource, decode: (text: string) => T, options?: MiniGameAssetReadOptions, awaitDecode = false): Promise<T> {
     return readAsset(
       kind,
       source,
       acquireText,
       (data, path) => decode(validateText(data, path)),
+      options?.signal,
       awaitDecode,
     )
   }
 
-  function loadText(source: MiniGameAssetSource): Promise<string> {
-    return readTextAsset('text', source, text => text.replace(/^\uFEFF+/, ''))
+  function loadText(source: MiniGameAssetSource, options?: MiniGameAssetReadOptions): Promise<string> {
+    return readTextAsset('text', source, text => text.replace(/^\uFEFF+/, ''), options)
   }
 
-  function loadJson(source: MiniGameAssetSource): Promise<unknown>
-  function loadJson<T>(source: MiniGameAssetSource, decode: (value: unknown) => T): Promise<Awaited<T>>
-  function loadJson(source: MiniGameAssetSource, decode?: (value: unknown) => unknown): Promise<unknown> {
+  function loadJson(source: MiniGameAssetSource, options?: MiniGameAssetReadOptions): Promise<unknown>
+  function loadJson<T>(source: MiniGameAssetSource, decode: (value: unknown) => T, options?: MiniGameAssetReadOptions): Promise<Awaited<T>>
+  function loadJson(source: MiniGameAssetSource, decodeOrOptions?: ((value: unknown) => unknown) | MiniGameAssetReadOptions, options?: MiniGameAssetReadOptions): Promise<unknown> {
+    const decode = typeof decodeOrOptions === 'function' ? decodeOrOptions : undefined
     return readTextAsset('JSON', source, (text) => {
       const value: unknown = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
       return decode ? decode(value) : value
-    }, decode !== undefined)
+    }, typeof decodeOrOptions === 'function' ? options : decodeOrOptions, decode !== undefined)
   }
 
-  const loadBytes: LoadMiniGameBytes = (source, range) => readAsset('bytes', source, (path, remote) => {
-    const position = range?.position
-    const length = range?.length
-    if (position !== undefined && (!Number.isSafeInteger(position) || position < 0)) {
-      throw new RangeError('Game asset byte position must be a non-negative safe integer')
-    }
-    if (length !== undefined && (!Number.isSafeInteger(length) || length <= 0)) {
-      throw new RangeError('Game asset byte length must be a positive safe integer')
-    }
-    if (isStopped()) {
-      throw new Error(`Game stopped before loading bytes: ${path}`)
-    }
-    if (!remote) {
-      return readAssetBytes ? readAssetBytes(path, range) : readNativeAsset(host, isStopped, path, undefined, position, length)
-    }
-    // 原生下载异步完成后再读文件，保留调用时解析的字节范围。
-    const bounds = (readAssetBytes || readRemoteAssetBytes) && range !== undefined ? { position, length } : undefined
-    return readRemote<ArrayBuffer | string>(
-      path,
-      local => readAssetBytes ? readAssetBytes(local, bounds) : readNativeAsset(host, isStopped, local, undefined, position, length),
-      readAssetBytes !== undefined,
-      readRemoteAssetBytes && (url => readRemoteAssetBytes(url, bounds)),
-    )
-  }, validateBytes)
+  const loadBytes: LoadMiniGameBytes = (source, options) => {
+    const signal = options?.signal
+    return readAsset('bytes', source, (path, remote, inactive) => {
+      const position = options?.position
+      const length = options?.length
+      if (position !== undefined && (!Number.isSafeInteger(position) || position < 0)) {
+        throw new RangeError('Game asset byte position must be a non-negative safe integer')
+      }
+      if (length !== undefined && (!Number.isSafeInteger(length) || length <= 0)) {
+        throw new RangeError('Game asset byte length must be a positive safe integer')
+      }
+      function assertActive() {
+        if (inactive()) {
+          throw new Error(`Game file read no longer has a caller: ${path}`)
+        }
+      }
+      const readLocal = (file: string, range?: MiniGameAssetByteRange) => readAssetBytes
+        ? readAssetBytes(file, range)
+        : readNativeAsset(host, inactive, file, undefined, position, length)
+      assertActive()
+      // 跨过下载等待时保留已校验的范围；不向已有的自定义读取器传信号。
+      const customReader = remote ? readAssetBytes || readRemoteAssetBytes : signal && readAssetBytes
+      const bounds = customReader && (position !== undefined || length !== undefined || (!signal && options !== undefined))
+        ? { position, length }
+        : undefined
+      if (!remote) {
+        return readLocal(path, signal ? bounds : options)
+      }
+      return readRemote<ArrayBuffer | string>(
+        path,
+        (local) => {
+          assertActive()
+          return readLocal(local, bounds)
+        },
+        readAssetBytes !== undefined,
+        readRemoteAssetBytes && (url => readRemoteAssetBytes(url, bounds)),
+      )
+    }, validateBytes, signal)
+  }
 
   return {
     loadJson,

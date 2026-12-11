@@ -1,6 +1,6 @@
 import type { CanvasPath2D, CanvasTarget, OffscreenCanvasOptions } from './canvas'
 import type { MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+import type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAssetSource } from './gameAssetSource'
 import type { MiniGameAudio, MiniGameAudioInterruptionHost, PlayMiniGameSound } from './gameAudio'
 import type { LoadMiniGameBundle } from './gameBundles'
@@ -44,7 +44,7 @@ export type { OffscreenCanvasOptions } from './canvas'
 export type { CanvasBlobCaptureOptions, CanvasCaptureOptions, CanvasCaptureTarget, CanvasDataUrlCaptureOptions, CanvasFileOptions } from './canvasCapture'
 export { captureCanvas } from './canvasCapture'
 export type { MiniGameAcceleration, MiniGameAccelerationInterval, MiniGameAccelerometerHost, MiniGameAccelerometerOptions } from './gameAccelerometer'
-export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
+export type { LoadMiniGameBytes, LoadMiniGameJson, MiniGameAssetByteRange, MiniGameAssetBytesOptions, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetBytes, MiniGameReadAssetText } from './gameAssetFiles'
 export type { MiniGameAssetSource } from './gameAssetSource'
 export type { MiniGameAudio, MiniGameAudioInterruptionHost, MiniGameSoundOptions, PlayMiniGameSound } from './gameAudio'
 export type { LoadMiniGameBundle, MiniGameBundleOptions } from './gameBundles'
@@ -135,7 +135,7 @@ export interface MiniGameContext extends MiniGameAssets {
   loadBytes: LoadMiniGameBytes
   loadJson: LoadMiniGameJson
   /** 读取 UTF-8 文本素材；去掉开头的 BOM，保留空白和换行，不解析内容。 */
-  loadText: (source: MiniGameAssetSource) => Promise<string>
+  loadText: (source: MiniGameAssetSource, options?: MiniGameAssetReadOptions) => Promise<string>
   loadFont: LoadMiniGameFont
   /** 加载并执行小游戏分包；同一名称或路径的并发请求共享结果。 */
   loadSubpackage: LoadMiniGameSubpackage

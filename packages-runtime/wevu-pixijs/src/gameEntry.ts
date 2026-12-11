@@ -22,6 +22,8 @@ export type {
   MiniGameAccelerometerHost,
   MiniGameAccelerometerOptions,
   MiniGameAssetByteRange,
+  MiniGameAssetBytesOptions,
+  MiniGameAssetReadOptions,
   MiniGameAssets,
   MiniGameAssetSource,
   MiniGameAudio,

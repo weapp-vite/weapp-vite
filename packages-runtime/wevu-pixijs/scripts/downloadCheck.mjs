@@ -207,14 +207,18 @@ export async function verifySharedTextRead(page) {
           assets.loadJson({ url }).catch(error => error.statusCode),
         ])
         const controller = createGameAbortController()
+        let parsedObsolete = false
+        const obsolete = assets.loadJson({ url }, () => {
+          parsedObsolete = true
+        }, { signal: controller.signal }).then(() => 'unexpected success', reason => reason)
         const group = assets.loadBundle({ level: () => assets.loadJson({ url }) }, { signal: controller.signal })
           .then(() => 'unexpected success', reason => reason)
         const sharedText = assets.loadText({ url })
         const sharedRevision = assets.loadJson({ url }, value => value.revision)
         controller.abort('left stage')
-        const [canceled, text, metadata] = await Promise.all([group, sharedText, sharedRevision])
+        const [canceled, canceledBundle, text, metadata] = await Promise.all([obsolete, group, sharedText, sharedRevision])
         const fresh = await assets.loadJson({ url })
-        return { errors, canceled, text, metadata, fresh }
+        return { errors, canceled, canceledBundle, text, metadata, fresh, parsedObsolete }
       }
       finally {
         stop()
@@ -224,12 +228,14 @@ export async function verifySharedTextRead(page) {
     assert.deepEqual(result, {
       errors: [503, 503],
       canceled: 'left stage',
+      canceledBundle: 'left stage',
       text: '{"revision":2}',
       metadata: 2,
       fresh: { revision: 3 },
+      parsedObsolete: false,
     }, 'H5 concurrent consumers share a fetch without caching a failed or previous response')
     assert.equal(requests, 3)
-    console.log('H5 text assets: canceled bundle leaves shared Fetch running; failure and fresh reads do not cache')
+    console.log('H5 text assets: canceled JSON skips its decoder and leaves shared Fetch running; failure and fresh reads do not cache')
   }
   finally {
     await page.unroute(url, respond)

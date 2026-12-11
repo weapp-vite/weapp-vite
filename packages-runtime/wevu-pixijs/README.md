@@ -527,9 +527,21 @@ const family = await context.loadFont([
 
 用 `await context.loadText('assets/dialogue.txt')` 读取对白、文本关卡或 GLSL 源码。返回 UTF-8 字符串，去掉文件开头的 BOM，保留空格和换行；库不解析、不执行，也不缓存内容。字符串参数沿用现有规则：H5／App WebView 按页面的资源基准 URL 读取，原生小游戏接受代码包路径或宿主本地路径。
 
-用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；传入第二个参数时，调用方可同步或异步校验并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）。读取、解析和校验错误原样拒绝。
+用 `await loadJson('assets/market.json')` 读取结构化素材，返回 `unknown`；第二个参数可传同步或异步解码器，校验数据并推断结果类型。微信小游戏默认通过 [`wx.getFileSystemManager()`](https://developers.weixin.qq.com/minigame/dev/api/file/wx.getFileSystemManager.html) 的 [`readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 异步读 UTF-8。代码包路径从包根写起（如 `assets/market.json`，不是 `./assets/market.json`）。读取、解析和校验错误原样拒绝。
 
 同一局并发读取同一路径时，`loadText()` 和 `loadJson()` 共用一次底层读取，不用调用方自行缓存 Promise。本地路径与 `{ url }` 分开；每次 `loadJson()` 独立解析和校验，修改返回对象不会影响另一个调用。读取完成或失败后不保留内容；下一次调用重新读取。
+
+离开关卡时，可以用同一个 `createGameAbortController()` 取消三种文件读取；也接受标准 `AbortSignal`。信号只取消当前等待，不中止已启动的下载、读取或异步解码，不影响同路径的其他调用。若取消时 JSON 解码还没开始，就不会再调用解码器。
+
+```ts
+const { signal, abort } = createGameAbortController()
+const intro = context.loadText('assets/dialogue.txt', { signal })
+const level = context.loadJson('assets/level.json', decodeLevel, { signal })
+const header = context.loadBytes('assets/level.bin', { position: 8, length: 16, signal })
+// 离开关卡时调用 abort()；这些未完成的 Promise 会拒绝。
+```
+
+无需解码器时用 `context.loadJson('assets/level.json', { signal })`。
 
 同一份玩法显式读取远程文本或关卡 JSON 时，传入绝对 HTTPS 地址：
 

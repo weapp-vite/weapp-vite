@@ -2,6 +2,7 @@ import type { CanvasTarget } from './canvas'
 import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameGamepads, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it, vi } from 'vitest'
 import { startMiniGame } from './game'
+import { createGameAbortController } from './gameAbort'
 
 function fixture(
   options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadRemoteFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
@@ -982,6 +983,89 @@ describe('startMiniGame', () => {
     await Promise.resolve()
     expect(decode).not.toHaveBeenCalled()
     await expect(session.assets.loadText('virtual:new-dialogue')).rejects.toThrow('Cannot load text after the game stops')
+  })
+
+  it('cancels one JSON reader without parsing the shared native file for it', async () => {
+    let complete!: (result: { data: string }) => void
+    const readFile = vi.fn<ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']>(({ success }) => {
+      complete = success
+    })
+    const game = fixture({}, undefined, (host) => {
+      host.getFileSystemManager = () => ({ readFile })
+    })
+    const controller = createGameAbortController()
+    const decoder = vi.fn()
+    const path = 'assets/market.json'
+    try {
+      const abandoned = expect(game.assets.loadJson(path, decoder, { signal: controller.signal })).rejects.toBe('left market')
+      const text = game.assets.loadText(path)
+      const result = game.assets.loadJson(path)
+      controller.abort('left market')
+      await abandoned
+      complete({ data: '{"price":7}' })
+      await expect(text).resolves.toBe('{"price":7}')
+      await expect(result).resolves.toEqual({ price: 7 })
+      expect(decoder).not.toHaveBeenCalled()
+      expect(readFile).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('ignores a rejected async decoder after a canceled JSON wait without poisoning another read', async () => {
+    const controller = new AbortController()
+    const game = fixture({ readAssetText: () => '7' })
+    let fail!: (error: Error) => void
+    const decoding = new Promise<number>((_, reject) => {
+      fail = reject
+    })
+    try {
+      const decoder = vi.fn(() => decoding)
+      const abandoned = expect(game.assets.loadJson('assets/market.json', decoder, { signal: controller.signal })).rejects.toBe('back')
+      await Promise.resolve()
+      expect(decoder).toHaveBeenCalledExactlyOnceWith(7)
+      controller.abort('back')
+      await abandoned
+      fail(new Error('late decode error'))
+      await expect(game.assets.loadJson('assets/market.json')).resolves.toBe(7)
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('does not start a pre-canceled download or read a temporary byte file after cancellation', async () => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let complete!: Parameters<Download>[0]['success']
+    const readAssetBytes = vi.fn(() => Uint8Array.of(42).buffer)
+    const downloadFile = vi.fn<Download>(({ success }) => {
+      complete = success
+    })
+    const game = fixture({ readAssetBytes }, undefined, (host) => {
+      host.downloadFile = downloadFile
+    })
+    const source = { url: 'https://assets.example/mesh.bin' }
+    try {
+      const before = createGameAbortController()
+      before.abort('not needed')
+      await expect(game.assets.loadText(source, { signal: before.signal })).rejects.toBe('not needed')
+      await expect(game.assets.loadJson(source, { signal: before.signal })).rejects.toBe('not needed')
+      await expect(game.assets.loadBytes(source, { position: 1, length: 1, signal: before.signal })).rejects.toBe('not needed')
+      expect(downloadFile).not.toHaveBeenCalled()
+
+      const during = createGameAbortController()
+      const abandoned = expect(game.assets.loadBytes(source, { position: 1, length: 1, signal: during.signal })).rejects.toBeNull()
+      during.abort(null)
+      await abandoned
+      complete({ statusCode: 200, tempFilePath: 'wxfile://tmp/mesh.bin' })
+      await Promise.resolve()
+      expect(readAssetBytes).not.toHaveBeenCalled()
+      expect(downloadFile).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      game.stop()
+    }
   })
 
   it('preserves JSON already decoded when the game stops in the next microtask', async () => {

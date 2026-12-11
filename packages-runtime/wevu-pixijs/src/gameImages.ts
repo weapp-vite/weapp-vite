@@ -3,6 +3,7 @@ import type { MiniGameAssetSource, ReadDownloadedGameAsset } from './gameAssetSo
 import type { MiniGameDownloadSignal } from './gameDownloads'
 import { watchGameAbort } from './gameAbort'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from './gameAssetSource'
+import { createGamePromiseObservers } from './gamePromiseObservers'
 
 export interface MiniGameImage extends Image2D {
   src: string
@@ -106,7 +107,7 @@ export function createGameImages(
   let images: ImageCache | undefined
   let remoteImages: ImageCache | undefined
   let cacheGeneration = 0
-  let imageObservers: WeakMap<Promise<Readonly<Image2D>>, Set<ImageWaiter>> | undefined
+  let observe: ReturnType<typeof createGamePromiseObservers> | undefined
   let stopped = false
 
   function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
@@ -217,27 +218,6 @@ export function createGameImages(
     return promise
   }
 
-  function imageWaitersFor(request: Promise<Readonly<Image2D>>): Set<ImageWaiter> {
-    const observers = imageObservers ??= new WeakMap()
-    const existing = observers.get(request)
-    if (existing) {
-      return existing
-    }
-    const waiters = new Set<ImageWaiter>()
-    observers.set(request, waiters)
-    // 同一底层解码只保留一组可移除订阅，不为每次等待在共享 Promise 上挂一条链。
-    void request.then((image) => {
-      observers.delete(request)
-      waiters.forEach(waiter => waiter.resolve(image))
-      waiters.clear()
-    }, (error) => {
-      observers.delete(request)
-      waiters.forEach(waiter => waiter.reject(error))
-      waiters.clear()
-    })
-    return waiters
-  }
-
   async function loadFirstImage(sources: readonly MiniGameAssetSource[], readPath: ReadImagePath, isAbandoned?: () => boolean): Promise<Readonly<Image2D>> {
     const candidates = collectGameAssetCandidates(sources, 'image')
 
@@ -296,18 +276,18 @@ export function createGameImages(
         if (!waiter) {
           return Promise.reject(canceledReason)
         }
-        const waiters = imageWaitersFor(loadImagePath(src, remote))
-        // 图片工厂可以同步触发取消。仍观察底层失败，但不登记已取消的等待。
-        if (!waiter) {
-          return Promise.reject(canceledReason)
-        }
+        const request = loadImagePath(src, remote)
         return new Promise((resolvePath, rejectPath) => {
-          const pathWaiter: ImageWaiter = { resolve: resolvePath, reject: rejectPath }
-          waiters.add(pathWaiter)
+          const detach = (observe ??= createGamePromiseObservers())(request, resolvePath, rejectPath)
+          // 图片工厂可以同步触发取消。仍观察底层失败，但不保留已取消的等待。
+          if (!waiter) {
+            detach()
+            rejectPath(canceledReason)
+            return
+          }
           cancelPathWait = (reason) => {
-            if (waiters.delete(pathWaiter)) {
-              rejectPath(reason)
-            }
+            detach()
+            rejectPath(reason)
           }
         })
       }
