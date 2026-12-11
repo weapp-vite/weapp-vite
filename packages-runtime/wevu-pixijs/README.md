@@ -726,9 +726,9 @@ invalidate()
 
 持续渲染可用 `createRenderer3D(canvas, { contextRecovery: true })` 或 `createScene3D(canvas, { contextRecovery: true })`。开启后保留创建网格时的顶点与 UV 快照；宿主恢复同一 WebGL 上下文后，下次渲染会重建缓冲、着色程序和纹理，原网格、变换及游戏状态保持不变。未开启时不保留额外几何副本。首次创建仍需要可用的 WebGL1 上下文。
 
-对支持标准 Canvas 事件的宿主，库会监听 `webglcontextlost` / `webglcontextrestored`；可传 `contextRecovery: { onRestored: invalidate }` 让按需渲染请求下一帧。微信小游戏的[画布和上下文文档](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)未承诺浏览器的 DOM 事件；没有事件时，渲染会用标准 `isContextLost()` 观察状态。已有帧循环但不每帧绘制的游戏，也可通过 `renderer.needsContextRecovery` 轮询，只在已恢复、需要重画时绘制。
+对支持标准 Canvas 事件的宿主，库会监听 `webglcontextlost` / `webglcontextrestored`；可传 `contextRecovery: { onRestored: invalidate }` 让按需渲染请求下一帧。微信小游戏的[画布和上下文文档](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/RenderingContext.html)未承诺浏览器的 DOM 事件。画布不提供事件接口时，即使两帧之间丢失又恢复，开启恢复后下次绘制也能重建失效的 GPU 资源。已有帧循环但不每帧绘制的游戏可读取 `renderer.needsContextRecovery`，只在已恢复、需要重画时绘制。
 
-非 DOM 宿主可用 `contextRecovery.subscribe(onLost, onRestored)` 替换默认 Canvas 监听，并返回解绑函数。如果只收到 WebGL 已恢复的可靠信号，每次恢复调用一次 `onRestored()` 即可；不需要补发 `onLost()`，也不要求在丢失期间绘制。若转发了 `onLost()`，恢复后必须再通知 `onRestored()`；库不会用轮询抢在宿主通知前恢复绘制。不要把普通 `wx.onShow` 当作 WebGL 恢复通知。库不强制宿主恢复、不创建计时器；若既没有通知，也没有观察到上下文丢失，库无法推断是否需要重建资源。
+非 DOM 宿主可用 `contextRecovery.subscribe(onLost, onRestored)` 替换默认 Canvas 监听，并返回解绑函数。如果只收到 WebGL 已恢复的可靠信号，每次恢复调用一次 `onRestored()` 即可；不需要补发 `onLost()`，也不要求在丢失期间绘制。若转发了 `onLost()`，恢复后必须再通知 `onRestored()`；库不会用轮询抢在宿主通知前恢复绘制。不要把普通 `wx.onShow` 当作 WebGL 恢复通知。库不强制宿主恢复，也不创建计时器；没有恢复事件时，完全空闲的按需场景仍需等到现有帧循环或下一次重绘才会恢复画面。
 
 ## 本地验证
 

@@ -184,7 +184,43 @@ export async function verifyContextRecovery(page) {
     const replacementPixel = [...pixels().subarray(center, center + 4)]
     replacement.dispose()
     const cleanup = { releaseMeshError, releaseRendererError, rebuiltPixel, replacementPixel, lateRedraws: redraws - previousRedraws }
-    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes, restoreOnlyResult, delayedRestore, cleanup }
+
+    // 小游戏画布不提供 DOM 事件；由测试在浏览器原生画布上恢复同一个 GL 实例。
+    const eventless = createRenderer3D({ width: canvas.width, height: canvas.height, getContext: () => gl }, { contextRecovery: true })
+    const original = eventless.createBox({ color: 0xFF0000 })
+    const shown = [original]
+    eventless.render(shown)
+    async function cycleWithoutEvents() {
+      const cycle = gl.getExtension('WEBGL_lose_context')
+      await loseWithoutNotification(cycle)
+      await restore(cycle)
+    }
+    await cycleWithoutEvents()
+    eventless.render(shown)
+    const direct = [...pixels().subarray(center, center + 4)]
+    const renderError = gl.getError()
+
+    await cycleWithoutEvents()
+    const pending = eventless.needsContextRecovery
+    eventless.render(shown)
+    const afterRender = eventless.needsContextRecovery
+
+    const changed = eventless.createBox({ color: 0xFFFFFF })
+    eventless.render([changed])
+    await cycleWithoutEvents()
+    changed.texture = green
+    eventless.render([changed])
+    const textured = [...pixels().subarray(center, center + 4)]
+    const textureError = gl.getError()
+
+    await cycleWithoutEvents()
+    const added = eventless.createBox({ color: 0x0000FF })
+    eventless.render([added])
+    const created = [...pixels().subarray(center, center + 4)]
+    const uploadError = gl.getError()
+    eventless.dispose()
+    const silentRecovery = { direct, renderError, pending, afterRender, textured, textureError, created, uploadError }
+    return { identical, pickDuringLoss, restoredBackingSize, greenPixel, freshPixel, restored, prevented: lostEvent.defaultPrevented, beforeCenter: [...before.subarray(center, center + 4)], rejectedTexture, rejectedMesh, lostDeletes, restoreOnlyResult, delayedRestore, cleanup, silentRecovery }
   })
   assert.deepEqual(observed, {
     identical: true,
@@ -214,6 +250,16 @@ export async function verifyContextRecovery(page) {
       replacementPixel: [255, 0, 0, 255],
       lateRedraws: 0,
     },
-  }, 'restores retained GPU state with or without a prior loss notification, but not after disposal')
-  console.log('WebGL recovery: real context loss restored original pixels, including when only the restore signal reaches an idle renderer')
+    silentRecovery: {
+      direct: [255, 0, 0, 255],
+      renderError: 0,
+      pending: true,
+      afterRender: false,
+      textured: [0, 255, 0, 255],
+      textureError: 0,
+      created: [0, 0, 255, 255],
+      uploadError: 0,
+    },
+  }, 'restores retained GPU state when loss and recovery happen between frames, with or without events')
+  console.log('WebGL recovery: real context loss restored pixels through DOM events, custom notifications, and eventless Canvas')
 }

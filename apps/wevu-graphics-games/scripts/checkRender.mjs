@@ -1590,7 +1590,9 @@ try {
           trigger()
         })
         const event = await waitFor('webglcontextlost', () => extension.loseContext())
-        window.advanceGame(1, elapsed)
+        if (elapsed !== null) {
+          window.advanceGame(1, elapsed)
+        }
         await waitFor('webglcontextrestored', () => setTimeout(() => extension.restoreContext(), 0))
         return event.defaultPrevented
       }, elapsed)
@@ -1615,14 +1617,18 @@ try {
         window.advanceGame(2, 50)
       })
       assert.equal(await page.evaluate(() => window.readKartClears()), 0, 'kart: healthy idle frame does not draw')
-      await cycleKartContext(50)
-      const resumedWithoutEvents = await page.evaluate(() => {
-        window.advanceGame(1, 50)
-        return { draws: window.readKartClears(), frame: document.querySelector('canvas').toDataURL() }
-      })
-      assert.equal(resumedWithoutEvents.draws, 1, 'kart: an idle tick redraws once after recovery without DOM events')
-      assert.equal(resumedWithoutEvents.frame, readyBeforeLoss, 'kart: a positive-time idle tick restores pixels without DOM events')
-      console.log('kart: eventless host restores an idle race by polling only on its existing frame loop')
+      let expectedDraws = 0
+      for (const lostTick of [50, null]) {
+        await cycleKartContext(lostTick)
+        const resumedWithoutEvents = await page.evaluate(() => {
+          window.advanceGame(1, 50)
+          return { draws: window.readKartClears(), frame: document.querySelector('canvas').toDataURL() }
+        })
+        const duringLoss = lostTick === null ? 'no tick during loss' : 'tick during loss'
+        assert.equal(resumedWithoutEvents.draws, ++expectedDraws, `kart: exactly one redraw after recovery (${duringLoss})`)
+        assert.equal(resumedWithoutEvents.frame, readyBeforeLoss, `kart: the idle tick restores pixels without events (${duringLoss})`)
+      }
+      console.log('kart: eventless host restores the idle race even when the frame loop misses the whole context loss')
       await page.goto('http://games.test/kart?gamepad')
       const padReady = await captureFrame()
       function setGamepad(axis, pressed = [], connected = true) {

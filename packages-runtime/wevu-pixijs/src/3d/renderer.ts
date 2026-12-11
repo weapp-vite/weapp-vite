@@ -177,7 +177,8 @@ function forgetGpu(live: RendererState): void {
 }
 
 function forgetInvalidGpu(live: RendererState): boolean {
-  // 非 DOM 宿主的恢复通知可能晚于轮询重建或资源释放。
+  // 上下文恢复后，原来的 program 与缓冲、纹理句柄一起失效。
+  // 只检查一个句柄即可识别整批资源是否仍可用。
   if (live.isLost && live.program && !live.gl.isProgram(live.program.handle)) {
     forgetGpu(live)
     return true
@@ -326,8 +327,14 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     return true
   }
 
-  function canUpload(live: RendererState): boolean {
-    return !observeContextLoss(live) && live.program !== undefined
+  function isContextReady(live: RendererState, checkProgram = !detachRecovery): boolean {
+    if (observeContextLoss(live)) {
+      return false
+    }
+    if (checkProgram) {
+      forgetInvalidGpu(live)
+    }
+    return true
   }
 
   function restoreGpu(live: RendererState, meshes: readonly Mesh3D[]): boolean {
@@ -368,7 +375,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
   function releaseMesh(mesh: Mesh3D): void {
     const data = state?.buffers.get(mesh)
     if (state && data) {
-      const canReleaseGpu = canUpload(state) && !forgetInvalidGpu(state)
+      const canReleaseGpu = isContextReady(state, true) && state.program !== undefined
       state.buffers.delete(mesh)
       if (canReleaseGpu) {
         disposeMeshGpu(state, data)
@@ -414,7 +421,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         if (image && image !== data.image) {
           assertTextureImage(image)
         }
-        if (canUpload(current) && data.buffer) {
+        if (isContextReady(current) && current.program && data.buffer) {
           try {
             assignTexture(current, data, image, isBox)
           }
@@ -434,7 +441,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       mesh.alpha = alpha
     }
     try {
-      if (canUpload(live)) {
+      if (isContextReady(live) && live.program) {
         uploadMesh(live, data, vertices, options?.uvs)
       }
     }
@@ -453,7 +460,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
   const renderer: CanvasRenderer3D = {
     get needsContextRecovery() {
       const live = requireLive()
-      return !!recovery && !observeContextLoss(live) && !live.program
+      return !!recovery && isContextReady(live) && !live.program
     },
     resize(width, height, pixelRatio) {
       const live = requireLive()
@@ -533,7 +540,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     render(meshes, camera) {
       const live = requireLive()
       const { canvas, gl, buffers, viewProjection } = live
-      const lost = recovery && observeContextLoss(live)
+      const lost = recovery && !isContextReady(live)
       let hasOpaque = false
       let transparentCount = 0
       let needsUpload = !live.program
