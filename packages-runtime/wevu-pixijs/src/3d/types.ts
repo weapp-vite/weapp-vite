@@ -39,15 +39,19 @@ export interface Box3DOptions {
   texture?: Image2D
 }
 
-/** 自定义网格的可选纹理数据，与 XYZRGB 顶点数据分开。 */
-export interface Mesh3DOptions {
-  /** 每个顶点一组归一化 U、V；(0, 0) 对应原图左上角，超出边缘的坐标取边缘颜色。 */
-  uvs: Float32Array
-  /** 已加载的原生图片；RGB 乘以顶点颜色，忽略图片透明度。 */
-  texture?: Image2D
-  /** 初始不透明度；不使用 UV 的网格可直接赋值 mesh.alpha。 */
+/** 自定义网格的材质选项；纯顶点色网格不需要纹理坐标。 */
+export type Mesh3DOptions = {
+  /** 初始不透明度，默认 1。 */
   alpha?: number | undefined
-}
+} & (
+  | {
+    /** 每个顶点一组归一化 U、V；(0, 0) 对应原图左上角，超出边缘的坐标取边缘颜色。 */
+    uvs: Float32Array
+    /** 已加载的原生图片；RGB 乘以顶点颜色，忽略图片透明度。 */
+    texture?: Image2D
+  }
+  | { uvs?: undefined, texture?: undefined }
+)
 
 /** 以画布左上角为原点的逻辑像素坐标。 */
 export interface ScreenPoint3D {
@@ -83,7 +87,7 @@ export interface Renderer3D {
   /** 轮询无事件宿主时，返回是否已恢复上下文且下一帧需要重建资源。 */
   readonly needsContextRecovery: boolean
   resize: (width: number, height: number, pixelRatio?: number) => void
-  /** 上传 XYZRGB 三角形顶点，可独立传入 UV 和原生图片。 */
+  /** 上传 XYZRGB 三角形顶点；可直接指定透明度，使用贴图时须提供每个顶点的 UV。 */
   createMesh: (vertices: Float32Array, options?: Mesh3DOptions) => Mesh3D
   /** 创建盒子网格并复制提供的初始变换。 */
   createBox: (options?: Box3DOptions) => Mesh3D

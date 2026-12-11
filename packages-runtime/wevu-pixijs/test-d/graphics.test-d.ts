@@ -191,6 +191,8 @@ expectType<Mesh3D>(mesh)
 expectType<number | undefined>(mesh.alpha)
 mesh.alpha = 0.45
 mesh.alpha = undefined
+expectType<Mesh3D>(space.createMesh(createBoxGeometry(), { alpha: 0.5 }))
+expectError(space.createMesh(createBoxGeometry(), { alpha: '50%' }))
 expectType<Mesh3D>(space.createBox({ alpha: 0.35 }))
 expectError(space.createBox({ alpha: '35%' }))
 expectAssignable<Camera3D>({ position: [0, 0, 5], target: [0, 0, 0] })

@@ -402,7 +402,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       assertTextureImage(data.image)
     }
     if (recovery) {
-      data.source = { vertices: vertices.slice(), uvs: options?.uvs.slice() }
+      data.source = { vertices: vertices.slice(), uvs: options?.uvs?.slice() }
     }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
@@ -476,7 +476,11 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         throw new RangeError('Mesh vertices must contain complete XYZRGB triangles (18 floats each)')
       }
 
-      if (options && options.uvs.length !== vertices.length / FLOATS_PER_VERTEX * 2) {
+      const uvs = options?.uvs
+      if (!uvs && options?.texture) {
+        throw new Error('Mesh textures require UV coordinates')
+      }
+      if (uvs && uvs.length !== vertices.length / FLOATS_PER_VERTEX * 2) {
         throw new RangeError('Mesh UVs must contain one UV pair per vertex')
       }
       return registerMesh(live, vertices, options)

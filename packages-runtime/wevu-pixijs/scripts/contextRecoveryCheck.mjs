@@ -189,7 +189,8 @@ export async function verifyContextRecovery(page) {
 
     // 小游戏画布不提供 DOM 事件；由测试在浏览器原生画布上恢复同一个 GL 实例。
     const eventless = createRenderer3D({ width: canvas.width, height: canvas.height, getContext: () => gl }, { contextRecovery: true })
-    const original = eventless.createBox({ color: 0xFF0000 })
+    const redTriangle = new Float32Array([-2, -2, 0, 1, 0, 0, 2, -2, 0, 1, 0, 0, 0, 2, 0, 1, 0, 0])
+    const original = eventless.createMesh(redTriangle, { alpha: 0.5 })
     const shown = [original]
     eventless.render(shown)
     async function cycleWithoutEvents() {
@@ -253,7 +254,7 @@ export async function verifyContextRecovery(page) {
       lateRedraws: 0,
     },
     silentRecovery: {
-      direct: [255, 0, 0, 255],
+      direct: [128, 0, 0, 128],
       renderError: 0,
       pending: true,
       afterRender: false,

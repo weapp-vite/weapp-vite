@@ -17,10 +17,9 @@ export async function verifyMeshAlpha(page) {
       return [...rgba]
     }
 
-    const red = renderer.createMesh(triangle(1, 1, 0, 0))
-    const green = renderer.createMesh(triangle(-1, 0, 1, 0))
+    const red = renderer.createMesh(triangle(1, 1, 0, 0), { alpha: 0.5 })
+    const green = renderer.createMesh(triangle(-1, 0, 1, 0), { alpha: 0.5 })
     const blue = renderer.createMesh(triangle(0, 0, 0, 1))
-    red.alpha = green.alpha = 0.5
     const overOpaque = sample([red, green, blue])
     const redThenGreen = sample([red, green])
     const greenThenRed = sample([green, red])
