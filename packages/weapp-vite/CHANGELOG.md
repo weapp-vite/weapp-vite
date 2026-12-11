@@ -1,5 +1,186 @@
 # weapp-vite
 
+## 7.14.0
+
+### Minor Changes
+
+- perf(weapp-vite): classic 开发快照监听改由宿主 Vite watcher 接管，根内物理输入直接进入现有快照路由并由原生登记屏障确认就绪，根外目标按需补充；资产重扫会话、根外 WXML、自动导入组件发现、自动路由增删发现、classic 配置重载与 invalidateEntry 侧车也复用宿主 watcher 事件（配置窗口由指纹核对补齐），移除替换 Vite watcher 的适配器，并将测试产物监听改为内容指纹轮询；stateful 引擎在初始快照前准备宿主 watcher 与 nativeWatch 桥，插件侧车与资产重扫从首构起即走原生事件。classic 独立分包与 worker 的源码及资产在原生接管后仍同时投递 snapshot sidecar，避免子产物停留旧版本；新增/删除缺失的 env 文件仍会通过宿主 watcher 触发 Vite 重启；无宿主 watcher 的 plugin/兼容宿主改由内置轮询后端实现同一 `FileWatcher` 契约（目录身份传播、全局并发窗口与并行遍历降低回退路径扫描成本），删除 Chokidar 自有适配器、Parcel/Chokidar 实验脚本、工作区 `chokidar@6` 补丁及其 vendor 契约，以及 `weapp-vite` 的直接 `chokidar` 依赖；Vite/Rolldown 宿主自身的 Chokidar 补丁与 vendor 契约保持不变。
+
+### Patch Changes
+
+- fix(weapp-vite): 修复自动路由重复构建读取已删除的页面入口
+
+  开发模式下，目录新增和删除由同一个监听器负责。文件变更已发布同一份路由后，排队中的重复目录通知不会触发新构建。
+
+- fix(weapp-vite): 修复宿主 watcher 下自动路由新增目录的 HMR 发现
+
+  自动路由在开发监听由 Vite 宿主接管时，会继续接收新增目录和文件事件。新建或移动页面时若文件尚未写完，服务会短暂重读配置并刷新候选，避免中间态扫描变成构建错误。
+
+- fix(weapp-vite): 修复自动路由扫描期间删除页面 JSON 被误报为文件损坏
+
+  开发时删除页面配置后，自动路由会按剩余源文件重新发现页面；仍存在但语法错误的配置会继续报错。
+
+- fix(weapp-vite): 补齐 `bundle` 配置加载器对无 `type` 项目的支持。
+
+  `bundle` 加载器会把未声明模块类型的项目按 CJS 处理，ESM-only 依赖随之被降级为 `require` 而加载失败；这类配置仍先按 Vite 原有语义加载，只有确实遇到 ESM-only 依赖失败时才通过临时 `.mts` 入口重试。重试的支持契约仅覆盖配置入口使用标准 ESM（`import` / `export default`）的情况；配置入口若使用隐式 `require`、`require.resolve`、`module.exports` 或 `exports`，会给出迁移提示。辅助模块中的隐式 CommonJS 用法不属于自动检测或兼容范围，需要时应使用 ESM；若需 `require` 语义，可显式绑定 `import { createRequire } from 'node:module'` 与 `const require = createRequire(import.meta.url)`。未触发重试的配置以及显式 CommonJS 配置（`.cjs`、`.cts`、`"type": "commonjs"`）保持 Vite 原有行为。临时入口优先写入配置目录内自带空 `node_modules` 的隔离入口目录；配置目录无法创建或不可写时，回退到最近的 `node_modules/.vite-temp`。诊断和依赖列表映射回原始配置路径，临时文件加载后删除，重试成功后不输出首次失败日志。判断模块类型时会先移除 `package.json` 的 UTF-8 BOM；无法读取或解析的清单会被跳过并继续向上查找。`bundle` 加载期间也不输出 Vite 未来 `native` 默认的兼容性提示。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @vitejs/plugin-vue, @wot-ui/ui, ai, stylelint, tailwind-merge, tsdown, vite, vue-eslint-parser, vue-router, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/openai, @babel/core, @babel/generator, @babel/parser, @babel/preset-env, @babel/preset-typescript, @babel/traverse, @babel/types, @vue/compiler-core, @vue/compiler-dom, @vue/reactivity, @vue/runtime-core, @vue/shared, ai, axios, vite-plus, vue。命名 catalog 变更键：无。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @modelcontextprotocol/client, @modelcontextprotocol/server, @swc/core, @tanstack/vue-query, @typescript-eslint/parser, ai, get-tsconfig, oxc-parser, postcss, shiki, tinyexec, tsdown, vue-tsc。命名 catalog 变更键：无。
+
+- fix(weapp-vite): 分包重定位时保留业务字符串
+
+  移动或复制公共代码块时，只更新指向这些代码块的导入路径，不再更改内容相同的业务字符串或注释，并保留源码映射。
+
+- fix(weapp-vite): 延长真实微信开发者工具进行 classic HMR 交接时的 AppService 首屏确认等待时间，避免高负载 DevTools 在确认旧产物前误判交接失败。
+
+- fix(weapp-vite): 修复 classic HMR 页面脚本重载
+
+  开发服务器在 classic HMR 构建完成后原子重发本轮更新的页面脚本，确保微信开发者工具重新加载新产物。
+
+- fix(weapp-vite): 避免分包内共享 chunk 吞并跨分包模块并修正复制诊断
+
+  只被同一分包多个页面引用的模块会得到 `<分包>/common` 名称；Rolldown 分组默认收集依赖，会把它依赖的跨分包共享模块一并收进该分包 chunk，覆盖其已解析的共享名称，其他分包随后只能整块复制这个分包 chunk。现在由更高优先级的分组先认领不属于单个分包的共享名称，分包内分组不再抢走它们。
+
+  分包 chunk 被其他分包引用并复制时，诊断不再误报「同时被主包引用，因此仍保留在主包 common.js」，改为说明来源分包与复制目标。
+
+  分析报告中的 runtime 字节估算受物理文件大小约束，避免浮点舍入导致估算略超出实际产物。
+
+- fix(weapp-vite): macOS 开发监听默认使用轮询保障目录变更通知。
+
+  macOS 下 Vite 与 Chokidar 默认使用 100ms 轮询，显式 watcher 后端及 `CHOKIDAR_*` 配置仍可覆盖该默认值。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @mpcore/simulator：dependencies.css-what
+  - @wevu/a2ui：dependencies.@a2ui/web_core
+  - @weapp-vite/glass-easel-web-adapter：devDependencies.playwright
+  - @weapp-vite/ast-native：Rust Oxc 0.161 AST API 迁移
+  - weapp-vite：dependencies.rolldown-plugin-dts、dependencies.vite-tsconfig-paths
+  - socket-io-chat 与 website：通过 workspace overrides 修复 engine.io、Wrangler/miniflare 与 ws 高危依赖
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @weapp-vite/volar：dependencies.@vue/compiler-sfc
+  - weapp-vite：dependencies.@babel/plugin-transform-dynamic-import、dependencies.@babel/plugin-transform-modules-commonjs
+  - @weapp-vite/wxml：devDependencies.dom-serializer
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/ast：dependencies.@oxc-project/types
+  - @weapp-vite/ast-native：devDependencies.@napi-rs/cli
+  - create-weapp-vite：dependencies.@inquirer/prompts、devDependencies.oxfmt
+  - @weapp-vite/volar：dependencies.@vue/language-core
+  - weapp-vite：dependencies.@volar/language-service、dependencies.@volar/typescript、dependencies.@vue/language-core、dependencies.rolldown-plugin-dts、dependencies.vue-tsc、devDependencies.glass-easel
+
+- fix(weapp-vite): 修复分包根目录名含路径分隔符或特殊字符时，不同分包组合的共享模块可能合并为同一块、导致重复打包的问题。
+
+- fix(weapp-vite): 修复纯样式更新重复发布页面脚本
+
+  纯 CSS 更新只刷新样式产物，不再触碰未变化的页面脚本时间戳。
+
+- fix(weapp-vite): 修复外置 envDir 的监听覆盖与重启
+
+  外置 envDir 不存在时持续观察其目录创建，并在 env 文件新增或删除后重启开发服务；修正宿主 watcher 对递归根祖先索引的覆盖判断。同步 create-weapp-vite 的模板依赖版本，确保新项目使用该修复。
+
+- fix(weapp-vite): 修复 WXS 编译产物保留 `Number(...)` 导致微信解析失败。
+
+- fix(weapp-vite): 修复 Windows 上枚举后被删除的 JSON 页面配置被误判为损坏、导致页面从自动路由中丢失的问题。
+
+- fix(weapp-vite): 修复严格 peer 安装时 `@vue/language-core` 与 `rolldown-plugin-dts@0.30.4` 的依赖冲突，固定到兼容的 `3.3.14`。
+
+- fix(weapp-vite): 修复 npm 严格 peer 安装时 `vue-tsc` 与 `rolldown-plugin-dts@0.30.4` 的依赖冲突，固定到兼容的 `3.3.14`。
+
+- fix(weapp-vite): 默认使用原生配置加载器并修复 Bun 与路径别名兼容性
+
+  开发和 CLI 配置读取默认使用 Vite 的 native loader，Bun 使用可重复求值的 bundle loader，保留显式 loader 配置和 native 加载失败时的兼容回退。修复 TypeScript 路径别名匹配器保留通配符时的发布构建失败。
+
+- fix(wevu): 为自动 setData.pick 降级补充绑定清单原因诊断。
+
+- fix(react): 在通用动态模板中标记无法显示的内容
+
+  通用动态模板会在不支持的宿主标签、超出渲染深度的子节点和 `input` 子节点所在位置显示提示。隐藏节点不显示提示；其他可渲染内容、自定义 WXML、静态模板及原生 DOM 不受影响。
+
+- fix(react): 修复页面模板可能误用同一 TSX 模块内其他组件的问题。将私有行组件写在页面前面，不再让整页只剩下行组件的 WXML。
+
+  静态模板的视图模块应导出唯一可识别的页面函数。模块可包含私有辅助组件、类型导出和指向同一函数的导出别名；无法确定根时，`auto` 对无原生 bridge 的视图使用动态模板，`static` 则给出诊断。
+
+- fix(react): 修复嵌套节点的一次点击重复触发祖先处理函数的问题。子节点调用 `stopPropagation()` 后，即使随即移除自身，也不会再触发 React 祖先的点击处理函数。
+
+  静态原生组件同时声明 `onTap` 和 `onTapCapture` 时仍保留两个原生绑定，以接收只捕获或只冒泡的自定义 `tap`；同时经过两个阶段的点击在该组件上仍可能重复触发。
+
+- fix(runtime): 修复删除 Vue 入口时旧快照刷新失败
+
+  完整入口扫描期间，已从当前入口图退休且源文件已删除的 Vue 入口继续复用旧代编译缓存，等待后续构建代次完成产物裁剪。
+
+- fix(weapp-vite): 微信开发者工具在状态保持热更新后重建同一原生或 Wevu 页面时，将计数和输入等状态交接给新的页面实例。
+
+- fix(weapp-vite): 兼容新版 get-tsconfig 的通配符路径映射
+
+  使用 TypeScript 路径映射时，通过占位路径解析别名根目录，避免新版 get-tsconfig 返回字面量通配符导致消费者构建失败。
+
+- fix(weapp-vite): 修复 Windows 下原生 tsconfig 路径映射
+
+  显式启用原生 tsconfig 路径解析时，同时注入已解析的静态别名，避免 Windows 将扩展配置中的通配符作为字面路径处理。
+
+- fix(wevu): 修复 Vue 模板中未指定处理函数的 `@click.stop` 等事件绑定被忽略，导致点击仍向父节点冒泡的问题。
+
+  无 `<script>` 的 Vue 页面和组件也会注册拦截所需的方法，不再生成指向缺失方法的事件绑定。
+
+  修复继承配置中的 TypeScript 通配路径在消费者构建中无法解析的问题。
+
+- fix(deps): 将 Vue language core 限定在声明生成插件支持的 3.3 系列，修复新项目严格安装时的 peer 依赖冲突。
+
+- fix(weapp-vite): 加固开发监听注册、输出过滤、资产侧车与关闭链路
+
+  修复开发模式下多处文件监听、输出回流与资源生命周期问题：
+
+  - `server.watch: null` 不再被宿主配置静默覆盖或在零监听时误报就绪，改为返回 `disabled` 并输出明确中文告警；
+  - `stateful-experimental`（`bundledDev`）下根内非 `publicDir` 静态复制资产改由独立侧车监听，并在 `copy.filter` 按完整候选集合选出资产后应用宿主的忽略规则；
+  - 输出清理会拒绝指向项目根目录或其祖先的路径，包括经符号链接指向这些位置的输出目录；开发监听排除 `.weapp-vite`（含配置基准目录）、插件输出与独立的多平台同步目录，避免自写自听；
+  - `BUNDLE_END` 与 `ERROR` 事件共享首次关闭 `event.result` 的结果，隔离插件等待异步 `closeBundle` 完成；
+  - 移除无效的 `build.watch.watcher` 自动合成，并对 `build.watch.chokidar` 非轮询字段发出告警；
+  - 重构 `nativeWatch` 共享增量目标登记与 `unlinkDir` 清理、消除 `getWatched` 全仓同步 `statSync`、修复跨平台 `raw` 路径解析、按 owner 安全 `unwatch` 并收口宿主直连 `watcher.add`；
+  - 交接已释放的监听目录时，按宿主实际登记的输入和当前根的 `server.watch.depth` 投递变更，避免 bundledDev 重新登记旧目录时向新会话投递兄弟路径；
+  - 多平台配置同步目录与源码、启用复制的 `publicDir` 或环境文件重叠时，保留这些输入的监听，按发布计划过滤生成资产，清理只处理已确认写出的路径；
+  - 微信 classic 热更新仅刷新本轮实际写出的脚本，避免模板或 WXS 变更刷新未变动的公共脚本；
+  - 资产监听租约补齐 `schemaVersion`/`pid` 崩溃陈旧恢复，并与 classic 路径共用短锁与原子写；
+  - 修复控制器与上传清理的未处理拒绝，限制未订阅事件缓冲上限为 256。
+
+- Updated dependencies:
+  - @mpcore/test@1.3.0
+  - @weapp-core/constants@0.6.5
+  - @weapp-core/init@6.1.9
+  - @weapp-core/logger@3.2.9
+  - @weapp-core/schematics@6.3.9
+  - @weapp-core/shared@3.6.1
+  - @weapp-vite/acceptance@0.3.1
+  - @weapp-vite/ast@7.14.0
+  - @weapp-vite/eslint@0.3.9
+  - @weapp-vite/hmr@0.3.9
+  - @weapp-vite/i18n@0.3.10
+  - @weapp-vite/language-service@0.1.10
+  - @weapp-vite/mcp@2.2.10
+  - @weapp-vite/miniprogram-automator@1.5.9
+  - @weapp-vite/tailwindcss@1.1.9
+  - @weapp-vite/volar@2.2.9
+  - @weapp-vite/web@2.3.1
+  - @weapp-vite/wxml@0.0.7
+  - @wevu/api@0.4.9
+  - @wevu/web-apis@1.6.1
+  - rolldown-require@2.1.9
+  - vite-plugin-performance@2.1.9
+  - weapp-ide-cli@6.4.9
+  - wevu@7.14.0
+
 ## 7.13.0
 
 ### Minor Changes

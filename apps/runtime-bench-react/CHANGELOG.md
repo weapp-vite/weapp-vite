@@ -1,5 +1,12 @@
 # runtime-bench-react
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/react@0.6.1
+
 ## 0.0.13
 
 ### Patch Changes
