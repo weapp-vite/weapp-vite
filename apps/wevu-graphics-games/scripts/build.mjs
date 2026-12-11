@@ -8,13 +8,14 @@ const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
 const platform = ['--tt', '--my', '--swan', '--jd', '--xhs'].includes(args[0]) ? args.shift().slice(2) : 'wx'
 if (platform !== 'wx') {
-  const supported = {
-    tt: ['dungeon', 'architecture'],
-    my: ['dungeon', 'architecture'],
-    swan: ['dungeon', 'monument'],
-    jd: ['dungeon', 'architecture', 'kart'],
-    xhs: ['monument', 'architecture', 'dungeon'],
+  const additional = {
+    tt: ['architecture'],
+    my: ['architecture'],
+    swan: [],
+    jd: ['architecture', 'kart'],
+    xhs: ['architecture'],
   }[platform]
+  const supported = ['dungeon', 'monument', ...additional]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
   }

@@ -6,7 +6,7 @@ const colors = [0x3FD4D1, 0xEF936C] as const
 const quarterTurn = Math.PI / 2
 
 export function createGame(canvas: CanvasTarget): Game {
-  const world = createWorld(canvas, [-1.25, -0.35, 0.65], [6.25, 7.4, 16])
+  const world = createWorld(canvas, [-1.25, -0.35, 0.65], [6.25, 7.4, 16], { contextRecovery: true })
   const { box } = world
   const scenery = [box(0x243954, [58, 0.3, 60], [0, -5.9, 0])]
   for (const [x, z] of stations) {
@@ -157,7 +157,7 @@ export function createGame(canvas: CanvasTarget): Game {
         }
         dirty = true
       }
-      if (dirty || seconds === 0) {
+      if (dirty || seconds === 0 || world.renderer.needsContextRecovery) {
         world.renderer.render(phase === 'won' ? wonScene : phase === 'lost' ? lostScene : playingScene, world.camera)
         dirty = false
       }

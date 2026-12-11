@@ -162,7 +162,7 @@ pnpm --filter wevu-graphics-games build:jd
 pnpm --filter wevu-graphics-games test:jd
 ```
 
-`build:jd` 默认构建《火把地牢》，也可显式指定 `dungeon`、`architecture` 或 `kart`。地牢输出到 `apps/wevu-graphics-games/dist/jd/dungeon`，包含 `game.js`、包内素材，以及与[京东官方原生示例](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232)一致的竖屏 2D `game.json`。示例共用 `@wevu/pixijs/game` 的 `startJdGame`，不生成项目凭据配置。本地构建和检查不需要 AppID 或上传令牌；京东平台预览、上传需要另行获得授权。
+`build:jd` 默认构建《火把地牢》，也可显式指定 `dungeon`、`monument`、`architecture` 或 `kart`。地牢输出到 `apps/wevu-graphics-games/dist/jd/dungeon`，包含 `game.js`、包内素材，以及与[京东官方原生示例](https://mp-docs.jd.com/doc/minigame/gamdedev/gameguide/3232)一致的竖屏 2D `game.json`。示例共用 `@wevu/pixijs/game` 的 `startJdGame`，不生成项目凭据配置。本地构建和检查不需要 AppID 或上传令牌；京东平台预览、上传需要另行获得授权。
 
 `test:jd` 在 Chromium 中仅模拟 `jd` 宿主，读取实际包内的 PNG 和二进制图集 JSON，验证存档读写、切后台忽略触摸、回前台继续通关以及重开再通关。京东入口使用系统字体，不加载包内字体。该检查不验证京东开发者工具或命令行上传，也不替代京东 App 真机验收。
 
@@ -247,7 +247,19 @@ pnpm --filter wevu-graphics-games dev:web
 
 `pnpm --filter wevu-graphics-games test:web-accelerometer` 向 Chromium 的画布所属窗口派发运动事件，检查三轴读数、前后台和停局解绑。测试不代表真实传感器、系统授权提示或 App WebView 验收。
 
-## 在 H5 中打开《浮阶谜径》的桥段挑战
+## 六个小游戏宿主和 H5 共用《浮阶谜径》
+
+《浮阶谜径》只用共享的 3D 场景、触控和入口参数，不直接调用宿主 SDK。微信用 `build monument`；抖音、支付宝、百度、京东、小红书用对应的 `build:tt`、`build:my`、`build:swan`、`build:jd`、`build:xhs` 加上 `monument`。在需要的宿主上导入各自产物，不能混用项目配置。
+
+```sh
+pnpm --filter @wevu/pixijs build
+for target in tt my jd; do
+  pnpm --filter wevu-graphics-games "build:$target" monument
+  pnpm --filter wevu-graphics-games test:render "--$target-monument"
+done
+```
+
+抖音、支付宝、京东的检查使用真实 `game.js` 和 Chromium 中的对应宿主模拟，验证进入第二段桥、WebGL 上下文恢复、通关和重开。微信已有 `test:render monument`，百度和小红书分别使用 `test:swan-share` 和 `test:xhs`；模拟均不替代原生 IDE 或真机验收。
 
 ```sh
 pnpm --filter wevu-graphics-games build:web-monument

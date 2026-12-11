@@ -10,7 +10,7 @@ import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
 import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker, verifyTorchTrim } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
-import { verifyMonumentEntry } from './monumentEntryCheck.mjs'
+import { hasRaisedMonumentBeacon, verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { selectGames } from './selectGames.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
@@ -24,15 +24,18 @@ const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const architecturePulses = ['light', 'light', 'medium']
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
-const roofPlatform = ['--tt-roof', '--my-roof', '--jd-roof', '--xhs-roof'].includes(args[0]) ? args[0].slice(2, -5) : undefined
-assert.ok(!roofPlatform || args.length === 1, `${args[0]} does not take game IDs`)
-const entries = selectGames(roofPlatform ? ['architecture'] : args)
-const dist = path.join(root, 'dist', roofPlatform ?? '')
-const viewport = { width: 360, height: 720, pixelRatio: 2, topInset: 64, bottomInset: 20 }
+const target = /^--(tt|my|jd|xhs)-(roof|monument)$/.exec(args[0] ?? '')
+const nativePlatform = target?.[1]
+const roofPlatform = target?.[2] === 'roof' ? nativePlatform : undefined
+const monumentPlatform = target?.[2] === 'monument' ? nativePlatform : undefined
+assert.ok(!nativePlatform || args.length === 1, `${args[0]} does not take game IDs`)
+const entries = selectGames(roofPlatform ? ['architecture'] : monumentPlatform ? ['monument'] : args)
+const dist = path.join(root, 'dist', nativePlatform ?? '')
+const viewport = { width: 360, height: 720, pixelRatio: monumentPlatform ? 1 : 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
 const qaEntry = 'virtual:wevu-game-qa'
-const built = !roofPlatform && await (await import('vite')).build({
+const built = !nativePlatform && await (await import('vite')).build({
   root,
   configFile: false,
   logLevel: 'warn',
@@ -74,7 +77,7 @@ try {
   await page.addInitScript(installAudioHarness)
   await page.addInitScript(installCanvasCaptureHarness)
   await page.addInitScript(installSubpackageHarness)
-  await page.addInitScript(({ viewport, roofPlatform }) => {
+  await page.addInitScript(({ viewport, nativePlatform }) => {
     window.gameFilesRead = new Set()
     const settledImages = new WeakSet()
     window.hasGameImageSettled = () => settledImages.has(window.gameImage)
@@ -373,7 +376,7 @@ try {
         }
       }
     }
-    if (roofPlatform) {
+    if (nativePlatform) {
       const sdk = {
         createCanvas: native.createCanvas,
         createImage: native.createImage,
@@ -382,7 +385,7 @@ try {
         onHide: native.onHide,
         offHide: native.offHide,
       }
-      if (roofPlatform === 'jd') {
+      if (nativePlatform === 'jd') {
         sdk.getWindowInfo = native.getWindowInfo
         sdk.loadSubpackage = ({ name, success, fail, complete }) => {
           function finish(callback, errMsg) {
@@ -401,18 +404,24 @@ try {
         sdk.getSystemInfoSync = native.getWindowInfo
         sdk.loadSubpackage = native.loadSubpackage
       }
-      if (roofPlatform === 'my') {
+      if (nativePlatform === 'tt') {
+        sdk.getLaunchOptionsSync = native.getEnterOptionsSync
+      }
+      else {
+        sdk.getEnterOptionsSync = native.getEnterOptionsSync
+      }
+      if (nativePlatform === 'my') {
         sdk.onMemoryWarning = native.onMemoryWarning
         sdk.offMemoryWarning = native.offMemoryWarning
       }
-      if (roofPlatform === 'xhs' && native.vibrateShort) {
+      if (nativePlatform === 'xhs' && native.vibrateShort) {
         sdk.vibrateShort = native.vibrateShort
       }
       for (const phase of ['Start', 'Move', 'End', 'Cancel']) {
         sdk[`onTouch${phase}`] = native[`onTouch${phase}`]
         sdk[`offTouch${phase}`] = native[`offTouch${phase}`]
       }
-      window[roofPlatform] = sdk
+      window[nativePlatform] = sdk
     }
     else {
       window.wx = native
@@ -459,7 +468,7 @@ try {
       wheel.forEach(callback => callback({ x, y, deltaX, deltaY, deltaZ, timeStamp }))
       wheelEvents++
     })
-  }, { viewport, roofPlatform })
+  }, { viewport, nativePlatform })
 
   let source = ''
   let failImage = false
@@ -541,6 +550,27 @@ try {
     })
   }
 
+  function cycleWebGLContext(elapsed) {
+    return page.evaluate(async (elapsed) => {
+      const canvas = document.querySelector('canvas')
+      const extension = canvas.getContext('webgl').getExtension('WEBGL_lose_context')
+      const waitFor = (name, trigger) => new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error(`Canvas did not emit ${name}`)), 2500)
+        EventTarget.prototype.addEventListener.call(canvas, name, (event) => {
+          clearTimeout(deadline)
+          resolve(event)
+        }, { once: true })
+        trigger()
+      })
+      const event = await waitFor('webglcontextlost', () => extension.loseContext())
+      if (elapsed !== null) {
+        window.advanceGame(1, elapsed)
+      }
+      await waitFor('webglcontextrestored', () => setTimeout(() => extension.restoreContext(), 0))
+      return event.defaultPrevented
+    }, elapsed)
+  }
+
   assert.deepEqual(Object.keys(journeys).sort(), Object.keys(games).sort(), 'all games have a gameplay journey')
   function waitForGameFile(filePath) {
     return page.waitForFunction(path => window.gameFilesRead.has(path), filePath, { polling: 20, timeout: 5000 })
@@ -602,20 +632,20 @@ try {
     source = await readFile(path.join(folder, 'game.js'), 'utf8')
     assert.ok(Buffer.byteLength(source) < 128 * 1024, `${id}: bundle exceeds 128 KB`)
     const gameConfig = JSON.parse(await readFile(path.join(folder, 'game.json'), 'utf8'))
-    if (roofPlatform === 'my') {
+    if (nativePlatform === 'my') {
       await assert.rejects(readFile(path.join(folder, 'project.config.json'), 'utf8'), { code: 'ENOENT' })
       assert.equal(gameConfig.screenOrientation, 'portrait')
       assert.equal(gameConfig.deviceOrientation, undefined)
     }
-    else if (roofPlatform === 'jd' || roofPlatform === 'xhs') {
+    else if (nativePlatform === 'jd' || nativePlatform === 'xhs') {
       assert.deepEqual((await readdir(folder)).filter(name => name.endsWith('.json')), ['game.json'])
-      assert.equal(gameConfig.deviceOrientation, roofPlatform === 'jd' ? 'portrait' : undefined)
+      assert.equal(gameConfig.deviceOrientation, nativePlatform === 'jd' ? 'portrait' : undefined)
       assert.equal(gameConfig.screenOrientation, undefined)
-      assert.equal(gameConfig.canvasType, undefined, 'Architecture selects WebGL at runtime')
+      assert.equal(gameConfig.canvasType, undefined, `${id} selects WebGL at runtime`)
     }
     else {
       const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
-      if (roofPlatform === 'tt') {
+      if (nativePlatform === 'tt') {
         assert.equal(config.compileType, undefined, 'the Douyin project must not inherit WeChat tool settings')
       }
       else {
@@ -625,11 +655,55 @@ try {
       assert.equal(gameConfig.deviceOrientation, 'portrait')
     }
     const roof = id === 'architecture' ? [{ name: 'roof', root: 'roof/' }] : undefined
-    assert.deepEqual(gameConfig.subpackages, roofPlatform === 'tt' ? undefined : roof)
-    assert.deepEqual(gameConfig.subPackages, roofPlatform === 'tt' ? roof : undefined)
+    assert.deepEqual(gameConfig.subpackages, nativePlatform === 'tt' ? undefined : roof)
+    assert.deepEqual(gameConfig.subPackages, nativePlatform === 'tt' ? roof : undefined)
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
+    if (monumentPlatform) {
+      const { play, restart } = journeys.monument
+      const secondBridge = play.slice(-3)
+      const firstFrame = await captureFrame()
+      await page.goto('http://games.test/monument?bridge=2&webgl-events=none')
+      const checkpoint = await captureFrame()
+      assert.notEqual(checkpoint, firstFrame, `${monumentPlatform}: cold entry selects the second bridge`)
+      assert.deepEqual(await page.locator('canvas').evaluate(canvas => ({
+        width: canvas.width,
+        height: canvas.height,
+        depth: canvas.getContext('webgl')?.getContextAttributes()?.depth,
+      })), { width: viewport.width, height: viewport.height, depth: true })
+      const idleDraws = await page.evaluate(() => {
+        const gl = document.querySelector('canvas').getContext('webgl')
+        const clear = gl.clear
+        let draws = 0
+        gl.clear = function (mask) {
+          draws++
+          return clear.call(this, mask)
+        }
+        try {
+          window.advanceGame(1)
+          return draws
+        }
+        finally {
+          gl.clear = clear
+        }
+      })
+      assert.equal(idleDraws, 0, 'an ordinary idle frame does not redraw while the context is healthy')
+      assert.ok(await cycleWebGLContext(null), 'the browser is allowed to restore the eventless canvas')
+      const restored = await page.evaluate(() => {
+        window.advanceGame(1)
+        return document.querySelector('canvas').toDataURL()
+      })
+      assert.equal(restored, checkpoint, 'the first ordinary frame restores the existing bridge without input')
+      assert.equal(hasRaisedMonumentBeacon(checkpoint, secondBridge[1]), false)
+      await drive(secondBridge)
+      assert.ok(hasRaisedMonumentBeacon(await captureFrame(), secondBridge[1]), 'the gold victory beacon rises after the second bridge')
+      await drive([restart])
+      assert.equal(await captureFrame(), checkpoint, 'replay keeps the chosen bridge')
+      assert.deepEqual(failures, [])
+      console.log(`monument (Chromium ${monumentPlatform} simulation): linked checkpoint, WebGL recovery, victory and replay passed`)
+      continue
+    }
     if (roofPlatform) {
       assert.equal(await page.evaluate(() => window.gameSubpackageReady), 'roof')
       assert.ok(await page.evaluate(() => window.gameImage.naturalWidth > 0), 'the real roof image was decoded')
@@ -1578,25 +1652,7 @@ try {
       await page.reload()
       await drive(play.slice(0, 2))
       const beforeContextLoss = await captureFrame()
-      const cycleKartContext = elapsed => page.evaluate(async (elapsed) => {
-        const canvas = document.querySelector('canvas')
-        const extension = canvas.getContext('webgl').getExtension('WEBGL_lose_context')
-        const waitFor = (name, trigger) => new Promise((resolve, reject) => {
-          const deadline = setTimeout(() => reject(new Error(`Kart did not emit ${name}`)), 2500)
-          EventTarget.prototype.addEventListener.call(canvas, name, (event) => {
-            clearTimeout(deadline)
-            resolve(event)
-          }, { once: true })
-          trigger()
-        })
-        const event = await waitFor('webglcontextlost', () => extension.loseContext())
-        if (elapsed !== null) {
-          window.advanceGame(1, elapsed)
-        }
-        await waitFor('webglcontextrestored', () => setTimeout(() => extension.restoreContext(), 0))
-        return event.defaultPrevented
-      }, elapsed)
-      const prevented = await cycleKartContext(0)
+      const prevented = await cycleWebGLContext(0)
       assert.equal(prevented, true, 'kart: recovery permits the host to restore its WebGL context')
       assert.equal(await captureFrame(), beforeContextLoss, 'kart: restoration preserves the running race and exact pixels')
       await drive(play.slice(2))
@@ -1619,7 +1675,7 @@ try {
       assert.equal(await page.evaluate(() => window.readKartClears()), 0, 'kart: healthy idle frame does not draw')
       let expectedDraws = 0
       for (const lostTick of [50, null]) {
-        await cycleKartContext(lostTick)
+        await cycleWebGLContext(lostTick)
         const resumedWithoutEvents = await page.evaluate(() => {
           window.advanceGame(1, 50)
           return { draws: window.readKartClears(), frame: document.querySelector('canvas').toDataURL() }
