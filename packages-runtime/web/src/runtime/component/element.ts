@@ -472,13 +472,9 @@ export function createComponentElementClass({
       this.requestUpdate()
     }
 
-    __weappInvokePageLifetime(...[type, event]: PageLifetimeInvocation) {
-      if (type === 'resize') {
-        runtimeState.pageLifetimes.resize?.call(this.#publicInstance, event)
-      }
-      else {
-        runtimeState.pageLifetimes[type]?.call(this.#publicInstance)
-      }
+    __weappInvokePageLifetime(...invocation: PageLifetimeInvocation) {
+      const hook = runtimeState.pageLifetimes[invocation[0]] as ((this: ComponentPublicInstance, ...args: any[]) => void) | undefined
+      hook?.apply(this.#publicInstance, invocation.slice(1))
     }
 
     #renderLegacy() {

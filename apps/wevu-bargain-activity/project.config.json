@@ -7,6 +7,6 @@
   "setting": {
     "es6": false,
     "enhance": false,
-    "urlCheck": true
+    "urlCheck": false
   }
 }
