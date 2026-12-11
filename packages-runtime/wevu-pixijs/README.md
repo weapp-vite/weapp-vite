@@ -288,7 +288,9 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: fa
 
 需要离线备用时，可传 `await loadSpriteAtlas([{ url: 'https://assets.example/level/atlas.json' }, 'assets/level/atlas.json'], assets)`。按顺序尝试**整套图集**，每个候选从自己的 JSON 解析图片地址。读取、解码或帧校验失败才换下一套，不会将不同来源的 JSON 和图片混用；重复候选只尝试一次，不重试。候选模式可统一传 `resolution`，不允许覆盖 `image`；全部失败时，`error.cause` 按尝试顺序保留各次错误。备用素材要提前随代码包或 WebView 本地资源部署。
 
-包内图集知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载；《火把地牢》用这个选项独立加载图片和 JSON。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
+切换关卡时可传 `loadSpriteAtlas(sources, assets, { signal })`。使用 `createGameAbortController()` 或标准 `AbortController`；取消会拒绝本次加载，不再尝试备用图集，也不影响其他调用正在读取的同一素材。信号也会交给自定义加载器；即使加载器不使用它，图集仍会停止等待。
+
+包内图集知道两份素材的路径时，可传 `{ image: 'assets/torch.png' }` 原样交给宿主并与 JSON 并行加载。《火把地牢》的小型 JSON 则随玩法一起打包，通过 `createSpriteAtlas()` 配合已解码图片使用。`image` 也可以是已解码的图片，或返回已解码图片的 Promise，例如：
 
 ```ts
 const atlas = await loadSpriteAtlas('assets/torch.json', assets, {

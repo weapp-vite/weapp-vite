@@ -457,6 +457,8 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas({ url: 'https://assets.example/torch.json' }, assets))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas([{ url: 'https://assets.example/torch.json' }, 'assets/torch.json'] as const, assets))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas(['assets/torch.json'], assets, { signal: createGameAbortController().signal }))
+    expectError(loadSpriteAtlas('assets/torch.json', assets, { signal: { aborted: false } }))
     expectError(loadSpriteAtlas(['assets/torch.json'], assets, { image: atlas }))
     expectError(loadSpriteAtlas(['assets/torch.json', { url: 'https://assets.example/torch.json' }], {
       loadJson: (_path: string) => ({}),
@@ -469,6 +471,7 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     }))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', assets, { image: atlas }))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas, resolution: 1 }))
+    expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, { image: atlas, signal: new AbortController().signal }))
     expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/torch.json', { loadJson: assets.loadJson }, {
       image: assets.loadImage(['assets/torch.webp', 'assets/torch.png']),
     }))

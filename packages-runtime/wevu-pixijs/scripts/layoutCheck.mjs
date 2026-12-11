@@ -325,16 +325,42 @@ export async function verifyAtlasResolution(page) {
     const image = new Image(2, 1)
     image.src = source.toDataURL()
     await image.decode()
-    const atlas = await loadSpriteAtlas('atlas.json', {
-      loadJson: () => ({
-        meta: { scale: '2', image: 'atlas.png' },
-        frames: {
-          tile: { frame: { x: 4, y: 2, w: 8, h: 6 } },
-          foot: { frame: { x: 4, y: 2, w: 8, h: 6 }, anchor: { x: 0.5, y: 1 } },
-        },
-      }),
-      loadImage: () => image,
+    let finishImage
+    const decoding = new Promise((resolve) => {
+      finishImage = resolve
     })
+    let startedImage
+    const started = new Promise((resolve) => {
+      startedImage = resolve
+    })
+    const reads = []
+    const loaders = {
+      loadJson(path) {
+        reads.push(path)
+        return {
+          meta: { scale: '2', image: 'atlas.png' },
+          frames: {
+            tile: { frame: { x: 4, y: 2, w: 8, h: 6 } },
+            foot: { frame: { x: 4, y: 2, w: 8, h: 6 }, anchor: { x: 0.5, y: 1 } },
+          },
+        }
+      },
+      loadImage(_path, options) {
+        if (options?.signal) {
+          startedImage()
+        }
+        return decoding
+      },
+    }
+    const controller = new AbortController()
+    const abandoned = loadSpriteAtlas(['atlas.json', 'backup.json'], loaders, { signal: controller.signal })
+      .then(() => 'unexpected success', reason => reason)
+    const live = loadSpriteAtlas('atlas.json', loaders)
+    await started
+    controller.abort('left scene')
+    const canceled = await abandoned
+    finishImage(image)
+    const atlas = await live
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')
     const renderer = createRenderer2D(canvas)
@@ -378,12 +404,14 @@ export async function verifyAtlasResolution(page) {
     renderer.render()
     const outsideSource = sample(22, 0).color
     const pickedOutsideSource = renderer.stage.hitTest(22, 0) !== undefined
-    return { ...geometry, anchored, overridden, slicedImage, outsideSource, pickedOutsideSource }
+    return { ...geometry, anchored, overridden, slicedImage, outsideSource, pickedOutsideSource, canceled, reads }
   })
   const logicalTile = { inside: [255, 0, 0, 255], outside: [0, 0, 0, 0], pickedOutside: false }
   const hit = { color: [255, 0, 0, 255], picked: true }
   const miss = { color: [0, 0, 0, 0], picked: false }
   assert.deepEqual(result, {
+    canceled: 'left scene',
+    reads: ['atlas.json', 'atlas.json'],
     defaultGeometry: [logicalTile, logicalTile],
     sheetFrame: { x: 8, y: 5, width: 8, height: 5 },
     explicitWidth: [255, 0, 0, 255],
@@ -394,7 +422,7 @@ export async function verifyAtlasResolution(page) {
     slicedImage: { center: [255, 0, 0, 255], corner: [0, 0, 255, 255] },
     outsideSource: [0, 0, 0, 0],
     pickedOutsideSource: false,
-  }, 'atlas, grid, nine-slice, and picking use the decoded source instead of the HTML image dimensions')
+  }, 'canceling one atlas leaves the other able to draw and pick the shared decoded image')
   console.log('2D atlas: cropped PNG keeps decoded dimensions, logical sizing, and picking after HTML resizing')
 }
 

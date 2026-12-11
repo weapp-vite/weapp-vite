@@ -1,5 +1,6 @@
 import type { MiniGameAssetSource } from '../gameAssetSource'
 import { describe, expect, it, vi } from 'vitest'
+import { createGameAbortController } from '../gameAbort'
 import { loadSpriteAtlas } from './index'
 
 const bitmap = { width: 8, height: 6 }
@@ -156,6 +157,53 @@ describe('loadSpriteAtlas', () => {
     await expect(loadSpriteAtlas(['torch.json'], loaders, { resolution: 0 })).rejects.toThrow('resolution')
     expect(loadJson).not.toHaveBeenCalled()
     expect(loadImage).not.toHaveBeenCalled()
+  })
+
+  it('does not start loaders when the signal is already canceled', async () => {
+    const controller = createGameAbortController()
+    const loadJson = vi.fn()
+    const loadImage = vi.fn()
+    controller.abort(null)
+    await expect(loadSpriteAtlas(['atlas.json'], { loadJson, loadImage }, { signal: controller.signal })).rejects.toBeNull()
+    expect(loadJson).not.toHaveBeenCalled()
+    expect(loadImage).not.toHaveBeenCalled()
+  })
+
+  it('handles an already rejected image override even if the atlas was canceled before the call', async () => {
+    const controller = createGameAbortController()
+    controller.abort('left')
+    const loadJson = vi.fn()
+    const image = Promise.reject(new Error('image canceled separately'))
+    await expect(loadSpriteAtlas('atlas.json', { loadJson }, { image, signal: controller.signal })).rejects.toBe('left')
+    expect(loadJson).not.toHaveBeenCalled()
+  })
+
+  it('skips the image and candidate fallback while another caller reads the same metadata', async () => {
+    const controller = createGameAbortController()
+    const metadata = deferred<unknown>()
+    const loadJson = vi.fn(() => metadata.promise)
+    const loadImage = vi.fn(() => bitmap)
+    const loaders = { loadJson, loadImage }
+    const abandoned = expect(loadSpriteAtlas(['atlas.json', 'backup.json'], loaders, { signal: controller.signal })).rejects.toBe('left')
+    const live = loadSpriteAtlas('atlas.json', loaders)
+    controller.abort('left')
+    await abandoned
+    metadata.resolve({ meta: { image: 'torch.png' }, frames })
+    await expect(live).resolves.toHaveProperty('image', bitmap)
+    expect(loadJson.mock.calls).toEqual([['atlas.json', { signal: controller.signal }], ['atlas.json']])
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith('torch.png')
+  })
+
+  it('cancels an explicit pending image Promise without leaving its late rejection unhandled', async () => {
+    const controller = new AbortController()
+    const picture = deferred<typeof bitmap>()
+    const loadJson = vi.fn(() => ({ frames }))
+    const result = expect(loadSpriteAtlas('atlas.json', { loadJson }, { image: picture.promise, signal: controller.signal })).rejects.toBe('closed')
+    controller.abort('closed')
+    await result
+    picture.reject(new Error('late failure'))
+    await Promise.resolve()
+    expect(loadJson).toHaveBeenCalledExactlyOnceWith('atlas.json', { signal: controller.signal })
   })
 
   it('waits for metadata when it needs the image reference and preserves loader receivers', async () => {

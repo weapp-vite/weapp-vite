@@ -1,8 +1,12 @@
+import type { MiniGameAssetReadOptions } from '../gameAssetFiles'
 import type { MiniGameAssetSource } from '../gameAssetSource'
+import type { MiniGameDownloadSignal } from '../gameDownloads'
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D } from './spriteFrame'
+import { watchGameAbort } from '../gameAbort'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from '../gameAssetSource'
+import { createGamePromiseObservers } from '../gamePromiseObservers'
 import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
@@ -15,8 +19,8 @@ export interface SpriteAtlas2D {
 
 /** 可使用小游戏上下文、预加载器或自定义资源系统，不依赖 DOM 或微信全局对象。 */
 export interface SpriteAtlasLoaders<Source extends MiniGameAssetSource = string> {
-  loadJson: (path: Source) => unknown
-  loadImage: (path: Source) => Image2D | PromiseLike<Image2D>
+  loadJson: (path: Source, options?: MiniGameAssetReadOptions) => unknown
+  loadImage: (path: Source, options?: MiniGameAssetReadOptions) => Image2D | PromiseLike<Image2D>
 }
 
 export interface SpriteAtlasOptions {
@@ -24,7 +28,7 @@ export interface SpriteAtlasOptions {
   resolution?: number
 }
 
-export interface SpriteAtlasLoadOptions extends SpriteAtlasOptions {
+export interface SpriteAtlasLoadOptions extends SpriteAtlasOptions, MiniGameAssetReadOptions {
   /** 包内图集原样使用图片路径；远程图集按 JSON URL 解析。也可传入已解码图片或加载 Promise。 */
   image?: string | Image2D | PromiseLike<Image2D>
 }
@@ -336,13 +340,120 @@ function atlasLoaderPath<Source extends MiniGameAssetSource>(source: Source, ima
   return reference as AtlasLoaderPath<Source>
 }
 
+let observeAtlas: ReturnType<typeof createGamePromiseObservers> | undefined
+
+function createAtlasWait(signal: MiniGameDownloadSignal) {
+  const pending = new Set<(error: unknown) => void>()
+  let canceled: { reason: unknown } | undefined
+  const detachSignal = watchGameAbort(signal, (reason) => {
+    canceled = { reason }
+    pending.forEach(fail => fail(reason))
+  }, 'Sprite atlas loading canceled')
+  return {
+    options: { signal },
+    check() {
+      if (canceled) {
+        throw canceled.reason
+      }
+    },
+    wait<T>(value: T | PromiseLike<T>): Promise<Awaited<T>> {
+      return new Promise((resolve, reject) => {
+        let detach: () => void
+        function fail(error: unknown) {
+          if (pending.delete(fail)) {
+            detach()
+            reject(error)
+          }
+        }
+        detach = (observeAtlas ??= createGamePromiseObservers())(Promise.resolve(value), (result) => {
+          if (pending.delete(fail)) {
+            resolve(result)
+          }
+        }, fail)
+        pending.add(fail)
+        // 加载器（或其 thenable）可以在返回前同步触发取消。
+        if (canceled) {
+          fail(canceled.reason)
+        }
+      })
+    },
+    close() {
+      detachSignal?.()
+      // 并行任务中一项失败后，解除另一项的等待，但不影响底层资源。
+      if (pending.size) {
+        const error = new Error('Sprite atlas loading ended')
+        pending.forEach(fail => fail(error))
+      }
+    },
+  }
+}
+
+type AtlasWait = ReturnType<typeof createAtlasWait>
+
+async function loadOneAtlas<Source extends MiniGameAssetSource>(
+  source: Source,
+  loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>,
+  options: SpriteAtlasOptions | undefined,
+  image: SpriteAtlasLoadOptions['image'],
+  waiting?: AtlasWait,
+): Promise<SpriteAtlas2D> {
+  function readMetadata(manifest: AtlasLoaderPath<Source>) {
+    waiting?.check()
+    return waiting ? waiting.wait(loaders.loadJson(manifest, waiting.options)) : loaders.loadJson(manifest)
+  }
+  function create(bitmap: Image2D, data: unknown) {
+    waiting?.check()
+    return createSpriteAtlas(bitmap, data, options)
+  }
+  if (image !== undefined && typeof image !== 'string') {
+    // JSON 读取即使同步抛错，也要订阅图片加载可能发生的拒绝。
+    const loadMetadata = async () => {
+      waiting?.check()
+      return readMetadata(atlasLoaderPath(source))
+    }
+    const [data, bitmap] = await Promise.all([loadMetadata(), waiting ? waiting.wait(image) : image])
+    return create(bitmap, data)
+  }
+  waiting?.check()
+  const { loadImage } = loaders
+  if (!loadImage) {
+    throw new TypeError('Sprite atlas needs an image loader or an already loaded image')
+  }
+  const readBitmap = (path: AtlasLoaderPath<Source>) => {
+    waiting?.check()
+    return waiting ? waiting.wait(loadImage.call(loaders, path, waiting.options)) : loadImage.call(loaders, path)
+  }
+  const manifest = atlasLoaderPath(source)
+  const path = typeof manifest === 'string' ? manifest : manifest.url
+  if (typeof image === 'string') {
+    // 将同步异常也交给 Promise.all，另一项加载出现错误时不会泄露未处理的拒绝。
+    const imagePath = atlasLoaderPath(source, typeof manifest === 'string' ? image : resolveAtlasImage(path, image))
+    const loadMetadata = async () => readMetadata(manifest)
+    const loadBitmap = async () => readBitmap(imagePath)
+    const [data, bitmap] = await Promise.all([loadMetadata(), loadBitmap()])
+    return create(bitmap, data)
+  }
+  const data = await readMetadata(manifest)
+  waiting?.check()
+  const bitmap = await readBitmap(atlasLoaderPath(source, resolveAtlasImage(path, atlasImageReference(data))))
+  return create(bitmap, data)
+}
+
 /** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
-export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'>, options: SpriteAtlasOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlas2D>
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'>, options: SpriteAtlasLoadOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlas2D>
 export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
-export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasOptions & { image?: never }): Promise<SpriteAtlas2D>
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions & { image?: never }): Promise<SpriteAtlas2D>
 export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source | readonly Source[], loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
-  const image = options?.image
-  if (isGameAssetCandidateList(source)) {
+  const signal = options?.signal
+  const waiting = signal && createAtlasWait(signal)
+  try {
+    const image = options?.image
+    if (!isGameAssetCandidateList(source)) {
+      const atlas = await loadOneAtlas(source, loaders, options, image, waiting)
+      waiting?.check()
+      return atlas
+    }
+    waiting?.check()
     if (image !== undefined) {
       throw new TypeError('Sprite atlas candidates must each declare meta.image; use a single source to override the image')
     }
@@ -354,35 +465,23 @@ export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source
     let failures: unknown[] | undefined
     for (const candidate of candidates) {
       try {
-        return await loadSpriteAtlas(candidate, candidateLoaders, candidateOptions)
+        const atlas = await loadOneAtlas(candidate, candidateLoaders, candidateOptions, undefined, waiting)
+        waiting?.check()
+        return atlas
       }
       catch (error) {
-        (failures ??= []).push(error)
+        waiting?.check()
+        const errors = failures ??= []
+        errors.push(error)
       }
     }
     throw failedGameAssetCandidates('sprite atlas', candidates, failures)
   }
-  if (image !== undefined && typeof image !== 'string') {
-    // JSON 读取即使同步抛错，也要订阅图片加载可能发生的拒绝。
-    const loadMetadata = async () => loaders.loadJson(atlasLoaderPath(source))
-    const [data, bitmap] = await Promise.all([loadMetadata(), image])
-    return createSpriteAtlas(bitmap, data, options)
+  catch (error) {
+    waiting?.check()
+    throw error
   }
-  const { loadImage } = loaders
-  if (!loadImage) {
-    throw new TypeError('Sprite atlas needs an image loader or an already loaded image')
+  finally {
+    waiting?.close()
   }
-  const manifest = atlasLoaderPath(source)
-  const path = typeof manifest === 'string' ? manifest : manifest.url
-  if (typeof image === 'string') {
-    // 将同步异常也交给 Promise.all，另一项加载出现错误时不会泄露未处理的拒绝。
-    const imagePath = atlasLoaderPath(source, typeof manifest === 'string' ? image : resolveAtlasImage(path, image))
-    const loadMetadata = async () => loaders.loadJson(manifest)
-    const loadBitmap = async () => loadImage.call(loaders, imagePath)
-    const [data, bitmap] = await Promise.all([loadMetadata(), loadBitmap()])
-    return createSpriteAtlas(bitmap, data, options)
-  }
-  const data = await loaders.loadJson(manifest)
-  const bitmap = await loadImage.call(loaders, atlasLoaderPath(source, resolveAtlasImage(path, atlasImageReference(data))))
-  return createSpriteAtlas(bitmap, data, options)
 }
