@@ -438,7 +438,8 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
         },
         play() {
           // 在原用户事件内调用，不能先等待素材或下一帧。
-          void audio.play().catch(error => report?.(error))
+          // 旧 WebView 的 play() 可能没有返回值；播放和错误仍由媒体事件报告。
+          void audio.play()?.catch(error => report?.(error))
         },
         stop() {
           audio.pause()

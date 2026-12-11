@@ -46,7 +46,10 @@ const fixture = `<!doctype html><meta charset="utf-8">
   document.querySelector('#exit').onclick = () => { stop(); stop(); };
 </script>`
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] })
+const browser = await chromium.launch({
+  channel: process.env.WEVU_GRAPHICS_BROWSER_CHANNEL,
+  args: ['--autoplay-policy=user-gesture-required'],
+})
 try {
   const page = await browser.newPage({ hasTouch: true })
   page.setDefaultTimeout(5000)
@@ -71,7 +74,8 @@ try {
           players.get(this).abortedSource = source
         }
       })
-      return result
+      // 模拟旧 WebView 的返回契约，播放、解码与错误事件仍由 Chromium 实际执行。
+      return window.legacyAudioPlay ? undefined : result
     }
   })
   if (xhs) {
@@ -149,11 +153,32 @@ try {
   assert.equal(await page.evaluate(() => [...window.audioPlayers.keys()].every(audio => audio.paused && !audio.hasAttribute('src'))), true)
   await loop.click()
   await page.waitForFunction(() => [...window.audioPlayers.keys()].some(audio => audio.loop && !audio.paused && audio.currentTime > 0))
+  let expectedErrors = 2
+  if (!xhs) {
+    await page.getByRole('button', { name: 'Stop sounds' }).click()
+    await page.evaluate(() => {
+      window.legacyAudioPlay = true
+    })
+    await loop.click()
+    assert.equal(await page.evaluate(() => window.audioFailures.length), expectedErrors, 'not returning a Promise is not a play failure')
+    await page.waitForFunction(() => [...window.audioPlayers.keys()].some(audio => audio.loop && !audio.paused && audio.currentTime > 0))
+    await page.getByRole('button', { name: 'Play missing clip' }).click()
+    await page.waitForFunction(before => window.audioFailures.length > before, expectedErrors)
+    assert.equal(await page.evaluate(() => window.audioFailures.at(-1)), 4, 'legacy playback reports MEDIA_ERR_SRC_NOT_SUPPORTED through the media event')
+    expectedErrors++
+    await page.getByRole('button', { name: 'Stop sounds' }).click()
+    for (const completed of [1, 2]) {
+      await canvas.tap()
+      await page.waitForFunction(count => [...window.audioPlayers].some(([audio, receipt]) =>
+        audio.hasAttribute('src') && receipt.ended === count), completed)
+    }
+    console.log('H5 legacy play: WAV replay reuses the same player and missing audio still reports a media error')
+  }
   await page.getByRole('button', { name: 'Stop game' }).click()
   assert.deepEqual(await page.evaluate(() => ({
     errors: window.audioFailures.length,
     released: [...window.audioPlayers.keys()].every(audio => audio.paused && !audio.hasAttribute('src')),
-  })), { errors: 2, released: true })
+  })), { errors: expectedErrors, released: true })
   assert.deepEqual(pageErrors, [])
   console.log(`${xhs ? 'Xiaohongshu (Chromium xhs simulation)' : 'H5'} audio: blocked autoplay reported, WAV playback overlapped, stopSounds released the old loops and a new loop played`)
 }
