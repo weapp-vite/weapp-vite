@@ -56,6 +56,7 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
   }
   const sdk = tt
   const createCanvas = sdk.createCanvas.bind(sdk)
+  const loadSubpackage = sdk.loadSubpackage?.bind(sdk)
   let show: Parameters<MiniGameHost['onShow']>[0] | undefined
   const getLaunchOptions = sdk.getLaunchOptionsSync?.bind(sdk)
   const onShow: DouyinShowCallback = entry => show?.(toGameEntry(entry))
@@ -77,6 +78,8 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    // 抖音旧客户端收到的是整包，素材已随主包部署，不必先执行分包入口。
+    bundleSubpackages: loadSubpackage ? 'native' : 'direct',
     storage: resolveNativeStorage(sdk),
     // 两个平台都约定首个画布上屏；传入上屏画布后，后续可继续创建离屏画布。
     createOffscreenCanvas: createCanvas,
@@ -97,7 +100,7 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
       },
       loadFont: sdk.loadFont?.bind(sdk),
       supportsDownloadedFonts: true,
-      loadSubpackage: sdk.loadSubpackage?.bind(sdk),
+      loadSubpackage,
       get setClipboardData() {
         return sdk.setClipboardData?.bind(sdk)
       },

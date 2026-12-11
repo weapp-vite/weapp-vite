@@ -402,7 +402,9 @@ try {
       }
       else {
         sdk.getSystemInfoSync = native.getWindowInfo
-        sdk.loadSubpackage = native.loadSubpackage
+        if (nativePlatform !== 'tt' || !new URLSearchParams(location.search).has('whole-package')) {
+          sdk.loadSubpackage = native.loadSubpackage
+        }
       }
       if (nativePlatform === 'tt') {
         sdk.getLaunchOptionsSync = native.getEnterOptionsSync
@@ -768,6 +770,28 @@ try {
       assert.equal(await captureFrame(), untextured, 'the untextured game can be completed again after restarting')
       assert.deepEqual(failures, [])
       failSubpackage = false
+      if (roofPlatform === 'tt') {
+        const packageRequests = []
+        function trackPackage(request) {
+          if (new URL(request.url()).pathname === roofEntry) {
+            packageRequests.push(request.url())
+          }
+        }
+        page.on('request', trackPackage)
+        try {
+          await page.goto('http://games.test/architecture?whole-package')
+          await waitForGameImage(id)
+          assert.equal(await captureFrame(), initial, 'old Douyin client draws the bundled roof directly')
+          await drive(play)
+          assert.equal(await captureFrame(), won, 'old Douyin client completes the game with the same textured roof')
+          assert.deepEqual(packageRequests, [], 'old Douyin client never executes a subpackage entry')
+          assert.deepEqual(failures, [])
+        }
+        finally {
+          page.off('request', trackPackage)
+        }
+        console.log('architecture (Chromium legacy tt simulation): bundled texture renders and the game completes without a subpackage request')
+      }
       if (roofPlatform === 'xhs') {
         await checkArchitectureHaptics(play, won)
       }

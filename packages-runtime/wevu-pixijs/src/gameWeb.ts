@@ -6,7 +6,6 @@ import type { MiniGameMouseInput } from './gameMouse'
 import type { WebCanvasBounds } from './gameWebGeometry'
 import { setCanvasBackingSize } from './canvas'
 import { checkGameStartOptions, MiniGameDownloadHttpError, startHostedGame } from './game'
-import { withWebBundleAssets } from './gameBundles'
 import { bindFixedGameHaptics } from './gameHaptics'
 import { stringifySaveValue } from './gameSave'
 import { createWebAccelerometer } from './gameWebAccelerometer'
@@ -677,7 +676,8 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     stopGame = startHostedGame(create, {
       canvas,
       maxCachedImages: options.maxCachedImages,
-      host: withWebBundleAssets(host),
+      host,
+      bundleSubpackages: 'direct',
       manageAudioInterruption: false,
       clock: {
         now: () => view.performance.now(),

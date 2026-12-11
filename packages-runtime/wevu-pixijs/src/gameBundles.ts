@@ -3,7 +3,7 @@ import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSub
 import { notifyGameProgress } from './gameProgress'
 
 export interface MiniGameBundleOptions {
-  /** 原生小游戏先加载此分包；H5／App WebView 直接按各加载器指定的 URL 读取。 */
+  /** 支持分包的小游戏先加载此包；H5、App WebView 和抖音旧整包直接读取素材。 */
   subpackage?: string
   /** 只报告宿主提供的分包下载进度，素材是否就绪以 Promise 为准。 */
   onPackageProgress?: MiniGameSubpackageOptions['onProgress']
@@ -33,14 +33,6 @@ function isLoaderRecord(loaders: object): boolean {
     && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
 }
 
-let webBundleHosts: WeakSet<object> | undefined
-
-/** Web 的素材已部署在 URL 上，无需原生分包执行门槛。 */
-export function withWebBundleAssets<T extends object>(host: T): T {
-  (webBundleHosts ??= new WeakSet()).add(host)
-  return host
-}
-
 function bundleAbortReason(signal: MiniGameDownloadSignal): unknown {
   const reason = signal.reason
   return reason === undefined ? new Error('Mini-game asset bundle canceled') : reason
@@ -57,11 +49,10 @@ function removeAbortListener(signal: MiniGameDownloadSignal, listener: () => voi
 }
 
 export function createGameBundles(
-  host: object,
   { loadSubpackage, removeProgressListener }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage' | 'removeProgressListener'>,
   isStopped: () => boolean,
+  usesNativeSubpackages: boolean,
 ) {
-  const usesNativeSubpackages = !webBundleHosts?.has(host)
   let pending: Set<() => void> | undefined
 
   function loadBundle<T extends object>(loaders: BundleLoaders<T>, options?: MiniGameBundleOptions): Promise<BundleAssets<T>> {

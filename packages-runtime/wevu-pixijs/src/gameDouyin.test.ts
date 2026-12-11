@@ -576,6 +576,40 @@ it('shares a native Douyin subpackage request and starts bundle assets only on s
   stop()
 })
 
+it('reads bundled Douyin assets without a native subpackage API and does not simulate package execution', async () => {
+  const { sdk } = fakeDouyin()
+  vi.stubGlobal('tt', sdk)
+  clock()
+  let context!: MiniGameContext
+  const stop = startDouyinGame((_, assets) => {
+    context = assets
+    return { resize() {}, frame() {} }
+  })
+  try {
+    const progress = vi.fn()
+    const packageProgress = vi.fn()
+    const readTile = vi.fn(() => 'roof/tiles.png')
+    await expect(context.loadBundle({ tile: readTile }, {
+      subpackage: 'roof',
+      onProgress: progress,
+      onPackageProgress: packageProgress,
+    })).resolves.toEqual({ tile: 'roof/tiles.png' })
+    expect(progress.mock.calls).toEqual([[{ loaded: 1, total: 1 }]])
+    expect(packageProgress).not.toHaveBeenCalled()
+    await expect(context.loadBundle({ tile: readTile }, { subpackage: '' })).rejects.toThrow('must not be empty')
+    expect(readTile).toHaveBeenCalledTimes(1)
+    await expect(context.loadSubpackage('roof')).rejects.toThrow('does not provide loadSubpackage')
+    const missing = new Error('roof/tiles.png is missing from the bundled assets')
+    await expect(context.loadBundle({
+      tile: () => Promise.reject(missing),
+    }, { subpackage: 'roof', onProgress: progress })).rejects.toBe(missing)
+    expect(progress).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    stop()
+  }
+})
+
 it('downloads with the Douyin task, reports progress without offProgressUpdate, and aborts its task', async () => {
   const { sdk } = fakeDouyin()
   type Download = NonNullable<MiniGameHost['downloadFile']>

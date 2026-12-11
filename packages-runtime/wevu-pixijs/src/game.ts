@@ -316,6 +316,8 @@ interface StartupCompatibility {
   createPath2D: MiniGameContext['createPath2D']
 }
 
+type GameRuntimeOptions = MiniGameOptions & { bundleSubpackages?: 'native' | 'direct' }
+
 function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
   maxCachedImages,
@@ -332,13 +334,14 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   loadRemoteFont,
   storage,
   clock,
+  bundleSubpackages = 'native',
   preferredFrameRate,
   maxFrameDelta,
   manageAudioInterruption = true,
   minContentHeight = 480,
   maxPixelRatio = 2,
   layout,
-}: MiniGameOptions, compatibility?: StartupCompatibility): () => void {
+}: GameRuntimeOptions, compatibility?: StartupCompatibility): () => void {
   if (canvas !== undefined && typeof canvas?.getContext !== 'function') {
     throw new TypeError('options.canvas must be a canvas object, not a selector')
   }
@@ -355,7 +358,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   const isStopped = () => state === 'stopped'
   const network = createGameNetwork(host, isStopped)
   const subpackages = createGameSubpackages(host)
-  const bundles = createGameBundles(host, subpackages, isStopped)
+  const bundles = createGameBundles(subpackages, isStopped, bundleSubpackages === 'native')
   const downloads = createGameDownloads(host, isStopped)
   const readDownloadedAsset = createDownloadedGameAssetReader(downloads.downloadAsset, isStopped)
   function nativeImageFactory(src: string) {
@@ -1028,6 +1031,6 @@ export function startMiniGame(create: CreateMiniGame, options: MiniGameOptions =
   })
 }
 
-export function startHostedGame(create: CreateMiniGame, options: MiniGameOptions & { host: MiniGameHost }): () => void {
+export function startHostedGame(create: CreateMiniGame, options: GameRuntimeOptions & { host: MiniGameHost }): () => void {
   return runGame(create, options.host, options)
 }
