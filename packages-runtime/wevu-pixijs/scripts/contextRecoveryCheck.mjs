@@ -7,6 +7,7 @@ export async function verifyContextRecovery(page) {
     const gl = canvas.getContext('webgl', { depth: true, preserveDrawingBuffer: true })
     let restored = 0
     const renderer = createRenderer3D(canvas, {
+      scaleMode: 'nearest',
       contextRecovery: { onRestored() { restored++ } },
     })
     renderer.resize(80, 48, 2)
@@ -37,7 +38,8 @@ export async function verifyContextRecovery(page) {
     ink.fillStyle = '#00f'
     ink.fillRect(0, 4, 8, 4)
     const vertices = new Float32Array([-1, -1, 1, 1, 1, 1, 1, -1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1])
-    const uvs = new Float32Array([0.5, 0.1, 0.5, 0.1, 0.5, 0.1])
+    // 在红蓝交界处略偏红采样；线性模式会混进蓝色。
+    const uvs = new Float32Array([0.5, 0.48, 0.5, 0.48, 0.5, 0.48])
     const mesh = renderer.createMesh(vertices, { uvs, texture: image, alpha: 0.5 })
     const box = renderer.createBox({ position: [1.5, 0, 0], color: 0xFFEDC0 })
     const point = renderer.project(box.position)

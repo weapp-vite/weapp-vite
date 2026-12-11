@@ -13,7 +13,7 @@ export function assertTextureImage(image: Image2D): void {
   }
 }
 
-function uploadTexture(gl: WebGLRenderingContext, image: Image2D, isLost?: () => boolean): WebGLTexture {
+function uploadTexture(gl: WebGLRenderingContext, image: Image2D, filter: number, isLost?: () => boolean): WebGLTexture {
   assertTextureImage(image)
   const handle = gl.createTexture()
   if (!handle) {
@@ -28,8 +28,8 @@ function uploadTexture(gl: WebGLRenderingContext, image: Image2D, isLost?: () =>
     // 不生成 mipmap，WebGL1 也可直接读取非二次幂原生图片。
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
     const error = gl.getError()
     if (error !== gl.NO_ERROR) {
       throw new Error(`Could not upload WebGL mesh texture (0x${error.toString(16)})`)
@@ -44,7 +44,7 @@ function uploadTexture(gl: WebGLRenderingContext, image: Image2D, isLost?: () =>
   }
 }
 
-export function createTextureStore(gl: WebGLRenderingContext, isLost?: () => boolean) {
+export function createTextureStore(gl: WebGLRenderingContext, filter: number, isLost?: () => boolean) {
   const textures = new Map<Image2D, MeshTexture>()
   return {
     acquire(image: Image2D) {
@@ -53,7 +53,7 @@ export function createTextureStore(gl: WebGLRenderingContext, isLost?: () => boo
         cached.references++
         return cached
       }
-      const texture: MeshTexture = { image, handle: uploadTexture(gl, image, isLost), references: 1 }
+      const texture: MeshTexture = { image, handle: uploadTexture(gl, image, filter, isLost), references: 1 }
       textures.set(image, texture)
       return texture
     },

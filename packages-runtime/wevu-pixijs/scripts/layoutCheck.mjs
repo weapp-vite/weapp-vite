@@ -386,7 +386,7 @@ export async function verifyAtlasResolution(page) {
 
 export async function verifySlicedSprites(page) {
   const result = await page.evaluate(async () => {
-    const { createRenderer2D } = await import('/2d.mjs')
+    const { createRasterLayer2D, createRenderer2D } = await import('/2d.mjs')
     const source = document.createElement('canvas')
     source.width = 8
     source.height = 6
@@ -408,10 +408,9 @@ export async function verifySlicedSprites(page) {
     packed.drawImage(source, 0, 0)
 
     const canvas = document.createElement('canvas')
-    const renderer = createRenderer2D(canvas)
+    const renderer = createRenderer2D(canvas, { scaleMode: 'nearest' })
     renderer.resize(38, 22, 2)
     const context = canvas.getContext('2d')
-    context.imageSmoothingEnabled = false
     const panel = renderer.stage.sprite(atlas, {
       x: 18,
       y: 10,
@@ -433,12 +432,24 @@ export async function verifySlicedSprites(page) {
     renderer.render()
     const pixel = (x, y) => [...context.getImageData(x * 2, y * 2, 1, 1).data]
     const patches = [4, 10, 15.5].flatMap(y => [6.5, 18, 29.5].map(x => pixel(x, y)))
+
+    const surface = document.createElement('canvas')
+    const layer = createRasterLayer2D(surface, { scaleMode: 'linear' })
+    layer.resize(20, 2)
+    const surfaceContext = surface.getContext('2d')
+    surfaceContext.imageSmoothingEnabled = false
+    layer.stage.sprite(source, { frame: { x: 1, y: 0, width: 2, height: 1 }, width: 20, height: 2 })
+    layer.render()
+    const [r, g] = surfaceContext.getImageData(9, 0, 1, 1).data
     return {
       patches,
       leftMargin: pixel(5.5, 10),
       topMargin: pixel(18, 3.5),
       hitMargin: renderer.stage.hitTest(5.5, 10) === panel,
       hitBeyond: renderer.stage.hitTest(31, 10) !== undefined,
+      restoredNearest: context.imageSmoothingEnabled,
+      restoredLinear: surfaceContext.imageSmoothingEnabled,
+      linearMixedColors: r > 0 && g > 0,
     }
   })
   assert.deepEqual(result, {
@@ -457,6 +468,9 @@ export async function verifySlicedSprites(page) {
     topMargin: [0, 0, 0, 0],
     hitMargin: true,
     hitBeyond: false,
+    restoredNearest: true,
+    restoredLinear: false,
+    linearMixedColors: true,
   }, 'nine-slice preserves the orientation, margins, and logical border widths of a trimmed, rotated @2x frame')
   console.log('2D nine-slice: nine real pixel regions from a rotated, trimmed @2x atlas preserve the original margins and hits')
 }

@@ -101,6 +101,17 @@ describe('createRenderer2D', () => {
     expect(frame).toEqual([{ color: 'red', alpha: 0.25 }])
   })
 
+  it('keeps drawing scaled sprites on hosts with no image smoothing control', () => {
+    const { context } = testRenderer(false)
+    Object.preventExtensions(context)
+    const renderer = createRenderer2D({ width: 16, height: 16, getContext: () => context }, { scaleMode: 'nearest' })
+    const image = { width: 2, height: 2 }
+    renderer.stage.sprite(image, { width: 8, height: 10 })
+    renderer.render()
+    expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(image, 0, 0, 8, 10)
+    expect('imageSmoothingEnabled' in context).toBe(false)
+  })
+
   it('draws on a Canvas host without composition support without leaking a mode into later draws', () => {
     const seen: unknown[] = []
     const context = {

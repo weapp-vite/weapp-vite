@@ -114,6 +114,7 @@ if (weappOffscreen) {
   expectType<string>(weappOffscreen.createImage().src)
 }
 const raster = createRasterLayer2D(canvas)
+expectType<RasterLayer2D>(createRasterLayer2D(canvas, { scaleMode: 'nearest' }))
 expectType<RasterLayer2D>(raster)
 expectType<Sprite2D>(raster.sprite)
 expectType<Container2D>(raster.stage)
@@ -159,6 +160,8 @@ expectError(startWebGame(createGame, { canvas }))
 expectError(startWebGame(createGame))
 
 const flat = createRenderer2D(canvas)
+expectType<Container2D>(createRenderer2D(canvas, { scaleMode: 'linear' }).stage)
+expectError(createRenderer2D(canvas, { scaleMode: 'cubic' }))
 expectType<Container2D>(flat.stage)
 const pointOut: Point2D = { x: 0, y: 0 }
 expectType<Point2D | undefined>(flat.stage.toLocal(5, 10, pointOut))
@@ -212,6 +215,8 @@ expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true })
 expectType<Scene3D>(createScene3D(canvas, { transparentSort: 'back-to-front' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { transparentSort: 'input' }))
 expectError(createRenderer3D(canvas, { transparentSort: 'distance' }))
+expectType<Scene3D>(createScene3D(canvas, { scaleMode: 'nearest' }))
+expectError(createRenderer3D(canvas, { scaleMode: 'cubic' }))
 const { pickProjected: _pickProjected, ...rendererWithoutProjectedPicking } = space
 expectAssignable<Renderer3D>(rendererWithoutProjectedPicking)
 expectType<Scene3D>(createScene3D(canvas, {

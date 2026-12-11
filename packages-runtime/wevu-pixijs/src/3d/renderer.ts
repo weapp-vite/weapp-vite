@@ -29,6 +29,7 @@ interface RendererState {
   canvas: CanvasTarget
   gl: GL
   supportsMeshAlpha: boolean
+  textureFilter: number
   isLost?: () => boolean
   program?: MeshProgram
   texturedProgram?: MeshProgram
@@ -59,7 +60,7 @@ function initializeContext(gl: GL, isLost?: () => boolean): MeshProgram {
   return createMeshProgram(gl, false, isLost)
 }
 
-function createState(canvas: CanvasTarget, waitingForHost?: () => boolean): RendererState {
+function createState(canvas: CanvasTarget, scaleMode: Renderer3DOptions['scaleMode'], waitingForHost?: () => boolean): RendererState {
   const context = canvas.getContext('webgl')
   if (!context) {
     throw new Error('Canvas does not provide a WebGL1 context')
@@ -80,6 +81,7 @@ function createState(canvas: CanvasTarget, waitingForHost?: () => boolean): Rend
       canvas,
       gl,
       supportsMeshAlpha: attributes.alpha === false || attributes.premultipliedAlpha !== false,
+      textureFilter: scaleMode === 'nearest' ? gl.NEAREST : gl.LINEAR,
       isLost,
       buffers: new Map(),
       viewProjection: new Float32Array(16),
@@ -131,7 +133,7 @@ function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | u
     live.texturedProgram ??= createMeshProgram(live.gl, true, live.isLost)
   }
   // 先上传新图片；上传失败时原有纹理仍可绘制。
-  data.texture = image ? (live.textures ??= createTextureStore(live.gl, live.isLost)).acquire(image) : undefined
+  data.texture = image ? (live.textures ??= createTextureStore(live.gl, live.textureFilter, live.isLost)).acquire(image) : undefined
   if (previous) {
     live.textures!.release(previous)
   }
@@ -307,7 +309,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
   const sortTransparent = options?.transparentSort === 'back-to-front'
   let transparentOrder: ReturnType<typeof createDepthOrder> | undefined
   let waitingForHost = false
-  let state: RendererState | undefined = createState(canvas, recovery ? () => waitingForHost : undefined)
+  let state: RendererState | undefined = createState(canvas, options?.scaleMode, recovery ? () => waitingForHost : undefined)
   let detachRecovery: (() => void) | undefined
 
   function requireLive(): RendererState {

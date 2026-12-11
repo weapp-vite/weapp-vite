@@ -115,6 +115,12 @@ export async function verifyMeshTextures(page) {
     const lastHandle = gl.getParameter(gl.TEXTURE_BINDING_2D)
     renderer.dispose()
     const disposedReleased = lastHandle !== null && !gl.isTexture(lastHandle)
+    const defaultRenderer = createRenderer3D(canvas)
+    const seamUVs = new Float32Array([0.5, 0.48, 0.5, 0.48, 0.5, 0.48])
+    const seam = defaultRenderer.createMesh(triangle, { uvs: seamUVs, texture: image })
+    defaultRenderer.render([seam])
+    const [r, , b] = pixel(50, 40)
+    defaultRenderer.dispose()
     return {
       sharedArtwork,
       spritePixel,
@@ -134,6 +140,7 @@ export async function verifyMeshTextures(page) {
       previousReleased,
       removedReleased,
       disposedReleased,
+      defaultFilterMixesColors: r > 0 && b > 0,
       error: gl.getError(),
     }
   })
@@ -157,6 +164,7 @@ export async function verifyMeshTextures(page) {
     previousReleased: true,
     removedReleased: true,
     disposedReleased: true,
+    defaultFilterMixesColors: true,
     error: 0,
   }, 'shared custom game image still renders as a sprite and WebGL texture after stop; GPU cleanup')
   console.log('Custom game image: shared decode renders as a 2D sprite and a WebGL texture after stop')

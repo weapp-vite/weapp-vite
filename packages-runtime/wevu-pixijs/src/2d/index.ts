@@ -1,4 +1,4 @@
-import type { CanvasPath2D, CanvasTarget } from '../canvas'
+import type { CanvasPath2D, CanvasTarget, ImageScaleMode } from '../canvas'
 import type { SpriteFrame2D } from './spriteFrame'
 import type { SpriteSlice2D } from './spriteSlice'
 import { resizeCanvas } from '../canvas'
@@ -727,7 +727,12 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
   }
 }
 
-export function createRenderer2D(canvas: CanvasTarget): Renderer2D {
+export interface Renderer2DOptions {
+  /** 图像缩放采样；省略或宿主没有平滑开关时，保留 Canvas 的设置。 */
+  scaleMode?: ImageScaleMode
+}
+
+export function createRenderer2D(canvas: CanvasTarget, { scaleMode }: Renderer2DOptions = {}): Renderer2D {
   const context = canvas.getContext('2d') as CanvasRenderingContext2D | null | undefined
   if (!context) {
     throw new Error('Canvas 2D context is unavailable')
@@ -756,6 +761,9 @@ export function createRenderer2D(canvas: CanvasTarget): Renderer2D {
         }
         context.globalAlpha = 1
         applyBlendMode(context, 'source-over')
+        if (scaleMode !== undefined && typeof context.imageSmoothingEnabled === 'boolean') {
+          context.imageSmoothingEnabled = scaleMode === 'linear'
+        }
         renderNode(context, stage, 1)
       }
       finally {
@@ -771,8 +779,8 @@ export interface RasterLayer2D extends Renderer2D {
 }
 
 /** 使用调用者提供的离屏画布。尺寸按逻辑像素指定；调用 render 后才会更新精灵的内容。 */
-export function createRasterLayer2D(canvas: CanvasTarget): RasterLayer2D {
-  const renderer = createRenderer2D(canvas)
+export function createRasterLayer2D(canvas: CanvasTarget, options?: Renderer2DOptions): RasterLayer2D {
+  const renderer = createRenderer2D(canvas, options)
   const sprite = new Sprite2D(canvas)
   return {
     stage: renderer.stage,

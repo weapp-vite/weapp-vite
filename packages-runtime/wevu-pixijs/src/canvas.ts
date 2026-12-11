@@ -21,6 +21,9 @@ export interface CanvasTarget {
   }
 }
 
+/** 图像缩放使用平滑插值或最近像素。 */
+export type ImageScaleMode = 'linear' | 'nearest'
+
 /** 按物理像素请求初始画布大小；仅专用工厂需要在创建时选定上下文类型。 */
 export interface OffscreenCanvasOptions {
   readonly type?: '2d' | 'webgl'

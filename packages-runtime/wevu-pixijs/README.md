@@ -302,7 +302,9 @@ const atlas = await loadSpriteAtlas('assets/torch.json', assets, {
 
 `meta.scale` 为正数或数字字符串时，默认逻辑尺寸按它换算：例如 `scale: "2"` 的 8×6 源帧显示为 4×3，也按 4×3 拾取。裁边偏移随逻辑尺寸缩放，而源矩形、原图与元数据不变。无需改动 Canvas 的 DPR。显式 `sprite.width`、`sprite.height` 仍分别优先。若依赖旧尺寸，可给 `loadSpriteAtlas()` / `createSpriteAtlas()` 传 `{ resolution: 1 }`；也可传其他不会使逻辑尺寸溢出的有限正数。无有效 `meta.scale` 时仍按 1；手写帧可直接指定 `resolution`。
 
-缩放时沿用 Canvas 的采样设置。开启平滑时，完全切掉透明边可能改变轮廓边缘的插值；如需保留这种过渡，可在导出图集时保留透明边再裁。像素风可按需要在自己的 2D 上下文关闭 `imageSmoothingEnabled`；库不会自动改变它。
+做像素风时，在现有 `createRenderer2D(canvas, { scaleMode: 'nearest' })` 或 `createRasterLayer2D(canvas, { scaleMode: 'nearest' })` 中关闭插值。3D 用同一选项：`createRenderer3D(canvas, { scaleMode: 'nearest' })` 或 `createScene3D(canvas, { scaleMode: 'nearest' })`；它应用于该渲染器的所有纹理，恢复 WebGL 上下文后仍有效。设置 `'linear'` 选择平滑插值。
+
+不传时，2D 保留 Canvas 已有的采样设置，3D 保持线性过滤。2D 只在绘制期间修改宿主已有的 `imageSmoothingEnabled`，画完恢复；宿主没有该开关时保留其原有表现。该选项不改变图集坐标、逻辑尺寸或 DPR。使用平滑插值时，完全切掉透明边可能影响轮廓；想保留过渡可在导出图集时保留透明边。
 
 ## 在微信小游戏中使用
 

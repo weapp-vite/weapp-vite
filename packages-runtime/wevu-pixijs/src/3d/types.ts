@@ -1,4 +1,5 @@
 import type { Image2D } from '../2d'
+import type { ImageScaleMode } from '../canvas'
 
 type XYZ = [number, number, number]
 
@@ -66,6 +67,8 @@ export interface Renderer3DOptions {
   contextRecovery?: boolean | ContextRecovery3DOptions
   /** 半透明网格默认按传入顺序；可按网格原点的相机深度从远到近排列。 */
   transparentSort?: 'input' | 'back-to-front' | undefined
+  /** 所有网格纹理的缩放采样，默认使用线性插值。 */
+  scaleMode?: ImageScaleMode
 }
 
 /** 屏幕投影拾取的可选设置。 */
