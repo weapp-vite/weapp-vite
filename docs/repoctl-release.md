@@ -1,6 +1,6 @@
 # repoctl 发布流程
 
-仓库使用正式版 `repoctl@6.6.12`，根 `package.json` 与锁文件保持精确版本。GitHub Actions 通过共享 toolchain workflow 从根 `package.json` 读取 repoctl 与 pnpm 版本。正式版、预发布版、单包 bootstrap、npm nightly 和 OIDC 审计共用 `Release`（`release.yml`），继续使用现有 npm Trusted Publisher 绑定。PR snapshot 使用官方独立构建与发布工作流，只需要内置 GitHub token 和 npm OIDC，无须 GitHub App 或发布 PAT。
+仓库使用正式版 `repoctl` 与 `@icebreakers/monorepo`，根 `package.json` 与锁文件保持精确版本。GitHub Actions 通过共享 toolchain workflow 从根 `package.json` 读取 repoctl 与 pnpm 版本。正式版、预发布版、单包 bootstrap、npm nightly 和 OIDC 审计共用 `Release`（`release.yml`），继续使用现有 npm Trusted Publisher 绑定。PR snapshot 使用官方独立构建与发布工作流，只需要内置 GitHub token 和 npm OIDC，无须 GitHub App 或发布 PAT。
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
@@ -35,18 +35,20 @@ gh workflow run release.yml --ref main -f mode=auto
 
 手动恢复入口仍是 `Release` 的 `workflow_dispatch`：
 
-| mode                  | 用途                                               |
-| --------------------- | -------------------------------------------------- |
+| mode                  | 用途                                                |
+| --------------------- | --------------------------------------------------- |
 | `auto`                | 按当前发布状态自动选择准备或发布                    |
-| `prepare`             | 准备版本与 Release PR                              |
-| `publish`             | 发布已经准备的批次                                 |
+| `prepare`             | 准备版本与 Release PR                               |
+| `publish`             | 发布已经准备的批次                                  |
 | `publish-unpublished` | 恢复指定 `package`、`version`                       |
-| `reconcile`           | 对账发布状态；先用 `dry-run=true` 查看计划           |
+| `reconcile`           | 对账发布状态；先用 `dry-run=true` 查看计划          |
 | `oidc-audit`          | 在默认分支审计全部公开包，或用 `package` 选择一个包 |
 | `bootstrap`           | 在默认分支发布一个公开子包的显式预发布版本          |
 | `nightly`             | 从默认分支生成并发布独立的 npm nightly              |
 
 `source-sha` 只用于原生发布恢复支持的模式，必须指向原始发布来源；不要用它伪造版本首次准备来源或改写已准备的 changelog、ledger。`oidc-audit` 可用 `package` 精确筛选，不能同时指定 `version`、`source-sha` 或 `dry-run`；它只检查短时凭据交换，不会完成新 Trusted Publisher 所需的首次成功发布。
+
+如果 `Release upload` 遇到 `ERR_PNPM_PROVENANCE_SIGN` 或 Rekor HTTP 5xx，保留 npm provenance，让发布工具完成有界重试和注册表对账。重试耗尽后，先下载原运行的 `npm-publish-progress-<run>` artifact，核对已接受和已确认的精确包版本，再从 `main` 使用 `mode=publish` 与原始 `source-sha` 恢复。恢复会跳过注册表已确认的版本，只上传确认仍缺少的包；不要只重跑失败 job、手动修改进度账本或递增版本。
 
 如果 npm 返回 `Cannot publish over previously staged version`，这是账号下的 staged 记录与待发布版本冲突。先用已认证的维护者账号执行 `npm stage list`，再用 `npm stage view <stage-id>` 核对包名、版本和 tarball。确认它对应本次发布后，只 reject 该 stage：`npm stage reject <stage-id>`；按 npm 提示提供一次性验证码。随后确认该记录不再出现在 staged 列表，并确认精确版本仍未公开，再从 `main` 以 `mode=publish` 和原始版本提交的 `source-sha` 恢复整批发布。保留 package.json 中准备好的版本，不删除或递增版本；不要只重跑失败 job，也不要把 staged tarball 当作已发布版本。
 
