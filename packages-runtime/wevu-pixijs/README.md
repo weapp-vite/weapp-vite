@@ -533,7 +533,7 @@ const intro = await context.loadText({ url: 'https://assets.example/intro.txt' }
 const header = await context.loadBytes({ url: 'https://assets.example/level.bin' }, { position: 8, length: 16 })
 ```
 
-上例跳过开头 8 字节，读取 16 字节。小游戏先下载完整素材；微信等支持区间读取的宿主在临时文件上直接读区间，其他宿主读完整文件后再切片。H5／App WebView 切取 Fetch 响应中的字节。不发送 HTTP `Range` 请求，不转 Base64，也不缓存或解码。已知 HTTP 错误、域名权限和停止行为与远程文本相同。
+上例跳过开头 8 字节，读取 16 字节。小游戏先下载完整素材；微信等支持区间读取的宿主在临时文件上直接读区间，其他宿主读完整文件后再切片。H5／App WebView 指定 `length` 时，在浏览器提供响应流的情况下，拿到所需字节就返回，不等待剩余内容；省略 `length` 则读到文件末尾。不发送 HTTP `Range` 请求，不转 Base64，也不缓存或解码。已知 HTTP 错误、域名权限和停止行为与远程文本相同。
 
 已有二进制资源系统的项目可在 `startMiniGame` 提供 `readAssetBytes(path, range)`，用于本地路径及原生下载的临时路径；`readRemoteAssetBytes(url, range)` 可直接替换显式远程来源。若自定义宿主的 `readFile` 只支持文本，使用 `loadBytes` 时须提供相应的二进制读取器。停止时会拒绝未完成的读取并忽略晚到的回调。微信的 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 区间读取依赖基础库 2.10.0+。
 

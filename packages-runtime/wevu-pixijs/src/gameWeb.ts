@@ -563,8 +563,51 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     if (position === 0 && length === undefined) {
       return response.arrayBuffer()
     }
-    const blob = await response.blob()
-    return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
+    if (length === undefined || !response.body) {
+      const blob = await response.blob()
+      return blob.slice(position, length === undefined ? undefined : position + length).arrayBuffer()
+    }
+
+    // 按解码后的响应字节取区间，不要求服务端支持 HTTP Range。
+    const reader = response.body.getReader()
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let remaining = length
+    let skip = position
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read()
+        if (done) {
+          break
+        }
+        if (skip >= value.byteLength) {
+          skip -= value.byteLength
+          continue
+        }
+        const bytes = Math.min(remaining, value.byteLength - skip)
+        chunks.push(value.subarray(skip, skip + bytes))
+        remaining -= bytes
+        skip = 0
+      }
+      if (remaining === 0) {
+        // 结果已齐全；无需等待未读取尾部的取消结果。
+        void reader.cancel().catch(() => {})
+      }
+    }
+    finally {
+      reader.releaseLock()
+    }
+    const size = length - remaining
+    const single = chunks[0]
+    if (single?.byteLength === size && single.byteOffset === 0 && single.buffer.byteLength === size) {
+      return single.buffer
+    }
+    const result = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      result.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return result.buffer
   }
 
   async function decodeImage(path: string) {

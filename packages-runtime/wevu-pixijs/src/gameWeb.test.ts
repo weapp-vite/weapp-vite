@@ -370,6 +370,69 @@ it('fetches remote bytes with the file range applied to the response body, not t
   }
 })
 
+it('returns a bounded byte range before the rest of the HTTP body arrives', async () => {
+  // 结果交付不应等待底层完成取消。
+  let completeCancel!: () => void
+  const cancel = vi.fn(() => new Promise<void>((resolve) => {
+    completeCancel = resolve
+  }))
+  let source!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      source = controller
+      source.enqueue(Uint8Array.of(0, 1))
+      source.enqueue(Uint8Array.of(2, 3))
+      source.enqueue(Uint8Array.of(4, 5, 6))
+    },
+    cancel,
+  })
+  const game = launch('', { fetch: async () => new Response(body) })
+  const loaded = vi.fn()
+  const loading = game.context.loadBytes('level.bin', { position: 3, length: 3 }).then(loaded)
+  try {
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    expect(loaded).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(3, 4, 5).buffer)
+    expect(cancel).toHaveBeenCalledOnce()
+  }
+  finally {
+    if (!cancel.mock.calls.length) {
+      source.close()
+    }
+    else {
+      completeCancel()
+    }
+    await loading
+    game.stop()
+  }
+})
+
+it('keeps byte range EOF and transport failure distinct', async () => {
+  const failure = new Error('transport closed before the requested bytes arrived')
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    if (!String(input).endsWith('broken.bin')) {
+      return new Response(Uint8Array.of(4, 5, 6))
+    }
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(4))
+      },
+      pull(controller) {
+        controller.error(failure)
+      },
+    }))
+  })
+  const game = launch('', { fetch })
+  try {
+    await expect(game.context.loadBytes('level.bin', { position: 2, length: 3 })).resolves.toEqual(Uint8Array.of(6).buffer)
+    await expect(game.context.loadBytes('level.bin', { position: 3, length: 2 })).resolves.toEqual(new ArrayBuffer(0))
+    await expect(game.context.loadBytes('level.bin', { position: 1 })).resolves.toEqual(Uint8Array.of(5, 6).buffer)
+    await expect(game.context.loadBytes('broken.bin', { length: 2 })).rejects.toBe(failure)
+  }
+  finally {
+    game.stop()
+  }
+})
+
 it('falls back immediately instead of fetching fonts when the WebView has no FontFace API', async () => {
   const fetch = vi.fn()
   const game = launch('', { fetch })
