@@ -392,7 +392,7 @@ describe('startMiniGame', () => {
     const screen = { width, height: 720, getContext: () => null }
     function readWindow(this: unknown) {
       expect(this).toBe(Reflect.get(globalThis, 'wx'))
-      return { windowWidth: width, windowHeight: 720, pixelRatio: 3, safeArea: { top: 64, bottom: 700 } }
+      return { windowWidth: width, windowHeight: 720, screenWidth: width, screenHeight: 720, pixelRatio: 3, safeArea: { top: 64, bottom: 700, left: 18, right: width - 12 } }
     }
     const wx = {
       createCanvas: () => screen,
@@ -424,6 +424,8 @@ describe('startMiniGame', () => {
           pixelRatio: 2,
           topInset: 64,
           bottomInset: 20,
+          leftInset: 18,
+          rightInset: 12,
         })))
         if (api === 'modern') {
           expect(wx.getSystemInfoSync).not.toHaveBeenCalled()
@@ -436,6 +438,54 @@ describe('startMiniGame', () => {
     }
     finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([
+    { name: 'narrower window', width: 360, height: 720, screenWidth: 400, screenHeight: 720, left: 18, right: 348 },
+    { name: 'portrait bounds on a landscape screen', width: 720, height: 360, screenWidth: 720, screenHeight: 360, left: 18, right: 348 },
+    { name: 'reversed edges', width: 360, height: 720, screenWidth: 360, screenHeight: 720, left: 40, right: 20 },
+    { name: 'missing screen dimensions', width: 360, height: 720, screenWidth: undefined, screenHeight: undefined, left: 18, right: 348 },
+    { name: 'unobstructed sides', width: 360, height: 720, screenWidth: 360, screenHeight: 720, left: 0, right: 360 },
+  ])('does not invent horizontal insets for $name', ({ width, height, screenWidth, screenHeight, left, right }) => {
+    const game = fixture({}, undefined, (host) => {
+      host.getWindowInfo = () => ({ windowWidth: width, windowHeight: height, screenWidth, screenHeight, pixelRatio: 2, safeArea: { top: 44, bottom: 708, left, right } })
+    })
+    try {
+      expect(game.viewports[0]).not.toHaveProperty('leftInset')
+      expect(game.viewports[0]).not.toHaveProperty('rightInset')
+    }
+    finally {
+      game.stop()
+    }
+  })
+
+  it('applies a zero override on one side and updates only the other side on layout invalidation', () => {
+    let right = 348
+    const game = fixture({ layout: () => ({ leftInset: 0, scale: 0.5 }) }, undefined, (host) => {
+      host.getWindowInfo = () => ({
+        windowWidth: 360,
+        windowHeight: 720,
+        screenWidth: 360,
+        screenHeight: 720,
+        pixelRatio: 2,
+        safeArea: { top: 44, bottom: 708, left: 18, right },
+      })
+    })
+    try {
+      game.tap(45, 70)
+      right = 332
+      game.assets.invalidateLayout()
+      game.assets.invalidateLayout()
+      game.draw(16)
+      expect(game.viewports.map(({ width, leftInset, rightInset }) => [width, leftInset, rightInset])).toEqual([
+        [720, 0, 24],
+        [720, 0, 56],
+      ])
+      expect(game.touches).toEqual([['start', 90, 140, 1], ['cancel', 90, 140, 1]])
+    }
+    finally {
+      game.stop()
     }
   })
 

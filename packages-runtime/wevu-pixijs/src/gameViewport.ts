@@ -77,15 +77,24 @@ export function readGameLayout(
   resolveLayout?: ResolveMiniGameLayout,
 ): WindowLayout {
   const custom = resolveLayout?.(info, menuButton)
-  const { windowWidth: width, windowHeight: height, screenTop = 0, safeArea } = info
+  const { windowWidth: width, windowHeight: height, screenWidth, screenHeight, screenTop = 0, safeArea } = info
   const topInset = readOverride(custom?.topInset, 'topInset', false)
     ?? Math.max(44, (safeArea?.top ?? info.statusBarHeight ?? 0) - screenTop, (menuButton?.bottom ?? 0) - screenTop + 8)
   const bottomInset = readOverride(custom?.bottomInset, 'bottomInset', false)
     ?? Math.max(12, screenTop + height - (safeArea?.bottom ?? screenTop + height))
   const pixelRatio = readOverride(custom?.pixelRatio, 'pixelRatio', true) ?? Math.min(info.pixelRatio, maxPixelRatio)
   const scale = readOverride(custom?.scale, 'scale', true) ?? Math.min(1, Math.max(1, height - topInset - bottomInset) / minContentHeight)
-  const leftInset = readOverride(custom?.leftInset, 'leftInset', false)
-  const rightInset = readOverride(custom?.rightInset, 'rightInset', false)
+  let leftInset = readOverride(custom?.leftInset, 'leftInset', false)
+  let rightInset = readOverride(custom?.rightInset, 'rightInset', false)
+  const left = safeArea?.left
+  const right = safeArea?.right
+  // 窗口横向占满屏幕时才知道它的 X 原点；越出当前屏幕的竖屏安全区不能用于横屏。
+  if (safeArea && width === screenWidth && Number.isFinite(width) && screenHeight !== undefined && Number.isFinite(screenHeight)
+    && left !== undefined && right !== undefined && left >= 0 && right > left && right <= width
+    && safeArea.top >= 0 && safeArea.bottom > safeArea.top && safeArea.bottom <= screenHeight) {
+    leftInset ??= left > 0 ? left : undefined
+    rightInset ??= right < width ? width - right : undefined
+  }
   const layout: WindowLayout = { width, height, pixelRatio, topInset, bottomInset, scale }
   if (leftInset !== undefined) {
     layout.leftInset = leftInset

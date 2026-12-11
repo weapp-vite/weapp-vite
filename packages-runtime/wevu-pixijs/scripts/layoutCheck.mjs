@@ -12,7 +12,15 @@ export async function verifyGameLayout(page) {
     let release
     let frame
     const host = {
-      getWindowInfo: () => ({ windowWidth: width, windowHeight: 80, pixelRatio: 2, screenTop: 10, safeArea: { top: 14, bottom: 90, left: 18, right: width } }),
+      getWindowInfo: () => ({
+        windowWidth: width,
+        windowHeight: 80,
+        screenWidth: width,
+        screenHeight: 100,
+        pixelRatio: 2,
+        screenTop: 10,
+        safeArea: { top: 14, bottom: 90, left: 18, right: width - 14 },
+      }),
       getMenuButtonBoundingClientRect: () => ({ bottom: 22 }),
       onShow() {},
       offShow() {},
@@ -40,6 +48,7 @@ export async function verifyGameLayout(page) {
       const marker = renderer.stage.rect({ width: 12, height: 10, color: '#f00' })
       const trim = renderer.stage.group({ pickable: false }).rect({ width: 4, height: 10, color: '#00f' })
       const prompt = renderer.stage.rect({ width: 4, height: 10, color: '#ff0' })
+      const edge = renderer.stage.rect({ width: 3, height: 10, color: '#0ff' })
       const isMarker = node => node === marker
       const input = createTapGesture({
         pick: (x, y) => renderer.stage.hitTest(x, y, prompt.visible ? isMarker : undefined),
@@ -57,6 +66,8 @@ export async function verifyGameLayout(page) {
           renderer.resize(viewport.width, viewport.height, viewport.pixelRatio)
           marker.x = viewport.leftInset + 4
           marker.y = viewport.topInset + 4
+          edge.x = viewport.width - viewport.rightInset - edge.width
+          edge.y = marker.y
           marker.color = '#f00'
           trim.x = prompt.x = marker.x
           trim.y = prompt.y = marker.y
@@ -78,7 +89,6 @@ export async function verifyGameLayout(page) {
         },
       },
       layout: (window, menu) => ({
-        leftInset: window.safeArea.left,
         topInset: menu.bottom - window.screenTop,
         scale: window.windowWidth < 150 ? 0.5 : 1.5,
       }),
@@ -99,6 +109,7 @@ export async function verifyGameLayout(page) {
     const firstSize = [canvas.width, canvas.height]
     const firstColor = pixel(23, 17)
     const firstOverlay = pixel(21.5, 17)
+    const firstEdge = [pixel(105, 17), pixel(110, 17)]
     tap(21.5, 17)
     const firstHit = pixel(23, 17)
     width = 180
@@ -106,24 +117,27 @@ export async function verifyGameLayout(page) {
     paint()
     const secondSize = [canvas.width, canvas.height]
     const secondOverlay = pixel(26, 20)
+    const secondEdge = [pixel(163, 20), pixel(175, 20)]
     tap(23, 20)
     const missed = pixel(32, 20)
     tap(26, 20)
     const secondHit = pixel(32, 20)
     stop()
-    return { firstSize, firstColor, firstOverlay, firstHit, secondSize, secondOverlay, missed, secondHit }
+    return { firstSize, firstColor, firstOverlay, firstHit, firstEdge, secondSize, secondOverlay, secondEdge, missed, secondHit }
   })
   assert.deepEqual(result, {
     firstSize: [240, 160],
     firstColor: [255, 0, 0, 255],
     firstOverlay: [0, 0, 255, 255],
     firstHit: [0, 255, 0, 255],
+    firstEdge: [[0, 255, 255, 255], [0, 0, 0, 0]],
     secondSize: [360, 160],
     secondOverlay: [255, 255, 0, 255],
+    secondEdge: [[0, 255, 255, 255], [0, 0, 0, 0]],
     missed: [255, 0, 0, 255],
     secondHit: [0, 255, 0, 255],
   }, 'native-shaped touch selects the marker through a visible non-pickable branch or a per-query filter, across scales')
-  console.log('Custom game layout: visible overlays stay painted while touch reaches the intended control at both scales')
+  console.log('Custom game layout: host safe-area sides place real controls, with matching touch coordinates at both scales')
 }
 
 export async function verifyLayerOrder(page) {
