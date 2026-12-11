@@ -5,3 +5,8 @@ export function createElapsedTimeReader(): () => number {
   const now = clock?.now
   return typeof now === 'function' ? now.bind(clock) : Date.now
 }
+
+/** 坏样本没有可用的时间基准；不要将其跨帧累积或切换到另一种时钟。 */
+export function finiteAnimationTime(now: number): number | undefined {
+  return Number.isFinite(now) ? now : undefined
+}

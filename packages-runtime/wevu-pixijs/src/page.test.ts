@@ -557,6 +557,25 @@ describe('createGraphicsPage', () => {
     fire('unload')
   })
 
+  it('does not poison page animations when the clock reports an invalid time', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let now = 0
+    vi.stubGlobal('performance', { now: () => now })
+    const { page, fire } = fixture()
+    const progress: number[] = []
+    const finished = vi.fn()
+    fire('ready')
+    page.animate(32, value => progress.push(value), finished)
+    for (const time of [16, NaN, 1000, 1016]) {
+      now = time
+      vi.advanceTimersByTime(16)
+    }
+    expect(progress).toEqual([0, 0.5, 0.5, 0.5, 1])
+    expect(finished).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
   it.each([undefined, {}])('can finish animations on a host without a monotonic clock (%j)', (performance) => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.stubGlobal('performance', performance)

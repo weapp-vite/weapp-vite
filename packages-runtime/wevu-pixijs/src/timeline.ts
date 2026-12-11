@@ -1,4 +1,4 @@
-import { createElapsedTimeReader } from './animationClock'
+import { createElapsedTimeReader, finiteAnimationTime } from './animationClock'
 
 interface Motion {
   readonly id: number
@@ -7,7 +7,7 @@ interface Motion {
   readonly update: (progress: number) => void
   readonly complete?: () => void
   elapsed: number
-  previous: number
+  previous: number | undefined
 }
 
 /** 一个页面的动画共享时钟，静止或隐藏时不申请下一帧。 */
@@ -34,14 +34,16 @@ export function createTimeline(render: () => void) {
 
   function tick() {
     timeout = undefined
-    const now = readNow()
+    const now = finiteAnimationTime(readNow())
     const lastId = nextId
     try {
       for (const motion of motions) {
         if (!active || motion.id > lastId) {
           break
         }
-        motion.elapsed += Math.max(0, now - motion.previous)
+        if (now !== undefined && motion.previous !== undefined) {
+          motion.elapsed += Math.max(0, now - motion.previous)
+        }
         motion.previous = now
         if (motion.repeat) {
           motion.elapsed %= motion.duration
@@ -84,7 +86,7 @@ export function createTimeline(render: () => void) {
       }
       return () => {}
     }
-    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: readNow(), update, complete }
+    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: finiteAnimationTime(readNow()), update, complete }
     motions.add(motion)
     try {
       update(0)
@@ -115,7 +117,7 @@ export function createTimeline(render: () => void) {
     resume() {
       if (!active && !disposed) {
         active = true
-        const now = readNow()
+        const now = finiteAnimationTime(readNow())
         for (const motion of motions) {
           motion.previous = now
         }

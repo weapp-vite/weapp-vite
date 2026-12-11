@@ -3172,6 +3172,33 @@ describe('startMiniGame', () => {
     game.stop()
   })
 
+  it.each(['continuous', 'limited', 'on-demand'] as const)('resets a nonfinite clock sample without stalling %s frames', (mode) => {
+    const game = fixture({}, () => {
+      if (mode === 'on-demand') {
+        game.assets.invalidate()
+      }
+    }, (_, instance) => {
+      if (mode === 'limited') {
+        instance.maxFrameRate = 25
+      }
+      else {
+        instance.frameMode = mode
+      }
+    })
+    try {
+      for (const time of [0, 40, NaN, 1000, 1010, 1040, Infinity, 2000, 2040, -Infinity, 3000, 3040]) {
+        game.draw(time)
+      }
+      expect(game.seconds).toEqual(mode === 'limited'
+        ? [0, 0.04, 0, 0, 0.04, 0, 0, 0.04, 0, 0, 0.04]
+        : [0, 0.04, 0, 0, 0.01, 0.03, 0, 0, 0.04, 0, 0, 0.04])
+    }
+    finally {
+      game.stop()
+    }
+    expect(game.pendingFrames()).toBe(0)
+  })
+
   it.each(['standard performance', 'no performance', 'no globalThis'])('renders and cancels opaque native frame handles with %s', (hostClock) => {
     let wallTime = 1_800_000_000_000
     let elapsed = 0

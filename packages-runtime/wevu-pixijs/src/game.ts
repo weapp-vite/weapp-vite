@@ -18,7 +18,7 @@ import type { MiniGameScreenAwakeHost } from './gameScreenAwake'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
-import { createElapsedTimeReader } from './animationClock'
+import { createElapsedTimeReader, finiteAnimationTime } from './animationClock'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAssetFiles } from './gameAssetFiles'
@@ -434,6 +434,33 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     }
   }
 
+  // undefined 表示尚未到下一绘制节拍；异常时钟仍允许画面以零时间差刷新。
+  function frameDelta(now: number | undefined): number | undefined {
+    if (now === undefined) {
+      lastFrame = nextFrameAt = undefined
+      return 0
+    }
+    const capped = minFrameInterval > 0 && game.frameMode !== 'on-demand'
+    if (capped) {
+      const due = nextFrameAt === undefined || (lastFrame !== undefined && now < lastFrame) ? now : nextFrameAt
+      // 时钟以毫秒计：容忍 1 纳秒浮点误差，不改变传给玩法的实测时间。
+      const checkedTime = now + 1e-6
+      const elapsed = checkedTime - due
+      if (elapsed < 0) {
+        return
+      }
+      // 以原截止点为基准跳到下一个节拍；主线程阻塞后不补历史帧。
+      nextFrameAt = checkedTime - (elapsed % minFrameInterval) + minFrameInterval
+    }
+    else {
+      nextFrameAt = undefined
+    }
+    const limit = capped ? continuousDeltaLimit : deltaLimit
+    const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(limit, (now - lastFrame) / 1000))
+    lastFrame = now
+    return seconds
+  }
+
   const frames = {
     invalidate() {
       if (bootstrapping || state !== 'running' || frameId !== undefined) {
@@ -466,7 +493,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       }
       frameId = undefined
       try {
-        const now = frameClock.now()
+        const now = finiteAnimationTime(frameClock.now())
         if (frameCallback !== callback) {
           return
         }
@@ -477,25 +504,11 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
             return
           }
         }
-        const capped = minFrameInterval > 0 && game.frameMode !== 'on-demand'
-        if (capped) {
-          const due = nextFrameAt === undefined || (lastFrame !== undefined && now < lastFrame) ? now : nextFrameAt
-          // 时钟以毫秒计：容忍 1 纳秒浮点误差，不改变传给玩法的实测时间。
-          const checkedTime = now + 1e-6
-          const elapsed = checkedTime - due
-          if (elapsed < 0) {
-            frames.invalidate()
-            return
-          }
-          // 以原截止点为基准跳到下一个节拍；主线程阻塞后不补历史帧。
-          nextFrameAt = checkedTime - (elapsed % minFrameInterval) + minFrameInterval
+        const seconds = frameDelta(now)
+        if (seconds === undefined) {
+          frames.invalidate()
+          return
         }
-        else {
-          nextFrameAt = undefined
-        }
-        const limit = capped ? continuousDeltaLimit : deltaLimit
-        const seconds = lastFrame === undefined ? 0 : Math.max(0, Math.min(limit, (now - lastFrame) / 1000))
-        lastFrame = now
         game.frame(seconds)
       }
       catch (error) {

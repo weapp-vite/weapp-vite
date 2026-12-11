@@ -251,6 +251,55 @@ try {
   await verifyDataUrlCapture(page)
   await verifyDownloadedArtwork(page)
   await verifyBoundedImageCache(page)
+  const clockRecovery = await page.evaluate(async () => {
+    const { startWebGame } = await import('/game.mjs')
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'width:32px;height:24px'
+    document.body.append(canvas)
+    const context = canvas.getContext('2d')
+    const times = [100, 140, NaN, 5000, 5040]
+    const deltas = []
+    const originalNow = Object.getOwnPropertyDescriptor(performance, 'now')
+    Object.defineProperty(performance, 'now', { value: () => times[deltas.length], configurable: true })
+    let stop
+    try {
+      await new Promise((done) => {
+        let progress = 0
+        stop = startWebGame((_, { invalidate }) => ({
+          frameMode: 'on-demand',
+          resize() {},
+          frame(seconds) {
+            deltas.push(seconds)
+            progress += seconds
+            context.fillStyle = '#00ff00'
+            context.fillRect(Math.round(progress * 25), 0, 1, 1)
+            if (deltas.length === times.length) {
+              done()
+            }
+            else {
+              invalidate()
+            }
+          },
+        }), { canvas })
+      })
+      return { deltas, pixel: Array.from(context.getImageData(2, 0, 1, 1).data) }
+    }
+    finally {
+      stop?.()
+      if (originalNow) {
+        Object.defineProperty(performance, 'now', originalNow)
+      }
+      else {
+        Reflect.deleteProperty(performance, 'now')
+      }
+      canvas.remove()
+    }
+  })
+  assert.deepEqual(clockRecovery, {
+    deltas: [0, 0.04, 0, 0, 0.04],
+    pixel: [0, 255, 0, 255],
+  }, 'Web game redraws through an invalid clock sample without advancing simulation')
+  console.log('H5 game clock: drawing resumes after an invalid sample without catch-up or NaN')
   console.log('2D and WebGL pixel checks passed:', result)
 }
 finally {
