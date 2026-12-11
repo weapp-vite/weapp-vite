@@ -445,3 +445,51 @@ it('falls back immediately instead of fetching fonts when the WebView has no Fon
     game.stop()
   }
 })
+
+it.each(['read', 'decode'] as const)('does not register a font if the game stops during %s', async (stage) => {
+  const waiting = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const bytes = new ArrayBuffer(8)
+  const response = new Response(bytes)
+  if (stage === 'read') {
+    response.arrayBuffer = async () => {
+      waiting.resolve()
+      await finish.promise
+      return bytes
+    }
+  }
+  const decode = vi.fn(async () => {
+    waiting.resolve()
+    await finish.promise
+  })
+  const game = launch('', { fetch: async () => response })
+  const fonts = new Set<FontFace>()
+  Object.assign(game.document, { fonts })
+  Object.assign(game.view, {
+    crypto,
+    FontFace: class {
+      async load() {
+        await decode()
+        return this
+      }
+    },
+  })
+  try {
+    const result = game.context.loadFont('assets/title.ttf')
+    await waiting.promise
+    const stopped = expect(result).rejects.toThrow('Game stopped before loading font: assets/title.ttf')
+    game.stop()
+    finish.resolve()
+    await stopped
+    // 等待读取或解码结束后已排队的 Promise 回调。
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    if (stage === 'read') {
+      expect(decode).not.toHaveBeenCalled()
+    }
+    expect(fonts.size).toBe(0)
+  }
+  finally {
+    finish.resolve()
+    game.stop()
+  }
+})

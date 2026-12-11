@@ -634,10 +634,15 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
       return null
     }
     const data = await (await fetchAsset(path, remote)).arrayBuffer()
-    signal.throwIfAborted()
+    // 旧 WebView 可能有 FontFace 和 AbortSignal.aborted，但没有 throwIfAborted。
+    if (signal.aborted) {
+      return null
+    }
     const family = `wevu-game-font-${view.crypto.getRandomValues(new Uint32Array(4)).join('-')}`
     const font = await new view.FontFace(family, data).load()
-    signal.throwIfAborted()
+    if (signal.aborted) {
+      return null
+    }
     document.fonts.add(font)
     fonts.add(font)
     return family

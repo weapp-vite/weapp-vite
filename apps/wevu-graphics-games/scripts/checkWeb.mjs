@@ -28,6 +28,19 @@ try {
       const context = await browser.newContext({ hasTouch, viewport: { width: hasTouch ? 360 : 800, height: 720 }, deviceScaleFactor: hasTouch ? 3 : 2 })
       try {
         const page = await context.newPage()
+        await page.addInitScript((legacy) => {
+          if (legacy) {
+            // 模拟有 FontFace 但还没有此 AbortSignal 方法的 App WebView。
+            Reflect.deleteProperty(AbortSignal.prototype, 'throwIfAborted')
+          }
+          const fontsUsed = new Set()
+          window.dungeonFontsUsed = fontsUsed
+          const fillText = CanvasRenderingContext2D.prototype.fillText
+          CanvasRenderingContext2D.prototype.fillText = function (...args) {
+            fontsUsed.add(this.font)
+            return fillText.apply(this, args)
+          }
+        }, hasTouch)
         const errors = []
         const loaded = new Set()
         page.on('pageerror', error => errors.push(error.message))
@@ -42,6 +55,12 @@ try {
           const canvas = document.querySelector('canvas')
           return canvas.width === 720 && canvas.height === 1440 && canvas.getContext('2d').getImageData(8, 8, 1, 1).data[3] === 255
         })
+        await page.waitForFunction(() => [...document.fonts].some(face =>
+          face.status === 'loaded' && [...window.dungeonFontsUsed].some(font => font.includes(face.family)),
+        ), undefined, { timeout: 5000 })
+        if (hasTouch) {
+          console.log('dungeon H5: real font registered and drawn without AbortSignal.throwIfAborted')
+        }
         assert.equal(await page.evaluate(() => 'wx' in window), false, 'H5 must not need a WeChat shim')
         const tap = async ([x, y], target = page) => {
           const box = await target.locator('canvas').boundingBox()
@@ -99,7 +118,6 @@ try {
           await stale.close()
           await page.bringToFront()
         }
-        await page.waitForFunction(() => document.fonts.status === 'loaded')
         assert.ok(assets.every(file => loaded.has(`${base}assets/${file}`)), 'sprite and font must load under the deployed subpath')
         await page.waitForFunction(([x, y]) => {
           const ctx = document.querySelector('canvas').getContext('2d')
