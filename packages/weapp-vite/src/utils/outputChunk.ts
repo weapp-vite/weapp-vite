@@ -2,9 +2,39 @@ import type { OutputBundle, OutputChunk } from 'rolldown'
 import type { EncodedSourceMapLike } from './sourcemap'
 import { Buffer } from 'node:buffer'
 import MagicString from 'magic-string'
+import { posix as path } from 'pathe'
+import { parse } from './babel'
 import { composeSourceMaps, normalizeEncodedSourceMapLike } from './sourcemap'
 
 const INLINE_SOURCE_MAP_RE = /\n?(?:\/\/[#@][^\S\r\n]*sourceMappingURL=(data:application\/json\S*)|\/\*[#@]\s*sourceMappingURL=(data:application\/json[^\s*]*)\s*\*\/)\s*$/u
+
+export const EXTERNAL_SOURCE_MAP_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)\S+)|\/\*[#@]\s*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)[^\s*]+)\s*\*\/)\s*$/iu
+
+const SOURCE_MAP_COMMENT_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=\S+|\/\*[#@]\s*sourceMappingURL=[^\s*]+\s*\*\/)\s*$/iu
+
+/** 移除脚本末尾已无法随本轮代码转换更新的映射声明。 */
+export function stripOutputSourceMapReference(code: string) {
+  const match = SOURCE_MAP_COMMENT_RE.exec(code)
+  if (!match) {
+    return code
+  }
+  const { comments } = parse(code, { sourceType: 'unambiguous', allowReturnOutsideFunction: true })
+  return comments?.some(comment => comment.start === match.index) ? code.slice(0, match.index) : code
+}
+
+/** 从脚本末尾的映射注释解析 bundle 中相对的映射文件名。 */
+export function resolveReferencedSourceMap(fileName: string, code: string) {
+  const match = EXTERNAL_SOURCE_MAP_RE.exec(code)
+  const pathname = (match?.[1] ?? match?.[2])?.split(/[?#]/u, 1)[0]
+  if (pathname) {
+    try {
+      return path.join(path.dirname(fileName), decodeURI(pathname))
+    }
+    catch {
+      return path.join(path.dirname(fileName), pathname)
+    }
+  }
+}
 
 /** 判断脚本末尾是否声明了内联映射，包括无法解析的数据。 */
 export function hasOutputChunkInlineSourceMap(code: string) {
@@ -312,8 +342,11 @@ export function syncOutputChunkSourceMapAssets(bundle: OutputBundle) {
     if (!map) {
       continue
     }
-    const sourcemapFileName = output.sourcemapFileName ?? `${output.fileName}.map`
-    const mapAsset = bundle[sourcemapFileName]
+    const referencedFileName = resolveReferencedSourceMap(output.fileName, output.code)
+    const referencedAsset = referencedFileName && bundle[referencedFileName]
+    const mapAsset = referencedAsset && referencedAsset.type === 'asset'
+      ? referencedAsset
+      : bundle[output.sourcemapFileName ?? `${output.fileName}.map`]
     if (!mapAsset || mapAsset.type !== 'asset') {
       continue
     }

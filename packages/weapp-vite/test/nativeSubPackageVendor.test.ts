@@ -36,6 +36,33 @@ function readInlineSourceMap(code: string) {
 }
 
 describe('native sub-package vendor localization', () => {
+  it('retains a vendor referenced by a compiler plugin during main package output', async () => {
+    const root = await createFixtureRoot('weapp-native-compiler-output-vendor-')
+    try {
+      const files = await buildFixture(root, false, [], {
+        appSource: 'App({})',
+        normalSubPackage: true,
+        pageSource: 'Page({})',
+        stableVendor: true,
+        subPackagePageSource: 'import { acmeProbe } from "acme-runtime"; Page({ data: { acmeProbe } })',
+        compilerPlugins: [{
+          name: 'main-output-vendor',
+          create: () => ({
+            transformJavaScript({ fileName, code }) {
+              if (fileName === 'app.js') {
+                return { code: `${code}\nglobalThis.compilerProbe = require("./weapp-vendors/acme-runtime-index.js").acmeProbe;` }
+              }
+            },
+          }),
+        }],
+      })
+      expect((execute(files, []).context as any).compilerProbe).toBe('acme-runtime')
+    }
+    finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 600_000)
+
   it('emits vendor chunks used only by one sub-package inside that sub-package', async () => {
     const root = await createFixtureRoot('weapp-native-subpackage-vendor-')
     const chunks: NativeChunk[] = []

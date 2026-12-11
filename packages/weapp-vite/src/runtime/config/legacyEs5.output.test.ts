@@ -6,11 +6,124 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
+import MagicString from 'magic-string'
 import { rolldown } from 'rolldown'
 import { describe, expect, it } from 'vitest'
 import { injectAppPreludeCode } from '../../plugins/core/lifecycle/emit/appPrelude'
 import { REQUEST_GLOBAL_PRELUDE_MARKER } from '../../plugins/core/lifecycle/emit/constants'
 import { createLegacyEs5Plugin } from './legacyEs5'
+
+it.each(['custom', 'indexed', 'indexed-url'])('composes ES5 script asset maps using %s', async (kind) => {
+  const source = 'globalThis.before = globalThis.settings?.value ?? 7;\nglobalThis.after = 42;'
+  const originalMap = new MagicString(source).generateMap({ source: 'original.ts', hires: true })
+  const mapFileName = 'maps/vendor.map'
+  const build = await rolldown({
+    input: 'entry.js',
+    plugins: [{
+      name: 'script-assets',
+      resolveId: id => id,
+      load: () => 'export const ready = true',
+      generateBundle() {
+        const map = kind === 'custom'
+          ? originalMap
+          : {
+              version: 3,
+              sections: [{ offset: { line: 0, column: 0 }, ...(kind === 'indexed' ? { map: originalMap } : { url: '../parts/vendor.map' }) }],
+            }
+        this.emitFile({ type: 'asset', fileName: 'vendor.js', source: `${source}\n//# sourceMappingURL=${mapFileName}` })
+        this.emitFile({ type: 'asset', fileName: mapFileName, source: JSON.stringify(map) })
+        if (kind === 'indexed-url') {
+          this.emitFile({ type: 'asset', fileName: 'parts/vendor.map', source: originalMap.toString() })
+        }
+      },
+    }, createLegacyEs5Plugin()],
+  })
+  try {
+    const { output } = await build.generate({ format: 'cjs' })
+    const vendor = output.find(item => item.fileName === 'vendor.js')
+    const mapAsset = output.find(item => item.fileName === mapFileName)
+    if (vendor?.type !== 'asset' || mapAsset?.type !== 'asset') {
+      throw new Error('Expected the vendor script and its external map')
+    }
+    const code = String(vendor.source)
+    expect(code).not.toContain('?.')
+    const lines = code.split('\n')
+    const line = lines.findIndex(line => line.includes('globalThis.after'))
+    const column = lines[line]!.indexOf('globalThis.after')
+    expect(originalPositionFor(new TraceMap(String(mapAsset.source)), { line: line + 1, column }))
+      .toMatchObject({ line: 2, source: kind === 'indexed-url' ? '../parts/original.ts' : 'original.ts' })
+  }
+  finally {
+    await build.close()
+  }
+})
+
+it('preserves a sourceMappingURL lookalike inside a string when lowering an asset', async () => {
+  const build = await rolldown({
+    input: 'entry.js',
+    plugins: [{
+      name: 'script-with-map-like-string',
+      resolveId: id => id,
+      load: () => 'export const ready = true',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'vendor.js',
+          source: 'globalThis.answer = `//# sourceMappingURL=fixture.map`',
+        })
+      },
+    }, createLegacyEs5Plugin()],
+  })
+  try {
+    const { output } = await build.generate({ format: 'cjs', minify: true })
+    const vendor = output.find(item => item.fileName === 'vendor.js')
+    const host = {}
+    vm.runInNewContext(vendor?.type === 'asset' ? String(vendor.source) : '', host)
+    expect(host).toMatchObject({ answer: '//# sourceMappingURL=fixture.map' })
+  }
+  finally {
+    await build.close()
+  }
+})
+
+it('lowers a script asset when its indexed map references a missing section', async () => {
+  const warnings: string[] = []
+  const build = await rolldown({
+    input: 'entry.js',
+    onwarn: (warning) => { warnings.push(warning.message) },
+    plugins: [{
+      name: 'script-with-missing-map-section',
+      resolveId: id => id,
+      load: () => 'export const ready = true',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'vendor.js',
+          source: 'globalThis.answer = globalThis.settings?.value ?? 42;\n//# sourceMappingURL=vendor.js.map',
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: 'vendor.js.map',
+          source: JSON.stringify({ version: 3, sections: [{ offset: { line: 0, column: 0 }, url: 'missing.map' }] }),
+        })
+      },
+    }, createLegacyEs5Plugin()],
+  })
+  try {
+    const { output } = await build.generate({ format: 'cjs' })
+    const vendor = output.find(item => item.fileName === 'vendor.js')
+    expect(vendor?.type).toBe('asset')
+    const code = vendor?.type === 'asset' ? String(vendor.source) : ''
+    expect(code).not.toMatch(/\?\.|\?\?|sourceMappingURL=/u)
+    const host = {}
+    vm.runInNewContext(code, host)
+    expect(host).toMatchObject({ answer: 42 })
+    expect(warnings.join('\n')).toContain('无法组合 vendor.js 的 ES5 源码映射')
+  }
+  finally {
+    await build.close()
+  }
+})
 
 describe.each([false, true])('legacy ES5 final output, minify=%s', (minify) => {
   it.each([true, 'inline', 'hidden'] as const)('preserves final source maps: %s', async (sourcemap) => {

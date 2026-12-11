@@ -1,6 +1,7 @@
 import type { OutputAsset, OutputBundle, OutputChunk, PluginContext } from 'rolldown'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
 import { Buffer } from 'node:buffer'
+import { encodedMap, FlattenMap } from '@jridgewell/trace-mapping'
 import { posix as path } from 'pathe'
 import { normalizeEncodedSourceMapLike } from '../../utils/sourcemap'
 
@@ -160,6 +161,56 @@ export function parseSourceMapAsset(source: unknown): unknown {
   }
   catch {
     return null
+  }
+}
+
+/** 展平可从当前 bundle 读取的分段映射，供脚本转换组合生成位置。 */
+export function resolveTransformSourceMap(bundle: OutputBundle, fileName: string, value: unknown) {
+  const flat = normalizeEncodedSourceMapLike(value)
+  if (flat) {
+    return flat
+  }
+  const visited = new Set([fileName])
+  const resolveSections = (map: unknown, origin: string): Parameters<typeof FlattenMap>[0] | undefined => {
+    const flat = normalizeEncodedSourceMapLike(map)
+    if (flat) {
+      const rebased = rebaseSourceMapLocation(flat, origin, fileName)
+      return rebased?.version === 3 ? { ...rebased, version: 3 } : undefined
+    }
+    const indexed = normalizeIndexedSourceMapLike(map)
+    if (!indexed) {
+      return
+    }
+    const sections = []
+    for (const section of indexed.sections) {
+      let sectionMap
+      if (typeof section.url === 'string' && isRelativeSourcePath(section.url)) {
+        const pathname = decodeURI(section.url.split(/[?#]/u, 1)[0]!)
+        const key = path.join(path.dirname(origin), pathname)
+        const asset = bundle[key]
+        if (asset?.type !== 'asset' || visited.has(key)) {
+          return
+        }
+        visited.add(key)
+        sectionMap = resolveSections(parseSourceMapAsset(asset.source), key)
+        visited.delete(key)
+      }
+      else {
+        sectionMap = resolveSections(section.map, origin)
+      }
+      if (!sectionMap || typeof sectionMap === 'string') {
+        return
+      }
+      sections.push({ offset: section.offset, map: sectionMap })
+    }
+    return { version: 3, file: indexed.file, sections }
+  }
+  try {
+    const resolved = resolveSections(value, fileName)
+    return resolved && encodedMap(FlattenMap(resolved))
+  }
+  catch {
+    return undefined
   }
 }
 

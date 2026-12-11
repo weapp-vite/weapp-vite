@@ -210,6 +210,7 @@
     "@babel/preset-env": "catalog:",
     "@babel/preset-typescript": "catalog:",
     "@jridgewell/remapping": "catalog:",
+    "@jridgewell/trace-mapping": "catalog:",
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@mpcore/test": "workspace:*",

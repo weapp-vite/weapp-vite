@@ -5,9 +5,11 @@ import { Buffer } from 'node:buffer'
 import { posix as path } from 'pathe'
 import {
   applyMagicStringChunkRewrite,
+  EXTERNAL_SOURCE_MAP_RE,
   hasOutputChunkInlineSourceMap,
   replaceOutputChunkCode,
   resolveOutputChunkInlineSourceMapAny,
+  resolveReferencedSourceMap,
   syncOutputChunkInlineSourceMapAny,
 } from '../../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../../utils/sourcemap'
@@ -407,22 +409,6 @@ function resolveMovableCandidates(
   return movable
 }
 
-const SOURCE_MAPPING_URL_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)\S+)|\/\*[#@]\s*sourceMappingURL=((?![a-z][a-z\d+.-]*:|\/)[^\s*]+)\s*\*\/)\s*$/iu
-
-function resolveReferencedSourceMap(fileName: string, code: string) {
-  const match = SOURCE_MAPPING_URL_RE.exec(code)
-  const url = match?.[1] ?? match?.[2]
-  const pathname = url?.split(/[?#]/u, 1)[0]
-  if (pathname) {
-    try {
-      return path.join(path.dirname(fileName), decodeURI(pathname))
-    }
-    catch {
-      return path.join(path.dirname(fileName), pathname)
-    }
-  }
-}
-
 function findChunkSourceMapAsset(bundle: OutputBundle, fileName: string, chunk: OutputChunk) {
   const keys = new Set([
     resolveReferencedSourceMap(fileName, chunk.code),
@@ -459,7 +445,7 @@ function rewriteLocalizedSourceMapReference(chunk: OutputChunk, sourceMapFileNam
   }
   replaceOutputChunkCode(
     chunk,
-    SOURCE_MAPPING_URL_RE,
+    EXTERNAL_SOURCE_MAP_RE,
     (match) => {
       const url = match[1] ?? match[2]!
       const start = match[0].indexOf('=') + 1

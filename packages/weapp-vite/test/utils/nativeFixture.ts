@@ -25,6 +25,7 @@ export interface FixtureOptions {
   appPreludeMode?: WeappAppPreludeMode
   appPreludeSource?: string
   axios?: boolean
+  compilerPlugins?: import('../../src/types/compilerPlugin').WeappCompilerPlugin[]
   emittedAssets?: Record<string, string> | ((bundle: OutputBundle) => Record<string, string>)
   es5?: boolean
   external?: string[]
@@ -325,6 +326,7 @@ export async function buildFixture(
       },
       weapp: {
         srcRoot: 'src',
+        compilerPlugins: fixtureOptions.compilerPlugins,
         autoRoutes: false,
         ...(fixtureOptions.es5 ? { es5: true } : {}),
         vue: { enable: vue ?? false },

@@ -4,6 +4,7 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import MagicString from 'magic-string'
 import { posix as path } from 'pathe'
 import { describe, expect, it } from 'vitest'
+import { syncOutputChunkSourceMapAssets } from '../../utils/outputChunk'
 import { applyVendorChunkLocalization } from './index'
 
 const VENDOR_RUNTIME = 'weapp-vendors/request-globals-web-apis-runtime.js'
@@ -677,18 +678,19 @@ describe('applyVendorChunkLocalization', () => {
     expect(page.imports).toEqual([VENDOR_GENERIC])
   })
 
-  it('composes an importer map supplied only as an external asset when rewriting a usage dependency', () => {
+  it.each([false, true])('publishes the composed importer map after rewriting a usage dependency (custom URL: %s)', (custom) => {
     const vendor = createChunk(VENDOR_GENERIC, 'exports.runtime = 1')
     const originalCode = `require("../../../${VENDOR_GENERIC}");globalThis.answer = 1`
-    const page = createChunk(PKG_PAGE, originalCode, { imports: [VENDOR_GENERIC], isEntry: true })
+    const mapFileName = custom ? 'maps/page.map' : `${PKG_PAGE}.map`
+    const page = createChunk(PKG_PAGE, custom ? `${originalCode}\n//# sourceMappingURL=../../../maps/page.map` : originalCode, { imports: [VENDOR_GENERIC], isEntry: true })
     const originalColumn = originalCode.indexOf('globalThis')
     const sourceMap = new MagicString(originalCode).generateMap({ source: '../src/page.ts', hires: true })
     const bundle: OutputBundle = {
       [VENDOR_GENERIC]: vendor,
       [PKG_PAGE]: page,
-      [`${PKG_PAGE}.map`]: {
+      [mapFileName]: {
         type: 'asset',
-        fileName: `${PKG_PAGE}.map`,
+        fileName: mapFileName,
         source: sourceMap.toString(),
         names: [],
         originalFileNames: [],
@@ -697,7 +699,8 @@ describe('applyVendorChunkLocalization', () => {
 
     expect(apply(bundle, ['pkg'], undefined, true).emitted).toHaveLength(1)
     expect(page.code.indexOf('globalThis')).toBeLessThan(originalColumn)
-    const position = originalPositionFor(new TraceMap(page.map as any), { line: 1, column: page.code.indexOf('globalThis') })
+    expect(syncOutputChunkSourceMapAssets(bundle)).toBe(1)
+    const position = originalPositionFor(new TraceMap(String((bundle[mapFileName] as OutputAsset).source)), { line: 1, column: page.code.indexOf('globalThis') })
     expect(position).toMatchObject({ source: '../src/page.ts', line: 1, column: originalColumn })
   })
 

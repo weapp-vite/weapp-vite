@@ -913,7 +913,10 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
           },
         })
       }
-      const canLocalizeDependencies = !subPackageMeta && !configService.isDev
+      const compilerPlugins = configService.weappViteConfig?.compilerPlugins
+      // 编译器输出钩子稍后仍可增加主包引用，当前依赖图无法证明 vendor 由分包独占。
+      const hasCompilerPlugins = Array.isArray(compilerPlugins) ? compilerPlugins.length > 0 : Boolean(compilerPlugins)
+      const canLocalizeDependencies = !subPackageMeta && !configService.isDev && !hasCompilerPlugins
       const localizeUsageDependencies = canLocalizeDependencies && appPreludeOptions.mode === 'usage' && appPreludeOptions.enabled
       if (canLocalizeDependencies && !localizeUsageDependencies) {
         localizeDependencies()
