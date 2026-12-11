@@ -1,4 +1,4 @@
-import { notifyGameProgress } from './gameProgress'
+import { notifyGameCallback } from './gameCallbacks'
 
 /** 下载进度保留宿主的百分比和字节计数。 */
 export interface MiniGameDownloadProgress {
@@ -229,7 +229,7 @@ export function createGameDownloads(host: MiniGameDownloadHost, isGameStopped?: 
         try {
           subscribeProgress(task, (progress) => {
             if (cancelOnStop && !isStopped()) {
-              notifyGameProgress(onProgress, progress, 'Mini-game download progress listener failed')
+              notifyGameCallback(onProgress, progress, 'Mini-game download progress listener failed')
             }
           }, watch)
         }

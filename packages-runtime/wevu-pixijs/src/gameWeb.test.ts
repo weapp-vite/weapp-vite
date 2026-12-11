@@ -1,6 +1,6 @@
 import type { MiniGame, MiniGameContext } from './game'
 import { expect, it, vi } from 'vitest'
-import { startWebGame } from './gameEntry'
+import { createGameAbortController, startWebGame } from './gameEntry'
 
 function launch(search: string, { hidden = false, clipboard, fetch, networkChange, keepScreenOn, wakeLock }: {
   hidden?: boolean
@@ -288,6 +288,31 @@ it('loads a named bundle from deployed Web files without reporting or simulating
     fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
     await expect(game.context.loadBundle({ map: read }, { subpackage: 'roof', onProgress })).rejects.toThrow('Failed to load web game asset (404)')
     expect(onProgress).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    game.stop()
+  }
+})
+
+it('lets Web abandon one bundle while another caller receives its shared file', async () => {
+  let reply!: (response: Response) => void
+  const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise((resolve) => {
+    reply = resolve
+  }))
+  const game = launch('', { fetch })
+  try {
+    const controller = createGameAbortController()
+    const onProgress = vi.fn()
+    const read = () => game.context.loadJson('roof/layout.json')
+    const bundle = game.context.loadBundle({ map: read }, { subpackage: 'roof', signal: controller.signal, onProgress })
+    const shared = read()
+    const reason = new Error('Left the loading page')
+    controller.abort(reason)
+    await expect(bundle).rejects.toBe(reason)
+    reply(new Response('{"tile":3}'))
+    await expect(shared).resolves.toEqual({ tile: 3 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(onProgress).not.toHaveBeenCalled()
   }
   finally {
     game.stop()

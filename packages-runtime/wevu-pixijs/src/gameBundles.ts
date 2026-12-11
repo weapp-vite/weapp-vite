@@ -1,6 +1,6 @@
 import type { MiniGameDownloadSignal } from './gameDownloads'
 import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSubpackages'
-import { notifyGameProgress } from './gameProgress'
+import { notifyGameCallback } from './gameCallbacks'
 
 export interface MiniGameBundleOptions {
   /** 支持分包的小游戏先加载此包；H5、App WebView 和抖音旧整包直接读取素材。 */
@@ -198,7 +198,7 @@ export function createGameBundles(
             }
             if (onProgress) {
               // 每个加载器都经过 await；所有有效加载器已计入 total，分母不会继续增长。
-              notifyGameProgress(onProgress, { loaded: ++loaded, total }, 'Mini-game bundle progress listener failed')
+              notifyGameCallback(onProgress, { loaded: ++loaded, total }, 'Mini-game bundle progress listener failed')
             }
             return [key, value] as const
           }))

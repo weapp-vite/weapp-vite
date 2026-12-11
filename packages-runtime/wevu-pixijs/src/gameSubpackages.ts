@@ -1,4 +1,4 @@
-import { notifyGameProgress } from './gameProgress'
+import { notifyGameCallback } from './gameCallbacks'
 
 /** 宿主报告的分包下载百分比（0–100）和字节计数。 */
 export interface MiniGameSubpackageProgress {
@@ -42,7 +42,7 @@ function forwardProgress(listeners: Set<ProgressListener> | undefined, progress:
     if (remaining-- === 0) {
       break
     }
-    notifyGameProgress(listener, progress, 'Mini-game subpackage progress listener failed')
+    notifyGameCallback(listener, progress, 'Mini-game subpackage progress listener failed')
   }
 }
 

@@ -1,7 +1,7 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { createDragGesture, createPinchGesture } from '@wevu/pixijs/game'
+import { createDragGesture, createGameAbortController, createPinchGesture } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 type Point = Mesh3D['position']
@@ -122,8 +122,7 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invali
   let highlightedPad: Mesh3D | undefined
   let score = 0
   let misses = 0
-  let disposed = false
-  let lowMemory = false
+  const roofLoad = createGameAbortController()
 
   function findPart(x: number, y: number) {
     const part = renderer.pickProjected(x, y, parts, partAnchor, partPicking)
@@ -179,9 +178,9 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invali
 
   async function applyRoofTexture() {
     const { tile } = await loadBundle({
-      tile: () => disposed || lowMemory ? undefined : loadImage(roofTexturePath),
-    }, { subpackage: 'roof' })
-    if (tile && !lowMemory && !disposed) {
+      tile: () => loadImage(roofTexturePath),
+    }, { subpackage: 'roof', signal: roofLoad.signal })
+    if (!roofLoad.signal.aborted) {
       for (const roof of roofs) {
         roof.texture = tile
       }
@@ -208,10 +207,10 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invali
       },
     },
     memoryWarning() {
-      if (lowMemory) {
+      if (roofLoad.signal.aborted) {
         return
       }
-      lowMemory = true
+      roofLoad.abort()
       if (roofs.some(roof => roof.texture !== undefined)) {
         for (const roof of roofs) {
           roof.texture = undefined
@@ -293,7 +292,7 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invali
     },
     snapshot: () => ({ phase, score }),
     dispose() {
-      disposed = true
+      roofLoad.abort()
       renderer.dispose()
     },
   }

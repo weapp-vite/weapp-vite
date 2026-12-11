@@ -192,7 +192,7 @@ export async function verifySharedTextRead(page) {
   await page.route(url, respond)
   try {
     const result = await page.evaluate(async (url) => {
-      const { startWebGame } = await import('/game.mjs')
+      const { createGameAbortController, startWebGame } = await import('/game.mjs')
       const canvas = document.createElement('canvas')
       canvas.style.cssText = 'width: 32px; height: 32px; display: block'
       document.body.append(canvas)
@@ -206,12 +206,15 @@ export async function verifySharedTextRead(page) {
           assets.loadText({ url }).catch(error => error.statusCode),
           assets.loadJson({ url }).catch(error => error.statusCode),
         ])
-        const [text, metadata] = await Promise.all([
-          assets.loadText({ url }),
-          assets.loadJson({ url }, value => value.revision),
-        ])
+        const controller = createGameAbortController()
+        const group = assets.loadBundle({ level: () => assets.loadJson({ url }) }, { signal: controller.signal })
+          .then(() => 'unexpected success', reason => reason)
+        const sharedText = assets.loadText({ url })
+        const sharedRevision = assets.loadJson({ url }, value => value.revision)
+        controller.abort('left stage')
+        const [canceled, text, metadata] = await Promise.all([group, sharedText, sharedRevision])
         const fresh = await assets.loadJson({ url })
-        return { errors, text, metadata, fresh }
+        return { errors, canceled, text, metadata, fresh }
       }
       finally {
         stop()
@@ -220,12 +223,13 @@ export async function verifySharedTextRead(page) {
     }, url)
     assert.deepEqual(result, {
       errors: [503, 503],
+      canceled: 'left stage',
       text: '{"revision":2}',
       metadata: 2,
       fresh: { revision: 3 },
     }, 'H5 concurrent consumers share a fetch without caching a failed or previous response')
     assert.equal(requests, 3)
-    console.log('H5 text assets: one fetch per concurrent group, retry after failure and fresh sequential reads')
+    console.log('H5 text assets: canceled bundle leaves shared Fetch running; failure and fresh reads do not cache')
   }
   finally {
     await page.unroute(url, respond)

@@ -1,11 +1,11 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -510,12 +510,15 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
     expectError(assets.loadBytes({ url: 123 }))
     expectError(assets.loadBytes('assets/mesh.bin', { encoding: 'utf8' }))
     expectError(assets.loadBytes('assets/mesh.bin', { length: '16' }))
+    const cancelLoad = createGameAbortController()
+    expectType<MiniGameAbortController>(cancelLoad)
+    expectType<void>(cancelLoad.abort('leave level'))
     expectType<Promise<{ map: string, palette: ArrayBuffer }>>(assets.loadBundle({
       map: () => 'map',
       palette: () => assets.loadBytes('roof/palette.bin'),
     }, {
       subpackage: 'roof',
-      signal: new AbortController().signal,
+      signal: cancelLoad.signal,
       onPackageProgress: event => expectType<number>(event.progress),
       onProgress: ({ loaded, total }) => {
         expectType<number>(loaded)

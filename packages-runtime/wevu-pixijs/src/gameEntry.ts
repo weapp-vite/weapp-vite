@@ -85,6 +85,8 @@ export type {
   VibrateMiniGame,
 } from './game'
 export { captureCanvas, createDragGesture, createFixedStep, createPinchGesture, createTapGesture, MiniGameDownloadHttpError, startMiniGame } from './game'
+export type { MiniGameAbortController } from './gameAbort'
+export { createGameAbortController } from './gameAbort'
 export { startAlipayGame } from './gameAlipay'
 export { startBaiduGame } from './gameBaidu'
 export { startDouyinGame } from './gameDouyin'

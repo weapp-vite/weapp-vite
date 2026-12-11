@@ -693,7 +693,17 @@ const { map, palette } = await assets.loadBundle({
 
 按照[抖音小游戏低版本兼容规则](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/basic#低版本兼容)，没有 `tt.loadSubpackage` 的旧客户端使用整包；`loadBundle()` 直接运行素材加载器，沿用原包内路径，不报告原生分包进度。宿主提供该接口时仍等待原生成功，失败不回退。直接调用 `loadSubpackage()` 的旧客户端仍会报不支持：库不会替玩法 `require()` 或执行分包 JS。
 
-换关或离开加载页可传 `signal`，例如 `assets.loadBundle(loaders, { subpackage: 'level2', signal: controller.signal })`。取消后以 `signal.reason`（缺失时为取消错误）拒绝本次等待，不再启动其余加载器或报告该组进度。共享分包、已经开始的素材加载和其他调用照常运行；如需取消自定义加载器本身，由该加载器订阅同一个信号。这里接受与 `downloadAsset` 相同的信号接口，不要求小游戏宿主提供全局 `AbortController`。
+换关或离开加载页时，从 `@wevu/pixijs/game` 导入 `createGameAbortController()`：
+
+```ts
+import { createGameAbortController } from '@wevu/pixijs/game'
+
+const loading = createGameAbortController()
+const assetsReady = assets.loadBundle(loaders, { subpackage: 'level2', signal: loading.signal })
+// 离开关卡时调用 loading.abort()；在 await assetsReady 时处理取消拒绝。
+```
+
+同一控制器只能取消一次；新一轮加载应新建控制器。`abort(reason)` 可指定拒绝原因；不传则沿用对应操作的取消错误。`loadBundle()` 停止对应的等待和进度，不取消共享分包或未使用该信号的调用；`downloadAsset()` 在宿主支持时也会中止原生下载。仍可直接传宿主的原生 `AbortSignal`。这个游戏信号不是浏览器原生对象，不要直接传给 `fetch()`。
 
 `onProgress({ loaded, total })` 适用于原生小游戏、H5 和 App WebView，按素材成功完成的顺序报告项数。未提供的加载器不计入总数；加载器成功返回 `undefined` 仍算一项。空组不发进度；组合被拒绝或游戏停止后不再发进度。用返回的 Promise 判断资源是否可用。素材、分包和远程下载都不会等待进度回调；回调抛错或返回的 Promise 被拒绝时只记录错误，不影响加载结果。
 

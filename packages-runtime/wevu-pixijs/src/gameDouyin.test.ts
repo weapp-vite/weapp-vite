@@ -2,6 +2,7 @@ import type { MiniGameContext, MiniGameEntry, MiniGameHost, MiniGameKeyEvent, Mi
 import type { GameTouch } from './gameInput'
 import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
+import { createGameAbortController } from './gameEntry'
 
 function clock() {
   const pending = new Map<number, () => void>()
@@ -619,6 +620,7 @@ it('downloads with the Douyin task, reports progress without offProgressUpdate, 
   const downloadFile = vi.fn<Download>(() => task)
   Object.assign(sdk, { downloadFile })
   vi.stubGlobal('tt', sdk)
+  vi.stubGlobal('AbortController', undefined)
   clock()
   let context!: MiniGameContext
   const stop = startDouyinGame((_, assets) => {
@@ -626,7 +628,7 @@ it('downloads with the Douyin task, reports progress without offProgressUpdate, 
     return { resize() {}, frame() {} }
   })
   const url = 'https://assets.example/roof.png'
-  const controller = new AbortController()
+  const controller = createGameAbortController()
   const onProgress = vi.fn()
   const header = { 'X-Asset-Variant': 'wood' }
   const request = context.downloadAsset(url, { header, timeout: 1500, onProgress, signal: controller.signal })
@@ -640,7 +642,10 @@ it('downloads with the Douyin task, reports progress without offProgressUpdate, 
   receive(progress)
   const reason = new Error('No longer needs roof')
   controller.abort(reason)
+  controller.abort(new Error('Do not replace the first reason'))
   await expect(request).rejects.toBe(reason)
+  await expect(context.downloadAsset(url, { signal: controller.signal })).rejects.toBe(reason)
+  expect(downloadFile).toHaveBeenCalledTimes(1)
   receive(progress)
   downloadFile.mock.calls[0][0].success({ statusCode: 200, tempFilePath: 'ttfile://temp/roof.png' })
   stop()
