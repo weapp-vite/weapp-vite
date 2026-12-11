@@ -40,6 +40,29 @@ export function buildBoxGeometry(
   return vertices
 }
 
+export function buildPlaneGeometry(
+  color = 0xFFFFFF,
+  vertices: Float32Array = new Float32Array(QUAD_CORNERS.length * FLOATS_PER_VERTEX),
+): Float32Array {
+  const r = ((color >>> 16) & 255) / 255
+  const g = ((color >>> 8) & 255) / 255
+  const b = (color & 255) / 255
+  let i = 0
+  for (const corner of QUAD_CORNERS) {
+    vertices[i++] = corner === 1 || corner === 2 ? 0.5 : -0.5
+    vertices[i++] = corner < 2 ? -0.5 : 0.5
+    vertices[i++] = 0
+    vertices[i++] = r
+    vertices[i++] = g
+    vertices[i++] = b
+  }
+  return vertices
+}
+
+export function createPlaneUVs(): Float32Array {
+  return new Float32Array([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
+}
+
 export function createBoxUVs(): Float32Array {
   const uvs = new Float32Array(BOX_FACES.length * QUAD_CORNERS.length * 2)
   let i = 0

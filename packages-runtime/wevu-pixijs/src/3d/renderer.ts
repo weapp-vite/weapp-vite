@@ -4,21 +4,23 @@ import type { BoxRay } from './boxPicking'
 import type { ProjectionPickingScratch } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Mesh3DOptions, Renderer3DOptions } from './types'
+import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3DOptions, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
 import { intersectBox } from './boxPicking'
 import { watchCanvasContext } from './contextRecovery'
-import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX } from './geometry'
+import { buildBoxGeometry, buildPlaneGeometry, createBoxUVs, createPlaneUVs, FLOATS_PER_VERTEX } from './geometry'
 import { multiplyLeft, pickProjectedPoint, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { assertTextureImage, createTextureStore } from './textures'
 
 type GL = WebGLRenderingContext
+type MeshKind = 'mesh' | 'box' | 'plane'
+type MeshSetup = Omit<Plane3DOptions, 'color'> & Pick<Box3DOptions, 'size'> & { uvs?: Float32Array }
 
 interface MeshBuffer {
   buffer?: WebGLBuffer
   vertexCount: number
-  isBox: boolean
+  kind: MeshKind
   alphaCutoff: number
   uvs?: WebGLBuffer
   texture?: MeshTexture
@@ -37,6 +39,7 @@ interface RendererState {
   cutoutProgram?: MeshProgram
   textures?: ReturnType<typeof createTextureStore>
   boxUVs?: WebGLBuffer
+  planeUVs?: WebGLBuffer
   buffers: Map<Mesh3D, MeshBuffer>
   viewProjection: Float32Array
   transform: Float32Array
@@ -45,6 +48,7 @@ interface RendererState {
   width?: number
   height?: number
   boxVertices?: Float32Array
+  planeVertices?: Float32Array
 }
 
 const activeContexts = new WeakSet<GL>()
@@ -120,14 +124,17 @@ function uploadVertices(gl: GL, vertices: Float32Array, isLost?: () => boolean):
   }
 }
 
-function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | undefined, isBox: boolean): void {
+function assignTexture(live: RendererState, data: MeshBuffer, image: Image2D | undefined): void {
   const previous = data.texture
   if (previous?.image === image) {
     return
   }
   if (image) {
-    if (isBox) {
+    if (data.kind === 'box') {
       live.boxUVs ??= uploadVertices(live.gl, createBoxUVs(), live.isLost)
+    }
+    else if (data.kind === 'plane') {
+      live.planeUVs ??= uploadVertices(live.gl, createPlaneUVs(), live.isLost)
     }
     else if (!data.uvs) {
       throw new Error('Mesh textures require UV coordinates')
@@ -152,7 +159,7 @@ function uploadMesh(live: RendererState, data: MeshBuffer, vertices: Float32Arra
     data.uvs = uploadVertices(live.gl, uvs, live.isLost)
   }
   if (data.image) {
-    assignTexture(live, data, data.image, data.isBox)
+    assignTexture(live, data, data.image)
   }
 }
 
@@ -180,6 +187,7 @@ function forgetGpu(live: RendererState): void {
   live.texturedProgram = undefined
   live.cutoutProgram = undefined
   live.boxUVs = undefined
+  live.planeUVs = undefined
   live.textures = undefined
   for (const data of live.buffers.values()) {
     forgetMeshGpu(data)
@@ -197,7 +205,7 @@ function forgetInvalidGpu(live: RendererState): boolean {
 }
 
 function disposeGpu(live: RendererState): void {
-  const { gl, program, texturedProgram, cutoutProgram, boxUVs, buffers } = live
+  const { gl, program, texturedProgram, cutoutProgram, boxUVs, planeUVs, buffers } = live
   if (!program) {
     return
   }
@@ -215,6 +223,9 @@ function disposeGpu(live: RendererState): void {
   }
   if (boxUVs && !live.isLost?.()) {
     gl.deleteBuffer(boxUVs)
+  }
+  if (planeUVs && !live.isLost?.()) {
+    gl.deleteBuffer(planeUVs)
   }
   if (texturedProgram && !live.isLost?.()) {
     gl.deleteProgram(texturedProgram.handle)
@@ -267,7 +278,7 @@ function createDepthOrder() {
 }
 
 function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparent: boolean, order?: readonly number[]): void {
-  const { gl, buffers, program, texturedProgram, cutoutProgram, viewProjection, transform, boxUVs } = live
+  const { gl, buffers, program, texturedProgram, cutoutProgram, viewProjection, transform, boxUVs, planeUVs } = live
   let boundProgram: MeshProgram | undefined
   let boundTexture: WebGLTexture | undefined
   let boundAlpha = 0
@@ -278,7 +289,7 @@ function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparen
     if (!(alpha > 0) || (alpha < 1) !== transparent) {
       continue
     }
-    const { buffer, vertexCount, uvs, texture, alphaCutoff } = buffers.get(mesh)!
+    const { buffer, vertexCount, uvs, texture, alphaCutoff, kind } = buffers.get(mesh)!
     const nextProgram = texture ? (alphaCutoff > 0 ? cutoutProgram! : texturedProgram!) : program!
     if (boundProgram !== nextProgram) {
       gl.useProgram(nextProgram.handle)
@@ -305,7 +316,7 @@ function drawMeshPass(live: RendererState, meshes: readonly Mesh3D[], transparen
         gl.bindTexture(gl.TEXTURE_2D, texture.handle)
         boundTexture = texture.handle
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? boxUVs!)
+      gl.bindBuffer(gl.ARRAY_BUFFER, uvs ?? (kind === 'plane' ? planeUVs! : boxUVs!))
       gl.vertexAttribPointer(UV_ATTRIBUTE, 2, gl.FLOAT, false, 0, 0)
     }
     writeModel(transform, mesh)
@@ -403,32 +414,33 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     }
   }
 
-  function registerMesh(live: RendererState, vertices: Float32Array, options?: Mesh3DOptions, box?: Box3DOptions): Mesh3D {
+  function registerMesh(live: RendererState, kind: MeshKind, vertices: Float32Array, options?: MeshSetup): Mesh3D {
     const { buffers } = live
-    const position = box?.position
-    const rotation = box?.rotation
-    const size = box?.size
-    const isBox = box !== undefined
-    const alphaCutoff = box?.alphaCutoff ?? options?.alphaCutoff ?? 0
+    const placement = kind === 'mesh' ? undefined : options
+    const position = placement?.position
+    const rotation = placement?.rotation
+    const size = kind === 'box' ? placement?.size : undefined
+    const uvs = kind === 'mesh' ? options?.uvs : undefined
+    const alphaCutoff = options?.alphaCutoff ?? 0
     if (!Number.isFinite(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 1) {
       throw new RangeError('Mesh alphaCutoff must be between 0 and 1')
     }
     const data: MeshBuffer = {
       vertexCount: vertices.length / FLOATS_PER_VERTEX,
-      isBox,
+      kind,
       alphaCutoff,
-      image: box?.texture ?? options?.texture,
+      image: options?.texture,
     }
     if (data.image) {
       assertTextureImage(data.image)
     }
     if (recovery) {
-      data.source = { vertices: vertices.slice(), uvs: options?.uvs?.slice() }
+      data.source = { vertices: vertices.slice(), uvs: uvs?.slice() }
     }
     const mesh: Mesh3D = {
       position: position ? [...position] : [0, 0, 0],
       rotation: rotation ? [...rotation] : [0, 0, 0],
-      scale: size ? [...size] : [1, 1, 1],
+      scale: size ? [...size] : kind === 'plane' ? [options?.width ?? 1, options?.height ?? 1, 1] : [1, 1, 1],
       visible: true,
       get texture() {
         return data.image
@@ -438,7 +450,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         if (!current.buffers.has(mesh)) {
           throw new Error('Mesh has been disposed')
         }
-        if (image && !isBox && !data.uvs && !data.source?.uvs) {
+        if (image && kind === 'mesh' && !data.uvs && !data.source?.uvs) {
           throw new Error('Mesh textures require UV coordinates')
         }
         if (image && image !== data.image) {
@@ -446,7 +458,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         }
         if (isContextReady(current) && current.program && data.buffer) {
           try {
-            assignTexture(current, data, image, isBox)
+            assignTexture(current, data, image)
           }
           catch (error) {
             if (!current.isLost?.()) {
@@ -459,13 +471,13 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       },
       dispose: () => releaseMesh(mesh),
     }
-    const alpha = box?.alpha ?? options?.alpha
+    const alpha = options?.alpha
     if (alpha !== undefined) {
       mesh.alpha = alpha
     }
     try {
       if (isContextReady(live) && live.program) {
-        uploadMesh(live, data, vertices, options?.uvs)
+        uploadMesh(live, data, vertices, uvs)
       }
     }
     catch (error) {
@@ -507,12 +519,22 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       if (uvs && uvs.length !== vertices.length / FLOATS_PER_VERTEX * 2) {
         throw new RangeError('Mesh UVs must contain one UV pair per vertex')
       }
-      return registerMesh(live, vertices, options)
+      return registerMesh(live, 'mesh', vertices, options)
     },
     createBox(options = {}) {
       const live = requireLive()
       live.boxVertices = buildBoxGeometry(0.5, options.color, options.faceShade, live.boxVertices)
-      return registerMesh(live, live.boxVertices, undefined, options)
+      return registerMesh(live, 'box', live.boxVertices, options)
+    },
+    createPlane(options = {}) {
+      const live = requireLive()
+      const width = Math.fround(options.width ?? 1)
+      const height = Math.fround(options.height ?? 1)
+      if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
+        throw new RangeError('Plane width and height must be positive, finite Float32 values')
+      }
+      live.planeVertices = buildPlaneGeometry(options.color, live.planeVertices)
+      return registerMesh(live, 'plane', live.planeVertices, options)
     },
     project(point, camera, out) {
       const live = requireLive()
@@ -551,7 +573,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       let closest = Infinity
       let result: T | undefined
       for (const mesh of boxes) {
-        if (!buffers.get(mesh)?.isBox || !(meshAlpha(mesh) > 0)) {
+        if (buffers.get(mesh)?.kind !== 'box' || !(meshAlpha(mesh) > 0)) {
           continue
         }
         if (!ray) {

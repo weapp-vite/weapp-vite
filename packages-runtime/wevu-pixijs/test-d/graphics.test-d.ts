@@ -1,6 +1,6 @@
 import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { Camera3D, Mesh3D, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Mesh3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -217,6 +217,12 @@ expectType<Mesh3D>(space.createMesh(createBoxGeometry(), { uvs: new Float32Array
 expectType<Mesh3D>(createScene3D(canvas).box({ texture: nativeTexture, alphaCutoff: 0.5 }))
 expectError(space.createMesh(createBoxGeometry(), { alphaCutoff: 0.5 }))
 expectError(space.createBox({ alphaCutoff: '50%' }))
+const sign = { width: 2, height: 1, texture: nativeTexture, alphaCutoff: 0.5 } satisfies Plane3DOptions
+expectType<Mesh3D>(space.createPlane(sign))
+expectType<Mesh3D>(createScene3D(canvas).plane(sign))
+expectType<Mesh3D>(createScene3D(canvas).plane())
+expectError(space.createPlane({ width: '2' }))
+expectError(createScene3D(canvas).plane({ texture: 'assets/roof.png' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { contextRecovery: true }))
 expectType<Scene3D>(createScene3D(canvas, { transparentSort: 'back-to-front' }))
 expectAssignable<Renderer3D>(createRenderer3D(canvas, { transparentSort: 'input' }))

@@ -193,7 +193,7 @@ export async function verifyContextRecovery(page) {
     const original = eventless.createMesh(redTriangle, { alpha: 0.5 })
     const mask = document.createElement('canvas')
     mask.width = mask.height = 2
-    const cutout = eventless.createMesh(redTriangle, { uvs: new Float32Array(6), texture: mask, alphaCutoff: 0.5 })
+    const cutout = eventless.createPlane({ width: 2, height: 2, texture: mask, alphaCutoff: 0.5 })
     const shown = [cutout, original]
     eventless.render(shown)
     async function cycleWithoutEvents() {
@@ -211,7 +211,7 @@ export async function verifyContextRecovery(page) {
     eventless.render(shown)
     const afterRender = eventless.needsContextRecovery
 
-    const changed = eventless.createBox({ color: 0xFFFFFF })
+    const changed = eventless.createPlane()
     eventless.render([changed])
     await cycleWithoutEvents()
     changed.texture = green

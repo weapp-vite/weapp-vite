@@ -41,6 +41,23 @@ export interface Box3DOptions {
   alphaCutoff?: number
 }
 
+/** 位于局部 XY 平面、以原点为中心的双面矩形。 */
+export interface Plane3DOptions {
+  /** 世界单位尺寸，分别默认为 1；换图不会改变尺寸。 */
+  width?: number
+  height?: number
+  /** 与图片相乘的 0xRRGGBB 顶点色，默认白色。 */
+  color?: number
+  position?: Readonly<XYZ>
+  rotation?: Readonly<XYZ>
+  /** 初始不透明度，默认 1。 */
+  alpha?: number | undefined
+  /** 已解码的图片；省略时绘制顶点色，也可加载后再赋给网格。 */
+  texture?: Image2D
+  /** 低于此贴图 alpha 的像素不绘制；取值 0–1，默认 0（不裁切）。 */
+  alphaCutoff?: number
+}
+
 /** 自定义网格的材质选项；纯顶点色网格不需要纹理坐标。 */
 export type Mesh3DOptions = {
   /** 初始不透明度，默认 1。 */
@@ -109,6 +126,8 @@ export interface Renderer3D {
 
 /** `createRenderer3D` 返回的 Canvas 渲染器，包含独立于网格的坐标拾取。 */
 export interface CanvasRenderer3D extends Renderer3D {
+  /** 创建已具备 UV 的矩形，可用 render() 和其他网格一起绘制。 */
+  createPlane: (options?: Plane3DOptions) => Mesh3D
   /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
   pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: PickProjectedOptions) => T | undefined
 }
@@ -122,6 +141,8 @@ export interface Scene3DOptions extends Renderer3DOptions {
 export interface Scene3D {
   /** 创建盒子并登记到场景；销毁盒子时自动从场景移除。 */
   box: (options?: Box3DOptions) => Mesh3D
+  /** 创建矩形并登记到场景；它不参加盒子拾取。 */
+  plane: (options?: Plane3DOptions) => Mesh3D
   resize: Renderer3D['resize']
   /** 先绘制不透明网格，再按 transparentSort 选定的规则绘制半透明网格。 */
   render: () => void

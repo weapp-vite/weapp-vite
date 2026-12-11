@@ -180,3 +180,78 @@ export async function verifyMeshTextures(page) {
   }, 'shared custom game image still renders as a sprite and WebGL texture after stop; GPU cleanup')
   console.log('Custom game image: shared decode renders as a 2D sprite and a WebGL texture after stop')
 }
+
+export async function verifyPlane(page) {
+  const result = await page.evaluate(async () => {
+    const { createScene3D } = await import('/3d.mjs')
+    const canvas = document.createElement('canvas')
+    const scene = createScene3D(canvas, { scaleMode: 'nearest' })
+    scene.resize(80, 80, 1)
+    const gl = canvas.getContext('webgl')
+    const back = scene.box({ color: 0x0000FF, size: [8, 8, 0.1], position: [0, 0, -1] })
+    const at = [0.6, 0, 1]
+    const poster = scene.plane({ width: 2, height: 1, position: at, alphaCutoff: 0.5 })
+    at[0] = -5
+    const rgba = new Uint8Array(4)
+    function pixel(point) {
+      const { x, y } = scene.project(point)
+      gl.readPixels(Math.floor(x), canvas.height - 1 - Math.floor(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+      return [...rgba]
+    }
+    const upper = [1.45, 0.25, 1]
+    const lower = [1.45, -0.25, 1]
+    const beside = [1.75, 0.25, 1]
+    const above = [1.45, 0.75, 1]
+    scene.render()
+    const plain = [pixel(upper), pixel(beside), pixel(above)]
+    const image = document.createElement('canvas')
+    image.width = image.height = 4
+    const paint = image.getContext('2d')
+    paint.fillStyle = '#f00'
+    paint.fillRect(0, 0, 4, 2)
+    paint.fillStyle = '#00ff0040'
+    paint.fillRect(0, 2, 4, 2)
+    scene.plane({ position: [-1.2, 0, 1], texture: image, alphaCutoff: 0.5 })
+    poster.texture = image
+    scene.render()
+    const textured = [pixel(upper), pixel(lower)]
+    const { x, y } = scene.project(upper)
+    const pickedBehind = scene.pick(x, y) === back
+    const newImage = document.createElement('canvas')
+    newImage.width = 8
+    newImage.height = 1
+    const nextPaint = newImage.getContext('2d')
+    nextPaint.fillStyle = '#0f0'
+    nextPaint.fillRect(0, 0, 8, 1)
+    poster.texture = newImage
+    scene.render()
+    const replaced = [pixel(upper), pixel(beside), pixel(above)]
+    poster.dispose()
+    scene.render()
+    const removed = [pixel(upper), pixel([-1.2, 0.25, 1])]
+    const rejected = [0, -1, Number.NaN, Infinity, Number.MAX_VALUE].every(value =>
+      ['width', 'height'].every((axis) => {
+        try {
+          scene.plane({ [axis]: value }).dispose()
+          return false
+        }
+        catch (error) {
+          return error instanceof RangeError
+        }
+      }),
+    )
+    scene.dispose()
+    return { plain, textured, replaced, removed, pickedBehind, rejected, error: gl.getError() }
+  })
+  const blue = [0, 0, 255, 255]
+  assert.deepEqual(result, {
+    plain: [[255, 255, 255, 255], blue, blue],
+    textured: [[255, 0, 0, 255], blue],
+    replaced: [[0, 255, 0, 255], blue, blue],
+    removed: [blue, [255, 0, 0, 255]],
+    pickedBehind: true,
+    rejected: true,
+    error: 0,
+  }, 'plane dimensions, texture origin, cutout depth, disposal and picking')
+  console.log('3D plane: native pixels preserve dimensions, orientation and cutout after swapping artwork')
+}

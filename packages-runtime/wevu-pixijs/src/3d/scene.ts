@@ -7,20 +7,23 @@ export function createScene3D(canvas: CanvasTarget, options?: Scene3DOptions): S
   const renderer = createRenderer3D(canvas, options)
   const camera = options?.camera
   const meshes: Mesh3D[] = []
-  return {
-    box(options) {
-      const mesh = renderer.createBox(options)
-      const dispose = mesh.dispose
-      mesh.dispose = () => {
-        const index = meshes.indexOf(mesh)
-        if (index !== -1) {
-          meshes.splice(index, 1)
-          dispose()
-        }
+
+  function track(mesh: Mesh3D) {
+    const dispose = mesh.dispose
+    mesh.dispose = () => {
+      const index = meshes.indexOf(mesh)
+      if (index !== -1) {
+        meshes.splice(index, 1)
+        dispose()
       }
-      meshes.push(mesh)
-      return mesh
-    },
+    }
+    meshes.push(mesh)
+    return mesh
+  }
+
+  return {
+    box: options => track(renderer.createBox(options)),
+    plane: options => track(renderer.createPlane(options)),
     resize: renderer.resize,
     render() {
       renderer.render(meshes, camera)
