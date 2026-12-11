@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
+import { expression, frozenWorkflowText, readWorkflowFixture } from './workflowFixture.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 
@@ -179,7 +179,8 @@ describe('performance reporting workflows', () => {
     const workflow = readWorkflowFixture('wevu-runtime-size.yml')
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
     expect(workflow.jobs.measure.needs).toBeUndefined()
-    expect(workflow.jobs.measure.if).toContain('!cancelled() && (fromJSON(inputs.pr_context).isPr && !startsWith(')
+    // 冻结计划已选中的发布 PR 也必须实际测量，否则最终裁决会因 skipped 失败。
+    expect(workflow.jobs.measure.if).toBe(expression('!cancelled() && fromJSON(inputs.pr_context).isPr'))
     expect(workflow.jobs.measure.steps[0].with.ref).toContain('fromJSON(inputs.pr_context).headSha')
     expect(workflow.jobs.measure.steps[1].with.ref).toContain('fromJSON(inputs.pr_context).baseSha')
     const driver = workflow.jobs.measure.steps.find((step: { name?: string }) => step.name === 'Check out frozen validation driver independently of the PR head')
