@@ -46,7 +46,7 @@ function hip(width: number, depth: number, rise: number, color: number) {
   return { vertices, uvs }
 }
 
-export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearImageCache, invalidate, vibrate }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, invalidate, vibrate }: MiniGameContext): Game {
   const world = createWorld(canvas, [0, 0.55, 0.9], [5.7, 8, 14.2])
   const { box, renderer } = world
   const roofs: Mesh3D[] = []
@@ -181,13 +181,7 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
     const { tile } = await loadBundle({
       tile: () => disposed || lowMemory ? undefined : loadImage(roofTexturePath),
     }, { subpackage: 'roof' })
-    if (!tile) {
-      return
-    }
-    if (lowMemory) {
-      clearImageCache(roofTexturePath)
-    }
-    else if (!disposed) {
+    if (tile && !lowMemory && !disposed) {
       for (const roof of roofs) {
         roof.texture = tile
       }
@@ -224,7 +218,6 @@ export function createGame(canvas: CanvasTarget, { loadBundle, loadImage, clearI
         }
         invalidate()
       }
-      clearImageCache()
     },
     wheelInput({ deltaY }) {
       if (phase === 'won' && deltaY) {

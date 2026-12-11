@@ -549,13 +549,15 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 已有二进制资源系统的项目可在 `startMiniGame` 提供 `readAssetBytes(path, range)`，用于本地路径及原生下载的临时路径；`readRemoteAssetBytes(url, range)` 可直接替换显式远程来源。若自定义宿主的 `readFile` 只支持文本，使用 `loadBytes` 时须提供相应的二进制读取器。停止时会拒绝未完成的读取并忽略晚到的回调。微信的 [`FileSystemManager.readFile`](https://developers.weixin.qq.com/minigame/dev/api/file/FileSystemManager.readFile.html) 区间读取依赖基础库 2.10.0+。
 
-微信和支付宝小游戏可通过同一个 `memoryWarning({ level })` 回调自行决定如何降级。Android 提供原生等级 `5`、`10`、`15`；iOS 未提供等级时，`level` 为 `undefined`。库仅在宿主同时提供注册和移除接口、且玩法定义了该回调时监听；前后台均可收到，停局只移除本局监听。参见[微信](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html)和[支付宝](https://opendocs.alipay.com/mini-game/2b435749_my.onMemoryWarning?pathHash=51ce35c1)小游戏文档；支付宝文档列出的主体是企业，基础库要求为 2.1.51+。
+收到[微信](https://developers.weixin.qq.com/minigame/dev/api/device/memory/wx.onMemoryWarning.html)或[支付宝](https://opendocs.alipay.com/mini-game/2b435749_my.onMemoryWarning?pathHash=51ce35c1)小游戏内存告警时，库先清除本局已解码的图片缓存。告警前开始的加载仍然完成并交付，但不重新进入缓存。场景持有的图片、GPU 纹理和游戏进度都不受影响。
+
+玩法可再实现 `memoryWarning({ level })` 降低画质或卸载场景纹理。Android 可提供 `5`、`10`、`15`，未提供等级时 `level` 为 `undefined`。宿主须同时支持注册和解绑；关闭图片缓存且没有回调时不监听。前后台均可收到，停局只移除本局监听。支付宝文档列出的主体是企业，基础库要求为 2.1.51+；未提供原生告警的宿主保持原有缓存规则。
 
 `clearImageCache(source?)` 只移除本局已解码的缓存项，返回实际移除数。可直接复用 `loadImage()` 的路径、`{ url }` 或候选列表，不必记录哪个候选加载成功。重复项只计一次，空列表不清理，省略参数才清除整局图片缓存。
 
 六个小游戏、H5 和 App WebView 都可在启动选项传 `{ maxCachedImages: 32 }`（已有画布时与 `canvas` 一起传）。值须为非负安全整数；本地和 HTTPS 图片共用上限，优先保留最近经 `loadImage()` 读取的已解码图片。`0` 只合并在途请求，省略则保持不限。此规则借鉴 [PixiJS 的资源闲置回收](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/GCSystem.ts)，但仅移除本局加载器的引用，不跟踪渲染、不启动定时任务，也不销毁场景中的图片或 GPU 纹理。它不限制总内存；淘汰后再次加载可能重新解码或走宿主网络。
 
-清理不取消进行中的加载、不改变已交付的图片，也不清除宿主的网络缓存。要释放 GPU 纹理，先清除 `mesh.texture` 或销毁对应网格，再清理图片缓存。《榫卯营造》收到告警后用纯色屋顶继续当前游戏，保留进度。
+手动清理不取消进行中的加载，也不影响已交付的图片或宿主的网络缓存。要释放 GPU 纹理，仍由玩法清除 `mesh.texture` 或销毁对应网格。《榫卯营造》收到告警后换用纯色屋顶，保留进度，不再手动清图片缓存。
 
 ## 跨端短音效
 

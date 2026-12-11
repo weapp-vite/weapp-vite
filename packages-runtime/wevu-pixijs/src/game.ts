@@ -692,9 +692,10 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     accelerometer?.setActive(state === 'running')
   }
 
-  let watchingMemory = false
+  let detachMemoryWarning: (() => void) | undefined
   function onMemoryWarning(warning?: MiniGameMemoryWarning) {
     if (state === 'running' || state === 'hidden') {
+      images.releaseImageCacheOnWarning()
       game.memoryWarning?.(warning ?? {})
     }
   }
@@ -893,8 +894,8 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       if (watchingFoldLayout && foldLayout) {
         release(() => foldLayout.off(invalidateLayout))
       }
-      if (watchingMemory) {
-        release(() => host.offMemoryWarning?.(onMemoryWarning))
+      if (detachMemoryWarning) {
+        release(detachMemoryWarning)
       }
       if (detachNetwork) {
         release(detachNetwork)
@@ -967,9 +968,12 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     syncScreenAwake()
     frames.invalidate()
     keys?.attach()
-    if (game.memoryWarning && host.onMemoryWarning && host.offMemoryWarning) {
-      watchingMemory = true
-      host.onMemoryWarning(onMemoryWarning)
+    if (maxCachedImages !== 0 || game.memoryWarning) {
+      const { onMemoryWarning: subscribeMemoryWarning, offMemoryWarning } = host
+      if (subscribeMemoryWarning && offMemoryWarning) {
+        detachMemoryWarning = () => offMemoryWarning.call(host, onMemoryWarning)
+        subscribeMemoryWarning.call(host, onMemoryWarning)
+      }
     }
     attachNetwork()
     mouse?.attach()

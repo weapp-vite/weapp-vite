@@ -310,7 +310,7 @@ it('delivers native memory warnings while hidden and only detaches its own liste
   }
 })
 
-it.each(['legacy host', 'game without a warning handler'])('does not subscribe for a %s', (scenario) => {
+it.each(['legacy host', 'game with no cache or warning handler'])('does not subscribe for a %s', (scenario) => {
   const { sdk } = fakeAlipay()
   const onMemoryWarning = vi.fn()
   Object.assign(sdk, {
@@ -318,7 +318,7 @@ it.each(['legacy host', 'game without a warning handler'])('does not subscribe f
     offMemoryWarning: scenario === 'legacy host' ? undefined : vi.fn(),
   })
   const memoryWarning = scenario === 'legacy host' ? vi.fn() : undefined
-  const stop = startAlipayGame(() => ({ frame() {}, resize() {}, memoryWarning }))
+  const stop = startAlipayGame(() => ({ frame() {}, resize() {}, memoryWarning }), { maxCachedImages: 0 })
   try {
     expect(onMemoryWarning).not.toHaveBeenCalled()
   }

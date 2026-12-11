@@ -92,6 +92,7 @@ export function createGameImages(
   const recent = limit > 0 && limit < Infinity ? new Map<LoadingImage, { cache: ImageCache, src: string }>() : undefined
   let images: ImageCache | undefined
   let remoteImages: ImageCache | undefined
+  let cacheGeneration = 0
   let stopped = false
 
   function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
@@ -120,6 +121,7 @@ export function createGameImages(
       rejectImage = reject
     })
     const entry: LoadingImage = { promise }
+    const generation = cacheGeneration
 
     function finish() {
       if (!entry.cancel) {
@@ -131,7 +133,7 @@ export function createGameImages(
 
     function succeed(image: Image2D) {
       if (!stopped && finish()) {
-        if (limit === 0) {
+        if (limit === 0 || generation !== cacheGeneration) {
           cache.delete(src)
         }
         else if (recent) {
@@ -261,6 +263,12 @@ export function createGameImages(
     return cleared
   }
 
+  function releaseImageCacheOnWarning() {
+    // 未完成的请求仍可共享和交付，但不能在告警后重新把旧图片留在缓存。
+    cacheGeneration++
+    clearImageCache()
+  }
+
   function dispose() {
     stopped = true
     recent?.clear()
@@ -268,5 +276,5 @@ export function createGameImages(
     cancelImages(remoteImages)
   }
 
-  return { assets: { loadImage, clearImageCache } satisfies MiniGameAssets, dispose }
+  return { assets: { loadImage, clearImageCache } satisfies MiniGameAssets, releaseImageCacheOnWarning, dispose }
 }

@@ -14,6 +14,7 @@ async function verifyAssetDownload(page, origin, platform) {
     const progress = []
     const renderer = createRenderer2D(canvas)
     let stop
+    let memoryWarning
     const create = (_, context) => {
       assets = context
       return {
@@ -69,6 +70,14 @@ async function verifyAssetDownload(page, origin, platform) {
         return { abort: () => transport.abort() }
       },
     }
+    if (platform === 'custom' || platform === 'my') {
+      host.onMemoryWarning = (listener) => {
+        memoryWarning = listener
+      }
+      host.offMemoryWarning = () => {
+        memoryWarning = undefined
+      }
+    }
     async function placeSprite(url) {
       if (callbackOnly) {
         const image = await assets.loadImage({ url })
@@ -108,6 +117,12 @@ async function verifyAssetDownload(page, origin, platform) {
         () => 'unexpected success',
         error => error instanceof MiniGameDownloadHttpError ? error.statusCode : error.message,
       )
+      if (memoryWarning) {
+        memoryWarning({ level: 10 })
+        await assets.loadImage(paths[0])
+      }
+      // 强制重新绘制，旧画布像素不足以证明场景持有的图片仍可用。
+      renderer.render()
       const retained = Array.from(context.getImageData(20, 20, 1, 1).data)
       return { loaded, missing, retained, imageRequests, downloadRequests, header, progress }
     }
@@ -123,12 +138,15 @@ async function verifyAssetDownload(page, origin, platform) {
     loaded: [19, 220, 160, 255],
     missing: 404,
     retained: [19, 220, 160, 255],
-    imageRequests: 1,
+    imageRequests: platform === 'custom' || platform === 'my' ? 2 : 1,
     downloadRequests: 2,
     header: platform === 'xhs' ? undefined : [80, 78, 71],
     progress: platform === 'xhs' ? [] : [[1, 2], [2, 2]],
-  }, `${platform}: downloaded PNG renders and HTTP error bodies are not decoded`)
+  }, `${platform}: native PNG renders and survives failed downloads and cache eviction`)
   console.log(`Downloaded artwork (${platform}): real PNG pixels render; missing image preserves the scene`)
+  if (platform === 'custom' || platform === 'my') {
+    console.log(`Image cache (${platform}): memory warning reloads the asset without changing pixels of the existing sprite`)
+  }
 }
 
 export async function verifyDownloadedArtwork(page) {

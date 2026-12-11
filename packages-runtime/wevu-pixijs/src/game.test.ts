@@ -4672,6 +4672,46 @@ describe('startMiniGame', () => {
     expect([...listeners]).toEqual([unrelated])
   })
 
+  it('drops the image cache on a native memory warning even without a gameplay handler', async () => {
+    type Listener = Parameters<NonNullable<MiniGameHost['onMemoryWarning']>>[0]
+    let warn!: Listener
+    let complete!: (image: { width: number, height: number }) => void
+    const loadImage = vi.fn((path: string) => {
+      if (path === 'roof' && !complete) {
+        return new Promise<{ width: number, height: number }>((resolve) => {
+          complete = resolve
+        })
+      }
+      return { width: 8, height: 8 }
+    })
+    const session = fixture({ loadImage }, undefined, (host) => {
+      host.onMemoryWarning = (callback) => {
+        warn = callback
+      }
+      host.offMemoryWarning = () => {}
+    })
+    try {
+      const first = await session.assets.loadImage('sign')
+      const pending = session.assets.loadImage('roof')
+      session.hide()
+      warn({ level: 10 })
+      const sameDecode = session.assets.loadImage('roof')
+      const roof = { width: 4, height: 4 }
+      complete(roof)
+      await expect(pending).resolves.toBe(roof)
+      await expect(sameDecode).resolves.toBe(roof)
+
+      const decodedAgain = await session.assets.loadImage('roof')
+      expect(decodedAgain).not.toBe(roof)
+      await expect(session.assets.loadImage('roof')).resolves.toBe(decodedAgain)
+      await expect(session.assets.loadImage('sign')).resolves.not.toBe(first)
+      expect(loadImage.mock.calls).toEqual([['sign'], ['roof'], ['roof'], ['sign']])
+    }
+    finally {
+      session.stop()
+    }
+  })
+
   it('does not register a listener on an older host that cannot remove it', () => {
     const session = fixture({}, undefined, (host, game) => {
       game.memoryWarning = (_warning: MiniGameMemoryWarning) => {}
