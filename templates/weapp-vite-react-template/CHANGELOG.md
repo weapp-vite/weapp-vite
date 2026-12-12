@@ -1,5 +1,13 @@
 # weapp-vite-react-template
 
+## 0.0.19
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-vite/react@0.6.2
+  - wevu@7.14.1
+
 ## 0.0.18
 
 ### Patch Changes

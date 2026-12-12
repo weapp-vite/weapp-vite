@@ -1,5 +1,12 @@
 # @mpcore/simulator-web-demo
 
+## 0.0.26
+
+### Patch Changes
+
+- Updated dependencies:
+  - @mpcore/simulator@1.3.10
+
 ## 0.0.25
 
 ### Patch Changes
