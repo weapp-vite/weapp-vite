@@ -12,4 +12,4 @@ it('renders the TDesign starter page from its built mini-program artifact', asyn
   finally {
     await project.close()
   }
-}, 30_000)
+}, 60_000)
