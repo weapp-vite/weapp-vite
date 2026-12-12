@@ -1,7 +1,6 @@
+import type { UploadAction, UploadReport } from '@weapp-vite/upload'
 import type { CAC } from 'cac'
 import type { UploadCLIOptions } from '../../upload/options'
-import type { UploadReport } from '../../upload/report'
-import type { UploadAction } from '../../upload/types'
 import { readUploadMetadata } from '../../upload/options'
 import { scheduleCompletedProductionBuildExit } from '../build'
 

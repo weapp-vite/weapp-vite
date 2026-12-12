@@ -1,15 +1,14 @@
+import type * as UploadModule from '@weapp-vite/upload'
 import type { InlineConfig } from 'vite'
 import type { WeappUploadConfig } from '../../types'
-import type * as UploadModule from '../upload'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { UploadCommandError, UploadExecutionError } from '@weapp-vite/upload'
 import { cac } from 'cac'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { callWriteBundleHooks } from '../../../test/pluginHook'
 import logger from '../../logger'
-import { UploadExecutionError } from '../upload/executionError'
-import { UploadCommandError } from '../upload/report'
 import { registerPreviewCommand, registerUploadCommand, runUploadCommand } from './upload'
 
 const state = vi.hoisted(() => ({
@@ -18,11 +17,11 @@ const state = vi.hoisted(() => ({
   execute: vi.fn(),
 }))
 vi.mock('../../createContext', () => ({ createCompilerContext: state.createContext }))
-vi.mock('../upload', async importOriginal => ({
+vi.mock('@weapp-vite/upload', async importOriginal => ({
   ...await importOriginal<typeof UploadModule>(),
   prepareUpload: state.prepare,
+  executeUpload: state.execute,
 }))
-vi.mock('../upload/process', () => ({ executeUpload: state.execute }))
 vi.mock('../../logger', () => ({ default: { info: vi.fn(), success: vi.fn(), warn: vi.fn() } }))
 vi.mock('./build', () => ({ scheduleCompletedProductionBuildExit: vi.fn() }))
 
@@ -140,6 +139,13 @@ describe('build and upload transitions', () => {
     expect(events).toEqual(['build:jd', 'close:jd'])
     expect(state.prepare).not.toHaveBeenCalled()
     expect(state.execute).not.toHaveBeenCalled()
+  })
+
+  it('keeps the underlying cause when a build step fails', async () => {
+    state.createContext.mockRejectedValueOnce(new Error('context failed', { cause: new Error('plugin failed') }))
+    const failure = await runUploadCommand(root, { platform: 'jd' }).catch(error => error)
+    expect(failure).toBeInstanceOf(UploadCommandError)
+    expect(failure.report.error).toBe('context failed 原因：plugin failed')
   })
 
   it('awaits cleanup and preserves a compiler failure when cleanup rejects', async () => {

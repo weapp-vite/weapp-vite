@@ -23,7 +23,7 @@ import { tryRunIdeCommand } from './cli/ide'
 import { maybeAutoStartMcpServer } from './cli/mcpAutoStart'
 import { convertBase, parseDashboardUiHost } from './cli/options'
 import { handlePrepareLifecycleError } from './cli/prepareGuard'
-import { outputUploadReport } from './cli/upload/report'
+import { outputUploadReportWithFallback } from './cli/upload/runtime'
 import { VERSION } from './constants'
 import { syncManagedTsconfigBootstrapFiles } from './runtime/tsconfigSupport'
 
@@ -123,7 +123,7 @@ try {
       if (cli.matchedCommand?.name === 'upload') {
         const json = Array.isArray(cli.options.json) ? cli.options.json.at(-1) : cli.options.json
         // 在 CAC 校验必填值和未知选项前接管输出，启动失败也必须产生报告。
-        await outputUploadReport(json === true, runCommand)
+        await outputUploadReportWithFallback(json === true, runCommand)
         scheduleCompletedProductionBuildExit({}, undefined)
       }
       else {

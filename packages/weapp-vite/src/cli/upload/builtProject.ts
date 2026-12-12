@@ -1,18 +1,13 @@
+import type { UploadAction, UploadContext, UploadExecutionOptions, UploadPlatform } from '@weapp-vite/upload'
 import type { ConfigService } from '../../context'
 import type { UploadCLIOptions } from './options'
-import type { UploadAction, UploadContext, UploadExecutionOptions, UploadPlatform } from './types'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import process from 'node:process'
 import logger from '../../logger'
 import { getProjectPlatformOptions } from '../../platform'
 import { resolveWeappViteHostMeta } from '../../pluginHost'
-import { loadUploadEnv } from './env'
-import { prepareUpload, resolveUploadPlatforms } from './index'
-import { executeUpload } from './process'
-import { validateUploadProject } from './project'
-import { printUploadProgress } from './report'
-import { redactUploadSecrets } from './tools'
+import { loadUploadRuntime } from './runtime'
 
 interface UploadTarget {
   platform: UploadPlatform
@@ -26,6 +21,7 @@ export async function createUploadTarget(config: ConfigService, options: UploadC
   if (config.weappLibConfig?.enabled || config.pluginOnly) {
     throw new Error(`${action} 仅支持完整小程序项目，不支持组件库或独立插件构建。`)
   }
+  const { loadUploadEnv, resolveUploadPlatforms } = await loadUploadRuntime()
   const platform = resolveUploadPlatforms(config.platform)[0]!
   const uploadConfig = action === 'upload' ? config.weappViteConfig.upload : undefined
   const version = (options.uv ?? uploadConfig?.version ?? config.packageJson.version)?.trim() ?? ''
@@ -82,6 +78,7 @@ export async function executeUploadTarget(target: UploadTarget, options: UploadC
   if (!target.outDir) {
     throw new Error('本次构建未写出 app.json，已阻止上传或预览旧产物。')
   }
+  const { executeUpload, prepareUpload, printUploadProgress, redactUploadSecrets, validateUploadProject } = await loadUploadRuntime()
   await validateUploadProject({
     platform,
     projectPath: context.projectPath,

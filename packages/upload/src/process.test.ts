@@ -22,7 +22,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     },
   }
 })
-vi.mock('../../logger', () => ({ default: { info: vi.fn() } }))
+vi.mock('@weapp-core/logger', () => ({ default: { info: vi.fn() } }))
 vi.mock('./processTree', async (importOriginal) => {
   const actual = await importOriginal<typeof ProcessTreeModule>()
   return { ...actual, terminateUploadDescendants: vi.fn(actual.terminateUploadDescendants) }
@@ -312,15 +312,17 @@ describe('upload worker lifecycle', () => {
     }
   }, 15000)
 
-  it.each(['SIGINT', 'SIGTERM'] as const)('retains %s handling for callers without a batch signal', async (signal) => {
-    const existing = process.listeners(signal)
-    await expect(run('hang', {
-      onProgress() {
-        // 仅触发本次上传的处理器，不能向测试运行器广播退出信号。
-        const cancel = process.listeners(signal).find(listener => !existing.includes(listener))
-        expect(cancel).toBeTypeOf('function')
-        cancel?.()
-      },
-    })).rejects.toMatchObject({ reason: 'interrupted', remoteOutcome: 'unknown' })
-  }, 15000)
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    it(`retains ${signal} handling for callers without a batch signal`, async () => {
+      const existing = process.listeners(signal)
+      await expect(run('hang', {
+        onProgress() {
+          // 仅触发本次上传的处理器，不能向测试运行器广播退出信号。
+          const cancel = process.listeners(signal).find(listener => !existing.includes(listener))
+          expect(cancel).toBeTypeOf('function')
+          cancel?.(signal)
+        },
+      })).rejects.toMatchObject({ reason: 'interrupted', remoteOutcome: 'unknown' })
+    }, 15000)
+  }
 })

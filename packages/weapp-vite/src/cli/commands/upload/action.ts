@@ -1,6 +1,5 @@
+import type { UploadAction, UploadPlatform, UploadReport, UploadReportItem } from '@weapp-vite/upload'
 import type { UploadCLIOptions } from '../../upload/options'
-import type { UploadReport, UploadReportItem } from '../../upload/report'
-import type { UploadAction, UploadPlatform } from '../../upload/types'
 import path from 'node:path'
 import process from 'node:process'
 import { createCompilerContext } from '../../../createContext'
@@ -9,12 +8,8 @@ import { setCommandNodeEnv } from '../../nodeEnv'
 import { filterDuplicateOptions, resolveConfigFile } from '../../options'
 import { terminateStaleSassEmbeddedProcess } from '../../processCleanup'
 import { createInlineConfig, resolveRuntimeTargets } from '../../runtime'
-import { resolveUploadPlatforms } from '../../upload'
-import { prepareAutoUploadMetadata } from '../../upload/autoMetadata'
 import { createUploadTarget, executeUploadTarget } from '../../upload/builtProject'
-import { UploadExecutionError } from '../../upload/executionError'
-import { resolveUploadTimeout } from '../../upload/options'
-import { UploadCommandError } from '../../upload/report'
+import { loadUploadRuntime } from '../../upload/runtime'
 
 async function buildUploadTarget(cwd: string, platform: UploadPlatform | undefined, options: UploadCLIOptions, action: UploadAction, item?: UploadReportItem) {
   const targets = resolveRuntimeTargets({ platform })
@@ -55,11 +50,12 @@ export function runUploadCommand(root: string | undefined, options: UploadCLIOpt
 export function runUploadCommand(root: string | undefined, options: UploadCLIOptions, action: UploadAction): Promise<UploadReport | void>
 export async function runUploadCommand(root: string | undefined, options: UploadCLIOptions, action: UploadAction = 'upload'): Promise<UploadReport | void> {
   filterDuplicateOptions(options)
-  const platforms = resolveUploadPlatforms(options.platform ?? options.p)
+  const uploadRuntime = await loadUploadRuntime()
+  const platforms = uploadRuntime.resolveUploadPlatforms(options.platform ?? options.p)
   setCommandNodeEnv('production')
   const cwd = path.resolve(root ?? process.cwd())
   if (action === 'preview') {
-    options = await prepareAutoUploadMetadata(cwd, options, action)
+    options = await uploadRuntime.prepareAutoUploadMetadata(cwd, options, action)
     for (const platform of platforms) {
       const target = await buildUploadTarget(cwd, platform, options, action)
       await executeUploadTarget(target, options, action)
@@ -75,8 +71,8 @@ export async function runUploadCommand(root: string | undefined, options: Upload
   }
   let active = report.results[0]!
   try {
-    const timeoutMs = resolveUploadTimeout(options.timeout)
-    options = await prepareAutoUploadMetadata(cwd, options, action)
+    const timeoutMs = uploadRuntime.resolveUploadTimeout(options.timeout)
+    options = await uploadRuntime.prepareAutoUploadMetadata(cwd, options, action)
     for (const item of report.results) {
       item.requestedVersion = options.uv?.trim()
     }
@@ -97,15 +93,15 @@ export async function runUploadCommand(root: string | undefined, options: Upload
   }
   catch (error) {
     report.status = 'failed'
-    report.error = error instanceof Error ? error.message : String(error)
+    report.error = uploadRuntime.createFailedUploadReport(error).error
     active.status = 'failed'
     active.error = report.error
-    if (error instanceof UploadExecutionError) {
+    if (error instanceof uploadRuntime.UploadExecutionError) {
       active.remoteOutcome = error.remoteOutcome
       if (error.remoteOutcome === 'unknown' && error.reason !== 'failed') {
         active.status = 'unknown'
       }
     }
-    throw new UploadCommandError(report)
+    throw new uploadRuntime.UploadCommandError(report)
   }
 }

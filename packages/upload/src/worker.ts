@@ -1,6 +1,7 @@
+/* eslint-disable antfu/no-top-level-await -- Upload worker runs as a forked process entry. */
 import type { UploadAction, UploadContext, UploadProgress } from './types'
 import process from 'node:process'
-import { prepareUpload } from './index'
+import { prepareUpload } from './prepare'
 import { terminateUploadDescendants } from './processTree'
 import { redactUploadSecrets } from './tools'
 import { normalizeUploadResult } from './uploadResult'
