@@ -1,6 +1,6 @@
 # @wevu/a2ui
 
-A2UI 1.0 的组件无关小程序渲染运行时。复用 `@a2ui/web_core@0.17.0` 的消息处理、数据绑定与节点解析，把 surface 投影为纯 JSON 节点树，由消费方决定组件外观与交互入口。
+A2UI 1.0 的组件无关小程序渲染运行时。复用 `@a2ui/web_core@0.18.0` 的消息处理、数据绑定与节点解析，把 surface 投影为纯 JSON 节点树，由消费方决定组件外观与交互入口。
 
 当前 API 处于实验阶段，支持 A2UI 1.0 的四种 surface 状态消息与微信小程序目标。渲染器使用消费方静态编译的组件模板。
 
@@ -24,7 +24,7 @@ npx skills add sonofmagic/skills --skill wevu-a2ui-best-practices
 
 ## 安装与构建配置
 
-仓库内的消费项目添加 `"@wevu/a2ui": "workspace:*"` 与 `"@a2ui/web_core": "0.17.0"`，保留 `wevu` 依赖（渲染宿主使用）。原生 npm 依赖若打进小程序，需按应用的 npm 构建配置处理：
+仓库内的消费项目添加 `"@wevu/a2ui": "workspace:*"` 与 `"@a2ui/web_core": "0.18.0"`，保留 `wevu` 依赖（渲染宿主使用）。原生 npm 依赖若打进小程序，需按应用的 npm 构建配置处理：
 
 ```sh
 pnpm --filter @wevu/a2ui build

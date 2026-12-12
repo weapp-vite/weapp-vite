@@ -216,7 +216,7 @@
     "@types/picomatch": "catalog:",
     "@types/set-value": "catalog:",
     "@typescript-eslint/parser": "catalog:",
-    "@vercel/detect-agent": "^1.2.7",
+    "@vercel/detect-agent": "^2.0.0",
     "@volar/language-service": "^2.4.33",
     "@volar/typescript": "^2.4.33",
     "@vue/compiler-core": "catalog:",

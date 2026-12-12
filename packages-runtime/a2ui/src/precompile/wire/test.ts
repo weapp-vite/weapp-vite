@@ -53,7 +53,7 @@ function resolveCoreRoot(): string {
     return resolve(dirname(fileURLToPath(import.meta.resolve('@a2ui/web_core'))), '..')
   }
   catch {
-    throw new Error('Set A2UI_CORE_ROOT to an installed @a2ui/web_core@0.17.0 directory')
+    throw new Error(`Set A2UI_CORE_ROOT to an installed ${wireCompilerContract.packageName}@${wireCompilerContract.version} directory`)
   }
 }
 
