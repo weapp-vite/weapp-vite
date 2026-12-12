@@ -1,5 +1,5 @@
 import type { OutputBundle, OutputChunk } from 'rolldown'
-import type { RuntimeChunkDuplicatePayload, SharedChunkDuplicatePayload } from '../../../../runtime/chunkStrategy'
+import type { RuntimeChunkDuplicatePayload, SharedChunkDuplicatePayload, VendorChunkLocalizationDetail } from '../../../../runtime/chunkStrategy'
 import type { SubPackageMetaValue } from '../../../../types'
 import type { CorePluginState } from '../../helpers'
 import type { BundleChunkSnapshot } from '../../helpers/bundle'
@@ -9,7 +9,7 @@ import { resolveAstEngine } from '../../../../ast'
 import logger from '../../../../logger'
 import { parseLogicalEntryId } from '../../../../moduleGraph/protocol'
 import { shouldRewriteBundleNpmImports } from '../../../../platform'
-import { applyRuntimeChunkLocalization, applySharedChunkStrategy, DEFAULT_SHARED_CHUNK_STRATEGY } from '../../../../runtime/chunkStrategy'
+import { applyRuntimeChunkLocalization, applySharedChunkStrategy, applyVendorChunkLocalization, DEFAULT_SHARED_CHUNK_STRATEGY } from '../../../../runtime/chunkStrategy'
 import { resolveRequestRuntimeOptions } from '../../../../runtime/config/internal/injectRequestGlobals'
 import { getHmrRuntimeSession } from '../../../../runtime/hmrRuntimeSession'
 import { resolveNpmBuildCandidateDependencyRecordSync } from '../../../../runtime/npmPlugin/service'
@@ -20,7 +20,6 @@ import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
 import { emitStyleSidecarAsset } from '../../../css'
 import { normalizePreprocessorStyleAssets, pruneUneventedDevHmrChunks } from '../../../outputFinalizer'
 import { shouldPublishClassicGeneration } from '../../../outputFinalizer/classicGeneration'
-import { captureNativeEntryAssetOwners } from '../../../utils/nativeEntryAssetOwners'
 import {
   createBundleChunkSnapshot,
   filterPluginBundleOutputs,
@@ -35,14 +34,15 @@ import {
 import { injectAppPreludeCode, resolveAppPreludeCode, resolveAppPreludeOptions } from './appPrelude'
 import { PRETTY_NODE_MODULES_RE } from './constants'
 import { collectNativePublicationDependencies, registerNativePublicationDependencies } from './nativePublicationDependencies'
+import { readPreConsumerOutputFileNames } from './preConsumerOutputs'
 import {
-  collapseRequestGlobalsRuntimeSupportChunk,
   injectAxiosFetchAdapterEnv,
   injectRequestGlobalsAppRegistration,
   injectRequestGlobalsBundleRuntime,
   injectRequestGlobalsLocalBindings,
   injectRequestGlobalsPassiveBindings,
   inlineRequestGlobalsAppRegisteredInstallerChunks,
+  moveInstallerChunkPath,
   resolveRequestGlobalsEagerTargets,
 } from './requestGlobals'
 import { getSessionRequestGlobalsAnalysisCache } from './requestGlobals/analysis'
@@ -502,11 +502,6 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
       const rolldownBundle = bundle as unknown as OutputBundle
       // 策略属于整个编译 session；局部 HMR 产物可能不包含未变化的 shim chunk。
       const usesNativeWebRuntimeInject = state.nativeWebRuntimeInjectEnabled === true && nativeWebRuntimeInjectConfigured
-      const nativeAssetBundle = isPluginBuild ? { ...rolldownBundle } : rolldownBundle
-      if (isPluginBuild) {
-        filterPluginBundleOutputs(nativeAssetBundle, configService)
-      }
-      captureNativeEntryAssetOwners(ctx, this.environment, _options, nativeAssetBundle)
       const scriptAnalysisCache: ChunkScriptAnalysisCache = new WeakMap()
       scriptAnalysisCache.contentCache = contentAnalysisCache
       scriptAnalysisCache.profile = ctx.runtimeState?.build?.hmr?.profile
@@ -569,11 +564,20 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         entriesMap: state.entriesMap,
       })
       syncChunkImportsFromRequireCalls(rolldownBundle)
+      const subPackageRoots = [...scanService.subPackageMap.keys()].filter(Boolean)
+      const shouldLogChunks = configService.weappViteConfig?.chunks?.logOptimization ?? true
+      const analysisChunks = ctx.runtimeState?.build?.output?.analysisChunks
+      // 已发射脚本需要按实际输出位置解析相对引用。
+      const emittedChunkSources = new Map<string, string>()
+      const recordEmittedChunk = (fileName: string, chunk: OutputChunk) => {
+        if (chunk.code) {
+          emittedChunkSources.set(fileName, chunk.code)
+        }
+        analysisChunks?.set(fileName, chunk)
+      }
       let activeImportedChunkIds: Set<string> | undefined
       if (!subPackageMeta) {
         const sharedStrategy = configService.weappViteConfig?.chunks?.sharedStrategy ?? DEFAULT_SHARED_CHUNK_STRATEGY
-        const shouldLogChunks = configService.weappViteConfig?.chunks?.logOptimization ?? true
-        const subPackageRoots = [...scanService.subPackageMap.keys()].filter(Boolean)
         const duplicateWarningBytes = Number(configService.weappViteConfig?.chunks?.duplicateWarningBytes ?? 0)
         const shouldWarnOnDuplicate = Number.isFinite(duplicateWarningBytes) && duplicateWarningBytes > 0
         let redundantBytesTotal = 0
@@ -688,11 +692,8 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
           }
         }
 
-        const analysisChunks = ctx.runtimeState?.build?.output?.analysisChunks
         applySharedChunkStrategy.call(this, rolldownBundle, {
-          onEmitChunk: analysisChunks
-            ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
-            : undefined,
+          onEmitChunk: recordEmittedChunk,
           strategy: sharedStrategy,
           subPackageRoots,
           onDuplicate: handleDuplicate,
@@ -729,9 +730,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         })
 
         applyRuntimeChunkLocalization.call(this, rolldownBundle, {
-          onEmitChunk: analysisChunks
-            ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
-            : undefined,
+          onEmitChunk: recordEmittedChunk,
           subPackageRoots,
           forceRoots: runtimeLocalizationRoots,
           onDuplicate: shouldLogChunks
@@ -819,6 +818,7 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             analysisCache: scriptAnalysisCache,
             astEngine,
             basedir: configService.cwd,
+            preConsumerFileNames: readPreConsumerOutputFileNames(state),
           },
         )
       }
@@ -850,18 +850,23 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
         : undefined
       // auto 模式下，依赖规则提供基础 eager 集合，业务 chunk 与用户 prelude 的实际引用补充启动期目标。
       // native 走精确绑定，不生成安装器，eager 集合只保留显式声明。
-      const requestGlobalsEagerTargets = injectRequestGlobalsOptions?.targets?.length
-        ? (usesNativeWebRuntimeInject
-            ? injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets
-            : resolveRequestGlobalsEagerTargets(
-                rolldownBundle,
-                injectRequestGlobalsOptions.targets,
-                injectRequestGlobalsOptions.mode,
-                injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets,
-                appPreludeCode,
-                requestGlobalsAnalysis,
-              ))
-        : []
+      const preludeRoot = subPackageMeta?.subPackage.root ?? ''
+      const requestGlobalsTargetsByRoot = new Map<string, NonNullable<typeof injectRequestGlobalsOptions>['targets']>()
+      if (shouldInjectRequestGlobalsPrelude && injectRequestGlobalsOptions?.targets.length) {
+        const roots = subPackageMeta ? [preludeRoot] : ['', ...subPackageRoots]
+        for (const root of roots) {
+          requestGlobalsTargetsByRoot.set(root, resolveRequestGlobalsEagerTargets(
+            rolldownBundle,
+            injectRequestGlobalsOptions.targets,
+            injectRequestGlobalsOptions.mode,
+            injectRequestGlobalsOptions.eagerTargets ?? injectRequestGlobalsOptions.targets,
+            subPackageRoots,
+            appPreludeCode,
+            requestGlobalsAnalysis,
+            root,
+          ))
+        }
+      }
       const installerChunks = !usesNativeWebRuntimeInject && injectRequestGlobalsOptions?.targets?.length
         ? injectRequestGlobalsBundleRuntime(
             rolldownBundle,
@@ -869,28 +874,56 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
             injectRequestGlobalsOptions.mode,
             injectRequestGlobalsOptions.networkDefaults,
             requestGlobalsAnalysis,
-            requestGlobalsEagerTargets,
           )
         : new Map<string, string>()
-      if (injectRequestGlobalsOptions?.targets?.length) {
-        if (!usesNativeWebRuntimeInject) {
-          injectRequestGlobalsPassiveBindings(rolldownBundle, installerChunks, injectRequestGlobalsOptions.targets, injectRequestGlobalsOptions.mode, state.entriesMap, requestGlobalsAnalysis)
-          injectRequestGlobalsLocalBindings(
-            rolldownBundle,
-            installerChunks,
-            injectRequestGlobalsOptions.targets,
-            injectRequestGlobalsOptions.mode,
-            state.entriesMap,
-            injectRequestGlobalsOptions.networkDefaults,
-            requestGlobalsAnalysis,
-          )
-          injectRequestGlobalsAppRegistration(rolldownBundle, installerChunks)
-          injectAxiosFetchAdapterEnv(rolldownBundle)
-          // 开发产物跨局部重建复用，不能删除下一轮原始 runtime 仍会引用的支持块。
-          if (!configService.isDev) {
-            collapseRequestGlobalsRuntimeSupportChunk(rolldownBundle)
-          }
-        }
+      if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
+        injectRequestGlobalsPassiveBindings(rolldownBundle, installerChunks, injectRequestGlobalsOptions.targets, injectRequestGlobalsOptions.mode, state.entriesMap, requestGlobalsAnalysis)
+        injectRequestGlobalsLocalBindings(
+          rolldownBundle,
+          installerChunks,
+          injectRequestGlobalsOptions.targets,
+          injectRequestGlobalsOptions.mode,
+          state.entriesMap,
+          injectRequestGlobalsOptions.networkDefaults,
+          requestGlobalsAnalysis,
+        )
+        injectAxiosFetchAdapterEnv(rolldownBundle)
+      }
+
+      const localizeDependencies = () => {
+        // 平台 API、动态全局、npm 导入以及 request-globals 运行时、透传绑定与 axios 适配都是
+        // bundle 级脚本改写，必须先于搬迁完成；搬迁块以 emitFile 资产落盘，后续按 bundle
+        // 遍历的注入看不到它。应用注册只处理未搬迁块，避免主包入口反过来引用分包文件。
+        // 只有完整产物才能判定入口可达集合；局部 HMR 产物可能暂时缺少主包引用者。
+        applyVendorChunkLocalization.call(this, rolldownBundle, {
+          emittedChunkSources,
+          onEmitChunk: analysisChunks
+            ? (fileName, chunk) => analysisChunks.set(fileName, chunk)
+            : undefined,
+          subPackageRoots,
+          usage: appPreludeOptions.mode === 'usage' && appPreludeOptions.enabled,
+          onLocalize: ({ sourceFileName, targetFileName, subPackageRoot }: VendorChunkLocalizationDetail) => {
+            analysisChunks?.delete(sourceFileName)
+            // 安装器随后续 prelude 生成按产物路径反查；搬迁后把登记整体迁移到新路径，
+            // 否则分包 prelude 会匹配失败，旧根级路径也会残留成无效条目。
+            moveInstallerChunkPath(installerChunks, sourceFileName, targetFileName)
+            if (shouldLogChunks) {
+              logger.info(`[分包] 分包 ${subPackageRoot} 已本地化构建依赖 ${sourceFileName} → ${targetFileName}。`)
+            }
+          },
+        })
+      }
+      const compilerPlugins = configService.weappViteConfig?.compilerPlugins
+      // 编译器输出钩子稍后仍可增加主包引用，当前依赖图无法证明 vendor 由分包独占。
+      const hasCompilerPlugins = Array.isArray(compilerPlugins) ? compilerPlugins.length > 0 : Boolean(compilerPlugins)
+      const canLocalizeDependencies = !subPackageMeta && !configService.isDev && !hasCompilerPlugins
+      const localizeUsageDependencies = canLocalizeDependencies && appPreludeOptions.mode === 'usage' && appPreludeOptions.enabled
+      if (canLocalizeDependencies && !localizeUsageDependencies) {
+        localizeDependencies()
+      }
+
+      if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
+        injectRequestGlobalsAppRegistration(rolldownBundle, installerChunks)
       }
 
       checkpointRewrite('generateRewriteRequestGlobalsMs')
@@ -908,17 +941,19 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
               installerChunks,
               mode: injectRequestGlobalsOptions?.mode ?? 'explicit',
               networkDefaults: injectRequestGlobalsOptions?.networkDefaults,
-              targets: requestGlobalsEagerTargets,
+              targets: requestGlobalsTargetsByRoot.get(preludeRoot) ?? [],
+              targetsByRoot: requestGlobalsTargetsByRoot,
             },
             asset => this.emitFile(asset),
             requestGlobalsAnalysis,
           )
         : new Set<string>()
-      if (injectRequestGlobalsOptions?.targets?.length) {
+      if (injectRequestGlobalsOptions?.targets?.length && !usesNativeWebRuntimeInject) {
         inlineRequestGlobalsAppRegisteredInstallerChunks(rolldownBundle, installerChunks, preservedRequestGlobalsInstallerChunks)
       }
 
       checkpointRewrite('generateRewritePreludeMs')
+      // usage 先解析运行时引用，再按最终依赖图搬迁。
       const runtimeRewriteBundle = resolveDevHmrRewriteBundle(rolldownBundle, state, activeImportedChunkIds)
       const finalBundleSnapshot = createDevHmrRuntimeRewriteSnapshot(rolldownBundle, runtimeRewriteBundle)
       rewriteWevuInternalRuntimeImports(runtimeRewriteBundle, {
@@ -943,6 +978,9 @@ export function createGenerateBundleHook(state: CorePluginState, isPluginBuild: 
       }, finalBundleSnapshot)
       stabilizeWevuRuntimeChunkAccess(runtimeRewriteBundle, finalBundleSnapshot)
       syncChunkImportsFromRequireCalls(runtimeRewriteBundle, finalBundleSnapshot)
+      if (localizeUsageDependencies) {
+        localizeDependencies()
+      }
       normalizePreprocessorStyleAssets(
         rolldownBundle,
         state.ctx.configService.outputExtensions?.wxss,

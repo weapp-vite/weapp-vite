@@ -3,11 +3,9 @@ import type { CorePluginState } from '../helpers'
 import { parseSidecarSourceMetadata } from '../../../moduleGraph/protocol'
 import { resolveRequestRuntimeOptions } from '../../../runtime/config/internal/injectRequestGlobals'
 import {
-  createNativeWebRuntimeModuleMatcher,
   createWebRuntimeGlobalBridgeCode,
   createWebRuntimeNativeInject,
   getWebRuntimeGlobalResolvedId,
-  nativeWebApisImplementationRootFromEntry,
   resolveWebRuntimeGlobalTarget,
   WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID,
   WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID,
@@ -47,10 +45,6 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
         requestGlobalsOptions.networkDefaults,
       )
     : null
-  let nativeWebApisImplementationRoot: string | undefined
-  const isNativeWebRuntimeInjectModuleId = createNativeWebRuntimeModuleMatcher({
-    resolveImplementationRoot: () => nativeWebApisImplementationRoot,
-  })
   const buildEnd = createBuildEndHook(state)
   const buildStart = createBuildStartHook(state)
   let releaseServer: (() => void) | undefined
@@ -111,19 +105,6 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       handler: createOptionsHook(state),
     },
     async resolveId(id, importer) {
-      if (nativeWebRuntimeInject && id === '@wevu/web-apis/runtime') {
-        // 捕获打包器解析出的实现包根，让 matcher 与模块图用同一解析基准；
-        // alias/自定义 resolver 下 Node 解析会分叉，导致 shim 分组静默漏收实现模块。
-        try {
-          const resolved = await this.resolve(id, importer, { skipSelf: true })
-          if (resolved?.id) {
-            nativeWebApisImplementationRoot = nativeWebApisImplementationRootFromEntry(resolved.id)
-          }
-        }
-        catch {
-          // 解析失败保留 Node fallback，不阻断构建。
-        }
-      }
       if ((nativeWebRuntimeInject && (
         id === WEB_RUNTIME_INJECT_VIRTUAL_ID
         || id === WEB_RUNTIME_INJECT_RESOLVED_ID
@@ -190,10 +171,13 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       filter: {
         id: CORE_TRANSFORM_FILTER_RE,
       },
-      handler: createTransformHook(state, isNativeWebRuntimeInjectModuleId),
+      handler: createTransformHook(state),
     },
     renderStart: createRenderStartHook(state),
-    generateBundle: createGenerateBundleHook(state, isPluginBuild),
+    generateBundle: {
+      order: 'post',
+      handler: createGenerateBundleHook(state, isPluginBuild),
+    },
     writeBundle: {
       order: 'post',
       sequential: true,

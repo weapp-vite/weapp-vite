@@ -349,6 +349,9 @@ describe('stream globals in native Vite output', () => {
       expect(typeof context.__axios.defaults.env.fetch).toBe('function')
       expect(typeof context.__axios.defaults.env.Request).toBe('function')
       expect(typeof context.__axios.defaults.env.Response).toBe('function')
+      const replacement = function ReplacementResponse() {}
+      expect(Reflect.set(context, 'Response', replacement)).toBe(true)
+      expect(context.Response).toBe(replacement)
       expect([...files.values()].join('\n')).not.toMatch(/axiosEnv|eagerBindings|__wvAXFE__/u)
       expect([...files.values()].join('\n')).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall/u)
       expect(Page).toHaveBeenCalledWith({ data: { ready: true } })

@@ -674,7 +674,7 @@ function findGroup(output: ShimBuildOutput, debugName: string) {
 }
 
 describe('native web runtime chunking', () => {
-  it('does not register a forced shim vendor group (precise bundler chunking)', () => {
+  it('uses ordinary grouping and naming for usage dependencies', () => {
     const output = createSharedBuildOutput(
       createNativeConfigServiceStub({
         appPrelude: {
@@ -685,8 +685,15 @@ describe('native web runtime chunking', () => {
       () => [],
     ) as unknown as ShimBuildOutput
 
-    // 精确优先：绑定与桥接的分包交给打包器自然分组，不再注册强制 shim vendor。
     expect(findGroup(output, SHIM_GROUP_DEBUG_NAME)).toBeUndefined()
+    expect(output.chunkFileNames({
+      name: 'dist',
+      moduleIds: ['/virtual/project/node_modules/@wevu/web-apis/dist/index.mjs'],
+    })).toBe('[name].js')
+    expect(output.chunkFileNames({
+      name: 'shared',
+      moduleIds: ['/virtual/project/node_modules/@wevu/web-apis/dist/shared-BD3I133J.mjs'],
+    })).toBe('weapp-vendors/wevu-web-apis-shared.js')
   })
 })
 

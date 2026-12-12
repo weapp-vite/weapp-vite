@@ -3,7 +3,7 @@ import vm from 'node:vm'
 import { REQUEST_GLOBAL_BUNDLE_MARKER, REQUEST_GLOBAL_INSTALLER_MARKER, REQUEST_GLOBAL_PRELUDE_MARKER } from '@weapp-core/constants'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseJsLike } from '../../../../../utils/babel'
-import { createRequestGlobalsPreludeCode, injectRequestGlobalsBundleRuntime } from '../requestGlobals'
+import { createRequestGlobalsPreludeCode, injectRequestGlobalsBundleRuntime, moveInstallerChunkPath } from '../requestGlobals'
 
 vi.mock('../../../../../utils/babel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../../utils/babel')>()
@@ -107,5 +107,14 @@ describe('request globals installer discovery work', () => {
     expect(vi.mocked(parseJsLike).mock.calls.filter(([source]) => source === code)).toHaveLength(0)
     expect(prelude).toContain(REQUEST_GLOBAL_PRELUDE_MARKER)
     expect(output.code).toBe(code)
+  })
+
+  it('moves installer registration to the localized path without leaving the old key', () => {
+    const installers = new Map([['weapp-vendors/runtime.js', 'installWebRuntimeGlobals']])
+
+    moveInstallerChunkPath(installers, 'weapp-vendors/runtime.js', 'pkg/weapp-vendors/runtime.js')
+
+    expect(installers).toEqual(new Map([['pkg/weapp-vendors/runtime.js', 'installWebRuntimeGlobals']]))
+    expect(installers.has('weapp-vendors/runtime.js')).toBe(false)
   })
 })

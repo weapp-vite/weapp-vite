@@ -1,4 +1,4 @@
-import type { InlineConfig, PluginOption } from 'vite'
+import type { InlineConfig, Plugin, PluginOption } from 'vite'
 import type { MutableCompilerContext } from '../../../../context'
 import type { SubPackageMetaValue } from '../../../../types'
 import { vitePluginWeapp, WEAPP_VITE_CONTEXT_PLUGIN_NAME } from '../../../../plugins'
@@ -43,6 +43,7 @@ export function arrangePlugins(
   const sourceCompilers: PluginOption[] = []
   const outputCompilers: PluginOption[] = []
   const cssPlugins: PluginOption[] = []
+  const coreOutputPlugins: PluginOption[] = []
 
   for (const entry of internal) {
     if (!entry) {
@@ -73,6 +74,10 @@ export function arrangePlugins(
       cssPlugins.push(entry)
       continue
     }
+    if (isNamedPlugin(entry, 'weapp-vite:core-output') || isNamedPlugin(entry, 'weapp-vite:require-async-output')) {
+      coreOutputPlugins.push(entry)
+      continue
+    }
     others.push(entry)
   }
 
@@ -95,5 +100,16 @@ export function arrangePlugins(
     others.push(entry)
   }
 
-  config.plugins = [...others, ...tsconfigPlugins, ...sourceCompilers, ...cssPlugins, ...finalizers, ...assetCopies, ...outputCompilers, ...publishers]
+  const rolldownOptions = config.build?.rolldownOptions
+  const legacyOutputPlugins: Plugin[] = []
+  if (rolldownOptions && coreOutputPlugins.some(plugin => isNamedPlugin(plugin, 'weapp-vite:core-output'))) {
+    const rolldownPlugins = normalizePluginOptions(rolldownOptions.plugins as PluginOption)
+    const legacyEs5 = rolldownPlugins.find(plugin => isNamedPlugin(plugin, 'weapp-runtime:swc-es5-transform'))
+    if (legacyEs5) {
+      // Vite 在宿主插件之前注册 Rolldown 输入插件，降级需要看到核心收尾发射的脚本。
+      rolldownOptions.plugins = rolldownPlugins.filter(plugin => plugin !== legacyEs5) as typeof rolldownOptions.plugins
+      legacyOutputPlugins.push({ ...legacyEs5 as Plugin, enforce: 'post' })
+    }
+  }
+  config.plugins = [...others, ...tsconfigPlugins, ...sourceCompilers, ...cssPlugins, ...coreOutputPlugins, ...legacyOutputPlugins, ...finalizers, ...assetCopies, ...outputCompilers, ...publishers]
 }

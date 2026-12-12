@@ -186,7 +186,7 @@ describe('native Web Runtime execution', () => {
       expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(true)
       const preludeChunk = chunks.find(chunk => chunk.moduleIds.includes(WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID))
       expect(preludeChunk).toBeDefined()
-      expect(isNativeBindingChunk(preludeChunk!)).toBe(true)
+      expect(hasNativeBindingDependency(chunks, preludeChunk!.fileName)).toBe(true)
       expect(Page).not.toHaveBeenCalled()
       load('pages/index/index.js')
       expect(typeof context.atob).toBe('function')

@@ -12,6 +12,7 @@ import {
 import { isEmptyObject, isObject } from '@weapp-core/shared'
 import MagicString from 'magic-string'
 import path from 'pathe'
+import { collectChunkImportSpecifiers } from '../../../runtime/chunkStrategy/importSpecifiers'
 import {
   resolveWevuRuntimeModuleId,
   resolveWevuRuntimeModuleIdFromStableVendorFileName,
@@ -600,16 +601,20 @@ export function syncChunkImportsFromRequireCalls(
 
   for (const chunk of requireChunks) {
     const nextImports = new Set(Array.isArray(chunk.imports) ? chunk.imports : [])
+    const dynamicImports = new Set(chunk.dynamicImports)
     let importsChanged = false
 
-    for (const match of chunk.code.matchAll(REQUIRE_CALL_RE)) {
-      const specifier = stripQuotes(match[1])
+    for (const { value: specifier, dynamic, loweredDynamic } of collectChunkImportSpecifiers(chunk.code)) {
+      if (dynamic) {
+        continue
+      }
       if (!specifier.startsWith('.')) {
         continue
       }
 
       const resolved = resolveRelativeImport(chunk.fileName, specifier)
-      if (!resolved || resolved === chunk.fileName || !snapshot.chunkFileNames.has(resolved)) {
+      if (!resolved || resolved === chunk.fileName || !snapshot.chunkFileNames.has(resolved)
+        || (loweredDynamic && dynamicImports.has(resolved))) {
         continue
       }
 

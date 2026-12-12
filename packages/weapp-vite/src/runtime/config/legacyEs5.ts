@@ -1,6 +1,7 @@
-import type { NormalizedOutputOptions, OutputOptions, RenderedChunk, RolldownPluginOption } from 'rolldown'
-import { applyOutputChunkTransform, resolveOutputChunkTransformCode, syncOutputChunkSourceMapAssets } from '../../utils/outputChunk'
+import type { NormalizedOutputOptions, OutputChunk, OutputOptions, RenderedChunk, RolldownPluginOption } from 'rolldown'
+import { applyOutputChunkTransform, resolveOutputChunkInlineSourceMapAny, resolveOutputChunkTransformCode, resolveReferencedSourceMap, stripOutputSourceMapReference, syncOutputChunkInlineSourceMapAny, syncOutputChunkSourceMapAssets } from '../../utils/outputChunk'
 import { normalizeEncodedSourceMapLike } from '../../utils/sourcemap'
+import { parseSourceMapAsset, resolveTransformSourceMap } from '../chunkStrategy/sourcemap'
 
 interface SwcTransformResult {
   code: string
@@ -155,8 +156,29 @@ export function createLegacyEs5Plugin(): RolldownPluginOption<any> {
             if (!code) {
               continue
             }
-            const result = await transformWithSwc(code, { fileName: output.fileName } as RenderedChunk, { minify, sourcemap: false })
-            output.source = result.code
+            const mapFileName = resolveReferencedSourceMap(output.fileName, code) ?? `${output.fileName}.map`
+            const mapAsset = bundle[mapFileName]
+            const inlineMap = resolveOutputChunkInlineSourceMapAny({ code })
+            const originalMap = inlineMap ?? (mapAsset?.type === 'asset' ? parseSourceMapAsset(mapAsset.source) : null)
+            const map = resolveTransformSourceMap(bundle, inlineMap ? output.fileName : mapFileName, originalMap)
+            const chunk = { fileName: output.fileName, code, map } as OutputChunk
+            if (inlineMap && map) {
+              syncOutputChunkInlineSourceMapAny(chunk, map)
+            }
+            const input = resolveOutputChunkTransformCode(chunk)
+            const result = await transformWithSwc(input, chunk, { minify, sourcemap: Boolean(map) })
+            applyOutputChunkTransform(chunk, result.code, normalizeEncodedSourceMapLike(result.map))
+            if (!map && chunk.code !== code) {
+              const withoutMap = stripOutputSourceMapReference(chunk.code)
+              if (withoutMap !== chunk.code || mapAsset?.type === 'asset' || stripOutputSourceMapReference(code) !== code) {
+                this.warn(`无法组合 ${output.fileName} 的 ES5 源码映射，降级产物将省略映射引用。`)
+                chunk.code = withoutMap
+              }
+            }
+            output.source = chunk.code
+            if (mapAsset?.type === 'asset' && !inlineMap && chunk.map) {
+              mapAsset.source = JSON.stringify(chunk.map)
+            }
           }
         }
         syncOutputChunkSourceMapAssets(bundle)

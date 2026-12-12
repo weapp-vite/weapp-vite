@@ -9,12 +9,12 @@ import { rolldown } from 'rolldown'
 import { describe, expect, it } from 'vitest'
 import { resolveRequestRuntimeOptions } from '../injectRequestGlobals'
 import {
-  createNativeWebRuntimeModuleMatcher,
   createWebRuntimeGlobalBridgeCode,
   createWebRuntimeNativeGlobalImports,
   createWebRuntimeNativeInject,
   getWebRuntimeGlobalResolvedId,
   getWebRuntimeGlobalVirtualId,
+  isNativeWebRuntimeVirtualModuleId,
   mergeWebRuntimeNativeInject,
   resolveWebRuntimeGlobalTarget,
   WEB_RUNTIME_GLOBAL_RESOLVED_PREFIX,
@@ -427,6 +427,21 @@ export const read = () => fetch()
     expect(plan.code).not.toContain('virtual:user-fetch')
   })
 
+  it('keeps the host binding while a dotted override is undefined', async () => {
+    const plan = createWebRuntimeNativeInject(['fetch'], undefined, {
+      'globalThis.fetch': 'virtual:user-optional-fetch',
+    })!
+    const code = await generateCjs(plan, 'import "virtual:weapp-vite-web-runtime:global:fetch"; export const ready = true', {
+      'virtual:user-optional-fetch': 'export default undefined',
+    })
+    const fetch = () => 'host fetch'
+    const hostGlobal = { fetch }
+    const module = { exports: {} }
+    runInNewContext(code, { module, exports: module.exports, globalThis: hostGlobal })
+
+    expect(hostGlobal.fetch).toBe(fetch)
+  })
+
   it('resolves dotted overrides from every global alias with a stable precedence', async () => {
     for (const [dottedKey, label] of [
       ['window.fetch', 'window'],
@@ -613,7 +628,14 @@ export const read = () => globalThis["TextDecoderStream"]
         transform: { inject: plan.inject },
       })
       const generated = await bundle.generate({ format: 'cjs', codeSplitting: false })
-      const preserved = await bundle.generate({ format: 'esm', preserveModules: true })
+      const preserved = await bundle.generate({
+        format: 'esm',
+        preserveModules: true,
+        // 临时目录和依赖可位于不同盘，保留模块图并将源码路径转换为合法的输出名称。
+        sanitizeFileName: name => name
+          .replace(/^[a-z]:\//iu, drive => `_drive_${drive[0]}/`)
+          .replace(/(^|\/)\.\.(?=\/|$)/gu, '$1_parent'),
+      })
 
       const output = generated.output.find(chunk => chunk.type === 'chunk' && chunk.isEntry)
       expect(output?.type).toBe('chunk')
@@ -657,63 +679,12 @@ export const read = () => globalThis["TextDecoderStream"]
   })
 })
 
-describe('native WebRuntime module ownership', () => {
-  const matcher = createNativeWebRuntimeModuleMatcher({
-    resolveImplementationRoot: () => '/repo/packages-runtime/web-apis',
-    platform: 'linux',
-  })
-
-  it('matches virtual ids and files under the resolved implementation package root', () => {
-    expect(matcher(WEB_RUNTIME_INJECT_VIRTUAL_ID)).toBe(true)
-    expect(matcher(getWebRuntimeGlobalResolvedId('fetch'))).toBe(true)
-    expect(matcher('/repo/packages-runtime/web-apis/src/fetch.ts')).toBe(true)
-  })
-
-  it('does not adopt lookalike directories or a differently rooted package', () => {
-    expect(matcher('/repo/packages-runtime/web-apis-copy/src/fetch.ts')).toBe(false)
-    expect(matcher('/repo/node_modules/@wevu/web-apis/dist/runtime.mjs')).toBe(false)
-    expect(matcher('/repo/src/pages/home/index.ts')).toBe(false)
-  })
-
-  it('folds Windows separators and path case', () => {
-    const windows = createNativeWebRuntimeModuleMatcher({
-      resolveImplementationRoot: () => 'C:/repo/packages-runtime/web-apis',
-      platform: 'win32',
-    })
-    expect(windows('c:\\REPO\\packages-runtime\\web-apis\\src\\fetch.ts')).toBe(true)
-    expect(windows('C:/repo/packages-runtime/web-apis-2/src/fetch.ts')).toBe(false)
-  })
-
-  it('prefers the bundler-resolved implementation root over Node resolution', () => {
-    // alias/自定义 resolver 下模块图 id 来自打包器解析；matcher 必须用同一基准，否则漏收实现模块。
-    let bundlerRoot: string | undefined
-    const bundlerMatcher = createNativeWebRuntimeModuleMatcher({
-      platform: 'linux',
-      resolveImplementationRoot: () => bundlerRoot,
-    })
-    bundlerRoot = '/alias-root/packages-runtime/web-apis'
-    expect(bundlerMatcher('/alias-root/packages-runtime/web-apis/src/fetch.ts')).toBe(true)
-    expect(bundlerMatcher('/alias-root/packages-runtime/web-apis-copy/src/fetch.ts')).toBe(false)
-  })
-
-  it('keeps implementation roots isolated between concurrent build matchers', () => {
-    let firstRoot: string | undefined
-    let secondRoot: string | undefined
-    const first = createNativeWebRuntimeModuleMatcher({
-      platform: 'linux',
-      resolveImplementationRoot: () => firstRoot,
-    })
-    const second = createNativeWebRuntimeModuleMatcher({
-      platform: 'linux',
-      resolveImplementationRoot: () => secondRoot,
-    })
-    firstRoot = '/first/packages-runtime/web-apis'
-    secondRoot = '/second/packages-runtime/web-apis'
-
-    expect(first('/first/packages-runtime/web-apis/src/fetch.ts')).toBe(true)
-    expect(first('/second/packages-runtime/web-apis/src/fetch.ts')).toBe(false)
-    expect(second('/second/packages-runtime/web-apis/src/fetch.ts')).toBe(true)
-    expect(second('/first/packages-runtime/web-apis/src/fetch.ts')).toBe(false)
+describe('native WebRuntime virtual modules', () => {
+  it('recognizes generated modules and treats dependency implementations as ordinary modules', () => {
+    expect(isNativeWebRuntimeVirtualModuleId(WEB_RUNTIME_INJECT_VIRTUAL_ID)).toBe(true)
+    expect(isNativeWebRuntimeVirtualModuleId(getWebRuntimeGlobalResolvedId('fetch'))).toBe(true)
+    expect(isNativeWebRuntimeVirtualModuleId('/repo/packages-runtime/web-apis/src/fetch.ts')).toBe(false)
+    expect(isNativeWebRuntimeVirtualModuleId('/repo/node_modules/@wevu/web-apis/dist/runtime.mjs')).toBe(false)
   })
 })
 

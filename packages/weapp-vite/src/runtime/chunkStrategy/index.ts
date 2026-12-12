@@ -1,15 +1,17 @@
 import { resetTakeImportRegistry } from './state'
 
-export { applyRuntimeChunkLocalization, applySharedChunkStrategy } from './apply'
+export { applyRuntimeChunkLocalization, applySharedChunkStrategy, applyVendorChunkLocalization } from './apply'
 export type {
   ApplyRuntimeChunkLocalizationOptions,
   ApplySharedChunkStrategyOptions,
+  ApplyVendorChunkLocalizationOptions,
   RuntimeChunkDuplicateDetail,
   RuntimeChunkDuplicatePayload,
   SharedChunkDuplicateDetail,
   SharedChunkDuplicatePayload,
   SharedChunkFallbackPayload,
   SharedChunkFallbackReason,
+  VendorChunkLocalizationDetail,
 } from './apply'
 export {
   DEFAULT_SHARED_CHUNK_STRATEGY,

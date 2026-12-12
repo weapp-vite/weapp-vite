@@ -6,7 +6,7 @@ import { createContext, runInContext } from 'node:vm'
 import path from 'pathe'
 import { rolldown } from 'rolldown'
 import { expect, it } from 'vitest'
-import { createRequireAnalysisPlugin } from './requireAnalysis'
+import { createRequireAnalysisPlugin, createRequireAsyncOutputPlugin } from './requireAnalysis'
 
 it('re-emits native async entries across complete builds and retires removed references', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'require-async-generations-')))
@@ -24,7 +24,7 @@ it('re-emits native async entries across complete builds and retires removed ref
     requireAsyncEmittedChunks: new Set(),
   } as unknown as CorePluginState)
   const build = async () => {
-    const bundle = await rolldown({ input: { page }, plugins: [plugin], logLevel: 'silent' })
+    const bundle = await rolldown({ input: { page }, plugins: [plugin, createRequireAsyncOutputPlugin()], logLevel: 'silent' })
     try {
       const result = await bundle.generate({ format: 'cjs', entryFileNames: '[name].js' })
       return new Map(result.output.filter((item): item is OutputChunk => item.type === 'chunk').map(item => [item.fileName, item]))

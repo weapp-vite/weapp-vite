@@ -190,14 +190,7 @@ function resolveSharedBuildChunksOptions(configService: ConfigService) {
   }
 }
 
-/**
- * @description 判断当前构建是否需要把自定义 App Prelude 拆成独立 vendor chunk。
- * @description 只有 usage 模式才会生成 `weapp-vite:web-runtime:app-prelude.js` 模块，旧 inline/entry/require 模式沿用 `app.prelude.js`；
- *              因此规则只在该模块可能存在时注册，避免给无关构建注入一条永不命中的分组。
- * @param configService - 配置服务实例。
- * @returns 选中 usage App Prelude 模式且未关闭时返回 `true`。
- */
-function isNativeAppPreludeChunkEnabled(configService: ConfigService) {
+function usesAppPreludeUsage(configService: ConfigService) {
   const appPrelude = configService.weappViteConfig?.appPrelude
 
   return typeof appPrelude === 'object'
@@ -283,6 +276,7 @@ function isWevuRuntimeSupportModuleId(id: string) {
 
 function resolveStableHashedDistChunkFileName(
   chunk: { moduleIds?: string[] | readonly string[], facadeModuleId?: string | null },
+  usage = false,
 ) {
   const candidateIds = [
     chunk.facadeModuleId,
@@ -330,7 +324,7 @@ function resolveStableHashedDistChunkFileName(
     }
 
     REG_REQUEST_GLOBAL_RUNTIME_VENDOR_ID.lastIndex = 0
-    if (REG_REQUEST_GLOBAL_RUNTIME_VENDOR_ID.test(cleanedAbsoluteId) || packageToken.endsWith('web-apis')) {
+    if (!usage && (REG_REQUEST_GLOBAL_RUNTIME_VENDOR_ID.test(cleanedAbsoluteId) || packageToken.endsWith('web-apis'))) {
       return `weapp-vendors/request-globals-${packageToken}-${baseName}.js`
     }
 
@@ -386,17 +380,19 @@ function resolveStableHashedDistChunkFileName(
 
 function resolveStableHashedDistChunkName(
   chunk: { moduleIds?: string[] | readonly string[], facadeModuleId?: string | null },
+  usage = false,
 ) {
-  return resolveStableHashedDistChunkFileName(chunk)?.replace(/\.js$/, '')
+  return resolveStableHashedDistChunkFileName(chunk, usage)?.replace(/\.js$/, '')
 }
 
-function isStableHashedDistChunkModule(id: string) {
-  return Boolean(resolveStableHashedDistChunkName({ facadeModuleId: id }))
+function isStableHashedDistChunkModule(id: string, usage = false) {
+  return Boolean(resolveStableHashedDistChunkName({ facadeModuleId: id }, usage))
 }
 
 function createSharedBuildResolver(
   configService: ConfigService,
   getSubPackageRoots: () => Iterable<string>,
+  usage = usesAppPreludeUsage(configService),
 ) {
   const nodeModulesDeps: RegExp[] = [REG_NODE_MODULES_DIR]
   const commonjsHelpersDeps: RegExp[] = [REG_COMMONJS_HELPERS]
@@ -423,7 +419,7 @@ function createSharedBuildResolver(
   })
 
   const resolveSharedBuildChunkName: AdvancedChunkNameResolver = (id, ctx) => {
-    if (isRequestGlobalsRuntimeModuleId(id)) {
+    if (!usage && isRequestGlobalsRuntimeModuleId(id)) {
       return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME.replace(/\.js$/, '')
     }
     if (isWeappViteRuntimeModuleId(id)) {
@@ -432,7 +428,7 @@ function createSharedBuildResolver(
     if (configService.isDev) {
       const stableHashedDistChunkName = resolveStableHashedDistChunkName({
         facadeModuleId: id,
-      })
+      }, usage)
       if (stableHashedDistChunkName) {
         return stableHashedDistChunkName
       }
@@ -444,7 +440,7 @@ function createSharedBuildResolver(
 }
 
 /**
- * 跨包共享分组的优先级：高于默认的分包内分组，低于 preserveModules 与 app prelude。
+ * 跨包共享分组的优先级：高于默认的分包内分组，低于 preserveModules。
  *
  * Rolldown 分组默认 `includeDependenciesRecursively: true`。只被某个分包内多个页面引用的模块会得到
  * `<分包>/common` 名称，若它与跨包共享模块位于同一分组，会把后者一并收进该分包 chunk，覆盖其已解析的
@@ -466,10 +462,12 @@ export function createSharedBuildOutput(
   options: { runtime?: 'miniprogram' | 'web' } = {},
 ) {
   const preserveModulesGroup = createPreserveModulesGroup(configService, getSubPackageRoots)
-  const nativeAppPreludeChunkEnabled = options.runtime !== 'web' && isNativeAppPreludeChunkEnabled(configService)
+  const usage = options.runtime !== 'web' && usesAppPreludeUsage(configService)
+  const nativeAppPreludeChunkEnabled = usage
   const { resolveAdvancedChunkName } = createSharedBuildResolver(
     configService,
     getSubPackageRoots,
+    usage,
   )
 
   const output = {
@@ -479,13 +477,13 @@ export function createSharedBuildOutput(
         {
           debugName: 'weapp-vite:stable-hashed-dist-chunk',
           priority: STABLE_VENDOR_CHUNK_PRIORITY,
-          test: (id: string) => (configService.isDev || !configService.pluginOnly) && isStableHashedDistChunkModule(id),
+          test: (id: string) => (configService.isDev || !configService.pluginOnly) && isStableHashedDistChunkModule(id, usage),
           minShareCount: 1,
           minSize: 0,
           minModuleSize: 0,
           name: (
             id: string,
-          ) => resolveStableHashedDistChunkName({ facadeModuleId: id })!,
+          ) => resolveStableHashedDistChunkName({ facadeModuleId: id }, usage)!,
         },
         ...(nativeAppPreludeChunkEnabled
           ? [{
@@ -526,7 +524,7 @@ export function createSharedBuildOutput(
       if (nativeAppPreludeChunkEnabled && chunk.name === WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, '')) {
         return WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME
       }
-      if (isRequestGlobalsRuntimeChunk(chunk)) {
+      if (!usage && isRequestGlobalsRuntimeChunk(chunk)) {
         return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME
       }
       if (options.runtime !== 'web') {
@@ -534,7 +532,7 @@ export function createSharedBuildOutput(
         if (isWevuStableVendorFileName(namedStableVendorFileName)) {
           return namedStableVendorFileName
         }
-        const stableHashedDistChunkFileName = resolveStableHashedDistChunkFileName(chunk)
+        const stableHashedDistChunkFileName = resolveStableHashedDistChunkFileName(chunk, usage)
         if (stableHashedDistChunkFileName) {
           return stableHashedDistChunkFileName
         }

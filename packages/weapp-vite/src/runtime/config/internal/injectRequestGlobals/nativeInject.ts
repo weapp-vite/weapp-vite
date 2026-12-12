@@ -1,10 +1,6 @@
 import type { MiniProgramNetworkDefaults } from '@wevu/web-apis'
 import type { WeappInjectWebRuntimeDeclaredGlobalTarget, WeappInjectWebRuntimeDerivedGlobalTarget, WeappInjectWebRuntimeGlobalsTarget } from '../../../../types'
 import type { RequestGlobalFreeBindingTarget } from './runtime'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import {
   resolveNativeRequestGlobalsRuntimeEnsureModuleId,
   resolveNativeRequestGlobalsRuntimeGlobalModuleId,
@@ -23,13 +19,6 @@ export const WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID = 'weapp-vite:web-runtime:app-p
 export const WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID = 'virtual:weapp-vite-web-runtime:app-prelude-startup'
 export const WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID = 'weapp-vite:web-runtime:app-prelude-startup'
 export const WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME = 'weapp-vendors/web-runtime-app-prelude.js'
-
-/**
- * native 自定义 App Prelude 分组规则的优先级。
- * 不变量：大于 0（默认分组不显式设优先级），保证自定义前置脚本先于默认 advanced-chunk 分组独立成块。
- * 精确绑定与桥接的分包交给打包器自然分组，不强制额外 vendor。
- * 升级 Rolldown 的 codeSplitting 语义时必须复验该不变量。
- */
 export const NATIVE_APP_PRELUDE_CHUNK_PRIORITY = 91
 
 export interface WebRuntimeNativeInject {
@@ -212,7 +201,23 @@ export function createWebRuntimeGlobalBridgeCode(plan: WebRuntimeNativeInject, t
     `let __weappViteGlobalCurrent`,
     `try { __weappViteGlobalCurrent = globalThis[${key}] } catch {}`,
     `const __weappViteGlobalValue = ${resolveValue}`,
-    `if (__weappViteGlobalValue !== __weappViteGlobalCurrent) {`,
+    `if (__weappViteGlobalValue === undefined) {`,
+    `  try {`,
+    `    Object.defineProperty(globalThis, ${key}, {`,
+    `      configurable: true, enumerable: true,`,
+    `      get() {`,
+    `        let value`,
+    `        try { value = ${resolveValue} } catch { return __weappViteGlobalCurrent }`,
+    `        if (value !== undefined) {`,
+    `          Object.defineProperty(globalThis, ${key}, { configurable: true, enumerable: true, writable: true, value })`,
+    `          __weappViteMarkNativeGlobal(value)`,
+    `        }`,
+    `        return value === undefined ? __weappViteGlobalCurrent : value`,
+    `      },`,
+    `      set(value) { Object.defineProperty(globalThis, ${key}, { configurable: true, enumerable: true, writable: true, value }) },`,
+    `    })`,
+    `  } catch {}`,
+    `} else if (__weappViteGlobalValue !== __weappViteGlobalCurrent) {`,
     `  try {`,
     `    globalThis[${key}] = __weappViteGlobalValue`,
     `    if (globalThis[${key}] === __weappViteGlobalValue) { __weappViteMarkNativeGlobal(__weappViteGlobalValue) }`,
@@ -220,72 +225,6 @@ export function createWebRuntimeGlobalBridgeCode(plan: WebRuntimeNativeInject, t
     `}`,
     '',
   ].join('\n')
-}
-
-export interface NativeWebRuntimeModuleMatcherOptions {
-  /** 实现包根目录；默认从真实解析结果推导，不接受按路径子串猜测。 */
-  resolveImplementationRoot?: () => string | undefined
-  platform?: NodeJS.Platform
-}
-
-/** 从已解析入口路径向上定位指定包名的包根目录。 */
-function findPackageRoot(entryPath: string, packageName: string) {
-  let directory = path.dirname(entryPath)
-  while (true) {
-    const manifest = path.join(directory, 'package.json')
-    if (existsSync(manifest)) {
-      const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string }
-      if (parsed.name === packageName) {
-        return directory
-      }
-      break
-    }
-    const parent = path.dirname(directory)
-    if (parent === directory) {
-      break
-    }
-    directory = parent
-  }
-  throw new Error(`无法从解析结果定位 ${packageName} 实现根目录；native 全局桥接分组需要该依赖。`)
-}
-
-/** Node 解析 fallback：仅在拿不到打包器解析结果时使用。 */
-function resolveWebApisImplementationRoot() {
-  const entry = (import.meta as { resolve: (specifier: string) => string }).resolve('@wevu/web-apis/runtime')
-  return findPackageRoot(fileURLToPath(entry), '@wevu/web-apis')
-}
-
-/** 由打包器解析出的入口路径推导实现包根，供 plugin 捕获时调用。 */
-export function nativeWebApisImplementationRootFromEntry(entryPath: string) {
-  return findPackageRoot(entryPath, '@wevu/web-apis')
-}
-
-/**
- * 识别 native Web Runtime 自身的虚拟模块与实现模块。
- * 实现模块按解析出的包根目录匹配，虚拟模块按固定 id 前缀匹配；两种情况都不依赖目录名猜测。
- */
-export function createNativeWebRuntimeModuleMatcher(options: NativeWebRuntimeModuleMatcherOptions = {}) {
-  const platform = options.platform ?? process.platform
-  const normalize = (value: string) => value.replace(/\\/gu, '/').replace(/\/+$/u, '')
-  const fold = (value: string) => platform === 'win32' ? value.toLowerCase() : value
-  let nodeRoot: string | undefined
-  const resolveRoot = () => {
-    const resolvedRoot = options.resolveImplementationRoot?.()
-    if (resolvedRoot) {
-      return resolvedRoot
-    }
-    // Node 解析仅作 fallback 且 memoize。
-    nodeRoot ??= resolveWebApisImplementationRoot()
-    return nodeRoot
-  }
-  return (id: string) => {
-    if (isNativeWebRuntimeVirtualModuleId(id)) {
-      return true
-    }
-    const implementationRoot = fold(normalize(resolveRoot()))
-    const normalizedId = fold(normalize(id))
-    return normalizedId === implementationRoot || normalizedId.startsWith(`${implementationRoot}/`)
-  }
 }
 
 export function createWebRuntimeNativeInject(

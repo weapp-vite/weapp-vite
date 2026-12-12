@@ -187,14 +187,11 @@ describe('chunkStrategy bundle', () => {
 
     expect(homeChunk.code).toContain('../chunks/shared.1.js')
     expect(homeChunk.imports).toEqual(['chunks/shared.1.js', 'chunks/keep.js'])
-    expect(homeChunk.dynamicImports).toEqual(['chunks/lazy.js', 'chunks/shared.1.js'])
+    expect(homeChunk.dynamicImports).toEqual(['chunks/lazy.js'])
     expect((homeChunk as any).implicitlyLoadedBefore).toEqual(['chunks/shared.1.js'])
-    expect((homeChunk as any).referencedFiles).toEqual(['chunks/ref.js', 'chunks/shared.1.js'])
+    expect((homeChunk as any).referencedFiles).toEqual(['chunks/ref.js'])
     expect((homeChunk as any).viteMetadata.importedChunks).toEqual(new Set(['chunks/shared.1.js']))
-    expect((homeChunk as any).viteMetadata.importedScripts).toEqual([
-      'chunks/external.js',
-      'chunks/shared.1.js',
-    ])
+    expect((homeChunk as any).viteMetadata.importedScripts).toEqual(['chunks/external.js'])
 
     const adminMetaMap = (adminChunk as any).viteMetadata.importedChunks as Map<string, any>
     expect(Array.from(adminMetaMap.keys())).toEqual(['chunks/shared.1.js'])
@@ -326,6 +323,28 @@ describe('chunkStrategy bundle', () => {
     expect(findChunkImporters(bundle, 'chunks/keep.js', index)).toEqual(['pages/home.js'])
   })
 
+  it('does not parse importer code that lacks the moved literal', () => {
+    // 不可解析的产物不应因与本次搬迁无关的引用者更新而中止构建。
+    const importerChunk = createChunk('pages/home.js', {
+      code: 'const =',
+      imports: ['chunks/shared.js'],
+    })
+    const bundle: OutputBundle = {
+      'pages/home.js': importerChunk,
+      'chunks/shared.js': createChunk('chunks/shared.js'),
+      'chunks/shared.copy.js': createChunk('chunks/shared.copy.js'),
+    }
+
+    expect(() => updateImporters(
+      bundle,
+      new Map([['pages/home.js', 'chunks/shared.copy.js']]),
+      'chunks/shared.js',
+    )).not.toThrow()
+
+    expect(importerChunk.code).toBe('const =')
+    expect(importerChunk.imports).toEqual(['chunks/shared.copy.js'])
+  })
+
   it('indexes code-based importers without relying on per-target fallback scans', async () => {
     vi.resetModules()
     vi.doMock('./utils', () => ({
@@ -386,6 +405,10 @@ function local(require) { return require("../chunks/shared.js"); }`,
 
     expect(home.code).toBe('import "../chunks/shared.copy.js"; export { value } from "../chunks/shared.copy.js";')
     expect(admin.code).toBe('const label = "📦"; import( /* load */ "../chunks/shared.copy.js"); require.async("../chunks/shared.copy.js");')
+    expect(home.imports).toEqual(['chunks/shared.copy.js'])
+    expect(home.dynamicImports).toEqual([])
+    expect(admin.imports).toEqual([])
+    expect(admin.dynamicImports).toEqual(['chunks/shared.copy.js'])
     expect(findChunkImporters(bundle, 'chunks/shared.js', index)).toEqual([])
     expect(new Set(findChunkImporters(bundle, 'chunks/shared.copy.js', index))).toEqual(new Set([
       'pages/home.js',

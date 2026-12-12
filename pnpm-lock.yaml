@@ -3969,6 +3969,9 @@ importers:
       '@jridgewell/remapping':
         specifier: 'catalog:'
         version: 2.3.5
+      '@jridgewell/trace-mapping':
+        specifier: 'catalog:'
+        version: 0.3.31
       '@modelcontextprotocol/node':
         specifier: 'catalog:'
         version: 2.1.2(@modelcontextprotocol/server@2.5.0)

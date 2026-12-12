@@ -1,7 +1,7 @@
 import type { OutputBundle, OutputChunk } from 'rolldown'
 import { posix as path } from 'pathe'
 import { applyMagicStringChunkRewrite } from '../../utils/outputChunk'
-import { collectChunkImportSpecifiers, rewriteChunkImportRanges } from './importSpecifiers'
+import { collectChunkImportSpecifiers, resolveRelativeChunkSpecifier, rewriteChunkImportRanges } from './importSpecifiers'
 import { createRelativeImport } from './utils'
 
 export interface ChunkImporterIndex {
@@ -73,16 +73,17 @@ function addCodeImporters(
   codeImporters: Map<string, Set<string>>,
   code: string | undefined,
   importer: string,
+  hasFile: (fileName: string) => boolean,
 ) {
   if (!code || !RELATIVE_IMPORT_LITERAL_RE.test(code)) {
     return
   }
 
   for (const { value } of collectChunkImportSpecifiers(code)) {
-    if (!value.startsWith('.')) {
+    const imported = resolveRelativeChunkSpecifier(importer, value, hasFile)
+    if (!imported) {
       continue
     }
-    const imported = path.normalize(path.join(path.dirname(importer), value))
     addDirectImporter(codeImporters, imported, importer)
   }
 }
@@ -124,7 +125,6 @@ function updateViteMetadata(
   importerChunk: OutputChunk,
   originalFileNames: readonly string[],
   newChunkFile: string,
-  shouldInsert: boolean,
 ) {
   const metadata = (importerChunk as any).viteMetadata
   if (!metadata || typeof metadata !== 'object') {
@@ -139,12 +139,12 @@ function updateViteMetadata(
       for (const originalFileName of originalFileNames) {
         hadOriginal = collection.delete(originalFileName) || hadOriginal
       }
-      if (hadOriginal || shouldInsert) {
+      if (hadOriginal) {
         collection.add(newChunkFile)
       }
     }
     else if (Array.isArray(collection)) {
-      metadata[key] = replaceInArray(collection, originalFileNames, newChunkFile, shouldInsert)
+      metadata[key] = replaceInArray(collection, originalFileNames, newChunkFile)
     }
     else if (collection instanceof Map) {
       let originalValue: unknown
@@ -199,17 +199,17 @@ export function createChunkImporterIndex(
     for (const imported of chunk.dynamicImports ?? []) {
       addImporter(imported, fileName)
     }
+    const references = chunk as OutputChunk & { referencedFiles?: string[], implicitlyLoadedBefore?: string[] }
+    addCollectionImporters(directImporters, references.referencedFiles, fileName)
+    addCollectionImporters(directImporters, references.implicitlyLoadedBefore, fileName)
 
-    addCodeImporters(codeImporters, chunk.code, fileName)
+    addCodeImporters(codeImporters, chunk.code, fileName, file => Boolean(bundle[file]))
 
     const metadata = (chunk as any).viteMetadata
     if (metadata) {
       addCollectionImporters(directImporters, metadata.importedChunks, fileName)
-      addCollectionImporters(
-        directImporters,
-        metadata.importedScripts ?? metadata.importedScriptsByUrl,
-        fileName,
-      )
+      addCollectionImporters(directImporters, metadata.importedScripts, fileName)
+      addCollectionImporters(directImporters, metadata.importedScriptsByUrl, fileName)
     }
   }
 
@@ -297,17 +297,27 @@ export function updateImporters(
     const newImportPath = createRelativeImport(importerFile, newChunkFile)
 
     const replacements = new Map<string, string>()
-    for (const originalFileName of originalFileNames) {
-      const originalImportPath = createRelativeImport(importerFile, originalFileName)
-      if (originalImportPath !== newImportPath) {
-        replacements.set(originalImportPath, newImportPath)
+    const specifiers = RELATIVE_IMPORT_LITERAL_RE.test(importerChunk.code)
+      ? collectChunkImportSpecifiers(importerChunk.code)
+      : []
+    let staticImport = false
+    let dynamicImport = false
+    const hasDynamicEdge = importerChunk.dynamicImports?.some(file => originalFileNames.includes(file))
+    const hasFile = (file: string) => Boolean(bundle[file]) || originalFileNames.includes(file) || file === newChunkFile
+    for (const { value, dynamic, loweredDynamic } of specifiers) {
+      const target = resolveRelativeChunkSpecifier(importerFile, value, hasFile)
+      if (value !== newImportPath && target && originalFileNames.includes(target)) {
+        replacements.set(value, newImportPath)
+        staticImport ||= !dynamic && !(hasDynamicEdge && loweredDynamic)
+        dynamicImport ||= dynamic
       }
     }
-    const rewrite = rewriteChunkImportRanges(importerChunk.code, replacements)
+    const rewrite = rewriteChunkImportRanges(importerChunk.code, replacements, specifiers)
     const codeUpdated = rewrite ? applyMagicStringChunkRewrite(importerChunk, rewrite) : false
 
-    importerChunk.imports = replaceInArray(importerChunk.imports, originalFileNames, newChunkFile, codeUpdated)
-    importerChunk.dynamicImports = replaceInArray(importerChunk.dynamicImports, originalFileNames, newChunkFile, codeUpdated)
+    // CJS 输出可能把 import() 降级成回调中的 require()，此时以打包器的动态依赖记录为准。
+    importerChunk.imports = replaceInArray(importerChunk.imports, originalFileNames, newChunkFile, codeUpdated && staticImport)
+    importerChunk.dynamicImports = replaceInArray(importerChunk.dynamicImports, originalFileNames, newChunkFile, codeUpdated && dynamicImport)
 
     const implicitlyLoadedBefore = (importerChunk as any).implicitlyLoadedBefore
     if (Array.isArray(implicitlyLoadedBefore)) {
@@ -315,7 +325,6 @@ export function updateImporters(
         implicitlyLoadedBefore,
         originalFileNames,
         newChunkFile,
-        codeUpdated,
       )
     }
 
@@ -325,16 +334,15 @@ export function updateImporters(
         referencedFiles,
         originalFileNames,
         newChunkFile,
-        codeUpdated,
       )
     }
 
-    updateViteMetadata(importerChunk, originalFileNames, newChunkFile, codeUpdated)
+    updateViteMetadata(importerChunk, originalFileNames, newChunkFile)
     if (index) {
       updateChunkImporterIndex(index, importerFile, originalFileNames, newChunkFile, codeUpdated)
       if (codeUpdated) {
         removeImporterFromCodeImporters(index.codeImporters, importerFile)
-        addCodeImporters(index.codeImporters, importerChunk.code, importerFile)
+        addCodeImporters(index.codeImporters, importerChunk.code, importerFile, hasFile)
       }
     }
   }

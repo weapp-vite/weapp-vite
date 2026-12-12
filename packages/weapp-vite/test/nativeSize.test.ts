@@ -4,10 +4,8 @@ import { Buffer } from 'node:buffer'
 import { rm } from 'node:fs/promises'
 import { WEB_RUNTIME_GLOBAL_TARGETS } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
-import { createNativeWebRuntimeModuleMatcher, getWebRuntimeGlobalResolvedId, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../src/runtime/config/internal/injectRequestGlobals/nativeInject'
-import { buildFixture, createFixtureRoot } from './utils/nativeFixture'
-
-const isNativeWebRuntimeInjectModuleId = createNativeWebRuntimeModuleMatcher()
+import { getWebRuntimeGlobalResolvedId, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../src/runtime/config/internal/injectRequestGlobals/nativeInject'
+import { buildFixture, createFixtureRoot, isNativeBindingChunk } from './utils/nativeFixture'
 
 interface NativeSizeMeasurement {
   runtimeBytes: number
@@ -44,7 +42,7 @@ async function measure(
       }
     }
     const loadedChunks = chunks.filter(chunk => loaded.has(chunk.fileName))
-    const runtimeChunks = loadedChunks.filter(chunk => [...chunk.moduleIds].some(isNativeWebRuntimeInjectModuleId))
+    const runtimeChunks = loadedChunks.filter(chunk => isNativeBindingChunk(chunk))
     expect(runtimeChunks.length).toBeGreaterThan(0)
     const bytes = (names: Set<string>) => [...names].reduce((sum, name) => sum + Buffer.byteLength(files.get(name) ?? ''), 0)
     const runtimeCode = runtimeChunks.map(chunk => files.get(chunk.fileName) ?? '').join('\n')
@@ -94,10 +92,10 @@ describe('native Web Runtime size', () => {
     expect(performanceForcedGlobal.runtimeCode).not.toContain('ResponsePolyfill')
     expect(performanceForcedGlobal.runtimeCode).not.toContain('XMLHttpRequestPolyfill')
     expect(performanceForcedGlobal.runtimeCode).not.toContain('Reflect.get')
-    // 显式全局桥接只在同目标纯绑定基础上增加安装、能力修补与 HMR 所有权逻辑。
-    expect(performanceForcedGlobal.startupClosureBytes).toBeLessThan(performanceFree.startupClosureBytes + 3_000)
-    expect(full.startupClosureBytes).toBeLessThan(fetchFree.startupClosureBytes + 5_000)
-    expect(full.totalBytes).toBeLessThan(fetchFree.totalBytes + 5_000)
+    // 延迟解析的全局桥接还包含一次性可写访问器，用来跨越 polyfill 初始化阶段。
+    expect(performanceForcedGlobal.startupClosureBytes).toBeLessThan(performanceFree.startupClosureBytes + 4_000)
+    expect(full.startupClosureBytes).toBeLessThan(fetchFree.startupClosureBytes + 10_000)
+    expect(full.totalBytes).toBeLessThan(fetchFree.totalBytes + 10_000)
     expect(fullMinified.startupClosureBytes).toBeLessThan(full.startupClosureBytes * 0.7)
     expect(fullMinified.totalBytes).toBeLessThan(full.totalBytes * 0.7)
   }, 600_000)

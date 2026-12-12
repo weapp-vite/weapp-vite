@@ -1,6 +1,7 @@
 import type { CompilerContext } from '../../context'
 import type { WatcherService } from '../../runtime/watcherPlugin'
 import type { WeappCompilerPlugin, WeappCompilerPluginContext, WeappCompilerPluginController } from '../../types/compilerPlugin'
+import MagicString from 'magic-string'
 import { expect, it, vi } from 'vitest'
 import { retainWatcherService } from '../../runtime/watcherPlugin'
 import { getCompilerHmrHost } from './hmr'
@@ -9,6 +10,29 @@ import { createCompilerPluginPlugins } from './index'
 function hook(plugin: any, name: string) {
   const value = plugin[name]
   return typeof value === 'function' ? value : value.handler
+}
+
+function lifecycleProvidersFixture(providers: WeappCompilerPlugin[]) {
+  const ctx = {
+    configService: {
+      cwd: '/project',
+      absoluteSrcRoot: '/project/src',
+      platform: 'weapp',
+      isDev: false,
+      outputExtensions: { wxss: 'wxss' },
+      weappViteConfig: { compilerPlugins: providers },
+    },
+  } as unknown as CompilerContext
+  const native = { resolve: vi.fn(async () => ({ id: 'resolved.js' })), addWatchFile: vi.fn() }
+  const config = { command: 'build', build: {} }
+  const [source, output] = createCompilerPluginPlugins(ctx)
+  hook(source, 'configResolved').call(native, config)
+  return { ctx, native, config, source, output }
+}
+
+function lifecycleFixture(create: (context: WeappCompilerPluginContext) => WeappCompilerPluginController | Promise<WeappCompilerPluginController>) {
+  const provider = { name: 'terminal-lifecycle', create: vi.fn(create) }
+  return { ...lifecycleProvidersFixture([provider]), provider }
 }
 
 it('retains snapshot controllers until development closes and forwards pending changes before rebuilding', async () => {
@@ -48,28 +72,49 @@ it('retains snapshot controllers until development closes and forwards pending c
   expect(events).toEqual(['build', 'watch', 'build', 'close', 'dispose'])
 })
 
-function lifecycleProvidersFixture(providers: WeappCompilerPlugin[]) {
-  const ctx = {
-    configService: {
-      cwd: '/project',
-      absoluteSrcRoot: '/project/src',
-      platform: 'weapp',
-      isDev: false,
-      outputExtensions: { wxss: 'wxss' },
-      weappViteConfig: { compilerPlugins: providers },
+it('composes compiler transforms with external sourcemaps on emitted JavaScript assets', async () => {
+  const fileName = 'pkg/weapp-vendors/fetch.js'
+  const mapFileName = `${fileName}.map`
+  const source = 'exports.fetch = 1'
+  const previousMap = {
+    version: 3,
+    names: [],
+    sources: ['../../src/fetch.ts'],
+    sourcesContent: ['export const fetch = 1'],
+    mappings: 'AAAA',
+  }
+  const fixture = lifecycleProvidersFixture([{
+    name: 'javascript-output-map',
+    create: () => ({
+      transformJavaScript({ code }) {
+        const transformed = new MagicString(code)
+        transformed.prepend('// compiler transform\n')
+        return {
+          code: transformed.toString(),
+          map: transformed.generateMap({ hires: true, includeContent: true, source: fileName }),
+        }
+      },
+    }),
+  }])
+  const bundle = {
+    [fileName]: {
+      type: 'asset',
+      fileName,
+      source: `${source}\n//# sourceMappingURL=fetch.js.map`,
     },
-  } as unknown as CompilerContext
-  const native = { resolve: vi.fn(async () => ({ id: 'resolved.js' })), addWatchFile: vi.fn() }
-  const config = { command: 'build', build: {} }
-  const [source, output] = createCompilerPluginPlugins(ctx)
-  hook(source, 'configResolved').call(native, config)
-  return { ctx, native, config, source, output }
-}
+    [mapFileName]: {
+      type: 'asset',
+      fileName: mapFileName,
+      source: JSON.stringify(previousMap),
+    },
+  } as any
 
-function lifecycleFixture(create: (context: WeappCompilerPluginContext) => WeappCompilerPluginController | Promise<WeappCompilerPluginController>) {
-  const provider = { name: 'terminal-lifecycle', create: vi.fn(create) }
-  return { ...lifecycleProvidersFixture([provider]), provider }
-}
+  await hook(fixture.output, 'generateBundle').call(fixture.native, {}, bundle)
+
+  expect(bundle[fileName].source).toContain('// compiler transform')
+  expect(JSON.parse(bundle[mapFileName].source).sources).toEqual(['../../src/fetch.ts'])
+  expect(JSON.parse(bundle[mapFileName].source).sourcesContent).toEqual(['export const fetch = 1'])
+})
 
 function failureReasons(error: unknown): unknown[] {
   return error instanceof AggregateError ? error.errors.flatMap(failureReasons) : [error]

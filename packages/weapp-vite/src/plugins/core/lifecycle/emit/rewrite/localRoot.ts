@@ -26,6 +26,8 @@ export interface LocalRootNpmRewriteOptions {
   analysisCache?: ChunkScriptAnalysisCache
   astEngine?: 'babel' | 'oxc'
   basedir?: string
+  /** 消费插件发射页面资产前就已存在的输出文件名；缺省时按完整输出范围处理。 */
+  preConsumerFileNames?: ReadonlySet<string>
 }
 
 function isRelativeMiniprogramNpmImport(importee: string) {
@@ -416,9 +418,14 @@ function rewriteJsonNpmImportsToLocalRoots(
   dependencies: Record<string, string> | undefined,
   resolveLocalRootRewriteTarget: (fileName: string) => LocalRootNpmRewriteSubPackageMeta | undefined,
   basedir?: string,
+  preConsumerFileNames?: ReadonlySet<string>,
 ) {
   for (const output of Object.values(bundle)) {
     if (output?.type !== 'asset' || typeof output.fileName !== 'string' || !output.fileName.endsWith('.json')) {
+      continue
+    }
+    // 页面 JSON 由消费插件在本代后段发射，保持核心收尾前序顺序时不参与本地根改写。
+    if (preConsumerFileNames && !preConsumerFileNames.has(output.fileName)) {
       continue
     }
 
@@ -462,5 +469,5 @@ export function rewriteBundleNpmImportsToLocalRoots(
     )
   }
 
-  rewriteJsonNpmImportsToLocalRoots(bundle, dependencies, resolveLocalRootRewriteTarget, options?.basedir)
+  rewriteJsonNpmImportsToLocalRoots(bundle, dependencies, resolveLocalRootRewriteTarget, options?.basedir, options?.preConsumerFileNames)
 }

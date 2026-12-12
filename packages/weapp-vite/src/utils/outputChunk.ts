@@ -2,9 +2,61 @@ import type { OutputBundle, OutputChunk } from 'rolldown'
 import type { EncodedSourceMapLike } from './sourcemap'
 import { Buffer } from 'node:buffer'
 import MagicString from 'magic-string'
+import { posix as path } from 'pathe'
+import { parse } from './babel'
 import { composeSourceMaps, normalizeEncodedSourceMapLike } from './sourcemap'
 
-const INLINE_SOURCE_MAP_RE = /\n?\/\/[#@]\s*sourceMappingURL=(data:application\/json\S*)\s*$/u
+const SOURCE_MAP_COMMENT_RE = /(?:\/\/[#@][^\S\r\n]*sourceMappingURL=(\S+)|\/\*[#@]\s*sourceMappingURL=([^\s*]+)\s*\*\/)\s*$/iu
+const INLINE_MAP_URL_RE = /^data:application\/json(?=[;,]|$)/iu
+
+/** 查找脚本末尾真实的源码映射注释。 */
+export function findOutputSourceMapComment(code: string) {
+  const match = SOURCE_MAP_COMMENT_RE.exec(code)
+  if (!match) {
+    return
+  }
+  try {
+    const { comments } = parse(code, { sourceType: 'unambiguous', allowReturnOutsideFunction: true })
+    if (comments?.some(comment => comment.start === match.index)) {
+      const url = (match[1] ?? match[2])!
+      return { url, start: match.index, urlStart: match.index + match[0].indexOf('=') + 1 }
+    }
+  }
+  catch {
+    // 无法确认注释位置时保留原脚本。
+  }
+}
+
+/** 移除脚本末尾已无法随本轮代码转换更新的映射声明。 */
+export function stripOutputSourceMapReference(code: string) {
+  const comment = findOutputSourceMapComment(code)
+  return comment ? code.slice(0, comment.start) : code
+}
+
+/** 读取相对映射地址及其在脚本中的位置。 */
+export function findRelativeOutputSourceMapComment(code: string) {
+  const comment = findOutputSourceMapComment(code)
+  return comment && !/^(?:[a-z][a-z\d+.-]*:|\/)/iu.test(comment.url) ? comment : undefined
+}
+
+/** 从脚本末尾的映射注释解析 bundle 中相对的映射文件名。 */
+export function resolveReferencedSourceMap(fileName: string, code: string) {
+  const pathname = findRelativeOutputSourceMapComment(code)?.url.split(/[?#]/u, 1)[0]
+  if (pathname) {
+    try {
+      return path.join(path.dirname(fileName), decodeURI(pathname))
+    }
+    catch {
+      return path.join(path.dirname(fileName), pathname)
+    }
+  }
+}
+
+/** 判断脚本末尾是否声明了内联映射，包括无法解析的数据。 */
+export function hasOutputChunkInlineSourceMap(code: string) {
+  const comment = findOutputSourceMapComment(code)
+  return Boolean(comment && INLINE_MAP_URL_RE.test(comment.url))
+}
 
 export interface OutputChunkCodeReplacement {
   content: string
@@ -16,12 +68,13 @@ interface OutputChunkRewriteOptions {
   hires?: boolean | 'boundary'
 }
 
-function resolveInlineSourceMap(code: string) {
-  const match = INLINE_SOURCE_MAP_RE.exec(code)
-  if (typeof match?.index !== 'number') {
+function resolveInlineSourceMapAny(code: string) {
+  const comment = findOutputSourceMapComment(code)
+  if (!comment || !INLINE_MAP_URL_RE.test(comment.url)) {
     return null
   }
-  const dataUrl = match[1]
+  const dataUrl = comment.url
+  const start = code[comment.start - 1] === '\n' ? comment.start - 1 : comment.start
   const commaIndex = dataUrl.indexOf(',')
   if (commaIndex < 0) {
     return null
@@ -33,12 +86,12 @@ function resolveInlineSourceMap(code: string) {
     const json = metadata.includes(';base64')
       ? Buffer.from(payload, 'base64').toString('utf8')
       : decodeURIComponent(payload)
-    const map = normalizeEncodedSourceMapLike(JSON.parse(json))
+    const map = JSON.parse(json) as unknown
     return map
       ? {
-          code: code.slice(0, match.index),
+          code: code.slice(0, start),
           map,
-          start: match.index,
+          start,
         }
       : null
   }
@@ -47,7 +100,13 @@ function resolveInlineSourceMap(code: string) {
   }
 }
 
-function appendInlineSourceMap(code: string, map: EncodedSourceMapLike) {
+function resolveInlineSourceMap(code: string) {
+  const inline = resolveInlineSourceMapAny(code)
+  const map = normalizeEncodedSourceMapLike(inline?.map)
+  return inline && map ? { ...inline, map } : null
+}
+
+function appendInlineSourceMap(code: string, map: unknown) {
   const separator = code.endsWith('\n') ? '' : '\n'
   const payload = Buffer.from(JSON.stringify(map)).toString('base64')
   return `${code}${separator}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${payload}`
@@ -79,7 +138,8 @@ export function applyMagicStringChunkRewrite(
     return false
   }
 
-  const previousMap = normalizeEncodedSourceMapLike(chunk.map) ?? inlineSourceMap?.map
+  const previousMap = normalizeEncodedSourceMapLike(chunk.map)
+    ?? normalizeEncodedSourceMapLike(inlineSourceMap?.map)
   if (previousMap) {
     const nextMap = magicString.generateMap({
       hires: options?.hires ?? 'boundary',
@@ -224,7 +284,8 @@ export function applyOutputChunkTransform(
     return false
   }
 
-  const previousMap = normalizeEncodedSourceMapLike(chunk.map) ?? previousInlineSourceMap?.map
+  const previousMap = normalizeEncodedSourceMapLike(chunk.map)
+    ?? normalizeEncodedSourceMapLike(previousInlineSourceMap?.map)
   const transformedMap = normalizeEncodedSourceMapLike(map)
   if (previousMap && !transformedMap) {
     throw new Error(`Output chunk transform for ${chunk.fileName} must provide a source map`)
@@ -244,6 +305,49 @@ export function applyOutputChunkTransform(
 }
 
 /**
+ * 读取 chunk 代码中内联 sourcemap 的映射数据。
+ */
+export function resolveOutputChunkInlineSourceMap(chunk: OutputChunk) {
+  return resolveInlineSourceMap(chunk.code)?.map ?? null
+}
+
+/** 读取内联映射的原始数据，供分段映射重定基使用。 */
+export function resolveOutputChunkInlineSourceMapAny(chunk: Pick<OutputChunk, 'code'>) {
+  return resolveInlineSourceMapAny(chunk.code)?.map ?? null
+}
+
+/**
+ * 把 chunk 当前映射重新写回代码中的内联 sourcemap，保持内联输出形式。
+ */
+export function syncOutputChunkInlineSourceMap(chunk: OutputChunk) {
+  const inlineSourceMap = resolveInlineSourceMap(chunk.code)
+  const map = normalizeEncodedSourceMapLike(chunk.map)
+  if (!inlineSourceMap || !map) {
+    return false
+  }
+  const nextCode = appendInlineSourceMap(inlineSourceMap.code, map)
+  if (nextCode === chunk.code) {
+    return false
+  }
+  chunk.code = nextCode
+  return true
+}
+
+/** 将任意形态的映射写回内联 sourcemap。 */
+export function syncOutputChunkInlineSourceMapAny(chunk: OutputChunk, map: unknown) {
+  const inlineSourceMap = resolveInlineSourceMapAny(chunk.code)
+  if (!inlineSourceMap || !map || typeof map !== 'object') {
+    return false
+  }
+  const nextCode = appendInlineSourceMap(inlineSourceMap.code, map)
+  if (nextCode === chunk.code) {
+    return false
+  }
+  chunk.code = nextCode
+  return true
+}
+
+/**
  * 将 generateBundle 阶段组合后的 chunk map 提交到 Rolldown 管理的 map asset。
  */
 export function syncOutputChunkSourceMapAssets(bundle: OutputBundle) {
@@ -256,8 +360,11 @@ export function syncOutputChunkSourceMapAssets(bundle: OutputBundle) {
     if (!map) {
       continue
     }
-    const sourcemapFileName = output.sourcemapFileName ?? `${output.fileName}.map`
-    const mapAsset = bundle[sourcemapFileName]
+    const referencedFileName = resolveReferencedSourceMap(output.fileName, output.code)
+    const referencedAsset = referencedFileName && bundle[referencedFileName]
+    const mapAsset = referencedAsset && referencedAsset.type === 'asset'
+      ? referencedAsset
+      : bundle[output.sourcemapFileName ?? `${output.fileName}.map`]
     if (!mapAsset || mapAsset.type !== 'asset') {
       continue
     }

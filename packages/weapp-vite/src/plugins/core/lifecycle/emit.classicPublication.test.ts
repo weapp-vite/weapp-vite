@@ -11,6 +11,7 @@ import { pruneUnchangedDevHmrOutputs } from '../../outputFinalizer/hmrPrune'
 import { readNativeEntryAssetOwners } from '../../utils/nativeEntryAssetOwners'
 import { collectAffectedSharedChunkEntriesAndChunks } from '../helpers'
 import { createGenerateBundleHook } from './emit/generate'
+import { createNativeEntryAssetOwnersPlugin } from './emit/owners'
 
 function fixture() {
   const root = path.resolve('classic-core-publication-fixture')
@@ -72,6 +73,17 @@ function bundle() {
     ...Object.fromEntries(chunks),
     'pages/active/index.wxml': { type: 'asset', fileName: 'pages/active/index.wxml', source: '<view>updated template</view>' },
   } as OutputBundle
+}
+
+async function captureOwners(
+  state: CorePluginState,
+  output: OutputBundle,
+  environment: object,
+  outputOptions: { dir: string },
+) {
+  const plugin = createNativeEntryAssetOwnersPlugin(state)
+  const hook = plugin.generateBundle as unknown as (this: { environment: object }, options: { dir: string }, bundle: OutputBundle) => void
+  await hook.call({ environment }, outputOptions, output)
 }
 
 function expectInjectedApi(chunk: OutputChunk) {
@@ -345,6 +357,7 @@ describe('classic native root publication during incremental generation', () => 
     current.facadeModuleId = createLogicalEntryId(owner, 'page')
     const environment = {}
     const outputOptions = { dir: 'dist' }
+    await captureOwners(state, output, environment, outputOptions)
     await createGenerateBundleHook(state, false).call({ environment }, outputOptions, output)
     expect(Object.values(output).some(item => item.type === 'chunk')).toBe(false)
     expect(output['pages/active/index.wxml']).toBeDefined()
@@ -354,12 +367,14 @@ describe('classic native root publication during incremental generation', () => 
   it('captures plugin target ownership before metadata pruning and preserves it across plugin output filtering', async () => {
     const state = fixture()
     state.ctx.currentBuildTarget = 'plugin'
+    state.buildTarget = 'plugin'
     state.ctx.configService.pluginOnly = true
     const output = bundle()
     const owner = path.resolve('src/plugin/component.vue')
     ;(output['pages/active/index.js'] as OutputChunk).facadeModuleId = createLogicalEntryId(owner, 'component')
     const environment = {}
     const outputOptions = { dir: 'dist' }
+    await captureOwners(state, output, environment, outputOptions)
     await createGenerateBundleHook(state, true).call({ environment }, outputOptions, output)
     expect(Object.values(output).some(item => item.type === 'chunk')).toBe(false)
     expect([...readNativeEntryAssetOwners(state.ctx, environment, outputOptions)]).toEqual([owner])

@@ -6,7 +6,8 @@ import type { CorePluginState, RemoveImplicitPagePreloadOptions } from './helper
 import { useLoadEntry } from '../hooks/useLoadEntry'
 import { removeImplicitPagePreloads } from './helpers'
 import { createCoreLifecyclePlugin } from './lifecycle'
-import { createRequireAnalysisPlugin } from './requireAnalysis'
+import { createNativeEntryAssetOwnersPlugin } from './lifecycle/emit/owners'
+import { createRequireAnalysisPlugin, createRequireAsyncOutputPlugin } from './requireAnalysis'
 import { createWxssResolverPlugin } from './wxss'
 
 export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaValue): Plugin[] {
@@ -95,11 +96,31 @@ export function weappVite(ctx: CompilerContext, subPackageMeta?: SubPackageMetaV
     hmrRootInputIds,
   }
 
-  return [
+  const lifecycle = createCoreLifecyclePlugin(state)
+  const productionRoot = ctx.configService.isDev === false && !subPackageMeta
+  const generateBundle = productionRoot ? lifecycle.generateBundle : undefined
+  if (generateBundle) {
+    delete lifecycle.generateBundle
+  }
+  const plugins: Plugin[] = [
     createWxssResolverPlugin(state),
-    createCoreLifecyclePlugin(state),
+    createNativeEntryAssetOwnersPlugin(state),
+    lifecycle,
     createRequireAnalysisPlugin(state),
+    createRequireAsyncOutputPlugin(),
   ]
+  const generateBundleHandler = typeof generateBundle === 'function'
+    ? generateBundle
+    : generateBundle?.handler
+  if (generateBundleHandler) {
+    plugins.push({
+      name: 'weapp-vite:core-output',
+      enforce: 'post',
+      // 消费插件的 post hook 可能发射引用 vendor 的脚本，必须先收集完这些引用。
+      generateBundle: { order: 'post', handler: generateBundleHandler },
+    })
+  }
+  return plugins
 }
 
 export function __removeImplicitPagePreloadsForTest(

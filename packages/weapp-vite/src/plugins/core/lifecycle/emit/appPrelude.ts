@@ -190,6 +190,7 @@ export function emitAppPreludeRequireAssets(
     mode: 'auto' | 'explicit'
     networkDefaults?: MiniProgramNetworkDefaults
     targets: WeappInjectRequestGlobalsTarget[]
+    targetsByRoot?: ReadonlyMap<string, WeappInjectRequestGlobalsTarget[]>
   },
   emitFile?: (asset: { type: 'asset', fileName: string, source: string }) => void,
   analysis?: RequestGlobalsAnalysisOptions,
@@ -214,6 +215,7 @@ export function emitAppPreludeRequireAssets(
     if (bundle[fileName]) {
       continue
     }
+    const root = fileName === APP_PRELUDE_REQUIRE_FILE_BASENAME ? '' : path.dirname(fileName)
     const scopeChunks = Object.values(bundle).filter((output): output is OutputChunk => {
       return output?.type === 'chunk' && resolveAppPreludeRequireFileName(output.fileName, state) === fileName
     })
@@ -234,10 +236,11 @@ export function emitAppPreludeRequireAssets(
           fileName,
           chunk,
           requestGlobalsPreludeOptions.installerChunks,
-          requestGlobalsPreludeOptions.targets,
+          requestGlobalsPreludeOptions.targetsByRoot?.get(root) ?? requestGlobalsPreludeOptions.targets,
           requestGlobalsPreludeOptions.mode,
           requestGlobalsPreludeOptions.networkDefaults,
           analysis,
+          root,
         )
         if (!code) {
           continue
@@ -271,6 +274,7 @@ export function injectAppPreludeCode(
     mode: 'auto' | 'explicit'
     networkDefaults?: MiniProgramNetworkDefaults
     targets: WeappInjectRequestGlobalsTarget[]
+    targetsByRoot?: ReadonlyMap<string, WeappInjectRequestGlobalsTarget[]>
   },
   emitFile?: (asset: { type: 'asset', fileName: string, source: string }) => void,
   analysis?: RequestGlobalsAnalysisOptions,
@@ -302,14 +306,17 @@ export function injectAppPreludeCode(
     if (entryChunkFileNames && !isTargetEntryChunk) {
       continue
     }
+    const preludeFileName = resolveAppPreludeRequireFileName(chunk.fileName, state)
+    const root = preludeFileName === APP_PRELUDE_REQUIRE_FILE_BASENAME ? '' : path.dirname(preludeFileName)
     const requestGlobalsPreludeCode = requestGlobalsPreludeOptions.enabled && preludeMode !== 'require'
       ? createRequestGlobalsPreludeCode(
           chunk,
           requestGlobalsPreludeOptions.installerChunks,
-          requestGlobalsPreludeOptions.targets,
+          requestGlobalsPreludeOptions.targetsByRoot?.get(root) ?? requestGlobalsPreludeOptions.targets,
           requestGlobalsPreludeOptions.mode,
           requestGlobalsPreludeOptions.networkDefaults,
           analysis,
+          root,
         )
       : undefined
     const shouldInjectRequirePrelude = appPreludeCode
@@ -318,7 +325,7 @@ export function injectAppPreludeCode(
       requestGlobalsPreludeCode,
       preludeMode === 'require'
         ? shouldInjectRequirePrelude
-          ? createAppPreludeRequireStatement(chunk.fileName, resolveAppPreludeRequireFileName(chunk.fileName, state))
+          ? createAppPreludeRequireStatement(chunk.fileName, preludeFileName)
           : undefined
         : appPreludeCode,
     ].filter(Boolean).join('\n')
