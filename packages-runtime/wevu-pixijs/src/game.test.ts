@@ -1013,6 +1013,50 @@ describe('startMiniGame', () => {
     }
   })
 
+  it.each(['none', 'surviving', 'rejoined'] as const)('reads the downloaded text only for current readers (%s)', async (reader) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    let complete!: Parameters<Download>[0]['success']
+    const downloadFile = vi.fn<Download>(({ success }) => {
+      complete = success
+    })
+    const readAssetText = vi.fn(() => '{"price":7}')
+    const game = fixture({ readAssetText }, undefined, (host) => {
+      host.downloadFile = downloadFile
+    })
+    const controller = createGameAbortController()
+    const source = { url: 'https://assets.example/market.json' }
+    const response = { statusCode: 200, tempFilePath: 'wxfile://tmp/level.json' }
+    try {
+      const waitingText = expect(game.assets.loadText(source, { signal: controller.signal })).rejects.toBe('left')
+      const waitingJson = expect(game.assets.loadJson(source, { signal: controller.signal })).rejects.toBe('left')
+      const surviving = reader === 'surviving' ? game.assets.loadJson(source) : undefined
+      controller.abort('left')
+      await Promise.all([waitingText, waitingJson])
+      const live = reader === 'rejoined' ? game.assets.loadJson(source) : surviving
+      complete(response)
+      if (live) {
+        await expect(live).resolves.toEqual({ price: 7 })
+      }
+      else {
+        await Promise.resolve()
+        expect(readAssetText).not.toHaveBeenCalled()
+      }
+      // 没有接手的下载在发现等待者为空后即离开共享表；不等拒绝逐层传递。
+      const fresh = expect(game.assets.loadText(source)).resolves.toBe('{"price":7}')
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+      const alsoFresh = expect(game.assets.loadJson(source)).resolves.toEqual({ price: 7 })
+      for (const [request] of downloadFile.mock.calls.slice(1)) {
+        request.success(response)
+      }
+      await Promise.all([fresh, alsoFresh])
+      expect(downloadFile).toHaveBeenCalledTimes(2)
+      expect(readAssetText.mock.calls).toEqual(live ? [[response.tempFilePath], [response.tempFilePath]] : [[response.tempFilePath]])
+    }
+    finally {
+      game.stop()
+    }
+  })
+
   it('ignores a rejected async decoder after a canceled JSON wait without poisoning another read', async () => {
     const controller = new AbortController()
     const game = fixture({ readAssetText: () => '7' })

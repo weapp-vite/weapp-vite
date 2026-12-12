@@ -535,6 +535,8 @@ const family = await context.loadFont([
 
 离开关卡时，可以用同一个 `createGameAbortController()` 取消三种文件读取；也接受标准 `AbortSignal`。信号只取消当前等待，不中止已启动的下载、读取或异步解码，不影响同路径的其他调用。若取消时 JSON 解码还没开始，就不会再调用解码器。
 
+原生远程文本和 JSON 下载结束时，如果已经没有调用在等待，就不再读取临时文件；若有新的或仍在等待的调用，则继续共用这次下载。
+
 ```ts
 const { signal, abort } = createGameAbortController()
 const intro = context.loadText('assets/dialogue.txt', { signal })

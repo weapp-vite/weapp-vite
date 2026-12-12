@@ -365,7 +365,7 @@ function createAtlasWait(signal: MiniGameDownloadSignal) {
             reject(error)
           }
         }
-        detach = (observeAtlas ??= createGamePromiseObservers())(Promise.resolve(value), (result) => {
+        detach = (observeAtlas ??= createGamePromiseObservers()).subscribe(Promise.resolve(value), (result) => {
           if (pending.delete(fail)) {
             resolve(result)
           }

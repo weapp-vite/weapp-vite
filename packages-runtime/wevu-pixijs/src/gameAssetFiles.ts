@@ -172,7 +172,7 @@ export function createGameAssetFiles(
         }
       }
       function listen<R>(task: R | PromiseLike<R>, receive: (value: Awaited<R>) => void) {
-        const detach = (observe ??= createGamePromiseObservers())(Promise.resolve(task), receive, fail)
+        const detach = (observe ??= createGamePromiseObservers()).subscribe(Promise.resolve(task), receive, fail)
         if (inactive()) {
           detach()
         }
@@ -213,8 +213,8 @@ export function createGameAssetFiles(
     })
   }
 
-  function readUtf8(path: string) {
-    return readAssetText ? readAssetText(path) : readNativeAsset(host, isStopped, path, 'utf8')
+  function readUtf8(path: string, inactive = isStopped) {
+    return readAssetText ? readAssetText(path) : readNativeAsset(host, inactive, path, 'utf8')
   }
 
   async function readRemote<T>(url: string, readLocal: (path: string) => T | PromiseLike<T>, hasCustomLocalReader: boolean, fetchRemote?: (url: string) => T | PromiseLike<T>) {
@@ -244,11 +244,29 @@ export function createGameAssetFiles(
     })
     // 先登记；自定义读取器可能在返回数据前同步请求同一路径。
     reads.set(path, shared)
-    const forget = () => reads.delete(path)
+    const forget = () => {
+      if (reads.get(path) === shared) {
+        reads.delete(path)
+      }
+    }
     void shared.then(forget, forget)
+    function readDownloadedText(file: string) {
+      function noReaders() {
+        // 下载完成后再检查共享订阅，而不是检查启动下载的调用是否已取消。
+        if (observe?.hasSubscribers(shared)) {
+          return false
+        }
+        forget()
+        return true
+      }
+      if (noReaders()) {
+        throw new Error(`Game file read no longer has a caller: ${path}`)
+      }
+      return readUtf8(file, noReaders)
+    }
     try {
       const data = remote
-        ? readRemote<string | ArrayBuffer>(path, readUtf8, readAssetText !== undefined, readRemoteAssetText)
+        ? readRemote<string | ArrayBuffer>(path, readDownloadedText, readAssetText !== undefined, readRemoteAssetText)
         : readUtf8(path)
       resolve(data)
       // 同步文本仍可在原有微任务时序内解析。

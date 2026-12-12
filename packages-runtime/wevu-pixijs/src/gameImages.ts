@@ -278,7 +278,7 @@ export function createGameImages(
         }
         const request = loadImagePath(src, remote)
         return new Promise((resolvePath, rejectPath) => {
-          const detach = (observe ??= createGamePromiseObservers())(request, resolvePath, rejectPath)
+          const detach = (observe ??= createGamePromiseObservers()).subscribe(request, resolvePath, rejectPath)
           // 图片工厂可以同步触发取消。仍观察底层失败，但不保留已取消的等待。
           if (!waiter) {
             detach()

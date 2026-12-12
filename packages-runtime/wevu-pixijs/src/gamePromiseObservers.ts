@@ -26,7 +26,7 @@ export function createGamePromiseObservers() {
     return subscribers
   }
 
-  return function observe<T>(request: Promise<T>, resolve: (value: T) => void, reject: (error: unknown) => void): () => void {
+  function subscribe<T>(request: Promise<T>, resolve: (value: T) => void, reject: (error: unknown) => void): () => void {
     const subscribers = subscribersFor(request)
     // 同一 Promise 的订阅只能收到它自身的值；按 Promise 键擦除类型。
     const observer = { resolve: resolve as (value: unknown) => void, reject }
@@ -35,4 +35,10 @@ export function createGamePromiseObservers() {
       subscribers.delete(observer)
     }
   }
+
+  function hasSubscribers(request: Promise<unknown>): boolean {
+    return !!pending.get(request)?.size
+  }
+
+  return { subscribe, hasSubscribers }
 }
