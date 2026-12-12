@@ -257,13 +257,13 @@ pnpm --filter wevu-graphics-games dev:web
 pnpm --filter @wevu/pixijs build
 pnpm --filter wevu-graphics-games build monument
 pnpm --filter wevu-graphics-games test:render --wx-monument
-for target in tt my jd; do
+for target in tt my swan jd xhs; do
   pnpm --filter wevu-graphics-games "build:$target" monument
   pnpm --filter wevu-graphics-games test:render "--$target-monument"
 done
 ```
 
-微信、抖音、支付宝和京东用同一条 3D 回归：在 Chromium 模拟对应宿主，加载真实构建的 `game.js`，直接进入第二段桥；模拟小游戏不接收 WebGL 上下文事件，检查画面能自行恢复、随后可通关和重开。微信的 `test:render monument` 仍覆盖分享与完整玩法；百度和小红书分别使用 `test:swan-share` 和 `test:xhs`。这些检查不替代原生开发者工具或手机真机验收。
+六个平台用同一条 3D 回归：在 Chromium 模拟对应宿主，加载真实构建的 `game.js`，直接进入第二段桥；模拟小游戏不接收 WebGL 上下文事件，检查画面能自行恢复、随后可通关和重开。微信的 `test:render monument` 仍覆盖分享与完整玩法；百度的 `test:swan-share` 和小红书的 `test:xhs` 继续单独检查平台分享行为。这些检查不替代原生开发者工具或手机真机验收。
 
 ```sh
 pnpm --filter wevu-graphics-games build:web-monument

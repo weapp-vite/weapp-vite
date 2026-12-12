@@ -24,11 +24,10 @@ const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const architecturePulses = ['light', 'light', 'medium']
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
-const wechatMonument = args[0] === '--wx-monument'
-const target = /^--(tt|my|jd|xhs)-(roof|monument)$/.exec(args[0] ?? '')
-const nativePlatform = target?.[1]
-const roofPlatform = target?.[2] === 'roof' ? nativePlatform : undefined
-const monumentPlatform = wechatMonument ? 'wx' : target?.[2] === 'monument' ? nativePlatform : undefined
+const flag = args[0] ?? ''
+const roofPlatform = /^--(tt|my|jd|xhs)-roof$/.exec(flag)?.[1]
+const monumentPlatform = /^--(wx|tt|my|swan|jd|xhs)-monument$/.exec(flag)?.[1]
+const nativePlatform = roofPlatform ?? (monumentPlatform === 'wx' ? undefined : monumentPlatform)
 assert.ok(!(roofPlatform || monumentPlatform) || args.length === 1, `${args[0]} does not take game IDs`)
 const entries = selectGames(roofPlatform ? ['architecture'] : monumentPlatform ? ['monument'] : args)
 const dist = path.join(root, 'dist', nativePlatform ?? '')
@@ -407,7 +406,7 @@ try {
           sdk.loadSubpackage = native.loadSubpackage
         }
       }
-      if (nativePlatform === 'tt') {
+      if (nativePlatform === 'tt' || nativePlatform === 'swan') {
         sdk.getLaunchOptionsSync = native.getEnterOptionsSync
       }
       else {
@@ -645,6 +644,13 @@ try {
       assert.equal(gameConfig.deviceOrientation, nativePlatform === 'jd' ? 'portrait' : undefined)
       assert.equal(gameConfig.screenOrientation, undefined)
       assert.equal(gameConfig.canvasType, undefined, `${id} selects WebGL at runtime`)
+    }
+    else if (nativePlatform === 'swan') {
+      const config = JSON.parse(await readFile(path.join(folder, 'project.swan.json'), 'utf8'))
+      assert.equal(config.compileType, 'game', `${id}: expected a Baidu mini-game project`)
+      assert.equal(config.bundle?.entry, 'game.js')
+      assert.equal(gameConfig.deviceOrientation, 'portrait')
+      assert.ok(!(await readdir(folder)).includes('app.json'), `${id}: Baidu mini-games do not use app.json`)
     }
     else {
       const config = JSON.parse(await readFile(path.join(folder, 'project.config.json'), 'utf8'))
