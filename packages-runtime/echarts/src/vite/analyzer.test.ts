@@ -1,0 +1,48 @@
+import { parseSync } from 'oxc-parser'
+import { describe, expect, it } from 'vitest'
+import { findOptionCalls, getHelperNames, resolveOptionModules, validateEChartsModules } from './analyzer'
+
+function analyze(source: string) {
+  const program = parseSync('option.ts', source, { lang: 'ts', sourceType: 'module' }).program as never
+  const helpers = getHelperNames(program)
+  const calls = findOptionCalls(program, helpers)
+  return calls.map(option => resolveOptionModules(option))
+}
+
+describe('ECharts option module analysis', () => {
+  it('resolves chart series and option components from a static option', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chartOptions } from '@wevu/echarts'
+      export const option = chartOptions({
+        title: { text: 'Traffic' },
+        tooltip: {},
+        xAxis: { type: 'category' },
+        yAxis: { type: 'value' },
+        series: [{ type: 'line', data: [2, 4, 6] }],
+      })
+    `)
+
+    expect(result?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart', 'TitleComponent', 'TooltipComponent'])
+    expect(result?.unknownSeries).toEqual([])
+  })
+
+  it('keeps module analysis scoped to imported helper bindings', () => {
+    expect(analyze(`
+      const defineEChartsOptions = (value: unknown) => value
+      defineEChartsOptions({ series: [{ type: 'line' }] })
+    `)).toEqual([])
+  })
+
+  it('reports series types without a static registration mapping', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ series: [{ type: 'radialTree' }] })
+    `)
+    expect(result?.unknownSeries).toEqual(['radialTree'])
+  })
+
+  it('deduplicates explicit modules and rejects unknown names', () => {
+    expect(validateEChartsModules(['LineChart', 'LineChart', 'GridComponent'])).toEqual(['GridComponent', 'LineChart'])
+    expect(() => validateEChartsModules(['ImaginaryChart'])).toThrow('Unknown ECharts module name')
+  })
+})

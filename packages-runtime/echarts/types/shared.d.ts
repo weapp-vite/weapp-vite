@@ -1,0 +1,126 @@
+import type { ECElementEvent, EChartsOption, EChartsType, ElementEvent, SetOptionOpts } from 'echarts'
+
+export type { EChartsOption, EChartsType, SetOptionOpts }
+
+export type EChartsAutoResize = boolean | {
+  throttle?: number
+  onResize?: () => void
+}
+
+export interface EChartsLoadingOptions {
+  text?: string
+  textColor?: string
+  fontSize?: number | string
+  fontWeight?: number | string
+  fontStyle?: string
+  fontFamily?: string
+  maskColor?: string
+  showSpinner?: boolean
+  color?: string
+  spinnerRadius?: number
+  lineWidth?: number
+  zlevel?: number
+}
+
+export interface EChartsProps {
+  option?: EChartsOption
+  optionKey?: string
+  theme?: string | object
+  initOptions?: Parameters<typeof import('echarts').init>[2]
+  updateOptions?: SetOptionOpts
+  group?: string
+  manualUpdate?: boolean
+  autoresize?: EChartsAutoResize
+  loading?: boolean
+  loadingOptions?: EChartsLoadingOptions
+  visible?: boolean
+  canvasType?: '2d' | 'legacy'
+  disableScroll?: boolean
+  supportHover?: boolean
+  initDelay?: number
+  customClass?: string | Record<string, boolean> | (string | Record<string, boolean>)[]
+  customStyle?: string | Record<string, string | number>
+}
+
+export interface EChartsEvents {
+  'click': ECElementEvent
+  'dblclick': ECElementEvent
+  'mouseover': ECElementEvent
+  'mouseout': ECElementEvent
+  'mousemove': ECElementEvent
+  'mousedown': ECElementEvent
+  'mouseup': ECElementEvent
+  'globalout': ECElementEvent
+  'contextmenu': ECElementEvent
+  'zr:click': ElementEvent
+  'zr:dblclick': ElementEvent
+  'zr:mousemove': ElementEvent
+  'zr:mousedown': ElementEvent
+  'zr:mouseup': ElementEvent
+  'zr:mousewheel': ElementEvent
+  'zr:contextmenu': ElementEvent
+  'highlight': unknown
+  'downplay': unknown
+  'selectchanged': unknown
+  'legendselectchanged': unknown
+  'legendselected': unknown
+  'legendunselected': unknown
+  'legendselectall': unknown
+  'legendinverseselect': unknown
+  'legendscroll': unknown
+  'datazoom': unknown
+  'datarangeselected': unknown
+  'timelinechanged': unknown
+  'timelineplaychanged': unknown
+  'restore': unknown
+  'dataviewchanged': unknown
+  'magictypechanged': unknown
+  'geoselectchanged': unknown
+  'geoselected': unknown
+  'geounselected': unknown
+  'axisareaselected': unknown
+  'graphroam': unknown
+  'georoam': unknown
+  'treeroam': unknown
+  'brush': unknown
+  'brushEnd': unknown
+  'brushselected': unknown
+  'rendered': { elapsedTime: number }
+  'finished': undefined
+  'inited': undefined
+  'showtip': undefined
+  'hidetip': undefined
+  'error': Error
+  'native:tap': unknown
+  'native:touchstart': unknown
+  'native:touchmove': unknown
+  'native:touchend': unknown
+  'native:touchcancel': unknown
+  'native:longpress': unknown
+  'native:longtap': unknown
+  'native:click': unknown
+  'native:dblclick': unknown
+  'native:mousemove': unknown
+  'native:mousedown': unknown
+  'native:mouseup': unknown
+  'native:contextmenu': unknown
+}
+
+export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
+  | 'resize'
+  | 'dispatchAction'
+  | 'getWidth'
+  | 'getHeight'
+  | 'getDom'
+  | 'getOption'
+  | 'convertToPixel'
+  | 'convertFromPixel'
+  | 'containPixel'
+  | 'getDataURL'
+  | 'getConnectedDataURL'
+  | 'clear'
+  | 'dispose'> {
+  readonly chart: EChartsType | null
+  readonly canvasId: string
+  toTempFilePath: (options?: Record<string, unknown>) => Promise<{ tempFilePath: string }>
+}

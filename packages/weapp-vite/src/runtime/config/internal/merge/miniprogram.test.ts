@@ -794,6 +794,80 @@ describe('runtime config merge miniprogram', () => {
     expect(external.some(pattern => pattern.test('/project/node_modules/wevu/dist/index.mjs'))).toBe(true)
   })
 
+  it('keeps user externals alongside npm dependency externals', () => {
+    const result = mergeMiniprogram(
+      {
+        ctx: {
+          configService: {
+            cwd: '/project',
+            weappViteConfig: { npm: { strategy: 'legacy' } },
+          },
+        } as any,
+        subPackageMeta: undefined,
+        config: {
+          build: {
+            rolldownOptions: {
+              external: [/^echarts(?:\/.*)?$/],
+            },
+          },
+        } as any,
+        cwd: '/project',
+        srcRoot: 'src',
+        packageJson: { dependencies: { wevu: '^1.0.0' } },
+        isDev: false,
+        applyRuntimePlatform: vi.fn(),
+        injectBuiltinAliases: vi.fn(),
+        getDefineImportMetaEnv: () => ({}),
+        setOptions: vi.fn(),
+        oxcRolldownPlugin: undefined,
+      },
+      undefined,
+    )
+
+    const external = result.build?.rolldownOptions?.external as (string | RegExp)[]
+
+    expect(external.some(pattern => typeof pattern === 'string' && pattern === 'echarts')).toBe(false)
+    expect(external.some(pattern => pattern instanceof RegExp && pattern.test('echarts/core'))).toBe(true)
+    expect(external.some(pattern => pattern instanceof RegExp && pattern.test('wevu'))).toBe(true)
+  })
+
+  it('composes user external callbacks with npm dependency externals', () => {
+    const result = mergeMiniprogram(
+      {
+        ctx: {
+          configService: {
+            cwd: '/project',
+            weappViteConfig: { npm: { strategy: 'legacy' } },
+          },
+        } as any,
+        subPackageMeta: undefined,
+        config: {
+          build: {
+            rolldownOptions: {
+              external: (id: string) => id === 'custom-runtime',
+            },
+          },
+        } as any,
+        cwd: '/project',
+        srcRoot: 'src',
+        packageJson: { dependencies: { wevu: '^1.0.0' } },
+        isDev: false,
+        applyRuntimePlatform: vi.fn(),
+        injectBuiltinAliases: vi.fn(),
+        getDefineImportMetaEnv: () => ({}),
+        setOptions: vi.fn(),
+        oxcRolldownPlugin: undefined,
+      },
+      undefined,
+    )
+
+    const external = result.build?.rolldownOptions?.external as (id: string) => boolean
+
+    expect(external('custom-runtime')).toBe(true)
+    expect(external('wevu')).toBe(true)
+    expect(external('bundled-module')).toBe(false)
+  })
+
   it('keeps user-defined modulePreload when explicitly configured', () => {
     const result = mergeMiniprogram(
       {
