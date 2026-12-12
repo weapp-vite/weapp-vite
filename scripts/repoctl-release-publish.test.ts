@@ -136,9 +136,17 @@ it('does not accept another version or an attempted upload as an acknowledgement
     stderr: 'HTTP 503 Service Unavailable',
   }))
 
-  await expect(fixture.run()).rejects.toThrow('command failed after 3 publish attempts')
-  expect(fixture.publishes).toHaveLength(3)
-  expect(fixture.publishes[2].filter((_, index) => fixture.publishes[2][index - 1] === '--filter')).toEqual(packages.map(pkg => pkg.name))
+  await expect(fixture.run()).rejects.toThrow('command failed after 5 publish attempts')
+  expect(fixture.publishes).toHaveLength(5)
+  const expectedPackages = packages.map(pkg => pkg.name)
+  for (const args of fixture.publishes.slice(1)) {
+    expect(args.filter((_, index) => args[index - 1] === '--filter')).toEqual(expectedPackages)
+  }
+  expect(await fixture.progress()).toMatchObject({
+    status: 'failed',
+    acceptedPackages: [],
+    confirmedPackages: [],
+  })
 }))
 
 it('preserves ordinary successful publishing and its summary', ({ signal }) => withReleaseFixture(signal, async (fixture) => {
