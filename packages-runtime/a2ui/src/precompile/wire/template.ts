@@ -7,7 +7,7 @@
  *
  *     https://www.apache.org/licenses/LICENSE-2.0
  *
- * Runtime validation behavior is derived from @a2ui/web_core 0.17.0.
+ * Runtime validation behavior follows the A2UI 1.0 wire schema pinned by the compiler.
  */
 
 const actions = ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface']

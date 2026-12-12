@@ -1,6 +1,6 @@
 # Wevu × A2UI 示例
 
-本应用消费独立的 `@wevu/a2ui` workspace 包，验证服务端 A2UI 1.0 消息经 Wevu 递归宿主组件渲染、输入写回数据模型、动作外发给假 agent 并回包刷新的完整闭环。运行时包直接依赖 `@a2ui/web_core@0.16.1`；应用保留演示目录、售后 surface 消息、宿主组件和业务回包逻辑。
+本应用消费独立的 `@wevu/a2ui` workspace 包，验证服务端 A2UI 1.0 消息经 Wevu 递归宿主组件渲染、输入写回数据模型、动作外发给假 agent 并回包刷新的完整闭环。运行时包直接依赖 `@a2ui/web_core@0.18.0`；应用保留演示目录、售后 surface 消息、宿主组件和业务回包逻辑。
 
 包的完整 API 与协议范围见 [@wevu/a2ui README](../../packages-runtime/a2ui/README.md)。当前包尚未发布到 npm，也还没有预编译的通用宿主组件包，`a2ui-node` 由本应用自带。
 
