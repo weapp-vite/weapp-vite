@@ -411,6 +411,8 @@ weapp-vite dev --open
 
 显式执行 `wv build --upload`，在本次构建成功并校验产物后上传，不重复构建。支持微信 `weapp`、支付宝 `alipay`、抖音 `tt`、小红书 `xhs`、京东 `jd`、百度 `swan`；只上传开发版本，不自动提审或正式上线。
 
+SDK 上传与预览的执行层由独立包提供，不随 `weapp-vite` 默认安装；使用前先执行 `pnpm add -D @weapp-vite/upload`。未安装时 `wv upload`、`wv preview` 和 `wv build --upload` 的 SDK 入口会提示先安装，普通构建与开发不受影响。
+
 ```sh
 wv build --upload --dry-run
 wv build --upload -p weapp

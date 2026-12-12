@@ -1,6 +1,6 @@
+import type * as UploadModule from '@weapp-vite/upload'
 import type { InlineConfig } from 'vite'
 import type { WeappUploadConfig } from '../../types'
-import type * as UploadModule from '../upload/index'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -43,11 +43,11 @@ vi.mock('../../runtime/compilerSession', () => ({
     }
   },
 }))
-vi.mock('../upload/index', async importOriginal => ({
+vi.mock('@weapp-vite/upload', async importOriginal => ({
   ...await importOriginal<typeof UploadModule>(),
   prepareUpload: state.prepare,
+  executeUpload: state.execute,
 }))
-vi.mock('../upload/process', () => ({ executeUpload: state.execute }))
 vi.mock('../../logger', () => ({
   default: { info: vi.fn(), success: vi.fn(), warn: vi.fn(), error: vi.fn() },
   colors: { green: (value: string) => value, bold: (value: string) => value },

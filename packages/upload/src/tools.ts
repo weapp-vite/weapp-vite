@@ -4,8 +4,8 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import logger from '@weapp-core/logger'
 import { getPackageInfo } from 'local-pkg'
-import logger from '../../logger'
 import { terminateUploadDescendants, terminateUploadProcess } from './processTree'
 
 export function requireUploadEnv(context: UploadContext, name: string): string {

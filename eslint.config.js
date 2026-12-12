@@ -248,6 +248,12 @@ export default await defineEslintConfig({
         'e18e/ban-dependencies': 'off',
       },
     }, {
+      files: ['packages/upload/package.json'],
+      rules: {
+        // 上传凭据保留 .env 声明顺序与 dotenv-expand 引用展开；升版复用 npm 的 semver 与 tinyexec 子进程语义。
+        'e18e/ban-dependencies': 'off',
+      },
+    }, {
       files: ['packages/oxfmt/package.json', 'packages/oxlint/package.json', 'packages/language-service/package.json'],
       rules: {
         // 格式入口依赖跨平台进程启动及与 Vite Plus 一致的路径 glob 语义。
@@ -263,7 +269,7 @@ export default await defineEslintConfig({
       files: [
         'packages/weapp-vite/package.json',
         'packages/create-weapp-vite/package.json',
-        'packages/weapp-vite/src/cli/upload/autoMetadata.ts',
+        'packages/upload/src/autoMetadata.ts',
       ],
       rules: {
         // 构建器、脚手架与上传升版复用 npm 的 semver caret、预发布和版本递增语义。

@@ -19,9 +19,9 @@ import { setCommandNodeEnv } from '../../nodeEnv'
 import { openIde, resolveIdeProjectPath } from '../../openIde'
 import { filterDuplicateOptions, isUiEnabled, parseDashboardUiHost, resolveConfigFile } from '../../options'
 import { createInlineConfig, logRuntimeTarget, resolveConfiguredRuntimeTargets, resolveRuntimeTargets } from '../../runtime'
-import { prepareAutoUploadMetadataWithRollback, validateAutoUploadMetadata } from '../../upload/autoMetadata'
 import { createUploadTarget, executeUploadTarget } from '../../upload/builtProject'
 import { resolveBuildUploadOptions } from '../../upload/options'
+import { loadUploadRuntime } from '../../upload/runtime'
 
 import { scheduleCompletedProductionBuildExit } from './completion'
 
@@ -96,6 +96,7 @@ export async function runBuildCommand(cli: CAC, root: string, options: BuildUplo
     const configFile = resolveConfigFile(options)
     targets = resolveRuntimeTargets(options)
     if (uploadOptions) {
+      const { validateAutoUploadMetadata } = await loadUploadRuntime()
       validateAutoUploadMetadata(uploadOptions, 'upload')
     }
     if (uploadOptions && !getBackendForCapability(targets, 'miniprogram', 'build')) {
@@ -106,6 +107,7 @@ export async function runBuildCommand(cli: CAC, root: string, options: BuildUplo
       inlineConfig: createBuildInlineConfig(options),
     })
     if (uploadOptions) {
+      const { prepareAutoUploadMetadataWithRollback } = await loadUploadRuntime()
       const prepared = await prepareAutoUploadMetadataWithRollback(cwd, uploadOptions, 'upload')
       uploadOptions = prepared.options
       uploadMetadataRollback = prepared.rollback
