@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@vant/weapp": "^1.11.7",
-    "es-toolkit": "^1.53.2",
+    "es-toolkit": "^1.54.0",
     "gm-crypto": "catalog:",
     "tdesign-miniprogram": "catalog:"
   },

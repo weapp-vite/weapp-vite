@@ -5,11 +5,11 @@
 export const WEAPI_TYPE_SOURCES = {
   default: {
     package: 'miniprogram-api-typings',
-    version: '5.3.1',
+    version: '5.3.2',
   },
   wechat: {
     package: 'miniprogram-api-typings',
-    version: '5.3.1',
+    version: '5.3.2',
   },
   alipay: {
     package: '@mini-types/alipay',
@@ -21,7 +21,7 @@ export const WEAPI_TYPE_SOURCES = {
   },
   wx: {
     package: 'miniprogram-api-typings',
-    version: '5.3.1',
+    version: '5.3.2',
   },
   my: {
     package: '@mini-types/alipay',

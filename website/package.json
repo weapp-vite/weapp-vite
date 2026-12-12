@@ -57,6 +57,6 @@
     "vitepress-plugin-llms": "1.15.0",
     "vitepress-plugin-mermaid": "^2.0.17",
     "weapp-vite": "workspace:*",
-    "wrangler": "^4.171.1"
+    "wrangler": "^4.173.1"
   }
 }

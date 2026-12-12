@@ -23,6 +23,7 @@
     "tdesign-miniprogram": "catalog:"
   },
   "devDependencies": {
+    "@vitejs/devtools": "0.8.3",
     "@weapp-vite/dashboard": "workspace:*",
     "socket.io-client": "catalog:",
     "tailwindcss": "catalog:tailwind4",
