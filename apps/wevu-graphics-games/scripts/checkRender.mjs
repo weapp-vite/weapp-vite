@@ -24,18 +24,19 @@ const torchClip = { x: 70, y: 224, width: 44, height: 44 }
 const architecturePulses = ['light', 'light', 'medium']
 const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
+const wechatMonument = args[0] === '--wx-monument'
 const target = /^--(tt|my|jd|xhs)-(roof|monument)$/.exec(args[0] ?? '')
 const nativePlatform = target?.[1]
 const roofPlatform = target?.[2] === 'roof' ? nativePlatform : undefined
-const monumentPlatform = target?.[2] === 'monument' ? nativePlatform : undefined
-assert.ok(!nativePlatform || args.length === 1, `${args[0]} does not take game IDs`)
+const monumentPlatform = wechatMonument ? 'wx' : target?.[2] === 'monument' ? nativePlatform : undefined
+assert.ok(!(roofPlatform || monumentPlatform) || args.length === 1, `${args[0]} does not take game IDs`)
 const entries = selectGames(roofPlatform ? ['architecture'] : monumentPlatform ? ['monument'] : args)
 const dist = path.join(root, 'dist', nativePlatform ?? '')
 const viewport = { width: 360, height: 720, pixelRatio: monumentPlatform ? 1 : 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
 const qaEntry = 'virtual:wevu-game-qa'
-const built = !nativePlatform && await (await import('vite')).build({
+const built = !nativePlatform && !monumentPlatform && await (await import('vite')).build({
   root,
   configFile: false,
   logLevel: 'warn',
@@ -651,7 +652,7 @@ try {
         assert.equal(config.compileType, undefined, 'the Douyin project must not inherit WeChat tool settings')
       }
       else {
-        assert.ok(config.compileType === 'minigame' || config.compileType === 'game', `${id}: expected a WeChat game project`)
+        assert.equal(config.compileType, 'minigame', `${id}: expected a WeChat game project, not a mini-program page`)
       }
       assert.equal(config.projectname, title)
       assert.equal(gameConfig.deviceOrientation, 'portrait')
@@ -673,7 +674,8 @@ try {
         width: canvas.width,
         height: canvas.height,
         depth: canvas.getContext('webgl')?.getContextAttributes()?.depth,
-      })), { width: viewport.width, height: viewport.height, depth: true })
+        eventAPI: [typeof canvas.addEventListener, typeof canvas.removeEventListener],
+      })), { width: viewport.width, height: viewport.height, depth: true, eventAPI: ['undefined', 'undefined'] })
       const idleDraws = await page.evaluate(() => {
         const gl = document.querySelector('canvas').getContext('webgl')
         const clear = gl.clear
