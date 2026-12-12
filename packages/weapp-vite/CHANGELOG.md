@@ -1,5 +1,54 @@
 # weapp-vite
 
+## 7.14.1
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/parser, @babel/traverse, @babel/types, @types/node, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, lru-cache, miniprogram-api-typings, postcss, rolldown, sass, sass-embedded, tdesign-miniprogram, tsdown, vite, vite-plus, vue-router, vue-tsc。命名 catalog 变更键：latest(miniprogram-api-typings)；tdesign-miniprogram-fixed(tdesign-miniprogram)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.playwright
+  - @wevu/json-render：dependencies.@json-render/core
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @mpcore/weapp-vite：devDependencies.@mpcore/vitest、devDependencies.vitest
+  - weapp-vite：dependencies.rolldown-plugin-dts（保持 Rolldown 1.4 兼容）、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 更新 A2UI 核心、终端代理检测和工作区工具链。
+
+  - `@wevu/a2ui` 升级到 A2UI Core 0.18.0。自定义表达式函数和具名参数须使用 UAX #31 标识符，`@checks` 的校验函数须返回布尔类型的 `valid` 字段。
+  - `weapp-vite` 使用 `@vercel/detect-agent` 2.0 识别终端代理。
+  - 编译与声明生成继续使用 Vite 8.4 支持的 Rolldown 1.4，并同步脚手架依赖和工作区 lint 配置。
+
+- Updated dependencies:
+  - @mpcore/test@1.3.1
+  - @weapp-core/constants@0.6.6
+  - @weapp-core/init@6.1.10
+  - @weapp-core/logger@3.2.10
+  - @weapp-core/schematics@6.3.10
+  - @weapp-core/shared@3.6.2
+  - @weapp-vite/acceptance@0.3.2
+  - @weapp-vite/ast@7.14.1
+  - @weapp-vite/eslint@0.3.10
+  - @weapp-vite/hmr@0.3.10
+  - @weapp-vite/i18n@0.3.11
+  - @weapp-vite/language-service@0.1.11
+  - @weapp-vite/mcp@2.2.11
+  - @weapp-vite/miniprogram-automator@1.5.10
+  - @weapp-vite/tailwindcss@1.1.10
+  - @weapp-vite/volar@2.2.10
+  - @weapp-vite/web@2.3.2
+  - @weapp-vite/wxml@0.0.8
+  - @wevu/api@0.4.10
+  - @wevu/web-apis@1.6.2
+  - rolldown-require@2.1.10
+  - vite-plugin-performance@2.1.10
+  - weapp-ide-cli@6.4.10
+  - wevu@7.14.1
+
 ## 7.14.0
 
 ### Minor Changes
