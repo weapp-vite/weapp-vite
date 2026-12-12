@@ -58,6 +58,10 @@
   "dependencies": {
     "weapp-vite": "workspace:*"
   },
+  "devDependencies": {
+    "@mpcore/vitest": "workspace:*",
+    "vitest": "catalog:tilde"
+  },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"

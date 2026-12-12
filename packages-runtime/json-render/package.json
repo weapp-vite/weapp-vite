@@ -58,7 +58,7 @@
     "wevu": "workspace:*"
   },
   "dependencies": {
-    "@json-render/core": "0.23.2",
+    "@json-render/core": "0.24.0",
     "@wevu/json-render-components": "workspace:*",
     "zod": "catalog:"
   },

@@ -1,5 +1,5 @@
+import type { MpcoreArtifactWatchCallbacks } from '@mpcore/vitest/config'
 import type { Reporter, TestRunResult } from 'vitest/node'
-import type { MpcoreArtifactWatchCallbacks } from '../../vitest/src/config'
 import type { WeappViteTestArtifact } from './index'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -92,7 +92,7 @@ describe('explicit artifacts from Vite configuration in the real Vitest host', {
     let runner: Awaited<ReturnType<typeof createVitest>> | undefined
     try {
       const fixture = await createFixture(cwd, host)
-      const { mpcoreTest } = await import(configEntry.href) as typeof import('../../vitest/src/config')
+      const { mpcoreTest } = await import(configEntry.href) as typeof import('@mpcore/vitest/config')
       const artifacts: WeappViteTestArtifact[] = []
       const build = vi.fn(async () => {
         const artifact = await buildWeappViteTestArtifact(fixture.options)
@@ -137,7 +137,7 @@ describe('explicit artifacts from Vite configuration in the real Vitest host', {
       await fs.mkdir(path.dirname(externalManifest))
       await fs.writeFile(externalManifest, JSON.stringify({ name: 'external-fixture' }))
       const fixture = await createFixture(cwd, 'vite')
-      const { mpcoreTest } = await import(configEntry.href) as typeof import('../../vitest/src/config')
+      const { mpcoreTest } = await import(configEntry.href) as typeof import('@mpcore/vitest/config')
       const build = vi.fn(() => buildWeappViteTestArtifact(fixture.options))
       const rebuilt = vi.fn()
       const errors: unknown[] = []

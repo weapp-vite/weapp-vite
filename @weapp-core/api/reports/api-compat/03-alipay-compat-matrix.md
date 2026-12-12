@@ -1,6 +1,6 @@
 # 03 支付宝兼容矩阵（按小程序基准命名）
 
-总计：501，支持：201，不支持：300
+总计：503，支持：201，不支持：302
 
 | 小程序基准 API                                | 支付宝目标 API                                | 支持 | 支持级别      | 语义对齐 | 策略                                                                                                          |
 | --------------------------------------------- | --------------------------------------------- | ---- | ------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
@@ -235,6 +235,7 @@
 | `offDeviceMotionChange`                       | `offDeviceMotionChange`                       | ✅   | `native`      | ✅       | 直连 `my.offDeviceMotionChange`                                                                               |
 | `offEmbeddedMiniProgramHeightChange`          | `offEmbeddedMiniProgramHeightChange`          | ❌   | `unsupported` | ❌       | 未提供 my.offEmbeddedMiniProgramHeightChange，调用时将返回 not supported                                      |
 | `offError`                                    | `offError`                                    | ✅   | `native`      | ✅       | 直连 `my.offError`                                                                                            |
+| `offFoldStateChange`                          | `offFoldStateChange`                          | ❌   | `unsupported` | ❌       | 未提供 my.offFoldStateChange，调用时将返回 not supported                                                      |
 | `offGeneratePoster`                           | `offGeneratePoster`                           | ❌   | `unsupported` | ❌       | 未提供 my.offGeneratePoster，调用时将返回 not supported                                                       |
 | `offGetWifiList`                              | `offGetWifiList`                              | ✅   | `native`      | ✅       | 直连 `my.offGetWifiList`                                                                                      |
 | `offGyroscopeChange`                          | `offGyroscopeChange`                          | ✅   | `native`      | ✅       | 直连 `my.offGyroscopeChange`                                                                                  |
@@ -301,6 +302,7 @@
 | `onDeviceMotionChange`                        | `onDeviceMotionChange`                        | ✅   | `native`      | ✅       | 直连 `my.onDeviceMotionChange`                                                                                |
 | `onEmbeddedMiniProgramHeightChange`           | `onEmbeddedMiniProgramHeightChange`           | ❌   | `unsupported` | ❌       | 未提供 my.onEmbeddedMiniProgramHeightChange，调用时将返回 not supported                                       |
 | `onError`                                     | `onError`                                     | ✅   | `native`      | ✅       | 直连 `my.onError`                                                                                             |
+| `onFoldStateChange`                           | `onFoldStateChange`                           | ❌   | `unsupported` | ❌       | 未提供 my.onFoldStateChange，调用时将返回 not supported                                                       |
 | `onGeneratePoster`                            | `onGeneratePoster`                            | ❌   | `unsupported` | ❌       | 未提供 my.onGeneratePoster，调用时将返回 not supported                                                        |
 | `onGetWifiList`                               | `onGetWifiList`                               | ✅   | `native`      | ✅       | 直连 `my.onGetWifiList`                                                                                       |
 | `onGyroscopeChange`                           | `onGyroscopeChange`                           | ✅   | `native`      | ✅       | 直连 `my.onGyroscopeChange`                                                                                   |

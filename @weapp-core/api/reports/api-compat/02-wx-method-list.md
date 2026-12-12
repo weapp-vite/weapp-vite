@@ -1,6 +1,6 @@
 # 02 小程序基准 API 全量清单
 
-总计：501
+总计：503
 
 - `addCard`
 - `addFileToFavorites`
@@ -233,6 +233,7 @@
 - `offDeviceMotionChange`
 - `offEmbeddedMiniProgramHeightChange`
 - `offError`
+- `offFoldStateChange`
 - `offGeneratePoster`
 - `offGetWifiList`
 - `offGyroscopeChange`
@@ -299,6 +300,7 @@
 - `onDeviceMotionChange`
 - `onEmbeddedMiniProgramHeightChange`
 - `onError`
+- `onFoldStateChange`
 - `onGeneratePoster`
 - `onGetWifiList`
 - `onGyroscopeChange`
