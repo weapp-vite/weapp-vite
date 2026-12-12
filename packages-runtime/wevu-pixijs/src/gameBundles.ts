@@ -1,0 +1,201 @@
+import type { MiniGameDownloadSignal } from './gameDownloads'
+import type { createGameSubpackages, MiniGameSubpackageOptions } from './gameSubpackages'
+import { createGameAbortController, watchGameAbort } from './gameAbort'
+import { notifyGameCallback } from './gameCallbacks'
+
+export interface MiniGameBundleOptions {
+  /** 支持分包的小游戏先加载此包；H5、App WebView 和抖音旧整包直接读取素材。 */
+  subpackage?: string
+  /** 只报告宿主提供的分包下载进度，素材是否就绪以 Promise 为准。 */
+  onPackageProgress?: MiniGameSubpackageOptions['onProgress']
+  /** 每完成一项素材报告一次项数，不含分包；仅成功且未停止的加载项会推进进度。 */
+  onProgress?: (progress: Readonly<{ loaded: number, total: number }>) => void
+  /** 取消本次组合等待和进度，不取消其他调用共用的素材或原生分包。 */
+  signal?: MiniGameDownloadSignal
+}
+
+type BundleLoaders<T> = { [K in keyof T]: () => T[K] }
+type BundleAssets<T> = { -readonly [K in keyof T]: Awaited<T[K]> }
+
+/** 按键加载一组素材；可先等待分包，在分包就绪后并行执行自定义加载器。 */
+export type LoadMiniGameBundle = <T extends object>(
+  loaders: BundleLoaders<T> & (T extends readonly unknown[] ? never : unknown),
+  options?: MiniGameBundleOptions,
+) => Promise<BundleAssets<T>>
+
+function isLoaderRecord(loaders: object): boolean {
+  const prototype: object | null = Object.getPrototypeOf(loaders)
+  if (prototype === null || prototype === Object.prototype) {
+    return true
+  }
+  const constructor: unknown = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value
+  return typeof constructor === 'function'
+    && Object.getOwnPropertyDescriptor(constructor, 'prototype')?.value === prototype
+    && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(Object)
+}
+
+export function createGameBundles(
+  { loadSubpackage }: Pick<ReturnType<typeof createGameSubpackages>, 'loadSubpackage'>,
+  isStopped: () => boolean,
+  usesNativeSubpackages: boolean,
+) {
+  let pending: Set<() => void> | undefined
+
+  function loadBundle<T extends object>(loaders: BundleLoaders<T>, options?: MiniGameBundleOptions): Promise<BundleAssets<T>> {
+    if (isStopped()) {
+      return Promise.reject(new Error('Cannot load an asset bundle after the game stops'))
+    }
+    return new Promise<BundleAssets<T>>((resolve, reject) => {
+      const signal = options?.signal
+      if (isStopped()) {
+        reject(new Error('Cannot load an asset bundle after the game stops'))
+        return
+      }
+      const requests = pending ??= new Set()
+      let cancelOnStop: (() => void) | undefined
+      let stopWatching: (() => void) | undefined
+      let cancelPackageWait: (() => void) | undefined
+      const isPending = () => !isStopped() && cancelOnStop !== undefined
+
+      function finish() {
+        const cancel = cancelOnStop
+        if (!cancel) {
+          return false
+        }
+        cancelOnStop = undefined
+        requests.delete(cancel)
+        cancelPackageWait?.()
+        const detach = stopWatching
+        stopWatching = undefined
+        detach?.()
+        return true
+      }
+
+      function fail(error: unknown) {
+        if (finish()) {
+          reject(error)
+        }
+      }
+
+      async function load() {
+        try {
+          if (!isLoaderRecord(loaders)) {
+            throw new TypeError('Asset bundle loaders must be a plain object of own properties')
+          }
+          if (!isPending()) {
+            return
+          }
+          const subpackage = options?.subpackage
+          if (subpackage !== undefined) {
+            if (usesNativeSubpackages) {
+              const onProgress = options?.onPackageProgress
+              if (!isPending()) {
+                return
+              }
+              if (signal) {
+                // 分包等待可提前结束；调用方的信号仍只由整个素材组监听一次。
+                const controller = createGameAbortController()
+                cancelPackageWait = controller.abort
+                try {
+                  await loadSubpackage(subpackage, { onProgress, signal: controller.signal })
+                }
+                finally {
+                  cancelPackageWait = undefined
+                }
+              }
+              else {
+                await loadSubpackage(subpackage, onProgress ? { onProgress } : undefined)
+              }
+            }
+            else if (!subpackage) {
+              throw new TypeError('Mini-game subpackage name or root must not be empty')
+            }
+          }
+          if (!isPending()) {
+            return
+          }
+          const onProgress = options?.onProgress
+          if (!isPending()) {
+            return
+          }
+          let total = 0
+          let loaded = 0
+          const keys = Reflect.ownKeys(loaders) as (keyof T)[]
+          const entries = await Promise.all(keys.map(async (key) => {
+            if (!isPending()) {
+              return
+            }
+            const read = loaders[key]
+            if (!isPending() || read === undefined) {
+              return
+            }
+            if (onProgress) {
+              total++
+            }
+            const value = await Reflect.apply(read, loaders, [])
+            if (!isPending()) {
+              return
+            }
+            if (key === 'then' && typeof value === 'function') {
+              throw new TypeError('An asset bundle cannot return a callable then property')
+            }
+            if (onProgress) {
+              // 每个加载器都经过 await；所有有效加载器已计入 total，分母不会继续增长。
+              notifyGameCallback(onProgress, { loaded: ++loaded, total }, 'Mini-game bundle progress listener failed')
+            }
+            return [key, value] as const
+          }))
+          if (isPending()) {
+            const assets: Record<PropertyKey, unknown> = {}
+            for (const entry of entries) {
+              if (!entry) {
+                continue
+              }
+              const [key, value] = entry
+              if (key === '__proto__') {
+                Object.defineProperty(assets, key, { value, enumerable: true, configurable: true, writable: true })
+              }
+              else {
+                assets[key] = value
+              }
+            }
+            if (finish()) {
+              resolve(assets as BundleAssets<T>)
+            }
+          }
+        }
+        catch (error) {
+          fail(error)
+        }
+      }
+      cancelOnStop = () => fail(new Error('Game stopped before loading an asset bundle'))
+      requests.add(cancelOnStop)
+      try {
+        if (signal && isPending()) {
+          const detach = watchGameAbort(signal, fail, 'Mini-game asset bundle canceled')
+          if (isPending()) {
+            stopWatching = detach
+          }
+          else {
+            detach?.()
+          }
+        }
+        if (isPending()) {
+          void load()
+        }
+      }
+      catch (error) {
+        fail(error)
+      }
+    })
+  }
+
+  return {
+    loadBundle,
+    dispose() {
+      pending?.forEach(cancel => cancel())
+      pending?.clear()
+      pending = undefined
+    },
+  }
+}

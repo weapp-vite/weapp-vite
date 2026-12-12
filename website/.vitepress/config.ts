@@ -399,6 +399,8 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
       { text: '@wevu/json-render（实验）', link: '/packages/wevu-json-render' },
       { text: '@wevu/json-render-components', link: '/packages/wevu-json-render-components' },
       { text: '@wevu/query', link: '/packages/wevu-query' },
+      { text: '@wevu/hooks', link: '/packages/wevu-hooks' },
+      { text: '@wevu/pixijs', link: '/packages/wevu-pixijs' },
       { text: '@wevu/web-apis', link: '/packages/wevu-web-apis' },
       { text: '@weapp-vite/react', link: '/packages/react' },
       { text: '@weapp-vite/glass-easel-web-adapter', link: '/packages/glass-easel-web-adapter' },

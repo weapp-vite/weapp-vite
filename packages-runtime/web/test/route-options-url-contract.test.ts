@@ -32,6 +32,7 @@ describe('route options and URL contracts', () => {
       onHide: vi.fn(),
       onLoad: vi.fn(),
       onReady: vi.fn(),
+      onResize: vi.fn(),
       onShow: vi.fn(),
       onUnload: vi.fn(),
     }
@@ -44,9 +45,10 @@ describe('route options and URL contracts', () => {
       methods: { attached: nested, invalid: 1 },
     }
     const result = normalizePageOptions(raw as any)
-    expect(result.component.methods).toEqual({ attached: nested })
+    expect(result.component.methods).toEqual({ attached: nested, onResize: hooks.onResize })
     expect(result.component.lifetimes).toEqual({ attached })
     expect(result.component.lifetimes).not.toBe(raw.lifetimes)
+    expect(normalizePageOptions({ methods: { onResize: hooks.onResize } }).hooks.onResize).toBe(hooks.onResize)
     expect(result.hooks).toEqual(hooks)
 
     const invalid = normalizePageOptions({
@@ -54,6 +56,7 @@ describe('route options and URL contracts', () => {
       onHide: 1,
       onLoad: null,
       onReady: {},
+      onResize: null,
       onShow: false,
       onUnload: 'invalid',
       tap: top,

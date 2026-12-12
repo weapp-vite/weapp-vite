@@ -154,12 +154,23 @@ function bindPageResizeBridge() {
   }
   pageResizeBridgeBound = true
   window.addEventListener('resize', () => {
-    const pages = resolveCurrentPages<ComponentPublicInstance>(pageStack.entries)
-    const current = pages[pages.length - 1]
-    if (!current) {
+    const entry = pageStack.entries.at(-1)
+    const current = entry?.element
+    if (!entry?.active || !entry.instance || !current) {
       return
     }
-    dispatchPageLifetimeToComponents(current, 'resize')
+    // 桌面小程序预览的页面显示区可以比浏览器窗口更窄。
+    const viewport = current.parentElement
+    const event = {
+      size: {
+        windowWidth: viewport?.clientWidth || window.innerWidth,
+        windowHeight: viewport?.clientHeight || window.innerHeight,
+      },
+    }
+    current.__weappInvokePageLifetime('resize', event)
+    if (entry.active && entry.element === current) {
+      dispatchPageLifetimeToComponents(current, 'resize', event)
+    }
   })
 }
 

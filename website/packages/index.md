@@ -44,6 +44,8 @@ keywords:
 - 想跨页面共享服务端数据、协调请求并在变更后刷新列表：用 `@wevu/query`
 - 想在 Wevu 中渲染受组件目录约束的 JSON 界面：用实验性的 `@wevu/json-render`
 - 想在 Wevu 中渲染服务端下发的 A2UI 1.0 surface：用实验性的 `@wevu/a2ui`
+- 想在 Wevu 小程序页面中用组合式函数读取可见性、窗口尺寸和网络状态：用 `@wevu/hooks`
+- 想在 Wevu 页面或跨端小游戏中编写 Canvas 2D / WebGL 3D 交互图形：用 `@wevu/pixijs`
 
 ## 给 AI 的包选择契约
 
@@ -96,6 +98,8 @@ keywords:
 | `@wevu/query`             | Wevu 服务端状态与查询缓存                | 同键请求共享、跨页失效刷新、mutation、分页与账号隔离 | [服务端状态查询](/wevu/store#server-state-query)                           |
 | `@wevu/json-render`       | json-render 的 Wevu 适配（实验）         | 预编译组件、状态绑定、动作与 JSONL 增量界面更新      | [JSON 界面渲染](/packages/wevu-json-render)                                |
 | `@wevu/a2ui` | A2UI 1.0 的 Wevu 运行时适配（实验） | 会话消息、数据绑定与动作外发，宿主 SFC 由应用提供 | [A2UI 界面渲染](/packages/wevu-a2ui) |
+| `@wevu/hooks` | Wevu 小程序响应式组合式函数 | 页面可见性、窗口尺寸与网络状态订阅及自动清理 | [/packages/wevu-hooks](/packages/wevu-hooks) |
+| `@wevu/pixijs` | Wevu 2D/3D 图形与跨端小游戏入口 | Canvas 2D、WebGL 3D 场景与多端小游戏/H5 启动封装 | [/packages/wevu-pixijs](/packages/wevu-pixijs) |
 | `@wevu/api` | `@weapp-core/api` 兼容入口 | 旧项目保留 `wpi` / `createWeapi` 导入路径 | [API 兼容入口](/wevu/api-package) |
 | `@weapp-core/api` | 框架无关的跨平台小程序 API | 原生或任意框架项目统一调用平台 API | [API 参考](/packages/weapi/) |
 

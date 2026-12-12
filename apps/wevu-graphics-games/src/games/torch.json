@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "image": "torch.png",
+    "frameTags": [{ "name": "step", "from": 0, "to": 3, "direction": "forward" }]
+  },
+  "frames": {
+    "steady": {
+      "frame": { "x": 0, "y": 5, "w": 21, "h": 31 },
+      "anchor": { "x": 0.5, "y": 0.5 },
+      "duration": 62.5,
+      "rotated": true,
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 7, "y": 1, "w": 31, "h": 21 }
+    },
+    "left": {
+      "frame": { "x": 33, "y": 1, "w": 30, "h": 30 },
+      "anchor": { "x": 0.5, "y": 0.5 },
+      "duration": 62.5,
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 1, "y": 1 }
+    },
+    "bright": {
+      "frame": { "x": 65, "y": 1, "w": 30, "h": 30 },
+      "anchor": { "x": 0.5, "y": 0.5 },
+      "duration": 62.5,
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 1, "y": 1 }
+    },
+    "right": {
+      "frame": { "x": 96, "y": 5, "w": 31, "h": 21 },
+      "anchor": { "x": 0.5, "y": 0.5 },
+      "duration": 62.5,
+      "rotated": true,
+      "trimmed": true,
+      "sourceSize": { "w": 32, "h": 32 },
+      "spriteSourceSize": { "x": 7, "y": 1 }
+    }
+  }
+}
