@@ -6,7 +6,7 @@
 
 - pnpm 升至 `12.29.0`。workspace catalog、根目录及各 workspace manifest、锁文件、脚手架生成 catalog 和模板 corpus 默认 package manager 已同步。
 - 兼容依赖包含 Babel 8.1.7、AI SDK 4.0.119 / 4.0.133 / 3.0.104、Vue language core 与 vue-tsc 3.4.1、Vue Router 5.7.1、Sass 1.109.0、TDesign 1.18.1、TypeScript Node 类型 26.6.12、Playwright 1.66.0 和 tsdown 0.23.10 等。
-- 编译工具链更新到 Vite `8.4.2`、Rolldown `1.4.0`、Vite Plus `1.10.0`、DevTools `0.9.2` 和 `rolldown-plugin-dts` `0.31.0`。Rolldown 在锁文件中保持单一版本。
+- 编译工具链更新到 Vite `8.4.2`、Rolldown `1.4.0`、Vite Plus `1.10.0`、DevTools `0.9.2` 和 `rolldown-plugin-dts` `0.30.5`。`0.31.0` 将 Rolldown peer range 提高到 `^1.5.0`，与 Vite `8.4.2` 固定的 `~1.4.0` 不兼容，因此本轮回退到兼容版本。Rolldown 在锁文件中保持单一版本。
 - Vite `8.4.1` watcher 补丁已无冲突迁移到 `8.4.2`。完整 Web Optimizer 生命周期诊断仍复现关闭后留下 `deps_temp_*`，因此既有 waiver 更新为仅适用于 Vite `8.4.2` / Rolldown `1.4.0`。它仍按失败记录，未计入通过项。
 - `glass-easel` 与 template compiler 更新到 `1.3.0`，适配器开发测试依赖也更新到 `1.3.0`。`weapp-vite` 的 DevTools Kit peer range 增加 `^0.9.0`，issue fixture 为仍使用 Vite `8.3.8` 的第三方依赖保留 DevTools `0.8.3`。
 - `miniprogram-api-typings` 更新到 `5.3.2`，同步生成 API 类型来源、支持矩阵和脚手架 catalog。微信 `saveMediaToPhotosAlbum` 类型合约同步使用上游 `sources` 字段。

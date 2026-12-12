@@ -1,6 +1,6 @@
 # 04 抖音兼容矩阵（按小程序基准命名）
 
-总计：501，支持：133，不支持：368
+总计：503，支持：133，不支持：370
 
 | 小程序基准 API                                | 抖音目标 API                                  | 支持 | 支持级别      | 语义对齐 | 策略                                                                              |
 | --------------------------------------------- | --------------------------------------------- | ---- | ------------- | -------- | --------------------------------------------------------------------------------- |
@@ -235,6 +235,7 @@
 | `offDeviceMotionChange`                       | `offDeviceMotionChange`                       | ❌   | `unsupported` | ❌       | 未提供 tt.offDeviceMotionChange，调用时将返回 not supported                       |
 | `offEmbeddedMiniProgramHeightChange`          | `offEmbeddedMiniProgramHeightChange`          | ❌   | `unsupported` | ❌       | 未提供 tt.offEmbeddedMiniProgramHeightChange，调用时将返回 not supported          |
 | `offError`                                    | `offError`                                    | ✅   | `native`      | ✅       | 直连 `tt.offError`                                                                |
+| `offFoldStateChange`                          | `offFoldStateChange`                          | ❌   | `unsupported` | ❌       | 未提供 tt.offFoldStateChange，调用时将返回 not supported                          |
 | `offGeneratePoster`                           | `offGeneratePoster`                           | ❌   | `unsupported` | ❌       | 未提供 tt.offGeneratePoster，调用时将返回 not supported                           |
 | `offGetWifiList`                              | `offGetWifiList`                              | ✅   | `native`      | ✅       | 直连 `tt.offGetWifiList`                                                          |
 | `offGyroscopeChange`                          | `offGyroscopeChange`                          | ❌   | `unsupported` | ❌       | 未提供 tt.offGyroscopeChange，调用时将返回 not supported                          |
@@ -301,6 +302,7 @@
 | `onDeviceMotionChange`                        | `onDeviceMotionChange`                        | ❌   | `unsupported` | ❌       | 未提供 tt.onDeviceMotionChange，调用时将返回 not supported                        |
 | `onEmbeddedMiniProgramHeightChange`           | `onEmbeddedMiniProgramHeightChange`           | ❌   | `unsupported` | ❌       | 未提供 tt.onEmbeddedMiniProgramHeightChange，调用时将返回 not supported           |
 | `onError`                                     | `onError`                                     | ✅   | `native`      | ✅       | 直连 `tt.onError`                                                                 |
+| `onFoldStateChange`                           | `onFoldStateChange`                           | ❌   | `unsupported` | ❌       | 未提供 tt.onFoldStateChange，调用时将返回 not supported                           |
 | `onGeneratePoster`                            | `onGeneratePoster`                            | ❌   | `unsupported` | ❌       | 未提供 tt.onGeneratePoster，调用时将返回 not supported                            |
 | `onGetWifiList`                               | `onGetWifiList`                               | ✅   | `native`      | ✅       | 直连 `tt.onGetWifiList`                                                           |
 | `onGyroscopeChange`                           | `onGyroscopeChange`                           | ❌   | `unsupported` | ❌       | 未提供 tt.onGyroscopeChange，调用时将返回 not supported                           |

@@ -61,5 +61,5 @@ chore(deps): 自动补充依赖升级发布记录。
 - @weapp-vite/miniprogram-automator：dependencies.ws
 - rolldown-require：dependencies.@rollup/pluginutils
 - @mpcore/weapp-vite：devDependencies.@mpcore/vitest、devDependencies.vitest
-- weapp-vite：dependencies.rolldown-plugin-dts、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
+- weapp-vite：dependencies.rolldown-plugin-dts（保持 Rolldown 1.4 兼容）、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
 - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
