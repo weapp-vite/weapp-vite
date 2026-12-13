@@ -322,6 +322,20 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 次元斩、喷泉与双螺旋，2D 火焰和触点爆发。次元斩使用真实透视、带厚度的刀光网格和飞散晶片；点按舞台或「释放斩击」重播，横向拖动或按「旋转视角」观察景深，也可切换静帧。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可按普通小程序导入 `apps/wevu-graphics-particles`。
 
+### 页面与小游戏共用进度动画
+
+`animateProgress(ticker, duration, update, options?)` 以秒为单位，在已有帧时钟上把进度推进到 `1`。普通页面从 `@wevu/pixijs` 导入，传 `mount()` 的 `assets`；小游戏从 `@wevu/pixijs/game` 导入，传 `createGame()` 的 `context`。`update` 在绘制前修改状态，可以驱动 2D 节点、3D 网格或任意数值，不需调用 `render()`。以下是一次移动：
+
+```ts
+const stop = animateProgress(assets, 0.5, (progress) => {
+  sprite.x = 40 + 120 * progress
+})
+```
+
+动画在下一次宿主帧开始，不同步绘制。更新到 `1` 后结束本次订阅，再调用可选的 `onComplete`。`stop()` 可重复调用，取消后不触发完成回调。`maxStep` 可限制单帧推进秒数，避免掉帧时角色瞬移；不设置则使用时钟给出的完整帧差。时长和步长必须为正有限数。使用场景 `assets` 时，页面隐藏或画布折叠期间不推进，换画布或卸载时释放旧订阅。页面已有的 `page.animate()` 仍使用毫秒并同步首绘，适合需要立即更新整个页面的动效。
+
+这种按帧差更新的方式参照 [PixiJS `Ticker`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/ticker/Ticker.ts)。动画不直接读取浏览器、[微信](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html)或[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/frame-rate/request-animation-frame)的帧时间戳，也不探测支付宝、小红书或其他宿主的同名 API。可对照[粒子实验台的爆发动画](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)和[《浮阶谜径》的走桥动画](../../apps/wevu-graphics-games/src/games/monument.ts)。
+
 精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。
 
 图集、整图精灵、规则分帧和 3D 纹理使用图片源尺寸。浏览器图片的 `naturalWidth/naturalHeight` 优先；微信等原生小游戏图片仍使用 `width/height`。调整网页中图片元素的 CSS 或 HTML 宽高不会改变裁剪和拾取；想缩放游戏中的精灵，显式设置精灵自身的 `width/height`。

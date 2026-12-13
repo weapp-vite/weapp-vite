@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortContro
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createPinchGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -371,6 +371,8 @@ const page = createGraphicsPage({ onReady: register, onShow: register, onHide: r
 })
 const surface = page.mount('#space', createScene3D, (scene, assets) => {
   expectType<GraphicsSceneAssets>(assets)
+  expectType<() => void>(graphicsRoot.animateProgress(assets, 0.4, progress => expectType<number>(progress)))
+  expectError(graphicsRoot.animateProgress(assets, '400ms', () => {}))
   expectType<boolean>(assets.active)
   expectType<Promise<Readonly<Image2D>>>(assets.loadImage(['roof.webp', 'roof.png']))
   expectType<Promise<unknown>>(assets.loadJson('level.json'))
@@ -407,6 +409,8 @@ page.mount('#replacement', createScene3D, () => ({
   dispose: page.loop(500, () => {}),
 }))
 expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
+expectType<typeof animateProgress>(graphicsRoot.animateProgress)
+expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
 const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
 expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())

@@ -2,7 +2,7 @@
 import type { GraphicsSceneAssets } from '@wevu/pixijs'
 import type { FlatEffect } from './flatEffects'
 import type { SpaceEffect } from './spaceEffects'
-import { useGraphicsPage } from '@wevu/pixijs'
+import { animateProgress, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D } from '@wevu/pixijs/2d'
 import { computed, onReady, ref } from 'wevu'
 import { createFlatEffects } from './flatEffects'
@@ -44,7 +44,7 @@ const graphics = useGraphicsPage()
 let backdrop: ReturnType<typeof createStudioBackdrop> | undefined
 let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
-let flatFrames: GraphicsSceneAssets['onFrame'] | undefined
+let flatAssets: GraphicsSceneAssets | undefined
 let spaceFrames: GraphicsSceneAssets['onFrame'] | undefined
 let cancel: (() => void) | undefined
 let phase = 1
@@ -74,7 +74,7 @@ function paint() {
 }
 
 function runLoop() {
-  const onFrame = isSpace.value ? spaceFrames : flatFrames
+  const onFrame = isSpace.value ? spaceFrames : flatAssets?.onFrame
   if (!onFrame) {
     return
   }
@@ -129,10 +129,12 @@ function playSlash() {
 }
 
 function fire(x?: number, y?: number) {
-  if (!flat) {
+  const assets = flatAssets
+  if (!flat || !assets) {
     return
   }
   cancel?.()
+  cancel = undefined
   if (x !== undefined && y !== undefined) {
     flat.aim(x, y)
   }
@@ -144,7 +146,7 @@ function fire(x?: number, y?: number) {
     graphics.update(paint)
   }
   else {
-    cancel = graphics.animate(1150, (progress) => {
+    cancel = animateProgress(assets, 1.15, (progress) => {
       phase = progress
       paint()
     })
@@ -184,7 +186,7 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
   }
 }, ({ stage }, assets) => {
   const layer = flat = createFlatEffects(stage)
-  flatFrames = assets.onFrame
+  flatAssets = assets
   if (!paused.value && !isSpace.value && loops(active.value) && !cancel) {
     runLoop()
   }
@@ -194,7 +196,7 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
   }
 }, () => {
   flat = undefined
-  flatFrames = undefined
+  flatAssets = undefined
   error2D.value = true
 })
 

@@ -8,6 +8,7 @@ import { createSpriteAnimation, loadSpriteAtlas, sliceSpriteSheet, Sprite2D } fr
 import { createPinchGesture } from './gamePinch'
 import { createGraphicsPage } from './page'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
+import { animateProgress } from './progressAnimation'
 
 function fixture(getWindowInfo = () => ({ pixelRatio: 3 }), options?: GraphicsPageOptions) {
   const lifecycle = new Map<string, () => void>()
@@ -1451,6 +1452,48 @@ describe('createGraphicsPage', () => {
     expect(fixed).toHaveBeenCalledTimes(4)
     fire('unload')
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not catch up progress after a background gap or complete a retired canvas animation', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    let progress = 0
+    const clips: number[][] = []
+    const render = vi.fn(() => progress)
+    const complete = vi.fn()
+    const surface = page.mount('#clip', () => ({
+      resize() {},
+      render,
+    }), (_, assets) => {
+      const values: number[] = []
+      clips.push(values)
+      animateProgress(assets, 0.064, (value) => {
+        progress = value
+        values.push(value)
+      }, { onComplete: complete })
+    })
+    fire('ready')
+    await answer(0)
+    vi.advanceTimersByTime(32)
+    expect(clips).toEqual([[0, 0.25]])
+
+    fire('hide')
+    vi.advanceTimersByTime(10_000)
+    expect(clips).toEqual([[0, 0.25]])
+    fire('show')
+    await answer(1)
+    vi.advanceTimersByTime(32)
+    expect(clips).toEqual([[0, 0.25, 0.25, 0.5]])
+    expect(complete).not.toHaveBeenCalled()
+
+    surface.remount()
+    await answer(2)
+    vi.advanceTimersByTime(80)
+    expect(clips).toEqual([[0, 0.25, 0.25, 0.5], [0, 0.25, 0.5, 0.75, 1]])
+    expect(render).toHaveLastReturnedWith(1)
+    expect(complete).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
   })
 
   it('cancels retired callbacks during a frame without touching the new scope or the next canvas', async () => {
