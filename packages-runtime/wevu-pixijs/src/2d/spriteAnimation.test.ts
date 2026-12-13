@@ -1,5 +1,146 @@
+import type { SpriteAnimationTicker2D } from './spriteAnimation'
 import { expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './index'
+
+function frameTicker(onRegister?: () => void) {
+  const callbacks = new Set<Parameters<SpriteAnimationTicker2D['onFrame']>[0]>()
+  const ticker: SpriteAnimationTicker2D = {
+    onFrame(update) {
+      callbacks.add(update)
+      onRegister?.()
+      return () => {
+        callbacks.delete(update)
+      }
+    },
+    invalidate: vi.fn(),
+  }
+  function draw(seconds: number) {
+    for (const callback of [...callbacks]) {
+      if (callbacks.has(callback) && callback(seconds) === false) {
+        callbacks.delete(callback)
+      }
+    }
+  }
+  return { ticker, callbacks, draw }
+}
+
+it('automatically plays from the existing clock, preserving progress after pause and ignoring a retired frame', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), { fps: 10, loop: false, ticker })
+  animation.seek(1)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+  animation.play(0)
+  animation.play(0)
+  expect(callbacks.size).toBe(1)
+  const retired = [...callbacks][0]!
+  draw(0.075)
+  animation.pause()
+  expect(callbacks.size).toBe(0)
+  animation.play()
+  retired(1)
+  expect(sprite.frame?.x).toBe(0)
+  draw(0.025)
+  expect(sprite.frame?.x).toBe(4)
+  draw(0.2)
+  expect(sprite.frame?.x).toBe(8)
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('replays only after a successful completion callback (callback throws: %s)', (throws) => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const events: (number | 'done')[] = []
+  const failure = new Error('completion failed after replay')
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+    ticker,
+    fps: 10,
+    loop: false,
+    onFrameChange: index => events.push(index),
+    onComplete() {
+      events.push('done')
+      animation.play(0)
+      if (throws) {
+        throw failure
+      }
+    },
+  })
+  animation.play()
+  draw(0.1)
+  expect(sprite.frame?.x).toBe(4)
+  if (throws) {
+    expect(() => draw(0.1)).toThrow(failure)
+    expect(animation.playing).toBe(false)
+    expect(callbacks.size).toBe(0)
+    animation.play(0)
+  }
+  else {
+    draw(0.1)
+  }
+  expect(events).toEqual([1, 'done', 0])
+  expect(callbacks.size).toBe(1)
+  draw(0.1)
+  expect(events).toEqual([1, 'done', 0, 1])
+  expect(ticker.invalidate).not.toHaveBeenCalled()
+})
+
+it('releases a subscription if the host pauses while scheduling its first frame', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  let pause!: () => void
+  const { ticker, callbacks } = frameTicker(() => pause())
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { ticker })
+  pause = animation.pause
+  animation.play()
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+})
+
+it('does not report playing if the initial frame-change callback fails before subscribing', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const failure = new Error('initial frame failed')
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+    ticker,
+    fps: 10,
+    onFrameChange(index) {
+      if (index === 1) {
+        throw failure
+      }
+    },
+  })
+  expect(() => animation.play(1)).toThrow(failure)
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+  animation.play()
+  draw(0.1)
+  expect(sprite.frame?.x).toBe(0)
+})
+
+it('detaches a failing tick and allows an explicit replay', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const failure = new Error('frame change failed')
+  let fail = true
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+    ticker,
+    fps: 10,
+    onFrameChange(index) {
+      if (index === 1 && fail) {
+        throw failure
+      }
+    },
+  })
+  animation.play()
+  expect(() => draw(0.1)).toThrow(failure)
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+  fail = false
+  animation.play(0)
+  draw(0.1)
+  expect(sprite.frame?.x).toBe(4)
+})
 
 it('uses a single grid image and supports jumping to a row-major frame', () => {
   const image = { width: 96, height: 64 }

@@ -1,6 +1,7 @@
 import type { CanvasTarget } from './canvas'
 import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameGamepads, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it, vi } from 'vitest'
+import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
 import { startMiniGame } from './game'
 import { createGameAbortController } from './gameAbort'
 
@@ -164,6 +165,31 @@ describe('mini-game frame subscriptions', () => {
     session.draw(1040)
     expect(drawn).toEqual([0, 0, 2, 4])
     expect(session.pendingFrames()).toBe(0)
+    session.stop()
+  })
+
+  it('wakes again after an automatic animation requests replay and then throws', () => {
+    const sprite = new Sprite2D({ width: 8, height: 4 })
+    const drawn: (number | undefined)[] = []
+    const session = onDemand(() => drawn.push(sprite.frame?.x))
+    const failure = new Error('replay handler failed')
+    const clip = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+      ticker: session.assets,
+      fps: 25,
+      loop: false,
+      onComplete() {
+        clip.play(0)
+        throw failure
+      },
+    })
+    clip.play()
+    session.draw(0)
+    session.draw(40)
+    expect(() => session.draw(80)).toThrow(failure)
+    expect(session.pendingFrames()).toBe(0)
+    clip.play(0)
+    session.draw(100)
+    expect(drawn).toEqual([0, 4, 0])
     session.stop()
   })
 

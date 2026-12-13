@@ -7,7 +7,7 @@ import { fitsSpriteTrim, isSpriteResolution, spriteFrameAnchor, spriteFrameHeigh
 import { drawSlicedSprite } from './spriteSlice'
 
 export type { CanvasPath2D } from '../canvas'
-export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D } from './spriteAnimation'
+export type { SpriteAnimation2D, SpriteAnimationFrame2D, SpriteAnimationOptions2D, SpriteAnimationTicker2D } from './spriteAnimation'
 export { createSpriteAnimation, sliceSpriteSheet } from './spriteAnimation'
 export type { SpriteAtlas2D, SpriteAtlasLoaders, SpriteAtlasLoadOptions, SpriteAtlasOptions } from './spriteAtlas'
 export { createSpriteAtlas, loadSpriteAtlas } from './spriteAtlas'

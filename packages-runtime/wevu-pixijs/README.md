@@ -279,20 +279,21 @@ flicker.update(seconds)
 
 要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`，不用在每次 `update()` 后比较帧号。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`play(index)` 生效，且在该轮的 `onComplete()` 之前。创建时选中的初始帧、帧号未变和长帧跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，触发的重绘请求会等回调结束后合并交付。声音、触觉反馈及绘制仍由应用自行控制。
 
-在 `frameMode: 'on-demand'` 的小游戏中可传 `{ invalidate: assets.invalidate }`。开始播放会唤醒一帧，`update(seconds)` 在仍需播放时请求下一帧，包括首帧或回前台的零时间差；一次性动画结束就不再续帧。暂停不取消已经排队的帧，改变显示帧的 `seek()` 会请求重绘。仍由游戏调用 `update()` 和绘制。自定义 `invalidate` 用来安排未来的一帧，也可省略选项完全手动驱动。小游戏继续由微信的 [`requestAnimationFrame`](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html) 和[前后台生命周期](https://developers.weixin.qq.com/minigame/dev/api/base/app/life-cycle/wx.onHide.html)调度。
+如果自己推进 `update(seconds)`，可传 `{ invalidate: assets.invalidate }` 与按需绘制配合。传 `ticker` 则由实例时钟推进，无需手动 `update()`；动画不直接调用任一平台的帧 API。
 
 [《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)按名称选择图集动画，不再按列数切分：
 
 ```ts
 import { createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 
-// assets 是 startMiniGame 回调的第二个参数，也可以传自己的加载器。
+// assets 是小游戏或 H5 启动回调的第二个参数。
 const atlas = await loadSpriteAtlas('assets/torch.json', assets)
-const torch = stage.sprite(atlas.image, { frame: atlas.frame('steady') })
-const flicker = createSpriteAnimation(torch, atlas.animation('step'), { loop: false, invalidate: assets.invalidate })
+const torch = stage.sprite(atlas.image)
+const flicker = createSpriteAnimation(torch, atlas.animation('step'), { ticker: assets, loop: false })
+flicker.play()
 ```
 
-把 `torch` 换成 `scene.plane({ texture: atlas.image })`，3D 贴片也能用同一个 `createSpriteAnimation()` 和 `atlas.animation('step')`，`play()`、`update(seconds)` 与按需重绘写法不变。参考 [PixiJS AnimatedSprite](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts#L723-L746) 的换帧方式，但不订阅全局时钟。微信和[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/drawing/frame-rate/request-animation-frame)的原生帧回调仍由游戏入口处理；播放代码不引用宿主 API。
+把 `torch` 换成 `scene.plane({ texture: atlas.image })` 即可给 WebGL 贴片播放同一序列。参考 [PixiJS `AnimatedSprite`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 的播放时订阅、暂停时解绑机制；Wevu 用本局 `ticker`，不使用 PixiJS 的全局 `Ticker.shared`。播放会唤醒按需绘制，暂停或完成后不再续帧；暂停时 `seek()` 会刷新显示帧。切后台由入口暂停时钟，恢复不补算后台时间。应用仍负责绘制，提前移除精灵或贴片时先 `pause()`。
 
 图集帧条目的 `duration` 用毫秒（例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。
 
@@ -457,18 +458,19 @@ H5 仅派发指针位于当前画布内的滚轮事件，不拦截页面滚动�
 短动画可注册 `context.onFrame(update)`，类似 [PixiJS `TickerPlugin`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/TickerPlugin.ts) 在绘制前更新。更新接收与 `frame(seconds)` 相同的时间差，不创建独立定时器。按需模式下动画会唤醒游戏，并在仍有更新时保持运行；返回 `false` 或调用注册返回的取消函数可移除更新，最后一次更新的结果仍由当帧绘制。更新中新增的订阅从下一帧开始，后台不推进，停局清理全部订阅。
 
 ```ts
-// 2D 精灵图或 3D 贴片都可用同一套精灵动画。
-animation.play(0)
+// 按业务需要更新；精灵帧动画可直接使用上文的 ticker 选项。
+let elapsed = 0
 const cancel = context.onFrame((seconds) => {
-  animation.update(seconds)
-  if (!animation.playing) {
+  elapsed += seconds
+  cube.rotation[1] = Math.min(elapsed, 1) * Math.PI / 2
+  if (elapsed >= 1) {
     return false
   }
 })
 // 提前离开当前关卡时可调用 cancel()。
 ```
 
-[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它播放按需 2D 火把动画，[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)用它推进 3D 走桥并在重开时取消。窗口、输入、素材仍由选定的小游戏或 H5／App WebView 入口适配。
+[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)用帧订阅推进 3D 走桥，并在重开时取消。窗口、输入、素材仍由选定的小游戏或 H5／App WebView 入口适配。
 
 **每局限帧**：在 `createGame()` 返回的对象上写 `maxFrameRate: 30`，同一份玩法可在 H5、App WebView 和原生小游戏使用。值须为至少 1 的有限数字，启动时读取。它限制连续 `frame()` 的平均频率，不保证每两帧的间距完全相同，不修改宿主的 `requestAnimationFrame`，也不影响按需重绘。实际布局变化和回前台会在下一宿主帧立即重画；宿主慢于目标时不追帧。
 

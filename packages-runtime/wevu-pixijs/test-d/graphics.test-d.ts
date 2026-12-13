@@ -329,6 +329,10 @@ expectType<Sprite2D>(flat.stage.sprite(atlas, {
 }))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step')))
 expectType<SpriteAnimation2D>(createSpriteAnimation(framedPlane, namedAtlas.animation('step')))
+declare const animationContext: Parameters<CreateMiniGame>[1]
+expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { ticker: animationContext }))
+expectType<SpriteAnimation2D>(createSpriteAnimation(framedPlane, namedAtlas.animation('step'), { ticker: animationContext }))
+expectError(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { ticker: { invalidate() {} } }))
 expectError(createSpriteAnimation(space.createBox(), namedAtlas.animation('step')))
 expectType<number | undefined>(namedAtlas.animation('step')[0]?.duration)
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { fps: 24, useFrameDurations: false }))

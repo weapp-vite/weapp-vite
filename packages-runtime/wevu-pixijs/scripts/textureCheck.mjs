@@ -260,6 +260,7 @@ export async function verifyPlaneAtlas(page) {
   const result = await page.evaluate(async () => {
     const { createSpriteAnimation, createSpriteAtlas } = await import('/2d.mjs')
     const { createScene3D } = await import('/3d.mjs')
+    const { startMiniGame } = await import('/game.mjs')
     const atlasCanvas = document.createElement('canvas')
     atlasCanvas.width = 12
     atlasCanvas.height = 8
@@ -380,6 +381,59 @@ export async function verifyPlaneAtlas(page) {
     scene.render()
     const completeFrame = [pixel([-1.28, 0.64, 0]), pixel([0.8, 0.64, 0])]
     const restoredImage = poster.texture === atlasCanvas
+    let now = 0
+    let scheduled
+    let hide
+    let show
+    let rendered
+    const stopGame = startMiniGame((_, ticker) => {
+      const animatedPlane = createSpriteAnimation(poster, atlas.animation('blink'), { ticker, loop: false })
+      animatedPlane.play()
+      return {
+        frameMode: 'on-demand',
+        resize: ({ width, height, pixelRatio }) => scene.resize(width, height, pixelRatio),
+        frame() {
+          rendered = sample()
+        },
+      }
+    }, {
+      canvas,
+      minContentHeight: 0,
+      maxFrameDelta: Infinity,
+      host: {
+        getWindowInfo: () => ({ windowWidth: 120, windowHeight: 120, pixelRatio: 1 }),
+        onHide(callback) { hide = callback },
+        offHide() {},
+        onShow(callback) { show = callback },
+        offShow() {},
+      },
+      clock: {
+        now: () => now,
+        request(callback) {
+          scheduled = callback
+          return 1
+        },
+        cancel() {
+          scheduled = undefined
+        },
+      },
+    })
+    function tick(time) {
+      now = time
+      const callback = scheduled
+      scheduled = undefined
+      callback()
+      return rendered
+    }
+    const automatic = { first: tick(0), held: tick(75) }
+    hide()
+    automatic.dormantWhileHidden = scheduled === undefined
+    show()
+    automatic.resumed = tick(2000)
+    automatic.advanced = tick(2025)
+    automatic.finished = tick(2175)
+    automatic.dormantAfterCompletion = scheduled === undefined
+    stopGame()
     poster.setFrame(undefined, null)
     scene.render()
     const solidPixel = pixel([0, 0, 0])
@@ -409,6 +463,7 @@ export async function verifyPlaneAtlas(page) {
       advancedFrame,
       completeFrame,
       restoredImage,
+      automatic,
       solidPixel,
       playing: clip.playing,
       events,
@@ -443,10 +498,19 @@ export async function verifyPlaneAtlas(page) {
     advancedFrame: expected,
     completeFrame: [green, green],
     restoredImage: true,
+    automatic: {
+      first: [green, green, green, green],
+      held: [green, green, green, green],
+      dormantWhileHidden: true,
+      resumed: [green, green, green, green],
+      advanced: expected,
+      finished: expected,
+      dormantAfterCompletion: true,
+    },
     solidPixel: [255, 255, 255, 255],
     playing: false,
     events: [2, 0, 1, 4, 'done'],
     error: 0,
   }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
-  console.log('3D atlas plane: trimmed and rotated pixels, shared animation, page switches and rejected frames agree')
+  console.log('3D atlas plane: trimmed and rotated pixels, manual and ticker animation, page switches and rejected frames agree')
 }
