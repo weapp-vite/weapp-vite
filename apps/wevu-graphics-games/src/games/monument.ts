@@ -1,3 +1,4 @@
+import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createWorld } from './world'
 
@@ -5,7 +6,7 @@ const stations = [[-4, 2], [0, 2], [0, -2]] as const
 const colors = [0x3FD4D1, 0xEF936C] as const
 const quarterTurn = Math.PI / 2
 
-export function createGame(canvas: CanvasTarget): Game {
+export function createGame(canvas: CanvasTarget, { onFrame }: MiniGameContext): Game {
   const world = createWorld(canvas, [-1.25, -0.35, 0.65], [6.25, 7.4, 16], { contextRecovery: true })
   const { box } = world
   const scenery = [box(0x243954, [58, 0.3, 60], [0, -5.9, 0])]
@@ -49,7 +50,7 @@ export function createGame(canvas: CanvasTarget): Game {
   let phase: GameSnapshot['phase'] = 'playing'
   let score = 0
   let checkpoint = 0
-  let motion: { elapsed: number, connected: boolean } | undefined
+  let cancelWalk: (() => void) | undefined
   let dirty = true
   const angles = [quarterTurn, 0]
 
@@ -69,7 +70,8 @@ export function createGame(canvas: CanvasTarget): Game {
   }
   function restart() {
     phase = 'playing'
-    motion = undefined
+    cancelWalk?.()
+    cancelWalk = undefined
     score = checkpoint
     angles[0] = spans[0].rotation[1] = checkpoint === 0 ? quarterTurn : 0
     angles[1] = spans[1].rotation[1] = 0
@@ -77,6 +79,41 @@ export function createGame(canvas: CanvasTarget): Game {
     walker(x, z, 0)
     cues()
     dirty = true
+  }
+
+  function startWalk() {
+    const connected = angles[score] === score * quarterTurn
+    const [x, z] = stations[score]
+    const [nextX, nextZ] = stations[score + 1]
+    let elapsed = 0
+    cancelWalk = onFrame((seconds) => {
+      if (seconds === 0) {
+        return
+      }
+      elapsed += Math.min(0.05, seconds)
+      const t = Math.min(1, elapsed / 0.75)
+      const travel = connected ? t : Math.min(t, 0.30)
+      const drop = connected ? 0 : 8 * Math.max(0, t - 0.17) ** 2
+      walker(x + (nextX - x) * travel, z + (nextZ - z) * travel, -drop)
+      dirty = true
+      if (t < 1) {
+        return
+      }
+      cancelWalk = undefined
+      if (!connected) {
+        warning.position[0] = x
+        warning.position[2] = z
+        phase = 'lost'
+      }
+      else if (++score === spans.length) {
+        beacon.position[1] = 1.83
+        phase = 'won'
+      }
+      else {
+        cues()
+      }
+      return false
+    })
   }
 
   return {
@@ -103,7 +140,7 @@ export function createGame(canvas: CanvasTarget): Game {
         restart()
         return
       }
-      if (motion) {
+      if (cancelWalk) {
         return
       }
       let target = world.renderer.pickBox(x, y, controls, world.camera)
@@ -118,8 +155,7 @@ export function createGame(canvas: CanvasTarget): Game {
         dirty = true
       }
       else if (target === beacon) {
-        motion = { elapsed: 0, connected: angles[score] === score * quarterTurn }
-        dirty = true
+        startWalk()
       }
     },
     frame(seconds) {
@@ -131,31 +167,6 @@ export function createGame(canvas: CanvasTarget): Game {
           rotation[1] = Math.abs(error) <= 14 * dt ? angles[i] : rotation[1] + Math.sign(error) * 14 * dt
           dirty = true
         }
-      }
-      if (motion && dt > 0) {
-        motion.elapsed += dt
-        const t = Math.min(1, motion.elapsed / 0.75)
-        const [x, z] = stations[score]
-        const [nextX, nextZ] = stations[score + 1]
-        const travel = motion.connected ? t : Math.min(t, 0.30)
-        const drop = motion.connected ? 0 : 8 * Math.max(0, t - 0.17) ** 2
-        walker(x + (nextX - x) * travel, z + (nextZ - z) * travel, -drop)
-        if (t === 1) {
-          if (!motion.connected) {
-            warning.position[0] = x
-            warning.position[2] = z
-            phase = 'lost'
-          }
-          else if (++score === spans.length) {
-            beacon.position[1] = 1.83
-            phase = 'won'
-          }
-          else {
-            cues()
-          }
-          motion = undefined
-        }
-        dirty = true
       }
       if (dirty || seconds === 0 || world.renderer.needsContextRecovery) {
         world.renderer.render(phase === 'won' ? wonScene : phase === 'lost' ? lostScene : playingScene, world.camera)

@@ -47,6 +47,7 @@ const built = !nativePlatform && !monumentPlatform && await (await import('vite'
 export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, sliceSpriteSheet } from '@wevu/pixijs/2d';
 export { startMiniGame } from '@wevu/pixijs/game';
 export { trainingBestScoreKey } from '/src/games/training.ts';
+export { createRenderProbe } from '/scripts/renderProbe.mjs';
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
   }],
@@ -975,7 +976,7 @@ try {
     assert.deepEqual(failures, [], `${id}: runtime errors`)
 
     const result = await page.evaluate(async ({ id, hasImage, viewport, play, restart, alternate, expected }) => {
-      const { games, startMiniGame } = await import('/qa.mjs')
+      const { games, createRenderProbe } = await import('/qa.mjs')
       async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
         // 离屏参考画布不继承页面的 lang；屏幕与参考应使用同一套文字字形。
@@ -988,16 +989,7 @@ try {
               imageReady = resolve
             })
           : undefined
-        let loadBundle
-        const stopBundle = id === 'architecture' && startMiniGame((_, context) => {
-          loadBundle = context.loadBundle
-          return { resize() {}, frame() {}, frameMode: 'on-demand' }
-        }, {
-          canvas,
-          host: window.wx,
-          clock: { now: () => 0, request: () => 1, cancel() {} },
-        })
-        const game = games[id](canvas, {
+        const { game, draw, stop } = createRenderProbe(canvas, (canvas, context) => games[id](canvas, {
           createOffscreenCanvas: () => undefined,
           createPath2D: () => undefined,
           loadFont: path => Promise.resolve(window.wx.loadFont(path)),
@@ -1005,13 +997,14 @@ try {
             jsonRead = fetch(`/${filePath}`).then(response => response.json()).then(decode)
             return jsonRead
           },
-          loadBundle,
+          loadBundle: context.loadBundle,
           loadImage: () => Promise.resolve(window.gameImage),
           clearImageCache: () => 0,
           playSound: () => undefined,
           stopSounds: () => {},
           vibrate: async () => false,
           getGamepads: () => [],
+          onFrame: context.onFrame,
           invalidate: () => imageReady?.(),
           createSave: (_key, { decode }) => ({
             read: () => decode(value),
@@ -1020,11 +1013,7 @@ try {
               return true
             },
           }),
-        })
-        await ready
-        if (jsonRead) {
-          await jsonRead.catch(() => {})
-        }
+        }))
         function tap([x, y]) {
           if (game.touchInput) {
             const changedTouches = [{ pointerId: 1, x, y }]
@@ -1037,34 +1026,35 @@ try {
           }
         }
         try {
+          await ready
+          if (jsonRead) {
+            await jsonRead.catch(() => {})
+          }
           game.resize(size)
           const initial = game.snapshot()
-          game.frame(0)
+          draw()
           for (const action of actions) {
             if (typeof action === 'number') {
               for (let i = 0; i < action; i++) {
-                game.frame(0.05)
+                draw(50)
               }
             }
             else {
               tap(action)
-              game.frame(0)
+              draw()
             }
           }
           const outcome = game.snapshot()
-          game.frame(0)
+          draw()
           const outcomeFrame = canvas.toDataURL()
           if (restartAt) {
             tap(restartAt)
-            game.frame(0)
+            draw()
           }
           return { initial, outcome, outcomeFrame, restarted: game.snapshot(), restartedFrame: canvas.toDataURL() }
         }
         finally {
-          if (stopBundle) {
-            stopBundle()
-          }
-          game.dispose?.()
+          stop()
         }
       }
       const wideKart = id === 'kart'
@@ -1310,7 +1300,7 @@ try {
         releaseImage()
         imageGate = undefined
       }
-      await verifyTorchFlicker(page, play[0])
+      await verifyTorchFlicker(page, { play, restart, drive, spawnClip: torchClip })
       const namedPixels = await page.evaluate(async () => {
         const { createRenderer2D, createSpriteAnimation, createSpriteAtlas } = await import('/qa.mjs')
         const image = new OffscreenCanvas(10, 6)

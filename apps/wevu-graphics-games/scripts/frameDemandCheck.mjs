@@ -19,7 +19,9 @@ export async function verifyDeferredTorch(page, clip, waitForFirst, release, wai
   await assertDormantGame(page, 'dungeon with a ready torch atlas')
 }
 
-export async function verifyTorchFlicker(page, [x, y]) {
+export async function verifyTorchFlicker(page, { play, restart, drive, spawnClip }) {
+  const [x, y] = play[0]
+  const spawnLight = await page.screenshot({ clip: spawnClip })
   const clip = { x: x - 22, y: y - 22, width: 44, height: 44 }
   await page.mouse.click(x, y)
   await page.evaluate(() => window.advanceGame(1, 0))
@@ -48,6 +50,17 @@ export async function verifyTorchFlicker(page, [x, y]) {
   await page.evaluate(() => window.advanceGame(8))
   assert.deepEqual(await page.screenshot({ clip }), idleLight, 'dungeon: the one-shot flicker returns to its resting light')
   await assertDormantGame(page, 'dungeon after a completed sprite animation')
+
+  await drive(play.slice(1))
+  await page.evaluate(() => window.advanceGame(2, 31.25))
+  await drive([restart])
+  assert.deepEqual(await page.screenshot({ clip: spawnClip }), spawnLight, 'dungeon: replay resets an in-progress flicker')
+  await page.evaluate(() => window.advanceGame(2, 31))
+  assert.deepEqual(await page.screenshot({ clip: spawnClip }), spawnLight, 'dungeon: replay must not advance the new animation twice')
+  await page.evaluate(() => window.advanceGame(1, 0.5))
+  assert.notDeepEqual(await page.screenshot({ clip: spawnClip }), spawnLight, 'dungeon: replay advances at the authored 62.5 ms boundary')
+  await page.evaluate(() => window.advanceGame(8))
+  await assertDormantGame(page, 'dungeon after the replay flicker')
 }
 
 export async function verifyTorchTrim(page) {

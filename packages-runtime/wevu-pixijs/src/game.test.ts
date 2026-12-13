@@ -142,6 +142,125 @@ function fixture(
   }
 }
 
+describe('mini-game frame subscriptions', () => {
+  function onDemand(onDraw?: () => void) {
+    return fixture({}, onDraw, (_, game) => {
+      game.frameMode = 'on-demand'
+    })
+  }
+
+  it('advances an on-demand animation before drawing and sleeps after its final frame', () => {
+    let position = 0
+    const drawn: number[] = []
+    const session = onDemand(() => drawn.push(position))
+    session.draw(0)
+    session.assets.onFrame((seconds) => {
+      position += seconds * 100
+      return position >= 4 ? false : undefined
+    })
+    expect(session.pendingFrames()).toBe(1)
+    session.draw(1000)
+    session.draw(1020)
+    session.draw(1040)
+    expect(drawn).toEqual([0, 0, 2, 4])
+    expect(session.pendingFrames()).toBe(0)
+    session.stop()
+  })
+
+  it('ignores cancelled updates and waits until the next frame to run a newly subscribed update', () => {
+    const events: string[] = []
+    const session = onDemand(() => events.push('draw'))
+    const later = () => {
+      events.push('later')
+      return false as const
+    }
+    let cancel!: () => void
+    session.assets.onFrame(() => {
+      events.push('first')
+      cancel()
+      session.assets.onFrame(later)
+      return false
+    })
+    cancel = session.assets.onFrame(() => {
+      events.push('cancelled')
+    })
+    session.draw(0)
+    expect(events).toEqual(['first', 'draw'])
+    session.draw(20)
+    expect(events).toEqual(['first', 'draw', 'later', 'draw'])
+    expect(session.pendingFrames()).toBe(0)
+    session.stop()
+  })
+
+  it.each([false, true])('only draws again after in-frame subscribe and cancel if explicitly invalidated (%s)', (explicit) => {
+    const session = onDemand()
+    const cancelled = vi.fn()
+    session.assets.onFrame(() => {
+      session.assets.onFrame(cancelled)()
+      if (explicit) {
+        session.assets.invalidate()
+      }
+      return false
+    })
+    session.draw(0)
+    expect(session.pendingFrames()).toBe(explicit ? 1 : 0)
+    session.draw(20)
+    expect(session.seconds).toEqual(explicit ? [0, 0.02] : [0])
+    expect(cancelled).not.toHaveBeenCalled()
+    session.stop()
+  })
+
+  it('keeps published time in sync with rendering across reentrant hide, resume and stop', () => {
+    const events: string[] = []
+    const session = onDemand(() => events.push('draw'))
+    let hideOnNextUpdate = true
+    session.assets.onFrame((seconds) => {
+      events.push(`first:${seconds}`)
+      if (hideOnNextUpdate) {
+        hideOnNextUpdate = false
+        session.hide()
+        session.show()
+      }
+    })
+    session.assets.onFrame((seconds) => {
+      events.push(`second:${seconds}`)
+    })
+    session.draw(20)
+    expect(events).toEqual(['first:0'])
+    session.draw(1000)
+    session.draw(1020)
+    expect(events).toEqual(['first:0', 'first:0', 'second:0', 'draw', 'first:0.02', 'second:0.02', 'draw'])
+    session.hide()
+    session.assets.onFrame(() => {
+      events.push('never')
+    })
+    expect(session.pendingFrames()).toBe(0)
+    session.stop()
+    session.assets.onFrame(() => {
+      events.push('never')
+    })
+    session.show()
+    session.draw(5000)
+    expect(events).toHaveLength(7)
+    expect(session.pendingFrames()).toBe(0)
+  })
+
+  it('does not replay a throwing update when the game next invalidates', () => {
+    const session = onDemand()
+    const failure = new Error('update failed')
+    session.assets.onFrame(() => {
+      throw failure
+    })
+    expect(() => session.draw(10)).toThrow(failure)
+    expect(session.seconds).toEqual([])
+    expect(session.pendingFrames()).toBe(0)
+    session.assets.invalidate()
+    session.draw(500)
+    expect(session.seconds).toEqual([0])
+    session.stop()
+  })
+})
+
 function sensorFixture(optIn = true, canDetach = true, duringRegistration?: (listener: (sample: MiniGameAcceleration) => void) => void) {
   const starts: Parameters<NonNullable<MiniGameHost['startAccelerometer']>>[0][] = []
   const stops: Parameters<NonNullable<MiniGameHost['stopAccelerometer']>>[0][] = []

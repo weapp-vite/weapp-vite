@@ -438,9 +438,23 @@ H5 仅派发指针位于当前画布内的滚轮事件，不拦截页面滚动�
 
 [《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)通关后可滚动查看建筑细节，重新开局恢复默认镜头。缩放范围、灵敏度与如何处理横向滚动由游戏决定。
 
-连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；切到后台前已取出的旧回调即使晚到，也不会绘制或接管新帧。触摸本身不强制重绘，异步加载同样可以主动请求。空闲后唤醒的第一帧 `seconds` 为 `0`；想做一段短动画，可以在 `frame()` 中继续调用 `invalidate()`，直到动画结束。自定义渲染器和 `clock` 仍然可用。
+连续动画无需配置。回合制、解谜等玩法可以返回 `frameMode: 'on-demand'`，然后在状态改变时调用启动回调第二个参数里的 `invalidate()`。库合并待执行的请求，并在首屏、窗口尺寸变化或游戏回到前台时自动补一帧；切到后台前已取出的旧回调即使晚到，也不会绘制或接管新帧。触摸本身不强制重绘，异步加载同样可以主动请求。自定义渲染器和 `clock` 仍然可用。
 
-[雾杯酒馆](../../apps/wevu-graphics-games/src/games/tavern.ts)仅在发牌、结算时请求刷新。[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)在玩家走格或火把图片加载完成时请求刷新。
+短动画可注册 `context.onFrame(update)`，类似 [PixiJS `TickerPlugin`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/TickerPlugin.ts) 在绘制前更新。更新接收与 `frame(seconds)` 相同的时间差，不创建独立定时器。按需模式下动画会唤醒游戏，并在仍有更新时保持运行；返回 `false` 或调用注册返回的取消函数可移除更新，最后一次更新的结果仍由当帧绘制。更新中新增的订阅从下一帧开始，后台不推进，停局清理全部订阅。
+
+```ts
+// 2D 精灵图或 3D 贴片都可用同一套精灵动画。
+animation.play(0)
+const cancel = context.onFrame((seconds) => {
+  animation.update(seconds)
+  if (!animation.playing) {
+    return false
+  }
+})
+// 提前离开当前关卡时可调用 cancel()。
+```
+
+[火把地牢](../../apps/wevu-graphics-games/src/games/dungeon.ts)用它播放按需 2D 火把动画，[浮阶谜径](../../apps/wevu-graphics-games/src/games/monument.ts)用它推进 3D 走桥并在重开时取消。窗口、输入、素材仍由选定的小游戏或 H5／App WebView 入口适配。
 
 **每局限帧**：在 `createGame()` 返回的对象上写 `maxFrameRate: 30`，同一份玩法可在 H5、App WebView 和原生小游戏使用。值须为至少 1 的有限数字，启动时读取。它限制连续 `frame()` 的平均频率，不保证每两帧的间距完全相同，不修改宿主的 `requestAnimationFrame`，也不影响按需重绘。实际布局变化和回前台会在下一宿主帧立即重画；宿主慢于目标时不追帧。
 

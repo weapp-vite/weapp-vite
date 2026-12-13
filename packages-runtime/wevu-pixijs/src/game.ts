@@ -150,6 +150,8 @@ export interface MiniGameContext extends MiniGameAssets {
   /** 查询本局宿主的网络状态；未知、失败或停局时返回 undefined，不探测服务器。 */
   getNetworkStatus: () => Promise<boolean | undefined>
   createSave: CreateMiniGameSave
+  /** 在绘制前用同一帧的秒数更新；返回 false 或调用取消函数结束，不在后台运行。 */
+  onFrame: (update: (seconds: number) => false | void) => () => void
   /** 请求下一帧；一帧内多次调用只排队一次。 */
   invalidate: () => void
   /** 在下一个前台帧前重新测量布局，多次请求合并，不主动改变窗口尺寸。 */
@@ -391,7 +393,10 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       }
     : undefined)
   const fonts = createGameFonts(loadFont ?? host.loadFont?.bind(host), remoteFont)
+  let frameUpdates: Map<number, Parameters<MiniGameContext['onFrame']>[0]> | undefined
+  let nextFrameUpdateId = 0
   function disposeServices(release: (operation: () => void) => void) {
+    frameUpdates?.clear()
     release(bundles.dispose)
     release(files.dispose)
     release(fonts.dispose)
@@ -408,6 +413,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   let foregroundCycle = 0
   let frameId: number | typeof requestingFrame | undefined
   let frameCallback: (() => void) | undefined
+  let drawingFrame: typeof frameCallback
   let lastFrame: number | undefined
   let nextFrameAt: number | undefined
   let minFrameInterval = 0
@@ -495,6 +501,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         return
       }
       frameId = undefined
+      drawingFrame = callback
       try {
         const now = finiteAnimationTime(frameClock.now())
         if (frameCallback !== callback) {
@@ -512,6 +519,27 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
           frames.invalidate()
           return
         }
+        if (frameUpdates?.size) {
+          const lastId = nextFrameUpdateId
+          for (const [id, update] of frameUpdates) {
+            if (id > lastId) {
+              break
+            }
+            try {
+              if (update(seconds) === false) {
+                frameUpdates.delete(id)
+              }
+            }
+            catch (error) {
+              frameUpdates.delete(id)
+              throw error
+            }
+            // 更新可以同步触发停局或前后台切换；旧帧不得接着更新或绘制。
+            if (frameCallback !== callback) {
+              return
+            }
+          }
+        }
         game.frame(seconds)
       }
       catch (error) {
@@ -520,10 +548,13 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         }
         throw error
       }
+      finally {
+        drawingFrame = undefined
+      }
       if (frameCallback !== callback) {
         return
       }
-      if (game.frameMode !== 'on-demand') {
+      if (game.frameMode !== 'on-demand' || frameUpdates?.size) {
         frames.invalidate()
       }
       if (frameId === undefined) {
@@ -631,6 +662,27 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       getNetworkStatus: network.getNetworkStatus,
       createSave,
       invalidate: frames.invalidate,
+      onFrame(update) {
+        if (isStopped()) {
+          return () => {}
+        }
+        const updates = frameUpdates ??= new Map()
+        const id = ++nextFrameUpdateId
+        updates.set(id, update)
+        // 当前帧结束后会检查仍有效的订阅；显式 invalidate() 不受影响。
+        if (drawingFrame === undefined || drawingFrame !== frameCallback) {
+          try {
+            frames.invalidate()
+          }
+          catch (error) {
+            updates.delete(id)
+            throw error
+          }
+        }
+        return () => {
+          updates.delete(id)
+        }
+      },
       invalidateLayout,
     })
   }

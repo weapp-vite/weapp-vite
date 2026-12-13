@@ -69,24 +69,24 @@ export async function verifyMonumentEntry({ page, play, restart, drive, frame, f
   assert.equal(await frame(), winningFrame, 'monument: can complete both bridges after a window and DPR change')
 
   const exactHit = await page.evaluate(async () => {
-    const { games } = await import('/qa.mjs')
-    const game = games.monument(document.createElement('canvas'))
+    const { games, createRenderProbe } = await import('/qa.mjs')
+    const { game, draw, stop } = createRenderProbe(document.createElement('canvas'), games.monument)
     try {
       // 放大逻辑视口但保持实际画布 360×720，使机关边缘离中心超过 48 逻辑像素。
       game.resize({ width: 5760, height: 11520, pixelRatio: 1 / 16, topInset: 0, bottomInset: 0 })
-      game.frame(0)
+      draw()
       game.input('start', 2124, 5731, 1)
       for (let i = 0; i < 4; i++) {
-        game.frame(0.05)
+        draw(50)
       }
       game.input('start', 3284, 5450, 1)
       for (let i = 0; i < 16; i++) {
-        game.frame(0.05)
+        draw(50)
       }
       return game.snapshot()
     }
     finally {
-      game.dispose()
+      stop()
     }
   })
   assert.deepEqual(exactHit, { phase: 'playing', score: 1 }, 'monument: a mesh hit beyond the center-radius fallback still turns the first bridge')

@@ -389,6 +389,11 @@ expectType<() => void>(startMiniGame((canvas, assets) => ({
   },
   suspend() {
     assets.invalidate()
+    expectType<() => void>(assets.onFrame((seconds) => {
+      expectType<number>(seconds)
+      return false
+    }))
+    expectError(assets.onFrame(() => true))
   },
   share: () => ({
     title: '挑战下一座桥',
