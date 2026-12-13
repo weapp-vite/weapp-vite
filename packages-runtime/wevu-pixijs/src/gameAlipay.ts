@@ -117,6 +117,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
   }
 
   let screenTop = 0
+  let originRevision = 0
   let previousTouches: GameTouch['touches'] = []
   let foreground = true
   let move: GameTouchListener | undefined
@@ -126,6 +127,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
       if (!foreground) {
         return
       }
+      const revision = originRevision
       const touches = screenTop === 0
         ? screenTouches
         : screenTouches.map(point => ({ ...point, clientY: point.clientY - screenTop }))
@@ -140,7 +142,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
           move?.({ touches, changedTouches: moved, timeStamp })
         }
       }
-      if (phase === 'Move' || previousTouches !== touches) {
+      if (phase === 'Move' || previousTouches !== touches || revision !== originRevision) {
         return
       }
       const changedTouches = phase === 'Start'
@@ -180,6 +182,15 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
   }
 
   return startHostedGame(create, {
+    commitTouchOrigin(window) {
+      const next = window.screenTop ?? 0
+      if (next !== screenTop) {
+        screenTop = next
+        originRevision++
+        return true
+      }
+      return false
+    },
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
     maxCachedImageBytes: options?.maxCachedImageBytes,
@@ -244,11 +255,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
       get stopAccelerometer() { return sdk.stopAccelerometer?.bind(sdk) },
       get onAccelerometerChange() { return sdk.onAccelerometerChange?.bind(sdk) },
       get offAccelerometerChange() { return sdk.offAccelerometerChange?.bind(sdk) },
-      getWindowInfo() {
-        const info = readWindow()
-        screenTop = info.screenTop ?? 0
-        return info
-      },
+      getWindowInfo: readWindow,
       getEnterOptionsSync: getEnterOptions && (() => toGameEntry(getEnterOptions())),
       getLaunchOptionsSync: getLaunchOptions && (() => toGameEntry(getLaunchOptions())),
       getFileSystemManager: files && (() => files),

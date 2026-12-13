@@ -281,6 +281,8 @@ try {
       getWindowInfo: () => ({
         windowWidth: viewport.width,
         windowHeight: viewport.height,
+        screenWidth: viewport.width,
+        screenHeight: viewport.height,
         pixelRatio: viewport.pixelRatio,
         safeArea: { top: viewport.topInset, bottom: viewport.height - viewport.bottomInset },
       }),
@@ -429,11 +431,17 @@ try {
     else {
       window.wx = native
     }
+    // 用抖音真实 API 的 screen 字段跑同一份 3D 玩法，不借用宿主未承诺的字段。
+    function nativeTouch(identifier, clientX, clientY, force) {
+      return nativePlatform === 'tt'
+        ? { identifier, screenX: clientX, screenY: clientY, force }
+        : { identifier, clientX, clientY, force }
+    }
     function forward(event, callbacks) {
       if (event.pointerType === 'touch') {
         return
       }
-      const changedTouches = [{ identifier: event.pointerId, clientX: event.clientX, clientY: event.clientY }]
+      const changedTouches = [nativeTouch(event.pointerId, event.clientX, event.clientY)]
       for (const callback of callbacks) {
         callback({ touches: event.buttons ? changedTouches : [], changedTouches })
       }
@@ -450,7 +458,7 @@ try {
     })
     window.addEventListener('pointerup', event => forward(event, end))
     window.addEventListener('pointercancel', event => forward(event, cancel))
-    const asTouch = ({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force })
+    const asTouch = ({ identifier, clientX, clientY, force }) => nativeTouch(identifier, clientX, clientY, force)
     for (const [eventName, callbacks] of [['touchstart', start], ['touchmove', move], ['touchend', end], ['touchcancel', cancel]]) {
       window.addEventListener(eventName, (event) => {
         const data = {
@@ -460,7 +468,7 @@ try {
         }
         callbacks.forEach(callback => callback(data))
         if (eventName === 'touchmove') {
-          window.lastTouchMove = data.touches.map(({ clientX, clientY, identifier }) => [clientX, clientY, identifier]).sort(([a], [b]) => a - b)
+          window.lastTouchMove = Array.from(event.touches, ({ clientX, clientY, identifier }) => [clientX, clientY, identifier]).sort(([a], [b]) => a - b)
         }
       })
     }

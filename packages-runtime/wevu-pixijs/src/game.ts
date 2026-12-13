@@ -316,7 +316,11 @@ interface StartupCompatibility {
   createPath2D: MiniGameContext['createPath2D']
 }
 
-type GameRuntimeOptions = MiniGameOptions & { bundleSubpackages?: 'native' | 'direct' }
+type GameRuntimeOptions = MiniGameOptions & {
+  bundleSubpackages?: 'native' | 'direct'
+  /** 提交宿主触点原点；返回 true 时即使画布尺寸不变也取消旧手势。 */
+  commitTouchOrigin?: (window: MiniGameWindowInfo) => boolean
+}
 
 function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
@@ -342,6 +346,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   minContentHeight = 480,
   maxPixelRatio = 2,
   layout,
+  commitTouchOrigin,
 }: GameRuntimeOptions, compatibility?: StartupCompatibility): () => void {
   if (canvas !== undefined && typeof canvas?.getContext !== 'function') {
     throw new TypeError('options.canvas must be a canvas object, not a selector')
@@ -786,24 +791,32 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     if (!readWindowInfo) {
       throw new TypeError(`Mini-game host must provide getWindowInfo${compatibility ? ' (WeChat can also use getSystemInfoSync)' : ''}`)
     }
-    const next = readGameLayout(readWindowInfo.call(host), host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
+    const window = readWindowInfo.call(host)
+    const next = readGameLayout(window, host.getMenuButtonBoundingClientRect?.(), minContentHeight, maxPixelRatio, layout)
     if (gamePixelRatioLimit !== undefined) {
       next.pixelRatio = Math.min(next.pixelRatio, gamePixelRatioLimit)
     }
     const previous = viewport
     const sameInput = previous !== undefined && sameGameInputLayout(previous, next)
-    if (isStopped() || (sameInput && previous.pixelRatio === next.pixelRatio)) {
+    if (isStopped()) {
       return
     }
-    // 改变 backing store 可能清空画布，下一宿主帧先补画。
-    nextFrameAt = undefined
-    game.resize(toGameViewport(next, layout !== undefined))
-    viewport = next
-    if (!sameInput) {
+    const resized = !sameInput || previous.pixelRatio !== next.pixelRatio
+    if (resized) {
+      // 改变 backing store 可能清空画布，下一宿主帧先补画。
+      nextFrameAt = undefined
+      game.resize(toGameViewport(next, layout !== undefined))
+      if (isStopped()) {
+        return
+      }
+      viewport = next
+    }
+    const originChanged = commitTouchOrigin?.(window)
+    if (!sameInput || originChanged) {
       // 旧触点的取消仍使用原位置；只改变画布像素密度时继续原手势。
       input?.cancel()
     }
-    if (requestFrame) {
+    if (requestFrame && (resized || originChanged)) {
       frames.invalidate()
     }
   }

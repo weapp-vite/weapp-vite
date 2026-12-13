@@ -4,6 +4,19 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { startDouyinGame } from './gameDouyin'
 import { createGameAbortController } from './gameEntry'
 
+interface DouyinPoint {
+  identifier: number
+  clientX?: number
+  clientY?: number
+  screenX?: number
+  screenY?: number
+  force?: number
+}
+type DouyinEvent = Omit<GameTouch, 'touches' | 'changedTouches'> & {
+  touches?: readonly DouyinPoint[]
+  changedTouches: readonly DouyinPoint[]
+}
+
 function clock() {
   const pending = new Map<number, () => void>()
   let id = 0
@@ -24,7 +37,10 @@ function clock() {
 function fakeDouyin() {
   const foreground = new Set<(entry?: { query: { level: string }, scene: string, refererInfo?: { appId: string } }) => void>()
   const background = new Set<() => void>()
-  const touch = new Set<(event: GameTouch) => void>()
+  const touch = new Set<(event: DouyinEvent) => void>()
+  const move = new Set<(event: DouyinEvent) => void>()
+  const end = new Set<(event: DouyinEvent) => void>()
+  const cancel = new Set<(event: DouyinEvent) => void>()
   const sdk = {
     createCanvas: () => ({ width: 390, height: 720, getContext: () => null }),
     getSystemInfoSync() {
@@ -38,14 +54,14 @@ function fakeDouyin() {
     offHide: (callback: () => void) => background.delete(callback),
     onTouchStart: (callback: Parameters<typeof touch.add>[0]) => touch.add(callback),
     offTouchStart: (callback: Parameters<typeof touch.delete>[0]) => touch.delete(callback),
-    onTouchMove() {},
-    offTouchMove() {},
-    onTouchEnd() {},
-    offTouchEnd() {},
-    onTouchCancel() {},
-    offTouchCancel() {},
+    onTouchMove: (callback: Parameters<typeof move.add>[0]) => move.add(callback),
+    offTouchMove: (callback: Parameters<typeof move.delete>[0]) => move.delete(callback),
+    onTouchEnd: (callback: Parameters<typeof end.add>[0]) => end.add(callback),
+    offTouchEnd: (callback: Parameters<typeof end.delete>[0]) => end.delete(callback),
+    onTouchCancel: (callback: Parameters<typeof cancel.add>[0]) => cancel.add(callback),
+    offTouchCancel: (callback: Parameters<typeof cancel.delete>[0]) => cancel.delete(callback),
   }
-  return { sdk, foreground, background, touch }
+  return { sdk, foreground, background, touch, move, end, cancel }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -144,6 +160,123 @@ it('resumes the same game with normalized entry data and releases its own frame 
   expect([...foreground]).toEqual([otherGame])
   expect([...background]).toEqual([])
   expect([...touch]).toEqual([])
+})
+
+it('projects official screen touches once and keeps each native phase and identity', () => {
+  const { sdk, touch, move, end, cancel } = fakeDouyin()
+  Object.assign(sdk, { getSystemInfoSync: () => ({
+    screenWidth: 390,
+    screenHeight: 340,
+    windowWidth: 390,
+    windowHeight: 300,
+    screenTop: 30,
+    pixelRatio: 3,
+    safeArea: { top: 74, bottom: 314 },
+  }) })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  const input = vi.fn()
+  // 去掉 44px 顶部与 16px 底部后只有 240px；宿主默认逻辑缩放为 0.5。
+  const stop = startDouyinGame(() => ({ multiTouch: true, input, resize() {}, frame() {} }))
+  try {
+    const screen = { identifier: 12, screenX: 30, screenY: 80, force: 0.25 }
+    const client = { identifier: 13, clientX: 50, clientY: 80, screenX: 180, screenY: 329 }
+    const start = [screen, client]
+    touch.forEach(listener => listener({ touches: start, changedTouches: start, timeStamp: 17 }))
+    const moved = [{ identifier: 12, clientX: 200, screenX: 36, screenY: 86 }]
+    move.forEach(listener => listener({ touches: [...moved, client], changedTouches: moved, timeStamp: 19 }))
+    const malformed = [{ identifier: 12, screenX: 60, screenY: '110' as unknown as number }]
+    move.forEach(listener => listener({ changedTouches: malformed }))
+    end.forEach(listener => listener({ changedTouches: [{ identifier: 12 }], timeStamp: 20 }))
+    cancel.forEach(listener => listener({ touches: [], changedTouches: [client], timeStamp: 21 }))
+    expect(input.mock.calls).toEqual([
+      ['start', 60, 100, 12, { startX: 60, startY: 100, deltaX: 0, deltaY: 0, force: 0.25, timeStamp: 17 }],
+      ['start', 100, 160, 13, { startX: 100, startY: 160, deltaX: 0, deltaY: 0, timeStamp: 17 }],
+      ['move', 72, 112, 12, { startX: 60, startY: 100, deltaX: 12, deltaY: 12, timeStamp: 19 }],
+      ['end', 72, 112, 12, { startX: 60, startY: 100, deltaX: 0, deltaY: 0, timeStamp: 20 }],
+      ['cancel', 100, 160, 13, { startX: 100, startY: 160, deltaX: 0, deltaY: 0, timeStamp: 21 }],
+    ])
+  }
+  finally {
+    stop()
+  }
+  expect([touch.size, move.size, end.size, cancel.size]).toEqual([0, 0, 0, 0])
+})
+
+it('does not guess an unreported window origin or emit non-finite positions', () => {
+  const { sdk, touch } = fakeDouyin()
+  Object.assign(sdk, { getSystemInfoSync: () => ({
+    screenWidth: 390,
+    screenHeight: 720,
+    windowWidth: 300,
+    windowHeight: 720,
+    pixelRatio: 2,
+  }) })
+  vi.stubGlobal('tt', sdk)
+  clock()
+  const input = vi.fn()
+  const stop = startDouyinGame(() => ({ input, resize() {}, frame() {} }))
+  try {
+    const points = [
+      { identifier: 1, screenX: 30, screenY: 50 },
+      { identifier: 2, clientX: Infinity, clientY: 70 },
+      { identifier: 3, clientX: 30, clientY: 70 },
+    ]
+    touch.forEach(listener => listener({ touches: points, changedTouches: points }))
+    expect(input.mock.calls.map(call => call.slice(0, 4))).toEqual([['start', 30, 70, 3]])
+  }
+  finally {
+    stop()
+  }
+})
+
+it('invalidates queued and active touches when only the screen origin changes during delivery', () => {
+  const { sdk, touch, move } = fakeDouyin()
+  let screenTop = 10
+  Object.assign(sdk, { getSystemInfoSync: () => ({
+    screenWidth: 390,
+    screenHeight: 760,
+    windowWidth: 390,
+    windowHeight: 720,
+    screenTop,
+    pixelRatio: 2,
+  }) })
+  vi.stubGlobal('tt', sdk)
+  const draw = clock()
+  const events: unknown[][] = []
+  const resize = vi.fn()
+  const stop = startDouyinGame((_, context) => ({
+    frameMode: 'on-demand',
+    multiTouch: true,
+    resize,
+    input(kind, x, y, id) {
+      events.push([kind, x, y, id])
+      if (kind === 'start' && id === 1) {
+        move.forEach(listener => listener({ changedTouches: [{ identifier: 1, screenX: 35, screenY: 90 }] }))
+        screenTop = 20
+        context.invalidateLayout()
+        draw()
+      }
+    },
+    frame() {},
+  }))
+  try {
+    draw()
+    touch.forEach(listener => listener({ changedTouches: [
+      { identifier: 1, screenX: 30, screenY: 80 },
+      { identifier: 2, screenX: 31, screenY: 81 },
+    ] }))
+    touch.forEach(listener => listener({ changedTouches: [{ identifier: 3, screenX: 30, screenY: 80 }] }))
+    expect(events).toEqual([
+      ['start', 30, 70, 1],
+      ['cancel', 30, 70, 1],
+      ['start', 30, 60, 3],
+    ])
+    expect(resize).toHaveBeenCalledOnce()
+  }
+  finally {
+    stop()
+  }
 })
 
 it('applies the new viewport on a native rotation without recreating the game or replaying entry', () => {

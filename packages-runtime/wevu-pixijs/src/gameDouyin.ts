@@ -3,6 +3,7 @@ import type { CreateMiniGame, GameStartOptions, MiniGameEntry, MiniGameHost, Min
 import type { MiniGameAccelerometerHost } from './gameAccelerometer'
 import type { MiniGameAudio } from './gameAudio'
 import type { FixedGameHapticsHost } from './gameHaptics'
+import type { GameTouch } from './gameInput'
 import type { MiniGameStorage } from './gameSave'
 import type { WholeGameFileSystem } from './gameWholeFileAssets'
 import { checkGameStartOptions, startHostedGame } from './game'
@@ -20,11 +21,59 @@ interface DouyinEntry {
 type DouyinShowCallback = (entry?: DouyinEntry) => void
 
 type TouchMethod = `${'on' | 'off'}Touch${'Start' | 'Move' | 'End' | 'Cancel'}`
+type GameTouchPoint = GameTouch['changedTouches'][number]
+interface DouyinTouchPoint {
+  identifier: number
+  clientX?: number
+  clientY?: number
+  screenX?: number
+  screenY?: number
+  force?: number
+}
+interface DouyinTouchEvent {
+  touches?: readonly DouyinTouchPoint[]
+  changedTouches: readonly DouyinTouchPoint[]
+  timeStamp?: number
+}
+type DouyinTouchListener = (event: DouyinTouchEvent) => void
+type GameTouchListener = (event: GameTouch) => void
+
+function hasWindowCoordinates(point: DouyinTouchPoint): point is GameTouchPoint {
+  return Number.isFinite(point.clientX) && Number.isFinite(point.clientY)
+}
+
+function readScreenOriginY({ windowWidth, windowHeight, screenWidth, screenHeight, screenTop }: MiniGameWindowInfo) {
+  if (screenWidth !== windowWidth || screenHeight === undefined || !Number.isFinite(screenHeight)) {
+    return
+  }
+  // 文档未提供 X 原点；只有同宽且已知 Y 原点（或窗口全屏）时才换算。
+  const y = screenTop ?? (screenHeight === windowHeight ? 0 : undefined)
+  return typeof y === 'number' && y >= 0 && y <= screenHeight - windowHeight ? y : undefined
+}
+
+function toWindowTouches(points: readonly DouyinTouchPoint[], originY: number | undefined): readonly GameTouchPoint[] {
+  if (points.every(hasWindowCoordinates)) {
+    return points
+  }
+  return points.map((point) => {
+    if (hasWindowCoordinates(point)) {
+      return point
+    }
+    const { identifier, screenX, screenY, force } = point
+    if (originY !== undefined && typeof screenX === 'number' && Number.isFinite(screenX)
+      && typeof screenY === 'number' && Number.isFinite(screenY)) {
+      return { identifier, clientX: screenX, clientY: screenY - originY, force }
+    }
+    // 保留触点 ID 以释放已开始的手势；无可换算的坐标不能开始或移动手势。
+    return { identifier, clientX: NaN, clientY: NaN, force }
+  })
+}
+
 type KeyMethod = `${'on' | 'off'}Key${'Down' | 'Up'}`
 type MouseMethod = `${'on' | 'off'}Mouse${'Down' | 'Move' | 'Up'}`
 type PcInputMethod = KeyMethod | MouseMethod | 'onWheel' | 'offWheel'
 
-declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'getNetworkType' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'setClipboardData' | TouchMethod | PcInputMethod> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
+declare const tt: Pick<MiniGameHost, 'createImage' | 'downloadFile' | 'getNetworkType' | 'loadFont' | 'loadSubpackage' | 'onHide' | 'offHide' | 'onNetworkStatusChange' | 'offNetworkStatusChange' | 'setClipboardData' | PcInputMethod> & Record<TouchMethod, (listener: DouyinTouchListener) => void> & FixedGameHapticsHost & MiniGameAccelerometerHost & {
   createInnerAudioContext?: () => Omit<MiniGameAudio, 'volume'> & { readonly volume: number }
   createCanvas: () => CanvasTarget
   setKeepScreenOn?: MiniGameHost['setKeepScreenOn']
@@ -66,6 +115,35 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
     && sdk.canIUse?.('onDeviceOrientationChange') !== false
     && sdk.canIUse?.('offDeviceOrientationChange') !== false
   let isPcHost: boolean | undefined
+  let originY: number | undefined
+  function bindTouch(on: TouchMethod, off: TouchMethod) {
+    let listener: DouyinTouchListener | undefined
+    return {
+      subscribe(callback: GameTouchListener) {
+        listener = ({ touches, changedTouches, timeStamp }) => {
+          const origin = originY
+          const changed = toWindowTouches(changedTouches, origin)
+          callback({
+            get touches() { return touches === changedTouches ? changed : touches ? toWindowTouches(touches, origin) : [] },
+            changedTouches: changed,
+            timeStamp,
+          })
+        }
+        sdk[on](listener)
+      },
+      unsubscribe() {
+        if (listener) {
+          const owned = listener
+          listener = undefined
+          sdk[off](owned)
+        }
+      },
+    }
+  }
+  const touchStart = bindTouch('onTouchStart', 'offTouchStart')
+  const touchMove = bindTouch('onTouchMove', 'offTouchMove')
+  const touchEnd = bindTouch('onTouchEnd', 'offTouchEnd')
+  const touchCancel = bindTouch('onTouchCancel', 'offTouchCancel')
   function bindPcInput<Event>(native: ((listener: (event: Event) => void) => void) | undefined) {
     return native && ((callback: (event: Event) => void) => {
       // 初始布局先读取系统信息；移动端即使暴露同名方法也不能调用。
@@ -75,6 +153,14 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
     })
   }
   return startHostedGame(create, {
+    commitTouchOrigin(window) {
+      const next = readScreenOriginY(window)
+      if (next !== originY) {
+        originY = next
+        return true
+      }
+      return false
+    },
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
@@ -159,14 +245,14 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
       get getNetworkType() { return sdk.getNetworkType?.bind(sdk) },
       get onNetworkStatusChange() { return sdk.onNetworkStatusChange?.bind(sdk) },
       get offNetworkStatusChange() { return sdk.offNetworkStatusChange?.bind(sdk) },
-      onTouchStart: sdk.onTouchStart.bind(sdk),
-      offTouchStart: sdk.offTouchStart.bind(sdk),
-      onTouchMove: sdk.onTouchMove.bind(sdk),
-      offTouchMove: sdk.offTouchMove.bind(sdk),
-      onTouchEnd: sdk.onTouchEnd.bind(sdk),
-      offTouchEnd: sdk.offTouchEnd.bind(sdk),
-      onTouchCancel: sdk.onTouchCancel.bind(sdk),
-      offTouchCancel: sdk.offTouchCancel.bind(sdk),
+      onTouchStart: touchStart.subscribe,
+      offTouchStart: touchStart.unsubscribe,
+      onTouchMove: touchMove.subscribe,
+      offTouchMove: touchMove.unsubscribe,
+      onTouchEnd: touchEnd.subscribe,
+      offTouchEnd: touchEnd.unsubscribe,
+      onTouchCancel: touchCancel.subscribe,
+      offTouchCancel: touchCancel.unsubscribe,
     }),
   })
 }

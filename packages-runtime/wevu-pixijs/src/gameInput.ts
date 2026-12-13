@@ -280,6 +280,9 @@ export function createGameInput({ host, getScale, ...options }: InputOptions) {
   const stream = createTouchStream<TouchPoint>({
     ...options,
     project(touch, out) {
+      if (!Number.isFinite(touch.clientX) || !Number.isFinite(touch.clientY)) {
+        return false
+      }
       const scale = getScale()
       out.x = touch.clientX / scale
       out.y = touch.clientY / scale

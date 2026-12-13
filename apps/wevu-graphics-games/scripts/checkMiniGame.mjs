@@ -31,7 +31,7 @@ const windowInfo = {
   windowWidth,
   windowHeight: 720,
   pixelRatio: 2,
-  ...(sideInset && { screenWidth: windowWidth, screenHeight: 720 }),
+  ...((sideInset || platform === 'tt') && { screenWidth: windowWidth, screenHeight: 720 }),
   ...(platform !== 'swan' && { safeArea }),
 }
 // 百度不提供 safeArea，按游戏默认留白（上 44、下 12）布局；此窗口仍使用 44px 地砖。
@@ -164,7 +164,10 @@ try {
       callbacks[event].forEach(callback => callback(payload))
     }
     function touch(event, [clientX, clientY]) {
-      const changedTouches = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
+      const point = platform === 'tt'
+        ? { identifier: 1, screenX: clientX, screenY: clientY }
+        : { identifier: 1, clientX, clientY: clientY + screenTop }
+      const changedTouches = [point]
       const touches = event === 'TouchEnd' || event === 'TouchCancel' ? [] : changedTouches
       emit(event, platform === 'my' ? { touches } : { touches, changedTouches, [touchTimeKey]: performance.now() })
     }

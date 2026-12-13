@@ -120,6 +120,8 @@ startDouyinGame(createGame)
 
 冷启动和回前台的 `enter` 可读取 `query` 和可用的 `referrerInfo`；抖音 `scene` 是字符串，不强转成微信的数字场景值。需要平台专属字段时留在入口层处理。
 
+参考 [PixiJS `EventSystem`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventSystem.ts) 在拾取前统一坐标：`startDouyinGame` 优先使用完整的 `clientX/clientY`，也支持官方 [Touch](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/click-event/touch) 的 `screenX/screenY`。窗口全屏，或横向占满屏幕且宿主给出有效 `screenTop` 时，库把屏幕坐标换成窗口坐标，再应用游戏布局缩放。原点不明时不猜测安全区偏移，也不乘 DPR；玩法仍收到相同的逻辑坐标。
+
 图片用 `tt.createImage`，字体用 `tt.loadFont`；文本和二进制从抖音[文件管理器](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/file/file-system-manager/file-system-manager-read-file)读取，包内路径按项目根解析，读取失败的 `Error` 保留文件路径和宿主原因。`loadBytes` 读完整文件后才按需切片，因为公开的 `readFile` 契约没有读取区间选项。支持[原生下载](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/network/download/tt-download-file)和[原生分包加载](#按需加载小游戏分包)，不接管分享和音频。如何构建导入见[小游戏示例](../../apps/wevu-graphics-games/README.md)。
 
 ## 在支付宝小游戏中使用

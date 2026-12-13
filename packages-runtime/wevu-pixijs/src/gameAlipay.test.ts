@@ -43,6 +43,53 @@ function fakeAlipay() {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('drops the rest of a mixed Alipay touch snapshot when a move commits a new origin', () => {
+  const { sdk, start, end } = fakeAlipay()
+  let screenTop = 10
+  Object.assign(sdk, { getWindowInfo: () => ({ windowWidth: 360, windowHeight: 720, screenTop, pixelRatio: 2 }) })
+  let frame: (() => void) | undefined
+  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
+    frame = callback
+    return 1
+  })
+  const events: unknown[][] = []
+  let context!: MiniGameContext
+  const resize = vi.fn()
+  const stop = startAlipayGame((_, assets) => {
+    context = assets
+    return {
+      input(kind, x, y, id) {
+        events.push([kind, x, y, id])
+        if (kind === 'move') {
+          screenTop = 20
+          context.invalidateLayout()
+          frame?.()
+        }
+      },
+      frameMode: 'on-demand',
+      resize,
+      frame() {},
+    }
+  })
+  try {
+    frame?.()
+    start.forEach(listener => listener({ touches: [touch(1, 30, 80)] }))
+    start.forEach(listener => listener({ touches: [touch(1, 40, 90), touch(2, 50, 100)] }))
+    end.forEach(listener => listener({ touches: [] }))
+    start.forEach(listener => listener({ touches: [touch(3, 30, 80)] }))
+    expect(events).toEqual([
+      ['start', 30, 70, 1],
+      ['move', 40, 80, 1],
+      ['cancel', 40, 80, 1],
+      ['start', 30, 60, 3],
+    ])
+    expect(resize).toHaveBeenCalledOnce()
+  }
+  finally {
+    stop()
+  }
+})
+
 it('shares Alipay screen-on across opted-in games and renews it only in the foreground', async () => {
   const { sdk, hide, show } = fakeAlipay()
   const writes: boolean[] = []
