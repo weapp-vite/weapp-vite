@@ -53,6 +53,7 @@ const COMPONENT_CALLER_BRIDGE_COMBINATIONS: ReadonlyMap<string, ReadonlySet<stri
   ['2.02.2609240', new Set(['3.17.6'])],
   ['2.02.2609250', new Set(['3.18.0', '3.18.1'])],
   ['2.02.2611301', new Set(['3.18.2'])],
+  ['2.02.2612010', new Set(['3.18.2'])],
 ])
 /** Connection 的实现。 */
 export default class Connection extends EventEmitter {
