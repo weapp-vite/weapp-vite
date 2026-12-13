@@ -164,8 +164,12 @@ function screenPixels({ width, height, data: bytes }) {
   }
 }
 
-function launchGame(adb) {
-  return adb('shell', 'am', 'start', '-W', '-f', '0x20000000', '-n', component)
+async function launchGame(adb, signal) {
+  await adb('shell', 'am', 'start', '-W', '-f', '0x20000000', '-n', component)
+  await waitFor('Android input focus on the game', async () => {
+    const windows = await adb('shell', 'dumpsys', 'window')
+    return windows.toString().split('\n').some(line => line.includes('mCurrentFocus=') && line.includes(`${appId}/`))
+  }, signal)
 }
 
 async function verifyJourney(adb, signal) {
@@ -173,19 +177,13 @@ async function verifyJourney(adb, signal) {
   // Android 示例铺满 360×720 逻辑窗口；同一条微信旅程不再保留顶部 64px 胶囊区。
   const point = ([x, y]) => [x * 2, (y - 64) * 2]
   const { play, restart } = journeys.dungeon
-  const launch = () => launchGame(adb)
+  const launch = () => launchGame(adb, signal)
   const tap = position => adb('shell', 'input', 'touchscreen', 'tap', ...point(position).map(String))
   const wall = point([48, 202])
   const replayButton = point([60, restart[1]])
   const torchBar = point([35, 164])
   async function waitForScreen(description, check, timeout) {
     await waitFor(description, async () => check(screenPixels(PNG.sync.read(await adb('exec-out', 'screencap', '-p')))), signal, timeout)
-  }
-  async function waitForGameFocus() {
-    await waitFor('Android input focus on the game', async () => {
-      const windows = await adb('shell', 'dumpsys', 'window')
-      return windows.toString().split('\n').some(line => line.includes('mCurrentFocus=') && line.includes(`${appId}/`))
-    }, signal)
   }
   async function playTiles(tiles) {
     for (const tile of tiles) {
@@ -198,14 +196,12 @@ async function verifyJourney(adb, signal) {
   const spawnPoint = point([92, 246])
 
   await launch()
-  await waitForGameFocus()
   await waitForScreen('board and packaged torch at spawn', screen => screen.isColor(wall, [32, 35, 48]) && screen.hasTorch(spawnPoint), 25_000)
   await waitForScreen('no existing record on a fresh install', screen => !screen.hasRecord())
   await playTiles(play.slice(0, 1))
   await adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
   await waitForScreen('Android home screen', screen => !screen.isColor(wall, [32, 35, 48]))
   await launch()
-  await waitForGameFocus()
   await waitForScreen('same position after resuming Android', screen => screen.isColor(wall, [32, 35, 48]) && screen.hasTorch(point(play[0])))
   await playTiles(play.slice(1))
   await waitForScreen('victory at the exit', finished)
@@ -356,12 +352,13 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     await adb('install', apk)
     if (app.game === 'monument') {
       await verifyMonumentApp({
-        launch: () => launchGame(adb),
+        launch: () => launchGame(adb, signal),
         background: () => adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'),
         capture: () => adb('exec-out', 'screencap', '-p'),
+        tap: ([x, y]) => adb('shell', 'input', 'touchscreen', 'tap', String(2 * x), String(2 * y)),
         signal,
       })
-      console.log('Android WebView: airplane-mode 3D scene rendered and restored after backgrounding')
+      console.log('Android WebView: airplane-mode 3D touch crossed both bridges, resumed at the second, won, and replayed')
     }
     else {
       await verifyJourney(adb, signal)
