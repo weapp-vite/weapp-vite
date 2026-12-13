@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { build } from 'vite'
+import { build, loadEnv } from 'vite'
 import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -34,7 +34,9 @@ const startGame = {
 }[platform]
 const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
 const torchImage = 'assets/torch.png'
-const wechatAppId = platform === 'wx' ? process.env.WEVU_MINIGAME_APPID || 'touristappid' : undefined
+const wechatAppId = platform === 'wx'
+  ? loadEnv('production', root, 'WEVU_MINIGAME_APPID').WEVU_MINIGAME_APPID || 'touristappid'
+  : undefined
 if (wechatAppId && wechatAppId !== 'touristappid' && !/^wx[0-9a-f]{16}$/i.test(wechatAppId)) {
   throw new Error('WEVU_MINIGAME_APPID must be a WeChat Mini Game AppID')
 }

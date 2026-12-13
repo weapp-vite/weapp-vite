@@ -30,6 +30,14 @@ pnpm --filter wevu-graphics-games build
 
 示例默认优先使用 [`wx.getWindowInfo()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html)（基础库 2.20.1 起）；缺少该接口的基础库会自动用 [`wx.getSystemInfoSync()`](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getSystemInfoSync.html) 取得窗口尺寸。2.20.1 不是所有玩法的最低基础库版本；WebGL 游戏还要求设备支持带深度缓冲的 WebGL 1。
 
+把获授权的小游戏 AppID 写入 `apps/wevu-graphics-games/.env.local`，以后构建微信小游戏时会自动读取。这个文件已被 Git 忽略，不要把真实配置写进会提交的文件。运行时的 `game.js` 不会包含 AppID；它只写入微信导入用的 `project.config.json`。
+
+```dotenv
+WEVU_MINIGAME_APPID=你的小游戏AppID
+```
+
+如需临时切换项目，命令行设置优先于本地文件：
+
 ```sh
 WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 ```
