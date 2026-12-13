@@ -54,6 +54,13 @@ pnpm --filter wevu-graphics-games test:wx
 
 `test:wx` 在 Chromium 模拟微信小游戏宿主，检查这份构建产物能通关、重开并保存记录，不是微信验收。微信开发者工具以「小游戏」导入 `apps/wevu-graphics-games/dist/dungeon`：确认出现棋盘，沿左侧向下取火，再沿底边往右、向上到达出口；看到胜利结算后点重开。切后台再返回时应保留位置，仍能继续走格。真机预览请使用本游戏获授权的 AppID 重新构建同一目录；使用本仓库 CI 预览已构建的产物见[预览说明](../../docs/miniprogram-ci.md)。
 
+### 微信开发者工具验收
+
+已在 macOS 的微信开发者工具 `2.02.2612010 Stable` 验证以下场景，不等同于手机真机验收：
+
+- **《浮阶谜径》**：用 `build monument` 生成 `dist/monument`，以「小游戏」导入并普通编译。点桥上的金色机关旋转桥面，再点站台上方的金色信标过桥；两座桥走完后，终点信标升起。通关后再点场景，回到第一座桥。
+- **《火把地牢》缺图回退**：用 `build dungeon` 生成 `dist/dungeon`，将产物复制到一个独立目录，只在副本中移除 `assets/torch.png`。以「小游戏」导入副本并普通编译。出现「素材未加载 · 使用简版火把」后，确认圆滑的矢量火焰仍显示，点相邻格能移动且火光减少。调试器不应出现 `Path2D is not a constructor`。原始构建产物不需要改动。
+
 需要随包发布的素材放在 `public/<入口>/`。例如 `public/dungeon/assets/torch.png` 由 Vite 放进 `dist/dungeon/assets/torch.png`；游戏中通过 `loadImage('assets/torch.png')` 使用，不依赖外部下载。
 
 小型图集的元数据可直接 `import`。火把地牢的帧数据随玩法打包，六个小游戏、H5 和 App WebView 都用 `createSpriteAtlas(await loadImage('assets/torch.png'), torchAtlas)`，不需要运行时读取 JSON，也不用针对宿主改入口。需要独立更新或按需下载的图集仍可用 `loadSpriteAtlas()` 读取。

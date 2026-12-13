@@ -86,7 +86,7 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 | 目标 | 当前入口或接入依据 | 验收范围 |
 | --- | --- | --- |
-| 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | 《火把地牢》在微信开发者工具通关和重开；手机真机未验 |
+| 微信小游戏 | `startMiniGame`、[原生 Canvas](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html)：首个画布是屏幕，后续画布离屏 | [微信开发者工具验收](../../apps/wevu-graphics-games/README.md#微信开发者工具验收)：《浮阶谜径》3D 通关和重开；《火把地牢》2D 通关和重开，另测缺图时的矢量火焰与走格；手机真机未验 |
 | H5 | `startWebGame`、浏览器 `HTMLCanvasElement` 和 Pointer Events | 《火把地牢》在 Chromium 验证鼠标、触屏、重开和缩放；《浮阶谜径》验证挑战链接和回前台 |
 | App | [iOS 与 Android 离线示例](../../apps/wevu-graphics-games/README.md#验收-app-webview)使用同一份 H5 产物和 `startWebGame`，由 WebView 读取包内资源 | `test:app` 从源码重建后串行验收两端，覆盖离线素材、前后台、通关重开和结束 App 进程后恢复最高分；手机真机未验 |
 | 抖音小游戏 | `startDouyinGame`、[原生画布与首帧](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/newbie-tutorial)、[窗口尺寸](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync) | 《火把地牢》有抖音构建产物；Chromium 以 `tt` 形态回归，抖音 IDE 和手机未验 |
