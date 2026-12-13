@@ -9,6 +9,7 @@ export type { WeappCanvasQuery } from './canvasQuery'
 export { createGraphicsPage } from './page'
 export type { GraphicsCanvasMeasurement, GraphicsPageHooks, GraphicsPageOptions, PageRenderer, PageSceneLifecycle, SceneSize } from './page'
 export type { GraphicsSceneAssets } from './pageAssets'
+export type { CanvasPointerPosition, GraphicsCanvasTouch, GraphicsTouchBinding, GraphicsTouchEvent, GraphicsTouchOptions } from './pageInput'
 export { useGraphicsPage } from './wevu'
 
 export interface WeappCanvasImage {

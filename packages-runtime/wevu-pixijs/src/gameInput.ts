@@ -31,7 +31,9 @@ export interface MiniGameTouchFrame {
   readonly timeStamp?: number
 }
 
-interface TouchPoint { identifier: number, clientX: number, clientY: number, force?: number }
+interface TouchIdentity { identifier: number, force?: number }
+interface Position { x: number, y: number }
+interface TouchPoint extends TouchIdentity { clientX: number, clientY: number }
 export interface GameTouch {
   touches: readonly TouchPoint[]
   changedTouches: readonly TouchPoint[]
@@ -51,6 +53,12 @@ interface InputOptions {
   emit?: MiniGame['input']
   emitTouch?: MiniGame['touchInput']
   batchObserver?: InputBatchObserver
+}
+
+interface TouchStreamOptions<T extends TouchIdentity> extends Omit<InputOptions, 'host' | 'getScale'> {
+  canDispatch?: () => boolean
+  project: (touch: T, out: Position) => boolean
+  snapshot: (touch: T) => T
 }
 
 interface ActiveTouch {
@@ -76,15 +84,16 @@ function touchDetails(point: ActiveTouch, x: number, y: number, timeStamp?: numb
   return details
 }
 
-export function createGameInput({ host, multiTouch, isRunning, getScale, emit, emitTouch, batchObserver }: InputOptions) {
+export function createTouchStream<T extends TouchIdentity>({ multiTouch, isRunning, canDispatch, project, snapshot, emit, emitTouch, batchObserver }: TouchStreamOptions<T>) {
   let active: Map<number, ActiveTouch> | undefined
   let generation = 0
   let publishedTouches: readonly MiniGameTouchPoint[] | undefined
   let detached = false
   let delivering = false
+  let position: Position | undefined
   let pending: {
     kind: MiniGameInputPhase
-    changedTouches: TouchPoint[]
+    changedTouches: T[]
     timeStamp: number | undefined
     generation: number
   }[] | undefined
@@ -105,6 +114,7 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
     active = undefined
     publishedTouches = undefined
+    let failures: unknown[] | undefined
     try {
       if (emitTouch) {
         const changes = contacts ? Array.from(contacts, ([pointerId, { x, y }]) => ({ pointerId, x, y })) : []
@@ -117,20 +127,38 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
         emitFrame('cancel', changes, timeStamp)
       }
     }
-    finally {
-      if (emit && contacts) {
-        for (const [id, point] of contacts) {
-          if (detached) {
-            break
-          }
+    catch (error) {
+      failures = [error]
+    }
+    if (emit && contacts) {
+      for (const [id, point] of contacts) {
+        if (detached) {
+          break
+        }
+        try {
           emit('cancel', point.x, point.y, id, touchDetails(point, point.x, point.y, timeStamp))
+        }
+        catch (error) {
+          if (!failures?.includes(error)) {
+            (failures ??= []).push(error)
+          }
         }
       }
     }
+    if (failures) {
+      throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Failed to cancel graphics touches')
+    }
   }
 
-  function dispatch(kind: MiniGameInputPhase, changedTouches: readonly TouchPoint[], timeStamp?: number) {
+  function dispatch(kind: MiniGameInputPhase, changedTouches: ArrayLike<T>, timeStamp?: number) {
     if (!isRunning()) {
+      return
+    }
+    if (canDispatch?.() === false) {
+      // 不用旧坐标完成点击，也不能让尚未结束的手势一直保持按下。
+      if (kind === 'end' || kind === 'cancel') {
+        cancelActive(timeStamp)
+      }
       return
     }
     if (kind === 'cancel' && changedTouches.length === 0) {
@@ -139,7 +167,8 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
     const current = generation
     const changes: MiniGameTouchPoint[] | undefined = emitTouch ? [] : undefined
-    for (const touch of changedTouches) {
+    for (let index = 0; index < changedTouches.length; index++) {
+      const touch = changedTouches[index]!
       if (!isRunning() || generation !== current) {
         break
       }
@@ -148,9 +177,16 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
       if (kind === 'start' ? point || (!multiTouch && active?.size) : !point) {
         continue
       }
-      const scale = getScale()
-      const x = touch.clientX / scale
-      const y = touch.clientY / scale
+      const out = position ??= { x: 0, y: 0 }
+      const projected = project(touch, out)
+      if (!isRunning() || generation !== current) {
+        break
+      }
+      const at = projected ? out : kind === 'end' || kind === 'cancel' ? point : undefined
+      if (!at) {
+        continue
+      }
+      const { x, y } = at
       const contact = point ?? { x, y, startX: x, startY: y }
       const details = emit && touchDetails(contact, x, y, timeStamp, touch.force)
       if (kind === 'start') {
@@ -202,15 +238,15 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
   }
 
-  function receive(kind: MiniGameInputPhase, { changedTouches, timeStamp }: GameTouch) {
-    if (!isRunning()) {
+  function receive(kind: MiniGameInputPhase, changedTouches: ArrayLike<T>, timeStamp?: number) {
+    if (detached || !isRunning()) {
       return
     }
     if (delivering) {
       // 嵌套监听返回后，宿主可以复用触点对象和数组。
-      const snapshot = changedTouches.map(({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force }))
+      const touches = Array.from(changedTouches, snapshot)
       pending ??= []
-      pending.push({ kind, changedTouches: snapshot, timeStamp, generation })
+      pending.push({ kind, changedTouches: touches, timeStamp, generation })
       return
     }
     delivering = true
@@ -228,12 +264,35 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
     }
   }
 
-  const onStart = (event: GameTouch) => receive('start', event)
-  const onMove = (event: GameTouch) => receive('move', event)
-  const onEnd = (event: GameTouch) => receive('end', event)
-  const onCancel = (event: GameTouch) => receive('cancel', event)
   return {
+    receive,
     cancel,
+    clear() {
+      detached = true
+      generation++
+      active?.clear()
+      publishedTouches = undefined
+    },
+  }
+}
+
+export function createGameInput({ host, getScale, ...options }: InputOptions) {
+  const stream = createTouchStream<TouchPoint>({
+    ...options,
+    project(touch, out) {
+      const scale = getScale()
+      out.x = touch.clientX / scale
+      out.y = touch.clientY / scale
+      return true
+    },
+    snapshot: ({ identifier, clientX, clientY, force }) => ({ identifier, clientX, clientY, force }),
+  })
+  const onStart = ({ changedTouches, timeStamp }: GameTouch) => stream.receive('start', changedTouches, timeStamp)
+  const onMove = ({ changedTouches, timeStamp }: GameTouch) => stream.receive('move', changedTouches, timeStamp)
+  const onEnd = ({ changedTouches, timeStamp }: GameTouch) => stream.receive('end', changedTouches, timeStamp)
+  const onCancel = ({ changedTouches, timeStamp }: GameTouch) => stream.receive('cancel', changedTouches, timeStamp)
+  return {
+    cancel: stream.cancel,
     attach() {
       host.onTouchStart(onStart)
       host.onTouchMove(onMove)
@@ -241,10 +300,7 @@ export function createGameInput({ host, multiTouch, isRunning, getScale, emit, e
       host.onTouchCancel(onCancel)
     },
     detach(release: (operation: () => void) => void) {
-      detached = true
-      generation++
-      active?.clear()
-      publishedTouches = undefined
+      stream.clear()
       release(() => host.offTouchCancel(onCancel))
       release(() => host.offTouchEnd(onEnd))
       release(() => host.offTouchMove(onMove))

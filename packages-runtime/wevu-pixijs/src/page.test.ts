@@ -1,9 +1,11 @@
 import type { MiniGameFileSystemHost } from './gameAssetFiles'
 import type { MiniGameImage } from './gameImages'
+import type { MiniGameTouchFrame } from './gameInput'
 import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from './page'
 import type { GraphicsSceneAssets } from './pageAssets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, loadSpriteAtlas, sliceSpriteSheet, Sprite2D } from './2d'
+import { createPinchGesture } from './gamePinch'
 import { createGraphicsPage } from './page'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 
@@ -629,6 +631,246 @@ describe('graphics scene atlases and JSON', () => {
     fire('ready')
     await Promise.resolve()
     await expect(assets.loadJson('level.json')).rejects.toThrow('supply readAssetText: level.json')
+    fire('unload')
+  })
+})
+
+describe('graphics page touch binding', () => {
+  const create = () => ({ resize() {}, render() {} })
+  const local = (identifier: number, x: number, y: number) => ({ changedTouches: [{ identifier, x, y }] })
+
+  it('shares the game touch frame with pinch gestures, preserving pointer IDs and logical coordinates', async () => {
+    const { page, fire, answer } = fixture()
+    const start = vi.fn()
+    const zoom = vi.fn()
+    const frames: MiniGameTouchFrame[] = []
+    const pinch = createPinchGesture({ onPinch: zoom, onPinchStart: start })
+    const touch = page.mount('#scene', create, () => {}).bindTouch({
+      multiTouch: true,
+      touchInput(frame) {
+        frames.push(frame)
+        pinch(frame)
+      },
+    })
+    fire('ready')
+    touch.start(local(7, 2, 9))
+    expect(frames).toEqual([])
+    await answer(0)
+    touch.start({
+      timeStamp: 100,
+      changedTouches: {
+        0: { identifier: 7, x: 2, y: 9, clientX: 42, clientY: 48 },
+        1: { identifier: 12, clientX: 42, clientY: 29 },
+        length: 2,
+      },
+    })
+    expect(frames[0]).toEqual({
+      kind: 'start',
+      timeStamp: 100,
+      touches: [{ pointerId: 7, x: 2, y: 9 }, { pointerId: 12, x: 12, y: 9 }],
+      changedTouches: [{ pointerId: 7, x: 2, y: 9 }, { pointerId: 12, x: 12, y: 9 }],
+    })
+    expect(start).toHaveBeenCalledOnce()
+    touch.move(local(12, 22, 9))
+    expect(zoom).toHaveBeenCalledExactlyOnceWith(2, 12, 9)
+
+    touch.end({ changedTouches: [{ identifier: 12 }] })
+    expect(frames.at(-1)).toEqual({
+      kind: 'end',
+      touches: [{ pointerId: 7, x: 2, y: 9 }],
+      changedTouches: [{ pointerId: 12, x: 22, y: 9 }],
+    })
+    touch.cancel({})
+    expect(frames.at(-1)).toEqual({ kind: 'cancel', touches: [], changedTouches: [{ pointerId: 7, x: 2, y: 9 }] })
+    expect(zoom).toHaveBeenCalledOnce()
+    fire('unload')
+  })
+
+  it('cancels active gestures on hide, a changed origin, folding and remount without replaying late events', async () => {
+    const { page, fire, answer } = fixture()
+    const surface = page.mount('#scene', create, () => {})
+    const events: string[] = []
+    const touch = surface.bindTouch({
+      input(kind, x, y, id) {
+        events.push(`${kind}/${id}/${x}/${y}`)
+      },
+    })
+    expect(() => surface.bindTouch({})).toThrow(/twice/)
+    fire('ready')
+    await answer(0)
+    touch.start(local(1, 1, 3))
+    touch.start(local(2, 5, 6))
+    fire('hide')
+    fire('show')
+    touch.start(local(7, 7, 8))
+    touch.end(local(1, 3, 5))
+    await answer(1)
+    touch.start(local(2, 6, 7))
+    fire('resize')
+    await answer(2, { left: 45 })
+    touch.end(local(2, 6, 7))
+    touch.start(local(3, 7, 11))
+    page.refresh()
+    await answer(3, { height: 0 })
+    touch.start(local(4, 0, 0))
+    page.refresh()
+    await answer(4)
+    touch.start(local(4, 8, 12))
+    surface.remount()
+    await answer(5)
+    touch.end(local(4, 9, 12))
+    touch.start(local(5, 10, 12))
+    touch.dispose()
+    touch.end(local(5, 10, 12))
+    const replacement = surface.bindTouch({ input: kind => events.push(kind) })
+    replacement.start(local(6, 2, 3))
+    fire('unload')
+    replacement.end(local(6, 2, 3))
+    expect(events).toEqual([
+      'start/1/1/3',
+      'cancel/1/1/3',
+      'start/2/6/7',
+      'cancel/2/6/7',
+      'start/3/7/11',
+      'cancel/3/7/11',
+      'start/4/8/12',
+      'cancel/4/8/12',
+      'start/5/10/12',
+      'cancel/5/10/12',
+      'start',
+      'cancel',
+    ])
+  })
+
+  it('cancels a batch that remounts synchronously from its first contact', async () => {
+    const { page, fire, answer } = fixture()
+    const renderer = { ...create(), dispose: vi.fn() }
+    const surface = page.mount('#scene', () => renderer, () => {})
+    const batch = vi.fn()
+    const phases: string[] = []
+    const touch = surface.bindTouch({
+      multiTouch: true,
+      input(kind, _x, _y, id) {
+        phases.push(`${kind}:${id}`)
+        if (kind === 'start') {
+          surface.remount()
+          expect(renderer.dispose).not.toHaveBeenCalled()
+        }
+      },
+      touchInput: batch,
+    })
+    fire('ready')
+    await answer(0)
+    touch.start({ changedTouches: [{ identifier: 1, x: 2, y: 3 }, { identifier: 8, x: 30, y: 40 }] })
+    expect(phases).toEqual(['start:1', 'cancel:1'])
+    expect(batch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'cancel',
+      touches: [],
+      changedTouches: [{ pointerId: 1, x: 2, y: 3 }],
+    })
+    expect(renderer.dispose).toHaveBeenCalledOnce()
+    await answer(1)
+    fire('unload')
+  })
+
+  it('rejects pending and reentrant layout input, cancelling a terminal event without using a stale origin', async () => {
+    const { page, fire, answer } = fixture()
+    let duringLayout: (() => void) | undefined
+    const surface = page.mount('#scene', create, () => () => duringLayout?.())
+    const input = vi.fn()
+    const touch = surface.bindTouch({ input })
+    fire('ready')
+    await answer(0)
+    touch.start(local(1, 2, 3))
+    fire('resize')
+    touch.start(local(2, 7, 9))
+    touch.end({ changedTouches: [{ identifier: 1, clientX: 64, clientY: 24 }] })
+    duringLayout = () => touch.start(local(3, 9, 11))
+    await answer(1, { left: 60, width: 200 })
+    touch.end(local(3, 11, 13))
+    touch.start({ changedTouches: [{ identifier: 1, clientX: 64, clientY: 24 }] })
+    page.refresh()
+    await answer(2, { left: 60, width: 200 })
+    touch.end(local(1, 12, 15))
+    expect(input.mock.calls.map(([kind, x, y, id]) => [kind, x, y, id])).toEqual([
+      ['start', 2, 3, 1],
+      ['cancel', 2, 3, 1],
+      ['start', 4, 4, 1],
+      ['end', 12, 15, 1],
+    ])
+    fire('unload')
+  })
+
+  it.each([
+    { phase: 'move', refreshFirst: false },
+    { phase: 'end', refreshFirst: false },
+    { phase: 'end', refreshFirst: true },
+  ] as const)('keeps a coherent batch across queued $phase (refresh first: $refreshFirst)', async ({ phase, refreshFirst }) => {
+    const { page, fire, answer } = fixture()
+    const surface = page.mount('#scene', create, () => {})
+    const frames: MiniGameTouchFrame[] = []
+    const touch = surface.bindTouch({
+      input(kind) {
+        if (kind === 'start') {
+          if (refreshFirst) {
+            page.refresh()
+          }
+          touch[phase](local(1, 18, 25))
+          if (!refreshFirst) {
+            page.refresh()
+          }
+        }
+      },
+      touchInput: frame => frames.push(frame),
+    })
+    fire('ready')
+    await answer(0)
+    touch.start(local(1, 9, 12))
+    await answer(1)
+    touch.end({ changedTouches: [{ identifier: 1 }] })
+    expect(frames.map(({ kind, changedTouches }) => ({ kind, changedTouches }))).toEqual([
+      { kind: 'start', changedTouches: [{ pointerId: 1, x: 9, y: 12 }] },
+      { kind: phase === 'end' ? 'cancel' : 'end', changedTouches: [{ pointerId: 1, x: 9, y: 12 }] },
+    ])
+    fire('unload')
+  })
+
+  it('cancels every active touch and detaches when remount cleanup throws', async () => {
+    const { page, fire, answer, queryCount } = fixture()
+    const report = vi.fn()
+    const cancelled: number[] = []
+    const releaseError = new Error('scene release')
+    const touchError = new Error('gesture cancel')
+    const surface = page.mount('#scene', create, () => ({
+      dispose() {
+        throw releaseError
+      },
+    }), report)
+    const touch = surface.bindTouch({
+      multiTouch: true,
+      input(kind, _x, _y, id) {
+        if (kind === 'cancel') {
+          cancelled.push(id)
+          if (id === 1) {
+            throw touchError
+          }
+        }
+      },
+    })
+    fire('ready')
+    await answer(0)
+    touch.start(local(1, 2, 3))
+    touch.start(local(2, 5, 6))
+    surface.remount()
+    expect(cancelled).toEqual([1, 2])
+    expect(report).toHaveBeenCalledOnce()
+    expect(report.mock.calls[0]![0]).toBeInstanceOf(AggregateError)
+    expect(report.mock.calls[0]![0].errors).toEqual([touchError, releaseError])
+    expect(queryCount()).toBe(1)
+    expect(() => surface.bindTouch({})).toThrow(/released/)
+    touch.reset()
+    touch.dispose()
+    expect(cancelled).toEqual([1, 2])
     fire('unload')
   })
 })

@@ -4,9 +4,11 @@ import type { WeappCanvasQuery } from './canvasQuery'
 import type { MiniGameReadAssetText } from './gameAssetFiles'
 import type { GraphicsSceneAssets } from './pageAssets'
 import type { GraphicsPageHost } from './pageCanvasHost'
+import type { CanvasPointerPosition, GraphicsTouchBinding, GraphicsTouchOptions } from './pageInput'
 import { queryCanvas, readCanvasLayout } from './canvasQuery'
 import { createSceneAssetScope } from './pageAssets'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
+import { createGraphicsTouchBinding, projectCanvasTouch } from './pageInput'
 import { createTimeline } from './timeline'
 
 export interface GraphicsPageHooks {
@@ -78,17 +80,11 @@ function releaseScene(renderer: PageRenderer | undefined, setup: SceneSetup) {
   renderer?.dispose?.()
 }
 
-interface PointerPosition {
-  clientX?: number
-  clientY?: number
-  x?: number
-  y?: number
-}
-
 interface PageSurface {
   refresh: () => void
   dispose: (deferred: boolean) => void
   render: () => void
+  resetTouch: () => void
 }
 
 /** 在同步 setup 中注册一组画布；页面负责渲染、尺寸与资源生命周期。 */
@@ -175,6 +171,18 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
   hooks.onHide(() => {
     visible = false
     timeline.pause()
+    let failures: unknown[] | undefined
+    for (const surface of surfaces.values()) {
+      try {
+        surface.resetTouch()
+      }
+      catch (error) {
+        (failures ??= []).push(error)
+      }
+    }
+    if (failures) {
+      throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Failed to cancel graphics touches')
+    }
   })
   function disposePage(deferred: boolean) {
     let failures: unknown[] | undefined
@@ -228,6 +236,9 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       let request = 0
       let generation = 0
       let retiring = false
+      let inputCycle = -1
+      let inputRequest = -1
+      let touchBinding: GraphicsTouchBinding | undefined
 
       function invalidate() {
         ++request
@@ -237,7 +248,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         retiring = true
       }
 
-      function dispose() {
+      function dispose(terminal = false) {
         const current = renderer
         const currentSetup = sceneSetup
         const currentAssets = sceneAssets
@@ -245,8 +256,28 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         sceneSetup = undefined
         sceneAssets = undefined
         size = undefined
-        currentAssets?.dispose()
-        releaseScene(current, currentSetup)
+        let failures: unknown[] | undefined
+        try {
+          if (terminal) {
+            touchBinding?.dispose()
+          }
+          else {
+            touchBinding?.reset()
+          }
+        }
+        catch (error) {
+          failures = [error]
+        }
+        try {
+          currentAssets?.dispose()
+          releaseScene(current, currentSetup)
+        }
+        catch (error) {
+          (failures ??= []).push(error)
+        }
+        if (failures) {
+          throw failures.length === 1 ? failures[0] : new AggregateError(failures, `Failed to release canvas ${selector}`)
+        }
       }
 
       function reportError(error: unknown) {
@@ -269,7 +300,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         releaseAfterCallbacks(() => {
           surfaces.delete(selector)
           try {
-            dispose()
+            dispose(true)
           }
           catch (disposeError) {
             error = new AggregateError([error, disposeError], `Failed to dispose canvas ${selector}`)
@@ -323,6 +354,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           if (width === 0 || height === 0) {
             drawable = false
             sceneAssets?.setDrawable(false)
+            touchBinding?.reset()
             return
           }
           const ratio = resolveCanvas
@@ -337,6 +369,13 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           }
           applying = true
           ++callbackDepth
+          if (touchBinding && drawable && (size?.width !== width || size.height !== height || left !== surface.left || top !== surface.top)) {
+            drawable = false
+            touchBinding.reset()
+            if (!isCurrentMeasurement(current)) {
+              return
+            }
+          }
           left = surface.left
           top = surface.top
           if (!renderer) {
@@ -377,6 +416,10 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           }
           if (isCurrentScene(activeGeneration)) {
             sceneAssets?.setDrawable(true)
+            if (isCurrentMeasurement(current)) {
+              inputCycle = timeline.visibilityCycle
+              inputRequest = current
+            }
           }
         }
         catch (error) {
@@ -399,9 +442,12 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           void measure()
         },
         render: draw,
+        resetTouch() {
+          touchBinding?.reset()
+        },
         dispose(deferred) {
           try {
-            dispose()
+            dispose(true)
           }
           catch (error) {
             if (!deferred) {
@@ -432,6 +478,8 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             }
             catch (error) {
               surfaces.delete(selector)
+              // reset() 已终止触点；场景清理失败后也不能继续使用旧绑定。
+              touchBinding?.dispose()
               reportError(error)
               return
             }
@@ -441,15 +489,38 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             }
           })
         },
+        /** 绑定该画布的原生触摸事件，复用小游戏的逻辑坐标和手势回调。 */
+        bindTouch(options: GraphicsTouchOptions): GraphicsTouchBinding {
+          if (touchBinding || disposed || surfaces.get(selector) !== entry) {
+            throw new Error(`Cannot bind touch twice or to a released canvas: ${selector}`)
+          }
+          touchBinding = createGraphicsTouchBinding(
+            options,
+            () => !disposed && visible && drawable && inputCycle === timeline.visibilityCycle,
+            () => inputRequest === request,
+            (touch, out) => projectCanvasTouch(touch, left, top, out),
+            (operation) => {
+              ++callbackDepth
+              try {
+                operation()
+              }
+              finally {
+                finishCallbacks()
+              }
+            },
+            () => {
+              touchBinding = undefined
+            },
+          )
+          return touchBinding
+        },
         /** 将视口触点转换为画布逻辑像素，不乘设备像素比。 */
-        point(event: { changedTouches?: readonly PointerPosition[] }) {
+        point(event: { changedTouches?: ArrayLike<CanvasPointerPosition> }) {
           const pointer = event.changedTouches?.[0]
           if (!disposed && visible && drawable && renderer && pointer) {
-            if (typeof pointer.x === 'number' && typeof pointer.y === 'number') {
-              return { x: pointer.x, y: pointer.y }
-            }
-            if (typeof pointer.clientX === 'number' && typeof pointer.clientY === 'number' && left !== undefined && top !== undefined) {
-              return { x: pointer.clientX - left, y: pointer.clientY - top }
+            const point = { x: 0, y: 0 }
+            if (projectCanvasTouch(pointer, left, top, point)) {
+              return point
             }
           }
         },

@@ -87,26 +87,6 @@ function runLoop() {
   })
 }
 
-function changeMode(mode: Mode) {
-  if (active.value === mode || modeDisabled(modes.find(entry => entry.id === mode)!)) {
-    return
-  }
-  cancel?.()
-  cancel = undefined
-  stageDrag = undefined
-  blockStageTap = false
-  active.value = mode
-  phase = loops(mode) ? 0.24 : 1
-  controlsOpen.value = false
-  updateBackdrop()
-  if (loops(mode) && !paused.value) {
-    runLoop()
-  }
-  else {
-    graphics.update(paint)
-  }
-}
-
 function toggleAnimation() {
   paused.value = !paused.value
   if (paused.value) {
@@ -218,6 +198,35 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
   error2D.value = true
 })
 
+const flatTouch = flatSurface.bindTouch({
+  input(kind, x, y) {
+    if (kind === 'end' && active.value === 'burst') {
+      fire(x, y)
+    }
+  },
+})
+
+function changeMode(mode: Mode) {
+  if (active.value === mode || modeDisabled(modes.find(entry => entry.id === mode)!)) {
+    return
+  }
+  flatTouch.reset()
+  cancel?.()
+  cancel = undefined
+  stageDrag = undefined
+  blockStageTap = false
+  active.value = mode
+  phase = loops(mode) ? 0.24 : 1
+  controlsOpen.value = false
+  updateBackdrop()
+  if (loops(mode) && !paused.value) {
+    runLoop()
+  }
+  else {
+    graphics.update(paint)
+  }
+}
+
 if (webgl) {
   graphics.mount('#space-surface', (canvas) => {
     const scene = createSpaceEffects(canvas)
@@ -309,15 +318,6 @@ function tapSpaceStage() {
   }
 }
 
-function touchFlatStage(event: WechatMiniprogram.TouchEvent) {
-  if (active.value === 'burst') {
-    const point = flatSurface.point(event)
-    if (point) {
-      fire(point.x, point.y)
-    }
-  }
-}
-
 function changeDensity(event: { detail: { value: number } }) {
   density.value = event.detail.value
   graphics.update(paint)
@@ -349,7 +349,16 @@ function toggleGuides() {
   <view class="lab" :class="{ native, 'slash-mode': isSlash }" :style="{ '--chrome-inset': `${chromeInset}px` }">
     <view class="stage" :class="{ 'slash-stage': isSlash }">
       <canvas id="studio-surface" type="2d" class="surface backdrop" aria-hidden="true" />
-      <canvas id="flat-surface" type="2d" class="surface" :class="{ hidden: isSpace }" @touchend="touchFlatStage" />
+      <canvas
+        id="flat-surface"
+        type="2d"
+        class="surface"
+        :class="{ hidden: isSpace }"
+        @touchstart="flatTouch.start"
+        @touchmove="flatTouch.move"
+        @touchend="flatTouch.end"
+        @touchcancel="flatTouch.cancel"
+      />
       <canvas
         v-if="webgl"
         id="space-surface"

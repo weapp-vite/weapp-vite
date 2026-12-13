@@ -277,6 +277,21 @@ graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
 
 将 `mount` 返回的 `point(event)` 用于 `@touchend`，即可把触点交给 `stage.hitTest(x, y)` 或 `scene.pick(x, y)`。坐标都是画布逻辑像素，不乘像素比。2D 拾取按形状边界和绘制顺序，不逐像素测试图片透明度；3D 拾取只检查场景创建的可见盒子，返回射线上最近的一个。节点和网格应保留原始对象，不要放进响应式代理。
 
+需要完整手势时，使用 `surface.bindTouch({ input, touchInput, multiTouch })`。`input` 逐指接收逻辑坐标、ID 和位移，`touchInput` 一次接收整批触点；签名与小游戏相同，可直接复用 `createDragGesture()` 或 `createPinchGesture()`。默认跟踪首指；双指手势传 `multiTouch: true`。参考 [PixiJS EventSystem](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventSystem.ts)，但这里由应用显式绑定宿主事件，不在 Canvas 上添加 DOM 监听器。
+
+```ts
+import { createPinchGesture } from '@wevu/pixijs/game'
+
+const touch = surface.bindTouch({
+  multiTouch: true,
+  touchInput: createPinchGesture({ onPinch: updateZoom }),
+})
+```
+
+在 Canvas 上绑定 `@touchstart="touch.start"`、`@touchmove="touch.move"`、`@touchend="touch.end"`、`@touchcancel="touch.cancel"`。画布事件有本地 `x/y` 时直接使用，否则按测得的视口原点换算 `clientX/clientY`。这对应[微信](https://developers.weixin.qq.com/miniprogram/dev/framework/component-framework/event-object.html)的 `CanvasTouch` 与[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/miniapp-framework/view/ttml-event)、[支付宝](https://opendocs.alipay.com/mini/framework/event-object)、[小红书](https://miniapp.xiaohongshu.com/doc/DC561314)和 H5 的 `changedTouches` 事件入口。
+
+绑定需等待最新布局测量完成。若自定义滚动或布局改变了 Canvas 的视口位置，布局提交后调用 `page.refresh()` 更新测量；测量未完成时不接收新触点，若收到结束事件会取消旧手势，而不是用旧坐标触发点击。隐藏、折叠、测得的逻辑位置或尺寸变化以及替换画布也会取消当前手势。每个 Canvas 同时只有一个绑定，换画布可继续使用原绑定。卸载时自动解绑；页面内切换玩法可用 `touch.reset()`，主动解绑用 `touch.dispose()`。
+
 自定义棋盘、拖动或碰撞时，用 `node.toLocal(x, y)` 将画布触点转成容器、精灵或矩形的局部坐标，用 `node.toGlobal(x, y)` 做反向转换。父级旋转、缩放和位移会自动参与，不需要先渲染或乘像素比；两者都可传第三个参数 `{ x, y }` 复用输出。`toLocal()` 遇到零缩放会返回 `undefined`，不修改输出点。小游戏 `input(kind, x, y)` 已提供逻辑坐标，[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)直接用棋盘容器的局部坐标决定玩家点了哪块地砖。
 
 设置 `pivotX` / `pivotY` 可绕指定的局部点旋转或缩放：例如 `stage.rect({ x: 120, y: 80, width: 40, height: 20, color: '#fff', pivotX: 20, pivotY: 10 })` 会把矩形中心放在 `(120, 80)`，改变 `rotation` 时无需重算 `x/y`。对容器设置会带动子树，绘制、裁剪、拾取和坐标转换使用同一个中心。轴以局部单位计算，设为 `undefined` 恢复为 `0`；非有限值同样视为 `0`。精灵的 `anchorX/anchorY` 仍定义图像相对局部原点的位置，两者可以组合。[砍价小铺](../../apps/wevu-bargain-activity/src/pages/bargain/cutEffects.ts)用它让不同宽度的切痕和光晕对齐旋转。
