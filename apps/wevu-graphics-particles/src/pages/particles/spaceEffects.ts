@@ -1,5 +1,5 @@
 import type { CanvasTarget } from '@wevu/pixijs'
-import type { Camera3D, Mesh3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Mesh3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
 import { createRenderer3D } from '@wevu/pixijs/3d'
 import { createSlashEffect } from './slashEffect'
 import { roundedCylinder, sparkGeometry } from './studioGeometry'
@@ -10,6 +10,7 @@ const turn = Math.PI * 2
 const poolSize = 180
 const palette = [0xE3A96F, 0xF4B77D, 0xBD8CB5, 0xA491D8, 0xB39CE2, 0xE2A4AC, 0x9EA5DF, 0xD4ACDB]
 export const nozzleHeight = 0.92
+const fountainFloor: WorldPlane3D = { point: [0, 0, 0], normal: [0, 1, 0] }
 
 /** 线性阻力下的无量纲位移；零阻力与常速退化一致。 */
 export function travel(time: number, drag: number) {
@@ -39,6 +40,8 @@ export function createSpaceEffects(canvas: CanvasTarget) {
     return { mesh, seed, offset: ((index * 71) % poolSize) / poolSize, dx: Math.cos(angle), dz: Math.sin(angle) }
   })
   const point: [number, number, number] = [0, 0, 0]
+  let fountainX = 0
+  let fountainZ = 0
   let yaw = 0
   let slash: ReturnType<typeof createSlashEffect> | undefined
   let activeMeshes: readonly Mesh3D[] = meshes
@@ -59,10 +62,19 @@ export function createSpaceEffects(canvas: CanvasTarget) {
       yaw += delta
       aim()
     },
+    placeFountain(x: number, y: number) {
+      const hit = renderer.unprojectToPlane(x, y, fountainFloor, camera, point)
+      if (!hit || Math.hypot(hit[0], hit[2]) > 2.5) {
+        return false
+      }
+      fountainX = hit[0]
+      fountainZ = hit[2]
+      return true
+    },
     project(right: number, y: number, out: ScreenPoint3D) {
-      point[0] = Math.cos(yaw) * right
+      point[0] = base.position[0] + Math.cos(yaw) * right
       point[1] = y
-      point[2] = -Math.sin(yaw) * right
+      point[2] = base.position[2] - Math.sin(yaw) * right
       return renderer.project(point, camera, out)
     },
     render(active: boolean) {
@@ -78,6 +90,8 @@ export function createSpaceEffects(canvas: CanvasTarget) {
       }
       activeMeshes = meshes
       const helix = effect === 'helix'
+      base.position[0] = emitter.position[0] = helix ? 0 : fountainX
+      base.position[2] = emitter.position[2] = helix ? 0 : fountainZ
       const limit = helix ? poolSize : Math.round(poolSize * density)
       for (let i = 0; i < particles.length; i++) {
         const { mesh, seed, offset, dx, dz } = particles[i]!
@@ -97,9 +111,9 @@ export function createSpaceEffects(canvas: CanvasTarget) {
           const time = age * 1.7
           const distance = travel(time, drag)
           const radius = 0.08 + distance * (0.35 + seed * 2.75)
-          mesh.position[0] = dx * radius
+          mesh.position[0] = fountainX + dx * radius
           mesh.position[1] = nozzleHeight + rise(time, distance, 5.7 + seed * 2.1, gravity, drag)
-          mesh.position[2] = dz * radius
+          mesh.position[2] = fountainZ + dz * radius
           if (mesh.position[1] < 0.04) {
             mesh.visible = false
             continue

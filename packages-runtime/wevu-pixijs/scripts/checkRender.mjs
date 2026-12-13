@@ -169,6 +169,14 @@ try {
     const front = scene.box({ color: 0xFF0000, position: [1, 0.4, 1], size: [0.8, 1, 0.6], rotation: [0.2, 0.5, 0.6] })
     const back = scene.box({ color: 0x0000FF, position: [0.7, -0.08, -0.2], size: [0.9, 1, 0.8] })
     const point = scene.project(front.position)
+    const out = [0, 0, 0]
+    const onPlane = scene.unprojectToPlane(point.x, point.y, { point: front.position, normal: [0, 1, 0] }, out)
+    const matchingPlane = onPlane === out && out.every((component, index) => Math.abs(component - front.position[index]) < 1e-5)
+    const savedHit = out.slice()
+    scene.resize(160, 100, 1.5)
+    const changedDpr = scene.unprojectToPlane(point.x, point.y, { point: front.position, normal: [0, 1, 0] }, out)
+    const stablePlane = changedDpr === out && out.every((component, index) => component === savedHit[index])
+    scene.resize(160, 100, 2)
     const nearest = scene.pick(point.x, point.y) === front
     scene.render()
     const pickedPixel = new Uint8Array(4)
@@ -196,6 +204,7 @@ try {
       picking: { nearest, hidden, outside, disposedScene, pixel: Array.from(pickedPixel) },
       rendererPicking: { nearestBox, selectedSubset, tied, hiddenBox, staleCandidates, border, pixel: [...boxPixel] },
       projectedPicking: { pickingAtTouch, pickingAfterResize, staleProjection },
+      planeProjection: { matchingPlane, stablePlane },
     }
   })
 
@@ -233,6 +242,7 @@ try {
     pickingAfterResize: true,
     staleProjection: true,
   }, 'projected anchors agree with the rendered box at fractional DPR and use current CPU transforms before redraw')
+  assert.deepEqual(result.planeProjection, { matchingPlane: true, stablePlane: true }, 'rendered scene unprojects to the same world point after a DPR change')
   await verifyTextNodes(page)
   await verifyPathNodes(page)
   await verifyClippedContainers(page)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { pickProjectedPoint, projectPoint } from './matrices'
+import { pickProjectedPoint, projectPoint, writeScreenRay } from './matrices'
+import { intersectScreenPlane } from './planeProjection'
 
 describe('3D projection', () => {
   it('uses camera orientation and logical viewport coordinates for off-center points', () => {
@@ -24,6 +25,62 @@ describe('3D projection', () => {
     expect(projectPoint(matrix, 320, 150, [-2, 2, 4], camera, out)).toBeNull()
     expect(projectPoint(matrix, 320, 150, [2, 4, 6], camera, out)).toBeNull()
     expect(out).toEqual({ x: 7, y: 8 })
+  })
+
+  it('round-trips an oblique camera and a non-unit plane normal at a fractional viewport size', () => {
+    const matrix = new Float32Array(16)
+    const camera = { position: [6, 4, 8], target: [-1, 1, 0] } as const
+    const point = [0.7, -0.5, 1.25] as const
+    const width = 338.5
+    const height = 170.25
+    const screen = projectPoint(matrix, width, height, point, camera)!
+    const ray = writeScreenRay(undefined, new Float64Array(16), width, height, screen.x, screen.y, camera)
+    const out: [number, number, number] = [99, 98, 97]
+    expect(intersectScreenPlane(ray, { point, normal: [3e250, -5e250, 2e250] }, out)).toBe(out)
+    // 投影矩阵与 WebGL 共用 Float32 表示，往返不会是双精度恒等变换。
+    expect(out[0]).toBeCloseTo(point[0], 5)
+    expect(out[1]).toBeCloseTo(point[1], 5)
+    expect(out[2]).toBeCloseTo(point[2], 5)
+  })
+
+  it('does not overwrite a hit for a parallel, clipped or invalid plane', () => {
+    const ray = writeScreenRay(undefined, new Float64Array(16), 100, 80, 50, 40)
+    const out: [number, number, number] = [12, 34, 56]
+    expect(intersectScreenPlane(ray, { point: [0, 1, 0], normal: [0, 1, 0] }, out)).toBeNull()
+    for (const z of [4.99, 9, -995, NaN]) {
+      expect(intersectScreenPlane(ray, { point: [0, 0, z], normal: [0, 0, 1] }, out)).toBeNull()
+    }
+    for (const normal of [[0, 0, 0], [0, Infinity, 0]] as const) {
+      expect(intersectScreenPlane(ray, { point: [0, 0, 0], normal }, out)).toBeNull()
+    }
+    expect(out).toEqual([12, 34, 56])
+  })
+
+  it('continues a projected drag beyond the canvas instead of clamping to its edge', () => {
+    const matrix = new Float32Array(16)
+    const ray = writeScreenRay(undefined, new Float64Array(16), 100, 80, -20, 40)
+    const hit = intersectScreenPlane(ray, { point: [0, 0, 0], normal: [0, 0, 1] })!
+    expect(hit[0]).toBeLessThan(0)
+    const projected = projectPoint(matrix, 100, 80, hit)!
+    expect(projected.x).toBeCloseTo(-20, 5)
+    expect(projected.y).toBeCloseTo(40, 5)
+  })
+
+  it('keeps oblique rays parallel and applies the near-inclusive far-exclusive depth range', () => {
+    const camera = { position: [0, 0, 0], target: [3, 4, 0] } as const
+    const ray = writeScreenRay(undefined, new Float64Array(16), 100, 100, 50, 50, camera)
+    expect(intersectScreenPlane(ray, { point: [2 ** -20, 0, 0], normal: [4, -3, 0] })).toBeNull()
+    const near = intersectScreenPlane(ray, { point: [0.06, 0.08, 0], normal: [3, 4, 0] })!
+    expect(near[0]).toBeCloseTo(0.06)
+    expect(near[1]).toBeCloseTo(0.08)
+    expect(intersectScreenPlane(ray, { point: [600, 800, 0], normal: [3, 4, 0] })).toBeNull()
+  })
+
+  it.each([100, 1])('projects finite off-canvas coordinates in a 1 × %s viewport without overflowing NDC', (height) => {
+    const ray = writeScreenRay(undefined, new Float64Array(16), 1, height, 1e308, height / 2)
+    const hit = intersectScreenPlane(ray, { point: [0, 0, 4], normal: [0, 0, 1] })!
+    expect(hit[0] / (1e308 / height)).toBeCloseTo(2 / Math.sqrt(3))
+    expect(hit[2]).toBe(4)
   })
 
   it('compares logical screen distances without using camera depth as a tie breaker', () => {

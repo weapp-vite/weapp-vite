@@ -1,6 +1,6 @@
 import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, LoadAssetBundle, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteAtlasFrame2D, SpriteAtlasPack2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
+import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -205,6 +205,10 @@ expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPo
 expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], () => undefined))
 expectError(space.pickProjected(20, 30, [actionPoint], () => [0, 1]))
 expectError(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: '28' }))
+const ground: WorldPlane3D = { point: [0, 0, 0], normal: [0, 1, 0] }
+const groundHit: [number, number, number] = [0, 0, 0]
+expectType<[number, number, number] | null>(space.unprojectToPlane(20, 30, ground, undefined, groundHit))
+expectError(space.unprojectToPlane(20, 30, { point: [0, 0, 0], normal: [0, 1] }))
 expectError(space.createMesh([0, 0, 0]))
 expectError(space.render([flat.stage]))
 const nativeTexture = canvas.createImage()
@@ -362,6 +366,8 @@ expectType<Mesh3D>(scene.box({ color: 0x123456, size: [1, 2, 3] }))
 expectType<Mesh3D>(scene.box({ color: 0xFFFFFF, texture: nativeTexture }))
 expectError(scene.box({ size: [1, 2] }))
 expectType<ScreenPoint3D | null>(scene.project([1, 2, 3]))
+expectType<[number, number, number] | null>(scene.unprojectToPlane(20, 30, ground, groundHit))
+expectError(scene.unprojectToPlane(20, 30, ground, { x: 0, y: 0 }))
 expectType<Mesh3D | undefined>(scene.pick(10, 10))
 
 declare const register: (callback: () => void) => void

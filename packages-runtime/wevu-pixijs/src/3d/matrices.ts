@@ -1,4 +1,3 @@
-import type { BoxRay } from './boxPicking'
 import type { Camera3D, Mesh3D, ScreenPoint3D } from './types'
 
 const DEFAULT_POSITION = [0, 0, 5] as const
@@ -9,7 +8,7 @@ const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 6)
 const DEPTH_SCALE = (FAR + NEAR) / (NEAR - FAR)
 const DEPTH_OFFSET = (2 * FAR * NEAR) / (NEAR - FAR)
 
-export function writeViewProjection(out: Float32Array, aspect: number, camera?: Camera3D, depthAxis?: Float64Array): number {
+export function writeViewProjection(out: Float32Array | Float64Array, aspect: number, camera?: Camera3D, depthAxis?: Float64Array): number {
   const eye = camera?.position ?? DEFAULT_POSITION
   const target = camera?.target ?? DEFAULT_TARGET
   const eyeX = eye[0]
@@ -64,21 +63,33 @@ export function writeViewProjection(out: Float32Array, aspect: number, camera?: 
   return length
 }
 
-export function writeBoxRay(
-  out: BoxRay,
-  viewProjection: Float32Array,
+export interface ScreenRay {
+  x: number
+  y: number
+  z: number
+  dx: number
+  dy: number
+  dz: number
+  near: number
+  far: number
+}
+
+export function writeScreenRay(
+  scratch: ScreenRay | undefined,
+  viewProjection: Float64Array,
   width: number,
   height: number,
   x: number,
   y: number,
   camera?: Camera3D,
-): void {
-  const aspect = width / height
-  writeViewProjection(viewProjection, aspect, camera)
+): ScreenRay {
+  // 屏幕位移直接按画布高度还原到相机坐标；两轴使用相同的焦距。
+  writeViewProjection(viewProjection, 1, camera)
   const eye = camera?.position ?? DEFAULT_POSITION
-  // 投影矩阵的前两行已乘焦距；还原屏幕方向后与相机前向叠加。
-  const horizontal = (2 * x / width - 1) * (aspect / FOCAL_LENGTH) ** 2
-  const vertical = (1 - 2 * y / height) / FOCAL_LENGTH ** 2
+  const focalScale = 1 / FOCAL_LENGTH ** 2
+  const horizontal = (x * (2 * focalScale) - width * focalScale) / height
+  const vertical = (height * focalScale - y * (2 * focalScale)) / height
+  const out = scratch ?? { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, near: NEAR, far: FAR }
   out.x = eye[0]
   out.y = eye[1]
   out.z = eye[2]
@@ -87,6 +98,7 @@ export function writeBoxRay(
   out.dz = viewProjection[11] + viewProjection[8] * horizontal + viewProjection[9] * vertical
   out.near = NEAR
   out.far = FAR
+  return out
 }
 
 function projectCameraOffset(

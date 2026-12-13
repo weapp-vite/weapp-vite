@@ -1,9 +1,8 @@
 import type { Image2D } from '../2d'
 import type { SpriteFrame2D } from '../2d/spriteFrame'
 import type { CanvasTarget } from '../canvas'
-import type { BoxRay } from './boxPicking'
 import type { PlaneImageSize } from './geometry'
-import type { ProjectionPickingScratch } from './matrices'
+import type { ProjectionPickingScratch, ScreenRay } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
 import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3DOptions } from './types'
@@ -12,7 +11,8 @@ import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { intersectBox } from './boxPicking'
 import { watchCanvasContext } from './contextRecovery'
 import { buildBoxGeometry, createBoxUVs, FLOATS_PER_VERTEX, PLANE_GEOMETRY_FLOATS, PLANE_VERTEX_FLOATS, writePlaneGeometry } from './geometry'
-import { multiplyLeft, pickProjectedPoint, projectPoint, writeBoxRay, writeModel, writeViewProjection } from './matrices'
+import { multiplyLeft, pickProjectedPoint, projectPoint, writeModel, writeScreenRay, writeViewProjection } from './matrices'
+import { intersectScreenPlane } from './planeProjection'
 import { COLOR_ATTRIBUTE, createMeshProgram, POSITION_ATTRIBUTE, UV_ATTRIBUTE } from './program'
 import { assertTextureImage, createTextureStore } from './textures'
 
@@ -46,7 +46,10 @@ interface RendererState {
   buffers: Map<Mesh3D, MeshBuffer>
   viewProjection: Float32Array
   transform: Float32Array
-  pickRay?: BoxRay
+  // CPU 求交不沿用上传到 GPU 的单精度矩阵，避免平行和裁剪边界偏移。
+  rayProjection?: Float64Array
+  pickRay?: ScreenRay
+  planeRay?: ScreenRay
   projectedPick?: ProjectionPickingScratch
   width?: number
   height?: number
@@ -613,6 +616,18 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const height = live.height ?? canvas.height
       return width > 0 && height > 0 ? projectPoint(live.viewProjection, width, height, point, camera, out) : null
     },
+    unprojectToPlane(x, y, plane, camera, out) {
+      const live = requireLive()
+      const { canvas } = live
+      const width = live.width ?? canvas.width
+      const height = live.height ?? canvas.height
+      if (!(width > 0 && height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return null
+      }
+      const projection = live.rayProjection ??= new Float64Array(16)
+      const ray = live.planeRay = writeScreenRay(live.planeRay, projection, width, height, x, y, camera)
+      return intersectScreenPlane(ray, plane, out)
+    },
     pickProjected(x, y, candidates, pointOf, options) {
       const live = requireLive()
       const width = live.width ?? live.canvas.width
@@ -633,13 +648,13 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     },
     pickBox<T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) {
       const live = requireLive()
-      const { canvas, buffers, viewProjection, transform } = live
+      const { canvas, buffers, transform } = live
       const width = live.width ?? canvas.width
       const height = live.height ?? canvas.height
       if (!boxes.length || !(x >= 0 && x < width && y >= 0 && y < height)) {
         return undefined
       }
-      let ray: BoxRay | undefined
+      let ray: ScreenRay | undefined
       let closest = Infinity
       let result: T | undefined
       for (const mesh of boxes) {
@@ -647,8 +662,8 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
           continue
         }
         if (!ray) {
-          ray = live.pickRay ??= { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, near: 0, far: 0 }
-          writeBoxRay(ray, viewProjection, width, height, x, y, camera)
+          const projection = live.rayProjection ??= new Float64Array(16)
+          ray = live.pickRay = writeScreenRay(live.pickRay, projection, width, height, x, y, camera)
           closest = ray.far
         }
         const depth = intersectBox(ray, mesh, transform, closest)

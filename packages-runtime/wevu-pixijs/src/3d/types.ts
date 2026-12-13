@@ -97,6 +97,12 @@ export interface ScreenPoint3D {
   y: number
 }
 
+/** 世界空间中的无限平面；法线无需预先归一化。 */
+export interface WorldPlane3D {
+  readonly point: Readonly<XYZ>
+  readonly normal: Readonly<XYZ>
+}
+
 export interface ContextRecovery3DOptions {
   /** 替换默认 Canvas 监听并返回解绑函数。每次实际恢复通知一次；丢失通知可选，若发出则必须随后通知恢复。 */
   subscribe?: (onLost: () => void, onRestored: () => void) => () => void
@@ -145,6 +151,8 @@ export interface Renderer3D {
 export interface CanvasRenderer3D extends Renderer3D {
   /** 创建已具备 UV 的矩形，可用 render() 和其他网格一起绘制。 */
   createPlane: (options?: Plane3DOptions) => Plane3D
+  /** 逻辑屏幕坐标反投影到平面，只接受近远裁剪面之间的交点。未命中时返回 null，不改写 out。 */
+  unprojectToPlane: (x: number, y: number, plane: WorldPlane3D, camera?: Camera3D, out?: XYZ) => XYZ | null
   /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
   pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: PickProjectedOptions) => T | undefined
 }
@@ -165,6 +173,8 @@ export interface Scene3D {
   render: () => void
   /** 使用场景相机将世界坐标投影到画布。 */
   project: (point: Readonly<XYZ>, out?: ScreenPoint3D) => ScreenPoint3D | null
+  /** 使用场景相机把逻辑屏幕坐标反投影到平面。 */
+  unprojectToPlane: (x: number, y: number, plane: WorldPlane3D, out?: XYZ) => XYZ | null
   /** 返回射线上最近的可见盒子；坐标使用画布逻辑像素。 */
   pick: (x: number, y: number) => Mesh3D | undefined
   dispose: () => void

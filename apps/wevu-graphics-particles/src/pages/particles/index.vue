@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { GraphicsSceneAssets } from '@wevu/pixijs'
+import type { GraphicsSceneAssets, GraphicsTouchBinding } from '@wevu/pixijs'
 import type { FlatEffect } from './flatEffects'
 import type { SpaceEffect } from './spaceEffects'
 import { animateProgress, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createTapGesture } from '@wevu/pixijs/game'
 import { computed, onReady, ref } from 'wevu'
 import { createFlatEffects } from './flatEffects'
 import { slashDuration, slashStill } from './slashEffect'
@@ -13,7 +14,7 @@ import { createStudioBackdrop } from './studioBackdrop'
 const webgl = import.meta.env.PLATFORM !== 'alipay'
 const effects = [
   { id: 'slash', name: '次元斩', type: 'WebGL 3D', description: '点按释放刀光，横向拖动舞台观察刀光与晶片的景深。' },
-  { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '对比同一束粒子在重力和阻力下的轨迹。' },
+  { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '点按喷泉周围的地面移动发射器，观察重力和阻力下的轨迹。' },
   { id: 'helix', name: '双螺旋', type: 'WebGL 3D', description: '点按舞台，从另一侧观察两股上升的粒子流。' },
   { id: 'campfire', name: '篝火烟雾', type: 'Canvas 2D', description: '火焰重叠处更亮，烟雾散开后淡出。' },
   { id: 'burst', name: '点击爆发', type: 'Canvas 2D', description: '点按舞台，火花从触点向四周扩散。' },
@@ -46,6 +47,7 @@ let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
 let flatAssets: GraphicsSceneAssets | undefined
 let spaceFrames: GraphicsSceneAssets['onFrame'] | undefined
+let fountainTouch: GraphicsTouchBinding | undefined
 let cancel: (() => void) | undefined
 let phase = 1
 let stageDrag: { identifier: number, startX: number, startY: number, lastX?: number } | undefined
@@ -213,6 +215,7 @@ function changeMode(mode: Mode) {
     return
   }
   flatTouch.reset()
+  fountainTouch?.reset()
   cancel?.()
   cancel = undefined
   stageDrag = undefined
@@ -230,7 +233,7 @@ function changeMode(mode: Mode) {
 }
 
 if (webgl) {
-  graphics.mount('#space-surface', (canvas) => {
+  const surface = graphics.mount('#space-surface', (canvas) => {
     const scene = createSpaceEffects(canvas)
     return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
   }, ({ scene }, assets) => {
@@ -252,6 +255,19 @@ if (webgl) {
       changeMode('campfire')
     }
   })
+  fountainTouch = surface.bindTouch({
+    input: createTapGesture({
+      pick: () => active.value === 'fountain' ? true : undefined,
+      onTap(_, x, y) {
+        if (space?.placeFountain(x, y)) {
+          graphics.update(() => {
+            paint()
+            updateBackdrop()
+          })
+        }
+      },
+    }),
+  })
 }
 
 function orbit(delta = Math.PI / 5) {
@@ -263,6 +279,10 @@ function orbit(delta = Math.PI / 5) {
 }
 
 function startDrag(event: WechatMiniprogram.TouchEvent) {
+  if (active.value === 'fountain') {
+    fountainTouch?.start(event)
+    return
+  }
   if (!isSlash.value) {
     return
   }
@@ -278,6 +298,10 @@ function startDrag(event: WechatMiniprogram.TouchEvent) {
 }
 
 function moveDrag(event: WechatMiniprogram.TouchEvent) {
+  if (active.value === 'fountain') {
+    fountainTouch?.move(event)
+    return
+  }
   const currentDrag = stageDrag
   if (!currentDrag) {
     return
@@ -296,6 +320,15 @@ function moveDrag(event: WechatMiniprogram.TouchEvent) {
 }
 
 function endDrag(event: WechatMiniprogram.TouchEvent) {
+  if (active.value === 'fountain') {
+    if (event.type === 'touchcancel') {
+      fountainTouch?.cancel(event)
+    }
+    else {
+      fountainTouch?.end(event)
+    }
+    return
+  }
   const currentDrag = stageDrag
   if (!currentDrag) {
     return
@@ -311,10 +344,10 @@ function endDrag(event: WechatMiniprogram.TouchEvent) {
 }
 
 function tapSpaceStage() {
-  if (!isSlash.value) {
+  if (active.value === 'helix') {
     orbit()
   }
-  else if (!stageDrag && !blockStageTap) {
+  else if (isSlash.value && !stageDrag && !blockStageTap) {
     // 宿主 tap 按实际命中派发；H5 合成的 touchend 可能来自画布外。
     playSlash()
   }

@@ -1,19 +1,9 @@
+import type { ScreenRay } from './matrices'
 import type { Mesh3D } from './types'
 import { writeModel } from './matrices'
 
-export interface BoxRay {
-  x: number
-  y: number
-  z: number
-  dx: number
-  dy: number
-  dz: number
-  near: number
-  far: number
-}
-
 /** 将射线投到盒子的三个局部轴，在相机可见范围内求交。 */
-export function intersectBox(ray: BoxRay, mesh: Mesh3D, model: Float32Array, closest: number): number {
+export function intersectBox(ray: ScreenRay, mesh: Mesh3D, model: Float32Array, closest: number): number {
   writeModel(model, mesh)
   const x = ray.x - mesh.position[0]
   const y = ray.y - mesh.position[1]
