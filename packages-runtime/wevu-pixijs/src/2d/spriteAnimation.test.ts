@@ -49,6 +49,196 @@ it('automatically plays from the existing clock, preserving progress after pause
   expect(ticker.invalidate).toHaveBeenCalledOnce()
 })
 
+it('reverses variable-duration frames, completes at the first frame and restarts from the correct end', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const events: (number | 'done')[] = []
+  const durations = [0.125, 0.25, 0.5]
+  const frames = sliceSpriteSheet(sprite.image, 3).map((frame, index) => ({ ...frame, duration: durations[index] }))
+  const animation = createSpriteAnimation(sprite, frames, {
+    animationSpeed: -2,
+    loop: false,
+    onFrameChange: frame => events.push(frame),
+    onComplete: () => events.push('done'),
+  })
+
+  animation.play()
+  expect(sprite.frame?.x).toBe(8)
+  expect(animation.update(0.125)).toBe(false)
+  expect(animation.update(0.125)).toBe(true)
+  expect(sprite.frame?.x).toBe(4)
+  expect(animation.update(0.125)).toBe(true)
+  expect(sprite.frame?.x).toBe(0)
+  expect(animation.update(0.0625)).toBe(false)
+  expect(animation.playing).toBe(false)
+  expect(events).toEqual([2, 1, 0, 'done'])
+
+  animation.play()
+  expect(animation.currentFrame).toBe(2)
+  animation.update(1)
+  expect(events.slice(-3)).toEqual([2, 0, 'done'])
+  animation.animationSpeed = 1
+  animation.play()
+  expect(animation.currentFrame).toBe(0)
+  expect(animation.update(0.125)).toBe(true)
+  expect(sprite.frame?.x).toBe(4)
+})
+
+it('switches directions from the current cursor and wraps reverse loops without replaying skipped frames', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const changes: number[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    fps: 4,
+    onFrameChange: frame => changes.push(frame),
+  })
+  animation.play()
+  animation.update(0.375)
+  expect(animation.currentFrame).toBe(1)
+  animation.animationSpeed = -1
+  expect(animation.currentFrame).toBe(1)
+  animation.update(0.125)
+  expect(animation.currentFrame).toBe(0)
+  animation.update(2.5)
+  expect(animation.currentFrame).toBe(2)
+  expect(changes).toEqual([1, 0, 2])
+  animation.seek(1)
+  expect(animation.update(0.125)).toBe(false)
+  expect(animation.update(0.125)).toBe(true)
+  expect(animation.currentFrame).toBe(0)
+})
+
+it('uses the new direction at a frame boundary even when a full loop consumes all the delta', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4 })
+  animation.play(1)
+  animation.animationSpeed = -1
+  expect(animation.update(0)).toBe(false)
+  expect(animation.currentFrame).toBe(1)
+  expect(animation.update(0.5)).toBe(true)
+  expect(animation.currentFrame).toBe(0)
+  animation.animationSpeed = 1
+  expect(animation.update(0.5)).toBe(true)
+  expect(animation.currentFrame).toBe(1)
+})
+
+it('uses authored decimal durations at reverse frame and completion boundaries', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 2).map((frame, index) => ({ ...frame, duration: index ? 0.3332 : 0.2 }))
+  const onComplete = vi.fn()
+  const animation = createSpriteAnimation(sprite, frames, { animationSpeed: -1, loop: false, onComplete })
+  animation.play()
+  expect(animation.update(0.3332)).toBe(true)
+  expect(animation.currentFrame).toBe(0)
+  animation.update(0.2)
+  expect(animation.playing).toBe(false)
+  expect(onComplete).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('does not advance the default clip before its remaining time is spent (loop: %s)', (loop) => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const onComplete = vi.fn()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 2, loop, onComplete })
+  animation.play()
+  animation.update(0.75)
+  expect(animation.update(0.24999999999999997)).toBe(false)
+  expect(animation.currentFrame).toBe(1)
+  expect(animation.playing).toBe(true)
+  expect(onComplete).not.toHaveBeenCalled()
+  animation.update(0.001)
+  expect(animation.currentFrame).toBe(loop ? 0 : 1)
+  expect(onComplete).toHaveBeenCalledTimes(loop ? 0 : 1)
+})
+
+it('rejects reverse timings that would collapse a positive authored dwell, without altering forward playback', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 2).map((frame, index) => ({ ...frame, duration: index ? 0.25 : 1e-17 }))
+  expect(() => createSpriteAnimation(sprite, frames, { animationSpeed: -1 })).toThrow(/positive and finite in reverse/)
+  const animation = createSpriteAnimation(sprite, frames)
+  animation.play()
+  expect(() => {
+    animation.animationSpeed = -1
+  }).toThrow(/positive and finite in reverse/)
+  expect(animation.animationSpeed).toBe(1)
+  expect(animation.currentFrame).toBe(0)
+  expect(animation.update(1e-17)).toBe(true)
+  expect(animation.currentFrame).toBe(1)
+})
+
+it.each([
+  { durations: [0.125, 0.125, 0.25], animationSpeed: -Number.MAX_VALUE, seconds: 1, frame: 2 },
+  { durations: [0.064, 0.96], animationSpeed: 3 * 2 ** 1022, seconds: 0.512, frame: 0 },
+  { durations: [0.125, 0.125, 0.25], animationSpeed: -Number.MAX_SAFE_INTEGER, seconds: 0.125, frame: 0 },
+  { durations: [0.125, 0.125, 0.25], animationSpeed: 100_000_037, seconds: 100_000.073, frame: 1 },
+])('preserves loop phase for large deltas: $seconds seconds at $animationSpeed', ({ durations, animationSpeed, seconds, frame }) => {
+  const sprite = new Sprite2D({ width: durations.length * 4, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, durations.length).map((value, index) => ({ ...value, duration: durations[index] }))
+  const animation = createSpriteAnimation(sprite, frames, { animationSpeed })
+  animation.play()
+  animation.update(seconds)
+  expect(animation.currentFrame).toBe(frame)
+})
+
+it('enters the adjacent frame after reversing at a boundary even when the positive tick underflows', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4 })
+  animation.play(1)
+  animation.animationSpeed = -Number.MIN_VALUE
+  expect(animation.update(0)).toBe(false)
+  expect(animation.update(0.00025)).toBe(true)
+  expect(animation.currentFrame).toBe(0)
+})
+
+it('unsubscribes when frozen, rejects invalid speeds and resumes without replaying a retired callback', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4, ticker, animationSpeed: 0 })
+  animation.play(1)
+  expect(sprite.frame?.x).toBe(4)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(0)
+  animation.animationSpeed = 2
+  draw(1)
+  expect(sprite.frame?.x).toBe(4)
+  draw(0.0625)
+  const oldUpdate = [...callbacks][0]!
+  animation.animationSpeed = 0
+  expect(callbacks.size).toBe(0)
+  expect(animation.playing).toBe(true)
+  expect(animation.update(10)).toBe(false)
+  for (const invalid of [Infinity, -Infinity, Number.NaN]) {
+    expect(() => {
+      animation.animationSpeed = invalid
+    }).toThrow(RangeError)
+    expect(() => createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { animationSpeed: invalid })).toThrow(RangeError)
+  }
+  expect(animation.animationSpeed).toBe(0)
+  animation.animationSpeed = -2
+  expect(callbacks.size).toBe(1)
+  expect(oldUpdate(1)).toBe(false)
+  draw(1)
+  expect(sprite.frame?.x).toBe(4)
+  draw(0.0625)
+  expect(sprite.frame?.x).toBe(0)
+  animation.pause()
+  animation.animationSpeed = 0
+  animation.animationSpeed = 1
+  expect(callbacks.size).toBe(0)
+})
+
+it('does not keep a manual on-demand renderer awake while frozen', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const invalidate = vi.fn()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4, invalidate })
+  animation.play()
+  animation.animationSpeed = 0
+  animation.update(1)
+  animation.play()
+  expect(invalidate).toHaveBeenCalledOnce()
+  animation.seek(1)
+  expect(invalidate).toHaveBeenCalledTimes(2)
+  animation.animationSpeed = -1
+  expect(invalidate).toHaveBeenCalledTimes(3)
+})
+
 it.each([false, true])('replays only after a successful completion callback (callback throws: %s)', (throws) => {
   const sprite = new Sprite2D({ width: 8, height: 4 })
   const { ticker, callbacks, draw } = frameTicker()

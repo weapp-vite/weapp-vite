@@ -308,6 +308,10 @@ expectType<Sprite2D>(flat.stage.sprite(atlas, { width: 100, height: 40, slice: {
 expectError(flat.stage.sprite(atlas, { slice: { bottom: '8px' } }))
 const flipbook = createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { fps: 16, loop: false, invalidate() {} })
 expectType<SpriteAnimation2D>(flipbook)
+expectType<number>(flipbook.animationSpeed)
+flipbook.animationSpeed = -0.5
+expectError(flipbook.animationSpeed = 'reverse')
+expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { animationSpeed: 0 }))
 const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } }, { resolution: 2 })
 expectType<SpriteAtlas2D>(namedAtlas)
 expectType<SpriteFrame2D>(namedAtlas.frame('idle'))

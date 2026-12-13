@@ -386,8 +386,9 @@ export async function verifyPlaneAtlas(page) {
     let hide
     let show
     let rendered
+    let animatedPlane
     const stopGame = startMiniGame((_, ticker) => {
-      const animatedPlane = createSpriteAnimation(poster, atlas.animation('blink'), { ticker, loop: false })
+      animatedPlane = createSpriteAnimation(poster, atlas.animation('blink'), { ticker, loop: false })
       animatedPlane.play()
       return {
         frameMode: 'on-demand',
@@ -433,6 +434,19 @@ export async function verifyPlaneAtlas(page) {
     automatic.advanced = tick(2025)
     automatic.finished = tick(2175)
     automatic.dormantAfterCompletion = scheduled === undefined
+    animatedPlane.animationSpeed = -2
+    animatedPlane.play()
+    const firstReverse = tick(3000)
+    const reverse = { first: firstReverse, held: tick(3050) }
+    animatedPlane.animationSpeed = 0
+    // 游戏时钟可能已有一帧排队；定格不推进动画，该帧后应停止续帧。
+    reverse.frozen = tick(6000)
+    reverse.dormantWhileFrozen = scheduled === undefined
+    animatedPlane.animationSpeed = -2
+    reverse.resumed = tick(9000)
+    reverse.advanced = tick(9025)
+    reverse.finished = tick(9075)
+    reverse.dormantAfterCompletion = scheduled === undefined
     stopGame()
     poster.setFrame(undefined, null)
     scene.render()
@@ -464,6 +478,7 @@ export async function verifyPlaneAtlas(page) {
       completeFrame,
       restoredImage,
       automatic,
+      reverse,
       solidPixel,
       playing: clip.playing,
       events,
@@ -507,10 +522,20 @@ export async function verifyPlaneAtlas(page) {
       finished: expected,
       dormantAfterCompletion: true,
     },
+    reverse: {
+      first: expected,
+      held: expected,
+      frozen: expected,
+      dormantWhileFrozen: true,
+      resumed: expected,
+      advanced: [green, green, green, green],
+      finished: [green, green, green, green],
+      dormantAfterCompletion: true,
+    },
     solidPixel: [255, 255, 255, 255],
     playing: false,
     events: [2, 0, 1, 4, 'done'],
     error: 0,
   }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
-  console.log('3D atlas plane: trimmed and rotated pixels, manual and ticker animation, page switches and rejected frames agree')
+  console.log('3D atlas plane: trimmed and rotated pixels, speed, reverse, freeze, page switches and rejected frames agree')
 }

@@ -18,6 +18,8 @@ export interface SpriteAnimationTicker2D {
 
 export interface SpriteAnimationOptions2D {
   readonly fps?: number
+  /** 带方向的倍率，默认 1；负数倒放，0 定格并停止续帧。 */
+  readonly animationSpeed?: number
   /** 默认使用素材或调用方提供的帧时长；设为 false 时所有帧只按 fps 播放。 */
   readonly useFrameDurations?: boolean
   readonly loop?: boolean
@@ -33,11 +35,13 @@ export interface SpriteAnimationOptions2D {
 export interface SpriteAnimation2D {
   readonly playing: boolean
   readonly currentFrame: number
-  /** 恢复播放；指定帧号时从该帧开头开始。 */
+  /** 可在播放中改变倍率；定格时保留 playing 与当前进度。 */
+  animationSpeed: number
+  /** 恢复播放；首次播放或播放完成后从当前方向的起点开始。 */
   play: (frame?: number) => void
   /** 暂停但不丢失当前进度。 */
   pause: () => void
-  /** 跳到指定帧的开头，不改变播放状态。 */
+  /** 跳到指定帧的播放起点，不改变播放状态。 */
   seek: (frame: number) => void
   /** 手动模式下用现有时钟推进，返回显示帧是否变化；使用 ticker 时无需调用。 */
   update: (seconds: number) => boolean
@@ -45,6 +49,42 @@ export interface SpriteAnimation2D {
 
 interface FrameSubscription {
   cancel?: () => void
+}
+
+function validateSpeed(speed: number) {
+  if (!Number.isFinite(speed)) {
+    throw new RangeError('Sprite animation speed must be finite')
+  }
+}
+
+function validateReverseTimeline(usable: boolean) {
+  if (!usable) {
+    throw new RangeError('Sprite frame duration must be positive and finite in reverse order')
+  }
+}
+
+function addModulo(left: number, right: number, modulus: number) {
+  return left >= modulus - right ? left - (modulus - right) : left + right
+}
+
+function largeLoopStep(delta: number, rate: number, total: number) {
+  // 大乘积会丢掉低位或溢出。分离一个因子的二进制指数与整数尾数，再逐位求余。
+  const larger = Math.max(delta, rate)
+  const shift = Math.min(1023, Math.floor(Math.log2(larger))) - 53
+  let factor = larger / 2 ** shift
+  let term = (Math.min(delta, rate) * (shift < 0 ? 2 ** shift : 1)) % total
+  for (let bit = 0; bit < shift; bit++) {
+    term = addModulo(term, term, total)
+  }
+  let result = 0
+  while (factor > 0) {
+    if (factor % 2 !== 0) {
+      result = addModulo(result, term, total)
+    }
+    factor = Math.floor(factor / 2)
+    term = addModulo(term, term, total)
+  }
+  return result
 }
 
 /** 将等大的整像素网格切为从左到右、从上到下的帧，不复制图像。 */
@@ -63,6 +103,7 @@ export function sliceSpriteSheet(image: Image2D, columns: number, rows = 1): Spr
 /** 用同一套序列播放 2D 精灵或 3D 贴片，不创建计时器或修改位置。 */
 export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readonly SpriteAnimationFrame2D[], {
   fps = 12,
+  animationSpeed = 1,
   useFrameDurations = true,
   loop = true,
   onFrameChange,
@@ -73,19 +114,37 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   if (!frames.length || !Number.isFinite(fps) || fps <= 0) {
     throw new RangeError('Sprite animation needs frames and a positive finite fps')
   }
-  const ends = new Float64Array(frames.length)
-  let total = 0
+  validateSpeed(animationSpeed)
+  const forwardEnds = new Float64Array(frames.length)
+  const reverseEnds = new Float64Array(frames.length)
+  const last = frames.length - 1
+  let forwardTotal = 0
   const defaultDuration = 1000 / fps
   for (let index = 0; index < frames.length; index++) {
     const duration = useFrameDurations ? frames[index]!.duration : undefined
-    const end = total + (duration === undefined ? defaultDuration : duration * 1000)
-    if (!Number.isFinite(end) || end <= total) {
+    const milliseconds = duration === undefined ? defaultDuration : duration * 1000
+    const end = forwardTotal + milliseconds
+    if (!Number.isFinite(end) || end <= forwardTotal) {
       throw new RangeError('Sprite frame duration must be positive and finite')
     }
-    ends[index] = total = end
+    forwardEnds[index] = forwardTotal = end
+    reverseEnds[last - index] = milliseconds
   }
+  // 分别按播放顺序累加，倒放不会从正放的累计总时长中相减来推导素材帧时长。
+  let reverseTotal = 0
+  let reverseUsable = true
+  for (let index = 0; index <= last; index++) {
+    const end = reverseTotal + reverseEnds[index]!
+    reverseUsable &&= Number.isFinite(end) && end > reverseTotal
+    reverseEnds[index] = reverseTotal = end
+  }
+  if (animationSpeed < 0) {
+    validateReverseTimeline(reverseUsable)
+  }
+  let ends = animationSpeed < 0 ? reverseEnds : forwardEnds
   const originalImage = 'setFrame' in target ? target.texture : target.image
-  let elapsed = 0
+  let elapsed: number | undefined
+  let speed = animationSpeed
   let current = -1
   let playing = false
   let requesting = false
@@ -93,13 +152,18 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   let redrawPending = false
   let subscription: FrameSubscription | undefined
   let advancing = false
+  let resetTick = animationSpeed === 0
   const redraw = ticker ? () => ticker.invalidate() : invalidate
 
-  function pause() {
-    playing = false
+  function disconnectTicker() {
     const previous = subscription
     subscription = undefined
     previous?.cancel?.()
+  }
+
+  function pause() {
+    playing = false
+    disconnectTicker()
   }
 
   function connectTicker(driver: SpriteAnimationTicker2D) {
@@ -113,10 +177,13 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         if (subscription !== registered) {
           return false
         }
+        // 游戏可能仍在绘制其他场景；解冻的动画不消费共享时钟上一个间隔。
+        const step = resetTick ? 0 : seconds
+        resetTick = false
         advancing = true
         try {
           // eslint-disable-next-line ts/no-use-before-define -- 回调在控制器初始化后的宿主帧执行。
-          update(seconds)
+          update(step)
         }
         catch (error) {
           pause()
@@ -125,7 +192,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         finally {
           advancing = false
         }
-        if (playing && !subscription) {
+        if (playing && speed !== 0 && !subscription) {
           connectTicker(driver)
         }
       })
@@ -150,12 +217,13 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     if (advancing) {
       return
     }
-    if (ticker && playing && !notifying) {
+    if (ticker && playing && speed !== 0 && !notifying) {
       redrawPending = false
       connectTicker(ticker)
       return
     }
-    if (!redraw || requesting || (!(ticker ? changed : needed) && !redrawPending)) {
+    const needsRedraw = ticker || speed === 0 ? changed : needed
+    if (!redraw || requesting || (!needsRedraw && !redrawPending)) {
       return
     }
     if (notifying) {
@@ -215,21 +283,29 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     return true
   }
 
+  // 逻辑帧号与当前播放方向中的序号互为反转。
+  function orderedFrame(index: number) {
+    return ends === reverseEnds ? last - index : index
+  }
+
   function seekFrame(index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= frames.length) {
       throw new RangeError('Sprite frame index out of range')
     }
     const changed = show(index)
-    elapsed = index === 0 ? 0 : ends[index - 1]!
+    const slot = orderedFrame(index)
+    elapsed = slot === 0 ? 0 : ends[slot - 1]!
     return changed
   }
 
   function showElapsedFrame(time: number) {
-    if (time >= (current === 0 ? 0 : ends[current - 1]!) && time < ends[current]!) {
+    const slot = orderedFrame(current)
+    const start = slot === 0 ? 0 : ends[slot - 1]!
+    if (time >= start && time < ends[slot]!) {
       return
     }
     let low = 0
-    let high = ends.length - 1
+    let high = last
     while (low < high) {
       const middle = Math.floor((low + high) / 2)
       if (time < ends[middle]!) {
@@ -239,26 +315,35 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         low = middle + 1
       }
     }
-    show(low)
+    show(orderedFrame(low))
   }
 
   function update(seconds: number) {
     const delta = seconds * 1000
-    if (!playing || delta < 0 || !Number.isFinite(delta)) {
+    if (!playing || speed === 0 || elapsed === undefined || delta < 0 || !Number.isFinite(delta)) {
       return false
     }
     const previous = current
     if (delta > 0) {
-      if (!loop && delta >= total - elapsed) {
-        show(frames.length - 1)
-        elapsed = total
+      const total = ends[last]!
+      // 倒放走到末帧起点时直接使用原始时长，避免两个累计时刻相减产生误差。
+      const remaining = ends === reverseEnds && last > 0 && elapsed === ends[last - 1]
+        ? forwardEnds[0]!
+        : total - elapsed
+      const rate = Math.abs(speed)
+      const distance = delta * rate
+      if (!loop && distance >= remaining) {
+        show(orderedFrame(last))
+        elapsed = undefined
         pause()
         notifyFrameChange(previous, onComplete)
         requestFrame(false, current !== previous)
         return current !== previous
       }
-      const step = loop ? delta % total : delta
-      const time = step >= total - elapsed ? step - (total - elapsed) : elapsed + step
+      const step = loop
+        ? distance > Number.MAX_SAFE_INTEGER ? largeLoopStep(delta, rate, total) : distance % total
+        : distance
+      const time = step >= remaining ? step - remaining : elapsed + step
       showElapsedFrame(time)
       elapsed = time
     }
@@ -272,11 +357,39 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   return {
     get currentFrame() { return current },
     get playing() { return playing },
+    get animationSpeed() { return speed },
+    set animationSpeed(value) {
+      validateSpeed(value)
+      const wasFrozen = speed === 0
+      const next = value < 0 ? reverseEnds : value > 0 ? forwardEnds : ends
+      if (next !== ends) {
+        if (next === reverseEnds) {
+          validateReverseTimeline(reverseUsable)
+        }
+        if (elapsed !== undefined) {
+          const slot = orderedFrame(current)
+          const oldStart = slot === 0 ? 0 : ends[slot - 1]!
+          const newSlot = last - slot
+          const newStart = newSlot === 0 ? 0 : next[newSlot - 1]!
+          const newEnd = next[newSlot]!
+          elapsed = elapsed === oldStart ? newEnd : Math.min(newEnd, newStart + (ends[slot]! - elapsed))
+        }
+        ends = next
+      }
+      speed = value
+      if (value === 0) {
+        resetTick = true
+        disconnectTicker()
+      }
+      else if (wasFrozen && playing) {
+        requestFrame(true, false)
+      }
+    },
     play(frame) {
       const previous = current
       const needsFrame = !playing || frame !== undefined
-      if (frame !== undefined || elapsed === total) {
-        seekFrame(frame ?? 0)
+      if (frame !== undefined || elapsed === undefined) {
+        seekFrame(frame ?? orderedFrame(0))
       }
       playing = true
       notifyFrameChange(previous)
