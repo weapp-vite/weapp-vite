@@ -372,6 +372,13 @@ const surface = page.mount('#space', createScene3D, (scene, assets) => {
   expectError(loadSpriteAtlas({ url: 'https://example.com/level.json' }, assets))
   expectType<number>(assets.clearImageCache('roof.png'))
   expectType<void>(assets.invalidate())
+  expectType<() => void>(assets.onFrame((seconds) => {
+    expectType<number>(seconds)
+    return false
+  }))
+  expectError(assets.onFrame(() => true))
+  expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { ticker: assets }))
+  expectType<SpriteAnimation2D>(createSpriteAnimation(framedPlane, namedAtlas.animation('step'), { ticker: assets }))
   expectError(assets.active = false)
   expectError(assets.loadImage({ url: 'https://example.com/roof.png' }))
   scene.box()

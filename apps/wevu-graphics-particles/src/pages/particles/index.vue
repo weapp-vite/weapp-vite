@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { GraphicsSceneAssets } from '@wevu/pixijs'
 import type { FlatEffect } from './flatEffects'
 import type { SpaceEffect } from './spaceEffects'
 import { useGraphicsPage } from '@wevu/pixijs'
@@ -43,6 +44,8 @@ const graphics = useGraphicsPage()
 let backdrop: ReturnType<typeof createStudioBackdrop> | undefined
 let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
+let flatFrames: GraphicsSceneAssets['onFrame'] | undefined
+let spaceFrames: GraphicsSceneAssets['onFrame'] | undefined
 let cancel: (() => void) | undefined
 let phase = 1
 let stageDrag: { identifier: number, startX: number, startY: number, lastX?: number } | undefined
@@ -71,9 +74,13 @@ function paint() {
 }
 
 function runLoop() {
+  const onFrame = isSpace.value ? spaceFrames : flatFrames
+  if (!onFrame) {
+    return
+  }
   graphics.update(() => {
     paint()
-    cancel = graphics.onFrame((seconds) => {
+    cancel = onFrame((seconds) => {
       phase = (phase + seconds / 7.8) % 1
       paint()
     })
@@ -116,19 +123,28 @@ function toggleAnimation() {
 }
 
 function playSlash() {
-  if (!space) {
+  const scene = space
+  if (!scene) {
     return
   }
   cancel?.()
+  cancel = undefined
   if (paused.value) {
     phase = slashStill
     graphics.update(paint)
   }
   else {
-    cancel = graphics.animate(slashDuration, (progress) => {
+    const stop = graphics.animate(slashDuration, (progress) => {
       phase = progress
       paint()
     })
+    // 同步首绘可能因 WebGL 错误切到 2D，不能覆盖新场景播放的取消函数。
+    if (space === scene) {
+      cancel = stop
+    }
+    else {
+      stop()
+    }
   }
 }
 
@@ -186,14 +202,19 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
       renderer.render()
     }),
   }
-}, ({ stage }) => {
+}, ({ stage }, assets) => {
   const layer = flat = createFlatEffects(stage)
+  flatFrames = assets.onFrame
+  if (!paused.value && !isSpace.value && loops(active.value) && !cancel) {
+    runLoop()
+  }
   return (size) => {
     layer.resize(size)
     paint()
   }
 }, () => {
   flat = undefined
+  flatFrames = undefined
   error2D.value = true
 })
 
@@ -201,8 +222,9 @@ if (webgl) {
   graphics.mount('#space-surface', (canvas) => {
     const scene = createSpaceEffects(canvas)
     return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
-  }, ({ scene }) => {
+  }, ({ scene }, assets) => {
     space = scene
+    spaceFrames = assets.onFrame
     if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
       runLoop()
     }
@@ -212,6 +234,7 @@ if (webgl) {
     })
   }, () => {
     space = undefined
+    spaceFrames = undefined
     error3D.value = true
     updateBackdrop()
     if (isSpace.value && !error2D.value) {

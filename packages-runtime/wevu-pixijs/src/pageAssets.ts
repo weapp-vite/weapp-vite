@@ -1,16 +1,18 @@
 import type { Image2D } from './2d'
+import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
 import type { AssetScope } from './assetScope'
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAbortController } from './gameAbort'
 import type { LoadMiniGameJson, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader, MiniGameImageLoadOptions } from './gameImages'
+import type { SceneFrameScope } from './timeline'
 import { assetScopeSignal } from './assetScope'
 import { createGameAbortController } from './gameAbort'
 import { createGameAssetFiles } from './gameAssetFiles'
 import { createGameImages } from './gameImages'
 
-/** 单个画布场景的图片、JSON 资源和重绘入口。替换场景或卸载页面后失效。 */
-export interface GraphicsSceneAssets {
+/** 单个画布场景的资源与时钟。替换场景或卸载页面后失效。 */
+export interface GraphicsSceneAssets extends SpriteAnimationTicker2D {
   /** 异步回调使用画布前可检查场景是否仍有效；隐藏页面不使场景失效。 */
   readonly active: boolean
   /** 路径交给画布宿主；多个候选依次尝试。同场景同路径共享解码及缓存。 */
@@ -19,12 +21,15 @@ export interface GraphicsSceneAssets {
   loadJson: LoadMiniGameJson<string>
   /** 仅移除已解码的缓存；不会取消在途请求或销毁已交付的图片。 */
   clearImageCache: (source?: string | readonly string[]) => number
-  /** 仅在本场景仍有效时请求页面重绘。 */
-  invalidate: () => void
+  /** 绘制前按秒更新；折叠或隐藏时暂停，释放场景时自动取消。 */
+  readonly onFrame: SpriteAnimationTicker2D['onFrame']
+  /** 场景可绘制时请求页面重绘；不单独创建帧循环。 */
+  readonly invalidate: () => void
 }
 
 interface SceneAssetScope {
   assets: GraphicsSceneAssets & AssetScope
+  setDrawable: SceneFrameScope['setDrawable']
   dispose: () => void
 }
 
@@ -64,7 +69,7 @@ function browserSceneText(canvas: CanvasWithImages): MiniGameReadAssetText | und
 export function createSceneAssetScope(
   canvas: CanvasTarget,
   isCurrent: () => boolean,
-  invalidate: () => void,
+  frameScope: SceneFrameScope,
   { loadImage, readAssetText, fileHost }: {
     loadImage?: MiniGameImageLoader
     readAssetText?: MiniGameReadAssetText
@@ -124,13 +129,12 @@ export function createSceneAssetScope(
       },
       loadJson,
       clearImageCache: source => isCurrent() ? images?.assets.clearImageCache(source) ?? 0 : 0,
-      invalidate() {
-        if (isCurrent()) {
-          invalidate()
-        }
-      },
+      onFrame: frameScope.onFrame,
+      invalidate: frameScope.invalidate,
     },
+    setDrawable: frameScope.setDrawable,
     dispose() {
+      frameScope.dispose()
       if (lifetime && !lifetime.signal.aborted) {
         abortAtlas(lifetime)
       }

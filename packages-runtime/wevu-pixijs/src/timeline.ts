@@ -2,11 +2,18 @@ import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
 import { createElapsedTimeReader, finiteAnimationTime } from './animationClock'
 
 interface Motion {
-  readonly id: number
+  id: number
   readonly advance: (milliseconds: number) => false | void
   readonly zeroFirstFrame: boolean
   previous: number | undefined
 }
+
+export interface SceneFrameScope extends SpriteAnimationTicker2D {
+  setDrawable: (enabled: boolean) => void
+  dispose: () => void
+}
+
+function ignore() {}
 
 /** 页面上的进度动画和逐帧订阅共用一个渲染时钟。 */
 export function createTimeline(render: (cycle: number) => void, enterCallback: () => void, exitCallback: () => void) {
@@ -19,6 +26,7 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
   let disposed = false
   let frameCycle: number | undefined
   let invalidated = false
+  let frameErrors: unknown[] | undefined
 
   function cancelFrame() {
     if (timeout !== undefined) {
@@ -54,6 +62,14 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
     }
   }
 
+  function reportSceneError(error: unknown) {
+    // 报错处理器可以在 retire 或重绘时抛错，但不应被记作当前动画回调失败。
+    if (frameCycle === undefined) {
+      throw error
+    }
+    (frameErrors ??= []).push(error)
+  }
+
   function tick() {
     timeout = undefined
     const cycle = visibilityCycle
@@ -83,9 +99,20 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
         render(cycle)
       }
     }
+    catch (error) {
+      if (!frameErrors) {
+        throw error
+      }
+      frameErrors.unshift(error)
+    }
     finally {
       frameCycle = undefined
       schedule()
+    }
+    if (frameErrors) {
+      const errors = frameErrors
+      frameErrors = undefined
+      throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Failed to report graphics frame errors')
     }
   }
 
@@ -108,6 +135,85 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
     schedule()
     return () => {
       remove(motion)
+    }
+  }
+
+  function invalidate() {
+    if (!disposed) {
+      invalidated = true
+      schedule()
+    }
+  }
+
+  function createFrameScope(isCurrent: () => boolean, onError: (error: unknown) => void): SceneFrameScope {
+    let owned: Set<Motion> | undefined
+    let drawable = false
+
+    function attach(motion: Motion) {
+      // 恢复的订阅从零步进，同时不能进入正在遍历的旧帧。
+      motion.previous = undefined
+      motion.id = ++nextId
+      motions.add(motion)
+    }
+
+    return {
+      onFrame(update) {
+        if (!isCurrent()) {
+          return ignore
+        }
+        const group = owned ??= new Set()
+        const motion: Motion = {
+          id: 0,
+          previous: undefined,
+          zeroFirstFrame: true,
+          advance(milliseconds) {
+            try {
+              if (isCurrent() && update(milliseconds / 1000) !== false) {
+                return
+              }
+            }
+            catch (error) {
+              if (isCurrent()) {
+                onError(error)
+              }
+            }
+            group.delete(motion)
+            return false
+          },
+        }
+        group.add(motion)
+        if (drawable) {
+          attach(motion)
+          schedule()
+        }
+        return () => {
+          if (group.delete(motion)) {
+            remove(motion)
+          }
+        }
+      },
+      invalidate() {
+        if (drawable && isCurrent()) {
+          invalidate()
+        }
+      },
+      setDrawable(enabled) {
+        if (drawable === enabled) {
+          return
+        }
+        drawable = enabled
+        if (enabled) {
+          owned?.forEach(attach)
+          schedule()
+        }
+        else {
+          owned?.forEach(remove)
+        }
+      },
+      dispose() {
+        owned?.forEach(remove)
+        owned?.clear()
+      },
     }
   }
 
@@ -162,12 +268,9 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
     get visibilityCycle() { return visibilityCycle },
     renderNow,
     onFrame,
-    invalidate() {
-      if (!disposed) {
-        invalidated = true
-        schedule()
-      }
-    },
+    invalidate,
+    createFrameScope,
+    reportSceneError,
     animate(duration: number, update: (progress: number) => void, complete?: () => void) {
       return start(duration, update, complete)
     },

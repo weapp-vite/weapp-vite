@@ -221,9 +221,9 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。宿主提供标准 `performance.now()` 时，系统时间调整不会改变动画进度；其他宿主沿用 `Date.now()`。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
 
-页面和小游戏共用同一种播放接口：`createSpriteAnimation(spriteOrPlane, frames, { ticker: graphics })`，再调用 `play()`。这里的 `graphics` 是 `useGraphicsPage()` 返回的对象；小游戏传启动回调里的 `context`。页面自动在绘制前推进动画，隐藏时暂停，卸载时移除订阅。场景单独替换时，在 `mount` 的清理回调里调用 `pause()`。
+页面和小游戏共用 `createSpriteAnimation(spriteOrPlane, frames, { ticker: assets })`，再调用 `play()`。页面的 `assets` 来自 `mount()` 的第二个回调参数，小游戏则用启动回调里的 `context`。页面场景在折叠或切后台时暂停，恢复首帧从 `0` 秒步进，换画布或卸载自动解绑。若只移除精灵或贴片而保留场景，仍应调用 `pause()`。
 
-自定义步进可用 `graphics.onFrame(seconds => …)`，返回 `false` 或调用返回的取消函数停止。首帧、回前台的第一帧以 `0` 秒开始，不累计后台时间。`graphics.invalidate()` 只合并请求一次重绘；逐帧订阅、`animate()` 和 `loop()` 共用页面现有帧调度，不挑某一张原生 Canvas 来驱动其他画布。
+自定义步进可用 `assets.onFrame(seconds => …)`，返回 `false` 或调用返回的取消函数结束。需要同时控制多块画布时，仍用页面级 `graphics.onFrame()` 或 `graphics.invalidate()`。场景订阅和页面的 `animate()`、`loop()` 共用同一个帧调度，不调用某一张原生 Canvas 的 `requestAnimationFrame()`。
 
 `mount()` 的 setup 回调第二个参数是当前画布的 `assets`。可按与小游戏 `context.loadImage()` 相同的字符串／候选列表写法加载图片，不需要直接访问宿主 SDK：
 
@@ -252,19 +252,16 @@ graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
 import { createRenderer2D, createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 
 graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
-  let animation: ReturnType<typeof createSpriteAnimation> | undefined
   void loadSpriteAtlas(['assets/torch.webp.json', 'assets/torch.json'], assets).then((atlas) => {
     if (assets.active) {
       const sprite = stage.sprite(atlas.image)
-      animation = createSpriteAnimation(sprite, atlas.animation('step'), { ticker: graphics })
-      animation.play()
+      createSpriteAnimation(sprite, atlas.animation('step'), { ticker: assets }).play()
     }
   }).catch((error) => {
     if (assets.active) {
       console.error(error)
     }
   })
-  return { dispose: () => animation?.pause() }
 })
 ```
 
@@ -339,7 +336,7 @@ flicker.update(seconds)
 ```ts
 import { createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
 
-// assets 是小游戏或 H5 启动回调的第二个参数。
+// assets 是普通页面 mount() 或小游戏启动回调的第二个参数。
 const atlas = await loadSpriteAtlas('assets/torch.json', assets)
 const torch = stage.sprite(atlas.image)
 const flicker = createSpriteAnimation(torch, atlas.animation('step'), { ticker: assets, loop: false })

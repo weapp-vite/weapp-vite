@@ -220,7 +220,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       }
       let renderer: T | undefined
       let sceneSetup: SceneSetup
-      let sceneAssets: { dispose: () => void } | undefined
+      let sceneAssets: ReturnType<typeof createSceneAssetScope> | undefined
       let size: SceneSize | undefined
       let drawable = false
       let left: number | undefined
@@ -233,6 +233,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
         ++request
         ++generation
         drawable = false
+        sceneAssets?.setDrawable(false)
         retiring = true
       }
 
@@ -250,7 +251,12 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
 
       function reportError(error: unknown) {
         if (onError) {
-          onError(error)
+          try {
+            onError(error)
+          }
+          catch (reportingError) {
+            timeline.reportSceneError(reportingError)
+          }
         }
         else {
           // eslint-disable-next-line no-console -- 暴露未配置错误回调时的异常。
@@ -316,6 +322,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
           // 折叠不销毁画布；保留上一次应用的尺寸，展开后只在布局变化时重新调整位图。
           if (width === 0 || height === 0) {
             drawable = false
+            sceneAssets?.setDrawable(false)
             return
           }
           const ratio = resolveCanvas
@@ -337,10 +344,11 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             if (!isCurrentScene(activeGeneration)) {
               return
             }
+            const isCurrent = () => isCurrentScene(activeGeneration)
             const scope = createSceneAssetScope(
               node,
-              () => isCurrentScene(activeGeneration),
-              timeline.invalidate,
+              isCurrent,
+              timeline.createFrameScope(isCurrent, fail),
               {
                 loadImage: loadImage && (src => loadImage(node, src)),
                 readAssetText,
@@ -366,6 +374,9 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             else {
               sceneSetup?.layout?.(size)
             }
+          }
+          if (isCurrentScene(activeGeneration)) {
+            sceneAssets?.setDrawable(true)
           }
         }
         catch (error) {

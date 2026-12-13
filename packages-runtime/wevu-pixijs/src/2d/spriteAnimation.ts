@@ -24,7 +24,7 @@ export interface SpriteAnimationOptions2D {
   /** 切换到不同帧后同步通知；不通知初始帧，也不补发跨过的帧。 */
   readonly onFrameChange?: (currentFrame: number) => void
   readonly onComplete?: () => void
-  /** 自动播放时使用的时钟，可直接传小游戏 context。提供后不使用 invalidate 选项。 */
+  /** 自动播放时使用的时钟，可传页面场景 assets 或小游戏 context。提供后不使用 invalidate 选项。 */
   readonly ticker?: SpriteAnimationTicker2D
   /** 请求宿主安排下一帧；按需渲染时可传小游戏的 invalidate。动画仍由 update 推进。 */
   readonly invalidate?: () => void

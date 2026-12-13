@@ -1089,14 +1089,17 @@ describe('createGraphicsPage', () => {
     const sprite = new Sprite2D({ width: 8, height: 4 })
     const frames: [number | undefined, number][] = []
     let progress = 0
+    let ticker!: GraphicsSceneAssets
     page.mount('#sprite', () => ({
       resize() {},
       render: () => frames.push([sprite.frame?.x, progress]),
-    }), () => {})
+    }), (_, assets) => {
+      ticker = assets
+    })
     fire('ready')
     await answer(0)
     const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
-      ticker: page,
+      ticker,
       fps: 62.5,
       loop: false,
     })
@@ -1130,6 +1133,157 @@ describe('createGraphicsPage', () => {
     vi.advanceTimersByTime(16)
     expect(frames.slice(beforeSeek)).toEqual([[0, 1]])
     expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it('suspends only the collapsed scene and restarts its first frame at zero', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const folding = vi.fn()
+    const fixed = vi.fn()
+    let foldedAssets!: GraphicsSceneAssets
+    let cancelFixed!: () => void
+    const create = () => ({ resize() {}, render() {} })
+    page.mount('#folding', create, (_, assets) => {
+      foldedAssets = assets
+      assets.onFrame(folding)
+    })
+    page.mount('#fixed', create, (_, assets) => {
+      cancelFixed = assets.onFrame(fixed)
+    })
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(32)
+    expect(folding.mock.calls).toEqual([[0], [0.016]])
+    expect(fixed.mock.calls).toEqual([[0], [0.016]])
+
+    fire('resize')
+    await answer(2, { height: 0 })
+    await answer(3)
+    vi.advanceTimersByTime(32)
+    expect(folding).toHaveBeenCalledTimes(2)
+    expect(fixed.mock.calls).toEqual([[0], [0.016], [0.016], [0.016]])
+    cancelFixed()
+    foldedAssets.invalidate()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(1000)
+
+    fire('resize')
+    await answer(4)
+    await answer(5)
+    vi.advanceTimersByTime(32)
+    expect(folding.mock.calls).toEqual([[0], [0.016], [0], [0.016]])
+    expect(fixed).toHaveBeenCalledTimes(4)
+    fire('unload')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cancels retired callbacks during a frame without touching the new scope or the next canvas', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const oldSibling = vi.fn()
+    const newFrame = vi.fn(() => false as const)
+    const otherCanvas = vi.fn(() => false as const)
+    let oldAssets: GraphicsSceneAssets | undefined
+    let oldCancel!: () => void
+    const create = () => ({ resize() {}, render() {} })
+    const layer = page.mount('#replaceable', create, (_, assets) => {
+      if (oldAssets) {
+        assets.onFrame(newFrame)
+        return
+      }
+      oldAssets = assets
+      assets.onFrame(() => {
+        layer.remount()
+      })
+      oldCancel = assets.onFrame(oldSibling)
+    })
+    page.mount('#stable', create, (_, assets) => {
+      assets.onFrame(otherCanvas)
+    })
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    vi.advanceTimersByTime(16)
+    expect(oldSibling).not.toHaveBeenCalled()
+    expect(otherCanvas).toHaveBeenCalledExactlyOnceWith(0)
+    expect(newFrame).not.toHaveBeenCalled()
+    await answer(2)
+    oldCancel()
+    vi.advanceTimersByTime(16)
+    expect(newFrame).toHaveBeenCalledExactlyOnceWith(0)
+    const stale = vi.fn()
+    oldAssets?.onFrame(stale)
+    oldAssets?.invalidate()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(32)
+    expect(stale).not.toHaveBeenCalled()
+    fire('unload')
+  })
+
+  it('routes a frame error through the owning scene and still draws the other canvas', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const error = new Error('scene frame failed')
+    const onError = vi.fn()
+    const dispose = vi.fn()
+    const neverCalled = vi.fn()
+    const otherDraw = vi.fn()
+    page.mount('#broken', () => ({ resize() {}, render() {}, dispose }), (_, assets) => {
+      assets.onFrame(() => {
+        throw error
+      })
+      assets.onFrame(neverCalled)
+    }, onError)
+    page.mount('#healthy', () => ({ resize() {}, render: otherDraw }), () => {})
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    vi.advanceTimersByTime(16)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(neverCalled).not.toHaveBeenCalled()
+    expect(otherDraw).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it('surfaces a throwing canvas error handler after the other frame callbacks and draw', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const report = new Error('report failed')
+    const healthy = vi.fn()
+    const after = vi.fn(() => false as const)
+    const siblingDraw = vi.fn()
+    let remountBroken!: () => void
+    page.mount('#healthy', () => ({ resize() {}, render: siblingDraw }), (_, assets) => {
+      assets.onFrame((seconds) => {
+        healthy(seconds)
+        remountBroken()
+      })
+    })
+    const onError = vi.fn(() => {
+      throw report
+    })
+    const cleanupError = new Error('dispose failed')
+    remountBroken = page.mount('#broken', () => ({
+      resize() {},
+      render() {},
+      dispose() { throw cleanupError },
+    }), () => {}, onError).remount
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    page.onFrame(after)
+    expect(() => vi.advanceTimersByTime(16)).toThrow(report)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(cleanupError)
+    expect(after).toHaveBeenCalledExactlyOnceWith(0)
+    expect(siblingDraw).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(16)
+    expect(healthy.mock.calls).toEqual([[0], [0.016]])
+    expect(siblingDraw).toHaveBeenCalledTimes(3)
     fire('unload')
   })
 
