@@ -12,11 +12,26 @@ import { createGamePromiseObservers } from '../gamePromiseObservers'
 import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { isSpriteAnchor, isSpriteResolution } from './spriteFrame'
 
-/** 共享同一张原图的命名裁剪区及动画；源矩形始终使用源图像素。 */
+/** 动画帧及其所属的已解码图页。 */
+export interface SpriteAtlasFrame2D extends SpriteAnimationFrame2D {
+  readonly image: Image2D
+  readonly frame: SpriteFrame2D
+}
+
+/** 命名裁剪区及动画；源矩形始终使用所属图页的源图像素。 */
 export interface SpriteAtlas2D {
   readonly image: Image2D
+  /** 只在当前图页查帧，可与 image 直接配对。 */
   readonly frame: (name: string) => SpriteFrame2D
   readonly animation: (name: string) => readonly SpriteAnimationFrame2D[]
+}
+
+/** 已加载的图集及其直接关联图页。 */
+export interface SpriteAtlasPack2D extends SpriteAtlas2D {
+  /** 直接关联的图页，顺序与入口 JSON 一致；不会递归查找。 */
+  readonly linkedSheets: readonly SpriteAtlasPack2D[]
+  /** 在已加载的图集中查帧并返回正确的图片。 */
+  readonly frameSource: (name: string) => SpriteAtlasFrame2D
 }
 
 /** 可使用小游戏上下文、预加载器或自定义资源系统，不依赖 DOM 或微信全局对象。 */
@@ -33,6 +48,8 @@ export interface SpriteAtlasOptions {
 export interface SpriteAtlasLoadOptions extends SpriteAtlasOptions, MiniGameAssetReadOptions {
   /** 包内图集原样使用图片路径；远程图集按 JSON URL 解析。也可传入已解码图片或加载 Promise。 */
   image?: string | Image2D | PromiseLike<Image2D>
+  /** 只加载指定图页，不加载 meta.related_multi_packs 中声明的图页。 */
+  ignoreMultiPack?: boolean
 }
 
 function readAtlasObject(value: unknown, label: string): Record<string, unknown> {
@@ -42,8 +59,7 @@ function readAtlasObject(value: unknown, label: string): Record<string, unknown>
   return value as Record<string, unknown>
 }
 
-function atlasImageReference(data: unknown): string {
-  const { meta } = readAtlasObject(data, 'metadata')
+function atlasImageReference(meta: unknown): string {
   if (meta !== undefined) {
     const { image } = readAtlasObject(meta, 'meta')
     if (typeof image === 'string' && image.trim()) {
@@ -54,24 +70,18 @@ function atlasImageReference(data: unknown): string {
 }
 
 const uriScheme = /^[a-z][a-z\d+.-]*:/i
+const atlasOrigin = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/]+/i
+const webOrigin = /^(?:https?:)?\/\//i
+const dotSegments = /(?:^|\/)\.{1,2}(?:\/|$)/
 
-function resolveAtlasImage(source: string, image: string): string {
-  if (image.startsWith('//') || uriScheme.test(image)) {
-    return image
-  }
-  const end = source.search(/[?#]/)
-  const asset = end === -1 ? source : source.slice(0, end)
-  const origin = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/]+/i.exec(asset)?.[0] ?? ''
-  const path = asset.slice(origin.length)
-  const suffixIndex = image.search(/[?#]/)
-  const name = suffixIndex === -1 ? image : image.slice(0, suffixIndex)
-  const suffix = suffixIndex === -1 ? '' : image.slice(suffixIndex)
-  if (!name) {
-    throw new TypeError('Sprite atlas meta.image must include an image path')
-  }
-  const relative = name.startsWith('/') ? name : path.slice(0, path.lastIndexOf('/') + 1) + name
+function decodeWebDots(path: string) {
+  // 仅解码浏览器会按点段处理的完整段，不改动普通文件名。
+  return path.replace(/(^|\/)((?:\.|%2e){1,2})(?=\/|$)/gi, (_, slash, dot: string) => slash + dot.replace(/%2e/gi, '.'))
+}
+
+function normalizeAtlasPath(origin: string, relative: string, suffix: string, kind: 'image' | 'linked sheet', image: string) {
   const rooted = origin !== '' || relative.startsWith('/')
-  if (!/(?:^|\/)\.{1,2}(?:\/|$)/.test(relative)) {
+  if (!dotSegments.test(relative)) {
     return origin + (origin && !relative.startsWith('/') ? '/' : '') + relative + suffix
   }
   // 解析代码包路径中的点段，但不要把 URL 中可能有意义的空段折叠掉。
@@ -86,7 +96,7 @@ function resolveAtlasImage(source: string, image: string): string {
         segments.push(segment)
       }
       else if (!origin) {
-        throw new RangeError(`Sprite atlas image path escapes its root: ${image}`)
+        throw new RangeError(`Sprite atlas ${kind} path escapes its root: ${image}`)
       }
     }
     else if (segment !== '.') {
@@ -98,9 +108,71 @@ function resolveAtlasImage(source: string, image: string): string {
   }
   const normalized = segments.join('/')
   if (!origin && (normalized.startsWith('/') || (!rooted && uriScheme.test(normalized)))) {
-    throw new TypeError(`Sprite atlas image path changes its root after normalization; pass an explicit image: ${image}`)
+    throw new TypeError(`Sprite atlas ${kind} path changes its root after normalization${kind === 'image' ? '; pass an explicit image' : ''}: ${image}`)
   }
   return origin + (rooted ? '/' : '') + normalized + suffix
+}
+
+function resolveAtlasPath(source: string, image: string, kind: 'image' | 'linked sheet' = 'image') {
+  if (image.startsWith('//') || uriScheme.test(image)) {
+    return image
+  }
+  const end = source.search(/[?#]/)
+  const asset = end === -1 ? source : source.slice(0, end)
+  const origin = atlasOrigin.exec(asset)?.[0] ?? ''
+  const web = webOrigin.test(origin)
+  const base = asset.slice(origin.length)
+  const path = web ? normalizeAtlasPath(origin, decodeWebDots(base), '', kind, source).slice(origin.length) : base
+  const suffixIndex = image.search(/[?#]/)
+  const name = suffixIndex === -1 ? image : image.slice(0, suffixIndex)
+  const suffix = suffixIndex === -1 ? '' : image.slice(suffixIndex)
+  if (!name) {
+    throw new TypeError(`Sprite atlas ${kind === 'image' ? 'meta.image' : kind} must include an ${kind} path`)
+  }
+  const relative = name.startsWith('/') ? name : path.slice(0, path.lastIndexOf('/') + 1) + name
+  // 只有需要消解字面点段时才改写关联引用；否则让宿主收到原有的编码。
+  return normalizeAtlasPath(origin, web && dotSegments.test(relative) ? decodeWebDots(relative) : relative, suffix, kind, image)
+}
+
+function linkedAtlasIdentity(path: string) {
+  // 保留查询参数，但不把不会发送给服务端的片段当作另一张图页。
+  const fragment = path.indexOf('#')
+  const request = fragment === -1 ? path : path.slice(0, fragment)
+  const query = request.indexOf('?')
+  const asset = query === -1 ? request : request.slice(0, query)
+  const suffix = query === -1 ? '' : request.slice(query)
+  const origin = atlasOrigin.exec(asset)?.[0] ?? ''
+  const relative = asset.slice(origin.length)
+  return normalizeAtlasPath(origin, webOrigin.test(origin) ? decodeWebDots(relative) : relative, suffix, 'linked sheet', path)
+}
+
+function linkedAtlasPaths(links: unknown, path: string) {
+  if (links === undefined) {
+    return
+  }
+  if (!Array.isArray(links)) {
+    throw new TypeError('Sprite atlas related_multi_packs must be an array of relative paths')
+  }
+  if (!links.length) {
+    return
+  }
+  const root = linkedAtlasIdentity(path)
+  // TexturePacker 写文件名，不携带应用加到入口 URL 上的版本参数。
+  const bareRoot = root.split('?', 1)[0]
+  const seen = new Set([root, bareRoot])
+  const paths: string[] = []
+  for (const link of links) {
+    if (typeof link !== 'string' || !link || link !== link.trim() || link.startsWith('/') || uriScheme.test(link) || /[\p{Cc}\\]/u.test(link)) {
+      throw new TypeError('Sprite atlas linked sheets must use relative paths')
+    }
+    const resolved = resolveAtlasPath(path, link, 'linked sheet')
+    const identity = linkedAtlasIdentity(resolved)
+    if (!seen.has(identity)) {
+      seen.add(identity)
+      paths.push(resolved)
+    }
+  }
+  return paths
 }
 
 function isIntegerAtLeast(value: unknown, minimum: number): value is number {
@@ -240,27 +312,27 @@ function addTaggedAnimations(
   return animations
 }
 
-/** 读取对象或 filename 数组格式图集，不复制图片或访问宿主。 */
-export function createSpriteAtlas(image: Image2D, data: unknown, options?: SpriteAtlasOptions): SpriteAtlas2D {
-  const { frames: rawFrames, meta, animations: namedAnimations } = readAtlasObject(data, 'metadata')
-  const imageWidth = sourceImageWidth(image)
-  const imageHeight = sourceImageHeight(image)
-  if (!isIntegerAtLeast(imageWidth, 1) || !isIntegerAtLeast(imageHeight, 1)) {
-    throw new RangeError('Sprite atlas requires a decoded image')
+function readAtlasMetadata(data: unknown) {
+  const { frames, meta, animations } = readAtlasObject(data, 'metadata')
+  const namedAnimations = animations === undefined ? undefined : readAtlasObject(animations, 'animations')
+  if (namedAnimations) {
+    for (const [name, names] of Object.entries(namedAnimations)) {
+      if (!Array.isArray(names) || !names.length) {
+        throw new TypeError(`Sprite atlas animation needs a sequence of frame names: ${name}`)
+      }
+      for (const key of names) {
+        if (typeof key !== 'string') {
+          throw new TypeError(`Invalid frame reference in sprite atlas animation: ${name}`)
+        }
+      }
+    }
   }
-  const resolution = atlasResolution(meta, options?.resolution)
-  const frames = new Map<string, SpriteAnimationFrame2D & { frame: SpriteFrame2D }>()
+  return { rawFrames: frames, meta, namedAnimations }
+}
 
-  function addFrame(name: string, entry: Record<string, unknown>) {
-    const frame = readAtlasFrame(entry, name, imageWidth, imageHeight, resolution)
-    const milliseconds = entry.duration
-    // 素材导出的时长使用整数毫秒范围；也允许 62.5 等自定义小数。
-    const duration = typeof milliseconds === 'number' && milliseconds >= 1 && milliseconds <= 0x7FFFFFFF
-      ? milliseconds / 1000
-      : undefined
-    frames.set(name, Object.freeze({ image, frame, ...(duration !== undefined && { duration }) }))
-  }
+type AtlasMetadata = ReturnType<typeof readAtlasMetadata>
 
+function visitAtlasFrames(rawFrames: unknown, visit: (name: string, entry: Record<string, unknown>) => void) {
   if (Array.isArray(rawFrames)) {
     for (const value of rawFrames as readonly unknown[]) {
       const entry = readAtlasObject(value, 'frame array entry')
@@ -268,29 +340,61 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       if (typeof filename !== 'string' || !filename.trim()) {
         throw new TypeError('Sprite atlas array frame needs a filename')
       }
-      if (frames.has(filename)) {
-        throw new RangeError(`Duplicate sprite atlas filename: ${filename}`)
-      }
-      addFrame(filename, entry)
+      visit(filename, entry)
     }
   }
   else {
     const namedFrames = readAtlasObject(rawFrames, 'frames')
     for (const name of Object.keys(namedFrames)) {
-      addFrame(name, readAtlasObject(namedFrames[name], `frame (${name})`))
+      visit(name, readAtlasObject(namedFrames[name], `frame (${name})`))
     }
   }
+}
 
+function readAtlasPage(image: Image2D, { rawFrames, meta, namedAnimations }: AtlasMetadata, options?: SpriteAtlasOptions) {
+  const imageWidth = sourceImageWidth(image)
+  const imageHeight = sourceImageHeight(image)
+  if (!isIntegerAtLeast(imageWidth, 1) || !isIntegerAtLeast(imageHeight, 1)) {
+    throw new RangeError('Sprite atlas requires a decoded image')
+  }
+  const resolution = atlasResolution(meta, options?.resolution)
+  const frames = new Map<string, SpriteAtlasFrame2D>()
+
+  visitAtlasFrames(rawFrames, (name, entry) => {
+    if (frames.has(name)) {
+      throw new RangeError(`Duplicate sprite atlas filename: ${name}`)
+    }
+    const frame = readAtlasFrame(entry, name, imageWidth, imageHeight, resolution)
+    const milliseconds = entry.duration
+    // 素材导出的时长使用整数毫秒范围；也允许 62.5 等自定义小数。
+    const duration = typeof milliseconds === 'number' && milliseconds >= 1 && milliseconds <= 0x7FFFFFFF
+      ? milliseconds / 1000
+      : undefined
+    frames.set(name, Object.freeze({ image, frame, ...(duration !== undefined && { duration }) }))
+  })
+
+  const tags = meta && typeof meta === 'object' && 'frameTags' in meta ? meta.frameTags : undefined
+  const links = meta && typeof meta === 'object' && 'related_multi_packs' in meta ? meta.related_multi_packs : undefined
+  const hasTags = Array.isArray(tags) && tags.length > 0
+  // 对象的索引型键会被 JavaScript 提到最前，解析后无法找回导出顺序。
+  const ambiguousTagOrder = hasTags && !Array.isArray(rawFrames) && isArrayIndexName(frames.keys().next().value ?? '')
+  return { image, frames, namedAnimations, links, tags: hasTags && !ambiguousTagOrder ? tags : undefined, ambiguousTagOrder }
+}
+
+const noLinkedSheets: readonly SpriteAtlasPack2D[] = Object.freeze([])
+
+function assembleAtlas(
+  { image, frames, namedAnimations, tags, ambiguousTagOrder }: ReturnType<typeof readAtlasPage>,
+  packFrames = frames,
+  linkedSheets = noLinkedSheets,
+): SpriteAtlasPack2D {
   let animations: AtlasAnimations | undefined
   if (namedAnimations !== undefined) {
     animations = new Map()
-    for (const [name, names] of Object.entries(readAtlasObject(namedAnimations, 'animations'))) {
-      if (!Array.isArray(names) || !names.length) {
-        throw new TypeError(`Sprite atlas animation needs a sequence of frame names: ${name}`)
-      }
+    for (const [name, names] of Object.entries(namedAnimations)) {
       const sequence: SpriteAnimationFrame2D[] = []
-      for (const key of names) {
-        const frame = typeof key === 'string' ? frames.get(key) : undefined
+      for (const key of names as readonly string[]) {
+        const frame = typeof key === 'string' ? packFrames.get(key) : undefined
         if (!frame) {
           throw new TypeError(`Invalid frame reference in sprite atlas animation: ${name}`)
         }
@@ -299,22 +403,26 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       animations.set(name, Object.freeze(sequence))
     }
   }
-  const tags = meta && typeof meta === 'object' && 'frameTags' in meta ? meta.frameTags : undefined
-  const hasTags = Array.isArray(tags) && tags.length > 0
-  // 对象的索引型键会被 JavaScript 提到最前，解析后无法找回导出顺序。
-  const ambiguousTagOrder = hasTags && !Array.isArray(rawFrames) && isArrayIndexName(frames.keys().next().value ?? '')
-  if (hasTags && !ambiguousTagOrder) {
+  if (tags) {
     animations = addTaggedAnimations(tags, frames, animations)
   }
 
-  return Object.freeze<SpriteAtlas2D>({
+  return Object.freeze<SpriteAtlasPack2D>({
     image,
+    linkedSheets,
     frame(name) {
       const entry = frames.get(name)
       if (!entry) {
         throw new RangeError(`Unknown sprite atlas frame: ${name}`)
       }
       return entry.frame
+    },
+    frameSource(name) {
+      const entry = packFrames.get(name)
+      if (!entry) {
+        throw new RangeError(`Unknown sprite atlas frame: ${name}`)
+      }
+      return entry
     },
     animation(name) {
       const sequence = animations?.get(name)
@@ -325,6 +433,11 @@ export function createSpriteAtlas(image: Image2D, data: unknown, options?: Sprit
       return sequence
     },
   })
+}
+
+/** 读取对象或 filename 数组格式的单页图集，不复制图片或访问宿主。 */
+export function createSpriteAtlas(image: Image2D, data: unknown, options?: SpriteAtlasOptions): SpriteAtlasPack2D {
+  return assembleAtlas(readAtlasPage(image, readAtlasMetadata(data), options))
 }
 
 type AtlasLoaderPath<Source extends MiniGameAssetSource> = Source extends string ? string : Exclude<MiniGameAssetSource, string>
@@ -402,57 +515,95 @@ type AtlasWait = ReturnType<typeof createAtlasWait>
 async function loadOneAtlas<Source extends MiniGameAssetSource>(
   source: Source,
   loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>,
-  options: SpriteAtlasOptions | undefined,
+  options: SpriteAtlasLoadOptions | undefined,
   image: SpriteAtlasLoadOptions['image'],
   waiting?: AtlasWait,
-): Promise<SpriteAtlas2D> {
+): Promise<SpriteAtlasPack2D> {
+  let imageLoader: AtlasLoaders<Source>['loadImage'] | undefined
+  function requireImageLoader() {
+    const loadImage = imageLoader ??= loaders.loadImage
+    if (!loadImage) {
+      throw new TypeError('Sprite atlas needs an image loader or an already loaded image')
+    }
+    return loadImage
+  }
   function readMetadata(manifest: AtlasLoaderPath<Source>) {
     waiting?.check()
     return waiting ? waiting.wait(loaders.loadJson(manifest, waiting.options)) : loaders.loadJson(manifest)
   }
-  function create(bitmap: Image2D, data: unknown) {
+  function checkedMetadata(data: unknown) {
     waiting?.check()
-    return createSpriteAtlas(bitmap, data, options)
+    return readAtlasMetadata(data)
+  }
+  function readBitmap(path: AtlasLoaderPath<Source>) {
+    waiting?.check()
+    const loadImage = requireImageLoader()
+    return waiting ? waiting.wait(loadImage.call(loaders, path, waiting.options)) : loadImage.call(loaders, path)
+  }
+  async function loadLinkedSheets(primary: ReturnType<typeof readAtlasPage>, paths: readonly string[]) {
+    waiting?.check()
+    requireImageLoader()
+    const pages = []
+    const packFrames = new Map(primary.frames)
+    for (const path of paths) {
+      const manifest = atlasLoaderPath(source, path)
+      const data = checkedMetadata(await readMetadata(manifest))
+      visitAtlasFrames(data.rawFrames, (name) => {
+        if (packFrames.has(name)) {
+          throw new RangeError(`Duplicate sprite atlas frame across sheets: ${name} (${path})`)
+        }
+      })
+      const bitmap = await readBitmap(atlasLoaderPath(source, resolveAtlasPath(path, atlasImageReference(data.meta))))
+      waiting?.check()
+      // 只读入口声明的同组图页；子页里的互链不会生成递归请求。
+      const page = readAtlasPage(bitmap, data, options)
+      for (const [name, frame] of page.frames) {
+        packFrames.set(name, frame)
+      }
+      pages.push(page)
+    }
+    const sheets = Object.freeze(pages.map(page => assembleAtlas(page, packFrames)))
+    return assembleAtlas(primary, packFrames, sheets)
+  }
+  function create(bitmap: Image2D, data: AtlasMetadata, manifest: AtlasLoaderPath<Source>) {
+    waiting?.check()
+    const primary = readAtlasPage(bitmap, data, options)
+    const paths = options?.ignoreMultiPack ? undefined : linkedAtlasPaths(primary.links, typeof manifest === 'string' ? manifest : manifest.url)
+    return paths?.length ? loadLinkedSheets(primary, paths) : assembleAtlas(primary)
   }
   if (image !== undefined && typeof image !== 'string') {
     // JSON 读取即使同步抛错，也要订阅图片加载可能发生的拒绝。
+    let manifest!: AtlasLoaderPath<Source>
     const loadMetadata = async () => {
       waiting?.check()
-      return readMetadata(atlasLoaderPath(source))
+      manifest = atlasLoaderPath(source)
+      return checkedMetadata(await readMetadata(manifest))
     }
     const [data, bitmap] = await Promise.all([loadMetadata(), waiting ? waiting.wait(image) : image])
-    return create(bitmap, data)
+    return create(bitmap, data, manifest)
   }
   waiting?.check()
-  const { loadImage } = loaders
-  if (!loadImage) {
-    throw new TypeError('Sprite atlas needs an image loader or an already loaded image')
-  }
-  const readBitmap = (path: AtlasLoaderPath<Source>) => {
-    waiting?.check()
-    return waiting ? waiting.wait(loadImage.call(loaders, path, waiting.options)) : loadImage.call(loaders, path)
-  }
+  requireImageLoader()
   const manifest = atlasLoaderPath(source)
   const path = typeof manifest === 'string' ? manifest : manifest.url
   if (typeof image === 'string') {
     // 将同步异常也交给 Promise.all，另一项加载出现错误时不会泄露未处理的拒绝。
-    const imagePath = atlasLoaderPath(source, typeof manifest === 'string' ? image : resolveAtlasImage(path, image))
-    const loadMetadata = async () => readMetadata(manifest)
+    const imagePath = atlasLoaderPath(source, typeof manifest === 'string' ? image : resolveAtlasPath(path, image))
+    const loadMetadata = async () => checkedMetadata(await readMetadata(manifest))
     const loadBitmap = async () => readBitmap(imagePath)
     const [data, bitmap] = await Promise.all([loadMetadata(), loadBitmap()])
-    return create(bitmap, data)
+    return create(bitmap, data, manifest)
   }
-  const data = await readMetadata(manifest)
-  waiting?.check()
-  const bitmap = await readBitmap(atlasLoaderPath(source, resolveAtlasImage(path, atlasImageReference(data))))
-  return create(bitmap, data)
+  const data = checkedMetadata(await readMetadata(manifest))
+  const bitmap = await readBitmap(atlasLoaderPath(source, resolveAtlasPath(path, atlasImageReference(data.meta))))
+  return create(bitmap, data, manifest)
 }
 
 /** 读取图集及图片，并复用 createSpriteAtlas 的帧校验；不创建全局资源缓存。 */
-export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'>, options: SpriteAtlasLoadOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlas2D>
-export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D>
-export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions & { image?: never }): Promise<SpriteAtlas2D>
-export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source | readonly Source[], loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: Pick<AtlasLoaders<Source>, 'loadJson'>, options: SpriteAtlasLoadOptions & { image: Image2D | PromiseLike<Image2D> }): Promise<SpriteAtlasPack2D>
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source, loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlasPack2D>
+export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions & { image?: never }): Promise<SpriteAtlasPack2D>
+export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source | readonly Source[], loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlasPack2D> {
   const signal = options?.signal
   const scopeSignal = (loaders as AssetScope)[assetScopeSignal]
   const waiting = (signal || scopeSignal) && createAtlasWait(signal, scopeSignal)
@@ -469,7 +620,10 @@ export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source
     }
     const candidates = collectGameAssetCandidates(source, 'sprite atlas')
     const resolution = options?.resolution
-    const candidateOptions = resolution === undefined ? undefined : { resolution: atlasResolution(undefined, resolution) }
+    const candidateOptions = {
+      resolution: resolution === undefined ? undefined : atlasResolution(undefined, resolution),
+      ignoreMultiPack: options?.ignoreMultiPack,
+    }
     // 去重与快照只复制来源，不改变加载器接受的路径类别。
     const candidateLoaders = loaders as AtlasLoaders<MiniGameAssetSource>
     let failures: unknown[] | undefined

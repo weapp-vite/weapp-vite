@@ -443,6 +443,37 @@ describe('graphics scene atlases and JSON', () => {
     fire('unload')
   })
 
+  it('stops reading linked images when their owning scene is retired', async () => {
+    const secondary = Promise.withResolvers<string>()
+    const entered = Promise.withResolvers<void>()
+    const loadImage = vi.fn(() => ({ width: 8, height: 8 }))
+    const readAssetText = vi.fn((path: string) => {
+      if (path === 'atlas/second.json') {
+        entered.resolve()
+        return secondary.promise
+      }
+      return '{"frames":{"first":{"frame":{"x":0,"y":0,"w":2,"h":2}}},"meta":{"image":"first.png","related_multi_packs":["second.json"]}}'
+    })
+    const { page, fire } = fixture(undefined, { resolveCanvas, readAssetText, loadImage })
+    let assets!: GraphicsSceneAssets
+    const layer = page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const oldAssets = assets
+    const failed = expect(loadSpriteAtlas('atlas/main.json', assets)).rejects.toThrow('Scene released before loading sprite atlas')
+    await entered.promise
+    layer.remount()
+    await failed
+    secondary.resolve('{"frames":{},"meta":{"image":"second.png"}}')
+    await Promise.resolve()
+    expect(oldAssets.active).toBe(false)
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith(node, 'atlas/first.png')
+    expect(assets.active).toBe(true)
+    fire('unload')
+  })
+
   it('shares the text read, not decoded objects or cancellation, and re-reads after completion', async () => {
     const firstRead = Promise.withResolvers<string>()
     const readAssetText = vi.fn<() => string | Promise<string>>(() => '{"level":2}').mockReturnValueOnce(firstRead.promise)

@@ -73,6 +73,168 @@ describe('loadSpriteAtlas', () => {
     expect(loadImage).toHaveBeenCalledExactlyOnceWith({ url: 'https://cdn.example.test/level/torch.png' })
   })
 
+  it('loads a linked pack once per declared sheet and resolves a root animation across their images', async () => {
+    const otherImage = { width: 12, height: 10 }
+    const loadJson = vi.fn((path: string) => {
+      if (path === './assets/root.json') {
+        return {
+          frames,
+          meta: { image: 'root.png', related_multi_packs: ['./root.json', 'sub/second.json', './sub/second.json'] },
+          animations: { flicker: ['flash', 'flame', 'flash'] },
+        }
+      }
+      if (path !== 'assets/sub/second.json') {
+        throw new Error(`Unexpected JSON: ${path}`)
+      }
+      return {
+        frames: { flash: { frame: { x: 4, y: 0, w: 2, h: 4 }, duration: 150 } },
+        meta: { image: '../art/next.png', scale: '2', related_multi_packs: ['../root.json', 'not-in-root.json'] },
+        animations: { cross: ['flame', 'flash'] },
+      }
+    })
+    const loadImage = vi.fn((path: string) => path === 'assets/root.png' ? bitmap : otherImage)
+    const atlas = await loadSpriteAtlas('./assets/root.json', { loadJson, loadImage })
+    const flash = { image: otherImage, frame: { x: 4, y: 0, width: 2, height: 4, resolution: 2 }, duration: 0.15 }
+    expect(loadJson.mock.calls).toEqual([['./assets/root.json'], ['assets/sub/second.json']])
+    expect(loadImage.mock.calls).toEqual([['assets/root.png'], ['assets/art/next.png']])
+    expect(atlas.frameSource('flash')).toEqual(flash)
+    expect(atlas.frameSource('flash').image).toBe(otherImage)
+    expect(atlas.animation('flicker')).toEqual([flash, atlas.frameSource('flame'), flash])
+    expect(atlas.linkedSheets[0]?.animation('cross')).toEqual([atlas.frameSource('flame'), flash])
+    expect(atlas.linkedSheets[0]?.frame('flash')).toBe(atlas.frameSource('flash').frame)
+    expect(atlas.linkedSheets[0]?.linkedSheets).toEqual([])
+    expect(() => atlas.frame('flash')).toThrow('Unknown sprite atlas frame: flash')
+  })
+
+  it('keeps each remote address in HTTPS asset mode without inheriting the parent query', async () => {
+    const origin = 'https://cdn.example.test'
+    const loadJson = vi.fn(({ url }: { url: string }) => url.endsWith('main.json?key=main')
+      ? { frames, meta: { image: 'main.png', related_multi_packs: ['sheets/next.json?key=next'] } }
+      : { frames: { next: frames.flame }, meta: { image: '../next.png' } })
+    const loadImage = vi.fn(() => bitmap)
+    const atlas = await loadSpriteAtlas({ url: `${origin}/level/main.json?key=main` }, { loadJson, loadImage })
+    expect(loadJson.mock.calls).toEqual([[{ url: `${origin}/level/main.json?key=main` }], [{ url: `${origin}/level/sheets/next.json?key=next` }]])
+    expect(loadImage.mock.calls).toEqual([[{ url: `${origin}/level/main.png` }], [{ url: `${origin}/level/next.png` }]])
+    expect(atlas.linkedSheets[0]?.frame('next')).toBe(atlas.frameSource('next').frame)
+  })
+
+  it.each([
+    ['root.json#entry', './root.json'],
+    ['root.json?v=1#entry', './root.json'],
+    ['?v=1#entry', './'],
+  ])('deduplicates HTTPS self and fragment aliases when the entry ends in %s', async (entry, self) => {
+    const directory = 'https://assets.example.test/pack/'
+    const original = `${directory}${entry}`
+    const primaryLink = `${directory}sub/second.json?variant=a#first`
+    const secondaryLink = `${directory}sub/second.json?variant=b`
+    const loadJson = vi.fn(({ url }: { url: string }) => {
+      if (url === original) {
+        return {
+          frames,
+          meta: {
+            image: 'main.png',
+            related_multi_packs: [self, 'sub/second.json?variant=a#first', 'sub/%2e/second.json?variant=a#other', 'sub/second.json?variant=b'],
+          },
+        }
+      }
+      if (url === primaryLink || url === secondaryLink) {
+        const name = url === primaryLink ? 'first' : 'second'
+        return { frames: { [name]: frames.flame }, meta: { image: `${name}.png` } }
+      }
+      throw new Error(`Unexpected atlas page: ${url}`)
+    })
+    const atlas = await loadSpriteAtlas({ url: original }, { loadJson, loadImage: () => bitmap })
+    expect(loadJson.mock.calls).toEqual([[{ url: original }], [{ url: primaryLink }], [{ url: secondaryLink }]])
+    expect(atlas.linkedSheets[0]?.frame('first')).toBe(atlas.frameSource('first').frame)
+    expect(atlas.linkedSheets[1]?.frame('second')).toBe(atlas.frameSource('second').frame)
+  })
+
+  it('resolves a linked image relative to the requested page after HTTPS encoded dot segments', async () => {
+    const origin = 'https://assets.example.test'
+    const loadJson = vi.fn(({ url }: { url: string }) => url.endsWith('/root.json')
+      ? { frames, meta: { image: 'red.png', related_multi_packs: ['sub/%2e/next.json'] } }
+      : { frames: { flash: frames.flame }, meta: { image: '../blue.png' } })
+    const loadImage = vi.fn(() => bitmap)
+    const atlas = await loadSpriteAtlas({ url: `${origin}/pack/root.json` }, { loadJson, loadImage })
+    expect(loadJson.mock.calls).toEqual([[{ url: `${origin}/pack/root.json` }], [{ url: `${origin}/pack/sub/%2e/next.json` }]])
+    expect(loadImage.mock.calls).toEqual([[{ url: `${origin}/pack/red.png` }], [{ url: `${origin}/pack/blue.png` }]])
+    expect(atlas.frameSource('flash').image).toBe(bitmap)
+  })
+
+  it.each([
+    'https://foreign.example/sheet.json',
+    ' //foreign.example/sheet.json',
+    '\u0000//foreign.example/sheet.json',
+    'https:/\n/foreign.example/sheet.json',
+    '/sheet.json',
+    '\\sheet.json',
+    '?only-query',
+  ])(
+    'rejects malformed or nonrelative sibling links before starting any sibling request: %s',
+    async (link) => {
+      const loadJson = vi.fn(() => ({ frames, meta: { image: 'main.png', related_multi_packs: ['safe.json', link] } }))
+      await expect(loadSpriteAtlas('main.json', { loadJson, loadImage: () => bitmap })).rejects.toThrow(/relative paths|linked sheet.*path/)
+      expect(loadJson).toHaveBeenCalledExactlyOnceWith('main.json')
+    },
+  )
+
+  it('tries the next independent pack after a linked page fails and does not return a partial pack', async () => {
+    const loadJson = vi.fn((path: string) => path === 'remote/main.json'
+      ? { frames, meta: { image: 'entry.png', related_multi_packs: ['duplicate.json', 'never.json'] } }
+      : { frames, meta: { image: 'entry.png' } })
+    const loadImage = vi.fn(() => bitmap)
+    const atlas = await loadSpriteAtlas(['remote/main.json', 'backup/main.json'], { loadJson, loadImage })
+    expect(atlas.linkedSheets).toEqual([])
+    expect(atlas.frame('flame')).toEqual({ x: 0, y: 1, width: 3, height: 4 })
+    expect(loadJson.mock.calls).toEqual([['remote/main.json'], ['remote/duplicate.json'], ['backup/main.json']])
+    expect(loadImage.mock.calls).toEqual([['remote/entry.png'], ['backup/entry.png']])
+  })
+
+  it.each([{ invalid: [] }, { invalid: [1] }])('skips linked I/O for an invalid animation sequence $invalid', async ({ invalid }) => {
+    const loadJson = vi.fn((path: string) => path === 'unstable/main.json'
+      ? { frames, animations: { invalid }, meta: { image: 'entry.png', related_multi_packs: ['blocked.json'] } }
+      : { frames, meta: { image: 'entry.png' } })
+    const loadImage = vi.fn(() => bitmap)
+    const atlas = await loadSpriteAtlas(['unstable/main.json', 'backup/main.json'], { loadJson, loadImage })
+    expect(atlas.frameSource('flame').image).toBe(bitmap)
+    expect(loadJson.mock.calls).toEqual([['unstable/main.json'], ['backup/main.json']])
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith('backup/entry.png')
+  })
+
+  it('allows loading only the primary sheet with an already decoded image', async () => {
+    const loadJson = vi.fn(() => ({ frames, animations, meta: { related_multi_packs: ['disabled.json'] } }))
+    const primaryOnly = await loadSpriteAtlas('main.json', { loadJson }, { image: bitmap, ignoreMultiPack: true })
+    expect(primaryOnly.linkedSheets).toEqual([])
+    expect(primaryOnly.frameSource('flame')).toBe(primaryOnly.animation('flicker')[0])
+    expect(loadJson).toHaveBeenCalledExactlyOnceWith('main.json')
+    await expect(loadSpriteAtlas('main.json', { loadJson }, { image: bitmap })).rejects.toThrow('needs an image loader')
+    expect(loadJson.mock.calls).toEqual([['main.json'], ['main.json']])
+  })
+
+  it('abandons a linked page without starting an image, further pages or the next pack', async () => {
+    const controller = createGameAbortController()
+    const secondary = deferred<unknown>()
+    const started = deferred<void>()
+    const loadJson = vi.fn((path: string) => {
+      if (path === 'packs/second.json') {
+        started.resolve()
+        return secondary.promise
+      }
+      return { frames, meta: { image: 'main.png', related_multi_packs: ['second.json', 'third.json'] } }
+    })
+    const loadImage = vi.fn(() => bitmap)
+    const failed = expect(loadSpriteAtlas(['packs/main.json', 'backup.json'], { loadJson, loadImage }, {
+      signal: controller.signal,
+    })).rejects.toBe('closed')
+    await started.promise
+    controller.abort('closed')
+    await failed
+    secondary.resolve({ frames: { other: frames.flame }, meta: { image: 'second.png' } })
+    await Promise.resolve()
+    expect(loadJson.mock.calls.map(([path]) => path)).toEqual(['packs/main.json', 'packs/second.json'])
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith('packs/main.png', { signal: controller.signal })
+  })
+
   it('loads an explicit remote image in parallel and preserves a decoded image override', async () => {
     const source = { url: 'https://cdn.example.test/level/torch.json' }
     const metadata = deferred<unknown>()

@@ -353,6 +353,19 @@ flicker.play()
 
 `loadSpriteAtlas()` 默认从 `meta.image` 查找图片。相对路径以 JSON 所在目录为准；URL 的 `/` 路径以同一来源为准。图片可自带查询参数，但不会从 JSON 地址复制查询参数。默认读取发布者声明的图片地址；需要限制来源或改写路径时，由业务提供自己的加载器或 `image` 选项。小游戏上下文复用微信的本地 UTF‑8 文件读取和原生图片加载，代码包路径从包根写起；其他资源系统可以自行决定虚拟路径含义。无需全局注册，也不创建额外缓存。
 
+TexturePacker 多页图集可直接加载入口 JSON。参考 [PixiJS Spritesheet Loader](https://github.com/pixijs/pixijs/blob/v8.16.0/src/spritesheet/spritesheetAsset.ts)，库读取入口 `meta.related_multi_packs` 声明的相对路径，逐页解析各自的图片、帧坐标与 `meta.scale`。只读取入口的直接关联页，不递归跟随子页的互链；无需手工绘制大画布拼接纹理。包内、H5／App WebView 与原生小游戏 URL 素材仍走各自的 `assets` 加载接口。
+
+```ts
+const atlas = await loadSpriteAtlas('assets/actor-0.json', assets)
+const { image, frame } = atlas.frameSource('walk-01')
+const actor = stage.sprite(image, { frame })
+createSpriteAnimation(actor, atlas.animation('walk'), { ticker: assets }).play()
+```
+
+入口的 `animations.walk` 可按顺序引用多个图页的帧；改用 `scene.plane({ texture: image, frame })` 即可播放同一序列。`atlas.frame(name)` 只读当前页，仍可与 `atlas.image` 配对；`atlas.frameSource(name)` 在已加载的所有页中查找，原图和裁剪一起返回。只在子页定义的动画从 `atlas.linkedSheets` 对应页取得；库不猜测同名动画片段的合并顺序。帧名跨页必须唯一。任一图页失败会让整套候选失败，继续尝试下一套；取消或卸载场景则停止等待，不再读取后续图页。只需要当前页时传 `{ ignoreMultiPack: true }`。
+
+关联 JSON 的路径保留各自的查询参数，不继承入口查询参数；仅片段不同的关联地址只读取一次。函数返回的 `SpriteAtlasPack2D` 兼容原有 `SpriteAtlas2D` 接口。
+
 同一份玩法需要走 CDN 时，可传 `await loadSpriteAtlas({ url: 'https://assets.example/level/atlas.json' }, assets)`。JSON 与图片都走现成的 HTTPS 素材加载；原生小游戏沿用宿主下载与临时文件读取，H5／App WebView 沿用浏览器请求。图片地址以 JSON 的**请求地址**为基准，不继承 JSON 的查询参数，也不随下载后的临时路径变化。远程模式下的字符串 `image` 覆盖项也按 JSON URL 解析；已解码图片或图片 Promise 不变。项目仍须按宿主配置下载域名或 CORS。
 
 需要离线备用时，可传 `await loadSpriteAtlas([{ url: 'https://assets.example/level/atlas.json' }, 'assets/level/atlas.json'], assets)`。按顺序尝试**整套图集**，每个候选从自己的 JSON 解析图片地址。读取、解码或帧校验失败才换下一套，不会将不同来源的 JSON 和图片混用；重复候选只尝试一次，不重试。候选模式可统一传 `resolution`，不允许覆盖 `image`；全部失败时，`error.cause` 按尝试顺序保留各次错误。备用素材要提前随代码包或 WebView 本地资源部署。

@@ -539,3 +539,90 @@ export async function verifyPlaneAtlas(page) {
   }, 'plane uses a rotated, trimmed atlas frame without sampling neighboring art')
   console.log('3D atlas plane: trimmed and rotated pixels, speed, reverse, freeze, page switches and rejected frames agree')
 }
+
+export async function verifyLinkedAtlas(page) {
+  const pixels = await page.evaluate(async () => {
+    const { createRenderer2D, createSpriteAnimation, loadSpriteAtlas } = await import('/2d.mjs')
+    const { createScene3D } = await import('/3d.mjs')
+    const { startMiniGame } = await import('/game.mjs')
+    function texture(color, width) {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = 4
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = color
+      ctx.fillRect(width - 4, 0, 4, 4)
+      return canvas
+    }
+    const red = texture('#f00', 4)
+    const blue = texture('#00f', 8)
+    const flat = document.createElement('canvas')
+    const host = {
+      getWindowInfo: () => ({ windowWidth: 64, windowHeight: 64, pixelRatio: 1 }),
+      onShow() {},
+      offShow() {},
+      onHide() {},
+      offHide() {},
+    }
+    let loading
+    const stop = startMiniGame((_, assets) => {
+      loading = loadSpriteAtlas('assets/root.json', assets)
+      return { frameMode: 'on-demand', resize() {}, frame() {} }
+    }, {
+      canvas: flat,
+      host,
+      readAssetText(path) {
+        if (path === 'assets/root.json') {
+          return '{"frames":{"idle":{"frame":{"x":0,"y":0,"w":4,"h":4}}},"meta":{"image":"red.png","related_multi_packs":["parts/second.json"]},"animations":{"move":["idle","walk","idle"]}}'
+        }
+        if (path === 'assets/parts/second.json') {
+          return '{"frames":{"walk":{"frame":{"x":4,"y":0,"w":4,"h":4},"duration":250}},"meta":{"image":"../blue.png","related_multi_packs":["../root.json"]}}'
+        }
+        throw new Error(`Unexpected atlas path: ${path}`)
+      },
+      loadImage(path) {
+        if (path === 'assets/red.png') {
+          return red
+        }
+        if (path === 'assets/blue.png') {
+          return blue
+        }
+        throw new Error(`Unexpected atlas artwork: ${path}`)
+      },
+    })
+    try {
+      const atlas = await loading
+      const renderer2D = createRenderer2D(flat)
+      renderer2D.resize(64, 64)
+      const sprite = renderer2D.stage.sprite(atlas.image, { width: 32, height: 32 })
+      const canvas3D = document.createElement('canvas')
+      const scene = createScene3D(canvas3D)
+      scene.resize(64, 64)
+      const plane = scene.plane({ texture: atlas.image, width: 2, height: 2 })
+      const clip2D = createSpriteAnimation(sprite, atlas.animation('move'), { fps: 10, loop: false })
+      const clip3D = createSpriteAnimation(plane, atlas.animation('move'), { fps: 10, loop: false })
+      clip2D.play()
+      clip3D.play()
+      const gl = canvas3D.getContext('webgl')
+      const channel = new Uint8Array(4)
+      const samples = []
+      for (const delta of [0, 0.1, 0.24, 0.02]) {
+        clip2D.update(delta)
+        clip3D.update(delta)
+        renderer2D.render()
+        scene.render()
+        gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, channel)
+        samples.push([[...flat.getContext('2d').getImageData(12, 12, 1, 1).data], [...channel]])
+      }
+      scene.dispose()
+      return samples
+    }
+    finally {
+      stop()
+    }
+  })
+  const red = [255, 0, 0, 255]
+  const blue = [0, 0, 255, 255]
+  assert.deepEqual(pixels, [[red, red], [blue, blue], [blue, blue], [red, red]])
+  console.log('Multi-page atlas: game loaders select the correct 2D and WebGL image, crop, and authored frame duration')
+}

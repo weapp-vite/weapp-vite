@@ -9,7 +9,7 @@ import { verifyAtlasResolution, verifyBlendModes, verifyGameLayout, verifyLayerO
 import { verifyMeshAlpha, verifyTransparentSort } from './meshAlphaCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
-import { verifyMeshTextures, verifyPlane, verifyPlaneAtlas } from './textureCheck.mjs'
+import { verifyLinkedAtlas, verifyMeshTextures, verifyPlane, verifyPlaneAtlas } from './textureCheck.mjs'
 
 const fixtures = new Map([['/', '<main><canvas id="flat"></canvas><canvas id="space"></canvas></main>']])
 const dist = new URL('../dist/', import.meta.url)
@@ -239,6 +239,7 @@ try {
   await verifyMeshTextures(page)
   await verifyPlane(page)
   await verifyPlaneAtlas(page)
+  await verifyLinkedAtlas(page)
   await verifyMeshAlpha(page)
   await verifyTransparentSort(page)
   await verifyContextRecovery(page)
