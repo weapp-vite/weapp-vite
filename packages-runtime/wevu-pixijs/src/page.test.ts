@@ -1,8 +1,9 @@
+import type { MiniGameFileSystemHost } from './gameAssetFiles'
 import type { MiniGameImage } from './gameImages'
 import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from './page'
 import type { GraphicsSceneAssets } from './pageAssets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
+import { createSpriteAnimation, loadSpriteAtlas, sliceSpriteSheet, Sprite2D } from './2d'
 import { createGraphicsPage } from './page'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 
@@ -40,17 +41,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+type NativeRead = Parameters<ReturnType<NonNullable<MiniGameFileSystemHost['getFileSystemManager']>>['readFile']>[0]
+
 describe('graphics page Canvas hosts', () => {
   it.each([
+    { platform: 'weapp', globalName: 'wx', ratio: 1.25 },
     { platform: 'tt', globalName: 'tt', ratio: 1.5 },
     { platform: 'alipay', globalName: 'my', ratio: 1.75 },
-  ])('sizes and picks in logical pixels using the $platform SDK', async ({ platform, globalName, ratio }) => {
+  ])('sizes, picks and reads UTF-8 assets using the $platform SDK', async ({ platform, globalName, ratio }) => {
     vi.stubGlobal('wx', undefined)
     const { page, fire } = fixture(undefined, {})
     const node = { width: 600, height: 400, getContext: () => null }
     let width = 160
     let dpr = ratio
+    const files = {
+      readFile: vi.fn(({ success }: NativeRead) => success({ data: '\uFEFF{"name":"潮珠"}' })),
+    }
     const sdk = {
+      getFileSystemManager: vi.fn(() => files),
       getSystemInfoSync() {
         return { pixelRatio: dpr }
       },
@@ -86,7 +94,10 @@ describe('graphics page Canvas hosts', () => {
     vi.stubGlobal(globalName, sdk)
     const renderer = { resize: vi.fn(), render: vi.fn(), dispose: vi.fn() }
     const create = vi.fn(() => renderer)
-    const surface = page.mount('#canvas', create, () => {}, (error) => {
+    let assets!: GraphicsSceneAssets
+    const surface = page.mount('#canvas', create, (_, scope) => {
+      assets = scope
+    }, (error) => {
       throw error
     })
     fire('ready')
@@ -94,6 +105,11 @@ describe('graphics page Canvas hosts', () => {
     expect(create).toHaveBeenCalledExactlyOnceWith(node)
     expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(160, 90, ratio)
     expect(surface.point({ changedTouches: [{ clientX: 32, clientY: 49 }] })).toEqual({ x: 20, y: 29 })
+    expect(sdk.getFileSystemManager).not.toHaveBeenCalled()
+    await expect(assets.loadJson('assets/level.json')).resolves.toEqual({ name: '潮珠' })
+    expect(sdk.getFileSystemManager.mock.contexts).toEqual([sdk])
+    expect(files.readFile.mock.contexts).toEqual([files])
+    expect(files.readFile.mock.calls[0]?.[0]).toMatchObject({ filePath: 'assets/level.json', encoding: 'utf8' })
 
     width = 180
     dpr = 3
@@ -391,6 +407,197 @@ describe('graphics scene images', () => {
     vi.advanceTimersByTime(16)
     expect(draw).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+})
+
+describe('graphics scene atlases and JSON', () => {
+  const node = { width: 100, height: 80, getContext: () => null }
+  const resolveCanvas = () => ({ node, width: 100, height: 80, pixelRatio: 1 })
+  const renderer = () => ({ resize() {}, render() {} })
+
+  it('uses the same atlas loader as games and keeps the fallback JSON and image paired', async () => {
+    const bitmap = { width: 8, height: 8 }
+    const readAssetText = vi.fn((path: string) => {
+      if (path === 'packs/primary/atlas.json') {
+        return '{"meta":'
+      }
+      return JSON.stringify({
+        meta: { image: '../art/torch.png' },
+        frames: { flame: { frame: { x: 1, y: 2, w: 3, h: 4 } } },
+        animations: { flicker: ['flame'] },
+      })
+    })
+    const loadImage = vi.fn(() => bitmap)
+    const { page, fire } = fixture(undefined, { resolveCanvas, readAssetText, loadImage })
+    let assets!: GraphicsSceneAssets
+    page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const atlas = await loadSpriteAtlas(['packs/primary/atlas.json', 'packs/backup/atlas.json'], assets)
+    expect(atlas.animation('flicker')).toEqual([{ image: bitmap, frame: { x: 1, y: 2, width: 3, height: 4 } }])
+    expect(readAssetText.mock.calls).toEqual([['packs/primary/atlas.json'], ['packs/backup/atlas.json']])
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith(node, 'packs/art/torch.png')
+    fire('unload')
+  })
+
+  it('shares the text read, not decoded objects or cancellation, and re-reads after completion', async () => {
+    const firstRead = Promise.withResolvers<string>()
+    const readAssetText = vi.fn<() => string | Promise<string>>(() => '{"level":2}').mockReturnValueOnce(firstRead.promise)
+    const { page, fire } = fixture(undefined, { resolveCanvas, readAssetText })
+    let assets!: GraphicsSceneAssets
+    page.mount('#space', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+
+    const controller = new AbortController()
+    const canceledDecoder = vi.fn()
+    const stopped = expect(assets.loadJson('level.json', canceledDecoder, { signal: controller.signal })).rejects.toBe('changed level')
+    const edited = assets.loadJson('level.json', (value) => {
+      const level = value as { level: number }
+      level.level++
+      return level
+    })
+    const unedited = assets.loadJson('level.json')
+    controller.abort('changed level')
+    firstRead.resolve('{"level":1}')
+    await stopped
+    await expect(edited).resolves.toEqual({ level: 2 })
+    await expect(unedited).resolves.toEqual({ level: 1 })
+    expect(canceledDecoder).not.toHaveBeenCalled()
+    expect(readAssetText).toHaveBeenCalledOnce()
+    await expect(assets.loadJson('level.json')).resolves.toEqual({ level: 2 })
+    expect(readAssetText).toHaveBeenCalledTimes(2)
+    fire('unload')
+  })
+
+  it('does not start a fallback read or deliver an asynchronous decode after remount', async () => {
+    const progress = Promise.withResolvers<string>()
+    const decoded = Promise.withResolvers<number>()
+    const decoding = Promise.withResolvers<void>()
+    const readAssetText = vi.fn((path: string) => path === 'pending.json' ? progress.promise : '{"level":1}')
+    const loadImage = vi.fn()
+    const { page, fire } = fixture(undefined, { resolveCanvas, readAssetText, loadImage })
+    let assets!: GraphicsSceneAssets
+    const surface = page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const oldAssets = assets
+    const canceled = expect(loadSpriteAtlas(['pending.json', 'fallback.json'], oldAssets)).rejects.toThrow('Scene released before loading sprite atlas')
+    const interrupted = expect(oldAssets.loadJson('level.json', () => {
+      decoding.resolve()
+      return decoded.promise
+    })).rejects.toThrow('Scene released before loading JSON: level.json')
+    await decoding.promise
+    surface.remount()
+    expect(oldAssets.active).toBe(false)
+    progress.resolve('{"meta":{"image":"old.png"}}')
+    decoded.resolve(1)
+    await Promise.all([canceled, interrupted])
+    expect(readAssetText.mock.calls).toEqual([['pending.json'], ['level.json']])
+    expect(loadImage).not.toHaveBeenCalled()
+    await expect(assets.loadJson('level.json')).resolves.toEqual({ level: 1 })
+    fire('unload')
+  })
+
+  it('rejects if the scene retires during atlas assembly after its image has loaded', async () => {
+    let remount!: () => void
+    const { page, fire } = fixture(undefined, {
+      resolveCanvas,
+      readAssetText: () => '{"meta":{"image":"torch.png"},"frames":{"f":{"frame":{"x":0,"y":0,"w":2,"h":2}}}}',
+      loadImage: () => ({
+        get width() {
+          remount()
+          return 8
+        },
+        height: 8,
+      }),
+    })
+    let assets!: GraphicsSceneAssets
+    remount = page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    }).remount
+    fire('ready')
+    await Promise.resolve()
+    const oldAssets = assets
+    await expect(loadSpriteAtlas('atlas.json', oldAssets)).rejects.toThrow('Scene released before loading sprite atlas')
+    expect(oldAssets.active).toBe(false)
+    expect(assets.active).toBe(true)
+    fire('unload')
+  })
+
+  it('stops waiting for a caller-provided bitmap when the page unloads', async () => {
+    const { page, fire } = fixture(undefined, { resolveCanvas, readAssetText: () => '{"frames":{}}' })
+    let assets!: GraphicsSceneAssets
+    page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const bitmap = Promise.withResolvers<{ width: number, height: number }>()
+    const pending = expect(loadSpriteAtlas('atlas.json', assets, { image: bitmap.promise })).rejects.toThrow('Scene released before loading sprite atlas')
+    fire('unload')
+    await pending
+    bitmap.reject(new Error('image provider failed later'))
+  })
+
+  it('rejects delivery if cleaning up the caller signal retires the scene', async () => {
+    const { page, fire } = fixture(undefined, {
+      resolveCanvas,
+      readAssetText: () => '{"frames":{"a":{"frame":{"x":0,"y":0,"w":2,"h":2}}}}',
+    })
+    let assets!: GraphicsSceneAssets
+    const surface = page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const oldAssets = assets
+    const { signal } = new AbortController()
+    const registered = vi.spyOn(signal, 'addEventListener')
+    const remove = signal.removeEventListener.bind(signal)
+    vi.spyOn(signal, 'removeEventListener').mockImplementation((...args) => {
+      remove(...args)
+      if (args[1] === registered.mock.calls[0]?.[1]) {
+        surface.remount()
+      }
+    })
+    const loading = loadSpriteAtlas('atlas.json', oldAssets, { image: { width: 8, height: 8 }, signal })
+    await expect(loading).rejects.toThrow('Scene released before loading sprite atlas')
+    expect(oldAssets.active).toBe(false)
+    expect(assets.active).toBe(true)
+    fire('unload')
+  })
+
+  it('rejects a released scene JSON read without accessing its revoked canvas', async () => {
+    const canvas = Proxy.revocable(node, {})
+    const { page, fire } = fixture(undefined, { resolveCanvas: () => ({ ...resolveCanvas(), node: canvas.proxy }) })
+    let assets!: GraphicsSceneAssets
+    page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    fire('unload')
+    canvas.revoke()
+    await expect(assets.loadJson('level.json')).rejects.toThrow('Cannot load JSON after the scene is released: level.json')
+  })
+
+  it('reports a missing reader without guessing another host', async () => {
+    const { page, fire } = fixture(undefined, { resolveCanvas })
+    let assets!: GraphicsSceneAssets
+    page.mount('#flat', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    await expect(assets.loadJson('level.json')).rejects.toThrow('supply readAssetText: level.json')
     fire('unload')
   })
 })

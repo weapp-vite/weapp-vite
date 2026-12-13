@@ -364,6 +364,12 @@ const surface = page.mount('#space', createScene3D, (scene, assets) => {
   expectType<GraphicsSceneAssets>(assets)
   expectType<boolean>(assets.active)
   expectType<Promise<Readonly<Image2D>>>(assets.loadImage(['roof.webp', 'roof.png']))
+  expectType<Promise<unknown>>(assets.loadJson('level.json'))
+  expectType<Promise<boolean>>(assets.loadJson('level.json', async value => value === true))
+  expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas('assets/scene/atlas.json', assets))
+  expectType<Promise<SpriteAtlas2D>>(loadSpriteAtlas(['assets/low/atlas.json', 'assets/atlas.json'], assets))
+  expectError(assets.loadJson({ url: 'https://example.com/level.json' }))
+  expectError(loadSpriteAtlas({ url: 'https://example.com/level.json' }, assets))
   expectType<number>(assets.clearImageCache('roof.png'))
   expectType<void>(assets.invalidate())
   expectError(assets.active = false)
@@ -400,6 +406,10 @@ expectType<typeof page>(useGraphicsPage({
     expectType<CanvasTarget>(node)
     expectType<string>(source)
     return { width: 4, height: 8 }
+  },
+  readAssetText: async (source) => {
+    expectType<string>(source)
+    return '{"level":1}'
   },
 }))
 expectError(useGraphicsPage({ resolveCanvas: () => ({ node: canvas, width: 120, height: 80 }) }))

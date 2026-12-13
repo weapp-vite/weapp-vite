@@ -13,9 +13,9 @@ export interface MiniGameAssetReadOptions {
 }
 
 /** 读取并解析 JSON。传入解码器时，由调用方校验数据并决定结果类型。 */
-export interface LoadMiniGameJson {
-  (source: MiniGameAssetSource, options?: MiniGameAssetReadOptions): Promise<unknown>
-  <T>(source: MiniGameAssetSource, decode: (value: unknown) => T, options?: MiniGameAssetReadOptions): Promise<Awaited<T>>
+export interface LoadMiniGameJson<Source extends MiniGameAssetSource = MiniGameAssetSource> {
+  (source: Source, options?: MiniGameAssetReadOptions): Promise<unknown>
+  <T>(source: Source, decode: (value: unknown) => T, options?: MiniGameAssetReadOptions): Promise<Awaited<T>>
 }
 
 /** 按字节读取文件区间；省略时从文件首字节读到末尾。 */
@@ -42,7 +42,7 @@ interface NativeReadOptions {
   fail: (error: unknown) => void
 }
 
-/** 微信文件管理器的异步读取接口；仅实现文本读取的旧宿主可继续使用 loadJson。 */
+/** Canvas 场景和小游戏共用的原生 UTF-8 文件读取能力。 */
 export interface MiniGameFileSystemHost {
   getFileSystemManager?: () => {
     readFile: (options: NativeReadOptions & { encoding: 'utf8' }) => void
@@ -58,20 +58,23 @@ function readNativeAsset(
   encoding?: 'utf8',
   position?: number,
   length?: number,
+  owner: 'game' | 'scene' = 'game',
 ): Promise<string | ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const getFiles = host.getFileSystemManager
     if (isStopped()) {
-      reject(new Error(`Game stopped before reading asset: ${path}`))
+      reject(new Error(`${owner === 'scene' ? 'Scene released' : 'Game stopped'} before reading asset: ${path}`))
       return
     }
     const files = getFiles?.call(host)
     if (isStopped()) {
-      reject(new Error(`Game stopped before reading asset: ${path}`))
+      reject(new Error(`${owner === 'scene' ? 'Scene released' : 'Game stopped'} before reading asset: ${path}`))
       return
     }
     if (!files) {
-      reject(new Error(`Mini-game host does not provide getFileSystemManager: ${path}`))
+      reject(new Error(owner === 'scene'
+        ? `Scene host cannot read text assets; supply readAssetText: ${path}`
+        : `Mini-game host does not provide getFileSystemManager: ${path}`))
       return
     }
     const request: NativeReadOptions = { filePath: path, success: ({ data }) => resolve(data), fail: reject }
@@ -87,16 +90,16 @@ function readNativeAsset(
     // 保留旧宿主的文本签名；微信原生 readFile 也接受不传编码的字节请求。
     const readFile = files.readFile as (options: NativeReadOptions) => void
     if (isStopped()) {
-      reject(new Error(`Game stopped before reading asset: ${path}`))
+      reject(new Error(`${owner === 'scene' ? 'Scene released' : 'Game stopped'} before reading asset: ${path}`))
       return
     }
     readFile.call(files, request)
   })
 }
 
-function validateText(data: unknown, path: string): string {
+function validateText(data: unknown, path: string, owner: 'game' | 'scene'): string {
   if (typeof data !== 'string') {
-    throw new TypeError(`Expected UTF-8 text for game asset: ${path}`)
+    throw new TypeError(`Expected UTF-8 text for ${owner} asset: ${path}`)
   }
   return data
 }
@@ -116,18 +119,23 @@ function validateBytes(data: unknown, path: string): ArrayBuffer {
 export function createGameAssetFiles(
   host: MiniGameFileSystemHost,
   isStopped: () => boolean,
-  readDownloadedAsset: ReadDownloadedGameAsset,
-  { readAssetText, readAssetBytes, readRemoteAssetText, readRemoteAssetBytes }: {
+  readDownloadedAsset: ReadDownloadedGameAsset | undefined,
+  { readAssetText, readAssetBytes, readRemoteAssetText, readRemoteAssetBytes, owner = 'game' }: {
     readAssetText?: MiniGameReadAssetText
     readAssetBytes?: MiniGameReadAssetBytes
     readRemoteAssetText?: MiniGameReadAssetText
     readRemoteAssetBytes?: MiniGameReadAssetBytes
+    owner?: 'game' | 'scene'
   },
 ) {
   let requests: Set<() => void> | undefined
   let localTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
   let remoteTextReads: Map<string, Promise<string | ArrayBuffer>> | undefined
   let observe: ReturnType<typeof createGamePromiseObservers> | undefined
+  const sceneReleased = owner === 'scene' ? isStopped : undefined
+  const stopped = owner === 'scene' ? 'the scene is released' : 'the game stops'
+  const ended = owner === 'scene' ? 'Scene released' : 'Game stopped'
+  const canceled = owner === 'scene' ? 'Scene' : 'Mini-game'
 
   function readAsset<S, T>(
     kind: 'JSON' | 'bytes' | 'text',
@@ -138,12 +146,15 @@ export function createGameAssetFiles(
     awaitDecode = false,
   ): Promise<T> {
     const remote = typeof input !== 'string'
+    if (remote && owner === 'scene') {
+      return Promise.reject(new TypeError('Scene JSON source must be a string'))
+    }
     const path = remote ? input?.url : input
     if (typeof path !== 'string') {
       return Promise.reject(new TypeError('Remote game assets require an absolute HTTPS URL'))
     }
     if (isStopped()) {
-      return Promise.reject(new Error(`Cannot load ${kind} after the game stops: ${path}`))
+      return Promise.reject(new Error(`Cannot load ${kind} after ${stopped}: ${path}`))
     }
     const pending = requests ??= new Set()
     return new Promise((resolve, reject) => {
@@ -168,7 +179,12 @@ export function createGameAssetFiles(
       }
       function succeed(value: T) {
         if (finish()) {
-          resolve(value)
+          if (sceneReleased?.()) {
+            reject(new Error(`${ended} before loading ${kind}: ${path}`))
+          }
+          else {
+            resolve(value)
+          }
         }
       }
       function listen<R>(task: R | PromiseLike<R>, receive: (value: Awaited<R>) => void) {
@@ -181,6 +197,10 @@ export function createGameAssetFiles(
         }
       }
       function consume(data: Awaited<S>) {
+        if (sceneReleased?.()) {
+          cancel()
+          return
+        }
         try {
           const decoded = decode(data, path)
           if (awaitDecode) {
@@ -194,16 +214,20 @@ export function createGameAssetFiles(
           fail(error)
         }
       }
-      cancel = () => fail(new Error(`Game stopped before loading ${kind}: ${path}`))
+      cancel = () => fail(new Error(`${ended} before loading ${kind}: ${path}`))
       pending.add(cancel)
       try {
         if (signal) {
-          const detach = watchGameAbort(signal, fail, `Mini-game ${kind} loading canceled: ${path}`)
+          const detach = watchGameAbort(signal, fail, `${canceled} ${kind} loading canceled: ${path}`)
           if (inactive()) {
             detach?.()
             return
           }
           detachSignal = detach
+        }
+        if (sceneReleased?.()) {
+          cancel()
+          return
         }
         listen(acquire(path, remote, inactive), consume)
       }
@@ -214,7 +238,7 @@ export function createGameAssetFiles(
   }
 
   function readUtf8(path: string, inactive = isStopped) {
-    return readAssetText ? readAssetText(path) : readNativeAsset(host, inactive, path, 'utf8')
+    return readAssetText ? readAssetText(path) : readNativeAsset(host, inactive, path, 'utf8', undefined, undefined, owner)
   }
 
   async function readRemote<T>(url: string, readLocal: (path: string) => T | PromiseLike<T>, hasCustomLocalReader: boolean, fetchRemote?: (url: string) => T | PromiseLike<T>) {
@@ -226,6 +250,9 @@ export function createGameAssetFiles(
     }
     if (!hasCustomLocalReader && !host.getFileSystemManager) {
       throw new Error(`Mini-game host does not provide getFileSystemManager: ${url}`)
+    }
+    if (!readDownloadedAsset) {
+      throw new Error(`No download transport for game asset: ${url}`)
     }
     return readDownloadedAsset(url, readLocal)
   }
@@ -283,7 +310,7 @@ export function createGameAssetFiles(
       kind,
       source,
       acquireText,
-      (data, path) => decode(validateText(data, path)),
+      (data, path) => decode(validateText(data, path, owner)),
       options?.signal,
       awaitDecode,
     )

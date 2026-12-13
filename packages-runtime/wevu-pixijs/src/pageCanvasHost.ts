@@ -1,6 +1,7 @@
 import type { WeappCanvasQuery } from './canvasQuery'
+import type { MiniGameFileSystemHost } from './gameAssetFiles'
 
-export interface GraphicsPageHost {
+export interface GraphicsPageHost extends MiniGameFileSystemHost {
   createSelectorQuery: () => WeappCanvasQuery
   getWindowInfo?: () => { pixelRatio?: number }
   getSystemInfoSync?: () => { pixelRatio?: number }
@@ -24,6 +25,7 @@ function adaptAlipay(host: AlipayPageHost): GraphicsPageHost {
   return {
     getWindowInfo: host.getWindowInfo?.bind(host),
     getSystemInfoSync: host.getSystemInfoSync?.bind(host),
+    getFileSystemManager: host.getFileSystemManager?.bind(host),
     createSelectorQuery() {
       const query = host.createSelectorQuery()
       return {

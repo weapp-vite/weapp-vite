@@ -1,6 +1,7 @@
 import type { Image2D } from './2d'
 import type { CanvasTarget } from './canvas'
 import type { WeappCanvasQuery } from './canvasQuery'
+import type { MiniGameReadAssetText } from './gameAssetFiles'
 import type { GraphicsSceneAssets } from './pageAssets'
 import type { GraphicsPageHost } from './pageCanvasHost'
 import { queryCanvas, readCanvasLayout } from './canvasQuery'
@@ -26,6 +27,8 @@ export interface GraphicsPageOptions {
   resolveCanvas?: (selector: string) => GraphicsCanvasMeasurement | PromiseLike<GraphicsCanvasMeasurement>
   /** 自定义宿主可提供能由目标画布直接绘制的已解码图片。 */
   loadImage?: (canvas: CanvasTarget, source: string) => Image2D | PromiseLike<Image2D>
+  /** 替换当前页面的 JSON 文本来源，可接入打包资源、原生文件或自定义 WebView 协议。 */
+  readAssetText?: MiniGameReadAssetText
   maxPixelRatio?: number
 }
 
@@ -92,7 +95,7 @@ interface PageSurface {
 export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPageOptions = {}) {
   const surfaces = new Map<string, PageSurface>()
   const maxPixelRatio = options.maxPixelRatio ?? 2
-  const loadImage = options.loadImage
+  const { loadImage, readAssetText } = options
   let host: GraphicsPageHost | undefined
 
   function readDefaultCanvas(selector: string) {
@@ -338,7 +341,11 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
               node,
               () => isCurrentScene(activeGeneration),
               timeline.invalidate,
-              loadImage && (src => loadImage(node, src)),
+              {
+                loadImage: loadImage && (src => loadImage(node, src)),
+                readAssetText,
+                fileHost: host,
+              },
             )
             sceneAssets = scope
             sceneSetup = setup(renderer, scope.assets)

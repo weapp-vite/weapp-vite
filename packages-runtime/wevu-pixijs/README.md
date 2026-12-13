@@ -242,9 +242,37 @@ graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
 })
 ```
 
-同一张已解码图片可以交给 2D 精灵或当前画布对应的 3D 贴片，例如 `scene.plane({ texture: image })`。图集元数据若随包导入，继续用 `createSpriteAtlas(image, atlasData)`。同一场景中的重复路径共享解码结果，不跨画布缓存；替换画布或卸载页面会清理缓存并拒绝尚未完成的等待。页面隐藏不释放素材。
+同一张已解码图片可以交给 2D 精灵或当前画布对应的 3D 贴片，例如 `scene.plane({ texture: image })`。同一场景中的重复路径共享解码结果，不跨画布缓存；替换画布或卸载页面会清理缓存并拒绝尚未完成的等待。页面隐藏不释放素材。
 
 微信、[抖音（基础库 1.87.0 起）](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/canvas/v2/Canvas/Canvas.createImage)和[支付宝](https://opendocs.alipay.com/mini/api/createimage)普通页面使用 Canvas 节点的 `createImage()`，H5／App WebView 使用画布所属文档解码。路径原样传给宿主。H5／App WebView 使用匿名 CORS 加载跨域图片，服务器须允许该页面来源，才能用作 WebGL 贴图；不允许时会继续尝试下一个候选。`useGraphicsPage({ loadImage(canvas, source) { … } })` 可提供自定义解码器，仍复用场景缓存。该接口不把小红书、百度或京东的旧式绘图上下文转换为 Canvas 节点，也不代替小游戏的下载接口。
+
+普通页面也可直接把场景的 `assets` 交给 `loadSpriteAtlas()`，不用自己请求 JSON、解析 `meta.image` 或处理候选回退：
+
+```ts
+import { createRenderer2D, createSpriteAnimation, loadSpriteAtlas } from '@wevu/pixijs/2d'
+
+graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
+  let animation: ReturnType<typeof createSpriteAnimation> | undefined
+  void loadSpriteAtlas(['assets/torch.webp.json', 'assets/torch.json'], assets).then((atlas) => {
+    if (assets.active) {
+      const sprite = stage.sprite(atlas.image)
+      animation = createSpriteAnimation(sprite, atlas.animation('step'), { ticker: graphics })
+      animation.play()
+    }
+  }).catch((error) => {
+    if (assets.active) {
+      console.error(error)
+    }
+  })
+  return { dispose: () => animation?.pause() }
+})
+```
+
+改用 `createScene3D` 并创建 `scene.plane({ texture: atlas.image })`，即可给 3D 贴片播放同一组帧。已在构建时导入 JSON 的项目也可以用 `createSpriteAtlas(image, atlasData)`，不做运行时文件请求。
+
+替换或卸载场景会停止整套图集的加载，即使图集正在等待调用方提供的图片 Promise，也不会把旧图集交给新场景。这不会中止由业务自行启动的图片请求。
+
+`assets.loadJson(path[, decode][, { signal }])` 也可读取关卡等 JSON；并发调用共享文本读取，各自解析和取消。场景替换或卸载会拒绝该场景的等待，不再读取旧图集的图片。微信、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/file/file-system-manager/file-system-manager-read-file)和[支付宝](https://opendocs.alipay.com/mini/05mied)普通页面使用宿主 `getFileSystemManager().readFile({ encoding: 'utf8' })`，路径从包根写起，具体文件仍须随产物打包且宿主允许读取。H5／App WebView 通过画布所属文档的 `fetch` 读取，相对路径以该文档为准；跨源须配置 CORS。自定义 Canvas、私有 WebView 协议、或宿主不提供包内读取时，可传 `useGraphicsPage({ readAssetText })`，由应用决定文本来源。普通页面只接受字符串路径；小游戏的 `{ url }` 下载入口不变。
 
 如果画布节点仍在，但测得宽或高为零，`mount` 会暂缓创建，或暂停该画布的绘制和 `point(event)`，不会销毁已创建的场景。下次测到非零尺寸就继续，其他画布不受影响。页面显示或窗口尺寸变化时会自动测量；如果只切换了页面内的标签页等局部布局，可在布局更新后调用 `graphics.refresh()`。选择器找不到节点仍会报告加载错误。
 

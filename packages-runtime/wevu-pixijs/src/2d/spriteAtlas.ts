@@ -1,9 +1,11 @@
+import type { AssetScope } from '../assetScope'
 import type { MiniGameAssetReadOptions } from '../gameAssetFiles'
 import type { MiniGameAssetSource } from '../gameAssetSource'
 import type { MiniGameDownloadSignal } from '../gameDownloads'
 import type { Image2D } from './index'
 import type { SpriteAnimationFrame2D } from './spriteAnimation'
 import type { SpriteFrame2D } from './spriteFrame'
+import { assetScopeSignal } from '../assetScope'
 import { watchGameAbort } from '../gameAbort'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from '../gameAssetSource'
 import { createGamePromiseObservers } from '../gamePromiseObservers'
@@ -342,15 +344,21 @@ function atlasLoaderPath<Source extends MiniGameAssetSource>(source: Source, ima
 
 let observeAtlas: ReturnType<typeof createGamePromiseObservers> | undefined
 
-function createAtlasWait(signal: MiniGameDownloadSignal) {
+function createAtlasWait(signal: MiniGameDownloadSignal | undefined, scopeSignal: MiniGameDownloadSignal | undefined) {
   const pending = new Set<(error: unknown) => void>()
   let canceled: { reason: unknown } | undefined
-  const detachSignal = watchGameAbort(signal, (reason) => {
-    canceled = { reason }
-    pending.forEach(fail => fail(reason))
-  }, 'Sprite atlas loading canceled')
+  function cancel(reason: unknown) {
+    if (!canceled) {
+      canceled = { reason }
+      pending.forEach(fail => fail(reason))
+    }
+  }
+  const detachSignal = signal && watchGameAbort(signal, cancel, 'Sprite atlas loading canceled')
+  const detachScope = scopeSignal && !canceled
+    ? watchGameAbort(scopeSignal, cancel, 'Sprite atlas scope released')
+    : undefined
   return {
-    options: { signal },
+    options: signal && { signal },
     check() {
       if (canceled) {
         throw canceled.reason
@@ -379,6 +387,7 @@ function createAtlasWait(signal: MiniGameDownloadSignal) {
     },
     close() {
       detachSignal?.()
+      detachScope?.()
       // 并行任务中一项失败后，解除另一项的等待，但不影响底层资源。
       if (pending.size) {
         const error = new Error('Sprite atlas loading ended')
@@ -445,7 +454,8 @@ export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Sour
 export function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: readonly Source[], loaders: AtlasLoaders<Source>, options?: SpriteAtlasLoadOptions & { image?: never }): Promise<SpriteAtlas2D>
 export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source: Source | readonly Source[], loaders: Pick<AtlasLoaders<Source>, 'loadJson'> & Partial<AtlasLoaders<Source>>, options?: SpriteAtlasLoadOptions): Promise<SpriteAtlas2D> {
   const signal = options?.signal
-  const waiting = signal && createAtlasWait(signal)
+  const scopeSignal = (loaders as AssetScope)[assetScopeSignal]
+  const waiting = (signal || scopeSignal) && createAtlasWait(signal, scopeSignal)
   try {
     const image = options?.image
     if (!isGameAssetCandidateList(source)) {
@@ -483,5 +493,9 @@ export async function loadSpriteAtlas<Source extends MiniGameAssetSource>(source
   }
   finally {
     waiting?.close()
+    // 自定义信号解绑时也可能同步替换场景，须在清理后检查最终交付。
+    if (scopeSignal?.aborted) {
+      waiting?.check()
+    }
   }
 }
