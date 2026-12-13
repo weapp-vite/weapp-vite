@@ -1,8 +1,8 @@
 import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
-import type { MiniGameContext } from '@wevu/pixijs/game'
+import type { MiniGameContext, SwipeDirection } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
 import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
-import { captureCanvas, createTapGesture } from '@wevu/pixijs/game'
+import { captureCanvas, createSwipeGesture, createTapGesture } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 import torchAtlas from './torch.json'
 
@@ -24,6 +24,12 @@ const EMBERS = 10
 const REPLAY_TOUCH_PADDING = 8
 const torchLabelStyle = { color: '#ffcd7c', size: 16 }
 const bestScoreStyle = { align: 'right', color: '#a4e2bb', size: 12 } as const
+const swipeSteps: Record<SwipeDirection, readonly [number, number]> = {
+  left: [-1, 0],
+  right: [1, 0],
+  up: [0, -1],
+  down: [0, 1],
+}
 
 interface WallTile {
   shape: Rect2D
@@ -189,9 +195,60 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     animation.play(0)
   }
 
+  function moveTo(nextColumn: number, nextRow: number) {
+    if (phase !== 'playing' || Math.abs(nextColumn - column) + Math.abs(nextRow - row) !== 1) {
+      return false
+    }
+    const cell = MAP[nextRow]?.[nextColumn]
+    if (!cell || cell === '#') {
+      return false
+    }
+    row = nextRow
+    column = nextColumn
+    torch -= cell === '~' ? SHADOW_COST : 1
+    note = cell === '~' ? '穿过暗影，火光减弱' : taken ? '火盆已用，前往出口' : '先找火盆，绕路也要留足火光'
+    if (cell === '+' && !taken) {
+      torch = Math.min(MAX_TORCH, torch + EMBERS)
+      score += 20
+      taken = true
+      note = '火盆已补充火光，去找出口'
+    }
+    else if (cell === 'E') {
+      phase = 'won'
+      score += 50 + Math.max(0, torch) * 5
+      note = '已走出地牢'
+      if (canSave && score > best) {
+        // 别用开局时的旧纪录覆盖另一窗口刚写入的更高分。
+        best = Math.max(best, record.read() ?? 0)
+      }
+      if (score > best) {
+        best = score
+        if (canSave) {
+          record.write(best)
+        }
+      }
+    }
+    if (torch <= 0 && phase === 'playing') {
+      torch = 0
+      phase = 'lost'
+      note = '火把熄灭，迷失在地牢中'
+    }
+    replay.visible = phase !== 'playing' && replay.width > 0
+    lightStep()
+    return true
+  }
+
+  const swipe = createSwipeGesture({
+    onSwipe(direction) {
+      const [dx, dy] = swipeSteps[direction]
+      moveTo(column + dx, row + dy)
+    },
+  })
+
   const replayTap = createTapGesture({
     pick: (x, y) => playfield.hitTest(x, y),
     onTap() {
+      swipe.reset()
       row = column = 1
       torch = START_TORCH
       taken = false
@@ -235,11 +292,14 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       layoutWalls(viewport)
     },
     input(kind, x, y, pointerId) {
+      if (kind === 'cancel' || kind === 'end') {
+        swipe(kind, x, y, pointerId)
+      }
       if (phase !== 'playing') {
         replayTap(kind, x, y, pointerId)
         return
       }
-      if (kind !== 'start') {
+      if (kind !== 'start' || tile === 0) {
         return
       }
       const local = playfield.toLocal(x, y, touchPoint)
@@ -248,45 +308,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       }
       const nextColumn = Math.floor(local.x / tile)
       const nextRow = Math.floor(local.y / tile)
-      if (Math.abs(nextColumn - column) + Math.abs(nextRow - row) !== 1) {
-        return
+      if (nextColumn === column && nextRow === row) {
+        swipe(kind, x, y, pointerId)
       }
-      const cell = MAP[nextRow]?.[nextColumn]
-      if (!cell || cell === '#') {
-        return
+      else if (moveTo(nextColumn, nextRow)) {
+        swipe.reset()
       }
-      row = nextRow
-      column = nextColumn
-      torch -= cell === '~' ? SHADOW_COST : 1
-      note = cell === '~' ? '穿过暗影，火光减弱' : taken ? '火盆已用，前往出口' : '先找火盆，绕路也要留足火光'
-      if (cell === '+' && !taken) {
-        torch = Math.min(MAX_TORCH, torch + EMBERS)
-        score += 20
-        taken = true
-        note = '火盆已补充火光，去找出口'
-      }
-      else if (cell === 'E') {
-        phase = 'won'
-        score += 50 + Math.max(0, torch) * 5
-        note = '已走出地牢'
-        if (canSave && score > best) {
-          // 别用开局时的旧纪录覆盖另一窗口刚写入的更高分。
-          best = Math.max(best, record.read() ?? 0)
-        }
-        if (score > best) {
-          best = score
-          if (canSave) {
-            record.write(best)
-          }
-        }
-      }
-      if (torch <= 0 && phase === 'playing') {
-        torch = 0
-        phase = 'lost'
-        note = '火把熄灭，迷失在地牢中'
-      }
-      replay.visible = phase !== 'playing' && replay.width > 0
-      lightStep()
     },
     frame() {
       const { x: left, y: top } = playfield
@@ -303,7 +330,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
         torchSprite.width = torchSprite.height = size
       }
       const span = mapSpan
-      board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，带着火光找到出口')
+      board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，或从火把所在格滑动')
       board.text('火光', left, top - 34, torchLabelStyle)
       board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)
       board.text(`得分 ${score}`, left + span, top - 34, { align: 'right', color: '#f7e7d2', size: 16 })

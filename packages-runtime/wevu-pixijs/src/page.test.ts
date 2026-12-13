@@ -6,6 +6,7 @@ import type { GraphicsSceneAssets } from './pageAssets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, loadSpriteAtlas, sliceSpriteSheet, Sprite2D } from './2d'
 import { createPinchGesture } from './gamePinch'
+import { createSwipeGesture } from './gameSwipe'
 import { createGraphicsPage } from './page'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 import { animateProgress } from './progressAnimation'
@@ -732,6 +733,27 @@ describe('graphics scene atlases and JSON', () => {
 describe('graphics page touch binding', () => {
   const create = () => ({ resize() {}, render() {} })
   const local = (identifier: number, x: number, y: number) => ({ changedTouches: [{ identifier, x, y }] })
+
+  it('reuses swipe input and drops a late release after hiding the canvas', async () => {
+    const { page, fire, answer } = fixture()
+    const onSwipe = vi.fn()
+    const touch = page.mount('#scene', create, () => {}).bindTouch({
+      input: createSwipeGesture({ onSwipe }),
+    })
+    fire('ready')
+    await answer(0)
+    touch.start(local(7, 4, 9))
+    touch.move(local(7, 38, 9))
+    fire('hide')
+    fire('show')
+    await answer(1, { left: 60 })
+    touch.end(local(7, 38, 9))
+    expect(onSwipe).not.toHaveBeenCalled()
+    touch.start(local(7, 4, 9))
+    touch.end({ changedTouches: [{ identifier: 7, clientX: 104, clientY: 29 }] })
+    expect(onSwipe).toHaveBeenCalledExactlyOnceWith('right', 7)
+    fire('unload')
+  })
 
   it('shares the game touch frame with pinch gestures, preserving pointer IDs and logical coordinates', async () => {
     const { page, fire, answer } = fixture()

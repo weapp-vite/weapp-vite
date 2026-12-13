@@ -65,6 +65,8 @@ pnpm --filter wevu-graphics-games test:wx
 
 小型图集的元数据可直接 `import`。火把地牢的帧数据随玩法打包，六个小游戏、H5 和 App WebView 都用 `createSpriteAtlas(await loadImage('assets/torch.png'), torchAtlas)`，不需要运行时读取 JSON，也不用针对宿主改入口。需要独立更新或按需下载的图集仍可用 `loadSpriteAtlas()` 读取。
 
+《火把地牢》可以点按相邻地砖，也可以从火把所在格向上、下、左、右滑动一步。两种操作检查同一套墙壁、耗光、火盆和通关规则。滑动使用 `createSwipeGesture()`；手指正常抬起才移动，切后台或触点取消不会额外走一步。
+
 《火把地牢》用同一份 `createSave()` 逻辑保存已通关的最高分。存储被禁用或读取错误时仍可玩，不覆盖读取失败的旧数据。iOS 和 Android 离线示例都启用了 WebView 持久化存储，退出并重新启动 App 时可读回纪录。
 
 《榫卯营造》的瓦纹随 `roof/` 原生分包发布。主包不等分包就能绘制并开始拼装；分包加载成功后，游戏直接读取 `roof/roof-tiles.png`，不需要导入宿主执行的 `roof/game.js`。两层屋顶共用贴图，下载或图片失败时仍可用纯色通关。

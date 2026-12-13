@@ -518,6 +518,19 @@ const input = createTapGesture({
 
 `singleInput: createDragGesture(...)` 可保留单指轻点和拖动：第二指接管时取消单指，全部抬起后才开始下一次单指操作。[《榫卯营造》](../../apps/wevu-graphics-games/src/games/architecture.ts)用同一个回调实现双指缩放和旋转，仍支持单指绕看、轻点重开和 PC 滚轮。
 
+需要按方向走格、翻页或切换视角时，为每个小游戏或 Canvas 分别创建 `createSwipeGesture({ onSwipe })`，用作小游戏的 `input`，或传给普通页面的 `surface.bindTouch({ input })`。两个入口分别从 `@wevu/pixijs/game` 和 `@wevu/pixijs` 导入：
+
+```ts
+const input = createSwipeGesture({
+  threshold: 24,
+  onSwipe: direction => moveOneTile(direction),
+})
+```
+
+只跟踪首指，抬起时用按下到抬起的净位移判定 `left`、`right`、`up`、`down`；主轴至少移动 24 个逻辑像素，两个轴相同时取水平方向。途中经过阈值但又移回起点，不算滑动；取消不会触发，第二指不会接管。回调还可读取 `pointerId`，不需要读取宿主时间戳或设备像素比。参考 [PixiJS EventBoundary](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventBoundary.ts) 对按下、抬起与命中的分层；[微信](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchEnd.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/click-event/tt-on-touch-end)、[支付宝](https://opendocs.alipay.com/mini-game/08ux41?pathHash=3a6b61f2)和[小红书](https://miniapp.xiaohongshu.com/doc/DC014626)的结束事件差异由宿主适配层处理。支付宝以抬手前最后一个可用坐标为准。普通页面仍须按其 Canvas 能力绑定触控事件。
+
+若玩法不依赖触点事件就换关、重开，或由另一种控制方式先改变位置，可调用 `input.reset()` 丢弃仍按住的滑动，避免旧手势应用到新状态。
+
 切后台或逻辑布局变化（窗口宽高、玩法缩放或安全区）会取消当前触点，避免把旧手势带入新布局；切后台还会暂停帧循环。仅设备像素比改变时，画布按新倍率重绘，按住的触点仍可正常移动和抬起。返回的停止函数释放帧循环和宿主监听。不需要触摸，或者项目已自行处理原生触摸时，不实现 `input` 和 `touchInput`，库不会注册触摸监听。需要自定义宿主或测试时钟，可传入 `host` 和 `clock`，不需要注册全局适配器。
 
 实体键盘统一用 `keyInput(kind, event)`。按下为 `down`，松开为 `up`，失去输入时为 `cancel`。用 `event.code` 判断物理键位，用 `event.key` 读取当前键值；`event.repeat` 区分长按。切后台会取消仍按住的键，按键映射和重复策略由玩法决定。未实现 `keyInput` 或宿主缺少完整的注册、解绑接口时不监听，不影响触控。

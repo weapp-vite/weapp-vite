@@ -154,6 +154,11 @@ try {
     function emit(event, payload) {
       callbacks[event].forEach(callback => callback(payload))
     }
+    function touch(event, [clientX, clientY]) {
+      const changedTouches = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
+      const touches = event === 'TouchEnd' || event === 'TouchCancel' ? [] : changedTouches
+      emit(event, platform === 'my' ? { touches } : { touches, changedTouches, [touchTimeKey]: performance.now() })
+    }
     const sdk = {
       ...storage,
       ...(!isJd && {
@@ -208,15 +213,14 @@ try {
         const value = records.get(scoped ? `wevu:save:v1:${key}` : key)
         return scoped && value !== undefined ? JSON.parse(value)[2] : value
       },
-      tap([clientX, clientY]) {
-        const points = [{ identifier: 1, clientX, clientY: clientY + screenTop }]
-        if (platform === 'my') {
-          emit('TouchStart', { touches: points })
-          emit('TouchEnd', { touches: [] })
-          return
-        }
-        emit('TouchStart', { touches: points, changedTouches: points, [touchTimeKey]: performance.now() })
-        emit('TouchEnd', { touches: [], changedTouches: points, [touchTimeKey]: performance.now() })
+      tap(point) {
+        touch('TouchStart', point)
+        touch('TouchEnd', point)
+      },
+      swipe(from, to, canceled = false) {
+        touch('TouchStart', from)
+        touch('TouchMove', to)
+        touch(canceled ? 'TouchCancel' : 'TouchEnd', to)
       },
       hide: () => emit('Hide'),
       show: () => emit('Show', {}),
@@ -270,7 +274,13 @@ try {
   else {
     assert.equal(await page.evaluate(() => window.miniGameTest.recordedScore('dungeon:best-score')), undefined)
   }
-  await tap(play[0])
+  await page.evaluate(async ({ spawn, target }) => {
+    const host = window.miniGameTest
+    host.swipe(spawn, target, true)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  }, { spawn, target: play[0] })
+  await waitForBoard(spawn, false)
+  await page.evaluate(({ spawn, target }) => window.miniGameTest.swipe(spawn, target), { spawn, target: play[0] })
   await waitForBoard(play[0], false)
   await page.evaluate(async (nextStep) => {
     const host = window.miniGameTest
@@ -299,7 +309,7 @@ try {
   }
   await waitForBoard(exit, true)
   assert.deepEqual(errors, [])
-  console.log(`dungeon ${platformName} (Chromium ${platform} simulation): loaded bundled assets, resumed, reached the exit, and won again after replay`)
+  console.log(`dungeon ${platformName} (Chromium ${platform} simulation): canceled swipe stays put, committed swipe moves, tap journey and replay both won`)
 }
 finally {
   await browser.close()

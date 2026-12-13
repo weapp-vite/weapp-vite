@@ -89,7 +89,21 @@ try {
           await stale.waitForFunction(() => document.querySelector('canvas')?.width === 720)
           await page.bringToFront()
         }
-        for (const step of play) {
+        if (hasTouch) {
+          const box = await canvas.boundingBox()
+          assert.ok(box)
+          const devtools = await context.newCDPSession(page)
+          const point = (x, y) => ({ x: box.x + x, y: box.y + y - 64 })
+          try {
+            await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(92, 246)] })
+            await devtools.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(...play[0])] })
+            await devtools.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          }
+          finally {
+            await devtools.detach()
+          }
+        }
+        for (const step of hasTouch ? play.slice(1) : play) {
           await tap(step)
         }
         await waitForReplayButton(true)

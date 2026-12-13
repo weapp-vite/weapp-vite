@@ -1040,8 +1040,19 @@ try {
               }
             }
             else {
+              if (id === 'dungeon' && action === play[0]) {
+                game.input('start', 92, 246, 2)
+              }
               tap(action)
               draw()
+              if (id === 'dungeon' && action === play[0]) {
+                const firstStep = canvas.toDataURL()
+                game.input('end', action[0], action[1], 2)
+                draw()
+                if (canvas.toDataURL() !== firstStep) {
+                  throw new Error('A held swipe moved the torch twice after a different finger tapped')
+                }
+              }
             }
           }
           const outcome = game.snapshot()

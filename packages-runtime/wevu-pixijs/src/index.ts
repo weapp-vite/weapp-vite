@@ -7,6 +7,8 @@ export type { AssetBundleOptions, LoadAssetBundle } from './assetBundles'
 export type { CanvasTarget, OffscreenCanvasOptions } from './canvas'
 
 export type { WeappCanvasQuery } from './canvasQuery'
+export { createSwipeGesture } from './gameSwipe'
+export type { SwipeDirection, SwipeGesture, SwipeGestureOptions } from './gameSwipe'
 export { createGraphicsPage } from './page'
 export type { GraphicsCanvasMeasurement, GraphicsPageHooks, GraphicsPageOptions, PageRenderer, PageSceneLifecycle, SceneSize } from './page'
 export type { GraphicsSceneAssets } from './pageAssets'
