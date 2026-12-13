@@ -1,5 +1,6 @@
 import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from './page'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
 import { createGraphicsPage } from './page'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 
@@ -645,6 +646,231 @@ describe('createGraphicsPage', () => {
     expect(dispose).toHaveBeenCalledOnce()
     expect(error).toHaveBeenCalledWith(lost)
     expect(sibling).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([0, 32])('paints a nested animate(%s) before it returns to the caller', async (duration) => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const drawn: string[] = []
+    let state = 'initial'
+    page.mount('#canvas', () => ({
+      resize() {},
+      render: () => drawn.push(state),
+    }), () => {})
+    fire('ready')
+    await answer(0)
+    page.animate(48, (progress) => {
+      if (progress > 0) {
+        page.animate(duration, () => {
+          state = 'inner'
+        })
+        drawn.push('returned')
+        state = 'outer'
+      }
+    })
+    drawn.length = 0
+    vi.advanceTimersByTime(16)
+    expect(drawn).toEqual(['inner', 'returned', 'outer'])
+    fire('unload')
+  })
+
+  it('plays sprites and progress animations on one page clock, without advancing a hidden page', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const sprite = new Sprite2D({ width: 8, height: 4 })
+    const frames: [number | undefined, number][] = []
+    let progress = 0
+    page.mount('#sprite', () => ({
+      resize() {},
+      render: () => frames.push([sprite.frame?.x, progress]),
+    }), () => {})
+    fire('ready')
+    await answer(0)
+    const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), {
+      ticker: page,
+      fps: 62.5,
+      loop: false,
+    })
+    animation.play()
+    page.animate(48, (value) => {
+      progress = value
+    })
+    expect(vi.getTimerCount()).toBe(1)
+    const frameCount = frames.length
+    vi.advanceTimersByTime(16)
+    expect(frames.slice(frameCount)).toEqual([[0, 1 / 3]])
+    fire('hide')
+    vi.advanceTimersByTime(1000)
+    expect(frames).toHaveLength(frameCount + 1)
+    expect(vi.getTimerCount()).toBe(0)
+    fire('show')
+    await answer(1)
+    vi.advanceTimersByTime(16)
+    expect(frames.at(-1)).toEqual([0, 2 / 3])
+    vi.advanceTimersByTime(16)
+    expect(frames.at(-1)).toEqual([4, 1])
+    vi.advanceTimersByTime(16)
+    expect(animation.playing).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+
+    const beforeSeek = frames.length
+    animation.seek(0)
+    page.invalidate()
+    page.invalidate()
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(16)
+    expect(frames.slice(beforeSeek)).toEqual([[0, 1]])
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it('does not dispatch a sibling in the retired frame when a listener hides and shows the page', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const events: string[] = []
+    page.mount('#canvas', () => ({
+      resize() {},
+      render: () => events.push('draw'),
+    }), () => {})
+    fire('ready')
+    await answer(0)
+    page.onFrame(() => {
+      events.push('first')
+      fire('hide')
+      fire('show')
+      return false
+    })
+    page.onFrame((seconds) => {
+      events.push(`sibling:${seconds}`)
+      return false
+    })
+    events.length = 0
+    vi.advanceTimersByTime(16)
+    expect(events).toEqual(['first'])
+    await answer(1)
+    vi.advanceTimersByTime(16)
+    expect(events).toEqual(['first', 'draw', 'sibling:0', 'draw'])
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it('does not draw the next canvas in a retired frame after the first renderer hides and shows the page', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const drawn: string[] = []
+    let reenter = false
+    page.mount('#first', () => ({
+      resize() {},
+      render() {
+        drawn.push('first')
+        if (reenter) {
+          reenter = false
+          fire('hide')
+          fire('show')
+        }
+      },
+    }), () => {})
+    page.mount('#second', () => ({
+      resize() {},
+      render: () => drawn.push('second'),
+    }), () => {})
+    fire('ready')
+    await answer(0)
+    await answer(1)
+    drawn.length = 0
+    reenter = true
+    page.invalidate()
+    vi.advanceTimersByTime(16)
+    expect(drawn).toEqual(['first'])
+    await answer(2)
+    await answer(3)
+    expect(drawn).toEqual(['first', 'first', 'second'])
+    fire('unload')
+  })
+
+  it.each(['frame', 'animate', 'loop', 'completion'])('defers disposal until the %s callback returns', async (source) => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const events: string[] = []
+    page.mount('#canvas', () => ({
+      resize() {},
+      render: () => events.push('draw'),
+      dispose: () => events.push('dispose'),
+    }), () => {})
+    fire('ready')
+    await answer(0)
+    function unload() {
+      fire('unload')
+      events.push('unload returned')
+    }
+    if (source === 'frame') {
+      page.onFrame(unload)
+    }
+    else if (source === 'completion') {
+      page.animate(16, () => {}, unload)
+    }
+    else {
+      page[source === 'animate' ? 'animate' : 'loop'](32, (progress) => {
+        if (progress !== 0) {
+          unload()
+        }
+      })
+    }
+    events.length = 0
+    const later = vi.fn()
+    page.onFrame(later)
+    vi.advanceTimersByTime(16)
+    page.invalidate()
+    page.onFrame(later)
+    vi.advanceTimersByTime(32)
+    expect(events).toEqual(['unload returned', 'dispose'])
+    expect(later).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('retires a throwing frame listener without stopping the next subscriber', () => {
+    vi.useFakeTimers()
+    const { page, fire } = fixture()
+    const failure = new Error('frame update failed')
+    const sibling = vi.fn(() => false as const)
+    page.onFrame(() => {
+      throw failure
+    })
+    page.onFrame(sibling)
+    fire('ready')
+    expect(() => vi.advanceTimersByTime(16)).toThrow(failure)
+    expect(sibling).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(16)
+    expect(sibling).toHaveBeenCalledExactlyOnceWith(0)
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
+  it('defers new subscriptions until the next frame and does not draw after an immediate cancellation', () => {
+    vi.useFakeTimers()
+    const { page, fire } = fixture()
+    const events: string[] = []
+    const ignored = vi.fn()
+    page.onFrame(() => {
+      page.onFrame(ignored)()
+      page.onFrame((seconds) => {
+        events.push(`next:${seconds}`)
+        return false
+      })
+      return false
+    })
+    expect(vi.getTimerCount()).toBe(0)
+    fire('ready')
+    vi.advanceTimersByTime(16)
+    expect(events).toEqual([])
+    vi.advanceTimersByTime(16)
+    expect(events).toEqual(['next:0'])
+    expect(ignored).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    const cancel = page.onFrame(ignored)
+    cancel()
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
   })
 
   it('pauses both layers, honors each animation start time, and stops idle rendering', async () => {

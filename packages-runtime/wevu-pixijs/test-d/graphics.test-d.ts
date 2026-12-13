@@ -375,6 +375,14 @@ const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
 expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())
 expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
+expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { ticker: wevuPage }))
+expectType<SpriteAnimation2D>(createSpriteAnimation(framedPlane, namedAtlas.animation('step'), { ticker: wevuPage }))
+expectType<() => void>(wevuPage.onFrame((seconds) => {
+  expectType<number>(seconds)
+  return false
+}))
+expectType<void>(wevuPage.invalidate())
+expectError(wevuPage.onFrame(() => true))
 expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
 expectType<typeof page>(useGraphicsPage({
   resolveCanvas: async (selector) => {

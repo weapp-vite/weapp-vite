@@ -1,23 +1,24 @@
+import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
 import { createElapsedTimeReader, finiteAnimationTime } from './animationClock'
 
 interface Motion {
   readonly id: number
-  readonly duration: number
-  readonly repeat: boolean
-  readonly update: (progress: number) => void
-  readonly complete?: () => void
-  elapsed: number
+  readonly advance: (milliseconds: number) => false | void
+  readonly zeroFirstFrame: boolean
   previous: number | undefined
 }
 
-/** 一个页面的动画共享时钟，静止或隐藏时不申请下一帧。 */
-export function createTimeline(render: () => void) {
+/** 页面上的进度动画和逐帧订阅共用一个渲染时钟。 */
+export function createTimeline(render: (cycle: number) => void, enterCallback: () => void, exitCallback: () => void) {
   const readNow = createElapsedTimeReader()
   const motions = new Set<Motion>()
   let timeout: ReturnType<typeof setTimeout> | undefined
   let nextId = 0
+  let visibilityCycle = 0
   let active = false
   let disposed = false
+  let frameCycle: number | undefined
+  let invalidated = false
 
   function cancelFrame() {
     if (timeout !== undefined) {
@@ -26,50 +27,98 @@ export function createTimeline(render: () => void) {
     }
   }
 
-  function schedule(callback: () => void) {
-    if (active && motions.size && timeout === undefined) {
-      timeout = setTimeout(callback, 16)
+  function remove(motion: Motion) {
+    const removed = motions.delete(motion)
+    if (!motions.size && !invalidated) {
+      cancelFrame()
+    }
+    return removed
+  }
+
+  function invoke<T>(update: (value: number) => T, value: number, complete?: () => void): T {
+    enterCallback()
+    try {
+      const result = update(value)
+      complete?.()
+      return result
+    }
+    finally {
+      exitCallback()
+    }
+  }
+
+  function schedule() {
+    if (active && frameCycle === undefined && timeout === undefined && (motions.size || invalidated)) {
+      // eslint-disable-next-line ts/no-use-before-define -- 只在时间线初始化后异步调用。
+      timeout = setTimeout(tick, 16)
     }
   }
 
   function tick() {
     timeout = undefined
+    const cycle = visibilityCycle
     const now = finiteAnimationTime(readNow())
     const lastId = nextId
+    frameCycle = cycle
     try {
       for (const motion of motions) {
-        if (!active || motion.id > lastId) {
+        // 同步切到后台再回前台时，旧帧不能推进新一轮的动画或继续绘制。
+        if (!active || cycle !== visibilityCycle || motion.id > lastId) {
           break
         }
-        if (now !== undefined && motion.previous !== undefined) {
-          motion.elapsed += Math.max(0, now - motion.previous)
-        }
+        const delta = now === undefined || motion.previous === undefined ? 0 : Math.max(0, now - motion.previous)
         motion.previous = now
-        if (motion.repeat) {
-          motion.elapsed %= motion.duration
-        }
-        const done = !motion.repeat && motion.elapsed >= motion.duration
         try {
-          motion.update(done ? 1 : motion.elapsed / motion.duration)
+          if (invoke(motion.advance, delta) === false) {
+            remove(motion)
+          }
         }
         catch (error) {
-          motions.delete(motion)
+          remove(motion)
           throw error
         }
-        if (done && motions.delete(motion)) {
-          motion.complete?.()
-        }
       }
-      if (active) {
-        render()
+      if (active && cycle === visibilityCycle) {
+        invalidated = false
+        render(cycle)
       }
     }
     finally {
-      schedule(tick)
+      frameCycle = undefined
+      schedule()
     }
   }
 
-  function start(duration: number, update: Motion['update'], complete?: Motion['complete'], repeat = false) {
+  function add(advance: Motion['advance'], zeroFirstFrame: boolean) {
+    const motion: Motion = {
+      id: ++nextId,
+      advance,
+      zeroFirstFrame,
+      previous: zeroFirstFrame ? undefined : finiteAnimationTime(readNow()),
+    }
+    motions.add(motion)
+    return motion
+  }
+
+  const onFrame: SpriteAnimationTicker2D['onFrame'] = (update) => {
+    if (disposed) {
+      return () => {}
+    }
+    const motion = add(milliseconds => update(milliseconds / 1000), true)
+    schedule()
+    return () => {
+      remove(motion)
+    }
+  }
+
+  function renderNow() {
+    // animate/loop 保留同步首绘，但不允许被生命周期废弃的帧绘制。
+    if (active && (frameCycle === undefined || frameCycle === visibilityCycle)) {
+      render(visibilityCycle)
+    }
+  }
+
+  function start(duration: number, update: (progress: number) => void, complete?: () => void, repeat = false) {
     if (disposed) {
       return () => {}
     }
@@ -79,39 +128,50 @@ export function createTimeline(render: () => void) {
         : 'Animation duration must be a finite nonnegative number')
     }
     if (duration === 0) {
-      update(1)
-      complete?.()
-      if (active) {
-        render()
-      }
+      invoke(update, 1, complete)
+      renderNow()
       return () => {}
     }
-    const motion: Motion = { id: ++nextId, duration, repeat, elapsed: 0, previous: finiteAnimationTime(readNow()), update, complete }
-    motions.add(motion)
+    let elapsed = 0
+    const motion = add((delta) => {
+      elapsed += delta
+      if (repeat) {
+        elapsed %= duration
+      }
+      const done = !repeat && elapsed >= duration
+      update(done ? 1 : elapsed / duration)
+      if (done && remove(motion)) {
+        complete?.()
+      }
+    }, false)
     try {
-      update(0)
+      invoke(update, 0)
     }
     catch (error) {
-      motions.delete(motion)
+      remove(motion)
       throw error
     }
-    if (active) {
-      render()
-      schedule(tick)
-    }
+    renderNow()
+    schedule()
     return () => {
-      motions.delete(motion)
-      if (!motions.size) {
-        cancelFrame()
-      }
+      remove(motion)
     }
   }
 
   return {
-    animate(duration: number, update: Motion['update'], complete?: Motion['complete']) {
+    get visibilityCycle() { return visibilityCycle },
+    renderNow,
+    onFrame,
+    invalidate() {
+      if (!disposed) {
+        invalidated = true
+        schedule()
+      }
+    },
+    animate(duration: number, update: (progress: number) => void, complete?: () => void) {
       return start(duration, update, complete)
     },
-    loop(period: number, update: Motion['update']) {
+    loop(period: number, update: (progress: number) => void) {
       return start(period, update, undefined, true)
     },
     resume() {
@@ -119,18 +179,20 @@ export function createTimeline(render: () => void) {
         active = true
         const now = finiteAnimationTime(readNow())
         for (const motion of motions) {
-          motion.previous = now
+          motion.previous = motion.zeroFirstFrame ? undefined : now
         }
-        schedule(tick)
+        schedule()
       }
     },
     pause() {
       active = false
+      visibilityCycle++
       cancelFrame()
     },
     dispose() {
       disposed = true
       active = false
+      invalidated = false
       cancelFrame()
       motions.clear()
     },

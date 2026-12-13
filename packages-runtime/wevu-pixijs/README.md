@@ -221,6 +221,10 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。宿主提供标准 `performance.now()` 时，系统时间调整不会改变动画进度；其他宿主沿用 `Date.now()`。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
 
+页面和小游戏共用同一种播放接口：`createSpriteAnimation(spriteOrPlane, frames, { ticker: graphics })`，再调用 `play()`。这里的 `graphics` 是 `useGraphicsPage()` 返回的对象；小游戏传启动回调里的 `context`。页面自动在绘制前推进动画，隐藏时暂停，卸载时移除订阅。场景单独替换时，在 `mount` 的清理回调里调用 `pause()`。
+
+自定义步进可用 `graphics.onFrame(seconds => …)`，返回 `false` 或调用返回的取消函数停止。首帧、回前台的第一帧以 `0` 秒开始，不累计后台时间。`graphics.invalidate()` 只合并请求一次重绘；逐帧订阅、`animate()` 和 `loop()` 共用页面现有帧调度，不挑某一张原生 Canvas 来驱动其他画布。
+
 如果画布节点仍在，但测得宽或高为零，`mount` 会暂缓创建，或暂停该画布的绘制和 `point(event)`，不会销毁已创建的场景。下次测到非零尺寸就继续，其他画布不受影响。页面显示或窗口尺寸变化时会自动测量；如果只切换了页面内的标签页等局部布局，可在布局更新后调用 `graphics.refresh()`。选择器找不到节点仍会报告加载错误。
 
 如果 `v-if`、列表 `key` 等操作实际替换了同一选择器对应的 Canvas 节点，等布局提交（例如 `await nextTick()`），再调用 `space.remount()`。它先清理旧场景，再为新节点执行工厂和 setup，不修改页面模板。setup 可继续返回布局函数，也可返回 `{ layout, dispose }`，用 `dispose` 取消属于该场景的动画、订阅或其他资源。普通窗口变化和保留同一节点的折叠仍用原有测量，不会重建场景。
@@ -293,7 +297,7 @@ const flicker = createSpriteAnimation(torch, atlas.animation('step'), { ticker: 
 flicker.play()
 ```
 
-把 `torch` 换成 `scene.plane({ texture: atlas.image })` 即可给 WebGL 贴片播放同一序列。参考 [PixiJS `AnimatedSprite`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 的播放时订阅、暂停时解绑机制；Wevu 用本局 `ticker`，不使用 PixiJS 的全局 `Ticker.shared`。播放会唤醒按需绘制，暂停或完成后不再续帧；暂停时 `seek()` 会刷新显示帧。切后台由入口暂停时钟，恢复不补算后台时间。应用仍负责绘制，提前移除精灵或贴片时先 `pause()`。
+把 `torch` 换成 `scene.plane({ texture: atlas.image })` 即可给 WebGL 贴片播放同一序列。参考 [PixiJS `AnimatedSprite`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 的播放时订阅、暂停时解绑机制；Wevu 使用页面或游戏实例的时钟，不使用全局 `Ticker.shared`。播放会唤醒按需绘制，暂停或完成后不再续帧；暂停时 `seek()` 会刷新显示帧。切后台不推进，恢复不补算后台时间。游戏仍在自己的 `frame()` 绘制，页面由 `useGraphicsPage()` 绘制；提前移除精灵或贴片时先 `pause()`。
 
 图集帧条目的 `duration` 用毫秒（例如 Aseprite 导出的 `150`），`atlas.animation(name)` 会转换为 `SpriteAnimationFrame2D.duration` 的秒数。支持 1 到 2,147,483,647 毫秒，也可用 `62.5` 这样的数值；缺失或无效的时长沿用 `fps`（默认 12）。传 `{ fps: 24, useFrameDurations: false }` 可强制统一节奏。手写 `SpriteAnimationFrame2D` 的 `duration` 仍用秒，例如 `0.15`。
 

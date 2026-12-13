@@ -71,10 +71,12 @@ function paint() {
 }
 
 function runLoop() {
-  const start = phase
-  cancel = graphics.loop(7800, (progress) => {
-    phase = (start + progress) % 1
+  graphics.update(() => {
     paint()
+    cancel = graphics.onFrame((seconds) => {
+      phase = (phase + seconds / 7.8) % 1
+      paint()
+    })
   })
 }
 

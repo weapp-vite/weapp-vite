@@ -130,15 +130,16 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     }
   }
 
-  function render() {
-    if (visible && !disposed) {
-      for (const surface of surfaces.values()) {
-        surface.render()
+  const timeline = createTimeline((cycle) => {
+    for (const surface of surfaces.values()) {
+      if (!visible || disposed || cycle !== timeline.visibilityCycle) {
+        break
       }
+      surface.render()
     }
-  }
-
-  const timeline = createTimeline(render)
+  }, () => {
+    ++callbackDepth
+  }, finishCallbacks)
 
   function refresh() {
     if (ready && visible && !disposed) {
@@ -423,9 +424,13 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     update(change: () => void) {
       if (!disposed) {
         change()
-        render()
+        timeline.renderNow()
       }
     },
+    /** 绘制前按秒更新；返回 false 或调用取消函数结束，页面隐藏时暂停。 */
+    onFrame: timeline.onFrame,
+    /** 合并重绘请求；不创建持续帧循环。 */
+    invalidate: timeline.invalidate,
     /** 以毫秒指定时长，回调收到 0 到 1 的进度；返回取消函数。 */
     animate: timeline.animate,
     /** 重复播放，进度在 0（含）和 1（不含）之间循环；返回停止函数。 */
