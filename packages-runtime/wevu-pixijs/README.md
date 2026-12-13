@@ -349,6 +349,22 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 这种按帧差更新的方式参照 [PixiJS `Ticker`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/ticker/Ticker.ts)。动画不直接读取浏览器、[微信](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html)或[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/frame-rate/request-animation-frame)的帧时间戳，也不探测支付宝、小红书或其他宿主的同名 API。可对照[粒子实验台的爆发动画](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)和[《浮阶谜径》的走桥动画](../../apps/wevu-graphics-games/src/games/monument.ts)。
 
+用 `createKeyframeTrack()` 可以把旋转、透明度或位置的变化写成独立的数值轨。普通页面从 `@wevu/pixijs` 导入，独立小游戏从 `@wevu/pixijs/game` 导入，同一条轨道可交给 `animateProgress()` 或 `graphics.animate()`：
+
+```ts
+const alphaAt = createKeyframeTrack([
+  { at: 0.10, value: 0, ease: t => 1 - (1 - t) ** 3 },
+  { at: 0.22, value: 1 },
+  { at: 0.55, value: 1 },
+  { at: 0.90, value: 0 },
+])
+const stop = animateProgress(assets, 0.5, (progress) => {
+  sprite.alpha = alphaAt(progress)
+})
+```
+
+`at` 是严格递增的 `0–1` 进度，`value` 和采样进度都必须是有限数；首帧前和末帧后保持各自的端点值。在某帧设置 `ease(t)` 会改变**该帧到下一帧**的区间进度，不设置则线性插值。`ease` 可返回有限的超调值，关键帧本身仍精确返回原值。轨道创建后可正播、倒播或任意跳到某一位置，不自行启动时钟，也不修改传入的关键帧。与 [PixiJS `AnimatedSprite` 的帧更新](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts)不同，这里采样的是连续数值，不切换贴图。
+
 精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。
 
 图集、整图精灵、规则分帧和 3D 纹理使用图片源尺寸。浏览器图片的 `naturalWidth/naturalHeight` 优先；微信等原生小游戏图片仍使用 `width/height`。调整网页中图片元素的 CSS 或 HTML 宽高不会改变裁剪和拾取；想缩放游戏中的精灵，显式设置精灵自身的 `width/height`。

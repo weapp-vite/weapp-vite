@@ -1,4 +1,5 @@
 import type { Renderer3D } from '@wevu/pixijs/3d'
+import { createKeyframeTrack } from '@wevu/pixijs'
 
 export const slashDuration = 1450
 const strike = 0.18
@@ -13,6 +14,23 @@ function step(from: number, to: number, progress: number) {
 function easeOut(t: number) {
   return 1 - (1 - t) ** 3
 }
+
+const bladeSwing = createKeyframeTrack([
+  { at: strike, value: 0, ease: easeOut },
+  { at: 0.42, value: 1 },
+])
+const bladeTrail = createKeyframeTrack([
+  { at: strike, value: 0 },
+  { at: 0.27, value: 1 },
+  { at: 0.38, value: 1 },
+  { at: 0.81, value: 0 },
+])
+const waveOpacity = createKeyframeTrack([
+  { at: strike, value: 0 },
+  { at: 0.26, value: 0.84 },
+  { at: 0.3, value: 0.84 },
+  { at: 0.87, value: 0 },
+])
 
 function vertex(vertices: number[], x: number, y: number, z: number, color: number) {
   vertices.push(x, y, z, (color >> 16 & 255) / 255, (color >> 8 & 255) / 255, (color & 255) / 255)
@@ -106,8 +124,8 @@ export function createSlashEffect(renderer: Renderer3D) {
     const charge = step(0, strike, progress)
     const recoil = easeOut(step(strike, 0.56, progress))
     const hold = charge * (1 - recoil)
-    const swing = easeOut(step(strike, 0.42, progress))
-    const trail = step(strike, 0.27, progress) * (1 - step(0.38, 0.81, progress))
+    const swing = bladeSwing(progress)
+    const trail = bladeTrail(progress)
     const ripple = easeOut(step(strike, 0.85, progress))
 
     core.position[1] = center - 0.33 * hold
@@ -128,7 +146,7 @@ export function createSlashEffect(renderer: Renderer3D) {
     echo.scale[0] = echo.scale[1] = 0.76 + 0.49 * swing
     echo.alpha = trail * 0.62
     wave.scale[0] = wave.scale[2] = 0.32 + 2.55 * ripple
-    wave.alpha = step(strike, 0.26, progress) * (1 - step(0.3, 0.87, progress)) * 0.84
+    wave.alpha = waveOpacity(progress)
 
     for (const { mesh, seed, dx, dz, dy } of fragments) {
       const onset = strike + 0.05 * seed

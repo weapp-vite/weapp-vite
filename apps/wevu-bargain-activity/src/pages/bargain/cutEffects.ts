@@ -1,6 +1,12 @@
 import type { SceneSize } from '@wevu/pixijs'
 import type { Container2D } from '@wevu/pixijs/2d'
+import { createKeyframeTrack } from '@wevu/pixijs'
 import { Rect2D } from '@wevu/pixijs/2d'
+
+const sparkOpacity = createKeyframeTrack([
+  { at: 0, value: 1, ease: t => t * (2 - t) },
+  { at: 1, value: 0 },
+])
 
 /** 复用切痕和碎片节点，绘制单刀反馈或最后一刀的散射。 */
 export function createCutEffects(stage: Container2D) {
@@ -20,6 +26,7 @@ export function createCutEffects(stage: Container2D) {
     const active = phase < 1
     const angle = count % 2 ? -0.42 : 0.42
     const fade = (1 - phase) ** 1.6
+    const sparkAlpha = sparkOpacity(phase)
     const middleY = height / 2 + (phase - 0.3) * height * 0.1
     cut.visible = active
     cut.x = width / 2 + (phase - 0.25) * size * 0.24
@@ -32,7 +39,7 @@ export function createCutEffects(stage: Container2D) {
       particle.x = width / 2 + Math.cos(direction) * distance
       particle.y = middleY + Math.sin(direction) * distance + phase * phase * 16
       particle.rotation = direction + phase * 3
-      particle.alpha = (1 - phase) * (1 - phase)
+      particle.alpha = sparkAlpha
     }
   }
 

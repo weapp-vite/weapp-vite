@@ -671,9 +671,13 @@ try {
     await page.goto(`http://games.test/${id}`)
     await waitForGameImage(id)
     if (monumentPlatform) {
-      const { play, restart } = journeys.monument
+      const { play, restart, alternate } = journeys.monument
       const secondBridge = play.slice(-3)
       const firstFrame = await captureFrame()
+      await drive(alternate.play)
+      assert.notEqual(await captureFrame(), firstFrame, 'an unconnected bridge triggers the fall')
+      await drive([restart])
+      assert.equal(await captureFrame(), firstFrame, 'replay restores the first bridge after a fall')
       await page.goto('http://games.test/monument?bridge=2&webgl-events=none')
       const checkpoint = await captureFrame()
       assert.notEqual(checkpoint, firstFrame, `${monumentPlatform}: cold entry selects the second bridge`)
@@ -712,7 +716,7 @@ try {
       await drive([restart])
       assert.equal(await captureFrame(), checkpoint, 'replay keeps the chosen bridge')
       assert.deepEqual(failures, [])
-      console.log(`monument (Chromium ${monumentPlatform} simulation): linked checkpoint, WebGL recovery, victory and replay passed`)
+      console.log(`monument (Chromium ${monumentPlatform} simulation): fall, linked checkpoint, WebGL recovery, victory and replay passed`)
       continue
     }
     if (roofPlatform) {

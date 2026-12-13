@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortContro
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createPinchGesture, createSwipeGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -436,6 +436,12 @@ page.mount('#replacement', createScene3D, () => ({
 }))
 expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
 expectType<typeof animateProgress>(graphicsRoot.animateProgress)
+const track = createKeyframeTrack([{ at: 0, value: 2, ease: t => t * t }, { at: 1, value: 6 }])
+expectType<number>(track(0.4))
+expectType<typeof createKeyframeTrack>(graphicsRoot.createKeyframeTrack)
+expectError(track('0.4'))
+expectError(createKeyframeTrack([{ at: 0.5, value: '6' }]))
+expectError(createKeyframeTrack([{ at: 0.5, value: 6, ease: () => 'linear' }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
 const wevuPage = useGraphicsPage({ maxPixelRatio: 1, maxCachedImages: 16, maxCachedImageBytes: 8 * 1024 ** 2 })
 expectType<typeof page>(wevuPage)

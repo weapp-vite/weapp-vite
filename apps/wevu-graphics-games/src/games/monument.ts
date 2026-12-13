@@ -1,11 +1,16 @@
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { animateProgress } from '@wevu/pixijs/game'
+import { animateProgress, createKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const stations = [[-4, 2], [0, 2], [0, -2]] as const
 const colors = [0x3FD4D1, 0xEF936C] as const
 const quarterTurn = Math.PI / 2
+const fallStart = 0.17
+const bridgeFall = createKeyframeTrack([
+  { at: fallStart, value: 0, ease: part => part * part },
+  { at: 1, value: 8 * (1 - fallStart) ** 2 },
+])
 
 export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game {
   const world = createWorld(canvas, [-1.25, -0.35, 0.65], [6.25, 7.4, 16], { contextRecovery: true })
@@ -91,7 +96,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         return
       }
       const travel = connected ? t : Math.min(t, 0.30)
-      const drop = connected ? 0 : 8 * Math.max(0, t - 0.17) ** 2
+      const drop = connected ? 0 : bridgeFall(t)
       walker(x + (nextX - x) * travel, z + (nextZ - z) * travel, -drop)
       dirty = true
     }, {
