@@ -2,7 +2,7 @@ import type { UploadReport } from './report'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveUploadTimeout } from './options'
-import { outputUploadReport, UploadCommandError } from './report'
+import { createFailedUploadReport, outputUploadReport, UploadCommandError } from './report'
 
 const previousExitCode = process.exitCode
 
@@ -65,6 +65,18 @@ describe('upload machine-readable output', () => {
       error: 'invalid timeout',
     })
     expect(process.exitCode).toBe(1)
+  })
+})
+
+describe('failed upload reports', () => {
+  it('keeps the underlying cause of a command failure', () => {
+    const report = createFailedUploadReport(new Error('npm version failed', { cause: new Error('EJSONPARSE') }))
+    expect(report.error).toBe('npm version failed 原因：EJSONPARSE')
+    expect(createFailedUploadReport(new Error('git failed', { cause: 'fatal: no commits' })).error).toBe('git failed 原因：fatal: no commits')
+  })
+
+  it('does not repeat a cause already present in the message', () => {
+    expect(createFailedUploadReport(new Error('outer: inner', { cause: new Error('inner') })).error).toBe('outer: inner')
   })
 })
 

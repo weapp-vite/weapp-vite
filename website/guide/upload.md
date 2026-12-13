@@ -30,7 +30,7 @@ keywords:
 | 百度   | `swan`     | `swan-toolkit`           | [百度：BDUSS 与最低基础库](./upload/swan.md)        |
 | 淘宝   | **不支持** | 无统一适配器             | [淘宝不是支付宝上传目标](./upload/alipay.md#taobao) |
 
-Web、组件库和独立插件不在这个小程序上传入口的范围内。只安装实际使用的平台工具；不要因为准备上传小红书就安装其他五套 SDK。这里介绍的是具备这些命令的 `weapp-vite` 版本；若当前安装版本的 `pnpm exec wv build --help` 没有 `--upload`，先升级到包含该能力的版本，不要用旧 IDE 上传参数替代。
+Web、组件库和独立插件不在这个小程序上传入口的范围内。只安装实际使用的平台工具；不要因为准备上传小红书就安装其他五套 SDK。SDK 上传与预览的执行层由独立包提供，使用前还需安装 `@weapp-vite/upload`（例如 `pnpm add -D @weapp-vite/upload`）；未安装或加载失败时，`wv upload`、`wv preview` 和 `wv build --upload` 的 SDK 入口都会提示安装并给出加载失败的原因；`wv upload --json` 仍输出失败的 JSON 报告。已安装的 `@weapp-vite/upload` 无法提供上传报告时，`wv upload` 会提示升级或重装；普通构建与开发不受影响。这里介绍的是具备这些命令的 `weapp-vite` 版本；若当前安装版本的 `pnpm exec wv build --help` 没有 `--upload`，先升级到包含该能力的版本，不要用旧 IDE 上传参数替代。
 
 ## 1. 准备项目与上传默认参数 {#setup}
 

@@ -3,7 +3,7 @@ import type { UploadAction, UploadContext, UploadExecutionOptions, UploadProgres
 import { fork } from 'node:child_process'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import logger from '../../logger'
+import logger from '@weapp-core/logger'
 import { UploadExecutionError } from './executionError'
 import { terminateUploadDescendants, terminateUploadProcess } from './processTree'
 import { describeUploadProcessTreeError } from './processTreeDiagnostics'

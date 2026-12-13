@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveUploadPlatforms } from './index'
+import { resolveUploadPlatforms } from './prepare'
 import { redactUploadSecrets } from './tools'
 
 describe('upload target selection', () => {

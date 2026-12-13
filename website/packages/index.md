@@ -23,6 +23,7 @@ keywords:
 - 新建项目后，希望把推荐的 AI skills 一并装好：用 `create-weapp-vite` 的 skills 安装选项
 - 想让新项目默认带上 AI 工作流约束：用 `create-weapp-vite` 生成的 `AGENTS.md`
 - 在 CI/脚本里调用微信开发者工具：用 `weapp-ide-cli`
+- 想在其他构建流程里上传已构建产物、不运行 `weapp-vite` 编译器：用 `@weapp-vite/upload`
 - 想做小程序运行时截图：优先用 `wv screenshot` 或 `weapp screenshot`
 - 想做截图对比 / visual regression：优先用 `wv compare` 或 `weapp compare`
 - 想把 DevTools 里的小程序日志桥接回 AI 终端：优先用 `wv ide logs`，底层能力由 `weapp-ide-cli` 提供
@@ -135,6 +136,7 @@ keywords:
 
 | 包名 | 定位 | 适用场景 | 文档入口 |
 | --- | --- | --- | --- |
+| `@weapp-vite/upload` | 独立上传与预览执行层 | 不依赖 weapp-vite 编译器，上传已构建产物 | [/packages/upload](/packages/upload) |
 | `@mpcore/core` | mpcore 生态元信息入口 | 需要读取 mpcore 生态标识 | [/packages/mpcore-core](/packages/mpcore-core) |
 | `@mpcore/simulator` | headless 小程序运行时 | 不启动 IDE 的运行时和页面断言 | [/packages/mpcore-simulator](/packages/mpcore-simulator) |
 | `@mpcore/vitest` | Vitest 集成 | 将 mpcore 会话注入 Vitest 测试 | [/packages/mpcore-vitest](/packages/mpcore-vitest) |

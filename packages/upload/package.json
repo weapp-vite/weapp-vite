@@ -1,0 +1,62 @@
+{
+  "name": "@weapp-vite/upload",
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Upload or preview built mini-program projects without the weapp-vite compiler.",
+  "license": "MIT",
+  "homepage": "https://github.com/weapp-vite/weapp-vite#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-vite/weapp-vite.git",
+    "directory": "packages/upload"
+  },
+  "bugs": {
+    "url": "https://github.com/weapp-vite/weapp-vite/issues"
+  },
+  "keywords": [
+    "weapp-vite",
+    "weapp",
+    "mini-program",
+    "upload",
+    "preview"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "files": [
+    "README.md",
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  },
+  "scripts": {
+    "dev": "tsdown -w --sourcemap",
+    "build": "tsdown",
+    "test": "vitest run -c vitest.config.ts",
+    "test:dev": "vitest -c vitest.config.ts",
+    "test:pure": "vitest run -c vitest.config.ts --coverage.enabled=false --maxWorkers=1",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@weapp-core/logger": "workspace:*",
+    "@weapp-core/shared": "workspace:*",
+    "dotenv": "^18.0.10",
+    "dotenv-expand": "^1000.0.0",
+    "local-pkg": "^2.0.0",
+    "semver": "catalog:",
+    "tinyexec": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  }
+}

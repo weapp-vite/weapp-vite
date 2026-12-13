@@ -128,6 +128,10 @@ export default defineProject({
         replacement: path.resolve(packageDir, '../..', '@weapp-core/shared/src/index.ts'),
       },
       {
+        find: /^@weapp-vite\/upload$/,
+        replacement: path.resolve(packageDir, '../upload/src/index.ts'),
+      },
+      {
         find: /^@weapp-core\/shared\/node$/,
         replacement: path.resolve(packageDir, '../..', '@weapp-core/shared/src/node.ts'),
       },

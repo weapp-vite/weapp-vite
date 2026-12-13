@@ -1,4 +1,4 @@
-import type { UploadCLIOptions } from './options'
+import type { AutoUploadMetadataOptions } from './autoMetadata'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -98,7 +98,7 @@ describe('prepareAutoUploadMetadata', () => {
     expect(await prepareAutoUploadMetadata(path.join(root, 'absent'), options, 'preview')).toBe(options)
   })
 
-  it.each<UploadCLIOptions>([
+  it.each<AutoUploadMetadataOptions>([
     { bump: 'patch' },
     { gitDesc: true },
     { gitDesc: false },
@@ -109,7 +109,7 @@ describe('prepareAutoUploadMetadata', () => {
     expect(await versionFiles(root)).toEqual(before)
   })
 
-  it.each<UploadCLIOptions>([
+  it.each<AutoUploadMetadataOptions>([
     { bump: 'patch', uv: '' },
     { bump: 'patch', gitDesc: true, desc: '' },
     { bump: 'prerelease' },
@@ -165,7 +165,7 @@ describe('prepareAutoUploadMetadata', () => {
     ['1.3.0-beta.2', 'minor', '1.3.0'],
   ])('applies npm-compatible %s %s → %s', async (version, bump, expected) => {
     await writePackage(root, { name: 'metadata-fixture', version })
-    const options = { bump }
+    const options: AutoUploadMetadataOptions = { bump }
     const metadata = await prepareAutoUploadMetadata(root, options, 'upload')
     expect(metadata.uv).toBe(expected)
     expect((await readJson(path.join(root, 'package.json'))).version).toBe(expected)
@@ -178,7 +178,8 @@ describe('prepareAutoUploadMetadata', () => {
     await initGit(subject)
     await git(['commit', '--quiet', '--allow-empty', '--cleanup=verbatim', '-m', ` ${subject} latest `])
     await rm(path.join(root, 'package.json'))
-    const result = await prepareAutoUploadMetadata(root, { gitDesc: true }, 'upload')
+    const options: AutoUploadMetadataOptions = { gitDesc: true }
+    const result = await prepareAutoUploadMetadata(root, options, 'upload')
     expect(result.desc).toBe(`${subject} latest`.trim())
     expect(await readdir(root)).not.toContain('injected')
     expect(await versionFiles(root)).toEqual([null, null, null])
@@ -218,7 +219,8 @@ describe('prepareAutoUploadMetadata', () => {
     await createLock(root, shrinkwrap)
     const before = await versionFiles(root)
     vi.stubEnv('PATH', root)
-    const result = await prepareAutoUploadMetadata(root, { bump: 'minor', dryRun: true }, 'upload')
+    const options: AutoUploadMetadataOptions = { bump: 'minor', dryRun: true }
+    const result = await prepareAutoUploadMetadata(root, options, 'upload')
     expect(result.uv).toBe('1.3.0')
     expect((await readJson(path.join(root, 'package.json'))).version).toBe('1.2.3')
     expect(await versionFiles(root)).toEqual(before)
@@ -236,7 +238,8 @@ describe('prepareAutoUploadMetadata', () => {
     await git(['tag', 'fixture-baseline'])
     const head = await git(['rev-parse', 'HEAD'])
     const tags = await git(['show-ref', '--tags'])
-    const result = await prepareAutoUploadMetadata(root, { bump: 'patch', gitDesc: true }, 'upload')
+    const options: AutoUploadMetadataOptions = { bump: 'patch', gitDesc: true }
+    const result = await prepareAutoUploadMetadata(root, options, 'upload')
     expect(result.uv).toBe('1.2.4')
     expect(result.desc).toBe('fixture release')
     expect((await readJson(path.join(root, 'package.json'))).version).toBe('1.2.4')
@@ -257,7 +260,8 @@ describe('prepareAutoUploadMetadata', () => {
     await createLock(cwd)
     const parentBefore = await versionFiles(root)
     const siblingBefore = await versionFiles(sibling)
-    const result = await prepareAutoUploadMetadata(cwd, { bump: 'major' }, 'upload')
+    const options: AutoUploadMetadataOptions = { bump: 'major' }
+    const result = await prepareAutoUploadMetadata(cwd, options, 'upload')
     expect(result.uv).toBe('2.0.0')
     expect((await readJson(path.join(cwd, 'package.json'))).version).toBe('2.0.0')
     expect(await readJson(path.join(cwd, 'package-lock.json'))).toMatchObject({ version: '2.0.0', packages: { '': { version: '2.0.0' } } })

@@ -26,13 +26,21 @@ export class UploadCommandError extends Error {
   }
 }
 
+/** 报告只有一个错误字段，把底层原因并入，避免只剩抛出层的概括文案。 */
+function formatErrorWithCause(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const cause = error instanceof Error ? error.cause : undefined
+  const causeMessage = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : undefined
+  return causeMessage && !message.includes(causeMessage) ? `${message} 原因：${causeMessage}` : message
+}
+
 export function createFailedUploadReport(error: unknown): UploadReport {
   return {
     schemaVersion: 1,
     action: 'upload',
     status: 'failed',
     results: [],
-    error: error instanceof Error ? error.message : String(error),
+    error: formatErrorWithCause(error),
   }
 }
 

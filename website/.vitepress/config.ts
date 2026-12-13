@@ -376,6 +376,7 @@ const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
       { text: '@weapp-vite/ast', link: '/packages/ast' },
       { text: '@weapp-vite/ast-native', link: '/packages/ast-native' },
       { text: '@weapp-vite/hmr', link: '/packages/hmr' },
+      { text: '@weapp-vite/upload', link: '/packages/upload' },
       { text: '@weapp-vite/qr', link: '/packages/qr' },
       { text: '@weapp-vite/tailwindcss', link: '/packages/tailwindcss' },
       { text: '@weapp-vite/dashboard', link: '/packages/dashboard' },

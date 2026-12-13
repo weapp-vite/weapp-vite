@@ -1,10 +1,16 @@
-import type { UploadCLIOptions } from './options'
 import type { UploadAction } from './types'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import semverInc from 'semver/functions/inc.js'
-import { x } from 'tinyexec'
-import logger from '../../logger'
+import logger from '@weapp-core/logger'
+
+/** 自动元数据只依赖这些 CLI 字段，避免绑定 weapp-vite 的完整选项类型。 */
+export interface AutoUploadMetadataOptions {
+  uv?: string
+  desc?: string
+  bump?: string
+  gitDesc?: boolean
+  dryRun?: boolean
+}
 
 /** 只读取命令根目录的清单，不向父目录查找或修改文件。 */
 async function readPackageVersion(packagePath: string): Promise<string> {
@@ -22,7 +28,7 @@ async function readPackageVersion(packagePath: string): Promise<string> {
 }
 
 /** 在首次编译配置求值前准备一次元数据；预演不写文件，实际版本由 npm 同步。 */
-export function validateAutoUploadMetadata(options: UploadCLIOptions, action: UploadAction) {
+export function validateAutoUploadMetadata(options: AutoUploadMetadataOptions, action: UploadAction) {
   const { bump, gitDesc } = options
   if (action === 'preview' && (bump !== undefined || gitDesc !== undefined)) {
     throw new Error('--bump 和 --git-desc 仅支持 upload 或 build --upload，不支持 preview。')
@@ -71,7 +77,7 @@ async function restoreMetadataSnapshot(snapshots: MetadataSnapshot[]) {
   }
 }
 
-export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIOptions, action: UploadAction): Promise<UploadCLIOptions> {
+export async function prepareAutoUploadMetadata<T extends AutoUploadMetadataOptions>(cwd: string, options: T, action: UploadAction): Promise<T> {
   validateAutoUploadMetadata(options, action)
   const { bump, gitDesc } = options
   if (bump === undefined && !gitDesc) {
@@ -92,6 +98,8 @@ export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIO
   let currentVersion: string | undefined
   let nextVersion: string | undefined
   if (bump !== undefined) {
+    // 只有 --bump 需要 semver，普通上传与预览不解析它。
+    const { default: semverInc } = await import('semver/functions/inc.js')
     currentVersion = await readPackageVersion(packagePath)
     nextVersion = semverInc(currentVersion, bump) ?? undefined
     if (!nextVersion) {
@@ -102,6 +110,7 @@ export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIO
   let desc: string | undefined
   if (gitDesc) {
     try {
+      const { x } = await import('tinyexec')
       const result = await x('git', ['log', '-1', '--format=%s'], {
         nodePath: false,
         throwOnError: true,
@@ -123,6 +132,8 @@ export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIO
     }
     else {
       try {
+        // dry-run 不执行 npm version，只有真正写入版本时才解析子进程工具。
+        const { x } = await import('tinyexec')
         await x('npm', ['version', nextVersion, '--no-git-tag-version', '--ignore-scripts', '--workspaces=false', '--prefix', root], {
           nodePath: false,
           throwOnError: true,
@@ -141,7 +152,7 @@ export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIO
   if (gitDesc) {
     logger.info('[upload] 使用最新 Git 提交主题作为上传说明。')
   }
-  const metadata = { ...options }
+  const metadata: T = { ...options }
   if (nextVersion !== undefined) {
     metadata.uv = nextVersion
   }
@@ -152,7 +163,7 @@ export async function prepareAutoUploadMetadata(cwd: string, options: UploadCLIO
 }
 
 /** 配置尚未确认可上传时，保留 npm version 所有可能修改文件的回滚点。 */
-export async function prepareAutoUploadMetadataWithRollback(cwd: string, options: UploadCLIOptions, action: UploadAction): Promise<{ options: UploadCLIOptions, rollback: () => Promise<void> }> {
+export async function prepareAutoUploadMetadataWithRollback<T extends AutoUploadMetadataOptions>(cwd: string, options: T, action: UploadAction): Promise<{ options: T, rollback: () => Promise<void> }> {
   validateAutoUploadMetadata(options, action)
   const snapshots = options.bump !== undefined && !options.dryRun ? await captureMetadataSnapshot(path.resolve(cwd)) : []
   const metadata = await prepareAutoUploadMetadata(cwd, options, action)
