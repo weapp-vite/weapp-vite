@@ -83,6 +83,7 @@ export function startJdGame(create: CreateMiniGame, options?: GameStartOptions):
   return startHostedGame(create, {
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    maxCachedImageBytes: options?.maxCachedImageBytes,
     createOffscreenCanvas: createCanvas,
     storage: getSave && setSave && removeSave ? createNativeJsonStorage(getSave, setSave, removeSave, sdk.getStorageInfoSync?.bind(sdk)) : undefined,
     readAssetText: files && (async (filePath) => {

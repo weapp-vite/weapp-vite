@@ -78,6 +78,7 @@ export function startDouyinGame(create: CreateMiniGame, options?: GameStartOptio
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Douyin'),
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    maxCachedImageBytes: options?.maxCachedImageBytes,
     // 抖音旧客户端收到的是整包，素材已随主包部署，不必先执行分包入口。
     bundleSubpackages: loadSubpackage ? 'native' : 'direct',
     storage: resolveNativeStorage(sdk),

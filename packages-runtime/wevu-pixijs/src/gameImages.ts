@@ -4,6 +4,40 @@ import type { MiniGameDownloadSignal } from './gameDownloads'
 import { watchGameAbort } from './gameAbort'
 import { collectGameAssetCandidates, failedGameAssetCandidates, isGameAssetCandidateList, remoteGameAssetUrl } from './gameAssetSource'
 import { createGamePromiseObservers } from './gamePromiseObservers'
+import { sourceImageHeight, sourceImageWidth } from './imageSize'
+
+export interface ImageCacheOptions {
+  /** 已解码图片的缓存项数；省略不限，0 只合并在途请求。 */
+  maxCachedImages?: number
+  /** 已解码图片按源像素估算的缓存字节数；省略不限，0 只合并在途请求。 */
+  maxCachedImageBytes?: number
+}
+
+export function checkImageCacheLimits(maxCachedImages?: number, maxCachedImageBytes?: number) {
+  if (maxCachedImages !== undefined && (!Number.isSafeInteger(maxCachedImages) || maxCachedImages < 0)) {
+    throw new RangeError('maxCachedImages must be a non-negative safe integer')
+  }
+  if (maxCachedImageBytes !== undefined && (!Number.isSafeInteger(maxCachedImageBytes) || maxCachedImageBytes < 0)) {
+    throw new RangeError('maxCachedImageBytes must be a non-negative safe integer')
+  }
+}
+
+function estimateImageBytes(image: Image2D): number {
+  try {
+    const width = sourceImageWidth(image)
+    const height = sourceImageHeight(image)
+    if (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0) {
+      const bytes = width * height * 4
+      if (Number.isSafeInteger(bytes)) {
+        return bytes
+      }
+    }
+  }
+  catch {
+    // 获取不到原生尺寸时仍交付已解码图片，但不将未知大小计入有限预算。
+  }
+  return Infinity
+}
 
 export interface MiniGameImage extends Image2D {
   src: string
@@ -82,9 +116,18 @@ function startNativeImage(
     }
     catch {}
   })
-  image.onload = () => notify?.(true)
+  image.onload = () => {
+    // 先认领原生终止事件；读取尺寸期间的重复通知不得改变解码结果。
+    const loaded = notify
+    notify = undefined
+    loaded?.(true)
+  }
   if (notify !== undefined) {
-    image.onerror = (error: unknown) => notify?.(false, error)
+    image.onerror = (error: unknown) => {
+      const failed = notify
+      notify = undefined
+      failed?.(false, error)
+    }
   }
   if (notify !== undefined) {
     image.src = src
@@ -94,26 +137,40 @@ function startNativeImage(
 export function createGameImages(
   createImage: (src: string) => CanvasImage,
   loadDecodedImage?: MiniGameImageLoader,
-  { readDownloadedAsset, loadRemoteImage, maxCachedImages, owner = 'game', deliveryError }: {
+  { readDownloadedAsset, loadRemoteImage, maxCachedImages, maxCachedImageBytes, owner = 'game', deliveryError }: ImageCacheOptions & {
     readDownloadedAsset?: ReadDownloadedGameAsset
     loadRemoteImage?: MiniGameImageLoader
-    maxCachedImages?: number
     owner?: 'game' | 'scene'
     deliveryError?: () => Error | undefined
   } = {},
 ) {
-  if (maxCachedImages !== undefined && (!Number.isSafeInteger(maxCachedImages) || maxCachedImages < 0)) {
-    throw new RangeError('maxCachedImages must be a non-negative safe integer')
-  }
+  checkImageCacheLimits(maxCachedImages, maxCachedImageBytes)
   const limit = maxCachedImages ?? Infinity
+  const byteLimit = maxCachedImageBytes ?? Infinity
+  const retainsDecoded = limit !== 0 && byteLimit !== 0
+  const trackBytes = retainsDecoded && byteLimit < Infinity
   const stoppedMessage = `Cannot load image after the ${owner === 'scene' ? 'scene is released' : 'game stops'}`
   // 在途请求不进入淘汰队列；不限容量时不维护访问顺序。
-  const recent = limit > 0 && limit < Infinity ? new Map<LoadingImage, { cache: ImageCache, src: string }>() : undefined
+  const recent = retainsDecoded && (limit < Infinity || trackBytes)
+    ? new Map<LoadingImage, { cache: ImageCache, src: string, bytes: number }>()
+    : undefined
+  let retainedBytes = 0
   let images: ImageCache | undefined
   let remoteImages: ImageCache | undefined
   let cacheGeneration = 0
   let observe: ReturnType<typeof createGamePromiseObservers> | undefined
   let stopped = false
+
+  function removeRetained(cache: ImageCache, src: string, entry: LoadingImage) {
+    cache.delete(src)
+    if (recent) {
+      const location = recent.get(entry)
+      if (location) {
+        retainedBytes -= location.bytes
+        recent.delete(entry)
+      }
+    }
+  }
 
   function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
     if (stopped) {
@@ -152,17 +209,19 @@ export function createGameImages(
     }
 
     function succeed(image: Image2D) {
+      // 解码对象的尺寸读取可能触发宿主回调；入缓存前重新检查生命周期和告警代际。
+      const bytes = trackBytes && !stopped && entry.cancel && generation === cacheGeneration ? estimateImageBytes(image) : 0
       if (!stopped && finish()) {
-        if (limit === 0 || generation !== cacheGeneration) {
+        if (!retainsDecoded || generation !== cacheGeneration || bytes > byteLimit) {
           cache.delete(src)
         }
         else if (recent) {
-          recent.set(entry, { cache, src })
-          if (recent.size > limit) {
+          while (recent.size >= limit || retainedBytes > byteLimit - bytes) {
             const [oldest, location] = recent.entries().next().value!
-            location.cache.delete(location.src)
-            recent.delete(oldest)
+            removeRetained(location.cache, location.src, oldest)
           }
+          recent.set(entry, { cache, src, bytes })
+          retainedBytes += bytes
         }
         resolveImage(image)
         detach?.()
@@ -346,16 +405,17 @@ export function createGameImages(
     const cache = local ? images : remoteImages
     const path = local ? source : source.url
     const entry = cache?.get(path)
-    if (!entry || entry.cancel || !cache?.delete(path)) {
+    if (!cache || !entry || entry.cancel) {
       return 0
     }
-    recent?.delete(entry)
+    removeRetained(cache, path, entry)
     return 1
   }
 
   function clearImageCache(source?: MiniGameAssetSource | readonly MiniGameAssetSource[]): number {
     if (source === undefined) {
       recent?.clear()
+      retainedBytes = 0
       return clearLoadedImages(images) + clearLoadedImages(remoteImages)
     }
     if (!isGameAssetCandidateList(source)) {
@@ -377,6 +437,7 @@ export function createGameImages(
   function dispose() {
     stopped = true
     recent?.clear()
+    retainedBytes = 0
     cancelImages(images)
     cancelImages(remoteImages)
   }

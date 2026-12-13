@@ -2,10 +2,12 @@ import type { Image2D } from './2d'
 import type { CanvasTarget } from './canvas'
 import type { WeappCanvasQuery } from './canvasQuery'
 import type { MiniGameReadAssetText } from './gameAssetFiles'
+import type { ImageCacheOptions } from './gameImages'
 import type { GraphicsSceneAssets } from './pageAssets'
 import type { GraphicsPageHost } from './pageCanvasHost'
 import type { CanvasPointerPosition, GraphicsTouchBinding, GraphicsTouchOptions } from './pageInput'
 import { queryCanvas, readCanvasLayout } from './canvasQuery'
+import { checkImageCacheLimits } from './gameImages'
 import { createSceneAssetScope } from './pageAssets'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 import { createGraphicsTouchBinding, projectCanvasTouch } from './pageInput'
@@ -21,7 +23,7 @@ export interface GraphicsPageHooks {
 
 const pageCanvasQueryOptions = { rect: true, allowZeroSize: true } as const
 
-export interface GraphicsPageOptions {
+export interface GraphicsPageOptions extends ImageCacheOptions {
   /** 组件可以提供限定到当前实例的查询。 */
   query?: () => WeappCanvasQuery
   host?: GraphicsPageHost
@@ -91,7 +93,8 @@ interface PageSurface {
 export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPageOptions = {}) {
   const surfaces = new Map<string, PageSurface>()
   const maxPixelRatio = options.maxPixelRatio ?? 2
-  const { loadImage, readAssetText } = options
+  const { loadImage, readAssetText, maxCachedImages, maxCachedImageBytes } = options
+  checkImageCacheLimits(maxCachedImages, maxCachedImageBytes)
   let host: GraphicsPageHost | undefined
 
   function readDefaultCanvas(selector: string) {
@@ -392,6 +395,8 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
                 loadImage: loadImage && (src => loadImage(node, src)),
                 readAssetText,
                 fileHost: host,
+                maxCachedImages,
+                maxCachedImageBytes,
               },
             )
             sceneAssets = scope

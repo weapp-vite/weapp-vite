@@ -85,6 +85,7 @@ export function startXiaohongshuGame(create: CreateMiniGame, options?: GameStart
   return startHostedGame(create, {
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    maxCachedImageBytes: options?.maxCachedImageBytes,
     storage: createXiaohongshuStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: {

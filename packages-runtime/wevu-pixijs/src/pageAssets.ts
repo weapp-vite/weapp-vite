@@ -5,7 +5,7 @@ import type { AssetScope } from './assetScope'
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAbortController } from './gameAbort'
 import type { LoadMiniGameJson, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameAssetFiles'
-import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader, MiniGameImageLoadOptions } from './gameImages'
+import type { ImageCacheOptions, MiniGameAssets, MiniGameImage, MiniGameImageLoader, MiniGameImageLoadOptions } from './gameImages'
 import type { SceneFrameScope } from './timeline'
 import { createAssetBundles } from './assetBundles'
 import { assetScopeSignal } from './assetScope'
@@ -74,7 +74,7 @@ export function createSceneAssetScope(
   canvas: CanvasTarget,
   isCurrent: () => boolean,
   frameScope: SceneFrameScope,
-  { loadImage, readAssetText, fileHost }: {
+  { loadImage, readAssetText, fileHost, maxCachedImages, maxCachedImageBytes }: ImageCacheOptions & {
     loadImage?: MiniGameImageLoader
     readAssetText?: MiniGameReadAssetText
     fileHost?: MiniGameFileSystemHost
@@ -127,6 +127,8 @@ export function createSceneAssetScope(
           return image
         }, loadImage, {
           owner: 'scene',
+          maxCachedImages,
+          maxCachedImageBytes,
           // 渲染器和图片解绑可能延后到 setup 或绘制结束，但此时不能再交付旧场景的图片。
           deliveryError: () => isCurrent() ? undefined : new Error('Scene released before delivering image'),
         })

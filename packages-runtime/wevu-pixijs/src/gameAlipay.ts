@@ -182,6 +182,7 @@ export function startAlipayGame(create: CreateMiniGame, options?: GameStartOptio
   return startHostedGame(create, {
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    maxCachedImageBytes: options?.maxCachedImageBytes,
     storage: createAlipayStorage(sdk),
     createOffscreenCanvas: createCanvas,
     host: withAccelerometerOwner(sdk, {

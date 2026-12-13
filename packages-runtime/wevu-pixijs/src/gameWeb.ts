@@ -676,6 +676,7 @@ export function startWebGame(create: CreateMiniGame, options: GameStartOptions &
     stopGame = startHostedGame(create, {
       canvas,
       maxCachedImages: options.maxCachedImages,
+      maxCachedImageBytes: options.maxCachedImageBytes,
       host,
       bundleSubpackages: 'direct',
       manageAudioInterruption: false,

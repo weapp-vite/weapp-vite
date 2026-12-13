@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { verifyDataUrlCapture, verifyOffscreenCapture } from './canvasCaptureCheck.mjs'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
-import { verifyBoundedImageCache, verifyDownloadedArtwork, verifySharedTextRead } from './downloadCheck.mjs'
+import { verifyBoundedImageCache, verifyDecodedImageBudget, verifyDownloadedArtwork, verifySharedTextRead } from './downloadCheck.mjs'
 import { verifyAtlasResolution, verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot, verifyRoundedRects, verifySlicedSprites } from './layoutCheck.mjs'
 import { verifyMeshAlpha, verifyTransparentSort } from './meshAlphaCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
@@ -265,6 +265,7 @@ try {
   await verifyDownloadedArtwork(page)
   await verifySharedTextRead(page)
   await verifyBoundedImageCache(page)
+  await verifyDecodedImageBudget(page)
   const clockRecovery = await page.evaluate(async () => {
     const { startWebGame } = await import('/game.mjs')
     const canvas = document.createElement('canvas')

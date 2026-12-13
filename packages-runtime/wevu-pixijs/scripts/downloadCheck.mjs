@@ -289,3 +289,102 @@ export async function verifyBoundedImageCache(page) {
   }, 'H5 abandons a single decode waiter while still drawing the shared image after cache eviction')
   console.log('H5 images: canceled waiter preserves the shared native image and its draw pixels')
 }
+
+export async function verifyDecodedImageBudget(page) {
+  const results = await page.evaluate(async () => {
+    const { startWebGame, startMiniGame, startDouyinGame, startAlipayGame, startBaiduGame, startJdGame, startXiaohongshuGame } = await import('/game.mjs')
+    const { createScene3D } = await import('/3d.mjs')
+    function swatch(size, color) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, size, size)
+      return canvas.toDataURL()
+    }
+    const red = swatch(4, '#ff0000')
+    const green = swatch(4, '#00ff00')
+    const oversized = swatch(8, '#1100ff')
+    const starters = { web: startWebGame, wx: startMiniGame, tt: startDouyinGame, my: startAlipayGame, swan: startBaiduGame, jd: startJdGame, xhs: startXiaohongshuGame }
+    const observed = []
+    for (const [platform, start] of Object.entries(starters)) {
+      const canvas = document.createElement('canvas')
+      const previous = globalThis[platform]
+      let assets
+      let stop
+      let scene
+      let gl
+      try {
+        if (platform === 'web') {
+          canvas.style.cssText = 'width: 40px; height: 40px; display: block'
+          document.body.append(canvas)
+        }
+        else {
+          const sdk = {
+            createCanvas: () => canvas,
+            createImage: () => new Image(),
+            getWindowInfo: () => ({ windowWidth: 40, windowHeight: 40, pixelRatio: 1 }),
+          }
+          sdk.getSystemInfoSync = sdk.getWindowInfo
+          for (const event of ['TouchStart', 'TouchMove', 'TouchEnd', 'TouchCancel', 'Show', 'Hide']) {
+            sdk[`on${event}`] = sdk[`off${event}`] = () => {}
+          }
+          globalThis[platform] = sdk
+        }
+        stop = start((_, context) => {
+          assets = context
+          return { resize() {}, frame() {}, frameMode: 'on-demand' }
+        }, { canvas, maxCachedImageBytes: 64 })
+        const first = await assets.loadImage(red)
+        if (platform === 'web') {
+          const glCanvas = document.createElement('canvas')
+          scene = createScene3D(glCanvas)
+          scene.resize(32, 32)
+          scene.plane({ width: 2, height: 2, texture: first })
+          scene.render()
+          gl = glCanvas.getContext('webgl')
+        }
+        const large = await assets.loadImage(oversized)
+        const preservesSmall = (await assets.loadImage(red)) === first
+        const skippedLarge = (await assets.loadImage(oversized)) !== large
+        await assets.loadImage(green)
+        const evicted = (await assets.loadImage(red)) !== first
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(first, 0, 0)
+        const pixels = [...ctx.getImageData(2, 2, 1, 1).data]
+        let texturePixels
+        if (scene && gl) {
+          scene.render()
+          const rgba = new Uint8Array(4)
+          gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+          texturePixels = [...rgba]
+        }
+        observed.push({ platform, preservesSmall, skippedLarge, evicted, pixels, texturePixels })
+      }
+      finally {
+        scene?.dispose()
+        stop?.()
+        canvas.remove()
+        if (platform !== 'web') {
+          if (previous === undefined) {
+            delete globalThis[platform]
+          }
+          else {
+            globalThis[platform] = previous
+          }
+        }
+      }
+    }
+    return observed
+  })
+  for (const { platform, ...result } of results) {
+    assert.deepEqual(result, {
+      preservesSmall: true,
+      skippedLarge: true,
+      evicted: true,
+      pixels: [255, 0, 0, 255],
+      texturePixels: platform === 'web' ? [255, 0, 0, 255] : undefined,
+    }, `${platform}: limits original decoded bytes without invalidating a previously delivered image`)
+  }
+  console.log(`Decoded-byte budgets: ${results.map(({ platform }) => platform).join(', ')} evict by source size and keep the delivered 2D image/WebGL texture drawable`)
+}

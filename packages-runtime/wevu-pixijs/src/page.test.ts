@@ -240,6 +240,36 @@ describe('graphics scene images', () => {
     return { node, images }
   }
 
+  it('bounds the cache independently for each mounted scene', async () => {
+    const node = { width: 120, height: 80, getContext: () => null }
+    const decode = vi.fn(() => ({ width: 4, height: 4 }))
+    const { page, fire } = fixture(undefined, {
+      maxCachedImages: 4,
+      maxCachedImageBytes: 64,
+      resolveCanvas: () => ({ node, width: 120, height: 80, pixelRatio: 1 }),
+      loadImage: decode,
+    })
+    const create = () => ({ resize() {}, render() {} })
+    let flat!: GraphicsSceneAssets
+    let space!: GraphicsSceneAssets
+    page.mount('#flat', create, (_, assets) => {
+      flat = assets
+    })
+    page.mount('#space', create, (_, assets) => {
+      space = assets
+    })
+    fire('ready')
+    await Promise.resolve()
+    const sprite = await flat.loadImage('first.png')
+    const texture = await space.loadImage('first.png')
+    expect(texture).not.toBe(sprite)
+    await flat.loadImage('second.png')
+    expect(await space.loadImage('first.png')).toBe(texture)
+    expect(await flat.loadImage('first.png')).not.toBe(sprite)
+    expect(decode).toHaveBeenCalledTimes(4)
+    fire('unload')
+  })
+
   it('decodes candidates through the owning Canvas, shares concurrent loads and retries failures', async () => {
     const { page, fire, answer } = fixture()
     const { node, images } = imageCanvas()

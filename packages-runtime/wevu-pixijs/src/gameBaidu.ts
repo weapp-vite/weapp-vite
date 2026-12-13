@@ -97,6 +97,7 @@ export function startBaiduGame(create: CreateMiniGame, options?: GameStartOption
     ...createWholeFileAssetReaders(sdk.getFileSystemManager?.bind(sdk), 'Baidu'),
     canvas: options?.canvas,
     maxCachedImages: options?.maxCachedImages,
+    maxCachedImageBytes: options?.maxCachedImageBytes,
     storage: createBaiduStorage(sdk),
     manageAudioInterruption: false,
     createOffscreenCanvas: createCanvas,

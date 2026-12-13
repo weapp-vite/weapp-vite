@@ -23,7 +23,7 @@ expectType<() => void>(startBaiduGame(portableGame, { canvas: portableScreen }))
 expectError(startBaiduGame(portableGame, portableScreen))
 expectType<() => void>(startDouyinGame(portableGame))
 expectType<() => void>(startDouyinGame(portableGame, { canvas: portableScreen }))
-expectType<() => void>(startDouyinGame(portableGame, { maxCachedImages: 16 }))
+expectType<() => void>(startDouyinGame(portableGame, { maxCachedImages: 16, maxCachedImageBytes: 4 * 1024 ** 2 }))
 expectError(startDouyinGame(portableGame, { maxCachedImages: '16' }))
 expectError(startDouyinGame(portableGame, portableScreen))
 expectType<typeof startDouyinGame>(startJdGame)
@@ -155,6 +155,7 @@ expectError(captureCanvas(canvas, { as: 'data-url', output: { width: 16, height:
 expectError(captureCanvas(canvas, { as: 'data-url', format: 'jpg' }))
 declare const createGame: CreateMiniGame
 expectType<() => void>(startWebGame(createGame, { canvas: document.createElement('canvas'), maxCachedImages: 16 }))
+expectError(startWebGame(createGame, { canvas: document.createElement('canvas'), maxCachedImageBytes: '8MB' }))
 expectError(startWebGame(createGame, document.createElement('canvas')))
 expectError(startWebGame(createGame, { canvas }))
 expectError(startWebGame(createGame))
@@ -436,7 +437,7 @@ page.mount('#replacement', createScene3D, () => ({
 expectType<() => void>(page.animate(250, progress => expectType<number>(progress)))
 expectType<typeof animateProgress>(graphicsRoot.animateProgress)
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
-const wevuPage = useGraphicsPage({ maxPixelRatio: 1 })
+const wevuPage = useGraphicsPage({ maxPixelRatio: 1, maxCachedImages: 16, maxCachedImageBytes: 8 * 1024 ** 2 })
 expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())
 expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
@@ -449,6 +450,7 @@ expectType<() => void>(wevuPage.onFrame((seconds) => {
 expectType<void>(wevuPage.invalidate())
 expectError(wevuPage.onFrame(() => true))
 expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
+expectError(useGraphicsPage({ maxCachedImageBytes: '8MB' }))
 expectType<typeof page>(useGraphicsPage({
   resolveCanvas: async (selector) => {
     expectType<string>(selector)

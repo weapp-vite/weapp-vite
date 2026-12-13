@@ -8,7 +8,7 @@ import type { DownloadMiniGameAsset, MiniGameDownloadHost } from './gameDownload
 import type { LoadMiniGameFont, MiniGameFontLoader } from './gameFonts'
 import type { MiniGameGamepadHost, MiniGameGamepads, ReadMiniGameGamepads } from './gameGamepads'
 import type { MiniGameHapticsHost, VibrateMiniGame } from './gameHaptics'
-import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
+import type { ImageCacheOptions, MiniGameAssets, MiniGameImage, MiniGameImageLoader } from './gameImages'
 import type { GameTouch, MiniGameInputPhase, MiniGameTouchDetails, MiniGameTouchFrame } from './gameInput'
 import type { MiniGameKeyboardHost, MiniGameKeyEvent, MiniGameKeyPhase } from './gameKeys'
 import type { MiniGameMouseHost, MiniGameMouseInput, MiniGameWheelEvent } from './gameMouse'
@@ -222,11 +222,9 @@ export interface MiniGameClock {
   cancel: (id: number) => void
 }
 
-export interface GameStartOptions {
+export interface GameStartOptions extends ImageCacheOptions {
   /** 复用调用方创建的屏幕画布；默认不再调用宿主的 createCanvas。 */
   canvas?: CanvasTarget
-  /** 本地和远程已解码图片共用的缓存项数；省略不限，0 只合并在途请求。 */
-  maxCachedImages?: number
 }
 
 export interface MiniGameOptions extends GameStartOptions {
@@ -323,6 +321,7 @@ type GameRuntimeOptions = MiniGameOptions & { bundleSubpackages?: 'native' | 'di
 function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
   maxCachedImages,
+  maxCachedImageBytes,
   createOffscreenCanvas,
   offscreenCanvasFactory,
   readAssetText,
@@ -372,6 +371,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   }
   const images = createGameImages(src => nativeImageFactory(src).call(host), loadImage, {
     maxCachedImages,
+    maxCachedImageBytes,
     loadRemoteImage,
     readDownloadedAsset(url, readLocal) {
       if (!loadImage) {
@@ -1023,7 +1023,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     syncScreenAwake()
     frames.invalidate()
     keys?.attach()
-    if (maxCachedImages !== 0 || game.memoryWarning) {
+    if ((maxCachedImages !== 0 && maxCachedImageBytes !== 0) || game.memoryWarning) {
       const { onMemoryWarning: subscribeMemoryWarning, offMemoryWarning } = host
       if (subscribeMemoryWarning && offMemoryWarning) {
         detachMemoryWarning = () => offMemoryWarning.call(host, onMemoryWarning)

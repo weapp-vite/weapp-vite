@@ -727,7 +727,11 @@ const header = await context.loadBytes({ url: 'https://assets.example/level.bin'
 
 `clearImageCache(source?)` 只移除本局已解码的缓存项，返回实际移除数。可直接复用 `loadImage()` 的路径、`{ url }` 或候选列表，不必记录哪个候选加载成功。重复项只计一次，空列表不清理，省略参数才清除整局图片缓存。
 
-六个小游戏、H5 和 App WebView 都可在启动选项传 `{ maxCachedImages: 32 }`（已有画布时与 `canvas` 一起传）。值须为非负安全整数；本地和 HTTPS 图片共用上限，优先保留最近经 `loadImage()` 读取的已解码图片。`0` 只合并在途请求，省略则保持不限。此规则借鉴 [PixiJS 的资源闲置回收](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/GCSystem.ts)，但仅移除本局加载器的引用，不跟踪渲染、不启动定时任务，也不销毁场景中的图片或 GPU 纹理。它不限制总内存；淘汰后再次加载可能重新解码或走宿主网络。
+六个小游戏、H5 和 App WebView 都可用 `{ maxCachedImages: 32, maxCachedImageBytes: 8 * 1024 ** 2 }` 设置图片缓存预算（已有画布时与 `canvas` 一起传）。普通 Canvas 页面可把同样的选项传给 `useGraphicsPage()`，上限按每个已挂载场景独立计算。两项都须是非负安全整数；任一项为 `0` 时只合并在途请求，省略的上限不生效。小游戏的本地和 HTTPS 图片共用预算，优先保留最近经 `loadImage()` 读取的图片。
+
+字节预算按「原图宽 × 原图高 × 4」估算，不使用压缩后文件大小、画布 DPR 或精灵展示尺寸。[微信](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/picture/tt-create-image)和[支付宝](https://opendocs.alipay.com/mini-game/091ukq)使用现有图片对象的尺寸，H5／App WebView 优先读 DOM 图片的原始尺寸；不会为估算调用额外的宿主 API。单张超预算或无法取到尺寸的图片仍正常交付，但不进有限字节缓存，也不挤走其他缓存项。
+
+此规则参考 [PixiJS 的资源闲置回收](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/GCSystem.ts)，但只限制加载器持有的已解码缓存，不限制进程内存或 GPU 纹理，也不销毁已交付给 2D 精灵或 3D 网格的图片。不包含网络缓存、下载文件或正在进行的解码；淘汰后再次加载可能重新解码或请求网络。
 
 手动清理不取消进行中的加载，也不影响已交付的图片或宿主的网络缓存。要释放 GPU 纹理，仍由玩法清除 `mesh.texture` 或销毁对应网格。《榫卯营造》收到告警后换用纯色屋顶，保留进度，不再手动清图片缓存。
 

@@ -1,16 +1,16 @@
-import type { MiniGameImage } from './gameImages'
+import type { ImageCacheOptions, MiniGameImage } from './gameImages'
 import { describe, expect, it, vi } from 'vitest'
 import { createGameAbortController } from './gameAbort'
 import { createGameImages } from './gameImages'
 
-function fixture(maxCachedImages?: number) {
+function fixture(maxCachedImages?: number, maxCachedImageBytes?: number) {
   const pending: MiniGameImage[] = []
   const create = vi.fn(() => {
     const image: MiniGameImage = { width: 32, height: 32, src: '' }
     pending.push(image)
     return image
   })
-  return { create, pending, ...createGameImages(create, undefined, { maxCachedImages }) }
+  return { create, pending, ...createGameImages(create, undefined, { maxCachedImages, maxCachedImageBytes }) }
 }
 
 const sprite = 'assets/torch.png'
@@ -34,8 +34,8 @@ describe('game images', () => {
     expect(loader.pending[0]?.onerror).toBeNull()
   })
 
-  it('can disable decoded caching without duplicating a pending decode', async () => {
-    const loader = fixture(0)
+  it.each<ImageCacheOptions>([{ maxCachedImages: 0 }, { maxCachedImageBytes: 0 }])('disables decoded caching with %o without duplicating a pending decode', async (options) => {
+    const loader = fixture(options.maxCachedImages, options.maxCachedImageBytes)
     const first = loader.assets.loadImage(sprite)
     expect(loader.assets.loadImage(sprite)).toBe(first)
     loader.pending[0].onload?.()
@@ -49,6 +49,137 @@ describe('game images', () => {
 
   it.each([-1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid image cache limit %s', (maxCachedImages) => {
     expect(() => fixture(maxCachedImages)).toThrow('non-negative safe integer')
+  })
+
+  it.each([-1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid decoded byte budget %s', (limit) => {
+    expect(() => fixture(undefined, limit)).toThrow('maxCachedImageBytes must be a non-negative safe integer')
+  })
+
+  it('measures source pixels, evicts multiple LRU entries and leaves an oversized decode outside the cache', async () => {
+    const remotePath = { url: 'https://cdn.example/gate.png' }
+    const local = vi.fn((path: string) => {
+      const naturalWidth = path === 'large.png' ? 16 : path === sprite ? 4 : 8
+      return Promise.resolve({ width: 1, height: 1, naturalWidth, naturalHeight: path === sprite ? 4 : 8 })
+    })
+    const remote = vi.fn(() => ({ width: 4, height: 8 }))
+    const { assets, dispose } = createGameImages(vi.fn(), local, { loadRemoteImage: remote, maxCachedImageBytes: 448 })
+    try {
+      const torch = await assets.loadImage(sprite)
+      await assets.loadImage(remotePath)
+      await assets.loadImage('first-wall.png')
+      expect(await assets.loadImage(sprite)).toBe(torch)
+      const second = await assets.loadImage('second-wall.png')
+      expect(assets.clearImageCache(remotePath)).toBe(0)
+      expect(assets.clearImageCache('first-wall.png')).toBe(0)
+      const oversized = assets.loadImage('large.png')
+      expect(assets.loadImage('large.png')).toBe(oversized)
+      await oversized
+      expect(assets.clearImageCache('large.png')).toBe(0)
+      expect(await assets.loadImage('second-wall.png')).toBe(second)
+      expect(await assets.loadImage(sprite)).toBe(torch)
+      expect(local).toHaveBeenCalledTimes(4)
+    }
+    finally {
+      dispose()
+    }
+  })
+
+  it('accounts for explicit clears, applies both limits and clears pending decode retention on a warning', async () => {
+    const loader = fixture(2, 3 * 4096)
+    const first = loader.assets.loadImage(sprite)
+    loader.pending[0]!.onload?.()
+    const second = loader.assets.loadImage('gate.png')
+    loader.pending[1]!.onload?.()
+    expect(loader.assets.clearImageCache(sprite)).toBe(1)
+    const third = loader.assets.loadImage('wall.png')
+    loader.pending[2]!.width = 64
+    loader.pending[2]!.onload?.()
+    expect(loader.assets.loadImage('gate.png')).toBe(second)
+    const fourth = loader.assets.loadImage('floor.png')
+    loader.pending[3]!.onload?.()
+    expect(loader.assets.clearImageCache('wall.png')).toBe(0)
+    expect(loader.assets.loadImage('gate.png')).toBe(second)
+    const fifth = loader.assets.loadImage('sky.png')
+    loader.releaseImageCacheOnWarning()
+    loader.pending[4]!.onload?.()
+    await Promise.all([first, second, third, fourth, fifth])
+    expect(loader.assets.clearImageCache()).toBe(0)
+    const after = loader.assets.loadImage('sky.png')
+    loader.pending[5]!.onload?.()
+    await expect(after).resolves.toBe(loader.pending[5])
+    expect(loader.assets.clearImageCache()).toBe(1)
+    loader.dispose()
+  })
+
+  it('delivers images with unknown dimensions without evicting valid cached images', async () => {
+    const loader = fixture(undefined, 4096)
+    const cached = loader.assets.loadImage(sprite)
+    loader.pending[0]!.onload?.()
+    const unknown = loader.assets.loadImage('unknown.png')
+    const unknownImage = loader.pending[1]!
+    unknownImage.width = 0
+    unknownImage.onload?.()
+    await expect(unknown).resolves.toBe(unknownImage)
+    expect(loader.assets.loadImage(sprite)).toBe(cached)
+    expect(loader.assets.clearImageCache('unknown.png')).toBe(0)
+    loader.dispose()
+  })
+
+  it('does not recache a decode if reading its dimensions triggers a native memory warning', async () => {
+    const loader = fixture(undefined, 8192)
+    const first = loader.assets.loadImage(sprite)
+    const original = loader.pending[0]!
+    const warn = vi.fn(loader.releaseImageCacheOnWarning)
+    Object.defineProperty(original, 'width', {
+      get() {
+        warn()
+        return 32
+      },
+    })
+    original.onload?.()
+    expect(await first === original).toBe(true)
+    expect(warn).toHaveBeenCalledOnce()
+    expect(loader.assets.clearImageCache()).toBe(0)
+    const next = loader.assets.loadImage(sprite)
+    loader.pending[1]!.onload?.()
+    expect(await next !== original).toBe(true)
+    expect(loader.assets.clearImageCache()).toBe(1)
+    loader.dispose()
+  })
+
+  it('keeps the successful native decode when measuring it reenters the image error handler', async () => {
+    const loader = fixture(undefined, 4096)
+    const first = loader.assets.loadImage([sprite, 'fallback.png'])
+    const original = loader.pending[0]!
+    Object.defineProperty(original, 'width', {
+      get() {
+        original.onerror?.(new Error('stale native notification'))
+        return 32
+      },
+    })
+    original.onload?.()
+    expect(await first === original).toBe(true)
+    expect(loader.create).toHaveBeenCalledOnce()
+    expect(loader.assets.clearImageCache()).toBe(1)
+    loader.dispose()
+  })
+
+  it('still cancels a pending decode when measuring it stops the loader', async () => {
+    const loader = fixture(undefined, 4096)
+    const pending = loader.assets.loadImage(sprite)
+    const rejected = expect(pending).rejects.toThrow('Game stopped before loading image')
+    const original = loader.pending[0]!
+    Object.defineProperty(original, 'width', {
+      get() {
+        loader.dispose()
+        return 32
+      },
+    })
+    original.onload?.()
+    await rejected
+    expect(loader.assets.clearImageCache()).toBe(0)
+    expect(original.onload).toBeNull()
+    expect(original.onerror).toBeNull()
   })
 
   it('evicts the least recently reused decoded image across local and remote paths', async () => {
