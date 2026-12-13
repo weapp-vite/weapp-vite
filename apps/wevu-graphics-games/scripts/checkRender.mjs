@@ -1034,6 +1034,33 @@ try {
           if (jsonRead) {
             await jsonRead.catch(() => {})
           }
+          if (actions === play) {
+            if (id === 'dungeon') {
+              game.resize(size)
+              draw()
+              const initialFrame = canvas.toDataURL()
+              game.input('start', 92, 246, 1)
+              // 46px 内容区扣掉左右 32px 留白后，仅能给七列各分到 2px。
+              game.resize({ ...size, leftInset: 157, rightInset: 157 })
+              game.input('end', 136, 246, 1)
+              tap([178, 183])
+              draw()
+              game.resize(size)
+              draw()
+              if (canvas.toDataURL() !== initialFrame) {
+                throw new Error('Dungeon moved while its safe area could not fit visible tiles')
+              }
+            }
+            else if (id === 'kart') {
+              game.resize({ ...size, leftInset: 90, rightInset: 90, bottomInset: 100 })
+              for (const point of [play[0], [305, 595], [180, 620]]) {
+                tap(point)
+                if (game.snapshot().phase !== 'ready') {
+                  throw new Error(`Kart started from a touch under the screen cutout at ${point}`)
+                }
+              }
+            }
+          }
           game.resize(size)
           const initial = game.snapshot()
           draw()

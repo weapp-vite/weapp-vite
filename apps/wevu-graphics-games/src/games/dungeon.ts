@@ -16,6 +16,8 @@ const MAP = [
   '#######',
 ]
 const GRID = MAP.length
+const TILE_PADDING = 1
+const TILE_GUTTER = 2 * TILE_PADDING
 const WALL_COLOR = '#202330'
 const MAX_TORCH = 12
 const START_TORCH = 10
@@ -123,7 +125,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   function layoutWalls(viewport: Viewport) {
     const { width, height, pixelRatio } = viewport
     // 仅在源图与屏幕像素一一对应时复用，避免分数缩放改变像素边缘。
-    const pixelAligned = tile > 2
+    const pixelAligned = tile > 0
       && canvas.width === width * pixelRatio && canvas.height === height * pixelRatio
       && Number.isInteger(playfield.x * pixelRatio) && Number.isInteger(playfield.y * pixelRatio)
       && Number.isInteger(tile * pixelRatio)
@@ -143,9 +145,9 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       if (next && (next.size !== tile || next.ratio !== pixelRatio)) {
         next.layer.resize(tile * GRID, tile * GRID, pixelRatio)
         for (const { shape, x, y } of next.tiles) {
-          shape.x = x * tile + 1
-          shape.y = y * tile + 1
-          shape.width = shape.height = tile - 2
+          shape.x = x * tile + TILE_PADDING
+          shape.y = y * tile + TILE_PADDING
+          shape.width = shape.height = tile - TILE_GUTTER
         }
         next.layer.render()
         next.size = tile
@@ -281,11 +283,18 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       board.resize(viewport)
       hasDrawnBoard = false
       view = viewport
-      playfield.y = viewport.topInset + 116
-      const available = viewport.height - viewport.bottomInset - playfield.y - 106
-      tile = Math.max(0, Math.min(44, Math.floor((viewport.width - 32) / GRID), Math.floor(available / GRID)))
+      const { x, y, width, height } = board.content
+      const headerSpace = 116
+      const footerSpace = 106
+      playfield.y = y + headerSpace
+      const tileSize = Math.min(44, Math.floor((width - 32) / GRID), Math.floor((height - headerSpace - footerSpace) / GRID))
+      tile = tileSize > TILE_GUTTER ? tileSize : 0
+      if (!tile) {
+        swipe.reset()
+      }
       mapSpan = GRID * tile
-      playfield.x = (viewport.width - mapSpan) / 2
+      playfield.x = x + (width - mapSpan) / 2
+      playfield.visible = mapSpan > 0
       replay.width = mapSpan
       replay.y = replay.width + 52
       replay.visible = phase !== 'playing' && replay.width > 0
@@ -316,6 +325,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       }
     },
     frame() {
+      board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，或从火把所在格滑动')
+      const span = mapSpan
+      if (span === 0) {
+        board.end()
+        return
+      }
       const { x: left, y: top } = playfield
       const restartY = top + replay.y
       if (fallbackTorch?.visible) {
@@ -329,8 +344,6 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
         torchSprite.y = (row + 0.5) * tile
         torchSprite.width = torchSprite.height = size
       }
-      const span = mapSpan
-      board.begin('火把地牢', imageUnavailable ? '素材未加载 · 使用简版火把' : '点相邻地砖，或从火把所在格滑动')
       board.text('火光', left, top - 34, torchLabelStyle)
       board.text(`${Math.max(0, torch)}/${MAX_TORCH}`, left + 40, top - 34, torchNumberStyle)
       board.text(`得分 ${score}`, left + span, top - 34, { align: 'right', color: '#f7e7d2', size: 16 })
@@ -347,7 +360,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
           const cell = MAP[r][c]
           if (cell === '#') {
             if (drawWalls) {
-              board.rect(left + c * tile + 1, top + r * tile + 1, tile - 2, tile - 2, WALL_COLOR)
+              board.rect(left + c * tile + TILE_PADDING, top + r * tile + TILE_PADDING, tile - TILE_GUTTER, tile - TILE_GUTTER, WALL_COLOR)
             }
             continue
           }
@@ -355,7 +368,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
           const y = top + r * tile
           const lit = Math.abs(c - column) + Math.abs(r - row) <= (torch > 3 ? 2 : 1)
           const floor = cell === '~' ? '#56394c' : lit ? '#625044' : '#372d31'
-          board.rect(x + 1, y + 1, tile - 2, tile - 2, floor)
+          board.rect(x + TILE_PADDING, y + TILE_PADDING, tile - TILE_GUTTER, tile - TILE_GUTTER, floor)
           if (c === column && r === row) {
             if (!torchSprite && !fallbackTorch) {
               board.rect(x + tile * 0.28, y + tile * 0.28, tile * 0.44, tile * 0.44, '#e89143')

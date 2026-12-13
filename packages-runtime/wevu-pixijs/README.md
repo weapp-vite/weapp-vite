@@ -52,6 +52,10 @@ H5 画布应已挂载、有非零 CSS 内容宽高，并设置 `touch-action: no
 
 原生小游戏报告的 `safeArea.left/right` 在可确认时也通过 `resize(viewport)` 提供为 `leftInset/rightInset`：窗口须横向占满屏幕，且安全区域落在宿主报告的屏幕内。窗口较窄、缺少屏幕信息、或竖屏坐标越出当前横屏时，不猜测窗口的横向偏移；仍可通过 `layout` 单独覆盖任一边。H5／App WebView 仍从所处文档获取安全区。
 
+用 `getViewportContent(viewport)` 计算安全区内的 `{ x, y, width, height }`。小游戏从 `@wevu/pixijs/game` 导入，在 `resize(viewport)` 中调用；普通页面从 `@wevu/pixijs` 导入，可直接传布局回调的 `size`（没有留白时得到整个画布），也可提供自己测得的逻辑留白。第二个参数可复用已有矩形。留白耗尽某一轴时该轴尺寸为 `0`；不缩小画布，不改变 DPR，也不平移输入坐标。
+
+与 [PixiJS `ResizePlugin`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/app/ResizePlugin.ts) 一样，先确定实际画布尺寸，再布局场景。这里仅使用已经由[微信](https://developers.weixin.qq.com/minigame/dev/api/base/system/wx.getWindowInfo.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/foundation/system/system-information/tt-get-system-info-sync)、[支付宝](https://opendocs.alipay.com/mini-game/6cc95671_my.getWindowInfo)、[小红书](https://miniapp.xiaohongshu.com/doc/DC991559)或 WebView 适配层归一化的留白，不新增 SDK 调用。[《火把地牢》](../../apps/wevu-graphics-games/src/games/dungeon.ts)在内容区对齐棋盘，[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)只在内容区内开始触控，已经按住的拖动仍可移出并正常结束。
+
 H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打开《浮阶谜径》的 `index.html?bridge=2`，`enter(entry, 'start')` 会在首帧前收到 `entry.query.bridge === '2'`。读取的是画布所属文档 URL 的查询参数；值保持字符串，同名参数取最后一个，不读取 `#` 后的片段，也不伪造原生场景值。仍在后台初始化时不会请求首帧，直到文档可见。
 
 普通回到页面不会重放入口。URL 查询改变后，下一次回到前台才会向 `resume` 交付新的入口；清空查询时收到不含 `query` 的入口。仅改变键顺序或等价的 URL 编码，不算新的挑战。页面可见时修改地址不会立即重开游戏。App 如何打开该 URL 由 WebView 容器决定，库不注册系统深链或接管路由。

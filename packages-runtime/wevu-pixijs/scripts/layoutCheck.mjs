@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 export async function verifyGameLayout(page) {
   const result = await page.evaluate(async () => {
-    const { createTapGesture, startMiniGame } = await import('/game.mjs')
+    const { createTapGesture, getViewportContent, startMiniGame } = await import('/game.mjs')
     const { createRenderer2D } = await import('/2d.mjs')
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')
@@ -49,6 +49,7 @@ export async function verifyGameLayout(page) {
       const trim = renderer.stage.group({ pickable: false }).rect({ width: 4, height: 10, color: '#00f' })
       const prompt = renderer.stage.rect({ width: 4, height: 10, color: '#ff0' })
       const edge = renderer.stage.rect({ width: 3, height: 10, color: '#0ff' })
+      const content = { x: 0, y: 0, width: 0, height: 0 }
       const isMarker = node => node === marker
       const input = createTapGesture({
         pick: (x, y) => renderer.stage.hitTest(x, y, prompt.visible ? isMarker : undefined),
@@ -64,9 +65,10 @@ export async function verifyGameLayout(page) {
         frame: renderer.render,
         resize(viewport) {
           renderer.resize(viewport.width, viewport.height, viewport.pixelRatio)
-          marker.x = viewport.leftInset + 4
-          marker.y = viewport.topInset + 4
-          edge.x = viewport.width - viewport.rightInset - edge.width
+          getViewportContent(viewport, content)
+          marker.x = content.x + 4
+          marker.y = content.y + 4
+          edge.x = content.x + content.width - edge.width
           edge.y = marker.y
           marker.color = '#f00'
           trim.x = prompt.x = marker.x

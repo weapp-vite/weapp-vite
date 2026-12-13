@@ -12,6 +12,10 @@ assert.ok(Object.hasOwn(platformNames, platform), `expected one of: ${Object.key
 if (platform === 'jd') {
   assert.equal(process.argv.length, 3, 'test:jd only checks dungeon and does not take game IDs')
 }
+const sideInset = process.argv[3] === '--side-inset'
+if (process.argv[3] !== undefined) {
+  assert.ok(sideInset && platform === 'wx' && process.argv.length === 4, 'only the WeChat journey accepts --side-inset')
+}
 const platformName = platformNames[platform]
 const folder = path.resolve(import.meta.dirname, platform === 'wx' ? '../dist/dungeon' : `../dist/${platform}/dungeon`)
 const origin = `http://${platformName.toLowerCase()}-game.test`
@@ -20,23 +24,28 @@ const files = {
   '/assets/torch.png': 'image/png',
   ...(platform !== 'jd' && platform !== 'xhs' && { '/assets/ember-digits.ttf': 'font/ttf' }),
 }
-const safeArea = { top: 64, bottom: 700, left: 0, right: 360, width: 360, height: 636 }
+const windowWidth = sideInset ? 420 : 360
+const notchWidth = sideInset ? 70 : 0
+const safeArea = { top: 64, bottom: 700, left: notchWidth, right: windowWidth, width: windowWidth - notchWidth, height: 636 }
 const windowInfo = {
-  windowWidth: 360,
+  windowWidth,
   windowHeight: 720,
   pixelRatio: 2,
+  ...(sideInset && { screenWidth: windowWidth, screenHeight: 720 }),
   ...(platform !== 'swan' && { safeArea }),
 }
 // 百度不提供 safeArea，按游戏默认留白（上 44、下 12）布局；此窗口仍使用 44px 地砖。
 const boardOffsetY = platform === 'swan' ? 44 - safeArea.top : 0
-const boardPoint = point => boardOffsetY ? [point[0], point[1] + boardOffsetY] : point
+// 宽屏仍使用 44px 地砖；左侧额外留白使棋盘中心相对整屏中心再向右移动一半。
+const boardOffsetX = (windowWidth - 360 + notchWidth) / 2
+const boardPoint = ([x, y]) => [x + boardOffsetX, y + boardOffsetY]
 const dungeon = journeys.dungeon
-const play = boardOffsetY ? dungeon.play.map(boardPoint) : dungeon.play
+const play = boardOffsetX || boardOffsetY ? dungeon.play.map(boardPoint) : dungeon.play
 const restart = boardPoint(dungeon.restart)
 const spawn = boardPoint([92, 246])
 const probes = {
   wall: boardPoint([48, 202]),
-  restart: [60, restart[1]],
+  restart: [60 + boardOffsetX, restart[1]],
   torchBar: boardPoint([35, 164]),
 }
 const screenshots = process.env.WEVU_GAME_SCREENSHOTS
@@ -309,7 +318,7 @@ try {
   }
   await waitForBoard(exit, true)
   assert.deepEqual(errors, [])
-  console.log(`dungeon ${platformName} (Chromium ${platform} simulation): canceled swipe stays put, committed swipe moves, tap journey and replay both won`)
+  console.log(`dungeon ${platformName} (Chromium ${platform} simulation${sideInset ? ', asymmetric side inset' : ''}): canceled swipe stays put, committed swipe moves, tap journey and replay both won`)
 }
 finally {
   await browser.close()

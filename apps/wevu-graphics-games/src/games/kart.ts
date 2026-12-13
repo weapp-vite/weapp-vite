@@ -1,7 +1,7 @@
 import type { Mesh3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext, MiniGameGamepad } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { createFixedStep } from '@wevu/pixijs/game'
+import { createFixedStep, getViewportContent } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const finish = 96
@@ -124,7 +124,7 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
   let distance = 0
   let lateral = 0
   let lane = 0
-  let controlTop = 0
+  const controlArea = { x: 0, y: 0, width: 0, height: 0 }
   let touchControl: 'none' | 'steering' | 'restart' = 'none'
   const steeringKeys = new Set<string>()
   let restartKeyHeld = false
@@ -215,7 +215,7 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
 
   return {
     resize(viewport) {
-      controlTop = viewport.topInset + 56
+      getViewportContent(viewport, controlArea)
       world.resize(viewport)
       dirty = true
     },
@@ -235,7 +235,10 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
         }
         return
       }
-      if (kind === 'move' ? touchControl !== 'steering' : y < controlTop) {
+      if (kind === 'move'
+        ? touchControl !== 'steering'
+        : !(x >= controlArea.x && x < controlArea.x + controlArea.width
+          && y >= controlArea.y + 56 && y < controlArea.y + controlArea.height)) {
         return
       }
       if (phase === 'lost' || phase === 'won') {

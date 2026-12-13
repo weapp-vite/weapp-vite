@@ -1,6 +1,8 @@
 import type { Container2D, Text2D } from '@wevu/pixijs/2d'
+import type { ViewportContentRect } from '@wevu/pixijs/game'
 import type { CanvasTarget, Viewport } from './types'
 import { createRenderer2D, Rect2D } from '@wevu/pixijs/2d'
+import { getViewportContent } from '@wevu/pixijs/game'
 
 interface TextStyle {
   color?: string
@@ -25,6 +27,7 @@ export function createBoard(canvas: CanvasTarget) {
   let shapeCount = 0
   let labelCount = 0
   let viewport: Viewport
+  const content = { x: 0, y: 0, width: 0, height: 0 }
   let spriteLayer: Container2D | undefined
 
   function rect(x: number, y: number, width: number, height: number, color: string) {
@@ -66,15 +69,21 @@ export function createBoard(canvas: CanvasTarget) {
   return {
     resize(next: Viewport) {
       viewport = next
+      getViewportContent(next, content)
       render.resize(next.width, next.height, next.pixelRatio)
+    },
+    get content(): Readonly<ViewportContentRect> {
+      return content
     },
     begin(title: string, subtitle: string) {
       shapeCount = 0
       labelCount = 0
-      const { width, height, topInset } = viewport
+      const { width, height } = viewport
       rect(0, 0, width, height, '#10182a')
-      text(title, 18, topInset + 16, titleStyle)
-      text(subtitle, 18, topInset + 45, subtitleStyle)
+      if (content.width > 0 && content.height > 0) {
+        text(title, content.x + 18, content.y + 16, titleStyle)
+        text(subtitle, content.x + 18, content.y + 45, subtitleStyle)
+      }
     },
     rect,
     get overlay(): Container2D {

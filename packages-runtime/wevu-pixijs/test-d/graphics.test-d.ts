@@ -1,11 +1,11 @@
 import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, LoadAssetBundle, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteAtlasFrame2D, SpriteAtlasPack2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
-import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection } from '@wevu/pixijs/game'
+import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection, ViewportContentRect } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, getViewportContent, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -443,6 +443,13 @@ expectError(track('0.4'))
 expectError(createKeyframeTrack([{ at: 0.5, value: '6' }]))
 expectError(createKeyframeTrack([{ at: 0.5, value: 6, ease: () => 'linear' }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
+expectType<typeof getViewportContent>(graphicsRoot.getViewportContent)
+declare const measuredViewport: MiniGameViewport
+declare const measuredScene: SceneSize
+const contentBounds = getViewportContent(measuredViewport)
+expectType<ViewportContentRect>(contentBounds)
+expectType<ViewportContentRect>(graphicsRoot.getViewportContent(measuredScene, contentBounds))
+expectError(getViewportContent({ width: 320, height: 180, topInset: '20px' }))
 const wevuPage = useGraphicsPage({ maxPixelRatio: 1, maxCachedImages: 16, maxCachedImageBytes: 8 * 1024 ** 2 })
 expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())
