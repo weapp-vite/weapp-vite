@@ -16,6 +16,16 @@ export function hasRaisedMonumentBeacon(frame, [x, y]) {
   return false
 }
 
+export function hasMonumentFallWarning(frame) {
+  const { data } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] > 150 && data[i + 1] < 115 && data[i + 2] < 115 && data[i] - data[i + 1] > 70) {
+      return true
+    }
+  }
+  return false
+}
+
 export async function verifyMonumentEntry({ page, play, restart, drive, frame, firstFrame, winningFrame }) {
   const secondBridge = play.slice(-3)
   await page.goto('http://games.test/monument')

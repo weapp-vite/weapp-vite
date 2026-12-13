@@ -129,7 +129,7 @@ export const journeys = {
     expected: { phase: 'won', score: 1200 },
     restart: reload,
     restartPhase: 'ready',
-    alternate: { play: [...volley([1, 1, 1, 0]), 150], expected: { phase: 'lost', score: 0 } },
+    alternate: { play: [...volley([1, 1, 1, 0]), 139, reload, 11], expected: { phase: 'lost', score: 0 } },
   },
 }
 

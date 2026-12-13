@@ -1641,6 +1641,38 @@ describe('createGraphicsPage', () => {
     fire('unload')
   })
 
+  it('clears due cues and completion when a cue replaces the animated canvas', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const events: string[] = []
+    const surface = page.mount('#clip', () => ({ resize() {}, render() {} }), (_, assets) => {
+      if (events.length) {
+        return
+      }
+      animateProgress(assets, 0.016, () => {}, {
+        cues: [
+          {
+            at: 0.5,
+            run() {
+              events.push('replace')
+              surface.remount()
+            },
+          },
+          { at: 1, run() { events.push('late') } },
+        ],
+        onComplete: () => events.push('done'),
+      })
+    })
+    fire('ready')
+    await answer(0)
+    vi.advanceTimersByTime(32)
+    await answer(1)
+    vi.advanceTimersByTime(32)
+    expect(events).toEqual(['replace'])
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
+  })
+
   it('cancels retired callbacks during a frame without touching the new scope or the next canvas', async () => {
     vi.useFakeTimers()
     const { page, fire, answer } = fixture()

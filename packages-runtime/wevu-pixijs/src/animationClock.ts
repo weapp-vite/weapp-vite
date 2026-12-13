@@ -10,3 +10,6 @@ export function createElapsedTimeReader(): () => number {
 export function finiteAnimationTime(now: number): number | undefined {
   return Number.isFinite(now) ? now : undefined
 }
+
+/** 帧回调内可能同步卸载场景；旧订阅不能继续发事件。 */
+export const frameOwnerActive = Symbol('wevu.frameOwnerActive')

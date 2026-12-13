@@ -1,4 +1,5 @@
 import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
+import type { ProgressAnimationCue } from './progressAnimation'
 import { describe, expect, it, vi } from 'vitest'
 import { animateProgress } from './progressAnimation'
 
@@ -77,6 +78,83 @@ describe('animateProgress', () => {
     ticker.frame(1)
     expect(update).toHaveBeenCalledOnce()
     expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  it('fires each crossed cue once, after updating and before completion', () => {
+    const ticker = createTicker()
+    const events: (string | number)[] = []
+    const cues = [
+      { at: 0, run: () => events.push('start') },
+      { at: 0.25, run: () => events.push('quarter') },
+      { at: 0.25, run: () => events.push('also quarter') },
+      { at: 0.5, run: () => events.push('half') },
+      { at: 1, run: () => events.push('end') },
+    ]
+    animateProgress(ticker, 2, progress => events.push(progress), { cues, onComplete: () => events.push('done') })
+    cues[1]!.at = 1
+    ticker.frame(0)
+    ticker.frame(0)
+    ticker.frame(1.5)
+    ticker.frame(2)
+    ticker.frame(1)
+    expect(events).toEqual([0, 'start', 0, 0.75, 'quarter', 'also quarter', 'half', 1, 'end', 'done'])
+  })
+
+  it('uses capped progress to fire cues, not the raw elapsed time', () => {
+    const ticker = createTicker()
+    const halfway = vi.fn()
+    animateProgress(ticker, 1, () => {}, { maxStep: 0.25, cues: [{ at: 0.5, run: halfway }] })
+    ticker.frame(3)
+    expect(halfway).not.toHaveBeenCalled()
+    ticker.frame(3)
+    expect(halfway).toHaveBeenCalledOnce()
+  })
+
+  it.each(['cancel', 'throw'] as const)('does not emit another cue or complete after a cue can %s', (action) => {
+    const ticker = createTicker()
+    const failure = new Error('cue')
+    const next = vi.fn()
+    const stop = animateProgress(ticker, 1, () => {}, {
+      cues: [
+        {
+          at: 0.5,
+          run() {
+            if (action === 'throw') {
+              throw failure
+            }
+            stop()
+          },
+        },
+        { at: 1, run: next },
+      ],
+      onComplete: next,
+    })
+    if (action === 'throw') {
+      expect(() => ticker.frame(1)).toThrow(failure)
+    }
+    else {
+      ticker.frame(1)
+    }
+    ticker.frame(2)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid or unordered cue points', () => {
+    const ticker = createTicker()
+    for (const points of [[-0.01], [1.01], [NaN], [0.75, 0.5]]) {
+      const cues = points.map(at => ({ at, run() {} }))
+      expect(() => animateProgress(ticker, 1, () => {}, { cues })).toThrow(RangeError)
+    }
+  })
+
+  it('rejects missing cue slots before any frame can update', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    const cues: ProgressAnimationCue[] = []
+    cues.length = 1
+    expect(() => animateProgress(ticker, 1, update, { cues })).toThrow(TypeError)
+    ticker.frame(1)
+    expect(update).not.toHaveBeenCalled()
   })
 
   it.each([0, -1, Number.POSITIVE_INFINITY, Number.NaN])('rejects invalid duration or maximum step: %s', (value) => {

@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { journeys } from './journeys.mjs'
-import { hasRaisedMonumentBeacon } from './monumentEntryCheck.mjs'
+import { hasMonumentFallWarning, hasRaisedMonumentBeacon } from './monumentEntryCheck.mjs'
 
 const viewport = { width: 360, height: 720 }
 const { play, restart } = journeys.monument
@@ -119,6 +119,19 @@ try {
         }
       }
     }
+
+    await open('?fall-test=1')
+    await frame()
+    await drive([journeys.monument.alternate.play[0]])
+    await frame()
+    await advance(2)
+    assert.equal(hasMonumentFallWarning(await frame()), false, 'walking has not reached the fall cue')
+    await setHidden(true)
+    await advance(20)
+    await setHidden(false)
+    assert.equal(hasMonumentFallWarning(await frame()), false, 'time in the background does not trigger the warning')
+    await advance(1)
+    assert.ok(hasMonumentFallWarning(await frame()), 'the first resumed 50ms step crosses the fall cue')
 
     await open('#?bridge=2')
     const first = await frame()

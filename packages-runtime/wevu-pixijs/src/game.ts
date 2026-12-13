@@ -18,7 +18,7 @@ import type { MiniGameScreenAwakeHost } from './gameScreenAwake'
 import type { MiniGameShareCard, MiniGameShareHost } from './gameShare'
 import type { LoadMiniGameSubpackage, MiniGameSubpackageHost } from './gameSubpackages'
 import type { MiniGameMenuButtonRect, MiniGameViewport, MiniGameWindowInfo, ResolveMiniGameLayout } from './gameViewport'
-import { createElapsedTimeReader, finiteAnimationTime } from './animationClock'
+import { createElapsedTimeReader, finiteAnimationTime, frameOwnerActive } from './animationClock'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { createGameAccelerometer } from './gameAccelerometer'
 import { createGameAssetFiles } from './gameAssetFiles'
@@ -586,7 +586,8 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     if (!screenCanvas) {
       throw new Error('Mini-game requires a screen canvas; supply one or provide host.createCanvas')
     }
-    game = create(screenCanvas, {
+    const context: MiniGameContext & { readonly [frameOwnerActive]: () => boolean } = {
+      [frameOwnerActive]: () => !isStopped(),
       createOffscreenCanvas(options) {
         const width = options?.width
         const height = options?.height
@@ -684,7 +685,8 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         }
       },
       invalidateLayout,
-    })
+    }
+    game = create(screenCanvas, context)
   }
   catch (error) {
     state = 'stopped'

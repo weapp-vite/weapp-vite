@@ -351,6 +351,10 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 动画在下一次宿主帧开始，不同步绘制。更新到 `1` 后结束本次订阅，再调用可选的 `onComplete`。`stop()` 可重复调用，取消后不触发完成回调。`maxStep` 可限制单帧推进秒数，避免掉帧时角色瞬移；不设置则使用时钟给出的完整帧差。时长和步长必须为正有限数。使用场景 `assets` 时，页面隐藏或画布折叠期间不推进，换画布或卸载时释放旧订阅。页面已有的 `page.animate()` 仍使用毫秒并同步首绘，适合需要立即更新整个页面的动效。
 
+需要在动画里触发音效、震动或状态切换时，传 `cues: [{ at: 0.5, run: trigger }]`。`at` 为 `[0, 1]` 内的进度，按非递减顺序声明。每帧先 `update`，再依次触发所有新跨过的事件，最后才可能 `onComplete`。跳帧不会漏掉事件；取消或回调抛错会阻止之后的事件和完成回调。事件随宿主帧暂停，不另起计时器。
+
+示例：[《靶场对抗》](../../apps/wevu-graphics-games/src/games/training.ts)在充能过半时更新提示，[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)在开始坠落时显示预警。
+
 这种按帧差更新的方式参照 [PixiJS `Ticker`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/ticker/Ticker.ts)。动画不直接读取浏览器、[微信](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html)或[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/frame-rate/request-animation-frame)的帧时间戳，也不探测支付宝、小红书或其他宿主的同名 API。可对照[粒子实验台的爆发动画](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)和[《浮阶谜径》的走桥动画](../../apps/wevu-graphics-games/src/games/monument.ts)。
 
 用 `createKeyframeTrack()` 可以把旋转、透明度或位置的变化写成独立的数值轨。普通页面从 `@wevu/pixijs` 导入，独立小游戏从 `@wevu/pixijs/game` 导入，同一条轨道可交给 `animateProgress()` 或 `graphics.animate()`：

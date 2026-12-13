@@ -443,6 +443,8 @@ expectError(track('0.4'))
 expectError(createKeyframeTrack([{ at: 0.5, value: '6' }]))
 expectError(createKeyframeTrack([{ at: 0.5, value: 6, ease: () => 'linear' }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
+expectType<() => void>(animateProgress(page, 1, () => {}, { cues: [{ at: 0.5, run() {} }] }))
+expectError(animateProgress(page, 1, () => {}, { cues: [{ at: '50%', run() {} }] }))
 expectType<typeof getViewportContent>(graphicsRoot.getViewportContent)
 declare const measuredViewport: MiniGameViewport
 declare const measuredScene: SceneSize
@@ -452,6 +454,15 @@ expectType<ViewportContentRect>(graphicsRoot.getViewportContent(measuredScene, c
 expectError(getViewportContent({ width: 320, height: 180, topInset: '20px' }))
 const wevuPage = useGraphicsPage({ maxPixelRatio: 1, maxCachedImages: 16, maxCachedImageBytes: 8 * 1024 ** 2 })
 expectType<typeof page>(wevuPage)
+expectAssignable<typeof wevuPage>({
+  mount: page.mount,
+  update: page.update,
+  onFrame: page.onFrame,
+  invalidate: page.invalidate,
+  animate: page.animate,
+  loop: page.loop,
+  refresh: page.refresh,
+})
 expectType<typeof page>(useGraphicsPage())
 expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, namedAtlas.animation('step'), { ticker: wevuPage }))

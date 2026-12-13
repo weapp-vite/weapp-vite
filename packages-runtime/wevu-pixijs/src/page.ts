@@ -6,6 +6,7 @@ import type { ImageCacheOptions } from './gameImages'
 import type { GraphicsSceneAssets } from './pageAssets'
 import type { GraphicsPageHost } from './pageCanvasHost'
 import type { CanvasPointerPosition, GraphicsTouchBinding, GraphicsTouchOptions } from './pageInput'
+import { frameOwnerActive } from './animationClock'
 import { queryCanvas, readCanvasLayout } from './canvasQuery'
 import { checkImageCacheLimits } from './gameImages'
 import { createSceneAssetScope } from './pageAssets'
@@ -218,7 +219,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
   })
   hooks.onResize?.(refresh)
 
-  return {
+  const page = {
     /** 为当前画布创建场景；可以返回布局回调，或布局与清理钩子。 */
     mount<T extends PageRenderer>(
       selector: string,
@@ -548,4 +549,6 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     loop: timeline.loop,
     refresh,
   }
+  Object.defineProperty(page, frameOwnerActive, { value: () => !disposed })
+  return page
 }

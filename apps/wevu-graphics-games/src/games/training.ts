@@ -1,5 +1,6 @@
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
+import { animateProgress } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
 const WAVES = [0b100010001, 0b010101010, 0b101010101]
@@ -9,7 +10,8 @@ const WAVE_TIME = 7
 const RECHARGE = 0.6
 export const trainingBestScoreKey = 'training:best-score'
 
-export function createGame(canvas: CanvasTarget, { playSound, stopSounds, createSave }: MiniGameContext): Game {
+export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game {
+  const { playSound, stopSounds, createSave } = context
   const board = createBoard(canvas)
   const left = 16
   let width = 0
@@ -22,7 +24,8 @@ export function createGame(canvas: CanvasTarget, { playSound, stopSounds, create
   let targets = WAVES[0]
   let ammo = CHARGES
   let time = WAVE_TIME
-  let reload = 0
+  let cancelRecharge: (() => void) | undefined
+  let rechargeProgress = 0
   let score = 0
   let storageAvailable = true
   const record = createSave<number>(trainingBestScoreKey, {
@@ -68,18 +71,29 @@ export function createGame(canvas: CanvasTarget, { playSound, stopSounds, create
           targets = WAVES[0]
           ammo = CHARGES
           time = WAVE_TIME
-          reload = 0
           score = 0
           phase = 'ready'
           note = '点亮靶开始计时'
           dirty = true
         }
-        else if (phase === 'playing' && ammo < CHARGES && reload === 0) {
-          reload = RECHARGE
+        else if (phase === 'playing' && ammo < CHARGES && !cancelRecharge) {
+          rechargeProgress = 0
+          note = '正在补充能量'
+          cancelRecharge = animateProgress(context, RECHARGE, (progress) => {
+            rechargeProgress = progress
+          }, {
+            maxStep: 0.05,
+            cues: [{ at: 0.5, run() { note = '能量核心已启动' } }],
+            onComplete() {
+              cancelRecharge = undefined
+              ammo = CHARGES
+              note = '能量已充满'
+            },
+          })
         }
         return
       }
-      if ((phase !== 'ready' && phase !== 'playing') || y < top || y >= top + height || reload > 0 || ammo === 0) {
+      if ((phase !== 'ready' && phase !== 'playing') || y < top || y >= top + height || cancelRecharge || ammo === 0) {
         return
       }
       phase = 'playing'
@@ -116,14 +130,9 @@ export function createGame(canvas: CanvasTarget, { playSound, stopSounds, create
       if (phase === 'playing') {
         const dt = Math.max(0, Math.min(0.05, seconds))
         time = Math.max(0, time - dt)
-        if (reload > 0) {
-          reload = Math.max(0, reload - dt)
-          if (reload === 0) {
-            ammo = CHARGES
-            note = '能量已充满'
-          }
-        }
         if (time === 0) {
+          cancelRecharge?.()
+          cancelRecharge = undefined
           phase = 'lost'
           saveRecord()
           note = '本波超时，光靶仍未清完'
@@ -154,10 +163,10 @@ export function createGame(canvas: CanvasTarget, { playSound, stopSounds, create
         }
       }
       const ended = phase === 'won' || phase === 'lost'
-      const message = !ended && ammo === 0 && reload === 0 ? `${note} · 请补充` : note
+      const message = !ended && ammo === 0 && !cancelRecharge ? `${note} · 请补充` : note
       board.text(message, left + width / 2, buttonY - 36, { align: 'center', color: '#def4f1', size: 15 })
-      const label = ended ? '再玩一次' : reload > 0 ? '充能中…' : ammo === CHARGES ? '能量已满' : '补充能量'
-      board.button(label, left, buttonY, width, 48, ended || (reload === 0 && ammo < CHARGES) ? '#326b63' : '#3d505a')
+      const label = ended ? '再玩一次' : cancelRecharge ? `充能中… ${Math.floor(rechargeProgress * 100)}%` : ammo === CHARGES ? '能量已满' : '补充能量'
+      board.button(label, left, buttonY, width, 48, ended || (!cancelRecharge && ammo < CHARGES) ? '#326b63' : '#3d505a')
       board.end()
     },
     snapshot: () => ({ phase, score }),

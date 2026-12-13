@@ -10,7 +10,7 @@ import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
 import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker, verifyTorchTrim } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
-import { hasRaisedMonumentBeacon, verifyMonumentEntry } from './monumentEntryCheck.mjs'
+import { hasMonumentFallWarning, hasRaisedMonumentBeacon, verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { selectGames } from './selectGames.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
@@ -674,8 +674,11 @@ try {
       const { play, restart, alternate } = journeys.monument
       const secondBridge = play.slice(-3)
       const firstFrame = await captureFrame()
-      await drive(alternate.play)
-      assert.notEqual(await captureFrame(), firstFrame, 'an unconnected bridge triggers the fall')
+      await drive([alternate.play[0], 2])
+      assert.equal(hasMonumentFallWarning(await captureFrame()), false, 'the warning must not appear before the walker begins to fall')
+      await drive([1])
+      assert.ok(hasMonumentFallWarning(await captureFrame()), 'the warning appears at the start of the fall, not after it completes')
+      await drive([alternate.play[1] - 3])
       await drive([restart])
       assert.equal(await captureFrame(), firstFrame, 'replay restores the first bridge after a fall')
       await page.goto('http://games.test/monument?bridge=2&webgl-events=none')
@@ -842,7 +845,41 @@ try {
       await assertDormantGame(page, title)
       console.log('tavern: action changed the screen with zero additional idle frame callbacks')
     }
-    await drive(play.slice(firstActionCount))
+    if (id === 'training') {
+      const recharge = play.findIndex(action => typeof action === 'number')
+      await drive(play.slice(firstActionCount, recharge))
+      const observed = await page.evaluate(() => {
+        const context = document.querySelector('canvas').getContext('2d')
+        const fillText = context.fillText
+        const lines = new Set()
+        context.fillText = function (text, ...args) {
+          lines.add(text)
+          fillText.call(this, text, ...args)
+        }
+        try {
+          window.advanceGame(5)
+          const early = lines.has('能量核心已启动')
+          lines.clear()
+          window.hideGame()
+          window.advanceGame(20)
+          window.showGame()
+          window.advanceGame(1, 0)
+          const onReturn = lines.has('能量核心已启动')
+          lines.clear()
+          window.advanceGame(2)
+          return { early, onReturn, halfway: lines.has('能量核心已启动') }
+        }
+        finally {
+          context.fillText = fillText
+        }
+      })
+      assert.deepEqual(observed, { early: false, onReturn: false, halfway: true }, 'training: the halfway cue waits for active frames and is painted before recharging finishes')
+      console.log('training: the Canvas 2D halfway cue is painted after foreground frames resume')
+      await drive([play[recharge] - 7, ...play.slice(recharge + 1)])
+    }
+    else {
+      await drive(play.slice(firstActionCount))
+    }
     const winningFrame = await captureFrame()
     if (id === 'architecture') {
       // 第二指在组装时不会接管；先按下的手指离开后，可用新触点正常放置零件。
@@ -971,6 +1008,8 @@ try {
     await drive(alternate.play)
     const losingFrame = await captureFrame()
     if (recordKey) {
+      await drive([15])
+      assert.equal(await captureFrame(), losingFrame, 'training: timed-out recharge cannot refill energy or overwrite the loss prompt')
       assert.equal(await readTrainingRecord(page, recordKey), expected.score, 'training: a lower score does not overwrite the stored record')
     }
     await drive([restart])

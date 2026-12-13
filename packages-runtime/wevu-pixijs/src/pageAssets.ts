@@ -7,6 +7,7 @@ import type { MiniGameAbortController } from './gameAbort'
 import type { LoadMiniGameJson, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameAssetFiles'
 import type { ImageCacheOptions, MiniGameAssets, MiniGameImage, MiniGameImageLoader, MiniGameImageLoadOptions } from './gameImages'
 import type { SceneFrameScope } from './timeline'
+import { frameOwnerActive } from './animationClock'
 import { createAssetBundles } from './assetBundles'
 import { assetScopeSignal } from './assetScope'
 import { createGameAbortController } from './gameAbort'
@@ -32,7 +33,7 @@ export interface GraphicsSceneAssets extends SpriteAnimationTicker2D {
 }
 
 interface SceneAssetScope {
-  assets: GraphicsSceneAssets & AssetScope
+  assets: GraphicsSceneAssets & AssetScope & { readonly [frameOwnerActive]: () => boolean }
   setDrawable: SceneFrameScope['setDrawable']
   dispose: () => void
 }
@@ -108,6 +109,7 @@ export function createSceneAssetScope(
   return {
     assets: {
       get active() { return isCurrent() },
+      [frameOwnerActive]: isCurrent,
       get [assetScopeSignal]() {
         const controller = lifetime ??= createGameAbortController()
         if (!isCurrent() && !controller.signal.aborted) {

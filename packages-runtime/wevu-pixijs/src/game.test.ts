@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
 import { startMiniGame } from './game'
 import { createGameAbortController } from './gameAbort'
+import { animateProgress } from './progressAnimation'
 
 function fixture(
   options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadRemoteFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
@@ -166,6 +167,29 @@ describe('mini-game frame subscriptions', () => {
     expect(drawn).toEqual([0, 0, 2, 4])
     expect(session.pendingFrames()).toBe(0)
     session.stop()
+  })
+
+  it('skips later cues and completion when a terminal cue stops the real mini-game scope', () => {
+    const session = onDemand()
+    const events: string[] = []
+    animateProgress(session.assets, 0.02, () => {}, {
+      cues: [
+        {
+          at: 0.5,
+          run() {
+            events.push('exit')
+            session.stop()
+          },
+        },
+        { at: 1, run() { events.push('late') } },
+      ],
+      onComplete: () => events.push('done'),
+    })
+    session.draw(0)
+    session.draw(20)
+    expect(events).toEqual(['exit'])
+    expect(session.disposed()).toBe(1)
+    expect(session.pendingFrames()).toBe(0)
   })
 
   it('wakes again after an automatic animation requests replay and then throws', () => {

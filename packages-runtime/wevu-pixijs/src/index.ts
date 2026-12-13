@@ -17,7 +17,7 @@ export type { GraphicsCanvasMeasurement, GraphicsPageHooks, GraphicsPageOptions,
 export type { GraphicsSceneAssets } from './pageAssets'
 export type { CanvasPointerPosition, GraphicsCanvasTouch, GraphicsTouchBinding, GraphicsTouchEvent, GraphicsTouchOptions } from './pageInput'
 export { animateProgress } from './progressAnimation'
-export type { ProgressAnimationOptions } from './progressAnimation'
+export type { ProgressAnimationCue, ProgressAnimationOptions } from './progressAnimation'
 export { getViewportContent } from './viewportContent'
 export type { ViewportContentRect, ViewportContentSource } from './viewportContent'
 export { useGraphicsPage } from './wevu'

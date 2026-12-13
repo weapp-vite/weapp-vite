@@ -57,6 +57,11 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   let score = 0
   let checkpoint = 0
   let cancelWalk: (() => void) | undefined
+  let fallingWarning = false
+  const fallCues = [{
+    at: fallStart,
+    run() { fallingWarning = true },
+  }]
   let dirty = true
   const angles = [quarterTurn, 0]
 
@@ -78,6 +83,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     phase = 'playing'
     cancelWalk?.()
     cancelWalk = undefined
+    fallingWarning = false
     score = checkpoint
     angles[0] = spans[0].rotation[1] = checkpoint === 0 ? quarterTurn : 0
     angles[1] = spans[1].rotation[1] = 0
@@ -91,6 +97,10 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     const connected = angles[score] === score * quarterTurn
     const [x, z] = stations[score]
     const [nextX, nextZ] = stations[score + 1]
+    if (!connected) {
+      warning.position[0] = x
+      warning.position[2] = z
+    }
     cancelWalk = animateProgress(context, 0.75, (t) => {
       if (t === 0) {
         return
@@ -101,11 +111,10 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       dirty = true
     }, {
       maxStep: 0.05,
+      cues: connected ? undefined : fallCues,
       onComplete() {
         cancelWalk = undefined
         if (!connected) {
-          warning.position[0] = x
-          warning.position[2] = z
           phase = 'lost'
         }
         else if (++score === spans.length) {
@@ -172,7 +181,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         }
       }
       if (dirty || seconds === 0 || world.renderer.needsContextRecovery) {
-        world.renderer.render(phase === 'won' ? wonScene : phase === 'lost' ? lostScene : playingScene, world.camera)
+        world.renderer.render(phase === 'won' ? wonScene : fallingWarning ? lostScene : playingScene, world.camera)
         dirty = false
       }
     },
