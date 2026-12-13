@@ -68,6 +68,12 @@ export interface RuntimeRendererContext {
   session: {
     createIntersectionObserver: (scope: any, options?: Record<string, any>) => any
     createMediaQueryObserver: (scope: any) => any
+    onComponentEvent?: (event: {
+      detail: unknown
+      eventName: string
+      options: Record<string, any>
+      scopeId: string
+    }) => void
     requestRender: (callback?: () => void) => void
     selectAllComponentsWithin: (scopeId: string, selector: string) => any[]
     selectComponentWithin: (scopeId: string, selector: string) => any

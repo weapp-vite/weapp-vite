@@ -1,4 +1,4 @@
-import type { MiniProgramEmissionSource, MiniProgramNode } from '@mpcore/test'
+import type { MiniProgramEmissionSource, MiniProgramLocator, MiniProgramNode } from '@mpcore/test'
 import { mergeConfig } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { mpcoreTest, registerMpcoreMatchers } from './index'
@@ -17,17 +17,15 @@ describe('@mpcore/vitest', () => {
     expect(mergeConfig(config, plugin.config(config)).test.setupFiles).toEqual(config.test.setupFiles)
   })
 
-  it('registers mini-program matchers explicitly', () => {
+  it('registers mini-program matchers explicitly', async () => {
     registerMpcoreMatchers()
     const node = {
       dataset: { kind: 'counter' },
       getAttribute(name: string) {
         return name === 'data-kind' ? 'counter' : undefined
       },
-      get isConnected() {
-        return true
-      },
-      textContent: 'count: 2',
+      exists: () => true,
+      text: () => 'count: 2',
     } as unknown as MiniProgramNode
     const emissions: MiniProgramEmissionSource = {
       emitted: eventName => eventName === 'change' ? [{ value: 2 }] : [],
@@ -41,5 +39,14 @@ describe('@mpcore/vitest', () => {
     expect(node).toHaveAttribute('data-kind', 'counter')
     expect(node).toHaveDataset({ kind: 'counter' })
     expect(emissions).toHaveEmitted('change', { value: 2 })
+
+    const locator = { element: async () => node, elements: async () => [node] } as unknown as MiniProgramLocator
+    await expect(locator).toBeInTheMiniProgram()
+    await expect(locator).toHaveTextContent('count: 2')
+    await expect(locator).toHaveAttribute('data-kind', 'counter')
+    await expect(locator).toHaveDataset({ kind: 'counter' })
+
+    const missing = { element: async () => node, elements: async () => [] } as unknown as MiniProgramLocator
+    await expect(missing).not.toBeInTheMiniProgram()
   })
 })

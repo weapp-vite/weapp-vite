@@ -18,8 +18,10 @@ import {
   mountRuntimeInstance,
   teardownRuntimeInstance,
 } from 'wevu/internal-runtime'
+import { assertWevuLifecycleHookName } from './lifecycle'
 import { isComponentSubject, mountComponent } from './mountComponent'
 import { applyDataPayload, applyGlobalOptions, createEmitted } from './mountHelpers'
+import { createSetDataRecorder, createUnwrappedBindings, snapshotRecord } from './wrapperHelpers'
 
 type MountSubject<Bindings extends Record<string, any>, Props extends Record<string, any>>
   = | TestSetupFunction<Bindings, Props>
@@ -56,7 +58,7 @@ export function mount<
   const setup = resolveSetup(subject)
   const props = { ...(options.props ?? {}) } as Props
   const initialData = resolveData(options.data)
-  const setDataCalls: Record<string, any>[] = []
+  const setDataRecorder = createSetDataRecorder()
   const emissions: EmittedEventMap = Object.create(null)
   let unmounted = false
 
@@ -66,7 +68,7 @@ export function mount<
     route: options.route,
     is: options.componentName,
     setData(payload: Record<string, any>, callback?: () => void) {
-      setDataCalls.push({ ...payload })
+      setDataRecorder.recordHostPayload(payload)
       applyDataPayload(host.data, payload)
       const result = options.adapter?.setData?.(payload)
       if (result && typeof (result as Promise<void>).then === 'function') {
@@ -126,12 +128,16 @@ export function mount<
     get vm() {
       return runtime.proxy as Record<string, any> & Bindings & { $props: Props }
     },
+    bindings: createUnwrappedBindings<Bindings>(() => runtime.setupState),
     instance: runtime as WevuTestWrapper<Bindings, Props, Data>['instance'],
     host,
-    setDataCalls,
+    setDataCalls: setDataRecorder.calls,
     get isUnmounted() {
       return unmounted
     },
+    props: () => snapshotRecord(host.properties as Record<string, any> | undefined) as Props,
+    data: () => snapshotRecord(host.data as Record<string, any> | undefined) as Data,
+    lastSetData: setDataRecorder.last,
     async setProps(nextProps) {
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 setProps()')
@@ -143,14 +149,17 @@ export function mount<
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 setData()')
       }
-      Object.assign(runtime.state, data)
+      applyDataPayload(runtime.state as Record<string, any>, data)
       await nextTick()
+      // 调度后的宿主载荷可能展开路径键，调用方入参才是 lastSetData() 的约定。
+      setDataRecorder.recordWrapperPayload(data)
     },
     emitted: createEmitted(emissions),
     async triggerHook(name, ...args) {
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 triggerHook()')
       }
+      assertWevuLifecycleHookName(name, host as Record<string, any>)
       callHookList(host, name, args)
       await nextTick()
     },

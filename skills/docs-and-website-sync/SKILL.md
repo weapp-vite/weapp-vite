@@ -58,7 +58,7 @@ description: 面向 weapp-vite monorepo 的文档、website 与公开 skills 同
    - `skills/*/SKILL.md`
    - `packages/*/skills/*/SKILL.md`
    - `packages-runtime/*/skills/*/SKILL.md`
-2. 确定现有正文归属。官网负责完整公开用法，README 保留入口和最小示例。随包文档维护清单内的版本化离线说明，`AGENTS.md` 与 skills 分别维护执行约束和操作流程。按读者和发布形态核对入口：
+2. 确定现有正文归属。配置、CLI、模板等公共用法由官网完整维护，README 保留入口和最小示例；若包 README 已承载某项能力的完整契约（如 `@mpcore/test`、`@wevu/json-render`），以包 README 为准，官网维护公开入口、集成示例与摘要并链向 README；其余主题按下述入口表分工。随包文档维护清单内的版本化离线说明，`AGENTS.md` 与 skills 分别维护执行约束和操作流程。按读者和发布形态核对入口：
    - 配置变化：`website/config/**`
    - CLI / AI / MCP：`website/guide/**`、`website/packages/**`、`website/.vitepress/components/AiLearningPage.vue`、`packages/weapp-vite/README.md`
    - 脚手架与 AI 约束：`website/packages/create-weapp-vite.md`、`packages/create-weapp-vite/src/agents.ts`

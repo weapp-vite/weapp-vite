@@ -79,10 +79,11 @@ export default defineConfig({
 ```
 
 ```ts
-import { mountComponent } from '@wevu/test-utils'
+import { mount } from '@wevu/test-utils'
 import Counter from './Counter.vue'
 
-const wrapper = mountComponent(Counter, { props: { initial: 1 } })
+// 与 @vue/test-utils 的 mount(Component, options) 同形；mount() 会自动识别组件定义
+const wrapper = mount(Counter, { props: { initial: 1 } })
 expect(wrapper.vm.$props.initial).toBe(1)
 wrapper.vm.increment()
 await wrapper.nextTick()
@@ -113,12 +114,32 @@ app/page SFC、完整构建产物、逻辑 WXML、选择器、布局、宿主 mo
 
 ### wrapper
 
-- `vm`：Wevu public instance，包含 setup 返回的绑定和方法。
+- `vm`：Wevu public instance，包含 setup 返回的绑定和方法；ref/computed 保持未解包语义。
+- `bindings`：setup 返回值的解包视图。读取 ref/computed 直接得到 value，写入会回写对应 ref，computed 只读、与 Vue 一致；`vm` 保持原样，两者并列存在。以 `__` 开头的运行时内部键（如 `useCssVars` 注入的样式）不出现在枚举、读取或写入中；严格模式下写入会抛 `TypeError`。
+- `props()`：当前 props 的浅拷贝。
+- `data()`：当前宿主数据的浅拷贝，包含最近一次 setData 的合并结果。
+- `lastSetData()`：最近一笔 setData 载荷的浅拷贝，没有则返回 `{}`。
 - `setProps(props)`：更新 props，并等待一次 Wevu 调度。
-- `setData(data)`：更新 runtime state，并等待一次 Wevu 调度。
+- `setData(data)`：按 `@vue/test-utils` 语义支持 `'a.b'` 与 `'list[0].name'` 路径键（数组中间节点保持数组），更新 runtime state，并等待一次 Wevu 调度；写入同时反映到 `data()` 与 `vm`。
 - `emitted(name?)`：读取事件。返回值形状为 `[[detail]]`，与 Vue Test Utils 的 emitted 查询方式一致。
-- `triggerHook(name, ...args)`：触发指定的小程序生命周期 hook 后等待调度。
+- `triggerHook(name, ...args)`：触发 runtime 实际注册的小程序生命周期 hook 后等待调度。入参提示已知生命周期键，同时兼容 `string` 变量；未注册且不在已知列表中的名称会在运行时抛错并列出可用值，runtime 实际注册的键始终允许。Vue 对齐名在 Wevu 中被映射到这些键：`onMounted` -> `onReady`、`onUnmounted` -> `onUnload`、`onActivated` -> `onShow`、`onDeactivated` -> `onHide`；手动触发更新类 hook 使用本包重新导出的 `WEVU_ON_UPDATED_HOOK` / `WEVU_ON_BEFORE_UPDATE_HOOK` / `WEVU_ON_BEFORE_UNMOUNT_HOOK`；可用名称列表同时以 `WEVU_LIFECYCLE_HOOK_NAMES` 导出。
 - `nextTick()`：等待 Wevu 更新队列。
 - `unmount()`：触发卸载 hook 并停止响应式副作用。
 
-该包不提供 DOM、WXML、布局可见性或真实宿主导航断言；这些行为应在 `@mpcore/test` 或对应 IDE/headless e2e 中验证。`onUpdated` 当前只有 runtime 的注册/手动派发入口，生产更新链路尚未自动派发，本工具不会伪造这一语义。
+### `flushPromises()`
+
+先 `await nextTick()`，再让出 `setTimeout(0)`，用于 `triggerHook` / `setData` / `emitted` 之后统一收尾。@vue/test-utils 的 `flushPromises` 只用一次宏任务收尾；这里额外等待一轮 `nextTick()`，让 Wevu 调度队列先行落定。
+
+```ts
+import { flushPromises } from '@wevu/test-utils'
+
+wrapper.bindings.count = 2
+await flushPromises()
+expect(wrapper.data().count).toBe(2)
+```
+
+`bindings` 只反映 setup 返回值；Options API 组件的 data、computed 和 methods 继续通过 `wrapper.vm` 读取。`props()`、`data()`、`lastSetData()` 都返回浅拷贝：修改返回对象的顶层字段不会写回 wrapper 内部状态，嵌套对象仍与传入值或内部状态共享引用。
+
+双端共享组件逻辑时，把 `bindings` 当作 `@vue/test-utils` 的 `wrapper.vm` 视图：两边都使用 `mount(Component, { props })`、`props()`、`setProps()`、`emitted()`、`flushPromises()` 和 `unmount()`。WXML 树与交互由 [`@mpcore/test`](/packages/mpcore-test) 的异步 locator 承担。
+
+该包不提供 DOM、WXML、布局可见性或真实宿主导航断言，也没有 `find`、`findComponent`、`trigger('click')`、`setValue`、`html`、`isVisible`；这些行为应在 `@mpcore/test` 或对应 IDE/headless e2e 中验证。`onUpdated` 当前只有 runtime 的注册/手动派发入口（本包重新导出的 `WEVU_ON_UPDATED_HOOK`），小程序生产更新链路不会自动派发（nativeDom 等 DOM 宿主由对应渲染层派发），本工具不会伪造这一语义。

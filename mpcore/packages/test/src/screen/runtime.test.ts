@@ -34,11 +34,11 @@ it('resolves retained queries by runtime nodeId across artifact updates and cond
     await page.setData({ message: 'updated' })
     await screen.refresh()
     expect(scoped.getByText('updated')).toBeDefined()
-    expect(panel.textContent).toBe('updated')
+    expect(panel.text()).toBe('updated')
 
     await page.setData({ visible: false })
     await screen.refresh()
-    expect(panel.isConnected).toBe(false)
+    expect(panel.exists()).toBe(false)
     expect(() => scoped.getByTestId('panel')).toThrow('within() root is no longer present')
     expect(() => toMiniProgramSnapshot(panel)).toThrow('node is no longer present')
 
@@ -46,8 +46,8 @@ it('resolves retained queries by runtime nodeId across artifact updates and cond
     await screen.refresh()
     const restored = screen.getByTestId('panel')
     expect(restored.nodeId).toBe(panel.nodeId)
-    expect(panel.isConnected).toBe(true)
-    expect(panel.textContent).toBe('restored')
+    expect(panel.exists()).toBe(true)
+    expect(panel.text()).toBe('restored')
     expect(scoped.getByText('restored')).toBeDefined()
     expect(toMiniProgramSnapshot(scoped)).toEqual(toMiniProgramSnapshot(restored))
   }

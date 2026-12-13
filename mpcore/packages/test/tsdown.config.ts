@@ -3,7 +3,11 @@ import { defineConfig } from 'tsdown'
 export default defineConfig({
   entry: ['./src/index.ts'],
   format: ['esm'],
-  dts: true,
+  dts: {
+    compilerOptions: {
+      stripInternal: true,
+    },
+  },
   clean: true,
   deps: {
     resolveDepSubpath: true,

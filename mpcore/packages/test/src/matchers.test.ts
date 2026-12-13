@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { toHaveAttribute, toHaveTextContent } from './matchers'
 
 function textNode(textContent: string) {
-  return { textContent } as MiniProgramNode
+  return { text: () => textContent } as MiniProgramNode
 }
 
 it('preserves partial text and reusable regular expressions', () => {

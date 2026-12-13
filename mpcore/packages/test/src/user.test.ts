@@ -13,12 +13,12 @@ describe('component user interactions', () => {
     }
   })
 
-  async function render() {
+  async function render(route = '/pages/index/index') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcore-user-'))
     cleanups.push(async () => fs.rmSync(root, { force: true, recursive: true }))
     const files: Record<string, string> = {
       'project.config.json': JSON.stringify({ miniprogramRoot: '.' }),
-      'app.json': JSON.stringify({ pages: ['pages/index/index'] }),
+      'app.json': JSON.stringify({ pages: ['pages/index/index', 'pages/native/index'] }),
       'app.js': 'App({})',
       'pages/index/index.json': JSON.stringify({ usingComponents: { outer: '/components/outer/index' } }),
       'pages/index/index.js': `Page({
@@ -28,6 +28,14 @@ describe('component user interactions', () => {
       'pages/index/index.wxml': `<outer>
         <button data-testid="projected" bindtap="increment">Projected {{projected}}</button>
       </outer>`,
+      'pages/native/index.json': JSON.stringify({}),
+      'pages/native/index.js': `Page({
+        data: { submitted: false },
+        submit() { this.setData({ submitted: true }) },
+      })`,
+      'pages/native/index.wxml': `<form bindsubmit="submit"><button data-testid="submit" form-type="submit">Submit</button></form>
+        <textarea data-testid="native-input" />
+        <text wx:if="{{submitted}}">submitted</text>`,
       'components/outer/index.json': JSON.stringify({
         component: true,
         usingComponents: { counter: '/components/counter/index' },
@@ -63,7 +71,7 @@ describe('component user interactions', () => {
     }
     const project = createTestProject({ artifact: { projectPath: root } })
     cleanups.push(() => project.close())
-    return await project.renderPage('/pages/index/index')
+    return await project.renderPage(route)
   }
 
   it('interacts with the selected nested instance while page queries remain isolated', async () => {
@@ -84,6 +92,14 @@ describe('component user interactions', () => {
     await user.tap(screen.getByTestId('projected'))
     expect(screen.getByText('Projected 1')).toBeDefined()
     expect(screen.getByText('second count: 1')).toBeDefined()
+  })
+
+  it('keeps native interactions working when no declared binding exists', async () => {
+    const { screen, user } = await render('/pages/native/index')
+    await expect(user.input(screen.getByTestId('native-input'), 'typed')).resolves.toBeUndefined()
+
+    await user.tap(screen.getByTestId('submit'))
+    expect(screen.getByText('submitted')).toBeDefined()
   })
 
   it('rejects a removed component node without interacting with its sibling', async () => {

@@ -95,7 +95,7 @@ describe('@mpcore/test', () => {
     expect(result.screen.getByText('count: 2')).toBeDefined()
 
     await project.close()
-    expect(() => result.screen.getByText('count: 2').textContent).toThrow('closed')
+    expect(() => result.screen.getByText('count: 2').text()).toThrow('closed')
   })
 
   it('supports get, query, find, getAll and within variants', async () => {

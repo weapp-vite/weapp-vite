@@ -1,22 +1,37 @@
 import type { RuntimeApp } from 'wevu'
 import type { EmittedEventMap, MountOptions, WevuTestWrapper } from './types'
 
+const ARRAY_INDEX_PATH_RE = /\[(\d+)\]/gu
+const ARRAY_INDEX_SEGMENT_RE = /^\d+$/u
+
+function isArrayIndexSegment(segment: string | undefined) {
+  return ARRAY_INDEX_SEGMENT_RE.test(segment ?? '')
+}
+
 function setDataPath(target: Record<string, any>, path: string, value: unknown) {
-  const segments = path.split('.').filter(Boolean)
-  if (segments.length < 2) {
-    target[path] = value
+  const segments = path
+    .replace(ARRAY_INDEX_PATH_RE, '.$1')
+    .split('.')
+    .map(segment => segment.trim())
+    .filter(Boolean)
+  if (segments.length === 0) {
     return
   }
 
   let current = target
-  for (const segment of segments.slice(0, -1)) {
-    const existing = current[segment]
-    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
-      current[segment] = {}
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const segment = segments[index]!
+    const key = isArrayIndexSegment(segment) ? Number(segment) : segment
+    const existing = current[key]
+    if (!existing || typeof existing !== 'object') {
+      // 与模拟器宿主一致：下一段是数字下标时补数组，否则补对象。
+      current[key] = isArrayIndexSegment(segments[index + 1]) ? [] : {}
     }
-    current = current[segment]
+    current = current[key]
   }
-  current[segments[segments.length - 1]] = value
+
+  const leaf = segments.at(-1)!
+  current[isArrayIndexSegment(leaf) ? Number(leaf) : leaf] = value
 }
 
 export function applyDataPayload(target: Record<string, any>, payload: Record<string, any>) {

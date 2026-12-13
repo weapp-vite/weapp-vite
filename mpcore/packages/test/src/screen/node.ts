@@ -27,6 +27,7 @@ export class MiniProgramNode {
     )
   }
 
+  /** DOM 风格存在性字段，与 `exists()` 完全一致。 */
   get isConnected() {
     return this.owner.hasNode(this.nodeId)
   }
@@ -39,7 +40,23 @@ export class MiniProgramNode {
     return this.current.tag
   }
 
+  /** DOM 风格文本字段，与 `text()` 读取完全一致。 */
   get textContent() {
+    return this.current.text
+  }
+
+  classes(): string[]
+  classes(className: string): boolean
+  classes(className?: string) {
+    const classes = (this.current.attrs.class ?? '').split(/\s+/u).filter(Boolean)
+    return className === undefined ? classes : classes.includes(className)
+  }
+
+  exists() {
+    return this.owner.hasNode(this.nodeId)
+  }
+
+  text() {
     return this.current.text
   }
 

@@ -53,6 +53,37 @@ describe('public mini-program event bindings', () => {
   })
 })
 
+describe('component event session notification', () => {
+  it('forwards the original trigger payload to session subscribers', () => {
+    const received: unknown[] = []
+    const scope: RuntimeRenderScope = {
+      data: {},
+      getMethod: () => () => {},
+      getScopeId: () => 'page:listener',
+    }
+    const origin: DomNodeLike = { attribs: {} }
+    registerComponentEventNode(origin, scope)
+    const componentScopes = new Map<string, RuntimeRenderScope>([
+      ['component:source', { ...scope, hostNode: origin, listenerScopeId: scope.getScopeId() }],
+    ])
+    buildComponentTrigger('component:source', {
+      componentScopes,
+      session: { onComponentEvent: event => received.push(event) },
+    })(
+      createComponentInstance({ definition: {} }),
+      'change',
+      { value: 2 },
+      { bubbles: true },
+    )
+    expect(received).toEqual([{
+      detail: { value: 2 },
+      eventName: 'change',
+      options: { bubbles: true },
+      scopeId: 'component:source',
+    }])
+  })
+})
+
 describe.each([false, true])('event syntax with cached host bindings: %s', (host) => {
   it('resolves legacy precedence independently for capture and bubble in either attribute order', () => {
     const attributes = [

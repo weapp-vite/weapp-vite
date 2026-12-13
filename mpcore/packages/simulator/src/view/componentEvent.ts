@@ -1,5 +1,5 @@
 import type { HeadlessComponentInstance } from '../runtime/componentInstance'
-import type { DomNodeLike, RuntimeRenderScope } from '../runtime/render/types'
+import type { DomNodeLike, RuntimeRendererContext, RuntimeRenderScope } from '../runtime/render/types'
 import type { MiniProgramEventBinding } from './eventBinding'
 import type { MiniProgramEventPhases } from './eventBindingParser'
 import type { NativeBooleanSnapshot } from './nativeBoolean'
@@ -144,7 +144,10 @@ export function orderComponentAttachmentScopes(
 
 export function buildComponentTrigger(
   componentScopeId: string,
-  context: { componentScopes: Map<string, RuntimeRenderScope> },
+  context: {
+    componentScopes: Map<string, RuntimeRenderScope>
+    session?: Pick<RuntimeRendererContext['session'], 'onComponentEvent'>
+  },
 ) {
   return (
     instance: HeadlessComponentInstance,
@@ -157,6 +160,7 @@ export function buildComponentTrigger(
     if (!originScope || !origin) {
       return
     }
+    context.session?.onComponentEvent?.({ detail, eventName, options: triggerOptions ?? {}, scopeId: componentScopeId })
     const bubbles = triggerOptions?.bubbles ?? false
     const capturePhase = triggerOptions?.capturePhase ?? false
     const composed = triggerOptions?.composed ?? false
