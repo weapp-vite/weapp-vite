@@ -225,6 +225,27 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 自定义步进可用 `graphics.onFrame(seconds => …)`，返回 `false` 或调用返回的取消函数停止。首帧、回前台的第一帧以 `0` 秒开始，不累计后台时间。`graphics.invalidate()` 只合并请求一次重绘；逐帧订阅、`animate()` 和 `loop()` 共用页面现有帧调度，不挑某一张原生 Canvas 来驱动其他画布。
 
+`mount()` 的 setup 回调第二个参数是当前画布的 `assets`。可按与小游戏 `context.loadImage()` 相同的字符串／候选列表写法加载图片，不需要直接访问宿主 SDK：
+
+```ts
+graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
+  void assets.loadImage(['assets/torch.webp', 'assets/torch.png']).then((image) => {
+    if (assets.active) {
+      stage.sprite(image)
+      assets.invalidate()
+    }
+  }).catch((error) => {
+    if (assets.active) {
+      console.error(error)
+    }
+  })
+})
+```
+
+同一张已解码图片可以交给 2D 精灵或当前画布对应的 3D 贴片，例如 `scene.plane({ texture: image })`。图集元数据若随包导入，继续用 `createSpriteAtlas(image, atlasData)`。同一场景中的重复路径共享解码结果，不跨画布缓存；替换画布或卸载页面会清理缓存并拒绝尚未完成的等待。页面隐藏不释放素材。
+
+微信、[抖音（基础库 1.87.0 起）](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/canvas/v2/Canvas/Canvas.createImage)和[支付宝](https://opendocs.alipay.com/mini/api/createimage)普通页面使用 Canvas 节点的 `createImage()`，H5／App WebView 使用画布所属文档解码。路径原样传给宿主。H5／App WebView 使用匿名 CORS 加载跨域图片，服务器须允许该页面来源，才能用作 WebGL 贴图；不允许时会继续尝试下一个候选。`useGraphicsPage({ loadImage(canvas, source) { … } })` 可提供自定义解码器，仍复用场景缓存。该接口不把小红书、百度或京东的旧式绘图上下文转换为 Canvas 节点，也不代替小游戏的下载接口。
+
 如果画布节点仍在，但测得宽或高为零，`mount` 会暂缓创建，或暂停该画布的绘制和 `point(event)`，不会销毁已创建的场景。下次测到非零尺寸就继续，其他画布不受影响。页面显示或窗口尺寸变化时会自动测量；如果只切换了页面内的标签页等局部布局，可在布局更新后调用 `graphics.refresh()`。选择器找不到节点仍会报告加载错误。
 
 如果 `v-if`、列表 `key` 等操作实际替换了同一选择器对应的 Canvas 节点，等布局提交（例如 `await nextTick()`），再调用 `space.remount()`。它先清理旧场景，再为新节点执行工厂和 setup，不修改页面模板。setup 可继续返回布局函数，也可返回 `{ layout, dispose }`，用 `dispose` 取消属于该场景的动画、订阅或其他资源。普通窗口变化和保留同一节点的折叠仍用原有测量，不会重建场景。

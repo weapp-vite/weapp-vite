@@ -1,7 +1,10 @@
+import type { Image2D } from './2d'
 import type { CanvasTarget } from './canvas'
 import type { WeappCanvasQuery } from './canvasQuery'
+import type { GraphicsSceneAssets } from './pageAssets'
 import type { GraphicsPageHost } from './pageCanvasHost'
 import { queryCanvas, readCanvasLayout } from './canvasQuery'
+import { createSceneAssetScope } from './pageAssets'
 import { resolveGraphicsPageHost } from './pageCanvasHost'
 import { createTimeline } from './timeline'
 
@@ -21,6 +24,8 @@ export interface GraphicsPageOptions {
   host?: GraphicsPageHost
   /** 自定义宿主可直接提供画布测量；提供时不读取 host 或 query。 */
   resolveCanvas?: (selector: string) => GraphicsCanvasMeasurement | PromiseLike<GraphicsCanvasMeasurement>
+  /** 自定义宿主可提供能由目标画布直接绘制的已解码图片。 */
+  loadImage?: (canvas: CanvasTarget, source: string) => Image2D | PromiseLike<Image2D>
   maxPixelRatio?: number
 }
 
@@ -87,6 +92,7 @@ interface PageSurface {
 export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPageOptions = {}) {
   const surfaces = new Map<string, PageSurface>()
   const maxPixelRatio = options.maxPixelRatio ?? 2
+  const loadImage = options.loadImage
   let host: GraphicsPageHost | undefined
 
   function readDefaultCanvas(selector: string) {
@@ -203,7 +209,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
     mount<T extends PageRenderer>(
       selector: string,
       create: (canvas: CanvasTarget) => T,
-      setup: (scene: T) => SceneSetup,
+      setup: (scene: T, assets: GraphicsSceneAssets) => SceneSetup,
       onError?: (error: unknown) => void,
     ) {
       if (disposed || surfaces.has(selector)) {
@@ -211,6 +217,7 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       }
       let renderer: T | undefined
       let sceneSetup: SceneSetup
+      let sceneAssets: { dispose: () => void } | undefined
       let size: SceneSize | undefined
       let drawable = false
       let left: number | undefined
@@ -229,9 +236,12 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       function dispose() {
         const current = renderer
         const currentSetup = sceneSetup
+        const currentAssets = sceneAssets
         renderer = undefined
         sceneSetup = undefined
+        sceneAssets = undefined
         size = undefined
+        currentAssets?.dispose()
         releaseScene(current, currentSetup)
       }
 
@@ -324,7 +334,14 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
             if (!isCurrentScene(activeGeneration)) {
               return
             }
-            sceneSetup = setup(renderer)
+            const scope = createSceneAssetScope(
+              node,
+              () => isCurrentScene(activeGeneration),
+              timeline.invalidate,
+              loadImage && (src => loadImage(node, src)),
+            )
+            sceneAssets = scope
+            sceneSetup = setup(renderer, scope.assets)
             if (!isCurrentScene(activeGeneration)) {
               return
             }

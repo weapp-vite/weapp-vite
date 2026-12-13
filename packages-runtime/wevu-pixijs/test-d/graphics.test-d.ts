@@ -1,5 +1,5 @@
-import type { CanvasTarget, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
-import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
+import type { CanvasTarget, GraphicsSceneAssets, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
+import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
@@ -360,7 +360,14 @@ declare const touch: WechatMiniprogram.TouchEvent
 const page = createGraphicsPage({ onReady: register, onShow: register, onHide: register, onUnload: register }, {
   query: () => wx.createSelectorQuery().in(component),
 })
-const surface = page.mount('#space', createScene3D, (scene) => {
+const surface = page.mount('#space', createScene3D, (scene, assets) => {
+  expectType<GraphicsSceneAssets>(assets)
+  expectType<boolean>(assets.active)
+  expectType<Promise<Readonly<Image2D>>>(assets.loadImage(['roof.webp', 'roof.png']))
+  expectType<number>(assets.clearImageCache('roof.png'))
+  expectType<void>(assets.invalidate())
+  expectError(assets.active = false)
+  expectError(assets.loadImage({ url: 'https://example.com/roof.png' }))
   scene.box()
   return size => expectType<SceneSize>(size)
 })
@@ -388,6 +395,11 @@ expectType<typeof page>(useGraphicsPage({
   resolveCanvas: async (selector) => {
     expectType<string>(selector)
     return { node: canvas, width: 120, height: 80, pixelRatio: 1.5, left: 12, top: 20 }
+  },
+  loadImage: (node, source) => {
+    expectType<CanvasTarget>(node)
+    expectType<string>(source)
+    return { width: 4, height: 8 }
   },
 }))
 expectError(useGraphicsPage({ resolveCanvas: () => ({ node: canvas, width: 120, height: 80 }) }))

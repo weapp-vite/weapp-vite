@@ -11,6 +11,8 @@ export interface MiniGameImage extends Image2D {
   onerror?: ((error: unknown) => void) | null
 }
 
+type CanvasImage = MiniGameImage | HTMLImageElement
+
 /** 用自己的资源系统提供目标画布可直接绘制的已解码图片。 */
 export type MiniGameImageLoader = (src: string) => Image2D | PromiseLike<Image2D>
 
@@ -62,7 +64,7 @@ function cancelImages(cache: ImageCache | undefined) {
 }
 
 function startNativeImage(
-  image: MiniGameImage,
+  image: CanvasImage,
   src: string,
   complete: (loaded: boolean, error?: unknown) => void,
   setDetach: (detach: () => void) => void,
@@ -82,7 +84,7 @@ function startNativeImage(
   })
   image.onload = () => notify?.(true)
   if (notify !== undefined) {
-    image.onerror = error => notify?.(false, error)
+    image.onerror = (error: unknown) => notify?.(false, error)
   }
   if (notify !== undefined) {
     image.src = src
@@ -90,18 +92,21 @@ function startNativeImage(
 }
 
 export function createGameImages(
-  createImage: (src: string) => MiniGameImage,
+  createImage: (src: string) => CanvasImage,
   loadDecodedImage?: MiniGameImageLoader,
-  { readDownloadedAsset, loadRemoteImage, maxCachedImages }: {
+  { readDownloadedAsset, loadRemoteImage, maxCachedImages, owner = 'game', deliveryError }: {
     readDownloadedAsset?: ReadDownloadedGameAsset
     loadRemoteImage?: MiniGameImageLoader
     maxCachedImages?: number
+    owner?: 'game' | 'scene'
+    deliveryError?: () => Error | undefined
   } = {},
 ) {
   if (maxCachedImages !== undefined && (!Number.isSafeInteger(maxCachedImages) || maxCachedImages < 0)) {
     throw new RangeError('maxCachedImages must be a non-negative safe integer')
   }
   const limit = maxCachedImages ?? Infinity
+  const stoppedMessage = `Cannot load image after the ${owner === 'scene' ? 'scene is released' : 'game stops'}`
   // 在途请求不进入淘汰队列；不限容量时不维护访问顺序。
   const recent = limit > 0 && limit < Infinity ? new Map<LoadingImage, { cache: ImageCache, src: string }>() : undefined
   let images: ImageCache | undefined
@@ -112,10 +117,10 @@ export function createGameImages(
 
   function loadImagePath(src: string, remote = false): Promise<Readonly<Image2D>> {
     if (stopped) {
-      return Promise.reject(new Error(`Cannot load image after the game stops: ${src}`))
+      return Promise.reject(new Error(`${stoppedMessage}: ${src}`))
     }
     if (src.length === 0) {
-      return Promise.reject(new TypeError('Game image source must not be empty'))
+      return Promise.reject(new TypeError(`${owner === 'scene' ? 'Scene' : 'Game'} image source must not be empty`))
     }
     const cache = remote ? (remoteImages ??= new Map()) : (images ??= new Map())
     const cached = cache.get(src)
@@ -171,7 +176,7 @@ export function createGameImages(
         detach?.()
       }
     }
-    entry.cancel = () => fail(new Error(`Game stopped before loading image: ${src}`), true)
+    entry.cancel = () => fail(new Error(`${owner === 'scene' ? 'Scene released' : 'Game stopped'} before loading image: ${src}`), true)
     cache.set(src, entry)
 
     function startLocal(path: string) {
@@ -189,7 +194,7 @@ export function createGameImages(
             succeed(image)
           }
           else {
-            const failure = new Error(`Failed to load game image: ${src}`)
+            const failure = new Error(`Failed to load ${owner} image: ${src}`)
             fail(error === undefined ? failure : Object.assign(failure, { cause: error }))
           }
         }, (dispose) => {
@@ -219,7 +224,7 @@ export function createGameImages(
   }
 
   async function loadFirstImage(sources: readonly MiniGameAssetSource[], readPath: ReadImagePath, isAbandoned?: () => boolean): Promise<Readonly<Image2D>> {
-    const candidates = collectGameAssetCandidates(sources, 'image')
+    const candidates = collectGameAssetCandidates(sources, 'image', owner)
 
     let failures: unknown[] | undefined
     for (const source of candidates) {
@@ -233,7 +238,7 @@ export function createGameImages(
         (failures ??= []).push(error)
       }
     }
-    throw failedGameAssetCandidates('image', candidates, failures)
+    throw failedGameAssetCandidates('image', candidates, failures, owner)
   }
 
   function loadImageSource(source: MiniGameAssetSource | readonly MiniGameAssetSource[], readPath: ReadImagePath = loadImagePath, isAbandoned?: () => boolean): Promise<Readonly<Image2D>> {
@@ -242,6 +247,9 @@ export function createGameImages(
     }
     if (isGameAssetCandidateList(source)) {
       return loadFirstImage(source, readPath, isAbandoned)
+    }
+    if (owner === 'scene') {
+      return Promise.reject(new TypeError('Scene image source must be a string or a list of strings'))
     }
     try {
       return readPath(remoteGameAssetUrl(source), true)
@@ -254,10 +262,20 @@ export function createGameImages(
   const loadImage: MiniGameAssets['loadImage'] = (source, options) => {
     const signal = options?.signal
     if (!signal) {
-      return loadImageSource(source)
+      const loading = loadImageSource(source)
+      if (!deliveryError) {
+        return loading
+      }
+      return loading.then((image) => {
+        const error = deliveryError()
+        if (error) {
+          throw error
+        }
+        return image
+      })
     }
     if (stopped) {
-      return Promise.reject(new Error('Cannot load image after the game stops'))
+      return Promise.reject(new Error(stoppedMessage))
     }
     return new Promise((resolve, reject) => {
       let waiter: ImageWaiter | undefined = { resolve, reject }
@@ -291,7 +309,7 @@ export function createGameImages(
           }
         })
       }
-      const canceledMessage = 'Mini-game image loading canceled'
+      const canceledMessage = `${owner === 'scene' ? 'Scene' : 'Mini-game'} image loading canceled`
       try {
         stopWatching = watchGameAbort(signal, (reason) => {
           canceledReason = reason
@@ -300,7 +318,19 @@ export function createGameImages(
         }, canceledMessage)
         if (waiter) {
           void loadImageSource(source, readWhileWaiting, () => !waiter).then(
-            image => takeWaiter()?.resolve(image),
+            (image) => {
+              const current = takeWaiter()
+              if (current) {
+                // 与取消监听共用最后一次交付，不为场景增加额外的等待窗口。
+                const error = deliveryError?.()
+                if (error) {
+                  current.reject(error)
+                }
+                else {
+                  current.resolve(image)
+                }
+              }
+            },
             error => takeWaiter()?.reject(error),
           )
         }

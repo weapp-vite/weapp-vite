@@ -1,4 +1,6 @@
+import type { MiniGameImage } from './gameImages'
 import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from './page'
+import type { GraphicsSceneAssets } from './pageAssets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
 import { createGraphicsPage } from './page'
@@ -190,6 +192,206 @@ describe('graphics page Canvas hosts', () => {
     expect(flat).toHaveBeenCalledOnce()
     expect(space).toHaveBeenCalledOnce()
     session.fire('unload')
+  })
+})
+
+describe('graphics scene images', () => {
+  function imageCanvas() {
+    const images: MiniGameImage[] = []
+    const node = {
+      width: 300,
+      height: 150,
+      getContext: () => null,
+      createImage: vi.fn(() => {
+        const image: MiniGameImage = { width: 8, height: 4, src: '' }
+        images.push(image)
+        return image
+      }),
+    }
+    return { node, images }
+  }
+
+  it('decodes candidates through the owning Canvas, shares concurrent loads and retries failures', async () => {
+    const { page, fire, answer } = fixture()
+    const { node, images } = imageCanvas()
+    let assets!: GraphicsSceneAssets
+    page.mount('#sprite', () => ({ resize() {}, render() {} }), (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await answer(0, { node })
+    const preferred = 'assets/torch.webp'
+    const fallback = 'assets/torch.png'
+    const loading = assets.loadImage([preferred, fallback])
+    expect(images.map(image => image.src)).toEqual([preferred])
+    images[0]!.onerror?.(new Error('unsupported'))
+    await Promise.resolve()
+    const concurrent = assets.loadImage(fallback)
+    expect(images.map(image => image.src)).toEqual([preferred, fallback])
+    images[1]!.onload?.()
+    await expect(loading).resolves.toBe(images[1])
+    await expect(concurrent).resolves.toBe(images[1])
+    expect(node.createImage.mock.contexts).toEqual([node, node])
+    expect(assets.clearImageCache(preferred)).toBe(0)
+
+    await expect(assets.loadImage([''])).rejects.toThrow('Scene image candidates must be non-empty strings')
+    const unsupported = { url: 'https://example.org/torch.png' } as unknown as string
+    await expect(assets.loadImage([unsupported])).rejects.toThrow('Scene image candidates must be non-empty strings')
+    await expect(assets.loadImage(unsupported)).rejects.toThrow('Scene image source must be a string or a list of strings')
+
+    const retry = assets.loadImage(preferred)
+    images[2]!.onload?.()
+    await expect(retry).resolves.toBe(images[2])
+    expect(assets.clearImageCache()).toBe(2)
+    fire('unload')
+  })
+
+  it('keeps loads alive across hide and cancels the old scope during remount and unload', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const first = imageCanvas()
+    const next = imageCanvas()
+    const scopes: GraphicsSceneAssets[] = []
+    const draw = vi.fn()
+    const surface = page.mount('#sprite', () => ({ resize() {}, render: draw }), (_, assets) => {
+      scopes.push(assets)
+    })
+    fire('ready')
+    await answer(0, { node: first.node })
+    const old = scopes[0]!
+    const path = 'assets/torch.png'
+    const pending = old.loadImage(path)
+    fire('hide')
+    expect(old.active).toBe(true)
+    first.images[0]!.onload?.()
+    await expect(pending).resolves.toBe(first.images[0])
+    fire('show')
+    await answer(1, { node: first.node })
+
+    const cachedCandidate = expect(old.loadImage([path])).rejects.toThrow('Scene released before delivering image')
+    const cachedWithSignal = expect(old.loadImage(path, { signal: new AbortController().signal })).rejects.toThrow('Scene released before delivering image')
+    const interrupted = old.loadImage('pending.png')
+    const orphanedLoad = first.images[1]!.onload!
+    const canceled = expect(interrupted).rejects.toThrow('Scene released before loading image: pending.png')
+    surface.remount()
+    await Promise.all([cachedCandidate, cachedWithSignal, canceled])
+    expect(old.active).toBe(false)
+    expect(first.images[1]!.onload).toBeNull()
+    orphanedLoad()
+    await expect(old.loadImage(path)).rejects.toThrow('after the scene is released')
+    expect(old.clearImageCache()).toBe(0)
+    old.invalidate()
+    expect(vi.getTimerCount()).toBe(0)
+
+    await answer(2, { node: next.node })
+    const replacement = scopes[1]!
+    const newlyLoading = replacement.loadImage(path)
+    expect(next.images[0]?.src).toBe(path)
+    const unloading = expect(newlyLoading).rejects.toThrow(path)
+    fire('unload')
+    await unloading
+    expect(replacement.active).toBe(false)
+    expect(next.images[0]!.onload).toBeNull()
+    expect(draw).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['remount', 'unload'] as const)('rejects a synchronous decode that retires its own scene via %s', async (event) => {
+    const { page, fire, answer } = fixture()
+    const { node, images } = imageCanvas()
+    let pending!: Promise<unknown>
+    const draw = vi.fn()
+    const surface = page.mount('#sprite', () => ({ resize() {}, render: draw }), (_, assets) => {
+      node.createImage.mockImplementationOnce(() => {
+        const image: MiniGameImage = {
+          width: 8,
+          height: 4,
+          get src() { return 'synchronous.png' },
+          set src(_value) {
+            if (event === 'remount') {
+              surface.remount()
+            }
+            else {
+              fire('unload')
+            }
+            expect(assets.active).toBe(false)
+            this.onload?.()
+          },
+        }
+        images.push(image)
+        return image
+      })
+      pending = assets.loadImage('synchronous.png')
+    })
+    fire('ready')
+    await answer(0, { node })
+    await expect(pending).rejects.toThrow('Scene released before delivering image')
+    expect(draw).not.toHaveBeenCalled()
+    expect(images[0]!.onload).toBeNull()
+    if (event === 'remount') {
+      fire('unload')
+    }
+  })
+
+  it('keeps canceling possible until the signaled scene load settles, without affecting another caller', async () => {
+    const { page, fire, answer } = fixture()
+    const { node, images } = imageCanvas()
+    let assets!: GraphicsSceneAssets
+    page.mount('#sprite', () => ({ resize() {}, render() {} }), (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await answer(0, { node })
+
+    const before = new AbortController()
+    const reason = new Error('caller canceled')
+    const canceled = expect(assets.loadImage('torch.png', { signal: before.signal })).rejects.toBe(reason)
+    const survivor = assets.loadImage('torch.png')
+    images[0]!.onload?.()
+    queueMicrotask(() => before.abort(reason))
+    await canceled
+    await expect(survivor).resolves.toBe(images[0])
+
+    const after = new AbortController()
+    const abortAfterDelivery = new Promise<string>((resolve) => {
+      after.signal.addEventListener('abort', () => resolve('aborted'))
+    })
+    const removeListener = after.signal.removeEventListener.bind(after.signal)
+    vi.spyOn(after.signal, 'removeEventListener').mockImplementationOnce((...args) => {
+      removeListener(...args)
+      queueMicrotask(() => after.abort(reason))
+    })
+    const loaded = assets.loadImage('torch.png', { signal: after.signal })
+    await expect(Promise.race([loaded, abortAfterDelivery])).resolves.toBe(images[0])
+    await expect(abortAfterDelivery).resolves.toBe('aborted')
+    expect(node.createImage).toHaveBeenCalledOnce()
+    fire('unload')
+  })
+
+  it('lets custom hosts decode against the current canvas and coalesces redraws', async () => {
+    vi.useFakeTimers()
+    const { node } = imageCanvas()
+    const loadImage = vi.fn(() => ({ width: 24, height: 12 }))
+    const { page, fire } = fixture(undefined, {
+      resolveCanvas: () => ({ node, width: 90, height: 60, pixelRatio: 1 }),
+      loadImage,
+    })
+    let assets!: GraphicsSceneAssets
+    const draw = vi.fn()
+    page.mount('#mesh', () => ({ resize() {}, render: draw }), (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const image = await assets.loadImage('app://roof.png')
+    expect(await assets.loadImage('app://roof.png')).toBe(image)
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith(node, 'app://roof.png')
+    expect(node.createImage).not.toHaveBeenCalled()
+    assets.invalidate()
+    assets.invalidate()
+    vi.advanceTimersByTime(16)
+    expect(draw).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+    fire('unload')
   })
 })
 
