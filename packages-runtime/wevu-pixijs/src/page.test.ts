@@ -1,8 +1,9 @@
-import type { SceneSize } from './page'
+import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from './page'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGraphicsPage } from './page'
+import { resolveGraphicsPageHost } from './pageCanvasHost'
 
-function fixture(getWindowInfo = () => ({ pixelRatio: 3 })) {
+function fixture(getWindowInfo = () => ({ pixelRatio: 3 }), options?: GraphicsPageOptions) {
   const lifecycle = new Map<string, () => void>()
   const listen = (name: string) => (callback: () => void) => {
     lifecycle.set(name, callback)
@@ -16,7 +17,7 @@ function fixture(getWindowInfo = () => ({ pixelRatio: 3 })) {
     onHide: listen('hide'),
     onUnload: listen('unload'),
     onResize: listen('resize'),
-  }, {
+  }, options ?? {
     host: {
       getWindowInfo,
       createSelectorQuery: () => ({
@@ -34,6 +35,161 @@ function fixture(getWindowInfo = () => ({ pixelRatio: 3 })) {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('graphics page Canvas hosts', () => {
+  it.each([
+    { platform: 'tt', globalName: 'tt', ratio: 1.5 },
+    { platform: 'alipay', globalName: 'my', ratio: 1.75 },
+  ])('sizes and picks in logical pixels using the $platform SDK', async ({ platform, globalName, ratio }) => {
+    vi.stubGlobal('wx', undefined)
+    const { page, fire } = fixture(undefined, {})
+    const node = { width: 600, height: 400, getContext: () => null }
+    let width = 160
+    let dpr = ratio
+    const sdk = {
+      getSystemInfoSync() {
+        return { pixelRatio: dpr }
+      },
+      ...(platform === 'alipay' && {
+        getWindowInfo(this: { getSystemInfoSync: () => { pixelRatio: number } }) {
+          return this.getSystemInfoSync()
+        },
+      }),
+      createSelectorQuery() {
+        return {
+          select(selector: string) {
+            return {
+              fields(fields: { node: boolean, rect: boolean, size: boolean }, callback?: (result: unknown) => void) {
+                const result = selector === '#canvas' && fields.node && fields.size && fields.rect
+                  ? { node, width, height: 90, left: 12, top: 20 }
+                  : null
+                return {
+                  exec(done?: (results: unknown[]) => void) {
+                    if (platform === 'alipay') {
+                      done?.([result])
+                    }
+                    else {
+                      callback?.(result)
+                    }
+                  },
+                }
+              },
+            }
+          },
+        }
+      },
+    }
+    vi.stubGlobal(globalName, sdk)
+    const renderer = { resize: vi.fn(), render: vi.fn(), dispose: vi.fn() }
+    const create = vi.fn(() => renderer)
+    const surface = page.mount('#canvas', create, () => {}, (error) => {
+      throw error
+    })
+    fire('ready')
+    await Promise.resolve()
+    expect(create).toHaveBeenCalledExactlyOnceWith(node)
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(160, 90, ratio)
+    expect(surface.point({ changedTouches: [{ clientX: 32, clientY: 49 }] })).toEqual({ x: 20, y: 29 })
+
+    width = 180
+    dpr = 3
+    fire('resize')
+    await Promise.resolve()
+    expect(create).toHaveBeenCalledOnce()
+    expect(renderer.resize).toHaveBeenLastCalledWith(180, 90, 2)
+    fire('unload')
+    expect(renderer.dispose).toHaveBeenCalledOnce()
+  })
+
+  it.each(['tt', 'alipay', 'xhs', 'swan', 'jd'])('does not fall back to wx if the compiled %s host is missing or unsupported', (platform) => {
+    vi.stubGlobal('wx', { createSelectorQuery: vi.fn() })
+    expect(() => resolveGraphicsPageHost(platform)).toThrow(`for ${platform}`)
+  })
+
+  it('applies only the latest custom host measurement and never consults the native query', async () => {
+    const replies: ((measurement: GraphicsCanvasMeasurement) => void)[] = []
+    const query = vi.fn()
+    const { page, fire } = fixture(undefined, {
+      resolveCanvas() {
+        const { promise, resolve } = Promise.withResolvers<GraphicsCanvasMeasurement>()
+        replies.push(resolve)
+        return promise
+      },
+      query,
+      get host(): never {
+        throw new Error('custom measurement must not read the default host')
+      },
+    })
+    const renderer = { resize: vi.fn(), render: vi.fn(), dispose: vi.fn() }
+    const create = vi.fn(() => renderer)
+    const surface = page.mount('#scene', create, () => {})
+    const node = { width: 300, height: 150, getContext: () => null }
+    const measurement = { node, width: 120, height: 80, pixelRatio: 1.25, left: 30, top: 40 }
+    fire('ready')
+    fire('resize')
+    replies[1]!(measurement)
+    await Promise.resolve()
+    replies[0]!({ ...measurement, width: 90, top: 0 })
+    await Promise.resolve()
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(120, 80, 1.25)
+    expect(surface.point({ changedTouches: [{ clientX: 50, clientY: 55 }] })).toEqual({ x: 20, y: 15 })
+    fire('resize')
+    fire('unload')
+    replies[2]!({ ...measurement, width: 200 })
+    await Promise.resolve()
+    expect(query).not.toHaveBeenCalled()
+    expect(renderer.render).toHaveBeenCalledOnce()
+    expect(renderer.dispose).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { width: 0, height: Number.NaN },
+    { width: -1, height: 80 },
+    { width: 100, height: 80, pixelRatio: Infinity },
+    { width: 100, height: 80, node: { width: 100, height: 80 } },
+  ])('rejects an invalid custom measurement before creating a scene (%j)', async (overrides) => {
+    const node = { width: 300, height: 150, getContext: () => null }
+    const { page, fire } = fixture(undefined, {
+      resolveCanvas: () => ({ node, pixelRatio: 2, ...overrides }) as GraphicsCanvasMeasurement,
+    })
+    const onError = vi.fn()
+    const create = vi.fn()
+    page.mount('#canvas', create, () => {}, onError)
+    fire('ready')
+    await Promise.resolve()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error))
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not start sibling measurements after a resolver synchronously hides the page', async () => {
+    const node = { width: 300, height: 150, getContext: () => null }
+    const requested: string[] = []
+    const session = fixture(undefined, {
+      resolveCanvas(selector) {
+        requested.push(selector)
+        if (requested.length === 1) {
+          session.fire('hide')
+        }
+        return { node, width: 100, height: 80, pixelRatio: 1.5 }
+      },
+    })
+    const flat = vi.fn(() => ({ resize: vi.fn(), render: vi.fn() }))
+    const space = vi.fn(() => ({ resize: vi.fn(), render: vi.fn() }))
+    session.page.mount('#flat', flat, () => {})
+    session.page.mount('#space', space, () => {})
+    session.fire('ready')
+    await Promise.resolve()
+    expect(requested).toEqual(['#flat'])
+    expect(flat).not.toHaveBeenCalled()
+    expect(space).not.toHaveBeenCalled()
+    session.fire('show')
+    await Promise.resolve()
+    expect(requested).toEqual(['#flat', '#flat', '#space'])
+    expect(flat).toHaveBeenCalledOnce()
+    expect(space).toHaveBeenCalledOnce()
+    session.fire('unload')
+  })
 })
 
 describe('createGraphicsPage', () => {

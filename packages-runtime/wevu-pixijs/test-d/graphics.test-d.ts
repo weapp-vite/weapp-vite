@@ -372,6 +372,13 @@ expectType<typeof page>(wevuPage)
 expectType<typeof page>(useGraphicsPage())
 expectType<() => void>(wevuPage.loop(500, progress => expectType<number>(progress)))
 expectError(useGraphicsPage({ maxPixelRatio: 'high' }))
+expectType<typeof page>(useGraphicsPage({
+  resolveCanvas: async (selector) => {
+    expectType<string>(selector)
+    return { node: canvas, width: 120, height: 80, pixelRatio: 1.5, left: 12, top: 20 }
+  },
+}))
+expectError(useGraphicsPage({ resolveCanvas: () => ({ node: canvas, width: 120, height: 80 }) }))
 expectError(startMiniGame(() => ({ resize() {}, frame() {}, maxPixelRatio: 'high' })))
 expectType<() => void>(startMiniGame((canvas, assets) => ({
   multiTouch: true,

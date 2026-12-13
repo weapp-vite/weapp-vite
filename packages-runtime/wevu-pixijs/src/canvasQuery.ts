@@ -22,6 +22,17 @@ function isCanvasNode(node: unknown): node is CanvasTarget {
     && 'width' in node && typeof node.width === 'number' && 'height' in node && typeof node.height === 'number'
 }
 
+/** 在创建渲染器前统一校验宿主画布及逻辑布局。 */
+export function readCanvasLayout(result: unknown, selector: string, allowZeroSize?: boolean): CanvasLayout {
+  const { node, width, height, left, top } = (result ?? {}) as Partial<Record<keyof CanvasLayout, unknown>>
+  if (!isCanvasNode(node) || typeof width !== 'number' || !Number.isFinite(width) || width < 0
+    || typeof height !== 'number' || !Number.isFinite(height) || height < 0
+    || (!allowZeroSize && (width === 0 || height === 0))) {
+    throw new Error(`Canvas ${selector} was not found or has no layout size`)
+  }
+  return { node, width, height, left: typeof left === 'number' ? left : undefined, top: typeof top === 'number' ? top : undefined }
+}
+
 /** 查询渲染所需的布局像素；不要求浏览器画布提供微信图片构造方法。 */
 export function queryCanvas(
   query: WeappCanvasQuery,
@@ -31,14 +42,12 @@ export function queryCanvas(
   const fields = options?.rect ? { node: true, size: true, rect: true } as const : { node: true, size: true } as const
   return new Promise((resolve, reject) => {
     query.select(selector).fields(fields, (result) => {
-      const { node, width, height, left, top } = (result ?? {}) as Partial<Record<keyof CanvasLayout, unknown>>
-      if (!isCanvasNode(node) || typeof width !== 'number' || !Number.isFinite(width) || width < 0
-        || typeof height !== 'number' || !Number.isFinite(height) || height < 0
-        || (!options?.allowZeroSize && (width === 0 || height === 0))) {
-        reject(new Error(`Canvas ${selector} was not found or has no layout size`))
-        return
+      try {
+        resolve(readCanvasLayout(result, selector, options?.allowZeroSize))
       }
-      resolve({ node, width, height, left: typeof left === 'number' ? left : undefined, top: typeof top === 'number' ? top : undefined })
+      catch (error) {
+        reject(error)
+      }
     }).exec()
   })
 }

@@ -180,7 +180,7 @@ const stop = startXiaohongshuGame(createGame)
 
 ## 在 Wevu 页面中使用
 
-在模板中声明 `<canvas id="scene-2d" type="2d" />` 和 `<canvas id="scene-3d" type="webgl" />`，用 CSS 设置展开时的宽高。在同步 setup 中注册：
+在模板中声明 `<canvas id="scene-2d" type="2d" />`，用 CSS 设置展开时的宽高。只有目标宿主支持 WebGL 时才声明 `<canvas id="scene-3d" type="webgl" />` 并注册下方 3D 场景。在同步 setup 中注册：
 
 ```ts
 import { useGraphicsPage } from '@wevu/pixijs'
@@ -195,6 +195,8 @@ graphics.mount('#scene-2d', createRenderer2D, ({ stage }) => {
     card.y = (height - card.height) / 2
   }
 })
+
+// 仅在确认提供 WebGL 的宿主上注册。
 const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
   const cube = scene.box({ color: 0xFFB350, rotation: [0.3, 0, 0] })
   return {
@@ -204,6 +206,18 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
   }
 })
 ```
+
+| 运行环境 | 普通页面使用的 Canvas API |
+| --- | --- |
+| 微信小程序 | [节点式 Canvas](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/canvas)：`wx.createSelectorQuery().select(...).fields({ node, size, rect })`，支持 Canvas 2D 和 WebGL。 |
+| 抖音小程序 | [Canvas v2](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/component/canvas/canvas)：`tt` 的 [`fields`](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/ttml/nodesref/nodesref-filelds) 读取节点和布局，基础库 1.78.0 起有 Canvas 2D 和 WebGL。 |
+| 支付宝小程序 | [`my` 的节点查询](https://opendocs.alipay.com/mini/api/021zn2)从 `exec` 的结果读取 Canvas 和布局，使用[新版 Canvas 2D](https://opendocs.alipay.com/mini/01vzqv)；不把小游戏的 WebGL 能力当作普通页面能力。 |
+| H5／App WebView | Weapp-vite Web 运行时提供 DOM Canvas。作为独立浏览器游戏运行时，用 `startWebGame`。 |
+| 小红书、百度、京东普通小程序 | 不把旧式 `createCanvasContext()` 和 `draw()` 当作同步渲染器，也不借用小游戏 SDK。若目标环境确实提供兼容画布，可传 `useGraphicsPage({ resolveCanvas })`。 |
+
+`resolveCanvas(selector)` 返回 `{ node, width, height, pixelRatio, left?, top? }`，也可返回 Promise。尺寸和可选原点是逻辑像素，`node` 必须是真正支持目标上下文的画布，不是已创建的绘图上下文。把宿主差异留在这个回调；场景、动画和拾取代码仍用同一套 `mount()`。传入它时不再读取默认宿主或 `query`。
+
+可从仓库的[粒子实验台](../../apps/wevu-graphics-particles)入手：先运行 `pnpm --filter @wevu/pixijs build`，再对 `wevu-graphics-particles` 运行 `build`、`build:tt`、`build:alipay` 或 `build:web`。抖音开发者工具请导入 `dist/tt`，不要使用指向微信产物的项目配置。支付宝普通页面只挂载 2D 画布；微信、抖音和 H5 的示例也提供 3D 效果。
 
 页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。宿主提供标准 `performance.now()` 时，系统时间调整不会改变动画进度；其他宿主沿用 `Date.now()`。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
 
@@ -778,7 +792,7 @@ H5／App WebView 使用 `loadBundle` 时可保留非空的 `subpackage` 名称�
 - 带透明边的路牌、叶片或特效贴片，可在创建时传 `{ texture: image, alphaCutoff: 0.5 }`；自定义网格还需传 `uvs`。图片 alpha 低于阈值的像素不写入颜色或深度，后景可透出；其余仍使用 `mesh.alpha`。阈值为 0–1，默认 `0`（继续忽略贴图 alpha）。这是硬边裁切，不是逐像素混合，也不改变盒子拾取范围。
 - `mesh.alpha = 0.45` 可淡入淡出，不用改尺寸或上传新网格。默认 `1`；非正值和 `NaN` 不绘制也不参与盒子拾取，超过 `1` 按 `1`。不透明网格先写入深度；半透明网格继续接受深度测试，不写入深度，默认按传入列表绘制。像[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/spaceEffects.ts)一样，在 `createRenderer3D` 或 `createScene3D` 配置 `transparentSort: 'back-to-front'`，即可按网格原点在当前相机视线方向上的深度从远到近绘制，等深保留原顺序。该选项不重排输入列表，也不逐三角面排序；有自定义叠放规则时继续用默认的 `'input'` 并传入自己的顺序。已有透明画布需沿用 WebGL 默认的预乘 alpha（`premultipliedAlpha: true`）；不透明渲染不受此限制。
 - `image` 使用小游戏 `await loadImage('assets/roof.png')`，也可以用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html) 或小程序 `canvas.createImage()` 解码后的原生图片。可以先创建纯色网格，加载后再赋值 `mesh.texture = image`；赋值 `undefined` 恢复顶点色。按需渲染时赋值后调用 `invalidate()`；加载和出错策略由应用决定。同一个渲染器中，使用相同图片对象的网格共享 GPU 纹理，最后一个引用移除时释放。换内容请用新的图片对象。
-- 微信小程序需支持现代 Canvas 节点，3D 依赖 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)。不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。普通小程序页面仍只适配微信，不沿用上表的小游戏状态。
+- 3D 需要宿主实际返回 [`getContext('webgl')`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.getContext.html)，不包含 WebGPU、灯光、自定义着色器、模型加载、物理或骨骼动画。普通小程序页面请查[页面 Canvas 支持表](#在-wevu-页面中使用)，不要套用小游戏平台状态。
 
 在 `startMiniGame` 回调中用原生图片加载器；普通小程序页面可以使用 `canvas.createImage()`：
 

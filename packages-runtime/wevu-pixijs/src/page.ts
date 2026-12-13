@@ -1,6 +1,8 @@
 import type { CanvasTarget } from './canvas'
 import type { WeappCanvasQuery } from './canvasQuery'
-import { queryCanvas } from './canvasQuery'
+import type { GraphicsPageHost } from './pageCanvasHost'
+import { queryCanvas, readCanvasLayout } from './canvasQuery'
+import { resolveGraphicsPageHost } from './pageCanvasHost'
 import { createTimeline } from './timeline'
 
 export interface GraphicsPageHooks {
@@ -11,19 +13,14 @@ export interface GraphicsPageHooks {
   onResize?: (callback: () => void) => void
 }
 
-interface GraphicsPageHost {
-  createSelectorQuery: () => WeappCanvasQuery
-  getWindowInfo: () => { pixelRatio: number }
-}
-
-declare const wx: GraphicsPageHost
-
 const pageCanvasQueryOptions = { rect: true, allowZeroSize: true } as const
 
 export interface GraphicsPageOptions {
   /** 组件可以提供限定到当前实例的查询。 */
   query?: () => WeappCanvasQuery
   host?: GraphicsPageHost
+  /** 自定义宿主可直接提供画布测量；提供时不读取 host 或 query。 */
+  resolveCanvas?: (selector: string) => GraphicsCanvasMeasurement | PromiseLike<GraphicsCanvasMeasurement>
   maxPixelRatio?: number
 }
 
@@ -31,6 +28,13 @@ export interface SceneSize {
   readonly width: number
   readonly height: number
   readonly pixelRatio: number
+}
+
+/** 画布节点、逻辑尺寸、原始像素比和可选的视口原点。 */
+export interface GraphicsCanvasMeasurement extends SceneSize {
+  readonly node: CanvasTarget
+  readonly left?: number
+  readonly top?: number
 }
 
 export interface PageRenderer {
@@ -83,6 +87,13 @@ interface PageSurface {
 export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPageOptions = {}) {
   const surfaces = new Map<string, PageSurface>()
   const maxPixelRatio = options.maxPixelRatio ?? 2
+  let host: GraphicsPageHost | undefined
+
+  function readDefaultCanvas(selector: string) {
+    host ??= options.host ?? resolveGraphicsPageHost()
+    return queryCanvas(options.query ? options.query() : host.createSelectorQuery(), selector, pageCanvasQueryOptions)
+  }
+
   let ready = false
   let visible = true
   let disposed = false
@@ -274,29 +285,32 @@ export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPa
       }
 
       async function measure() {
-        if (retiring) {
+        if (retiring || disposed || !visible) {
           return
         }
         const current = ++request
         const activeGeneration = generation
         let applying = false
         try {
-          const host = options.host ?? (typeof wx === 'undefined' ? undefined : wx)
-          if (!host) {
-            throw new Error('Graphics pages require a WeChat canvas host')
-          }
-          const query = options.query ? options.query() : host.createSelectorQuery()
-          const surface = await queryCanvas(query, selector, pageCanvasQueryOptions)
+          const resolveCanvas = options.resolveCanvas
+          const measurement = await (resolveCanvas ? resolveCanvas(selector) : readDefaultCanvas(selector))
           if (!isCurrentMeasurement(current)) {
             return
           }
+          const surface = resolveCanvas ? readCanvasLayout(measurement, selector, true) : measurement
           const { node, width, height } = surface
           // 折叠不销毁画布；保留上一次应用的尺寸，展开后只在布局变化时重新调整位图。
           if (width === 0 || height === 0) {
             drawable = false
             return
           }
-          const pixelRatio = Math.min(host.getWindowInfo().pixelRatio, maxPixelRatio)
+          const ratio = resolveCanvas
+            ? ('pixelRatio' in measurement ? measurement.pixelRatio : undefined)
+            : host?.getWindowInfo?.()?.pixelRatio ?? host?.getSystemInfoSync?.()?.pixelRatio
+          if (ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) {
+            throw new Error(`Canvas ${selector} requires a positive finite pixel ratio`)
+          }
+          const pixelRatio = Math.min(ratio, maxPixelRatio)
           if (!isCurrentMeasurement(current)) {
             return
           }

@@ -9,7 +9,8 @@ import { slashDuration, slashStill } from './slashEffect'
 import { createSpaceEffects } from './spaceEffects'
 import { createStudioBackdrop } from './studioBackdrop'
 
-const modes = [
+const webgl = import.meta.env.PLATFORM !== 'alipay'
+const effects = [
   { id: 'slash', name: '次元斩', type: 'WebGL 3D', description: '点按释放刀光，横向拖动舞台观察刀光与晶片的景深。' },
   { id: 'fountain', name: '粒子喷泉', type: 'WebGL 3D', description: '对比同一束粒子在重力和阻力下的轨迹。' },
   { id: 'helix', name: '双螺旋', type: 'WebGL 3D', description: '点按舞台，从另一侧观察两股上升的粒子流。' },
@@ -18,7 +19,8 @@ const modes = [
 ] as const
 
 type Mode = FlatEffect | SpaceEffect
-const active = ref<Mode>('slash')
+const modes = webgl ? effects : effects.filter(effect => effect.type === 'Canvas 2D')
+const active = ref<Mode>(webgl ? 'slash' : 'burst')
 const current = computed(() => modes.find(mode => mode.id === active.value)!)
 const isSpace = computed(() => current.value.type === 'WebGL 3D')
 const isSlash = computed(() => active.value === 'slash')
@@ -193,26 +195,28 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
   error2D.value = true
 })
 
-graphics.mount('#space-surface', (canvas) => {
-  const scene = createSpaceEffects(canvas)
-  return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
-}, ({ scene }) => {
-  space = scene
-  if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
-    runLoop()
-  }
-  return () => graphics.update(() => {
+if (webgl) {
+  graphics.mount('#space-surface', (canvas) => {
+    const scene = createSpaceEffects(canvas)
+    return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
+  }, ({ scene }) => {
+    space = scene
+    if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
+      runLoop()
+    }
+    return () => graphics.update(() => {
+      updateBackdrop()
+      paint()
+    })
+  }, () => {
+    space = undefined
+    error3D.value = true
     updateBackdrop()
-    paint()
+    if (isSpace.value && !error2D.value) {
+      changeMode('campfire')
+    }
   })
-}, () => {
-  space = undefined
-  error3D.value = true
-  updateBackdrop()
-  if (isSpace.value && !error2D.value) {
-    changeMode('campfire')
-  }
-})
+}
 
 function orbit(delta = Math.PI / 5) {
   graphics.update(() => {
@@ -322,6 +326,7 @@ function toggleGuides() {
       <canvas id="studio-surface" type="2d" class="surface backdrop" aria-hidden="true" />
       <canvas id="flat-surface" type="2d" class="surface" :class="{ hidden: isSpace }" @touchend="touchFlatStage" />
       <canvas
+        v-if="webgl"
         id="space-surface"
         type="webgl"
         class="surface"
