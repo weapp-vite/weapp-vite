@@ -1,11 +1,13 @@
 import type { Image2D } from './2d'
 import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
+import type { LoadAssetBundle } from './assetBundles'
 import type { AssetScope } from './assetScope'
 import type { CanvasTarget } from './canvas'
 import type { MiniGameAbortController } from './gameAbort'
 import type { LoadMiniGameJson, MiniGameAssetReadOptions, MiniGameFileSystemHost, MiniGameReadAssetText } from './gameAssetFiles'
 import type { MiniGameAssets, MiniGameImage, MiniGameImageLoader, MiniGameImageLoadOptions } from './gameImages'
 import type { SceneFrameScope } from './timeline'
+import { createAssetBundles } from './assetBundles'
 import { assetScopeSignal } from './assetScope'
 import { createGameAbortController } from './gameAbort'
 import { createGameAssetFiles } from './gameAssetFiles'
@@ -19,6 +21,8 @@ export interface GraphicsSceneAssets extends SpriteAnimationTicker2D {
   loadImage: (source: string | readonly string[], options?: MiniGameImageLoadOptions) => Promise<Readonly<Image2D>>
   /** 读取并解析 UTF-8 JSON；同场景的并发调用共享读取，不缓存解析结果。 */
   loadJson: LoadMiniGameJson<string>
+  /** 并行加载一组素材；场景替换或卸载时结束本次等待。 */
+  loadBundle: LoadAssetBundle
   /** 仅移除已解码的缓存；不会取消在途请求或销毁已交付的图片。 */
   clearImageCache: (source?: string | readonly string[]) => number
   /** 绘制前按秒更新；折叠或隐藏时暂停，释放场景时自动取消。 */
@@ -78,6 +82,7 @@ export function createSceneAssetScope(
 ): SceneAssetScope {
   let images: { assets: MiniGameAssets, dispose: () => void } | undefined
   let files: ReturnType<typeof createGameAssetFiles> | undefined
+  let bundles: ReturnType<typeof createAssetBundles> | undefined
   let lifetime: MiniGameAbortController | undefined
   const inactive = 'Cannot load image after the scene is released'
 
@@ -128,6 +133,10 @@ export function createSceneAssetScope(
         return images.assets.loadImage(source, options)
       },
       loadJson,
+      loadBundle(loaders, options) {
+        bundles ??= createAssetBundles(() => !isCurrent(), 'scene')
+        return bundles.loadBundle(loaders, options)
+      },
       clearImageCache: source => isCurrent() ? images?.assets.clearImageCache(source) ?? 0 : 0,
       onFrame: frameScope.onFrame,
       invalidate: frameScope.invalidate,
@@ -138,6 +147,7 @@ export function createSceneAssetScope(
       if (lifetime && !lifetime.signal.aborted) {
         abortAtlas(lifetime)
       }
+      bundles?.dispose()
       images?.dispose()
       images = undefined
       files?.dispose()

@@ -1,4 +1,4 @@
-import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
+import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, LoadAssetBundle, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteAtlasFrame2D, SpriteAtlasPack2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
 import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout } from '@wevu/pixijs/game'
@@ -377,6 +377,13 @@ const surface = page.mount('#space', createScene3D, (scene, assets) => {
   expectType<Promise<Readonly<Image2D>>>(assets.loadImage(['roof.webp', 'roof.png']))
   expectType<Promise<unknown>>(assets.loadJson('level.json'))
   expectType<Promise<boolean>>(assets.loadJson('level.json', async value => value === true))
+  expectType<LoadAssetBundle>(assets.loadBundle)
+  expectType<Promise<{ texture: Readonly<Image2D>, level: boolean }>>(assets.loadBundle({
+    texture: () => assets.loadImage('roof.png'),
+    level: () => assets.loadJson('level.json', value => value === true),
+  }, { onProgress: progress => expectType<number>(progress.loaded) }))
+  expectError(assets.loadBundle([() => 'texture']))
+  expectError(assets.loadBundle({ texture: () => 'texture' }, { subpackage: 'roof' }))
   expectType<Promise<SpriteAtlasPack2D>>(loadSpriteAtlas('assets/scene/atlas.json', assets))
   expectType<Promise<SpriteAtlasPack2D>>(loadSpriteAtlas(['assets/low/atlas.json', 'assets/atlas.json'], assets))
   expectError(assets.loadJson({ url: 'https://example.com/level.json' }))

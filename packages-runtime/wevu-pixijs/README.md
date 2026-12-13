@@ -271,6 +271,19 @@ graphics.mount('#scene-2d', createRenderer2D, ({ stage }, assets) => {
 
 `assets.loadJson(path[, decode][, { signal }])` 也可读取关卡等 JSON；并发调用共享文本读取，各自解析和取消。场景替换或卸载会拒绝该场景的等待，不再读取旧图集的图片。微信、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/api/file/file-system-manager/file-system-manager-read-file)和[支付宝](https://opendocs.alipay.com/mini/05mied)普通页面使用宿主 `getFileSystemManager().readFile({ encoding: 'utf8' })`，路径从包根写起，具体文件仍须随产物打包且宿主允许读取。H5／App WebView 通过画布所属文档的 `fetch` 读取，相对路径以该文档为准；跨源须配置 CORS。自定义 Canvas、私有 WebView 协议、或宿主不提供包内读取时，可传 `useGraphicsPage({ readAssetText })`，由应用决定文本来源。普通页面只接受字符串路径；小游戏的 `{ url }` 下载入口不变。
 
+页面的 `assets.loadBundle()` 和小游戏的 `context.loadBundle()` 可用同一组带名称的加载器。图集、关卡数据和贴图在一个组合内并行加载，全部成功才返回对应键的结果；可用 `onProgress({ loaded, total })` 按已完成项数更新 UI。
+
+```ts
+const { actors, level } = await assets.loadBundle({
+  actors: () => loadSpriteAtlas('assets/actors.json', assets),
+  level: () => assets.loadJson('assets/level.json'),
+}, {
+  onProgress: ({ loaded, total }) => showProgress(loaded / total),
+})
+```
+
+组合参考 [PixiJS `Assets.loadBundle()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/assets/Assets.ts)，但不需要全局资源表。`signal` 仅结束本次等待和进度，不取消其他组合共享的图片或文件读取。切后台保留正在加载的资源；替换画布、卸载页面或结束游戏会拒绝旧组合。`subpackage` 和 `onPackageProgress` 只属于小游戏入口，普通页面仍使用该 Canvas 的图片解码和宿主文件 API。
+
 如果画布节点仍在，但测得宽或高为零，`mount` 会暂缓创建，或暂停该画布的绘制和 `point(event)`，不会销毁已创建的场景。下次测到非零尺寸就继续，其他画布不受影响。页面显示或窗口尺寸变化时会自动测量；如果只切换了页面内的标签页等局部布局，可在布局更新后调用 `graphics.refresh()`。选择器找不到节点仍会报告加载错误。
 
 如果 `v-if`、列表 `key` 等操作实际替换了同一选择器对应的 Canvas 节点，等布局提交（例如 `await nextTick()`），再调用 `space.remount()`。它先清理旧场景，再为新节点执行工厂和 setup，不修改页面模板。setup 可继续返回布局函数，也可返回 `{ layout, dispose }`，用 `dispose` 取消属于该场景的动画、订阅或其他资源。普通窗口变化和保留同一节点的折叠仍用原有测量，不会重建场景。

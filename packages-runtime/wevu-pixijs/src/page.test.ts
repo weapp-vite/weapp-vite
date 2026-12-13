@@ -51,10 +51,11 @@ describe('graphics page Canvas hosts', () => {
     { platform: 'weapp', globalName: 'wx', ratio: 1.25 },
     { platform: 'tt', globalName: 'tt', ratio: 1.5 },
     { platform: 'alipay', globalName: 'my', ratio: 1.75 },
-  ])('sizes, picks and reads UTF-8 assets using the $platform SDK', async ({ platform, globalName, ratio }) => {
+  ])('sizes, picks and loads grouped image and JSON assets using the $platform SDK', async ({ platform, globalName, ratio }) => {
     vi.stubGlobal('wx', undefined)
     const { page, fire } = fixture(undefined, {})
-    const node = { width: 600, height: 400, getContext: () => null }
+    const image: MiniGameImage = { width: 12, height: 8, src: '' }
+    const node = { width: 600, height: 400, getContext: () => null, createImage: () => image }
     let width = 160
     let dpr = ratio
     const files = {
@@ -109,7 +110,15 @@ describe('graphics page Canvas hosts', () => {
     expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(160, 90, ratio)
     expect(surface.point({ changedTouches: [{ clientX: 32, clientY: 49 }] })).toEqual({ x: 20, y: 29 })
     expect(sdk.getFileSystemManager).not.toHaveBeenCalled()
-    await expect(assets.loadJson('assets/level.json')).resolves.toEqual({ name: '潮珠' })
+    const onProgress = vi.fn()
+    const bundle = assets.loadBundle({
+      level: () => assets.loadJson('assets/level.json'),
+      texture: () => assets.loadImage('assets/roof.png'),
+    }, { onProgress })
+    expect(image.src).toBe('assets/roof.png')
+    image.onload?.()
+    await expect(bundle).resolves.toEqual({ level: { name: '潮珠' }, texture: image })
+    expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 2 }], [{ loaded: 2, total: 2 }]])
     expect(sdk.getFileSystemManager.mock.contexts).toEqual([sdk])
     expect(files.readFile.mock.contexts).toEqual([files])
     expect(files.readFile.mock.calls[0]?.[0]).toMatchObject({ filePath: 'assets/level.json', encoding: 'utf8' })
@@ -444,6 +453,90 @@ describe('graphics scene atlases and JSON', () => {
     expect(readAssetText.mock.calls).toEqual([['packs/primary/atlas.json'], ['packs/backup/atlas.json']])
     expect(loadImage).toHaveBeenCalledExactlyOnceWith(node, 'packs/art/torch.png')
     fire('unload')
+  })
+
+  it('retires a bundle during progress without publishing subsequent items or affecting the replacement', async () => {
+    const { page, fire } = fixture(undefined, { resolveCanvas })
+    const outstanding = Promise.withResolvers<string>()
+    const progress = Promise.withResolvers<void>()
+    let assets!: GraphicsSceneAssets
+    const surface = page.mount('#scene', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const oldAssets = assets
+    const updates = vi.fn(() => {
+      surface.remount()
+      progress.resolve()
+    })
+    const rejected = expect(assets.loadBundle({
+      shape: () => 'first',
+      outstanding: () => outstanding.promise,
+    }, { onProgress: updates })).rejects.toThrow('Scene released before loading an asset bundle')
+    await progress.promise
+    await rejected
+    const stale = vi.fn()
+    await expect(oldAssets.loadBundle({ stale })).rejects.toThrow('after the scene is released')
+    expect(stale).not.toHaveBeenCalled()
+    await expect(assets.loadBundle({ shape: () => 'replacement' })).resolves.toEqual({ shape: 'replacement' })
+    outstanding.resolve('has no consumer')
+    await outstanding.promise
+    expect(updates).toHaveBeenCalledExactlyOnceWith({ loaded: 1, total: 2 })
+    fire('unload')
+  })
+
+  it('cancels the group wait without aborting an image shared with another group', async () => {
+    const image = Promise.withResolvers<MiniGameImage>()
+    const loadImage = vi.fn(() => image.promise)
+    const { page, fire } = fixture(undefined, { resolveCanvas, loadImage })
+    let assets!: GraphicsSceneAssets
+    page.mount('#scene', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const controller = new AbortController()
+    const reason = new Error('another level')
+    const onProgress = vi.fn()
+    const loaders = { texture: () => assets.loadImage('roof.png') }
+    const canceled = expect(assets.loadBundle(loaders, { signal: controller.signal, onProgress })).rejects.toBe(reason)
+    const live = assets.loadBundle(loaders)
+    controller.abort(reason)
+    await canceled
+    const texture = { width: 8, height: 8, src: 'roof.png' }
+    image.resolve(texture)
+    await expect(live).resolves.toEqual({ texture })
+    expect(loadImage).toHaveBeenCalledOnce()
+    expect(onProgress).not.toHaveBeenCalled()
+    fire('unload')
+  })
+
+  it.each(['remount', 'unload'] as const)('rejects results when a custom abort signal causes %s during detachment', async (retire) => {
+    const { page, fire } = fixture(undefined, { resolveCanvas })
+    let assets!: GraphicsSceneAssets
+    const surface = page.mount('#scene', renderer, (_, scope) => {
+      assets = scope
+    })
+    fire('ready')
+    await Promise.resolve()
+    const signal = {
+      aborted: false,
+      addEventListener() {},
+      removeEventListener() {
+        if (retire === 'remount') {
+          surface.remount()
+        }
+        else {
+          fire('unload')
+        }
+      },
+    }
+    await expect(assets.loadBundle({ texture: () => 'old texture' }, { signal })).rejects.toThrow('Scene released before loading an asset bundle')
+    if (retire === 'remount') {
+      await expect(assets.loadBundle({ texture: () => 'current texture' })).resolves.toEqual({ texture: 'current texture' })
+      fire('unload')
+    }
   })
 
   it('stops reading linked images when their owning scene is retired', async () => {
