@@ -12,10 +12,10 @@ if (platform !== 'wx') {
     tt: ['architecture'],
     my: ['architecture'],
     swan: [],
-    jd: ['architecture', 'kart'],
+    jd: ['architecture'],
     xhs: ['architecture'],
   }[platform]
-  const supported = ['dungeon', 'monument', ...additional]
+  const supported = ['dungeon', 'monument', 'kart', ...additional]
   if (args.some(id => !supported.includes(id))) {
     throw new Error(`build:${platform} supports: ${supported.join(', ')}`)
   }

@@ -13,6 +13,7 @@
     "dev:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
     "build:web-monument": "vite build --config vite.web.config.ts --mode monument",
+    "build:web-kart": "vite build --config vite.web.config.ts --mode kart",
     "build:ios": "node scripts/ios.mjs",
     "build:android": "node scripts/android.mjs",
     "test:entry-bundles": "node scripts/checkEntryBundles.mjs",
@@ -40,6 +41,7 @@
     "test:web-accelerometer": "node scripts/checkWebAccelerometer.mjs",
     "test:app": "pnpm --filter @wevu/pixijs build && pnpm build:web && pnpm test:ios && pnpm test:android",
     "test:app-monument": "pnpm --filter @wevu/pixijs build && pnpm build:web-monument && pnpm test:ios --game monument && pnpm test:android --game monument",
+    "test:app-kart": "pnpm --filter @wevu/pixijs build && pnpm build:web-kart && pnpm test:ios --game kart && pnpm test:android --game kart",
     "test:ios": "node --import tsx scripts/ios.mjs --verify",
     "test:android": "node --import tsx scripts/android.mjs --verify",
     "typecheck": "tsc --noEmit"

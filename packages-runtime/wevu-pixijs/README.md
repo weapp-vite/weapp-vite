@@ -720,7 +720,9 @@ return {
 }
 ```
 
-`updatePhysics` 每次收到相同的秒数；两帧之间不足一步的时间会累积。单帧超出 `maxSteps` 时丢弃额外整步，只留下不足一步的余量；返回的 `alpha` 为 `[0, 1)`，不需要插值可忽略。换关或重开可 `reset()`，在更新中重置也会停止当前帧剩余的模拟步。它只消费你传入的时间，不改变微信的帧率设置或首帧、后台规则；动画和绘制仍由游戏安排。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)用它推进碰撞和车辆位置，每次宿主帧最多绘制一次。
+`updatePhysics` 每次收到相同的秒数；两帧之间不足一步的时间会累积。单帧超出 `maxSteps` 时丢弃额外整步，只留下不足一步的余量。用返回的 `[0, 1)` 比例在上一个和当前固定步状态之间插值，例如 `sprite.x = previousX + (x - previousX) * alpha`；只在绘制时用插值结果，不把它写回碰撞或计分。前后两个状态相同可以跳过这次更新；重开或瞬移时对齐两个状态，避免画面补播旧位置。换关或重开可 `reset()`，在更新中重置也会停止当前帧剩余的模拟步。
+
+参考 [PixiJS `Ticker.update()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/ticker/Ticker.ts#L642-L700) 对实测时间和步长限制的处理，该工具只消费传入的秒差，不改变宿主帧率设置、首帧或后台规则。[《弯道冲线》](../../apps/wevu-graphics-games/src/games/kart.ts)的碰撞与计分用固定步，车身、按键位置和镜头共用插值后的画面位置；撞车或冲线直接绘制最终状态。
 
 在游戏初始化时用 `loadImage('assets/torch.png')` 加载包内图片。默认用微信 [`wx.createImage()`](https://developers.weixin.qq.com/minigame/dev/api/render/image/wx.createImage.html)，等待 [`Image.onload`](https://developers.weixin.qq.com/minigame/dev/api/render/image/Image.html) 后返回原图，可直接交给 `stage.sprite(image)` 或用作 3D 纹理。
 

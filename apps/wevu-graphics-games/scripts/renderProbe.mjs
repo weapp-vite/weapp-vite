@@ -1,7 +1,7 @@
 import { startMiniGame } from '@wevu/pixijs/game'
 
 /** 用游戏自己的帧订阅契约绘制参考画面，由测试显式推进毫秒时钟。 */
-export function createRenderProbe(canvas, createGame) {
+export function createRenderProbe(canvas, createGame, host = window.wx) {
   let game
   let time = 0
   let nextFrame
@@ -10,7 +10,7 @@ export function createRenderProbe(canvas, createGame) {
     return { resize() {}, frame: seconds => game.frame(seconds), dispose: () => game.dispose?.() }
   }, {
     canvas,
-    host: window.wx,
+    host,
     clock: {
       now: () => time,
       request(callback) {

@@ -113,8 +113,8 @@ function hasCheckpointLight({ width, height, data }) {
   return false
 }
 
-export async function verifyMonumentApp({ launch, background, capture, tap, configureDisplay, signal }) {
-  async function waitForFrame(description, matches) {
+function frameReader(capture, signal) {
+  return async function waitForFrame(description, matches) {
     const deadline = Date.now() + 15_000
     do {
       signal.throwIfAborted()
@@ -126,6 +126,10 @@ export async function verifyMonumentApp({ launch, background, capture, tap, conf
     } while (Date.now() < deadline)
     throw new Error(`Timed out waiting for ${description}`)
   }
+}
+
+export async function verifyMonumentApp({ launch, background, capture, tap, configureDisplay, signal }) {
+  const waitForFrame = frameReader(capture, signal)
 
   await launch()
   const initial = await waitForFrame('the offline Monument bridge and beacon', hasMonumentScene)
@@ -173,5 +177,67 @@ export async function verifyMonumentApp({ launch, background, capture, tap, conf
     const won = await waitForFrame('the raised victory beacon at the exit', frame => hasBeacon(frame, crossSecond, true))
     await tap(gamePoint(won, restart))
     await waitForFrame('the first bridge to reappear after replay', atFirstBridge)
+  }
+}
+
+function hasKartScene(frame) {
+  const { left, right, top, bottom } = sceneBounds(frame)
+  let road = 0
+  let car = 0
+  for (let y = top; y < bottom; y += 2) {
+    for (let x = left; x < right; x += 2) {
+      const i = (frame.width * y + x) * 4
+      const r = frame.data[i]
+      const g = frame.data[i + 1]
+      const b = frame.data[i + 2]
+      if (r === 38 && g === 53 && b === 74) {
+        road++
+      }
+      if (r >= 36 && r <= 63 && g >= 140 && g <= 220 && g > b && b >= 125 && b <= 204) {
+        car++
+      }
+    }
+  }
+  return road > 30 && car > 20
+}
+
+function hasKartCrash(frame) {
+  const { left, right, top } = sceneBounds(frame)
+  const bottom = Math.floor(frame.height * 0.92)
+  let mark = 0
+  // 撞车标记比橙色路障和路缘更偏红；同时要求实际赛道仍可见。
+  for (let y = top; y < bottom; y += 2) {
+    for (let x = left; x < right; x += 2) {
+      const i = (frame.width * y + x) * 4
+      const r = frame.data[i]
+      const g = frame.data[i + 1]
+      const b = frame.data[i + 2]
+      if (r >= 175 && g >= r * 0.42 && g <= r * 0.48 && b >= r * 0.28 && b <= r * 0.34) {
+        mark++
+      }
+    }
+  }
+  return mark > 10 && hasKartScene(frame)
+}
+
+export async function verifyKartApp({ launch, background, capture, tap, signal }) {
+  const waitForFrame = frameReader(capture, signal)
+  await launch()
+  const ready = await waitForFrame('the offline Kart track and car', hasKartScene)
+  assert.equal(hasKartCrash(ready), false, 'the starting screen does not show the crash marker')
+  const { restart } = journeys.kart
+  let checkpoint = ready
+  if (tap) {
+    assert.deepEqual([ready.width, ready.height], [720, 1440], 'Android touch journey needs the configured 2× viewport')
+    await tap(gamePoint(ready, restart))
+    checkpoint = await waitForFrame('the Kart to hit the center barrier', frame => !sameScene(ready, frame) && hasKartCrash(frame))
+  }
+  await background()
+  await waitForFrame('the system screen to replace Kart', frame => !hasKartScene(frame))
+  await launch()
+  const resumed = await waitForFrame('the previous Kart scene after resume', frame => sameScene(checkpoint, frame))
+  if (tap) {
+    await tap(gamePoint(resumed, restart))
+    await waitForFrame('the Kart to return to the start after replay', frame => sameScene(ready, frame))
   }
 }

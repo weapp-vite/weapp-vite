@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { androidToolchain, buildAndroid } from './androidBuild.mjs'
 import { journeys } from './journeys.mjs'
-import { verifyMonumentApp } from './monumentAppCheck.mjs'
+import { verifyKartApp, verifyMonumentApp } from './native3DAppCheck.mjs'
 import { resolveNativeGame } from './nativeGame.mjs'
 import { createNativeScreenshotWriter } from './nativeScreenshots.mjs'
 
@@ -331,8 +331,9 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     if (Number((await adb('shell', 'getprop', 'ro.build.version.sdk')).toString().trim()) >= 34) {
       await adb('shell', 'cmd', 'activity', 'wait-for-broadcast-barrier')
     }
-    if (app.game === 'monument') {
-      await verifyMonumentApp({
+    if (app.game !== 'dungeon') {
+      const verify3D = app.game === 'kart' ? verifyKartApp : verifyMonumentApp
+      await verify3D({
         launch: () => launchGame(adb, signal),
         background: () => adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'),
         capture,
@@ -343,7 +344,9 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
         },
         signal,
       })
-      console.log('Android WebView: airplane-mode 3D touch crossed both bridges, preserved the checkpoint after display scaling and resume, won, and replayed')
+      console.log(app.game === 'kart'
+        ? 'Android WebView Kart: offline track rendered and resumed; real touch started, crashed and replayed'
+        : 'Android WebView: airplane-mode 3D touch crossed both bridges, preserved the checkpoint after display scaling and resume, won, and replayed')
     }
     else {
       await verifyJourney(adb, signal)

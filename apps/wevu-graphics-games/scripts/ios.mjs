@@ -6,7 +6,7 @@ import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { journeys } from './journeys.mjs'
-import { verifyMonumentApp } from './monumentAppCheck.mjs'
+import { verifyKartApp, verifyMonumentApp } from './native3DAppCheck.mjs'
 import { resolveNativeGame } from './nativeGame.mjs'
 import { createNativeScreenshotWriter } from './nativeScreenshots.mjs'
 
@@ -135,15 +135,16 @@ async function verifyApp(app, scratch, signal) {
     simctl(['boot', device])
     await exec('xcrun', ['simctl', 'bootstatus', device, '-b'], { signal, timeout: 180_000 })
     simctl(['install', device, app], 45_000)
-    if (game === 'monument') {
-      await verifyMonumentApp({
+    if (game !== 'dungeon') {
+      const verify3D = game === 'kart' ? verifyKartApp : verifyMonumentApp
+      await verify3D({
         launch: () => simctl(['launch', device, bundleId]),
         background: () => simctl(['launch', device, 'com.apple.Preferences']),
         capture: capturePrimaryDisplay,
         signal,
       })
-      console.log('iOS WKWebView: offline 3D scene rendered and restored after backgrounding')
-      await saveScreenshot?.('monument-ios-simulator.png', capturePrimaryDisplay)
+      console.log(`iOS WKWebView ${appName}: offline 3D scene rendered and restored after backgrounding`)
+      await saveScreenshot?.(`${game}-ios-simulator.png`, capturePrimaryDisplay)
       return
     }
     const appData = simctl(['get_app_container', device, bundleId, 'data'])

@@ -194,6 +194,18 @@ pnpm --filter wevu-graphics-games test:jd-roof
 
 `pnpm --filter wevu-graphics-games build:jd kart` 将《弯道冲线》输出到 `dist/jd/kart`。触屏开赛后，可用手动换道或左右倾斜；只有京东宿主同时提供[加速度计的启动、停止、监听和解绑](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/3226)，游戏才会开启体感。
 
+## 六端小游戏、H5 和 App 共用《弯道冲线》
+
+构建 `@wevu/pixijs` 后，微信用 `build kart`，抖音、支付宝、百度、京东和小红书分别用 `build:tt kart`、`build:my kart`、`build:swan kart`、`build:jd kart` 和 `build:xhs kart`。对应的 `test:render --wx-kart`、`--tt-kart`、`--my-kart`、`--swan-kart`、`--jd-kart`、`--xhs-kart` 在 Chromium 中加载真实入口，检查短帧插值、切后台保持画面、撞车、触屏通关和重开。目标端需要 WebGL 1；没有体感或手柄接口时仍可触屏。
+
+```sh
+pnpm --filter wevu-graphics-games build:web-kart
+pnpm --filter wevu-graphics-games build:ios --game kart
+pnpm --filter wevu-graphics-games build:android --game kart
+```
+
+通过 HTTP(S) 访问 `dist/web/kart`；原生壳直接打包这份产物，输出 `dist/ios/Kart.app` 和 `dist/android/Kart.apk`，应用标识 `dev.wevu.kart`。`pnpm --filter wevu-graphics-games test:app-kart` 串行检查 iOS 离线首屏和回前台显示，以及 Android 系统触屏开赛、撞车状态跨前后台保留、重开。模拟器结果不等同于真机。
+
 ## 验收 App WebView
 
 在同时具备 Xcode、iOS Simulator 和下文 Android SDK／JDK／Emulator 环境的 macOS 上，运行：

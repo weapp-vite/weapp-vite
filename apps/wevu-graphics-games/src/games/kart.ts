@@ -123,6 +123,10 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
   let ticks = 0
   let distance = 0
   let lateral = 0
+  let previousDistance = 0
+  let previousLateral = 0
+  let drawnDistance = 0
+  let drawnLateral = 0
   let lane = 0
   const controlArea = { x: 0, y: 0, width: 0, height: 0 }
   let touchControl: 'none' | 'steering' | 'restart' = 'none'
@@ -142,24 +146,28 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
     if (phase !== 'playing') {
       return
     }
+    previousDistance = distance
+    previousLateral = lateral
     distance = Math.min(finish, ++ticks * speed / simulationRate)
     const drift = lane * laneWidth - lateral
     lateral += Math.sign(drift) * Math.min(Math.abs(drift), seconds * 8.5)
-    dirty = true
     for (const [at, side] of barriers) {
       if (Math.abs(distance - at) < 1.22 && Math.abs(lateral - side * laneWidth) < 1.26) {
         phase = 'lost'
+        dirty = true
         return
       }
     }
     if (distance === finish) {
       phase = 'won'
+      dirty = true
     }
   }, { step: 1 / simulationRate })
 
   function restart() {
     phase = 'ready'
     ticks = distance = lateral = lane = tiltLane = 0
+    previousDistance = previousLateral = 0
     simulation.reset()
     gamepadSteering = false
     dirty = true
@@ -309,34 +317,39 @@ export function createGame(canvas: CanvasTarget, { getGamepads }: MiniGameContex
     },
     frame(seconds) {
       pollGamepad()
-      if (phase === 'playing') {
-        simulation.advance(seconds)
-      }
-      if (!dirty && seconds !== 0 && !renderer.needsContextRecovery) {
+      const alpha = phase === 'playing' ? simulation.advance(seconds) : 0
+      // 物理和计分仍读取固定步状态；镜头、触控区和车身共享同一份绘制位置。
+      const moving = phase === 'playing'
+      const visualDistance = moving ? previousDistance + (distance - previousDistance) * alpha : distance
+      const visualLateral = moving ? previousLateral + (lateral - previousLateral) * alpha : lateral
+      const poseChanged = visualDistance !== drawnDistance || visualLateral !== drawnLateral
+      if (!dirty && !poseChanged && seconds !== 0 && !renderer.needsContextRecovery) {
         return
       }
-      if (dirty) {
-        const x = center(distance)
-        const heading = phase === 'lost' ? 0.58 : -Math.atan2(center(distance + 0.4) - x, 0.4) - (lane * laneWidth - lateral) * 0.11
+      if (dirty || poseChanged) {
+        drawnDistance = visualDistance
+        drawnLateral = visualLateral
+        const x = center(visualDistance)
+        const heading = phase === 'lost' ? 0.58 : -Math.atan2(center(visualDistance + 0.4) - x, 0.4) - (lane * laneWidth - visualLateral) * 0.11
         const sin = Math.sin(heading)
         const cos = Math.cos(heading)
         for (const part of kart) {
-          part.mesh.position[0] = x + lateral + part.x * cos + part.z * sin
-          part.mesh.position[2] = -distance - part.x * sin + part.z * cos
+          part.mesh.position[0] = x + visualLateral + part.x * cos + part.z * sin
+          part.mesh.position[2] = -visualDistance - part.x * sin + part.z * cos
           part.mesh.rotation[1] = heading
         }
         for (const control of controls) {
           control.mesh.position[0] = x + control.x
-          control.mesh.position[2] = 5.3 - distance + control.z
+          control.mesh.position[2] = 5.3 - visualDistance + control.z
         }
         selected.position[0] = x + lane * laneWidth
         selected.position[1] = touchControl === 'steering' || steeringKeys.size > 0 ? 0.2 : 0.085
-        selected.position[2] = 5.3 - distance
+        selected.position[2] = 5.3 - visualDistance
         for (const mark of warning) {
           mark.position[0] = x
-          mark.position[2] = 5.3 - distance
+          mark.position[2] = 5.3 - visualDistance
         }
-        world.aim(x, 0, -10 - distance)
+        world.aim(x, 0, -10 - visualDistance)
       }
       renderer.render(phase === 'lost' ? crashScene : phase === 'won' ? scene : raceScene, world.camera)
       dirty = false

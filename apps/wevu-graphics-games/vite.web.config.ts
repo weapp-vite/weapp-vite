@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
+import games from './games.json' with { type: 'json' }
 
 export default defineConfig(({ mode }) => {
-  const game = mode === 'monument' || mode === 'architecture' ? mode : 'dungeon'
-  const title = { dungeon: '火把地牢', monument: '浮阶谜径', architecture: '榫卯营造' }[game]
+  const game = mode === 'monument' || mode === 'architecture' || mode === 'kart' ? mode : 'dungeon'
+  const title = games[game]
   const canvasLabel = `${title}${game === 'dungeon' ? '棋盘' : '游戏画布'}`
   const entry = 'virtual:wevu-web-game'
   const resolvedEntry = `\0${entry}`

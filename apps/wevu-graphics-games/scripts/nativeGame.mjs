@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 
-const games = { dungeon: 'Dungeon', monument: 'Monument' }
+const games = { dungeon: 'Dungeon', monument: 'Monument', kart: 'Kart' }
 
 export function resolveNativeGame(args) {
   const { values: { game, verify } } = parseArgs({
@@ -18,6 +18,6 @@ export function resolveNativeGame(args) {
     verify,
     appName: games[game],
     appId: `dev.wevu.${game}`,
-    webBuild: game === 'dungeon' ? 'build:web' : 'build:web-monument',
+    webBuild: game === 'dungeon' ? 'build:web' : `build:web-${game}`,
   }
 }

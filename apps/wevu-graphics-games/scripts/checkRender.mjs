@@ -26,16 +26,18 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const args = process.argv.slice(2)
 const flag = args[0] ?? ''
 const roofPlatform = /^--(tt|my|jd|xhs)-roof$/.exec(flag)?.[1]
-const monumentPlatform = /^--(wx|tt|my|swan|jd|xhs)-monument$/.exec(flag)?.[1]
-const nativePlatform = roofPlatform ?? (monumentPlatform === 'wx' ? undefined : monumentPlatform)
-assert.ok(!(roofPlatform || monumentPlatform) || args.length === 1, `${args[0]} does not take game IDs`)
-const entries = selectGames(roofPlatform ? ['architecture'] : monumentPlatform ? ['monument'] : args)
+const nativeJourney = /^--(wx|tt|my|swan|jd|xhs)-(monument|kart)$/.exec(flag)
+const monumentPlatform = nativeJourney?.[2] === 'monument' ? nativeJourney[1] : undefined
+const kartPlatform = nativeJourney?.[2] === 'kart' ? nativeJourney[1] : undefined
+const nativePlatform = roofPlatform ?? (nativeJourney?.[1] === 'wx' ? undefined : nativeJourney?.[1])
+assert.ok(!(roofPlatform || nativeJourney) || args.length === 1, `${args[0]} does not take game IDs`)
+const entries = selectGames(roofPlatform ? ['architecture'] : nativeJourney ? [nativeJourney[2]] : args)
 const dist = path.join(root, 'dist', nativePlatform ?? '')
 const viewport = { width: 360, height: 720, pixelRatio: monumentPlatform ? 1 : 2, topInset: 64, bottomInset: 20 }
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;background:#10182a}canvas{display:block;touch-action:none}</style><body></body></html>'
 
 const qaEntry = 'virtual:wevu-game-qa'
-const built = !nativePlatform && !monumentPlatform && await (await import('vite')).build({
+const built = !roofPlatform && !monumentPlatform && await (await import('vite')).build({
   root,
   configFile: false,
   logLevel: 'warn',
@@ -582,6 +584,27 @@ try {
     })
   }
 
+  async function checkKartInterpolation(start) {
+    await drive([start, 2])
+    const [first, middle, next] = await page.evaluate(() => {
+      const canvas = document.querySelector('canvas')
+      const first = canvas.toDataURL()
+      // 已走过 100ms，即六次模拟步。接下来两帧都不足一次模拟步。
+      window.advanceGame(1, 4)
+      const middle = canvas.toDataURL()
+      window.advanceGame(1, 4)
+      return [first, middle, canvas.toDataURL()]
+    })
+    assert.notEqual(middle, first, 'kart: a short host frame interpolates between fixed simulation states')
+    assert.notEqual(next, middle, 'kart: the following short host frame continues the visual motion')
+    await page.evaluate(() => {
+      window.hideGame()
+      window.advanceGame(12, 50)
+      window.showGame()
+    })
+    assert.equal(await captureFrame(), next, 'kart: background time does not advance an interpolated pose')
+  }
+
   function cycleWebGLContext(elapsed) {
     return page.evaluate(async (elapsed) => {
       const canvas = document.querySelector('canvas')
@@ -897,7 +920,9 @@ try {
       await waitForMarket()
     }
     await page.evaluate(() => window.advanceGame(1))
-    assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: id === 'kart' ? 1 : 0, stops: 0, listeners: id === 'kart' ? 1 : 0 }, `${id}: only games that opt in enable acceleration`)
+    if (!kartPlatform) {
+      assert.deepEqual(await page.evaluate(() => window.readAcceleration()), { starts: id === 'kart' ? 1 : 0, stops: 0, listeners: id === 'kart' ? 1 : 0 }, `${id}: only games that opt in enable acceleration`)
+    }
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     assert.equal(await page.evaluate(() => window.readMouseMoveListeners()), id === 'architecture' ? 1 : 0, `${id}: only mouse consumers register native movement`)
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
@@ -1103,8 +1128,19 @@ try {
     const lossReplayFrame = await captureFrame()
     assert.deepEqual(failures, [], `${id}: runtime errors`)
 
-    const result = await page.evaluate(async ({ id, hasImage, viewport, play, restart, alternate, expected }) => {
+    const result = await page.evaluate(async ({ id, hasImage, viewport, play, restart, alternate, expected, checkWideKart, isolatedHost }) => {
       const { games, createRenderProbe } = await import('/qa.mjs')
+      // 参考场景独立使用测试宿主，不给非微信产物添加 wx 全局变量。
+      let referenceHost
+      if (isolatedHost) {
+        referenceHost = {
+          getWindowInfo: () => ({ windowWidth: viewport.width, windowHeight: viewport.height, pixelRatio: viewport.pixelRatio }),
+          onShow() {},
+          offShow() {},
+          onHide() {},
+          offHide() {},
+        }
+      }
       async function exercise(actions, restartAt, size = viewport, savedRecord) {
         const canvas = document.createElement('canvas')
         // 离屏参考画布不继承页面的 lang；屏幕与参考应使用同一套文字字形。
@@ -1144,7 +1180,7 @@ try {
               return true
             },
           }),
-        }))
+        }), referenceHost)
         function tap([x, y]) {
           if (game.touchInput) {
             const changedTouches = [{ pointerId: 1, x, y }]
@@ -1226,7 +1262,7 @@ try {
           stop()
         }
       }
-      const wideKart = id === 'kart'
+      const wideKart = checkWideKart
         ? (await exercise([[260, 850], 32], undefined, { ...viewport, width: 768, height: 1024 })).outcome
         : null
       return {
@@ -1234,7 +1270,7 @@ try {
         alternate: await exercise(alternate.play, restart, viewport, id === 'training' || id === 'dungeon' ? expected.score : undefined),
         wideKart,
       }
-    }, { id, hasImage: id in gameImages, viewport, play, restart, alternate, expected })
+    }, { id, hasImage: id in gameImages, viewport, play, restart, alternate, expected, checkWideKart: id === 'kart' && !kartPlatform, isolatedHost: !!nativePlatform })
     assert.notDeepEqual(result.main.outcome, result.main.initial, `${id}: winning journey makes progress`)
     assert.deepEqual(result.main.outcome, expected, `${id}: gameplay outcome`)
     assert.deepEqual(result.alternate.outcome, alternate.expected, `${id}: alternate gameplay path`)
@@ -1709,6 +1745,13 @@ try {
       console.log('training: simultaneous hits played, the third reused a decoded sound, and full replay passed')
     }
     if (id === 'kart') {
+      await page.reload()
+      await captureFrame()
+      await checkKartInterpolation(play[0])
+      if (kartPlatform) {
+        console.log(`kart (Chromium ${kartPlatform} simulation): interpolated display, background pause, collision, victory and replay passed`)
+        continue
+      }
       assert.deepEqual(result.wideKart, { phase: 'playing', score: 20 }, 'wide layout: tapping the rendered left arrow avoids the center barrier')
       await page.reload()
       await captureFrame()
