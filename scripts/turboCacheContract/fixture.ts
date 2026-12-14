@@ -40,18 +40,24 @@ export async function workspaceTypeTestPackages() {
   return packages.filter(manifest => manifest.scripts['test:types'] || manifest.scripts['test:types:check'])
 }
 
-export async function planRepositoryTypeChecks() {
+export async function repositoryScripts() {
   const manifest = JSON.parse(await readFile(path.join(repositoryRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
-  async function planScript(script: string) {
-    const [launcher, ...args] = manifest.scripts[script].trim().split(/\s+/)
-    if (launcher !== 'turbo') {
-      throw new Error(`${script} must delegate directly to Turbo`)
-    }
-    const result = await execa(process.execPath, [turboEntry, ...args, '--dry=json'], { cwd: repositoryRoot, timeout: 30_000 })
-    return (JSON.parse(result.stdout) as { tasks: PlannedTask[] }).tasks
+  return manifest.scripts
+}
+
+export async function planRepositoryCommand(command: string) {
+  const [launcher, ...args] = command.trim().split(/\s+/)
+  if (launcher !== 'turbo') {
+    throw new Error(`Expected a direct Turbo command, received ${command}`)
   }
+  const result = await execa(process.execPath, [turboEntry, ...args, '--dry=json'], { cwd: repositoryRoot, timeout: 30_000 })
+  return (JSON.parse(result.stdout) as { tasks: PlannedTask[] }).tasks
+}
+
+export async function planRepositoryTypeChecks() {
+  const scripts = await repositoryScripts()
   const expectedChecks = (await workspaceTypeTestPackages()).map(manifest => `${manifest.name}#test:types:check`)
-  const [typeTasks, releaseTasks] = await Promise.all([planScript('test:types'), planScript('ci:release')])
+  const [typeTasks, releaseTasks] = await Promise.all([planRepositoryCommand(scripts['test:types']), planRepositoryCommand(scripts['ci:release'])])
   return { expectedChecks, typeTasks, releaseTasks }
 }
 
