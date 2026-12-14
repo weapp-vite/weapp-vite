@@ -11,8 +11,9 @@ import { createSharedBuildOutput } from './sharedBuildConfig'
 const SUB_PACKAGE_ROOTS = ['packageA', 'packageB']
 
 /**
- * duplicate 策略下：packageA 的两个页面都引用 `composables/form.ts`（只属于 packageA，命名为 packageA/common），
- * form 又依赖同时被 packageB 引用的 `shared/desc.ts`（跨分包，应得到 packageA+packageB 的组合共享名称）。
+ * 共享分组回归：`composables/form.ts` 只被 packageA 的两个页面引用，其依赖 `shared/desc.ts` 同时被 packageB 引用。
+ * duplicate 下 form 得到 `packageA/common`，desc 得到 packageA+packageB 的组合共享名称；
+ * hoist 下 form 留在 `packageA/common`，desc 留在主包 `common.js`，两者都不会被依赖收集吞并。
  */
 const FILES: Record<string, string> = {
   'packageA/pages/a.ts': `import { useForm } from '../../composables/form'\nexport const a = useForm('a')\n`,
@@ -96,6 +97,24 @@ describe('cross-package shared chunk group', () => {
     // Rolldown 会把块名里的 `+` 清洗成 `_`
     expect(descChunk?.name).toMatch(/^weapp_shared_virtual\/packageA[+_]packageB\/common$/)
     expect(descChunk).not.toBe(formChunk)
+  })
+
+  it('keeps cross-package dependencies of a sub-package local chunk in the main common under hoist', async () => {
+    const chunks = await buildFixture(FILES, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'packageB/pages/c'], 'hoist')
+
+    const formChunk = findChunkOf(chunks, 'composables/form.ts')
+    const descChunk = findChunkOf(chunks, 'shared/desc.ts')
+
+    expect(formChunk?.name).toBe('packageA/common')
+    expect(formChunk?.imports).toEqual(['common.js'])
+    expect(descChunk?.name).toBe('common')
+    expect(descChunk?.imports).toEqual([])
+    expect(descChunk).not.toBe(formChunk)
+
+    const pageC = findChunkOf(chunks, 'packageB/pages/c.ts')
+    expect(pageC?.imports).toEqual(['common.js'])
+    expect(pageC?.code).toMatch(/require\(['"]\.\.\/\.\.\/common\.js['"]\)/)
+    expect(pageC?.code).not.toContain('packageA/common')
   })
 
   it('keeps shared modules with distinct consumer sets in separate chunks', async () => {
