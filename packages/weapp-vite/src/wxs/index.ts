@@ -3,6 +3,7 @@ import type babelPresetTypescript from '@babel/preset-typescript'
 import type { MpPlatform } from '@weapp-core/shared'
 import { createRequire } from 'node:module'
 import { getMiniProgramScriptModuleOptions } from '@weapp-core/shared'
+import { generate, traverse } from '@weapp-vite/ast/babel'
 import * as babel from '@weapp-vite/ast/babelCore'
 import * as t from '@weapp-vite/ast/babelTypes'
 import { collectWxsDependencies } from './dependencies'
@@ -11,6 +12,7 @@ import { normalizeWxsFilename } from './utils'
 
 type BabelPluginItem = NonNullable<babel.TransformOptions['plugins']>[number]
 type BabelPresetItem = NonNullable<babel.TransformOptions['presets']>[number]
+const WXS_IDENTIFIER_RE = /^[a-z_]\w*$/i
 
 const nodeRequire = createRequire(import.meta.url)
 let babelPresets: { env: typeof babelPresetEnv, typescript: typeof babelPresetTypescript } | undefined
@@ -25,6 +27,53 @@ function getBabelPresets() {
   return babelPresets ??= {
     env: loadBabelPreset<typeof babelPresetEnv>('@babel/preset-env'),
     typescript: loadBabelPreset<typeof babelPresetTypescript>('@babel/preset-typescript'),
+  }
+}
+
+/** 将 Babel 生成的 WXS 临时变量改为符合宿主命名规则的名字。 */
+function normalizeWxsTemporaryIdentifiers(result: ReturnType<typeof babel.transformSync>, filename: string) {
+  if (!result?.ast || !result.code) {
+    return
+  }
+
+  let renamed = false
+  traverse(result.ast, {
+    Program(path) {
+      path.scope.crawl()
+    },
+    Scope(path) {
+      for (const [name, binding] of Object.entries(path.scope.bindings)) {
+        if (WXS_IDENTIFIER_RE.test(name) || binding.identifier.loc) {
+          continue
+        }
+        const baseName = name.replace(/\W/g, '_')
+        const safeName = path.scope.generateUidIdentifier(baseName).name
+        path.scope.rename(name, safeName)
+        renamed = true
+      }
+    },
+  })
+
+  let invalidIdentifier: { name: string, line: number, column: number } | undefined
+  traverse(result.ast, {
+    Identifier(path) {
+      const { name, loc } = path.node
+      if (WXS_IDENTIFIER_RE.test(name)) {
+        return
+      }
+      invalidIdentifier = {
+        name,
+        line: loc?.start.line ?? 1,
+        column: (loc?.start.column ?? 0) + 1,
+      }
+      path.stop()
+    },
+  })
+  if (invalidIdentifier) {
+    throw new SyntaxError(`${filename}:${invalidIdentifier.line}:${invalidIdentifier.column}: WXS 标识符 "${invalidIdentifier.name}" 不符合命名规则。`)
+  }
+  if (renamed) {
+    result.code = generate(result.ast, {}, result.code).code
   }
 }
 
@@ -56,6 +105,7 @@ export function transformWxsCode(code: string, options?: TransformWxsCodeOptions
   const result = babel.transformSync(code, {
     babelrc: false,
     configFile: false,
+    ast: isWxsOutput,
     presets: [
       [presets.env, { modules: preserveEsmExports ? false : 'commonjs', targets: { ie: '11' } }] as BabelPresetItem,
       presets.typescript as BabelPresetItem,
@@ -270,6 +320,10 @@ export function transformWxsCode(code: string, options?: TransformWxsCodeOptions
       } as unknown as BabelPluginItem,
     ],
   })
+
+  if (isWxsOutput) {
+    normalizeWxsTemporaryIdentifiers(result, filename)
+  }
 
   return {
     result,

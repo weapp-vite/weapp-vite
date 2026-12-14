@@ -1,5 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { MINI_PROGRAM_PLATFORM_DESCRIPTORS } from '@weapp-core/shared'
+import { analyzeScript } from '@weapp-vite/language-service'
 import { describe, expect, it } from 'vitest'
 import { transformWxsCode } from './index'
 
@@ -35,6 +36,44 @@ describe('transformWxsCode', () => {
       expect(module.exports.convert(value)).toBe(Number(value))
     }
     expect(module.exports.empty()).toBe(Number())
+  })
+
+  it.each([
+    ['nullish coalescing', 'node.getDataset().baseStyle ?? \'\''],
+    ['optional chaining', 'node?.getDataset()?.baseStyle ?? \'\''],
+  ])('emits WXS-compatible identifiers after %s lowering', (_name, expression) => {
+    const templateValue = ['$', '{own};', '$', '{written}'].join('')
+    const source = [
+      'interface RowDataset { readonly baseStyle?: string }',
+      'export const paint = (node: { getDataset(): RowDataset; setStyle(s: string): void }, written: string): void => {',
+      `  const own = ${expression};`,
+      `  node.setStyle(written === '' ? own : \`${templateValue}\`);`,
+      '};',
+    ].join('\n')
+    const { result } = transformWxsCode(source, { filename: 'issue-1476.wxs.ts', extension: 'wxs', platform: 'weapp' })
+    const output = result?.code ?? ''
+    const analysis = analyzeScript(output, 'issue-1476.wxs', { platform: 'weapp', sourceKind: 'native' })
+    const module = { exports: {} as { paint: (node: { getDataset: () => { baseStyle?: string }, setStyle: (value: string) => void }, written: string) => void } }
+    let appliedStyle = ''
+
+    runInNewContext(output, { module })
+    module.exports.paint({
+      getDataset: () => ({ baseStyle: 'display:block' }),
+      setStyle: (value) => {
+        appliedStyle = value
+      },
+    }, 'color:red')
+
+    expect(analysis.diagnostics).toEqual([])
+    expect(appliedStyle).toBe('display:block;color:red')
+  })
+
+  it('reports the source position when WXS source contains an unsupported identifier', () => {
+    expect(() => transformWxsCode('export const invalid$name = 1', {
+      filename: 'issue-1476-invalid.wxs.ts',
+      extension: 'wxs',
+      platform: 'weapp',
+    })).toThrow(/issue-1476-invalid\.wxs\.ts:1:\d+: WXS 标识符 "invalid\$name" 不符合命名规则/)
   })
 
   it('rejects Number calls whose extra arguments cannot be preserved in WXS', () => {

@@ -31,7 +31,7 @@ describe('e2e suite manifest', () => {
   })
 
   it.each([
-    ...[1330, 1331, 1332, 1334, 1345, 1417, 1445].map(issue => `issue-${issue}`),
+    ...[1330, 1331, 1332, 1334, 1345, 1417, 1445, 1476].map(issue => `issue-${issue}`),
     'loop-named-slots',
   ])('runs author reproduction %s with both runtime providers', async (fixture) => {
     const label = `ide/${fixture}.runtime.test.ts`

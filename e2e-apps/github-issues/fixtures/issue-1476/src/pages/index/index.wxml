@@ -1,0 +1,2 @@
+<wxs module="paint" src="../../modules/goal/ui/swipe-paint.wxs.ts" />
+<view id="issue-1476-probe">WXS module loaded</view>
