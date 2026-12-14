@@ -173,7 +173,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       return undefined
     }
 
-    // 仅被同一个分包消费的普通业务模块留在该分包，避免主包为单一分包多带一份共享代码。
+    // 仅被同一个分包消费的普通业务模块输出到该分包，避免主包为单一分包多带一份共享代码。
     const { summary } = summarizeImportPrefixes({
       ctx,
       importers: moduleInfo.importers,
