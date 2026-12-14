@@ -25,14 +25,15 @@ const reportGuards = {
     || (github.event_name == 'workflow_run'
     && github.event.workflow_run.path == '.github/workflows/ci-pr.yml'
     && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch'))`,
-  performance: `(github.event_name == 'workflow_run'
+  performance: `github.repository == 'weapp-vite/weapp-vite'
+    && ((github.event_name == 'workflow_run'
     && contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name)
     && github.event.workflow_run.event == 'workflow_dispatch')
     || (github.event_name == 'workflow_run'
     && ((github.event.workflow_run.path == '.github/workflows/ci-performance.yml'
     && github.event.workflow_run.event == 'workflow_dispatch')
     || (github.event.workflow_run.path == '.github/workflows/nightly-performance.yml'
-    && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'))))`,
+    && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule')))))`,
 }
 
 // 概览评论可以出现在失败运行上，但原生性能/体积报告仍只允许消费成功运行。
