@@ -425,6 +425,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   let continuousDeltaLimit = deltaLimit
   let gamePixelRatioLimit: number | undefined
   let layoutPending = false
+  let explicitFrame = false
   const audio = createGameAudio(
     () => host.createInnerAudioContext?.(),
     () => state === 'running',
@@ -449,12 +450,11 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   }
 
   // undefined 表示尚未到下一绘制节拍；异常时钟仍允许画面以零时间差刷新。
-  function frameDelta(now: number | undefined): number | undefined {
+  function frameDelta(now: number | undefined, capped: boolean): number | undefined {
     if (now === undefined) {
       lastFrame = nextFrameAt = undefined
       return 0
     }
-    const capped = minFrameInterval > 0 && game.frameMode !== 'on-demand'
     if (capped) {
       const due = nextFrameAt === undefined || (lastFrame !== undefined && now < lastFrame) ? now : nextFrameAt
       // 时钟以毫秒计：容忍 1 纳秒浮点误差，不改变传给玩法的实测时间。
@@ -477,6 +477,10 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
 
   const frames = {
     invalidate() {
+      explicitFrame = true
+      frames.request()
+    },
+    request() {
       if (bootstrapping || state !== 'running' || frameId !== undefined) {
         return
       }
@@ -506,6 +510,8 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         return
       }
       frameId = undefined
+      const requestedDraw = explicitFrame
+      explicitFrame = false
       drawingFrame = callback
       try {
         const now = finiteAnimationTime(frameClock.now())
@@ -519,9 +525,15 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
             return
           }
         }
-        const seconds = frameDelta(now)
+        const capped = now !== undefined && minFrameInterval > 0 && game.frameMode !== 'on-demand'
+        if (frameCallback !== callback) {
+          return
+        }
+        const seconds = frameDelta(now, capped)
         if (seconds === undefined) {
-          frames.invalidate()
+          // 限帧命中的只是宿主回调，没有消耗这次显式刷新。
+          explicitFrame ||= requestedDraw
+          frames.request()
           return
         }
         if (frameUpdates?.size) {
@@ -560,7 +572,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         return
       }
       if (game.frameMode !== 'on-demand' || frameUpdates?.size) {
-        frames.invalidate()
+        frames.request()
       }
       if (frameId === undefined) {
         lastFrame = undefined
@@ -570,6 +582,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     cancel() {
       const id = frameId
       frameId = undefined
+      explicitFrame = false
       frameCallback = undefined
       lastFrame = undefined
       nextFrameAt = undefined
@@ -678,7 +691,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
         // 当前帧结束后会检查仍有效的订阅；显式 invalidate() 不受影响。
         if (drawingFrame === undefined || drawingFrame !== frameCallback) {
           try {
-            frames.invalidate()
+            frames.request()
           }
           catch (error) {
             updates.delete(id)
@@ -686,7 +699,12 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
           }
         }
         return () => {
-          updates.delete(id)
+          if (!updates.delete(id) || updates.size || frameId === undefined) {
+            return
+          }
+          if (game.frameMode === 'on-demand' && frameId !== undefined && !updates.size && !explicitFrame && !layoutPending) {
+            frames.cancel()
+          }
         }
       },
       invalidateLayout,

@@ -1,7 +1,7 @@
 import type { SpriteAnimationTicker2D } from './2d/spriteAnimation'
 import type { ProgressAnimationCue } from './progressAnimation'
 import { describe, expect, it, vi } from 'vitest'
-import { animateProgress } from './progressAnimation'
+import { animateProgress, loopProgress } from './progressAnimation'
 
 type Advance = Parameters<SpriteAnimationTicker2D['onFrame']>[0]
 
@@ -161,5 +161,78 @@ describe('animateProgress', () => {
     const ticker = createTicker()
     expect(() => animateProgress(ticker, value, () => {})).toThrow(RangeError)
     expect(() => animateProgress(ticker, 1, () => {}, { maxStep: value })).toThrow(RangeError)
+  })
+})
+
+describe('loopProgress', () => {
+  it('samples a saved phase on the first frame and wraps without replaying skipped cycles', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    const stop = loopProgress(ticker, 2, update, { startAt: 0.75 })
+    expect(update).not.toHaveBeenCalled()
+    ticker.frame(0)
+    ticker.frame(0.5)
+    ticker.frame(9)
+    stop()
+    stop()
+    ticker.frame(1)
+    expect(update.mock.calls).toEqual([[0.75], [0], [0.5]])
+  })
+
+  it('wraps to zero at a cycle boundary reached over multiple exact time steps', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    loopProgress(ticker, 5, update)
+    for (let i = 0; i < 10; i++) {
+      ticker.frame(0.5)
+    }
+    expect(update).toHaveBeenCalledTimes(10)
+    expect(update).toHaveBeenLastCalledWith(0)
+    ticker.frame(0.5)
+    expect(update).toHaveBeenLastCalledWith(0.1)
+  })
+
+  it('treats phase one as a fresh cycle and caps individual frame steps', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    loopProgress(ticker, 2, update, { startAt: 1, maxStep: 0.5 })
+    ticker.frame(0)
+    ticker.frame(9)
+    ticker.frame(-1)
+    ticker.frame(Infinity)
+    ticker.frame(0.5)
+    expect(update.mock.calls).toEqual([[0], [0.25], [0.5]])
+  })
+
+  it('does not overflow or emit extra updates for a large frame relative to a short period', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    loopProgress(ticker, Number.MIN_VALUE, update, { startAt: 0.5 })
+    ticker.frame(Number.MAX_VALUE)
+    expect(update).toHaveBeenCalledExactlyOnceWith(0.5)
+  })
+
+  it('detaches if the loop update throws and propagates the original error', () => {
+    const ticker = createTicker()
+    const failed = new Error('loop update')
+    const update = vi.fn(() => {
+      throw failed
+    })
+    loopProgress(ticker, 1, update)
+    expect(() => ticker.frame(0.5)).toThrow(failed)
+    ticker.frame(1)
+    expect(update).toHaveBeenCalledOnce()
+  })
+
+  it('rejects invalid timing and start phase before subscribing', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    for (const value of [-0.01, 1.01, -Infinity, Infinity, NaN]) {
+      expect(() => loopProgress(ticker, 2, update, { startAt: value })).toThrow(RangeError)
+    }
+    expect(() => loopProgress(ticker, 0, update)).toThrow(RangeError)
+    expect(() => loopProgress(ticker, 2, update, { maxStep: 0 })).toThrow(RangeError)
+    ticker.frame(0)
+    expect(update).not.toHaveBeenCalled()
   })
 })

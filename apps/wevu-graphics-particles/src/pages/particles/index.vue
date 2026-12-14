@@ -2,7 +2,7 @@
 import type { GraphicsSceneAssets, GraphicsTouchBinding } from '@wevu/pixijs'
 import type { FlatEffect } from './flatEffects'
 import type { SpaceEffect } from './spaceEffects'
-import { animateProgress, useGraphicsPage } from '@wevu/pixijs'
+import { animateProgress, loopProgress, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D } from '@wevu/pixijs/2d'
 import { createTapGesture } from '@wevu/pixijs/game'
 import { computed, onReady, ref } from 'wevu'
@@ -46,7 +46,7 @@ let backdrop: ReturnType<typeof createStudioBackdrop> | undefined
 let space: ReturnType<typeof createSpaceEffects> | undefined
 let flat: ReturnType<typeof createFlatEffects> | undefined
 let flatAssets: GraphicsSceneAssets | undefined
-let spaceFrames: GraphicsSceneAssets['onFrame'] | undefined
+let spaceAssets: GraphicsSceneAssets | undefined
 let fountainTouch: GraphicsTouchBinding | undefined
 let cancel: (() => void) | undefined
 let phase = 1
@@ -76,16 +76,16 @@ function paint() {
 }
 
 function runLoop() {
-  const onFrame = isSpace.value ? spaceFrames : flatAssets?.onFrame
-  if (!onFrame) {
+  const assets = isSpace.value ? spaceAssets : flatAssets
+  if (!assets) {
     return
   }
   graphics.update(() => {
     paint()
-    cancel = onFrame((seconds) => {
-      phase = (phase + seconds / 7.8) % 1
+    cancel = loopProgress(assets, 7.8, (progress) => {
+      phase = progress
       paint()
-    })
+    }, { startAt: phase })
   })
 }
 
@@ -238,7 +238,7 @@ if (webgl) {
     return { scene, resize: scene.resize, dispose: scene.dispose, render: renderLayer(() => isSpace.value, scene.render) }
   }, ({ scene }, assets) => {
     space = scene
-    spaceFrames = assets.onFrame
+    spaceAssets = assets
     if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
       runLoop()
     }
@@ -248,7 +248,7 @@ if (webgl) {
     })
   }, () => {
     space = undefined
-    spaceFrames = undefined
+    spaceAssets = undefined
     error3D.value = true
     updateBackdrop()
     if (isSpace.value && !error2D.value) {

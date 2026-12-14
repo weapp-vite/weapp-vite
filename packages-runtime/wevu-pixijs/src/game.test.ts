@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
 import { createTapGesture, startMiniGame } from './game'
 import { createGameAbortController } from './gameAbort'
-import { animateProgress } from './progressAnimation'
+import { animateProgress, loopProgress } from './progressAnimation'
 
 function fixture(
   options: Pick<MiniGameOptions, 'canvas' | 'clock' | 'createOffscreenCanvas' | 'layout' | 'loadFont' | 'loadRemoteFont' | 'loadImage' | 'manageAudioInterruption' | 'maxFrameDelta' | 'offscreenCanvasFactory' | 'preferredFrameRate' | 'readAssetBytes' | 'readAssetText' | 'readGamepads' | 'minContentHeight' | 'maxPixelRatio' | 'storage'> & {
@@ -249,6 +249,119 @@ describe('mini-game frame subscriptions', () => {
     expect(drawn).toEqual([0, 0, 2, 4])
     expect(session.pendingFrames()).toBe(0)
     session.stop()
+  })
+
+  it('pauses a loop while hidden, resumes the same phase, and sleeps when the loop is canceled', () => {
+    let phase = 0
+    const drawn: number[] = []
+    const session = onDemand(() => drawn.push(phase))
+    try {
+      const stop = loopProgress(session.assets, 0.0625, (progress) => {
+        phase = progress
+      }, { startAt: 0.75 })
+      session.draw(0)
+      session.draw(31.25)
+      expect(drawn).toEqual([0.75, 0.25])
+      session.hide()
+      expect(session.pendingFrames()).toBe(0)
+      session.draw(1000)
+      expect(drawn).toHaveLength(2)
+      session.show()
+      session.draw(2000)
+      session.draw(2031.25)
+      expect(drawn).toEqual([0.75, 0.25, 0.25, 0.75])
+      stop()
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it.each(['invalidate', 'layout', 'subscriber'] as const)('preserves a frame still needed by %s after canceling a loop', (reason) => {
+    const draw = vi.fn()
+    const update = vi.fn()
+    const other = vi.fn(() => false as const)
+    const session = onDemand(draw)
+    try {
+      session.draw(0)
+      const stop = loopProgress(session.assets, 1, update)
+      if (reason === 'invalidate') {
+        session.assets.invalidate()
+      }
+      else if (reason === 'layout') {
+        session.assets.invalidateLayout()
+      }
+      else {
+        session.assets.onFrame(other)
+      }
+      stop()
+      expect(session.pendingFrames()).toBe(1)
+      session.draw(20)
+      expect(draw).toHaveBeenCalledTimes(2)
+      expect(update).not.toHaveBeenCalled()
+      expect(other).toHaveBeenCalledTimes(reason === 'subscriber' ? 1 : 0)
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('retains an explicit redraw through a throttled tick and cancellation of the last loop', () => {
+    const draw = vi.fn()
+    const update = vi.fn()
+    let mode: MiniGame['frameMode'] = 'continuous'
+    const session = fixture({}, draw, (_, game) => {
+      game.maxFrameRate = 10
+      Object.defineProperty(game, 'frameMode', { get: () => mode })
+    })
+    try {
+      session.draw(0)
+      const stop = loopProgress(session.assets, 1, update)
+      session.assets.invalidate()
+      session.draw(10)
+      expect(draw).toHaveBeenCalledOnce()
+      expect(update).not.toHaveBeenCalled()
+      mode = 'on-demand'
+      stop()
+      session.draw(20)
+      expect(draw).toHaveBeenCalledTimes(2)
+      expect(update).not.toHaveBeenCalled()
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
+  })
+
+  it('retains the frame for a replacement subscriber registered while reading frame mode', () => {
+    const replacement = vi.fn(() => false as const)
+    let register: (() => void) | undefined
+    const session = fixture({}, undefined, (_, game) => {
+      Object.defineProperty(game, 'frameMode', {
+        get() {
+          const pending = register
+          register = undefined
+          pending?.()
+          return 'on-demand'
+        },
+      })
+    })
+    try {
+      session.draw(0)
+      const stop = loopProgress(session.assets, 1, vi.fn())
+      register = () => {
+        session.assets.onFrame(replacement)
+      }
+      stop()
+      session.draw(20)
+      expect(replacement).toHaveBeenCalledOnce()
+      expect(session.pendingFrames()).toBe(0)
+    }
+    finally {
+      session.stop()
+    }
   })
 
   it('skips later cues and completion when a terminal cue stops the real mini-game scope', () => {

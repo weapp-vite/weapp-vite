@@ -17,36 +17,27 @@ export interface ProgressAnimationOptions {
   readonly onComplete?: () => void
 }
 
-/** 用已有场景或小游戏时钟将进度推进到 1；返回取消函数。时长以秒计。 */
-export function animateProgress(
-  ticker: Pick<SpriteAnimationTicker2D, 'onFrame'>,
-  duration: number,
-  update: (progress: number) => void,
-  { maxStep, cues, onComplete }: ProgressAnimationOptions = {},
-): () => void {
+export interface ProgressLoopOptions extends Pick<ProgressAnimationOptions, 'maxStep'> {
+  /** 从 0–1 的相位开始；1 等同于下一圈的 0。 */
+  readonly startAt?: number
+}
+
+type ProgressTicker = Pick<SpriteAnimationTicker2D, 'onFrame'>
+
+function validateTiming(duration: number, maxStep?: number) {
   if (!Number.isFinite(duration) || duration <= 0) {
     throw new RangeError('Animation duration must be positive and finite')
   }
   if (maxStep !== undefined && (!Number.isFinite(maxStep) || maxStep <= 0)) {
     throw new RangeError('Animation maximum step must be positive and finite')
   }
-  let previous = 0
-  const events = cues?.length
-    ? Array.from(cues, (cue) => {
-        if (!cue || typeof cue.run !== 'function') {
-          throw new TypeError('Animation cue requires a callback')
-        }
-        const { at, run } = cue
-        if (!Number.isFinite(at) || at < previous || at > 1) {
-          throw new RangeError('Animation cue progress must be ordered and within [0, 1]')
-        }
-        previous = at
-        return { at, run }
-      })
-    : undefined
-  let nextCue = 0
+}
 
-  let elapsed = 0
+function subscribeProgress(
+  ticker: ProgressTicker,
+  maxStep: number | undefined,
+  advance: (seconds: number, isActive: () => boolean, cancel: () => boolean) => void,
+): () => void {
   let unsubscribe: (() => void) | undefined
 
   function isActive() {
@@ -69,21 +60,14 @@ export function animateProgress(
 
   unsubscribe = ticker.onFrame((seconds) => {
     if (!isActive()) {
+      cancel()
       return false
     }
     if (!Number.isFinite(seconds) || seconds < 0) {
       return
     }
-    elapsed = Math.min(duration, elapsed + (maxStep === undefined ? seconds : Math.min(maxStep, seconds)))
-    const progress = elapsed / duration
     try {
-      update(progress)
-      if (events) {
-        while (nextCue < events.length && events[nextCue]!.at <= progress && isActive()) {
-          const { run } = events[nextCue++]!
-          run()
-        }
-      }
+      advance(maxStep === undefined ? seconds : Math.min(maxStep, seconds), isActive, cancel)
     }
     catch (error) {
       cancel()
@@ -93,11 +77,70 @@ export function animateProgress(
       cancel()
       return false
     }
-    if (elapsed === duration && cancel()) {
+  })
+  return cancel
+}
+
+/** 用已有场景或小游戏时钟将进度推进到 1；返回取消函数。时长以秒计。 */
+export function animateProgress(
+  ticker: ProgressTicker,
+  duration: number,
+  update: (progress: number) => void,
+  { maxStep, cues, onComplete }: ProgressAnimationOptions = {},
+): () => void {
+  validateTiming(duration, maxStep)
+  let previous = 0
+  const events = cues?.length
+    ? Array.from(cues, (cue) => {
+        if (!cue || typeof cue.run !== 'function') {
+          throw new TypeError('Animation cue requires a callback')
+        }
+        const { at, run } = cue
+        if (!Number.isFinite(at) || at < previous || at > 1) {
+          throw new RangeError('Animation cue progress must be ordered and within [0, 1]')
+        }
+        previous = at
+        return { at, run }
+      })
+    : undefined
+  let nextCue = 0
+
+  let elapsed = 0
+  return subscribeProgress(ticker, maxStep, (seconds, isActive, cancel) => {
+    elapsed = Math.min(duration, elapsed + seconds)
+    const progress = elapsed / duration
+    update(progress)
+    if (events) {
+      while (nextCue < events.length && events[nextCue]!.at <= progress && isActive()) {
+        const { run } = events[nextCue++]!
+        run()
+      }
+    }
+    if (elapsed === duration && isActive() && cancel()) {
       onComplete?.()
-      return false
     }
   })
+}
 
-  return cancel
+/** 每帧采样一次 0–1（不含 1）的循环相位；周期以秒计，返回取消函数。 */
+export function loopProgress(
+  ticker: ProgressTicker,
+  period: number,
+  update: (progress: number) => void,
+  { startAt = 0, maxStep }: ProgressLoopOptions = {},
+): () => void {
+  validateTiming(period, maxStep)
+  if (!Number.isFinite(startAt) || startAt < 0 || startAt > 1) {
+    throw new RangeError('Animation starting progress must be finite and within [0, 1]')
+  }
+  const offset = startAt === 1 ? 0 : startAt
+  let elapsed = 0
+  return subscribeProgress(ticker, maxStep, (seconds) => {
+    // 先用秒数对周期取余，再累加；避免每帧归一化的误差和大步长相加溢出。
+    const step = seconds % period
+    const remaining = period - elapsed
+    elapsed = step >= remaining ? step - remaining : elapsed + step
+    // 起始相位保持归一化，极短周期也不会把它舍入成 0。
+    update((elapsed / period + offset) % 1)
+  })
 }
