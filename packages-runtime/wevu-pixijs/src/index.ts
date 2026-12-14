@@ -3,6 +3,8 @@ import type { WeappCanvasQuery } from './canvasQuery'
 import { sizeOffscreenCanvas, validBackingSize } from './canvas'
 import { queryCanvas } from './canvasQuery'
 
+export { createAnimationSlot } from './animationSlot'
+export type { AnimationSlot } from './animationSlot'
 export type { AssetBundleOptions, LoadAssetBundle } from './assetBundles'
 export type { CanvasTarget, OffscreenCanvasOptions } from './canvas'
 

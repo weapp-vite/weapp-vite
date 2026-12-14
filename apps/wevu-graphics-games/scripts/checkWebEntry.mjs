@@ -195,6 +195,19 @@ try {
     assert.equal(await frame(), checkpoint, 'replay returns to the linked bridge')
 
     const [turn, cross, crossingFrames] = secondBridge
+    await drive([turn, cross, 4])
+    assert.notEqual(await frame(), checkpoint, 'the walker starts before switching checkpoints')
+    await setHidden(true)
+    await push('?bridge=1')
+    await setHidden(false)
+    assert.equal(await frame(), first, 'a new checkpoint stops and resets the crossing')
+    await advance(crossingFrames)
+    assert.equal(await frame(), first, 'a retired walk cannot move the new checkpoint or complete it')
+    await setHidden(true)
+    await push('?bridge=2')
+    await setHidden(false)
+    assert.equal(await frame(), checkpoint, 'bridge 2 can be selected and played again after canceling a walk')
+
     await drive([turn, 4])
     assert.notEqual(await frame(), checkpoint, 'the player has rotated bridge 2')
     await setHidden(true)

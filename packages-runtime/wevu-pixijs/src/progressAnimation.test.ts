@@ -139,6 +139,35 @@ describe('animateProgress', () => {
     expect(next).not.toHaveBeenCalled()
   })
 
+  it('reports the original playback failure even when frame cleanup and the error observer also throw', () => {
+    const failure = new Error('update')
+    const cleanup = new Error('unsubscribe')
+    const observer = new Error('error observer')
+    const complete = vi.fn()
+    const ticker = createTicker()
+    const driver = {
+      onFrame(update: Advance) {
+        const unsubscribe = ticker.onFrame(update)
+        return () => {
+          unsubscribe()
+          throw cleanup
+        }
+      },
+    }
+    const report = vi.fn(() => {
+      throw observer
+    })
+    const update = vi.fn(() => {
+      throw failure
+    })
+    animateProgress(driver, 1, update, { onError: report, onComplete: complete })
+    expect(() => ticker.frame(1)).toThrow(expect.objectContaining({ errors: [failure, cleanup, observer] }))
+    expect(report).toHaveBeenCalledExactlyOnceWith(failure)
+    ticker.frame(1)
+    expect(update).toHaveBeenCalledOnce()
+    expect(complete).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid or unordered cue points', () => {
     const ticker = createTicker()
     for (const points of [[-0.01], [1.01], [NaN], [0.75, 0.5]]) {

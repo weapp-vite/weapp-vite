@@ -2,7 +2,7 @@ import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createRenderer2D } from '@wevu/pixijs/2d'
-import { animateProgress, createCubicBezierEasing, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
+import { animateProgress, createAnimationSlot, createCubicBezierEasing, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const stations = [[-4, 2], [0, 2], [0, -2]] as const
@@ -111,7 +111,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   let phase: GameSnapshot['phase'] = 'playing'
   let score = 0
   let checkpoint = 0
-  let cancelWalk: (() => void) | undefined
+  const walk = createAnimationSlot()
   let fallingWarning = false
   const fallCues = [{
     at: fallStart,
@@ -136,8 +136,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   }
   function restart() {
     phase = 'playing'
-    cancelWalk?.()
-    cancelWalk = undefined
+    walk.stop()
     fallingWarning = false
     score = checkpoint
     plaque?.update(score)
@@ -158,7 +157,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       warning.position[2] = contact[2]
     }
     let sampledTravel = 0
-    cancelWalk = animateProgress(context, 0.75, (t) => {
+    walk.play(finish => animateProgress(context, 0.75, (t) => {
       if (t === 0) {
         return
       }
@@ -172,8 +171,11 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     }, {
       maxStep: 0.05,
       cues: connected ? undefined : fallCues,
+      onError: finish,
       onComplete() {
-        cancelWalk = undefined
+        if (!finish()) {
+          return
+        }
         if (!connected) {
           phase = 'lost'
         }
@@ -186,7 +188,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         }
         plaque?.update(score)
       },
-    })
+    }))
   }
 
   let exactBeacon = false
@@ -195,7 +197,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       if (phase !== 'playing') {
         return 'restart' as const
       }
-      if (cancelWalk) {
+      if (walk.playing) {
         return
       }
       const exact = world.renderer.pickBox(x, y, controls, world.camera, hit)
@@ -205,8 +207,8 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       }
       // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
       const turn = world.distanceTo(dial.position, x, y)
-      const walk = world.distanceTo(beacon.position, x, y)
-      return turn <= 48 && turn < walk ? dial : walk <= 50 ? beacon : undefined
+      const beaconDistance = world.distanceTo(beacon.position, x, y)
+      return turn <= 48 && turn < beaconDistance ? dial : beaconDistance <= 50 ? beacon : undefined
     },
     onPressChange(target, pressed) {
       if (target === 'restart') {
@@ -267,6 +269,9 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       }
     },
     snapshot: () => ({ phase, score }),
-    dispose: world.renderer.dispose,
+    dispose() {
+      walk.stop()
+      world.renderer.dispose()
+    },
   }
 }

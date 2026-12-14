@@ -1,7 +1,7 @@
 import type { Renderer3D } from '@wevu/pixijs/3d'
 import { createKeyframeTrack } from '@wevu/pixijs'
 
-export const slashDuration = 1450
+export const slashDuration = 1.45
 const strike = 0.18
 export const slashStill = 0.31
 const center = 1.55

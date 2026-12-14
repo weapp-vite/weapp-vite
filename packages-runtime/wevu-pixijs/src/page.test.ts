@@ -5,6 +5,7 @@ import type { GraphicsCanvasMeasurement, GraphicsPageOptions, SceneSize } from '
 import type { GraphicsSceneAssets } from './pageAssets'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, loadSpriteAtlas, sliceSpriteSheet, Sprite2D } from './2d'
+import { createAnimationSlot } from './animationSlot'
 import { createPinchGesture } from './gamePinch'
 import { createSwipeGesture } from './gameSwipe'
 import { createGraphicsPage } from './page'
@@ -1975,6 +1976,43 @@ describe('createGraphicsPage', () => {
     cancel()
     expect(vi.getTimerCount()).toBe(0)
     fire('unload')
+  })
+
+  it('retires a registration whose first draw fails without dropping its reentrant replacement', async () => {
+    vi.useFakeTimers()
+    const { page, fire, answer } = fixture()
+    const slot = createAnimationSlot()
+    let broken = false
+    const failure = new Error('render')
+    const reported = new Error('report')
+    const retired = vi.fn()
+    const replacement = vi.fn()
+    page.mount('#canvas', () => ({
+      resize() {},
+      render() {
+        if (broken) {
+          throw failure
+        }
+      },
+    }), () => {}, (error) => {
+      expect(error).toBe(failure)
+      slot.play(finish => page.animate(32, replacement, finish))
+      throw reported
+    })
+    fire('ready')
+    await answer(0)
+    try {
+      broken = true
+      expect(() => slot.play(finish => page.animate(32, retired, finish))).toThrow(reported)
+      expect(slot.playing).toBe(true)
+      vi.advanceTimersByTime(32)
+      expect(retired.mock.calls).toEqual([[0]])
+      expect(replacement.mock.calls).toEqual([[0], [0.5], [1]])
+      expect(slot.playing).toBe(false)
+    }
+    finally {
+      fire('unload')
+    }
   })
 
   it('pauses both layers, honors each animation start time, and stops idle rendering', async () => {

@@ -359,6 +359,21 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 持续播放用 `loopProgress(ticker, period, update, { startAt, maxStep })`，导入入口和时钟与 `animateProgress` 相同。`period` 和可选的 `maxStep` 以秒计。每个宿主帧只采样一次 `[0, 1)`；跨过一个或多个周期时直接跳到余下进度，不补发中间帧。`startAt` 默认 `0`，设为 `1` 也从 `0` 开始；需要由界面暂停时可保存最近的进度、取消订阅，再从该进度恢复。场景或小游戏切后台时由宿主时钟暂停，不计后台时间。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)用同一接口驱动 2D 篝火和 3D 喷泉、双螺旋。
 
+需要重播或用新动画替换旧动画时，用 `createAnimationSlot()`（两个入口都可导入）。与 [PixiJS `AnimatedSprite.play()/stop()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 一样，播放状态与绘制分开；播放位不限定贴图，也不创建额外时钟。
+
+```ts
+const playback = createAnimationSlot()
+function pulse() {
+  playback.play(finish => animateProgress(assets, 0.3, (progress) => {
+    sprite.alpha = 1 - progress
+  }, { onComplete: finish, onError: finish }))
+}
+// 页面卸载、关卡重开或改用静帧时：
+playback.stop()
+```
+
+`play()` 先停止旧动画再启动新动画，启动函数同步返回取消函数。自然完成时，由驱动停止后调用 `finish()` 释放播放位；播放中的回调出错时，`onError: finish` 也会释放播放位，但不会执行成功逻辑或吞掉异常。过期的 `finish()` 返回 `false`，不会清掉新播放。对于 `loopProgress()` 不需要完成回调，切换时调用 `stop()` 即可。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)共用一个播放位切换 2D/3D 效果，[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)重开时用它清理走桥动画。
+
 这种按帧差更新的方式参照 [PixiJS `Ticker`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/ticker/Ticker.ts)。动画不直接读取浏览器、[微信](https://developers.weixin.qq.com/minigame/dev/api/render/frame/requestAnimationFrame.html)或[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/api/javascript-api/drawing/frame-rate/request-animation-frame)的帧时间戳，也不探测支付宝、小红书或其他宿主的同名 API。可对照[粒子实验台的爆发动画](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)和[《浮阶谜径》的走桥动画](../../apps/wevu-graphics-games/src/games/monument.ts)。
 
 用 `createKeyframeTrack()` 可以把旋转、透明度或位置的变化写成独立的数值轨。普通页面从 `@wevu/pixijs` 导入，独立小游戏从 `@wevu/pixijs/game` 导入，同一条轨道可交给 `animateProgress()` 或 `graphics.animate()`：

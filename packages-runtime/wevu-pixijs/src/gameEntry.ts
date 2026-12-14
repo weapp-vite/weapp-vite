@@ -1,3 +1,5 @@
+export { createAnimationSlot } from './animationSlot'
+export type { AnimationSlot } from './animationSlot'
 export { createCubicBezierEasing } from './cubicBezierEasing'
 export type {
   CanvasBlobCaptureOptions,

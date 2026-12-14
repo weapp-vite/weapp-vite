@@ -2,10 +2,10 @@
 import type { GraphicsSceneAssets, GraphicsTouchBinding } from '@wevu/pixijs'
 import type { FlatEffect } from './flatEffects'
 import type { SpaceEffect } from './spaceEffects'
-import { animateProgress, loopProgress, useGraphicsPage } from '@wevu/pixijs'
+import { animateProgress, createAnimationSlot, loopProgress, useGraphicsPage } from '@wevu/pixijs'
 import { createRenderer2D } from '@wevu/pixijs/2d'
 import { createTapGesture } from '@wevu/pixijs/game'
-import { computed, onReady, ref } from 'wevu'
+import { computed, onReady, onUnload, ref } from 'wevu'
 import { createFlatEffects } from './flatEffects'
 import { slashDuration, slashStill } from './slashEffect'
 import { createSpaceEffects } from './spaceEffects'
@@ -48,7 +48,8 @@ let flat: ReturnType<typeof createFlatEffects> | undefined
 let flatAssets: GraphicsSceneAssets | undefined
 let spaceAssets: GraphicsSceneAssets | undefined
 let fountainTouch: GraphicsTouchBinding | undefined
-let cancel: (() => void) | undefined
+const playback = createAnimationSlot()
+onUnload(playback.stop)
 let phase = 1
 let stageDrag: { identifier: number, startX: number, startY: number, lastX?: number } | undefined
 let blockStageTap = false
@@ -75,25 +76,26 @@ function paint() {
   }
 }
 
+function paintAt(progress: number) {
+  phase = progress
+  paint()
+}
+
 function runLoop() {
   const assets = isSpace.value ? spaceAssets : flatAssets
   if (!assets) {
     return
   }
-  graphics.update(() => {
-    paint()
-    cancel = loopProgress(assets, 7.8, (progress) => {
-      phase = progress
-      paint()
-    }, { startAt: phase })
+  playback.play((finish) => {
+    graphics.update(paint)
+    return loopProgress(assets, 7.8, paintAt, { startAt: phase, onError: finish })
   })
 }
 
 function toggleAnimation() {
   paused.value = !paused.value
   if (paused.value) {
-    cancel?.()
-    cancel = undefined
+    playback.stop()
     if (isSlash.value) {
       phase = slashStill
       graphics.update(paint)
@@ -105,28 +107,20 @@ function toggleAnimation() {
 }
 
 function playSlash() {
-  const scene = space
-  if (!scene) {
+  const assets = spaceAssets
+  if (!assets) {
     return
   }
-  cancel?.()
-  cancel = undefined
   if (paused.value) {
+    playback.stop()
     phase = slashStill
     graphics.update(paint)
   }
   else {
-    const stop = graphics.animate(slashDuration, (progress) => {
-      phase = progress
-      paint()
+    playback.play((finish) => {
+      graphics.update(() => paintAt(0))
+      return animateProgress(assets, slashDuration, paintAt, { onComplete: finish, onError: finish })
     })
-    // 同步首绘可能因 WebGL 错误切到 2D，不能覆盖新场景播放的取消函数。
-    if (space === scene) {
-      cancel = stop
-    }
-    else {
-      stop()
-    }
   }
 }
 
@@ -135,8 +129,6 @@ function fire(x?: number, y?: number) {
   if (!flat || !assets) {
     return
   }
-  cancel?.()
-  cancel = undefined
   if (x !== undefined && y !== undefined) {
     flat.aim(x, y)
   }
@@ -144,14 +136,12 @@ function fire(x?: number, y?: number) {
     flat.resetAim()
   }
   if (paused.value) {
+    playback.stop()
     phase = 0.34
     graphics.update(paint)
   }
   else {
-    cancel = animateProgress(assets, 1.15, (progress) => {
-      phase = progress
-      paint()
-    })
+    playback.play(finish => animateProgress(assets, 1.15, paintAt, { onComplete: finish, onError: finish }))
   }
 }
 
@@ -189,7 +179,7 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
 }, ({ stage }, assets) => {
   const layer = flat = createFlatEffects(stage)
   flatAssets = assets
-  if (!paused.value && !isSpace.value && loops(active.value) && !cancel) {
+  if (!paused.value && !isSpace.value && loops(active.value) && !playback.playing) {
     runLoop()
   }
   return (size) => {
@@ -200,6 +190,9 @@ const flatSurface = graphics.mount('#flat-surface', (canvas) => {
   flat = undefined
   flatAssets = undefined
   error2D.value = true
+  if (!isSpace.value) {
+    playback.stop()
+  }
 })
 
 const flatTouch = flatSurface.bindTouch({
@@ -216,8 +209,7 @@ function changeMode(mode: Mode) {
   }
   flatTouch.reset()
   fountainTouch?.reset()
-  cancel?.()
-  cancel = undefined
+  playback.stop()
   stageDrag = undefined
   blockStageTap = false
   active.value = mode
@@ -239,7 +231,7 @@ if (webgl) {
   }, ({ scene }, assets) => {
     space = scene
     spaceAssets = assets
-    if (!paused.value && isSpace.value && loops(active.value) && !cancel) {
+    if (!paused.value && isSpace.value && loops(active.value) && !playback.playing) {
       runLoop()
     }
     return () => graphics.update(() => {
@@ -250,6 +242,9 @@ if (webgl) {
     space = undefined
     spaceAssets = undefined
     error3D.value = true
+    if (isSpace.value) {
+      playback.stop()
+    }
     updateBackdrop()
     if (isSpace.value && !error2D.value) {
       changeMode('campfire')

@@ -15,9 +15,11 @@ export interface ProgressAnimationOptions {
   readonly cues?: readonly ProgressAnimationCue[]
   /** 完成帧更新之后调用一次；取消或更新失败时不调用。 */
   readonly onComplete?: () => void
+  /** 回调失败并取消订阅后通知；原异常仍会抛给宿主。 */
+  readonly onError?: (error: unknown) => void
 }
 
-export interface ProgressLoopOptions extends Pick<ProgressAnimationOptions, 'maxStep'> {
+export interface ProgressLoopOptions extends Pick<ProgressAnimationOptions, 'maxStep' | 'onError'> {
   /** 从 0–1 的相位开始；1 等同于下一圈的 0。 */
   readonly startAt?: number
 }
@@ -37,6 +39,7 @@ function subscribeProgress(
   ticker: ProgressTicker,
   maxStep: number | undefined,
   advance: (seconds: number, isActive: () => boolean, cancel: () => boolean) => void,
+  onError?: (error: unknown) => void,
 ): () => void {
   let unsubscribe: (() => void) | undefined
 
@@ -70,8 +73,20 @@ function subscribeProgress(
       advance(maxStep === undefined ? seconds : Math.min(maxStep, seconds), isActive, cancel)
     }
     catch (error) {
-      cancel()
-      throw error
+      let failures: unknown[] | undefined
+      try {
+        cancel()
+      }
+      catch (cleanupError) {
+        failures = [error, cleanupError]
+      }
+      try {
+        onError?.(error)
+      }
+      catch (reportError) {
+        (failures ??= [error]).push(reportError)
+      }
+      throw failures ? new AggregateError(failures, 'Failed to retire progress animation') : error
     }
     if (!isActive()) {
       cancel()
@@ -86,7 +101,7 @@ export function animateProgress(
   ticker: ProgressTicker,
   duration: number,
   update: (progress: number) => void,
-  { maxStep, cues, onComplete }: ProgressAnimationOptions = {},
+  { maxStep, cues, onComplete, onError }: ProgressAnimationOptions = {},
 ): () => void {
   validateTiming(duration, maxStep)
   let previous = 0
@@ -119,7 +134,7 @@ export function animateProgress(
     if (elapsed === duration && isActive() && cancel()) {
       onComplete?.()
     }
-  })
+  }, onError)
 }
 
 /** 每帧采样一次 0–1（不含 1）的循环相位；周期以秒计，返回取消函数。 */
@@ -127,7 +142,7 @@ export function loopProgress(
   ticker: ProgressTicker,
   period: number,
   update: (progress: number) => void,
-  { startAt = 0, maxStep }: ProgressLoopOptions = {},
+  { startAt = 0, maxStep, onError }: ProgressLoopOptions = {},
 ): () => void {
   validateTiming(period, maxStep)
   if (!Number.isFinite(startAt) || startAt < 0 || startAt > 1) {
@@ -142,5 +157,5 @@ export function loopProgress(
     elapsed = step >= remaining ? step - remaining : elapsed + step
     // 起始相位保持归一化，极短周期也不会把它舍入成 0。
     update((elapsed / period + offset) % 1)
-  })
+  }, onError)
 }

@@ -252,13 +252,13 @@ export function createTimeline(render: (cycle: number) => void, enterCallback: (
     }, false)
     try {
       invoke(update, 0)
+      renderNow()
+      schedule()
     }
     catch (error) {
       remove(motion)
       throw error
     }
-    renderNow()
-    schedule()
     return () => {
       remove(motion)
     }
