@@ -4,8 +4,13 @@ import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 
-/** 独立进程记录真实 ESM 和 require 加载，不替换依赖实现或复用测试 worker 缓存。 */
-export async function runModuleLoadingProcess<T>(body: string): Promise<T> {
+/**
+ * 在独立进程记录真实 ESM 与 require 加载，不替换依赖实现或复用测试 worker 缓存。
+ * @template T
+ * @param {string} body 子进程执行的 JavaScript 源码
+ * @returns {Promise<T>} 子进程输出的 JSON 结果
+ */
+export async function runModuleLoadingProcess(body) {
   const { stdout } = await execFileAsync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
     import { createRequire, registerHooks } from 'node:module'
     import { pathToFileURL } from 'node:url'
@@ -23,5 +28,5 @@ export async function runModuleLoadingProcess<T>(body: string): Promise<T> {
     ])]
     ${body}
   `], { timeout: 15_000, maxBuffer: 1024 * 1024, windowsHide: true })
-  return JSON.parse(stdout) as T
+  return JSON.parse(stdout)
 }

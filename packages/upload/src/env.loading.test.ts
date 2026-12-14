@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { runModuleLoadingProcess } from '../test/utils/moduleLoadingProcess'
+import { runModuleLoadingProcess } from '../test/utils/moduleLoadingProcess.mjs'
 
 it('keeps upload parsers unloaded until real file credentials need parsing and expansion', async () => {
   const moduleUrl = new URL('./env.ts', import.meta.url).href
