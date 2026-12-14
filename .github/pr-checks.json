@@ -91,6 +91,7 @@
         "scripts/release/**",
         "scripts/workflow-contracts/**",
         "scripts/repository-policy/**",
+        "scripts/refresh-deepwiki/**",
         "scripts/*.test.mjs",
         "scripts/*.test.ts",
         ".repoctl/**",
@@ -172,6 +173,7 @@
         "e2e/vitest.e2e.dimina.config.ts",
         "e2e/scripts/**",
         "scripts/dimina-*.test.ts",
+        "scripts/pr-actions/dimina-ci.test.ts",
         "$dependencies",
         "$workspace"
       ]
@@ -192,6 +194,7 @@
         "scripts/consumerBatches/**",
         "scripts/nodeSupport/**",
         "scripts/playwrightCache.*",
+        "scripts/pr-actions/playwrightCache.*",
         "$weapp-vite",
         "e2e/consumers/**",
         "e2e/ide/stateful-hmr.runtime.test.ts",

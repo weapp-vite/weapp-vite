@@ -196,11 +196,14 @@ describe('repoctl bootstrap workflow', () => {
       assert.ok(rootPackage.scripts?.[script]?.endsWith(`--project ${project}`))
       assert.doesNotMatch(rootPackage.scripts?.[script] ?? '', /wxmlPreview|wxml-preview/)
     }
-    const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, fileURLToPath(new URL('../../scripts/vitest.config.mjs', import.meta.url)))
+    const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, fileURLToPath(new URL('../../scripts/vitest.suites.config.mjs', import.meta.url)))
     const projects = (loaded?.config as { test: { projects: Array<{ test: { name: string, include: string[] } }> } }).test.projects
     for (const name of ['release', 'pr-actions']) {
       const include = projects.find(project => project.test.name === name)?.test.include
       assert.ok(include?.includes(SHARED_CONTRACT_GLOB), `${name} must include ${SHARED_CONTRACT_GLOB}`)
     }
+    // 通用入口保持单项目，验证计划的 CLI 位置参数与 --exclude 才能按预期生效。
+    const general = await loadConfigFromFile({ command: 'serve', mode: 'test' }, fileURLToPath(new URL('../../scripts/vitest.config.mjs', import.meta.url)))
+    assert.equal((general?.config as { test?: { projects?: unknown } }).test?.projects, undefined)
   })
 })

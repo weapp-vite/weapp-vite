@@ -15,6 +15,7 @@ export const frameworkInputPolicy = {
   excludedFiles: [
     'scripts/ciTypes.mjs',
     'scripts/vitest.config.mjs',
+    'scripts/vitest.suites.config.mjs',
     'scripts/workflowFixture.mjs',
     'packages/weapp-vite/test/utils.ts',
     'packages/weapp-vite/test/utils/fixtureIsolation.test.ts',

@@ -61,6 +61,20 @@ describe('manual PR target resolution', () => {
     }
   })
 
+  it('keeps relocated contract tests inside their original CI task selection', async () => {
+    const policy = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
+    const selected = (name, profile, file) => matchesFilters([file], profilePaths(name, profile, policy.alwaysPaths))
+    const prSelected = file => Object.entries(policy.prProfiles)
+      .filter(([name, profile]) => selected(name, profile, file))
+      .map(([name]) => name)
+    for (const file of ['scripts/refresh-deepwiki/refresh-deepwiki.test.ts', 'scripts/refresh-deepwiki/refresh-deepwiki-workflow.test.ts']) {
+      expect(prSelected(file)).toContain('ci-policy')
+    }
+    expect(prSelected('scripts/pr-actions/playwrightCache.test.mjs')).toContain('ci-vite-host-consumer')
+    // ci-dimina 是手动验证任务（pr:false），只参与受保护运行的任务选择。
+    expect(selected('ci-dimina', policy.profiles['ci-dimina'], 'scripts/pr-actions/dimina-ci.test.ts')).toBe(true)
+  })
+
   it('accepts at most one conservative fallback profile for unclassified inputs', () => {
     const document = { alwaysPaths: [], pathGroups: {}, profiles: { ci: { paths: ['packages/**'], fallback: true }, smoke: { paths: ['docs/**'] } } }
     expect(resolvePrCheckPolicy(document).prProfiles.ci.fallback).toBe(true)
