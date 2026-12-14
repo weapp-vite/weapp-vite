@@ -164,6 +164,26 @@ describe.each(['node', 'browser'] as const)('%s native form activation', (provid
     ])
   })
 
+  it.each([
+    ['#capture-submit', 'capture-form', { capture: 'cap' }],
+    // 空冒泡绑定（如无处理函数的 .stop 修饰符）只影响传播，不遮蔽可执行的捕获绑定。
+    ['#capture-empty-submit', 'capture-empty-form', { captureEmpty: 'cap2' }],
+  ] as const)('dispatches capture-only form submit bindings for %s', async (selector, formId, value) => {
+    const { page, events, handle } = await createSession()
+    await handle(selector).tap()
+    expect(page.data.submissions).toBe(1)
+    expect(events.filter(event => event.type === 'submit')).toEqual([
+      { owner: 'page', identity: 1, type: 'submit', target: formId, currentTarget: formId, detail: { value } },
+    ])
+  })
+
+  it('dispatches a capture-only form reset binding', async () => {
+    const { page, handle } = await createSession()
+    await setDataAndCommit(page, { inputValue: 'typed' })
+    await handle('#capture-reset-submit').tap()
+    expect(page.data.inputValue).toBe('')
+  })
+
   it.each(['#projected-submit', '#direct-label'])('admits declared button behaviors and projected fields for %s', async (selector) => {
     const { events, tap } = await createSession()
     tap(selector)

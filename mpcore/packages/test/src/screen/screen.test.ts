@@ -89,6 +89,15 @@ describe('shared mini-program query snapshots', () => {
       ['findByTestId(testId, timeout)', () => screen.findByTestId('missing', 20)],
       ['findByAttribute(name, value, { timeout })', () => screen.findByAttribute('missing', undefined, { timeout: 20 })],
       ['findByAttribute(name, value, timeout)', () => screen.findByAttribute('missing', undefined, 20)],
+      ['findAllByText(matcher, 20)', () => screen.findAllByText('missing', 20)],
+      ['findAllByLabelText(matcher, 20)', () => screen.findAllByLabelText('missing', 20)],
+      ['findAllByPlaceholderText(matcher, 20)', () => screen.findAllByPlaceholderText('missing', 20)],
+      ['findAllByAltText(matcher, 20)', () => screen.findAllByAltText('missing', 20)],
+      ['findAllByTitle(matcher, 20)', () => screen.findAllByTitle('missing', 20)],
+      ['findAllByDisplayValue(matcher, 20)', () => screen.findAllByDisplayValue('missing', 20)],
+      ['findAllByRole(role, options, 20)', () => screen.findAllByRole('button', {}, 20)],
+      ['findAllByTestId(testId, 20)', () => screen.findAllByTestId('missing', 20)],
+      ['findAllByAttribute(name, value, 20)', () => screen.findAllByAttribute('missing', undefined, 20)],
     ]
 
     // 每项都必须按传入的超时结束；数字被忽略时会回落到 1000ms 默认值。
@@ -140,6 +149,53 @@ describe('shared mini-program query snapshots', () => {
 
     expect(screen.getByDisplayValue('Notes').nodeId).toBe('notes')
     expect(screen.queryByDisplayValue('  Notes  ')).toBeNull()
+  })
+
+  it('exposes getAll and queryBy variants and reports multiple matches', () => {
+    const { screen } = createScreen(themed('root', 'view', {}, '', [
+      themed('label-a', 'label', { for: 'field-a' }, 'Shared'),
+      themed('field-a', 'input', { id: 'field-a', placeholder: 'Duplicate', value: 'Same' }),
+      themed('label-b', 'label', { for: 'field-b' }, 'Shared'),
+      themed('field-b', 'input', {
+        alt: 'Same alt',
+        id: 'field-b',
+        placeholder: 'Duplicate',
+        title: 'Same title',
+        value: 'Same',
+      }),
+      themed('field-c', 'input', { id: 'field-c', placeholder: 'Duplicate' }),
+    ]))
+
+    expect(screen.getAllByLabelText('Shared').map(node => node.nodeId)).toEqual(['field-a', 'field-b'])
+    expect(screen.getAllByPlaceholderText('Duplicate')).toHaveLength(3)
+    expect(screen.getAllByDisplayValue('Same')).toHaveLength(2)
+    expect(screen.getAllByAltText('Same alt')).toHaveLength(1)
+    expect(screen.getAllByTitle('Same title')).toHaveLength(1)
+
+    // get/query 变体的多重命中与 getAll 变体的空命中都直接报错。
+    expect(() => screen.getByPlaceholderText('Duplicate')).toThrow('Found multiple placeholder text')
+    expect(() => screen.getByRole('textbox')).toThrow('Found multiple')
+    expect(() => screen.queryByLabelText('Shared')).toThrow('Found multiple label text')
+    expect(() => screen.queryByDisplayValue('Same')).toThrow('Found multiple display value')
+    expect(() => screen.getAllByText('missing')).toThrow('Unable to find text')
+    expect(() => screen.getAllByLabelText('missing')).toThrow('Unable to find label text')
+    expect(() => screen.getAllByPlaceholderText('missing')).toThrow('Unable to find placeholder text')
+    expect(() => screen.getAllByAltText('missing')).toThrow('Unable to find alt text')
+    expect(() => screen.getAllByTitle('missing')).toThrow('Unable to find title')
+    expect(() => screen.getAllByDisplayValue('missing')).toThrow('Unable to find display value')
+    expect(() => screen.getAllByRole('heading')).toThrow('Unable to find role heading')
+  })
+
+  it('reads alt text and title through screen get and query variants', () => {
+    const { screen } = createScreen(themed('root', 'view', {}, '', [
+      themed('avatar-a', 'image', { alt: 'Same alt', title: 'Shared title' }),
+      themed('avatar-b', 'image', { alt: 'Same alt' }),
+      themed('avatar-c', 'image', { alt: 'Profile', title: 'Unique title' }),
+    ]))
+
+    expect(screen.getByAltText('Profile').nodeId).toBe('avatar-c')
+    expect(screen.getByTitle('Unique title').nodeId).toBe('avatar-c')
+    expect(() => screen.queryByAltText('Same alt')).toThrow('Found multiple alt text')
   })
 
   it('resolves label associations, text options and role state filters', () => {

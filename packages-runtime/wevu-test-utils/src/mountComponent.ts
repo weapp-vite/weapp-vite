@@ -215,7 +215,8 @@ export function mountComponent<
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 setData()')
       }
-      applyDataPayload(host.data as Record<string, any>, data)
+      // 宿主侧拿到的是序列化副本：调度追加的 null 墓碑不能反过来改写调用方载荷与 runtime state。
+      applyDataPayload(host.data as Record<string, any>, cloneMountValue(data) as Record<string, any>)
       applyDataPayload((host.__wevu?.state ?? {}) as Record<string, any>, data)
       await nextTick()
       // 调度后的宿主载荷可能展开路径键，调用方入参才是 lastSetData() 的约定。

@@ -93,7 +93,7 @@ wrapper.unmount()
 
 `wevuSfc()` 只把 `@wevu/compiler` 生成的 script 交给 Vitest，保留 source map，并把 `virtual:weapp-vite/runtime`、`/reactivity`、`/template` 映射到 Wevu internal runtime。它不使用 `@vitejs/plugin-vue`，不渲染模板、WXML、CSS 或 DOM。
 
-`mountComponent()` 可接收编译后的 SFC 默认导出、`DefineComponentOptions` 或 Wevu component definition。它复用组件 props 默认值、data、computed、methods、watch、setup、Options API provide/inject、emits 和生命周期，执行 `created -> attached -> ready`，卸载时调用 `detached`。每个 wrapper 都拥有独立的 Wevu app context，`global.provide`、插件、mocks、全局属性和卸载状态不会跨挂载共享。`mount()` 会自动识别组件定义；需要保持 `{ setup }` composable 的明确语义时可继续使用 `mountComposable()`。
+`mountComponent()` 可接收编译后的 SFC 默认导出、`DefineComponentOptions` 或 Wevu component definition。它复用组件 props 默认值、data、computed、methods、watch、setup、Options API provide/inject、emits 和生命周期，执行 `created -> attached -> ready`，卸载时调用 `detached`。每个 wrapper 都拥有独立的 Wevu app context，`global.provide`、插件、mocks、全局属性和卸载状态不会跨挂载共享。`mount()` 会自动识别组件定义；需要保持 `{ setup }` composable 的明确语义时可继续使用 `mountComposable()`。识别为组件定义时，`data`、`computed`、`methods`、`watch`、`setData` 这些 setup 挂载选项不会被消费，传入会直接抛 `TypeError`：组件使用自身声明的选项，宿主 `setData` 写入通过 `adapter` 接入。
 
 app/page SFC、完整构建产物、逻辑 WXML、选择器、布局、宿主 mock 和真实交互不属于 `mountComponent()`；这些场景使用 [`@mpcore/test`](/packages/mpcore-test)。`onUpdated` 仍沿用 Wevu runtime 语义，本工具不会伪造生产更新。
 
@@ -120,8 +120,8 @@ app/page SFC、完整构建产物、逻辑 WXML、选择器、布局、宿主 mo
 - `data()`：当前宿主数据的浅拷贝，包含最近一次 setData 的合并结果。
 - `lastSetData()`：最近一笔 setData 载荷的浅拷贝，没有则返回 `{}`。
 - `setProps(props)`：更新 props，并等待一次 Wevu 调度。
-- `setData(data)`：按 `@vue/test-utils` 语义支持 `'a.b'` 与 `'list[0].name'` 路径键（数组中间节点保持数组），更新 runtime state，并等待一次 Wevu 调度；写入同时反映到 `data()` 与 `vm`。
-- `emitted(name?)`：读取事件。返回值形状为 `[[detail]]`，与 Vue Test Utils 的 emitted 查询方式一致。
+- `setData(data)`：沿用小程序宿主的 `setData` 语义，支持 `'a.b'` 与 `'list[0].name'` 路径键（数组中间节点保持数组）；没有路径键时替换该字段的 runtime state，不做深合并，被移除的嵌套字段在宿主快照中以 `null` 出现。更新后等待一次 Wevu 调度；写入同时反映到 `data()` 与 `vm`。`@vue/test-utils` 的 `setData` 不解析路径键，且会深合并嵌套对象。
+- `emitted(name?)`：读取事件。返回值形状为 `[[detail]]`，查询方式与 Vue Test Utils 一致；由于宿主 `triggerEvent` 始终携带 `detail` 参数，无参数事件记录为 `[[undefined]]`，而 Vue Test Utils 记录为 `[[]]`。
 - `triggerHook(name, ...args)`：触发 runtime 实际注册的小程序生命周期 hook 后等待调度。入参提示已知生命周期键，同时兼容 `string` 变量；未注册且不在已知列表中的名称会在运行时抛错并列出可用值，runtime 实际注册的键始终允许。Vue 对齐名在 Wevu 中被映射到这些键：`onMounted` -> `onReady`、`onUnmounted` -> `onUnload`、`onActivated` -> `onShow`、`onDeactivated` -> `onHide`；手动触发更新类 hook 使用本包重新导出的 `WEVU_ON_UPDATED_HOOK` / `WEVU_ON_BEFORE_UPDATE_HOOK` / `WEVU_ON_BEFORE_UNMOUNT_HOOK`；可用名称列表同时以 `WEVU_LIFECYCLE_HOOK_NAMES` 导出。
 - `nextTick()`：等待 Wevu 更新队列。
 - `unmount()`：触发卸载 hook 并停止响应式副作用。

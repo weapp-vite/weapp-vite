@@ -69,9 +69,11 @@ Node/browser 宿主提供 `BeforeAppRoute`、`BeforePageUnload`、`AppRoute`、`
 
 事件保留原始 `detail` 与源组件宿主的 `target.id/dataset`，各监听节点提供自己的 `currentTarget`。一次分发先固定路径和实例所有者，回调中的重渲染或移除不把剩余事件发送给新实例。公开 renderer context 的 `eventBindings` 仍保存原有 `{ method, stopAfter }` 冒泡绑定，捕获绑定独立存放于可选的 `captureEventBindings`。
 
-包根公开的 `collectMiniProgramEventBindings` 与 `resolveMiniProgramEventBinding` 继续返回 `{ method, stopAfter }` 冒泡绑定；只有捕获绑定时，公开 resolver 仍返回 `null`。内部的分阶段解析不会改变这些既有调用者的返回类型或优先级规则。
+包根公开的 `collectMiniProgramEventBindings` 与 `resolveMiniProgramEventBinding` 继续返回 `{ method, stopAfter }` 冒泡绑定；只有捕获绑定时，公开 resolver 仍返回 `null`。内部的分阶段解析不会改变这些既有调用者的返回类型或优先级规则。另有 `hasMiniProgramEventBinding()` 判断节点声明中是否存在该事件派发时会执行的 handler：同时识别捕获与冒泡绑定，只有可执行 method 才算命中，空绑定只影响传播，不会遮蔽另一阶段的可执行绑定。
 
-上述默认、仅捕获、局部冒泡、跨组件冒泡与宿主两种 catch 边界已对照微信开发者工具稳定版 `2.02.2608080`，并覆盖同一 issue runtime suite 的 headless provider 和实际浏览器预览。此对照不扩展为原生 tap、scroll、video 的捕获支持，也不表示已验证同节点 Vue 内联捕获/冒泡处理函数的编译语义。
+节点句柄的 `trigger()` 先走原生派发；原生未处理的事件回落到匹配节点自身的绑定，捕获与冒泡绑定都识别、可执行的冒泡绑定优先，空绑定不算命中、也不会遮蔽另一阶段的可执行绑定；只有原生未处理且两个阶段都没有可执行 method 时才报错，原生已处理但该事件没有绑定时保持宿主行为、直接返回。原生表单值事件（`input` / `change`）与 `form-type` 按钮触发的表单 `submit` / `reset` 由各自的原生处理入口按同一分阶段规则解析绑定，`blur()` 等其余事件沿用上述 trigger 回落。
+
+上述默认、仅捕获、局部冒泡、跨组件冒泡与宿主两种 catch 边界已对照微信开发者工具稳定版 `2.02.2608080`，并覆盖同一 issue runtime suite 的 headless provider 和实际浏览器预览。此对照不覆盖原生事件入口：`scroll`、`video` 与下拉刷新等宿主触发的事件仍只读取冒泡绑定；`tap` 与原生表单事件（值事件、`form-type` 表单 `submit` / `reset`）的绑定解析已支持捕获阶段，但未经真实宿主对照。它也不表示已验证同节点 Vue 内联捕获/冒泡处理函数的编译语义。
 
 ## 原生表单提交与富文本
 

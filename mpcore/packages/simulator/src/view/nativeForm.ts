@@ -3,7 +3,8 @@ import type { HeadlessNativeNode } from './nativeNode'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
 import { cloneProtocolValue } from '../testing/sessionHandle/shared'
 import { getNativeNodeOwner } from './componentEvent'
-import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
+import { createMiniProgramEventPayload } from './eventBinding'
+import { resolveExecutableEventBinding } from './eventBindingParser'
 import { getNativeBooleanValue } from './nativeBoolean'
 
 export interface NativeFormComponent {
@@ -332,9 +333,10 @@ export function prepareNativeFormAction(
   if (!participates(owner.scopeId, scopes, 'wx://form-field-button', resolveComponent)) {
     return undefined
   }
-  const binding = resolveMiniProgramEventBinding(formOwner.target.attribs, action)
+  // 表单绑定与 trigger / 表单值事件共用分阶段规则：可执行的冒泡绑定优先，空绑定不遮蔽捕获绑定。
+  const binding = resolveExecutableEventBinding(formOwner.target.attribs, action)
   return {
-    call: binding?.method ? resolveMethod(formOwner.scopeId, binding.method) : undefined,
+    call: binding ? resolveMethod(formOwner.scopeId, binding.method) : undefined,
     reset: action === 'reset' ? () => resetFormControls(form, scopes, page, resolveComponent) : undefined,
     event: createMiniProgramEventPayload(formOwner.target, action, {
       detail: action === 'submit' ? { value: collectFormValues(form, scopes, page, resolveComponent) } : {},

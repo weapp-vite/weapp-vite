@@ -44,6 +44,8 @@ function resolveSetup<Bindings extends Record<string, any>, Props extends Record
   return setup
 }
 
+const SETUP_ONLY_MOUNT_OPTIONS = ['data', 'computed', 'methods', 'watch', 'setData'] as const
+
 export function mount<
   Bindings extends Record<string, any> = Record<string, any>,
   Props extends Record<string, any> = Record<string, any>,
@@ -53,6 +55,13 @@ export function mount<
   options: MountOptions<Props, Data> = {},
 ): WevuTestWrapper<Bindings, Props, Data> {
   if (isComponentSubject(subject)) {
+    // 组件挂载复用组件自身声明的选项；setup 挂载专用的选项在这里会被静默丢弃，因此直接报错。
+    const setupOnly = SETUP_ONLY_MOUNT_OPTIONS.filter(key => options[key] !== undefined)
+    if (setupOnly.length > 0) {
+      throw new TypeError(
+        `mount() 挂载组件定义时不接受 ${setupOnly.join('、')}：组件使用自身声明的 data、computed、methods 与 watch，宿主 setData 写入通过 adapter 接入；这些选项只用于 setup 函数挂载。`,
+      )
+    }
     return mountComponent(subject as any, options as any) as WevuTestWrapper<Bindings, Props, Data>
   }
   const setup = resolveSetup(subject)

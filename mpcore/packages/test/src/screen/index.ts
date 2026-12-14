@@ -179,6 +179,32 @@ export class MiniProgramScreen {
     return node
   }
 
+  /**
+   * 本包交互解析专用入口：返回目标节点在完整逻辑树中的祖先（不含自身），
+   * 供冒泡事件判断祖先绑定；`within()` 作用域不裁剪祖先。
+   * @internal
+   */
+  ancestorElements(nodeId: string): HeadlessTestingLogicalNode[] {
+    this.page.assertActive()
+    const ancestors: HeadlessTestingLogicalNode[] = []
+    const visit = (node: HeadlessTestingLogicalNode): boolean => {
+      if (node.nodeId === nodeId) {
+        return true
+      }
+      for (const child of node.children) {
+        if (visit(child)) {
+          if (child.type === 'element' && child.nodeId !== nodeId) {
+            ancestors.unshift(child)
+          }
+          return true
+        }
+      }
+      return false
+    }
+    visit(this.currentSnapshot.root)
+    return ancestors
+  }
+
   async refresh() {
     this.snapshotStore.current = await this.page.snapshot()
   }

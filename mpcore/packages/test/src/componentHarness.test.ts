@@ -90,6 +90,14 @@ describe('component render harness', () => {
     expect(result.screen.getByText('second:2:1')).toBeDefined()
   })
 
+  it('reports only test-provided properties, not Component() defaults', async () => {
+    const result = await fixture().renderComponent('components/subject/index', { properties: { value: 2 } })
+
+    // 组件声明了 label / payload 默认值，渲染结果能看到默认标签，但 props() 只反映测试输入。
+    expect(result.props()).toEqual({ value: 2 })
+    expect(result.screen.getByText('initial:2:1')).toBeDefined()
+  })
+
   it('subscribes and unsubscribes declared host events without replacing the subject', async () => {
     const result = await fixture().renderComponent('components/subject/index')
     const subject = (await result.page.selectComponent('#mpcore-subject'))!

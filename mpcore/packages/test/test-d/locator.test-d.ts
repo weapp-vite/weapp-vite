@@ -68,6 +68,7 @@ expectType<Promise<MiniProgramNode[]>>(locator.elements())
 expectType<Promise<number>>(locator.count())
 expectType<Promise<string>>(locator.text())
 expectType<Promise<string>>(locator.textContent())
+// 声明沿用基线 `string`（与 queryBy* 的既有约定一致）；属性缺失时运行时返回 `undefined`。
 expectType<Promise<string>>(locator.attr('data-kind'))
 expectType<Promise<string>>(locator.getAttribute('data-kind'))
 

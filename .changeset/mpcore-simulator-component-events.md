@@ -1,7 +1,13 @@
 ---
-"@mpcore/simulator": patch
+"@mpcore/simulator": minor
 ---
 
-fix(mpcore): 组件 `triggerEvent` 会同时通知会话级 `componentEvent` 订阅，供页面测试统一收集组件事件。
+feat(mpcore): 新增 `hasMiniProgramEventBinding()`，并修复组件事件收集与分阶段绑定派发。
+
+组件 `triggerEvent` 会同时通知会话级 `componentEvent` 订阅，供页面测试统一收集组件事件。
 
 逻辑快照节点新增可选 `component` 字段，标记组件根节点，供交互解析区分组件宿主锚点。
+
+包根新增 `hasMiniProgramEventBinding()`：判断节点声明中是否存在该事件派发时会执行的 handler，同时识别捕获与冒泡绑定；只有可执行 method 才算命中，空绑定只影响传播，不会遮蔽另一阶段的可执行绑定。
+
+测试节点句柄的 `trigger()` 先按原生语义派发，原生未处理时回落到匹配节点自身的绑定：捕获与冒泡绑定都识别、可执行的冒泡绑定优先，空绑定不算命中、也不会遮蔽另一阶段的可执行绑定；只有原生未处理且两个阶段都没有可执行 method 时才报错，原生已处理但该事件没有绑定时保持宿主行为、直接返回。原生表单值事件（`input` / `change`）与 `form-type` 按钮触发的表单 `submit` / `reset` 由各自的原生处理入口按同一分阶段规则解析实际绑定。此前只识别冒泡绑定，纯捕获绑定的自定义事件会报未找到绑定，表单值事件与表单动作会静默跳过绑定，空冒泡绑定还会让同类捕获绑定失效或触发误报。

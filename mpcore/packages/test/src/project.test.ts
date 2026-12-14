@@ -98,6 +98,59 @@ describe('@mpcore/test', () => {
     expect(() => result.screen.getByText('count: 2').text()).toThrow('closed')
   })
 
+  it('installs host mocks before session hooks run', async () => {
+    const projectPath = createFixture()
+    tempDirs.push(projectPath)
+    const results: unknown[] = []
+    const failures: string[] = []
+    const project = createTestProject({
+      artifact: { projectPath },
+      host: {
+        modal: [{ confirm: true }, { confirm: false }],
+      },
+      onSessionCreated: (session) => {
+        session.callWxMethod('showModal', {
+          title: 'created',
+          success: (result: unknown) => results.push(result),
+          fail: (error: Error) => failures.push(`created:${error.message}`),
+        })
+      },
+      configureSession: (session) => {
+        session.callWxMethod('showModal', {
+          title: 'configured',
+          success: (result: unknown) => results.push(result),
+          fail: (error: Error) => failures.push(`configured:${error.message}`),
+        })
+      },
+    })
+    await project.renderPage('/pages/index/index')
+
+    expect(failures).toEqual([])
+    expect(results).toEqual([
+      { cancel: false, confirm: true, errMsg: 'showModal:ok' },
+      { cancel: true, confirm: false, errMsg: 'showModal:ok' },
+    ])
+  })
+
+  it('closes the failed session when rendering fails before returning a result', async () => {
+    const projectPath = createFixture()
+    tempDirs.push(projectPath)
+    writeFile(projectPath, 'dist/app.json', JSON.stringify({ pages: ['pages/index/index', 'pages/broken/index'] }))
+    writeFile(projectPath, 'dist/pages/broken/index.js', `Page({ onLoad() { console.error('render failure') } })`)
+    writeFile(projectPath, 'dist/pages/broken/index.wxml', '<view />')
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const project = createTestProject({ artifact: { projectPath } })
+
+    // onLoad 的 console.error 在结果返回前被诊断检查拦下，调用方拿不到 close()。
+    await expect(project.renderPage('/pages/broken/index')).rejects.toThrow(/reported errors[\s\S]*render failure/u)
+    expect(errorSpy).toHaveBeenCalledWith('render failure')
+
+    // 失败渲染必须释放会话和登记结果，后续渲染不受影响。
+    const result = await project.renderPage('/pages/index/index')
+    expect(result.screen.getByText('count: 1')).toBeDefined()
+    await project.close()
+  })
+
   it('supports get, query, find, getAll and within variants', async () => {
     const projectPath = createFixture()
     tempDirs.push(projectPath)

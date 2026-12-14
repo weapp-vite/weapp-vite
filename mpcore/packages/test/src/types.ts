@@ -89,7 +89,7 @@ export interface MiniProgramComponentRenderResult extends MiniProgramRenderResul
   off: (eventName: string, listener?: MiniProgramEventListener) => void
   /** 每次调用建立独立订阅；返回值仅取消本次订阅，省略回调时只收集事件。 */
   on: (eventName: string, listener?: MiniProgramEventListener) => () => void
-  /** 测试侧属性快照（初始 properties 与 setProps() 的合并视图）；传入名称时读取单个属性，与 setProps() 对称。 */
+  /** 测试侧属性快照（初始 properties 与 setProps() 的合并视图，不含组件在 Component() 中声明的默认值）；传入名称时读取单个属性，与 setProps() 对称。 */
   props: MiniProgramComponentPropsReader
   /** 更新当前组件实例的数据，并等待渲染完成。 */
   setData: (data: Record<string, unknown>) => Promise<void>

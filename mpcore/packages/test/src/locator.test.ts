@@ -20,10 +20,12 @@ function createFixture() {
   writeFile(root, 'dist/app.js', 'App({})\n')
   writeFile(root, 'dist/pages/kitchen/index.json', JSON.stringify({
     usingComponents: {
-      alpha: '/components/alpha/index',
-      beta: '/components/beta/index',
-      emitter: '/components/emitter/index',
-      panel: '/components/panel/index',
+      'alpha': '/components/alpha/index',
+      'beta': '/components/beta/index',
+      'capture-card': '/components/capture-card/index',
+      'empty-host': '/components/empty-host/index',
+      'emitter': '/components/emitter/index',
+      'panel': '/components/panel/index',
     },
   }))
   writeFile(root, 'dist/pages/kitchen/index.js', `
@@ -33,10 +35,13 @@ const INLINE_MAP = {
 }
 Page({
   data: {
+    blurDetail: '',
+    changeDetail: '',
     count: 0,
     hostClicks: 0,
     inputDetail: '',
     items: [0, 1, 2, 3, 4, 5],
+    ping: '',
     popupOpen: false,
     seeded: '',
     selected: -1,
@@ -47,6 +52,9 @@ Page({
   increment() { this.setData({ count: this.data.count + 1 }) },
   hostClick() { this.setData({ hostClicks: this.data.hostClicks + 1 }) },
   recordInput(event) { this.setData({ inputDetail: event.detail.value }) },
+  recordBlur(event) { this.setData({ blurDetail: event.detail && event.detail.value ? event.detail.value : '' }) },
+  recordChange(event) { this.setData({ changeDetail: String(event.detail.value) }) },
+  recordPing(event) { this.setData({ ping: event.type }) },
   selectItem(event) { this.setData({ selected: Number(event.currentTarget.dataset.index) }) },
   openPopup() { this.setData({ popupOpen: true }) },
   closePopup() { this.setData({ popupOpen: false }) },
@@ -63,11 +71,13 @@ Page({
 })
 `)
   writeFile(root, 'dist/pages/kitchen/index.wxml', `
-<view>
+<view data-testid="page-root">
   <button data-kind="primary" data-testid="plain" bindtap="increment">Plain {{count}}</button>
   <text data-testid="plain-text" title="Plain title">Plain {{count}}</text>
   <label for="name-input" data-testid="name-label">Name</label>
   <input id="name-input" data-testid="name-input" placeholder="Type here" bindinput="recordInput" />
+  <picker data-testid="choice" range="{{items}}" bindchange="recordChange">Pick</picker>
+  <input data-testid="blur-input" bindblur="recordBlur" />
   <text data-testid="input-detail">{{inputDetail}}</text>
   <view wx:for="{{items}}" wx:key="*this">
     <button data-index="{{index}}" data-testid="item" bindtap="selectItem">Item {{index}}</button>
@@ -79,7 +89,20 @@ Page({
     <button data-testid="confirm" bindtap="closePopup">Confirm</button>
   </view>
   <view data-testid="no-binding"><text>Static</text></view>
+  <view data-testid="capture-only" capture-bindtap="increment">Capture {{count}}</view>
+  <view data-testid="capture-custom" capture-bind:ping="recordPing">Capture Custom</view>
+  <input data-testid="capture-input" capture-bindinput="recordInput" />
+  <view data-testid="empty-bubble-custom" bind:ping="" capture-bind:ping="recordPing">Empty Bubble Custom</view>
+  <input data-testid="empty-bubble-input" bindinput="" capture-bindinput="recordInput" />
+  <capture-card data-testid="capture-host" />
+  <empty-host data-testid="empty-host" />
   <view data-testid="no-tap-branch"><button data-testid="no-tap-child" bindtap="increment">Child</button></view>
+  <view data-testid="bubbling-parent" bindtap="increment">
+    <text data-testid="bubbling-child">Bubbling Child</text>
+  </view>
+  <view data-testid="bubbling-capture-parent" capture-bindtap="increment">
+    <text data-testid="bubbling-capture-child">Capture Child</text>
+  </view>
   <view class="card primary" data-testid="card"><text>Card</text></view>
   <text data-testid="mixed-case">Hello World</text>
   <text data-testid="multiline">Hello
@@ -118,8 +141,10 @@ Page({
   <label for="hidden-field" data-testid="hidden-field-label">Hidden Field</label>
   <input id="hidden-field" type="hidden" data-testid="hidden-field" />
   <label data-testid="mixed-label">Mixed<text data-testid="mixed-hint">Hint</text><input data-testid="mixed-input" /></label>
+  <label for="self-wrapped" data-testid="self-wrapped-label">Self Wrapped<input id="self-wrapped" data-testid="self-wrapped" /></label>
+  <label data-testid="deep-label">Deep<view><input data-testid="deep-input" /></view></label>
   <label for="for-view" data-testid="for-view-label">For View</label>
-  <view id="for-view" data-testid="for-view">For View Target</view>
+  <view id="for-view" role="group" data-testid="for-view">For View Target</view>
   <view data-testid="aria-view" aria-label="Aria View" />
   <label data-testid="aria-label-self" aria-label="Self Label">Self Text</label>
   <text id="self-by" data-testid="self-by-text">Self By</text>
@@ -130,6 +155,14 @@ Page({
   <input id="priority-aria-label" data-testid="priority-aria-wins" aria-label="Aria Winner" />
   <label for="priority-for" data-testid="priority-for-label">For Priority</label>
   <label data-testid="priority-nested">Nested Priority<input id="priority-for" data-testid="priority-by-for" /></label>
+  <view role="listitem" aria-selected="true" aria-label="Selected item">Sel</view>
+  <view role="listitem" aria-label="Not selected">Not Sel</view>
+  <view role="option" aria-disabled="true" aria-label="Disabled option">Dis</view>
+  <view role="option" aria-expanded="false" aria-label="Collapsed option">Col</view>
+  <button data-testid="pressed-button" aria-pressed="true" aria-label="Pressed button">P</button>
+  <view role="heading" aria-level="2" aria-label="Section heading">S</view>
+  <view role="heading" aria-level="3" aria-label="Sub heading">Sub</view>
+  <view role="heading" aria-label="Plain heading">Plain</view>
   <alpha data-testid="alpha" />
   <beta data-testid="beta" />
 </view>
@@ -184,6 +217,28 @@ Component({
 </view>
 `)
   }
+  writeFile(root, 'dist/components/capture-card/index.json', JSON.stringify({ component: true }))
+  writeFile(root, 'dist/components/capture-card/index.js', `
+Component({
+  data: { count: 0 },
+  methods: {
+    increment() { this.setData({ count: this.data.count + 1 }) },
+  },
+})
+`)
+  writeFile(root, 'dist/components/capture-card/index.wxml', `
+<view>
+  <view data-testid="capture-inner" capture-bindtap="increment">Inner {{count}}</view>
+</view>
+`)
+  writeFile(root, 'dist/components/empty-host/index.json', JSON.stringify({ component: true }))
+  writeFile(root, 'dist/components/empty-host/index.js', 'Component({})\n')
+  writeFile(root, 'dist/components/empty-host/index.wxml', `
+<view>
+  <text>Static host</text>
+  <view data-testid="empty-host-inner">No binding</view>
+</view>
+`)
   return root
 }
 
@@ -269,6 +324,16 @@ describe('mini-program locator', () => {
     expect(await result.page.data('inputDetail')).toBe('third')
   })
 
+  it('dispatches change() and blur() through their native form bindings', async () => {
+    const result = await render()
+
+    await result.getByTestId('choice').change('2')
+    expect(await result.page.data('changeDetail')).toBe('2')
+
+    await result.getByTestId('blur-input').blur('typed')
+    expect(await result.page.data('blurDetail')).toBe('typed')
+  })
+
   it('passes trigger() detail directly while user.trigger keeps the full event object', async () => {
     const result = await render()
 
@@ -295,9 +360,24 @@ describe('mini-program locator', () => {
     const branch = result.getByTestId('no-tap-branch')
 
     // 普通 view 不是组件宿主锚点：locator 动作报错，user.* 回落到节点自身，都不会触发内部按钮。
-    await expect(branch.click()).rejects.toThrow(/No tap binding was found on <view .*data-testid="no-tap-branch".*>; descendant bindings are resolved only for component host anchors/u)
+    await expect(branch.click()).rejects.toThrow(/No tap binding was found on <view .*data-testid="no-tap-branch".*> or its ancestors; descendant bindings are resolved only for component host anchors/u)
     await result.user.tap(result.screen.getByTestId('no-tap-branch'))
     expect(result.screen.getByTestId('plain-text').text()).toBe('Plain 0')
+  })
+
+  it('lets tap actions bubble to ancestor bindings instead of requiring a local binding', async () => {
+    const result = await render()
+    const child = result.getByTestId('bubbling-child')
+
+    // 原生 tap 会沿祖先冒泡；locator 动作只在整条冒泡路径都没有可执行绑定时才报错。
+    await child.click()
+    expect(result.screen.getByTestId('plain-text').text()).toBe('Plain 1')
+
+    await child.tap()
+    expect(result.screen.getByTestId('plain-text').text()).toBe('Plain 2')
+
+    await result.getByTestId('bubbling-capture-child').click()
+    expect(result.screen.getByTestId('plain-text').text()).toBe('Plain 3')
   })
 
   it('narrows repeated anchors with count, first, last and nth', async () => {
@@ -340,8 +420,53 @@ describe('mini-program locator', () => {
     const result = await render()
     const anchor = result.getByTestId('no-binding')
 
-    await expect(anchor.click()).rejects.toThrow(/No tap binding was found on <view .*data-testid="no-binding".*>; descendant bindings are resolved only for component host anchors/u)
+    await expect(anchor.click()).rejects.toThrow(/No tap binding was found on <view .*data-testid="no-binding".*> or its ancestors; descendant bindings are resolved only for component host anchors/u)
     expect(result.screen.getByText('Static')).toBeDefined()
+  })
+
+  it('resolves capture-phase bindings declared on the matched node', async () => {
+    const result = await render()
+    const capture = result.getByTestId('capture-only')
+
+    await capture.click()
+    expect(result.screen.getByText('Capture 1')).toBeDefined()
+
+    // 捕获绑定在目标节点只执行一次，不会被后面的冒泡阶段重复触发。
+    await result.user.tap(result.screen.getByTestId('capture-only'))
+    expect(result.screen.getByText('Capture 2')).toBeDefined()
+  })
+
+  it('resolves capture-only descendant bindings from a component host anchor', async () => {
+    const result = await render()
+
+    await result.getByTestId('capture-host').click()
+    expect(result.screen.getByTestId('capture-inner').text()).toBe('Inner 1')
+  })
+
+  it('reports a component host whose subtree has no matching binding', async () => {
+    const result = await render()
+
+    await expect(result.getByTestId('empty-host').click())
+      .rejects
+      .toThrow(/No tap binding was found on <[^>]*data-testid="empty-host"[^>]*>, its descendants or its ancestors in the mini-program tree/u)
+  })
+
+  it('dispatches capture-only custom events and native input bindings through raw trigger', async () => {
+    const result = await render()
+
+    await result.getByTestId('capture-custom').trigger('ping')
+    expect(await result.page.data('ping')).toBe('ping')
+
+    await result.getByTestId('capture-input').fill('typed')
+    expect(result.screen.getByTestId('input-detail').text()).toBe('typed')
+
+    // 空冒泡绑定（如无处理函数的 .stop 修饰符）不算命中，不会遮蔽可执行的捕获绑定。
+    await result.page.setData({ ping: 'reset' })
+    await result.getByTestId('empty-bubble-custom').trigger('ping')
+    expect(await result.page.data('ping')).toBe('ping')
+
+    await result.getByTestId('empty-bubble-input').fill('empty bubble typed')
+    expect(result.screen.getByTestId('input-detail').text()).toBe('empty bubble typed')
   })
 
   it('reports query, hit count and logical-tree errors on timeout', async () => {
@@ -349,6 +474,26 @@ describe('mini-program locator', () => {
     await expect(result.getByTestId('missing').waitFor({ timeout: 50 })).rejects.toThrow(/Timed out after 50ms waiting for getByTestId\("missing"\).*Matched 0 element\(s\)/u)
     await expect(result.getByLabel('missing').waitFor({ timeout: 20 })).rejects.toThrow(/getByLabel\("missing"\)/u)
     await expect(result.getByPlaceholder('missing').waitFor({ timeout: 20 })).rejects.toThrow(/getByPlaceholder\("missing"\)/u)
+  })
+
+  it('rejects invalid locator options instead of querying', async () => {
+    const result = await render()
+    const root = result.getByTestId('page-root')
+
+    expect(() => root.nth(1.5)).toThrow('MiniProgramLocator.nth() expects an integer index.')
+    // 运行时仍可能收到类型系统之外的 state（例如纯 JS 调用方）。
+    await expect(root.waitFor({ state: 'visible' as unknown as 'attached' })).rejects.toThrow('Unsupported locator wait state: visible.')
+  })
+
+  it('stops polling when the rendered session is closed', async () => {
+    const result = await render()
+    const plain = result.getByTestId('plain')
+    await result.close()
+
+    // 已关闭的会话应立即把 closed 错误抛给调用方，而不是一直轮询到超时。
+    const started = Date.now()
+    await expect(plain.text()).rejects.toThrow(/closed/iu)
+    expect(Date.now() - started).toBeLessThan(900)
   })
 
   it('supports chained queries, readers and sync matchers with locators', async () => {
@@ -381,6 +526,41 @@ describe('mini-program locator', () => {
     expect(await outer.getByTestId('nest-outer').count()).toBe(0)
     expect(await outer.getByTestId('nest-inner').count()).toBe(1)
     expect(await outer.getByTestId('nest-inner').getByText('Inner').count()).toBe(1)
+  })
+
+  it('supports nested locator queries and reports their chained descriptions', async () => {
+    const result = await render()
+    const root = result.getByTestId('page-root')
+
+    expect(await root.getByAltText('Profile').attr('data-testid')).toBe('avatar')
+    expect(await root.getByTitle('Avatar title').attr('data-testid')).toBe('avatar')
+    expect(await root.getByDisplayValue('prefilled').attr('data-testid')).toBe('display-input')
+    expect(await root.getByAttribute('data-kind', 'primary').attr('data-testid')).toBe('plain')
+    expect(await root.getByLabel('Name').attr('data-testid')).toBe('name-input')
+    expect(await root.getByLabelText('Name').count()).toBe(1)
+    expect(await root.getByPlaceholder('Type here').attr('data-testid')).toBe('name-input')
+    expect(await root.getByPlaceholderText('Type here').count()).toBe(1)
+
+    // 链式错误按父级 -> 子级的方法名描述，别名保留自身名称。
+    await expect(root.getByAltText('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByAltText("missing")')
+    await expect(root.getByTitle('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByTitle("missing")')
+    await expect(root.getByDisplayValue('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByDisplayValue("missing")')
+    await expect(root.getByAttribute('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByAttribute("missing")')
+    await expect(root.getByLabel('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByLabel("missing")')
+    await expect(root.getByPlaceholder('missing').element()).rejects.toThrow('getByTestId("page-root") -> getByPlaceholder("missing")')
+  })
+
+  it('filters chained selector queries to the parent subtree and describes the selector', async () => {
+    const result = await render()
+    const root = result.getByTestId('page-root')
+    const card = result.getByTestId('card')
+
+    expect(await root.getBySelector('[data-testid="plain"]').count()).toBe(1)
+    expect(await root.getBySelector('[data-testid="item"]').count()).toBe(6)
+    expect(await card.getBySelector('[data-testid="plain"]').count()).toBe(0)
+    await expect(result.getBySelector('[data-testid="missing"]').element())
+      .rejects
+      .toThrow('Unable to find a single element for getBySelector("[data-testid=\\"missing\\"]")')
   })
 
   it('keeps component-internal nodes out of selector queries', async () => {
@@ -421,6 +601,9 @@ describe('mini-program locator', () => {
     // 嵌套 label 只关联可标注控件：提示文本与 label[for] 指向的 view 都不是候选。
     expect(await result.getByLabelText(/Hint/u).count()).toBe(1)
     expect(await result.getByLabelText(/For View/u).count()).toBe(0)
+    // role name 同样遵守可标注限制：label[for] 指向的 view 不会因此获得名称，仍回退到自身文本。
+    expect(await result.getByRole('group', { name: 'For View' }).count()).toBe(0)
+    expect(await result.getByRole('group', { name: 'For View Target' }).attr('data-testid')).toBe('for-view')
     // input[type=hidden] 与 HTML 一致不可标注：label[for] 指向它也不产生关联。
     expect(await result.getByLabelText('Hidden Field').count()).toBe(0)
     expect(result.screen.queryByLabelText('Hidden Field')).toBeNull()
@@ -482,6 +665,15 @@ describe('mini-program locator', () => {
     expect(await result.getByRole('textbox', { name: 'Alpha Only' }).attr('data-testid')).toBe('alpha-only-input')
   })
 
+  it('follows wrapping labels whose for points at the wrapped control and nested labelables', async () => {
+    const result = await render()
+
+    // label[for] 与包裹的是同一个控件时仍算作关联，不会因为嵌套而被忽略。
+    expect(await result.getByLabelText('Self Wrapped').attr('data-testid')).toBe('self-wrapped')
+    // 无 for 的 label 关联第一个可标注后代，中间隔一层 view 也能找到。
+    expect(await result.getByLabelText('Deep').attr('data-testid')).toBe('deep-input')
+  })
+
   it('includes query options in locator errors', async () => {
     const result = await render()
     const normalizer = (value: string) => value
@@ -514,6 +706,20 @@ describe('mini-program locator', () => {
     expect(await result.getByRole('button', { name: 'Nested Hidden' }).count()).toBe(0)
     expect(await result.getByRole('button', { name: 'Nested Hidden', includeHidden: true }).count()).toBe(1)
     expect(await result.getByRole('button', { name: 'Nested Hidden', hidden: true }).count()).toBe(1)
+
+    // selected / disabled / expanded / pressed / level 状态按 aria-* 或同名属性过滤，缺失视为 false。
+    expect(await result.getByRole('listitem', { selected: true }).attr('aria-label')).toBe('Selected item')
+    expect(await result.getByRole('listitem', { selected: false }).attr('aria-label')).toBe('Not selected')
+    expect(await result.getByRole('option', { disabled: true }).attr('aria-label')).toBe('Disabled option')
+    expect(await result.getByRole('option', { disabled: false }).attr('aria-label')).toBe('Collapsed option')
+    expect(await result.getByRole('option', { expanded: false }).count()).toBe(2)
+    expect(await result.getByRole('option', { expanded: true }).count()).toBe(0)
+    expect(await result.getByRole('button', { name: 'Pressed button', pressed: true }).attr('data-testid')).toBe('pressed-button')
+    expect(await result.getByRole('button', { name: 'Pressed button', pressed: false }).count()).toBe(0)
+    expect(await result.getByRole('heading', { level: 2 }).attr('aria-label')).toBe('Section heading')
+    expect(await result.getByRole('heading', { level: 3 }).attr('aria-label')).toBe('Sub heading')
+    // 无 level 属性的 heading 回退到标签名解析（view 不产生级别），不再命中任何 level。
+    expect(await result.getByRole('heading', { level: 4 }).count()).toBe(0)
   })
 
   it('accepts regular expressions for test ids and exposes elements()', async () => {

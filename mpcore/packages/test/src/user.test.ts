@@ -30,11 +30,16 @@ describe('component user interactions', () => {
       </outer>`,
       'pages/native/index.json': JSON.stringify({}),
       'pages/native/index.js': `Page({
-        data: { submitted: false },
+        data: { submitted: false, left: '', picked: '' },
         submit() { this.setData({ submitted: true }) },
+        leave(event) { this.setData({ left: (event.detail && event.detail.value) || '' }) },
+        pick(event) { this.setData({ picked: String(event.detail.value) }) },
       })`,
       'pages/native/index.wxml': `<form bindsubmit="submit"><button data-testid="submit" form-type="submit">Submit</button></form>
-        <textarea data-testid="native-input" />
+        <textarea data-testid="native-input" bindblur="leave" />
+        <picker data-testid="native-choice" bindchange="pick"><text>choice</text></picker>
+        <text wx:if="{{left}}">left: {{left}}</text>
+        <text wx:if="{{picked}}">picked: {{picked}}</text>
         <text wx:if="{{submitted}}">submitted</text>`,
       'components/outer/index.json': JSON.stringify({
         component: true,
@@ -102,12 +107,26 @@ describe('component user interactions', () => {
     expect(screen.getByText('submitted')).toBeDefined()
   })
 
+  it('dispatches native change and blur through the user helpers', async () => {
+    const { screen, user } = await render('/pages/native/index')
+
+    await user.change(screen.getByTestId('native-choice'), '2')
+    expect(screen.getByText('picked: 2')).toBeDefined()
+
+    // 不传值时 blur 只派发事件（detail 为空），传值时处理器拿到同一个值。
+    await expect(user.blur(screen.getByTestId('native-input'))).resolves.toBeUndefined()
+    await user.blur(screen.getByTestId('native-input'), 'left text')
+    expect(screen.getByText('left: left text')).toBeDefined()
+  })
+
   it('rejects a removed component node without interacting with its sibling', async () => {
     const { screen, user } = await render()
     const second = screen.within(screen.getByTestId('second'))
     const removed = second.getByRole('button', { name: 'Increase' })
     await user.tap(second.getByRole('button', { name: 'Remove' }))
     await expect(user.tap(removed)).rejects.toThrow('no longer available for interaction')
+    // trigger() 只按 nodeId 查找运行时句柄；已移除节点的原生句柄同样不可用。
+    await expect(user.trigger(removed, 'tap')).rejects.toThrow('no longer available for interaction')
     expect(screen.getByText('first count: 0')).toBeDefined()
     expect(screen.getByText('second count: 0')).toBeDefined()
   })

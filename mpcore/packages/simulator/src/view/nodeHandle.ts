@@ -1,5 +1,6 @@
 import type { HeadlessTestingDispatchEventInit, HeadlessTestingNodeEventInit, HeadlessTestingNodeValueEventInit, HeadlessTestingTouchEventInit } from './nodeEvents'
-import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
+import { createMiniProgramEventPayload } from './eventBinding'
+import { resolveExecutableEventBinding } from './eventBindingParser'
 import { collectNodeDataset } from './nodeDataset'
 import { collectNodeText, serializeNode } from './nodeSerialization'
 import { queryInspectionSelectorAll, querySelectorAll } from './selectors'
@@ -194,8 +195,9 @@ export class HeadlessTestingNodeHandle {
     if (nativeHandled && (normalizedEventName === 'tap' || handlerResults)) {
       return handlerResults ? (await Promise.all(handlerResults))[0] : undefined
     }
-    const binding = resolveMiniProgramEventBinding(this.node.attribs, normalizedEventName)
-    if (!binding?.method) {
+    // 节点自身的捕获绑定在原生派发未命中时同样执行，可执行的冒泡绑定优先。
+    const binding = resolveExecutableEventBinding(this.node.attribs, normalizedEventName)
+    if (!binding) {
       if (nativeHandled) {
         return
       }

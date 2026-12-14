@@ -76,8 +76,10 @@ const last = wrapper.lastSetData()
 
 - `bindings` 只反映 setup 返回值：`vm` 保持原有未解包语义，`bindings` 是并列入口，读取 ref/computed 自动解包，写入 ref 会回写 `.value`；computed 只读，与 Vue 一致。以 `__` 开头的键是运行时内部状态（如 `useCssVars` 注入的 CSS 变量），不出现在枚举、读取和写入中；严格模式下写入会抛 `TypeError`。Options API 组件的 data、computed 和 methods 仍通过 `wrapper.vm` 读取。
 - 双端共享组件逻辑时，把 `bindings` 当作 `@vue/test-utils` 的 `wrapper.vm` 视图；两边都使用 `mount(Component, { props })`、`props()`、`setProps()`、`emitted()`、`flushPromises()` 和 `unmount()`。WXML 树与交互仍由 `@mpcore/test` 的异步 locator 承担。
+- `mount()` 识别为组件定义时，`data`、`computed`、`methods`、`watch`、`setData` 这些 setup 挂载选项不会被消费，传入会直接抛 `TypeError`：组件使用自身声明的选项，宿主 `setData` 写入通过 `adapter` 接入；这些选项只用于 setup 函数挂载。
 - `props()`、`data()`、`lastSetData()` 都返回浅拷贝：修改返回对象的顶层字段不会写回 wrapper 内部状态，嵌套对象仍与传入值或内部状态共享引用；`setProps`、`setData`、`setDataCalls` 的时机与语义不变。
-- `setData()` 支持 `'a.b'` 与 `'list[0].name'` 路径键（与 `@vue/test-utils` 一致），数组中间节点保持数组，写入会同时反映到 `data()`、runtime state 与 `vm`；`lastSetData()` 保留 `wrapper.setData()` 调用时的路径键载荷，组件内部 `this.setData()` 记录 runtime 实际交给宿主的载荷。
+- `setData()` 沿用小程序宿主的 `setData` 语义：支持 `'a.b'` 与 `'list[0].name'` 路径键，数组中间节点保持数组；没有路径键时替换该字段的 runtime state，不做深合并，被移除的嵌套字段在宿主快照中以 `null` 出现。写入会同时反映到 `data()`、runtime state 与 `vm`；`lastSetData()` 保留 `wrapper.setData()` 调用时的路径键载荷，组件内部 `this.setData()` 记录 runtime 实际交给宿主的载荷。这一点与 `@vue/test-utils` 不同：后者不解析路径键，且对嵌套对象做深合并。
+- `emitted()` 的查询方式与 `@vue/test-utils` 一致，返回 `[[detail]]` 形状；但本包宿主 `triggerEvent` 始终携带 `detail` 参数，因此无参数事件记录为 `[[undefined]]`，`@vue/test-utils` 对应记录为 `[[]]`。
 - `flushPromises()` 先 `await nextTick()`，再让出 `setTimeout(0)`；@vue/test-utils 的 `flushPromises` 只用一次宏任务收尾，这里多出的一轮 `nextTick()` 用于先落定 Wevu 调度队列。
 - `triggerHook(name)` 触发 runtime 实际注册的生命周期键（如 `onShow`、`onReady`、`onUnload`）；参数类型提示已知键，同时保留 `string` 入参兼容，未注册且不在已知列表中的名称会在运行时抛错并列出可用值，runtime 实际注册的键始终允许。Vue 对齐名在 Wevu 中被映射到这些键：`onMounted` -> `onReady`、`onUnmounted` -> `onUnload`、`onActivated` -> `onShow`、`onDeactivated` -> `onHide`；手动触发更新类 hook 使用本包重新导出的 `WEVU_ON_UPDATED_HOOK` / `WEVU_ON_BEFORE_UPDATE_HOOK` / `WEVU_ON_BEFORE_UNMOUNT_HOOK`；可用名称列表同时以 `WEVU_LIFECYCLE_HOOK_NAMES` 导出。
 - 本包没有 `find`、`findComponent`、`trigger('click')`、`setValue`、`html`、`isVisible` 等能力，这些属于 `@mpcore/test`。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computed, inject, onMounted, onShow, onUnmounted, ref, watch } from 'wevu'
-import { mountComposable } from './index'
+import { mount, mountComposable } from './index'
 
 describe('@wevu/test-utils', () => {
   it('does not register a test app through the host App constructor', () => {
@@ -147,5 +147,26 @@ describe('@wevu/test-utils', () => {
     wrapper.vm.count.value = 2
     await wrapper.nextTick()
     expect(observed).toEqual([1])
+  })
+
+  it('rejects setup-only mount options on component subjects instead of ignoring them', () => {
+    const component = {
+      data: { ready: false },
+      setup() {
+        return {}
+      },
+    }
+
+    expect(() => mount(component, { data: { ready: true } })).toThrow(TypeError)
+    expect(() => mount(component, { computed: {} })).toThrow(/computed/)
+    expect(() => mount(component, { methods: {} })).toThrow(/methods/)
+    expect(() => mount(component, { watch: {} })).toThrow(/watch/)
+    expect(() => mount(component, { setData: {} as any })).toThrow(/setData/)
+    // 多个 setup 挂载选项同时出现时一次列出全部。
+    expect(() => mount(component, { data: { ready: true }, watch: {} })).toThrow(/data、watch/)
+
+    const wrapper = mount(component)
+    expect(wrapper.data().ready).toBe(false)
+    wrapper.unmount()
   })
 })

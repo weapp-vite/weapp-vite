@@ -1,7 +1,7 @@
 import type { HeadlessTestingNodeHandle, HeadlessTestingPageHandle } from '@mpcore/simulator'
-import type { MiniProgramNode, MiniProgramScreen, RoleQueryOptions, TextMatcher, TextMatchOptions } from './screen'
+import type { MiniProgramScreen, RoleQueryOptions, TextMatcher, TextMatchOptions } from './screen'
 import { findMiniProgramNodeHandle, resolveMiniProgramInteractionTarget } from './interactions'
-import { MiniProgramNode as MiniProgramNodeValue } from './screen'
+import { MiniProgramNode } from './screen'
 import { defaultNormalizeText } from './screen/helpers'
 
 export type MiniProgramLocatorWaitState = 'attached' | 'detached'
@@ -21,10 +21,10 @@ export interface MiniProgramLocatorQueries {
   getByAltText: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
   getByAttribute: (name: string, value?: TextMatcher) => MiniProgramLocator
   getByDisplayValue: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
-  /** Playwright 风格别名，与 `getByLabelText` 完全一致。 */
+  /** Playwright 风格别名：与 `getByLabelText` 同参同行为，错误信息按别名名报告。 */
   getByLabel: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
   getByLabelText: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
-  /** Playwright / Vitest browser 风格别名，与 `getByPlaceholderText` 完全一致。 */
+  /** Playwright / Vitest browser 风格别名：与 `getByPlaceholderText` 同参同行为，错误信息按别名名报告。 */
   getByPlaceholder: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
   getByPlaceholderText: (matcher: TextMatcher, options?: TextMatchOptions) => MiniProgramLocator
   getByRole: (role: string, options?: RoleQueryOptions) => MiniProgramLocator
@@ -166,7 +166,7 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
     return this.child({ kind: 'displayValue', matcher, options })
   }
 
-  /** Playwright 风格别名，与 `getByLabelText` 完全一致。 */
+  /** Playwright 风格别名：与 `getByLabelText` 同参同行为，错误信息按别名名报告。 */
   getByLabel(matcher: TextMatcher, options: TextMatchOptions = {}) {
     return this.child({ kind: 'labelText', matcher, options, alias: 'getByLabel' })
   }
@@ -175,7 +175,7 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
     return this.child({ kind: 'labelText', matcher, options })
   }
 
-  /** Playwright / Vitest browser 风格别名，与 `getByPlaceholderText` 完全一致。 */
+  /** Playwright / Vitest browser 风格别名：与 `getByPlaceholderText` 同参同行为，错误信息按别名名报告。 */
   getByPlaceholder(matcher: TextMatcher, options: TextMatchOptions = {}) {
     return this.child({ kind: 'placeholderText', matcher, options, alias: 'getByPlaceholder' })
   }
@@ -388,7 +388,7 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
     for (const handle of handles) {
       const nodeId = await handle.attr('data-sim-node')
       if (nodeId) {
-        nodes.push(new MiniProgramNodeValue(this.context.screen, nodeId))
+        nodes.push(new MiniProgramNode(this.context.screen, nodeId))
       }
     }
     return nodes

@@ -60,6 +60,10 @@ export class MiniProgramNode {
     return this.current.text
   }
 
+  /**
+   * 读取逻辑树属性。声明类型沿用基线 `string`；
+   * 属性缺失时运行时返回 `undefined`，`toHaveAttribute` 的存在性判断依赖该语义。
+   */
   getAttribute(name: string) {
     return this.current.attrs[name]
   }

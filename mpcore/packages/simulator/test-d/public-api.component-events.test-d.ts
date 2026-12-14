@@ -1,6 +1,6 @@
 import type { BrowserRendererContext, MiniProgramEventBinding, RuntimeRendererContext } from '..'
 import { expectType } from 'tsd'
-import { collectMiniProgramEventBindings, resolveMiniProgramEventBinding } from '..'
+import { collectMiniProgramEventBindings, hasMiniProgramEventBinding, resolveMiniProgramEventBinding } from '..'
 
 const collected = collectMiniProgramEventBindings({ catchtap: 'onTap' })
 expectType<Map<string, MiniProgramEventBinding>>(collected)
@@ -15,6 +15,9 @@ if (resolved) {
   expectType<string>(resolved.method)
   expectType<boolean>(resolved.stopAfter)
 }
+
+expectType<boolean>(hasMiniProgramEventBinding({ 'capture-bind:tap': 'onCapture' }, 'tap'))
+expectType<boolean>(hasMiniProgramEventBinding(undefined, 'tap'))
 
 declare const browserContext: BrowserRendererContext
 declare const runtimeContext: RuntimeRendererContext

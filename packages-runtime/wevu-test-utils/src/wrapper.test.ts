@@ -62,6 +62,20 @@ describe('wrapper.bindings', () => {
     wrapper.unmount()
   })
 
+  it('answers `in` and property descriptors from the live setup bindings', () => {
+    const wrapper = mountComposable(() => ({ count: ref(1), __secret: ref('hidden') }))
+
+    expect('count' in wrapper.bindings).toBe(true)
+    expect('missing' in wrapper.bindings).toBe(false)
+    const descriptor = Object.getOwnPropertyDescriptor(wrapper.bindings, 'count')
+    expect(descriptor).toMatchObject({ configurable: true, enumerable: true })
+    expect(descriptor!.get!()).toBe(1)
+
+    expect(Object.getOwnPropertyDescriptor(wrapper.bindings, '__secret')).toBeUndefined()
+    expect(Object.getOwnPropertyDescriptor(wrapper.bindings, 'missing')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('unwraps compiled SFC setup bindings', () => {
     const wrapper = mountComponent({
       setup() {
@@ -154,6 +168,49 @@ describe('wrapper snapshots', () => {
     expect((component.instance as any).state.nested.value).toBe(2)
     expect(component.lastSetData()).toEqual({ 'nested.value': 2 })
     component.unmount()
+  })
+
+  it('replaces nested objects instead of deep merging, matching host setData', async () => {
+    const wrapper = mountComposable(() => ({}), { data: { nested: { a: 1, b: 2 } } })
+    await wrapper.setData({ nested: { a: 9 } } as Record<string, any>)
+
+    // runtime state 是整体替换（深合并会保留 b: 2）；宿主快照按 Wevu 协议把被删除的字段记为 null。
+    expect((wrapper.instance as any).state.nested).toEqual({ a: 9 })
+    expect(wrapper.vm.nested).toEqual({ a: 9 })
+    expect(wrapper.data().nested).toEqual({ a: 9, b: null })
+    expect(wrapper.lastSetData()).toEqual({ nested: { a: 9 } })
+    wrapper.unmount()
+
+    const component = mountComponent({
+      data: { nested: { a: 1, b: 2 } },
+      setup() {
+        return {}
+      },
+    })
+    await component.setData({ nested: { a: 9 } })
+
+    expect((component.instance as any).state.nested).toEqual({ a: 9 })
+    expect(component.vm.nested).toEqual({ a: 9 })
+    expect(component.data().nested).toEqual({ a: 9, b: null })
+    expect(component.lastSetData()).toEqual({ nested: { a: 9 } })
+    component.unmount()
+  })
+
+  it('reads component properties through props() and validates component triggerHook names', async () => {
+    const wrapper = mountComponent({
+      properties: { mode: { type: String, value: 'read' } },
+      setup() {
+        return {}
+      },
+    }, { props: { mode: 'edit' } })
+
+    const props = wrapper.props()
+    expect(props.mode).toBe('edit')
+    props.mode = 'mutated'
+    expect(wrapper.props().mode).toBe('edit')
+
+    await expect(wrapper.triggerHook('onNope' as any)).rejects.toThrow(/未知的生命周期 hook/)
+    wrapper.unmount()
   })
 
   it('keeps arrays when setData paths pass through index segments', async () => {

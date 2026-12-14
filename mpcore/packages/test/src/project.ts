@@ -64,9 +64,10 @@ export class MiniProgramTestProject {
     const sessionHandle = new HeadlessTestingSessionHandle(project, session)
     let pageInstance: ReturnType<typeof session.reLaunch>
     try {
+      // 宿主 mock 属于会话基线：先安装，两个会话钩子都能直接调用被 mock 的宿主 API。
+      applyWxMock(session, this.options.host)
       await this.options.onSessionCreated?.(sessionHandle)
       await this.options.configureSession?.(session)
-      applyWxMock(session, this.options.host)
       if (collectPageEvents) {
         session.on('componentEvent', ({ detail, eventName, options }) => {
           events.receive(eventName, detail, options)

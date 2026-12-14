@@ -46,11 +46,26 @@ Page({
     __e2eBlur: null,
     __e2eChange: null,
     __e2eInput: null,
+    __e2ePing: null,
+    __e2ePingBubbleCount: 0,
+    __e2ePingCaptureCount: 0,
     __e2eResult: {
       status: 'ready',
       detail: 'rendered',
     },
     __e2eTap: null,
+  },
+  onPingBubble() {
+    this.setData({
+      __e2ePing: 'bubble',
+      __e2ePingBubbleCount: (this.data.__e2ePingBubbleCount ?? 0) + 1,
+    })
+  },
+  onPingCapture() {
+    this.setData({
+      __e2ePing: 'capture',
+      __e2ePingCaptureCount: (this.data.__e2ePingCaptureCount ?? 0) + 1,
+    })
   },
   onTap(event) {
     this.setData({
@@ -126,6 +141,11 @@ Page({
   writeText(path.join(root, 'dist/pages/index/index.wxml'), `
 <view id="greeting-button" data-phase="initial" data-card-type="primary" bind:tap="onTap">{{__e2eData.greeting}}</view>
 <input id="greeting-input" data-field="greeting" bindinput="onInput" bindchange="onChange" bindblur="onBlur" value="{{__e2eData.greeting}}" />
+<input id="capture-input" capture-bindinput="onInput" />
+<view id="capture-ping" capture-bind:ping="onPingCapture" />
+<view id="both-ping" bind:ping="onPingBubble" capture-bind:ping="onPingCapture" />
+<view id="empty-bubble-ping" bind:ping="" capture-bind:ping="onPingCapture" />
+<input id="empty-bubble-input" bindinput="" capture-bindinput="onInput" />
 <view id="async-text">{{__e2eAsyncText}}</view>
 <view id="async-count">{{__e2eAsyncCount}}</view>
 <view class="panel-row">Status: {{__e2eResult.status}}</view>

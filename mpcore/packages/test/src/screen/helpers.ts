@@ -270,14 +270,17 @@ function buildLabelLookup(root: HeadlessTestingLogicalNode): LabelLookup {
     return undefined
   }
 
+  // HTML 与 Testing Library 的可访问名称只对可标注控件应用 label 关联。
+  function labelAssociationText(node: HeadlessTestingLogicalNode) {
+    return isLabelable(node) ? labelAssociationTexts(node)[0] : undefined
+  }
+
   return {
     ariaLabelText,
     labelAssociationTexts,
-    labelAssociationText(node) {
-      return labelAssociationTexts(node)[0]
-    },
+    labelAssociationText,
     labelText(node) {
-      return ariaLabelText(node) ?? labelAssociationTexts(node)[0]
+      return ariaLabelText(node) ?? labelAssociationText(node)
     },
     isHidden(node) {
       let current: HeadlessTestingLogicalNode | undefined = node

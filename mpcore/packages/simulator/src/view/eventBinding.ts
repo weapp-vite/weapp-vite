@@ -1,5 +1,5 @@
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
-import { collectEventBindings, resolveEventBindingPhases } from './eventBindingParser'
+import { collectEventBindings, resolveEventBindingPhases, resolveExecutableEventBinding } from './eventBindingParser'
 import { collectNodeDataset } from './nodeDataset'
 import { readTouchEventPayload } from './nodeEvents'
 
@@ -17,6 +17,17 @@ export function resolveMiniProgramEventBinding(
   eventName: string,
 ): MiniProgramEventBinding | null {
   return resolveEventBindingPhases(attributes, eventName, false)?.bubble ?? null
+}
+
+/**
+ * 节点声明中是否存在该事件派发时会执行的 handler（冒泡或捕获阶段）。
+ * 以可执行 method 为准：空绑定只影响传播，不算命中，也不会遮蔽另一阶段的可执行绑定。
+ */
+export function hasMiniProgramEventBinding(
+  attributes: Record<string, string> | undefined,
+  eventName: string,
+): boolean {
+  return resolveExecutableEventBinding(attributes, eventName) !== null
 }
 
 /** 冒泡时保留原始 target，currentTarget 则属于当前执行绑定的节点。 */

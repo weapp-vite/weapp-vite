@@ -72,7 +72,7 @@ export function createUnwrappedBindings<Bindings extends Record<string, any>>(
   }) as UnwrappedBindings<Bindings>
 }
 
-/** 复制一份浅快照，避免用例直接改动宿主内部状态。 */
+/** 返回顶层浅拷贝：改写返回对象的顶层字段不会写回宿主，嵌套对象仍共享引用。 */
 export function snapshotRecord<T extends Record<string, any>>(source: T | undefined): T {
   return { ...(source ?? {}) } as T
 }

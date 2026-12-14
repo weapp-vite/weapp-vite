@@ -51,7 +51,9 @@ export function toHaveTextContent(node: MiniProgramNode | MiniProgramLocator, ex
     ? actual.length > 0
     : expected instanceof RegExp ? expected.test(actual) : actual.includes(String(expected))
   return {
-    message: () => `Expected mini-program node text ${JSON.stringify(actual)} to match ${String(expected)}.`,
+    message: () => expected === undefined
+      ? `Expected mini-program node text ${JSON.stringify(actual)} to be non-empty.`
+      : `Expected mini-program node text ${JSON.stringify(actual)} to match ${String(expected)}.`,
     pass,
   }
 }
@@ -80,7 +82,9 @@ export function toHaveAttribute(node: MiniProgramNode | MiniProgramLocator, name
   const actual = node.getAttribute(name)
   const pass = expected === undefined ? actual !== undefined : actual === expected
   return {
-    message: () => `Expected mini-program node attribute ${name} to be ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}.`,
+    message: () => expected === undefined
+      ? `Expected mini-program node to have the ${name} attribute, received ${JSON.stringify(actual)}.`
+      : `Expected mini-program node attribute ${name} to be ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}.`,
     pass,
   }
 }
