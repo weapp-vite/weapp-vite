@@ -127,7 +127,6 @@ describe('automator session diagnostics', () => {
       signal: expect.any(AbortSignal),
       timeout: expect.any(Number),
       persistAsDefaultSession: true,
-      port: expect.any(Number),
       projectPath: '/workspace/project',
     })
   })

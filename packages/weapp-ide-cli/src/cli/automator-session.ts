@@ -27,7 +27,6 @@ import {
   isDevtoolsExtensionContextInvalidatedError,
   isDevtoolsHttpPortError,
   launchAutomator,
-  resolveProjectAutomatorPort,
 } from './automator'
 import { resolveAutomatorSessionOptions } from './automator/context'
 import { createWechatIdeLoginRequiredExitError, promptWechatIdeLoginRetry } from './retry'
@@ -55,13 +54,12 @@ function unwrapAutomatorConnectionError(result: AutomatorConnectionResult) {
 }
 
 async function launchFreshAutomator(options: AutomatorSessionOptions) {
-  const shouldUseProjectPort = !options.port && !options.sessionId
+  const shouldPersistDefaultProjectSession = !options.port && !options.sessionId
   return await launchAutomator({
     ...options,
-    ...(shouldUseProjectPort
+    ...(shouldPersistDefaultProjectSession
       ? {
           persistAsDefaultSession: true,
-          port: resolveProjectAutomatorPort(options.projectPath),
         }
       : {}),
   }) as MiniProgramLike

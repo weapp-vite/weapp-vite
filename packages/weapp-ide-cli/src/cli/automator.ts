@@ -69,7 +69,8 @@ async function launchSelectedAutomator(options: AutomatorOptions) {
           target: target!,
           projectPath: path.resolve(projectPath),
           sourceProjectPath: projectPath,
-          port: port ?? resolveProjectAutomatorPort(projectPath),
+          ...(port !== undefined ? { port } : {}),
+          preferredPort: port ?? resolveProjectAutomatorPort(projectPath),
           sessionId,
           trustProject: resolvedTrustProject,
           persistAsDefaultSession: options.persistAsDefaultSession,
@@ -112,16 +113,17 @@ async function launchSelectedAutomator(options: AutomatorOptions) {
           const sessionMetadata = Reflect.get(miniProgram as object, '__WEAPP_VITE_SESSION_METADATA') as { port?: number, wsEndpoint?: string } | undefined
           if (typeof sessionMetadata?.wsEndpoint === 'string' && sessionMetadata.wsEndpoint) {
             const wsEndpoint = sessionMetadata.wsEndpoint
+            const sessionPort = sessionMetadata.port ?? port
             await scope.step(() => assertWechatDevtoolsPort(target!, Number(new URL(wsEndpoint).port), { signal: scope.signal, timeout: scope.remainingMs() }), { stage: 'port-identity' })
             await scope.step(() => persistAutomatorSession({
               installationId: installationId!,
               signal: scope.signal,
-              ...(port ? { port: sessionMetadata.port ?? port } : {}),
+              ...(sessionPort !== undefined ? { port: sessionPort } : {}),
               projectPath,
               sessionId,
               wsEndpoint,
             }), { stage: 'session-persist' })
-            if (options.persistAsDefaultSession && (port || sessionId)) {
+            if (options.persistAsDefaultSession && (sessionPort !== undefined || sessionId)) {
               await scope.step(() => persistAutomatorSession({
                 installationId: installationId!,
                 signal: scope.signal,
@@ -286,6 +288,11 @@ export async function connectOpenedAutomator(options: AutomatorOptions): Promise
           return program.disconnect()
         }
       },
+    })
+    Reflect.set(miniProgram, '__WEAPP_VITE_SESSION_METADATA', {
+      port: Number(new URL(wsEndpoint).port),
+      projectPath,
+      wsEndpoint,
     })
     if (process.env.WEAPP_IDE_MANAGED_PROJECT_JOURNAL) {
       // 借用连接不授予窗口关闭权限，窗口仍由创建者持有的 journal 回收。

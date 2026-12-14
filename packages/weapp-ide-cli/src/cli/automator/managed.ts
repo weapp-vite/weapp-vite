@@ -6,6 +6,7 @@ import { beginManagedWechatProject } from '../../devtoolsProjectOwnership'
 import { assertWechatDevtoolsPort } from '../../devtoolsTarget'
 import { startWechatIdeAgent } from '../agentStart'
 import { populateAutomatorProjectSnapshot, readAutomatorProjectPlan } from '../automatorProject'
+import { isAutomatorPortInUseError } from './errors'
 import { persistAutomatorSession } from './sessionStore'
 
 interface ManagedAutomatorOptions {
@@ -14,7 +15,8 @@ interface ManagedAutomatorOptions {
   target: ResolvedWechatDevtoolsTarget
   projectPath: string
   sourceProjectPath: string
-  port: number
+  port?: number
+  preferredPort: number
   sessionId?: string
   persistAsDefaultSession?: boolean
   preserveProjectRoot?: boolean
@@ -23,7 +25,8 @@ interface ManagedAutomatorOptions {
 
 /** 受管启动持有完整窗口回执，快照始终由持久 journal 持有。 */
 export async function launchManagedAutomator(options: ManagedAutomatorOptions): Promise<MiniProgram> {
-  const { launcher, scope, target, sourceProjectPath, port } = options
+  const { launcher, scope, target, sourceProjectPath } = options
+  let port = options.port ?? options.preferredPort
   let projectPath = options.projectPath
   let portLease: Awaited<ReturnType<typeof acquireAutomatorPortLease>> | undefined
   let intent: Awaited<ReturnType<typeof beginManagedWechatProject>>
@@ -70,6 +73,24 @@ export async function launchManagedAutomator(options: ManagedAutomatorOptions): 
       ? undefined
       : await readAutomatorProjectPlan(projectPath)
     scope.throwIfAborted()
+    if (options.port === undefined) {
+      try {
+        portLease = await scope.step(() => acquireAutomatorPortLease(port), {
+          stage: 'port-lease',
+          disposeLate: lease => lease.release(),
+        })
+      }
+      catch (error) {
+        if (!isAutomatorPortInUseError(error)) {
+          throw error
+        }
+        portLease = await scope.step(() => acquireAutomatorPortLease(), {
+          stage: 'fallback-port-lease',
+          disposeLate: lease => lease.release(),
+        })
+        port = portLease.port
+      }
+    }
     if (snapshotPlan) {
       intent = await beginManagedWechatProject({ target, projectPath, port, snapshotProject: true })
       if (!intent) {
@@ -79,7 +100,7 @@ export async function launchManagedAutomator(options: ManagedAutomatorOptions): 
       await intent.prepareSnapshot(async destination => await populateAutomatorProjectSnapshot(snapshotPlan, destination))
       scope.throwIfAborted()
     }
-    portLease = await scope.step(() => acquireAutomatorPortLease(port), {
+    portLease ??= await scope.step(() => acquireAutomatorPortLease(port), {
       stage: 'port-lease',
       disposeLate: lease => lease.release(),
     })

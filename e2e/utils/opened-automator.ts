@@ -96,20 +96,21 @@ async function waitForOpenedAutomatorWithoutTiming(
   const target = await resolveWechatDevtoolsTarget(selection)
   const start = Date.now()
   let lastError: unknown
-  const port = resolveProjectAutomatorPort(projectPath)
-  const wsEndpoint = `ws://127.0.0.1:${port}`
-
+  const expectedWsEndpoint = `ws://127.0.0.1:${resolveProjectAutomatorPort(projectPath)}`
   while (Date.now() - start <= timeoutMs) {
     try {
       const miniProgram = await connectOpenedAutomator({
         ...selection,
         projectPath,
-        port,
         timeout: connectTimeoutMs,
       })
       if (!isOpenedMiniProgram(miniProgram)) {
         throw new TypeError('Opened automator did not return a MiniProgram session with currentPage().')
       }
+      const sessionMetadata = Reflect.get(miniProgram, '__WEAPP_VITE_SESSION_METADATA') as { wsEndpoint?: unknown } | undefined
+      const wsEndpoint = typeof sessionMetadata?.wsEndpoint === 'string'
+        ? sessionMetadata.wsEndpoint
+        : expectedWsEndpoint
       try {
         enhanceMiniProgramWithRuntimeLogs(miniProgram, resolveReportProjectPath(projectPath))
         await miniProgram.enableLog(appReadyTimeoutMs, { structured: true })
@@ -155,7 +156,7 @@ async function waitForOpenedAutomatorWithoutTiming(
   }
 
   const reason = formatOpenedAutomatorError(lastError)
-  throw new Error(`Timed out waiting for opened automator ${wsEndpoint} after ${timeoutMs}ms: ${reason}`)
+  throw new Error(`Timed out waiting for opened automator ${expectedWsEndpoint} after ${timeoutMs}ms: ${reason}`)
 }
 
 export async function waitForOpenedAutomator(

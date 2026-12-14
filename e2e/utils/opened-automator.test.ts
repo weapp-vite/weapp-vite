@@ -84,8 +84,8 @@ describe('opened automator', () => {
       devtoolsChannel: 'stable',
       devtoolsVersion: '2.03.1234567',
       projectPath: 'fixture/project',
-      port: 11074,
     }))
+    expect(connectOpenedAutomatorMock.mock.calls[0]![0]).not.toHaveProperty('port')
     expect(miniProgram.currentPage).not.toHaveBeenCalled()
     expect(resolveTarget).toHaveBeenCalledWith(expect.objectContaining({ cliPath: 'selected-cli', devtoolsChannel: 'stable', devtoolsVersion: target.version }))
     expect(assertHost).toHaveBeenCalledWith(target)
@@ -140,6 +140,24 @@ describe('opened automator', () => {
     expect(readinessOptions.timeout).toBeGreaterThan(0)
     expect(readinessOptions.timeout).toBeLessThanOrEqual(17)
     expect(miniProgram.enableLog).toHaveBeenCalledWith(17, { structured: true })
+  })
+
+  it('returns the connected session endpoint when the default project port was unavailable', async () => {
+    const miniProgram = Object.assign(createSession(), {
+      __WEAPP_VITE_SESSION_METADATA: {
+        port: 21_654,
+        projectPath: '/workspace/project',
+        wsEndpoint: 'ws://127.0.0.1:21654',
+      },
+    })
+    connectOpenedAutomatorMock.mockResolvedValueOnce(miniProgram)
+
+    const session = await advanceOpenedAutomatorTimers(waitForOpenedAutomator('/workspace/project', {
+      skipAppReady: true,
+      timeoutMs: 50,
+    }))
+
+    expect(session.metadata.wsEndpoint).toBe('ws://127.0.0.1:21654')
   })
 
   it('observes the expected route without navigating during startup', async () => {

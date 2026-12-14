@@ -34,6 +34,7 @@ const options = {
   projectPath: '/repo/project',
   sourceProjectPath: '/repo/source-project',
   port: 58_802,
+  preferredPort: 58_802,
   trustProject: true,
 }
 
@@ -102,6 +103,36 @@ describe('managed automator port ownership', () => {
     expect(mocks.start.mock.calls[0]![0]).not.toHaveProperty('onBeforeDispatch')
     expect(mocks.release).not.toHaveBeenCalled()
     await connected.disconnect()
+    expect(mocks.release).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to an automatically leased port when the default project port is occupied', async () => {
+    const fallbackPort = options.port + 1
+    const scope = createScope()
+    const program = createProgram()
+    const launcher = { connect: vi.fn(async () => program) } as any
+    mocks.lease
+      .mockRejectedValueOnce(new Error(`Port ${options.preferredPort} is in use, please specify another port`))
+      .mockResolvedValueOnce({ port: fallbackPort, release: mocks.release })
+    mocks.start.mockImplementation(async ({ onBeforeDispatch, onStarted, port }: { onBeforeDispatch?: () => void | Promise<void>, onStarted: (result: unknown) => Promise<void>, port: number }) => {
+      await onBeforeDispatch?.()
+      await mocks.command()
+      await onStarted({ autoPort: port, openedProjectWindow: true, version: target.version })
+    })
+
+    const connected = await launchManagedAutomator({
+      ...options,
+      port: undefined,
+      launcher,
+      scope,
+      target,
+    })
+
+    expect(mocks.lease.mock.calls).toEqual([[options.preferredPort], []])
+    expect(mocks.begin).toHaveBeenCalledWith({ target, projectPath: options.projectPath, port: fallbackPort })
+    expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ port: fallbackPort }))
+    expect(Reflect.get(connected, '__WEAPP_VITE_SESSION_METADATA')).toMatchObject({ port: fallbackPort })
+    await connected.close()
     expect(mocks.release).toHaveBeenCalledOnce()
   })
 
