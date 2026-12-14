@@ -1,7 +1,10 @@
 {
   "meta": {
     "image": "torch.png",
-    "frameTags": [{ "name": "step", "from": 0, "to": 3, "direction": "forward" }]
+    "frameTags": [
+      { "name": "idle", "from": 0, "to": 0, "direction": "forward" },
+      { "name": "step", "from": 0, "to": 3, "direction": "forward" }
+    ]
   },
   "frames": {
     "steady": {

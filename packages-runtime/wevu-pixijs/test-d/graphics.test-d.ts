@@ -325,6 +325,8 @@ expectType<number>(flipbook.animationSpeed)
 flipbook.animationSpeed = -0.5
 expectError(flipbook.animationSpeed = 'reverse')
 expectType<SpriteAnimation2D>(createSpriteAnimation(atlasSprite, sliceSpriteSheet(atlas, 4), { animationSpeed: 0 }))
+expectType<void>(flipbook.setFrames(sliceSpriteSheet(atlas, 2)))
+expectError(flipbook.setFrames([{ duration: '60ms' }]))
 const namedAtlas = createSpriteAtlas(atlas, { frames: { idle: { frame: { x: 1, y: 2, w: 3, h: 4 } } } }, { resolution: 2 })
 expectType<SpriteAtlasPack2D>(namedAtlas)
 expectAssignable<SpriteAtlas2D>({ image: atlas, frame: namedAtlas.frame, animation: namedAtlas.animation })

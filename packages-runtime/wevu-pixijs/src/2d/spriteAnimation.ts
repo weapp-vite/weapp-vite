@@ -23,7 +23,7 @@ export interface SpriteAnimationOptions2D {
   /** 默认使用素材或调用方提供的帧时长；设为 false 时所有帧只按 fps 播放。 */
   readonly useFrameDurations?: boolean
   readonly loop?: boolean
-  /** 切换到不同帧后同步通知；不通知初始帧，也不补发跨过的帧。 */
+  /** 帧号或序列切换后同步通知；不通知创建时的初始帧，也不补发跨过的帧。 */
   readonly onFrameChange?: (currentFrame: number) => void
   readonly onComplete?: () => void
   /** 自动播放时使用的时钟，可传页面场景 assets 或小游戏 context。提供后不使用 invalidate 选项。 */
@@ -43,6 +43,8 @@ export interface SpriteAnimation2D {
   pause: () => void
   /** 跳到指定帧的播放起点，不改变播放状态。 */
   seek: (frame: number) => void
+  /** 替换帧序列并停在第 0 帧，保留速率和时钟；同一帧数组可复用，不修改其内容。 */
+  setFrames: (frames: readonly SpriteAnimationFrame2D[]) => void
   /** 手动模式下用现有时钟推进，返回显示帧是否变化；使用 ticker 时无需调用。 */
   update: (seconds: number) => boolean
 }
@@ -100,21 +102,10 @@ export function sliceSpriteSheet(image: Image2D, columns: number, rows = 1): Spr
   }))
 }
 
-/** 用同一套序列播放 2D 精灵或 3D 贴片，不创建计时器或修改位置。 */
-export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readonly SpriteAnimationFrame2D[], {
-  fps = 12,
-  animationSpeed = 1,
-  useFrameDurations = true,
-  loop = true,
-  onFrameChange,
-  onComplete,
-  ticker,
-  invalidate,
-}: SpriteAnimationOptions2D = {}): SpriteAnimation2D {
+function compileTimeline(frames: readonly SpriteAnimationFrame2D[], fps: number, useFrameDurations: boolean) {
   if (!frames.length || !Number.isFinite(fps) || fps <= 0) {
     throw new RangeError('Sprite animation needs frames and a positive finite fps')
   }
-  validateSpeed(animationSpeed)
   const forwardEnds = new Float64Array(frames.length)
   const reverseEnds = new Float64Array(frames.length)
   const last = frames.length - 1
@@ -130,7 +121,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     forwardEnds[index] = forwardTotal = end
     reverseEnds[last - index] = milliseconds
   }
-  // 分别按播放顺序累加，倒放不会从正放的累计总时长中相减来推导素材帧时长。
+  // 分别按播放顺序累加，倒放不会从正放的累计总时长中相减。
   let reverseTotal = 0
   let reverseUsable = true
   for (let index = 0; index <= last; index++) {
@@ -138,10 +129,28 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     reverseUsable &&= Number.isFinite(end) && end > reverseTotal
     reverseEnds[index] = reverseTotal = end
   }
+  return { frames, last, forwardEnds, reverseEnds, reverseUsable }
+}
+
+/** 用同一套序列播放 2D 精灵或 3D 贴片，不创建计时器或修改位置。 */
+export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readonly SpriteAnimationFrame2D[], {
+  fps = 12,
+  animationSpeed = 1,
+  useFrameDurations = true,
+  loop = true,
+  onFrameChange,
+  onComplete,
+  ticker,
+  invalidate,
+}: SpriteAnimationOptions2D = {}): SpriteAnimation2D {
+  validateSpeed(animationSpeed)
+  let timeline = compileTimeline(frames, fps, useFrameDurations)
+  let timelines: WeakMap<readonly SpriteAnimationFrame2D[], typeof timeline> | undefined
   if (animationSpeed < 0) {
-    validateReverseTimeline(reverseUsable)
+    validateReverseTimeline(timeline.reverseUsable)
   }
-  let ends = animationSpeed < 0 ? reverseEnds : forwardEnds
+  let ends = animationSpeed < 0 ? timeline.reverseEnds : timeline.forwardEnds
+  let revision = 0
   const originalImage = 'setFrame' in target ? target.texture : target.image
   let elapsed: number | undefined
   let speed = animationSpeed
@@ -230,13 +239,16 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       redrawPending = true
       return
     }
-    redrawPending = false
     requesting = true
     try {
-      redraw()
+      do {
+        redrawPending = false
+        redraw()
+      } while (redrawPending)
     }
     finally {
       requesting = false
+      redrawPending = false
     }
   }
 
@@ -246,10 +258,13 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       return
     }
     const nested = notifying
+    const before = revision
     notifying = true
     try {
       onFrameChange(current)
-      complete?.()
+      if (revision === before) {
+        complete?.()
+      }
     }
     catch (error) {
       if (!nested) {
@@ -266,11 +281,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     }
   }
 
-  function show(index: number) {
-    if (current === index) {
-      return false
-    }
-    const frame = frames[index]!
+  function applyFrame(frame: SpriteAnimationFrame2D) {
     const image = frame.image ?? originalImage
     if ('setFrame' in target) {
       target.setFrame(frame.frame, image ?? null)
@@ -279,17 +290,24 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       target.image = image!
       target.frame = frame.frame
     }
+  }
+
+  function show(index: number) {
+    if (current === index) {
+      return false
+    }
+    applyFrame(timeline.frames[index]!)
     current = index
     return true
   }
 
   // 逻辑帧号与当前播放方向中的序号互为反转。
   function orderedFrame(index: number) {
-    return ends === reverseEnds ? last - index : index
+    return ends === timeline.reverseEnds ? timeline.last - index : index
   }
 
   function seekFrame(index: number) {
-    if (!Number.isInteger(index) || index < 0 || index >= frames.length) {
+    if (!Number.isInteger(index) || index < 0 || index > timeline.last) {
       throw new RangeError('Sprite frame index out of range')
     }
     const changed = show(index)
@@ -305,7 +323,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       return
     }
     let low = 0
-    let high = last
+    let high = timeline.last
     while (low < high) {
       const middle = Math.floor((low + high) / 2)
       if (time < ends[middle]!) {
@@ -324,6 +342,9 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       return false
     }
     const previous = current
+    const previousTimeline = timeline
+    const before = revision
+    const { last, reverseEnds, forwardEnds } = timeline
     if (delta > 0) {
       const total = ends[last]!
       // 倒放走到末帧起点时直接使用原始时长，避免两个累计时刻相减产生误差。
@@ -336,9 +357,11 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         show(orderedFrame(last))
         elapsed = undefined
         pause()
-        notifyFrameChange(previous, onComplete)
-        requestFrame(false, current !== previous)
-        return current !== previous
+        if (revision === before) {
+          notifyFrameChange(previous, onComplete)
+        }
+        requestFrame(false, current !== previous || timeline !== previousTimeline)
+        return current !== previous || timeline !== previousTimeline
       }
       const step = loop
         ? distance > Number.MAX_SAFE_INTEGER ? largeLoopStep(delta, rate, total) : distance % total
@@ -349,8 +372,52 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     }
     // 首帧、回到前台时即使 delta 为 0，仍需续上下一帧。
     notifyFrameChange(previous)
-    requestFrame(playing, current !== previous)
-    return current !== previous
+    requestFrame(playing, current !== previous || timeline !== previousTimeline)
+    return current !== previous || timeline !== previousTimeline
+  }
+
+  function setFrames(nextFrames: readonly SpriteAnimationFrame2D[]) {
+    let next = timeline
+    if (nextFrames !== timeline.frames) {
+      if (!timelines) {
+        timelines = new WeakMap()
+        timelines.set(timeline.frames, timeline)
+      }
+      const cached = timelines.get(nextFrames)
+      next = cached ?? compileTimeline(nextFrames, fps, useFrameDurations)
+      if (!cached) {
+        timelines.set(nextFrames, next)
+      }
+    }
+    const reversed = ends === timeline.reverseEnds
+    if (reversed) {
+      validateReverseTimeline(next.reverseUsable)
+    }
+
+    const changed = next !== timeline || current !== 0
+    if (changed) {
+      // 贴片验证或纹理切换失败时，保留上一段播放及其宿主订阅。
+      applyFrame(next.frames[0]!)
+    }
+    const before = ++revision
+    const retired = subscription
+    subscription = undefined
+    playing = false
+    elapsed = undefined
+    timeline = next
+    ends = reversed ? next.reverseEnds : next.forwardEnds
+    current = 0
+    retired?.cancel?.()
+    if (revision === before && current === 0 && changed) {
+      notifyFrameChange(-1)
+      if (requesting) {
+        // 同步绘制可能已交付旧图；换片段的重绘等外层绘制返回后补上。
+        redrawPending = true
+      }
+      else {
+        requestFrame(true)
+      }
+    }
   }
 
   show(0)
@@ -361,6 +428,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     set animationSpeed(value) {
       validateSpeed(value)
       const wasFrozen = speed === 0
+      const { forwardEnds, reverseEnds, reverseUsable, last } = timeline
       const next = value < 0 ? reverseEnds : value > 0 ? forwardEnds : ends
       if (next !== ends) {
         if (next === reverseEnds) {
@@ -403,6 +471,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         requestFrame(true)
       }
     },
+    setFrames,
     update,
   }
 }

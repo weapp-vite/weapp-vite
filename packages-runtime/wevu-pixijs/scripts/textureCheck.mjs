@@ -531,8 +531,8 @@ export async function verifyPlaneAtlas(page) {
     const firstReverse = tick(3000)
     const reverse = { first: firstReverse, held: tick(3050) }
     animatedPlane.animationSpeed = 0
-    // 游戏时钟可能已有一帧排队；定格不推进动画，该帧后应停止续帧。
-    reverse.frozen = tick(6000)
+    // 按需绘制时，最后一个时钟订阅撤销会立即清掉仅由它排队的帧。
+    reverse.frozen = rendered
     reverse.dormantWhileFrozen = scheduled === undefined
     animatedPlane.animationSpeed = -2
     reverse.resumed = tick(9000)
@@ -665,7 +665,7 @@ export async function verifyLinkedAtlas(page) {
       host,
       readAssetText(path) {
         if (path === 'assets/root.json') {
-          return '{"frames":{"idle":{"frame":{"x":0,"y":0,"w":4,"h":4}}},"meta":{"image":"red.png","related_multi_packs":["parts/second.json"]},"animations":{"move":["idle","walk","idle"]}}'
+          return '{"frames":{"idle":{"frame":{"x":0,"y":0,"w":4,"h":4}}},"meta":{"image":"red.png","related_multi_packs":["parts/second.json"]},"animations":{"move":["idle","walk","idle"],"rest":["walk"]}}'
         }
         if (path === 'assets/parts/second.json') {
           return '{"frames":{"walk":{"frame":{"x":4,"y":0,"w":4,"h":4},"duration":250}},"meta":{"image":"../blue.png","related_multi_packs":["../root.json"]}}'
@@ -691,23 +691,45 @@ export async function verifyLinkedAtlas(page) {
       const scene = createScene3D(canvas3D)
       scene.resize(64, 64)
       const plane = scene.plane({ texture: atlas.image, width: 2, height: 2 })
-      const clip2D = createSpriteAnimation(sprite, atlas.animation('move'), { fps: 10, loop: false })
-      const clip3D = createSpriteAnimation(plane, atlas.animation('move'), { fps: 10, loop: false })
+      const move = atlas.animation('move')
+      const rest = atlas.animation('rest')
+      const clip2D = createSpriteAnimation(sprite, move, { fps: 10, loop: false })
+      const clip3D = createSpriteAnimation(plane, move, { fps: 10, loop: false })
       clip2D.play()
       clip3D.play()
       const gl = canvas3D.getContext('webgl')
       const channel = new Uint8Array(4)
       const samples = []
-      for (const delta of [0, 0.1, 0.24, 0.02]) {
-        clip2D.update(delta)
-        clip3D.update(delta)
+      function sample() {
         renderer2D.render()
         scene.render()
         gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, channel)
         samples.push([[...flat.getContext('2d').getImageData(12, 12, 1, 1).data], [...channel]])
       }
+      for (const delta of [0, 0.1, 0.24, 0.02]) {
+        clip2D.update(delta)
+        clip3D.update(delta)
+        sample()
+      }
+      clip3D.play(0)
+      let preservedOnRejection = false
+      try {
+        clip3D.setFrames([{ frame: { x: 12, y: 0, width: 4, height: 4 } }])
+      }
+      catch (error) {
+        preservedOnRejection = /inside its texture/.test(error.message) && clip3D.playing && clip3D.currentFrame === 0
+      }
+      for (const clip of [clip2D, clip3D]) {
+        clip.play()
+        clip.setFrames(rest)
+      }
+      const stopped = !clip2D.playing && !clip3D.playing
+      sample()
+      clip2D.setFrames(move)
+      clip3D.setFrames(move)
+      sample()
       scene.dispose()
-      return samples
+      return { samples, stopped, preservedOnRejection }
     }
     finally {
       stop()
@@ -715,6 +737,10 @@ export async function verifyLinkedAtlas(page) {
   })
   const red = [255, 0, 0, 255]
   const blue = [0, 0, 255, 255]
-  assert.deepEqual(pixels, [[red, red], [blue, blue], [blue, blue], [red, red]])
-  console.log('Multi-page atlas: game loaders select the correct 2D and WebGL image, crop, and authored frame duration')
+  assert.deepEqual(pixels, {
+    samples: [[red, red], [blue, blue], [blue, blue], [red, red], [blue, blue], [red, red]],
+    stopped: true,
+    preservedOnRejection: true,
+  })
+  console.log('Multi-page atlas: 2D and WebGL switch sequences on the same nodes, with correct image, crop and frame duration')
 }

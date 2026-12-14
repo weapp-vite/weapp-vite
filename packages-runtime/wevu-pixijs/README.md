@@ -435,7 +435,9 @@ flicker.update(seconds)
 
 换到倒放时会检查各帧时长在倒放顺序中仍可区分；若浮点精度会让一个极短的帧时长消失，抛出 `RangeError` 并保留原播放状态，不静默跳帧。
 
-要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`，不用在每次 `update()` 后比较帧号。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`play(index)` 生效，且在该轮的 `onComplete()` 之前。创建时选中的初始帧、帧号未变和长帧跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，触发的重绘请求会等回调结束后合并交付。声音、触觉反馈及绘制仍由应用自行控制。
+要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`play(index)` 和切换序列的 `setFrames()` 生效，且在该轮的 `onComplete()` 之前。创建时的初始帧、未变动的帧和长帧跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，重绘请求会在回调结束后合并交付。
+
+已有 2D 精灵或 3D 贴片要切换动作时，用 `animation.setFrames(atlas.animation('idle'))`。它参照 [PixiJS `AnimatedSprite.textures`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts)，停止旧播放并显示第 0 帧，保留时钟、播放倍率及原节点；调用 `play()` 才会按当前方向播放。即便新序列也在第 0 帧，回调仍会看到换好的图片与裁剪。在末帧回调中换序列时，不再触发旧序列的 `onComplete()`。时长不合法或贴片无法显示新序列的首帧时，旧播放保持不变。帧数组按只读使用；修改素材时应传新的数组。
 
 如果自己推进 `update(seconds)`，可传 `{ invalidate: assets.invalidate }` 与按需绘制配合。传 `ticker` 则由实例时钟推进，无需手动 `update()`；动画不直接调用任一平台的帧 API。
 

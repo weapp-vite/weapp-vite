@@ -1,4 +1,4 @@
-import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D } from '@wevu/pixijs/2d'
+import type { Point2D, RasterLayer2D, Rect2D, SpriteAnimation2D, SpriteAnimationFrame2D } from '@wevu/pixijs/2d'
 import type { MiniGameContext, SwipeDirection } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot, Viewport } from '../types'
 import { createRasterLayer2D, createSpriteAnimation, createSpriteAtlas, Sprite2D } from '@wevu/pixijs/2d'
@@ -103,7 +103,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   let phase: GameSnapshot['phase'] = 'playing'
   let note = '先找火盆，绕路也要留足火光'
   let torchSprite: Sprite2D | undefined
-  let flicker: SpriteAnimation2D | undefined
+  let flicker: { animation: SpriteAnimation2D, step: readonly SpriteAnimationFrame2D[] } | undefined
   let imageUnavailable = false
   let wallCache: WallCache | null | undefined
 
@@ -177,13 +177,21 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   void assets.loadImage('assets/torch.png').then((image) => {
     const atlas = createSpriteAtlas(image, torchAtlas)
     const sprite = new Sprite2D(atlas.image)
-    const animation = createSpriteAnimation(sprite, atlas.animation('step'), { loop: false, ticker: assets })
+    const idle = atlas.animation('idle')
+    const step = atlas.animation('step')
+    const animation = createSpriteAnimation(sprite, idle, {
+      loop: false,
+      ticker: assets,
+      onComplete() {
+        flicker?.animation.setFrames(idle)
+      },
+    })
     artwork.addChild(sprite)
     torchSprite = sprite
     if (fallbackTorch) {
       fallbackTorch.visible = false
     }
-    flicker = animation
+    flicker = { animation, step }
     invalidate()
   }).catch(() => {
     imageUnavailable = true
@@ -191,12 +199,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   })
 
   function lightStep() {
-    const animation = flicker
-    if (!animation) {
+    if (!flicker) {
       invalidate()
       return
     }
-    animation.play(0)
+    flicker.animation.setFrames(flicker.step)
+    flicker.animation.play()
   }
 
   function moveTo(nextColumn: number, nextRow: number) {

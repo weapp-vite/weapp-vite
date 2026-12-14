@@ -572,3 +572,120 @@ it('rejects incomplete grids or invalid durations instead of scheduling an unpla
   expect(() => createSpriteAnimation(sprite, [{ image }], { fps: Infinity })).toThrow(RangeError)
   expect(sprite.frame).toBeUndefined()
 })
+
+it('switches to a new image at the same index, retires the old clock, and starts the new clip from fresh time', () => {
+  const image = { width: 8, height: 4 }
+  const replacement = { width: 12, height: 4 }
+  const sprite = new Sprite2D(image)
+  const { ticker, callbacks, draw } = frameTicker()
+  const frames = sliceSpriteSheet(replacement, 3).map(frame => ({ ...frame, image: replacement }))
+  const displayed: [number, number, number | undefined][] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(image, 2), {
+    ticker,
+    fps: 4,
+    onFrameChange(frame) {
+      displayed.push([frame, sprite.image.width, sprite.frame?.x])
+    },
+  })
+  animation.play()
+  draw(0.125)
+  const retired = [...callbacks][0]!
+  animation.setFrames(frames)
+  expect(sprite.image).toBe(replacement)
+  expect(animation.playing).toBe(false)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(0)
+  animation.play()
+  retired(1)
+  draw(0.125)
+  expect(animation.currentFrame).toBe(0)
+  draw(0.125)
+  expect(displayed).toEqual([[0, 12, 0], [1, 12, 4]])
+})
+
+it('rejects a bad replacement without changing reverse playback, then reuses the local clock for a valid clip', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const frames = sliceSpriteSheet(sprite.image, 3)
+  const animation = createSpriteAnimation(sprite, frames, { ticker, fps: 4, animationSpeed: -1 })
+  animation.play()
+  draw(0.125)
+  expect(() => animation.setFrames([])).toThrow(RangeError)
+  expect(() => animation.setFrames([{ duration: 0.001 }, { duration: 1e20 }])).toThrow(RangeError)
+  expect(animation.playing).toBe(true)
+  expect(callbacks.size).toBe(1)
+  draw(0.125)
+  expect(animation.currentFrame).toBe(1)
+  animation.setFrames(frames.slice(0, 2))
+  expect(animation.currentFrame).toBe(0)
+  expect(animation.animationSpeed).toBe(-1)
+  animation.play()
+  expect(animation.currentFrame).toBe(1)
+  draw(0.25)
+  expect(animation.currentFrame).toBe(0)
+})
+
+it('does not complete a retired sequence when its terminal frame callback selects a different sequence', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 2)
+  const other = { width: 5, height: 7 }
+  const completed = vi.fn()
+  const { ticker, callbacks, draw } = frameTicker()
+  const observed: number[] = []
+  const animation = createSpriteAnimation(sprite, frames, {
+    ticker,
+    fps: 4,
+    loop: false,
+    onComplete: completed,
+    onFrameChange(frame) {
+      observed.push(frame)
+      if (frame === 1) {
+        animation.setFrames([{ image: other }])
+        animation.play()
+      }
+    },
+  })
+  animation.play()
+  draw(0.5)
+  expect(observed).toEqual([1, 0])
+  expect(sprite.image).toBe(other)
+  expect(completed).not.toHaveBeenCalled()
+  expect(callbacks.size).toBe(1)
+  draw(0.25)
+  expect(completed).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(0)
+})
+
+it('flushes a replacement requested after the old image was drawn during synchronous invalidation', () => {
+  const original = { width: 8, height: 4 }
+  const replacement = { width: 4, height: 5 }
+  const sprite = new Sprite2D(original)
+  const drawn: number[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(original, 2), {
+    invalidate() {
+      drawn.push(sprite.image.width)
+      if (sprite.image === original) {
+        animation.setFrames([{ image: replacement }])
+      }
+    },
+  })
+  animation.play()
+  expect(drawn).toEqual([8, 4])
+  expect(animation.playing).toBe(false)
+})
+
+it('does not report a changed frame after a complete callback resets the same one-frame sequence', () => {
+  const sprite = new Sprite2D({ width: 4, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 1)
+  const animation = createSpriteAnimation(sprite, frames, {
+    fps: 4,
+    loop: false,
+    onComplete() {
+      animation.setFrames(frames)
+    },
+  })
+  animation.play()
+  expect(animation.update(0.25)).toBe(false)
+  expect(animation.playing).toBe(false)
+  expect(animation.currentFrame).toBe(0)
+})
