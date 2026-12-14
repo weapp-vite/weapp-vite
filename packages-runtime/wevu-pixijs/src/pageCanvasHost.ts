@@ -75,30 +75,20 @@ function createWebPageHost(doc: Document, view: Window): GraphicsPageHost {
 
 // 保留直接成员访问，让构建器固定目标；独立的 ESM 运行环境可能没有 env。
 export function resolveGraphicsPageHost(platform = import.meta.env && import.meta.env.PLATFORM): GraphicsPageHost {
-  const hasDOM = typeof window !== 'undefined' && typeof document !== 'undefined'
-  const target = platform ?? (typeof wx !== 'undefined' ? 'weapp' : hasDOM ? 'web' : typeof tt !== 'undefined' ? 'tt' : typeof my !== 'undefined' ? 'alipay' : undefined)
-  switch (target) {
-    case 'web':
-      if (hasDOM) {
-        // eslint-disable-next-line mini-program/no-unsupported-runtime-api -- 只在已确认存在 DOM 的 Web 分支访问。
-        return createWebPageHost(document, window)
-      }
-      break
-    case 'weapp':
-      if (typeof wx !== 'undefined') {
-        return wx
-      }
-      break
-    case 'tt':
-      if (typeof tt !== 'undefined') {
-        return tt
-      }
-      break
-    case 'alipay':
-      if (typeof my !== 'undefined') {
-        return adaptAlipay(my)
-      }
-      break
+  // H5 的微信 JS-SDK 也会注册 wx。只有能查询节点的宿主才参与自动选择。
+  const auto = platform === undefined
+  if ((auto || platform === 'weapp') && typeof wx !== 'undefined' && typeof wx?.createSelectorQuery === 'function') {
+    return wx
   }
-  throw new Error(`No supported graphics page Canvas host${target ? ` for ${target}` : ''}; provide options.resolveCanvas`)
+  if ((auto || platform === 'web') && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    // eslint-disable-next-line mini-program/no-unsupported-runtime-api -- 只在已确认存在 DOM 的 Web 分支访问。
+    return createWebPageHost(document, window)
+  }
+  if ((auto || platform === 'tt') && typeof tt !== 'undefined' && typeof tt?.createSelectorQuery === 'function') {
+    return tt
+  }
+  if ((auto || platform === 'alipay') && typeof my !== 'undefined' && typeof my?.createSelectorQuery === 'function') {
+    return adaptAlipay(my)
+  }
+  throw new Error(`No supported graphics page Canvas host${platform ? ` for ${platform}` : ''}; provide options.resolveCanvas`)
 }

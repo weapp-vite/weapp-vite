@@ -55,7 +55,9 @@ describe('graphics page Canvas hosts', () => {
     { platform: 'tt', globalName: 'tt', ratio: 1.5 },
     { platform: 'alipay', globalName: 'my', ratio: 1.75 },
   ])('sizes, picks and loads grouped image and JSON assets using the $platform SDK', async ({ platform, globalName, ratio }) => {
-    vi.stubGlobal('wx', undefined)
+    // 非微信宿主也可能同时存在不提供节点查询的同名 SDK。
+    vi.stubGlobal('wx', { config: vi.fn() })
+    vi.stubGlobal('tt', { createSelectorQuery: null })
     const { page, fire } = fixture(undefined, {})
     const image: MiniGameImage = { width: 12, height: 8, src: '' }
     const node = { width: 600, height: 400, getContext: () => null, createImage: () => image }
@@ -142,11 +144,23 @@ describe('graphics page Canvas hosts', () => {
   })
 
   it.each([
-    { name: 'a standalone browser', platform: undefined },
-    { name: 'a compiled Web page', platform: 'web' },
-  ])('mounts and remeasures the DOM canvas in $name without wx', async ({ platform }) => {
+    ['weapp', 'wx'],
+    ['tt', 'tt'],
+    ['alipay', 'my'],
+  ])('does not switch a compiled %s page to the DOM when its SDK lacks node queries', (platform, sdk) => {
+    vi.stubGlobal('window', { devicePixelRatio: 2 })
+    vi.stubGlobal('document', { querySelector: vi.fn() })
+    vi.stubGlobal(sdk, { createSelectorQuery: null })
+    expect(() => resolveGraphicsPageHost(platform)).toThrow(`for ${platform}`)
+  })
+
+  it.each([
+    { name: 'a standalone browser without wx', platform: undefined, wx: undefined },
+    { name: 'a browser with the WeChat JS-SDK', platform: undefined, wx: { config: vi.fn(), ready: vi.fn() } },
+    { name: 'a compiled Web page with a native bridge', platform: 'web', wx: { createSelectorQuery: vi.fn() } },
+  ])('mounts and remeasures the DOM canvas in $name', async ({ platform, wx }) => {
     vi.stubEnv('PLATFORM', platform)
-    vi.stubGlobal('wx', undefined)
+    vi.stubGlobal('wx', wx)
     const browser = { devicePixelRatio: 1.5 }
     vi.stubGlobal('window', browser)
     const rect = { width: 120, height: 90, left: 12, top: 20 }
