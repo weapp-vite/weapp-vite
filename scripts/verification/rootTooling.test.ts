@@ -12,13 +12,13 @@ import { analyzePackageImpact, readWorkspace } from './workspace.ts'
 useIsolatedTopologyTestEnvironment()
 
 const roots = new Set<string>()
-const contracts = ['scripts/check-changeset-frontmatter.test.ts', 'scripts/gitHooks.test.ts']
+const contracts = ['scripts/release/check-changeset-frontmatter.test.ts', 'scripts/release/gitHooks.test.ts']
 const hookInputs = [
   'lefthook.yml',
   'scripts/gitHooks/rc.sh',
   'scripts/gitHooks/commitMsg.mjs',
   'scripts/gitHooks/README.md',
-  'scripts/gitHooks.test.ts',
+  'scripts/release/gitHooks.test.ts',
   'scripts/changesetFrontmatter/test/fixture.ts',
 ]
 const resources = getResourceBudget({ cpus: 4, totalMemoryBytes: 16 * 1024 ** 3, freeMemoryBytes: 12 * 1024 ** 3, jobs: 2 })

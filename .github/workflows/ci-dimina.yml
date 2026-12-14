@@ -91,7 +91,7 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @weapp-vite/dimina-playground test
       - name: Build selection and CI contract
-        run: pnpm exec vitest run scripts/dimina-build-selection.test.ts scripts/dimina-ci.test.ts
+        run: pnpm exec vitest run scripts/dimina-build-selection.test.ts scripts/pr-actions/dimina-ci.test.ts
       - name: Production build
         run: pnpm --filter @weapp-vite/dimina-playground build
       - name: Install Chromium

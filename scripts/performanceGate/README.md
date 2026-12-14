@@ -79,7 +79,7 @@ PR 评论明确区分正确性冒烟与完整性能“未运行（需手动启�
 ## 验证与迁移
 
 ```sh
-pnpm exec vitest run scripts/performanceGate scripts/benchmarkTemplatesHmr scripts/benchmarkTemplatesPerformance/measuredBuild.test.ts scripts/performance-comment-workflow.test.ts
+pnpm exec vitest run scripts/performanceGate scripts/benchmarkTemplatesHmr scripts/benchmarkTemplatesPerformance/measuredBuild.test.ts scripts/pr-actions/performance-comment-workflow.test.ts
 ```
 
 定向测试覆盖触发与权限边界、队列/去重、启动前配置过滤、交替串行顺序、重复/缺样本/错误身份、三 OS 缺分片、smoke 与完整结论隔离、进程 deadline/退出失败/Windows 清理以及过期 PR HEAD。此类编排测试不属于正式性能验收。Nightly 和其高权限报告入口必须合入默认分支后才生效；提交合并前的正式验收只通过维护者显式选择的候选入口，不改变 Nightly 的可信来源。

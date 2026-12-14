@@ -4,7 +4,23 @@ import { glob } from 'tinyglobby'
 import { loadConfigFromFile } from 'vite'
 import { expect, it } from 'vitest'
 import { parseCLI } from 'vitest/node'
+import { CI_SUITE_GLOBS } from './testSuites'
 import { REPOSITORY_SUBPROCESS_TEST_FILES, ROOT_REPOSITORY_TEST_GLOBS, scriptTestInventory } from './toolTests'
+
+it('keeps every CI suite glob pointing at existing contracts', async () => {
+  const cwd = path.resolve(import.meta.dirname, '../..')
+  const inventory = new Set((await scriptTestInventory(cwd)).all)
+  for (const [name, patterns] of Object.entries(CI_SUITE_GLOBS)) {
+    for (const pattern of patterns) {
+      const discovered = (await glob(pattern, { cwd, ignore: ['**/node_modules/**', '**/.git/**'] }))
+        .map(file => file.replaceAll('\\', '/'))
+      expect(discovered.length, `${name} 套件目录 ${pattern} 没有发现契约测试`).toBeGreaterThan(0)
+      for (const file of discovered) {
+        expect(inventory.has(file), `${file} 不在工具测试清单内`).toBe(true)
+      }
+    }
+  }
+})
 
 it('assigns every root contract once while isolating real subprocess tests with their original budget', async () => {
   const cwd = path.resolve(import.meta.dirname, '../..')
@@ -35,7 +51,7 @@ it('assigns every root contract once while isolating real subprocess tests with 
   expect(new Set(discovered.flat()).size).toBe(expected.length)
   expect(discovered[1]!.sort()).toEqual([...REPOSITORY_SUBPROCESS_TEST_FILES].sort())
   expect(discovered[1]).toEqual([
-    'scripts/check-changeset-frontmatter.test.ts',
+    'scripts/release/check-changeset-frontmatter.test.ts',
     'scripts/verification/build.test.ts',
     'scripts/verification/changes.test.ts',
     'scripts/verification/prePush/snapshot.test.ts',

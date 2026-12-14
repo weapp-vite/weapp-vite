@@ -3,15 +3,15 @@ const ROOT_HOOK_INPUTS = new Set([
   'scripts/gitHooks/rc.sh',
   'scripts/gitHooks/commitMsg.mjs',
   'scripts/gitHooks/README.md',
-  'scripts/gitHooks.test.ts',
+  'scripts/release/gitHooks.test.ts',
   'scripts/changesetFrontmatter/test/fixture.ts',
   'scripts/changesetFrontmatter/test/staged.ts',
-  'scripts/check-changeset-frontmatter.test.ts',
+  'scripts/release/check-changeset-frontmatter.test.ts',
 ])
 
 const ROOT_HOOK_TESTS = [
-  'scripts/check-changeset-frontmatter.test.ts',
-  'scripts/gitHooks.test.ts',
+  'scripts/release/check-changeset-frontmatter.test.ts',
+  'scripts/release/gitHooks.test.ts',
 ]
 
 /** 已审计的 Git hook 输入由根工具契约拥有，未知路径仍保守扩大范围。 */
