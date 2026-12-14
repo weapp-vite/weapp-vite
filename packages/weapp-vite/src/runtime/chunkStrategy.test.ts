@@ -32,7 +32,7 @@ function relativeAbsoluteSrcRoot(id: string) {
 }
 
 describe('resolveSharedChunkName', () => {
-  it('returns main common chunk when shared logic lives in root', () => {
+  it('routes root-level shared logic consumed by one sub-package into that sub-package', () => {
     const graph: ImportGraph = {
       [`${ROOT}/utils.ts`]: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`],
     }
@@ -41,7 +41,39 @@ describe('resolveSharedChunkName', () => {
       ctx: createCtx(graph),
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
-      strategy: DEFAULT_SHARED_CHUNK_STRATEGY,
+      strategy: 'hoist',
+    })
+
+    expect(result).toBe('packageA/common')
+  })
+
+  it('tracks transitive consumers through main-directory intermediates under hoist', () => {
+    const graph: ImportGraph = {
+      [`${ROOT}/utils.ts`]: [`${ROOT}/shared/helperA.ts`, `${ROOT}/shared/helperB.ts`],
+      [`${ROOT}/shared/helperA.ts`]: [`${ROOT}/packageA/foo.ts`],
+      [`${ROOT}/shared/helperB.ts`]: [`${ROOT}/packageA/bar.ts`],
+    }
+    const result = resolveSharedChunkName({
+      id: `${ROOT}/utils.ts`,
+      ctx: createCtx(graph),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+    })
+
+    expect(result).toBe('packageA/common')
+  })
+
+  it('keeps root common when the main package also consumes the module', () => {
+    const graph: ImportGraph = {
+      [`${ROOT}/utils.ts`]: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`, `${ROOT}/pages/index/index.ts`],
+    }
+    const result = resolveSharedChunkName({
+      id: `${ROOT}/utils.ts`,
+      ctx: createCtx(graph),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
     })
 
     expect(result).toBe('common')

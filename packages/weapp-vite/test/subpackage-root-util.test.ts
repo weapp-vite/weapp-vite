@@ -59,4 +59,73 @@ describe('subpackage root util fixture', () => {
     expect(sentinelFiles.every(file => file.startsWith('packageA/'))).toBe(true)
     expect(sentinelFiles).not.toContain('app.js')
   })
+
+  it('hoists a module consumed only by one sub-package into that sub-package', async () => {
+    await fs.remove(outDir)
+
+    ctx = await createCompilerContext({
+      cwd,
+      inlineConfig: {
+        build: {
+          minify: false,
+          outDir: 'dist',
+        },
+        weapp: {
+          chunks: {
+            sharedStrategy: 'hoist',
+          },
+        },
+      },
+    })
+
+    await ctx.buildService.build()
+
+    const files = await scanFiles(outDir)
+    expect(files).toContain('packageA/common.js')
+    expect(files).toContain('common.js')
+
+    const subCommon = await fs.readFile(path.join(outDir, 'packageA/common.js'), 'utf8')
+    const mainCommon = await fs.readFile(path.join(outDir, 'common.js'), 'utf8')
+    expect(subCommon).toContain('__SUB_SHARED_UTIL_MARKER__')
+    expect(subCommon).not.toContain('__MAIN_SHARED_UTIL_MARKER__')
+    expect(mainCommon).toContain('__MAIN_SHARED_UTIL_MARKER__')
+    expect(mainCommon).not.toContain('__SUB_SHARED_UTIL_MARKER__')
+
+    const fooCode = await fs.readFile(path.join(outDir, 'packageA/pages/foo.js'), 'utf8')
+    const barCode = await fs.readFile(path.join(outDir, 'packageA/pages/bar.js'), 'utf8')
+    // 同一分包的两个页面共用分包内的 common.js，不再各自内联。
+    expect(barCode).not.toContain('__SUB_SHARED_UTIL_MARKER__')
+    expect(barCode).toMatch(/require\((['"`])\.\.\/common\.js\1\)/)
+    expect(barCode).not.toMatch(/require\((['"`])\.\.\/\.\.\/common\.js\1\)/)
+    expect(fooCode).toMatch(/require\((['"`])\.\.\/common\.js\1\)/)
+  })
+
+  it('keeps loading shared modules from the main package once both sides consume them', async () => {
+    await fs.remove(outDir)
+
+    ctx = await createCompilerContext({
+      cwd,
+      inlineConfig: {
+        build: {
+          minify: false,
+          outDir: 'dist',
+        },
+        weapp: {
+          chunks: {
+            sharedStrategy: 'hoist',
+          },
+        },
+      },
+    })
+
+    await ctx.buildService.build()
+
+    const indexCode = await fs.readFile(path.join(outDir, 'pages/index/index.js'), 'utf8')
+    const fooCode = await fs.readFile(path.join(outDir, 'packageA/pages/foo.js'), 'utf8')
+
+    expect(indexCode).toMatch(/require\((['"`])\.\.\/\.\.\/common\.js\1\)/)
+    expect(indexCode).not.toContain('packageA/common.js')
+    // 主包也消费该模块时，分包继续通过主包 common.js 加载。
+    expect(fooCode).toMatch(/require\((['"`])\.\.\/\.\.\/common\.js\1\)/)
+  })
 })

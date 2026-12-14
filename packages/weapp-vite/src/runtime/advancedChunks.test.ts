@@ -76,6 +76,22 @@ describe('advanced chunk resolvers', () => {
     expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
   })
 
+  it('keeps a vendor used only by one sub-package in the shared vendors bucket under hoist', () => {
+    const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+      vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => ['packageA', 'packageB'],
+      strategy: 'hoist',
+    })
+
+    const ctx = createCtx({
+      [`${ROOT}/../node_modules/pkg/index.js`]: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`],
+    })
+    const id = `${ROOT}/../node_modules/pkg/index.js`
+
+    expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
+  })
+
   it('returns undefined when only one importer participates', () => {
     const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
       vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],

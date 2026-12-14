@@ -44,7 +44,7 @@ export default defineConfig({
 ## sharedStrategy：共享模块落盘策略
 
 - `duplicate`（默认）：跨分包共享模块复制到各自分包，避免分包首开时回主包取依赖。
-- `hoist`：共享模块统一提到主包，减少重复体积。
+- `hoist`：跨分包共享模块统一提到主包，减少重复体积；只被单个普通分包消费的业务模块仍留在该分包内生成 `<分包根>/common.js`。
 
 ```ts
 export default defineConfig({
