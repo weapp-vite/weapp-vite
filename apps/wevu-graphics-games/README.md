@@ -204,7 +204,9 @@ pnpm --filter wevu-graphics-games test:app
 
 命令从当前代码重建 `@wevu/pixijs` 和一份 H5《火把地牢》，再串行运行 iOS 与 Android 的独立模拟器验收，不使用手动打开的模拟器。两端都检查包内素材离线可用、切后台恢复、通关重开和结束进程后读回最高分。只验一端时，先重建包和 H5，再使用 `test:ios` 或 `test:android`；它们直接消费已构建的 H5 产物。
 
-在相同工具链下运行 `pnpm --filter wevu-graphics-games test:app-monument`，可串行验收《浮阶谜径》的 iOS 和 Android 离线包。iOS 用系统截图检查 3D 首屏和前后台恢复。Android 在飞行模式下用系统触控旋转并走过两座桥，检查切回前台仍在第二座桥、通关信标升起，以及重开回到第一座桥。只验一端时，重建包和 `build:web-monument`，再给 `test:ios` 或 `test:android` 加 `--game monument`。
+在相同工具链下运行 `pnpm --filter wevu-graphics-games test:app-monument`，可串行验收《浮阶谜径》的 iOS 和 Android 离线包。iOS 用系统截图检查 3D 首屏和前后台恢复。Android 在飞行模式下用系统触控旋转并走过两座桥，检查显示尺寸和密度一起改变、恢复，再切回前台后仍在第二座桥，以及通关信标升起、重开回到第一座桥。只验一端时，重建包和 `build:web-monument`，再给 `test:ios` 或 `test:android` 加 `--game monument`。
+
+Android 壳接管窗口尺寸、布局和显示密度变化，保留同一个 WebView；在测试的 Android 35 模拟器中，只改密度、不改物理尺寸时，系统 WebView 会缩放旧布局，物理尺寸变化后才重新排版。其他系统配置若导致 Activity 重建，或游戏进程被杀，仍由游戏自身的存档规则恢复。
 
 如需指定 iOS 运行时，把 `WEVU_IOS_RUNTIME` 设为 `xcrun simctl list runtimes` 中已安装的运行时标识；不指定时使用列表中第一个可用的 iPhone 运行时。
 

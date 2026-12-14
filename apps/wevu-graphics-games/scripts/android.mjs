@@ -327,15 +327,23 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
     await adb('shell', 'svc', 'wifi', 'disable')
     assert.equal((await adb('shell', 'settings', 'get', 'global', 'airplane_mode_on')).toString().trim(), '1')
     await adb('install', apk)
+    // Android 14+ 可等待已排队的开机广播，不要求无关后台服务一直空闲。
+    if (Number((await adb('shell', 'getprop', 'ro.build.version.sdk')).toString().trim()) >= 34) {
+      await adb('shell', 'cmd', 'activity', 'wait-for-broadcast-barrier')
+    }
     if (app.game === 'monument') {
       await verifyMonumentApp({
         launch: () => launchGame(adb, signal),
         background: () => adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'),
         capture,
         tap: ([x, y]) => adb('shell', 'input', 'touchscreen', 'tap', String(2 * x), String(2 * y)),
+        async configureDisplay(width, height, density) {
+          await adb('shell', 'wm', 'density', String(density))
+          await adb('shell', 'wm', 'size', `${width}x${height}`)
+        },
         signal,
       })
-      console.log('Android WebView: airplane-mode 3D touch crossed both bridges, resumed at the second, won, and replayed')
+      console.log('Android WebView: airplane-mode 3D touch crossed both bridges, preserved the checkpoint after display scaling and resume, won, and replayed')
     }
     else {
       await verifyJourney(adb, signal)

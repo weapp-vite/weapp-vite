@@ -11,6 +11,7 @@
         android:usesCleartextTraffic="false">
         <activity
             android:name="dev.wevu.dungeon.MainActivity"
+            android:configChanges="density|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>

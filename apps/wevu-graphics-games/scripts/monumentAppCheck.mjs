@@ -51,7 +51,24 @@ function sameScene(first, next) {
   return true
 }
 
-function hasBeacon(frame, [x, y], raised = false) {
+function gamePoint({ data, width, height }, [x, y]) {
+  // 竖屏恢复后系统可能保留顶部黑边。投影以可用高度为比例，横向仍在屏幕中心。
+  const middle = Math.floor(width / 2)
+  let top = 0
+  while (top < height) {
+    const i = (width * top + middle) * 4
+    if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) {
+      break
+    }
+    top++
+  }
+  const scale = (height - top) / height
+  const center = middle / 2
+  return [Math.round(center + (x - center) * scale), Math.round(top / 2 + y * scale)]
+}
+
+function hasBeacon(frame, point, raised = false) {
+  const [x, y] = gamePoint(frame, point)
   // 系统屏幕按 2× DPR 捕获；胜利时检查原信标上方的新位置。
   const firstRow = 2 * (y + (raised ? -12 : -3))
   const lastRow = 2 * (y + (raised ? -9 : 3))
@@ -72,14 +89,31 @@ function hasBeacon(frame, [x, y], raised = false) {
 
 function hasConnectedFirstBridge(frame) {
   // 连接后的青色桥面覆盖原本悬空的一点，与角色或动画像素无关。
-  const offset = (740 * frame.width + 330) * 4
+  const [x, y] = gamePoint(frame, [165, 370])
+  const offset = 4 * (2 * y * frame.width + 2 * x)
   const r = frame.data[offset]
   const g = frame.data[offset + 1]
   const b = frame.data[offset + 2]
   return r <= 90 && g >= 160 && b >= 160
 }
 
-export async function verifyMonumentApp({ launch, background, capture, tap, signal }) {
+function hasCheckpointLight({ width, height, data }) {
+  const left = Math.floor(width / 2)
+  const right = Math.floor(width * 0.82)
+  const top = Math.floor(height * 0.28)
+  const bottom = Math.floor(height / 2)
+  for (let y = top; y < bottom; y += 2) {
+    for (let x = left; x < right; x += 2) {
+      const i = (width * y + x) * 4
+      if (data[i + 1] >= 225 && data[i + 1] - data[i] >= 28 && data[i + 2] < 130) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+export async function verifyMonumentApp({ launch, background, capture, tap, configureDisplay, signal }) {
   async function waitForFrame(description, matches) {
     const deadline = Date.now() + 15_000
     do {
@@ -98,25 +132,46 @@ export async function verifyMonumentApp({ launch, background, capture, tap, sign
   let checkpoint = initial
   const { play, restart } = journeys.monument
   const [turnFirst, crossFirst, turnSecond, crossSecond] = play.filter(Array.isArray)
+  const atFirstBridge = frame => hasBeacon(frame, crossFirst) && !hasBeacon(frame, crossSecond) && !hasConnectedFirstBridge(frame) && !hasCheckpointLight(frame)
+  const atSecondBridge = frame => hasBeacon(frame, crossSecond) && !hasBeacon(frame, crossFirst) && hasCheckpointLight(frame)
   if (tap) {
     assert.deepEqual([initial.width, initial.height], [720, 1440], 'Android touch journey needs the configured 2× viewport')
-    assert.ok(hasBeacon(initial, crossFirst) && !hasBeacon(initial, crossSecond) && !hasConnectedFirstBridge(initial), 'the first bridge is initially disconnected')
-    await tap(turnFirst)
-    await waitForFrame('the first bridge to connect', frame => hasBeacon(frame, crossFirst) && hasConnectedFirstBridge(frame))
-    await tap(crossFirst)
-    checkpoint = await waitForFrame('the beacon to reach the second bridge', frame => hasBeacon(frame, crossSecond) && !hasBeacon(frame, crossFirst))
+    assert.ok(atFirstBridge(initial), 'the first bridge is initially disconnected')
+    await tap(gamePoint(initial, turnFirst))
+    const connected = await waitForFrame('the first bridge to connect', frame => hasBeacon(frame, crossFirst) && hasConnectedFirstBridge(frame))
+    await tap(gamePoint(connected, crossFirst))
+    checkpoint = await waitForFrame('the beacon to reach the second bridge', atSecondBridge)
     assert.ok(!hasBeacon(checkpoint, crossSecond, true), 'the victory beacon is not raised before the second crossing')
+  }
+  if (configureDisplay) {
+    const expandedWidth = 900
+    const expandedHeight = 1800
+    await configureDisplay(expandedWidth, expandedHeight, 280)
+    // 画布随密度变窄，但仍居中、填满高度，且保留过桥进度。
+    await waitForFrame('the centered, full-height second bridge at the expanded display size and density', (frame) => {
+      if (frame.width !== expandedWidth || frame.height !== expandedHeight) {
+        return false
+      }
+      const bottom = Math.floor(frame.height * 0.92) * frame.width * 4
+      const right = bottom + (frame.width - 1) * 4
+      const center = bottom + Math.floor(frame.width / 2) * 4
+      const isGutter = i => frame.data[i] === 16 && frame.data[i + 1] === 24 && frame.data[i + 2] === 42
+      return isGutter(bottom) && isGutter(right) && !isGutter(center)
+        && hasMonumentScene(frame) && hasCheckpointLight(frame)
+    })
+    await configureDisplay(initial.width, initial.height, 320)
+    checkpoint = await waitForFrame('the restored viewport to show the second bridge', atSecondBridge)
   }
   await background()
   await waitForFrame('the system screen to replace Monument', frame => !hasMonumentScene(frame))
   await launch()
-  await waitForFrame('the current Monument scene to reappear', frame => sameScene(checkpoint, frame))
+  const resumed = await waitForFrame('the current Monument scene to reappear', tap ? atSecondBridge : frame => sameScene(checkpoint, frame))
   if (tap) {
-    await tap(turnSecond)
-    await waitForFrame('the second bridge to rotate', frame => hasBeacon(frame, crossSecond) && !sameScene(checkpoint, frame))
-    await tap(crossSecond)
-    await waitForFrame('the raised victory beacon at the exit', frame => hasBeacon(frame, crossSecond, true))
-    await tap(restart)
-    await waitForFrame('the first bridge to reappear after replay', frame => sameScene(initial, frame))
+    await tap(gamePoint(resumed, turnSecond))
+    const turned = await waitForFrame('the second bridge to rotate', frame => atSecondBridge(frame) && !sameScene(resumed, frame))
+    await tap(gamePoint(turned, crossSecond))
+    const won = await waitForFrame('the raised victory beacon at the exit', frame => hasBeacon(frame, crossSecond, true))
+    await tap(gamePoint(won, restart))
+    await waitForFrame('the first bridge to reappear after replay', atFirstBridge)
   }
 }
