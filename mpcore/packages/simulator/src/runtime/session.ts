@@ -609,6 +609,7 @@ export class HeadlessSession {
       session: {
         createIntersectionObserver: (scope, options) => this.createIntersectionObserver(scope, options),
         createMediaQueryObserver: scope => this.createMediaQueryObserver(scope),
+        onComponentEvent: event => this.emit('componentEvent', event),
         requestRender: callback => this.requestRender(callback),
         selectAllComponentsWithin: (scopeId: string, selector: string) => this.selectAllComponentsWithin(scopeId, selector),
         selectComponentWithin: (scopeId: string, selector: string) => this.selectComponentWithin(scopeId, selector),

@@ -13,12 +13,12 @@ describe('component user interactions', () => {
     }
   })
 
-  async function render() {
+  async function render(route = '/pages/index/index') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcore-user-'))
     cleanups.push(async () => fs.rmSync(root, { force: true, recursive: true }))
     const files: Record<string, string> = {
       'project.config.json': JSON.stringify({ miniprogramRoot: '.' }),
-      'app.json': JSON.stringify({ pages: ['pages/index/index'] }),
+      'app.json': JSON.stringify({ pages: ['pages/index/index', 'pages/native/index'] }),
       'app.js': 'App({})',
       'pages/index/index.json': JSON.stringify({ usingComponents: { outer: '/components/outer/index' } }),
       'pages/index/index.js': `Page({
@@ -28,6 +28,19 @@ describe('component user interactions', () => {
       'pages/index/index.wxml': `<outer>
         <button data-testid="projected" bindtap="increment">Projected {{projected}}</button>
       </outer>`,
+      'pages/native/index.json': JSON.stringify({}),
+      'pages/native/index.js': `Page({
+        data: { submitted: false, left: '', picked: '' },
+        submit() { this.setData({ submitted: true }) },
+        leave(event) { this.setData({ left: (event.detail && event.detail.value) || '' }) },
+        pick(event) { this.setData({ picked: String(event.detail.value) }) },
+      })`,
+      'pages/native/index.wxml': `<form bindsubmit="submit"><button data-testid="submit" form-type="submit">Submit</button></form>
+        <textarea data-testid="native-input" bindblur="leave" />
+        <picker data-testid="native-choice" bindchange="pick"><text>choice</text></picker>
+        <text wx:if="{{left}}">left: {{left}}</text>
+        <text wx:if="{{picked}}">picked: {{picked}}</text>
+        <text wx:if="{{submitted}}">submitted</text>`,
       'components/outer/index.json': JSON.stringify({
         component: true,
         usingComponents: { counter: '/components/counter/index' },
@@ -63,7 +76,7 @@ describe('component user interactions', () => {
     }
     const project = createTestProject({ artifact: { projectPath: root } })
     cleanups.push(() => project.close())
-    return await project.renderPage('/pages/index/index')
+    return await project.renderPage(route)
   }
 
   it('interacts with the selected nested instance while page queries remain isolated', async () => {
@@ -86,12 +99,34 @@ describe('component user interactions', () => {
     expect(screen.getByText('second count: 1')).toBeDefined()
   })
 
+  it('keeps native interactions working when no declared binding exists', async () => {
+    const { screen, user } = await render('/pages/native/index')
+    await expect(user.input(screen.getByTestId('native-input'), 'typed')).resolves.toBeUndefined()
+
+    await user.tap(screen.getByTestId('submit'))
+    expect(screen.getByText('submitted')).toBeDefined()
+  })
+
+  it('dispatches native change and blur through the user helpers', async () => {
+    const { screen, user } = await render('/pages/native/index')
+
+    await user.change(screen.getByTestId('native-choice'), '2')
+    expect(screen.getByText('picked: 2')).toBeDefined()
+
+    // 不传值时 blur 只派发事件（detail 为空），传值时处理器拿到同一个值。
+    await expect(user.blur(screen.getByTestId('native-input'))).resolves.toBeUndefined()
+    await user.blur(screen.getByTestId('native-input'), 'left text')
+    expect(screen.getByText('left: left text')).toBeDefined()
+  })
+
   it('rejects a removed component node without interacting with its sibling', async () => {
     const { screen, user } = await render()
     const second = screen.within(screen.getByTestId('second'))
     const removed = second.getByRole('button', { name: 'Increase' })
     await user.tap(second.getByRole('button', { name: 'Remove' }))
     await expect(user.tap(removed)).rejects.toThrow('no longer available for interaction')
+    // trigger() 只按 nodeId 查找运行时句柄；已移除节点的原生句柄同样不可用。
+    await expect(user.trigger(removed, 'tap')).rejects.toThrow('no longer available for interaction')
     expect(screen.getByText('first count: 0')).toBeDefined()
     expect(screen.getByText('second count: 0')).toBeDefined()
   })

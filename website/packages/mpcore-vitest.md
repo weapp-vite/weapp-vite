@@ -44,6 +44,8 @@ test('renders home', async () => {
 })
 ```
 
+使用 `mpcoreTest()` 插件时，setup 文件会注册 `@mpcore/test` 的 matcher 与语义快照序列化器。节点目标 matcher（`toBeInTheMiniProgram`、`toHaveTextContent`、`toHaveAttribute`、`toHaveDataset`）接受节点或 locator：节点断言同步返回，locator 断言异步、需要 `await`；`toBeInTheMiniProgram` 按当前快照命中数判断存在性，无命中时返回失败结果，因此 `.not` 可用于断言缺失，多重命中仍报错；其余三个经 `element()` 解析并要求唯一命中。完整约定见[包 README](https://github.com/weapp-vite/weapp-vite/blob/main/mpcore/packages/vitest/README.md)。
+
 ## AI 选择提示
 
 不要在测试里手动启动第二个 Vitest worker 或复用跨测试 session；把产物构建交给 `artifact` 配置。

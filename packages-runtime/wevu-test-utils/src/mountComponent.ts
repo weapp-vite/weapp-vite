@@ -13,7 +13,9 @@ import {
   createWevuComponentDefinition,
   getWevuComponentLifecycleDefinition,
 } from 'wevu/internal-runtime'
+import { assertWevuLifecycleHookName } from './lifecycle'
 import { applyDataPayload, applyGlobalOptions, createEmitted } from './mountHelpers'
+import { createSetDataRecorder, createUnwrappedBindings, snapshotRecord } from './wrapperHelpers'
 
 interface ComponentDefinitionLike {
   __wevu_runtime: RuntimeApp<any, any, any>
@@ -138,7 +140,7 @@ export function mountComponent<
   const runtimeApp = definition.__wevu_runtime
   const props = resolveInitialProperties(lifecycleDefinition, (options.props ?? {}) as Record<string, any>) as Props
   const emissions: EmittedEventMap = Object.create(null)
-  const setDataCalls: Record<string, any>[] = []
+  const setDataRecorder = createSetDataRecorder()
   let unmounted = false
   const nativeData = typeof componentOptions.data === 'function'
     ? componentOptions.data()
@@ -149,7 +151,7 @@ export function mountComponent<
     route: options.route,
     is: options.componentName,
     setData(payload: Record<string, any>, callback?: () => void) {
-      setDataCalls.push({ ...payload })
+      setDataRecorder.recordHostPayload(payload)
       applyDataPayload(host.data, payload)
       const result = options.adapter?.setData?.(payload)
       if (result && typeof (result as Promise<void>).then === 'function') {
@@ -176,14 +178,18 @@ export function mountComponent<
     get vm() {
       return host.__wevu?.proxy as Record<string, any> & ComponentBindingsOf<Component> & { $props: Props }
     },
+    bindings: createUnwrappedBindings<ComponentBindingsOf<Component>>(() => host.__wevu?.setupState),
     get instance() {
       return host.__wevu as any
     },
     host,
-    setDataCalls,
+    setDataCalls: setDataRecorder.calls,
     get isUnmounted() {
       return unmounted
     },
+    props: () => snapshotRecord(host.properties as Record<string, any> | undefined) as Props,
+    data: () => snapshotRecord(host.data as Record<string, any> | undefined) as Data,
+    lastSetData: setDataRecorder.last,
     async setProps(nextProps) {
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 setProps()')
@@ -209,15 +215,19 @@ export function mountComponent<
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 setData()')
       }
-      Object.assign(host.data, data)
-      Object.assign((host.__wevu?.state ?? {}) as Record<string, any>, data)
+      // 宿主侧拿到的是序列化副本：调度追加的 null 墓碑不能反过来改写调用方载荷与 runtime state。
+      applyDataPayload(host.data as Record<string, any>, cloneMountValue(data) as Record<string, any>)
+      applyDataPayload((host.__wevu?.state ?? {}) as Record<string, any>, data)
       await nextTick()
+      // 调度后的宿主载荷可能展开路径键，调用方入参才是 lastSetData() 的约定。
+      setDataRecorder.recordWrapperPayload(data)
     },
     emitted: createEmitted(emissions),
     async triggerHook(name, ...args) {
       if (unmounted) {
         throw new Error('不能在已卸载的 wrapper 上调用 triggerHook()')
       }
+      assertWevuLifecycleHookName(name, host as Record<string, any>)
       callHookList(host, name, args)
       await nextTick()
     },

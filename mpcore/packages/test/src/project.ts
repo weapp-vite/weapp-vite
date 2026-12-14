@@ -8,6 +8,7 @@ import {
   createArtifactProject,
   createHeadlessSession,
   HeadlessTestingPageHandle,
+  HeadlessTestingSessionHandle,
   loadProject,
   wechat,
 } from '@mpcore/simulator'
@@ -15,6 +16,7 @@ import { createComponentRenderResult } from './componentHarness'
 import { createComponentEvents } from './componentHarness/events'
 import { COMPONENT_HOST_ROUTE, createComponentHostProject } from './componentHarness/host'
 import { applyWxMock } from './host'
+import { createMiniProgramLocatorQueries } from './locator'
 import { MiniProgramScreen } from './screen'
 import { MiniProgramUser } from './user'
 
@@ -44,7 +46,12 @@ export class MiniProgramTestProject {
       : loadProject(options.artifact.projectPath)
   }
 
-  private async render(project: HeadlessProjectDescriptor, route: string, events = createComponentEvents()) {
+  private async render(
+    project: HeadlessProjectDescriptor,
+    route: string,
+    events = createComponentEvents(),
+    collectPageEvents = false,
+  ) {
     const session = createHeadlessSession({
       globals: {
         __mpcoreRecordEvent(eventName: string, detail: unknown, event: Record<string, any>) {
@@ -54,61 +61,96 @@ export class MiniProgramTestProject {
       project,
       strictHostMocks: true,
     })
-    applyWxMock(session, this.options.host)
-    const pageInstance = session.reLaunch(route)
-    const page = new HeadlessTestingPageHandle(project, pageInstance, session)
-    const screen = new MiniProgramScreen(page, await page.snapshot())
-    const assertDiagnostics = () => {
-      const errors = session.getDiagnostics().filter((entry) => {
-        return entry.level === 'exception'
-          || (entry.level === 'error' && this.options.failOnConsoleError !== false)
-      })
-      if (errors.length > 0) {
-        throw new Error(`Mini-program runtime reported errors:\n${errors.map(formatDiagnostic).join('\n')}`)
+    const sessionHandle = new HeadlessTestingSessionHandle(project, session)
+    let pageInstance: ReturnType<typeof session.reLaunch>
+    try {
+      // 宿主 mock 属于会话基线：先安装，两个会话钩子都能直接调用被 mock 的宿主 API。
+      applyWxMock(session, this.options.host)
+      await this.options.onSessionCreated?.(sessionHandle)
+      await this.options.configureSession?.(session)
+      if (collectPageEvents) {
+        session.on('componentEvent', ({ detail, eventName, options }) => {
+          events.receive(eventName, detail, options)
+        })
       }
+      pageInstance = session.reLaunch(route)
     }
-    const settle = async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-      assertDiagnostics()
+    catch (error) {
+      try {
+        session.close()
+      }
+      catch {}
+      throw error
     }
-    const user = new MiniProgramUser(page, screen, settle)
-    let closed = false
-    const result: MiniProgramRenderResult = {
-      close: async () => {
-        if (closed) {
-          return
+    const page = new HeadlessTestingPageHandle(project, pageInstance, session)
+    let result: MiniProgramRenderResult | undefined
+    try {
+      const screen = new MiniProgramScreen(page, await page.snapshot())
+      const assertDiagnostics = () => {
+        const errors = session.getDiagnostics().filter((entry) => {
+          return entry.level === 'exception'
+            || (entry.level === 'error' && this.options.failOnConsoleError !== false)
+        })
+        if (errors.length > 0) {
+          throw new Error(`Mini-program runtime reported errors:\n${errors.map(formatDiagnostic).join('\n')}`)
         }
-        closed = true
-        try {
-          session.close()
-        }
-        finally {
-          events.clear()
-          this.renders.delete(result)
-        }
+      }
+      const settle = async () => {
+        await Promise.resolve()
+        await Promise.resolve()
         assertDiagnostics()
-      },
-      diagnostics: () => session.getDiagnostics(),
-      emitted: events.emitted,
-      page,
-      screen,
-      user,
+      }
+      const user = new MiniProgramUser(page, screen, settle)
+      const locatorQueries = createMiniProgramLocatorQueries({ page, screen, settle })
+      let closed = false
+      result = {
+        ...locatorQueries,
+        close: async () => {
+          if (closed) {
+            return
+          }
+          closed = true
+          try {
+            session.close()
+          }
+          finally {
+            events.clear()
+            this.renders.delete(result!)
+          }
+          assertDiagnostics()
+        },
+        diagnostics: () => session.getDiagnostics(),
+        emitted: events.emitted,
+        page,
+        screen,
+        user,
+      }
+      this.renders.add(result)
+      await settle()
+      return { result, session, settle }
     }
-    this.renders.add(result)
-    await settle()
-    return { result, session, settle }
+    catch (error) {
+      // 渲染在返回结果前失败时，调用方拿不到 close()，这里自行结束会话。
+      if (result) {
+        this.renders.delete(result)
+      }
+      try {
+        session.close()
+      }
+      catch {}
+      throw error
+    }
   }
 
   async renderPage(route: string) {
-    return (await this.render(this.baseProject, route)).result
+    return (await this.render(this.baseProject, route, createComponentEvents(undefined, true), true)).result
   }
 
   async renderComponent(componentPath: string, options: RenderComponentOptions = {}) {
     const events = createComponentEvents(options)
     const host = createComponentHostProject(this.baseProject, componentPath, options, events)
     const { result, session, settle } = await this.render(host.project, `/${COMPONENT_HOST_ROUTE}`, events)
-    return createComponentRenderResult(result, session, settle, host, events)
+    return createComponentRenderResult(result, session, settle, host, events, options.properties ?? {})
   }
 
   async close() {

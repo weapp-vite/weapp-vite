@@ -12,9 +12,11 @@ export function createComponentRenderResult(
   settle: () => Promise<void>,
   host: ReturnType<typeof createComponentHostProject>,
   events: ReturnType<typeof createComponentEvents>,
+  initialProperties: Record<string, unknown> = {},
 ): MiniProgramComponentRenderResult {
   let mounted = true
   let unmounting: Promise<void> | undefined
+  let propertiesSnapshot = cloneComponentData(initialProperties, 'Component properties')
   const assertMounted = () => {
     session.assertActive()
     if (!mounted) {
@@ -28,12 +30,30 @@ export function createComponentRenderResult(
     await settle()
     await base.screen.refresh()
   }
+  function props(): Record<string, unknown>
+  function props(name: string): unknown
+  function props(name?: string) {
+    // 读取侧同样按 JSON 边界复制：修改返回的嵌套对象不会改写后续 props() 或 setProps() 的合并基准。
+    const snapshot = cloneComponentData(propertiesSnapshot, 'Component properties')
+    return name === undefined ? snapshot : snapshot[name]
+  }
+  /** @deprecated 请改用 `setProps(properties)`，两者完全一致。 */
+  const setProperties = async (properties: Record<string, unknown>) => {
+    assertMounted()
+    const payload = cloneComponentData(properties, 'Component properties')
+    host.addPropertyNames(Object.keys(payload))
+    const previous = await base.page.data('__mpcoreProperties') as Record<string, unknown>
+    await base.page.setData({ __mpcoreProperties: { ...previous, ...payload } })
+    propertiesSnapshot = { ...propertiesSnapshot, ...payload }
+    await refresh()
+  }
   return Object.assign(base, {
     off: events.off,
     on(eventName, listener) {
       assertMounted()
       return events.on(eventName, listener)
     },
+    props,
     async setData(data) {
       assertMounted()
       const payload = cloneComponentData(data, 'Component data')
@@ -46,14 +66,8 @@ export function createComponentRenderResult(
       })
       await refresh()
     },
-    async setProperties(properties) {
-      assertMounted()
-      const payload = cloneComponentData(properties, 'Component properties')
-      host.addPropertyNames(Object.keys(payload))
-      const previous = await base.page.data('__mpcoreProperties') as Record<string, unknown>
-      await base.page.setData({ __mpcoreProperties: { ...previous, ...payload } })
-      await refresh()
-    },
+    setProperties,
+    setProps: setProperties,
     async unmount() {
       if (unmounting) {
         return await unmounting

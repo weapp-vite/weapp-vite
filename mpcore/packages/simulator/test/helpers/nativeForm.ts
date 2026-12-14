@@ -90,6 +90,9 @@ export const nativeFormFiles: Array<[string, string]> = [
         <view id="catch-above" catchtap="onTap"><button id="below-catch" form-type="submit">submit</button></view>
         <form id="inner-form" bindsubmit="onSubmit"><input name="inner" value="only" /><button id="inner-submit" form-type="submit">inner</button></form>
       </form>
+      <form id="capture-form" capture-bind:submit="onSubmit"><input name="capture" value="cap" /><button id="capture-submit" form-type="submit">capture submit</button></form>
+      <form id="capture-empty-form" bindsubmit="" capture-bind:submit="onSubmit"><input name="captureEmpty" value="cap2" /><button id="capture-empty-submit" form-type="submit">capture empty submit</button></form>
+      <form id="capture-reset-form" capture-bind:reset="onReset"><input name="captureReset" value="{{inputValue}}" /><button id="capture-reset-submit" form-type="reset">capture reset</button></form>
       <button id="orphan" form-type="submit" bindtap="onTap">orphan</button>
       <button id="outside-reset" form-type="reset" bind:tap="onTap">outside reset</button>
       <form id="editable-form" bindsubmit="onSubmit">

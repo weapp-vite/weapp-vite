@@ -308,6 +308,38 @@ Page({
     })
   })
 
+  it('dispatches capture-only and phased bindings from raw node triggers', async () => {
+    const projectPath = createBaseFixture()
+    tempDirs.push(projectPath)
+    const miniProgram = await launch({
+      projectPath,
+    })
+
+    const page = await miniProgram.reLaunch('/pages/index/index')
+
+    // 只有捕获绑定的自定义事件在节点自身执行，不再按“缺少绑定”拒绝派发。
+    await (await page.$('#capture-ping'))!.trigger('ping')
+    expect(await page.data('__e2ePing')).toBe('capture')
+
+    // 两种阶段同时声明时保持原有优先级：只执行冒泡绑定一次，捕获绑定不会重复执行。
+    await page.setData({ __e2ePingBubbleCount: 0, __e2ePingCaptureCount: 0 })
+    await (await page.$('#both-ping'))!.trigger('ping')
+    expect(await page.data('__e2ePing')).toBe('bubble')
+    expect(await page.data('__e2ePingBubbleCount')).toBe(1)
+    expect(await page.data('__e2ePingCaptureCount')).toBe(0)
+
+    // 空冒泡绑定（如无处理函数的 .stop 修饰符）不算命中，不会遮蔽可执行的捕获绑定。
+    await (await page.$('#empty-bubble-ping'))!.trigger('ping')
+    expect(await page.data('__e2ePing')).toBe('capture')
+
+    // 原生表单控件的事件派发按同一分阶段规则解析绑定：只有捕获绑定也会执行并拿到编辑后的 detail。
+    await (await page.$('#capture-input'))!.input('captured text')
+    expect(await page.data('__e2eInput.detail.value')).toBe('captured text')
+
+    await (await page.$('#empty-bubble-input'))!.input('empty bubble keeps capture')
+    expect(await page.data('__e2eInput.detail.value')).toBe('empty bubble keeps capture')
+  })
+
   it('provides convenience helpers for input, change and blur events', async () => {
     const projectPath = createBaseFixture()
     tempDirs.push(projectPath)

@@ -20,15 +20,15 @@ it('reads updated injected artifacts for each runtime creation within the same w
     const first = createVitestProject()
     try {
       const firstPage = await first.renderPage('/pages/index/index')
-      expect(firstPage.screen.getByText('first').textContent).toBe('first')
+      expect(firstPage.screen.getByText('first').text()).toBe('first')
       await firstPage.user.tap(firstPage.screen.getByRole('button', { name: 'add' }))
       injected.artifact = fixture.artifacts[1]!
       const second = createVitestProject()
       try {
         const secondPage = await second.renderPage('/pages/index/index')
-        expect(secondPage.screen.getByText('second').textContent).toBe('second')
-        expect(secondPage.screen.getByText('count: 1').textContent).toBe('count: 1')
-        expect(firstPage.screen.getByText('count: 2').textContent).toBe('count: 2')
+        expect(secondPage.screen.getByText('second').text()).toBe('second')
+        expect(secondPage.screen.getByText('count: 1').text()).toBe('count: 1')
+        expect(firstPage.screen.getByText('count: 2').text()).toBe('count: 2')
       }
       finally {
         await second.close()

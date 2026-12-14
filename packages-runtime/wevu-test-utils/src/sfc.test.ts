@@ -34,6 +34,15 @@ describe('Vue SFC logic mounting', () => {
     }
   })
 
+  it('mounts a compiled SFC through the Vue Test Utils style mount entry', async () => {
+    const { default: SetupLogic } = await import('./fixtures/SetupLogic.vue')
+    const wrapper = mount(SetupLogic, { props: { count: 2 } })
+
+    expect(wrapper.vm.doubled.value).toBe(4)
+    expect(wrapper.emitted('ready')).toEqual([[4]])
+    wrapper.unmount()
+  })
+
   it('auto-dispatches component options while preserving composable objects', () => {
     const componentWrapper = mount({
       props: { value: { type: Number, default: 2 } },

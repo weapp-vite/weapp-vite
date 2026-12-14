@@ -1,4 +1,5 @@
 export * from './host'
+export * from './locator'
 export * from './matchers'
 export * from './project'
 export * from './screen'

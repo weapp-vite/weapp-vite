@@ -27,6 +27,7 @@ export class MiniProgramNode {
     )
   }
 
+  /** DOM 风格存在性字段，与 `exists()` 完全一致。 */
   get isConnected() {
     return this.owner.hasNode(this.nodeId)
   }
@@ -39,10 +40,30 @@ export class MiniProgramNode {
     return this.current.tag
   }
 
+  /** DOM 风格文本字段，与 `text()` 读取完全一致。 */
   get textContent() {
     return this.current.text
   }
 
+  classes(): string[]
+  classes(className: string): boolean
+  classes(className?: string) {
+    const classes = (this.current.attrs.class ?? '').split(/\s+/u).filter(Boolean)
+    return className === undefined ? classes : classes.includes(className)
+  }
+
+  exists() {
+    return this.owner.hasNode(this.nodeId)
+  }
+
+  text() {
+    return this.current.text
+  }
+
+  /**
+   * 读取逻辑树属性。声明类型沿用基线 `string`；
+   * 属性缺失时运行时返回 `undefined`，`toHaveAttribute` 的存在性判断依赖该语义。
+   */
   getAttribute(name: string) {
     return this.current.attrs[name]
   }

@@ -59,7 +59,7 @@ describe('component render harness', () => {
     expect(subject).not.toBeNull()
     expect(await subject!.callMethod('observerState')).toEqual([])
     await result.setData({ local: 8 })
-    await result.setProperties({ label: 'updated', value: 5 })
+    await result.setProps({ label: 'updated', value: 5 })
     expect(scoped.getByText('updated:5:8')).toBeDefined()
     expect(await subject!.callMethod('state')).toEqual({
       created: 1,
@@ -75,6 +75,27 @@ describe('component render harness', () => {
     expect(await subject!.callMethod('observerState')).toEqual([{ value: 'updated', previous: 'initial' }])
     await result.unmount()
     expect(() => scoped.getByText('updated:5:8')).toThrow('no longer present')
+  })
+
+  it('keeps the deprecated setProperties() alias identical to setProps()', async () => {
+    const result = await fixture().renderComponent('components/subject/index', { properties: { value: 2 } })
+
+    await result.setProps({ label: 'first' })
+    const afterSetProps = result.props()
+
+    await result.setProperties({ label: 'second' })
+    const afterAlias = result.props()
+
+    expect(afterAlias).toEqual({ ...afterSetProps, label: 'second' })
+    expect(result.screen.getByText('second:2:1')).toBeDefined()
+  })
+
+  it('reports only test-provided properties, not Component() defaults', async () => {
+    const result = await fixture().renderComponent('components/subject/index', { properties: { value: 2 } })
+
+    // 组件声明了 label / payload 默认值，渲染结果能看到默认标签，但 props() 只反映测试输入。
+    expect(result.props()).toEqual({ value: 2 })
+    expect(result.screen.getByText('initial:2:1')).toBeDefined()
   })
 
   it('subscribes and unsubscribes declared host events without replacing the subject', async () => {
@@ -159,18 +180,29 @@ describe('component render harness', () => {
     expect((await scope.snapshot())?.data.payload).toEqual({ nested: { value: 3 } })
 
     const propertyInput = { value: 3 }
-    const propertyUpdate = result.setProperties({ payload: propertyInput })
+    const propertyUpdate = result.setProps({ payload: propertyInput })
     propertyInput.value = 8
     await propertyUpdate
     const snapshot = await scope.snapshot()
     expect((snapshot?.properties as Record<string, unknown> | undefined)?.payload).toEqual({ value: 3 })
 
+    // 初始 properties 同样在测试边界复制，调用方后续改动不会进入 props() 快照。
+    const initialInput = { nested: { value: 1 } }
+    const initial = await fixture().renderComponent('components/subject/index', { properties: { payload: initialInput } })
+    initialInput.nested.value = 9
+    expect(initial.props('payload')).toEqual({ nested: { value: 1 } })
+
+    // 读取侧快照同样与内部状态隔离；改写返回的嵌套对象不影响后续读取。
+    const exposed = initial.props('payload') as { nested: { value: number } }
+    exposed.nested.value = 42
+    expect(initial.props('payload')).toEqual({ nested: { value: 1 } })
+
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
-    await expect(result.setProperties({ label: cyclic })).rejects.toThrow('serializable')
+    await expect(result.setProps({ label: cyclic })).rejects.toThrow('serializable')
     await expect(result.setData({ payload: () => 1 })).rejects.toThrow('serializable')
-    await expect(result.setProperties({ 'invalid"name': 'no' })).rejects.toThrow('valid WXML attribute')
-    await result.setProperties({ label: 'valid' })
+    await expect(result.setProps({ 'invalid"name': 'no' })).rejects.toThrow('valid WXML attribute')
+    await result.setProps({ label: 'valid' })
     expect(result.screen.getByText('valid:0:1')).toBeDefined()
     expect((await scope.callMethod('state')).created).toBe(1)
   })
@@ -211,7 +243,7 @@ describe('component render harness', () => {
     expect(await first.page.data('__mpcoreMounted')).toBe(false)
     expect(lifecycle.detached).toBe(1)
     await expect(first.setData({ local: 2 })).rejects.toThrow('unmounted')
-    await expect(first.setProperties({ label: 'late' })).rejects.toThrow('unmounted')
+    await expect(first.setProps({ label: 'late' })).rejects.toThrow('unmounted')
     expect(() => first.on('change')).toThrow('unmounted')
     await first.close()
     await first.close()

@@ -1,7 +1,7 @@
 import type { MiniProgramEventListener, RenderComponentOptions } from '../types'
 
 /** 将事件订阅映射到宿主声明绑定，不拦截组件 triggerEvent。 */
-export function createComponentEvents(options: RenderComponentOptions = {}) {
+export function createComponentEvents(options: RenderComponentOptions = {}, collectAll = false) {
   const subscriptions = new Map<string, Map<symbol, MiniProgramEventListener | undefined>>()
   const log = new Map<string, unknown[]>()
   let changed = () => {}
@@ -58,24 +58,33 @@ export function createComponentEvents(options: RenderComponentOptions = {}) {
     on(name, listener)
   }
 
+  function emitted(): Record<string, unknown[]>
+  function emitted(name: string): unknown[]
+  function emitted(name?: string) {
+    if (name === undefined) {
+      return Object.fromEntries([...log.entries()].map(([eventName, entries]) => [eventName, [...entries]]))
+    }
+    return [...(log.get(name) ?? [])]
+  }
+
   return {
     clear() {
       subscriptions.clear()
       changed = () => {}
     },
-    emitted: (name: string) => [...(log.get(name) ?? [])],
+    emitted,
     names: () => [...subscriptions.keys()],
     off,
     on,
     receive(name: string, detail: unknown, event: Record<string, any>) {
       const listeners = subscriptions.get(name)
-      if (!listeners) {
+      if (!listeners && !collectAll) {
         return
       }
       const entries = log.get(name) ?? []
       entries.push(detail)
       log.set(name, entries)
-      for (const listener of [...listeners.values()]) {
+      for (const listener of [...(listeners?.values() ?? [])]) {
         listener?.(detail, event)
       }
     },

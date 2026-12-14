@@ -99,3 +99,18 @@ export function resolveEventBindingPhases(
   }
   return bindings
 }
+
+/**
+ * 单节点派发实际执行的绑定：优先可执行的冒泡绑定，其次可执行的捕获绑定。
+ * 空绑定只影响传播，不算命中，也不会遮蔽另一阶段的可执行绑定。
+ */
+export function resolveExecutableEventBinding(
+  attributes: Record<string, string> | undefined,
+  eventName: string,
+): MiniProgramEventBinding | null {
+  const phases = resolveEventBindingPhases(attributes, eventName)
+  if (phases?.bubble?.method) {
+    return phases.bubble
+  }
+  return phases?.capture?.method ? phases.capture : null
+}

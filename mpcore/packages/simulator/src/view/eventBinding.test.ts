@@ -1,6 +1,6 @@
 import type { DomNodeLike, RuntimeRenderScope } from '../runtime/render/types'
 import { describe, expect, it } from 'vitest'
-import { collectMiniProgramEventBindings, resolveMiniProgramEventBinding } from '../index'
+import { collectMiniProgramEventBindings, hasMiniProgramEventBinding, resolveMiniProgramEventBinding } from '../index'
 import { createComponentInstance } from '../runtime/componentInstance'
 import { bindComponentEventHost, buildComponentTrigger, registerComponentEventNode } from './componentEvent'
 
@@ -50,6 +50,60 @@ describe('public mini-program event bindings', () => {
     expect(resolveMiniProgramEventBinding(attributes, 'tap')).toBeNull()
     expect(resolveMiniProgramEventBinding({ bindtap: 'onTap' }, 'missing')).toBeNull()
     expect(resolveMiniProgramEventBinding({ catchtap: '' }, 'tap')).toEqual({ method: '', stopAfter: true })
+  })
+})
+
+describe('declared executable bindings', () => {
+  it('counts executable bindings from either phase and ignores empty or unmatched ones', () => {
+    expect(hasMiniProgramEventBinding({ 'capture-catch:tap': 'onCapture' }, 'tap')).toBe(true)
+    expect(hasMiniProgramEventBinding({ bindtap: 'onTap' }, 'tap')).toBe(true)
+    expect(hasMiniProgramEventBinding({ 'catch:tap': 'onTap' }, 'tap')).toBe(true)
+    expect(hasMiniProgramEventBinding({ 'capture-bindtap': '' }, 'tap')).toBe(false)
+    expect(hasMiniProgramEventBinding({ 'bind:probe': '', 'capture-bind:probe': 'onCapture' }, 'probe')).toBe(true)
+    expect(hasMiniProgramEventBinding({ 'bind:probe': '', 'capture-bind:probe': '' }, 'probe')).toBe(false)
+    expect(hasMiniProgramEventBinding({ bindtap: 'onTap' }, 'input')).toBe(false)
+    expect(hasMiniProgramEventBinding(undefined, 'tap')).toBe(false)
+    expect(hasMiniProgramEventBinding({}, 'tap')).toBe(false)
+  })
+
+  it('agrees with dispatch on which phases execute their handlers', () => {
+    const captureOnly = { 'capture-bind:probe': 'captureOnly' }
+    expect(hasMiniProgramEventBinding(captureOnly, 'probe')).toBe(true)
+    expect(dispatchBindings(captureOnly, 'probe', false)).toEqual(['outerCapture', 'captureOnly', 'outerBubble'])
+    const bubbleOnly = { 'bind:probe': 'bubbleOnly' }
+    expect(hasMiniProgramEventBinding(bubbleOnly, 'probe')).toBe(true)
+    expect(dispatchBindings(bubbleOnly, 'probe', false)).toEqual(['outerCapture', 'bubbleOnly', 'outerBubble'])
+  })
+})
+
+describe('component event session notification', () => {
+  it('forwards the original trigger payload to session subscribers', () => {
+    const received: unknown[] = []
+    const scope: RuntimeRenderScope = {
+      data: {},
+      getMethod: () => () => {},
+      getScopeId: () => 'page:listener',
+    }
+    const origin: DomNodeLike = { attribs: {} }
+    registerComponentEventNode(origin, scope)
+    const componentScopes = new Map<string, RuntimeRenderScope>([
+      ['component:source', { ...scope, hostNode: origin, listenerScopeId: scope.getScopeId() }],
+    ])
+    buildComponentTrigger('component:source', {
+      componentScopes,
+      session: { onComponentEvent: event => received.push(event) },
+    })(
+      createComponentInstance({ definition: {} }),
+      'change',
+      { value: 2 },
+      { bubbles: true },
+    )
+    expect(received).toEqual([{
+      detail: { value: 2 },
+      eventName: 'change',
+      options: { bubbles: true },
+      scopeId: 'component:source',
+    }])
   })
 })
 

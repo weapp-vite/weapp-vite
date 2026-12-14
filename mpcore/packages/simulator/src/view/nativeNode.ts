@@ -4,6 +4,7 @@ import type { ResolveNativeFormComponent } from './nativeForm'
 import type { HeadlessTestingNodeEventInit } from './nodeHandle'
 import { getNativeNodeOwner } from './componentEvent'
 import { createMiniProgramEventPayload, resolveMiniProgramEventBinding } from './eventBinding'
+import { resolveExecutableEventBinding } from './eventBindingParser'
 import { getNativeBooleanValue } from './nativeBoolean'
 import { prepareNativeFormAction, updateNativeFormControl } from './nativeForm'
 import { dispatchNativeRefresherEvent } from './nativeRefresher'
@@ -193,8 +194,8 @@ export function dispatchNativeNodeEvent(
       return false
     }
     const owner = getNativeNodeOwner(node) ?? { target: node, scopeId: node.attribs?.['data-sim-scope'] ?? null }
-    const binding = resolveMiniProgramEventBinding(owner.target.attribs, eventName)
-    const result = binding?.method
+    const binding = resolveExecutableEventBinding(owner.target.attribs, eventName)
+    const result = binding
       ? resolveMethod(owner.scopeId, binding.method)(createMiniProgramEventPayload(owner.target, eventName, event))
       : undefined
     if (eventName === 'input' && node.name === 'input' && typeof result === 'string') {

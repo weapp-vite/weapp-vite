@@ -1,4 +1,4 @@
-import type { MiniProgramEmissionSource, MiniProgramNode } from '@mpcore/test'
+import type { MiniProgramEmissionSource, MiniProgramLocator, MiniProgramNode } from '@mpcore/test'
 import { createVitestProject, mpcoreTest } from '@mpcore/vitest'
 import { mpcoreTest as configureMpcore } from '@mpcore/vitest/config'
 import { expectError, expectType } from 'tsd'
@@ -30,12 +30,21 @@ defineConfig({
 expectError(configureMpcore({ artifact: { build: () => 'not-an-artifact' } }))
 
 declare const emission: MiniProgramEmissionSource
+declare const locator: MiniProgramLocator
 declare const node: MiniProgramNode
 
 expectType<void>(expect(node).toBeInTheMiniProgram())
 expectType<void>(expect(node).toHaveAttribute('data-kind', 'counter'))
 expectType<void>(expect(node).toHaveDataset({ kind: 'counter' }))
 expectType<void>(expect(node).toHaveTextContent(/count/u))
+expectType<Promise<void>>(expect(locator).toBeInTheMiniProgram())
+expectType<Promise<void>>(expect(locator).toHaveDataset({ kind: 'counter' }))
+test('locator matchers resolve asynchronously', async () => {
+  expectType<void>(await expect(locator).toBeInTheMiniProgram())
+  expectType<void>(await expect(locator).toHaveAttribute('data-kind', 'counter'))
+  expectType<void>(await expect(locator).toHaveDataset({ kind: 'counter' }))
+  expectType<void>(await expect(locator).toHaveTextContent(/count/u))
+})
 expectType<void>(expect(emission).toHaveEmitted('change', { value: 1 }))
 expectType<Promise<void>>(expect(Promise.resolve(node)).resolves.toBeInTheMiniProgram())
 expectType<Promise<void>>(expect(Promise.reject(node)).rejects.toEqual(node))
