@@ -121,10 +121,12 @@ export async function verifyMonumentEntry({ page, play, restart, drive, frame, f
       game.resize({ width: 5760, height: 11520, pixelRatio: 1 / 16, topInset: 0, bottomInset: 0 })
       draw()
       game.input('start', 2124, 5731, 1)
+      game.input('end', 2124, 5731, 1)
       for (let i = 0; i < 4; i++) {
         draw(50)
       }
       game.input('start', 3284, 5450, 1)
+      game.input('end', 3284, 5450, 1)
       for (let i = 0; i < 16; i++) {
         draw(50)
       }

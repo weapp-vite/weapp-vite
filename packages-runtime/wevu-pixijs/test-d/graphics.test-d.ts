@@ -79,6 +79,11 @@ expectError(createFixedStep(() => {}, { step: '16ms' }))
 
 expectAssignable<NonNullable<MiniGame['input']>>(createTapGesture({
   pick: x => x < 100 ? 'confirm' as const : undefined,
+  onPressChange(target, pressed, pointerId) {
+    expectType<'confirm'>(target)
+    expectType<boolean>(pressed)
+    expectType<number>(pointerId)
+  },
   onTap(target, x, y, pointerId) {
     expectType<'confirm'>(target)
     expectType<number>(x + y + pointerId)

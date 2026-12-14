@@ -2,7 +2,7 @@ import type { CanvasTarget } from './canvas'
 import type { MiniGame, MiniGameAcceleration, MiniGameAudio, MiniGameContext, MiniGameEntry, MiniGameGamepads, MiniGameHost, MiniGameImage, MiniGameInputPhase, MiniGameKeyEvent, MiniGameKeyPhase, MiniGameMemoryWarning, MiniGameMouseButtonEvent, MiniGameMouseInput, MiniGameMouseMoveEvent, MiniGameNativeKeyEvent, MiniGameNativeShareCard, MiniGameOptions, MiniGameTouchDetails, MiniGameTouchFrame, MiniGameViewport, MiniGameWheelEvent } from './game'
 import { describe, expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './2d'
-import { startMiniGame } from './game'
+import { createTapGesture, startMiniGame } from './game'
 import { createGameAbortController } from './gameAbort'
 import { animateProgress } from './progressAnimation'
 
@@ -143,6 +143,88 @@ function fixture(
     activeListeners: listenerCount,
   }
 }
+
+it.each([
+  ['input', 'hide'],
+  ['touchInput', 'hide'],
+  ['input', 'stop'],
+  ['touchInput', 'stop'],
+  ['input', 'native cancel'],
+  ['touchInput', 'native cancel'],
+] as const)('does not confirm a finishing tap in %s when release feedback calls %s', (channel, interrupt) => {
+  const onTap = vi.fn()
+  const events: MiniGameInputPhase[] = []
+  const batches: MiniGameInputPhase[] = []
+  let first = true
+  let interruptRelease: () => void
+  const input = createTapGesture({
+    pick: () => 'button',
+    onPressChange(_, pressed) {
+      if (!pressed && first) {
+        first = false
+        interruptRelease()
+      }
+    },
+    onTap,
+  })
+  function track(kind: MiniGameInputPhase, x: number, y: number, id: number, source?: MiniGameTouchDetails | MiniGameTouchFrame) {
+    events.push(kind)
+    input(kind, x, y, id, source)
+  }
+  const session = fixture({}, undefined, (_, game) => {
+    if (channel === 'input') {
+      game.input = track
+    }
+    game.touchInput = (frame) => {
+      const { kind, changedTouches } = frame
+      batches.push(kind)
+      if (channel === 'touchInput') {
+        for (const { x, y, pointerId } of changedTouches) {
+          track(kind, x, y, pointerId, frame)
+        }
+      }
+    }
+  })
+  interruptRelease = () => {
+    if (interrupt === 'stop') {
+      session.stop()
+    }
+    else if (interrupt === 'hide') {
+      session.hide()
+      session.show()
+    }
+    else {
+      session.touch('cancel', 30, 40, 1)
+      session.touch('start', 32, 41, 1)
+      session.touch('end', 32, 41, 1)
+    }
+  }
+  try {
+    session.touch('start', 30, 40, 1)
+    session.touch('end', 30, 40, 1)
+    if (interrupt === 'native cancel') {
+      expect(events).toEqual(['start', 'end', 'start', 'end'])
+      expect(batches).toEqual(['start', 'end', 'start', 'end'])
+      expect(onTap).toHaveBeenCalledExactlyOnceWith('button', 32, 41, 1)
+      return
+    }
+    expect(events).toEqual(['start', 'end'])
+    expect(batches).toEqual(channel === 'input' && interrupt === 'hide'
+      ? ['start', 'cancel']
+      : channel === 'input' && interrupt === 'stop' ? ['start'] : ['start', 'end'])
+    expect(onTap).not.toHaveBeenCalled()
+    if (interrupt === 'stop') {
+      expect(session.disposed()).toBe(1)
+      return
+    }
+    session.touch('start', 31, 41, 1)
+    session.touch('end', 31, 41, 1)
+    expect(onTap).toHaveBeenCalledExactlyOnceWith('button', 31, 41, 1)
+  }
+  finally {
+    session.stop()
+  }
+})
 
 describe('mini-game frame subscriptions', () => {
   function onDemand(onDraw?: () => void) {

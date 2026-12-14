@@ -120,9 +120,35 @@ try {
       }
     }
 
+    await open('?press-test=1')
+    const beforePress = await frame()
+    const [dialX, dialY] = play[0]
+    await page.mouse.move(dialX, dialY)
+    await page.mouse.down()
+    const held = await frame()
+    assert.notEqual(held, beforePress, 'pressing the dial displays feedback')
+    await advance(4)
+    assert.equal(await frame(), held, 'a held dial has not yet rotated the bridge')
+    await page.mouse.move(dialX + 20, dialY)
+    await page.mouse.move(dialX, dialY)
+    await page.mouse.up()
+    assert.equal(await frame(), beforePress, 'a drag back onto the dial clears feedback without turning it')
+    await page.mouse.down()
+    await setHidden(true)
+    await setHidden(false)
+    await page.mouse.up()
+    assert.equal(await frame(), beforePress, 'hiding the game cancels the press and ignores its late release')
+    await drive([play[0], 4])
+    assert.notEqual(await frame(), beforePress, 'a fresh release on the dial still rotates the bridge')
+
     await open('?fall-test=1')
     await frame()
-    await drive([journeys.monument.alternate.play[0]])
+    await page.mouse.move(...journeys.monument.alternate.play[0])
+    await page.mouse.down()
+    const pressedBeacon = await frame()
+    await advance(20)
+    assert.equal(await frame(), pressedBeacon, 'holding the beacon does not start the walk')
+    await page.mouse.up()
     await frame()
     await advance(2)
     assert.equal(hasMonumentFallWarning(await frame()), false, 'walking has not reached the fall cue')
@@ -133,10 +159,13 @@ try {
     await advance(1)
     assert.ok(hasMonumentFallWarning(await frame(), journeys.monument.alternate.play[0]), 'the first resumed 50ms step displays the warning near the picked beacon')
 
-    async function warningAt(x) {
+    async function warningAt(x, releaseX = x) {
       await open(`?warning-contact=${x}`)
       await frame()
-      await drive([[x, 341]])
+      await page.mouse.move(x, 341)
+      await page.mouse.down()
+      await page.mouse.move(releaseX, 341)
+      await page.mouse.up()
       await frame()
       await advance(3)
       return monumentFallWarningX(await frame())
@@ -146,6 +175,7 @@ try {
     const fallbackWarning = await warningAt(226)
     assert.ok(rightWarning - leftWarning > 4, 'two off-center physical hits place the warning at different points')
     assert.ok(fallbackWarning > leftWarning && fallbackWarning < rightWarning, 'a fuzzy hit outside the box anchors the warning to the beacon center')
+    assert.equal(await warningAt(210, 217), fallbackWarning, 'an exact press followed by a fuzzy release uses the release hit')
 
     await open('#?bridge=2')
     const first = await frame()

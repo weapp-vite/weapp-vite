@@ -2,7 +2,7 @@ import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createRenderer2D } from '@wevu/pixijs/2d'
-import { animateProgress, createKeyframeTrack, createVectorKeyframeTrack } from '@wevu/pixijs/game'
+import { animateProgress, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const stations = [[-4, 2], [0, 2], [0, -2]] as const
@@ -100,10 +100,12 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   if (plaque) {
     scenery.push(plaque.mesh)
   }
+  const pressedMarker = box(0xC7EFF9, [0.16, 0.16, 0.16], [0, 0, 0], Math.PI / 4)
+  pressedMarker.visible = false
   const scene = [...scenery, ...spans, jacket, hood]
   const wonScene = [...scene, beacon]
   const controls = [dial, beacon]
-  const playingScene = [...scene, ...controls]
+  const playingScene = [...scene, ...controls, pressedMarker]
   const lostScene = [...scene, warning]
 
   let phase: GameSnapshot['phase'] = 'playing'
@@ -187,6 +189,51 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     })
   }
 
+  let exactBeacon = false
+  const input = createTapGesture({
+    pick(x, y) {
+      if (phase !== 'playing') {
+        return 'restart' as const
+      }
+      if (cancelWalk) {
+        return
+      }
+      const exact = world.renderer.pickBox(x, y, controls, world.camera, hit)
+      exactBeacon = exact === beacon
+      if (exact) {
+        return exact
+      }
+      // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
+      const turn = world.distanceTo(dial.position, x, y)
+      const walk = world.distanceTo(beacon.position, x, y)
+      return turn <= 48 && turn < walk ? dial : walk <= 50 ? beacon : undefined
+    },
+    onPressChange(target, pressed) {
+      if (target === 'restart') {
+        return
+      }
+      pressedMarker.visible = pressed
+      if (pressed) {
+        pressedMarker.position[0] = target.position[0]
+        pressedMarker.position[1] = target.position[1] + 0.32
+        pressedMarker.position[2] = target.position[2]
+      }
+      dirty = true
+    },
+    onTap(target) {
+      if (target === 'restart') {
+        restart()
+      }
+      else if (target === dial) {
+        angles[score] = quarterTurn - angles[score]
+        dirty = true
+      }
+      else if (target === beacon) {
+        startWalk(exactBeacon ? hit.point : beacon.position)
+      }
+    },
+  })
+
   return {
     enter(entry) {
       const bridge = entry?.query?.bridge
@@ -203,33 +250,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       world.resize(viewport)
       dirty = true
     },
-    input(kind, x, y) {
-      if (kind !== 'start') {
-        return
-      }
-      if (phase !== 'playing') {
-        restart()
-        return
-      }
-      if (cancelWalk) {
-        return
-      }
-      const exact = world.renderer.pickBox(x, y, controls, world.camera, hit)
-      let target = exact
-      if (!target) {
-        // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
-        const turn = world.distanceTo(dial.position, x, y)
-        const walk = world.distanceTo(beacon.position, x, y)
-        target = turn <= 48 && turn < walk ? dial : walk <= 50 ? beacon : undefined
-      }
-      if (target === dial) {
-        angles[score] = quarterTurn - angles[score]
-        dirty = true
-      }
-      else if (target === beacon) {
-        startWalk(exact === beacon ? hit.point : beacon.position)
-      }
-    },
+    input,
     frame(seconds) {
       const dt = Math.min(0.05, Math.max(0, seconds))
       for (let i = 0; i < spans.length; i++) {

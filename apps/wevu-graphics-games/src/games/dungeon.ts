@@ -24,6 +24,8 @@ const START_TORCH = 10
 const SHADOW_COST = 4
 const EMBERS = 10
 const REPLAY_TOUCH_PADDING = 8
+const REPLAY_COLOR = '#815032'
+const REPLAY_PRESSED_COLOR = '#a26746'
 const torchLabelStyle = { color: '#ffcd7c', size: 16 }
 const bestScoreStyle = { align: 'right', color: '#a4e2bb', size: 12 } as const
 const swipeSteps: Record<SwipeDirection, readonly [number, number]> = {
@@ -81,7 +83,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
     flame.closePath()
   }
   const fallbackTorch = flame && artwork.path(flame, { fill: '#e89143', stroke: '#ffdf9a', lineWidth: 0.045 })
-  const replay = playfield.rect({ width: 0, height: 50, color: '#815032', visible: false })
+  const replay = playfield.rect({ width: 0, height: 50, color: REPLAY_COLOR, visible: false })
   replay.hitArea = {
     contains(x, y) {
       return x >= -REPLAY_TOUCH_PADDING && x < replay.width + REPLAY_TOUCH_PADDING
@@ -248,7 +250,11 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
   })
 
   const replayTap = createTapGesture({
-    pick: (x, y) => playfield.hitTest(x, y),
+    pick: (x, y) => playfield.hitTest(x, y) === replay ? replay : undefined,
+    onPressChange(target, pressed) {
+      target.color = pressed ? REPLAY_PRESSED_COLOR : REPLAY_COLOR
+      invalidate()
+    },
     onTap() {
       swipe.reset()
       row = column = 1
@@ -300,12 +306,12 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       replay.visible = phase !== 'playing' && replay.width > 0
       layoutWalls(viewport)
     },
-    input(kind, x, y, pointerId) {
+    input(kind, x, y, pointerId, details) {
       if (kind === 'cancel' || kind === 'end') {
         swipe(kind, x, y, pointerId)
       }
       if (phase !== 'playing') {
-        replayTap(kind, x, y, pointerId)
+        replayTap(kind, x, y, pointerId, details)
         return
       }
       if (kind !== 'start' || tile === 0) {

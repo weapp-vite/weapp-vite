@@ -31,6 +31,12 @@ export interface MiniGameTouchFrame {
   readonly timeStamp?: number
 }
 
+const releaseGuards = new WeakMap<MiniGameTouchDetails | MiniGameTouchFrame, (pointerId: number) => boolean>()
+
+export function canConfirmRelease(pointerId: number, source?: MiniGameTouchDetails | MiniGameTouchFrame): boolean {
+  return source === undefined || releaseGuards.get(source)?.(pointerId) !== false
+}
+
 interface TouchIdentity { identifier: number, force?: number }
 interface Position { x: number, y: number }
 interface TouchPoint extends TouchIdentity { clientX: number, clientY: number }
@@ -97,11 +103,23 @@ export function createTouchStream<T extends TouchIdentity>({ multiTouch, isRunni
     timeStamp: number | undefined
     generation: number
   }[] | undefined
+  let nextPacket = 0
 
-  function emitFrame(kind: MiniGameInputPhase, changedTouches: MiniGameTouchPoint[], timeStamp?: number) {
+  function emitFrame(kind: MiniGameInputPhase, changedTouches: MiniGameTouchPoint[], timeStamp?: number, canConfirm?: (pointerId: number) => boolean) {
     const touches = active ? Array.from(active, ([pointerId, { x, y }]) => ({ pointerId, x, y })) : []
     publishedTouches = touches
-    emitTouch?.({ kind, touches, changedTouches, ...(timeStamp === undefined ? undefined : { timeStamp }) })
+    const frame = { kind, touches, changedTouches, ...(timeStamp === undefined ? undefined : { timeStamp }) }
+    if (!canConfirm) {
+      emitTouch?.(frame)
+      return
+    }
+    releaseGuards.set(frame, canConfirm)
+    try {
+      emitTouch?.(frame)
+    }
+    finally {
+      releaseGuards.delete(frame)
+    }
   }
 
   function cancelActive(timeStamp?: number) {
@@ -150,6 +168,28 @@ export function createTouchStream<T extends TouchIdentity>({ multiTouch, isRunni
     }
   }
 
+  function canConfirmReleaseAt(current: number, pointerId: number): boolean {
+    if (current !== generation || !isRunning()) {
+      return false
+    }
+    if (pending) {
+      for (let index = nextPacket; index < pending.length; index++) {
+        const packet = pending[index]!
+        if (packet.generation !== current || (packet.kind !== 'start' && packet.kind !== 'cancel')) {
+          continue
+        }
+        if (packet.kind === 'cancel' && !packet.changedTouches.length) {
+          return false
+        }
+        if (packet.changedTouches.some(touch => touch.identifier === pointerId)) {
+          // 同一 ID 的新按下之后，排队的取消属于下一次触摸。
+          return packet.kind === 'start'
+        }
+      }
+    }
+    return true
+  }
+
   function dispatch(kind: MiniGameInputPhase, changedTouches: ArrayLike<T>, timeStamp?: number) {
     if (!isRunning()) {
       return
@@ -166,6 +206,8 @@ export function createTouchStream<T extends TouchIdentity>({ multiTouch, isRunni
       return
     }
     const current = generation
+    // 保持原生事件的派发顺序，但允许尚未确认的手势观察同步切后台、关闭或排队的原生取消。
+    const canConfirm = kind === 'end' ? (pointerId: number) => canConfirmReleaseAt(current, pointerId) : undefined
     const changes: MiniGameTouchPoint[] | undefined = emitTouch ? [] : undefined
     for (let index = 0; index < changedTouches.length; index++) {
       const touch = changedTouches[index]!
@@ -201,20 +243,38 @@ export function createTouchStream<T extends TouchIdentity>({ multiTouch, isRunni
         contact.y = y
       }
       changes?.push({ pointerId: id, x, y })
-      emit?.(kind, x, y, id, details)
+      if (details && canConfirm) {
+        releaseGuards.set(details, canConfirm)
+        try {
+          emit?.(kind, x, y, id, details)
+        }
+        finally {
+          releaseGuards.delete(details)
+        }
+      }
+      else {
+        emit?.(kind, x, y, id, details)
+      }
     }
     if (changes?.length && generation === current && isRunning()) {
-      emitFrame(kind, changes, timeStamp)
+      emitFrame(kind, changes, timeStamp, canConfirm)
     }
   }
 
   function drain() {
-    if (pending) {
+    if (!pending) {
+      return
+    }
+    try {
       for (const packet of pending) {
+        nextPacket++
         if (packet.generation === generation) {
           dispatch(packet.kind, packet.changedTouches, packet.timeStamp)
         }
       }
+    }
+    finally {
+      nextPacket = 0
     }
   }
 

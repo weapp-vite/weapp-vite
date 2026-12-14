@@ -561,7 +561,11 @@ const input = createTapGesture({
 
 `pick` 只做命中查询，在按下和有效抬起时调用。返回同一个节点或业务标识才算点击；未命中返回 `undefined`，玩法状态在 `onTap` 中更新。默认任一次移动达到 8 个逻辑像素就放弃本次点击，可调 `threshold`；设为 `Infinity` 只比较目标。启用 `multiTouch` 时各 `pointerId` 独立；取消不会触发。无需绑定 DOM 事件，游戏可以使用自己的拾取规则。每个游戏实例创建自己的手势。
 
+需要显示按压状态时，传 `onPressChange(target, pressed, pointerId)`。按下命中目标时收到 `true`；达到拖动阈值、抬起或收到取消时收到一次 `false`。抬起时先用按压状态下的形状做命中查询，再清除反馈；只有有效轻点才会随后执行 `onTap`。可在反馈回调里改颜色或显示提示，再用当前场景的 `invalidate()` 请求重绘。与 [PixiJS 的 pointerdown、pointerupoutside 和 pointertap](https://github.com/pixijs/pixijs/blob/v8.16.0/src/events/EventBoundary.ts) 一样，按压状态和操作确认分开；App WebView、H5 和微信、抖音、支付宝、小红书等入口沿用已有的触点归一化。《火把地牢》的重开按钮与《浮阶谜径》的机关使用同一套回调。
+
 需要同时计算多个触点时，可启用 `multiTouch: true` 并实现 `touchInput({ kind, touches, changedTouches, timeStamp })`。每次微信 [`wx.onTouchMove`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/wx.onTouchMove.html) 等原生事件只发一批：`touches` 是更新后的游戏逻辑坐标，`changedTouches` 含这批变动（包括已抬起或取消的触点）。`input` 仍可独立使用，也可同时订阅。正常输入先派发逐指的 `input`，再发整批；切后台、布局变化或宿主未指明取消触点时，整批取消先发，避免旧手势残留。
+
+可直接把 `createTapGesture()` 的返回值交给 `input`。手工转发时，把原始 `details` 作为手势的第五个参数；在 `touchInput` 里遍历 `changedTouches` 时则传原始 `frame`。这样，即使反馈回调同步切后台、关闭场景、改变布局或收到宿主取消，未确认的轻点也不会执行，不需要再订阅平台事件。
 
 启用 `multiTouch: true` 后，可用 `touchInput: createPinchGesture({ onPinch, onPinchStart, singleInput })`。`onPinch(scale, centerX, centerY)` 给出相对双指初始距离的倍率和当前中心。用 `onTransform(scale, centerX, centerY, rotationDelta)` **替代** `onPinch`，可同时收到本次移动的转角（弧度，顺时针为正，取最短角度）；触点重合或刚分开时转角为 `0`，避免方向跳变。为兼容共享配置，如果提供了 `onPinch`，它仍优先。回调不移动节点、不修改相机、不安排刷新；应用可以只用自己需要的数值。
 
