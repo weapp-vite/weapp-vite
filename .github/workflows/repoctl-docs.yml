@@ -37,7 +37,7 @@ env:
 
 jobs:
   sites:
-    if: ${{ github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' }}
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

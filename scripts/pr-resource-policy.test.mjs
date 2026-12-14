@@ -99,7 +99,7 @@ describe('PR resource admission before allocating runners', () => {
     ['nightly-performance.yml', 'pull_request', false],
   ])('routes the performance reporter only for %s / %s', async (file, event, admitted) => {
     const workflow = await read('ci-pr-status.yml')
-    const github = { event_name: 'workflow_run', event: { workflow_run: { name: 'Custom display title', path: `.github/workflows/${file}`, event, conclusion: 'failure' } } }
+    const github = { event_name: 'workflow_run', repository: 'weapp-vite/weapp-vite', event: { workflow_run: { name: 'Custom display title', path: `.github/workflows/${file}`, event, conclusion: 'failure' } } }
     expect(condition(workflow.jobs.performance.if, github)).toBe(admitted)
   })
 

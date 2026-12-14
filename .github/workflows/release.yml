@@ -73,7 +73,7 @@ permissions:
 jobs:
   native-addon-build:
     name: Build native addon (${{ matrix.id }})
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '17 22 * * *') || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap') }}
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' && ((github.event_name == 'schedule' && github.event.schedule == '17 22 * * *') || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -450,7 +450,7 @@ jobs:
 
   oidc-audit:
     name: Audit npm OIDC
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc-audit' }}
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' && github.event_name == 'workflow_dispatch' && inputs.mode == 'oidc-audit' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -542,7 +542,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   bootstrap-toolchain:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' }}
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' && github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' }}
     uses: ./.github/workflows/reusable-repoctl-toolchain.yml
   bootstrap-publish:
     name: Publish bootstrap package

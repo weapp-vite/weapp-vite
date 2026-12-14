@@ -20,6 +20,7 @@ env:
 
 jobs:
   toolchain:
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' }}
     uses: ./.github/workflows/reusable-repoctl-toolchain.yml
 
   verify:

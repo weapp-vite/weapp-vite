@@ -72,7 +72,7 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.equal(job?.['runs-on'], 'ubuntu-latest')
   assert.equal(job?.needs, 'native-addon-build')
   assert.equal(nativeBuild?.['runs-on'], githubExpression('matrix.runner'))
-  assert.equal(nativeBuild?.if, githubExpression('(github.event_name == \'schedule\' && github.event.schedule == \'17 22 * * *\') || github.event_name == \'push\' || (github.event_name == \'workflow_dispatch\' && inputs.mode != \'oidc-audit\' && inputs.mode != \'bootstrap\')'))
+  assert.equal(nativeBuild?.if, githubExpression('github.repository == \'weapp-vite/weapp-vite\' && ((github.event_name == \'schedule\' && github.event.schedule == \'17 22 * * *\') || github.event_name == \'push\' || (github.event_name == \'workflow_dispatch\' && inputs.mode != \'oidc-audit\' && inputs.mode != \'bootstrap\'))'))
   const ciToolchain = JSON.parse(await fs.readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.github/ci-toolchain.json'), 'utf8')) as {
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
   }

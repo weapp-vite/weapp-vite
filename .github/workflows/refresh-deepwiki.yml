@@ -25,6 +25,7 @@ permissions:
 jobs:
   deepwiki:
     name: DeepWiki index status and explicit refresh
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

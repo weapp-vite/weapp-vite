@@ -19,6 +19,7 @@ env:
 jobs:
   update:
     name: Update WeChat JSON Schema metadata and generated files
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' || github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
