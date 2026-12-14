@@ -10,7 +10,7 @@ import { installAudioHarness, waitForHitAudio } from './audioHarness.mjs'
 import { installCanvasCaptureHarness, verifyDungeonCapture } from './dungeonCaptureCheck.mjs'
 import { assertDormantGame, verifyDeferredTorch, verifyTorchFlicker, verifyTorchTrim } from './frameDemandCheck.mjs'
 import { journeys } from './journeys.mjs'
-import { hasMonumentFallWarning, hasRaisedMonumentBeacon, verifyMonumentEntry } from './monumentEntryCheck.mjs'
+import { hasMonumentFallWarning, hasRaisedMonumentBeacon, monumentProgressPixels, verifyMonumentEntry } from './monumentEntryCheck.mjs'
 import { selectGames } from './selectGames.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
@@ -195,6 +195,23 @@ try {
         const getContext = canvas.getContext.bind(canvas)
         // 保留浏览器 WebGL 缓冲，允许在下一次自动化调用中对比已绘制的帧。
         canvas.getContext = (kind, options) => getContext(kind, kind === 'webgl' ? { ...options, preserveDrawingBuffer: true } : options)
+        if (offscreenMode === 'refresh-rejected') {
+          const gl = canvas.getContext('webgl')
+          const upload = gl.texImage2D.bind(gl)
+          const uploaded = new WeakSet()
+          window.rejectedTextureRefreshes = 0
+          gl.texImage2D = (...args) => {
+            const source = args.at(-1)
+            if (source && typeof source === 'object') {
+              if (uploaded.has(source)) {
+                window.rejectedTextureRefreshes++
+                throw new Error('Host rejected a second upload of the same Canvas')
+              }
+              uploaded.add(source)
+            }
+            upload(...args)
+          }
+        }
         if (new URLSearchParams(location.search).get('webgl-events') === 'none') {
           // 宿主安排恢复，游戏只得到一个没有 DOM 事件接口的画布。
           canvas.addEventListener('webglcontextlost', event => event.preventDefault())
@@ -682,6 +699,7 @@ try {
       const { play, restart, alternate } = journeys.monument
       const secondBridge = play.slice(-3)
       const firstFrame = await captureFrame()
+      assert.equal(monumentProgressPixels(firstFrame), 0, 'no completed bridges are shown at the initial spawn')
       await drive([alternate.play[0], 2])
       assert.equal(hasMonumentFallWarning(await captureFrame()), false, 'the warning must not appear before the walker begins to fall')
       await drive([1])
@@ -691,6 +709,8 @@ try {
       assert.equal(await captureFrame(), firstFrame, 'replay restores the first bridge after a fall')
       await page.goto('http://games.test/monument?bridge=2&webgl-events=none')
       const checkpoint = await captureFrame()
+      const checkpointProgress = monumentProgressPixels(checkpoint)
+      assert.ok(checkpointProgress > 0, 'one completed bridge is painted onto the 3D signboard')
       assert.notEqual(checkpoint, firstFrame, `${monumentPlatform}: cold entry selects the second bridge`)
       assert.deepEqual(await page.locator('canvas').evaluate(canvas => ({
         width: canvas.width,
@@ -723,9 +743,33 @@ try {
       assert.equal(restored, checkpoint, 'the first ordinary frame restores the existing bridge without input')
       assert.equal(hasRaisedMonumentBeacon(checkpoint, secondBridge[1]), false)
       await drive(secondBridge)
-      assert.ok(hasRaisedMonumentBeacon(await captureFrame(), secondBridge[1]), 'the gold victory beacon rises after the second bridge')
+      const victory = await captureFrame()
+      assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), 'the gold victory beacon rises after the second bridge')
+      assert.ok(monumentProgressPixels(victory) > checkpointProgress * 1.5, 'the existing signboard updates to two completed bridges')
       await drive([restart])
       assert.equal(await captureFrame(), checkpoint, 'replay keeps the chosen bridge')
+      if (monumentPlatform === 'wx') {
+        let fallbackInitial
+        for (const mode of ['unavailable', 'refresh-rejected']) {
+          await page.goto(`http://games.test/monument?offscreen=${mode}`)
+          const initial = await captureFrame()
+          if (mode === 'unavailable') {
+            fallbackInitial = initial
+          }
+          else {
+            assert.notEqual(initial, fallbackInitial, 'the signboard renders before the host rejects its refresh')
+          }
+          await drive(play)
+          const victory = await captureFrame()
+          assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), `${mode}: unsupported dynamic textures do not block victory`)
+          assert.equal(monumentProgressPixels(victory), 0, `${mode}: the optional signboard never shows stale bridge progress`)
+          await drive([restart, ...play])
+          assert.equal(await captureFrame(), victory, `${mode}: replay still wins without the signboard`)
+          if (mode === 'refresh-rejected') {
+            assert.equal(await page.evaluate(() => window.rejectedTextureRefreshes), 1, 'a rejected refresh disables the signboard without another upload')
+          }
+        }
+      }
       assert.deepEqual(failures, [])
       console.log(`monument (Chromium ${monumentPlatform} simulation): fall, linked checkpoint, WebGL recovery, victory and replay passed`)
       continue
@@ -1041,7 +1085,10 @@ try {
             })
           : undefined
         const { game, draw, stop } = createRenderProbe(canvas, (canvas, context) => games[id](canvas, {
-          createOffscreenCanvas: () => undefined,
+          ...(id === 'dungeon' && { createOffscreenCanvas: () => undefined }),
+          ...(id === 'monument' && {
+            createOffscreenCanvas: ({ width, height }) => new OffscreenCanvas(width, height),
+          }),
           createPath2D: () => undefined,
           loadFont: path => Promise.resolve(window.wx.loadFont(path)),
           loadJson(filePath, decode) {

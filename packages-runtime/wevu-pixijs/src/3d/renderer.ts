@@ -373,6 +373,10 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
     return true
   }
 
+  function isTextureContextLost(live: RendererState): boolean {
+    return recovery ? observeContextLoss(live) : live.gl.isContextLost?.() === true
+  }
+
   function isContextReady(live: RendererState, checkProgram = !detachRecovery): boolean {
     if (observeContextLoss(live)) {
       return false
@@ -608,6 +612,22 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const plane = registerMesh(live, 'plane', vertices, options, frameImageSize) as Plane3D
       plane.setFrame = (frame, texture) => setPlaneFrame(plane, color, frame, texture)
       return plane
+    },
+    updateTexture(image) {
+      const live = requireLive()
+      if (!live.textures || !isContextReady(live) || (!recovery && isTextureContextLost(live))) {
+        return false
+      }
+      try {
+        return (live.textures?.update(image) ?? false) && !isTextureContextLost(live)
+      }
+      catch (error) {
+        if (!isTextureContextLost(live)) {
+          throw error
+        }
+        // 启用恢复时从网格保留的源图重新上传最新像素。
+        return false
+      }
     },
     project(point, camera, out) {
       const live = requireLive()

@@ -26,6 +26,17 @@ export function hasMonumentFallWarning(frame) {
   return false
 }
 
+export function monumentProgressPixels(frame) {
+  const { data } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
+  let lit = 0
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 1] >= 225 && data[i + 1] - data[i] >= 28 && data[i + 2] < 130) {
+      lit++
+    }
+  }
+  return lit
+}
+
 export async function verifyMonumentEntry({ page, play, restart, drive, frame, firstFrame, winningFrame }) {
   const secondBridge = play.slice(-3)
   await page.goto('http://games.test/monument')

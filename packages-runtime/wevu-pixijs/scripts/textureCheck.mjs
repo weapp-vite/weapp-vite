@@ -1,5 +1,97 @@
 import assert from 'node:assert/strict'
 
+export async function verifyDynamicTexture(page) {
+  const observed = await page.evaluate(async () => {
+    const { createScene3D } = await import('/3d.mjs')
+    const { createRenderer2D } = await import('/2d.mjs')
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl')
+    const scene = createScene3D(canvas, { contextRecovery: true })
+    scene.resize(80, 60, 2)
+    const source = new OffscreenCanvas(13, 9)
+    const art = createRenderer2D(source)
+    const ink = art.stage.rect({ width: 13, height: 9, color: '#f00' })
+    art.render()
+    const unused = scene.updateTexture(source)
+    const first = scene.plane({ position: [-0.7, 0, 0], texture: source })
+    const second = scene.plane({ position: [0.7, 0, 0], texture: source, frame: { x: 3, y: 2, width: 7, height: 5 } })
+    const points = [scene.project(first.position), scene.project(second.position)]
+    const rgba = new Uint8Array(4)
+    const capture = () => {
+      scene.render()
+      return points.map(({ x, y }) => {
+        gl.readPixels(Math.floor(x * 2), canvas.height - 1 - Math.floor(y * 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+        return Array.from(rgba)
+      })
+    }
+    const before = capture()
+    const handle = gl.getParameter(gl.TEXTURE_BINDING_2D)
+    ink.color = '#0f0'
+    art.render()
+    const stale = capture()
+    const refreshed = scene.updateTexture(source)
+    const after = capture()
+    const sameHandle = gl.isTexture(handle) && gl.getParameter(gl.TEXTURE_BINDING_2D) === handle
+    source.width = 14
+    let rejectedResize = false
+    try {
+      scene.updateTexture(source)
+    }
+    catch (error) {
+      rejectedResize = error instanceof RangeError
+    }
+    const afterRejected = capture()
+    source.width = 13
+
+    function contextEvent(name, trigger) {
+      return new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error(`Canvas did not emit ${name}`)), 2500)
+        canvas.addEventListener(name, () => {
+          clearTimeout(deadline)
+          resolve()
+        }, { once: true })
+        trigger()
+      })
+    }
+    const extension = gl.getExtension('WEBGL_lose_context')
+    await contextEvent('webglcontextlost', () => extension.loseContext())
+    ink.color = '#00f'
+    art.render()
+    const whileLost = scene.updateTexture(source)
+    await contextEvent('webglcontextrestored', () => setTimeout(() => extension.restoreContext(), 0))
+    const afterRecovery = capture()
+    first.dispose()
+    second.dispose()
+    const released = scene.updateTexture(source)
+    scene.dispose()
+    const unrecoverable = createScene3D(canvas)
+    unrecoverable.plane({ texture: source })
+    const defaultExtension = gl.getExtension('WEBGL_lose_context')
+    await contextEvent('webglcontextlost', () => defaultExtension.loseContext())
+    const disabledRecoveryUpdates = [unrecoverable.updateTexture(source), unrecoverable.updateTexture(source)]
+    unrecoverable.dispose()
+    return { unused, before, stale, refreshed, after, sameHandle, rejectedResize, afterRejected, whileLost, afterRecovery, released, disabledRecoveryUpdates }
+  })
+  const red = [255, 0, 0, 255]
+  const green = [0, 255, 0, 255]
+  const blue = [0, 0, 255, 255]
+  assert.deepEqual(observed, {
+    unused: false,
+    before: [red, red],
+    stale: [red, red],
+    refreshed: true,
+    after: [green, green],
+    sameHandle: true,
+    rejectedResize: true,
+    afterRejected: [green, green],
+    whileLost: false,
+    afterRecovery: [blue, blue],
+    released: false,
+    disabledRecoveryUpdates: [false, false],
+  })
+  console.log('2D canvas texture: shared 3D pixels refresh with the original handle and recover the latest source')
+}
+
 export async function verifyMeshTextures(page) {
   const result = await page.evaluate(async () => {
     const { createRenderer3D } = await import('/3d.mjs')

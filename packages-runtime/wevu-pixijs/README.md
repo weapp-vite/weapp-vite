@@ -464,6 +464,14 @@ const atlas = await loadSpriteAtlas('assets/torch.json', assets, {
 
 不传时，2D 保留 Canvas 已有的采样设置，3D 保持线性过滤。2D 只在绘制期间修改宿主已有的 `imageSmoothingEnabled`，画完恢复；宿主没有该开关时保留其原有表现。该选项不改变图集坐标、逻辑尺寸或 DPR。使用平滑插值时，完全切掉透明边可能影响轮廓；想保留过渡可在导出图集时保留透明边。
 
+### 把 2D 动画或计分牌贴到 3D 场景
+
+小游戏用 `context.createOffscreenCanvas({ type: '2d', width: 64, height: 24 })` 获取独立画布；H5／App WebView 也可给 `createRenderer2D()` 传入同一文档创建的独立 Canvas。先绘好初始内容，再把画布作为 `createPlane({ texture: source })` 或 `scene.plane({ texture: source })` 的纹理。之后只在内容变化时调用 `renderer2D.render()` 和 `renderer3D.updateTexture(source)`（场景入口也提供 `scene.updateTexture(source)`），再沿用原有帧循环或请求重绘。
+
+参照 [PixiJS `TextureSource.update()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/rendering/renderers/shared/texture/sources/TextureSource.ts)，更新的是源图，所有共用这张图的网格一起刷新。刷新复用现有 WebGL 纹理，不重建网格，不改变 UV 或画布大小；像素尺寸变化时须换一张源图。还没有活跃纹理时返回 `false`；启用 WebGL 恢复时，下一次重建会读取源图的最新像素。
+
+[微信混合渲染](https://developers.weixin.qq.com/minigame/dev/guide/performance/perf-action-render-bind.html)使用 WebGL 图像上传；[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/render)、[支付宝](https://opendocs.alipay.com/mini-game/091o6p?pathHash=14a5404f)、[小红书](https://miniapp.xiaohongshu.com/doc/DC608047)的画布规则仍由各宿主入口处理。宿主不能创建离屏画布或不能将其上传为纹理时，可像[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)一样不显示可选计分牌，保留可玩的 3D 场景。
+
 ## 在微信小游戏中使用
 
 在小游戏的 `game.js` 入口调用 `startMiniGame(createGame)`。库默认通过微信的 [`wx.createCanvas()`](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/wx.createCanvas.html) 创建屏幕画布，然后驱动 `resize(viewport)`、`frame(seconds)` 和 `input(kind, x, y, pointerId)`。如果项目已经创建屏幕画布，就调用 `startMiniGame(createGame, { canvas })`；库直接复用它，也不指定用 2D、WebGL 还是自定义渲染器。

@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { journeys } from './journeys.mjs'
-import { hasMonumentFallWarning, hasRaisedMonumentBeacon } from './monumentEntryCheck.mjs'
+import { hasMonumentFallWarning, hasRaisedMonumentBeacon, monumentProgressPixels } from './monumentEntryCheck.mjs'
 
 const viewport = { width: 360, height: 720 }
 const { play, restart } = journeys.monument
@@ -137,12 +137,15 @@ try {
     const first = await frame()
     await drive(firstBridge)
     const checkpoint = await frame()
+    const firstBridgePixels = monumentProgressPixels(checkpoint)
+    assert.ok(firstBridgePixels > 0, 'the WebView-compatible Canvas texture shows the first bridge as complete')
     assert.notEqual(checkpoint, first, 'the first bridge can be crossed and hash text does not set the entry')
     await open('?bridge=2')
     assert.equal(await frame(), checkpoint, 'the first frame of a cold link is already on bridge 2')
     assert.equal(hasRaisedMonumentBeacon(checkpoint, secondBridge[1]), false)
     await drive(secondBridge)
     const victory = await frame()
+    assert.ok(monumentProgressPixels(victory) > firstBridgePixels * 1.5, 'the same signboard updates after the second bridge')
     assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), 'the bridge 2 link can be played through to the raised victory beacon')
     await drive([restart])
     assert.equal(await frame(), checkpoint, 'replay returns to the linked bridge')

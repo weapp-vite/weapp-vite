@@ -24,6 +24,7 @@ export function createScene3D(canvas: CanvasTarget, options?: Scene3DOptions): S
   return {
     box: options => track(renderer.createBox(options)),
     plane: options => track(renderer.createPlane(options)),
+    updateTexture: renderer.updateTexture,
     resize: renderer.resize,
     render() {
       renderer.render(meshes, camera)

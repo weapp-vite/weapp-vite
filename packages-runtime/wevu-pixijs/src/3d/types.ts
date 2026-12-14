@@ -151,6 +151,8 @@ export interface Renderer3D {
 export interface CanvasRenderer3D extends Renderer3D {
   /** 创建已具备 UV 的矩形，可用 render() 和其他网格一起绘制。 */
   createPlane: (options?: Plane3DOptions) => Plane3D
+  /** 为所有引用此源图的网格上传新像素，不重建网格或请求重绘。源图像素尺寸必须不变；无活跃纹理或上下文丢失时返回 false。 */
+  updateTexture: (image: Image2D) => boolean
   /** 逻辑屏幕坐标反投影到平面，只接受近远裁剪面之间的交点。未命中时返回 null，不改写 out。 */
   unprojectToPlane: (x: number, y: number, plane: WorldPlane3D, camera?: Camera3D, out?: XYZ) => XYZ | null
   /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
@@ -168,6 +170,8 @@ export interface Scene3D {
   box: (options?: Box3DOptions) => Mesh3D
   /** 创建矩形并登记到场景；它不参加盒子拾取。 */
   plane: (options?: Plane3DOptions) => Plane3D
+  /** 为本场景中的共享动态纹理上传新像素。 */
+  updateTexture: CanvasRenderer3D['updateTexture']
   resize: Renderer3D['resize']
   /** 先绘制不透明网格，再按 transparentSort 选定的规则绘制半透明网格。 */
   render: () => void

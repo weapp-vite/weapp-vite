@@ -1,5 +1,7 @@
+import type { CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
+import { createRenderer2D } from '@wevu/pixijs/2d'
 import { animateProgress, createKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
@@ -11,6 +13,47 @@ const bridgeFall = createKeyframeTrack([
   { at: fallStart, value: 0, ease: part => part * part },
   { at: 1, value: 8 * (1 - fallStart) ** 2 },
 ])
+
+function createProgressPlaque(renderer: CanvasRenderer3D, context: MiniGameContext) {
+  const source = context.createOffscreenCanvas({ type: '2d', width: 64, height: 24 })
+  if (!source) {
+    return
+  }
+  try {
+    const { stage, render } = createRenderer2D(source)
+    stage.rect({ width: 64, height: 24, color: '#22334d' })
+    const unlit = '#4d6581'
+    const lit = '#c8f76b'
+    const first = stage.rect({ x: 5, y: 5, width: 24, height: 14, color: unlit })
+    const second = stage.rect({ x: 35, y: 5, width: 24, height: 14, color: unlit })
+    render()
+    const mesh = renderer.createPlane({ width: 1.45, height: 0.54, position: [0, 2.22, -2.25], texture: source })
+    let shown = 0
+    return {
+      mesh,
+      update(completed: number) {
+        if (!mesh.visible || shown === completed) {
+          return
+        }
+        try {
+          first.color = completed > 0 ? lit : unlit
+          second.color = completed > 1 ? lit : unlit
+          render()
+          renderer.updateTexture(source)
+          shown = completed
+        }
+        catch {
+          // 隐藏可选计分牌并释放纹理；绘制列表仍引用这个网格。
+          mesh.visible = false
+          mesh.texture = undefined
+        }
+      },
+    }
+  }
+  catch {
+    // 此计分牌可选：不能把 2D 画布作为纹理的宿主仍可完成两座浮桥。
+  }
+}
 
 export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game {
   const world = createWorld(canvas, [-1.25, -0.35, 0.65], [6.25, 7.4, 16], { contextRecovery: true })
@@ -47,6 +90,10 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   warning.rotation[2] = Math.PI / 4
   const jacket = box(0x6B4FA7, [0.36, 0.44, 0.34], [-4, 0.22, 2])
   const hood = box(0xFFF3DC, [0.26, 0.25, 0.27], [-4, 0.53, 2], Math.PI / 4)
+  const plaque = createProgressPlaque(world.renderer, context)
+  if (plaque) {
+    scenery.push(plaque.mesh)
+  }
   const scene = [...scenery, ...spans, jacket, hood]
   const wonScene = [...scene, beacon]
   const controls = [dial, beacon]
@@ -85,6 +132,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     cancelWalk = undefined
     fallingWarning = false
     score = checkpoint
+    plaque?.update(score)
     angles[0] = spans[0].rotation[1] = checkpoint === 0 ? quarterTurn : 0
     angles[1] = spans[1].rotation[1] = 0
     const [x, z] = stations[checkpoint]
@@ -124,6 +172,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         else {
           cues()
         }
+        plaque?.update(score)
       },
     })
   }
