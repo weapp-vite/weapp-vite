@@ -86,7 +86,7 @@ flowchart LR
 
 ### sharedStrategy = hoist
 
-适合“减少重复代码优先”。跨分包共享模块统一提升到主包 `common.js`；主包也消费时保留在主包，只被单个普通分包消费的模块输出到该分包并被构建为 `<分包根>/common.js`。
+适合“减少重复代码优先”。跨分包共享模块统一提升到主包 `common.js`；主包也消费时保留在主包，只被单个普通分包复用的模块输出到该分包并被构建为 `<分包根>/common.js`。
 
 ```mermaid
 flowchart LR
