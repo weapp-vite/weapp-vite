@@ -42,6 +42,7 @@ function fixture(getWindowInfo = () => ({ pixelRatio: 3 }), options?: GraphicsPa
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
 })
 
@@ -137,6 +138,53 @@ describe('graphics page Canvas hosts', () => {
   it.each(['tt', 'alipay', 'xhs', 'swan', 'jd'])('does not fall back to wx if the compiled %s host is missing or unsupported', (platform) => {
     vi.stubGlobal('wx', { createSelectorQuery: vi.fn() })
     expect(() => resolveGraphicsPageHost(platform)).toThrow(`for ${platform}`)
+  })
+
+  it.each([
+    { name: 'a standalone browser', platform: undefined },
+    { name: 'a compiled Web page', platform: 'web' },
+  ])('mounts and remeasures the DOM canvas in $name without wx', async ({ platform }) => {
+    vi.stubEnv('PLATFORM', platform)
+    vi.stubGlobal('wx', undefined)
+    const browser = { devicePixelRatio: 1.5 }
+    vi.stubGlobal('window', browser)
+    const rect = { width: 120, height: 90, left: 12, top: 20 }
+    const canvas = {
+      localName: 'canvas',
+      width: 300,
+      height: 150,
+      getContext: () => null,
+      getBoundingClientRect: () => platform ? { width: 300, height: 150, left: 0, top: 0 } : rect,
+    }
+    const element = platform
+      ? {
+          localName: 'weapp-canvas',
+          shadowRoot: { querySelector: (selector: string) => selector === 'canvas' ? canvas : null },
+          getBoundingClientRect: () => rect,
+        }
+      : canvas
+    const root = { querySelector: (selector: string) => selector === '#scene' ? element : null }
+    vi.stubGlobal('getCurrentPages', platform ? () => [{ renderRoot: root }] : undefined)
+    vi.stubGlobal('document', platform ? { querySelector: () => null } : root)
+    const { page, fire } = fixture(undefined, {})
+    const renderer = { resize: vi.fn(), render: vi.fn() }
+    const create = vi.fn(() => renderer)
+    const surface = page.mount('#scene', create, () => {})
+
+    fire('ready')
+    await Promise.resolve()
+    expect(create).toHaveBeenCalledExactlyOnceWith(canvas)
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(120, 90, 1.5)
+    expect(surface.point({ changedTouches: [{ clientX: 32, clientY: 49 }] })).toEqual({ x: 20, y: 29 })
+
+    rect.width = 160
+    rect.left = 20
+    browser.devicePixelRatio = 3
+    fire('resize')
+    await Promise.resolve()
+    expect(renderer.resize).toHaveBeenLastCalledWith(160, 90, 2)
+    expect(surface.point({ changedTouches: [{ clientX: 32, clientY: 49 }] })).toEqual({ x: 12, y: 29 })
+    fire('unload')
   })
 
   it('applies only the latest custom host measurement and never consults the native query', async () => {

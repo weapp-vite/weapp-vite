@@ -1182,6 +1182,34 @@ describe('startMiniGame', () => {
     }
   })
 
+  it.each(['text', 'JSON'] as const)('does not open a downloaded native file for a sole canceled %s caller', async (kind) => {
+    type Download = NonNullable<MiniGameHost['downloadFile']>
+    type ReadFile = ReturnType<NonNullable<MiniGameHost['getFileSystemManager']>>['readFile']
+    const abort = vi.fn()
+    const downloadFile = vi.fn<Download>(() => ({ abort }))
+    const readFile = vi.fn<ReadFile>(({ success }) => success({ data: '7' }))
+    const game = fixture({}, undefined, (host) => {
+      host.downloadFile = downloadFile
+      host.getFileSystemManager = () => ({ readFile })
+    })
+    const controller = createGameAbortController()
+    const source = { url: 'https://assets.example/market.json' }
+    try {
+      const load = kind === 'text' ? game.assets.loadText : game.assets.loadJson
+      const abandoned = expect(load(source, { signal: controller.signal })).rejects.toBe('left')
+      expect(downloadFile).toHaveBeenCalledTimes(1)
+      controller.abort('left')
+      await abandoned
+      downloadFile.mock.calls[0][0].success({ statusCode: 200, tempFilePath: 'wxfile://tmp/market.json' })
+      await Promise.resolve()
+      expect(readFile).not.toHaveBeenCalled()
+      expect(abort).not.toHaveBeenCalled()
+    }
+    finally {
+      game.stop()
+    }
+  })
+
   it.each(['none', 'surviving', 'rejoined'] as const)('reads the downloaded text only for current readers (%s)', async (reader) => {
     type Download = NonNullable<MiniGameHost['downloadFile']>
     let complete!: Parameters<Download>[0]['success']
