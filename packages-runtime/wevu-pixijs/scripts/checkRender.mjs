@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
-import { verifyDataUrlCapture, verifyOffscreenCapture } from './canvasCaptureCheck.mjs'
+import { verifyDataUrlCapture, verifyOffscreenCapture, verifyWebGLDataUrlCapture } from './canvasCaptureCheck.mjs'
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
 import { verifyBoundedImageCache, verifyDecodedImageBudget, verifyDownloadedArtwork, verifySharedTextRead } from './downloadCheck.mjs'
 import { verifyAtlasResolution, verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot, verifyRoundedRects, verifySlicedSprites } from './layoutCheck.mjs'
@@ -313,6 +313,7 @@ try {
   await verifySlicedSprites(page)
   await verifyOffscreenCapture(page)
   await verifyDataUrlCapture(page)
+  await verifyWebGLDataUrlCapture(page)
   await verifyDownloadedArtwork(page)
   await verifySharedTextRead(page)
   await verifyBoundedImageCache(page)

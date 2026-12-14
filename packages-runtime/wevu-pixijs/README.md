@@ -585,7 +585,18 @@ const image = await captureCanvas(canvas, {
 
 普通画布用 `HTMLCanvasElement.toBlob()`，`context.createOffscreenCanvas()` 返回的原生离屏画布用 [`OffscreenCanvas.convertToBlob()`](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas/convertToBlob)，两者都返回 `Blob`。`frame`、`viewport`、缩放和裁剪规则一致；无需裁剪或缩放时直接编码原画布。库不创建对象 URL、不发起下载。若业务用 `URL.createObjectURL(image)` 预览，预览结束后自行释放。浏览器不允许读取受跨域污染的画布时，请求会拒绝，不会返回空白图掩盖错误。
 
-小图预览可用 `await captureCanvas(canvas, { as: 'data-url' })` 直接得到可作为图片来源的字符串。它用宿主 `toDataURL()` 编码整张画布，不接受裁剪、缩放或格式选项，不生成临时路径。已确认 [微信小游戏](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toDataURL.html) 2.11.0 起、[京东小游戏](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)及 H5／App WebView 的 [`HTMLCanvasElement`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL) 提供此接口。其他画布若没有该方法，请求会拒绝；浏览器 `OffscreenCanvas` 继续用 `blob`。大图优先用 Blob 或临时文件，不要把 data URL 当作小游戏分享封面路径。
+小图预览可用 `await captureCanvas(canvas, { as: 'data-url' })`，直接按宿主默认格式编码整张画布。也可以传与 Blob 和临时文件相同的 `viewport`、`frame`、`output`，例如把游戏中的一块逻辑区域缩成 96×64 像素：
+
+```ts
+const preview = await captureCanvas(canvas, {
+  as: 'data-url',
+  viewport: { width: 360, height: 720 },
+  frame: { x: 60, y: 190, width: 240, height: 160 },
+  output: { width: 96, height: 64 },
+})
+```
+
+H5／App WebView 的普通 Canvas 始终优先在所属文档中创建未挂载的 2D 画布；不需变换且源画布可编码时直接读取原画面。没有文档的小游戏画布可传 `createOffscreenCanvas: context.createOffscreenCanvas`，前提是新画布既能用 `drawImage()` 读取源画布，也支持 `toDataURL()`。[微信小游戏](https://developers.weixin.qq.com/minigame/dev/api/render/canvas/Canvas.toDataURL.html) 2.11.0 起和[京东小游戏](https://mp-docs.jd.com/doc/minigame/gamdedev/gameapi/2992)的文档列出了 Canvas 编码接口，仍需验证对应设备上的离屏画布。其他宿主缺少相关能力时请求会拒绝，不伪造路径。浏览器原生 `OffscreenCanvas` 可直接用 `blob`，或提供能编码的中转画布来生成预览；大图或指定格式／画质优先用 Blob 或临时文件。预览字符串不是小游戏的分享封面文件。
 
 `input` 收到 `start`、`move`、`end` 或 `cancel`，坐标为逻辑像素。默认只跟踪主触点，另一根手指不会抢占拖动；只需要点击的游戏处理 `start` 即可（例如[赛车](../../apps/wevu-graphics-games/src/games/kart.ts)的按钮也可拖动和松手）。需要双指缩放、虚拟摇杆同时开火等组合交互时，在 `createGame` 返回的对象上设置 `multiTouch: true`，按 [`Touch.identifier`](https://developers.weixin.qq.com/minigame/dev/api/device/touch-event/Touch.html) 对应的 `pointerId` 独立追踪触点。游戏自己决定怎么解释手势，[靶场对抗](../../apps/wevu-graphics-games/src/games/training.ts)用它处理同时按下的多个靶格。
 

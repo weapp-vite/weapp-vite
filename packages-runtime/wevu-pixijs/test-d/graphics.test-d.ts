@@ -156,7 +156,15 @@ expectType<Promise<Blob>>(captureCanvas(document.createElement('canvas'), { as: 
 expectType<Promise<Blob>>(captureCanvas(new OffscreenCanvas(64, 32), { as: 'blob' }))
 expectType<Promise<string>>(captureCanvas(canvas, { as: 'data-url' }))
 expectType<Promise<string>>(captureCanvas(document.createElement('canvas'), { as: 'data-url' }))
-expectError(captureCanvas(canvas, { as: 'data-url', output: { width: 16, height: 8 } }))
+expectType<Promise<string>>(captureCanvas(canvas, { as: 'data-url', output: { width: 16, height: 8 } }))
+declare const captureContext: Parameters<CreateMiniGame>[1]
+expectType<Promise<string>>(captureCanvas(canvas, {
+  as: 'data-url',
+  frame: { x: 0, y: 0, width: 32, height: 32 },
+  output: { width: 16, height: 16 },
+  createOffscreenCanvas: captureContext.createOffscreenCanvas,
+}))
+expectError(captureCanvas(canvas, { as: 'data-url', output: { width: '16px', height: 8 } }))
 expectError(captureCanvas(canvas, { as: 'data-url', format: 'jpg' }))
 declare const createGame: CreateMiniGame
 expectType<() => void>(startWebGame(createGame, { canvas: document.createElement('canvas'), maxCachedImages: 16 }))

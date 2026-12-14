@@ -153,15 +153,84 @@ it('encodes the current frame immediately without requesting a temporary file', 
   expect(toTempFilePath).not.toHaveBeenCalled()
 })
 
-it('rejects missing encoders, empty canvases and options that would change the output', async () => {
+it('rejects missing encoders, empty canvases, or an unsupported encoding override', async () => {
   await expect(captureCanvas(nativeCanvas().canvas, { as: 'data-url' })).rejects.toThrow('toDataURL')
   const toDataURL = vi.fn(() => 'data:image/png;base64,YQ==')
   await expect(captureCanvas({ width: 0, height: 8, toDataURL }, { as: 'data-url' })).rejects.toThrow('non-empty canvas')
   await expect(captureCanvas({ width: 16, height: 8, toDataURL }, {
     as: 'data-url',
-    output: { width: 8, height: 8 },
-  } as unknown as CanvasDataUrlCaptureOptions)).rejects.toThrow('whole canvas')
+    format: 'jpg',
+  } as unknown as CanvasDataUrlCaptureOptions)).rejects.toThrow('default encoding')
   expect(toDataURL).not.toHaveBeenCalled()
+})
+
+it('uses the supplied native 2D canvas for a logical crop without encoding or resizing the source', async () => {
+  const { canvas, toTempFilePath } = nativeCanvas()
+  const toDataURL = vi.fn(() => 'data:image/png;base64,YQ==')
+  const drawImage = vi.fn()
+  const target = { width: 50, height: 50, getContext: () => ({ drawImage }), toDataURL }
+  const createOffscreenCanvas = vi.fn(() => target)
+  await expect(captureCanvas(canvas, {
+    as: 'data-url',
+    viewport: { width: 100, height: 50 },
+    frame: { x: 25, y: 0, width: 60, height: 50 },
+    output: { width: 50, height: 50 },
+    createOffscreenCanvas,
+  })).resolves.toBe('data:image/png;base64,YQ==')
+  expect(createOffscreenCanvas).toHaveBeenCalledExactlyOnceWith({ type: '2d', width: 50, height: 50 })
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(canvas, 60, 0, 100, 100, 0, 0, 50, 50)
+  expect(toDataURL).toHaveBeenCalledExactlyOnceWith()
+  expect(toDataURL.mock.contexts[0]).toBe(target)
+  expect(toTempFilePath).not.toHaveBeenCalled()
+  expect([canvas.width, canvas.height]).toEqual([200, 100])
+})
+
+it('directly encodes a crop that covers all pixels at their original size', async () => {
+  const canvas = { width: 16, height: 8, toDataURL: () => 'data:image/png;base64,YQ==' }
+  const createOffscreenCanvas = vi.fn()
+  await expect(captureCanvas(canvas, {
+    as: 'data-url',
+    frame: { x: 0, y: 0, width: 16, height: 8 },
+    output: { width: 16, height: 8 },
+    createOffscreenCanvas,
+  })).resolves.toBe('data:image/png;base64,YQ==')
+  expect(createOffscreenCanvas).not.toHaveBeenCalled()
+})
+
+it('can encode an entire source without toDataURL through a separate canvas', async () => {
+  const canvas = { width: 16, height: 8 }
+  const drawImage = vi.fn()
+  const createOffscreenCanvas = ({ width, height }: { width: number, height: number }) => ({
+    width,
+    height,
+    getContext: () => ({ drawImage }),
+    toDataURL: () => 'data:image/png;base64,YQ==',
+  })
+  await expect(captureCanvas(canvas, { as: 'data-url', createOffscreenCanvas })).resolves.toBe('data:image/png;base64,YQ==')
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(canvas, 0, 0, 16, 8, 0, 0, 16, 8)
+})
+
+it('rejects crop factories that return the source, the wrong size, or a canvas without an encoder', async () => {
+  const drawImage = vi.fn()
+  const toDataURL = vi.fn(() => 'data:image/png;base64,YQ==')
+  const canvas = { width: 16, height: 8, getContext: () => ({ drawImage }), toDataURL }
+  const options = { as: 'data-url', output: { width: 8, height: 8 } } as const
+  await expect(captureCanvas(canvas, options)).rejects.toThrow('offscreen canvas factory')
+  await expect(captureCanvas(canvas, {
+    as: 'data-url',
+    frame: { x: 8, y: 0, width: 8, height: 8 },
+    output: { width: 16, height: 8, fit: 'stretch' },
+    createOffscreenCanvas: () => canvas,
+  })).rejects.toThrow('a separate offscreen canvas')
+  await expect(captureCanvas(canvas, {
+    ...options,
+    createOffscreenCanvas: () => ({ width: 4, height: 8, getContext: canvas.getContext }),
+  })).rejects.toThrow('a separate offscreen canvas')
+  const target = { width: 8, height: 8, getContext: canvas.getContext }
+  await expect(captureCanvas(canvas, { ...options, createOffscreenCanvas: () => target })).rejects.toThrow('toDataURL')
+  expect(drawImage).not.toHaveBeenCalled()
+  expect(toDataURL).not.toHaveBeenCalled()
+  expect([canvas.width, canvas.height]).toEqual([16, 8])
 })
 
 it('rejects a misspelled mode without silently creating a native file', async () => {

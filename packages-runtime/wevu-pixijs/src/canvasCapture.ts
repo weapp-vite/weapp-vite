@@ -1,3 +1,5 @@
+import type { CanvasTarget } from './canvas'
+
 interface CaptureSize {
   readonly width: number
   readonly height: number
@@ -25,9 +27,14 @@ export interface CanvasBlobCaptureOptions extends CanvasCaptureGeometryOptions {
   readonly as: 'blob'
 }
 
-/** 以宿主默认格式编码整张画布，供小图预览；不裁剪、缩放或生成路径。 */
-export type CanvasDataUrlCaptureOptions = { readonly as: 'data-url' }
-  & { readonly [K in keyof CanvasCaptureGeometryOptions]?: never }
+/** 可嵌入的小图预览。使用宿主默认编码，不生成临时路径。 */
+export interface CanvasDataUrlCaptureOptions extends Omit<CanvasCaptureGeometryOptions, 'format' | 'quality'> {
+  readonly as: 'data-url'
+  /** 无浏览器文档时创建指定尺寸的新 2D 画布；它必须支持 toDataURL。 */
+  readonly createOffscreenCanvas?: (options: CaptureSize & { readonly type: '2d' }) => CanvasTarget | undefined
+  readonly format?: never
+  readonly quality?: never
+}
 
 type CanvasBlob = typeof globalThis extends { Blob: { prototype: infer WebBlob } } ? WebBlob : never
 
@@ -114,6 +121,31 @@ function captureRegion(canvas: CaptureSize, options: CanvasCaptureGeometryOption
   }
 }
 
+type CaptureRegion = ReturnType<typeof captureRegion>
+
+function needsCaptureCopy(canvas: CaptureSize, { x, y, width, height, destWidth, destHeight }: CaptureRegion) {
+  return x !== 0 || y !== 0 || width !== canvas.width || height !== canvas.height || destWidth !== width || destHeight !== height
+}
+
+function documentCanvas(source: CaptureSize, width: number, height: number) {
+  const document = (source as Partial<HTMLCanvasElement>).ownerDocument
+  if (typeof document?.createElement !== 'function') {
+    return undefined
+  }
+  const target = document.createElement('canvas')
+  target.width = width
+  target.height = height
+  return target
+}
+
+function copyCapture(source: CaptureSize, target: CanvasTarget, { x, y, width, height, destWidth, destHeight }: CaptureRegion) {
+  const context = target.getContext('2d') as CanvasRenderingContext2D | null
+  if (typeof context?.drawImage !== 'function') {
+    throw new TypeError('Cannot create a 2D context for canvas capture')
+  }
+  context.drawImage(source as CanvasImageSource, x, y, width, height, 0, 0, destWidth, destHeight)
+}
+
 type BrowserCanvas = HTMLCanvasElement | OffscreenCanvas
 
 function isOffscreenCanvas(canvas: BrowserCanvas): canvas is OffscreenCanvas {
@@ -126,22 +158,16 @@ function captureBlob(canvas: BrowserCanvas, options: CanvasBlobCaptureOptions): 
     if (!offscreen && typeof canvas.toBlob !== 'function') {
       throw new Error('Canvas does not provide toBlob or convertToBlob')
     }
-    const { x, y, width, height, destWidth, destHeight } = captureRegion(canvas, options)
+    const region = captureRegion(canvas, options)
     let target = canvas
-    if (x !== 0 || y !== 0 || width !== canvas.width || height !== canvas.height || destWidth !== width || destHeight !== height) {
-      if (offscreen) {
-        target = new OffscreenCanvas(destWidth, destHeight)
+    if (needsCaptureCopy(canvas, region)) {
+      const { destWidth, destHeight } = region
+      const staging = offscreen ? new OffscreenCanvas(destWidth, destHeight) : documentCanvas(canvas, destWidth, destHeight)
+      if (!staging) {
+        throw new TypeError('Cropped Blob capture requires a browser canvas')
       }
-      else {
-        target = canvas.ownerDocument.createElement('canvas')
-        target.width = destWidth
-        target.height = destHeight
-      }
-      const context = target.getContext('2d')
-      if (!context) {
-        throw new Error('Cannot create a 2D context for canvas capture')
-      }
-      context.drawImage(canvas, x, y, width, height, 0, 0, destWidth, destHeight)
+      target = staging
+      copyCapture(canvas, target, region)
     }
     const type = options.format === 'jpg' ? 'image/jpeg' : 'image/png'
     if (isOffscreenCanvas(target)) {
@@ -160,19 +186,40 @@ function captureBlob(canvas: BrowserCanvas, options: CanvasBlobCaptureOptions): 
 }
 
 async function captureDataUrl(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasDataUrlCaptureOptions): Promise<string> {
-  if (options.viewport !== undefined || options.frame !== undefined || options.output !== undefined
-    || options.format !== undefined || options.quality !== undefined) {
-    throw new TypeError('Canvas data URL capture uses the whole canvas and its default encoding; use blob or a temporary file to customize the output')
+  if (options.format !== undefined || options.quality !== undefined) {
+    throw new TypeError('Canvas data URL capture uses default encoding; use blob or a temporary file to customize the format or quality')
   }
   if (!positiveSize(canvas.width, canvas.height)) {
     throw new RangeError('Canvas data URL capture requires a non-empty canvas')
   }
-  const encode = canvas.toDataURL
+  let target = canvas
+  let encode = canvas.toDataURL
+  const region = options.frame !== undefined || options.output !== undefined || options.viewport !== undefined
+    || (options.createOffscreenCanvas !== undefined && typeof encode !== 'function')
+    ? captureRegion(canvas, options)
+    : undefined
+  if (region && (needsCaptureCopy(canvas, region) || typeof encode !== 'function')) {
+    const { destWidth, destHeight } = region
+    // H5 的小游戏工厂可能创建没有 toDataURL 的原生 OffscreenCanvas。
+    const staging = documentCanvas(canvas, destWidth, destHeight)
+      ?? options.createOffscreenCanvas?.({ type: '2d', width: destWidth, height: destHeight })
+    if (!staging) {
+      throw new TypeError('Canvas data URL capture requires a browser canvas or an offscreen canvas factory with toDataURL')
+    }
+    if (staging === canvas || staging.width !== destWidth || staging.height !== destHeight) {
+      throw new Error('Canvas capture requires a separate offscreen canvas with the requested output dimensions')
+    }
+    target = staging
+    encode = target.toDataURL
+    if (typeof encode === 'function') {
+      copyCapture(canvas, staging, region)
+    }
+  }
   if (typeof encode !== 'function') {
     throw new TypeError('Canvas does not provide toDataURL')
   }
   // 微信类型声明把有默认值的参数标为必填，京东只公开无参写法。
-  const image = (encode as () => string).call(canvas)
+  const image = (encode as () => string).call(target)
   const prefix = 'data:image/'
   const comma = typeof image === 'string' ? image.indexOf(',') : -1
   if (comma <= prefix.length || !image.startsWith(prefix) || comma === image.length - 1) {
@@ -183,7 +230,7 @@ async function captureDataUrl(canvas: CanvasCaptureTarget<NativeCanvasFileResult
 
 /** 将浏览器画布编码成图片 Blob。不会生成 URL、下载或修改源画布。 */
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasBlobCaptureOptions): Promise<CanvasBlob>
-/** 直接编码整张画布为可嵌入预览的图片 data URL；不请求临时文件。 */
+/** 编码可嵌入的图片 data URL；可指定裁剪和尺寸，不请求临时文件。 */
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options: CanvasDataUrlCaptureOptions): Promise<string>
 /** 导出画布当前像素至小游戏宿主临时文件；不会重绘、预览或保存到相册。 */
 export function captureCanvas(canvas: CanvasCaptureTarget<NativeCanvasFileResult>, options?: CanvasCaptureOptions): Promise<string>
