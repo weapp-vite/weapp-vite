@@ -16,14 +16,38 @@ export function hasRaisedMonumentBeacon(frame, [x, y]) {
   return false
 }
 
-export function hasMonumentFallWarning(frame) {
-  const { data } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i] > 150 && data[i + 1] < 115 && data[i + 2] < 115 && data[i] - data[i + 1] > 70) {
-      return true
+function isFallWarningColor(data, i) {
+  return data[i] > 150 && data[i + 1] < 115 && data[i + 2] < 115 && data[i] - data[i + 1] > 70
+}
+
+export function hasMonumentFallWarning(frame, nearPixel) {
+  const { data, width, height } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
+  const left = nearPixel ? Math.max(0, Math.floor(nearPixel[0]) - 20) : 0
+  const right = nearPixel ? Math.min(width, Math.ceil(nearPixel[0]) + 21) : width
+  const top = nearPixel ? Math.max(0, Math.floor(nearPixel[1]) - 25) : 0
+  const bottom = nearPixel ? Math.min(height, Math.ceil(nearPixel[1]) + 12) : height
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const i = (y * width + x) * 4
+      if (isFallWarningColor(data, i)) {
+        return true
+      }
     }
   }
   return false
+}
+
+export function monumentFallWarningX(frame) {
+  const { data, width } = PNG.sync.read(Buffer.from(frame.slice('data:image/png;base64,'.length), 'base64'))
+  let pixels = 0
+  let totalX = 0
+  for (let i = 0; i < data.length; i += 4) {
+    if (isFallWarningColor(data, i)) {
+      pixels++
+      totalX += (i / 4) % width
+    }
+  }
+  return pixels ? totalX / pixels : undefined
 }
 
 export function monumentProgressPixels(frame) {

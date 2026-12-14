@@ -97,6 +97,14 @@ export interface ScreenPoint3D {
   y: number
 }
 
+/** 调用方提供的盒体命中结果；未命中时保留原值。 */
+export interface BoxHit3D {
+  /** 命中的世界坐标，使用此处提供的向量，不创建新数组。 */
+  readonly point: XYZ
+  /** 沿相机前向轴的深度，不是相机到命中点的直线距离。 */
+  depth: number
+}
+
 /** 世界空间中的无限平面；法线无需预先归一化。 */
 export interface WorldPlane3D {
   readonly point: Readonly<XYZ>
@@ -142,7 +150,7 @@ export interface Renderer3D {
    * 忽略隐藏、已销毁、其他渲染器的网格及自定义几何；同深度时保留列表中第一个。
    * 盒子的三个轴都需非零尺寸；平面可使用有厚度、但不参与绘制的代理盒子。
    */
-  pickBox: <T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) => T | undefined
+  pickBox: <T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D, out?: BoxHit3D) => T | undefined
   render: (meshes: readonly Mesh3D[], camera?: Camera3D) => void
   dispose: () => void
 }
@@ -180,6 +188,6 @@ export interface Scene3D {
   /** 使用场景相机把逻辑屏幕坐标反投影到平面。 */
   unprojectToPlane: (x: number, y: number, plane: WorldPlane3D, out?: XYZ) => XYZ | null
   /** 返回射线上最近的可见盒子；坐标使用画布逻辑像素。 */
-  pick: (x: number, y: number) => Mesh3D | undefined
+  pick: (x: number, y: number, out?: BoxHit3D) => Mesh3D | undefined
   dispose: () => void
 }

@@ -5,7 +5,7 @@ import type { PlaneImageSize } from './geometry'
 import type { ProjectionPickingScratch, ScreenRay } from './matrices'
 import type { MeshProgram } from './program'
 import type { MeshTexture } from './textures'
-import type { Box3DOptions, Camera3D, CanvasRenderer3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3DOptions } from './types'
+import type { Box3DOptions, BoxHit3D, Camera3D, CanvasRenderer3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3DOptions } from './types'
 import { resizeCanvas } from '../canvas'
 import { sourceImageHeight, sourceImageWidth } from '../imageSize'
 import { intersectBox } from './boxPicking'
@@ -666,7 +666,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
         live.projectedPick = scratch
       }
     },
-    pickBox<T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D) {
+    pickBox<T extends Mesh3D>(x: number, y: number, boxes: readonly T[], camera?: Camera3D, out?: BoxHit3D) {
       const live = requireLive()
       const { canvas, buffers, transform } = live
       const width = live.width ?? canvas.width
@@ -691,6 +691,17 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
           closest = depth
           result = mesh
         }
+      }
+      if (out && result && ray) {
+        // 先读取射线；调用方的 out 访问器可能在同一个渲染器上再次拾取。
+        const worldX = ray.x + closest * ray.dx
+        const worldY = ray.y + closest * ray.dy
+        const worldZ = ray.z + closest * ray.dz
+        const { point } = out
+        point[0] = worldX
+        point[1] = worldY
+        point[2] = worldZ
+        out.depth = closest
       }
       return result
     },

@@ -4,7 +4,7 @@ import process from 'node:process'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { journeys } from './journeys.mjs'
-import { hasMonumentFallWarning, hasRaisedMonumentBeacon, monumentProgressPixels } from './monumentEntryCheck.mjs'
+import { hasMonumentFallWarning, hasRaisedMonumentBeacon, monumentFallWarningX, monumentProgressPixels } from './monumentEntryCheck.mjs'
 
 const viewport = { width: 360, height: 720 }
 const { play, restart } = journeys.monument
@@ -131,7 +131,21 @@ try {
     await setHidden(false)
     assert.equal(hasMonumentFallWarning(await frame()), false, 'time in the background does not trigger the warning')
     await advance(1)
-    assert.ok(hasMonumentFallWarning(await frame()), 'the first resumed 50ms step crosses the fall cue')
+    assert.ok(hasMonumentFallWarning(await frame(), journeys.monument.alternate.play[0]), 'the first resumed 50ms step displays the warning near the picked beacon')
+
+    async function warningAt(x) {
+      await open(`?warning-contact=${x}`)
+      await frame()
+      await drive([[x, 341]])
+      await frame()
+      await advance(3)
+      return monumentFallWarningX(await frame())
+    }
+    const leftWarning = await warningAt(201)
+    const rightWarning = await warningAt(210)
+    const fallbackWarning = await warningAt(226)
+    assert.ok(rightWarning - leftWarning > 4, 'two off-center physical hits place the warning at different points')
+    assert.ok(fallbackWarning > leftWarning && fallbackWarning < rightWarning, 'a fuzzy hit outside the box anchors the warning to the beacon center')
 
     await open('#?bridge=2')
     const first = await frame()

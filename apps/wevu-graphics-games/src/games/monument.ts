@@ -1,4 +1,4 @@
-import type { CanvasRenderer3D } from '@wevu/pixijs/3d'
+import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createRenderer2D } from '@wevu/pixijs/2d'
@@ -90,6 +90,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   warning.rotation[2] = Math.PI / 4
   const jacket = box(0x6B4FA7, [0.36, 0.44, 0.34], [-4, 0.22, 2])
   const hood = box(0xFFF3DC, [0.26, 0.25, 0.27], [-4, 0.53, 2], Math.PI / 4)
+  const hit: BoxHit3D = { point: [0, 0, 0], depth: 0 }
   const plaque = createProgressPlaque(world.renderer, context)
   if (plaque) {
     scenery.push(plaque.mesh)
@@ -141,13 +142,14 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     dirty = true
   }
 
-  function startWalk() {
+  function startWalk(contact: readonly [number, number, number]) {
     const connected = angles[score] === score * quarterTurn
     const [x, z] = stations[score]
     const [nextX, nextZ] = stations[score + 1]
     if (!connected) {
-      warning.position[0] = x
-      warning.position[2] = z
+      warning.position[0] = contact[0]
+      warning.position[1] = contact[1] + 0.36
+      warning.position[2] = contact[2]
     }
     cancelWalk = animateProgress(context, 0.75, (t) => {
       if (t === 0) {
@@ -204,7 +206,8 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       if (cancelWalk) {
         return
       }
-      let target = world.renderer.pickBox(x, y, controls, world.camera)
+      const exact = world.renderer.pickBox(x, y, controls, world.camera, hit)
+      let target = exact
       if (!target) {
         // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
         const turn = world.distanceTo(dial.position, x, y)
@@ -216,7 +219,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         dirty = true
       }
       else if (target === beacon) {
-        startWalk()
+        startWalk(exact === beacon ? hit.point : beacon.position)
       }
     },
     frame(seconds) {

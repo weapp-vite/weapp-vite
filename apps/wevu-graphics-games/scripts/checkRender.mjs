@@ -703,7 +703,7 @@ try {
       await drive([alternate.play[0], 2])
       assert.equal(hasMonumentFallWarning(await captureFrame()), false, 'the warning must not appear before the walker begins to fall')
       await drive([1])
-      assert.ok(hasMonumentFallWarning(await captureFrame()), 'the warning appears at the start of the fall, not after it completes')
+      assert.ok(hasMonumentFallWarning(await captureFrame(), alternate.play[0]), 'the fall warning appears near the picked beacon before the fall completes')
       await drive([alternate.play[1] - 3])
       await drive([restart])
       assert.equal(await captureFrame(), firstFrame, 'replay restores the first bridge after a fall')

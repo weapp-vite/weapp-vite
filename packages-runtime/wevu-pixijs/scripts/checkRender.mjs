@@ -150,6 +150,30 @@ try {
     nearBox.dispose()
     const staleCandidates = atTouch([nearBox, nonBox, cube]) === undefined
     const border = reopened.pickBox(160, touch.y, [farBox], camera) === undefined
+    const centered = reopened.createBox({ size: [2, 2, 2] })
+    const expectedContact = [0.32, -0.27, 1]
+    const contactScreen = reopened.project(expectedContact)
+    const intersection = { point: [0, 0, 0], depth: -1 }
+    const matchedContact = reopened.pickBox(contactScreen.x, contactScreen.y, [centered], undefined, intersection)
+    const correctFace = matchedContact === centered && Math.abs(intersection.depth - 4) < 1e-6
+      && intersection.point.every((value, i) => Math.abs(value - expectedContact[i]) < 1e-6)
+    const savedContact = [intersection.depth, ...intersection.point]
+    const untouchedMiss = reopened.pickBox(160, contactScreen.y, [centered], undefined, intersection) === undefined
+      && reopened.pickBox(1, 1, [centered], undefined, intersection) === undefined
+      && [intersection.depth, ...intersection.point].every((value, i) => value === savedContact[i])
+    const inside = reopened.pickBox(80, 50, [centered], { position: [0, 0, 0], target: [0, 0, -1] }, intersection)
+    const hitFromInside = inside === centered && intersection.depth === 1 && intersection.point[2] === -1
+    const acquired = [0, 0, 0]
+    const reentrant = {
+      depth: -1,
+      get point() {
+        reopened.pickBox(80, 50, [centered], { position: [5, 0, 0] })
+        return acquired
+      },
+    }
+    const independentOfOutputAccessor = reopened.pickBox(80, 50, [centered], undefined, reentrant) === centered
+      && reentrant.depth === 4 && acquired[0] === 0 && acquired[1] === 0 && acquired[2] === 1
+    centered.dispose()
     const anchors = [{ at: farBox.position }, { at: nearBox.position }]
     const selectAnchor = item => item.at
     const pickingAtTouch = reopened.pickProjected(touch.x, touch.y, anchors, (item) => {
@@ -177,7 +201,16 @@ try {
     const changedDpr = scene.unprojectToPlane(point.x, point.y, { point: front.position, normal: [0, 1, 0] }, out)
     const stablePlane = changedDpr === out && out.every((component, index) => component === savedHit[index])
     scene.resize(160, 100, 2)
-    const nearest = scene.pick(point.x, point.y) === front
+    const sceneHit = { point: [0, 0, 0], depth: -1 }
+    const storage = sceneHit.point
+    const nearest = scene.pick(point.x, point.y, sceneHit) === front
+    const backOnScreen = scene.project(sceneHit.point)
+    const exactScreenPosition = backOnScreen && Math.hypot(backOnScreen.x - point.x, backOnScreen.y - point.y) < 1e-5
+    const contactBeforeResize = [sceneHit.depth, ...sceneHit.point]
+    scene.resize(160, 100, 1.5)
+    const sameContactAtDifferentDpr = scene.pick(point.x, point.y, sceneHit) === front
+      && sceneHit.point === storage && [sceneHit.depth, ...sceneHit.point].every((value, i) => value === contactBeforeResize[i])
+    scene.resize(160, 100, 2)
     scene.render()
     const pickedPixel = new Uint8Array(4)
     gl.readPixels(Math.floor(point.x * 2), space.height - 1 - Math.floor(point.y * 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pickedPixel)
@@ -205,6 +238,7 @@ try {
       rendererPicking: { nearestBox, selectedSubset, tied, hiddenBox, staleCandidates, border, pixel: [...boxPixel] },
       projectedPicking: { pickingAtTouch, pickingAfterResize, staleProjection },
       planeProjection: { matchingPlane, stablePlane },
+      boxContact: { correctFace, untouchedMiss, hitFromInside, independentOfOutputAccessor, exactScreenPosition, sameContactAtDifferentDpr },
     }
   })
 
@@ -243,6 +277,14 @@ try {
     staleProjection: true,
   }, 'projected anchors agree with the rendered box at fractional DPR and use current CPU transforms before redraw')
   assert.deepEqual(result.planeProjection, { matchingPlane: true, stablePlane: true }, 'rendered scene unprojects to the same world point after a DPR change')
+  assert.deepEqual(result.boxContact, {
+    correctFace: true,
+    untouchedMiss: true,
+    hitFromInside: true,
+    independentOfOutputAccessor: true,
+    exactScreenPosition: true,
+    sameContactAtDifferentDpr: true,
+  }, 'reusable box hits contain the surface intersection in world space, independent of DPR')
   await verifyTextNodes(page)
   await verifyPathNodes(page)
   await verifyClippedContainers(page)

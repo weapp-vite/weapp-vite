@@ -35,8 +35,8 @@ export function createScene3D(canvas: CanvasTarget, options?: Scene3DOptions): S
     unprojectToPlane(x, y, plane, out) {
       return renderer.unprojectToPlane(x, y, plane, camera, out)
     },
-    pick(x, y) {
-      return meshes.length ? renderer.pickBox(x, y, meshes, camera) : undefined
+    pick(x, y, out) {
+      return meshes.length ? renderer.pickBox(x, y, meshes, camera, out) : undefined
     },
     dispose() {
       meshes.length = 0

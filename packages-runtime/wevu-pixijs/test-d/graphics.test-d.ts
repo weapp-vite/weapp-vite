@@ -1,6 +1,6 @@
 import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, LoadAssetBundle, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteAtlasFrame2D, SpriteAtlasPack2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
+import type { BoxHit3D, Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection, ViewportContentRect } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -200,6 +200,9 @@ expectAssignable<Camera3D>({ position: [0, 0, 5], target: [0, 0, 0] })
 space.render([mesh], { position: [0, 3, 5] })
 const labeledBox = Object.assign(space.createBox(), { action: 'rotate' as const })
 expectType<typeof labeledBox | undefined>(space.pickBox(20, 30, [labeledBox] as const))
+const boxHit: BoxHit3D = { point: [0, 0, 0], depth: 0 }
+expectType<typeof labeledBox | undefined>(space.pickBox(20, 30, [labeledBox] as const, undefined, boxHit))
+expectError(space.pickBox(20, 30, [labeledBox], undefined, { point: [0, 0], depth: 0 }))
 expectError(space.pickBox(20, 30, [flat.stage]))
 const actionPoint = { action: 'interact', anchor: [0, 1, 0] } as const
 expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: 28 }))
@@ -373,6 +376,7 @@ expectType<ScreenPoint3D | null>(scene.project([1, 2, 3]))
 expectType<[number, number, number] | null>(scene.unprojectToPlane(20, 30, ground, groundHit))
 expectError(scene.unprojectToPlane(20, 30, ground, { x: 0, y: 0 }))
 expectType<Mesh3D | undefined>(scene.pick(10, 10))
+expectType<Mesh3D | undefined>(scene.pick(10, 10, boxHit))
 
 declare const register: (callback: () => void) => void
 declare const touch: WechatMiniprogram.TouchEvent
