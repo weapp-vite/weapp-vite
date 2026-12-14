@@ -18,9 +18,13 @@ const MODERN_NODE_NAMES = new Map<string, string>([
   ['ImportExpression', '动态 import'],
   ['MetaProperty', '元属性'],
 ])
+const WXS_IDENTIFIER_RE = /^[a-z_]\w*$/i
 
 /** 原生 WXS 的公开语法参考采用 var 与 ES5 表达式；现代源码交给独立构建入口。 */
 export function nativeWxsSyntaxIssue(node: t.Node): string | undefined {
+  if (node.type === 'Identifier' && !WXS_IDENTIFIER_RE.test(node.name)) {
+    return '不符合命名规则的标识符'
+  }
   const named = MODERN_NODE_NAMES.get(node.type)
   if (named) {
     return named

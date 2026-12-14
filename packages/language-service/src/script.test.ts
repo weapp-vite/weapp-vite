@@ -40,6 +40,17 @@ describe('platform script diagnostics', () => {
     expect(result.diagnostics.map(diagnostic => diagnostic.code)).toContain(code)
   })
 
+  it('reports WXS identifiers that contain characters outside the native grammar', () => {
+    const source = 'var _base$Style = "display:block"; module.exports = { value: _base$Style }'
+    const result = analyzeScript(source, 'tools.wxs')
+    const diagnostics = result.diagnostics.filter(diagnostic => diagnostic.code === 'script/wxs-syntax')
+
+    expect(result.valid).toBe(false)
+    expect(diagnostics).toHaveLength(2)
+    expect(diagnostics.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual(['_base$Style', '_base$Style'])
+    expect(analyzeScript('var value = "literal $"; module.exports = { "$key": value }', 'tools.wxs').diagnostics).toEqual([])
+  })
+
   it('checks global references without flagging bindings, keys or type references', () => {
     const source = 'function run(wx, Date, require, getRegExp) { return new Date(wx.value) + require("package") + getRegExp("a", "u") }; module.exports = { wx: run }'
     expect(analyzeScript(source, 'tools.wxs').diagnostics).toEqual([])
