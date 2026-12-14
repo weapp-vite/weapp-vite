@@ -199,9 +199,13 @@ try {
           const gl = canvas.getContext('webgl')
           const upload = gl.texImage2D.bind(gl)
           const uploaded = new WeakSet()
+          window.canvasTextureUploads = 0
           window.rejectedTextureRefreshes = 0
           gl.texImage2D = (...args) => {
             const source = args.at(-1)
+            if (source instanceof HTMLCanvasElement) {
+              window.canvasTextureUploads++
+            }
             if (source && typeof source === 'object') {
               if (uploaded.has(source)) {
                 window.rejectedTextureRefreshes++
@@ -750,23 +754,46 @@ try {
       assert.equal(await captureFrame(), checkpoint, 'replay keeps the chosen bridge')
       if (monumentPlatform === 'wx') {
         let fallbackInitial
-        for (const mode of ['unavailable', 'refresh-rejected']) {
+        for (const mode of ['unavailable', 'refresh-rejected', 'frame-rejected']) {
           await page.goto(`http://games.test/monument?offscreen=${mode}`)
           const initial = await captureFrame()
           if (mode === 'unavailable') {
             fallbackInitial = initial
           }
           else {
-            assert.notEqual(initial, fallbackInitial, 'the signboard renders before the host rejects its refresh')
+            assert.notEqual(initial, fallbackInitial, 'the loaded atlas is visible before a platform failure')
+          }
+          if (mode === 'frame-rejected') {
+            await page.evaluate(() => {
+              const gl = document.querySelector('canvas').getContext('webgl')
+              const upload = gl.bufferSubData.bind(gl)
+              window.rejectedAtlasFrames = 0
+              gl.bufferSubData = (...args) => {
+                if (window.rejectedAtlasFrames++ === 0) {
+                  throw new Error('Host rejected the plaque frame geometry')
+                }
+                upload(...args)
+              }
+            })
           }
           await drive(play)
           const victory = await captureFrame()
-          assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), `${mode}: unsupported dynamic textures do not block victory`)
-          assert.equal(monumentProgressPixels(victory), 0, `${mode}: the optional signboard never shows stale bridge progress`)
-          await drive([restart, ...play])
-          assert.equal(await captureFrame(), victory, `${mode}: replay still wins without the signboard`)
+          assert.ok(hasRaisedMonumentBeacon(victory, secondBridge[1]), `${mode}: the host can still complete the game`)
+          const progress = monumentProgressPixels(victory)
           if (mode === 'refresh-rejected') {
-            assert.equal(await page.evaluate(() => window.rejectedTextureRefreshes), 1, 'a rejected refresh disables the signboard without another upload')
+            assert.ok(progress > checkpointProgress * 1.5, 'both progress lights work without refreshing their texture')
+            assert.deepEqual(await page.evaluate(() => [window.canvasTextureUploads, window.rejectedTextureRefreshes]), [1, 0], 'the initial atlas is the only Canvas upload through victory')
+          }
+          else {
+            assert.equal(progress, 0, `${mode}: the optional signboard never shows stale bridge progress`)
+          }
+          await drive([restart, ...play])
+          assert.equal(await captureFrame(), victory, `${mode}: replay preserves the same available signboard behavior`)
+          if (mode === 'refresh-rejected') {
+            assert.equal(await page.evaluate(() => window.canvasTextureUploads), 1, 'replay reuses the uploaded atlas')
+          }
+          if (mode === 'frame-rejected') {
+            assert.equal(await page.evaluate(() => window.rejectedAtlasFrames), 1, 'the retired plaque never uploads another frame')
           }
         }
       }

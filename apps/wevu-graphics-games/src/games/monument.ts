@@ -1,7 +1,7 @@
-import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
+import type { BoxHit3D, CanvasRenderer3D, Plane3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { createRenderer2D } from '@wevu/pixijs/2d'
+import { createRenderer2D, createSpriteAnimation, sliceSpriteSheet } from '@wevu/pixijs/2d'
 import { animateProgress, createAnimationSlot, createCubicBezierEasing, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
@@ -19,42 +19,36 @@ const bridgeFall = createKeyframeTrack([
 ])
 
 function createProgressPlaque(renderer: CanvasRenderer3D, context: MiniGameContext) {
-  const source = context.createOffscreenCanvas({ type: '2d', width: 64, height: 24 })
+  const tileWidth = 64
+  const frameCount = stations.length
+  const source = context.createOffscreenCanvas({ type: '2d', width: tileWidth * frameCount, height: 24 })
   if (!source) {
     return
   }
+  let allocated: Plane3D | undefined
   try {
     const { stage, render } = createRenderer2D(source)
-    stage.rect({ width: 64, height: 24, color: '#22334d' })
     const unlit = '#4d6581'
     const lit = '#c8f76b'
-    const first = stage.rect({ x: 5, y: 5, width: 24, height: 14, color: unlit })
-    const second = stage.rect({ x: 35, y: 5, width: 24, height: 14, color: unlit })
+    // 三个结果先绘入同一张图，过桥时只换裁剪区，不重新上传 Canvas。
+    for (let completed = 0; completed < frameCount; completed++) {
+      const x = completed * tileWidth
+      stage.rect({ x, width: tileWidth, height: 24, color: '#22334d' })
+      stage.rect({ x: x + 5, y: 5, width: 24, height: 14, color: completed > 0 ? lit : unlit })
+      stage.rect({ x: x + 35, y: 5, width: 24, height: 14, color: completed > 1 ? lit : unlit })
+    }
     render()
-    const mesh = renderer.createPlane({ width: 1.45, height: 0.54, position: [0, 2.22, -2.25], texture: source })
-    let shown = 0
+    const mesh = allocated = renderer.createPlane({ width: 1.45, height: 0.54, position: [0, 2.22, -2.25], texture: source })
+    const clip = createSpriteAnimation(mesh, sliceSpriteSheet(source, frameCount))
     return {
       mesh,
       update(completed: number) {
-        if (!mesh.visible || shown === completed) {
-          return
-        }
-        try {
-          first.color = completed > 0 ? lit : unlit
-          second.color = completed > 1 ? lit : unlit
-          render()
-          renderer.updateTexture(source)
-          shown = completed
-        }
-        catch {
-          // 隐藏可选计分牌并释放纹理；绘制列表仍引用这个网格。
-          mesh.visible = false
-          mesh.texture = undefined
-        }
+        clip.seekProgress(completed / (frameCount - 1))
       },
     }
   }
   catch {
+    allocated?.dispose()
     // 此计分牌可选：不能把 2D 画布作为纹理的宿主仍可完成两座浮桥。
   }
 }
@@ -96,10 +90,6 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   const hood = box(0xFFF3DC, [0.26, 0.25, 0.27], [-4, 0.53, 2], Math.PI / 4)
   const hit: BoxHit3D = { point: [0, 0, 0], depth: 0 }
   const travel: [number, number] = [0, 0]
-  const plaque = createProgressPlaque(world.renderer, context)
-  if (plaque) {
-    scenery.push(plaque.mesh)
-  }
   const pressedMarker = box(0xC7EFF9, [0.16, 0.16, 0.16], [0, 0, 0], Math.PI / 4)
   pressedMarker.visible = false
   const scene = [...scenery, ...spans, jacket, hood]
@@ -110,6 +100,31 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   const touchPicking = { camera: world.camera, radiusOf: (target: typeof dial) => target === dial ? 48 : 50 }
   const playingScene = [...scene, ...controls, pressedMarker]
   const lostScene = [...scene, warning]
+  const renderLists = [playingScene, lostScene, wonScene]
+  let plaque = createProgressPlaque(world.renderer, context)
+  if (plaque) {
+    for (const list of renderLists) {
+      list.push(plaque.mesh)
+    }
+  }
+
+  function updatePlaque(completed: number) {
+    if (!plaque) {
+      return
+    }
+    try {
+      plaque.update(completed)
+    }
+    catch {
+      const { mesh } = plaque
+      plaque = undefined
+      // 渲染器会校验所有网格的归属；先从各场景移除，再释放可选计分牌。
+      for (const list of renderLists) {
+        list.splice(list.indexOf(mesh), 1)
+      }
+      mesh.dispose()
+    }
+  }
 
   let phase: GameSnapshot['phase'] = 'playing'
   let score = 0
@@ -142,7 +157,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
     walk.stop()
     fallingWarning = false
     score = checkpoint
-    plaque?.update(score)
+    updatePlaque(score)
     angles[0] = spans[0].rotation[1] = checkpoint === 0 ? quarterTurn : 0
     angles[1] = spans[1].rotation[1] = 0
     const [x, z] = stations[checkpoint]
@@ -189,7 +204,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
         else {
           cues()
         }
-        plaque?.update(score)
+        updatePlaque(score)
       },
     }))
   }

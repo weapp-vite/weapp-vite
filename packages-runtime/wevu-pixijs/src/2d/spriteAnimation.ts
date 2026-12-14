@@ -47,6 +47,8 @@ export interface SpriteAnimation2D {
   pause: () => void
   /** 跳到指定帧的播放起点，不改变播放状态。 */
   seek: (frame: number) => void
+  /** 按当前方向的总时长定位 [0, 1] 进度，保留帧内时间，不改变播放状态。 */
+  seekProgress: (progress: number) => void
   /** 替换帧序列并停在第 0 帧，保留速率和时钟；同一帧数组可复用，不修改其内容。 */
   setFrames: (frames: readonly SpriteAnimationFrame2D[]) => void
   /** 手动模式下用现有时钟推进，返回显示帧是否变化；使用 ticker 时无需调用。 */
@@ -163,8 +165,8 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   let ends = animationSpeed < 0 ? timeline.reverseEnds : timeline.forwardEnds
   let revision = 0
   let cursorRevision = 0
-  // 取消旧订阅可能同步重入；待通知的画面跟随实际获胜的序列。
-  let replacementPending = false
+  // 宿主取消回调可能重入；视觉改动由实际交付帧通知的一方清除。
+  let frameChangePending = false
   const originalImage = 'setFrame' in target ? target.texture : target.image
   let elapsed: number | undefined
   let speed = animationSpeed
@@ -271,7 +273,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     const changed = current !== previous
     const change = changed ? onFrameChange : undefined
     if (changed) {
-      replacementPending = false
+      frameChangePending = false
     }
     if (!change && !afterLoop) {
       // 仅有完成回调时维持同步重绘，哪怕回调随后抛出错误。
@@ -341,7 +343,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     const slot = orderedFrame(current)
     const start = slot === 0 ? 0 : ends[slot - 1]!
     if (time >= start && time < ends[slot]!) {
-      return
+      return false
     }
     let low = 0
     let high = timeline.last
@@ -354,7 +356,18 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         low = middle + 1
       }
     }
-    show(orderedFrame(low))
+    return show(orderedFrame(low))
+  }
+
+  function notifySeek(previous: number) {
+    notifyFrameChange(previous)
+    if (requesting) {
+      // 自定义绘制可能已提交旧帧，显式换帧后补画一次。
+      redrawPending = true
+    }
+    else {
+      requestFrame(true)
+    }
   }
 
   function update(seconds: number) {
@@ -376,11 +389,23 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       const rate = Math.abs(speed)
       const distance = delta * rate
       if (!loop && distance >= remaining) {
-        show(orderedFrame(last))
+        if (show(orderedFrame(last))) {
+          frameChangePending = true
+        }
         elapsed = undefined
-        pause()
+        try {
+          pause()
+        }
+        catch (error) {
+          if (revision === before) {
+            frameChangePending = false
+          }
+          throw error
+        }
         if (revision === before) {
-          notifyFrameChange(previous, onComplete)
+          // 取消期间重新定位会替代已完成的时间，但并不一定已经通知了选中的帧。
+          const complete = !playing && elapsed === undefined ? onComplete : undefined
+          notifyFrameChange(frameChangePending ? -1 : current, complete)
         }
         requestFrame(false, current !== previous || timeline !== previousTimeline)
         return current !== previous || timeline !== previousTimeline
@@ -424,7 +449,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     if (changed) {
       // 先确认目标能显示所选帧；失败不取消旧播放，也不显示过渡帧。
       applyFrame(next.frames[index]!)
-      replacementPending = true
+      frameChangePending = true
     }
     const before = ++revision
     const retired = subscription
@@ -440,7 +465,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     }
     catch (error) {
       if (revision === before) {
-        replacementPending = false
+        frameChangePending = false
         if (!subscription) {
           playing = false
         }
@@ -450,7 +475,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     if (revision !== before || current !== index) {
       return
     }
-    const notifyReplacement = replacementPending
+    const notifyReplacement = frameChangePending
     if (notifyReplacement) {
       notifyFrameChange(-1)
       if (requesting) {
@@ -511,8 +536,20 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     seek(frame) {
       const previous = current
       if (seekFrame(frame)) {
-        notifyFrameChange(previous)
-        requestFrame(true)
+        notifySeek(previous)
+      }
+    },
+    seekProgress(progress) {
+      if (!Number.isFinite(progress) || progress < 0 || progress > 1) {
+        throw new RangeError('Sprite animation progress must be finite and within [0, 1]')
+      }
+      const previous = current
+      const time = progress * ends[timeline.last]!
+      const changed = showElapsedFrame(time)
+      elapsed = time
+      cursorRevision++
+      if (changed) {
+        notifySeek(previous)
       }
     },
     setFrames(nextFrames) { replaceFrames(nextFrames, false) },

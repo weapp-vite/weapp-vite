@@ -416,6 +416,160 @@ it('only wakes a paused seek when a new frame is displayed', () => {
   expect(invalidate.mock.results.map(result => result.value)).toEqual([4, 4])
 })
 
+it('seeks by variable frame durations and resumes within the selected frame', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const durations = [0.125, 0.5, 0.375]
+  const frames = sliceSpriteSheet(sprite.image, 3).map((frame, index) => ({ ...frame, duration: durations[index] }))
+  const { ticker, callbacks, draw } = frameTicker()
+  const changed = vi.fn()
+  const animation = createSpriteAnimation(sprite, frames, { ticker, onFrameChange: changed })
+
+  animation.seekProgress(0.375)
+  animation.seekProgress(0.4375)
+  expect(animation.currentFrame).toBe(1)
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+  expect(changed).toHaveBeenCalledExactlyOnceWith(1)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+
+  animation.play()
+  draw(0.125)
+  expect(sprite.frame?.x).toBe(4)
+  draw(0.0625)
+  expect(sprite.frame?.x).toBe(8)
+})
+
+it.each([true, false])('seeks to the reversed endpoints without firing playback events (loop %s)', (loop) => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 3)
+  const onLoop = vi.fn()
+  const onComplete = vi.fn()
+  const animation = createSpriteAnimation(sprite, frames, { fps: 4, animationSpeed: -1, loop, onLoop, onComplete })
+  animation.seekProgress(0)
+  expect(sprite.frame?.x).toBe(8)
+  animation.seekProgress(1 / 3)
+  expect(sprite.frame?.x).toBe(4)
+  animation.play()
+  animation.seekProgress(1)
+  expect(sprite.frame?.x).toBe(0)
+  expect(animation.playing).toBe(true)
+  animation.update(0)
+  expect(onLoop).not.toHaveBeenCalled()
+  expect(onComplete).not.toHaveBeenCalled()
+  animation.update(0.125)
+  expect(animation.playing).toBe(loop)
+  expect(sprite.frame?.x).toBe(loop ? 8 : 0)
+  expect(onLoop).toHaveBeenCalledTimes(loop ? 1 : 0)
+  expect(onComplete).toHaveBeenCalledTimes(loop ? 0 : 1)
+})
+
+it('keeps the frame and its elapsed time after rejecting out-of-range progress', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const changed = vi.fn()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4, onFrameChange: changed })
+  animation.play()
+  animation.seekProgress(0.375)
+  for (const progress of [-0.1, 1.1, NaN, Infinity]) {
+    expect(() => animation.seekProgress(progress)).toThrow(RangeError)
+  }
+  expect(changed).not.toHaveBeenCalled()
+  expect(animation.playing).toBe(true)
+  animation.update(0.0625)
+  expect(changed).toHaveBeenCalledExactlyOnceWith(1)
+})
+
+it.each(['frame', 'progress'] as const)('redraws after a reentrant %s seek changes the frame already drawn', (mode) => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const drawn: (number | undefined)[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    invalidate() {
+      drawn.push(sprite.frame?.x)
+      if (animation.currentFrame === 1) {
+        if (mode === 'frame') {
+          animation.seek(2)
+        }
+        else {
+          animation.seekProgress(1)
+        }
+      }
+    },
+  })
+  animation.seek(1)
+  expect(drawn).toEqual([4, 8])
+  expect(animation.playing).toBe(false)
+})
+
+it('suppresses stale terminal notifications when the retired ticker seeks to a different frame', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  let animation: ReturnType<typeof createSpriteAnimation>
+  const { ticker, draw, callbacks } = frameTicker(undefined, () => animation.seekProgress(0.5))
+  const events: (number | string)[] = []
+  animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    ticker,
+    fps: 4,
+    loop: false,
+    onFrameChange: frame => events.push(frame),
+    onComplete: () => events.push('done'),
+  })
+  animation.play()
+  draw(1)
+  expect(events).toEqual([1])
+  expect(callbacks.size).toBe(0)
+  expect(animation.playing).toBe(false)
+})
+
+it.each(['pause', 'seek-end'] as const)('still notifies the terminal frame when the retired ticker reenters with %s', (action) => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  let animation: ReturnType<typeof createSpriteAnimation>
+  const { ticker, draw } = frameTicker(undefined, () => {
+    if (action === 'seek-end') {
+      animation.seekProgress(1)
+    }
+    else {
+      animation.pause()
+    }
+  })
+  const events: (number | string)[] = []
+  animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    ticker,
+    fps: 4,
+    loop: false,
+    onFrameChange: frame => events.push(frame),
+    onComplete: () => events.push('done'),
+  })
+  animation.play()
+  draw(1)
+  expect(sprite.frame?.x).toBe(8)
+  expect(events).toEqual(action === 'seek-end' ? [2] : [2, 'done'])
+})
+
+it('does not carry an undelivered terminal frame into a new play after cancellation throws', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const failure = new Error('ticker cancellation failed')
+  let rejectCancel = true
+  const { ticker, draw } = frameTicker(undefined, () => {
+    if (rejectCancel) {
+      rejectCancel = false
+      throw failure
+    }
+  })
+  const events: (number | string)[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    ticker,
+    fps: 4,
+    loop: false,
+    onFrameChange: frame => events.push(frame),
+    onComplete: () => events.push('done'),
+  })
+  animation.play()
+  expect(() => draw(1)).toThrow(failure)
+  expect(sprite.frame?.x).toBe(8)
+  expect(events).toEqual([])
+  animation.play(2)
+  draw(0.25)
+  expect(events).toEqual(['done'])
+})
+
 it('does not recursively request frames when a custom redraw updates the animation synchronously', () => {
   const sprite = new Sprite2D({ width: 8, height: 4 })
   let requests = 0

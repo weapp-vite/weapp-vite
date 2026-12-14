@@ -439,11 +439,24 @@ flicker.update(seconds)
 
 `sliceSpriteSheet(image, columns, rows)` 适用于整像素的规则图集。自定义帧可以分别提供 `frame`、`image` 和以秒计的 `duration`，不需要固定图集布局。`pause()` 保留进度，`seek()` 选择帧。库不创建全局计时器，页面和小游戏都可以使用自己的时钟。
 
+让多个贴图动画共用进度时，用 `seekProgress(t)`，其中 `t` 为 `[0, 1]` 内的有限数。每个精灵或贴片按自己的帧时长选帧，并记住已走过的帧内时间；以后调用 `play()` 可从该位置继续。`0` 和 `1` 分别是当前方向的起点、终点，倒放时从最后一个逻辑帧开始。定位不改变播放状态，也不补发循环或完成回调。通过同一段 `animateProgress()` 驱动时，让贴图控制器保持暂停，避免两套订阅同时推进：
+
+```ts
+const actorClip = createSpriteAnimation(sprite, atlas.animation('walk'))
+const beaconClip = createSpriteAnimation(plane, atlas.animation('blink'))
+const stop = animateProgress(assets, 0.8, (t) => {
+  actorClip.seekProgress(t)
+  beaconClip.seekProgress(t)
+})
+```
+
+[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)把 2D 绘制的三个计分状态放进同一张图集，过桥时让 3D 路牌定位到对应画面，不重新上传画布纹理。
+
 参考 PixiJS 的 `animationSpeed`，可在创建时传入倍率，也可修改 `animation.animationSpeed`。`2` 是两倍速，`-1` 倒放，`0` 定格且停止续帧，保留进度和方向；恢复非零倍率且动画仍在播放时会自动续帧，首个订阅回调不会补算定格时间。变速不重置进度，倒放沿用各帧自己的时长；首次播放或播完再 `play()` 从当前方向的起点开始。一次性动画正放停在末帧，倒放停在首帧。显式 `play(index)` 或 `seek(index)` 从该帧沿当前方向完整播放。`update(seconds)` 仍接收非负秒数。
 
 换到倒放时会检查各帧时长在倒放顺序中仍可区分；若浮点精度会让一个极短的帧时长消失，抛出 `RangeError` 并保留原播放状态，不静默跳帧。
 
-要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`play(index)`、`setFrames()` 和 `playFrames()` 生效，且在该轮的 `onComplete()` 之前。创建时的初始帧、未变动的帧和长帧跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，重绘请求会在回调结束后合并交付。
+要跟随画面切换碰撞区域或更新状态，可在 `createSpriteAnimation()` 传 `onFrameChange(index)`。回调在图片、裁剪和帧号都更新后同步执行，对 `update()`、`seek()`、`seekProgress()`、`play(index)`、`setFrames()` 和 `playFrames()` 生效，且在该轮的 `onComplete()` 之前。创建时的初始帧、未变动的帧和跨过的中间帧都不通知；它不适用要求逐帧必达的业务事件。回调内可继续暂停或跳帧，重绘请求会在回调结束后合并交付。
 
 参考 [PixiJS `AnimatedSprite.onLoop`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts)，2D 精灵和 3D 贴片都可以传 `onLoop()` 做循环衔接，例如播放一声提示。正放、倒放都按实际播放时间判断；即使掉帧后落在同一帧，跨过多圈也只通知一次。它在新画面选好、`onFrameChange` 执行后通知；帧变更回调里如果暂停、定格、跳帧或切换序列，即使立即恢复，也不再通知旧循环。手动跳帧、启动、切换序列以及一次性动画都不会产生循环事件。
 

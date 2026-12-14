@@ -763,8 +763,15 @@ export async function verifyLinkedAtlas(page) {
       replacement3D.playFrames(move, 1)
       replacement2D.update(0.25)
       replacement3D.update(0.25)
+      const scrub2D = createSpriteAnimation(sprite, move, { fps: 10 })
+      const scrub3D = createSpriteAnimation(plane, move, { fps: 20 })
+      const scrubPixels = [0, 0.18, 0.5, 0.83, 1, 0].map((progress) => {
+        scrub2D.seekProgress(progress)
+        scrub3D.seekProgress(progress)
+        return [readFlat(), readSpace()]
+      })
       scene.dispose()
-      return { samples, stopped, preservedOnRejection, loopPixels, replacementPixels }
+      return { samples, stopped, preservedOnRejection, loopPixels, replacementPixels, scrubPixels }
     }
     finally {
       stop()
@@ -778,6 +785,7 @@ export async function verifyLinkedAtlas(page) {
     preservedOnRejection: true,
     loopPixels: { flat: [red, blue, red], space: [red, blue, red] },
     replacementPixels: { flat: [blue, red], space: [blue, red] },
+    scrubPixels: [[red, red], [red, blue], [blue, blue], [red, blue], [red, red], [red, red]],
   })
-  console.log('Multi-page atlas: 2D and WebGL switch directly to the selected frame and advance to the next texture')
+  console.log('Multi-page atlas: 2D and WebGL switch directly to the selected frame and follow their own frame durations on the same progress')
 }
