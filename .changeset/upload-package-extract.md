@@ -1,7 +1,9 @@
 ---
 "@weapp-vite/upload": minor
-"weapp-vite": major
+"weapp-vite": minor
 "create-weapp-vite": patch
 ---
 
-refactor: 将上传/预览执行层抽离为独立包 `@weapp-vite/upload`，可在不依赖 weapp-vite 编译器的情况下上传已构建产物；该包改为 `weapp-vite` 的可选 peer，使用上传或预览命令前需显式安装，普通安装与构建不再默认包含它。
+feat(upload): 新增独立包 `@weapp-vite/upload`，可直接上传或预览已构建的小程序，无需安装 `weapp-vite` 编译器。
+
+`weapp-vite` 默认安装该包，仅在上传或预览时加载。已有项目可继续使用 `wv upload`、`wv preview` 和 `wv build --upload`，各平台官方 SDK 仍按需安装。

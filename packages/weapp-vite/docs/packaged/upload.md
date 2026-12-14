@@ -4,15 +4,9 @@
 
 `test` / `production`、不同 AppID 与自动版本/提交说明见[多环境上传](https://vite.weapp.dev/guide/upload/environments.html)。
 
-已有构建产物、只想调用官方 SDK 时，可使用独立包 [`@weapp-vite/upload`](https://vite.weapp.dev/packages/upload.html)，不需要运行 weapp-vite 编译器。
+`wv upload`、`wv preview` 和 `wv build --upload` 会按需加载随 `weapp-vite` 安装的 `@weapp-vite/upload`。项目只需另行安装目标平台的官方 SDK。
 
-SDK 上传与预览的执行层不再随 `weapp-vite` 默认安装，使用 `wv upload`、`wv preview` 或 `wv build --upload` 的 SDK 入口前需先安装 `@weapp-vite/upload`：
-
-```bash
-pnpm add -D @weapp-vite/upload
-```
-
-未安装时这些入口会提示先安装；普通构建和开发不受影响。
+如果已有构建产物，想在脚本中直接调用 [`@weapp-vite/upload`](https://vite.weapp.dev/packages/upload.html)，可用 `pnpm add -D @weapp-vite/upload` 将它声明为项目的直接依赖，无需安装编译器。
 
 下文的构建、环境凭据、dry-run 与自动版本规则只适用于 SDK 入口；原有微信 IDE 顶层上传保留原参数行为，见[旧上传兼容与迁移](#旧上传兼容与迁移)。
 
