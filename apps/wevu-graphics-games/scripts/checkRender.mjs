@@ -904,6 +904,7 @@ try {
         const context = document.querySelector('canvas').getContext('2d')
         const fillText = context.fillText
         const lines = new Set()
+        const percentage = () => [...lines].findLast(text => text.startsWith('充能中… '))
         context.fillText = function (text, ...args) {
           lines.add(text)
           fillText.call(this, text, ...args)
@@ -911,21 +912,26 @@ try {
         try {
           window.advanceGame(5)
           const early = lines.has('能量核心已启动')
+          const earlyLabel = percentage()
           lines.clear()
           window.hideGame()
           window.advanceGame(20)
           window.showGame()
           window.advanceGame(1, 0)
           const onReturn = lines.has('能量核心已启动')
+          const onReturnLabel = percentage()
           lines.clear()
           window.advanceGame(2)
-          return { early, onReturn, halfway: lines.has('能量核心已启动') }
+          return { early, earlyLabel, onReturn, onReturnLabel, halfway: lines.has('能量核心已启动'), halfwayLabel: percentage() }
         }
         finally {
           context.fillText = fillText
         }
       })
-      assert.deepEqual(observed, { early: false, onReturn: false, halfway: true }, 'training: the halfway cue waits for active frames and is painted before recharging finishes')
+      assert.deepEqual([observed.early, observed.onReturn, observed.halfway], [false, false, true], 'training: the halfway cue waits for active frames and is painted before recharging finishes')
+      assert.equal(observed.earlyLabel, '充能中… 41%', 'training: five active 50 ms frames paint 41%')
+      assert.equal(observed.onReturnLabel, observed.earlyLabel, 'training: no elapsed charging steps are added in the background')
+      assert.equal(observed.halfwayLabel, '充能中… 58%', 'training: two further active frames paint 58%')
       console.log('training: the Canvas 2D halfway cue is painted after foreground frames resume')
       await drive([play[recharge] - 7, ...play.slice(recharge + 1)])
     }

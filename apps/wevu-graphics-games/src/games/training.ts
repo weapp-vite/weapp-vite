@@ -1,6 +1,6 @@
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
-import { animateProgress } from '@wevu/pixijs/game'
+import { animateProgress, createStepsEasing } from '@wevu/pixijs/game'
 import { createBoard } from '../board'
 
 const WAVES = [0b100010001, 0b010101010, 0b101010101]
@@ -8,6 +8,7 @@ const GRID = 3
 const CHARGES = 3
 const WAVE_TIME = 7
 const RECHARGE = 0.6
+const rechargePercentAt = createStepsEasing(100)
 export const trainingBestScoreKey = 'training:best-score'
 
 export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game {
@@ -25,7 +26,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   let ammo = CHARGES
   let time = WAVE_TIME
   let cancelRecharge: (() => void) | undefined
-  let rechargeProgress = 0
+  let rechargePercent = 0
   let score = 0
   let storageAvailable = true
   const record = createSave<number>(trainingBestScoreKey, {
@@ -77,10 +78,10 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
           dirty = true
         }
         else if (phase === 'playing' && ammo < CHARGES && !cancelRecharge) {
-          rechargeProgress = 0
+          rechargePercent = 0
           note = '正在补充能量'
           cancelRecharge = animateProgress(context, RECHARGE, (progress) => {
-            rechargeProgress = progress
+            rechargePercent = Math.round(rechargePercentAt(progress) * 100)
           }, {
             maxStep: 0.05,
             cues: [{ at: 0.5, run() { note = '能量核心已启动' } }],
@@ -165,7 +166,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       const ended = phase === 'won' || phase === 'lost'
       const message = !ended && ammo === 0 && !cancelRecharge ? `${note} · 请补充` : note
       board.text(message, left + width / 2, buttonY - 36, { align: 'center', color: '#def4f1', size: 15 })
-      const label = ended ? '再玩一次' : cancelRecharge ? `充能中… ${Math.floor(rechargeProgress * 100)}%` : ammo === CHARGES ? '能量已满' : '补充能量'
+      const label = ended ? '再玩一次' : cancelRecharge ? `充能中… ${rechargePercent}%` : ammo === CHARGES ? '能量已满' : '补充能量'
       board.button(label, left, buttonY, width, 48, ended || (!cancelRecharge && ammo < CHARGES) ? '#326b63' : '#3d505a')
       board.end()
     },

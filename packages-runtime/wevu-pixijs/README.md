@@ -394,6 +394,10 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 设计稿提供了 [CSS `cubic-bezier(x1, y1, x2, y2)`](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions) 时，从相同入口导入 `createCubicBezierEasing()`，按相同顺序传入四个数即可。X 控制点必须在 `[0, 1]`；Y 控制点可超出以实现回弹。直接采样时，有限的区间外进度取端点，非有限输入报错。曲线使用双精度数值求值；幅度极大且符号相反的 Y 控制点可能抵消有效位。这是与宿主无关的进度变换，不依赖 DOM、CSS 或平台时钟；同一缓动可复用给 2D 和 3D 多条轨道。
 
+需要像 [PixiJS `AnimatedSprite.currentFrame`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 一样按档位切换时，从相同入口导入 `createStepsEasing(4, 'jump-end')`。它使用 [CSS `steps()`](https://www.w3.org/TR/css-easing-1/#step-easing-functions) 的跳变规则，支持 `jump-start`、`jump-end`（默认）、`jump-none`（至少两步）、`jump-both` 与 `start`／`end` 简写。可直接采样 `animateProgress` 的进度，也可作为关键帧的 `ease`；作为 `ease` 时，轨道仍精确保留关键帧本身的值。
+
+采样先把有限进度钳到 `[0, 1]`，再用 JavaScript 双精度乘法计算档位；极接近跳点的输入可能舍入到跳点，取跳变后的值。不读取 CSS 动画的反向填充标志或宿主时钟。《靶场对抗》的整数充能显示不会提前触发充能提示或完成事件。
+
 位置、尺寸与透明度等多个分量需要一起变化时，从相同入口导入 `createVectorKeyframeTrack()`。一组分量只定位一次区间、只调用一次该区间的缓动，并写入调用方复用的数组：
 
 ```ts

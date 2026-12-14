@@ -6,7 +6,7 @@ import { verifyDataUrlCapture, verifyOffscreenCapture } from './canvasCaptureChe
 import { verifyContextRecovery } from './contextRecoveryCheck.mjs'
 import { verifyBoundedImageCache, verifyDecodedImageBudget, verifyDownloadedArtwork, verifySharedTextRead } from './downloadCheck.mjs'
 import { verifyAtlasResolution, verifyBlendModes, verifyGameLayout, verifyLayerOrder, verifyPivot, verifyRoundedRects, verifySlicedSprites } from './layoutCheck.mjs'
-import { verifyMeshAlpha, verifyTransparentSort } from './meshAlphaCheck.mjs'
+import { verifyMeshAlpha, verifySteppedMotion, verifyTransparentSort } from './meshAlphaCheck.mjs'
 import { verifyClippedContainers, verifyPathNodes } from './pathCheck.mjs'
 import { verifyTextNodes } from './textCheck.mjs'
 import { verifyDynamicTexture, verifyLinkedAtlas, verifyMeshTextures, verifyPlane, verifyPlaneAtlas } from './textureCheck.mjs'
@@ -294,6 +294,7 @@ try {
   await verifyPlaneAtlas(page)
   await verifyLinkedAtlas(page)
   await verifyMeshAlpha(page)
+  await verifySteppedMotion(page)
   await verifyTransparentSort(page)
   await verifyContextRecovery(page)
   await verifyGameLayout(page)

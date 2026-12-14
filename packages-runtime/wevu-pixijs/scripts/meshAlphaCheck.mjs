@@ -169,3 +169,54 @@ export async function verifyTransparentSort(page) {
   match(result.sorted.shrank, [128, 64, 0, 192])
   console.log('3D transparent order: optional depth sorting follows camera and mesh changes without rewriting input')
 }
+
+export async function verifySteppedMotion(page) {
+  const result = await page.evaluate(async () => {
+    const { createKeyframeTrack, createStepsEasing } = await import('/game.mjs')
+    const { createRenderer2D } = await import('/2d.mjs')
+    const { createRenderer3D } = await import('/3d.mjs')
+    const flat = document.createElement('canvas')
+    const space = document.createElement('canvas')
+    const canvas = createRenderer2D(flat)
+    const world = createRenderer3D(space)
+    canvas.resize(32, 32, 1)
+    world.resize(32, 32, 1)
+    const rect = canvas.stage.rect({ width: 32, height: 32, color: '#f00' })
+    const mesh = world.createPlane({ width: 2, height: 2, color: 0xFF0000 })
+    const gl = space.getContext('webgl')
+    const ctx = flat.getContext('2d')
+    const rgba = new Uint8Array(4)
+    const phases = [0, 0.249, 0.25, 0.49, 0.5, 0.749, 0.75, 0.999, 1]
+    const ease = createStepsEasing(4)
+    const opacity = createKeyframeTrack([{ at: 0, value: 0, ease }, { at: 1, value: 1 }])
+    const pixels = phases.map((progress) => {
+      rect.alpha = mesh.alpha = opacity(progress)
+      canvas.render()
+      world.render([mesh])
+      gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+      return [ctx.getImageData(16, 16, 1, 1).data[3], rgba[3]]
+    })
+    const css = []
+    for (const position of ['jump-start', 'jump-end', 'jump-none', 'jump-both', 'start', 'end']) {
+      const sample = createStepsEasing(4, position)
+      const motion = flat.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, fill: 'both', easing: `steps(4, ${position})` })
+      motion.pause()
+      for (const input of phases) {
+        motion.currentTime = input * 1000
+        css.push({ position, input, library: sample(input), browser: motion.effect.getComputedTiming().progress })
+      }
+      motion.cancel()
+    }
+    world.dispose()
+    return { pixels, css }
+  })
+  const expected = [0, 0, 64, 64, 128, 128, 191, 191, 255]
+  assert.equal(result.pixels.length, expected.length)
+  for (const [index, pair] of result.pixels.entries()) {
+    assert.ok(pair.every(alpha => Math.abs(alpha - expected[index]) <= 1), `stepped opacity ${index}: ${pair} != ${expected[index]}`)
+  }
+  for (const { position, input, library, browser } of result.css) {
+    assert.ok(Number.isFinite(browser) && Math.abs(library - browser) < 1e-12, `${position} at ${input}: ${library} != ${browser}`)
+  }
+  console.log('2D and WebGL stepped opacity matches the CSS animation oracle')
+}

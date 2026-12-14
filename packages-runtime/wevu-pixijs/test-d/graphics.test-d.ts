@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortContro
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { animateProgress, captureCanvas, createAnimationSlot, createCubicBezierEasing, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, loopProgress, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createAnimationSlot, createCubicBezierEasing, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createStepsEasing, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, loopProgress, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -464,6 +464,9 @@ const ease = createCubicBezierEasing(0.22, 0.75, 0.3, 1)
 expectType<(progress: number) => number>(ease)
 expectType<typeof createCubicBezierEasing>(graphicsRoot.createCubicBezierEasing)
 expectError(createCubicBezierEasing(0.22, 0.75, '0.3', 1))
+expectType<(progress: number) => number>(createStepsEasing(5, 'jump-both'))
+expectType<typeof createStepsEasing>(graphicsRoot.createStepsEasing)
+expectError(createStepsEasing(5, 'round'))
 const track = createKeyframeTrack([{ at: 0, value: 2, ease }, { at: 1, value: 6 }])
 expectType<number>(track(0.4))
 expectType<typeof createKeyframeTrack>(graphicsRoot.createKeyframeTrack)
