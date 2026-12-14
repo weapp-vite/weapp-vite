@@ -172,7 +172,7 @@ export async function verifyTransparentSort(page) {
 
 export async function verifySteppedMotion(page) {
   const result = await page.evaluate(async () => {
-    const { createKeyframeTrack, createStepsEasing } = await import('/game.mjs')
+    const { animateProgress, createStepsEasing } = await import('/game.mjs')
     const { createRenderer2D } = await import('/2d.mjs')
     const { createRenderer3D } = await import('/3d.mjs')
     const flat = document.createElement('canvas')
@@ -187,15 +187,36 @@ export async function verifySteppedMotion(page) {
     const ctx = flat.getContext('2d')
     const rgba = new Uint8Array(4)
     const phases = [0, 0.249, 0.25, 0.49, 0.5, 0.749, 0.75, 0.999, 1]
-    const ease = createStepsEasing(4)
-    const opacity = createKeyframeTrack([{ at: 0, value: 0, ease }, { at: 1, value: 1 }])
-    const pixels = phases.map((progress) => {
-      rect.alpha = mesh.alpha = opacity(progress)
+    const pixels = []
+    let tick
+    let cue
+    animateProgress({
+      onFrame(update) {
+        tick = update
+        return () => {
+          tick = undefined
+        }
+      },
+    }, 1, (phase) => {
+      rect.alpha = mesh.alpha = phase
       canvas.render()
       world.render([mesh])
       gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
-      return [ctx.getImageData(16, 16, 1, 1).data[3], rgba[3]]
+      pixels.push([ctx.getImageData(16, 16, 1, 1).data[3], rgba[3]])
+    }, {
+      ease: createStepsEasing(4),
+      cues: [{
+        at: 0.625,
+        run() {
+          cue = { pixel: pixels.at(-1), samples: pixels.length }
+        },
+      }],
     })
+    let previous = 0
+    for (const time of phases) {
+      tick(time - previous)
+      previous = time
+    }
     const css = []
     for (const position of ['jump-start', 'jump-end', 'jump-none', 'jump-both', 'start', 'end']) {
       const sample = createStepsEasing(4, position)
@@ -208,13 +229,15 @@ export async function verifySteppedMotion(page) {
       motion.cancel()
     }
     world.dispose()
-    return { pixels, css }
+    return { pixels, css, cue }
   })
   const expected = [0, 0, 64, 64, 128, 128, 191, 191, 255]
   assert.equal(result.pixels.length, expected.length)
   for (const [index, pair] of result.pixels.entries()) {
     assert.ok(pair.every(alpha => Math.abs(alpha - expected[index]) <= 1), `stepped opacity ${index}: ${pair} != ${expected[index]}`)
   }
+  assert.equal(result.cue?.samples, 6, 'the cue waits until the crossing frame is drawn')
+  assert.ok(result.cue.pixel.every(alpha => Math.abs(alpha - 128) <= 1), 'the 62.5% cue is dispatched while both renderers still sample 50% opacity')
   for (const { position, input, library, browser } of result.css) {
     assert.ok(Number.isFinite(browser) && Math.abs(library - browser) < 1e-12, `${position} at ${input}: ${library} != ${browser}`)
   }

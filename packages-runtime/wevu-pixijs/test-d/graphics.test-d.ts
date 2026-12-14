@@ -482,6 +482,8 @@ const readonlyVector: readonly [number, number] = [0, 0]
 expectError(vectorTrack(0.4, readonlyVector))
 expectError(createVectorKeyframeTrack([{ at: 0, value: 42 }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
+expectType<() => void>(animateProgress(page, 1, () => {}, { ease: createStepsEasing(4) }))
+expectError(animateProgress(page, 1, () => {}, { ease: () => 'fast' }))
 expectType<() => void>(animateProgress(page, 1, () => {}, { cues: [{ at: 0.5, run() {} }] }))
 expectError(animateProgress(page, 1, () => {}, { cues: [{ at: '50%', run() {} }] }))
 expectType<typeof getViewportContent>(graphicsRoot.getViewportContent)

@@ -81,9 +81,10 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
           rechargePercent = 0
           note = '正在补充能量'
           cancelRecharge = animateProgress(context, RECHARGE, (progress) => {
-            rechargePercent = Math.round(rechargePercentAt(progress) * 100)
+            rechargePercent = Math.round(progress * 100)
           }, {
             maxStep: 0.05,
+            ease: rechargePercentAt,
             cues: [{ at: 0.5, run() { note = '能量核心已启动' } }],
             onComplete() {
               cancelRecharge = undefined

@@ -11,6 +11,8 @@ export interface ProgressAnimationCue {
 export interface ProgressAnimationOptions {
   /** 可选的单帧推进上限（秒）；不改变其他动画的帧步长。 */
   readonly maxStep?: number
+  /** 只变换更新回调的进度。保留 0 和 1；提示点与完成仍按原始时间推进。 */
+  readonly ease?: (progress: number) => number
   /** 按进度非递减排列；同一进度保持声明顺序。更新该帧后触发跨过的所有事件。 */
   readonly cues?: readonly ProgressAnimationCue[]
   /** 完成帧更新之后调用一次；取消或更新失败时不调用。 */
@@ -101,9 +103,12 @@ export function animateProgress(
   ticker: ProgressTicker,
   duration: number,
   update: (progress: number) => void,
-  { maxStep, cues, onComplete, onError }: ProgressAnimationOptions = {},
+  { maxStep, ease, cues, onComplete, onError }: ProgressAnimationOptions = {},
 ): () => void {
   validateTiming(duration, maxStep)
+  if (ease !== undefined && typeof ease !== 'function') {
+    throw new TypeError('Animation easing must be a function')
+  }
   let previous = 0
   const events = cues?.length
     ? Array.from(cues, (cue) => {
@@ -124,7 +129,19 @@ export function animateProgress(
   return subscribeProgress(ticker, maxStep, (seconds, isActive, cancel) => {
     elapsed = Math.min(duration, elapsed + seconds)
     const progress = elapsed / duration
-    update(progress)
+    if (ease && progress > 0 && progress < 1) {
+      const sampled = ease(progress)
+      if (!isActive()) {
+        return
+      }
+      if (!Number.isFinite(sampled)) {
+        throw new RangeError('Animation easing must produce a finite number')
+      }
+      update(sampled)
+    }
+    else {
+      update(progress)
+    }
     if (events) {
       while (nextCue < events.length && events[nextCue]!.at <= progress && isActive()) {
         const { run } = events[nextCue++]!

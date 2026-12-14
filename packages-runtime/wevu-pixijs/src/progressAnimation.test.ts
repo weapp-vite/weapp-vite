@@ -38,6 +38,67 @@ describe('animateProgress', () => {
     expect(events).toEqual([0, 0.25, 1, 'done'])
   })
 
+  it('eases only the visual progress; caps, cues and completion follow elapsed time', () => {
+    const ticker = createTicker()
+    const events: (number | string)[] = []
+    const ease = vi.fn((progress: number) => progress === 0.25 ? 1.5 : progress - 0.75)
+    animateProgress(ticker, 1, progress => events.push(progress), {
+      maxStep: 0.25,
+      ease,
+      cues: [{ at: 0.5, run: () => events.push('half') }],
+      onComplete: () => events.push('done'),
+    })
+    ticker.frame(0)
+    ticker.frame(3)
+    expect(events).toEqual([0, 1.5])
+    ticker.frame(3)
+    ticker.frame(3)
+    ticker.frame(3)
+    expect(ease.mock.calls).toEqual([[0.25], [0.5], [0.75]])
+    expect(events).toEqual([0, 1.5, -0.25, 'half', 0, 1, 'done'])
+  })
+
+  it('does not paint or dispatch cues when an easing callback cancels its own animation', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    const cue = vi.fn()
+    const complete = vi.fn()
+    const stop = animateProgress(ticker, 1, update, {
+      ease() {
+        stop()
+        return 0.25
+      },
+      cues: [{ at: 0.25, run: cue }],
+      onComplete: complete,
+    })
+    ticker.frame(0.5)
+    ticker.frame(1)
+    expect(update).not.toHaveBeenCalled()
+    expect(cue).not.toHaveBeenCalled()
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it('retires a nonfinite easing sample and reports the failure without painting or completing', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    const notice = vi.fn()
+    const complete = vi.fn()
+    animateProgress(ticker, 1, update, { ease: () => Infinity, onError: notice, onComplete: complete })
+    expect(() => ticker.frame(0.5)).toThrow('Animation easing must produce a finite number')
+    expect(notice).toHaveBeenCalledExactlyOnceWith(expect.any(RangeError))
+    ticker.frame(1)
+    expect(update).not.toHaveBeenCalled()
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-function easing before subscribing', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    expect(() => Reflect.apply(animateProgress, undefined, [ticker, 1, update, { ease: 'steps(4)' }])).toThrow(TypeError)
+    ticker.frame(0.5)
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('applies the step cap locally without catching up on a later frame', () => {
     const ticker = createTicker()
     const update = vi.fn()
