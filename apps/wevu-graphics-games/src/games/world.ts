@@ -9,7 +9,6 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point, 
   const renderer = createRenderer3D(canvas, options)
   const position: Point = [0, 0, 0]
   const camera: Camera3D = { position, target }
-  const screen = { x: 0, y: 0 }
   let scale = 1
   let zoom = 1
   let yaw = 0
@@ -58,10 +57,6 @@ export function createWorld(canvas: CanvasTarget, target: Point, offset: Point, 
       const mesh = renderer.createBox({ color, size, position: at, faceShade })
       mesh.rotation[1] = yaw
       return mesh
-    },
-    distanceTo(at: Readonly<Point>, x: number, y: number) {
-      const projected = renderer.project(at, camera, screen)
-      return projected ? Math.hypot(x - projected.x, y - projected.y) : Infinity
     },
   }
 }

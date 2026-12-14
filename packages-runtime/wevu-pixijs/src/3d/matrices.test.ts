@@ -93,5 +93,23 @@ describe('3D projection', () => {
     const unordered = [decoration, behind, onCameraPlane, far, near]
     expect(pickProjectedPoint(scratch, 160, 100, 88, 50, unordered, item => item.anchor, 8)).toBeUndefined()
     expect(pickProjectedPoint(scratch, 160, 100, 88, 50, unordered, item => item.anchor, 8.01)).toBe(far)
+    expect(pickProjectedPoint(scratch, 160, 100, 88, 50, [far, near], item => item.anchor, 12, undefined, () => 9)).toBe(far)
+    expect(pickProjectedPoint(scratch, 160, 100, 88, 50, [far, near], item => item.anchor, 12, undefined, item => item === far ? 8 : 9)).toBe(near)
+  })
+
+  it('uses the nearest eligible anchor within both the global and per-target radii', () => {
+    const scratch = { matrix: new Float32Array(16), screen: { x: 0, y: 0 } }
+    const small = { anchor: [0, 0, 0], radius: 4 } as const
+    const large = { anchor: [-0.8, 0, 0], radius: 32 } as const
+    const candidates = [large, small]
+    const pick = (x: number, radius: number, radiusOf: (candidate: typeof candidates[number]) => number | undefined) =>
+      pickProjectedPoint(scratch, 160, 100, x, 50, candidates, item => item.anchor, radius, undefined, radiusOf)
+    expect(pick(83, 32, item => item.radius)).toBe(small)
+    expect(pick(84, 32, item => item.radius)).toBe(large)
+    expect(pick(84, 6, item => item.radius)).toBeUndefined()
+    expect(pick(84, 6, item => item === small ? undefined : item.radius)).toBe(small)
+    for (const disabledRadius of [0, -1, NaN]) {
+      expect(pick(80, 6, () => disabledRadius)).toBeUndefined()
+    }
   })
 })

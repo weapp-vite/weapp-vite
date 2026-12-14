@@ -660,7 +660,7 @@ export function createRenderer3D(canvas: CanvasTarget, options?: Renderer3DOptio
       const scratch = live.projectedPick ?? { matrix: new Float32Array(16), screen: { x: 0, y: 0 } }
       live.projectedPick = undefined
       try {
-        return pickProjectedPoint(scratch, width, height, x, y, candidates, pointOf, radius, options?.camera)
+        return pickProjectedPoint(scratch, width, height, x, y, candidates, pointOf, radius, options?.camera, options?.radiusOf)
       }
       finally {
         live.projectedPick = scratch

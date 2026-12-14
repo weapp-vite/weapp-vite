@@ -185,6 +185,12 @@ try {
     const movedCamera = { position: [-3, 2, 5] }
     const afterResize = reopened.project(farBox.position, movedCamera)
     const pickingAfterResize = reopened.pickProjected(afterResize.x, afterResize.y, anchors, selectAnchor, { camera: movedCamera, radius: 1 }) === anchors[0]
+    const pickAtOffset = radius => reopened.pickProjected(afterResize.x + 12, afterResize.y, anchors, selectAnchor, {
+      camera: movedCamera,
+      radius: 20,
+      radiusOf: target => target === anchors[0] ? radius : 0,
+    })
+    const perTargetRadius = pickAtOffset(16) === anchors[0] && pickAtOffset(8) === undefined
     const staleProjection = reopened.pickProjected(touch.x, touch.y, [anchors[1]], selectAnchor, { camera: movedCamera, radius: 1 }) === undefined
     reopened.dispose()
 
@@ -236,7 +242,7 @@ try {
       oldMeshRejected,
       picking: { nearest, hidden, outside, disposedScene, pixel: Array.from(pickedPixel) },
       rendererPicking: { nearestBox, selectedSubset, tied, hiddenBox, staleCandidates, border, pixel: [...boxPixel] },
-      projectedPicking: { pickingAtTouch, pickingAfterResize, staleProjection },
+      projectedPicking: { pickingAtTouch, pickingAfterResize, perTargetRadius, staleProjection },
       planeProjection: { matchingPlane, stablePlane },
       boxContact: { correctFace, untouchedMiss, hitFromInside, independentOfOutputAccessor, exactScreenPosition, sameContactAtDifferentDpr },
     }
@@ -274,6 +280,7 @@ try {
   assert.deepEqual(result.projectedPicking, {
     pickingAtTouch: true,
     pickingAfterResize: true,
+    perTargetRadius: true,
     staleProjection: true,
   }, 'projected anchors agree with the rendered box at fractional DPR and use current CPU transforms before redraw')
   assert.deepEqual(result.planeProjection, { matchingPlane: true, stablePlane: true }, 'rendered scene unprojects to the same world point after a DPR change')

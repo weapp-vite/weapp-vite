@@ -1,6 +1,6 @@
 import type { CanvasTarget, GraphicsSceneAssets, GraphicsTouchBinding, LoadAssetBundle, SceneSize, WeappCanvasNode, WeappCanvasSurface } from '@wevu/pixijs'
 import type { CanvasPath2D, ClipRect2D, Container2D, HitArea2D, HitFilter2D, HitTarget2D, Image2D, Node2D, Path2DNode, Point2D, RasterLayer2D, SpriteAnimation2D, SpriteAtlas2D, SpriteAtlasFrame2D, SpriteAtlasPack2D, SpriteFrame2D, SpriteFrameTrim2D, Text2D } from '@wevu/pixijs/2d'
-import type { BoxHit3D, Camera3D, Mesh3D, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
+import type { BoxHit3D, Camera3D, CanvasRenderer3D, Mesh3D, PickProjectedOptions, Plane3D, Plane3DOptions, Renderer3D, Scene3D, ScreenPoint3D, WorldPlane3D } from '@wevu/pixijs/3d'
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection, ViewportContentRect } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
@@ -211,6 +211,13 @@ expectError(space.pickBox(20, 30, [labeledBox], undefined, { point: [0, 0], dept
 expectError(space.pickBox(20, 30, [flat.stage]))
 const actionPoint = { action: 'interact', anchor: [0, 1, 0] } as const
 expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: 28 }))
+expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], target => target.anchor, {
+  radiusOf: target => target.action === 'interact' ? 28 : undefined,
+}))
+declare function legacyPickProjected<T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => readonly [number, number, number] | undefined, options?: PickProjectedOptions): T | undefined
+const legacyProjectedPicker: CanvasRenderer3D['pickProjected'] = legacyPickProjected
+expectType<typeof actionPoint | undefined>(legacyProjectedPicker(20, 30, [actionPoint], target => target.anchor, { radius: 28 }))
+expectError(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radiusOf: () => '28' }))
 expectType<typeof actionPoint | undefined>(space.pickProjected(20, 30, [actionPoint], () => undefined))
 expectError(space.pickProjected(20, 30, [actionPoint], () => [0, 1]))
 expectError(space.pickProjected(20, 30, [actionPoint], target => target.anchor, { radius: '28' }))

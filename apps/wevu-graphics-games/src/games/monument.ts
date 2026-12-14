@@ -105,6 +105,9 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   const scene = [...scenery, ...spans, jacket, hood]
   const wonScene = [...scene, beacon]
   const controls = [dial, beacon]
+  const touchTargets = [beacon, dial]
+  const controlAnchor = (target: typeof dial) => target.position
+  const touchPicking = { camera: world.camera, radiusOf: (target: typeof dial) => target === dial ? 48 : 50 }
   const playingScene = [...scene, ...controls, pressedMarker]
   const lostScene = [...scene, warning]
 
@@ -205,10 +208,8 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       if (exact) {
         return exact
       }
-      // 小机关仍保留逻辑像素的触控容错，不要求一定点到网格。
-      const turn = world.distanceTo(dial.position, x, y)
-      const beaconDistance = world.distanceTo(beacon.position, x, y)
-      return turn <= 48 && turn < beaconDistance ? dial : beaconDistance <= 50 ? beacon : undefined
+      // 精确命中优先；小机关可以有独立触控区，不必放大网格。
+      return world.renderer.pickProjected(x, y, touchTargets, controlAnchor, touchPicking)
     },
     onPressChange(target, pressed) {
       if (target === 'restart') {

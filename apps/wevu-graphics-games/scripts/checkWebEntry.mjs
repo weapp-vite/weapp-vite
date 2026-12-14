@@ -123,6 +123,8 @@ try {
     await open('?press-test=1')
     const beforePress = await frame()
     const [dialX, dialY] = play[0]
+    await drive([[dialX - 60, dialY], 4])
+    assert.equal(await frame(), beforePress, 'a click outside both control radii is ignored')
     await page.mouse.move(dialX, dialY)
     await page.mouse.down()
     const held = await frame()
@@ -179,7 +181,9 @@ try {
 
     await open('#?bridge=2')
     const first = await frame()
-    await drive(firstBridge)
+    const [[firstDialX, firstDialY], ...firstCrossing] = firstBridge
+    // 点击机关左侧的空白：不经过盒体，也能在自己的逻辑半径内接通桥。
+    await drive([[firstDialX - 28, firstDialY], ...firstCrossing])
     const checkpoint = await frame()
     const firstBridgePixels = monumentProgressPixels(checkpoint)
     assert.ok(firstBridgePixels > 0, 'the WebView-compatible Canvas texture shows the first bridge as complete')

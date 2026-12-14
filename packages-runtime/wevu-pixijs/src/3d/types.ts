@@ -134,6 +134,11 @@ export interface PickProjectedOptions {
   radius?: number
 }
 
+interface TargetPickProjectedOptions<T> extends PickProjectedOptions {
+  /** 可进一步缩小单个候选的半径。undefined 只使用全局半径；零、负数或 NaN 跳过候选。 */
+  radiusOf?: (candidate: T) => number | undefined
+}
+
 /** 独占 WebGL1 上下文的同步渲染器。 */
 export interface Renderer3D {
   /** 轮询无事件宿主时，返回是否已恢复上下文且下一帧需要重建资源。 */
@@ -164,7 +169,7 @@ export interface CanvasRenderer3D extends Renderer3D {
   /** 逻辑屏幕坐标反投影到平面，只接受近远裁剪面之间的交点。未命中时返回 null，不改写 out。 */
   unprojectToPlane: (x: number, y: number, plane: WorldPlane3D, camera?: Camera3D, out?: XYZ) => XYZ | null
   /** 在相机前方的锚点中选择屏幕上最近的候选，同距保留第一个。锚点函数返回 undefined 跳过该候选。不检查网格遮挡。 */
-  pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: PickProjectedOptions) => T | undefined
+  pickProjected: <T>(x: number, y: number, candidates: readonly T[], pointOf: (candidate: T) => Readonly<XYZ> | undefined, options?: TargetPickProjectedOptions<T>) => T | undefined
 }
 
 /** 创建场景时使用的相机与渲染器选项。 */

@@ -156,6 +156,7 @@ export function pickProjectedPoint<T>(
   pointOf: (candidate: T) => Camera3D['position'],
   radius: number,
   camera?: Camera3D,
+  radiusOf?: (candidate: T) => number | undefined,
 ): T | undefined {
   const length = writeViewProjection(matrix, width / height, camera)
   const [ex, ey, ez] = camera?.position ?? DEFAULT_POSITION
@@ -178,7 +179,7 @@ export function pickProjectedPoint<T>(
     if (depth > 0) {
       projectCameraOffset(matrix, width, height, dx, dy, dz, depth, screen)
       const distance = Math.hypot(x - screen.x, y - screen.y)
-      if (distance < closest) {
+      if (distance < closest && (!radiusOf || distance < (radiusOf(candidate) ?? radius))) {
         nearest = candidate
         closest = distance
         if (distance === 0) {
