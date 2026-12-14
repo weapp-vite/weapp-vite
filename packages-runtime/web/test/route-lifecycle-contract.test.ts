@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { ComponentPublicInstance, PageResizeEvent } from '../src/runtime/component/types'
 import type { PageStackEntry } from '../src/runtime/polyfill/routeRuntime/options'
 import {
   WEVU_PAGE_LAYOUT_NAME_KEY,
@@ -7,6 +8,14 @@ import {
   WEVU_PAGE_LAYOUT_SETTER_KEY,
 } from '@weapp-core/constants'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as wevu from 'wevu'
+import {
+  initializePageRoutes,
+  navigateBack,
+  navigateTo,
+  registerComponent,
+  registerPage,
+} from '../src/runtime/polyfill/routeRuntime'
 import {
   attachRouteMeta,
   augmentPageComponentOptions,
@@ -14,6 +23,7 @@ import {
   hidePageInstance,
   showPageInstance,
 } from '../src/runtime/polyfill/routeRuntime/lifecycle'
+import { installWebModuleRegistration, registerWebWevuComponent } from '../src/runtime/wevu'
 
 function createRecord() {
   return {
@@ -49,9 +59,10 @@ describe('route page lifecycle contract', () => {
     shadow.append(shadowChild)
     renderRoot.append(light, shadowHost)
 
-    dispatchPageLifetimeToComponents(page, 'resize')
-    expect(light.__weappInvokePageLifetime).toHaveBeenCalledWith('resize')
-    expect(shadowChild.__weappInvokePageLifetime).toHaveBeenCalledWith('resize')
+    const payload = { size: { windowWidth: 380, windowHeight: 720 } }
+    dispatchPageLifetimeToComponents(page, 'resize', payload)
+    expect(light.__weappInvokePageLifetime).toHaveBeenCalledWith('resize', payload)
+    expect(shadowChild.__weappInvokePageLifetime).toHaveBeenCalledWith('resize', payload)
 
     const shadowPage = document.createElement('div') as any
     shadowPage.attachShadow({ mode: 'open' })
@@ -59,6 +70,92 @@ describe('route page lifecycle contract', () => {
     dispatchPageLifetimeToComponents(document.createElement('div') as any, 'hide')
     dispatchPageLifetimeToComponents({ renderRoot: {} } as any, 'show')
     dispatchPageLifetimeToComponents({ renderRoot: { querySelectorAll: vi.fn() } } as any, 'show')
+  })
+
+  it('delivers logical resize dimensions once to the active native or Wevu page and its components', async () => {
+    const nativeId = 'pages/resize-native'
+    const wevuId = 'pages/resize-wevu'
+    const componentId = 'pages/resize-custom'
+    const indirectId = 'pages/resize-indirect'
+    const calls: Array<[string, number, number]> = []
+    const capture = (name: string) => (event: PageResizeEvent) => {
+      calls.push([name, event.size.windowWidth, event.size.windowHeight])
+    }
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete')
+    const width = vi.spyOn(window, 'innerWidth', 'get')
+    const height = vi.spyOn(window, 'innerHeight', 'get')
+    const resize = (w: number, h: number) => {
+      width.mockReturnValue(w)
+      height.mockReturnValue(h)
+      window.dispatchEvent(new Event('resize'))
+    }
+
+    registerComponent({
+      pageLifetimes: { resize: capture('child') },
+    }, { id: 'resize-observer' })
+    const template = () => '<wv-component-resize-observer></wv-component-resize-observer>'
+    registerPage({
+      data: { id: 'native' },
+      onReady() {
+        const page = this as ComponentPublicInstance & { onResize: (event: PageResizeEvent) => void }
+        page.onResize({ size: { windowWidth: 320, windowHeight: 640 } })
+      },
+      onResize(this: ComponentPublicInstance, event) {
+        capture(String(this.data.id))(event)
+      },
+    }, { id: nativeId, template })
+    registerWebWevuComponent({
+      features: { enableOnResize: true },
+      setup() {
+        wevu.onResize(capture('wevu'))
+        return {}
+      },
+    }, { kind: 'page', id: wevuId, template })
+    registerPage({
+      methods: { onResize: capture('page method') },
+      pageLifetimes: { resize: capture('page lifetime') },
+    }, { id: componentId, template })
+    const restore = installWebModuleRegistration({ kind: 'page', id: indirectId, template })
+    try {
+      wevu.defineComponent({
+        onResize: capture('indirect method'),
+        pageLifetimes: { resize: capture('indirect lifetime') },
+      })
+    }
+    finally {
+      restore()
+    }
+
+    initializePageRoutes([nativeId, wevuId, componentId, indirectId])
+    await vi.waitFor(() => expect(document.querySelector('[data-weapp-page-active="true"]')?.shadowRoot?.querySelector('wv-component-resize-observer')).toBeInstanceOf(HTMLElement))
+    resize(430, 850)
+    await navigateTo({ url: `/${wevuId}` })
+    await vi.waitFor(() => expect(document.querySelector(`[data-weapp-page="${wevuId}"]`)?.shadowRoot?.querySelector('wv-component-resize-observer')).toBeInstanceOf(HTMLElement))
+    resize(840, 480)
+    await navigateTo({ url: `/${componentId}` })
+    await vi.waitFor(() => expect(document.querySelector(`[data-weapp-page="${componentId}"]`)?.shadowRoot?.querySelector('wv-component-resize-observer')).toBeInstanceOf(HTMLElement))
+    resize(700, 460)
+    await navigateTo({ url: `/${indirectId}` })
+    await vi.waitFor(() => expect(document.querySelector(`[data-weapp-page="${indirectId}"]`)?.shadowRoot?.querySelector('wv-component-resize-observer')).toBeInstanceOf(HTMLElement))
+    resize(460, 700)
+    await navigateBack({ delta: 3 })
+    resize(480, 840)
+
+    expect(calls).toEqual([
+      ['native', 320, 640],
+      ['native', 430, 850],
+      ['child', 430, 850],
+      ['wevu', 840, 480],
+      ['child', 840, 480],
+      ['page method', 700, 460],
+      ['page lifetime', 700, 460],
+      ['child', 700, 460],
+      ['indirect method', 460, 700],
+      ['indirect lifetime', 460, 700],
+      ['child', 460, 700],
+      ['native', 480, 840],
+      ['child', 480, 840],
+    ])
   })
 
   it('runs augmented page hooks, layout setters, visibility, and entry cleanup', () => {

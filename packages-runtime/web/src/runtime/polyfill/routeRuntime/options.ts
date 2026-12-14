@@ -1,7 +1,10 @@
 import type { NavigationBarConfig } from '../../../compiler/wxml'
 import type { ComponentOptions, ComponentPublicInstance } from '../../component'
+import type { WeappComponentInstance } from '../../component/elementTypes'
+import type { PageResizeEvent } from '../../component/types'
 import type { TemplateRenderer } from '../../template'
 import type { MiniProgramAsyncOptions, MiniProgramBaseResult } from '../types'
+import { WEVU_RESOLVE_PUBLIC_INSTANCE_METHOD } from '@weapp-core/constants'
 
 export interface RegisterMeta {
   id: string
@@ -16,6 +19,7 @@ export interface PageHooks {
   onShow?: (this: ComponentPublicInstance) => void
   onHide?: (this: ComponentPublicInstance) => void
   onUnload?: (this: ComponentPublicInstance) => void
+  onResize?: (this: ComponentPublicInstance, event: PageResizeEvent) => void
 }
 
 export interface PageRecord {
@@ -33,7 +37,7 @@ export interface PageStackEntry {
   id: string
   query: Record<string, string>
   active: boolean
-  element?: HTMLElement & ComponentPublicInstance
+  element?: HTMLElement & WeappComponentInstance
   instance?: ComponentPublicInstance
   scrollTop?: number
   destroyed?: boolean
@@ -86,8 +90,8 @@ type MethodHandler = (this: ComponentPublicInstance, ...args: unknown[]) => unkn
 export type PageRawOptions = ComponentOptions & PageHooks & Record<string, unknown>
 export type ComponentRawOptions = ComponentOptions & Record<string, unknown>
 
-const PAGE_LIFECYCLE_KEYS = new Set(['onLoad', 'onReady', 'onShow', 'onHide', 'onUnload'])
-const RESERVED_PAGE_METHOD_KEYS = new Set([
+const PAGE_LIFECYCLE_KEYS = ['onLoad', 'onReady', 'onShow', 'onHide', 'onUnload'] as const
+const COMMON_RESERVED_KEYS = [
   'data',
   'methods',
   'lifetimes',
@@ -96,18 +100,14 @@ const RESERVED_PAGE_METHOD_KEYS = new Set([
   'options',
   'observers',
   'mixins',
+] as const
+const RESERVED_PAGE_METHOD_KEYS = new Set<string>([
+  ...COMMON_RESERVED_KEYS,
   ...PAGE_LIFECYCLE_KEYS,
 ])
-const RESERVED_COMPONENT_METHOD_KEYS = new Set([
-  'data',
-  'methods',
-  'lifetimes',
+const RESERVED_COMPONENT_METHOD_KEYS = new Set<string>([
+  ...COMMON_RESERVED_KEYS,
   'pageLifetimes',
-  'properties',
-  'behaviors',
-  'options',
-  'observers',
-  'mixins',
 ])
 
 function cloneLifetimes(source: NonNullable<ComponentOptions['lifetimes']>): ComponentOptions['lifetimes'] {
@@ -159,20 +159,17 @@ export function normalizePageOptions(raw: PageRawOptions | undefined): { compone
     component.lifetimes = cloneLifetimes(raw.lifetimes)
   }
   const hooks: PageHooks = {}
-  if (typeof raw?.onLoad === 'function') {
-    hooks.onLoad = raw.onLoad as PageHooks['onLoad']
+  for (const key of PAGE_LIFECYCLE_KEYS) {
+    if (typeof raw?.[key] === 'function') {
+      hooks[key] = raw[key] as never
+    }
   }
-  if (typeof raw?.onReady === 'function') {
-    hooks.onReady = raw.onReady as PageHooks['onReady']
-  }
-  if (typeof raw?.onShow === 'function') {
-    hooks.onShow = raw.onShow as PageHooks['onShow']
-  }
-  if (typeof raw?.onHide === 'function') {
-    hooks.onHide = raw.onHide as PageHooks['onHide']
-  }
-  if (typeof raw?.onUnload === 'function') {
-    hooks.onUnload = raw.onUnload as PageHooks['onUnload']
+  const onResize = typeof raw?.onResize === 'function' ? raw.onResize : raw?.methods?.onResize
+  // Wevu 生成的 resize 已转发页面钩子；普通组件的同名生命周期独立执行。
+  const forwardedResize = typeof raw?.pageLifetimes?.resize === 'function'
+    && typeof raw.methods?.[WEVU_RESOLVE_PUBLIC_INSTANCE_METHOD] === 'function'
+  if (typeof onResize === 'function' && !forwardedResize) {
+    hooks.onResize = onResize
   }
   return { component, hooks }
 }

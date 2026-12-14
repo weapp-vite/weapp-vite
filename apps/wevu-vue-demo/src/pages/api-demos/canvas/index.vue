@@ -81,6 +81,10 @@ function clearCanvas() {
 
     <canvas canvas-id="demoCanvas" class="canvas" />
 
+    <navigator class="status" url="/pages/api-demos/graphics/index">
+      打开 Wevu 2D / 3D 渲染示例
+    </navigator>
+
     <view class="log">
       <text class="log-title">
         日志

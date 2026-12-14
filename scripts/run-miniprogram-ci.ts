@@ -118,7 +118,7 @@ const HELP_TEXT = `
   --qrcode-format <value>        terminal/image/base64，默认 image
   --qrcode-output <path>         预览二维码输出路径
   --source-map-save-path <path>  预览 sourcemap 输出目录
-  --skip-build                   跳过预构建
+  --skip-build                   跳过构建，可直接指定没有 package.json 的产物目录
   --help                         显示帮助
 
 环境变量:
@@ -227,7 +227,7 @@ function resolveProjectType(compileType?: string): ResolvedOptions['projectType'
   if (compileType === 'plugin') {
     return 'plugin'
   }
-  if (compileType === 'minigame') {
+  if (compileType === 'game' || compileType === 'minigame') {
     return 'miniGame'
   }
   return 'miniProgram'
@@ -281,12 +281,18 @@ async function resolveOptions(argv: string[]): Promise<ResolvedOptions> {
 
   const projectRoot = path.resolve(process.cwd(), project)
   await loadLocalEnvFiles(projectRoot)
+  const skipBuild = readBooleanFlag(flags, 'skip-build', 'WEAPP_CI_SKIP_BUILD')
   const projectConfigPath = path.join(projectRoot, 'project.config.json')
   const packageJsonPath = path.join(projectRoot, 'package.json')
   await fs.access(projectRoot)
   const [projectConfig, packageJson] = await Promise.all([
     readJsonFile<ProjectConfig>(projectConfigPath),
-    readJsonFile<{ version?: string }>(packageJsonPath),
+    readJsonFile<{ version?: string }>(packageJsonPath).catch((error: unknown) => {
+      if (skipBuild && error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        return { version: undefined }
+      }
+      throw error
+    }),
   ])
 
   const privateKeyPath = readStringFlag(flags, 'private-key', 'WEAPP_CI_PRIVATE_KEY_PATH')
@@ -336,7 +342,7 @@ async function resolveOptions(argv: string[]): Promise<ResolvedOptions> {
     qrcodeFormat,
     qrcodeOutputDest,
     sourceMapSavePath: readStringFlag(flags, 'source-map-save-path', 'WEAPP_CI_SOURCE_MAP_SAVE_PATH'),
-    skipBuild: readBooleanFlag(flags, 'skip-build', 'WEAPP_CI_SKIP_BUILD'),
+    skipBuild,
     projectType: resolveProjectType(projectConfig.compileType),
   }
 }

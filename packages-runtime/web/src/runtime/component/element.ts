@@ -6,7 +6,7 @@ import type {
   ComponentOptions,
   ComponentPublicInstance,
   DataRecord,
-  PageLifeTimeHooks,
+  PageLifetimeInvocation,
   TriggerEventOptions,
 } from './types'
 import type { ClassAttributeElement } from './virtualHost'
@@ -472,11 +472,9 @@ export function createComponentElementClass({
       this.requestUpdate()
     }
 
-    __weappInvokePageLifetime(type: keyof PageLifeTimeHooks) {
-      const hook = runtimeState.pageLifetimes[type]
-      if (typeof hook === 'function') {
-        hook.call(this.#publicInstance)
-      }
+    __weappInvokePageLifetime(...invocation: PageLifetimeInvocation) {
+      const hook = runtimeState.pageLifetimes[invocation[0]] as ((this: ComponentPublicInstance, ...args: any[]) => void) | undefined
+      hook?.apply(this.#publicInstance, invocation.slice(1))
     }
 
     #renderLegacy() {
