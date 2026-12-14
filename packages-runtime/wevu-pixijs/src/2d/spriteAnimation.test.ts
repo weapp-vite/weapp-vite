@@ -689,3 +689,126 @@ it('does not report a changed frame after a complete callback resets the same on
   expect(animation.playing).toBe(false)
   expect(animation.currentFrame).toBe(0)
 })
+
+it('reports the displayed frame on wrap and coalesces multiple skipped cycles even if the frame is unchanged', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const events: string[] = []
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 3), {
+    fps: 4,
+    onFrameChange: index => events.push(`frame:${index}`),
+    onLoop: () => events.push(`loop:${sprite.frame?.x}`),
+  })
+  animation.play(2)
+  expect(animation.update(0.25)).toBe(true)
+  expect(animation.update(2.25)).toBe(false)
+  animation.seek(1)
+  animation.pause()
+  animation.update(3)
+  expect(events).toEqual(['frame:2', 'frame:0', 'loop:0', 'loop:0', 'frame:1'])
+})
+
+it('reports a reverse wrap only after the authored last interval has elapsed', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const onLoop = vi.fn(() => sprite.frame?.x)
+  const frames = sliceSpriteSheet(sprite.image, 2).map((frame, index) => ({
+    ...frame,
+    duration: index === 0 ? 0.125 : 0.375,
+  }))
+  const animation = createSpriteAnimation(sprite, frames, { animationSpeed: -1, onLoop })
+  animation.play()
+  animation.update(0.375)
+  expect(sprite.frame?.x).toBe(0)
+  expect(onLoop).not.toHaveBeenCalled()
+  animation.animationSpeed = 0
+  animation.update(20)
+  animation.animationSpeed = -1
+  animation.update(0.125)
+  expect(onLoop.mock.results.map(result => result.value)).toEqual([6])
+})
+
+it.each(['pause', 'restart', 'seek', 'freeze', 'thaw', 'replace'] as const)('does not dispatch the retiring loop if a frame handler chooses to %s', (action) => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 2)
+  const onLoop = vi.fn()
+  const animation = createSpriteAnimation(sprite, frames, {
+    fps: 4,
+    onLoop,
+    onFrameChange(index) {
+      if (index !== 0 || !animation.playing) {
+        return
+      }
+      if (action === 'pause') {
+        animation.pause()
+      }
+      else if (action === 'restart') {
+        animation.pause()
+        animation.play(1)
+      }
+      else if (action === 'seek') {
+        animation.seek(1)
+      }
+      else if (action === 'freeze' || action === 'thaw') {
+        animation.animationSpeed = 0
+        if (action === 'thaw') {
+          animation.animationSpeed = 1
+        }
+      }
+      else {
+        animation.setFrames(frames.slice(0, 1))
+      }
+    },
+  })
+  animation.play(1)
+  animation.update(0.25)
+  expect(animation.currentFrame).toBe(action === 'restart' || action === 'seek' ? 1 : 0)
+  expect(onLoop).not.toHaveBeenCalled()
+})
+
+it('notifies a single-frame loop once for an overflowing finite step, but never notifies a one-shot clip', () => {
+  const sprite = new Sprite2D({ width: 4, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 1)
+  const onLoop = vi.fn()
+  const onComplete = vi.fn()
+  const looping = createSpriteAnimation(sprite, frames, { fps: 1, animationSpeed: Number.MAX_VALUE, onLoop })
+  looping.play()
+  expect(looping.update(1)).toBe(false)
+  expect(onLoop).toHaveBeenCalledOnce()
+  const once = createSpriteAnimation(sprite, frames, { fps: 1, loop: false, onComplete, onLoop })
+  once.play()
+  once.update(1)
+  expect(onComplete).toHaveBeenCalledOnce()
+  expect(onLoop).toHaveBeenCalledOnce()
+})
+
+it('notifies a reverse time boundary reached by a positive tick without scaling to a nonzero step', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const onLoop = vi.fn()
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 2), { fps: 4, onLoop })
+  animation.play(0)
+  animation.animationSpeed = -Number.MIN_VALUE
+  expect(animation.update(0)).toBe(false)
+  expect(onLoop).not.toHaveBeenCalled()
+  expect(animation.update(0.00025)).toBe(true)
+  expect(animation.currentFrame).toBe(1)
+  expect(onLoop).toHaveBeenCalledOnce()
+})
+
+it('preserves the redraw from a completion-only callback before it throws', () => {
+  const sprite = new Sprite2D({ width: 4, height: 4 })
+  const drawn: number[] = []
+  const failure = new Error('completion')
+  const animation = createSpriteAnimation(sprite, sliceSpriteSheet(sprite.image, 1), {
+    fps: 4,
+    loop: false,
+    invalidate() {
+      drawn.push(sprite.image.width)
+    },
+    onComplete() {
+      animation.setFrames([{ image: { width: 8, height: 4 } }])
+      throw failure
+    },
+  })
+  animation.play()
+  expect(() => animation.update(0.25)).toThrow(failure)
+  expect(drawn).toEqual([4, 8])
+})

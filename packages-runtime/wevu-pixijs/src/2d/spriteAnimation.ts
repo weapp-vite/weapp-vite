@@ -25,6 +25,8 @@ export interface SpriteAnimationOptions2D {
   readonly loop?: boolean
   /** 帧号或序列切换后同步通知；不通知创建时的初始帧，也不补发跨过的帧。 */
   readonly onFrameChange?: (currentFrame: number) => void
+  /** 播放跨过循环边界时同步通知；每次更新最多一次，即使仍显示同一帧。 */
+  readonly onLoop?: () => void
   readonly onComplete?: () => void
   /** 自动播放时使用的时钟，可传页面场景 assets 或小游戏 context。提供后不使用 invalidate 选项。 */
   readonly ticker?: SpriteAnimationTicker2D
@@ -139,6 +141,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   useFrameDurations = true,
   loop = true,
   onFrameChange,
+  onLoop,
   onComplete,
   ticker,
   invalidate,
@@ -151,6 +154,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   }
   let ends = animationSpeed < 0 ? timeline.reverseEnds : timeline.forwardEnds
   let revision = 0
+  let cursorRevision = 0
   const originalImage = 'setFrame' in target ? target.texture : target.image
   let elapsed: number | undefined
   let speed = animationSpeed
@@ -171,6 +175,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   }
 
   function pause() {
+    cursorRevision++
     playing = false
     disconnectTicker()
   }
@@ -252,18 +257,21 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     }
   }
 
-  function notifyFrameChange(previous: number, complete?: () => void) {
-    if (!onFrameChange || current === previous) {
-      complete?.()
+  function notifyFrameChange(previous: number, after?: () => void, afterLoop = false) {
+    const change = current === previous ? undefined : onFrameChange
+    if (!change && !afterLoop) {
+      // 仅有完成回调时维持同步重绘，哪怕回调随后抛出错误。
+      after?.()
       return
     }
     const nested = notifying
     const before = revision
+    const cursor = cursorRevision
     notifying = true
     try {
-      onFrameChange(current)
-      if (revision === before) {
-        complete?.()
+      change?.(current)
+      if (revision === before && (!afterLoop || (cursor === cursorRevision && playing && speed !== 0))) {
+        after?.()
       }
     }
     catch (error) {
@@ -313,6 +321,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     const changed = show(index)
     const slot = orderedFrame(index)
     elapsed = slot === 0 ? 0 : ends[slot - 1]!
+    cursorRevision++
     return changed
   }
 
@@ -345,6 +354,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     const previousTimeline = timeline
     const before = revision
     const { last, reverseEnds, forwardEnds } = timeline
+    let wrapped = false
     if (delta > 0) {
       const total = ends[last]!
       // 倒放走到末帧起点时直接使用原始时长，避免两个累计时刻相减产生误差。
@@ -366,12 +376,14 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       const step = loop
         ? distance > Number.MAX_SAFE_INTEGER ? largeLoopStep(delta, rate, total) : distance % total
         : distance
+      // 长帧可能恰好回到同一帧，不能只比较新旧帧号来判断是否循环。
+      wrapped = onLoop !== undefined && loop && distance >= remaining
       const time = step >= remaining ? step - remaining : elapsed + step
       showElapsedFrame(time)
       elapsed = time
     }
     // 首帧、回到前台时即使 delta 为 0，仍需续上下一帧。
-    notifyFrameChange(previous)
+    notifyFrameChange(previous, wrapped ? onLoop : undefined, wrapped)
     requestFrame(playing, current !== previous || timeline !== previousTimeline)
     return current !== previous || timeline !== previousTimeline
   }
@@ -446,6 +458,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       }
       speed = value
       if (value === 0) {
+        cursorRevision++
         resetTick = true
         disconnectTicker()
       }

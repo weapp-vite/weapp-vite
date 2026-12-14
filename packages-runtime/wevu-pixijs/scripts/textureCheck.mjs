@@ -700,11 +700,17 @@ export async function verifyLinkedAtlas(page) {
       const gl = canvas3D.getContext('webgl')
       const channel = new Uint8Array(4)
       const samples = []
-      function sample() {
+      function readFlat() {
         renderer2D.render()
+        return [...flat.getContext('2d').getImageData(12, 12, 1, 1).data]
+      }
+      function readSpace() {
         scene.render()
         gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, channel)
-        samples.push([[...flat.getContext('2d').getImageData(12, 12, 1, 1).data], [...channel]])
+        return [...channel]
+      }
+      function sample() {
+        samples.push([readFlat(), readSpace()])
       }
       for (const delta of [0, 0.1, 0.24, 0.02]) {
         clip2D.update(delta)
@@ -728,8 +734,24 @@ export async function verifyLinkedAtlas(page) {
       clip2D.setFrames(move)
       clip3D.setFrames(move)
       sample()
+      const loopPixels = { flat: [], space: [] }
+      const loop2D = createSpriteAnimation(sprite, move, {
+        fps: 10,
+        onLoop: () => loopPixels.flat.push(readFlat()),
+      })
+      const loop3D = createSpriteAnimation(plane, move, {
+        fps: 10,
+        animationSpeed: -1,
+        onLoop: () => loopPixels.space.push(readSpace()),
+      })
+      loop2D.play()
+      loop3D.play()
+      for (const delta of [0.45, 0.55, 0.8]) {
+        loop2D.update(delta)
+        loop3D.update(delta)
+      }
       scene.dispose()
-      return { samples, stopped, preservedOnRejection }
+      return { samples, stopped, preservedOnRejection, loopPixels }
     }
     finally {
       stop()
@@ -741,6 +763,7 @@ export async function verifyLinkedAtlas(page) {
     samples: [[red, red], [blue, blue], [blue, blue], [red, red], [blue, blue], [red, red]],
     stopped: true,
     preservedOnRejection: true,
+    loopPixels: { flat: [red, blue, red], space: [red, blue, red] },
   })
-  console.log('Multi-page atlas: 2D and WebGL switch sequences on the same nodes, with correct image, crop and frame duration')
+  console.log('Multi-page atlas: 2D and WebGL switching and loop callbacks sample the selected texture pixels')
 }
