@@ -457,6 +457,7 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
     let matches: MiniProgramNode[] = []
     let lastError: unknown
     while (true) {
+      lastError = undefined
       try {
         await this.refresh()
         matches = await this.matches()
@@ -468,13 +469,22 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
         lastError = error
         matches = []
       }
+      // A failed snapshot is unknown state, not an empty tree. In particular,
+      // detached waits must not succeed while the runtime cannot be queried.
+      if (lastError !== undefined) {
+        if (Date.now() >= deadline) {
+          const detail = lastError instanceof Error ? `\nLast logical-tree error: ${lastError.message}` : ''
+          throw new Error(`Timed out after ${timeout}ms waiting for ${this.describe()} to ${action}. The mini-program tree could not be read.${detail}`)
+        }
+        await wait(LOCATOR_POLL_INTERVAL)
+        continue
+      }
       const result = check(matches)
       if (result !== null) {
         return result
       }
       if (Date.now() >= deadline) {
-        const detail = lastError instanceof Error ? `\nLast logical-tree error: ${lastError.message}` : ''
-        throw new Error(`Timed out after ${timeout}ms waiting for ${this.describe()} to ${action}. Matched ${matches.length} element(s) in the current mini-program tree.${detail}${formatCandidates(matches)}`)
+        throw new Error(`Timed out after ${timeout}ms waiting for ${this.describe()} to ${action}. Matched ${matches.length} element(s) in the current mini-program tree.${formatCandidates(matches)}`)
       }
       await wait(LOCATOR_POLL_INTERVAL)
     }
