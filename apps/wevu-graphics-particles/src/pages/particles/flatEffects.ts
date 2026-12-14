@@ -1,6 +1,6 @@
 import type { SceneSize } from '@wevu/pixijs'
 import type { Container2D } from '@wevu/pixijs/2d'
-import { createVectorKeyframeTrack } from '@wevu/pixijs'
+import { createCubicBezierEasing, createVectorKeyframeTrack } from '@wevu/pixijs'
 
 export type FlatEffect = 'campfire' | 'burst'
 
@@ -10,7 +10,7 @@ const flame = ['#fff4b5', '#ffc65b', '#ff944d', '#f3633e', '#ffdbc5']
 const sparks = ['#fff9d2', '#ffd362', '#ff9266', '#fc7ca8', '#ba9bff', '#6ce9e0']
 const burstHalo = createVectorKeyframeTrack([
   { at: 0, value: [6, 0] },
-  { at: 0.13, value: [24, 0.24], ease: t => 1 - (1 - t) ** 2 },
+  { at: 0.13, value: [24, 0.24], ease: createCubicBezierEasing(1 / 3, 2 / 3, 2 / 3, 1) },
   { at: 0.58, value: [84, 0] },
 ])
 

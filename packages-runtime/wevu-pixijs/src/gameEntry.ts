@@ -1,3 +1,4 @@
+export { createCubicBezierEasing } from './cubicBezierEasing'
 export type {
   CanvasBlobCaptureOptions,
   CanvasCaptureOptions,

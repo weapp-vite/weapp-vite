@@ -363,7 +363,7 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 ```ts
 const alphaAt = createKeyframeTrack([
-  { at: 0.10, value: 0, ease: t => 1 - (1 - t) ** 3 },
+  { at: 0.10, value: 0, ease: createCubicBezierEasing(0.22, 0.75, 0.3, 1) },
   { at: 0.22, value: 1 },
   { at: 0.55, value: 1 },
   { at: 0.90, value: 0 },
@@ -374,6 +374,8 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 ```
 
 `at` 是严格递增的 `0–1` 进度，`value` 和采样进度都必须是有限数；首帧前和末帧后保持各自的端点值。在某帧设置 `ease(t)` 会改变**该帧到下一帧**的区间进度，不设置则线性插值。`ease` 可返回有限的超调值，关键帧本身仍精确返回原值。轨道创建后可正播、倒播或任意跳到某一位置，不自行启动时钟，也不修改传入的关键帧。与 [PixiJS `AnimatedSprite` 的帧更新](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts)不同，这里采样的是连续数值，不切换贴图。
+
+设计稿提供了 [CSS `cubic-bezier(x1, y1, x2, y2)`](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions) 时，从相同入口导入 `createCubicBezierEasing()`，按相同顺序传入四个数即可。X 控制点必须在 `[0, 1]`；Y 控制点可超出以实现回弹。直接采样时，有限的区间外进度取端点，非有限输入报错。曲线使用双精度数值求值；幅度极大且符号相反的 Y 控制点可能抵消有效位。这是与宿主无关的进度变换，不依赖 DOM、CSS 或平台时钟；同一缓动可复用给 2D 和 3D 多条轨道。
 
 位置、尺寸与透明度等多个分量需要一起变化时，从相同入口导入 `createVectorKeyframeTrack()`。一组分量只定位一次区间、只调用一次该区间的缓动，并写入调用方复用的数组：
 

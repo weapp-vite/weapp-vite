@@ -7,6 +7,7 @@ export type { AssetBundleOptions, LoadAssetBundle } from './assetBundles'
 export type { CanvasTarget, OffscreenCanvasOptions } from './canvas'
 
 export type { WeappCanvasQuery } from './canvasQuery'
+export { createCubicBezierEasing } from './cubicBezierEasing'
 export type { ImageCacheOptions } from './gameImages'
 export { createSwipeGesture } from './gameSwipe'
 export type { SwipeDirection, SwipeGesture, SwipeGestureOptions } from './gameSwipe'

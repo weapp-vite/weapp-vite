@@ -2,7 +2,7 @@ import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createRenderer2D } from '@wevu/pixijs/2d'
-import { animateProgress, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
+import { animateProgress, createCubicBezierEasing, createKeyframeTrack, createTapGesture, createVectorKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const stations = [[-4, 2], [0, 2], [0, -2]] as const
@@ -14,7 +14,7 @@ const colors = [0x3FD4D1, 0xEF936C] as const
 const quarterTurn = Math.PI / 2
 const fallStart = 0.17
 const bridgeFall = createKeyframeTrack([
-  { at: fallStart, value: 0, ease: part => part * part },
+  { at: fallStart, value: 0, ease: createCubicBezierEasing(1 / 3, 0, 2 / 3, 1 / 3) },
   { at: 1, value: 8 * (1 - fallStart) ** 2 },
 ])
 
