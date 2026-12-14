@@ -2,10 +2,14 @@ import type { BoxHit3D, CanvasRenderer3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game, GameSnapshot } from '../types'
 import { createRenderer2D } from '@wevu/pixijs/2d'
-import { animateProgress, createKeyframeTrack } from '@wevu/pixijs/game'
+import { animateProgress, createKeyframeTrack, createVectorKeyframeTrack } from '@wevu/pixijs/game'
 import { createWorld } from './world'
 
 const stations = [[-4, 2], [0, 2], [0, -2]] as const
+const bridgePaths = stations.slice(0, -1).map((from, index) => createVectorKeyframeTrack([
+  { at: 0, value: from },
+  { at: 1, value: stations[index + 1]! },
+]))
 const colors = [0x3FD4D1, 0xEF936C] as const
 const quarterTurn = Math.PI / 2
 const fallStart = 0.17
@@ -91,6 +95,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   const jacket = box(0x6B4FA7, [0.36, 0.44, 0.34], [-4, 0.22, 2])
   const hood = box(0xFFF3DC, [0.26, 0.25, 0.27], [-4, 0.53, 2], Math.PI / 4)
   const hit: BoxHit3D = { point: [0, 0, 0], depth: 0 }
+  const travel: [number, number] = [0, 0]
   const plaque = createProgressPlaque(world.renderer, context)
   if (plaque) {
     scenery.push(plaque.mesh)
@@ -144,20 +149,23 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
 
   function startWalk(contact: readonly [number, number, number]) {
     const connected = angles[score] === score * quarterTurn
-    const [x, z] = stations[score]
-    const [nextX, nextZ] = stations[score + 1]
+    const samplePath = bridgePaths[score]!
     if (!connected) {
       warning.position[0] = contact[0]
       warning.position[1] = contact[1] + 0.36
       warning.position[2] = contact[2]
     }
+    let sampledTravel = 0
     cancelWalk = animateProgress(context, 0.75, (t) => {
       if (t === 0) {
         return
       }
-      const travel = connected ? t : Math.min(t, 0.30)
-      const drop = connected ? 0 : bridgeFall(t)
-      walker(x + (nextX - x) * travel, z + (nextZ - z) * travel, -drop)
+      const travelPhase = connected ? t : Math.min(t, 0.30)
+      if (travelPhase !== sampledTravel) {
+        samplePath(travelPhase, travel)
+        sampledTravel = travelPhase
+      }
+      walker(travel[0], travel[1], connected ? 0 : -bridgeFall(t))
       dirty = true
     }, {
       maxStep: 0.05,

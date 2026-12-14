@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortContro
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, getViewportContent, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -449,6 +449,14 @@ expectType<typeof createKeyframeTrack>(graphicsRoot.createKeyframeTrack)
 expectError(track('0.4'))
 expectError(createKeyframeTrack([{ at: 0.5, value: '6' }]))
 expectError(createKeyframeTrack([{ at: 0.5, value: 6, ease: () => 'linear' }]))
+const vectorTrack = createVectorKeyframeTrack([{ at: 0, value: [0, 12] }, { at: 1, value: [40, 24] }])
+const vectorOut: [number, number] = [0, 0]
+expectType<typeof vectorOut>(vectorTrack(0.4, vectorOut))
+expectType<typeof createVectorKeyframeTrack>(graphicsRoot.createVectorKeyframeTrack)
+expectError(vectorTrack(0.4))
+const readonlyVector: readonly [number, number] = [0, 0]
+expectError(vectorTrack(0.4, readonlyVector))
+expectError(createVectorKeyframeTrack([{ at: 0, value: 42 }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
 expectType<() => void>(animateProgress(page, 1, () => {}, { cues: [{ at: 0.5, run() {} }] }))
 expectError(animateProgress(page, 1, () => {}, { cues: [{ at: '50%', run() {} }] }))

@@ -375,6 +375,23 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 `at` 是严格递增的 `0–1` 进度，`value` 和采样进度都必须是有限数；首帧前和末帧后保持各自的端点值。在某帧设置 `ease(t)` 会改变**该帧到下一帧**的区间进度，不设置则线性插值。`ease` 可返回有限的超调值，关键帧本身仍精确返回原值。轨道创建后可正播、倒播或任意跳到某一位置，不自行启动时钟，也不修改传入的关键帧。与 [PixiJS `AnimatedSprite` 的帧更新](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts)不同，这里采样的是连续数值，不切换贴图。
 
+位置、尺寸与透明度等多个分量需要一起变化时，从相同入口导入 `createVectorKeyframeTrack()`。一组分量只定位一次区间、只调用一次该区间的缓动，并写入调用方复用的数组：
+
+```ts
+const move = createVectorKeyframeTrack([
+  { at: 0, value: [20, 64], ease: t => 1 - (1 - t) ** 2 },
+  { at: 1, value: [140, 24] },
+])
+const position = [0, 0]
+animateProgress(assets, 0.5, (progress) => {
+  move(progress, position)
+  sprite.x = position[0]
+  sprite.y = position[1]
+})
+```
+
+关键帧向量及输出数组必须等长、非空，关键帧分量必须为有限数。输出数组由调用方持有，轨道可在不同动画实例共享；每个实例用自己的输出，采样不会修改关键帧。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/flatEffects.ts)用它控制光晕半径和透明度，[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)用它控制走桥的 X、Z 位置。
+
 精灵图集从 `@wevu/pixijs/2d` 使用。`stage.sprite(image, { frame })` 只绘制原图中的指定区域。默认显示和拾取用转正后的裁剪块尺寸；帧若包含 `trim`，则使用未裁边的原始尺寸（含透明留白），只在相应偏移处绘制有效区域。
 
 图集、整图精灵、规则分帧和 3D 纹理使用图片源尺寸。浏览器图片的 `naturalWidth/naturalHeight` 优先；微信等原生小游戏图片仍使用 `width/height`。调整网页中图片元素的 CSS 或 HTML 宽高不会改变裁剪和拾取；想缩放游戏中的精灵，显式设置精灵自身的 `width/height`。

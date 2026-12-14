@@ -1,5 +1,6 @@
 import type { SceneSize } from '@wevu/pixijs'
 import type { Container2D } from '@wevu/pixijs/2d'
+import { createVectorKeyframeTrack } from '@wevu/pixijs'
 
 export type FlatEffect = 'campfire' | 'burst'
 
@@ -7,6 +8,11 @@ const count = 128
 const smokeCount = 42
 const flame = ['#fff4b5', '#ffc65b', '#ff944d', '#f3633e', '#ffdbc5']
 const sparks = ['#fff9d2', '#ffd362', '#ff9266', '#fc7ca8', '#ba9bff', '#6ce9e0']
+const burstHalo = createVectorKeyframeTrack([
+  { at: 0, value: [6, 0] },
+  { at: 0.13, value: [24, 0.24], ease: t => 1 - (1 - t) ** 2 },
+  { at: 0.58, value: [84, 0] },
+])
 
 /** 示例共用一组绘制节点，切换效果或重新发射时不创建粒子。 */
 export function createFlatEffects(stage: Container2D) {
@@ -14,6 +20,8 @@ export function createFlatEffects(stage: Container2D) {
   hearth.rect({ x: -33, y: 9, width: 66, height: 7, color: '#482f37', alpha: 0.9 })
   hearth.rect({ x: -26, y: 5, width: 52, height: 5, color: '#9e5336', rotation: -0.13 })
   hearth.rect({ x: -20, y: 0, width: 45, height: 5, color: '#d2844d', rotation: 0.2 })
+  const halo = stage.rect({ width: 1, height: 1, color: '#ffc96a', visible: false, pickable: false })
+  const haloState: [number, number] = [0, 0]
   // 保持粒子的原有绘制顺序，只让后半组在篝火模式中叠加增亮。
   const smokeLayer = stage.group({ pickable: false })
   const lightLayer = stage.group({ pickable: false })
@@ -54,6 +62,21 @@ export function createFlatEffects(stage: Container2D) {
     paint(effect: FlatEffect | undefined, phase: number) {
       hearth.visible = effect === 'campfire'
       lightLayer.blendMode = effect === 'campfire' ? 'lighter' : undefined
+      if (effect === 'burst') {
+        const [radius, alpha] = burstHalo(phase, haloState)
+        halo.visible = alpha > 0
+        if (halo.visible) {
+          const span = radius * scale
+          halo.x = width * originX - span
+          halo.y = height * originY - span
+          halo.width = halo.height = span * 2
+          halo.cornerRadius = span
+          halo.alpha = alpha
+        }
+      }
+      else {
+        halo.visible = false
+      }
       for (let i = 0; i < particles.length; i++) {
         const { head, tail, seed, offset, angle, size } = particles[i]!
         head.visible = effect !== undefined
