@@ -195,11 +195,25 @@ describe('template Tailwind CSS HMR (dev watch)', { concurrent: false }, () => {
       await dev.waitFor(waitForFileContains(fixture.appWxssFile, INITIAL_CSS), `${kind} baseline CSS`)
       await dev.waitForInitialBuild()
       await fs.writeFile(dependency, moduleSource(137))
+      const templateOutputOffset = dev.getOutput().length
       await replaceFileByRename(fixture.sourceFile, fixture.initialSource.replace(INITIAL_CLASS, kind === 'config' ? 'w-probe' : 'plugin-probe'))
+      await dev.waitFor(
+        waitForFileContains(fixture.outputFile, kind === 'config' ? 'w-probe' : 'plugin-probe'),
+        `${kind} updated template candidate`,
+      )
+      await dev.waitFor(
+        waitForOutputAfter(dev, '小程序已重新构建', templateOutputOffset),
+        `${kind} template update build completed`,
+      )
+
       const css = await fs.readFile(cssFile, 'utf8')
+      const moduleOutputOffset = dev.getOutput().length
       await replaceFileByRename(cssFile, `${css}\n@${kind} "./tailwind-${kind}.ts";\n`)
       await dev.waitFor(waitForFileContains(fixture.appWxssFile, 'width: 137px'), `${kind} introduced module CSS`)
-      await dev.waitForOutput('小程序已重新构建', `${kind} introduced module build completed`)
+      await dev.waitFor(
+        waitForOutputAfter(dev, '小程序已重新构建', moduleOutputOffset),
+        `${kind} introduced module build completed`,
+      )
 
       const refreshOutputOffset = dev.getOutput().length
       await replaceFileByRename(dependency, moduleSource(149))
