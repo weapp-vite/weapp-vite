@@ -206,7 +206,9 @@ pnpm --filter wevu-graphics-games test:app
 
 在相同工具链下运行 `pnpm --filter wevu-graphics-games test:app-monument`，可串行验收《浮阶谜径》的 iOS 和 Android 离线包。iOS 用系统截图检查 3D 首屏和前后台恢复。Android 在飞行模式下用系统触控旋转并走过两座桥，检查切回前台仍在第二座桥、通关信标升起，以及重开回到第一座桥。只验一端时，重建包和 `build:web-monument`，再给 `test:ios` 或 `test:android` 加 `--game monument`。
 
-如需指定 iOS 运行时，把 `WEVU_IOS_RUNTIME` 设为 `xcrun simctl list runtimes` 中已安装的运行时标识；不指定时使用列表中第一个可用的 iPhone 运行时。如需截图，用 `WEVU_GAME_SCREENSHOTS` 指向已存在目录的真实路径（可用 `realpath` 获取）；iOS 保存模拟器主屏。
+如需指定 iOS 运行时，把 `WEVU_IOS_RUNTIME` 设为 `xcrun simctl list runtimes` 中已安装的运行时标识；不指定时使用列表中第一个可用的 iPhone 运行时。
+
+`WEVU_GAME_SCREENSHOTS` 可指向已存在的目录（例如 `$(mktemp -d)`）。iOS 与 Android 使用同一输出规则：接受系统临时根目录的别名，不接受链接目录或链接截图文件。两端都保存模拟器主屏；验收失败且仍可截图时，会保存 `*-failure.png` 供排查。只有能完整解码的 PNG 才会替换上一次同名文件。
 
 ## 在 iOS App 中离线玩《火把地牢》
 

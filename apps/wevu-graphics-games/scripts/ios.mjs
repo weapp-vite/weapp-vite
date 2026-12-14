@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentApp } from './monumentAppCheck.mjs'
 import { resolveNativeGame } from './nativeGame.mjs'
+import { createNativeScreenshotWriter } from './nativeScreenshots.mjs'
 
 const exec = promisify(execFile)
 const root = path.resolve(import.meta.dirname, '..')
@@ -118,37 +119,31 @@ async function waitForLog(file, marker, signal) {
   throw new Error(`iOS game did not report ${marker}\n${logs}`)
 }
 
-async function capturePrimaryDisplay(device, directory, name) {
-  await mkdir(directory, { recursive: true })
-  console.log(simctl(['io', device, 'screenshot', '--display=primary', path.join(directory, name)]))
-}
-
 async function verifyApp(app, scratch, signal) {
   signal.throwIfAborted()
+  const saveScreenshot = await createNativeScreenshotWriter(process.env.WEVU_GAME_SCREENSHOTS)
   const device = simctl(['create', `Wevu ${appName} integration`, ...selectDevice()])
   const consoleOutput = path.join(scratch, 'app.log')
   const stderr = path.join(scratch, 'app.err')
-  const screenshots = process.env.WEVU_GAME_SCREENSHOTS
+  const frameFile = path.join(scratch, 'frame.png')
+  function capturePrimaryDisplay() {
+    signal.throwIfAborted()
+    simctl(['io', device, 'screenshot', '--display=primary', frameFile], 15_000)
+    return readFile(frameFile)
+  }
   try {
     simctl(['boot', device])
     await exec('xcrun', ['simctl', 'bootstatus', device, '-b'], { signal, timeout: 180_000 })
     simctl(['install', device, app], 45_000)
     if (game === 'monument') {
-      const frameFile = path.join(scratch, 'monument-frame.png')
       await verifyMonumentApp({
         launch: () => simctl(['launch', device, bundleId]),
         background: () => simctl(['launch', device, 'com.apple.Preferences']),
-        async capture() {
-          signal.throwIfAborted()
-          simctl(['io', device, 'screenshot', '--display=primary', frameFile], 15_000)
-          return readFile(frameFile)
-        },
+        capture: capturePrimaryDisplay,
         signal,
       })
       console.log('iOS WKWebView: offline 3D scene rendered and restored after backgrounding')
-      if (screenshots) {
-        await capturePrimaryDisplay(device, screenshots, 'monument-ios-simulator.png')
-      }
+      await saveScreenshot?.('monument-ios-simulator.png', capturePrimaryDisplay)
       return
     }
     const appData = simctl(['get_app_container', device, bundleId, 'data'])
@@ -160,9 +155,7 @@ async function verifyApp(app, scratch, signal) {
     simctl(['launch', device, bundleId])
     await waitForLog(stdout, 'WEVU_IOS_PASS:', signal)
     console.log(await readFile(stdout, 'utf8'))
-    if (screenshots) {
-      await capturePrimaryDisplay(device, screenshots, 'dungeon-ios-simulator.png')
-    }
+    await saveScreenshot?.('dungeon-ios-simulator.png', capturePrimaryDisplay)
     simctl(['terminate', device, bundleId])
     simctl(['launch', device, bundleId, '--wevu-verify-restored-score'])
     await waitForLog(stdout, 'WEVU_IOS_RESTORE_PASS:', signal)
@@ -174,9 +167,9 @@ async function verifyApp(app, scratch, signal) {
     if (log) {
       console.error(log)
     }
-    if (screenshots) {
+    if (saveScreenshot && !signal.aborted) {
       try {
-        await capturePrimaryDisplay(device, screenshots, `${game}-ios-failure.png`)
+        await saveScreenshot(`${game}-ios-failure.png`, capturePrimaryDisplay)
       }
       catch (captureError) {
         console.error(`Could not capture the failing simulator: ${captureError.message}`)

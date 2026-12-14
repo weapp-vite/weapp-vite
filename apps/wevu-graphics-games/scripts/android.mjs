@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { access, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import { androidToolchain, buildAndroid } from './androidBuild.mjs'
 import { journeys } from './journeys.mjs'
 import { verifyMonumentApp } from './monumentAppCheck.mjs'
 import { resolveNativeGame } from './nativeGame.mjs'
+import { createNativeScreenshotWriter } from './nativeScreenshots.mjs'
 
 const run = promisify(execFile)
 const app = resolveNativeGame(process.argv.slice(2))
@@ -218,33 +219,8 @@ async function verifyJourney(adb, signal) {
   await waitForScreen('saved record restored in a new Android process', screen => !finished(screen) && screen.hasTorch(spawnPoint) && screen.hasRecord(), 25_000)
 }
 
-async function saveScreenshot(directory, bytes, name) {
-  const output = path.resolve(directory)
-  if (await realpath(output) !== output || !(await lstat(output)).isDirectory()) {
-    throw new Error('Android screenshots require a real existing directory')
-  }
-  const file = path.join(output, name)
-  const existing = await lstat(file).catch((error) => {
-    if (error.code === 'ENOENT') {
-      return undefined
-    }
-    throw error
-  })
-  if (existing && !existing.isFile()) {
-    throw new Error('Refusing a linked or non-regular Android screenshot')
-  }
-  const staging = await mkdtemp(path.join(output, '.screenshot-'))
-  const candidate = path.join(staging, 'frame.png')
-  try {
-    await writeFile(candidate, bytes)
-    await rename(candidate, file)
-  }
-  finally {
-    await rm(staging, { force: true, recursive: true })
-  }
-}
-
 async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
+  const saveScreenshot = await createNativeScreenshotWriter(process.env.WEVU_GAME_SCREENSHOTS)
   const owned = path.join(scratch, 'device')
   const avdHome = path.join(owned, 'avd')
   const home = path.join(owned, 'home')
@@ -296,7 +272,7 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
   }
   let emulator
   let adb
-  const screenshots = process.env.WEVU_GAME_SCREENSHOTS
+  const capture = () => adb('exec-out', 'screencap', '-p')
   try {
     await waitFor('the private ADB server', () => {
       server.check()
@@ -355,7 +331,7 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
       await verifyMonumentApp({
         launch: () => launchGame(adb, signal),
         background: () => adb('shell', 'input', 'keyevent', 'KEYCODE_HOME'),
-        capture: () => adb('exec-out', 'screencap', '-p'),
+        capture,
         tap: ([x, y]) => adb('shell', 'input', 'touchscreen', 'tap', String(2 * x), String(2 * y)),
         signal,
       })
@@ -365,16 +341,14 @@ async function verifyAndroid(apk, scratch, { sdk, env: inherited }, signal) {
       await verifyJourney(adb, signal)
       console.log('Android WebView: offline touch, resumed, won twice, and restored the record after a process restart')
     }
-    if (screenshots) {
-      await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'), `${app.game}-android-emulator.png`)
-    }
+    await saveScreenshot?.(`${app.game}-android-emulator.png`, capture)
   }
   catch (error) {
     const logs = await readFile(emulator ? log : serverLog, 'utf8')
     console.error(logs.split('\n').slice(-12).join('\n'))
-    if (screenshots && adb && !signal.aborted) {
+    if (saveScreenshot && adb && !signal.aborted) {
       try {
-        await saveScreenshot(screenshots, await adb('exec-out', 'screencap', '-p'), `${app.game}-android-failure.png`)
+        await saveScreenshot(`${app.game}-android-failure.png`, capture)
       }
       catch (captureError) {
         console.error(`Could not capture the failing emulator: ${captureError.message}`)
