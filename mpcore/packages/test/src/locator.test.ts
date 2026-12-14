@@ -2,7 +2,7 @@ import type { MiniProgramComponentRenderResult, MiniProgramRenderResult } from '
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toBeInTheMiniProgram, toHaveAttribute, toHaveDataset, toHaveTextContent } from './matchers'
 import { createTestProject } from './project'
 
@@ -474,6 +474,20 @@ describe('mini-program locator', () => {
     await expect(result.getByTestId('missing').waitFor({ timeout: 50 })).rejects.toThrow(/Timed out after 50ms waiting for getByTestId\("missing"\).*Matched 0 element\(s\)/u)
     await expect(result.getByLabel('missing').waitFor({ timeout: 20 })).rejects.toThrow(/getByLabel\("missing"\)/u)
     await expect(result.getByPlaceholder('missing').waitFor({ timeout: 20 })).rejects.toThrow(/getByPlaceholder\("missing"\)/u)
+
+    // 读不到逻辑树时状态未知，不能按空树让 detached 等待提前成功。
+    vi.spyOn(result.screen, 'refresh').mockRejectedValue(new Error('snapshot unavailable'))
+    await expect(result.getByTestId('popup').waitFor({ state: 'detached', timeout: 30 }))
+      .rejects
+      .toThrow(/waiting for getByTestId\("popup"\) to wait for detached.*tree could not be read.*snapshot unavailable/su)
+  })
+
+  it('retries after a transient logical-tree read failure', async () => {
+    const result = await render()
+    vi.spyOn(result.screen, 'refresh').mockRejectedValueOnce(new Error('snapshot warming up'))
+
+    // 单次失败只跳过本轮检查，恢复后仍应正常完成等待。
+    await expect(result.getByTestId('plain').waitFor({ timeout: 200 })).resolves.toBeUndefined()
   })
 
   it('rejects invalid locator options instead of querying', async () => {

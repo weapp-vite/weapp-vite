@@ -469,8 +469,7 @@ export class MiniProgramLocator implements MiniProgramLocatorQueries {
         lastError = error
         matches = []
       }
-      // A failed snapshot is unknown state, not an empty tree. In particular,
-      // detached waits must not succeed while the runtime cannot be queried.
+      // 快照失败属于未知状态，不能当作空树；运行时无法查询时，detached 等待不得提前成功。
       if (lastError !== undefined) {
         if (Date.now() >= deadline) {
           const detail = lastError instanceof Error ? `\nLast logical-tree error: ${lastError.message}` : ''
