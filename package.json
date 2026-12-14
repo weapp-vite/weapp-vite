@@ -209,7 +209,7 @@
     "diagnose:dependency-internals": "node --import tsx e2e/scripts/run-e2e-commands.ts node --expose-gc scripts/dependencyContracts/vite/diagnostics.mjs --next node --expose-gc --import tsx scripts/dependencyContracts/rolldown/run.mjs --report .tmp/dependency-diagnostics/rolldown.json",
     "diagnose:vite-internals": "node --import tsx e2e/scripts/run-e2e-commands.ts node --expose-gc scripts/dependencyContracts/vite/diagnostics.mjs",
     "diagnose:rolldown-internals": "node --import tsx e2e/scripts/run-e2e-commands.ts node --expose-gc --import tsx scripts/dependencyContracts/rolldown/run.mjs --report .tmp/dependency-diagnostics/rolldown.json",
-    "test:packages": "turbo run test",
+    "test:packages": "turbo run test --filter=!./templates/* && turbo run test --filter=./templates/* --only --concurrency=1",
     "test:release": "vitest run --config scripts/vitest.suites.config.mjs --project release",
     "repo:init": "repo init",
     "repo:upgrade": "repo upgrade --no-overwrite",

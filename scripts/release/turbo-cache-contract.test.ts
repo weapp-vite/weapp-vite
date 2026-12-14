@@ -1,5 +1,6 @@
+import type { PlannedTask } from '../turboCacheContract/fixture'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createTurboFixture, planRepositoryTypeChecks } from '../turboCacheContract/fixture'
+import { createTurboFixture, planRepositoryCommand, planRepositoryTypeChecks, repositoryScripts } from '../turboCacheContract/fixture'
 
 const fixtures: Awaited<ReturnType<typeof createTurboFixture>>[] = []
 
@@ -14,6 +15,26 @@ async function fixture() {
 }
 
 describe('Turbo release cache contract', () => {
+  it('runs every release test once and isolates template builds in a serial second stage', async () => {
+    const scripts = await repositoryScripts()
+    const stages = scripts['test:packages'].split(/\s+&&\s+/)
+    expect(stages).toHaveLength(2)
+    expect(stages[1].split(/\s+/)).toContain('--concurrency=1')
+
+    const executable = (task: PlannedTask) => task.command !== '<NONEXISTENT>'
+    const template = (task: PlannedTask) => task.directory.replaceAll('\\', '/').startsWith('templates/')
+    const ids = (tasks: PlannedTask[]) => tasks.map(task => task.taskId).sort()
+    const all = (await planRepositoryCommand('turbo run test')).filter(executable)
+    const packages = (await planRepositoryCommand(stages[0])).filter(executable)
+    const templates = (await planRepositoryCommand(stages[1])).filter(executable)
+    expect(templates.length).toBeGreaterThan(0)
+    expect(ids(packages)).toEqual(ids(all.filter(task => !template(task))))
+    expect(ids(templates)).toEqual(ids(all.filter(template)))
+    for (const task of [...packages, ...templates]) {
+      expect(task.resolvedTaskDefinition.cache, task.taskId).toBe(false)
+    }
+  }, 60_000)
+
   it('selects every package type contract without expanding release builds into apps or templates', async () => {
     const { expectedChecks, typeTasks, releaseTasks } = await planRepositoryTypeChecks()
     const checks = typeTasks.filter(task => task.task === 'test:types:check' && task.command !== '<NONEXISTENT>')
