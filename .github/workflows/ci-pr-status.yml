@@ -183,14 +183,15 @@ jobs:
       group: performance-report-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     if: >-
-      (github.event_name == 'workflow_run'
+      github.repository == 'weapp-vite/weapp-vite'
+      && ((github.event_name == 'workflow_run'
       && contains(fromJSON('["CI Performance","Wevu Runtime Size"]'), github.event.workflow_run.name)
       && github.event.workflow_run.event == 'workflow_dispatch')
       || (github.event_name == 'workflow_run'
       && ((github.event.workflow_run.path == '.github/workflows/ci-performance.yml'
       && github.event.workflow_run.event == 'workflow_dispatch')
       || (github.event.workflow_run.path == '.github/workflows/nightly-performance.yml'
-      && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'))))
+      && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule')))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -19,6 +19,7 @@ env:
 jobs:
   update:
     name: Update builtin and auto-import components
+    if: ${{ github.repository == 'weapp-vite/weapp-vite' || github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
