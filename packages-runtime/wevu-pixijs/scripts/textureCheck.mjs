@@ -720,7 +720,7 @@ export async function verifyLinkedAtlas(page) {
       clip3D.play(0)
       let preservedOnRejection = false
       try {
-        clip3D.setFrames([{ frame: { x: 12, y: 0, width: 4, height: 4 } }])
+        clip3D.playFrames([move[0], { frame: { x: 12, y: 0, width: 4, height: 4 } }], 1)
       }
       catch (error) {
         preservedOnRejection = /inside its texture/.test(error.message) && clip3D.playing && clip3D.currentFrame === 0
@@ -750,8 +750,21 @@ export async function verifyLinkedAtlas(page) {
         loop2D.update(delta)
         loop3D.update(delta)
       }
+      const replacementPixels = { flat: [], space: [] }
+      const lead = move.slice(0, 1)
+      const replacement2D = createSpriteAnimation(sprite, lead, {
+        onFrameChange: () => replacementPixels.flat.push(readFlat()),
+      })
+      const replacement3D = createSpriteAnimation(plane, lead, {
+        animationSpeed: -1,
+        onFrameChange: () => replacementPixels.space.push(readSpace()),
+      })
+      replacement2D.playFrames(move, 1)
+      replacement3D.playFrames(move, 1)
+      replacement2D.update(0.25)
+      replacement3D.update(0.25)
       scene.dispose()
-      return { samples, stopped, preservedOnRejection, loopPixels }
+      return { samples, stopped, preservedOnRejection, loopPixels, replacementPixels }
     }
     finally {
       stop()
@@ -764,6 +777,7 @@ export async function verifyLinkedAtlas(page) {
     stopped: true,
     preservedOnRejection: true,
     loopPixels: { flat: [red, blue, red], space: [red, blue, red] },
+    replacementPixels: { flat: [blue, red], space: [blue, red] },
   })
-  console.log('Multi-page atlas: 2D and WebGL switching and loop callbacks sample the selected texture pixels')
+  console.log('Multi-page atlas: 2D and WebGL switch directly to the selected frame and advance to the next texture')
 }

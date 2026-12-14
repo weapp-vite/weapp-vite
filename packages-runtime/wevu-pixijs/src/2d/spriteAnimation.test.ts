@@ -2,7 +2,7 @@ import type { SpriteAnimationTicker2D } from './spriteAnimation'
 import { expect, it, vi } from 'vitest'
 import { createSpriteAnimation, sliceSpriteSheet, Sprite2D } from './index'
 
-function frameTicker(onRegister?: () => void) {
+function frameTicker(onRegister?: () => void, onCancel?: () => void) {
   const callbacks = new Set<Parameters<SpriteAnimationTicker2D['onFrame']>[0]>()
   const ticker: SpriteAnimationTicker2D = {
     onFrame(update) {
@@ -10,6 +10,7 @@ function frameTicker(onRegister?: () => void) {
       onRegister?.()
       return () => {
         callbacks.delete(update)
+        onCancel?.()
       }
     },
     invalidate: vi.fn(),
@@ -603,6 +604,128 @@ it('switches to a new image at the same index, retires the old clock, and starts
   expect(displayed).toEqual([[0, 12, 0], [1, 12, 4]])
 })
 
+it('plays a replacement directly from its chosen frame without reporting frame zero or advancing a retired subscription', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const original = sliceSpriteSheet(sprite.image, 2)
+  const replacement = { width: 12, height: 4 }
+  const frames = sliceSpriteSheet(replacement, 3).map(frame => ({ ...frame, image: replacement }))
+  const displayed: [number, boolean, number | undefined][] = []
+  const animation = createSpriteAnimation(sprite, original, {
+    ticker,
+    fps: 4,
+    loop: false,
+    onFrameChange(frame) {
+      displayed.push([frame, animation.playing, sprite.frame?.x])
+    },
+  })
+  animation.play()
+  draw(0.125)
+  const retired = [...callbacks][0]!
+  animation.playFrames(frames, 1)
+  expect(displayed).toEqual([[1, true, 4]])
+  expect(sprite.image).toBe(replacement)
+  expect(callbacks.size).toBe(1)
+  expect(retired(1)).toBe(false)
+  expect(() => animation.playFrames(original, 2)).toThrow(RangeError)
+  draw(0.25)
+  expect(displayed).toEqual([[1, true, 4], [2, true, 8]])
+  draw(0.25)
+  expect(animation.playing).toBe(false)
+  expect(callbacks.size).toBe(0)
+})
+
+it('starts a replacement backwards and lets a nested replacement own the only live subscription', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const { ticker, callbacks, draw } = frameTicker()
+  const frames = sliceSpriteSheet(sprite.image, 3)
+  const walking = frames.slice(0, 2)
+  const seen: number[] = []
+  const animation = createSpriteAnimation(sprite, frames, {
+    ticker,
+    fps: 4,
+    animationSpeed: -1,
+    onFrameChange(index) {
+      seen.push(index)
+      if (index === 2) {
+        animation.playFrames(walking)
+      }
+    },
+  })
+  animation.playFrames(frames)
+  expect(seen).toEqual([2, 1])
+  expect(callbacks.size).toBe(1)
+  draw(0.25)
+  expect(seen).toEqual([2, 1, 0])
+})
+
+it('reports a replacement once when retiring its ticker replays the same selected frame', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const original = sliceSpriteSheet(sprite.image, 2)
+  const replacement = [{}, { image: { width: 12, height: 4 } }]
+  let animation: ReturnType<typeof createSpriteAnimation>
+  const { ticker, callbacks } = frameTicker(undefined, () => animation.playFrames(replacement, 1))
+  const changed = vi.fn()
+  animation = createSpriteAnimation(sprite, original, { ticker, onFrameChange: changed })
+  animation.play()
+  animation.playFrames(replacement, 1)
+  expect(changed).toHaveBeenCalledExactlyOnceWith(1)
+  expect(sprite.image).toBe(replacement[1]!.image)
+  expect(callbacks.size).toBe(1)
+})
+
+it.each([false, true])('propagates a cancellation error without orphaning playback (nested replacement %s)', (nested) => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const original = sliceSpriteSheet(sprite.image, 2)
+  const requested = [{ image: { width: 12, height: 4 } }]
+  const winner = [{ image: { width: 16, height: 4 } }]
+  const failure = new Error('old frame cancellation failed')
+  let animation: ReturnType<typeof createSpriteAnimation>
+  const { ticker, callbacks } = frameTicker(undefined, () => {
+    if (nested) {
+      animation.playFrames(winner)
+    }
+    throw failure
+  })
+  animation = createSpriteAnimation(sprite, original, { ticker })
+  animation.play()
+  expect(() => animation.playFrames(requested)).toThrow(failure)
+  expect(animation.playing).toBe(nested)
+  expect(callbacks.size).toBe(nested ? 1 : 0)
+  expect(sprite.image).toBe((nested ? winner : requested)[0]!.image)
+})
+
+it('does not redraw twice when retiring a ticker seeks into a stopped replacement', () => {
+  const sprite = new Sprite2D({ width: 8, height: 4 })
+  const original = sliceSpriteSheet(sprite.image, 2)
+  let animation: ReturnType<typeof createSpriteAnimation>
+  const { ticker } = frameTicker(undefined, () => animation.seek(1))
+  const changed = vi.fn()
+  animation = createSpriteAnimation(sprite, original, { ticker, onFrameChange: changed })
+  animation.play()
+  animation.setFrames(original.slice())
+  expect(animation.playing).toBe(false)
+  expect(changed).toHaveBeenCalledExactlyOnceWith(1)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+})
+
+it('displays only the selected replacement frame when frozen and resumes from it', () => {
+  const sprite = new Sprite2D({ width: 12, height: 4 })
+  const frames = sliceSpriteSheet(sprite.image, 3)
+  const { ticker, callbacks, draw } = frameTicker()
+  const changed = vi.fn()
+  const animation = createSpriteAnimation(sprite, frames, { ticker, fps: 4, animationSpeed: 0, onFrameChange: changed })
+  animation.playFrames(frames, 1)
+  expect(changed).toHaveBeenCalledExactlyOnceWith(1)
+  expect(ticker.invalidate).toHaveBeenCalledOnce()
+  expect(callbacks.size).toBe(0)
+  animation.animationSpeed = 1
+  draw(10)
+  expect(animation.currentFrame).toBe(1)
+  draw(0.25)
+  expect(animation.currentFrame).toBe(2)
+})
+
 it('rejects a bad replacement without changing reverse playback, then reuses the local clock for a valid clip', () => {
   const sprite = new Sprite2D({ width: 12, height: 4 })
   const { ticker, callbacks, draw } = frameTicker()
@@ -625,7 +748,7 @@ it('rejects a bad replacement without changing reverse playback, then reuses the
   expect(animation.currentFrame).toBe(0)
 })
 
-it('does not complete a retired sequence when its terminal frame callback selects a different sequence', () => {
+it.each(['setFrames', 'playFrames'] as const)('does not complete a retired sequence when its terminal callback uses %s', (replace) => {
   const sprite = new Sprite2D({ width: 8, height: 4 })
   const frames = sliceSpriteSheet(sprite.image, 2)
   const other = { width: 5, height: 7 }
@@ -640,8 +763,13 @@ it('does not complete a retired sequence when its terminal frame callback select
     onFrameChange(frame) {
       observed.push(frame)
       if (frame === 1) {
-        animation.setFrames([{ image: other }])
-        animation.play()
+        if (replace === 'playFrames') {
+          animation.playFrames([{ image: other }])
+        }
+        else {
+          animation.setFrames([{ image: other }])
+          animation.play()
+        }
       }
     },
   })

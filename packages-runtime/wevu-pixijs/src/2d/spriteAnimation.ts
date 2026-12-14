@@ -41,6 +41,8 @@ export interface SpriteAnimation2D {
   animationSpeed: number
   /** 恢复播放；首次播放或播放完成后从当前方向的起点开始。 */
   play: (frame?: number) => void
+  /** 换序列后直接播放选定帧；省略帧号则从当前方向的起点播放。 */
+  playFrames: (frames: readonly SpriteAnimationFrame2D[], frame?: number) => void
   /** 暂停但不丢失当前进度。 */
   pause: () => void
   /** 跳到指定帧的播放起点，不改变播放状态。 */
@@ -89,6 +91,12 @@ function largeLoopStep(delta: number, rate: number, total: number) {
     term = addModulo(term, term, total)
   }
   return result
+}
+
+function validateFrameIndex(index: number, last: number) {
+  if (!Number.isInteger(index) || index < 0 || index > last) {
+    throw new RangeError('Sprite frame index out of range')
+  }
 }
 
 /** 将等大的整像素网格切为从左到右、从上到下的帧，不复制图像。 */
@@ -155,6 +163,8 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   let ends = animationSpeed < 0 ? timeline.reverseEnds : timeline.forwardEnds
   let revision = 0
   let cursorRevision = 0
+  // 取消旧订阅可能同步重入；待通知的画面跟随实际获胜的序列。
+  let replacementPending = false
   const originalImage = 'setFrame' in target ? target.texture : target.image
   let elapsed: number | undefined
   let speed = animationSpeed
@@ -258,7 +268,11 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   }
 
   function notifyFrameChange(previous: number, after?: () => void, afterLoop = false) {
-    const change = current === previous ? undefined : onFrameChange
+    const changed = current !== previous
+    const change = changed ? onFrameChange : undefined
+    if (changed) {
+      replacementPending = false
+    }
     if (!change && !afterLoop) {
       // 仅有完成回调时维持同步重绘，哪怕回调随后抛出错误。
       after?.()
@@ -315,9 +329,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
   }
 
   function seekFrame(index: number) {
-    if (!Number.isInteger(index) || index < 0 || index > timeline.last) {
-      throw new RangeError('Sprite frame index out of range')
-    }
+    validateFrameIndex(index, timeline.last)
     const changed = show(index)
     const slot = orderedFrame(index)
     elapsed = slot === 0 ? 0 : ends[slot - 1]!
@@ -388,7 +400,7 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
     return current !== previous || timeline !== previousTimeline
   }
 
-  function setFrames(nextFrames: readonly SpriteAnimationFrame2D[]) {
+  function replaceFrames(nextFrames: readonly SpriteAnimationFrame2D[], startPlayback: boolean, frame?: number) {
     let next = timeline
     if (nextFrames !== timeline.frames) {
       if (!timelines) {
@@ -406,29 +418,48 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
       validateReverseTimeline(next.reverseUsable)
     }
 
-    const changed = next !== timeline || current !== 0
+    const index = frame ?? (startPlayback && reversed ? next.last : 0)
+    validateFrameIndex(index, next.last)
+    const changed = next !== timeline || current !== index
     if (changed) {
-      // 贴片验证或纹理切换失败时，保留上一段播放及其宿主订阅。
-      applyFrame(next.frames[0]!)
+      // 先确认目标能显示所选帧；失败不取消旧播放，也不显示过渡帧。
+      applyFrame(next.frames[index]!)
+      replacementPending = true
     }
     const before = ++revision
     const retired = subscription
     subscription = undefined
-    playing = false
-    elapsed = undefined
+    playing = startPlayback
     timeline = next
     ends = reversed ? next.reverseEnds : next.forwardEnds
-    current = 0
-    retired?.cancel?.()
-    if (revision === before && current === 0 && changed) {
+    current = index
+    const slot = startPlayback ? orderedFrame(index) : 0
+    elapsed = startPlayback ? (slot === 0 ? 0 : ends[slot - 1]!) : undefined
+    try {
+      retired?.cancel?.()
+    }
+    catch (error) {
+      if (revision === before) {
+        replacementPending = false
+        if (!subscription) {
+          playing = false
+        }
+      }
+      throw error
+    }
+    if (revision !== before || current !== index) {
+      return
+    }
+    const notifyReplacement = replacementPending
+    if (notifyReplacement) {
       notifyFrameChange(-1)
       if (requesting) {
         // 同步绘制可能已交付旧图；换片段的重绘等外层绘制返回后补上。
         redrawPending = true
       }
-      else {
-        requestFrame(true)
-      }
+    }
+    if (notifyReplacement || startPlayback) {
+      requestFrame(true, notifyReplacement)
     }
   }
 
@@ -484,7 +515,8 @@ export function createSpriteAnimation(target: Sprite2D | Plane3D, frames: readon
         requestFrame(true)
       }
     },
-    setFrames,
+    setFrames(nextFrames) { replaceFrames(nextFrames, false) },
+    playFrames(nextFrames, frame) { replaceFrames(nextFrames, true, frame) },
     update,
   }
 }

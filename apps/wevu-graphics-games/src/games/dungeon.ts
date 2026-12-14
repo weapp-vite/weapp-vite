@@ -203,8 +203,7 @@ export function createGame(canvas: CanvasTarget, assets: MiniGameContext): Game 
       invalidate()
       return
     }
-    flicker.animation.setFrames(flicker.step)
-    flicker.animation.play()
+    flicker.animation.playFrames(flicker.step)
   }
 
   function moveTo(nextColumn: number, nextRow: number) {
