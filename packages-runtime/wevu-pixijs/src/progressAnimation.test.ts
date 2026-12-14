@@ -161,6 +161,92 @@ describe('animateProgress', () => {
     expect(events).toEqual([0, 'start', 0, 0.75, 'quarter', 'also quarter', 'half', 1, 'end', 'done'])
   })
 
+  it('continues from saved progress without replaying boundary cues or extending the duration', () => {
+    const ticker = createTicker()
+    const events: (string | number)[] = []
+    let progress = 0
+    const update = (value: number) => {
+      progress = value
+      events.push(value)
+    }
+    const cues = [
+      { at: 0, run: () => events.push('start') },
+      { at: 0.5, run: () => events.push('halfway') },
+      { at: 0.5, run: () => events.push('also halfway') },
+      { at: 0.75, run: () => events.push('late') },
+      { at: 1, run: () => events.push('end') },
+    ]
+    const stop = animateProgress(ticker, 2, update, { cues })
+    ticker.frame(1)
+    stop()
+    ticker.frame(30)
+    animateProgress(ticker, 2, update, { startAt: progress, cues, onComplete: () => events.push('done') })
+    ticker.frame(0)
+    ticker.frame(0.5)
+    ticker.frame(0.5)
+    ticker.frame(1)
+    expect(events).toEqual([0.5, 'start', 'halfway', 'also halfway', 0.5, 0.75, 'late', 1, 'end', 'done'])
+  })
+
+  it('does not round a starting position to the end of a subnormal duration', () => {
+    const ticker = createTicker()
+    const update = vi.fn()
+    const done = vi.fn()
+    animateProgress(ticker, Number.MIN_VALUE, update, { startAt: 0.75, ease: value => value * value, onComplete: done })
+    ticker.frame(0)
+    expect(update).toHaveBeenCalledExactlyOnceWith(0.5625)
+    expect(done).not.toHaveBeenCalled()
+    ticker.frame(Number.MIN_VALUE)
+    expect(update.mock.calls).toEqual([[0.5625], [1]])
+    expect(done).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { duration: 1, startAt: 0.5, justBefore: 0.5 - 2 ** -54, finalStep: 2 ** -54 },
+    { duration: 2 ** -1020, startAt: 1 - 2 ** -53, justBefore: Number.MIN_VALUE, finalStep: Number.MIN_VALUE },
+    ...[Number.EPSILON, Number.MIN_VALUE].map(quantum => ({
+      duration: (2 ** 52 - 1) * quantum,
+      startAt: 0.125,
+      justBefore: (7 * 2 ** 49 - 1) * quantum,
+      finalStep: quantum,
+    })),
+  ])('does not let a rounded sample emit a terminal cue early (duration $duration)', ({ duration, startAt, justBefore, finalStep }) => {
+    const ticker = createTicker()
+    const events: (string | number)[] = []
+    animateProgress(ticker, duration, progress => events.push(progress), {
+      startAt,
+      cues: [{ at: 1, run: () => events.push('end') }],
+      onComplete: () => events.push('done'),
+    })
+    ticker.frame(justBefore)
+    expect(events).toEqual([1 - 2 ** -53])
+    ticker.frame(finalStep)
+    expect(events).toEqual([1 - 2 ** -53, 1, 'end', 'done'])
+  })
+
+  it('samples a completed position once without replaying the terminal cue', () => {
+    const ticker = createTicker()
+    const events: (string | number)[] = []
+    animateProgress(ticker, 1, value => events.push(value), {
+      startAt: 1,
+      cues: [{ at: 1, run: () => events.push('end') }],
+      onComplete: () => events.push('done'),
+    })
+    expect(events).toEqual([])
+    ticker.frame(0)
+    ticker.frame(1)
+    expect(events).toEqual([1, 'done'])
+  })
+
+  it.each([-0.1, 1.1, NaN, Infinity])('rejects an invalid position %s without replacing a live animation', (startAt) => {
+    const ticker = createTicker()
+    const current = vi.fn()
+    animateProgress(ticker, 1, current)
+    expect(() => animateProgress(ticker, 1, () => {}, { startAt })).toThrow(RangeError)
+    ticker.frame(0.25)
+    expect(current).toHaveBeenCalledExactlyOnceWith(0.25)
+  })
+
   it('uses capped progress to fire cues, not the raw elapsed time', () => {
     const ticker = createTicker()
     const halfway = vi.fn()

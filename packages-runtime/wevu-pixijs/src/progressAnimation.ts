@@ -9,6 +9,8 @@ export interface ProgressAnimationCue {
 }
 
 export interface ProgressAnimationOptions {
+  /** 从 [0, 1] 内的原始进度开始；大于 0 时不重发达到或经过的提示点。 */
+  readonly startAt?: number
   /** 可选的单帧推进上限（秒）；不改变其他动画的帧步长。 */
   readonly maxStep?: number
   /** 只变换更新回调的进度。保留 0 和 1；提示点与完成仍按原始时间推进。 */
@@ -34,6 +36,12 @@ function validateTiming(duration: number, maxStep?: number) {
   }
   if (maxStep !== undefined && (!Number.isFinite(maxStep) || maxStep <= 0)) {
     throw new RangeError('Animation maximum step must be positive and finite')
+  }
+}
+
+function validateStartAt(startAt: number) {
+  if (!Number.isFinite(startAt) || startAt < 0 || startAt > 1) {
+    throw new RangeError('Animation starting progress must be finite and within [0, 1]')
   }
 }
 
@@ -98,17 +106,45 @@ function subscribeProgress(
   return cancel
 }
 
+function reachesEnd(elapsed: number, duration: number, startAt: number) {
+  // 仅在归一化进度可能已到 1 时比较实际时长。先按二进制缩放，保留次正规数的有效位。
+  const scale = 2 ** Math.min(1023, Math.floor(Math.log2(duration)))
+  const total = duration / scale
+  const used = elapsed / scale
+  const left = total - used
+  const skipped = total * startAt
+  if (skipped !== left) {
+    return skipped > left
+  }
+
+  // 两个舍入结果相等时比较残差，避免尚差不足一 ULP 就完成。
+  const virtual = total - left
+  const leftError = (total - (left + virtual)) + (virtual - used)
+  const split = 2 ** 27 + 1
+  const splitTotal = split * total
+  const splitStart = split * startAt
+  const highTotal = splitTotal - (splitTotal - total)
+  const highStart = splitStart - (splitStart - startAt)
+  const lowTotal = total - highTotal
+  const lowStart = startAt - highStart
+  const productError = lowTotal * lowStart
+    - (((skipped - highTotal * highStart) - lowTotal * highStart) - highTotal * lowStart)
+  return productError >= leftError
+}
+
 /** 用已有场景或小游戏时钟将进度推进到 1；返回取消函数。时长以秒计。 */
 export function animateProgress(
   ticker: ProgressTicker,
   duration: number,
   update: (progress: number) => void,
-  { maxStep, ease, cues, onComplete, onError }: ProgressAnimationOptions = {},
+  { startAt = 0, maxStep, ease, cues, onComplete, onError }: ProgressAnimationOptions = {},
 ): () => void {
   validateTiming(duration, maxStep)
+  validateStartAt(startAt)
   if (ease !== undefined && typeof ease !== 'function') {
     throw new TypeError('Animation easing must be a function')
   }
+  let nextCue = 0
   let previous = 0
   const events = cues?.length
     ? Array.from(cues, (cue) => {
@@ -120,15 +156,19 @@ export function animateProgress(
           throw new RangeError('Animation cue progress must be ordered and within [0, 1]')
         }
         previous = at
+        if (startAt > 0 && at <= startAt) {
+          nextCue++
+        }
         return { at, run }
       })
     : undefined
-  let nextCue = 0
 
   let elapsed = 0
   return subscribeProgress(ticker, maxStep, (seconds, isActive, cancel) => {
     elapsed = Math.min(duration, elapsed + seconds)
-    const progress = elapsed / duration
+    const sample = startAt + elapsed / duration
+    const complete = elapsed === duration || (sample >= 1 && reachesEnd(elapsed, duration, startAt))
+    const progress = complete ? 1 : Math.min(1 - Number.EPSILON / 2, sample)
     if (ease && progress > 0 && progress < 1) {
       const sampled = ease(progress)
       if (!isActive()) {
@@ -148,7 +188,7 @@ export function animateProgress(
         run()
       }
     }
-    if (elapsed === duration && isActive() && cancel()) {
+    if (complete && isActive() && cancel()) {
       onComplete?.()
     }
   }, onError)
@@ -162,9 +202,7 @@ export function loopProgress(
   { startAt = 0, maxStep, onError }: ProgressLoopOptions = {},
 ): () => void {
   validateTiming(period, maxStep)
-  if (!Number.isFinite(startAt) || startAt < 0 || startAt > 1) {
-    throw new RangeError('Animation starting progress must be finite and within [0, 1]')
-  }
+  validateStartAt(startAt)
   const offset = startAt === 1 ? 0 : startAt
   let elapsed = 0
   return subscribeProgress(ticker, maxStep, (seconds) => {

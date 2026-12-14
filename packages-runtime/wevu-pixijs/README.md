@@ -359,6 +359,8 @@ const stop = animateProgress(assets, 0.5, (progress) => {
 
 示例：[《靶场对抗》](../../apps/wevu-graphics-games/src/games/training.ts)在充能过半时更新提示，[《浮阶谜径》](../../apps/wevu-graphics-games/src/games/monument.ts)在开始坠落时显示预警。
 
+需要手动暂停再继续时，保存最近的原始进度，调用 `stop()`，再以同一个总时长传入 `{ startAt: saved }`。例如总时长为 2 秒、断点在 `0.5`，还需播放 1 秒；不要另传剩余时长。`startAt` 默认为 `0`，从头播放时仍触发起点提示；大于 `0` 时跳过断点及之前的提示点。设为 `1` 时，下一帧输出 `1` 并完成，不重放提示点。若同时需要缓动和保存断点，可以在线性 `update(t)` 里保存 `t`，再用曲线计算绘制值。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)用它从上一帧继续 2D 点击爆发和 3D 次元斩。
+
 持续播放用 `loopProgress(ticker, period, update, { startAt, maxStep })`，导入入口和时钟与 `animateProgress` 相同。`period` 和可选的 `maxStep` 以秒计。每个宿主帧只采样一次 `[0, 1)`；跨过一个或多个周期时直接跳到余下进度，不补发中间帧。`startAt` 默认 `0`，设为 `1` 也从 `0` 开始；需要由界面暂停时可保存最近的进度、取消订阅，再从该进度恢复。场景或小游戏切后台时由宿主时钟暂停，不计后台时间。[粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)用同一接口驱动 2D 篝火和 3D 喷泉、双螺旋。
 
 需要重播或用新动画替换旧动画时，用 `createAnimationSlot()`（两个入口都可导入）。与 [PixiJS `AnimatedSprite.play()/stop()`](https://github.com/pixijs/pixijs/blob/v8.16.0/src/scene/sprite-animated/AnimatedSprite.ts) 一样，播放状态与绘制分开；播放位不限定贴图，也不创建额外时钟。

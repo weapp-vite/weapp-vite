@@ -401,7 +401,7 @@ const page = createGraphicsPage({ onReady: register, onShow: register, onHide: r
 })
 const surface = page.mount('#space', createScene3D, (scene, assets) => {
   expectType<GraphicsSceneAssets>(assets)
-  expectType<() => void>(graphicsRoot.animateProgress(assets, 0.4, progress => expectType<number>(progress)))
+  expectType<() => void>(graphicsRoot.animateProgress(assets, 0.4, progress => expectType<number>(progress), { startAt: 0.25 }))
   expectError(graphicsRoot.animateProgress(assets, '400ms', () => {}))
   expectType<boolean>(assets.active)
   expectType<Promise<Readonly<Image2D>>>(assets.loadImage(['roof.webp', 'roof.png']))
@@ -489,6 +489,8 @@ const readonlyVector: readonly [number, number] = [0, 0]
 expectError(vectorTrack(0.4, readonlyVector))
 expectError(createVectorKeyframeTrack([{ at: 0, value: 42 }]))
 expectError(animateProgress(page, 1, () => {}, { maxStep: '50ms' }))
+expectType<() => void>(animateProgress(page, 1, () => {}, { startAt: 0.25 }))
+expectError(animateProgress(page, 1, () => {}, { startAt: '25%' }))
 expectType<() => void>(animateProgress(page, 1, () => {}, { ease: createStepsEasing(4) }))
 expectError(animateProgress(page, 1, () => {}, { ease: () => 'fast' }))
 expectType<() => void>(animateProgress(page, 1, () => {}, { cues: [{ at: 0.5, run() {} }] }))

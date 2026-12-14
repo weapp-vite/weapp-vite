@@ -11,6 +11,8 @@ import { slashDuration, slashStill } from './slashEffect'
 import { createSpaceEffects } from './spaceEffects'
 import { createStudioBackdrop } from './studioBackdrop'
 
+const burstDuration = 1.15
+
 const webgl = import.meta.env.PLATFORM !== 'alipay'
 const effects = [
   { id: 'slash', name: '次元斩', type: 'WebGL 3D', description: '点按释放刀光，横向拖动舞台观察刀光与晶片的景深。' },
@@ -51,6 +53,7 @@ let fountainTouch: GraphicsTouchBinding | undefined
 const playback = createAnimationSlot()
 onUnload(playback.stop)
 let phase = 1
+let resumeOneShot = false
 let stageDrag: { identifier: number, startX: number, startY: number, lastX?: number } | undefined
 let blockStageTap = false
 
@@ -92,17 +95,35 @@ function runLoop() {
   })
 }
 
+function playOneShot(assets: GraphicsSceneAssets, duration: number, startAt = 0) {
+  resumeOneShot = false
+  playback.play((finish) => {
+    if (startAt === 0) {
+      graphics.update(() => paintAt(0))
+    }
+    return animateProgress(assets, duration, paintAt, { startAt, onComplete: finish, onError: finish })
+  })
+}
+
 function toggleAnimation() {
   paused.value = !paused.value
   if (paused.value) {
+    resumeOneShot = !loops(active.value) && playback.playing
     playback.stop()
-    if (isSlash.value) {
+    if (isSlash.value && !resumeOneShot) {
       phase = slashStill
       graphics.update(paint)
     }
   }
   else if (loops(active.value)) {
     runLoop()
+  }
+  else if (resumeOneShot) {
+    const assets = isSlash.value ? spaceAssets : flatAssets
+    resumeOneShot = false
+    if (assets) {
+      playOneShot(assets, isSlash.value ? slashDuration : burstDuration, phase)
+    }
   }
 }
 
@@ -112,15 +133,13 @@ function playSlash() {
     return
   }
   if (paused.value) {
+    resumeOneShot = false
     playback.stop()
     phase = slashStill
     graphics.update(paint)
   }
   else {
-    playback.play((finish) => {
-      graphics.update(() => paintAt(0))
-      return animateProgress(assets, slashDuration, paintAt, { onComplete: finish, onError: finish })
-    })
+    playOneShot(assets, slashDuration)
   }
 }
 
@@ -136,12 +155,13 @@ function fire(x?: number, y?: number) {
     flat.resetAim()
   }
   if (paused.value) {
+    resumeOneShot = false
     playback.stop()
     phase = 0.34
     graphics.update(paint)
   }
   else {
-    playback.play(finish => animateProgress(assets, 1.15, paintAt, { onComplete: finish, onError: finish }))
+    playOneShot(assets, burstDuration)
   }
 }
 
@@ -210,6 +230,7 @@ function changeMode(mode: Mode) {
   flatTouch.reset()
   fountainTouch?.reset()
   playback.stop()
+  resumeOneShot = false
   stageDrag = undefined
   blockStageTap = false
   active.value = mode
@@ -462,7 +483,7 @@ function toggleGuides() {
         <button v-else class="control" @tap="toggleAnimation">{{ paused ? '播放动画' : '暂停动画' }}</button>
         <button v-if="isSlash || active === 'helix'" class="control" @tap="orbit()">旋转视角</button>
         <button v-if="active === 'fountain'" class="control" :aria-pressed="guides" @tap="toggleGuides">{{ guides ? '隐藏标注' : '显示标注' }}</button>
-        <button v-if="isSlash || active === 'burst'" class="control" @tap="toggleAnimation">{{ paused ? '启用动画' : '使用静帧' }}</button>
+        <button v-if="isSlash || active === 'burst'" class="control" @tap="toggleAnimation">{{ paused ? '启用动画' : '暂停动画' }}</button>
       </view>
     </view>
   </view>
