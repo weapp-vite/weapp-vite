@@ -594,7 +594,7 @@ export default defineConfig({
 
 #### 上传工具与凭据
 
-SDK 上传与预览的执行层由独立包提供，不随 `weapp-vite` 默认安装；首次使用前先执行 `pnpm add -D @weapp-vite/upload`。未安装时 `wv upload`、`wv preview` 和 `wv build --upload` 的 SDK 入口会提示先安装，普通构建与开发不受影响。
+`@weapp-vite/upload` 随 `weapp-vite` 安装，仅在执行 `wv upload`、`wv preview` 或 `wv build --upload` 时加载。已有构建产物的项目也可以[直接调用上传 API](../packages/upload.md)。
 
 官方工具按目标安装到使用 `weapp-vite` 的项目中，不会给所有用户默认安装六套 SDK：
 

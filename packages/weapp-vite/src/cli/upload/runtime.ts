@@ -3,7 +3,7 @@ import process from 'node:process'
 
 export type UploadRuntime = typeof import('@weapp-vite/upload')
 
-const INSTALL_HINT = '上传与预览由独立包 @weapp-vite/upload 提供，请确认已安装（如 pnpm add @weapp-vite/upload）且可正常加载后重试。'
+const LOAD_HINT = '无法加载随 weapp-vite 安装的 @weapp-vite/upload，请重新安装项目依赖后重试。'
 const EXPORT_HINT = '已安装的 @weapp-vite/upload 未提供上传报告实现，请确认版本匹配并重新安装后重试。'
 
 /** 按需加载独立上传包，并在加载失败时给出可操作的提示。 */
@@ -14,7 +14,7 @@ export function createUploadRuntimeLoader(
   return () => {
     loaded ??= load().catch((cause: unknown) => {
       loaded = undefined
-      throw new Error(INSTALL_HINT, { cause })
+      throw new Error(LOAD_HINT, { cause })
     })
     return loaded
   }
@@ -22,7 +22,7 @@ export function createUploadRuntimeLoader(
 
 export const loadUploadRuntime = createUploadRuntimeLoader()
 
-/** fallback 不能依赖可选包导出的 createFailedUploadReport，由类型契约保证结构一致。 */
+/** 上传包加载失败时无法调用其报告函数，由类型契约保证报告结构一致。 */
 async function writeFailedUploadReport(json: boolean, error: unknown): Promise<void> {
   if (!json) {
     throw error
@@ -44,7 +44,7 @@ async function writeFailedUploadReport(json: boolean, error: unknown): Promise<v
   process.exitCode = 1
 }
 
-/** 报告实现位于可选包；加载失败或导出缺失时仍按 JSON 契约输出，否则保留原错误。 */
+/** 上传包加载失败或导出缺失时仍按 JSON 契约输出，非 JSON 模式保留原错误。 */
 export async function outputUploadReportWithFallback(
   json: boolean,
   run: () => Promise<UploadReport>,
