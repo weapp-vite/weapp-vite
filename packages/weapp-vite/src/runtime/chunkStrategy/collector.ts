@@ -1,19 +1,13 @@
+import type { BuildModuleInfo } from '../../moduleGraph/types'
 import { parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
 
-export interface ModuleInfoLike {
-  importers?: string[]
-}
-
 export interface ChunkingContextLike {
-  getModuleInfo: (id: string) => ModuleInfoLike | null
+  getModuleInfo: (id: string) => BuildModuleInfo | null
 }
 
-interface SummarizeOptions {
-  ctx: ChunkingContextLike
-  importers: string[]
-  relativeAbsoluteSrcRoot: (id: string) => string
-  subPackageRoots: string[]
-  forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
+interface SummarizeOptions extends CollectorOptions {
+  importers: readonly string[]
+  dynamicImporters?: readonly string[]
 }
 
 interface CollectorResult {
@@ -29,9 +23,22 @@ interface CollectorState {
 
 interface CollectorOptions {
   ctx: ChunkingContextLike
+  includeDynamicImporters?: boolean
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]
   forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
+}
+
+function getConsumerImporters(info: BuildModuleInfo | null, includeDynamicImporters?: boolean) {
+  const importers = info?.importers ?? []
+  if (!includeDynamicImporters || !info?.dynamicImporters?.length) {
+    return importers
+  }
+  // 主包目录中未达到静态抽块阈值的动态入口会独立输出，不能穿透它把依赖下沉到分包。
+  if (importers.length <= 1) {
+    return []
+  }
+  return [...new Set([...importers, ...info.dynamicImporters])]
 }
 
 function resolveChunkGraphSourceId(id: string) {
@@ -104,7 +111,7 @@ function collectEffectivePrefixes(
   }
 
   const moduleInfo = ctx.getModuleInfo(importer)
-  const importerParents = moduleInfo?.importers ?? []
+  const importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
   const forcedDuplicate = forceDuplicateTester?.(relativeId, sourceImporter) ?? false
 
   if (!importerParents.length) {
@@ -172,13 +179,7 @@ function collectEffectivePrefixes(
 }
 
 export function summarizeImportPrefixes(options: SummarizeOptions) {
-  const {
-    ctx,
-    importers,
-    relativeAbsoluteSrcRoot,
-    subPackageRoots,
-    forceDuplicateTester,
-  } = options
+  const importers = getConsumerImporters(options, options.includeDynamicImporters)
   const summary: Record<string, number> = {}
   const ignoredImporters = new Set<string>()
   const state: CollectorState = {
@@ -187,12 +188,7 @@ export function summarizeImportPrefixes(options: SummarizeOptions) {
   }
 
   for (const importer of importers) {
-    const { prefixes, ignored } = collectEffectivePrefixes(importer, {
-      ctx,
-      relativeAbsoluteSrcRoot,
-      subPackageRoots,
-      forceDuplicateTester,
-    }, state)
+    const { prefixes, ignored } = collectEffectivePrefixes(importer, options, state)
 
     for (const prefix of prefixes) {
       summary[prefix] = (summary[prefix] || 0) + 1
@@ -210,7 +206,7 @@ export function summarizeImportPrefixes(options: SummarizeOptions) {
 }
 
 interface ModuleScopeAssertionOptions {
-  moduleInfo: ModuleInfoLike | null
+  moduleInfo: BuildModuleInfo | null
   moduleRoot: string
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]

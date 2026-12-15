@@ -153,6 +153,41 @@ describe('cross-package shared chunk group', () => {
     expect(pageA?.code).toMatch(/require\(['"]\.\.\/common\.js['"]\)/)
   })
 
+  it.each([
+    { entry: 'pages/index/main', via: 'form', local: false },
+    { entry: 'packageB/pages/c', via: 'form', local: false },
+    { entry: 'packageA/pages/c', via: 'form', local: true },
+    { entry: 'pages/index/main', via: 'helper', local: false },
+    { entry: 'packageA/pages/c', via: 'helper', local: false },
+    { entry: 'pages/index/main', via: 'sharedHelper', local: false },
+    { entry: 'packageA/pages/c', via: 'sharedHelper', local: true },
+  ])('hoist accounts for $entry dynamically loading $via', async ({ entry, via, local }) => {
+    // helper 由一个页面静态引用，保留独立的动态入口。sharedHelper 由两个页面静态复用，参与共享分组。
+    const target = via === 'form' ? 'form' : 'helper'
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { useForm } from '../../composables/${target}'\nexport const a = useForm('a')`,
+      'packageA/pages/b.ts': via === 'sharedHelper'
+        ? `import { useForm } from '../../composables/form'\nimport { useForm as helper } from '../../composables/helper'\nexport const b = [useForm('b'), helper('b')]`
+        : FILES['packageA/pages/b.ts'],
+      'composables/form.ts': `export function useForm(value: string) { return { form: value } }`,
+      'composables/helper.ts': `import { useForm as form } from './form'\nexport function useForm(value: string) { return form(value) }`,
+      [`${entry}.ts`]: `export const load = () => import('../../composables/${target}').then(m => m.useForm('lazy'))`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', entry], 'hoist')
+
+    const form = findChunkOf(chunks, 'composables/form.ts')!
+    const loader = findChunkOf(chunks, `${entry}.ts`)!
+    const loaded = findChunkOf(chunks, `composables/${target}.ts`)!
+    expect(form.fileName.startsWith('packageA/')).toBe(local)
+    expect(form.fileName).not.toMatch(/^packageB\//)
+    expect(loader.dynamicImports).toContain(loaded.fileName)
+    if (loaded !== form) {
+      expect(loaded.imports).toContain(form.fileName)
+    }
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
   it('keeps hoisting to the main package when both sides consume the module', async () => {
     const chunks = await buildFixture({
       'pages/index.ts': `import { useForm } from '../composables/form'\nexport const index = useForm('index')\n`,
