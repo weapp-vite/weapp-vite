@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-12 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音、支付宝、百度、京东、小红书小游戏和 H5／App WebView 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度、小红书小游戏和 H5 构建。
+13 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音、支付宝、百度、京东、小红书小游戏和 H5／App WebView 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度、小红书小游戏和 H5 构建。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@
 | [炉石传说](https://is66ab09u5kbm.space.mcode.cn) | 炉边对决 | `hearth` · 2D | 选牌、部署到三路、结束回合，攻破对方炉火。 |
 | [骗子酒馆](https://cg7xa5px3xa0z.space.mcode.cn) | 雾杯酒馆 | `tavern` · 2D | 扣牌或质疑对手；只有质疑才揭牌。 |
 | [跑跑卡丁车](https://e2qa0iq2onzzx.space.mcode.cn) | 弯道冲线 | `kart` · WebGL | 触摸按钮开赛和换道；支持加速度计的手机开赛后可左右倾斜换道；微信 PC 支持方向键或 A/W/D、Enter 重开。 |
+| 原创坦克对战 | 赤沙突围 | `tanks` · 3D | 左侧摇杆或 WASD / 方向键移动，长按右侧开火键或空格自动瞄准连射。击破木箱，躲开红色弹道，清掉三波巡逻车。 |
 | [小丑牌](https://v9z4yl6jxyagf.space.mcode.cn) | 章鱼牌 | `joker` · 2D | 保留、换牌、提交牌型，在有限手数内达标。 |
 | [饥荒](https://3ucnkzwf0yxo5.space.mcode.cn) | 荒野入夜 | `survival` · 2D | 采浆果和木柴，吃饱、生火，熬到天亮。 |
 | [DNF](https://t1s8ki9ejttuy.space.mcode.cn) | 旧日地下城 | `dnf` · 2D | 左右移动，在攻击范围内清完两波敌人。 |
@@ -18,6 +19,14 @@
 | [中式建筑](https://18mk0v09gq0cf.space.mcode.cn) | 榫卯营造 | `architecture` · WebGL | 按正确顺序放置构件，搭完楼阁。 |
 
 这是各自可玩的一局玩法示例，不是原作移植；没有联机、商业化、真实交易或账号功能。
+
+## 赤沙突围
+
+先运行 `pnpm --filter @wevu/pixijs build`。用 `pnpm --filter wevu-graphics-games dev:web --mode tanks` 试玩，或用 `pnpm --filter wevu-graphics-games build tanks` 生成微信小游戏。点战场可以指定移动位置；右上角或 P 暂停，结算后点击重开或按 Enter。
+
+Web 版有带深度缓冲的独立 WebGL 画布时，使用 `@wevu/pixijs/3d` 绘制战场。微信小游戏和 weapp-container 在同一块屏幕 Canvas 2D 上直接绘制立体模型的透视投影，避免每帧从离屏 WebGL 复制图像。此路径不代表宿主支持 WebGL 深度测试。
+
+测试 weapp-container 时，用 `pnpm --filter wevu-graphics-games build:container` 生成 `dist/container/tanks`。不要直接打包微信入口：容器 `game.event` 触点提供 `x/y`，微信入口需要 `clientX/clientY`。用容器的 `container-pack <小游戏目录> --game --out <包目录>` 打包，再运行 `weapp-simulator run --pack <包目录> --snapshot <快照文件>` 查看首帧。可追加 `--script <JSONL 文件>` 派发触摸或键盘事件并推进宿主时钟。
 
 ## 构建和导入
 
@@ -44,7 +53,7 @@ WEVU_MINIGAME_APPID=你的小游戏AppID pnpm --filter wevu-graphics-games build
 
 只构建单款时，将入口加在命令末尾，例如 `pnpm --filter wevu-graphics-games build monument`。
 
-以《火把地牢》作为首款微信小游戏时，只需构建和检查这一款，不需要先构建其余 11 款：
+以《火把地牢》作为首款微信小游戏时，只需构建和检查这一款，不需要先构建其他游戏：
 
 ```sh
 pnpm --filter @wevu/pixijs build

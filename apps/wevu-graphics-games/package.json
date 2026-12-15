@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:container": "node scripts/build.mjs --container",
     "build:tt": "node scripts/build.mjs --tt",
     "build:my": "node scripts/build.mjs --my",
     "build:swan": "node scripts/build.mjs --swan",
