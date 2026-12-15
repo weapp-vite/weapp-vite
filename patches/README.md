@@ -14,7 +14,7 @@
 
 此前 6.5.4 补丁只修正 consumer 的两处 workspace 序列化。多行 JSON 是合法 YAML，但 pnpm 12
 追加 `minimumReleaseAgeExclude` 时无法原位修改该 flow collection；改用已有 `yaml.stringify`
-的 block collection，保留精确版本例外和消费门禁。`scripts/repoctl-consumer-workspace.test.ts`
+的 block collection，保留精确版本例外和消费门禁。`scripts/release/repoctl-consumer-workspace.test.ts`
 通过实际安装产物和真实 pnpm 写入验证两条路径，随 `pnpm test:release` 执行。升级上游后确认
 两条路径均已覆盖，才能删除补丁。当前上游 6.6.1 已覆盖该行为，补丁已移除；回归继续验证实际安装产物。
 
@@ -25,7 +25,7 @@
 上游同时修正 Release PR 更新：查询已限定 head/base，现有 PR 只更新变化的标题和正文，
 不重复提交相同 base；内容未变时不发送 PATCH，避免无意义的 PR 更新。
 升级 repoctl 时须核对上游是否已覆盖这两类规则，并运行
-`scripts/repoctl-release-classification.test.ts` 和 `scripts/repoctl-github-pull-request.test.ts`。
+`scripts/release/repoctl-release-classification.test.ts` 和 `scripts/release/repoctl-github-pull-request.test.ts`。
 其他依赖补丁保持独立维护。
 
 `@icebreakers/monorepo@6.3.1` 已正式支持消费者 `runtimeContexts`、真实 Vitest setup、精确的平台保护错误
@@ -42,14 +42,14 @@ ESM 文件，并在执行框架或导入 guard 前确认消费者解析结果。
 
 官方 snapshot build、snapshot publish 和自动 intent 模板的 9 处 artifact action pins
 （分别为 3、4、2 处）已同步为 `upload-artifact@v7.0.2`、`download-artifact@v8.0.2` 的固定 SHA。
-生成器继续计算完整 builder 的 SHA256，`scripts/repoctl-snapshot-workflow.test.ts`
+生成器继续计算完整 builder 的 SHA256，`scripts/workflow-contracts/repoctl-snapshot-workflow.test.ts`
 保留生成模板与仓库工作流的全文精确比较；snapshot 工作流必须成对生成并保留原始字节。
 
 正式发布包消费验证及发布回归通过后，本仓库已删除整份
 `@icebreakers__monorepo@6.3.1.patch`、对应 `patchedDependencies` 和锁文件补丁登记，
 不再维护这两类重复实现。当前保留的补丁见上表。升级时继续运行
-`scripts/repoctl-nightly-deadline.test.ts`、`scripts/repoctl-consumer-context.test.ts`
-和 `scripts/repoctl-snapshot-workflow.test.ts`，并完成 `pnpm test:release`；
+`scripts/release/repoctl-nightly-deadline.test.ts`、`scripts/release/repoctl-consumer-context.test.ts`
+和 `scripts/workflow-contracts/repoctl-snapshot-workflow.test.ts`，并完成 `pnpm test:release`；
 不能以每命令的新超时配置替代共享截止时间，也不能因移除补丁而删除公共行为回归。
 
 上游 [#1153](https://github.com/icelib/repoctl/pull/1153) 已将本仓库
@@ -59,7 +59,7 @@ ESM 文件，并在执行框架或导入 guard 前确认消费者解析结果。
 摘要和不可变 changelog 链接，以及有界、隐藏凭证与提交正文的 GitHub 错误诊断。
 
 正式发布包的严格 peer 安装和公共入口验证通过后，本仓库删除整份补丁及其登记，保留
-`scripts/repoctl-release-source-recovery.test.ts` 等公共行为回归。源码身份、原始版本提交、
+`scripts/release/repoctl-release-source-recovery.test.ts` 等公共行为回归。源码身份、原始版本提交、
 质量检查、确认、hook 和发布完成记录继续由上游原生六阶段流程负责，不维护重复的 bundle 修改。
 
 Release job 使用固定 Git bot 环境身份创建 annotated tag，不修改 runner 的全局 Git 配置。

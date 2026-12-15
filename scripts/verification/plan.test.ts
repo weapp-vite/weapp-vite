@@ -109,6 +109,30 @@ it.each(['bootstrap', 'nodeVersionWarning'])('filters the adjacent bin regressio
   }
 })
 
+it('keeps relocated suite contracts as direct neighbors of root scripts in quick', async () => {
+  const root = await createPlanRoot()
+  try {
+    await mkdir(path.join(root, 'scripts/release'), { recursive: true })
+    await writeFile(path.join(root, 'scripts/check-changeset-frontmatter.mjs'), '')
+    await writeFile(path.join(root, 'scripts/release/check-changeset-frontmatter.test.ts'), '')
+    await writeFile(path.join(root, 'scripts/release/unrelated.test.ts'), '')
+    const plan = await createVerificationPlan({
+      root,
+      packages,
+      resources,
+      selection: 'affected',
+      changes: changes(['scripts/check-changeset-frontmatter.mjs']),
+      mode: 'quick',
+    })
+    const args = plan.tasks.find(task => task.id === 'repo-scripts')?.args
+    expect(args).toContain('scripts/release/check-changeset-frontmatter.test.ts')
+    expect(args).not.toContain('scripts/release/unrelated.test.ts')
+  }
+  finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('filters pure package tests in quick and keeps their full package entry in review', async () => {
   const root = await createPlanRoot()
   try {
@@ -409,15 +433,11 @@ it('retains managed review internal contracts for deleted E2E inputs without a q
 
 async function createToolPlanRoot() {
   const root = await createPlanRoot()
-  const files = ['scripts/helper.test.ts', 'scripts/helper.test.mjs', 'scripts/pr-context.test.mjs', 'scripts/workflow.test.ts', 'scripts/prAdmission/context.test.mjs', managedViteTest]
+  const files = ['scripts/helper.test.ts', 'scripts/helper.test.mjs', 'scripts/pr-actions/pr-context.test.mjs', 'scripts/workflow-contracts/workflow.test.ts', 'scripts/prAdmission/context.test.mjs', managedViteTest]
   for (const file of files) {
     await mkdir(path.dirname(path.join(root, file)), { recursive: true })
     await writeFile(path.join(root, file), '')
   }
-  const manifestFile = path.join(root, 'package.json')
-  const manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as { scripts: Record<string, string> }
-  manifest.scripts['test:pr-actions'] = 'vitest run --config scripts/vitest.config.mjs scripts/pr-context.test.mjs scripts/workflow.test.ts scripts/prAdmission'
-  await writeFile(manifestFile, JSON.stringify(manifest))
   return { root, files }
 }
 
@@ -501,45 +521,40 @@ it.each(['affected', 'shadow'] as const)('delegates direct and neighboring manag
   }
 })
 
-it.each(['explicit', 'fallback'])('filters managed contracts after %s workflow selection without restoring a broad scripts filter', async (source) => {
+it.each(['quick', 'review'] as const)('routes workflow-only changes through the pr-actions suite under %s', async (source) => {
   const { root, files } = await createToolPlanRoot()
+  const managedSuite = 'scripts/performanceGate/devShutdown.integration.test.ts'
+  await mkdir(path.join(root, path.dirname(managedSuite)), { recursive: true })
+  await writeFile(path.join(root, managedSuite), '')
   try {
-    const manifestFile = path.join(root, 'package.json')
-    const manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as { scripts: Record<string, string> }
-    if (source === 'explicit') {
-      manifest.scripts['test:pr-actions'] = 'vitest run --config scripts/vitest.config.mjs scripts/dependencyContracts scripts/helper.test.ts'
+    const all = [...files, managedSuite]
+    const input = { root, packages, resources, selection: 'affected' as const, changes: changes(['.github/workflows/ci.yml']) }
+    const plan = await createVerificationPlan({ ...input, mode: source })
+    if (source === 'quick') {
+      expect(plannedToolFiles(plan, all)).toEqual([
+        'scripts/pr-actions/pr-context.test.mjs',
+        'scripts/prAdmission/context.test.mjs',
+        'scripts/workflow-contracts/workflow.test.ts',
+      ])
+      expect(plan.remaining.some(item => item.includes(managedSuite) && item.includes('review / CI'))).toBe(true)
     }
     else {
-      delete manifest.scripts['test:pr-actions']
+      expect(plannedToolFiles(plan, all)).toContain(managedSuite)
+      expect(plan.remaining.some(item => item.includes(managedSuite))).toBe(false)
     }
-    await writeFile(manifestFile, JSON.stringify(manifest))
-    const input = { root, packages, resources, selection: 'affected' as const, changes: changes(['.github/workflows/ci.yml']) }
-    const quick = await createVerificationPlan({ ...input, mode: 'quick' })
-    expect(plannedToolFiles(quick, files)).toEqual(source === 'explicit' ? ['scripts/helper.test.ts'] : files.filter(file => file !== managedViteTest).sort())
-    expect(quick.tasks.find(task => task.id === 'repo-scripts')?.args).not.toContain('scripts')
-    expect(quick.remaining.some(item => item.includes(managedViteTest) && item.includes('review / CI'))).toBe(true)
-    const review = await createVerificationPlan({ ...input, mode: 'review' })
-    expect(plannedToolFiles(review, files)).toContain(managedViteTest)
-    expect(review.remaining.some(item => item.includes(managedViteTest))).toBe(false)
   }
   finally {
     await rm(root, { recursive: true, force: true })
   }
 })
 
-it('rejects workflow commands or filters that cannot be represented by the shared tool inventory', async () => {
+it('rejects workflow verification when the pr-actions suite discovers no contracts', async () => {
   const { root } = await createToolPlanRoot()
   try {
-    const manifestFile = path.join(root, 'package.json')
-    const manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as { scripts: Record<string, string> }
-    for (const script of [
-      'vitest run --config scripts/vitest.config.mjs scripts/missing.test.mjs',
-      'vitest run --config scripts/vitest.config.mjs scripts/pr-context.test.mjs && node additional-check.mjs',
-    ]) {
-      manifest.scripts['test:pr-actions'] = script
-      await writeFile(manifestFile, JSON.stringify(manifest))
-      await expect(createVerificationPlan({ root, packages, resources, mode: 'full', changes: changes(['.github/workflows/ci.yml']) })).rejects.toThrow('test:pr-actions')
-    }
+    await rm(path.join(root, 'scripts/pr-actions'), { recursive: true, force: true })
+    await rm(path.join(root, 'scripts/prAdmission'), { recursive: true, force: true })
+    await rm(path.join(root, 'scripts/workflow-contracts'), { recursive: true, force: true })
+    await expect(createVerificationPlan({ root, packages, resources, mode: 'review', changes: changes(['.github/workflows/ci.yml']) })).rejects.toThrow('pr-actions')
   }
   finally {
     await rm(root, { recursive: true, force: true })

@@ -31,7 +31,7 @@ jobs:
       build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
       main_command: |
         pnpm test:release
-        if [[ -f scripts/manual-pr-actions.test.mjs ]]; then
+        if [[ -f scripts/pr-actions/manual-pr-actions.test.mjs ]]; then
           pnpm test:pr-actions
         fi
         pnpm check:changeset:frontmatter

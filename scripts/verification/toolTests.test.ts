@@ -1,10 +1,55 @@
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { glob } from 'tinyglobby'
 import { loadConfigFromFile } from 'vite'
 import { expect, it } from 'vitest'
 import { parseCLI } from 'vitest/node'
+import { CI_SUITE_GLOBS } from './testSuites'
 import { REPOSITORY_SUBPROCESS_TEST_FILES, ROOT_REPOSITORY_TEST_GLOBS, scriptTestInventory } from './toolTests'
+
+function listFiles(cwd: string, args: string[]): string[] {
+  const output = execFileSync(process.execPath, [path.join(cwd, 'node_modules/vitest/vitest.mjs'), 'list', '--filesOnly', '--config', 'scripts/vitest.config.mjs', ...args], { cwd, encoding: 'utf8' })
+  return output.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).map((line) => {
+    const projectPrefix = /^\[[^\]]+\]/u.exec(line)
+    return (projectPrefix ? line.slice(projectPrefix[0].length).trimStart() : line).replaceAll('\\', '/')
+  })
+}
+
+it('derives every named suite project from the shared glob table', async () => {
+  const cwd = path.resolve(import.meta.dirname, '../..')
+  const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, path.join(cwd, 'scripts/vitest.suites.config.mjs'))
+  const projects = (loaded!.config as { test: { projects: Array<{ test: { name: string, include: string[] } }> } }).test.projects
+  expect(projects.map(project => project.test.name).sort()).toEqual(Object.keys(CI_SUITE_GLOBS).sort())
+  for (const [name, include] of Object.entries(CI_SUITE_GLOBS)) {
+    expect(projects.find(project => project.test.name === name)?.test.include).toEqual([...include])
+  }
+})
+
+it('keeps the general script entry unique and gives full the exact complement of root contracts', () => {
+  const cwd = path.resolve(import.meta.dirname, '../..')
+  // 直接读取 Vitest 的真实发现结果：项目配置会改写 CLI 的位置参数与排除规则。
+  const listed = listFiles(cwd, ['scripts', '--exclude', ...ROOT_REPOSITORY_TEST_GLOBS, '--maxWorkers=2'])
+  expect(listed.length).toBeGreaterThan(0)
+  expect(new Set(listed).size).toBe(listed.length)
+  expect(listed.filter(file => ROOT_REPOSITORY_TEST_GLOBS.some(pattern => path.posix.matchesGlob(file, pattern)))).toEqual([])
+  expect(listed.every(file => file.endsWith('.test.mjs'))).toBe(true)
+}, 60_000)
+
+it('keeps every CI suite glob pointing at existing contracts', async () => {
+  const cwd = path.resolve(import.meta.dirname, '../..')
+  const inventory = new Set((await scriptTestInventory(cwd)).all)
+  for (const [name, patterns] of Object.entries(CI_SUITE_GLOBS)) {
+    for (const pattern of patterns) {
+      const discovered = (await glob(pattern, { cwd, ignore: ['**/node_modules/**', '**/.git/**'] }))
+        .map(file => file.replaceAll('\\', '/'))
+      expect(discovered.length, `${name} 套件目录 ${pattern} 没有发现契约测试`).toBeGreaterThan(0)
+      for (const file of discovered) {
+        expect(inventory.has(file), `${file} 不在工具测试清单内`).toBe(true)
+      }
+    }
+  }
+})
 
 it('assigns every root contract once while isolating real subprocess tests with their original budget', async () => {
   const cwd = path.resolve(import.meta.dirname, '../..')
@@ -35,7 +80,7 @@ it('assigns every root contract once while isolating real subprocess tests with 
   expect(new Set(discovered.flat()).size).toBe(expected.length)
   expect(discovered[1]!.sort()).toEqual([...REPOSITORY_SUBPROCESS_TEST_FILES].sort())
   expect(discovered[1]).toEqual([
-    'scripts/check-changeset-frontmatter.test.ts',
+    'scripts/release/check-changeset-frontmatter.test.ts',
     'scripts/verification/build.test.ts',
     'scripts/verification/changes.test.ts',
     'scripts/verification/prePush/snapshot.test.ts',

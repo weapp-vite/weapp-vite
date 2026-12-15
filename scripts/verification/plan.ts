@@ -53,6 +53,16 @@ async function nearbyTests(root: string, files: string[]): Promise<string[]> {
     : /\.[cm]?[jt]sx?$/.test(file)
       ? [file.replace(/\.[^.]+$/, '.test.ts'), file.replace(/\.[^.]+$/, '.spec.ts'), file.replace(/(\.[^.]+)$/, '.test$1'), file.replace(/(\.[^.]+)$/, '.spec$1')]
       : [])
+  // 门禁套件按目录搬迁后，根级实现文件仍应按同名契约获得直接回归。
+  const relocated = files.filter(file => /^scripts\/[^/]+$/.test(file) && /\.[cm]?[jt]sx?$/.test(file) && !TEST_FILE.test(file))
+  if (relocated.length) {
+    const stems = new Set(relocated.map(file => path.posix.basename(file).replace(/\.[^.]+$/, '')))
+    for (const test of (await scriptTestInventory(root)).all) {
+      if (stems.has(path.posix.basename(test).replace(/\.(?:test|spec)\.[^.]+$/, ''))) {
+        candidates.push(test)
+      }
+    }
+  }
   const found = await Promise.all(candidates.map(async file => await existing(root, file) ? file : undefined))
   return [...new Set(found.filter((file): file is string => file !== undefined))].sort()
 }
