@@ -29,6 +29,14 @@ defineComponentLibraryWebSuite({
   suiteName: 'uview-plus 3.8.130 Web 全组件兼容',
   updateBaselinesEnv: 'UVIEW_PLUS_UPDATE_BASELINES',
   async verifyRendered(page, scenario) {
+    if (scenario.component === 'up-short-video') {
+      // 单帧素材循环到开头时 readyState 会退回 HAVE_METADATA；已呈现的帧不会再次触发首帧回调。
+      const player = page.locator('#e2e-target video')
+      await expect.poll(() => player.evaluate((element) => {
+        const { totalVideoFrames, droppedVideoFrames } = (element as HTMLVideoElement).getVideoPlaybackQuality()
+        return totalVideoFrames - droppedVideoFrames
+      }), { timeout: 8_000, message: 'up-short-video: 播放器尚未输出首帧' }).toBeGreaterThan(0)
+    }
     if (scenario.component === 'up-video') {
       // 播放器可能连续数帧都是黑屏，等首帧解码后再比对视觉基线。
       const player = page.locator('#e2e-target video')

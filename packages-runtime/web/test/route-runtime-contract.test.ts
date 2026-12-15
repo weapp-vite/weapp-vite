@@ -48,7 +48,7 @@ const runtime = vi.hoisted(() => ({
 }))
 
 class FakePageStack {
-  entries: Array<{ active: boolean, id: string, instance?: unknown, query: Record<string, string> }> = []
+  entries: Array<{ active: boolean, id: string, element?: unknown, instance?: unknown, query: Record<string, string> }> = []
   tabPages = new Set<string>()
 
   constructor(
@@ -303,7 +303,7 @@ describe('web route runtime orchestration', () => {
     expect(runtime.setButtonFormConfig).toHaveBeenCalledWith({ reportSubmit: false })
     expect(runtime.syncRouting).toHaveBeenCalledWith(expect.any(Array), 'replace')
 
-    vi.stubGlobal('window', { addEventListener: runtime.addEventListener })
+    vi.stubGlobal('window', { addEventListener: runtime.addEventListener, innerWidth: 390, innerHeight: 720 })
     routes.initializePageRoutes(['pages/home/index', 'pages/detail/index', 'pages/settings/index'])
     routes.initializePageRoutes(['pages/home/index'])
     expect(runtime.addEventListener).toHaveBeenCalledWith('resize', expect.any(Function))
@@ -311,14 +311,25 @@ describe('web route runtime orchestration', () => {
     expect(resize).toBeTypeOf('function')
     runtime.pageStack!.entries.length = 0
     resize?.()
+    const pageHost = { __weappInvokePageLifetime: vi.fn() }
     runtime.pageStack!.entries.push({
       active: true,
+      element: pageHost,
       id: 'pages/home/index',
       instance: { page: true },
       query: {},
     })
     resize?.()
-    expect(runtime.dispatchPageLifetime).toHaveBeenCalledWith({ page: true }, 'resize')
+    const payload = { size: { windowWidth: 390, windowHeight: 720 } }
+    expect(pageHost.__weappInvokePageLifetime).toHaveBeenCalledExactlyOnceWith('resize', payload)
+    expect(runtime.dispatchPageLifetime).toHaveBeenCalledWith(pageHost, 'resize', payload)
+
+    pageHost.__weappInvokePageLifetime.mockImplementationOnce(() => {
+      runtime.pageStack!.entries[0]!.active = false
+    })
+    resize?.()
+    expect(runtime.dispatchPageLifetime).toHaveBeenCalledOnce()
+    runtime.pageStack!.entries[0]!.active = true
 
     expect(routes.getCurrentPageInstance()).toEqual({ page: true })
     expect(runtime.currentAppEntry?.()).toMatchObject({ id: 'pages/home/index' })

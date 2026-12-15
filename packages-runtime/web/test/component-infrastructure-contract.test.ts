@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { WeappComponentInstance } from '../src/runtime/component/elementTypes'
 import type { ComponentPublicInstance, NormalizedComponentOptions } from '../src/runtime/component/types'
 import { html } from 'lit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -217,7 +218,7 @@ describe('component infrastructure contracts', () => {
       },
     })
 
-    const element = document.createElement('wv-lit-lifecycle-contract') as ComponentPublicInstance & {
+    const element = document.createElement('wv-lit-lifecycle-contract') as WeappComponentInstance & {
       updateComplete: Promise<boolean>
       invalid?: unknown
       attributeChangedCallback: (name: string, oldValue: string | null, newValue: string | null) => void
@@ -225,7 +226,6 @@ describe('component infrastructure contracts', () => {
       selectOwnerComponent: () => unknown
       tap?: (...args: unknown[]) => unknown
       __weappSync: (methods: undefined) => void
-      __weappInvokePageLifetime: (type: 'resize') => void
     }
     element.title = 'before-connect'
     expect(element.title).toBe('before-connect')
@@ -309,7 +309,7 @@ describe('component infrastructure contracts', () => {
     element.tap = userTap
     element.__weappSync(undefined)
     expect(element.tap).toBe(userTap)
-    element.__weappInvokePageLifetime('resize')
+    element.__weappInvokePageLifetime('resize', { size: { windowWidth: 390, windowHeight: 720 } })
 
     element.remove()
     expect(calls).toEqual(['created', 'attached', 'ready', 'attached', 'detached'])

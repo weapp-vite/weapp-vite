@@ -101,7 +101,7 @@ describe.each<Mode>(['compiled', 'legacy'])('%s touch payloads', (mode) => {
     expect(parent).not.toHaveBeenCalled()
   })
 
-  it('returns canvas x/y in CSS pixels and excludes ancestor touch bindings', () => {
+  it('returns legacy canvas x/y in CSS pixels and excludes ancestor touch bindings', () => {
     const root = document.createElement('div')
     const host = document.createElement('weapp-canvas')
     const canvas = document.createElement('canvas')
@@ -124,10 +124,10 @@ describe.each<Mode>(['compiled', 'legacy'])('%s touch payloads', (mode) => {
     expect(ancestor).not.toHaveBeenCalled()
   })
 
-  it('keeps modern 2d canvas propagation and target metadata with standard and relative coordinates', () => {
+  it.each(['2d', 'webgl'])('keeps %s canvas propagation and target metadata with standard and relative coordinates', (canvasType) => {
     const root = document.createElement('div')
     const host = document.createElement('weapp-canvas')
-    host.setAttribute('type', '2d')
+    host.setAttribute('type', canvasType)
     host.id = 'drawing'
     host.dataset.kind = 'drawing'
     const canvas = document.createElement('canvas')
@@ -138,8 +138,11 @@ describe.each<Mode>(['compiled', 'legacy'])('%s touch payloads', (mode) => {
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 200, 100))
     const records: TouchPayload[] = []
     bind(mode, root, host, records)
-    const ancestor = vi.fn()
-    disposers.push(listenRuntimeEvent(root, 'touchstart', ancestor))
+    const propagation: string[] = []
+    const ended = vi.fn()
+    disposers.push(listenRuntimeEvent(root, 'touchstart', () => propagation.push('bubble')))
+    disposers.push(listenRuntimeEvent(root, 'touchstart', () => propagation.push('capture'), true))
+    disposers.push(listenRuntimeEvent(root, 'touchend', ended))
     const down = pointer(canvas, 'pointerdown', { pressure: 0.5 })
     expect(records[0]?.touches).toMatchObject([{
       identifier: 3,
@@ -152,12 +155,18 @@ describe.each<Mode>(['compiled', 'legacy'])('%s touch payloads', (mode) => {
       y: 20,
     }])
     expect(records[0]?.currentTarget).toMatchObject({ id: 'drawing', offsetLeft: host.offsetLeft, offsetTop: host.offsetTop, dataset: { kind: 'drawing' } })
-    expect(ancestor).toHaveBeenCalledOnce()
-    pointer(document.body, 'pointerup')
+    expect(propagation).toEqual(['capture', 'bubble'])
+    pointer(document.body, 'pointerup', { clientX: 70, clientY: 90 })
+    expect(ended).toHaveBeenCalledOnce()
+    expect(records.at(-1)).toMatchObject({
+      type: 'touchend',
+      touches: [],
+      changedTouches: [{ identifier: 3, clientX: 70, clientY: 90, x: 60, y: 70 }],
+    })
     const point = new Touch({ identifier: 9, target: canvas, clientX: 60, clientY: 70, force: 0.7 })
     canvas.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, composed: true, touches: [point], changedTouches: [point] }))
     expect(records.at(-1)?.touches).toMatchObject([{ identifier: 9, clientX: 60, clientY: 70, force: 0.7, x: 50, y: 50 }])
-    expect(ancestor).toHaveBeenCalledTimes(2)
+    expect(propagation).toEqual(['capture', 'bubble', 'capture', 'bubble'])
   })
 })
 

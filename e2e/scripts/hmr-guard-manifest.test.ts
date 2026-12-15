@@ -16,6 +16,8 @@ const DEV_SCRIPT_ALLOWLIST = new Set([
   'apps/socket-io-chat#dev',
   'apps/socket-io-chat#dev:web',
   'apps/rollup-watcher#dev',
+  // H5 小游戏示例使用独立 Vite dev server（vite.web.config.ts），不走小程序 weapp-vite dev watcher。
+  'apps/wevu-graphics-games#dev:web',
 ])
 
 function toPosixPath(filePath: string) {

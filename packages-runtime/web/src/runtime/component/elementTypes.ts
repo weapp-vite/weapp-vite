@@ -2,12 +2,12 @@ import type { ComponentRuntimeState } from './state'
 import type {
   ComponentOptions,
   ComponentPublicInstance,
-  PageLifeTimeHooks,
+  PageLifetimeInvocation,
 } from './types'
 
 export interface WeappComponentInstance extends ComponentPublicInstance {
   __weappSync: (nextMethods: ComponentOptions['methods']) => void
-  __weappInvokePageLifetime: (type: keyof PageLifeTimeHooks) => void
+  __weappInvokePageLifetime: (...invocation: PageLifetimeInvocation) => void
   selectOwnerComponent: () => WeappComponentInstance | undefined
 }
 

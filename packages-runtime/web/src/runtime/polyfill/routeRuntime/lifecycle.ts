@@ -1,4 +1,6 @@
 import type { ComponentOptions, ComponentPublicInstance } from '../../component'
+import type { WeappComponentInstance } from '../../component/elementTypes'
+import type { PageLifetimeInvocation } from '../../component/types'
 import type { PageRecord, RouteMeta } from './options'
 import { WEVU_PAGE_LAYOUT_NAME_KEY, WEVU_PAGE_LAYOUT_PROPS_KEY, WEVU_PAGE_LAYOUT_SETTER_KEY } from '@weapp-core/constants'
 import { getEntryWebviewId } from './events'
@@ -24,12 +26,7 @@ interface PageStateCarrier {
   [PAGE_STATE_SYMBOL]?: PageInstanceState
 }
 
-type ComponentPageLifetimeType = 'show' | 'hide' | 'resize'
-
-interface PageLifetimeAwareComponent extends HTMLElement {
-  __weappInvokePageLifetime?: (type: ComponentPageLifetimeType) => void
-  renderRoot?: ShadowRoot | HTMLElement
-}
+type PageLifetimeAwareComponent = HTMLElement & Partial<Pick<WeappComponentInstance, '__weappInvokePageLifetime'>>
 
 function getRouteMeta(instance: ComponentPublicInstance): RouteMeta | undefined {
   return (instance as RouteMetaCarrier)[ROUTE_META_SYMBOL]
@@ -57,7 +54,7 @@ function walkElementsDeep(root: ParentNode, collector: Set<HTMLElement>) {
 
 export function dispatchPageLifetimeToComponents(
   page: ComponentPublicInstance,
-  type: ComponentPageLifetimeType,
+  ...invocation: PageLifetimeInvocation
 ) {
   const host = page as ComponentPublicInstance & {
     renderRoot?: ShadowRoot | HTMLElement
@@ -72,7 +69,7 @@ export function dispatchPageLifetimeToComponents(
   for (const element of elements) {
     const component = element as PageLifetimeAwareComponent
     if (typeof component.__weappInvokePageLifetime === 'function') {
-      component.__weappInvokePageLifetime(type)
+      component.__weappInvokePageLifetime(...invocation)
     }
   }
 }
@@ -117,8 +114,22 @@ export function augmentPageComponentOptions(component: ComponentOptions, record:
   const originalReady = lifetimes?.ready
   const originalDetached = lifetimes?.detached
 
+  const onResize = record.hooks.onResize
+  const componentResize = component.pageLifetimes?.resize
+
   const enhanced: ComponentOptions = {
     ...component,
+    ...(onResize && {
+      pageLifetimes: {
+        ...component.pageLifetimes,
+        resize: componentResize
+          ? function resize(event) {
+            onResize.call(this, event)
+            componentResize.call(this, event)
+          }
+          : onResize,
+      },
+    }),
     lifetimes: {
       ...lifetimes,
       created(this: ComponentPublicInstance) {

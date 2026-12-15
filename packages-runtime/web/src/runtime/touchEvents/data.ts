@@ -1,3 +1,5 @@
+import { MODERN_CANVAS_TYPES } from '../nativeComponents/canvas/types'
+
 export interface RuntimeTouchPoint {
   identifier: number
   pageX: number
@@ -37,7 +39,7 @@ export function resolveTouchCanvas(path: EventTarget[]) {
     ? {
         canvas,
         surface: elements.find(element => element.localName === 'canvas') ?? canvas.shadowRoot?.querySelector('canvas') ?? canvas,
-        legacyCanvas: canvas.localName === 'weapp-canvas' && canvas.getAttribute('type') !== '2d',
+        legacyCanvas: canvas.localName === 'weapp-canvas' && !MODERN_CANVAS_TYPES.includes(canvas.getAttribute('type') ?? ''),
       }
     : undefined
 }
@@ -52,7 +54,7 @@ export function getRuntimeTouchData(event: Event) {
     : undefined)
 }
 
-/** 旧版 Canvas 使用特殊触摸通道，现代 2d Canvas 保留普通传播。 */
+/** 旧版 Canvas 使用独立触摸通道，新版 Canvas 保留普通传播。 */
 export function acceptsRuntimeTouchEvent(element: Element, event: Event) {
   const touch = getRuntimeTouchData(event)
   return !touch?.legacyCanvas || touch.canvas === element

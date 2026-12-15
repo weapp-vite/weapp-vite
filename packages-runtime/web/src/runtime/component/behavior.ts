@@ -10,47 +10,28 @@ function isPlainObject(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function mergeLifetimes(target: LifeTimeHooks, source: LifeTimeHooks) {
-  const keys: Array<keyof LifeTimeHooks> = ['created', 'attached', 'ready', 'detached']
+const LIFETIME_KEYS: readonly (keyof LifeTimeHooks)[] = ['created', 'attached', 'ready', 'detached']
+const PAGE_LIFETIME_KEYS: readonly (keyof PageLifeTimeHooks)[] = ['show', 'hide', 'resize']
+
+type HookFn = (this: ComponentPublicInstance, ...args: any[]) => void
+
+function mergeHookMap<T extends object, K extends keyof T>(
+  target: T,
+  source: T,
+  keys: readonly K[],
+) {
   for (const key of keys) {
-    const next = source[key]
+    const next = source[key] as HookFn | undefined
     if (!next) {
       continue
     }
-    const current = target[key]
-    target[key] = current
-      ? function merged(this: ComponentPublicInstance) {
-        current.call(this)
-        next.call(this)
+    const current = target[key] as HookFn | undefined
+    target[key] = (current
+      ? function merged(this: ComponentPublicInstance, ...args: any[]) {
+        current.apply(this, args)
+        next.apply(this, args)
       }
-      : next
-  }
-}
-
-function mergePageLifetimes(target: PageLifeTimeHooks, source: PageLifeTimeHooks) {
-  const keys: Array<keyof PageLifeTimeHooks> = ['show', 'hide', 'resize']
-  for (const key of keys) {
-    const next = source[key]
-    if (!next) {
-      continue
-    }
-    const current = target[key]
-    target[key] = current
-      ? function merged(this: ComponentPublicInstance) {
-        current.call(this)
-        next.call(this)
-      }
-      : next
-  }
-}
-
-function resolveNativeLifetimes(source: ComponentOptions) {
-  const native = source as ComponentOptions & LifeTimeHooks
-  return {
-    created: native.created,
-    attached: native.attached,
-    ready: native.ready,
-    detached: native.detached,
+      : next) as T[K]
   }
 }
 
@@ -84,17 +65,14 @@ export function normalizeBehaviors(component: ComponentOptions | undefined) {
       merged.options = { ...(merged.options ?? {}), ...source.options }
     }
     if (source.lifetimes) {
-      merged.lifetimes = merged.lifetimes ?? {}
-      mergeLifetimes(merged.lifetimes, source.lifetimes)
+      mergeHookMap(merged.lifetimes ??= {}, source.lifetimes, LIFETIME_KEYS)
     }
     if (source.pageLifetimes) {
-      merged.pageLifetimes = merged.pageLifetimes ?? {}
-      mergePageLifetimes(merged.pageLifetimes, source.pageLifetimes)
+      mergeHookMap(merged.pageLifetimes ??= {}, source.pageLifetimes, PAGE_LIFETIME_KEYS)
     }
-    const nativeLifetimes = resolveNativeLifetimes(source)
-    if (Object.values(nativeLifetimes).some(Boolean)) {
-      merged.lifetimes = merged.lifetimes ?? {}
-      mergeLifetimes(merged.lifetimes, nativeLifetimes)
+    const native = source as ComponentOptions & LifeTimeHooks
+    if (LIFETIME_KEYS.some(key => native[key])) {
+      mergeHookMap(merged.lifetimes ??= {}, native, LIFETIME_KEYS)
     }
     if (source.relations) {
       merged.relations = { ...(merged.relations ?? {}), ...source.relations }
