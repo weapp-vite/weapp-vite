@@ -69,6 +69,11 @@ function createSharedChunkNameFromKeys(keys: string[]) {
   return `${SHARED_CHUNK_VIRTUAL_PREFIX}/${combination}/common`
 }
 
+function createSingleConsumerSharedChunkName(prefixes: string[]) {
+  const prefix = prefixes[0]
+  return prefix ? path.join(prefix, 'common') : 'common'
+}
+
 export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): string | undefined {
   const {
     id,
@@ -167,8 +172,20 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       setCachedSharedChunkName(id, undefined)
       return undefined
     }
-    setCachedSharedChunkName(id, 'common')
-    return 'common'
+
+    // 仅被同一个分包消费的普通业务模块输出到该分包，避免主包为单一分包多带一份共享代码。
+    const { summary } = summarizeImportPrefixes({
+      ctx,
+      importers: moduleInfo.importers,
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: subPackageRootList,
+    })
+    const consumerRoots = Object.keys(summary)
+    const sharedName = consumerRoots.length === 1
+      ? createSingleConsumerSharedChunkName(consumerRoots)
+      : 'common'
+    setCachedSharedChunkName(id, sharedName)
+    return sharedName
   }
 
   if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
@@ -191,8 +208,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
   }
 
   if (keys.length === 1) {
-    const prefix = keys[0]
-    const sharedName = prefix ? path.join(prefix, 'common') : 'common'
+    const sharedName = createSingleConsumerSharedChunkName(keys)
     setCachedSharedChunkName(id, sharedName)
     return sharedName
   }

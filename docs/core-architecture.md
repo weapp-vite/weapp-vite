@@ -232,7 +232,7 @@ wevu 保留 runtime、reactivity 与 template 三个语义入口，避免破坏�
 
 ## Chunk 共享策略
 
-**配置** (`src/runtime/chunkStrategy.ts`):
+**配置** (`src/runtime/chunkStrategy/`):
 
 ```typescript
 type SharedChunkStrategy = 'hoist' | 'duplicate'
@@ -241,7 +241,7 @@ type SharedChunkStrategy = 'hoist' | 'duplicate'
 | 策略 | 行为 |
 |------|------|
 | `duplicate` (默认) | 将共享代码复制到各自的分包中 |
-| `hoist` | 将共享代码提炼到主包 common.js |
+| `hoist` | 将跨分包共享代码提炼到主包 common.js；仅被单个普通分包复用的模块输出到该分包 common.js |
 
 **优化逻辑**:
 1. 分析主包和分包的共享模块

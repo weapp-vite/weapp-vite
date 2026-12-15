@@ -11,6 +11,7 @@ export default {
       root: 'packageA',
       pages: [
         'pages/foo',
+        'pages/bar',
       ],
     },
   ],

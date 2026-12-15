@@ -11,8 +11,9 @@ import { createSharedBuildOutput } from './sharedBuildConfig'
 const SUB_PACKAGE_ROOTS = ['packageA', 'packageB']
 
 /**
- * duplicate 策略下：packageA 的两个页面都引用 `composables/form.ts`（只属于 packageA，命名为 packageA/common），
- * form 又依赖同时被 packageB 引用的 `shared/desc.ts`（跨分包，应得到 packageA+packageB 的组合共享名称）。
+ * 共享分组回归：`composables/form.ts` 只被 packageA 的两个页面引用，其依赖 `shared/desc.ts` 同时被 packageB 引用。
+ * duplicate 下 form 得到 `packageA/common`，desc 得到 packageA+packageB 的组合共享名称；
+ * hoist 下 form 留在 `packageA/common`，desc 留在主包 `common.js`，两者都不会被依赖收集吞并。
  */
 const FILES: Record<string, string> = {
   'packageA/pages/a.ts': `import { useForm } from '../../composables/form'\nexport const a = useForm('a')\n`,
@@ -32,7 +33,7 @@ afterEach(async () => {
   }
 })
 
-function createConfigService(srcRoot: string): ConfigService {
+function createConfigService(srcRoot: string, sharedStrategy: 'duplicate' | 'hoist' = 'duplicate'): ConfigService {
   return {
     cwd: path.dirname(srcRoot),
     absoluteSrcRoot: srcRoot,
@@ -43,13 +44,18 @@ function createConfigService(srcRoot: string): ConfigService {
     isDev: false,
     weappViteConfig: {
       chunks: {
-        sharedStrategy: 'duplicate',
+        sharedStrategy,
       },
     },
   } as unknown as ConfigService
 }
 
-async function buildFixture(files: Record<string, string>, subPackageRoots: string[], entries: string[]) {
+async function buildFixture(
+  files: Record<string, string>,
+  subPackageRoots: string[],
+  entries: string[],
+  sharedStrategy: 'duplicate' | 'hoist' = 'duplicate',
+) {
   root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-cross-package-group-')))
   const srcRoot = path.join(root, 'src')
   for (const [file, code] of Object.entries(files)) {
@@ -58,7 +64,7 @@ async function buildFixture(files: Record<string, string>, subPackageRoots: stri
     await writeFile(target, code)
   }
 
-  const output = createSharedBuildOutput(createConfigService(srcRoot), () => subPackageRoots)
+  const output = createSharedBuildOutput(createConfigService(srcRoot, sharedStrategy), () => subPackageRoots)
   const bundle = await rolldown({
     input: Object.fromEntries(entries.map(entry => [entry, path.join(srcRoot, `${entry}.ts`)])),
   })
@@ -93,6 +99,24 @@ describe('cross-package shared chunk group', () => {
     expect(descChunk).not.toBe(formChunk)
   })
 
+  it('keeps cross-package dependencies of a sub-package local chunk in the main common under hoist', async () => {
+    const chunks = await buildFixture(FILES, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'packageB/pages/c'], 'hoist')
+
+    const formChunk = findChunkOf(chunks, 'composables/form.ts')
+    const descChunk = findChunkOf(chunks, 'shared/desc.ts')
+
+    expect(formChunk?.name).toBe('packageA/common')
+    expect(formChunk?.imports).toEqual(['common.js'])
+    expect(descChunk?.name).toBe('common')
+    expect(descChunk?.imports).toEqual([])
+    expect(descChunk).not.toBe(formChunk)
+
+    const pageC = findChunkOf(chunks, 'packageB/pages/c.ts')
+    expect(pageC?.imports).toEqual(['common.js'])
+    expect(pageC?.code).toMatch(/require\(['"]\.\.\/\.\.\/common\.js['"]\)/)
+    expect(pageC?.code).not.toContain('packageA/common')
+  })
+
   it('keeps shared modules with distinct consumer sets in separate chunks', async () => {
     const chunks = await buildFixture({
       'pkg/a/page.ts': `import { nested } from '../../shared/nested'\nexport const value = nested('left')\n`,
@@ -111,5 +135,41 @@ describe('cross-package shared chunk group', () => {
     expect(findChunkOf(chunks, 'pkg/a/page.ts')?.imports).toEqual([nestedChunk?.fileName])
     expect(findChunkOf(chunks, 'pkg_a/page.ts')?.imports).toEqual([flatChunk?.fileName])
     expect(findChunkOf(chunks, 'other/page.ts')?.imports).toEqual(expect.arrayContaining([nestedChunk?.fileName, flatChunk?.fileName]))
+  })
+
+  it('keeps a module consumed only by one sub-package inside that sub-package under hoist', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { useForm } from '../../composables/form'\nexport const a = useForm('a')\n`,
+      'packageA/pages/b.ts': `import { useForm } from '../../composables/form'\nexport const b = useForm('b')\n`,
+      'composables/form.ts': `export function useForm(value: string) { return { form: value } }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist')
+
+    const formChunk = findChunkOf(chunks, 'composables/form.ts')
+    expect(formChunk?.name).toBe('packageA/common')
+    expect(formChunk?.fileName).toBe('packageA/common.js')
+
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')
+    expect(pageA?.imports).toEqual(['packageA/common.js'])
+    expect(pageA?.code).toMatch(/require\(['"]\.\.\/common\.js['"]\)/)
+  })
+
+  it('keeps hoisting to the main package when both sides consume the module', async () => {
+    const chunks = await buildFixture({
+      'pages/index.ts': `import { useForm } from '../composables/form'\nexport const index = useForm('index')\n`,
+      'packageA/pages/a.ts': `import { useForm } from '../../composables/form'\nexport const a = useForm('a')\n`,
+      'packageA/pages/b.ts': `import { useForm } from '../../composables/form'\nexport const b = useForm('b')\n`,
+      'composables/form.ts': `export function useForm(value: string) { return { form: value } }\n`,
+    }, SUB_PACKAGE_ROOTS, ['pages/index', 'packageA/pages/a', 'packageA/pages/b'], 'hoist')
+
+    const formChunk = findChunkOf(chunks, 'composables/form.ts')
+    expect(formChunk?.name).toBe('common')
+    expect(formChunk?.fileName).toBe('common.js')
+
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')
+    expect(pageA?.imports).toEqual(['common.js'])
+    expect(pageA?.code).toMatch(/require\(['"]\.\.\/\.\.\/common\.js['"]\)/)
+    const indexPage = findChunkOf(chunks, 'pages/index.ts')
+    expect(indexPage?.imports).toEqual(['common.js'])
+    expect(indexPage?.code).toMatch(/require\(['"]\.\.\/common\.js['"]\)/)
   })
 })
