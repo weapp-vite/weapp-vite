@@ -14,6 +14,7 @@ const configFiles = [
   'vitest.config.mts',
   'vitest.coverage.ts',
   'scripts/verification/toolTests.ts',
+  'scripts/verification/testSuites.ts',
   'scripts/verification/topology.ts',
   'e2e/ci/githubIssuesBuild/groups.ts',
   'e2e/utils/devProcessCleanup/shutdown.ts',

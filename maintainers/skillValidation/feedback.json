@@ -24,7 +24,7 @@
       "category": "verification-gap",
       "scope": "repository",
       "summary": "验证器必须拒绝意外成功和错误类型不符的失败；仅命令存在、没有报错或得到其他错误不能证明目标契约。优先补充会拒绝错误结果的检查。",
-      "sourceRefs": ["scripts/repoctl-consumer-context.test.ts"],
+      "sourceRefs": ["scripts/release/repoctl-consumer-context.test.ts"],
       "nextAction": "check",
       "review": { "state": "candidate" }
     },

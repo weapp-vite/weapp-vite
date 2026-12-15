@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 describe('upload runtime loader', () => {
-  it('loads the optional package once', async () => {
+  it('loads the upload runtime once', async () => {
     const load = vi.fn().mockResolvedValue(runtime)
     const loadRuntime = createUploadRuntimeLoader(load)
 
@@ -23,13 +23,13 @@ describe('upload runtime loader', () => {
     expect(load).toHaveBeenCalledTimes(1)
   })
 
-  it('guides installation when the package is missing and allows retry', async () => {
+  it('guides dependency repair when the package is missing and allows retry', async () => {
     const load = vi.fn()
       .mockRejectedValueOnce(new Error('Cannot find module \'@weapp-vite/upload\''))
       .mockResolvedValueOnce(runtime)
     const loadRuntime = createUploadRuntimeLoader(load)
 
-    await expect(loadRuntime()).rejects.toThrow('@weapp-vite/upload')
+    await expect(loadRuntime()).rejects.toThrow(/@weapp-vite\/upload.*重新安装项目依赖/)
     await expect(loadRuntime()).resolves.toBe(runtime)
     expect(load).toHaveBeenCalledTimes(2)
   })
@@ -49,7 +49,7 @@ function captureStdout() {
 }
 
 describe('upload report fallback', () => {
-  it('emits a machine-readable failure report when the optional package cannot load', async () => {
+  it('emits a machine-readable failure report when the upload runtime cannot load', async () => {
     const chunks = captureStdout()
     const run = vi.fn(async () => ({}) as UploadReport)
 
@@ -74,7 +74,8 @@ describe('upload report fallback', () => {
     await outputUploadReportWithFallback(true, run, loadRuntime)
 
     const report = JSON.parse(chunks.join('')) as UploadReport
-    expect(report.error).toContain('请确认已安装')
+    expect(report.error).toContain('重新安装项目依赖')
+    expect(report.error).not.toContain('pnpm add')
     expect(report.error).toContain('Cannot find module \'broken-transitive-dep\'')
     expect(run).not.toHaveBeenCalled()
   })

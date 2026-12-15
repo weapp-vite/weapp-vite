@@ -19,7 +19,6 @@ it('does not classify new simulator runtime regressions as validation tooling', 
 
 it.each([
   ['CI evidence', ['build-artifact-manifest', 'ci-timing', 'ci-topology', 'ci-types', 'verification-history']],
-  ['approval and reports', ['manual-pr-actions', 'native-pr-actions', 'native-pr-report-source', 'native-pr-report', 'pr-context-provenance', 'pr-context', 'pr-resource-policy', 'pr-status-history', 'publish-pr-status']],
   ['checkout and installation diagnostics', ['git-index-lock-doctor', 'hostCapabilityDiagnostic', 'print-rolldown-versions-at-install-tail', 'print-rolldown-versions']],
   ['benchmark capture', ['verification-benchmark-capture', 'verification-benchmark-ci', 'verification-benchmark-evidence', 'verification-benchmark']],
   ['bounded tooling modules', ['consumerArtifacts/manifest', 'nativeAddonCorrectness/addon', 'nativeAddonCorrectness/manifest', 'nativeAddonCorrectness/runner', 'pnpmLockfile/index', 'prAdmission/cli', 'prAdmission/live', 'prAdmission/local', 'provider-consumer-cost/cost', 'verify-native-addon-correctness']],
@@ -30,6 +29,18 @@ it.each([
     expect(scope.validation.cases).toEqual([[file, 'actual tooling case', 'passed']])
     expect(scope.classification).toEqual([{ file, category: 'validation', rule: file }])
   }
+})
+
+it.each([
+  'scripts/pr-actions/native-pr-verdict.test.mjs',
+  'scripts/release/repoctl-release-publish.test.ts',
+  'scripts/workflow-contracts/repoctl-bootstrap-workflow.test.ts',
+  'scripts/repository-policy/workspaceSettings.test.mjs',
+])('classifies CI policy suite tests by their owning directory: %s', (file) => {
+  const rule = `${file.split('/').slice(0, 2).join('/')}/`
+  const scope = classifyCoverageScope({ files: [file], cases: [[file, 'tooling', 'passed']] })
+  expect(scope.validation.cases).toEqual([[file, 'tooling', 'passed']])
+  expect(scope.classification).toEqual([{ file, category: 'validation', rule }])
 })
 
 it('keeps unreviewed MJS scripts and package behavior tests as product instead of excluding every script', () => {

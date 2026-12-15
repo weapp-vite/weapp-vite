@@ -4,6 +4,10 @@ import { DEV_PROCESS_CLEANUP_HOOK_TIMEOUT_MS } from '../e2e/utils/devProcessClea
 import { SCRIPT_TEST_GLOBS } from './verification/toolTests.ts'
 import { localReporters, localTestPolicy } from './verificationBenchmark/localReporterConfig.mjs'
 
+/**
+ * 通用脚本入口：保持单项目，验证计划传入的位置参数与 `--exclude` 才能按 CLI 语义生效。
+ * 具名门禁套件（`test:release` 等）使用 `vitest.suites.config.mjs` 的独立项目。
+ */
 export default defineConfig({
   // 工具契约只需剥离类型，不能要求无关 app 先生成受管 tsconfig。
   oxc: { tsconfig: false },

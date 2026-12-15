@@ -4,6 +4,14 @@
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
+## Release verify 的模板测试
+
+2026-12-14 的 [Wevu TDesign](https://github.com/weapp-vite/weapp-vite/actions/runs/49237069293) 和 [Vant](https://github.com/weapp-vite/weapp-vite/actions/runs/49244499053) 页面测试先后触发 30 秒超时。多个模板在上游测试完成后同时构建，Vant 的一次构建就占了 25.9 秒，渲染和断言也在同一个用例内计时。
+
+`pnpm test:packages` 先按依赖图运行非模板测试，全部成功后再用 `--concurrency=1` 逐个运行 `templates/*` 的测试。第二段的 `--only` 避免重复执行第一段已通过的依赖测试。任一段失败都会阻断发布。`pnpm test:release` 对比两段与全量 Turbo 任务图，检查模板隔离、遗漏、重复和缓存设置。
+
+排查超时时，先查看失败包的 `test/page.test.ts`、Vitest 耗时和构建日志中的 `PLUGIN_TIMINGS`。在相同提交上运行 `pnpm ci:release` 构建依赖，再运行 `pnpm exec turbo run test "--filter=./templates/*" --only --concurrency=1` 复查模板。单独复查不替代完整的 `pnpm test:packages`。如果进度文件仅完成 plan 且 `publish: false`，修复后由主线正常触发下一轮验证，无需恢复上传。
+
 ## 正式版与预发布版
 
 `main`、`alpha`、`beta`、`rc`、`next` 的推送继续进入六个原生阶段：plan、verify、prepare、upload、confirm、finalize。plan、仓库 preflight、verify 共用 45 分钟；verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。全部质量脚本、版本联动、进程组终止和 Marketplace hook 保留。
