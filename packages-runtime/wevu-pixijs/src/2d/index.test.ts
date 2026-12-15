@@ -21,6 +21,11 @@ function testRenderer(throwOnDraw = true) {
     setTransform: vi.fn(),
     transform: vi.fn(),
     beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    fill() {
+      frame.push({ color: this.fillStyle, alpha: this.globalAlpha })
+    },
     rect: vi.fn(),
     clip: vi.fn(),
     clearRect() {
@@ -41,6 +46,29 @@ function testRenderer(throwOnDraw = true) {
 }
 
 describe('createRenderer2D', () => {
+  it('redraws edited polygon vertices on hosts without Path2D and preserves underlying hits', () => {
+    const { renderer, frame, context } = testRenderer()
+    const target = renderer.stage.rect({ width: 12, height: 12, color: 'blue' })
+    const layer = renderer.stage.group({ alpha: 0.5 })
+    const points = [1, 1, 10, 2, 5, 8]
+    const triangle = layer.polygon(points, { color: 'red' })
+    renderer.render()
+    expect(renderer.stage.hitTest(5, 4)).toBe(target)
+    expect(frame).toEqual([{ color: 'blue', alpha: 1 }, { color: 'red', alpha: 0.5 }])
+    expect(context.moveTo).toHaveBeenCalledWith(1, 1)
+    expect(context.lineTo.mock.calls).toEqual([[10, 2], [5, 8]])
+    points[5] = 11
+    triangle.color = 'green'
+    renderer.render()
+    expect(context.lineTo).toHaveBeenLastCalledWith(5, 11)
+    expect(frame[1]).toEqual({ color: 'green', alpha: 0.5 })
+    for (const incomplete of [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6]]) {
+      triangle.points = incomplete
+      renderer.render()
+      expect(frame).toEqual([{ color: 'blue', alpha: 1 }])
+    }
+  })
+
   it('rejects cycles without detaching the existing tree, then reparents and appends children', () => {
     const { renderer, frame } = testRenderer()
     const first = new Container2D()

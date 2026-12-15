@@ -1,25 +1,28 @@
 import type { MiniGameContext } from '@wevu/pixijs/game'
 import type { CanvasTarget, Game } from '../types'
+import { createRenderer2D } from '@wevu/pixijs/2d'
 import { createFixedStep, getViewportContent } from '@wevu/pixijs/game'
 import { Battle } from './tanks/battle'
 import { createWebBlocks, ground, projectedBlocks } from './tanks/blocks'
 import { confirmY, createHud, landscape, portrait } from './tanks/hud'
-import { drawArena } from './tanks/scene'
+import { createArena } from './tanks/scene'
 
 const moves = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyS', 'KeyA', 'KeyD']
 
 function createBattleGame(canvas: CanvasTarget, context: MiniGameContext, createBlocks: typeof createWebBlocks): Game {
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
-  const blocks = createBlocks(ctx, context)
-  const hud = createHud(ctx)
+  const renderer = createRenderer2D(canvas)
+  const backdrop = renderer.stage.rect({ width: 0, height: 0, color: '#232137' })
+  const view = renderer.stage.group()
+  const arena = view.group()
+  const drawArena = createArena(arena)
+  const blocks = createBlocks(arena, context)
+  const local = { x: 0, y: 0 }
   const keys = new Set<string>()
   let battle = new Battle()
   let layout = portrait
+  let overlay = view.group()
+  let hud = createHud(overlay, layout)
   let paused = false
-  let left = 0
-  let top = 0
-  let scale = 1
-  let ratio = 1
   let stick: number | undefined
   let trigger: number | undefined
   let dx = 0
@@ -59,15 +62,24 @@ function createBattleGame(canvas: CanvasTarget, context: MiniGameContext, create
     frameMode: 'on-demand',
     resize(viewport) {
       const area = getViewportContent(viewport)
-      layout = area.width > area.height * 1.2 ? landscape : portrait
-      scale = Math.min(area.width / layout.width, area.height / layout.height)
-      left = area.x + (area.width - layout.width * scale) / 2 - layout.x * scale
-      top = area.y + (area.height - layout.height * scale) / 2 - layout.y * scale
-      ratio = viewport.pixelRatio
-      canvas.width = Math.round(viewport.width * ratio)
-      canvas.height = Math.round(viewport.height * ratio)
-      if (scale > 0) {
-        blocks.resize?.(ratio * scale)
+      const next = area.width > area.height * 1.2 ? landscape : portrait
+      if (next !== layout) {
+        layout = next
+        view.removeChild(overlay)
+        overlay = view.group()
+        hud = createHud(overlay, layout)
+      }
+      renderer.resize(viewport.width, viewport.height, viewport.pixelRatio)
+      backdrop.width = viewport.width
+      backdrop.height = viewport.height
+      const scale = Math.min(area.width / layout.width, area.height / layout.height)
+      view.visible = scale > 0
+      view.scaleX = view.scaleY = scale
+      view.x = area.x + (area.width - layout.width * scale) / 2 - layout.x * scale
+      view.y = area.y + (area.height - layout.height * scale) / 2 - layout.y * scale
+      arena.clipRect = { y: layout.y, width: 360, height: layout.height }
+      if (view.visible) {
+        blocks.resize?.(viewport.pixelRatio * scale)
       }
     },
     input(kind, x, y, id) {
@@ -84,12 +96,12 @@ function createBattleGame(canvas: CanvasTarget, context: MiniGameContext, create
         }
         return
       }
-      if (scale === 0) {
+      if (!view.toLocal(x, y, local)) {
         return
       }
       const { stickX, fireX, controlY, pauseX, pauseY } = layout
-      x = (x - left) / scale
-      y = (y - top) / scale
+      x = local.x
+      y = local.y
       if (kind === 'start') {
         if (x < layout.x || x >= layout.x + layout.width || y < layout.y || y >= layout.y + layout.height) {
           return
@@ -160,24 +172,17 @@ function createBattleGame(canvas: CanvasTarget, context: MiniGameContext, create
     frame(seconds) {
       dx = stickXInput || Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'))
       dz = stickZInput || Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'))
-      if (!paused && scale > 0) {
-        simulation.advance(seconds)
-      }
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.fillStyle = '#232137'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      if (scale === 0) {
+      if (!view.visible) {
+        renderer.render()
         return
       }
-      ctx.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio)
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(0, layout.y, 360, layout.height)
-      ctx.clip()
-      drawArena(ctx, battle, blocks.box)
-      blocks.composite?.()
-      ctx.restore()
-      hud(battle, dx, dz, trigger !== undefined || keys.has('Space'), paused, layout)
+      if (!paused) {
+        simulation.advance(seconds)
+      }
+      drawArena(battle, blocks.box)
+      blocks.render()
+      hud(battle, dx, dz, trigger !== undefined || keys.has('Space'), paused)
+      renderer.render()
       if (!paused && battle.phase === 'playing') {
         context.invalidate()
       }

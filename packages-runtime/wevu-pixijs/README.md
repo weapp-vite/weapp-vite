@@ -339,6 +339,10 @@ Canvas HUD 可用 `const score = stage.text(0, { x: 120, y: 30, font: 'bold 20px
 
 `stage.path(path, { fill: '#f49042', stroke: '#ffdf9a', lineWidth: 2 })` 直接绘制已有的 Canvas 路径。不填 `fill` 或 `stroke` 就跳过对应操作；颜色也可用原生渐变或图案。节点继承父容器变换与透明度，不拦截拾取。几何由宿主持有，同一路径可挂到多个节点，各自控制位置和配色；要改几何可编辑共享路径，或替换单个节点的 `path`。浏览器可传 `new Path2D()`，普通小程序可传兼容的 [`Canvas.createPath2D`](https://developers.weixin.qq.com/miniprogram/dev/api/canvas/Canvas.createPath2D.html) 返回值。只接受该 Canvas 宿主能绘制的原生路径，不解析 SVG、不重建纹理。
 
+不支持原生 `Path2D` 时，可用 `stage.polygon([0, 0, 20, 0, 10, 16], { color: '#f49042' })` 绘制实心多边形。坐标按 x、y 配对，直接修改节点的 `points` 即可在下次绘制时更新。少于三个点或坐标不成对时不绘制；多边形不拦截拾取。
+
+`@wevu/pixijs/3d` 的 `createProjection3D(width, height, camera)` 固定一个逻辑视口和相机快照，无需 WebGL。`project()` 提供屏幕位置和每世界单位的像素数，`unprojectToPlane()` 把触点还原到世界平面。`projectBox({ position, rotation, scale }, (index, a, b, c, d) => …)` 给出面向相机的四角，回调内读取或复制即可；面序与 `faceShade` 一致。仅支持正缩放、完全在近远裁剪面内的盒体，物体间遮挡由调用方按绘制顺序处理。见[《赤沙突围》](../../apps/wevu-graphics-games/src/games/tanks/blocks.ts)的单画布用法。
+
 完整示例：[点击 2D 和 3D 图形](../../apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue)、[砍价小铺的双画布动效与重开](../../apps/wevu-bargain-activity/src/pages/bargain/index.vue)。
 
 粒子示例见 [粒子实验台](../../apps/wevu-graphics-particles/src/pages/particles/index.vue)：3D 次元斩、喷泉与双螺旋，2D 火焰和触点爆发。次元斩使用真实透视、带厚度的刀光网格和飞散晶片；点按舞台或「释放斩击」重播，横向拖动或按「旋转视角」观察景深，也可切换静帧。先执行 `pnpm --filter @wevu/pixijs build`，再执行 `pnpm --filter wevu-graphics-particles build`（微信）或 `pnpm --filter wevu-graphics-particles build:web`。Web 产物在 `apps/wevu-graphics-particles/dist/web`；微信开发者工具可按普通小程序导入 `apps/wevu-graphics-particles`。

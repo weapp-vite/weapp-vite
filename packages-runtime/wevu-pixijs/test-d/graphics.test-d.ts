@@ -4,7 +4,7 @@ import type { BoxHit3D, Camera3D, CanvasRenderer3D, Mesh3D, PickProjectedOptions
 import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortController, MiniGameAcceleration, MiniGameAccelerometerHost, MiniGameAssetByteRange, MiniGameAudioInterruptionHost, MiniGameDownloadProgress, MiniGameEntry, MiniGameFileSystemHost, MiniGameGamepads, MiniGameHost, MiniGameImageLoader, MiniGameMouseButtonEvent, MiniGameMouseMoveEvent, MiniGameTouchDetails, MiniGameViewport, MiniGameWheelEvent, OffscreenCanvasOptions, ResolveMiniGameLayout, SwipeDirection, ViewportContentRect } from '@wevu/pixijs/game'
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
-import { createBoxGeometry, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
+import { createBoxGeometry, createProjection3D, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
 import { animateProgress, captureCanvas, createAnimationSlot, createCubicBezierEasing, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createStepsEasing, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, loopProgress, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
@@ -177,6 +177,17 @@ const flat = createRenderer2D(canvas)
 expectType<Container2D>(createRenderer2D(canvas, { scaleMode: 'linear' }).stage)
 expectError(createRenderer2D(canvas, { scaleMode: 'cubic' }))
 expectType<Container2D>(flat.stage)
+const polygon = flat.stage.polygon([0, 0, 10, 0, 10, 10], { color: '#fea' })
+expectAssignable<Node2D>(polygon)
+expectType<number[]>(polygon.points)
+expectError(flat.stage.polygon([0, 1, 2, 3], {}))
+const projection = createProjection3D(240, 160, { position: [1, 2, 5] })
+expectType<number | undefined>(projection.project([0, 0, 0])?.scale)
+expectType<[number, number, number] | null>(projection.unprojectToPlane(20, 30, { point: [0, 0, 0], normal: [0, 1, 0] }))
+projection.projectBox({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, (index, a) => {
+  expectType<number>(index)
+  expectType<number>(a.x)
+})
 const pointOut: Point2D = { x: 0, y: 0 }
 expectType<Point2D | undefined>(flat.stage.toLocal(5, 10, pointOut))
 expectType<Point2D>(flat.stage.toGlobal(5, 10))

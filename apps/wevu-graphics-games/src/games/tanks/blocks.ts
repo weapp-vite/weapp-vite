@@ -1,25 +1,24 @@
-import type { Mesh3D } from '@wevu/pixijs/3d'
+import type { Container2D, Polygon2D } from '@wevu/pixijs/2d'
+import type { Mesh3D, ProjectedBoxFace3D } from '@wevu/pixijs/3d'
 import type { MiniGameContext } from '@wevu/pixijs/game'
-import { createRenderer3D } from '@wevu/pixijs/3d'
+import { createProjection3D, createRenderer3D } from '@wevu/pixijs/3d'
 
-// 和 /3d 相同的 60° 视场角；屏幕中心向上移，为摇杆留出空间。
 const height = 672
-const center = 286
-const sin = Math.sqrt(3) / 2
-const focal = height * sin
-const camera = { position: [0, 18 * sin, 9] as const }
+const offsetY = 286 - height / 2
+const camera = { position: [0, 9 * Math.sqrt(3), 9] as const }
+const projection = createProjection3D(360, height, camera)
+const floor = { point: [0, 0, 0], normal: [0, 1, 0] } as const
 const shades = [0.74, 0.56, 0.62, 0.86, 1, 0.48]
 
-export function project(x: number, z: number, y = 0, out = { x: 0, y: 0, scale: 0 }) {
-  out.scale = focal / (18 - 0.5 * z - sin * y)
-  out.x = 180 + out.scale * x
-  out.y = center + out.scale * (sin * z - 0.5 * y)
-  return out
+export function project(x: number, z: number, y = 0) {
+  const p = projection.project([x, y, z])!
+  p.y += offsetY
+  return p
 }
 
 export function ground(x: number, y: number) {
-  const z = (y - center) * 18 / (focal * sin + (y - center) / 2)
-  return { x: (x - 180) * (18 - 0.5 * z) / focal, z }
+  const [worldX, , worldZ] = projection.unprojectToPlane(x, y - offsetY, floor)!
+  return { x: worldX, z: worldZ }
 }
 
 export type Block = (color: number, x: number, y: number, z: number, width: number, height: number, depth: number, yaw?: number) => void
@@ -27,57 +26,68 @@ export type Block = (color: number, x: number, y: number, z: number, width: numb
 interface Blocks {
   box: Block
   resize?: (ratio: number) => void
-  composite?: () => void
+  render: () => void
   dispose?: () => void
 }
 
-/** 同一组模型在单画布宿主上用画家算法，从远到近绘制朝向相机的面。 */
-export function projectedBlocks(ctx: CanvasRenderingContext2D) {
+/** 复用投影面的场景节点；宿主只需要一块屏幕画布。 */
+export function projectedBlocks(parent: Container2D): Blocks {
+  const layer = parent.group({ y: offsetY })
   const colors = new Map<number, string[]>()
-  const px = new Float64Array(8)
-  const py = new Float64Array(8)
-  const point = { x: 0, y: 0, scale: 0 }
-  const faces = [[4, 5, 7, 6], [1, 0, 2, 3], [5, 1, 3, 7], [0, 4, 6, 2], [6, 7, 3, 2]]
-  const box: Block = (color, x, y, z, w, h, d, yaw = 0) => {
-    let paints = colors.get(color)
-    if (!paints) {
-      paints = shades.map(k => `rgb(${Math.round((color >> 16) * k)},${Math.round(((color >> 8) & 255) * k)},${Math.round((color & 255) * k)})`)
-      colors.set(color, paints)
-    }
-    const c = Math.cos(yaw)
-    const s = Math.sin(yaw)
-    for (let i = 0; i < 8; i++) {
-      const u = (i & 1 ? w : -w) / 2
-      const v = (i & 4 ? d : -d) / 2
-      project(x + u * c + v * s, z + v * c - u * s, i & 2 ? y + h : y, point)
-      px[i] = point.x
-      py[i] = point.y
-    }
-    for (let i = 0; i < faces.length; i++) {
-      const [a, b, c, d] = faces[i]
-      if ((px[b] - px[a]) * (py[c] - py[a]) >= (py[b] - py[a]) * (px[c] - px[a])) {
-        continue
-      }
-      ctx.fillStyle = paints[i]
-      ctx.beginPath()
-      ctx.moveTo(px[a], py[a])
-      ctx.lineTo(px[b], py[b])
-      ctx.lineTo(px[c], py[c])
-      ctx.lineTo(px[d], py[d])
-      ctx.fill()
-    }
+  const faces: Polygon2D[] = []
+  const model: Pick<Mesh3D, 'position' | 'rotation' | 'scale'> = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }
+  let used = 0
+  let paints: string[]
+  const face: ProjectedBoxFace3D = (index, a, b, c, d) => {
+    const node = faces[used] ??= layer.polygon([], { color: paints[index] })
+    used++
+    node.visible = true
+    node.color = paints[index]
+    const p = node.points
+    p[0] = a.x
+    p[1] = a.y
+    p[2] = b.x
+    p[3] = b.y
+    p[4] = c.x
+    p[5] = c.y
+    p[6] = d.x
+    p[7] = d.y
   }
-  return { box }
+  return {
+    box(color, x, y, z, w, h, d, yaw = 0) {
+      let palette = colors.get(color)
+      if (!palette) {
+        palette = shades.map(k => `rgb(${Math.round((color >> 16) * k)},${Math.round(((color >> 8) & 255) * k)},${Math.round((color & 255) * k)})`)
+        colors.set(color, palette)
+      }
+      paints = palette
+      model.position[0] = x
+      model.position[1] = y + h / 2
+      model.position[2] = z
+      model.scale[0] = w
+      model.scale[1] = h
+      model.scale[2] = d
+      model.rotation[1] = yaw
+      projection.projectBox(model, face)
+    },
+    render() {
+      for (let i = used; i < faces.length; i++) {
+        faces[i].visible = false
+      }
+      used = 0
+    },
+  }
 }
 
-export function createWebBlocks(ctx: CanvasRenderingContext2D, context: MiniGameContext): Blocks {
-  // 只有 Web 入口使用跨画布合成；微信的离屏 WebGL 可用不等于屏幕 2D 能稳定读取它。
+export function createWebBlocks(parent: Container2D, context: MiniGameContext): Blocks {
   const surface = context.createOffscreenCanvas({ type: 'webgl' })
   const gl = surface?.getContext('webgl') as WebGLRenderingContext | null
   if (!surface || !gl?.getContextAttributes()?.depth) {
-    return projectedBlocks(ctx)
+    return projectedBlocks(parent)
   }
   const renderer = createRenderer3D(surface, { contextRecovery: { onRestored: context.invalidate } })
+  const sprite = parent.sprite(surface, { y: offsetY, width: 360, height })
+  const backup = parent.group({ visible: false })
   let fallback: Blocks | undefined
   const meshes: Mesh3D[] = []
   const palette = new Map<number, { used: number, meshes: Mesh3D[] }>()
@@ -100,22 +110,23 @@ export function createWebBlocks(ctx: CanvasRenderingContext2D, context: MiniGame
   }
   return {
     get box() {
-      // 每帧选择一次绘制路径，离屏上下文恢复前仍能看到实时战场。
-      if (gl.isContextLost()) {
-        fallback ??= projectedBlocks(ctx)
+      backup.visible = gl.isContextLost()
+      sprite.visible = !backup.visible
+      if (backup.visible) {
+        fallback ??= projectedBlocks(backup)
         return fallback.box
       }
       return box
     },
-    resize(ratio: number) {
+    resize(ratio) {
       renderer.resize(360, height, ratio)
     },
-    composite() {
-      if (!meshes.length) {
+    render() {
+      if (backup.visible) {
+        fallback!.render()
         return
       }
       renderer.render(meshes, camera)
-      ctx.drawImage(surface as CanvasImageSource, 0, center - height / 2, 360, height)
       meshes.length = 0
       for (const batch of palette.values()) {
         batch.used = 0

@@ -1,3 +1,4 @@
+import type { Container2D, Rect2D } from '@wevu/pixijs/2d'
 import type { Battle, Tank } from './battle'
 import type { Block } from './blocks'
 import { project } from './blocks'
@@ -80,42 +81,7 @@ function crate(box: Block, x: number, z: number, hp: number) {
   box(0xFFCE7B, x, h + 0.035, z, 1.11, 0.055, 0.13, Math.PI / 4)
 }
 
-function floor(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = '#c56343'
-  ctx.fillRect(0, 0, 360, 525)
-  const far = project(-4.8, -10)
-  const near = project(-4.8, 6.1)
-  ctx.fillStyle = '#f5b96d'
-  ctx.beginPath()
-  ctx.moveTo(far.x, far.y)
-  ctx.lineTo(360 - far.x, far.y)
-  ctx.lineTo(360 - near.x, near.y)
-  ctx.lineTo(near.x, near.y)
-  ctx.fill()
-  for (let i = 0; i < 87; i++) {
-    const p = project((i * 7.13 % 8.4) - 4.2, (i * 3.79 % 14.7) - 9.3)
-    ctx.fillStyle = i % 3 ? '#eaa45c' : '#ffd48a'
-    ctx.fillRect(p.x, p.y, (2 + i % 8) * p.scale / 30, 2)
-  }
-  // 路肩与断续的白线沿透视方向收束。
-  for (const side of sides) {
-    for (let i = 0; i < 15; i++) {
-      const p = project(side * 4.12, i - 9)
-      ctx.fillStyle = '#ffdc93'
-      ctx.fillRect(p.x - 1.5, p.y, 3, p.scale * 0.44)
-    }
-  }
-}
-
-export function drawArena(ctx: CanvasRenderingContext2D, battle: Battle, box: Block) {
-  floor(ctx)
-  const objects: (Tank | Battle['crates'][number])[] = [...battle.crates, ...battle.enemies, battle.player]
-  objects.sort((a, b) => a.z - b.z)
-  ctx.fillStyle = '#c8804c'
-  for (const unit of objects) {
-    const p = project(unit.x, unit.z)
-    ctx.fillRect(p.x - p.scale * 0.52, p.y - p.scale * 0.3, p.scale * 1.28, p.scale * 1.02)
-  }
+function drawModels(battle: Battle, box: Block, objects: (Tank | Battle['crates'][number])[]) {
   canyon(box)
   for (const unit of objects) {
     if ('heading' in unit) {
@@ -139,5 +105,44 @@ export function drawArena(ctx: CanvasRenderingContext2D, battle: Battle, box: Bl
       const size = burst.size * 0.32 * (1 - t)
       box(i % 3 === 0 ? ink : i % 2 ? 0xFF6724 : 0xFFF398, burst.x + Math.cos(angle) * r, 0.35 + (3 + i % 4) * t * (1 - t), burst.z + Math.sin(angle) * r, size, size, size, angle + t * 5)
     }
+  }
+}
+
+export function createArena(layer: Container2D) {
+  layer.rect({ width: 360, height: 525, color: '#c56343' })
+  const far = project(-4.8, -10)
+  const near = project(-4.8, 6.1)
+  layer.polygon([far.x, far.y, 360 - far.x, far.y, 360 - near.x, near.y, near.x, near.y], { color: '#f5b96d' })
+  for (let i = 0; i < 87; i++) {
+    const p = project((i * 7.13 % 8.4) - 4.2, (i * 3.79 % 14.7) - 9.3)
+    layer.rect({ x: p.x, y: p.y, width: (2 + i % 8) * p.scale / 30, height: 2, color: i % 3 ? '#eaa45c' : '#ffd48a' })
+  }
+  // 路肩与断续的白线沿透视方向收束。
+  for (const side of sides) {
+    for (let i = 0; i < 15; i++) {
+      const p = project(side * 4.12, i - 9)
+      layer.rect({ x: p.x - 1.5, y: p.y, width: 3, height: p.scale * 0.44, color: '#ffdc93' })
+    }
+  }
+  const shade = layer.group()
+  const shadows: Rect2D[] = []
+  const objects: (Tank | Battle['crates'][number])[] = []
+  return (battle: Battle, box: Block) => {
+    objects.length = 0
+    objects.push(...battle.crates, ...battle.enemies, battle.player)
+    objects.sort((a, b) => a.z - b.z)
+    for (const [i, unit] of objects.entries()) {
+      const p = project(unit.x, unit.z)
+      const shadow = shadows[i] ??= shade.rect({ width: 1, height: 1, color: '#c8804c' })
+      shadow.visible = true
+      shadow.x = p.x - p.scale * 0.52
+      shadow.y = p.y - p.scale * 0.3
+      shadow.width = p.scale * 1.28
+      shadow.height = p.scale * 1.02
+    }
+    for (let i = objects.length; i < shadows.length; i++) {
+      shadows[i].visible = false
+    }
+    drawModels(battle, box, objects)
   }
 }

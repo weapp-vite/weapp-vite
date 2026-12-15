@@ -1,8 +1,44 @@
 import { describe, expect, it } from 'vitest'
 import { pickProjectedPoint, projectPoint, writeScreenRay } from './matrices'
 import { intersectScreenPlane } from './planeProjection'
+import { createProjection3D } from './projection'
 
 describe('3D projection', () => {
+  it('projects editable boxes and maps a tap back to the ground without a WebGL canvas', () => {
+    const position: [number, number, number] = [0, 6, 8]
+    const projection = createProjection3D(360, 640, { position })
+    position[2] = -8
+    const point = [1.2, 0, -2.5] as const
+    const screen = projection.project(point)!
+    const expected = projectPoint(new Float32Array(16), 360, 640, point, { position: [0, 6, 8] })!
+    expect(screen.x).toBeCloseTo(expected.x, 4)
+    expect(screen.y).toBeCloseTo(expected.y, 4)
+    const hit = projection.unprojectToPlane(screen.x, screen.y, { point: [0, 0, 0], normal: [0, 1, 0] })!
+    expect(hit[0]).toBeCloseTo(point[0], 6)
+    expect(hit[2]).toBeCloseTo(point[2], 6)
+    const faces: number[] = []
+    projection.projectBox({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [2, 2, 2] }, (index, a, b, c, d) => {
+      faces.push(index)
+      if (index === 0) {
+        expect(a.x).toBeLessThan(b.x)
+        expect(a.y).toBeGreaterThan(d.y)
+        expect(c.x).toBeCloseTo(projection.project([1, 1, 1])!.x)
+      }
+    })
+    expect(faces).toEqual([0, 4])
+  })
+
+  it('uses the same face numbering after rotation and skips clipped boxes', () => {
+    const projection = createProjection3D(100, 100)
+    const faces: number[] = []
+    projection.projectBox({ position: [0, 0, 0], rotation: [0, Math.PI / 2, 0], scale: [1, 1, 1] }, index => faces.push(index))
+    expect(faces).toEqual([3])
+    projection.projectBox({ position: [0, 0, 5], rotation: [0, 0, 0], scale: [1, 1, 1] }, index => faces.push(index))
+    expect(faces).toEqual([3])
+    expect(projection.project([0, 0, 5])).toBeNull()
+    expect(() => createProjection3D(0, 90)).toThrow(RangeError)
+  })
+
   it('uses camera orientation and logical viewport coordinates for off-center points', () => {
     const matrix = new Float32Array(16)
     const camera = { position: [10, 2, 3], target: [0, 2, 3] } as const

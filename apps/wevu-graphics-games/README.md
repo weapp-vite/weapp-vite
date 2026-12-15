@@ -24,7 +24,7 @@
 
 先运行 `pnpm --filter @wevu/pixijs build`。用 `pnpm --filter wevu-graphics-games dev:web --mode tanks` 试玩，或用 `pnpm --filter wevu-graphics-games build tanks` 生成微信小游戏。点战场可以指定移动位置；右上角或 P 暂停，结算后点击重开或按 Enter。
 
-Web 版有带深度缓冲的独立 WebGL 画布时，使用 `@wevu/pixijs/3d` 绘制战场。微信小游戏和 weapp-container 在同一块屏幕 Canvas 2D 上直接绘制立体模型的透视投影，避免每帧从离屏 WebGL 复制图像。此路径不代表宿主支持 WebGL 深度测试。
+三个入口都用 `@wevu/pixijs/2d` 的场景树绘制地面、状态栏和操控盘，用 `@wevu/pixijs/3d` 的 `createProjection3D` 映射触点和模型。微信小游戏和 weapp-container 通过 `projectBox` 把可见面绘制为多边形，屏幕只用一块 Canvas 2D，不需要 WebGL 深度缓冲。Web 版有带深度缓冲的独立 WebGL 画布时，用 `createRenderer3D` 绘制模型并以精灵合成；上下文丢失期间使用同一套单画布投影。
 
 测试 weapp-container 时，用 `pnpm --filter wevu-graphics-games build:container` 生成 `dist/container/tanks`。不要直接打包微信入口：容器 `game.event` 触点提供 `x/y`，微信入口需要 `clientX/clientY`。用容器的 `container-pack <小游戏目录> --game --out <包目录>` 打包，再运行 `weapp-simulator run --pack <包目录> --snapshot <快照文件>` 查看首帧。可追加 `--script <JSONL 文件>` 派发触摸或键盘事件并推进宿主时钟。
 

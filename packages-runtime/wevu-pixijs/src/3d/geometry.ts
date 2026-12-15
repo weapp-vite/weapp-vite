@@ -11,7 +11,7 @@ export const PLANE_GEOMETRY_FLOATS = PLANE_VERTEX_FLOATS + QUAD_CORNERS.length *
 export type PlaneImageSize = readonly [number, number]
 
 // Each face lists four counterclockwise corner indices, then its RGB color.
-const BOX_FACES = [
+export const BOX_FACES = [
   [4, 5, 7, 6, 0.2, 0.65, 1],
   [1, 0, 2, 3, 0.9, 0.3, 0.45],
   [5, 1, 3, 7, 0.45, 0.9, 0.45],

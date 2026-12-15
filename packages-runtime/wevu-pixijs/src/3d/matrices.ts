@@ -2,9 +2,9 @@ import type { Camera3D, Mesh3D, ScreenPoint3D } from './types'
 
 const DEFAULT_POSITION = [0, 0, 5] as const
 const DEFAULT_TARGET = [0, 0, 0] as const
-const NEAR = 0.1
-const FAR = 1000
-const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 6)
+export const NEAR = 0.1
+export const FAR = 1000
+export const FOCAL_LENGTH = 1 / Math.tan(Math.PI / 6)
 const DEPTH_SCALE = (FAR + NEAR) / (NEAR - FAR)
 const DEPTH_OFFSET = (2 * FAR * NEAR) / (NEAR - FAR)
 
@@ -191,7 +191,7 @@ export function pickProjectedPoint<T>(
   return nearest
 }
 
-export function writeModel(out: Float32Array, mesh: Mesh3D): void {
+export function writeModel(out: Float32Array, mesh: Pick<Mesh3D, 'position' | 'rotation' | 'scale'>): void {
   const { rotation, scale, position } = mesh
   const rx = rotation[0]
   const ry = rotation[1]

@@ -28,7 +28,7 @@ export interface Point2D {
   y: number
 }
 
-export type Node2D = Container2D | Path2DNode | Rect2D | Sprite2D | Text2D
+export type Node2D = Container2D | Path2DNode | Polygon2D | Rect2D | Sprite2D | Text2D
 
 /** 当前二维拾取器能够命中的节点。 */
 export type HitTarget2D = Rect2D | Sprite2D
@@ -198,6 +198,13 @@ class Transform2D {
     out.x = localX
     out.y = localY
     return out
+  }
+}
+
+/** 按 x、y 交替存放局部顶点；可原地更新，不依赖原生 Path2D，也不拦截拾取。 */
+export class Polygon2D extends Transform2D {
+  constructor(public points: number[], public color: string) {
+    super()
   }
 }
 
@@ -384,7 +391,7 @@ function allowsAncestorHit(parent: Container2D, x: number, y: number): boolean {
 }
 
 function hitNode(node: Node2D, parentX: number, parentY: number, filter?: HitFilter2D): HitTarget2D | undefined {
-  if (!canPick(node) || node instanceof Text2D || node instanceof Path2DNode) {
+  if (!canPick(node) || node instanceof Text2D || node instanceof Path2DNode || node instanceof Polygon2D) {
     return
   }
   writeParentToLocal(node, parentX, parentY)
@@ -475,6 +482,11 @@ export class Container2D extends Transform2D {
   /** 创建随容器变换的文本；可直接修改返回节点的内容或样式。 */
   text(value: string | number, options?: Text2DOptions): Text2D {
     return this.append(Object.assign(new Text2D(value), options))
+  }
+
+  /** 添加实心多边形，保留顶点数组。少于三个点或坐标不成对时不绘制。 */
+  polygon(points: number[], { color, ...transform }: Transform2DOptions & Pick<Polygon2D, 'color'>): Polygon2D {
+    return this.append(Object.assign(new Polygon2D(points, color), transform))
   }
 
   /** 添加已有原生 Canvas 路径，保留原对象，不复制路径。 */
@@ -694,6 +706,24 @@ function renderNode(context: CanvasRenderingContext2D, node: Node2D, parentAlpha
     }
     else if (node instanceof Text2D) {
       fillTextNode(context, node)
+    }
+    else if (node instanceof Polygon2D) {
+      const { points, color } = node
+      if (points.length < 6 || points.length % 2 !== 0) {
+        return
+      }
+      context.beginPath()
+      try {
+        context.fillStyle = color
+        context.moveTo(points[0], points[1])
+        for (let i = 2; i < points.length; i += 2) {
+          context.lineTo(points[i], points[i + 1])
+        }
+        context.fill()
+      }
+      finally {
+        context.beginPath()
+      }
     }
     else if (node instanceof Path2DNode) {
       const { fill, fillRule, stroke, lineWidth } = node
