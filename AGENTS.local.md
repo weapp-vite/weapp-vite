@@ -1,5 +1,7 @@
 # 本地工程约束
 
+- 用户要求“自动 review”或“自动review”时，按[自动 PR 审查策略](docs/pr-review-automation.md)复用现有定时任务与审查记录，不重复创建同范围任务。
+
 - weapp-vite 的正常安装、构建与开发不得以用户修改系统配置、重启系统服务或使用管理员权限修复监听环境为前提。文件监听和 IDE 联调故障先在工具自身的监听、发布与受支持接口内定位和修复；外部宿主或系统事件链异常必须如实记录边界，不要求用户修改系统来换取验收通过，也不弱化测试或追加测试专用编译来掩盖问题。
 - `pr-ci-approval` 是候选 PR 验证的受保护 Environment。用户授权持续修复并验收 PR 时，agent 可以批准该 Environment，无需逐 revision 再次询问。批准前必须核实仓库、PR、workflow run、base/head ref 与当前 head SHA 完全对应，并确认待批准 deployment 属于 `pr-ci-approval`；只批准当前 revision。此授权不适用于发布、部署或其他 Environment，也不授予绕过后续 CI、审查或分支保护的权限。
 - Issue 修复和功能实现默认从同步后的最新 `origin/main` 创建独立 worktree，完成复现、实现及必要验证后创建 PR；只有当前 head 的全部适用 CI/CD 与审查门槛通过后才可 squash 合并，合并后清理任务 worktree。提交前 lint、原生 hooks、源码变更后的包构建、相关类型与回归检查，以及全机 E2E 串行和正式完整验收继续适用。
