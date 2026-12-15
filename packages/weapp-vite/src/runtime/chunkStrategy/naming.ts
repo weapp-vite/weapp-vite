@@ -173,10 +173,12 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       return undefined
     }
 
-    // 仅被同一个分包消费的普通业务模块输出到该分包，避免主包为单一分包多带一份共享代码。
+    // 静态复用决定是否抽块，落到单个分包前还要确认所有动态引用也来自该分包。
     const { summary } = summarizeImportPrefixes({
       ctx,
       importers: moduleInfo.importers,
+      dynamicImporters: moduleInfo.dynamicImporters,
+      includeDynamicImporters: true,
       relativeAbsoluteSrcRoot,
       subPackageRoots: subPackageRootList,
     })
