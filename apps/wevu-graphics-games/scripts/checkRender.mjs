@@ -50,6 +50,7 @@ export { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpr
 export { startMiniGame } from '@wevu/pixijs/game';
 export { trainingBestScoreKey } from '/src/games/training.ts';
 export { createRenderProbe } from '/scripts/renderProbe.mjs';
+${entries.some(([key]) => key === 'tanks') ? `export { createWebGame as createWebTanks } from '/src/games/tanks.ts';` : ''}
 export const games = { ${entries.map(([key]) => key).join(', ')} };`
       : undefined,
   }],
@@ -925,6 +926,54 @@ try {
     }
     assert.deepEqual(await page.evaluate(() => window.readHapticRequests()), [], `${id}: no automatic haptics on startup`)
     assert.equal(await page.evaluate(() => window.readMouseMoveListeners()), id === 'architecture' ? 1 : 0, `${id}: only mouse consumers register native movement`)
+    if (id === 'tanks') {
+      await assertDormantGame(page, 'tanks: the ready screen stays painted without a frame loop')
+      const visibility = await page.evaluate(async () => {
+        const { createWebTanks } = await import('/qa.mjs')
+        const screen = document.createElement('canvas')
+        const surface = document.createElement('canvas')
+        const game = createWebTanks(screen, { createOffscreenCanvas: () => surface, invalidate() {} })
+        const gl = surface.getContext('webgl')
+        const extension = gl.getExtension('WEBGL_lose_context')
+        const event = name => new Promise((resolve, reject) => {
+          const deadline = setTimeout(() => reject(new Error(`Canvas did not emit ${name}`)), 2500)
+          surface.addEventListener(name, () => {
+            clearTimeout(deadline)
+            resolve()
+          }, { once: true })
+        })
+        function playerVisible() {
+          const { data } = screen.getContext('2d').getImageData(150, 370, 60, 55)
+          let pixels = 0
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] < 65 && data[i + 1] > 150 && data[i + 2] > 135) {
+              pixels++
+            }
+          }
+          return pixels > 200
+        }
+        try {
+          game.resize({ width: 360, height: 640, pixelRatio: 1, topInset: 0, bottomInset: 0 })
+          game.input('start', 288, 565, 1)
+          game.frame(0)
+          const before = playerVisible()
+          const lost = event('webglcontextlost')
+          extension.loseContext()
+          await lost
+          game.frame(0.05)
+          const during = playerVisible()
+          const restored = event('webglcontextrestored')
+          setTimeout(() => extension.restoreContext(), 0)
+          await restored
+          game.frame(0.05)
+          return { before, during, after: playerVisible() }
+        }
+        finally {
+          game.dispose()
+        }
+      })
+      assert.deepEqual(visibility, { before: true, during: true, after: true }, 'tanks: the player remains visible across WebGL context loss')
+    }
     const initialMonument = id === 'monument' ? await captureFrame() : undefined
     const recordKey = id === 'training' ? await page.evaluate(async () => (await import('/qa.mjs')).trainingBestScoreKey) : undefined
     const readyTorch = id === 'dungeon' ? await page.screenshot({ clip: torchClip }) : undefined

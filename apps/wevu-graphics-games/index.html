@@ -8,6 +8,10 @@
       html, body { height: 100%; margin: 0; }
       body { display: grid; justify-items: center; background: #10182a; }
       canvas { display: block; width: min(100%, 360px); height: 100%; min-height: 0; touch-action: none; }
+      canvas.tanks { width: min(100%, max(360px, 56.25vh)); }
+      @media (orientation: landscape) {
+        canvas.tanks { width: min(100%, 150vh); }
+      }
     </style>
   </head>
   <body>

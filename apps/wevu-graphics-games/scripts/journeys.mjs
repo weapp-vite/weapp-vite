@@ -33,6 +33,17 @@ const reload = [180, 580]
 const volley = indices => indices.map(target)
 
 export const journeys = {
+  tanks: {
+    play: Array.from({ length: 24 }, (_, i) => [
+      ...(i % 4 === 0 ? [[i % 8 === 0 ? 270 : 90, 480]] : []),
+      [285, 630],
+      12,
+    ]).flat(),
+    expected: { phase: 'won', score: 800 },
+    restart: [180, 440],
+    restartPhase: 'ready',
+    alternate: { play: [[180, 480], 400], expected: { phase: 'lost', score: 0 } },
+  },
   monument: {
     play: [[138, 360], 4, [205, 341], 16, [227, 345], [247, 281], 16],
     expected: { phase: 'won', score: 2 },

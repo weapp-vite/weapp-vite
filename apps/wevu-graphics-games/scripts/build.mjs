@@ -6,8 +6,16 @@ import { selectGames } from './selectGames.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
-const platform = ['--tt', '--my', '--swan', '--jd', '--xhs'].includes(args[0]) ? args.shift().slice(2) : 'wx'
-if (platform !== 'wx') {
+const platform = ['--tt', '--my', '--swan', '--jd', '--xhs', '--container'].includes(args[0]) ? args.shift().slice(2) : 'wx'
+if (platform === 'container') {
+  if (!args.length) {
+    args.push('tanks')
+  }
+  if (args.some(id => id !== 'tanks')) {
+    throw new Error('build:container supports: tanks')
+  }
+}
+else if (platform !== 'wx') {
   const additional = {
     tt: ['architecture'],
     my: ['architecture'],
@@ -26,13 +34,14 @@ const entryId = `virtual:${entryName}`
 const entry = `\0${entryName}`
 const startGame = {
   wx: 'startWeChatGame',
+  container: 'startContainerGame',
   tt: 'startDouyinGame',
   my: 'startAlipayGame',
   swan: 'startBaiduGame',
   jd: 'startJdGame',
   xhs: 'startXiaohongshuGame',
 }[platform]
-const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
+const hostModule = platform === 'wx' ? '/src/wechat.ts' : platform === 'container' ? '/src/container.ts' : '@wevu/pixijs/game'
 const torchImage = 'assets/torch.png'
 const wechatAppId = platform === 'wx'
   ? loadEnv('production', root, 'WEVU_MINIGAME_APPID').WEVU_MINIGAME_APPID || 'touristappid'
