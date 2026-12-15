@@ -1085,6 +1085,27 @@ describe('graphics page touch binding', () => {
 })
 
 describe('createGraphicsPage', () => {
+  it.each([0, -1, NaN, Infinity])('rejects maxPixelRatio %s before registering page hooks', (maxPixelRatio) => {
+    const register = vi.fn()
+    const hooks = { onReady: register, onShow: register, onHide: register, onUnload: register, onResize: register }
+    expect(() => createGraphicsPage(hooks, { maxPixelRatio })).toThrow(new RangeError('maxPixelRatio must be positive and finite'))
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('caps the renderer pixel ratio at a positive fraction without changing logical dimensions', async () => {
+    const node = { width: 300, height: 150, getContext: () => null }
+    const { page, fire } = fixture(undefined, {
+      maxPixelRatio: 0.75,
+      resolveCanvas: () => ({ node, width: 120, height: 80, pixelRatio: 3 }),
+    })
+    const renderer = { resize: vi.fn(), render: vi.fn() }
+    page.mount('#canvas', () => renderer, () => {})
+    fire('ready')
+    await Promise.resolve()
+    expect(renderer.resize).toHaveBeenCalledExactlyOnceWith(120, 80, 0.75)
+    fire('unload')
+  })
+
   it('keeps one renderer per canvas and only applies current visible layout measurements', async () => {
     const { page, fire, answer } = fixture()
     const sizes: SceneSize[] = []

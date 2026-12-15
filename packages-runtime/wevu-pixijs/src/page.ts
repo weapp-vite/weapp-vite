@@ -34,6 +34,7 @@ export interface GraphicsPageOptions extends ImageCacheOptions {
   loadImage?: (canvas: CanvasTarget, source: string) => Image2D | PromiseLike<Image2D>
   /** 替换当前页面的 JSON 文本来源，可接入打包资源、原生文件或自定义 WebView 协议。 */
   readAssetText?: MiniGameReadAssetText
+  /** 页面画布的像素倍率上限，须为正有限数，默认 2。 */
   maxPixelRatio?: number
 }
 
@@ -92,10 +93,12 @@ interface PageSurface {
 
 /** 在同步 setup 中注册一组画布；页面负责渲染、尺寸与资源生命周期。 */
 export function createGraphicsPage(hooks: GraphicsPageHooks, options: GraphicsPageOptions = {}) {
-  const surfaces = new Map<string, PageSurface>()
-  const maxPixelRatio = options.maxPixelRatio ?? 2
-  const { loadImage, readAssetText, maxCachedImages, maxCachedImageBytes } = options
+  const { maxPixelRatio = 2, loadImage, readAssetText, maxCachedImages, maxCachedImageBytes } = options
+  if (!Number.isFinite(maxPixelRatio) || maxPixelRatio <= 0) {
+    throw new RangeError('maxPixelRatio must be positive and finite')
+  }
   checkImageCacheLimits(maxCachedImages, maxCachedImageBytes)
+  const surfaces = new Map<string, PageSurface>()
   let host: GraphicsPageHost | undefined
 
   function readDefaultCanvas(selector: string) {

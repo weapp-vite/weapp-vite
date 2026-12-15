@@ -225,7 +225,9 @@ const space = graphics.mount('#scene-3d', createScene3D, (scene) => {
 
 可从仓库的[粒子实验台](../../apps/wevu-graphics-particles)入手：先运行 `pnpm --filter @wevu/pixijs build`，再对 `wevu-graphics-particles` 运行 `build`、`build:tt`、`build:alipay` 或 `build:web`。抖音开发者工具请导入 `dist/tt`，不要使用指向微信产物的项目配置。支付宝普通页面只挂载 2D 画布；微信、抖音和 H5 的示例也提供 3D 效果。
 
-页面默认以最多 2 倍像素比绘制；隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。宿主提供标准 `performance.now()` 时，系统时间调整不会改变动画进度；其他宿主沿用 `Date.now()`。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
+页面画布的像素倍率上限默认为 `2`，可通过 `useGraphicsPage({ maxPixelRatio: 1.5 })` 调整。上限须为正有限数，否则创建页面时会抛出 `RangeError`。设备像素比低于上限时不会被放大。
+
+页面隐藏时暂停动画，显示时恢复并重新测量，卸载时释放资源。`graphics.animate(毫秒, progress => …)` 播放一次，`graphics.loop(周期毫秒, progress => …)` 持续循环，两者共用一个页面时钟，均返回停止函数。宿主提供标准 `performance.now()` 时，系统时间调整不会改变动画进度；其他宿主沿用 `Date.now()`。`graphics.update(() => …)` 只更新一帧，不保持空闲循环。`mount` 的第四个参数可单独处理当前画布的加载错误。
 
 页面和小游戏共用 `createSpriteAnimation(spriteOrPlane, frames, { ticker: assets })`，再调用 `play()`。页面的 `assets` 来自 `mount()` 的第二个回调参数，小游戏则用启动回调里的 `context`。页面场景在折叠或切后台时暂停，恢复首帧从 `0` 秒步进，换画布或卸载自动解绑。若只移除精灵或贴片而保留场景，仍应调用 `pause()`。
 

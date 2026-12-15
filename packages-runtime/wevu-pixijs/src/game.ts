@@ -264,7 +264,7 @@ export interface MiniGameOptions extends GameStartOptions {
   manageAudioInterruption?: boolean
   /** 安全区内的最小逻辑高度，默认 480；设为 0 不放大逻辑坐标。 */
   minContentHeight?: number
-  /** 默认窗口到画布的最大像素倍率（默认 2），不含游戏缩放。 */
+  /** 默认布局中窗口到画布的像素倍率上限，须为正有限数，默认 2，不含游戏缩放。 */
   maxPixelRatio?: number
   /** 按窗口和胶囊的位置覆盖布局；不接管相机、画布原点或输入。 */
   layout?: ResolveMiniGameLayout
@@ -322,6 +322,12 @@ type GameRuntimeOptions = MiniGameOptions & {
   commitTouchOrigin?: (window: MiniGameWindowInfo) => boolean
 }
 
+function checkMaxPixelRatio(maxPixelRatio: number | undefined) {
+  if (maxPixelRatio !== undefined && (!Number.isFinite(maxPixelRatio) || maxPixelRatio <= 0)) {
+    throw new RangeError('maxPixelRatio must be positive and finite')
+  }
+}
+
 function runGame(create: CreateMiniGame, host: RuntimeHost, {
   canvas,
   maxCachedImages,
@@ -351,6 +357,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   if (canvas !== undefined && typeof canvas?.getContext !== 'function') {
     throw new TypeError('options.canvas must be a canvas object, not a selector')
   }
+  checkMaxPixelRatio(maxPixelRatio)
   if (preferredFrameRate !== undefined && !(preferredFrameRate >= 1 && preferredFrameRate <= 60)) {
     throw new RangeError('preferredFrameRate must be between 1 and 60')
   }
@@ -1011,9 +1018,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
       continuousDeltaLimit = maxFrameDelta ?? Math.max(deltaLimit, Math.ceil(minFrameInterval) / 1000)
     }
     gamePixelRatioLimit = game.maxPixelRatio
-    if (gamePixelRatioLimit !== undefined && !(Number.isFinite(gamePixelRatioLimit) && gamePixelRatioLimit > 0)) {
-      throw new RangeError('maxPixelRatio must be positive and finite')
-    }
+    checkMaxPixelRatio(gamePixelRatioLimit)
     if (game.keepScreenOn === true) {
       screenAwake = createGameScreenAwake(host)
     }

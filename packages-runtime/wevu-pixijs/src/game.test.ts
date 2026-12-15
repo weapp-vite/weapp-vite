@@ -721,6 +721,7 @@ describe('startMiniGame', () => {
 
   it.each([
     { hostLimit: 1, configured: undefined, expected: 1 },
+    { hostLimit: 0.75, configured: 1.125, expected: 1.125 },
     { hostLimit: undefined, configured: 3, expected: 1.25 },
   ])('combines the game cap with host layout and startup options ($expected)', ({ hostLimit, configured, expected }) => {
     const game = fixture({
@@ -735,6 +736,12 @@ describe('startMiniGame', () => {
     finally {
       game.stop()
     }
+  })
+
+  it.each([0, -1, Infinity, NaN])('rejects startup maxPixelRatio %s before creating the game', (maxPixelRatio) => {
+    const onCreate = vi.fn()
+    expect(() => fixture({ maxPixelRatio, onCreate })).toThrow(new RangeError('maxPixelRatio must be positive and finite'))
+    expect(onCreate).not.toHaveBeenCalled()
   })
 
   it.each([0, -1, Infinity, NaN])('rejects invalid game pixel density %s before sizing or requesting frames', (maxPixelRatio) => {
