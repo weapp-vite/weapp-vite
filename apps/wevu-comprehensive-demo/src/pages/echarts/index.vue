@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, nextTick, ref, useTemplateRef } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
@@ -12,6 +12,9 @@ provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
+const group = useEChartsGroup()
+const linked = ref(false)
+const dates = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const trendState = ref<'loading' | 'ready' | 'failed'>('loading')
 const expanded = ref(false)
 const collapsed = ref(false)
@@ -77,7 +80,7 @@ const option = computed(() => defineEChartsOptions({
       option: { series: [{ id: 'current', label: { show: false } }] },
     },
   ],
-  xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
+  xAxis: { type: 'category', data: dates },
   yAxis: { type: 'value' },
   series: [
     { id: 'current', name: '本周', type: showBars.value ? 'bar' : 'line', smooth: true, data: values.value },
@@ -111,6 +114,20 @@ function onShowTip({ dataIndex }: EChartsTooltipEvent) {
     tipIndex.value = dataIndex
   }
 }
+
+provideEChartsOption('orders', () => {
+  // connect 不重放历史操作，后挂载的图表从当前窗口开始。
+  const zoom = trend.value?.getOption()?.dataZoom as { start: number, end: number }[] | undefined
+  const range = zoom?.[0]
+  return defineEChartsOptions({
+    grid: { left: 18, right: 18, top: 24, bottom: 24, containLabel: true },
+    xAxis: { type: 'category', data: dates },
+    yAxis: { type: 'value' },
+    dataZoom: [{ type: 'inside', minValueSpan: 1, start: range?.start, end: range?.end }],
+    tooltip: { trigger: 'axis', confine: true },
+    series: [{ type: 'bar', name: '订单量', barMaxWidth: 32, itemStyle: { color: '#208574' }, data: [18, 23, 15, 32, 29, 51, 44] }],
+  })
+})
 
 provideEChartsOption('first-three-days', () => defineEChartsOptions({
   grid: { containLabel: true },
@@ -246,14 +263,19 @@ function handleChartClick(event: unknown) {
       <text class="page-title">每周访问趋势</text>
       <button size="mini" :disabled="exporting || initializing" @tap="toggleTheme">{{ dark ? '浅色图表' : '深色图表' }}</button>
     </view>
-    <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 36 个示例 ›</navigator>
+    <view class="chart-links">
+      <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 36 个示例 ›</navigator>
+      <button class="linked-toggle" :disabled="trendState !== 'ready' || collapsed" @tap="linked = !linked">
+        {{ linked ? '关闭联动' : '联动订单图' }}
+      </button>
+    </view>
     <view class="chart-mode">
       <text v-if="trendTip">{{ trendTip }}</text>
       <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
     </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
-        ref="trend" :option="option" :visible="!collapsed" autoresize
+        ref="trend" :option="option" :group="group" :visible="!collapsed" autoresize
         :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @click="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
@@ -261,6 +283,12 @@ function handleChartClick(event: unknown) {
       <view v-if="trendState !== 'ready'" class="trend-status">
         <text v-if="trendState === 'loading'">正在加载趋势图…</text>
         <button v-else size="mini" @tap="retryTrend">趋势图加载失败，点击重试</button>
+      </view>
+    </view>
+    <view v-if="linked" v-show="!collapsed">
+      <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
+      <view class="orders-frame">
+        <ECharts class="orders" option-key="orders" :group="group" :visible="!collapsed" autoresize @error="handleError" />
       </view>
     </view>
     <text v-if="legendEmpty" class="chart-event">已隐藏全部系列，点击图例重新显示</text>
@@ -316,9 +344,27 @@ function handleChartClick(event: unknown) {
   margin-bottom: 24rpx;
 }
 
-.gallery-link {
+.chart-links {
+  display: flex;
+  justify-content: space-between;
   font-size: 28rpx;
   color: #405bc7;
+}
+
+.chart-links .linked-toggle {
+  padding: 0;
+  margin: 0;
+  font-size: 28rpx;
+  font-weight: 500;
+  line-height: 1.5;
+  color: #405bc7;
+  background: transparent;
+}
+
+.orders-frame {
+  height: 360rpx;
+  background: #fff;
+  border-radius: 8rpx;
 }
 
 .chart-heading button {

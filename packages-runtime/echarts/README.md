@@ -130,6 +130,12 @@ const option = defineEChartsOptions({
 
 `defineEChartsOptions()` 中的 `legend: {}` 和 `legend: { type: 'plain' }` 只注册普通图例。`type: 'scroll'` 注册滚动图例；混合或动态类型使用完整的 `LegendComponent`。为系列设置不同的 `name`，用户即可点击图例切换显示状态。通过 `@legendselectchanged` 读取事件中的 `selected`，例如 `selected['本周']`。
 
+### 多图联动与延迟加入
+
+在页面 `setup` 中调用一次 `const group = useEChartsGroup()`，将返回值通过 `:group="group"` 传给多张图。每次调用创建独立的 ECharts 联动组，页面作用域销毁时断开连接。已有 `echarts.connect()` 连接的项目仍可直接传入自己的组名。
+
+微信示例 `pages/echarts/index` 将访问量和订单量放在同一时间轴上。点击「联动订单图」才通过 `v-if` 挂载第二张画布，关闭联动即卸载。联动只转发之后的操作，不重放历史事件，因此订单图的配置 getter 会读取访问图的 `dataZoom` 区间作为初始值。两图应使用相同顺序的类目和对应的缩放轴。
+
 ### 按需加载区间缩放
 
 在 `defineEChartsOptions()` 里配置 `dataZoom: [{ type: 'inside', xAxisIndex: 0 }]` 可启用图内缩放。微信 Canvas 支持双指缩放，也可通过组件 ref 调用 `dispatchAction({ type: 'dataZoom', start: 0, end: 100 })` 还原全区间。长页面默认保留页面滚动，需要由画布接管滚动手势时再设置 `disable-scroll`。

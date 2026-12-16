@@ -1,6 +1,6 @@
 import type { EChartsAutoResize, EChartsInstance } from '@wevu/echarts'
 import type { Plugin } from 'vite'
-import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
@@ -18,6 +18,7 @@ expectType<void>(provideECharts(canvasEngine))
 expectType<void>(provideECharts(echarts))
 expectError(provideECharts({ init: echarts.init }))
 expectType<void>(provideEChartsOption(option))
+expectType<string>(useEChartsGroup())
 expectType<Plugin>(wevuECharts())
 expectType<Plugin>(wevuECharts({
   modules: filename => filename.endsWith('/sales.vue') ? ['BarChart', 'GridComponent'] : [],
