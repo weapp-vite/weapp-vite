@@ -204,13 +204,27 @@ const examples: Example[] = [
   {
     id: 'heatmap',
     name: '热力图',
-    title: '一周分时访问量',
+    title: '一周访问量 · 点击色块筛选',
+    themeHint: '换肤保留选中区间',
     create: () =>
       defineEChartsOptions({
-        grid: { ...grid, right: 14 },
+        grid: { ...grid, top: 48, right: 14 },
         xAxis: { type: 'category', data: days, splitArea: { show: true } },
         yAxis: { type: 'category', data: ['08时', '11时', '14时', '17时', '20时'] },
-        visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#e5efff', '#80baf7', '#324dc9'] } },
+        visualMap: {
+          type: 'piecewise',
+          orient: 'horizontal',
+          left: 'center',
+          top: 4,
+          itemGap: 16,
+          itemHeight: 18,
+          pieces: [
+            { lt: 30, label: '低于30', color: '#9bd4f0' },
+            { gte: 30, lt: 70, label: '30–69', color: '#4284da' },
+            { gte: 70, label: '70以上', color: '#3730a3' },
+          ],
+          outOfRange: { color: '#d5d9df' },
+        },
         series: [
           {
             type: 'heatmap',
@@ -801,18 +815,27 @@ const examples: Example[] = [
   {
     id: 'bubble',
     name: '气泡图',
-    title: '投放与成交 · 气泡大小表示客流',
+    title: '投放与成交 · 拖动筛选客流',
+    themeHint: '换肤保留客流范围',
+    disableScroll: true,
     create: () =>
       defineEChartsOptions({
-        grid: { ...grid, top: 38, right: 42 },
+        grid: { ...grid, top: 38, right: 48, bottom: 78 },
         xAxis: { name: '投放', max: 100 },
         yAxis: { name: '成交', max: 100 },
         visualMap: {
-          show: false,
+          type: 'continuous',
+          calculable: true,
+          orient: 'horizontal',
+          left: 'center',
+          bottom: 6,
+          itemWidth: 16,
+          itemHeight: 164,
           dimension: 2,
           min: 10,
           max: 100,
-          inRange: { symbolSize: [10, 46], color: ['#4bb6ae', '#405bc7'] },
+          inRange: { symbolSize: [10, 42], color: ['#4bb6ae', '#405bc7'] },
+          outOfRange: { color: '#b5bec9', opacity: 0.35, symbolSize: 8 },
         },
         series: [
           {

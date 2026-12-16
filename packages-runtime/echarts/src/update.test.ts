@@ -172,6 +172,44 @@ it.each(['manual', 'reactive'])('preserves independent break states across %s th
   }
 })
 
+it.each(['manual', 'reactive'])('retains continuous and piecewise selections on %s theme changes', (mode) => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 360, height: 240 })
+  const option: EChartsOption = {
+    animation: false,
+    xAxis: {},
+    yAxis: {},
+    visualMap: [
+      { id: 'range', min: 0, max: 100, dimension: 0, calculable: true },
+      { id: 'groups', dimension: 1, pieces: [{ lt: 60 }, { gte: 60 }] },
+    ],
+    series: [{ type: 'scatter', data: [[10, 20], [80, 90]] }],
+  }
+  try {
+    chart.setOption(option)
+    chart.dispatchAction({ type: 'selectDataRange', visualMapIndex: 0, selected: [20, 70] })
+    chart.dispatchAction({ type: 'selectDataRange', visualMapIndex: 1, selected: { 0: false, 1: true } })
+    const changed = vi.fn()
+    chart.on('datarangeselected', changed)
+    for (const theme of ['dark', undefined]) {
+      applyChartTheme(chart, theme, mode === 'manual' ? undefined : option)
+      expect(chart.getOption().visualMap).toMatchObject([
+        { id: 'range', range: [20, 70] },
+        { id: 'groups', selected: { 0: false, 1: true } },
+      ])
+    }
+    expect(changed).not.toHaveBeenCalled()
+    expect(option).not.toHaveProperty('visualMap.0.range')
+    expect(option).not.toHaveProperty('visualMap.1.selected')
+    chart.dispatchAction({ type: 'selectDataRange', visualMapIndex: 0, selected: [0, 100] })
+    applyChartTheme(chart, 'dark', mode === 'manual' ? undefined : option)
+    chart.setOption({ visualMap: [{ id: 'range', max: 200 }] })
+    expect(chart.getOption()).toHaveProperty('visualMap.0.range', [0, 200])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('keeps responsive series overrides and current data after removal and theme changes', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
   const current = { id: 'current', type: 'line' as const, data: [1, 2] }

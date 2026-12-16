@@ -147,6 +147,7 @@ interface ChartState {
   dataZoom?: { start: number, end: number }[]
   legend?: { selected: Record<string, boolean>, scrollDataIndex?: number }[]
   timeline?: { currentIndex: number, autoPlay: boolean }[]
+  visualMap?: { id?: string | number, min?: number, max?: number, range?: number[], selected?: Record<string, boolean> }[]
   xAxis?: AxisState[]
   yAxis?: AxisState[]
   singleAxis?: AxisState[]
@@ -180,6 +181,22 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
       start: item.start,
       end: item.end,
     }))
+  }
+  if (state.visualMap?.length) {
+    const maps = next.visualMap
+    next.visualMap = state.visualMap.map((item, index) => {
+      if (!item) {
+        return item
+      }
+      const original = Array.isArray(maps) ? maps[index] : maps
+      const config = original ?? { id: item.id }
+      if (item.range) {
+        // 全选时保留自动范围，避免后续更新 min/max 后仍锁定旧边界。
+        const full = item.range[0] === item.min && item.range[1] === item.max
+        return { ...config, range: full ? undefined : item.range }
+      }
+      return { ...config, selected: item.selected }
+    })
   }
   if (state.legend?.length) {
     const legend = next.legend

@@ -105,6 +105,8 @@ ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 
 
 连续色阶和分段色阶可分别指定 `visualMap.type: 'continuous'` 或 `'piecewise'`。省略类型时，插件按 ECharts 的 `categories`、`pieces`、`splitNumber` 和 `calculable` 配置选择实现。混合使用或无法静态判断时注册完整的 `VisualMapComponent`。
 
+在微信画廊的 `?chart=heatmap` 中点击色块可切换访问量区间；在 `?chart=bubble` 中拖动色阶手柄可调整客流范围。原地切换主题会保留分段选中项和连续筛选范围，不重复发送 `datarangeselected`。连续色阶恢复全选后，范围会随新的 `min` 和 `max` 更新。
+
 ## 使用
 
 ```vue
