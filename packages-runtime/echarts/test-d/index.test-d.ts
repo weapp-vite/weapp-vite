@@ -27,6 +27,10 @@ expectType<Plugin>(wevuECharts({
 }))
 
 declare const chart: EChartsInstance
+expectType<void>(chart.appendData({ seriesIndex: 0, data: [[12, 4]] }))
+expectError(chart.appendData({ data: [[12, 4]] }))
+expectType<void>(chart.setOption(option, true, false))
+expectType<void>(chart.dispatchAction({ type: 'dataZoom', start: 0, end: 100 }, { silent: true }))
 expectType<void>(chart.showLoading({ text: '加载中' }))
 expectType<void>(chart.showLoading('default', { showSpinner: false }))
 expectType<void>(chart.hideLoading())

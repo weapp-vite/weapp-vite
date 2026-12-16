@@ -128,6 +128,12 @@ const option = defineEChartsOptions({
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
 
+### 分批加载散点数据
+
+微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。该方法不会主动初始化画布，在未加载或已经释放时调用会抛出错误。
+
+按 ECharts 的增量绘制要求，散点图使用直接的 `series.data`，预先指定数值轴 `min`、`max`，不要和 `dataset` 混用。追加不会自动扩展坐标范围。用 `setOption(initialOption, { notMerge: true })` 重置；离屏回收后若要恢复追加的数据，需由业务层保存。
+
 ### 数据集排序与筛选
 
 `defineEChartsOptions` 中声明 `dataset` 会注册 `DatasetComponent`。使用 `dataset.transform` 时，插件再注册 ECharts 内置的 `TransformComponent`，支持 `sort` 和 `filter`。`source` 中的业务列名不会触发图表组件注册。如果整个数据集来自运行时变量且包含转换，请显式补充 `TransformComponent`。

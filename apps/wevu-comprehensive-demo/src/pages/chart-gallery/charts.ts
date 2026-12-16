@@ -5,6 +5,7 @@ interface Example {
   name: string
   title: string
   create: () => EChartsOption
+  batch?: (offset: number) => number[][]
 }
 
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -14,6 +15,17 @@ const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
 const shares = [36, 27, 18, 12, 7]
 const teams = ['产品', '设计', '研发', '运营', '市场']
 const areas = ['北园', '西园', '中心', '东园', '南园']
+
+export const batchSize = 64
+
+function scatterBatch(offset: number) {
+  return Array.from({ length: batchSize }, (_, i) => {
+    const sample = offset + i
+    const minutes = 1 + ((sample * 137) % 580) / 10
+    const pages = Math.round(minutes * 0.55 + 1 + (sample * 31 % 97) / 6)
+    return [minutes, pages]
+  })
+}
 
 function hierarchy() {
   return [
@@ -177,16 +189,19 @@ const examples: Example[] = [
   {
     name: '散点图',
     title: '停留时间与浏览页数',
+    batch: scatterBatch,
     create: () =>
       defineEChartsOptions({
         grid,
-        xAxis: {},
-        yAxis: {},
+        xAxis: { min: 0, max: 60 },
+        yAxis: { min: 0, max: 50 },
         series: [
           {
             type: 'scatter',
-            symbolSize: 10,
-            data: Array.from({ length: 32 }, (_, i) => [i + 1, Math.round(i * 0.6 + ((i * 11) % 13))]),
+            symbolSize: 6,
+            progressive: batchSize,
+            progressiveThreshold: 1,
+            data: scatterBatch(0),
           },
         ],
       }),

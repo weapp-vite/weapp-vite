@@ -1,23 +1,49 @@
 <script setup lang="ts">
+import type { EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, ref } from 'wevu'
-import { chartNames, getExample } from './charts'
+import { computed, ref, useTemplateRef } from 'wevu'
+import { batchSize, chartNames, getExample } from './charts'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
 
 const active = ref(0)
+const preview = useTemplateRef<EChartsInstance>('preview')
+const ready = ref(false)
+const count = ref(batchSize)
+const maxPoints = batchSize * 8
+const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const title = computed(() => getExample(active.value).title)
 const failure = ref('')
 const updateOptions = { notMerge: true }
 provideECharts(canvasEngine)
-provideEChartsOption('preview', () => ({
-  animation: false,
-  ...getExample(active.value).create(),
-}))
+function previewOption() {
+  return { animation: false, ...getExample(active.value).create() }
+}
+
+provideEChartsOption('preview', previewOption)
+
+function appendBatch() {
+  const batch = getExample(active.value).batch
+  if (!batch || !ready.value || !preview.value || count.value >= maxPoints) {
+    return
+  }
+  const data = batch(count.value)
+  preview.value.appendData({ seriesIndex: 0, data })
+  count.value += data.length
+}
+
+function resetBatch() {
+  preview.value?.setOption(previewOption(), true, false)
+  count.value = batchSize
+}
 
 function select(index: number) {
+  if (active.value === index) {
+    return
+  }
+  count.value = batchSize
   failure.value = ''
   active.value = index
 }
@@ -35,7 +61,15 @@ function onError(error: Error) {
         <text class="counter">{{ active + 1 }} / {{ chartNames.length }}</text>
       </view>
       <view class="canvas-frame">
-        <ECharts class="gallery-chart" option-key="preview" :update-options="updateOptions" :forward-events="[]" init-on-visible autoresize @error="onError" />
+        <ECharts
+          ref="preview" class="gallery-chart" option-key="preview" :update-options="updateOptions"
+          :forward-events="[]" init-on-visible autoresize @inited="ready = true" @error="onError"
+        />
+      </view>
+      <view v-if="canAppend" class="batch-actions">
+        <text>{{ count }} 个点</text>
+        <button size="mini" :disabled="!ready || count >= maxPoints" @tap="appendBatch">追加 {{ batchSize }} 个</button>
+        <button size="mini" :disabled="count === batchSize" @tap="resetBatch">重置</button>
       </view>
       <text v-if="failure" class="failure">{{ failure }}</text>
     </view>
@@ -83,6 +117,18 @@ function onError(error: Error) {
 .canvas-frame {
   width: 100%;
   height: 490rpx;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16rpx 12rpx;
+  font-size: 26rpx;
+}
+
+.batch-actions button {
+  margin: 0;
 }
 
 .choices {

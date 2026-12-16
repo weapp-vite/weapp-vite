@@ -229,11 +229,23 @@ function useChart() {
     )
   }
 
-  function setOption(option: EChartsOption, options?: Parameters<EChartsType['setOption']>[1]) {
-    instanceRef?.setOption(toRaw(option), options)
+  function setOption(option: EChartsOption, options?: boolean | Parameters<EChartsType['setOption']>[1], lazyUpdate?: boolean) {
+    if (typeof options === 'object') {
+      instanceRef?.setOption(toRaw(option), options)
+    }
+    else {
+      instanceRef?.setOption(toRaw(option), options, lazyUpdate)
+    }
     if (pendingTheme) {
       updateTheme()
     }
+  }
+
+  function appendData(params: Parameters<EChartsType['appendData']>[0]) {
+    if (!instanceRef) {
+      throw new Error('Initialize ECharts before appending data.')
+    }
+    instanceRef.appendData(toRaw(params))
   }
 
   function updateOption(option = currentOption.value) {
@@ -738,8 +750,9 @@ function useChart() {
     hideLoading,
     canvasId,
     setOption,
+    appendData,
     resize,
-    dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0]) => instanceRef?.dispatchAction(payload),
+    dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0], options?: Parameters<EChartsType['dispatchAction']>[1]) => instanceRef?.dispatchAction(payload, options),
     getWidth: () => instanceRef?.getWidth() ?? 0,
     getHeight: () => instanceRef?.getHeight() ?? 0,
     getDom: () => instanceRef?.getDom() ?? null,
