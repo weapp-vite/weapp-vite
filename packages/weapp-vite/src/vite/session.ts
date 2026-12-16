@@ -15,6 +15,7 @@ import { attachStatefulHmrHost, createStatefulHmrHostPlugins, getStatefulHmrHost
 import { prepareStatefulClassicHandoff } from '../runtime/statefulHmr/session'
 import { buildStatefulHmrSnapshot, prepareStatefulHmrSnapshot } from '../runtime/statefulHmr/snapshotBuild'
 import { clearStatefulHmrSnapshot, offerStatefulHmrSnapshot, StatefulHmrSnapshotHandoff } from '../runtime/statefulHmr/snapshotHandoff'
+import { assertPatchRenderer, loadViteRolldown } from '../runtime/statefulHmr/viteDevEngine'
 import { syncManagedTsconfigFiles } from '../runtime/tsconfigSupport'
 import { createBuildWatchFilter } from '../runtime/watch/buildWatch'
 import { addHostWatchTargets } from '../runtime/watch/nativeWatch'
@@ -90,6 +91,9 @@ export class WeappBuildSession extends CompilerSession {
               this.hmrRuntimeSession.requestClassic({ code: 'skyline', message: '微信 Skyline 暂不支持状态保持 HMR。', files: skylineFiles })
               return
             }
+            // 保留编译器与 Skyline 的精确回退原因，且不让旧协议宿主启动 bundledDev。
+            const { DevEngine } = await loadViteRolldown()
+            assertPatchRenderer(DevEngine?.prototype)
             await offerStatefulHmrSnapshot(this.context, new StatefulHmrSnapshotHandoff(snapshot, snapshot.inputs))
             this.statefulController = createStatefulHmrHostPlugins(this.context)
           }

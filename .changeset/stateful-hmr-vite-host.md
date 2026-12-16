@@ -8,4 +8,4 @@
 
 fix(hmr): 升级到 Vite 8.4.4 和 Rolldown 1.5，按模块图拉取补丁，修复有状态热更新启动时找不到 `registerClient` 的问题。
 
-新建 Vite+ 项目使用 Vite+ 1.10.0 和 Core 8.4.2000。有状态热更新要求宿主引擎提供 `renderPatch`，该版本的 Vite+ 内置引擎尚未提供此接口。需要有状态热更新时请选择 Vite 8.4.4。
+新建 Vite+ 项目使用 Vite+ 1.10.0 和 Core 8.4.2000。宿主引擎缺少 `renderPatch` 时，开发服务在启动时自动切换到 classic 并说明原因。保存后仍会重新编译并刷新页面，但不保留页面状态。

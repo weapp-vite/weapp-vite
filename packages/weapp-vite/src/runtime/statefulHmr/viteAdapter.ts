@@ -18,7 +18,7 @@ import { bindStatefulCssShutdown } from './cssShutdown'
 import { resolveStatefulHmrModuleRoot, toStableModuleId } from './initialModuleGraph'
 import { StatefulHmrOutputPublication } from './outputPublication'
 import { StatefulHmrPatchRenderer } from './patchRenderer'
-import { createViteDevEngine } from './viteDevEngine'
+import { assertPatchRenderer, createViteDevEngine } from './viteDevEngine'
 
 export { toStableModuleId } from './initialModuleGraph'
 
@@ -582,12 +582,7 @@ export class StatefulHmrViteAdapter {
       if (this.closed) {
         throw new Error('stateful HMR 适配器已关闭。')
       }
-      if (typeof engine.renderPatch !== 'function') {
-        throw new HmrRuntimeCapabilityError({
-          code: 'runtime-contract',
-          message: '当前 Vite 宿主的 Rolldown DevEngine 缺少 renderPatch，状态保持 HMR 需要 Rolldown 1.5。',
-        })
-      }
+      assertPatchRenderer(engine)
       void engine.run().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         this.callbacks.onError(message)

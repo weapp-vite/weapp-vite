@@ -39,7 +39,9 @@ export async function assertConsumerClassicSession({ root, operation, output, ex
     assert.deepEqual(JSON.parse(ready[1]), { reason: expectedReason, requested: 'stateful-experimental', actual: 'classic', phase: 'classic' })
     assert(fallback.index < ready.index, 'Classic readiness must follow its capability decision')
   }
-  assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), stateful ? 'loaded\nloaded\n' : 'loaded\n', 'Only the capability handoff may restart the configuration')
+  // 启动预检直接选择 classic，只有已运行的 stateful 会话交接时才重载用户配置。
+  const restarted = stateful && expectedReason !== 'runtime-contract'
+  assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), restarted ? 'loaded\nloaded\n' : 'loaded\n', 'Only the capability handoff may restart the configuration')
   if (operation !== 'build-watch') {
     const privateConfig = JSON.parse(await readFile(path.join(root, 'project.private.config.json'), 'utf8'))
     assert.equal(privateConfig.setting?.compileHotReLoad, false, 'Effective classic IDE mode must disable script hot reload')

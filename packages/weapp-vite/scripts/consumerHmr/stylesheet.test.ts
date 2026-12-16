@@ -89,6 +89,16 @@ describe('packed consumer stylesheet classic evidence', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('distinguishes startup fallback from a running session restart', async () => {
+    const evidence = await fixture()
+    const output = evidence.output.replaceAll('stylesheet-output', 'runtime-contract')
+    const startup = { ...evidence, output, expectedReason: 'runtime-contract' }
+    await expect(assertStylesheetClassic(startup)).rejects.toThrow('Only the capability handoff')
+    await writeFile(path.join(evidence.root, 'config-calls.txt'), 'loaded\n')
+    await assertStylesheetClassic(startup)
+    await expect(assertStylesheetClassic({ ...startup, output: evidence.output })).rejects.toThrow()
+  })
+
   it('requires one classic handoff with exactly two config evaluations across later publications', async () => {
     const evidence = await fixture()
     const fetch = retiredResponse()
