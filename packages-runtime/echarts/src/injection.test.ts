@@ -10,6 +10,28 @@ vi.mock('wevu', () => {
   }
 })
 
+it('shares a pending preload with first render and caches the engine for later charts', async () => {
+  const engine = { init, setPlatformAPI }
+  const load = vi.fn(async () => engine)
+  const preload = provideEChartsLoader(load)
+  expect(load).not.toHaveBeenCalled()
+  const pending = preload()
+  expect(useEChartsContext().loadEngine!()).toBe(pending)
+  expect(await pending).toBe(engine)
+  expect(await useEChartsContext().loadEngine!()).toBe(engine)
+  expect(await preload()).toBe(engine)
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+it('allows chart initialization to retry a failed preload', async () => {
+  const engine = { init, setPlatformAPI }
+  const load = vi.fn(async () => engine).mockRejectedValueOnce(new Error('offline'))
+  const preload = provideEChartsLoader(load)
+  await expect(preload()).rejects.toThrow('offline')
+  expect(await useEChartsContext().loadEngine!()).toBe(engine)
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
 it('shares a lazy engine only within its provider and retries after a failed download', async () => {
   const engine = { init, setPlatformAPI }
   const load = vi.fn(async () => engine).mockRejectedValueOnce(new Error('offline'))

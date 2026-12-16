@@ -15,16 +15,18 @@ export function provideECharts(value: EChartsEngine): void {
 
 type EngineLoader = () => Promise<EChartsEngine>
 
-/** 首次初始化时才加载引擎。同一提供者下并发请求共享结果，失败后允许重新加载。 */
-export function provideEChartsLoader(load: EngineLoader): void {
+/** 返回只预加载引擎的函数，与图表初始化共享请求和成功结果，失败后允许重试。 */
+export function provideEChartsLoader(load: EngineLoader): EngineLoader {
   let pending: Promise<EChartsEngine> | undefined
-  provide(ECHARTS_KEY, () => {
+  const preload = () => {
     pending ??= Promise.resolve().then(load).catch((error) => {
       pending = undefined
       throw error
     })
     return pending
-  })
+  }
+  provide(ECHARTS_KEY, preload)
+  return preload
 }
 
 export function provideEChartsTheme(value: MaybeRefOrGetter<EChartsProps['theme']>): void {
