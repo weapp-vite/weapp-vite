@@ -1,8 +1,12 @@
 import type { EChartsOption } from 'echarts'
-import * as echarts from 'echarts/core'
+import type { EChartsEngine } from './types'
+import { init, setPlatformAPI, use } from 'echarts/core'
 
 export * from 'echarts/core'
 export type { EChartsOption }
+
+/** 供微信分包注入的最小画布引擎，图表模块由插件或业务代码单独注册。 */
+export const canvasEngine: EChartsEngine = { init, setPlatformAPI }
 
 const registeredModules = new Set<unknown>()
 
@@ -19,6 +23,6 @@ export function registerEChartsModules(modules: readonly unknown[]): void {
     return true
   })
   if (pending.length) {
-    echarts.use(pending as never[])
+    use(pending as never[])
   }
 }

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { EChartsInstance } from '@wevu/echarts'
-import { defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import * as echarts from 'echarts/core'
 import { computed, ref, useTemplateRef } from 'wevu'
 
 definePageMeta({ layout: false })
-provideECharts(echarts)
+provideECharts(canvasEngine)
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')

@@ -1,6 +1,5 @@
-import type * as echarts from 'echarts/core'
 import type { MaybeRefOrGetter } from 'wevu'
-import type { EChartsLoadingOptions, EChartsOption, EChartsProps } from './types'
+import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps } from './types'
 import { inject, provide } from 'wevu'
 
 const ECHARTS_KEY = Symbol.for('@wevu/echarts/instance')
@@ -10,7 +9,7 @@ const INIT_OPTIONS_KEY = Symbol.for('@wevu/echarts/init-options')
 const UPDATE_OPTIONS_KEY = Symbol.for('@wevu/echarts/update-options')
 const LOADING_OPTIONS_KEY = Symbol.for('@wevu/echarts/loading-options')
 
-export function provideECharts(value: typeof import('echarts/core')): void {
+export function provideECharts(value: EChartsEngine): void {
   provide(ECHARTS_KEY, value)
 }
 
@@ -45,7 +44,7 @@ export function provideEChartsLoadingOptions(value: MaybeRefOrGetter<EChartsLoad
 
 export function useEChartsContext() {
   return {
-    echarts: inject<typeof echarts | undefined>(ECHARTS_KEY, undefined),
+    echarts: inject<EChartsEngine | undefined>(ECHARTS_KEY, undefined),
     theme: inject(THEME_KEY, undefined),
     option: inject(OPTION_KEY, undefined),
     initOptions: inject(INIT_OPTIONS_KEY, undefined),

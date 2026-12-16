@@ -2,7 +2,10 @@ import { wevuECharts } from '@wevu/echarts/vite'
 import { defineConfig } from 'weapp-vite'
 import { TDesignResolver, VantResolver } from 'weapp-vite/auto-import-components/resolvers'
 
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
+  build: {
+    minify: mode === 'production',
+  },
   plugins: [wevuECharts()],
   weapp: {
     srcRoot: 'src', // 源代码目录

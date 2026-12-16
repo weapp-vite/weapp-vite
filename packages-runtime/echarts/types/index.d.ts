@@ -1,4 +1,4 @@
-export { defineEChartsOptions, registerEChartsModules } from '../dist/core.mjs'
+export { canvasEngine, defineEChartsOptions, registerEChartsModules } from '../dist/core.mjs'
 export * from '../dist/injection.mjs'
 export * from '../dist/platform.mjs'
 export { ECharts } from './component.js'

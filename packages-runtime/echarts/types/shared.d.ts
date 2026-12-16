@@ -1,4 +1,7 @@
 import type { ECElementEvent, EChartsOption, EChartsType, ElementEvent, SetOptionOpts } from 'echarts'
+import type * as echarts from 'echarts/core'
+
+export type EChartsEngine = Pick<typeof echarts, 'init' | 'setPlatformAPI'>
 
 export type { EChartsOption, EChartsType, SetOptionOpts }
 

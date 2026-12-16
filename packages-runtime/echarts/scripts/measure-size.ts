@@ -12,13 +12,12 @@ const plugin = wevuECharts({
   modules: filename => filename.endsWith('/sales.ts') ? ['BarChart', 'GridComponent'] : [],
 })
 
-function chartSource(filename: string, option: string) {
+function chartSource(filename: string, option: string, engine = 'export { canvasEngine as echarts } from "@wevu/echarts/core"') {
   const transform = plugin.transform
   assert(typeof transform === 'function')
   const source = `
     import { defineEChartsOptions } from '@wevu/echarts/core'
-    import * as echarts from 'echarts/core'
-    export { echarts }
+    ${engine}
     export const createOption = data => defineEChartsOptions(${option})
   `
   const output = transform.call({
@@ -30,10 +29,12 @@ function chartSource(filename: string, option: string) {
   return output
 }
 const salesSource = chartSource('reports/sales.ts', 'data')
-const lineSource = chartSource('analytics/trend.ts', `{
+const lineOption = `{
   title: {}, tooltip: {}, grid: {}, xAxis: {}, yAxis: {},
   series: [{ type: 'line', data }],
-}`)
+}`
+const lineSource = chartSource('analytics/trend.ts', lineOption)
+const namespaceSource = chartSource('analytics/trend.ts', lineOption, `export * as echarts from 'echarts/core'`)
 
 async function measure(source: string, filename: string) {
   const startedAt = performance.now()
@@ -70,6 +71,8 @@ async function measure(source: string, filename: string) {
 
 const full = await measure(fullSource, 'full-echarts-entry.mjs')
 const line = await measure(lineSource, 'line-echarts-entry.mjs')
+const namespace = await measure(namespaceSource, 'namespace-echarts-entry.mjs')
+assert(line.bytes < namespace.bytes, 'The canvas engine must retain less code than the complete core namespace.')
 const sales = await measure(salesSource, 'bar-echarts-entry.mjs')
 assert(sales.retainedModules.some(path => path.includes('/chart/bar/')), 'The dynamic sales entry must register bar charts.')
 assert(!sales.retainedModules.some(path => path.includes('/chart/line/')), 'The dynamic sales entry must not retain line charts.')
@@ -85,6 +88,7 @@ assert(!line.retainedModules.some(path => path.includes('/chart/bar/')), 'The li
 stdout.write(`${JSON.stringify({
   ceilingBytes,
   full: { bytes: full.bytes, gzipBytes: full.gzipBytes, buildMs: full.buildMs },
+  namespace: { bytes: namespace.bytes, gzipBytes: namespace.gzipBytes },
   sales: { bytes: sales.bytes, gzipBytes: sales.gzipBytes, buildMs: sales.buildMs },
   treeShaken: {
     bytes: line.bytes,

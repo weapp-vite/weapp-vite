@@ -10,7 +10,7 @@ pnpm add @wevu/echarts echarts
 
 `@wevu/echarts` 只提供 Wevu 组件、平台适配和模块分析，ECharts 由宿主项目单独安装和提供。微信小程序建议将图表页及注册代码放在同一分包，不在主包导入图表，也不要将 `echarts` 添加到全局 npm 入口。
 
-在 `vite.config.ts` 中加入自动模块分析插件。页面必须在 setup 中调用 `provideECharts(echarts)`，让组件使用页面注册模块的同一个引擎。小程序使用组件子路径的默认导入，以便编译器生成 `usingComponents`。
+在 `vite.config.ts` 中加入自动模块分析插件。在图表页 setup 中调用 `provideECharts(canvasEngine)`，只向组件提供 `init` 和 `setPlatformAPI`，避免整套 `echarts/core` 导出被保留。已有项目仍可注入完整的 `echarts/core` 命名空间。小程序使用组件子路径的默认导入，以便编译器生成 `usingComponents`。
 
 ```ts
 import { wevuECharts } from '@wevu/echarts/vite'
@@ -37,11 +37,10 @@ wevuECharts({
 
 ```vue
 <script setup lang="ts">
-import { defineEChartsOptions, provideECharts } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, provideECharts } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import * as echarts from 'echarts/core'
 
-provideECharts(echarts)
+provideECharts(canvasEngine)
 
 const option = defineEChartsOptions({
   grid: { containLabel: true },
@@ -97,7 +96,7 @@ const option = defineEChartsOptions({
 
 ### 在微信逻辑层生成配置
 
-包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(echarts)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
+包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(canvasEngine)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
 
 ```ts
 import { defineEChartsOptions, provideEChartsOption } from '@wevu/echarts'
