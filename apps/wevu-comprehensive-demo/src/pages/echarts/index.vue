@@ -25,11 +25,24 @@ const option = computed(() => defineEChartsOptions({
   series: [{ name: 'Visits', type: 'line', smooth: true, data: values.value }],
 }))
 
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const barOption = computed(() => defineEChartsOptions({
   grid: { containLabel: true },
-  xAxis: { type: 'category', data: ['周一', '周二', '周三'] },
+  xAxis: { type: 'category', data: weekdays.slice(0, 3) },
   yAxis: { type: 'value' },
   series: [{ type: 'bar', data: values.value.slice(0, 3) }],
+}))
+
+const pieOption = computed(() => defineEChartsOptions({
+  tooltip: { trigger: 'item' },
+  series: [{
+    type: 'pie',
+    radius: ['35%', '60%'],
+    data: values.value.map((value, index) => ({
+      name: weekdays[index],
+      value,
+    })),
+  }],
 }))
 
 async function toggleBar() {
@@ -60,16 +73,22 @@ function handleChartClick(event: unknown) {
 
 <template>
   <view class="page">
-    <text class="page-title">ECharts</text>
+    <text class="page-title">每周访问趋势</text>
+    <text class="chart-mode">折线图 · 随数据自动更新</text>
     <view class="chart-frame">
       <ECharts :option="option" autoresize @click="handleChartClick" @error="handleError" />
     </view>
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <button class="refresh" @tap="updateChart">更新数据</button>
-    <button class="refresh" @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
+    <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
+    <button @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
     <view class="chart-frame">
       <ECharts ref="chart" :option="barOption" lazy-init manual-update autoresize @inited="onBarReady" @error="handleError" />
+    </view>
+    <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
+    <view class="chart-frame">
+      <ECharts class="weekly-share" :option="pieOption" init-on-visible autoresize @error="handleError" />
     </view>
   </view>
 </template>
@@ -95,6 +114,13 @@ function handleChartClick(event: unknown) {
 
 .refresh {
   margin-top: 24rpx;
+}
+
+.chart-mode {
+  display: block;
+  margin: 32rpx 0 16rpx;
+  color: #516170;
+  font-size: 28rpx;
 }
 
 .chart-event {

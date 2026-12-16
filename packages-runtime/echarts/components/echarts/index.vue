@@ -13,6 +13,7 @@ import {
   shallowRef,
   toRaw,
   toValue,
+  useElementIntersectionObserver,
   useNativeInstance,
   useTemplateRef,
   watch,
@@ -25,6 +26,7 @@ import { dispatchMouseEvent, dispatchTouch } from '../../src/platform/events'
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
   lazyInit: false,
+  initOnVisible: false,
   autoresize: false,
   loading: false,
   visible: true,
@@ -123,6 +125,17 @@ function useChart() {
   let moveFrame = 0
 
   let requested = false
+  const viewport = props.initOnVisible && !props.lazyInit
+    ? useElementIntersectionObserver<{ intersectionRatio: number }>({
+        selector: '.wevu-echarts',
+        onObserve({ intersectionRatio }) {
+          if (intersectionRatio > 0 && viewport?.observer) {
+            // eslint-disable-next-line ts/no-use-before-define -- 首次相交与主动初始化共用入口。
+            void init()
+          }
+        },
+      })
+    : undefined
   let mounted = false
   let initializing: Promise<EChartsType | null> | undefined
   let generation = 0
@@ -294,7 +307,7 @@ function useChart() {
   }
 
   function initialize() {
-    if (!mounted || !active.value || instanceRef || (props.lazyInit && !requested)) {
+    if (!mounted || !active.value || instanceRef || (!requested && (props.lazyInit || viewport))) {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
@@ -310,6 +323,7 @@ function useChart() {
   }
 
   function init() {
+    viewport?.disconnect()
     requested = true
     return initialize()
   }
@@ -445,6 +459,7 @@ function useChart() {
   }
 
   function dispose() {
+    viewport?.disconnect()
     generation++
     initializing = undefined
     requested = false
@@ -593,6 +608,10 @@ function useChart() {
 
   onMounted(() => {
     mounted = true
+    if (viewport && !viewport.observer) {
+      // 宿主没有可用的观察器时，回退到挂载初始化。
+      requested = true
+    }
     void initialize()
   })
   onResize(() => resize())

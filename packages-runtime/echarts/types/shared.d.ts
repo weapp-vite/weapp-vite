@@ -31,6 +31,7 @@ export interface EChartsProps {
   group?: string
   manualUpdate?: boolean
   lazyInit?: boolean
+  initOnVisible?: boolean
   autoresize?: EChartsAutoResize
   loading?: boolean
   loadingOptions?: EChartsLoadingOptions
