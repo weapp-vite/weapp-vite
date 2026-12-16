@@ -8,11 +8,13 @@ const channels = [
   { name: '社群', current: 20, previous: 25 },
 ]
 
-export type VisitorChannel = typeof channels[number]
+export function findVisitorChannel(name: string) {
+  return channels.find(channel => channel.name === name)
+}
 
 export function createVisitorOption(bars: boolean, week: 'current' | 'previous' = 'current', selected?: string) {
   const data = channels.map(channel => ({
-    ...channel,
+    name: channel.name,
     value: channel[week],
     itemStyle: { opacity: !selected || selected === channel.name ? 1 : 0.3 },
   }))

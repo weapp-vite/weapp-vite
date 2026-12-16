@@ -88,12 +88,18 @@ export function provideEChartsOption(keyOrValue: string | MaybeRefOrGetter<EChar
 
 type BundleOption<T> = (bundle: T) => EChartsOption
 
+export interface EChartsBundleLoader<T> {
+  (): Promise<EChartsEngine>
+  /** 同步读取当前提供者成功加载的模块，不触发下载或配置求值。 */
+  getBundle: () => T | undefined
+}
+
 /** 共享异步分包，按画布的 option-key 延迟生成配置；预加载只解析引擎。 */
 export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
   load: () => Promise<T>,
   options: BundleOption<T> | Record<string, BundleOption<T>>,
   loadOptions?: EChartsLoadOptions,
-): EngineLoader {
+): EChartsBundleLoader<T> {
   // 先确定请求未超时，再写入配置来源，避免迟到的旧分包覆盖重试结果。
   const request = timedLoader(load, loadOptions)
   let bundle: T | undefined
@@ -123,7 +129,7 @@ export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
     }
     provide(NAMED_OPTIONS_KEY, named)
   }
-  return preload
+  return Object.assign(preload, { getBundle: () => bundle })
 }
 
 export function provideEChartsInitOptions(value: MaybeRefOrGetter<EChartsProps['initOptions']>): void {
