@@ -115,6 +115,11 @@ for (const feature of ['axis/installBreak.js', 'scatter/jitterLayout.js', 'label
   assert(layouts.retainedModules.some(path => path.endsWith(feature)), `Missing ${feature}.`)
   assert(!line.retainedModules.some(path => path.endsWith(feature)), `Plain lines must not retain ${feature}.`)
 }
+const morph = await measure(chartSource('reports/morph.ts', `{
+  series: [{ id: 'weekly', type: data.bars ? 'bar' : 'pie', universalTransition: true, data: data.values }],
+}`), 'weekly-morph.mjs')
+assert(morph.retainedModules.some(path => path.endsWith('/animation/universalTransition.js')), 'Missing cross-series transition implementation.')
+assert(!line.retainedModules.some(path => path.endsWith('/animation/universalTransition.js')), 'Plain lines must not retain universal transitions.')
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])

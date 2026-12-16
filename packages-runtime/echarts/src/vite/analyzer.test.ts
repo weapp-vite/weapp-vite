@@ -200,6 +200,26 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart'])
   })
 
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['{ enabled: true, seriesKey: "weekly" }', true],
+    ['{ enabled: false }', false],
+    ['{ seriesKey: "weekly" }', false],
+    ['{ ...settings }', true],
+    ['{ enabled: animate }', true],
+    ['animate ? true : false', true],
+    ['animate ? false : { enabled: false }', false],
+  ])('resolves the transition feature for %s', (transition, enabled) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        series: [{ type: 'pie', universalTransition: ${transition}, data: [{ universalTransition: true, value: 5 }] }],
+      })
+    `)
+    expect(result?.modules.includes('UniversalTransition')).toBe(enabled)
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

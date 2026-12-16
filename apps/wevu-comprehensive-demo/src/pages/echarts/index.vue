@@ -137,8 +137,13 @@ provideEChartsOption('first-three-days', () => defineEChartsOptions({
 }))
 
 const ranked = ref(false)
+const weeklyBars = ref(false)
 provideEChartsOption('weekly-share', () => defineEChartsOptions({
-  tooltip: { trigger: 'item' },
+  animationDurationUpdate: 650,
+  tooltip: { trigger: 'item', confine: true },
+  grid: { left: 42, right: 16, top: 32, bottom: 36 },
+  xAxis: { type: 'category', show: weeklyBars.value },
+  yAxis: { type: 'value', show: weeklyBars.value },
   dataset: [
     {
       dimensions: ['day', 'visits'],
@@ -148,15 +153,28 @@ provideEChartsOption('weekly-share', () => defineEChartsOptions({
       transform: { type: 'sort', config: { dimension: 'visits', order: 'desc' } },
     },
   ],
-  series: [{
-    type: 'pie',
-    datasetIndex: ranked.value ? 1 : 0,
-    encode: { itemName: 'day', value: 'visits' },
-    radius: ['32%', '54%'],
-    label: {
-      formatter: ({ name, percent }) => `${name}\n${percent}%`,
-    },
-  }],
+  series: weeklyBars.value
+    ? [{
+        id: 'weekly',
+        type: 'bar',
+        universalTransition: true,
+        datasetIndex: ranked.value ? 1 : 0,
+        encode: { itemId: 'day', itemName: 'day', x: 'day', y: 'visits' },
+        barMaxWidth: 32,
+        colorBy: 'data',
+        label: { show: true, position: 'top' },
+      }]
+    : [{
+        id: 'weekly',
+        type: 'pie',
+        universalTransition: true,
+        datasetIndex: ranked.value ? 1 : 0,
+        encode: { itemId: 'day', itemName: 'day', value: 'visits' },
+        radius: ['32%', '54%'],
+        label: {
+          formatter: ({ name, percent }) => `${name}\n${percent}%`,
+        },
+      }],
 }))
 
 function releaseBar() {
@@ -324,8 +342,11 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
-    <text class="chart-mode">每周访问占比 · 进入时加载，离屏后释放画布</text>
-    <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
+    <text class="chart-mode">每周访问量 · 进入时加载，离屏后释放画布</text>
+    <view class="actions">
+      <button @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
+      <button @tap="weeklyBars = !weeklyBars">{{ weeklyBars ? '查看占比' : '查看数量' }}</button>
+    </view>
     <view class="chart-frame">
       <ECharts class="weekly-share" option-key="weekly-share" dispose-on-exit autoresize @error="handleError" />
     </view>

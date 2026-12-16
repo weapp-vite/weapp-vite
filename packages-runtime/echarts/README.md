@@ -126,7 +126,11 @@ const option = defineEChartsOptions({
 
 `defineEChartsOptions` 中声明 `dataset` 会注册 `DatasetComponent`。使用 `dataset.transform` 时，插件再注册 ECharts 内置的 `TransformComponent`，支持 `sort` 和 `filter`。`source` 中的业务列名不会触发图表组件注册。如果整个数据集来自运行时变量且包含转换，请显式补充 `TransformComponent`。
 
-微信示例的环形图通过 `datasetIndex` 在原始周序和访问量降序之间切换，不修改折线图与柱状图使用的原始数据。配置放在 `provideEChartsOption` 的 getter 中并启用 `dispose-on-exit`，滚动离屏时不再计算排序数据，重新进入时按页面保存的排序方式绘制。
+微信示例的每周访问图通过 `datasetIndex` 切换周序与降序。配置放在 `provideEChartsOption` 的 getter 中并启用 `dispose-on-exit`，离屏时不再计算排序数据，重新进入时按最新数据、排序和图表类型绘制。
+
+### 柱状图与环形图过渡
+
+两种系列使用相同的 `id`、`encode.itemId` 和 `universalTransition: true`，在同一个实例上切换。示例用星期匹配数据项，排序后仍能对应到同一天。插件会按需注册 `UniversalTransition`；静态关闭的配置不引入该模块，运行时开关则保留它。需要过渡时不要销毁实例或设置 `notMerge: true`。
 
 ### 按需加载图例
 

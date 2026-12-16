@@ -189,6 +189,24 @@ function componentModule(key: keyof typeof componentFallbacks, value: AstNode | 
   return fallback
 }
 
+function usesUniversalTransition(expression: AstNode | undefined): boolean {
+  const node = unwrapExpression(expression)
+  if (!node) {
+    return false
+  }
+  if (node.type === 'ConditionalExpression') {
+    return usesUniversalTransition(node.consequent) || usesUniversalTransition(node.alternate)
+  }
+  if (node.type === 'ObjectExpression') {
+    if (objectProperties(node).some(property => property.computed || property.type === 'SpreadElement')) {
+      return true
+    }
+    return usesUniversalTransition(propertyValue(node, 'enabled'))
+  }
+  // 运行时开关可能在任意一次更新时开启，只有确定关闭时才裁剪。
+  return node.value !== false && node.value !== null
+}
+
 export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[], dynamicSeries: boolean } {
   const modules = new Set<EChartsModuleName>(['CanvasRenderer'])
   const unknownSeries = new Set<string>()
@@ -265,6 +283,9 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       else {
         if (propertyValue(node, 'labelLayout')) {
           modules.add('LabelLayout')
+        }
+        if (usesUniversalTransition(propertyValue(node, 'universalTransition'))) {
+          modules.add('UniversalTransition')
         }
         const type = propertyValue(node, 'type')
         // media 和时间轴可仅覆盖样式或数据，沿用基础系列类型。
