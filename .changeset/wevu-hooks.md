@@ -1,5 +1,5 @@
 ---
-"@wevu/hooks": minor
+"@wevu/hooks": patch
 ---
 
 feat(hooks): 新增 Wevu 小程序组合式函数

@@ -1,5 +1,5 @@
 ---
-"@wevu/pixijs": minor
+"@wevu/pixijs": patch
 ---
 
 feat(pixijs): 新增跨端 2D、WebGL 3D 动画与小游戏开发包
