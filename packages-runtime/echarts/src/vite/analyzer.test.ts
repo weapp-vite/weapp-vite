@@ -132,6 +132,29 @@ describe('ECharts option module analysis', () => {
     expect(result?.unknownSeries).toEqual(['unknownChart'])
   })
 
+  it('registers matrix pies from a map callback without treating its data as series', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        matrix: { x: { data: months }, y: { data: channels } },
+        series: rows.map((row, i) => ({
+          type: 'pie' as const, coordinateSystem: 'matrix', coord: [i, 0],
+          data: row.map(value => ({ type: 'bar', value })),
+        })),
+      })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'MatrixComponent', 'PieChart'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it.each(['rows.map(createSeries)', 'rows.map(row => ({ type: row.kind }))'])('keeps %s dynamic', (series) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ series: ${series} })
+    `)
+    expect(result?.dynamicSeries).toBe(true)
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

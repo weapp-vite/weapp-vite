@@ -573,6 +573,123 @@ const examples: Example[] = [
         ],
       }),
   },
+  {
+    name: '极坐标柱',
+    title: '七日访问量 · 径向对比',
+    create: () =>
+      defineEChartsOptions({
+        polar: { radius: ['14%', '76%'] },
+        angleAxis: { type: 'category', data: days, startAngle: 90 },
+        radiusAxis: { max: 120, splitNumber: 3, axisLabel: { show: false } },
+        series: [{ type: 'bar', coordinateSystem: 'polar', data: visits, roundCap: true, colorBy: 'data' }],
+      }),
+  },
+  {
+    name: '日历热力',
+    title: '一月活跃度 · 颜色越深越活跃',
+    create: () =>
+      defineEChartsOptions({
+        calendar: {
+          range: '2026-01',
+          top: 30,
+          bottom: 12,
+          left: 36,
+          right: 16,
+          cellSize: ['auto', 'auto'],
+          dayLabel: { firstDay: 1, nameMap: ['日', '一', '二', '三', '四', '五', '六'] },
+          yearLabel: { show: false },
+          monthLabel: { show: false },
+          splitLine: { show: false },
+          itemStyle: { borderWidth: 2 },
+        },
+        visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#e8f5f1', '#68c6ad', '#126f68'] } },
+        series: [
+          {
+            type: 'heatmap',
+            coordinateSystem: 'calendar',
+            label: { show: true, formatter: ({ dataIndex }) => String(dataIndex + 1) },
+            data: Array.from({ length: 31 }, (_, i) => [
+              `2026-01-${String(i + 1).padStart(2, '0')}`,
+              (i * 17 + 23) % 101,
+            ]),
+          },
+        ],
+      }),
+  },
+  {
+    name: '矩阵饼图',
+    title: '各渠道新老访客占比',
+    create: () =>
+      defineEChartsOptions({
+        legend: { top: 2, data: ['新访客', '老访客'] },
+        matrix: {
+          left: 8,
+          right: 8,
+          top: 40,
+          bottom: 8,
+          x: { data: ['一月', '二月', '三月'], levelSize: 30 },
+          y: { data: ['搜索', '社群'], levelSize: 44 },
+        },
+        series: [36, 52, 69, 72, 47, 28].map((value, index) => ({
+          type: 'pie' as const,
+          coordinateSystem: 'matrix',
+          coord: [index % 3, Math.floor(index / 3)],
+          radius: ['30%', '70%'],
+          label: { show: false },
+          data: [
+            { name: '新访客', value },
+            { name: '老访客', value: 100 - value },
+          ],
+        })),
+      }),
+  },
+  {
+    name: '瀑布图',
+    title: '月度收支 · 余额变化',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: ['期初', '收入', '采购', '运费', '退款', '结余'] },
+        yAxis: {},
+        series: [
+          {
+            type: 'bar',
+            stack: 'balance',
+            silent: true,
+            itemStyle: { color: 'transparent' },
+            data: [0, 80, 105, 90, 78, 0],
+          },
+          {
+            type: 'bar',
+            stack: 'balance',
+            itemStyle: { color: '#207d76' },
+            data: [80, 60, '-', '-', '-', 78],
+          },
+          {
+            type: 'bar',
+            stack: 'balance',
+            itemStyle: { color: '#d97742' },
+            data: ['-', '-', 35, 15, 12, '-'],
+          },
+        ],
+      }),
+  },
+  {
+    name: '玫瑰图',
+    title: '渠道贡献 · 南丁格尔玫瑰图',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'pie',
+            roseType: 'area',
+            radius: ['15%', '72%'],
+            itemStyle: { borderRadius: 6 },
+            data: channels.map((name, index) => ({ name, value: shares[index] })),
+          },
+        ],
+      }),
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

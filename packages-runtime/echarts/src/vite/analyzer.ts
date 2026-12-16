@@ -9,7 +9,7 @@ interface AstNode {
   imported?: AstNode
   local?: AstNode
   specifiers?: AstNode[]
-  body?: AstNode[]
+  body?: AstNode[] | AstNode
   callee?: AstNode
   arguments?: AstNode[]
   argument?: AstNode
@@ -168,6 +168,17 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       readSection(node.consequent, section)
       readSection(node.alternate, section)
     }
+    else if (node?.type === 'CallExpression' && node.callee?.type === 'MemberExpression'
+      && !node.callee.computed && propertyName(node.callee.property) === 'map') {
+      const callback = node.arguments?.[0]
+      const body = callback?.body
+      if (callback?.type === 'ArrowFunctionExpression' && body && !Array.isArray(body) && body.type !== 'BlockStatement') {
+        readSection(body, section)
+      }
+      else {
+        dynamicSeries = true
+      }
+    }
     else if (node?.type === 'SpreadElement') {
       readSection(node.argument, section)
     }
@@ -251,7 +262,10 @@ export function isStaticOption(node: AstNode | undefined): node is AstNode {
 
 export function getHelperNames(program: AstNode): Set<string> {
   const names = new Set<string>()
-  for (const statement of program.body ?? []) {
+  if (!Array.isArray(program.body)) {
+    return names
+  }
+  for (const statement of program.body) {
     if (statement.type !== 'ImportDeclaration') {
       continue
     }

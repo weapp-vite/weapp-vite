@@ -114,6 +114,7 @@ export const optionKeyToModules = {
   markArea: ['MarkAreaComponent'],
   markLine: ['MarkLineComponent'],
   markPoint: ['MarkPointComponent'],
+  matrix: ['MatrixComponent'],
   parallel: ['ParallelComponent'],
   polar: ['PolarComponent'],
   radar: ['RadarComponent'],

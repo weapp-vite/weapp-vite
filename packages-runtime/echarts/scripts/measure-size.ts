@@ -90,6 +90,13 @@ for (const type of ['line', 'bar']) {
   assert(responsive.retainedModules.some(path => path.includes(`/chart/${type}/`)), `Missing responsive ${type} chart.`)
 }
 assert(!responsive.retainedModules.some(path => path.includes('/chart/pie/')), 'Responsive entries must not retain unrelated pie charts.')
+const matrix = await measure(chartSource('reports/matrix.ts', `{
+  matrix: { x: { data: ['A', 'B'] }, y: { data: ['C'] } },
+  series: data.map((row, i) => ({ type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data: row })),
+}`), 'matrix-pies.mjs')
+assert(matrix.retainedModules.some(path => path.includes('/component/matrix/MatrixView.js')), 'Matrix pies require the matrix view.')
+assert(matrix.retainedModules.some(path => path.includes('/chart/pie/')), 'Mapped pies require the pie series.')
+assert(!line.retainedModules.some(path => path.includes('/component/matrix/')), 'Plain lines must not retain matrix components.')
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])

@@ -295,7 +295,7 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
-    <navigator class="chart-mode" url="/pages/chart-gallery/index">查看全部 23 种图表 ›</navigator>
+    <navigator class="chart-mode" url="/pages/chart-gallery/index">查看全部 28 个图表示例 ›</navigator>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
     <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
     <view class="chart-frame">
