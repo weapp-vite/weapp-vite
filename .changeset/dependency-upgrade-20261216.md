@@ -37,6 +37,7 @@
 '@weapp-vite/tailwindcss': patch
 '@weapp-vite/upload': patch
 '@weapp-vite/volar': patch
+'@weapp-vite/vscode': patch
 '@weapp-vite/web': patch
 '@weapp-vite/wxml': patch
 '@wevu/a2ui': patch
