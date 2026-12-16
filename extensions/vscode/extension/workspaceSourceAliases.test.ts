@@ -31,12 +31,16 @@ it('transforms config modules with the extension config before unrelated apps ha
       await writeFile(file, JSON.stringify(config))
     }
     await writeFile(configModule, source)
-    await assert.rejects(transformWithOxc(source, configModule), /Failed to load tsconfig.*tsconfig\.shared\.json/su)
+    const discovered = await transformWithOxc(source, configModule)
+    assert.deepEqual(discovered.warnings, [])
+    assert.match(discovered.code, /export const answer\s*=\s*42/u)
 
     const config = await resolveConfig({ ...unitConfig, configFile: false, root: extensionRoot, logLevel: 'silent' }, 'serve')
     assert.equal(config.tsconfig, path.join(extensionRoot, 'tsconfig.json').replaceAll('\\', '/'))
     const transformed = await transformWithOxc(source, configModule, {}, undefined, config)
     assert.match(transformed.code, /export const answer\s*=\s*42/u)
+    assert.deepEqual(transformed.warnings, [])
+    assert.ok(transformed.tsconfigFilePaths?.includes(config.tsconfig as string))
   }
   finally {
     await rm(root, { recursive: true, force: true })

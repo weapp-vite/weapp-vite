@@ -21,16 +21,22 @@ it('scans simulator dependencies without loading unrelated app project reference
     await fs.writeFile(entry, 'export { value } from "./dependency"')
     await fs.writeFile(dependency, 'export const value: number = 42')
 
-    await expect(scan({ cwd: root, input: entry, logLevel: 'silent' }))
-      .rejects
-      .toThrow('TSCONFIG_ERROR')
+    const discoveredWarnings: Array<{ code?: string, message: string }> = []
+    await scan({
+      cwd: root,
+      input: entry,
+      onLog: (_level, log) => { discoveredWarnings.push(log) },
+    })
+    expect(discoveredWarnings).toEqual([])
+    expect(simulatorConfig.optimizeDeps?.rolldownOptions?.tsconfig).toBe(false)
 
     const scanned: string[] = []
+    const warnings: unknown[] = []
     await scan({
       ...simulatorConfig.optimizeDeps?.rolldownOptions,
       cwd: root,
       input: entry,
-      logLevel: 'silent',
+      onLog: (_level, log) => { warnings.push(log) },
       plugins: [{
         name: 'record-scanned-modules',
         load(id) {
@@ -39,6 +45,7 @@ it('scans simulator dependencies without loading unrelated app project reference
       }],
     })
     expect(scanned).toEqual(expect.arrayContaining([entry, dependency]))
+    expect(warnings).toEqual([])
   }
   finally {
     await fs.rm(root, { recursive: true, force: true })
