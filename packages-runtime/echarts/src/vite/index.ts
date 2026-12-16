@@ -82,7 +82,7 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
       if (options.include && !options.include.test(filename)) {
         return null
       }
-      if (!configuredModules.length && !code.includes('defineEChartsOptions')) {
+      if (!code.includes('defineEChartsOptions')) {
         return null
       }
       const extracted = extractSources(code, filename)
@@ -100,7 +100,7 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
       const program = { body } as unknown as Parameters<typeof getHelperNames>[0]
       const helperNames = getHelperNames(program)
       const optionCalls = findOptionCalls(program, helperNames)
-      if (!optionCalls.length && !configuredModules.length) {
+      if (!optionCalls.length) {
         return null
       }
 
@@ -122,7 +122,7 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
           diagnostics.push(`unsupported static series type(s): ${result.unknownSeries.join(', ')}`)
         }
       }
-      if (optionCalls.length && selected.size === 1 && selected.has('CanvasRenderer')) {
+      if (selected.size === 1 && selected.has('CanvasRenderer')) {
         this.error(`[@wevu/echarts-auto-modules] ${filename}: no static series type was found; configure modules for dynamic option data.`)
       }
       if (diagnostics.length) {

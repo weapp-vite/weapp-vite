@@ -57,7 +57,9 @@ const option = defineEChartsOptions({
 
 默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。设置 `lazy-init` 后，在容器有尺寸时调用 `await chart.value?.init()`，成功返回实例，隐藏或失败时返回 `null`，失败通过 `error` 事件报告。隐藏期间的初始化请求会在显示后继续，可监听 `inited`。这只延迟 Canvas 初始化，代码下载由微信分包控制。
 
-`defineEChartsOptions()` 只分析静态对象。接口返回的 option 需要显式注册模块。
+微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
+
+`defineEChartsOptions()` 只分析静态对象。接口返回的 option 可用 `wevuECharts({ modules: ['BarChart', 'GridComponent'] })` 指定模块，再调用 `defineEChartsOptions(data)`。插件只向调用该助手的文件注入注册代码；不使用助手时，在分包内手动注册：
 
 ```ts
 import { registerEChartsModules } from '@wevu/echarts/core'

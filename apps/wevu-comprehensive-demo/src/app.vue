@@ -10,6 +10,7 @@ use(storeManager)
 
 defineAppJson({
   pages: appPages,
+  lazyCodeLoading: 'requiredComponents',
   window: {
     navigationBarTitleText: 'WeVu 综合示例',
     navigationBarBackgroundColor: '#667eea',
