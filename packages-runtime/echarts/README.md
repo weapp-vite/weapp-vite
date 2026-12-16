@@ -39,21 +39,29 @@ wevuECharts({
 
 ```ts
 // engine.ts：将跨包导入放在独立的 TS 模块中，交给原生分包分析器处理。
-export async function loadEngine() {
-  const { canvasEngine } = await import('../echarts/lazy')
-  return canvasEngine
+export function loadCharts() {
+  return import('../echarts/lazy')
 }
 ```
 
 ```ts
 // 页面 setup
-import { provideEChartsLoader } from '@wevu/echarts/injection'
-import { loadEngine } from './engine'
+import { provideEChartsLoader, provideEChartsOption } from '@wevu/echarts/injection'
+import { ref } from 'wevu'
+import { loadCharts } from './engine'
 
-const preload = provideEChartsLoader(loadEngine)
+const bars = ref(false)
+let charts: Awaited<ReturnType<typeof loadCharts>>
+const preload = provideEChartsLoader(async () => {
+  charts = await loadCharts()
+  return charts.canvasEngine
+})
+provideEChartsOption(() => charts.createVisitorOption(bars.value))
 ```
 
-开启 `weapp.chunks.dynamicImports: 'native'`，使用静态相对路径指向已声明的**普通分包**。在目标模块中导入引擎并注册所需系列、组件和渲染器。不要在主包调用 `defineEChartsOptions()`，否则插件会把注册依赖引回主包。独立分包不适用这种跨包导入，仍通过页面导航进入。
+开启 `weapp.chunks.dynamicImports: 'native'`，使用静态相对路径指向已声明的**普通分包**。示例 `pages/echarts/lazy.ts` 导出 `canvasEngine` 和 `createVisitorOption()`，在配置工厂内调用 `defineEChartsOptions()`，让插件将环形图、柱状图和所需组件注册在分包内。不要在主包调用这个助手，否则插件会把注册依赖引回主包。独立分包不适用这种跨包导入，仍通过页面导航进入。
+
+两种图表代码随同一分包加载，但只有当前选中的配置会被构造。预加载后可先选图再绘制；绘制后切换图表会复用画布，通过 `:update-options="{ notMerge: true }"` 清除上一个图表的坐标轴。释放再加载时使用最后一次选择。
 
 调用 `await preload()` 只加载引擎，不读取图表配置、不创建 Canvas，也不触发 `inited`。预加载失败时 Promise 会拒绝，调用方应捕获错误；再次调用 `preload()` 或组件的 `init()` 即可重试。不需要预加载时可忽略返回值。
 

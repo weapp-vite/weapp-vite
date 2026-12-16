@@ -3,21 +3,24 @@ import type { EChartsInstance } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { provideEChartsLoader, provideEChartsOption } from '@wevu/echarts/injection'
 import { ref, useTemplateRef } from 'wevu'
-import { loadEngine } from './engine'
+import { loadCharts } from './engine'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: '异步图表' })
 
 const chart = useTemplateRef<EChartsInstance>('chart')
+const bars = ref(false)
+const updateOptions = { notMerge: true }
+let charts: Awaited<ReturnType<typeof loadCharts>>
 const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const engineState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 
 const preload = provideEChartsLoader(async () => {
   engineState.value = 'loading'
   try {
-    const engine = await loadEngine()
+    charts = await loadCharts()
     engineState.value = 'ready'
-    return engine
+    return charts.canvasEngine
   }
   catch (error) {
     engineState.value = 'failed'
@@ -37,19 +40,8 @@ async function preloadOnly() {
   }
 }
 
-provideEChartsOption(() => ({
-  animation: false,
-  series: [{
-    type: 'pie' as const,
-    radius: ['40%', '66%'],
-    label: { formatter: '{b}\n{d}%' },
-    data: [
-      { name: '搜索', value: 48 },
-      { name: '推荐', value: 32 },
-      { name: '社群', value: 20 },
-    ],
-  }],
-}))
+// 引擎加载成功且画布挂载后才执行，预加载和释放期间不构造配置。
+provideEChartsOption(() => charts.createVisitorOption(bars.value))
 
 function onError() {
   if (state.value === 'loading') {
@@ -75,7 +67,10 @@ function toggleChart() {
   <view class="page">
     <view class="title">访客来源</view>
     <view class="frame">
-      <ECharts ref="chart" lazy-init :forward-events="[]" @inited="state = 'ready'" @error="onError" />
+      <ECharts
+        ref="chart" lazy-init shallow-update :update-options="updateOptions" :forward-events="[]"
+        @inited="state = 'ready'" @error="onError"
+      />
       <view v-if="state !== 'ready'" class="status">
         <text v-if="engineState === 'loading'">正在加载分包引擎…</text>
         <text v-else-if="engineState === 'failed'">分包加载失败，请重试</text>
@@ -92,6 +87,9 @@ function toggleChart() {
       :disabled="engineState === 'loading'" :loading="engineState === 'loading'" @tap="preloadOnly"
     >
       {{ engineState === 'failed' ? '重试预加载' : '仅预加载引擎' }}
+    </button>
+    <button v-if="engineState === 'ready' && state !== 'loading'" class="preload" @tap="bars = !bars">
+      {{ bars ? '切换为环形图' : '切换为柱状图' }}
     </button>
   </view>
 </template>
