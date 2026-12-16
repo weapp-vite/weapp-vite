@@ -26,6 +26,19 @@ describe('ECharts option module analysis', () => {
     expect(result?.unknownSeries).toEqual([])
   })
 
+  it('registers both conditional series branches without treating data as charts', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        series: [
+          { type: 'line', data: [{ type: 'pie', value: 2 }] },
+          ...(compare ? [{ type: 'bar' as const }] : [{ type: 'scatter' }]),
+        ],
+      })
+    `)
+    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'LineChart', 'ScatterChart'])
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

@@ -65,6 +65,7 @@
     "src/platform/echarts.ts",
     "src/platform/events.ts",
     "src/types.ts",
+    "src/update.ts",
     "types"
   ],
   "engines": {

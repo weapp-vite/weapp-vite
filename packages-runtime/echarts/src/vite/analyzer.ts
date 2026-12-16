@@ -12,6 +12,9 @@ interface AstNode {
   body?: AstNode[]
   callee?: AstNode
   arguments?: AstNode[]
+  argument?: AstNode
+  consequent?: AstNode
+  alternate?: AstNode
   properties?: AstNode[]
   key?: AstNode
   computed?: boolean
@@ -45,6 +48,13 @@ function objectProperties(node: AstNode): AstNode[] {
 
 function propertyValue(node: AstNode, name: string): AstNode | undefined {
   return objectProperties(node).find(property => propertyName(property.key) === name)?.value as AstNode | undefined
+}
+
+function unwrapExpression(node: AstNode | undefined): AstNode | undefined {
+  while (node?.type === 'ParenthesizedExpression' || node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression') {
+    node = node.expression
+  }
+  return node
 }
 
 function readStaticString(node: AstNode | undefined): string | undefined {
@@ -81,7 +91,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
   const modules = new Set<EChartsModuleName>(['CanvasRenderer'])
   const unknownSeries = new Set<string>()
   const addSeries = (node: AstNode) => {
-    const type = readStaticString(propertyValue(node, 'type'))
+    const type = readStaticString(unwrapExpression(propertyValue(node, 'type')))
     if (!type) {
       return
     }
@@ -94,12 +104,18 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   }
 
-  const readSeries = (node: AstNode | undefined) => {
-    if (node?.type === 'ArrayExpression') {
+  const readSeries = (expression: AstNode | undefined): void => {
+    const node = unwrapExpression(expression)
+    if (node?.type === 'ConditionalExpression') {
+      readSeries(node.consequent)
+      readSeries(node.alternate)
+    }
+    else if (node?.type === 'SpreadElement') {
+      readSeries(node.argument)
+    }
+    else if (node?.type === 'ArrayExpression') {
       for (const element of node.elements ?? []) {
-        if (element?.type === 'ObjectExpression') {
-          addSeries(element)
-        }
+        readSeries(element)
       }
     }
     else if (node?.type === 'ObjectExpression') {

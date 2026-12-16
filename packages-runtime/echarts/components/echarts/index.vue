@@ -22,6 +22,7 @@ import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { dispatchMouseEvent, dispatchTouch } from '../../src/platform/events'
+import { resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -197,7 +198,8 @@ function useChart() {
     if (!instanceRef || props.manualUpdate || !option) {
       return
     }
-    instanceRef.setOption(toRaw(option) as EChartsOption, currentUpdateOptions.value)
+    const raw = toRaw(option) as EChartsOption
+    instanceRef.setOption(raw, resolveUpdateOptions(raw, currentUpdateOptions.value))
     pendingOption.value = false
     updateLoading()
   }

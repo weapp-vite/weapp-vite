@@ -17,12 +17,19 @@ function handleError(error: Error) {
   failure.value = error.message
 }
 const lastClicked = ref('')
+const compare = ref(false)
+const previousWeek = [80, 160, 110, 130, 120, 90, 170]
 const option = computed(() => defineEChartsOptions({
   grid: { left: 18, right: 18, top: 36, bottom: 24, containLabel: true },
   tooltip: { trigger: 'axis' },
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
-  series: [{ name: 'Visits', type: 'line', smooth: true, data: values.value }],
+  series: [
+    { id: 'current', name: '本周', type: 'line', smooth: true, data: values.value },
+    ...(compare.value
+      ? [{ id: 'previous', name: '上周', type: 'line' as const, smooth: true, data: previousWeek }]
+      : []),
+  ],
 }))
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -80,7 +87,10 @@ function handleChartClick(event: unknown) {
     </view>
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
-    <button class="refresh" @tap="updateChart">更新数据</button>
+    <view class="actions">
+      <button @tap="updateChart">更新数据</button>
+      <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
+    </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <button @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
     <view class="chart-frame">
@@ -112,8 +122,14 @@ function handleChartClick(event: unknown) {
   border-radius: 8rpx;
 }
 
-.refresh {
+.actions {
+  display: flex;
+  gap: 16rpx;
   margin-top: 24rpx;
+}
+
+.actions button {
+  flex: 1;
 }
 
 .chart-mode {

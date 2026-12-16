@@ -57,6 +57,8 @@ const option = defineEChartsOptions({
 
 默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。
 
+动态增删曲线时，给 `series` 数组中的每一项设置稳定、唯一的 `id`。组件按 `id` 保留匹配项，移除不再出现的系列，`series: []` 清空全部系列。未提供 `series` 或数组中存在无 `id` 的项时，沿用 ECharts 默认合并规则。显式传入 `update-options` 或手动调用 `setOption()` 时不做自动替换。插件能识别 `series` 中使用三元表达式和数组展开声明的静态图表类型。
+
 设置 `lazy-init` 后，组件只保留容器，直到调用 `await chart.value?.init()` 才创建原生 Canvas 和图表。成功返回实例，隐藏或失败时返回 `null`，失败通过 `error` 事件报告。隐藏期间的请求会在显示后继续，可监听 `inited`。调用 `dispose()` 可销毁实例并移除画布；再次 `init()` 时应用当前 `option`，不会恢复仅通过 `setOption()` 写入的数据。
 
 长页面可使用 `<ECharts :option="option" init-on-visible />`。组件首次进入可视区时创建 Canvas 并应用最新配置，随后停止观察，滚出再返回不会重建。宿主没有可用的可视区观察器时回退到挂载初始化。可提前调用 `init()`；同时设置 `lazy-init` 时以手动初始化为准。`dispose()` 后需要主动调用 `init()` 才会重建。
