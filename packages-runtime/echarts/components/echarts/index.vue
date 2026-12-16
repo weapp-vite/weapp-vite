@@ -159,6 +159,23 @@ function useChart() {
         },
       })
     : undefined
+  const loadEngine = context.loadEngine
+  const prefetch = viewport && loadEngine && props.preloadMargin
+    ? useElementIntersectionObserver<{ intersectionRatio: number }>({
+        selector: '.wevu-echarts',
+        relativeToViewport: props.preloadMargin,
+        onObserve({ intersectionRatio }) {
+          if (!prefetch?.observer || intersectionRatio <= 0) {
+            return
+          }
+          prefetch.disconnect()
+          if (pageVisible.value && props.visible !== false && !requested) {
+            // 预加载失败不阻止首次绘制；正式初始化会重试并通过 error 报告失败。
+            void loadEngine().catch(() => undefined)
+          }
+        },
+      })
+    : undefined
   let mounted = false
   let initializing: Promise<EChartsType | null> | undefined
   let initialization: ReturnType<typeof createChartInitialization> | undefined
@@ -425,6 +442,7 @@ function useChart() {
   }
 
   function init() {
+    prefetch?.disconnect()
     if (!recycle) {
       viewport?.disconnect()
     }
@@ -567,6 +585,7 @@ function useChart() {
   }
 
   function dispose() {
+    prefetch?.disconnect()
     viewport?.disconnect()
     releaseCanvas()
   }

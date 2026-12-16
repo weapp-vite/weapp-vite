@@ -41,6 +41,8 @@ export interface EChartsProps {
   initOnVisible?: boolean
   /** 挂载时设置观察区域相对视口的边距（px），正值向外扩展。 */
   viewportMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
+  /** 接近视口时只预加载异步引擎，按实际绘制区域创建画布。单位为逻辑像素。 */
+  preloadMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
   /** 首次进入观察区域时初始化，完全离开后释放实例和原生画布。 */
   disposeOnExit?: boolean
   /** 页面隐藏或 visible 变为 false 时释放画布，显示时恢复已请求的图表。 */

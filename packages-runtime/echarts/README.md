@@ -152,6 +152,10 @@ const option = defineEChartsOptions({
 
 微信长页面可用 `<ECharts option-key="weekly" dispose-on-exit :viewport-margin="{ top: 96, bottom: 96 }" />`。在挂载时按逻辑像素（不是 rpx）扩展观察区域：图表距屏幕还有 96px 时开始创建画布，滚出这段缓冲区才释放。在屏幕边缘来回滚动时仍复用实例。只需预加载、不想回收时改用 `init-on-visible`。默认边距为零；单独设置边距不会启用观察，也不会预下载微信分包。
 
+若只想提前下载引擎，可像微信「分包场景」页一样使用 `provideEChartsBundle()` 和 `<ECharts dispose-on-exit :preload-margin="{ bottom: 160 }" />`。图表距屏幕下沿 160 个逻辑像素时只请求引擎，不生成配置或创建画布；进入视口才绘制，离屏后回收画布，再次进入时复用已加载的引擎。`preload-margin` 和 `viewport-margin` 都相对屏幕计算，不相加。
+
+预加载只尝试一次，失败后首次绘制会重新请求，正式加载失败才触发 `error`。仅异步引擎配合 `init-on-visible` 或 `dispose-on-exit` 时启用；手动 `lazy-init` 不会自动预加载。
+
 长列表中可改用 `<ECharts option-key="share" dispose-on-exit />`。它包含首次可见加载，并在容器完全离屏时销毁实例、移除原生画布、取消尚未完成的初始化。保留有尺寸的容器以继续观察，再次进入时按最新配置重建。仅存在于实例中的缩放、选择和手动更新不会保留，需要持久化时请将状态写入页面配置或使用 `init-on-visible`。`lazy-init` 优先，显式 `dispose()` 会停止观察，调用 `init()` 后恢复。
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。

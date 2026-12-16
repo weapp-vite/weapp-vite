@@ -1,5 +1,8 @@
-<script lang="ts">
-import { defineComponent, ref } from 'wevu'
+<script setup lang="ts">
+import ECharts from '@wevu/echarts/components/echarts'
+import { provideEChartsBundle } from '@wevu/echarts/injection'
+import { ref } from 'wevu'
+import { loadCharts } from '../chart-loader/engine'
 
 interface PackageInfo {
   title: string
@@ -34,77 +37,71 @@ function loadSubPackage(root: string) {
   })
 }
 
-export default defineComponent({
-  setup() {
-    const canLoadSubPackage = typeof host.loadSubPackage === 'function'
-    const loadingRoot = ref<string | null>(null)
-    const loadResult = ref('')
+const canLoadSubPackage = typeof host.loadSubPackage === 'function'
+const loadingRoot = ref<string | null>(null)
+const loadResult = ref('')
+const engineReady = ref(false)
+const chartError = ref(false)
+provideEChartsBundle(async () => {
+  const charts = await loadCharts()
+  engineReady.value = true
+  return charts
+}, charts => charts.createVisitorOption(true))
 
-    const packages: PackageInfo[] = [
-      {
-        title: '普通分包 A',
-        desc: '可与主包/其他普通分包共享 store 与模块',
-        root: 'subpackages/normal-a',
-        home: '/subpackages/normal-a/pages/home/index',
-        detail: '/subpackages/normal-a/pages/detail/index',
-        independent: false,
-      },
-      {
-        title: '普通分包 B',
-        desc: '与普通分包 A 共享同一个 counter store',
-        root: 'subpackages/normal-b',
-        home: '/subpackages/normal-b/pages/home/index',
-        detail: '/subpackages/normal-b/pages/detail/index',
-        independent: false,
-      },
-      {
-        title: '独立分包 A',
-        desc: '独立运行环境（示例使用本分包内局部状态）',
-        root: 'subpackages/independent-a',
-        home: '/subpackages/independent-a/pages/home/index',
-        detail: '/subpackages/independent-a/pages/detail/index',
-        independent: true,
-      },
-      {
-        title: '独立分包 B',
-        desc: '第二个独立分包，便于对比与联调',
-        root: 'subpackages/independent-b',
-        home: '/subpackages/independent-b/pages/home/index',
-        detail: '/subpackages/independent-b/pages/detail/index',
-        independent: true,
-      },
-    ]
-
-    async function onLoadPackage(root: string) {
-      loadingRoot.value = root
-      loadResult.value = `loading: ${root}`
-      try {
-        await loadSubPackage(root)
-        loadResult.value = `loaded: ${root}`
-      }
-      catch (error) {
-        const message = error instanceof Error ? error.message : String(error ?? 'unknown error')
-        loadResult.value = `failed: ${root} (${message})`
-      }
-      finally {
-        loadingRoot.value = null
-      }
-    }
-
-    function navigateTo(url: string) {
-      wx.navigateTo({ url })
-    }
-
-    return {
-      canLoadSubPackage,
-      packages,
-      loadingRoot,
-      loadResult,
-      onLoadPackage,
-      navigateTo,
-    }
+const packages: PackageInfo[] = [
+  {
+    title: '普通分包 A',
+    desc: '可与主包/其他普通分包共享 store 与模块',
+    root: 'subpackages/normal-a',
+    home: '/subpackages/normal-a/pages/home/index',
+    detail: '/subpackages/normal-a/pages/detail/index',
+    independent: false,
   },
-})
+  {
+    title: '普通分包 B',
+    desc: '与普通分包 A 共享同一个 counter store',
+    root: 'subpackages/normal-b',
+    home: '/subpackages/normal-b/pages/home/index',
+    detail: '/subpackages/normal-b/pages/detail/index',
+    independent: false,
+  },
+  {
+    title: '独立分包 A',
+    desc: '独立运行环境（示例使用本分包内局部状态）',
+    root: 'subpackages/independent-a',
+    home: '/subpackages/independent-a/pages/home/index',
+    detail: '/subpackages/independent-a/pages/detail/index',
+    independent: true,
+  },
+  {
+    title: '独立分包 B',
+    desc: '第二个独立分包，便于对比与联调',
+    root: 'subpackages/independent-b',
+    home: '/subpackages/independent-b/pages/home/index',
+    detail: '/subpackages/independent-b/pages/detail/index',
+    independent: true,
+  },
+]
+
+async function onLoadPackage(root: string) {
+  loadingRoot.value = root
+  loadResult.value = `loading: ${root}`
+  try {
+    await loadSubPackage(root)
+    loadResult.value = `loaded: ${root}`
+  }
+  catch (error) {
+    const message = error instanceof Error ? error.message : String(error ?? 'unknown error')
+    loadResult.value = `failed: ${root} (${message})`
+  }
+  finally {
+    loadingRoot.value = null
+  }
+}
+
+function navigateTo(url: string) {
+  wx.navigateTo({ url })
+}
 </script>
 
 <template>
@@ -164,6 +161,22 @@ export default defineComponent({
         </view>
       </view>
     </view>
+
+    <view class="section">
+      <view class="section-title">访客来源 · 分包图表</view>
+      <view class="tip">
+        距屏幕 160px 时预加载引擎，进入屏幕后绘制，离屏释放画布。
+      </view>
+      <view class="tip-inline">
+        {{ chartError ? '加载失败，滚出后重新进入可重试' : engineReady ? '图表引擎已就绪' : '等待加载图表引擎' }}
+      </view>
+      <view class="traffic-frame">
+        <ECharts
+          class="traffic-chart" dispose-on-exit :preload-margin="{ bottom: 160 }" :forward-events="[]"
+          @inited="chartError = false" @error="chartError = true"
+        />
+      </view>
+    </view>
   </view>
 </template>
 
@@ -189,6 +202,11 @@ export default defineComponent({
   background: #f7f7ff;
   color: #4b4b7a;
   font-size: 24rpx;
+}
+
+.traffic-frame {
+  width: 100%;
+  height: 460rpx;
 }
 
 .pkg-card {
