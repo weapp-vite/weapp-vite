@@ -24,7 +24,7 @@ const externalProject = process.env.WEAPP_VITE_E2E_STARTUP_CLASSIC_PROJECT
 
 for (const host of hosts) {
   for (const requested of ['auto', 'stateful-experimental'] as const) {
-    describe(`${host} ${requested} compiler capability startup fallback`, { concurrent: false }, () => {
+    describe(`${host} ${requested} HMR capability startup fallback`, { concurrent: false }, () => {
       let fixture: Awaited<ReturnType<typeof createStatefulHmrProject>> | undefined
       let dev: ReturnType<typeof startDevProcess> | undefined
       let publication: ReturnType<typeof createNativeHmrPublication> | undefined
@@ -158,10 +158,10 @@ for (const host of hosts) {
           env: createDevProcessEnv(),
           reject: false,
         })
-        publication = createNativeHmrPublication(app, dev, requested, ['compiler-provider'])
+        publication = createNativeHmrPublication(app, dev, requested, ['compiler-provider', 'runtime-contract'])
         await dev.waitForOutput('[weapp-vite] HMR classic ready ', 'startup classic fallback completion')
         await dev.waitFor(waitForFileContains(outputFile, 'STATEFUL-NATIVE-BASE'), 'initial classic native output')
-        expect(dev.getOutput()).toContain('"reason":"compiler-provider"')
+        expect(dev.getOutput()).toMatch(/"reason":"(?:compiler-provider|runtime-contract)"/)
         await assertClassicArtifacts()
         for (const extension of ['js', 'json', 'wxml']) {
           expect(await fs.pathExists(path.join(app, `dist/pages/native/index.${extension}`))).toBe(true)
