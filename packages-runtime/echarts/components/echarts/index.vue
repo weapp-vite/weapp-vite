@@ -32,6 +32,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   lazyInit: false,
   initOnVisible: false,
   disposeOnExit: false,
+  disposeDelay: 0,
   disposeOnHide: false,
   autoresize: false,
   loading: false,
@@ -139,6 +140,15 @@ function useChart() {
   let touch: ReturnType<typeof createTouchHandler> | undefined
 
   let requested = false
+  let exitTimer: ReturnType<typeof setTimeout> | undefined
+
+  function cancelExit() {
+    if (exitTimer !== undefined) {
+      clearTimeout(exitTimer)
+      exitTimer = undefined
+    }
+  }
+
   const recycle = props.disposeOnExit && !props.lazyInit
   const viewport = (props.initOnVisible || recycle) && !props.lazyInit
     ? useElementIntersectionObserver<{ intersectionRatio: number }>({
@@ -153,8 +163,16 @@ function useChart() {
             void init()
           }
           else if (recycle && requested) {
-            // eslint-disable-next-line ts/no-use-before-define -- 保留容器观察器以便下次进入时重新加载。
-            releaseCanvas()
+            // 只有已绘制的实例值得保留；分包和节点查询仍应立即取消。
+            if (instanceRef && props.disposeDelay > 0) {
+              requested = false
+              // eslint-disable-next-line ts/no-use-before-define -- 回收时保留观察器。
+              exitTimer = setTimeout(releaseCanvas, props.disposeDelay)
+            }
+            else {
+              // eslint-disable-next-line ts/no-use-before-define -- 取消仍在等待的初始化。
+              releaseCanvas()
+            }
           }
         },
       })
@@ -442,6 +460,7 @@ function useChart() {
   }
 
   function init() {
+    cancelExit()
     prefetch?.disconnect()
     if (!recycle) {
       viewport?.disconnect()
@@ -556,6 +575,7 @@ function useChart() {
   }
 
   function releaseCanvas(resume = false) {
+    cancelExit()
     initialization?.cancel()
     initialization = undefined
     appliedKey = undefined
@@ -676,7 +696,7 @@ function useChart() {
   watch(active, (visible) => {
     if (!visible && props.disposeOnHide && (renderCanvas.value || initializing)) {
       // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
-      releaseCanvas(true)
+      releaseCanvas(requested)
       return
     }
     loading.sync(instanceRef, visible)
@@ -702,8 +722,11 @@ function useChart() {
   watch(currentTheme, updateTheme, { deep: true })
   watch([currentInitOptions, () => props.maxPixelRatio], () => {
     if (instanceRef) {
+      const reload = requested
       releaseCanvas()
-      void init()
+      if (reload) {
+        void init()
+      }
     }
   })
   watch([() => props.loading, currentLoadingOptions], () => {

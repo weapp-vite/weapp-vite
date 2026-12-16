@@ -152,7 +152,9 @@ const option = defineEChartsOptions({
 
 微信长页面可用 `<ECharts option-key="weekly" dispose-on-exit :viewport-margin="{ top: 96, bottom: 96 }" />`。在挂载时按逻辑像素（不是 rpx）扩展观察区域：图表距屏幕还有 96px 时开始创建画布，滚出这段缓冲区才释放。在屏幕边缘来回滚动时仍复用实例。只需预加载、不想回收时改用 `init-on-visible`。默认边距为零；单独设置边距不会启用观察，也不会预下载微信分包。
 
-若只想提前下载引擎，可像微信「分包场景」页一样使用 `provideEChartsBundle()` 和 `<ECharts dispose-on-exit :preload-margin="{ bottom: 160 }" />`。图表距屏幕下沿 160 个逻辑像素时只请求引擎，不生成配置或创建画布；进入视口才绘制，离屏后回收画布，再次进入时复用已加载的引擎。`preload-margin` 和 `viewport-margin` 都相对屏幕计算，不相加。
+若只想提前下载引擎，可像微信「分包场景」页一样使用 `provideEChartsBundle()` 和 `<ECharts dispose-on-exit :dispose-delay="800" :preload-margin="{ bottom: 160 }" />`。图表距屏幕下沿 160 个逻辑像素时只请求引擎，不生成配置或创建画布；进入视口才绘制。`preload-margin` 和 `viewport-margin` 都相对屏幕计算，不相加。
+
+`dispose-delay` 只对 `dispose-on-exit` 生效，默认离屏立即释放。上例在离开绘制区域后保留已绘制的画布 800 毫秒，期间滚回会复用原实例和交互状态。超过时限才释放，再次进入时只重建画布，不重复加载引擎。尚未完成的初始化、显式 `dispose()`、组件卸载和 `dispose-on-hide` 不等待这段时间。
 
 预加载只尝试一次，失败后首次绘制会重新请求，正式加载失败才触发 `error`。仅异步引擎配合 `init-on-visible` 或 `dispose-on-exit` 时启用；手动 `lazy-init` 不会自动预加载。
 

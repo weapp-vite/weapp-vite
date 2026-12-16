@@ -45,6 +45,8 @@ export interface EChartsProps {
   preloadMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
   /** 首次进入观察区域时初始化，完全离开后释放实例和原生画布。 */
   disposeOnExit?: boolean
+  /** 离开观察区域后保留已绘制画布的毫秒数，仅配合 disposeOnExit 使用。 */
+  disposeDelay?: number
   /** 页面隐藏或 visible 变为 false 时释放画布，显示时恢复已请求的图表。 */
   disposeOnHide?: boolean
   autoresize?: EChartsAutoResize
