@@ -2,13 +2,20 @@ import { defineEChartsOptions } from '@wevu/echarts/core'
 
 export { canvasEngine } from '@wevu/echarts/core'
 
-export function createVisitorOption(bars: boolean, week: 'current' | 'previous' = 'current') {
-  const previous = week === 'previous'
-  const data = [
-    { name: '搜索', value: previous ? 36 : 48 },
-    { name: '推荐', value: previous ? 39 : 32 },
-    { name: '社群', value: previous ? 25 : 20 },
-  ]
+const channels = [
+  { name: '搜索', current: 48, previous: 36 },
+  { name: '推荐', current: 32, previous: 39 },
+  { name: '社群', current: 20, previous: 25 },
+]
+
+export type VisitorChannel = typeof channels[number]
+
+export function createVisitorOption(bars: boolean, week: 'current' | 'previous' = 'current', selected?: string) {
+  const data = channels.map(channel => ({
+    ...channel,
+    value: channel[week],
+    itemStyle: { opacity: !selected || selected === channel.name ? 1 : 0.3 },
+  }))
   return defineEChartsOptions({
     animation: false,
     ...(bars && {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { EChartsInstance } from '@wevu/echarts'
+import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
+import type { VisitorChannel } from '../echarts/lazy'
 import ECharts from '@wevu/echarts/components/echarts'
 import { provideEChartsBundle } from '@wevu/echarts/injection'
-import { ref, useTemplateRef } from 'wevu'
+import { computed, ref, useTemplateRef } from 'wevu'
 import { loadCharts } from './engine'
 
 definePageMeta({ layout: false })
@@ -11,16 +12,41 @@ definePageJson({ navigationBarTitleText: '异步图表' })
 const chart = useTemplateRef<EChartsInstance>('chart')
 const previousChart = useTemplateRef<EChartsInstance>('previousChart')
 type ChartState = 'idle' | 'loading' | 'ready' | 'failed'
-const previousState = ref<ChartState>('idle')
-const bars = ref(false)
 const state = ref<ChartState>('idle')
 const engineState = ref<'idle' | 'loading' | 'ready' | 'failed' | 'timeout'>('idle')
+const previousState = ref<ChartState>('idle')
+const bars = ref(false)
+const selected = ref<VisitorChannel>()
+const summary = computed(() => {
+  const channel = selected.value
+  if (!channel) {
+    return '轻触图表查看来源占比，再次点击取消'
+  }
+  const { name, current, previous } = channel
+  if (previousState.value !== 'ready') {
+    return `${name} · 本周 ${current}%`
+  }
+  if (state.value !== 'ready') {
+    return `${name} · 上周 ${previous}%`
+  }
+  const delta = current - previous
+  const change = delta === 0 ? '持平' : `${delta > 0 ? '+' : ''}${delta} 个百分点`
+  return `${name} · 本周 ${current}% / 上周 ${previous}% · ${change}`
+})
+
+function selectChannel(event: EChartsEvents['click']) {
+  if (event.componentType !== 'series') {
+    return
+  }
+  const { name, current, previous } = event.data as VisitorChannel
+  selected.value = selected.value?.name === name ? undefined : { name, current, previous }
+}
 
 const preload = provideEChartsBundle(loadCharts, {
-  sources: charts => charts.createVisitorOption(false),
-  ranking: charts => charts.createVisitorOption(true),
-  previousSources: charts => charts.createVisitorOption(false, 'previous'),
-  previousRanking: charts => charts.createVisitorOption(true, 'previous'),
+  sources: charts => charts.createVisitorOption(false, 'current', selected.value?.name),
+  ranking: charts => charts.createVisitorOption(true, 'current', selected.value?.name),
+  previousSources: charts => charts.createVisitorOption(false, 'previous', selected.value?.name),
+  previousRanking: charts => charts.createVisitorOption(true, 'previous', selected.value?.name),
 }, { timeout: 15000 })
 
 async function prepareEngine() {
@@ -87,8 +113,8 @@ function retryPrevious() {
     <view class="frame">
       <ECharts
         ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update
-        :forward-events="[]" :canvas-query-timeout="5000"
-        @inited="state = 'ready'" @error="onError(false)"
+        :forward-events="['click']" :canvas-query-timeout="5000"
+        @click="selectChannel" @inited="state = 'ready'" @error="onError(false)"
       />
       <view v-if="state !== 'ready'" class="status">
         <text v-if="engineState === 'loading'">{{ state === 'loading' ? '正在加载分包引擎…' : '正在预加载引擎，不创建画布' }}</text>
@@ -98,6 +124,9 @@ function retryPrevious() {
         <text v-else-if="state === 'loading'">正在绘制图表…</text>
         <text v-else>{{ engineState === 'ready' ? '引擎已就绪，点击加载图表即可绘制' : '可直接加载图表，也可先预加载引擎' }}</text>
       </view>
+    </view>
+    <view v-if="state === 'ready' || previousState === 'ready'" class="summary">
+      {{ summary }}
     </view>
     <button type="primary" @tap="toggleChart">
       {{ state === 'ready' ? '释放本周画布' : state === 'loading' ? '取消本周初始化' : state === 'failed' ? '重新加载本周' : '加载本周图表' }}
@@ -119,8 +148,8 @@ function retryPrevious() {
       <view class="frame">
         <ECharts
           ref="previousChart" class="previous-chart" :option-key="bars ? 'previousRanking' : 'previousSources'"
-          shallow-update :forward-events="[]" :canvas-query-timeout="5000"
-          @inited="previousState = 'ready'" @error="onError(true)"
+          shallow-update :forward-events="['click']" :canvas-query-timeout="5000"
+          @click="selectChannel" @inited="previousState = 'ready'" @error="onError(true)"
         />
         <view v-if="previousState !== 'ready'" class="status">
           <button v-if="previousState === 'failed'" size="mini" @tap="retryPrevious">上周图表加载失败，点击重试</button>
@@ -143,6 +172,14 @@ function retryPrevious() {
 .comparison {
   padding-bottom: 24rpx;
   margin-top: 36rpx;
+}
+
+.summary {
+  margin-bottom: 20rpx;
+  font-size: 26rpx;
+  line-height: 1.5;
+  color: #354360;
+  text-align: center;
 }
 
 .title {
