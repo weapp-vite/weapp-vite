@@ -79,6 +79,29 @@ describe('wevuECharts Vite plugin', () => {
     expect(chart).toContain('CanvasRenderer')
   })
 
+  it('isolates dynamic chart dependencies across mini program subpackages', () => {
+    const resolve = vi.fn((filename: string) => filename.endsWith('/sales.vue')
+      ? ['BarChart', 'GridComponent'] as const
+      : [])
+    const plugin = wevuECharts({ modules: resolve })
+    const page = `
+      <script setup lang="ts">
+      import { defineEChartsOptions } from '@wevu/echarts'
+      const option = defineEChartsOptions(loadSales())
+      </script>
+    `
+    expect(transform(plugin, 'App({})', '/src/app.ts')).toBeNull()
+    const sales = transform(plugin, page, '/src/reports/sales.vue?wevu')
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('/src/reports/sales.vue')
+    expect(sales).toContain('BarChart')
+    expect(sales).toContain('GridComponent')
+    const share = transform(plugin, page.replace('loadSales()', '{ series: [{ type: "pie" }] }'), '/src/share/index.vue')
+    expect(share).toContain('PieChart')
+    expect(share).not.toContain('BarChart')
+    expect(share).not.toContain('GridComponent')
+    expect(() => transform(plugin, page, '/src/share/index.vue')).toThrow('dynamic option data')
+  })
+
   it('registers declared modules for dynamic data', () => {
     const plugin = wevuECharts({ modules: ['LineChart', 'TooltipComponent'] })
     const result = transform(plugin, `

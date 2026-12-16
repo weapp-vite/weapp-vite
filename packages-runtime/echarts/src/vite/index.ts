@@ -7,7 +7,8 @@ import { echartsModuleGroupByName } from '../modules'
 import { findOptionCalls, getHelperNames, getModuleImports, isStaticOption, resolveOptionModules, validateEChartsModules } from './analyzer'
 
 export interface WevuEChartsPluginOptions {
-  modules?: readonly EChartsModuleName[]
+  /** 按源文件补充动态图表依赖；数组形式对所有使用配置助手的文件生效。 */
+  modules?: readonly EChartsModuleName[] | ((filename: string) => readonly EChartsModuleName[])
   include?: RegExp
 }
 
@@ -68,8 +69,8 @@ function createRegistrationSource(modules: readonly EChartsModuleName[], id: str
 }
 
 export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
-  const configuredModules = validateEChartsModules(options.modules ?? [])
-  const hasConfiguredChart = configuredModules.some(name => echartsModuleGroupByName[name] === 'charts')
+  const modules = options.modules
+  const sharedModules = typeof modules === 'function' ? [] : validateEChartsModules(modules ?? [])
   return {
     name: '@wevu/echarts-auto-modules',
     enforce: 'post',
@@ -106,6 +107,8 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
         return null
       }
 
+      const configuredModules = typeof modules === 'function' ? validateEChartsModules(modules(filename)) : sharedModules
+      const hasConfiguredChart = configuredModules.some(name => echartsModuleGroupByName[name] === 'charts')
       const selected = new Set<EChartsModuleName>(configuredModules)
       selected.add('CanvasRenderer')
       const diagnostics: string[] = []

@@ -21,6 +21,18 @@ export default defineConfig({
 })
 ```
 
+多个微信分包使用不同的动态图表时，`modules` 可按源文件返回依赖，避免所有页面都注册同一批图表。回调收到不含查询参数的文件路径，仅在文件调用 `defineEChartsOptions()` 时执行。静态分析得到的模块仍会自动合并。
+
+```ts
+wevuECharts({
+  modules: filename => filename.endsWith('/reports/sales.vue')
+    ? ['BarChart', 'GridComponent', 'TooltipComponent']
+    : [],
+})
+```
+
+上例中销售页可调用 `defineEChartsOptions(data)` 加载接口配置，其他分包的静态折线图不会因此引入柱状图。数组形式的 `modules` 仍对所有调用助手的文件生效。
+
 ## 使用
 
 ```vue

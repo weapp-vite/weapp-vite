@@ -1,5 +1,5 @@
 import type { EChartsModuleName } from '../modules'
-import { echartsModuleGroupByName, echartsModuleGroups, optionKeyToModules, seriesTypeToModule } from '../modules'
+import { echartsModuleGroupByName, optionKeyToModules, seriesTypeToModule } from '../modules'
 
 interface AstNode {
   type?: string
@@ -180,8 +180,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
 }
 
 export function validateEChartsModules(names: readonly string[]): EChartsModuleName[] {
-  const available = new Set(Object.values(echartsModuleGroups).flat())
-  const unknown = names.filter(name => !available.has(name as EChartsModuleName))
+  const unknown = names.filter(name => !Object.hasOwn(echartsModuleGroupByName, name))
   if (unknown.length) {
     throw new Error(`Unknown ECharts module name(s): ${unknown.join(', ')}.`)
   }

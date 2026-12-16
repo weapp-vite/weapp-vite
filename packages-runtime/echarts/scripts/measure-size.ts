@@ -1,24 +1,45 @@
 import { strict as assert } from 'node:assert'
 import { performance } from 'node:perf_hooks'
 import { stdout } from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
+import { wevuECharts } from '../src/vite/index'
 
-const root = new URL('../', import.meta.url).pathname
+const root = fileURLToPath(new URL('../', import.meta.url))
 const fullSource = `import * as echarts from 'echarts'; export { echarts }`
-const lineSource = `
-  import * as echarts from 'echarts/core'
-  import { LineChart } from 'echarts/charts'
-  import { GridComponent, TitleComponent, TooltipComponent } from 'echarts/components'
-  import { CanvasRenderer } from 'echarts/renderers'
-  echarts.use([LineChart, GridComponent, TitleComponent, TooltipComponent, CanvasRenderer])
-  export { echarts }
-`
+const plugin = wevuECharts({
+  modules: filename => filename.endsWith('/sales.ts') ? ['BarChart', 'GridComponent'] : [],
+})
+
+function chartSource(filename: string, option: string) {
+  const transform = plugin.transform
+  assert(typeof transform === 'function')
+  const source = `
+    import { defineEChartsOptions } from '@wevu/echarts/core'
+    import * as echarts from 'echarts/core'
+    export { echarts }
+    export const createOption = data => defineEChartsOptions(${option})
+  `
+  const output = transform.call({
+    error(message: string) {
+      throw new Error(message)
+    },
+  } as never, source, `${root}${filename}`)
+  assert(typeof output === 'string', `No registration generated for ${filename}.`)
+  return output
+}
+const salesSource = chartSource('reports/sales.ts', 'data')
+const lineSource = chartSource('analytics/trend.ts', `{
+  title: {}, tooltip: {}, grid: {}, xAxis: {}, yAxis: {},
+  series: [{ type: 'line', data }],
+}`)
 
 async function measure(source: string, filename: string) {
   const startedAt = performance.now()
   const result = await build({
     absWorkingDir: root,
+    alias: { '@wevu/echarts/core': `${root}src/core.ts` },
     bundle: true,
     format: 'esm',
     legalComments: 'none',
@@ -49,6 +70,9 @@ async function measure(source: string, filename: string) {
 
 const full = await measure(fullSource, 'full-echarts-entry.mjs')
 const line = await measure(lineSource, 'line-echarts-entry.mjs')
+const sales = await measure(salesSource, 'bar-echarts-entry.mjs')
+assert(sales.retainedModules.some(path => path.includes('/chart/bar/')), 'The dynamic sales entry must register bar charts.')
+assert(!sales.retainedModules.some(path => path.includes('/chart/line/')), 'The dynamic sales entry must not retain line charts.')
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])
@@ -61,6 +85,7 @@ assert(!line.retainedModules.some(path => path.includes('/chart/bar/')), 'The li
 stdout.write(`${JSON.stringify({
   ceilingBytes,
   full: { bytes: full.bytes, gzipBytes: full.gzipBytes, buildMs: full.buildMs },
+  sales: { bytes: sales.bytes, gzipBytes: sales.gzipBytes, buildMs: sales.buildMs },
   treeShaken: {
     bytes: line.bytes,
     gzipBytes: line.gzipBytes,
