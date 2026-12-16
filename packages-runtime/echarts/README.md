@@ -93,7 +93,7 @@ const preload = provideEChartsBundle(loadCharts, {
 
 `/pages/chart-gallery/index?chart=linked-panels` 用一个 Canvas 绘制周五和周六两组客流。通过 `axisPointer.link` 同步两组横轴，轻触任一面板即可对照同一小时。与两张独立图表的 `group` 联动不同，两个面板会一起加载和释放。
 
-`/pages/chart-gallery/index?chart=drilldown` 首次只绘制一周汇总。点击柱子后才生成所选日期的 24 个小时数据，复用当前画布切换到折线图。只有汇总视图订阅 `click`。分享明细时附带 `day=1` 至 `day=7`（周一至周日），可直接打开当天；无效日期回退到周汇总。示例使用本地数据，按需构造明细不等于重新下载分包。
+`/pages/chart-gallery/index?chart=drilldown` 首次只绘制一周汇总。点击柱子后才生成所选日期的 24 个小时数据，复用当前画布切换到折线图。只有汇总视图订阅 `itemclick`。分享明细时附带 `day=1` 至 `day=7`（周一至周日），可直接打开当天；无效日期回退到周汇总。示例使用本地数据，按需构造明细不等于重新下载分包。
 
 `/pages/chart-gallery/index?chart=graph-overview` 展示可拖动、双指缩放的配送网络。设置 `thumbnail: { seriesIndex: 0 }` 后，插件按需引入 `ThumbnailComponent`，普通关系图无需该模块。缩略导航和区间滑块启用 `disable-scroll`，切换到普通图表后恢复页面滚动。
 
@@ -215,6 +215,8 @@ const option = defineEChartsOptions({
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 
 ### 按需转发事件
+
+只需要定位数据点时，用 `<ECharts :forward-events="['itemclick']" @itemclick="openDay" />`。`EChartsItemClickEvent` 只包含 `seriesIndex`、`dataIndex`、`name` 和可选的 `seriesType`、`dataType`，不传原始数据、样式或渲染对象。`dataIndex` 是缩放前的源数据索引。该派生事件需显式加入列表，默认 `all` 不会重复发送。需要业务数据或非系列点击时请使用原始 `click`。
 
 默认转发全部图表事件。微信页面可用 `:forward-events="['click', 'datazoom', 'showtip']"` 只转发需要的事件，减少 `rendered`、`mousemove` 等高频通知。列表包含 ECharts 事件、`zr:` 和 `native:` 前缀事件，修改列表不重建画布。
 

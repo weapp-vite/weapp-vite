@@ -76,8 +76,18 @@ export interface EChartsTooltipEvent {
   y?: number
 }
 
+/** 只保留系列数据点的定位字段，避免微信组件事件携带原始数据和渲染对象。 */
+export interface EChartsItemClickEvent {
+  seriesIndex: number
+  seriesType?: string
+  dataIndex: number
+  dataType?: ECElementEvent['dataType']
+  name: string
+}
+
 export interface EChartsEvents {
   'click': ECElementEvent
+  'itemclick': EChartsItemClickEvent
   'dblclick': ECElementEvent
   'mouseover': ECElementEvent
   'mouseout': ECElementEvent

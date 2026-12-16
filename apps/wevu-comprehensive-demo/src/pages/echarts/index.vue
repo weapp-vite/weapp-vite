@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EChartsInstance, EChartsTooltipEvent } from '@wevu/echarts'
+import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, nextTick, ref, useTemplateRef } from 'wevu'
@@ -12,7 +12,7 @@ provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
-const trendEvents = ['click', 'legendselectchanged', 'showtip', 'hidetip', 'datazoom'] as const
+const trendEvents = ['itemclick', 'legendselectchanged', 'showtip', 'hidetip', 'datazoom'] as const
 const group = useEChartsGroup()
 const linked = ref(false)
 const dates = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -274,9 +274,8 @@ function toggleComparison() {
   }
 }
 
-function handleChartClick(event: unknown) {
-  const payload = event as { name?: string }
-  lastClicked.value = payload.name ?? '图表元素'
+function handleChartClick(event: EChartsItemClickEvent) {
+  lastClicked.value = event.name || weekdays[event.dataIndex] || '图表元素'
 }
 </script>
 
@@ -300,7 +299,7 @@ function handleChartClick(event: unknown) {
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
         :loading="loading" :loading-options="loadingOptions"
-        @inited="trendState = 'ready'" @click="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
+        @inited="trendState = 'ready'" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
       />
       <view v-if="trendState !== 'ready'" class="trend-status">

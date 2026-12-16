@@ -1,7 +1,40 @@
 import type { EChartsType } from 'echarts'
 import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
-import { bindChartEvents, createTouchHandler, dispatchTouch, tooltipEvent } from './events'
+import { bindChartEvents, createTouchHandler, dispatchMouseEvent, dispatchTouch, tooltipEvent } from './events'
+
+it('forwards the source index of a zoomed bar without its raw record or renderer event', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    chart.setOption({
+      animation: false,
+      xAxis: { type: 'category', data: ['A', 'B', 'C'] },
+      yAxis: {},
+      dataZoom: [{ type: 'inside', startValue: 1, endValue: 2 }],
+      series: [{ type: 'bar', data: [1, { value: 8, itemStyle: { color: 'red' } }, 4] }],
+    })
+    const point = chart.convertToPixel({ seriesIndex: 0 }, [1, 4])
+    const click = () => {
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        dispatchMouseEvent(chart, type, { zrX: point[0], zrY: point[1] })
+      }
+    }
+    const forward = vi.fn()
+    const unbind = bindChartEvents(chart, ['itemclick'], forward)
+    click()
+    expect(forward).toHaveBeenCalledExactlyOnceWith('itemclick', { seriesIndex: 0, seriesType: 'bar', dataIndex: 1, name: 'B' })
+    unbind?.()
+    forward.mockClear()
+    const all = bindChartEvents(chart, 'all', forward)
+    click()
+    expect(forward).toHaveBeenCalledWith('click', expect.objectContaining({ data: expect.objectContaining({ value: 8 }) }))
+    expect(forward.mock.calls.some(([name]) => name === 'itemclick')).toBe(false)
+    all?.()
+  }
+  finally {
+    chart.dispose()
+  }
+})
 
 it('filters chart and zrender events without removing independent listeners or disabling zoom', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })

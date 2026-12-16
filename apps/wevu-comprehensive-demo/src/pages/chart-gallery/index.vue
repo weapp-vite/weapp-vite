@@ -31,7 +31,7 @@ const forwardEvents = computed(() => {
   if (isAxisBreak.value) {
     return ['axisbreakchanged'] as const
   }
-  return getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const
+  return getExample(active.value).detail && detailDay.value < 0 ? ['itemclick'] as const : [] as const
 })
 const disableScroll = computed(() => !overview.value && getExample(active.value).disableScroll === true)
 const failure = ref('')
@@ -66,7 +66,7 @@ function previewOption() {
 
 provideEChartsOption('preview', previewOption)
 
-function openDay({ seriesType, dataIndex }: EChartsEvents['click']) {
+function openDay({ seriesType, dataIndex }: EChartsEvents['itemclick']) {
   if (getExample(active.value).detail && detailDay.value < 0 && seriesType === 'bar' && days[dataIndex]) {
     detailDay.value = dataIndex
   }
@@ -151,7 +151,7 @@ function onError(error: Error) {
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
-          :canvas-query-timeout="5000" @click="openDay" @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
+          :canvas-query-timeout="5000" @itemclick="openDay" @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
         />
         <view v-if="!ready" class="preview-status">
           <button v-if="failure" size="mini" @tap="retryPreview">{{ failure }}，点击重试</button>

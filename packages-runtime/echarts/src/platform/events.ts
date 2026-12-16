@@ -67,14 +67,35 @@ export function tooltipEvent(payload: EChartsTooltipEvent): EChartsTooltipEvent 
   return event
 }
 
+function itemClickEvent(payload: EChartsEvents['click']): EChartsEvents['itemclick'] | undefined {
+  const { componentType, seriesIndex, seriesType, dataIndex, dataType, name } = payload
+  if (componentType !== 'series' || seriesIndex == null || !Number.isInteger(seriesIndex) || seriesIndex < 0
+    || !Number.isInteger(dataIndex) || dataIndex < 0) {
+    return
+  }
+  return { seriesIndex, seriesType, dataIndex, dataType, name }
+}
+
 /** 只绑定需要跨组件转发的事件，清理时不影响业务自行添加的监听器。 */
 export function bindChartEvents(
   chart: EChartsType,
   events: EChartsProps['forwardEvents'],
-  forward: (name: typeof chartEvents[number], payload: unknown) => void,
+  forward: (name: typeof chartEvents[number] | 'itemclick', payload: unknown) => void,
 ) {
   if (events?.length === 0) {
     return
+  }
+  // 派生事件只在显式订阅时生成，默认模式不额外转发一次点击。
+  const onItemClick = events && events !== 'all' && events.includes('itemclick')
+    ? (payload: EChartsEvents['click']) => {
+        const item = itemClickEvent(payload)
+        if (item) {
+          forward('itemclick', item)
+        }
+      }
+    : undefined
+  if (onItemClick) {
+    chart.on('click', onItemClick)
   }
   const handlers = new Map<string, (payload: unknown) => void>()
   for (const name of chartEvents) {
@@ -91,6 +112,9 @@ export function bindChartEvents(
     handlers.set(name, handler)
   }
   return () => {
+    if (onItemClick) {
+      chart.off('click', onItemClick)
+    }
     for (const [name, handler] of handlers) {
       if (name.startsWith('zr:')) {
         chart.getZr().off(name.slice(3), handler)
