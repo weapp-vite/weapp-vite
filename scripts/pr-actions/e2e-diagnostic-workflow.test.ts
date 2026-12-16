@@ -237,6 +237,13 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.with?.artifact_path).toBe('docs/reports/dom-acceptance/**')
   })
 
+  it('runs shared compiler hosts and web runtime suites nightly instead of on every PR', async () => {
+    const { jobs } = await workflow()
+    for (const name of ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke']) {
+      expect(jobs[name]?.if, name).toContain('!fromJSON(inputs.pr_context).isPr')
+    }
+  })
+
   it('keeps every full OS/shard combination and excludes unrelated manual work', async () => {
     const { jobs } = await workflow()
     const child = readWorkflowFixture('reusable-miniapp-platform.yml')
