@@ -113,7 +113,11 @@ function select(index: number) {
 }
 
 function onError(error: Error) {
-  failure.value = error.message || '图表加载失败'
+  if (ready.value) {
+    failure.value = error.message || '图表更新失败'
+    return
+  }
+  failure.value = error.name === 'TimeoutError' ? '画布查询超时' : '图表加载失败'
 }
 </script>
 
@@ -128,10 +132,10 @@ function onError(error: Error) {
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
-          @click="openDay" @inited="ready = true" @error="onError"
+          :canvas-query-timeout="5000" @click="openDay" @inited="ready = true" @error="onError"
         />
         <view v-if="!ready" class="preview-status">
-          <button v-if="failure" size="mini" @tap="retryPreview">加载失败，点击重试</button>
+          <button v-if="failure" size="mini" @tap="retryPreview">{{ failure }}，点击重试</button>
           <text v-else>正在加载图表…</text>
         </view>
       </view>

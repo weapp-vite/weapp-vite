@@ -42,6 +42,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   disableScroll: false,
   supportHover: false,
   initDelay: 30,
+  canvasQueryTimeout: 0,
 })
 
 const emit = defineEmits<{
@@ -331,8 +332,8 @@ function useChart() {
     return rect && withNode ? { ...rect, node: (await canvasRef.value?.node())?.node } : rect
   }
 
-  async function resolveCanvas(valid: () => boolean) {
-    const rect = await measureCanvas(is2D.value)
+  async function resolveCanvas(task: ReturnType<typeof createChartInitialization>, valid: () => boolean) {
+    const rect = await task.wait(measureCanvas(is2D.value), props.canvasQueryTimeout)
     if (!valid()) {
       return null
     }
@@ -398,7 +399,7 @@ function useChart() {
       if (!echartsApi) {
         throw new Error('Call provideECharts() or provideEChartsLoader() before mounting ECharts.')
       }
-      const canvas = await task.wait(resolveCanvas(valid))
+      const canvas = await resolveCanvas(task, valid)
       if (!canvas || !valid()) {
         return null
       }

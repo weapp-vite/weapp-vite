@@ -61,6 +61,8 @@ export interface EChartsProps {
   disableScroll?: boolean
   supportHover?: boolean
   initDelay?: number
+  /** 初始化时等待画布尺寸和节点查询的毫秒数，默认 0 表示不限时。 */
+  canvasQueryTimeout?: number
   customClass?: string | Record<string, boolean> | (string | Record<string, boolean>)[]
   customStyle?: string | Record<string, string | number>
 }

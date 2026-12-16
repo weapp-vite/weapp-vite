@@ -14,6 +14,8 @@ const option = defineEChartsOptions({
 expectType<typeof option>(option)
 expectAssignable<EChartsAutoResize>({ throttle: 50 })
 expectAssignable<EChartsProps>({ shallowUpdate: true, optionKey: 'samples' })
+expectAssignable<EChartsProps>({ canvasQueryTimeout: 5000 })
+expectNotAssignable<EChartsProps>({ canvasQueryTimeout: '5s' })
 expectNotAssignable<EChartsProps>({ shallowUpdate: 'true' })
 expectAssignable<EChartsProps>({ initOnVisible: true, viewportMargin: { top: 24, bottom: 96 } })
 expectAssignable<EChartsProps>({ disposeOnExit: true, disposeDelay: 800, preloadMargin: { bottom: 160 } })

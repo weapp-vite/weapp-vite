@@ -6,10 +6,31 @@ export function createChartInitialization() {
   let cancelled = false
 
   // 初始化按顺序等待引擎、布局和节点查询，同一时刻只有一个等待项。
-  function wait<T>(operation: Promise<T>): Promise<T | null> {
+  function wait<T>(operation: Promise<T>, canvasTimeout = 0): Promise<T | null> {
     return new Promise((resolve, reject) => {
-      cancelWait = () => resolve(null)
-      operation.then(resolve, reject)
+      if (canvasTimeout > 0 && canvasTimeout <= 2147483647) {
+        let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+          timer = undefined
+          const error = new Error(`ECharts canvas query timed out after ${canvasTimeout} ms.`)
+          error.name = 'TimeoutError'
+          reject(error)
+        }, canvasTimeout)
+        const stop = () => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+        }
+        cancelWait = () => {
+          stop()
+          resolve(null)
+        }
+        operation.then(resolve, reject).finally(stop)
+      }
+      else {
+        cancelWait = () => resolve(null)
+        operation.then(resolve, reject)
+      }
     })
   }
 

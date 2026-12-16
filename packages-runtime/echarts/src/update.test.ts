@@ -16,6 +16,48 @@ it('stops waiting immediately without cancelling another chart sharing the engin
   expect(second.cancelled).toBe(false)
 })
 
+it('times out an unresponsive canvas query independently of the engine and ignores late results', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const query = Promise.withResolvers<number>()
+    const result = task.wait(query.promise, 5000)
+    const rejected = expect(result).rejects.toMatchObject({ name: 'TimeoutError' })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await rejected
+    const retry = createChartInitialization()
+    const next = retry.wait(Promise.resolve(200), 5000)
+    query.resolve(0)
+    await expect(next).resolves.toBe(200)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('cancels a timed query without reporting an error or leaving a deadline', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const query = Promise.withResolvers<number>()
+    const result = task.wait(query.promise, 5000)
+    task.cancel()
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(result).resolves.toBeNull()
+    query.reject(new Error('late callback'))
+    const unlimited = createChartInitialization()
+    const pending = unlimited.wait(Promise.resolve(320))
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(pending).resolves.toBe(320)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
 it('clears a pending layout timer and ignores a late failure from a cancelled request', async () => {
   vi.useFakeTimers()
   try {
