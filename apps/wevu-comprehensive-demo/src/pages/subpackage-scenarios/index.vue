@@ -165,14 +165,14 @@ function navigateTo(url: string) {
     <view class="section">
       <view class="section-title">访客来源 · 分包图表</view>
       <view class="tip">
-        距屏幕 160px 时预加载引擎，入屏绘制，离屏 800 毫秒后释放画布。
+        距屏幕 160px 时预加载引擎，入屏绘制。离屏 800 毫秒后释放实例，保留画布节点。
       </view>
       <view class="tip-inline">
         {{ chartError ? '加载失败，滚出后重新进入可重试' : engineReady ? '图表引擎已就绪' : '等待加载图表引擎' }}
       </view>
       <view class="traffic-frame">
         <ECharts
-          class="traffic-chart" dispose-on-exit :dispose-delay="800" :preload-margin="{ bottom: 160 }" :forward-events="[]"
+          class="traffic-chart" keep-canvas-node dispose-on-exit :dispose-delay="800" :preload-margin="{ bottom: 160 }" :forward-events="[]"
           @inited="chartError = false" @error="chartError = true"
         />
       </view>

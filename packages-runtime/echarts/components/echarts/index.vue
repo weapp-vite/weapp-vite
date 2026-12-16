@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   initOnVisible: false,
   disposeOnExit: false,
   disposeDelay: 0,
+  keepCanvasNode: false,
   disposeOnHide: false,
   autoresize: false,
   loading: false,
@@ -111,7 +112,8 @@ const emit = defineEmits<{
 defineComponentJson({ component: true, options: { virtualHost: true } })
 
 const canvasId = createEChartsCanvasId()
-const is2D = shallowRef(false)
+// 微信瞬跳后新插入的 2D 节点可能要再次滚动才显示；按需保留节点，不提前初始化引擎。
+const is2D = shallowRef(props.keepCanvasNode && props.canvasType === '2d')
 const renderCanvas = shallowRef(false)
 
 function forwardNative(name: string, payload: unknown) {
@@ -600,6 +602,10 @@ function useChart() {
     loading.sync(null, false)
     loading.set(props.loading, 'default', currentLoadingOptions.value)
     renderCanvas.value = false
+    if (mounted && props.keepCanvasNode && canvasNode) {
+      canvasNode.width = 1
+      canvasNode.height = 1
+    }
     canvasNode = null
     legacyContext = null
   }
@@ -624,13 +630,17 @@ function useChart() {
   }
 
   function handleTouchEnd(event: EChartsTouchEvent) {
-    touch?.end(event)
-    forwardNative('native:touchend', event)
+    if (touch) {
+      touch.end(event)
+      forwardNative('native:touchend', event)
+    }
   }
 
   function handleTouchCancel(event: EChartsTouchEvent) {
-    touch?.end(event, true)
-    forwardNative('native:touchcancel', event)
+    if (touch) {
+      touch.end(event, true)
+      forwardNative('native:touchcancel', event)
+    }
   }
 
   function handleMousewheel(event: { deltaY?: number, wheelDelta?: number, clientX?: number, clientY?: number }) {
@@ -828,12 +838,12 @@ defineExpose(exposeChart())
     @mousewheel="handleMousewheel"
   >
     <canvas
-      v-if="renderCanvas && is2D"
+      v-if="is2D && (renderCanvas || props.keepCanvasNode)"
       :id="canvasId"
       ref="canvas"
       class="wevu-echarts__canvas"
       type="2d"
-      :disable-scroll="props.disableScroll"
+      :disable-scroll="renderCanvas && props.disableScroll"
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"
       @touchend="handleTouchEnd"

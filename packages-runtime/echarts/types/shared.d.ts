@@ -47,6 +47,8 @@ export interface EChartsProps {
   disposeOnExit?: boolean
   /** 离开观察区域后保留已绘制画布的毫秒数，仅配合 disposeOnExit 使用。 */
   disposeDelay?: number
+  /** 微信长页面保留 2D 节点，释放实例时将像素缓冲区缩至 1×1。 */
+  keepCanvasNode?: boolean
   /** 页面隐藏或 visible 变为 false 时释放画布，显示时恢复已请求的图表。 */
   disposeOnHide?: boolean
   autoresize?: EChartsAutoResize
