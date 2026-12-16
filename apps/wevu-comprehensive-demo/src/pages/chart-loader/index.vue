@@ -9,13 +9,18 @@ definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: '异步图表' })
 
 const chart = useTemplateRef<EChartsInstance>('chart')
+const previousChart = useTemplateRef<EChartsInstance>('previousChart')
+type ChartState = 'idle' | 'loading' | 'ready' | 'failed'
+const previousState = ref<ChartState>('idle')
 const bars = ref(false)
-const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+const state = ref<ChartState>('idle')
 const engineState = ref<'idle' | 'loading' | 'ready' | 'failed' | 'timeout'>('idle')
 
 const preload = provideEChartsBundle(loadCharts, {
   sources: charts => charts.createVisitorOption(false),
   ranking: charts => charts.createVisitorOption(true),
+  previousSources: charts => charts.createVisitorOption(false, 'previous'),
+  previousRanking: charts => charts.createVisitorOption(true, 'previous'),
 }, { timeout: 15000 })
 
 async function prepareEngine() {
@@ -35,9 +40,10 @@ async function prepareEngine() {
   }
 }
 
-function onError() {
-  if (state.value === 'loading') {
-    state.value = 'failed'
+function onError(previous: boolean) {
+  const target = previous ? previousState : state
+  if (target.value === 'loading') {
+    target.value = 'failed'
   }
 }
 
@@ -54,16 +60,35 @@ function toggleChart() {
   state.value = 'loading'
   void chart.value.init()
 }
+
+function toggleComparison() {
+  if (previousState.value !== 'idle') {
+    previousState.value = 'idle'
+    return
+  }
+  if (state.value === 'idle' || state.value === 'failed') {
+    toggleChart()
+  }
+  previousState.value = 'loading'
+}
+
+function retryPrevious() {
+  if (previousState.value === 'failed' && previousChart.value) {
+    void prepareEngine()
+    previousState.value = 'loading'
+    void previousChart.value.init()
+  }
+}
 </script>
 
 <template>
   <view class="page">
-    <view class="title">访客来源</view>
+    <view class="title">本周访客来源</view>
     <view class="frame">
       <ECharts
         ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update
-        :forward-events="[]"
-        @inited="state = 'ready'" @error="onError"
+        :forward-events="[]" :canvas-query-timeout="5000"
+        @inited="state = 'ready'" @error="onError(false)"
       />
       <view v-if="state !== 'ready'" class="status">
         <text v-if="engineState === 'loading'">{{ state === 'loading' ? '正在加载分包引擎…' : '正在预加载引擎，不创建画布' }}</text>
@@ -75,7 +100,7 @@ function toggleChart() {
       </view>
     </view>
     <button type="primary" @tap="toggleChart">
-      {{ state === 'ready' ? '释放画布' : state === 'loading' ? '取消初始化' : state === 'failed' ? '重新加载' : '加载图表' }}
+      {{ state === 'ready' ? '释放本周画布' : state === 'loading' ? '取消本周初始化' : state === 'failed' ? '重新加载本周' : '加载本周图表' }}
     </button>
     <button
       v-if="engineState !== 'ready' && state !== 'loading'" class="preload"
@@ -86,6 +111,23 @@ function toggleChart() {
     <button v-if="engineState === 'ready' && state !== 'loading'" class="preload" @tap="bars = !bars">
       {{ bars ? '切换为环形图' : '切换为柱状图' }}
     </button>
+    <button class="preload compare" @tap="toggleComparison">
+      {{ previousState === 'idle' ? '对比上周' : '关闭上周图表' }}
+    </button>
+    <view v-if="previousState !== 'idle'" class="comparison">
+      <view class="title">上周访客来源</view>
+      <view class="frame">
+        <ECharts
+          ref="previousChart" class="previous-chart" :option-key="bars ? 'previousRanking' : 'previousSources'"
+          shallow-update :forward-events="[]" :canvas-query-timeout="5000"
+          @inited="previousState = 'ready'" @error="onError(true)"
+        />
+        <view v-if="previousState !== 'ready'" class="status">
+          <button v-if="previousState === 'failed'" size="mini" @tap="retryPrevious">上周图表加载失败，点击重试</button>
+          <text v-else>正在加载上周图表…</text>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -98,6 +140,11 @@ function toggleChart() {
   margin-top: 20rpx;
 }
 
+.comparison {
+  padding-bottom: 24rpx;
+  margin-top: 36rpx;
+}
+
 .title {
   font-size: 36rpx;
   font-weight: 600;
@@ -105,7 +152,7 @@ function toggleChart() {
 
 .frame {
   position: relative;
-  height: 520rpx;
+  height: 400rpx;
   margin: 24rpx 0;
   background: #fff;
   border-radius: 16rpx;
