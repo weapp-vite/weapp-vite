@@ -23,7 +23,7 @@ function hostApi(): MiniProgramCanvasApi | undefined {
   return globals.wx ?? globals.my ?? globals.tt ?? globals.swan ?? globals.jd ?? globals.xhs
 }
 
-function createCanvas(): CanvasNodeLike | HTMLCanvasElement {
+function createCanvas(): CanvasNodeLike {
   const api = hostApi()
   const canvas = api?.createOffscreenCanvas?.({ type: '2d', width: 300, height: 150 }) ?? api?.createCanvas?.()
   if (canvas) {
@@ -32,41 +32,42 @@ function createCanvas(): CanvasNodeLike | HTMLCanvasElement {
   throw new Error('The host does not provide an offscreen canvas.')
 }
 
-function createImage() {
-  const image = hostApi()?.createImage?.()
-  if (image) {
-    return image
-  }
-  throw new Error('The host does not provide an image constructor.')
-}
-
-function measureText(text: string, font?: string) {
-  try {
-    const context = createCanvas().getContext('2d')
-    if (!context) {
-      throw new Error('Canvas 2D context is unavailable.')
-    }
-    if (font && 'font' in context) {
-      context.font = font
-    }
-    return context.measureText(text)
-  }
-  catch {
-    const size = Number(/([\d.]+)px/.exec(font ?? '')?.[1] ?? 12)
-    return { width: text.length * size * 0.55 }
-  }
-}
-
 export function installEChartsCanvasPlatform(api: EChartsEngine): void {
-  if (installedApis.has(api) || !import.meta.env.IS_MINIPROGRAM) {
+  if (installedApis.has(api.setPlatformAPI) || !import.meta.env.IS_MINIPROGRAM) {
     return
   }
+
+  // 只缓存平台自己的离屏画布，不持有页面卸载后失效的 Canvas 节点。
+  let scratch: CanvasNodeLike | undefined
+  let context: CanvasRenderingContext2D | undefined
   api.setPlatformAPI({
     createCanvas: createCanvas as () => HTMLCanvasElement,
-    loadImage: createImage as never,
-    measureText,
+    loadImage(src, onload, onerror) {
+      const image = hostApi()?.createImage?.() ?? (scratch ??= createCanvas()).createImage?.()
+      if (!image) {
+        throw new Error('The host does not provide an image constructor.')
+      }
+      image.onload = onload
+      image.onerror = onerror
+      image.src = src
+      // zrender 的类型固定为 DOM Image，微信绘制时必须保留原生图片对象。
+      return image as unknown as HTMLImageElement
+    },
+    measureText(text, font = '12px sans-serif') {
+      try {
+        context ??= (scratch ??= createCanvas()).getContext('2d')
+        if (context.font !== font) {
+          context.font = font
+        }
+        return context.measureText(text)
+      }
+      catch {
+        const size = Number(/([\d.]+)px/.exec(font)?.[1] ?? 12)
+        return { width: text.length * size * 0.55 }
+      }
+    },
   })
-  installedApis.add(api)
+  installedApis.add(api.setPlatformAPI)
 }
 
 export function resolveHostCanvasApi() {

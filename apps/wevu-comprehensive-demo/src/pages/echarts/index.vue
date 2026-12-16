@@ -3,6 +3,7 @@ import type { EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, ref, useTemplateRef } from 'wevu'
+import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
 provideECharts(canvasEngine)
@@ -52,7 +53,15 @@ const option = computed(() => defineEChartsOptions({
   series: [
     { id: 'current', name: '本周', type: showBars.value ? 'bar' : 'line', smooth: true, data: values.value },
     ...(compare.value
-      ? [{ id: 'previous', name: '上周', type: 'line' as const, smooth: true, data: previousWeek }]
+      ? [{
+          id: 'previous',
+          name: '上周',
+          type: 'line' as const,
+          smooth: true,
+          symbol: `image://${previousWeekMarker}`,
+          symbolSize: 14,
+          data: previousWeek,
+        }]
       : []),
   ],
 }))

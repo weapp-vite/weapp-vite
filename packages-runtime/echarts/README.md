@@ -82,6 +82,8 @@ const option = defineEChartsOptions({
 
 微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
 
+微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
+
 ### 按需加载区间缩放
 
 在 `defineEChartsOptions()` 里配置 `dataZoom: [{ type: 'inside', xAxisIndex: 0 }]` 可启用图内缩放。微信 Canvas 支持双指缩放，也可通过组件 ref 调用 `dispatchAction({ type: 'dataZoom', start: 0, end: 100 })` 还原全区间。长页面默认保留页面滚动，需要由画布接管滚动手势时再设置 `disable-scroll`。
