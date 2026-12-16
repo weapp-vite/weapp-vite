@@ -41,7 +41,9 @@ wevuECharts({
 
 微信可以通过 `/pages/chart-gallery/index?chart=sankey` 直达桑基图。页面在 `onLoad` 中按示例 `id` 选图，首次创建画布时只构造所选配置；缺少或无法识别的 `chart` 回退到雷达图。分享给好友、分享到朋友圈或添加收藏时保留当前示例，不携带业务数据、缩放位置或追加的散点。直达链接不会把独立分包拆成逐图下载。
 
-画廊共有 39 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块和客流下钻。
+画廊共有 40 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻和双图对照。
+
+`/pages/chart-gallery/index?chart=linked-panels` 用一个 Canvas 绘制周五和周六两组客流。通过 `axisPointer.link` 同步两组横轴，轻触任一面板即可对照同一小时。与两张独立图表的 `group` 联动不同，两个面板会一起加载和释放。
 
 `/pages/chart-gallery/index?chart=drilldown` 首次只绘制一周汇总。点击柱子后才生成所选日期的 24 个小时数据，复用当前画布切换到折线图。只有汇总视图订阅 `click`。分享明细时附带 `day=1` 至 `day=7`（周一至周日），可直接打开当天；无效日期回退到周汇总。示例使用本地数据，按需构造明细不等于重新下载分包。
 
@@ -49,7 +51,7 @@ wevuECharts({
 
 插件根据坐标轴的 `breaks`、`jitter` 和系列的 `labelLayout` 按需注册 `AxisBreak`、`ScatterJitter` 和 `LabelLayout`。把这些配置放在 `baseOption`、`media` 或时间轴的 `options` 中也能识别。
 
-声明 `matrix` 时插件注册 `MatrixComponent`。`series: rows.map((data, i) => ({ type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data }))` 这类直接返回对象的箭头函数也可按需分析。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
+声明 `matrix` 时插件注册 `MatrixComponent`。插件支持 `rows.map(data => ({ type: 'pie', data }))` 和 `Array.from(rows, (data, i) => ({ type: 'line', xAxisIndex: i, yAxisIndex: i, data }))` 这类直接返回配置的箭头函数。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
 
 连续色阶和分段色阶可分别指定 `visualMap.type: 'continuous'` 或 `'piecewise'`。省略类型时，插件按 ECharts 的 `categories`、`pieces`、`splitNumber` 和 `calculable` 配置选择实现。混合使用或无法静态判断时注册完整的 `VisualMapComponent`。
 

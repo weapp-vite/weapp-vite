@@ -195,7 +195,29 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(false)
   })
 
-  it.each(['rows.map(createSeries)', 'rows.map(row => ({ type: row.kind }))'])('keeps %s dynamic', (series) => {
+  it('selects only the series returned by Array.from and checks generated axes', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({
+        xAxis: Array.from({ length: 2 }, () => ({ breaks: [{ start: 1, end: 3 }] })),
+        series: Array.from(rows, (row, i) => ({
+          type: i ? 'line' : 'bar',
+          data: Array.from(row, value => ({ type: 'pie', value })),
+        })),
+      })
+    `)
+    expect(result?.modules).toEqual(['AxisBreak', 'BarChart', 'CanvasRenderer', 'GridComponent', 'LineChart'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it.each([
+    'rows.map(createSeries)',
+    'rows.map(row => ({ type: row.kind }))',
+    'Array.from(rows)',
+    'Array.from(rows, createSeries)',
+    'Array.from(rows, row => ({ type: row.kind }))',
+    'factory.from(rows, () => ({ type: "line" }))',
+  ])('keeps %s dynamic', (series) => {
     const [result] = analyze(`
       import { defineEChartsOptions } from '@wevu/echarts'
       defineEChartsOptions({ series: ${series} })

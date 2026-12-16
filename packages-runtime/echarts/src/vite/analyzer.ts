@@ -238,9 +238,10 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       readSection(node.consequent, section)
       readSection(node.alternate, section)
     }
-    else if (node?.type === 'CallExpression' && node.callee?.type === 'MemberExpression'
-      && !node.callee.computed && propertyName(node.callee.property) === 'map') {
-      const callback = node.arguments?.[0]
+    else if (node?.type === 'CallExpression' && node.callee?.type === 'MemberExpression' && !node.callee.computed) {
+      const method = propertyName(node.callee.property)
+      const fromArray = method === 'from' && node.callee.object?.type === 'Identifier' && node.callee.object.name === 'Array'
+      const callback = fromArray ? node.arguments?.[1] : method === 'map' ? node.arguments?.[0] : undefined
       const body = callback?.body
       if (callback?.type === 'ArrowFunctionExpression' && body && !Array.isArray(body) && body.type !== 'BlockStatement') {
         readSection(body, section)

@@ -1063,6 +1063,59 @@ const examples: Example[] = [
       }],
     }),
   },
+  {
+    id: 'linked-panels',
+    name: '双图对照',
+    title: '周五与周六 · 轻触对照客流',
+    create: () => {
+      const dates = [4, 5]
+      const hours = Array.from({ length: 24 }, (_, hour) => `${hour}时`)
+      return defineEChartsOptions({
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          formatter(params) {
+            const points = Array.isArray(params) ? params : [params]
+            const rows = points.map(point => `${point.marker ?? ''}${point.seriesName}   ${point.value}`)
+            if (points[0]?.seriesIndex === 1) {
+              rows.reverse()
+            }
+            return [points[0]?.name, ...rows].join('\n')
+          },
+        },
+        axisPointer: { link: [{ xAxisIndex: 'all' }] },
+        grid: [
+          { left: 44, right: 18, top: '13%', height: '30%' },
+          { left: 44, right: 18, top: '57%', height: '30%' },
+        ],
+        xAxis: Array.from(dates, (_, i) => ({
+          type: 'category' as const,
+          gridIndex: i,
+          data: hours,
+          boundaryGap: false,
+          axisLabel: { show: i === 1, interval: 3 },
+        })),
+        yAxis: Array.from(dates, (day, i) => ({
+          type: 'value' as const,
+          gridIndex: i,
+          name: days[day],
+          nameGap: 8,
+          max: 180,
+          interval: 90,
+        })),
+        series: Array.from(dates, (day, i) => ({
+          type: 'line' as const,
+          name: days[day],
+          xAxisIndex: i,
+          yAxisIndex: i,
+          showSymbol: false,
+          areaStyle: { opacity: 0.12 },
+          data: hours.map((_, hour) => hourlyTraffic(day, hour)),
+        })),
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
