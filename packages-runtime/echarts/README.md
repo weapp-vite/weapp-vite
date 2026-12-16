@@ -41,7 +41,7 @@ wevuECharts({
 
 微信可以通过 `/pages/chart-gallery/index?chart=sankey` 直达桑基图。页面在 `onLoad` 中按示例 `id` 选图，首次创建画布时只构造所选配置；缺少或无法识别的 `chart` 回退到雷达图。分享给好友、分享到朋友圈或添加收藏时保留当前示例，不携带业务数据、缩放位置或追加的散点。直达链接不会把独立分包拆成逐图下载。
 
-画廊共有 42 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻、双图对照、万点采样和峰值标注。
+画廊共有 43 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻、双图对照、万点采样、峰值标注和分页图例。
 
 `/pages/chart-gallery/index?chart=annotations` 用 `markPoint` 自动标出全天峰值，用 `markArea` 标出午间时段。标注设为 `silent: true`，触摸时仍由折线图显示对应时刻的客流。插件分别识别点、线和区域标注；配置为 `null` 或 `false` 时不引入对应模块，运行时可能开启的分支仍会保留。
 
@@ -175,6 +175,8 @@ const option = defineEChartsOptions({
 ### 按需加载图例
 
 `defineEChartsOptions()` 中的 `legend: {}` 和 `legend: { type: 'plain' }` 只注册普通图例。`type: 'scroll'` 注册滚动图例；混合或动态类型使用完整的 `LegendComponent`。为系列设置不同的 `name`，用户即可点击图例切换显示状态。通过 `@legendselectchanged` 读取事件中的 `selected`，例如 `selected['本周']`。
+
+微信画廊 `/pages/chart-gallery/index?chart=scroll-legend` 使用 `legend.type: 'scroll'` 和 `selectedMode: 'single'`，点击翻页箭头浏览日期，点选日期查看当天客流。原地换肤会保留选中项和图例起始位置 `scrollDataIndex`，无需页面额外转发图例事件。
 
 ### 多图联动与延迟加入
 

@@ -107,6 +107,10 @@ for (const [config, required, unused] of [
   assert(entry.retainedModules.some(path => path.includes(`/visualMap/${required}View.js`)), `Missing ${required} visual map.`)
   assert(!entry.retainedModules.some(path => path.includes(`/visualMap/${unused}View.js`)), `Unexpected ${unused} visual map.`)
 }
+const pagedLegend = await measure(chartSource('reports/days.ts', `{
+  legend: { type: 'scroll' }, xAxis: {}, yAxis: {}, series: [{ type: 'line', data }],
+}`), 'paged-legend.mjs')
+assert(pagedLegend.retainedModules.some(path => path.endsWith('/legend/ScrollableLegendView.js')), 'A scroll legend needs paging controls.')
 const annotated = await measure(chartSource('reports/traffic.ts', `{
   xAxis: {}, yAxis: {},
   series: [{ type: 'line', data, markPoint: { data: [{ type: 'max' }] }, markArea: { data: [[{ xAxis: 11 }, { xAxis: 14 }]] } }],

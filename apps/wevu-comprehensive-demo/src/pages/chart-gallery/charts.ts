@@ -9,6 +9,7 @@ interface Example {
   batch?: (offset: number) => number[][]
   detail?: (index: number) => EChartsOption
   disableScroll?: boolean
+  themeHint?: string
 }
 
 export const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -929,6 +930,7 @@ const examples: Example[] = [
   },
   {
     id: 'timeline',
+    themeHint: '切换主题保留当前月份',
     name: '时间轴',
     title: '月度销量 · 点击月份切换',
     create: () =>
@@ -1197,6 +1199,38 @@ const examples: Example[] = [
         }],
       })
     },
+  },
+  {
+    id: 'scroll-legend',
+    name: '分页图例',
+    title: '小时客流 · 翻页选日期',
+    themeHint: '换肤保留图例位置和日期',
+    create: () => defineEChartsOptions({
+      legend: {
+        type: 'scroll',
+        selectedMode: 'single',
+        top: 6,
+        left: 10,
+        right: 10,
+        itemWidth: 20,
+        itemGap: 14,
+        inactiveColor: '#838b9b',
+        pageIconSize: 18,
+        pageButtonItemGap: 10,
+      },
+      grid: { ...grid, top: 56 },
+      xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, i) => `${i}时`), axisLabel: { interval: 3 } },
+      yAxis: { type: 'value', max: 180 },
+      tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+      color: ['#5374d5', '#249879', '#bf6535', '#9964cb', '#b65789', '#168aa3', '#ba5656'],
+      series: days.map((name, day) => ({
+        name,
+        type: 'line' as const,
+        showSymbol: false,
+        areaStyle: { opacity: 0.12 },
+        data: Array.from({ length: 24 }, (_, hour) => hourlyTraffic(day, hour)),
+      })),
+    }),
   },
 ]
 

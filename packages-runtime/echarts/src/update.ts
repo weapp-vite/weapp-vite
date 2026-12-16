@@ -46,7 +46,7 @@ export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOption
 interface ChartState {
   series?: { id?: string, name?: string, type: string, data?: unknown[] }[]
   dataZoom?: { start: number, end: number }[]
-  legend?: { selected: Record<string, boolean> }[]
+  legend?: { selected: Record<string, boolean>, scrollDataIndex?: number }[]
   timeline?: { currentIndex: number, autoPlay: boolean }[]
 }
 
@@ -84,6 +84,7 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
     next.legend = state.legend.map((item, index) => item && ({
       ...(Array.isArray(legend) ? legend[index] : legend),
       selected: item.selected,
+      ...(item.scrollDataIndex != null && { scrollDataIndex: item.scrollDataIndex }),
     }))
   }
   const restored = option?.baseOption ? { ...option, baseOption: next } : next

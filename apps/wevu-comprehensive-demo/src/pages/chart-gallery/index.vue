@@ -15,7 +15,7 @@ const count = ref(batchSize)
 const maxPoints = batchSize * 8
 const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const detailDay = ref(-1)
-const isTimeline = computed(() => getExample(active.value).id === 'timeline')
+const themeHint = computed(() => getExample(active.value).themeHint ?? '')
 const dark = ref(false)
 const title = computed(() => detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`)
 const forwardEvents = computed(() => getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const)
@@ -103,8 +103,8 @@ function onError(error: Error) {
           @click="openDay" @inited="ready = true" @error="onError"
         />
       </view>
-      <view v-if="isTimeline" class="batch-actions">
-        <text>切换主题保留当前月份</text>
+      <view v-if="themeHint" class="batch-actions">
+        <text>{{ themeHint }}</text>
         <button size="mini" @tap="dark = !dark">{{ dark ? '浅色图表' : '深色图表' }}</button>
       </view>
       <view v-if="detailDay >= 0" class="batch-actions">

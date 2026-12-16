@@ -35,6 +35,33 @@ it('keeps manual data, zoom and legend selection when switching themes in place'
   }
 })
 
+it.each(['manual', 'reactive'])('preserves scroll position and selection across %s legend theme changes', (mode) => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const option: EChartsOption = {
+    animation: false,
+    legend: { type: 'scroll', width: 145, selectedMode: 'single', scrollDataIndex: 1 },
+    xAxis: { type: 'category', data: ['A', 'B'] },
+    yAxis: {},
+    series: Array.from({ length: 7 }, (_, i) => ({ name: `Day ${i}`, type: 'line' as const, data: [i, i + 1] })),
+  }
+  try {
+    chart.setOption(option)
+    for (const index of [5, 0]) {
+      chart.dispatchAction({ type: 'legendScroll', scrollDataIndex: index })
+      chart.dispatchAction({ type: 'legendSelect', name: `Day ${index}` })
+      applyChartTheme(chart, index ? 'dark' : undefined, mode === 'manual' ? undefined : option)
+      expect(chart.getOption().legend).toMatchObject([{
+        scrollDataIndex: index,
+        selected: { 'Day 0': index === 0, 'Day 5': index === 5 },
+      }])
+    }
+    expect(option.legend).toMatchObject({ scrollDataIndex: 1 })
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('keeps responsive series overrides and current data after removal and theme changes', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
   const current = { id: 'current', type: 'line' as const, data: [1, 2] }
