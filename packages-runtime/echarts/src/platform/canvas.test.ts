@@ -48,6 +48,27 @@ describe('ECharts canvas adapters', () => {
     expect(createEChartsCanvasId()).not.toBe(second)
   })
 
+  it('does not schedule uncancellable frames on a partial canvas API', () => {
+    const node = {
+      width: 300,
+      height: 150,
+      getContext: () => ({} as CanvasRenderingContext2D),
+      requestAnimationFrame: vi.fn(() => 0),
+    }
+    const adapter = createCanvasAdapter({ id: 'chart', width: 300, height: 150, node })
+    vi.useFakeTimers()
+    try {
+      const callback = vi.fn()
+      adapter.cancelAnimationFrame(adapter.requestAnimationFrame(callback))
+      vi.runAllTimers()
+      expect(callback).not.toHaveBeenCalled()
+      expect(node.requestAnimationFrame).not.toHaveBeenCalled()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a 2D canvas node dimensions synchronized', () => {
     const context = {} as CanvasRenderingContext2D
     const node = {

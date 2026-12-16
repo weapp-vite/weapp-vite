@@ -192,12 +192,15 @@ export function createCanvasAdapter(options: {
   if (!context) {
     throw new Error('ECharts canvas context is not available.')
   }
-  const schedule = options.node?.requestAnimationFrame?.bind(options.node)
-    ?? globalThis.requestAnimationFrame?.bind(globalThis)
-    ?? ((callback: FrameRequestCallback) => globalThis.setTimeout(() => callback(Date.now()), 16) as unknown as number)
-  const cancel = options.node?.cancelAnimationFrame?.bind(options.node)
-    ?? globalThis.cancelAnimationFrame?.bind(globalThis)
-    ?? ((id: number) => globalThis.clearTimeout(id))
+  // 调度和取消必须来自同一宿主，避免旧画布的回调在释放后执行。
+  const frames = options.node?.requestAnimationFrame && options.node.cancelAnimationFrame ? options.node : globalThis
+  const nativeFrames = typeof frames.requestAnimationFrame === 'function' && typeof frames.cancelAnimationFrame === 'function'
+  const schedule = nativeFrames
+    ? frames.requestAnimationFrame!.bind(frames)
+    : (callback: FrameRequestCallback) => globalThis.setTimeout(() => callback(Date.now()), 16) as unknown as number
+  const cancel = nativeFrames
+    ? frames.cancelAnimationFrame!.bind(frames)
+    : (id: number) => globalThis.clearTimeout(id)
 
   const canvas: EChartsCanvasLike = {
     tagName: 'canvas',

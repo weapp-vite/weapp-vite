@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
+import type { EChartsTouchEvent } from '../../src/platform/events'
 import type { EChartsProps, EChartsTooltipEvent } from '../../src/types'
 import {
   computed,
@@ -21,7 +22,7 @@ import {
 import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
-import { bindChartEvents, dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
+import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
@@ -135,9 +136,7 @@ function useChart() {
   const pendingOption = shallowRef(false)
   let resizeObserver: ResizeObserver | undefined
   let resizeFrame = 0
-  let lastTouch: { x: number, y: number, time: number } | undefined
-  let lastMoveEvent: unknown
-  let moveFrame = 0
+  let touch: ReturnType<typeof createTouchHandler> | undefined
 
   let requested = false
   const recycle = props.disposeOnExit && !props.lazyInit
@@ -351,6 +350,7 @@ function useChart() {
         devicePixelRatio: canvas.ratio,
       })
       instanceRef = instance
+      touch = createTouchHandler(instance, canvas.adapter, canvasBounds)
       if (props.group) {
         instance.group = props.group
       }
@@ -510,19 +510,6 @@ function useChart() {
     resizeObserver.observe(root)
   }
 
-  function cancelMove() {
-    if (moveFrame) {
-      if (canvasNode?.requestAnimationFrame && canvasNode.cancelAnimationFrame) {
-        canvasNode.cancelAnimationFrame(moveFrame)
-      }
-      else {
-        globalThis.clearTimeout(moveFrame)
-      }
-      moveFrame = 0
-    }
-    lastMoveEvent = undefined
-  }
-
   function releaseCanvas(resume = false) {
     generation++
     pendingOption.value = false
@@ -537,8 +524,8 @@ function useChart() {
       clearTimeout(resizeFrame)
       resizeFrame = 0
     }
-    cancelMove()
-    lastTouch = undefined
+    touch?.clear()
+    touch = undefined
     unbindEvents?.()
     unbindEvents = undefined
     instanceRef?.dispose()
@@ -555,65 +542,26 @@ function useChart() {
     releaseCanvas()
   }
 
-  function canvasRect() {
-    return {
-      left: canvasBounds.value.left,
-      top: canvasBounds.value.top,
+  function handleTouchStart(event: EChartsTouchEvent) {
+    if (touch) {
+      touch.start(event)
+      forwardNative('native:touchstart', event)
     }
   }
 
-  function handleTouchStart(event: unknown) {
-    if (!instanceRef) {
-      return
+  function handleTouchMove(event: EChartsTouchEvent) {
+    if (touch?.move(event)) {
+      forwardNative('native:touchmove', event)
     }
-    const value = event as Parameters<typeof dispatchTouch>[1]
-    const position = dispatchTouch(instanceRef, value, 'start', canvasRect())
-    lastTouch = (value.touches?.length ?? 0) > 1 ? undefined : { x: position.x, y: position.y, time: Date.now() }
-    forwardNative('native:touchstart', event)
   }
 
-  function handleTouchMove(event: unknown) {
-    if (!instanceRef) {
-      return
-    }
-    if (((event as Parameters<typeof dispatchTouch>[1]).touches?.length ?? 0) > 1) {
-      lastTouch = undefined
-    }
-    lastMoveEvent = event
-    if (moveFrame) {
-      return
-    }
-    const canvas = canvasNode
-    const callback = () => {
-      moveFrame = 0
-      if (lastMoveEvent && instanceRef) {
-        dispatchTouch(instanceRef, lastMoveEvent as Parameters<typeof dispatchTouch>[1], 'move', canvasRect())
-      }
-    }
-    moveFrame = canvas?.requestAnimationFrame && canvas.cancelAnimationFrame
-      ? canvas.requestAnimationFrame(callback)
-      : globalThis.setTimeout(callback, 16) as unknown as number
-    forwardNative('native:touchmove', event)
-  }
-
-  function handleTouchEnd(event: unknown) {
-    cancelMove()
-    if (instanceRef) {
-      const position = dispatchTouch(instanceRef, event as Parameters<typeof dispatchTouch>[1], 'end', canvasRect())
-      if (lastTouch && Math.abs(lastTouch.x - position.x) < 10 && Math.abs(lastTouch.y - position.y) < 10 && Date.now() - lastTouch.time < 300) {
-        dispatchMouseEvent(instanceRef, 'click', position.event)
-      }
-    }
-    lastTouch = undefined
+  function handleTouchEnd(event: EChartsTouchEvent) {
+    touch?.end(event)
     forwardNative('native:touchend', event)
   }
 
-  function handleTouchCancel(event: unknown) {
-    cancelMove()
-    if (instanceRef) {
-      dispatchTouch(instanceRef, event as Parameters<typeof dispatchTouch>[1], 'end', canvasRect())
-    }
-    lastTouch = undefined
+  function handleTouchCancel(event: EChartsTouchEvent) {
+    touch?.end(event, true)
     forwardNative('native:touchcancel', event)
   }
 

@@ -1,7 +1,7 @@
 import type { EChartsType } from 'echarts'
 import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
-import { bindChartEvents, dispatchTouch, tooltipEvent } from './events'
+import { bindChartEvents, createTouchHandler, dispatchTouch, tooltipEvent } from './events'
 
 it('filters chart and zrender events without removing independent listeners or disabling zoom', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
@@ -48,6 +48,54 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('commits a fast drag before release without clicking when it returns to the start', () => {
+    const dispatch = vi.fn()
+    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false } as unknown as EChartsType
+    const canvas = { requestAnimationFrame: vi.fn(() => 0), cancelAnimationFrame: vi.fn() }
+    const touch = createTouchHandler(chart, canvas, { value: { left: 40, top: 60 } })
+    const point = (x: number) => ({ touches: [{ clientX: x + 40, clientY: 70 }] })
+    touch.start(point(10))
+    dispatch.mockClear()
+    touch.move(point(60))
+    touch.move(point(12))
+    touch.end(point(12))
+    expect(canvas.requestAnimationFrame).toHaveBeenCalledTimes(1)
+    expect(canvas.cancelAnimationFrame).toHaveBeenCalledWith(0)
+    expect(dispatch.mock.calls.map(([type, e]) => [type, e.zrX])).toEqual([['mousemove', 12], ['mouseup', 12]])
+  })
+
+  it('drops cancelled and disposed moves and does not replay a delivered frame', () => {
+    const dispatch = vi.fn()
+    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false } as unknown as EChartsType
+    let frame!: FrameRequestCallback
+    const canvas = {
+      requestAnimationFrame(fn: FrameRequestCallback) {
+        frame = fn
+        return 1
+      },
+      cancelAnimationFrame: vi.fn(),
+    }
+    const touch = createTouchHandler(chart, canvas, { value: { left: 0, top: 0 } })
+    const point = { touches: [{ x: 6, y: 8 }] }
+    touch.start(point)
+    dispatch.mockClear()
+    touch.move(point)
+    touch.end(point, true)
+    frame(0)
+    expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mouseup'])
+    touch.start(point)
+    dispatch.mockClear()
+    touch.move(point)
+    frame(1)
+    touch.end(point)
+    expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mousemove', 'mouseup', 'click'])
+    dispatch.mockClear()
+    touch.move(point)
+    touch.clear()
+    frame(2)
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
   it.each([
     { remaining: [] },
     { remaining: [{ x: 90, y: 100 }] },

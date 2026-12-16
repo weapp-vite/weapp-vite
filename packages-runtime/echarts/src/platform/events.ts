@@ -1,5 +1,6 @@
 import type { EChartsType } from 'echarts'
 import type { EChartsEvents, EChartsProps, EChartsTooltipEvent } from '../types'
+import type { EChartsCanvasLike } from './canvas'
 
 const chartEvents = [
   'highlight',
@@ -169,4 +170,82 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
 export function dispatchMouseEvent(chart: EChartsType, type: string, event: Record<string, unknown>): void {
   const handler = chart.getZr().handler as unknown as EventHandler
   handler.dispatch(type, event)
+}
+
+/** 每帧只派发最新的位置，正常松手前补发末帧，取消或卸载时丢弃。 */
+export function createTouchHandler(
+  chart: EChartsType,
+  canvas: Pick<EChartsCanvasLike, 'requestAnimationFrame' | 'cancelAnimationFrame'>,
+  bounds: { value: { left: number, top: number } },
+) {
+  let frame: number | undefined
+  let pending: EChartsTouchEvent | undefined
+  let tap: { x: number, y: number, time: number } | undefined
+
+  function flush() {
+    frame = undefined
+    const event = pending
+    pending = undefined
+    if (event) {
+      dispatchTouch(chart, event, 'move', bounds.value)
+    }
+  }
+
+  function clear() {
+    if (frame !== undefined) {
+      canvas.cancelAnimationFrame(frame)
+      frame = undefined
+    }
+    pending = undefined
+    tap = undefined
+  }
+
+  function nearStart(x: number, y: number) {
+    return tap && Math.abs(tap.x - x) < 10 && Math.abs(tap.y - y) < 10
+  }
+
+  return {
+    start(event: EChartsTouchEvent) {
+      clear()
+      const { x, y } = dispatchTouch(chart, event, 'start', bounds.value)
+      if ((event.touches?.length ?? 0) <= 1) {
+        tap = { x, y, time: Date.now() }
+      }
+    },
+    move(event: EChartsTouchEvent) {
+      if (tap) {
+        const point = event.touches?.[0] ?? event.changedTouches?.[0]
+        if ((event.touches?.length ?? 0) > 1 || !point || !nearStart(
+          localOffset(point.x, point.clientX, bounds.value.left),
+          localOffset(point.y, point.clientY, bounds.value.top),
+        )) {
+          tap = undefined
+        }
+      }
+      pending = event
+      if (frame !== undefined) {
+        return false
+      }
+      frame = canvas.requestAnimationFrame(flush)
+      return true
+    },
+    end(event: EChartsTouchEvent, cancelled = false) {
+      if (cancelled) {
+        clear()
+      }
+      else if (frame !== undefined) {
+        canvas.cancelAnimationFrame(frame)
+        flush()
+      }
+      if (chart.isDisposed()) {
+        return
+      }
+      const position = dispatchTouch(chart, event, 'end', bounds.value)
+      if (tap && nearStart(position.x, position.y) && Date.now() - tap.time < 300 && !chart.isDisposed()) {
+        dispatchMouseEvent(chart, 'click', position.event)
+      }
+      tap = undefined
+    },
+    clear,
+  }
 }
