@@ -13,6 +13,7 @@ import { createLogicalEntryId } from '../../moduleGraph/protocol'
 import { isStatefulHmrBoundary } from './boundaries'
 import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrHostFormatPlugin } from './hostFormat'
+import { StatefulHmrPatchRenderer } from './patchRenderer'
 
 describe('registration owners in actual DevEngine output', () => {
   it.each(['component', 'page'] as const)('reexecutes the accepting %s owner across native HMR patches and restoration', async (kind) => {
@@ -24,6 +25,7 @@ describe('registration owners in actual DevEngine output', () => {
     const runtimeId = path.join(root, 'wevu.js')
     await writeFile(source, sourceCode(1))
     const outputs: RolldownOutput[] = []
+    const renderer = new StatefulHmrPatchRenderer()
     let nextUpdate = Promise.withResolvers<StatefulHmrDevEngineUpdate>()
     const engine = await dev({
       cwd: root,
@@ -72,20 +74,20 @@ describe('registration owners in actual DevEngine output', () => {
         if (result instanceof Error) {
           nextUpdate.reject(result)
         }
-        else if (result.updates[0]) {
-          nextUpdate.resolve(result.updates[0].update as StatefulHmrDevEngineUpdate)
+        else {
+          nextUpdate.resolve(renderer.render(engine, result.update))
         }
       },
       onOutput(output) {
         if (output instanceof Error) {
           throw output
         }
+        renderer.indexBundleModules(output.output)
         outputs.push(output)
       },
     })
-    const running = engine.run()
     try {
-      await engine.registerClient('registration-owner')
+      await engine.run()
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       const files = new Map(outputs.at(-1)!.output.filter(item => item.type === 'chunk').map(item => [item.fileName, item.code]))
@@ -141,11 +143,10 @@ describe('registration owners in actual DevEngine output', () => {
         bridge.beginUpdate()
         try {
           const prepared = runtime.prepareUpdate(changed.changedIds)
-          runInContext(changed.code, context)
+          runInContext(`(() => {\n${changed.code}\n})()`, context)
           runtime.applyPreparedUpdate(prepared)
         }
         finally { bridge.endUpdate() }
-        await engine.notifyPayloadDelivered(changed.filename)
         // 回调先于原生监听路径提交；下一次写文件必须等完整 coordinator 事务结束。
         await engine.ensureCurrentBuildFinish()
         await engine.getBundleState()
@@ -165,7 +166,6 @@ describe('registration owners in actual DevEngine output', () => {
     }
     finally {
       await engine.close()
-      await running
       await rm(root, { recursive: true, force: true })
     }
   })

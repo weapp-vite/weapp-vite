@@ -71,9 +71,8 @@ async function buildNativeEntryFiles(): Promise<Map<string, string>> {
         else { outputs.push(output) }
       },
     })
-    const running = engine.run()
     try {
-      await engine.registerClient('native-entry-contract')
+      await engine.run()
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       if (outputError) {
@@ -100,7 +99,6 @@ async function buildNativeEntryFiles(): Promise<Map<string, string>> {
     }
     finally {
       await engine.close()
-      await running
     }
   }
   finally {

@@ -13,6 +13,7 @@ import { isStatefulHmrBoundary } from '../../../../../../packages/weapp-vite/src
 import { createStatefulHmrRolldownRuntimeSource } from '../../../../../../packages/weapp-vite/src/runtime/statefulHmr/commonRuntime'
 import { createStatefulHmrHostFormatPlugin } from '../../../../../../packages/weapp-vite/src/runtime/statefulHmr/hostFormat'
 import { toStableModuleId } from '../../../../../../packages/weapp-vite/src/runtime/statefulHmr/initialModuleGraph'
+import { StatefulHmrPatchRenderer } from '../../../../../../packages/weapp-vite/src/runtime/statefulHmr/patchRenderer'
 import { createStatefulHmrSidecarModuleCode } from '../../../../../../packages/weapp-vite/src/runtime/statefulHmr/sidecarPlugin'
 import { compileVueSharedRuntime } from '../compileVueSharedRuntime'
 import { createHmrFixtureTrace } from './diagnostics'
@@ -33,6 +34,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
   const trace = createHmrFixtureTrace(root, type)
   const { record } = trace
   const baseline = createNativeWatchBaseline(root, record)
+  const renderer = new StatefulHmrPatchRenderer()
   const ownerId = createLogicalEntryId(sourceId, type)
   const compileOptions = { isPage: type === 'page', skipComponentTransform: type === 'component' }
   const delegatedEntries = new Set(type === 'component' ? [sourceId] : [])
@@ -128,38 +130,34 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
       }
       else { output = result }
     },
-    onHmrUpdates(result) {
+    async onHmrUpdates(result) {
       record('onHmrUpdates', result instanceof Error
         ? { phase, error: trace.error(result) }
         : {
             phase,
             changedFiles: result.changedFiles.slice(0, 8).map(trace.file),
-            updateTypes: result.updates.map(({ update }) => update.type),
+            updateType: result.update.type,
           })
       if (result instanceof Error) {
         fail(result)
         return
       }
       try {
-        if (baseline.observe(result.changedFiles, result.updates.map(({ update }) => update.type))) {
+        if (baseline.observe(result.changedFiles, result.update.type)) {
           // 精确 seed-only Noop 可以晚到；它永远不能完成某次目标编辑。
           return
         }
-        if (phase === 'initializing' && result.updates.length === 0) {
-          record('onHmrUpdates:initial-no-client')
-          return
-        }
         const targetChange = result.changedFiles.some(file => path.resolve(root, file).replaceAll('\\', '/') === sourceId)
-        if (targetPatchAwaitingDuplicateNoop && targetChange && result.updates.length === 1 && result.updates[0]!.update.type === 'Noop') {
+        if (targetPatchAwaitingDuplicateNoop && targetChange && result.update.type === 'Noop') {
           record('onHmrUpdates:duplicate-target-noop')
           return
         }
         assert(phase === 'editing' && nextUpdate, 'Unexpected native update outside an active Vue source edit')
         assert(targetChange, 'Vue target update must include the real edited source')
-        assert.equal(result.updates.length, 1, 'Vue target edit requires exactly one registered client update')
-        assert.equal(result.updates[0]!.update.type, 'Patch', 'Vue target edit requires a registered client Patch')
+        assert.equal(result.update.type, 'Changed', 'Vue target edit requires a native Changed update')
+        assert(!targetPatchAwaitingDuplicateNoop, 'Vue target edit must produce exactly one Changed update')
         targetPatchAwaitingDuplicateNoop = true
-        nextUpdate.resolve(result.updates[0]!.update as StatefulHmrDevEngineUpdate)
+        nextUpdate.resolve(await renderer.render(engine, result.update))
       }
       catch (error) {
         fail(error)
@@ -168,12 +166,10 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
   })
   record('run:start')
   const running = engine.run()
-  const patches: Array<Extract<StatefulHmrDevEngineUpdate, { type: 'Patch' }>> = []
+  const patches: string[] = []
   const templates: string[] = []
   let initialFiles: Array<[string, string]> = []
   try {
-    await engine.registerClient('vue-client-companion')
-    record('registerClient:end')
     // run 等待初次构建，不是 watcher 的整个存活期；它也不证明 polling 基线。
     await running
     record('run:observed')
@@ -185,6 +181,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
     if (!output) {
       throw new Error('Missing DevEngine initial output')
     }
+    renderer.indexBundleModules(output.output)
     initialFiles = output.output.filter(item => item.type === 'chunk').map(item => [item.fileName, item.code])
     phase = 'baseline'
     const initialSourceLoads = sourceLoads
@@ -225,9 +222,9 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
         record('patch-compile:start')
         const currentCompiled = await compileVueFile(updated, sourceId, compileOptions)
         record('patch-compile:end')
+        const changedIds = patch.changedIds
+        assert(Array.isArray(changedIds), 'Vue companion requires changed module IDs')
         if (templateAssetDelivery) {
-          const changedIds = patch.changedIds
-          assert(Array.isArray(changedIds), 'Template asset companion requires changed module IDs')
           // 与正式适配器使用同一 cwd-relative runtime ID，保留查询参数中的模板边及 owner 身份。
           const changedModuleIds = changedIds.map(id => toStableModuleId(id, root))
           const changedModuleDiagnostics = JSON.stringify({ changedIds, changedModuleIds })
@@ -244,10 +241,14 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
             assert(changedModuleIds.includes(toStableModuleId(sourceId, root)), `Script delivery must include its executing source module; actual=${changedModuleDiagnostics}`)
           }
         }
-        patches.push(patch)
+        // 还原后再次提交同一源码也有独立的 generation，按次保留匹配的变更 ID 和注册代码。
+        patches.push(`{
+          changedIds: ${JSON.stringify(changedIds)},
+          apply() {
+            ${patch.code}
+          }
+        }`)
         templates.push(currentCompiled.template ?? '')
-        await engine.notifyPayloadDelivered(patch.filename)
-        record('patch:delivered')
         // 回调先于原生监听路径提交；下一次写文件必须等完整 coordinator 事务结束。
         record('patch:coordinator-start')
         await engine.ensureCurrentBuildFinish()
@@ -277,7 +278,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
     record('engine-close:end')
     await rm(root, { recursive: true, force: true })
   }
-  return { initialFiles, patches, templates, template: compiled.template }
+  return { initialFiles, patchModule: `module.exports = [${patches.join(',')}];`, templates, template: compiled.template }
 }
 
 const compiledFixtures = new Map<string, ReturnType<typeof collectVueHmrSequence>>()
@@ -294,7 +295,7 @@ export function compileVueHmrSequence(repoRoot: string, source: string, updates:
 }
 
 /** 保留子组件连续脚本更新与恢复的共享 fixture。 */
-export async function compileVueComponentHmr(repoRoot: string, source: string, modules: Record<string, string> = {}) {
+export function compileVueComponentHmr(repoRoot: string, source: string, modules: Record<string, string> = {}) {
   const patchedSource = source
     .replace('count.value += 1', 'count.value += 2')
     .replace('store.increment(1)', 'store.increment(2)')
@@ -304,6 +305,5 @@ export async function compileVueComponentHmr(repoRoot: string, source: string, m
     .replace('count.value += 2', 'count.value += 3')
     .replace('store.increment(2)', 'store.increment(3)')
     .replace('step:2', 'step:3')
-  const compiled = await compileVueHmrSequence(repoRoot, source, [patchedSource, repatchedSource, source, patchedSource], { type: 'component', modules })
-  return { ...compiled, patched: compiled.patches[0]!, repatched: compiled.patches[1]!, restored: compiled.patches[2]!, patchedAgain: compiled.patches[3]! }
+  return compileVueHmrSequence(repoRoot, source, [patchedSource, repatchedSource, source, patchedSource], { type: 'component', modules })
 }

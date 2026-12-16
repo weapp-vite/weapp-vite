@@ -98,7 +98,6 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
     }
     const transformed: Awaited<ReturnType<typeof prepareHmrPatch>>[] = []
     const changedIds: string[] = []
-    const filenames: string[] = []
     profile?.begin('patch-prepare')
     for (const { update } of patches) {
       if (update.type !== 'Patch') {
@@ -109,11 +108,10 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
         resolveImport: createStatefulHmrPatchImportResolver(ctx, update.filename),
       }, sourcemap))
       changedIds.push(...update.changedIds ?? [])
-      filenames.push(update.filename)
     }
     profile?.finish()
     const code = bundleHmrCode(transformed)
-    return { compilerAssets, snapshot, code, changedIds, filenames, dispose }
+    return { compilerAssets, snapshot, code, changedIds, dispose }
   }
   catch (error) {
     profile?.finish('rejected', error)

@@ -21,7 +21,7 @@ vi.mock('../hmrRuntimeHostCapabilities', () => ({
 }))
 
 interface AdapterObservation {
-  handleHmrUpdates: (batch: { changedFiles: string[] } | Error) => void
+  handleHmrUpdates: (engine: unknown, batch: { changedFiles: string[] } | Error) => Promise<void>
 }
 
 function styles(output: readonly StatefulHmrOutputFile[]) {
@@ -142,11 +142,11 @@ it('compares compiled Tailwind stylesheet bytes after a native script save with 
   }
   const adapter = StatefulHmrViteAdapter.prototype as unknown as AdapterObservation
   const nativeBatch = adapter.handleHmrUpdates
-  const batchSpy = vi.spyOn(adapter, 'handleHmrUpdates').mockImplementation(function (this: AdapterObservation, batch) {
+  const batchSpy = vi.spyOn(adapter, 'handleHmrUpdates').mockImplementation(function (this: AdapterObservation, engine, batch) {
     if (!(batch instanceof Error)) {
       batch.changedFiles.forEach(file => nativeFiles.add(fileLabel(file)))
     }
-    return nativeBatch.call(this, batch)
+    return nativeBatch.call(this, engine, batch)
   })
   const prepare = host.prepare
   const prepareSpy = vi.spyOn(host, 'prepare').mockImplementation(async function (this: typeof host, input) {

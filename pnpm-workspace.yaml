@@ -138,7 +138,7 @@ catalog:
   postcss-value-parser: 4.2.0
   react: 19.3.1
   react-reconciler: 0.34.0
-  rolldown: 1.4.0
+  rolldown: 1.5.0
   sass: ^1.109.0
   sass-embedded: ^1.109.0
   semver: ^7.8.6
@@ -160,7 +160,7 @@ catalog:
   typescript: ^6.0.3
   unplugin-auto-import: ^21.1.0
   uview-plus: 3.8.138
-  vite: ^8.4.2
+  vite: ^8.4.4
   vite-plugin-inspect: ^12.1.0
   vite-plus: 1.10.0
   vitest: ^5.1.2
@@ -233,4 +233,4 @@ allowBuilds:
 
 shamefullyHoist: true
 patchedDependencies:
-  vite@8.4.2: patches/vite@8.4.2.patch
+  vite@8.4.4: patches/vite@8.4.4.patch

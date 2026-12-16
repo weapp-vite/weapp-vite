@@ -48,8 +48,7 @@ vi.mock('./viteAdapter', () => ({
     async close() { await harness.closeAdapter() }
     async waitForNativeUpdates() {}
     async whenSettled() {}
-    async registerBundleModules() { return 1 }
-    async markPayloadDelivered() {}
+    indexBundleModules() { return 1 }
     async rebuild(prepare?: () => void | Promise<void>) {
       await prepare?.()
       await harness.fullBuild()

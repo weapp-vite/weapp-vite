@@ -85,14 +85,11 @@ describe('auto import topology ownership', () => {
         if (result instanceof Error) {
           throw result
         }
-        for (const item of result.updates) {
-          updates.push({ files: result.changedFiles.map(file => path.relative(root, file)), type: item.update.type })
-        }
+        updates.push({ files: result.changedFiles.map(file => path.relative(root, file)), type: result.update.type })
       },
     })
-    const running = engine.run()
     try {
-      await engine.registerClient('auto-import-ownership')
+      await engine.run()
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       await writeFile(path.join(root, 'buffer.note'), 'unrelated input')
@@ -103,25 +100,24 @@ describe('auto import topology ownership', () => {
         await writeFile(pending, `export const value = ${value}; import.meta.hot.accept();`)
         await renameAtomicFile(pending, source)
         await vi.waitFor(() => {
-          expect(updates.slice(previous).some(update => update.type === 'Patch' && update.files.includes('entry.js'))).toBe(true)
+          expect(updates.slice(previous).some(update => update.type === 'Changed' && update.files.includes('entry.js'))).toBe(true)
         }, { timeout: 5_000, interval: 20 })
         await engine.ensureCurrentBuildFinish()
         await engine.getBundleState()
       }
       expect(changes.filter(file => file !== 'entry.js')).toEqual([])
-      expect(updates.every(update => update.type === 'Patch')).toBe(true)
+      expect(updates.every(update => update.type === 'Changed')).toBe(true)
       await writeFile(userDependency, 'after')
       await vi.waitFor(() => expect(changes).toContain('.user.rules'), { timeout: 5_000, interval: 20 })
     }
     finally {
       await engine.close()
-      await running
       await auto.close()
       await cleanup()
     }
   })
 
-  it('publishes one native HMR patch per owned component edit without touching its importer', async () => {
+  it('publishes one native HMR update per owned component edit without touching its importer', async () => {
     const { root, cleanup } = await createSourceFixture('auto-import-component-update-')
     const source = path.join(root, 'entry.js')
     const component = path.join(root, 'components/Card.vue')
@@ -166,9 +162,8 @@ describe('auto import topology ownership', () => {
         }
       },
     })
-    const running = engine.run()
     try {
-      await engine.registerClient('component-discovery-owner')
+      await engine.run()
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       // 原生 watcher 的 OS 注册晚于首个输出回调。
@@ -193,7 +188,6 @@ describe('auto import topology ownership', () => {
     }
     finally {
       await engine.close()
-      await running
       await auto.close()
       await cleanup()
     }

@@ -23,31 +23,18 @@ function fixture() {
   return { transport, report, rebuild, fallback }
 }
 
-it('does not let a retired initial confirmation consume the next build payloads', async () => {
+it('requires fresh execution evidence when a session id is reused after a full build', async () => {
   const { transport, report } = fixture()
-  const entered = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  const nextDelivered = vi.fn(async () => {})
-  transport.registerInitialPayloads(['app.js'], async () => {
-    entered.resolve()
-    await release.promise
-  })
-  let registering: ReturnType<typeof report> | undefined
   try {
-    registering = report('register', { payloads: ['app.js'], initialReady: false })
-    await entered.promise
+    const initial = { payloads: ['app.js'], initialReady: false }
+    expect((await report('register', initial)).body).toMatchObject({ ready: true })
     transport.commitFullBuild('next-build')
-    transport.registerInitialPayloads(['app.js'], nextDelivered)
-    release.resolve()
-    expect((await registering).status).toBe(409)
-    const next = { buildId: 'next-build', sessionId: 'replacement', initialReady: false }
+    expect((await report('register', initial)).status).toBe(409)
+    const next = { buildId: 'next-build', initialReady: false }
     expect((await report('register', { ...next, payloads: [] })).body).toMatchObject({ ready: false })
     expect((await report('register', { ...next, payloads: ['app.js'] })).body).toMatchObject({ ready: true })
-    expect(nextDelivered).toHaveBeenCalledExactlyOnceWith('app.js')
   }
   finally {
-    release.resolve()
-    await registering
     transport.close()
   }
 })

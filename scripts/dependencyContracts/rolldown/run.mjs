@@ -81,7 +81,7 @@ try {
       report.rolldown = metadata.version
       report.entrySha256 = hashText(await readFile(require.resolve('rolldown'), 'utf8'))
       const sharedDirectory = path.join(path.dirname(packageFile), 'dist', 'shared')
-      const bindingChunks = (await readdir(sharedDirectory)).filter(name => name.startsWith('bindingify-input-options-') && name.endsWith('.mjs'))
+      const bindingChunks = (await readdir(sharedDirectory)).filter(name => name.startsWith('create-bundler-option-') && name.endsWith('.mjs'))
       assert.equal(bindingChunks.length, 1, 'Expected one installed options binding chunk')
       report.optionsBinding = {
         file: `dist/shared/${bindingChunks[0]}`,

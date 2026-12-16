@@ -49,9 +49,7 @@ vi.mock('../../../src/runtime/statefulHmr/viteAdapter', () => ({
     async close() {}
     async waitForNativeUpdates() {}
     async whenSettled() {}
-    async registerBundleModules() { return 1 }
-    async registerPatchModules() {}
-    async markPayloadDelivered() {}
+    indexBundleModules() { return 1 }
   },
 }))
 

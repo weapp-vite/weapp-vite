@@ -71,7 +71,7 @@ function expose(source) {
     debug$3: message => debugMessages.push(message),
   }
   const callback = extractSubpathImportsMethod(source)
-  const exportsRegion = extract(source, '//#region ../../node_modules/.pnpm/resolve.exports@', '\n//#endregion')
+  const exportsRegion = extract(source, '// ../../node_modules/.pnpm/resolve.exports@', '\n// src/node/external.ts')
   const code = [
     exportsRegion,
     extract(source, 'const postfixRE =', 'function withTrailingSlash('),

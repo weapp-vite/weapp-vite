@@ -53,9 +53,7 @@ const harness = vi.hoisted(() => ({
   fullBuild: vi.fn<() => Promise<void>>(),
   beforeInitialReady: vi.fn<() => Promise<void>>(),
   beforeFullPrepare: vi.fn<() => Promise<void>>(),
-  registerBundleModules: vi.fn<() => Promise<number>>(),
-  registerPatchModules: vi.fn<(code: string) => Promise<void>>(),
-  markPayloadDelivered: vi.fn<(filename: string) => Promise<void>>(),
+  indexBundleModules: vi.fn<() => number>(),
   republishOutputAsset: vi.fn<(filename: string) => Promise<boolean>>(),
   closeAdapter: vi.fn<() => Promise<void>>(),
   closeServer: vi.fn<() => Promise<void>>(),
@@ -78,16 +76,8 @@ vi.mock('./viteAdapter', () => ({
       await harness.closeAdapter()
     }
 
-    async registerBundleModules() {
-      return harness.registerBundleModules()
-    }
-
-    async registerPatchModules(code: string) {
-      await harness.registerPatchModules(code)
-    }
-
-    async markPayloadDelivered(filename: string) {
-      await harness.markPayloadDelivered(filename)
+    indexBundleModules() {
+      return harness.indexBundleModules()
     }
 
     async waitForNativeUpdates() {}
@@ -329,9 +319,7 @@ describe('stateful snapshot output transactions', () => {
     const server = await harness.createServer.mock.results.at(-1)!.value as ViteDevServer
     const events = vi.fn()
     session.events.watcher.on('event', events)
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     harness.writeOutput.mockClear()
     session.rebuild.mockResolvedValueOnce({
       ...snapshot('blue'),
@@ -381,9 +369,7 @@ describe('stateful snapshot output transactions', () => {
       assets: [{ fileName: 'app.wxss', code: '.stylesheet { color: red; }' }],
     }))
     host.register('stylesheet-provider', prepare)
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     harness.writeOutput.mockClear()
     host.captureNative(file, changed)
     for (const reason of reasons) {
@@ -438,8 +424,6 @@ describe('stateful snapshot output transactions', () => {
     expect(session.rebuild).not.toHaveBeenCalled()
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
     expect(session.classic).toHaveBeenCalledOnce()
     expect(session.runtime.phase).toBe('classic')
     expect(session.runtime.fallback).toMatchObject({
@@ -486,8 +470,6 @@ describe('stateful snapshot output transactions', () => {
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).not.toHaveBeenCalled()
     expect(full).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
     expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ code: 'ERROR' }))
     expect(harness.callbacks!.onPatch([path.join(root, 'src/page.js')], { type: 'Patch', code: 'stale()', filename: 'stale.js' })).toBe(false)
     await harness.callbacks!.onOutput([{ type: 'asset', fileName: 'stale.txt', source: 'stale' }], 'additional')
@@ -620,9 +602,7 @@ describe('stateful snapshot output transactions', () => {
 
   it('publishes a compiler patch when its regenerated stylesheet bytes remain unchanged', async () => {
     const session = await start(compiledStylesheetSnapshot('red'))
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     getCompilerHmrHost(session.ctx).register('stylesheet-provider', async () => ({
       assets: [{ fileName: `${WEAPP_VITE_STATEFUL_HMR_GLOBAL_STYLE_BASENAME}.wxss`, code: '.stylesheet { color: red; }' }],
     }))
@@ -633,8 +613,6 @@ describe('stateful snapshot output transactions', () => {
     expect(session.classic).not.toHaveBeenCalled()
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).toHaveBeenCalledOnce()
-    expect(harness.registerPatchModules).toHaveBeenCalledExactlyOnceWith('void 0')
-    expect(harness.markPayloadDelivered).toHaveBeenCalledExactlyOnceWith('update.js')
   })
 
   it('keeps settlement pending through a debounced refresh and its final output write', async () => {
@@ -1055,10 +1033,7 @@ describe('stateful snapshot output transactions', () => {
 
   it('issue #1081: commits final compiler assets before publishing a patch and only acknowledges scripts after execution', async () => {
     const applied = Promise.withResolvers<void>()
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await applied.promise
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(() => applied.promise)
     const session = await start()
     const ended = vi.fn()
     session.events.watcher.on('event', ended)
@@ -1072,20 +1047,15 @@ describe('stateful snapshot output transactions', () => {
       expect(writtenAssets()).toContainEqual(expect.objectContaining({ fileName: contentFile, source: '<view data-color="blue"></view>' }))
       expect(writtenAssets()).toContainEqual(expect.objectContaining({ fileName: pageContentFile, source: expect.stringContaining('data-color="blue"') }))
       expect(delta).not.toHaveBeenCalled()
-      expect(harness.registerPatchModules).not.toHaveBeenCalled()
-      expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
       expect(ended).not.toHaveBeenCalled()
 
       commit.resolve()
       await vi.advanceTimersByTimeAsync(1)
       expect(delta).toHaveBeenCalledOnce()
-      expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
       expect(ended).not.toHaveBeenCalled()
       const writesBeforeAcknowledgement = harness.writeOutput.mock.calls.length
       applied.resolve()
       await vi.advanceTimersByTimeAsync(1)
-      expect(harness.registerPatchModules).toHaveBeenCalledExactlyOnceWith('void 0')
-      expect(harness.markPayloadDelivered).toHaveBeenCalledExactlyOnceWith('update.js')
       expect(harness.writeOutput).toHaveBeenCalledTimes(writesBeforeAcknowledgement)
       expect(ended).toHaveBeenCalledWith(expect.objectContaining({ code: 'END' }))
     }
@@ -1096,9 +1066,7 @@ describe('stateful snapshot output transactions', () => {
   })
 
   it('issue #1081: does not publish or acknowledge a patch when final assets fail and restores the store before a later batch', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const initial = snapshot('red')
     const session = await start(initial)
     const failure = new Error('compiler asset write failed')
@@ -1107,8 +1075,6 @@ describe('stateful snapshot output transactions', () => {
     expect(session.patch(['compiler-content:tailwind'])).toBe(true)
     await vi.advanceTimersByTimeAsync(100)
     expect(delta).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
     await expect(session.whenSettled()).rejects.toBe(failure)
 
     harness.writeOutput.mockClear()
@@ -1124,19 +1090,17 @@ describe('stateful snapshot output transactions', () => {
     await session.whenSettled()
     expect(writtenAssets()).toContainEqual(expect.objectContaining({ fileName: contentFile, source: '<view data-color="green"></view>' }))
     expect(delta).toHaveBeenCalledOnce()
-    expect(harness.registerPatchModules).toHaveBeenCalledOnce()
-    expect(harness.markPayloadDelivered).toHaveBeenCalledExactlyOnceWith('update.js')
   })
 
   it('issue #1081: shares one final asset snapshot across ordered patches and commits the next batch after acknowledgement', async () => {
     const applied = Promise.withResolvers<void>()
     const order: string[] = []
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async () => {
       order.push('publish')
       if (delta.mock.calls.length === 1) {
         await applied.promise
       }
-      await delivered?.()
+      order.push('executed')
     })
     const session = await start()
     session.rebuild.mockResolvedValueOnce(snapshot('blue')).mockResolvedValueOnce(snapshot('green'))
@@ -1145,12 +1109,6 @@ describe('stateful snapshot output transactions', () => {
       if (content?.type === 'asset') {
         order.push(`write:${content.source}`)
       }
-    })
-    harness.registerPatchModules.mockImplementation(async (code) => {
-      order.push(`register:${code}`)
-    })
-    harness.markPayloadDelivered.mockImplementation(async (filename) => {
-      order.push(`mark:${filename}`)
     })
     const file = path.join(root, 'src/page.vue')
     try {
@@ -1177,7 +1135,6 @@ describe('stateful snapshot output transactions', () => {
       expect(session.rebuild).toHaveBeenCalledTimes(2)
       expect(delta).toHaveBeenCalledOnce()
       expect(harness.writeOutput).toHaveBeenCalledOnce()
-      expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
 
       applied.resolve()
       await vi.advanceTimersByTimeAsync(1)
@@ -1187,14 +1144,10 @@ describe('stateful snapshot output transactions', () => {
       expect(order).toEqual([
         'write:<view data-color="blue"></view>',
         'publish',
-        'register:order.push("first")',
-        'mark:first.js',
-        'register:order.push("second")',
-        'mark:second.js',
+        'executed',
         'write:<view data-color="green"></view>',
         'publish',
-        'register:void 0',
-        'mark:update.js',
+        'executed',
       ])
       expect(harness.fullBuild).not.toHaveBeenCalled()
     }
@@ -1246,9 +1199,7 @@ describe('stateful snapshot output transactions', () => {
   })
 
   it.each(['page.js', 'page.vue'])('issue #1081: publishes a script-only %s patch without writing unchanged styles', async (sourceName) => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start()
     harness.writeOutput.mockClear()
     const file = path.join(root, 'src', sourceName)
@@ -1257,17 +1208,13 @@ describe('stateful snapshot output transactions', () => {
     await vi.advanceTimersByTimeAsync(50)
     await session.whenSettled()
     expect(delta).toHaveBeenCalledOnce()
-    expect(harness.registerPatchModules).toHaveBeenCalledExactlyOnceWith('void 0')
-    expect(harness.markPayloadDelivered).toHaveBeenCalledExactlyOnceWith('update.js')
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(session.rebuild).not.toHaveBeenCalled()
     expect(harness.fullBuild).not.toHaveBeenCalled()
   })
 
   it('retains compiler content reasons when a duplicate watcher reports no reason', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start()
     const compiler = getCompilerHmrHost(session.ctx)
     compiler.register('scan-only-provider', async () => ({
@@ -1297,9 +1244,7 @@ describe('stateful snapshot output transactions', () => {
     harness.writeOutput.mockReset().mockResolvedValue()
     harness.beforeInitialReady.mockReset().mockResolvedValue()
     harness.beforeFullPrepare.mockReset().mockResolvedValue()
-    harness.registerBundleModules.mockReset().mockResolvedValue(1)
-    harness.registerPatchModules.mockReset().mockResolvedValue()
-    harness.markPayloadDelivered.mockReset().mockResolvedValue()
+    harness.indexBundleModules.mockReset().mockReturnValue(1)
     harness.republishOutputAsset.mockReset().mockResolvedValue(true)
     harness.closeAdapter.mockReset().mockResolvedValue()
     harness.closeServer.mockReset().mockResolvedValue()
@@ -1376,8 +1321,6 @@ describe('stateful snapshot output transactions', () => {
       session.runtime.markClassic()
     })
     harness.writeOutput.mockClear()
-    harness.registerPatchModules.mockClear()
-    harness.markPayloadDelivered.mockClear()
     session.refresh()
     await vi.advanceTimersByTimeAsync(100)
     await session.runtime.whenSettled()
@@ -1386,8 +1329,6 @@ describe('stateful snapshot output transactions', () => {
     expect(session.classic).toHaveBeenCalledOnce()
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
   })
 
   it('retains the core ingress event across the session listener and snapshot publication', async () => {
@@ -1410,9 +1351,7 @@ describe('stateful snapshot output transactions', () => {
   it('keeps all pending source identities after an uncorrelated native failure and delivers their later successful patches', async () => {
     const samples: HmrProfileJsonSample[] = []
     vi.spyOn(StatefulHmrProfile.prototype, 'record').mockImplementation(sample => samples.push(sample))
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start(snapshot('red'), [], {}, new Map(), undefined, (ctx) => {
       ctx.configService!.weappViteConfig.hmr = { profileJson: true }
     })
@@ -1456,7 +1395,7 @@ describe('stateful snapshot output transactions', () => {
     expect(harness.writeOutput).not.toHaveBeenCalled()
   })
 
-  it.each(['write', 'register'] as const)('keeps a transferred profile pending until replacement %s succeeds', async (stage) => {
+  it('keeps a transferred profile pending until the replacement write succeeds', async () => {
     const samples: HmrProfileJsonSample[] = []
     vi.spyOn(StatefulHmrProfile.prototype, 'record').mockImplementation(sample => samples.push(sample))
     const original = new StatefulHmrProfile({ root })
@@ -1464,15 +1403,7 @@ describe('stateful snapshot output transactions', () => {
     const profile = original.transfer(original.begin(['app.json'], 'delivery'))!
     await original.close()
     const gate = Promise.withResolvers<void>()
-    if (stage === 'write') {
-      harness.writeOutput.mockImplementationOnce(() => gate.promise)
-    }
-    else {
-      harness.registerBundleModules.mockImplementationOnce(async () => {
-        await gate.promise
-        return 1
-      })
-    }
+    harness.writeOutput.mockImplementationOnce(() => gate.promise)
     const starting = start(snapshot('blue'), [], {}, new Map(), profile)
     await vi.advanceTimersByTimeAsync(1)
     expect(harness.writeOutput).toHaveBeenCalledOnce()
@@ -1509,7 +1440,7 @@ describe('stateful snapshot output transactions', () => {
     expect(samples[0]!.totalMs).toBeUndefined()
   })
 
-  it.each(['write', 'register'] as const)('preserves failed replacement %s in the transferred profile', async (stage) => {
+  it.each(['write', 'index'] as const)('preserves failed replacement %s in the transferred profile', async (stage) => {
     const samples: HmrProfileJsonSample[] = []
     vi.spyOn(StatefulHmrProfile.prototype, 'record').mockImplementation(sample => samples.push(sample))
     const original = new StatefulHmrProfile({ root })
@@ -1521,7 +1452,9 @@ describe('stateful snapshot output transactions', () => {
       harness.writeOutput.mockRejectedValueOnce(failure)
     }
     else {
-      harness.registerBundleModules.mockRejectedValueOnce(failure)
+      harness.indexBundleModules.mockImplementationOnce(() => {
+        throw failure
+      })
     }
     await expect(start(snapshot('blue'), [], {}, new Map(), profile)).rejects.toBe(failure)
     expect(samples).toHaveLength(1)
@@ -1566,7 +1499,7 @@ describe('stateful snapshot output transactions', () => {
       changedIds,
     })).toBe(true)
     await vi.advanceTimersByTimeAsync(100)
-    expect(delta).toHaveBeenCalledWith(expect.stringContaining('increment'), changedIds, expect.any(Function))
+    expect(delta).toHaveBeenCalledWith(expect.stringContaining('increment'), changedIds)
     expect(session.rebuild).not.toHaveBeenCalled()
     expect(harness.fullBuild).not.toHaveBeenCalled()
   })
@@ -1577,9 +1510,7 @@ describe('stateful snapshot output transactions', () => {
     temporaryDirectories.push(directory)
     const component = path.join(directory, 'index.js')
     const page = path.join(root, 'src/page.js')
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start(snapshot('red'), [component, page])
     const patch = (step: number) => ({
       type: 'Patch' as const,
@@ -1658,9 +1589,7 @@ describe('stateful snapshot output transactions', () => {
   })
 
   it('publishes a mixed visual edit as a patch plus changed assets without a full build', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start()
     harness.writeOutput.mockClear()
 
@@ -1681,9 +1610,7 @@ describe('stateful snapshot output transactions', () => {
     const style = path.join(root, 'src/pages/index/index.wxss')
     const original = 'Page({ data: { marker: "before" } })'
     const session = await start(snapshot('red'), [script], {}, new Map([[script, original]]))
-    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     expect(getCompilerHmrHost(session.ctx).enabled).toBe(false)
     const patch = async (source: string, type: 'Patch' | 'Noop' = 'Patch') => {
       session.sourceChange(script, 'update', ['entry-direct:1'])
@@ -1733,9 +1660,7 @@ describe('stateful snapshot output transactions', () => {
     const later = 'Page({ data: { marker: "later" } })'
     const session = await start(snapshot('red'), [script], {}, new Map([[script, original]]))
     const host = getCompilerHmrHost(session.ctx)
-    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     session.sourceChange(script, 'update', ['entry-direct:1'])
     host.captureNative(script, persisted)
     const write = Promise.withResolvers<void>()
@@ -1804,9 +1729,7 @@ describe('stateful snapshot output transactions', () => {
         published.set(item.fileName, item.type === 'chunk' ? item.code : item.source)
       }
     })
-    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     harness.nativeOutput = nativeOutput('after')
     const changeScript = () => {
       session.sourceChange(script, 'update', ['entry-direct:1'])
@@ -1863,9 +1786,7 @@ describe('stateful snapshot output transactions', () => {
         published.set(item.fileName, String(item.type === 'chunk' ? item.code : item.source))
       }
     })
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     session.sourceChange(style, 'update', ['style-sidecar:1'])
     harness.callbacks!.onPatch([style], { type: 'Noop' })
     await vi.advanceTimersByTimeAsync(100)
@@ -1915,9 +1836,7 @@ describe('stateful snapshot output transactions', () => {
         saved = true
       }
     })
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     session.refresh()
     await vi.advanceTimersByTimeAsync(100)
     await session.whenSettled()
@@ -2002,9 +1921,7 @@ describe('stateful snapshot output transactions', () => {
       ...snapshot('blue'),
       nativeScriptVersions: new Map([[script, createHash('sha256').update(current).digest('hex')]]),
     })
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
 
     session.refresh()
     await vi.advanceTimersByTimeAsync(100)
@@ -2046,9 +1963,7 @@ describe('stateful snapshot output transactions', () => {
     const failed = expect(session.whenSettled()).rejects.toThrow('asset publication failed')
     await vi.advanceTimersByTimeAsync(100)
     await failed
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     getCompilerHmrHost(session.ctx).captureNative(script, current)
     session.sourceChange(script, 'update', ['entry-direct:1'])
     harness.callbacks!.onPatch([script], { type: 'Patch', code: 'void 0', filename: 'native-after-failure.js', changedIds: [script] })
@@ -2073,9 +1988,7 @@ describe('stateful snapshot output transactions', () => {
     else {
       harness.writeOutput.mockImplementationOnce(() => published.promise)
     }
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     session.sourceChange(component, 'update', ['entry-mixed-asset:1'])
     expect(harness.callbacks!.onPatch([component], { type: 'Patch', code: 'void 0', filename: 'component.js' })).toBe(true)
     await vi.advanceTimersByTimeAsync(100)
@@ -2109,9 +2022,7 @@ describe('stateful snapshot output transactions', () => {
     await vi.advanceTimersByTimeAsync(100)
     await session.whenSettled()
     expect(writtenAssets().filter(item => item.fileName === contentFile).at(-1)?.source).toContain('data-color="green"')
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     getCompilerHmrHost(session.ctx).captureNative(script, current)
     session.sourceChange(script, 'update', ['entry-direct:1'])
     harness.callbacks!.onPatch([script], { type: 'Patch', code: 'void 0', filename: 'independent.js', changedIds: [script] })
@@ -2231,9 +2142,7 @@ describe('stateful snapshot output transactions', () => {
   })
 
   it.each(['running', 'written'] as const)('builds one mixed snapshot at the native patch boundary (%s)', async (phase) => {
-    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const session = await start()
     const file = path.join(root, 'src/page.vue')
     const ready = Promise.withResolvers<StatefulHmrSnapshot>()
@@ -2500,15 +2409,11 @@ describe('stateful snapshot output transactions', () => {
     expect(session.rebuild).toHaveBeenCalledExactlyOnceWith([component], input?.sources)
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
     expect(harness.fullBuild).not.toHaveBeenCalled()
   })
 
   it('publishes a compiler-owned native Vue script Patch without rebuilding its unchanged visuals', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const component = path.join(root, 'src/native.vue')
     const previous = '<script setup>const count = 1</script><template><view>same</view></template><style>.probe { color: red; }</style>'
     const changed = previous.replace('count = 1', 'count = 2')
@@ -2528,8 +2433,6 @@ describe('stateful snapshot output transactions', () => {
     expect(prepare).toHaveBeenCalledOnce()
     expect(prepare.mock.calls[0]?.[0].sources.get(compilerSourceId(component))).toBe(changed)
     expect(delta).toHaveBeenCalledOnce()
-    expect(harness.registerPatchModules).toHaveBeenCalledExactlyOnceWith('void 0')
-    expect(harness.markPayloadDelivered).toHaveBeenCalledExactlyOnceWith('update.js')
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(session.rebuild).not.toHaveBeenCalled()
     expect(harness.fullBuild).not.toHaveBeenCalled()
@@ -3117,9 +3020,7 @@ describe('stateful snapshot output transactions', () => {
   })
 
   it('keeps the native template baseline through a refresh and rejects its later mixed Patch before delivery', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const component = path.join(root, 'src/component.vue')
     const previous = '<script setup>const count = 1</script><template><view>{{ count }}</view></template><style>view { color: red }</style>'
     const changed = previous.replace('<view>{{ count }}</view>', '<view>updated {{ count }}</view>')
@@ -3157,8 +3058,6 @@ describe('stateful snapshot output transactions', () => {
     expect(session.runtime.fallback).toMatchObject({ code: 'native-registration', files: [component] })
     expect(harness.writeOutput).not.toHaveBeenCalled()
     expect(delta).not.toHaveBeenCalled()
-    expect(harness.registerPatchModules).not.toHaveBeenCalled()
-    expect(harness.markPayloadDelivered).not.toHaveBeenCalled()
     expect(harness.fullBuild).not.toHaveBeenCalled()
   })
 

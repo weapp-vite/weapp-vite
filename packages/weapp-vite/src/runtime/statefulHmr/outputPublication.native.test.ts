@@ -1,9 +1,11 @@
+import type { RolldownOutput } from 'rolldown'
 import type { StatefulHmrOutputFile } from './outputWriter'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
 import { expect, it } from 'vitest'
 import { StatefulHmrOutputPublication } from './outputPublication'
+import { lazyEntryQuery } from './runtimeTestHost/lazyEntry'
 import { createViteDevEngine } from './viteDevEngine'
 
 it('separates lazy additional emission from a complete native rebuild with the watcher disabled', async () => {
@@ -14,7 +16,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
   await writeFile(lazy, 'export const label = "lazy-source"')
   const events: Array<{ source: string, files: string[] }> = []
   const publication = new StatefulHmrOutputPublication()
-  let lazyId = ''
+  let bundle: RolldownOutput
   let buildCount = 0
   let nextBuildGate: { entered: () => void, release: Promise<void> } | undefined
   const errors: Error[] = []
@@ -24,6 +26,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
     })
   }
   const engine = await createViteDevEngine({
+    cwd: root,
     input: main,
     experimental: { devMode: { lazy: true } },
     plugins: [{
@@ -36,9 +39,6 @@ it('separates lazy additional emission from a complete native rebuild with the w
           gate.entered()
           await gate.release
         }
-      },
-      moduleParsed(info) {
-        lazyId = info.dynamicallyImportedIds[0] ?? lazyId
       },
       async load(id) {
         if (id.replaceAll('\\', '/') === lazy) {
@@ -54,6 +54,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
         errors.push(result)
       }
       else {
+        bundle = result
         publish('full', result.output as StatefulHmrOutputFile[])
       }
     },
@@ -62,10 +63,9 @@ it('separates lazy additional emission from a complete native rebuild with the w
   try {
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('publication-contract')
     expect(errors).toEqual([])
     expect(events.at(-1)).toMatchObject({ source: 'full', files: expect.arrayContaining(['app.js']) })
-    await engine.compileEntry(lazyId, 'publication-contract')
+    await expect(engine.renderPatch(lazyEntryQuery(bundle!, 'lazy.js'))).resolves.toMatchObject({ type: 'Patch', code: expect.stringContaining('lazy-source') })
     expect(events).toContainEqual({ source: 'additional', files: expect.arrayContaining(['lazy.wxss']) })
     const priorBuildCount = buildCount
     const priorEventCount = events.length

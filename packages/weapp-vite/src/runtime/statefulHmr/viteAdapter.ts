@@ -17,6 +17,7 @@ import { assertStatefulHmrRuntimeOutput, createStatefulHmrRolldownRuntimeSource 
 import { bindStatefulCssShutdown } from './cssShutdown'
 import { resolveStatefulHmrModuleRoot, toStableModuleId } from './initialModuleGraph'
 import { StatefulHmrOutputPublication } from './outputPublication'
+import { StatefulHmrPatchRenderer } from './patchRenderer'
 import { createViteDevEngine } from './viteDevEngine'
 
 export { toStableModuleId } from './initialModuleGraph'
@@ -51,10 +52,8 @@ export type StatefulHmrDevEngineUpdate
       changedIds?: string[]
       code: string
       filename: string
-      hmrBoundaries?: Array<{ acceptedVia: string, boundary: string }>
       seq?: number
       sourcemap?: string
-      sourcemapFilename?: string
     }
 
 export interface StatefulHmrDevEngineBatch {
@@ -62,9 +61,7 @@ export interface StatefulHmrDevEngineBatch {
   updates: Array<{ clientId: string, update: StatefulHmrDevEngineUpdate }>
 }
 
-type StatefulHmrDevEngine = DevEngine & {
-  registerModules?: (clientId: string, modules: string[]) => Promise<void> | void
-}
+type NativeHmrResult = Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]
 
 export type StatefulHmrDevWatcherOptions = Pick<
   NonNullable<NonNullable<DevOptions['watch']>['watcher']>,
@@ -83,7 +80,7 @@ function collectRolldownAliasEntries(config: ResolvedConfig) {
 }
 
 interface BundledDevInternal {
-  _devEngine?: StatefulHmrDevEngine
+  _devEngine?: DevEngine
   getRolldownOptions: () => Promise<Record<string, any>>
   listen: () => Promise<void>
   storeOutputFiles: (output: StatefulHmrOutputFile[], source?: StatefulHmrOutputSource) => void
@@ -98,7 +95,7 @@ interface TrackedChunkModules {
 
 function collectPatchModuleIds(code: string): Set<string> {
   const moduleIds = new Set<string>()
-  const moduleIdPattern = /(?:registerFactory|create(?:Esm|Cjs)Initializer)\(\s*("(?:[^"\\]|\\.)*")/g
+  const moduleIdPattern = /registerFactory\(\s*("(?:[^"\\]|\\.)*")/g
   for (const match of code.matchAll(moduleIdPattern)) {
     try {
       const moduleId: unknown = JSON.parse(match[1]!)
@@ -117,11 +114,16 @@ export class StatefulHmrViteAdapter {
   private readonly stopping = Promise.withResolvers<void>()
   private startTask?: Promise<void>
   private closeTask?: Promise<void>
-  private engineCloseTask?: { engine: StatefulHmrDevEngine, task: Promise<void> }
+  private engineCloseTask?: { engine: DevEngine, task: Promise<void> }
   private restore?: () => void
   private closed = false
   private bundledDev?: BundledDevInternal
-  private engine?: StatefulHmrDevEngine
+  private engine?: DevEngine
+  private readonly renderer = new StatefulHmrPatchRenderer()
+  private pendingUpdate = Promise.resolve()
+  private fullOutput?: Promise<boolean>
+  private outputGeneration = -1
+  private renderError?: Error
   private initialOutputError?: Error
   private initialRuntimeValidated = false
   private expectingFullOutput = false
@@ -258,37 +260,23 @@ export class StatefulHmrViteAdapter {
     }
   }
 
-  async registerBundleModules(output: StatefulHmrOutputFile[]): Promise<number> {
-    const moduleIds = new Set<string>()
-    for (const item of output) {
-      if (item.type !== 'chunk') {
-        continue
-      }
-      for (const match of item.code.matchAll(/registerModule\("([^"]+)"/g)) {
-        moduleIds.add(match[1]!)
-      }
-      for (const id of Object.keys(item.modules ?? {})) {
-        const normalized = toStableModuleId(id, resolveStatefulHmrModuleRoot(this.config.root, this.config.build?.rolldownOptions.cwd))
-        if (!moduleIds.has(normalized)) {
-          moduleIds.add(normalized)
-        }
-      }
-    }
-    await this.registerModules([...moduleIds])
-    return moduleIds.size
-  }
-
-  async registerPatchModules(code: string): Promise<void> {
-    await this.registerModules([...collectPatchModuleIds(code)])
-  }
-
-  async markPayloadDelivered(filename: string): Promise<void> {
-    await this.markPayloadsDelivered([filename])
+  indexBundleModules(output: StatefulHmrOutputFile[]): number {
+    const count = this.renderer.indexBundleModules(output)
+    this.renderError = undefined
+    return count
   }
 
   async waitForNativeUpdates(): Promise<void> {
     const engine = this.bundledDev?._devEngine
     await engine?.ensureCurrentBuildFinish()
+    let pending: Promise<void>
+    do {
+      pending = this.pendingUpdate
+      await pending
+    } while (pending !== this.pendingUpdate)
+    if (this.renderError) {
+      throw this.renderError
+    }
     if (engine && (await engine.getBundleState()).lastBuildErrored) {
       throw new Error('微信状态保持 HMR 当前原生构建失败。')
     }
@@ -429,23 +417,6 @@ export class StatefulHmrViteAdapter {
     return updates
   }
 
-  private async registerModules(moduleIds: string[]): Promise<void> {
-    const engine = this.bundledDev?._devEngine
-    if (moduleIds.length && typeof engine?.registerModules === 'function') {
-      await engine.registerModules(clientId, moduleIds)
-    }
-  }
-
-  private async markPayloadsDelivered(filenames: string[]): Promise<void> {
-    const engine = this.bundledDev?._devEngine
-    if (typeof engine?.notifyPayloadDelivered !== 'function') {
-      return
-    }
-    for (const filename of filenames) {
-      await engine.notifyPayloadDelivered(filename)
-    }
-  }
-
   private rememberChunkModules(
     output: StatefulHmrOutputFile[],
     source: StatefulHmrOutputSource,
@@ -550,7 +521,12 @@ export class StatefulHmrViteAdapter {
         // partial 输出只在显式完整重建请求的首个回调中升级为 publication full；
         // chunk 追踪仍保留原生 source，避免不完整批次清空既有完整映射。
         this.rememberChunkModules(output, source)
-        void this.publication.publish(publicationSource, () => this.callbacks.onOutput(output, publicationSource)).catch((error) => {
+        const published = this.publication.publish(publicationSource, () => this.callbacks.onOutput(output, publicationSource))
+        if (publicationSource === 'full') {
+          // 完整输出写入后才提交模块编号；期间到达的新编辑不能沿用旧图。失败由发布链统一报告。
+          this.fullOutput = published.then(() => true, () => false)
+        }
+        void published.catch((error) => {
           this.initialOutputError = error instanceof Error ? error : new Error(String(error))
           if (!getHmrRuntimeCapabilityFallback(error)) {
             this.callbacks.onError(this.initialOutputError.message)
@@ -576,17 +552,21 @@ export class StatefulHmrViteAdapter {
       const outputOptions = Array.isArray(rolldownOptions.output)
         ? rolldownOptions.output[0]
         : rolldownOptions.output
-      const engine = await this.createDevEngine(rolldownOptions, outputOptions, {
+      const engine: DevEngine = await this.createDevEngine(rolldownOptions, outputOptions, {
         onAdditionalAssets: result => bundledDev.storeOutputFiles(result.output as StatefulHmrOutputFile[], 'additional'),
-        onHmrUpdates: result => this.handleHmrUpdates(result),
-        onOutput: (result) => {
+        onHmrUpdates: result => this.handleHmrUpdates(engine, result),
+        onOutput: (result, info) => {
           if (result instanceof Error) {
             this.initialOutputError = result
             this.callbacks.onError(result.message)
             return
           }
           const output = result.output as StatefulHmrOutputFile[]
-          bundledDev.storeOutputFiles(output, output.some(item => item.fileName === 'app.js') ? 'full' : 'partial')
+          const source = output.some(item => item.fileName === 'app.js') ? 'full' : 'partial'
+          if (info && (source === 'full' || this.expectingFullOutput)) {
+            this.outputGeneration = info.hmrGeneration
+          }
+          bundledDev.storeOutputFiles(output, source)
         },
         watch: {
           ...(this.config.server?.watch === null ? { enabled: false } : {}),
@@ -596,17 +576,22 @@ export class StatefulHmrViteAdapter {
             : [],
           watcher: this.watchOptions,
         },
-      }) as StatefulHmrDevEngine
+      })
       this.engine = engine
       bundledDev._devEngine = engine
       if (this.closed) {
         throw new Error('stateful HMR 适配器已关闭。')
       }
+      if (typeof engine.renderPatch !== 'function') {
+        throw new HmrRuntimeCapabilityError({
+          code: 'runtime-contract',
+          message: '当前 Vite 宿主的 Rolldown DevEngine 缺少 renderPatch，状态保持 HMR 需要 Rolldown 1.5。',
+        })
+      }
       void engine.run().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         this.callbacks.onError(message)
       })
-      await Promise.race([engine.registerClient(clientId), this.stopping.promise])
       await withInitialBuildTimeout(Promise.race([engine.ensureCurrentBuildFinish(), this.stopping.promise]), this.initialBuildTimeout)
       if (this.initialOutputError) {
         throw this.initialOutputError
@@ -619,29 +604,53 @@ export class StatefulHmrViteAdapter {
     bundledDev.listen = () => this.startTask ??= listen()
   }
 
-  private handleHmrUpdates(result: Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]): void {
-    if (this.closed) {
-      return
-    }
-    if (result instanceof Error) {
-      try {
-        this.callbacks.onNativeError?.(result)
+  private handleHmrUpdates(engine: DevEngine, result: NativeHmrResult): Promise<void> {
+    const baseline = this.fullOutput
+    const active = () => !this.closed && this.engineCloseTask?.engine !== engine && this.bundledDev?._devEngine === engine
+      && baseline === this.fullOutput
+      && (result instanceof Error || result.update.type !== 'Changed' || result.update.gen > this.outputGeneration)
+    // 后续更新可能引用上一次补丁引入的编号。回调只等待拉取和入队，不能等待引擎自己的构建。
+    this.pendingUpdate = this.pendingUpdate.then(async () => {
+      if (!active()) {
+        return
       }
-      catch {
-        // 诊断失败不能覆盖原生错误或阻止原有日志输出。
+      if (result instanceof Error) {
+        this.reportNativeError(result)
+        return
       }
-      this.callbacks.onError(result.message)
-      return
-    }
-    if (this.callbacks.onBatch) {
-      this.callbacks.onBatch({ ...result, updates: result.updates.filter(item => item.clientId === clientId) })
-      return
-    }
-    for (const { clientId: updateClientId, update } of result.updates) {
-      if (updateClientId === clientId) {
-        this.callbacks.onPatch(result.changedFiles, update as StatefulHmrDevEngineUpdate)
+      if (result.update.type === 'Changed' && baseline && (!await baseline || !active())) {
+        return
       }
+      const update = await this.renderer.render(engine, result.update)
+      if (!active() || (result.update.type === 'Changed' && update.type === 'Noop')) {
+        return
+      }
+      if (update.type !== 'Noop') {
+        this.renderError = undefined
+      }
+      if (this.callbacks.onBatch) {
+        this.callbacks.onBatch({ changedFiles: result.changedFiles, updates: [{ clientId, update }] })
+      }
+      else {
+        this.callbacks.onPatch(result.changedFiles, update)
+      }
+    }).catch((error) => {
+      if (active()) {
+        this.renderError = error instanceof Error ? error : new Error(String(error))
+        this.reportNativeError(this.renderError)
+      }
+    })
+    return this.pendingUpdate
+  }
+
+  private reportNativeError(error: Error): void {
+    try {
+      this.callbacks.onNativeError?.(error)
     }
+    catch {
+      // 诊断失败不能覆盖原生错误或阻止原有日志输出。
+    }
+    this.callbacks.onError(error.message)
   }
 }
 

@@ -48,27 +48,13 @@ class WeappViteDevRuntime extends BaseDevRuntime {
   applyingPatch = false;
   currentModuleId = '';
   registrationModuleId = '';
-  createEsmInitializer = (id, initialize, _deduplicate, result) => () => {
-    if (!initialize) return result;
-    const callback = initialize;
-    initialize = undefined;
-    const previousId = this.currentModuleId;
-    this.currentModuleId = id;
-    try { result = callback(id); }
-    finally { this.currentModuleId = previousId; }
-    if (this.applyingPatch) this.patchedModules.add(id);
-    return result;
-  };
-  createCjsInitializer = (id, initialize, _deduplicate, module) => () => {
-    if (module) return module.exports;
-    module = { exports: {} };
-    const previousId = this.currentModuleId;
-    this.currentModuleId = id;
-    try { initialize(module.exports, module, id); }
-    finally { this.currentModuleId = previousId; }
-    if (this.applyingPatch) this.patchedModules.add(id);
-    return module.exports;
-  };
+  // 补丁仅由宿主编译批次交付，缺失依赖不能触发 Rolldown 的浏览器拉取。
+  async pullPatch() {
+    throw new Error('Stateful HMR requires a compiled patch batch');
+  }
+  async loadDynamic(id) {
+    return this.initModule(id);
+  }
   createModuleHotContext(moduleId) {
     const previous = this.contexts.get(moduleId);
     const context = new WeappViteHotContext(moduleId);
@@ -79,9 +65,9 @@ class WeappViteDevRuntime extends BaseDevRuntime {
     this.contexts.set(moduleId, context);
     return context;
   }
-  registerModule(id, exportsHolder) {
+  registerModule(id, exportsHolder, isCommonJs) {
     this.registrationModuleId = id;
-    return super.registerModule(id, exportsHolder);
+    return super.registerModule(id, exportsHolder, isCommonJs);
   }
   initModule(id) {
     const previousId = this.currentModuleId;
@@ -106,22 +92,8 @@ class WeappViteDevRuntime extends BaseDevRuntime {
   beginPatch() { this.applyingPatch = true; }
   endPatch() { this.applyingPatch = false; }
 ${statefulHmrUpdatePropagationSource}
-  applyUpdates(boundaries) {
-    for (const [boundary, acceptedVia] of boundaries) {
-      const context = this.contexts.get(boundary);
-      if (!context) continue;
-      const callbacks = [...context.callbacks];
-      if (boundary === acceptedVia) context.callbacks = [];
-      for (const { deps, callback } of callbacks) {
-        if (!callback) continue;
-        if (Array.isArray(deps)) {
-          if (deps.includes(acceptedVia)) callback(deps.map((id) => this.loadExports(id)));
-        } else if (deps === acceptedVia) callback(this.loadExports(acceptedVia));
-      }
-    }
-  }
 }
-const runtime = new WeappViteDevRuntime(undefined, 'weapp-vite-stateful');
+const runtime = new WeappViteDevRuntime('weapp-vite-stateful');
 globalThis.__rolldown_runtime__ = runtime;
 const bridgeKey = ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)};
 const definitions = new Map();

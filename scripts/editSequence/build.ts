@@ -1,7 +1,6 @@
 import type { OutputBundle, PluginContext, RolldownOutput, RolldownWatcher } from 'rolldown'
 import type { DevEngine } from 'rolldown/experimental'
 import type { Plugin } from 'vite'
-import type { StatefulHmrDevEngineUpdate } from '../../packages/weapp-vite/src/runtime/statefulHmr/viteAdapter'
 import type { SequenceSaveOptions } from './buildSources'
 import type { SequenceInput } from './driver'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -12,6 +11,7 @@ import { createStatefulHmrHostFormatPlugin } from '../../packages/weapp-vite/src
 import { toStableModuleId } from '../../packages/weapp-vite/src/runtime/statefulHmr/initialModuleGraph'
 import { StatefulHmrOutputPublication } from '../../packages/weapp-vite/src/runtime/statefulHmr/outputPublication'
 import { writeStatefulHmrOutput } from '../../packages/weapp-vite/src/runtime/statefulHmr/outputWriter'
+import { StatefulHmrPatchRenderer } from '../../packages/weapp-vite/src/runtime/statefulHmr/patchRenderer'
 import { createViteDevEngine } from '../../packages/weapp-vite/src/runtime/statefulHmr/viteDevEngine'
 import { SequenceBuildDiagnostics } from './buildDiagnostics'
 import { createSequenceFixturePlugin } from './buildFixture'
@@ -36,7 +36,6 @@ interface PublicationReceipt {
 
 export class BuildSequenceSession {
   private engine?: DevEngine
-  private engineRun?: Promise<void>
   private watcher?: RolldownWatcher
   private readonly sources: SequenceSourceWriter
   private completion = Promise.withResolvers<void>()
@@ -389,6 +388,7 @@ export class BuildSequenceSession {
       })
       return
     }
+    const renderer = new StatefulHmrPatchRenderer()
     this.engine = await createViteDevEngine({
       cwd: this.root,
       // 此 JS/compiler fixture 显式提供全部编译选项，不读取外围工作区的 TS 项目引用。
@@ -399,7 +399,12 @@ export class BuildSequenceSession {
       experimental: { devMode: { lazy: false, implement: createStatefulHmrRolldownRuntimeSource() } },
     }, output, {
       watch: { skipWrite: true, watcher: { usePolling: true, pollInterval: 20, compareContentsForPolling: true } },
-      onOutput: result => this.publish(result),
+      onOutput: (result) => {
+        if (!(result instanceof Error)) {
+          renderer.indexBundleModules(result.output)
+        }
+        return this.publish(result)
+      },
       onAdditionalAssets: result => this.publish(result, true),
       onHmrUpdates: (result) => {
         const receipt = this.capturePublication()
@@ -410,28 +415,15 @@ export class BuildSequenceSession {
         }
         // 不在原生回调中等待当前原生事务，否则 FullReload 的完成屏障会等待自己。
         const updates = async () => {
-          for (const item of result.updates) {
-            const update = item.update as StatefulHmrDevEngineUpdate
-            if (update.type === 'Patch') {
-              this.runtime.apply(update)
-              this.trace.record('patch-consumed', { filename: update.filename })
-              this.measurements.patch(update.code)
-              const patchDelivery = this.trace.begin('patch-delivery')
-              try {
-                const delivered = this.engine!.notifyPayloadDelivered(update.filename)
-                this.consumed.consume(() => this.runtime.observe(true), delivered)
-                await delivered
-                this.trace.end(patchDelivery, 'completed')
-              }
-              catch (error) {
-                this.trace.end(patchDelivery, 'failed')
-                throw error
-              }
-            }
-            else if (update.type === 'FullReload') {
-              // 与生产 adapter 相同，只在引擎要求 reload 时请求完整发布。
-              await this.publication.rebuild(this.engine!, 5_000)
-            }
+          const update = await renderer.render(this.engine!, result.update)
+          if (update.type === 'Patch') {
+            this.runtime.apply(update)
+            this.trace.record('patch-consumed', { filename: update.filename })
+            this.measurements.patch(update.code)
+            this.consumed.consume(() => this.runtime.observe(true), this.outputTask)
+          }
+          else if (update.type === 'FullReload') {
+            await this.publication.rebuild(this.engine!, 5_000)
           }
           await this.outputTask
           this.failure = undefined
@@ -440,10 +432,7 @@ export class BuildSequenceSession {
         void updates().catch(error => receipt.completion.reject(error))
       },
     })
-    // run 的生命周期持续到 close；先启动引擎，再由发布回调确认当前输入已经可观察。
-    this.engineRun = this.engine.run()
-    void this.engineRun.catch(error => this.completion.reject(error))
-    await this.engine.registerClient('edit-sequence')
+    await this.engine.run()
   }
 
   private publish(result: Error | RolldownOutput, additional = false) {
@@ -465,24 +454,7 @@ export class BuildSequenceSession {
           ? [[item.fileName, item.facadeModuleId && toStableModuleId(item.facadeModuleId, this.root)]]
           : []))
         await this.runtime.load(this.outDir)
-        const delivered = async () => {
-          for (const output of result.output) {
-            if (output.type === 'chunk') {
-              const fullDelivery = this.trace.begin('full-output-delivery')
-              try {
-                await this.engine?.notifyPayloadDelivered(output.fileName)
-                this.trace.end(fullDelivery, 'completed')
-              }
-              catch (error) {
-                this.trace.end(fullDelivery, 'failed')
-                throw error
-              }
-            }
-          }
-        }
-        const delivery = delivered()
-        this.consumed.consume(() => this.runtime.observe(true), delivery)
-        await delivery
+        this.consumed.consume(() => this.runtime.observe(true), this.outputTask)
         this.failure = undefined
         this.finishPublication(receipt)
       }
@@ -525,11 +497,9 @@ export class BuildSequenceSession {
   async close() {
     await this.watcher?.close()
     await this.engine?.close()
-    await this.engineRun
     await this.outputTask
     this.watcher = undefined
     this.engine = undefined
-    this.engineRun = undefined
     this.started = false
   }
 }

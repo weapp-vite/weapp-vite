@@ -12,10 +12,10 @@ interface Runtime {
   initialChunkLoaders: Map<string, { ids: string[], loading: boolean, load: () => void }>
   initModule: (id: string) => unknown
   registerModule: (id: string, holder: { exports: unknown }) => void
-  registerFactory: DevRuntime['registerFactory']
+  beginPayload: DevRuntime['beginPayload']
+  loadDynamic: DevRuntime['loadDynamic']
   beginPatch: () => void
   endPatch: () => void
-  registerGraph: (graph: { ids: string[], localCount: number, edges: number[][], dynamicEdges: number[][] }) => void
   getImporters: (id: string) => string[]
 }
 
@@ -137,7 +137,7 @@ describe('initial native chunk loaders', () => {
     expect(output).toEqual(before)
   })
 
-  it('loads a shared native chunk on demand once and resolves all its module exports', () => {
+  it('loads a shared native chunk on demand once and resolves all its module exports', async () => {
     const { runtime, loads } = createRuntime([
       chunk('vendor/facade.js', `
         __rolldown_runtime__.registerModule('first', { exports: { value: 1 } });
@@ -147,7 +147,7 @@ describe('initial native chunk loaders', () => {
     expect(loads).toEqual([])
     expect(runtime.initialChunkLoaders.get('first')).toBe(runtime.initialChunkLoaders.get('second'))
     runtime.currentModuleId = 'page'
-    expect(runtime.initModule('second')).toEqual({ value: 2 })
+    await expect(runtime.loadDynamic('second')).resolves.toEqual({ value: 2 })
     expect(runtime.initModule('first')).toEqual({ value: 1 })
     expect(runtime.initModule('second')).toEqual({ value: 2 })
     expect(loads).toEqual(['./vendor/facade.js'])
@@ -158,7 +158,7 @@ describe('initial native chunk loaders', () => {
     const { runtime, loads } = createRuntime([
       chunk('vendor/facade.js', '__rolldown_runtime__.registerModule("facade", { exports: "old" });'),
     ])
-    runtime.registerFactory('facade', (id) => {
+    runtime.beginPayload(1).registerFactory('facade', (id) => {
       runtime.registerModule(id, { exports: 'updated' })
     })
     runtime.beginPatch()
@@ -185,8 +185,9 @@ describe('initial native chunk loaders', () => {
         __rolldown_runtime__.registerGraph({ ids: ['changed', 'old-dependency'], localCount: 1, edges: [[1]], dynamicEdges: [[]] });
       `),
     ])
-    runtime.registerGraph({ ids: ['changed', 'new-dependency'], localCount: 1, edges: [[1]], dynamicEdges: [[]] })
-    runtime.registerFactory('changed', id => runtime.registerModule(id, { exports: 'updated' }))
+    const payload = runtime.beginPayload(1)
+    payload.registerGraph({ ids: ['changed', 'new-dependency'], localCount: 1, edges: [[1]] })
+    payload.registerFactory('changed', id => runtime.registerModule(id, { exports: 'updated' }))
     runtime.beginPatch()
     expect(runtime.initModule('changed')).toBe('updated')
     runtime.endPatch()

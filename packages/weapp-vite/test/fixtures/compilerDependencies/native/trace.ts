@@ -10,7 +10,7 @@ import * as outputWriter from '../../../../src/runtime/statefulHmr/outputWriter'
 import { StatefulHmrViteAdapter } from '../../../../src/runtime/statefulHmr/viteAdapter'
 
 interface AdapterObservation {
-  handleHmrUpdates: (batch: StatefulHmrDevEngineBatch | Error) => void
+  install: () => void
   callbacks: { onBatch?: (batch: StatefulHmrDevEngineBatch) => void }
 }
 
@@ -29,7 +29,6 @@ export function createNativeCompilerTrace(root: string) {
   let sequence = 0
   let dropped = 0
   let unsupportedError: Error | undefined
-  let initialPayloadConfirmations = 0
   const hash = (value: string) => createHash('sha256').update(value).digest('hex')
   const file = (value: string) => {
     if (value.startsWith('\0')) {
@@ -75,7 +74,7 @@ export function createNativeCompilerTrace(root: string) {
     assertSupported,
     begin() {
       measured = true
-      record('observation.boundary', { initialPayloadConfirmations, shippedRuntimeObserved: false })
+      record('observation.boundary', { shippedRuntimeObserved: false })
     },
     hasNativeFile: (value: string, includeSetup = false) => (includeSetup ? allNativeFiles : nativeFiles).has(compilerSourceId(value)),
     hasDependencyChange: (value: string) => dependencyChanges.has(compilerSourceId(value)),
@@ -95,42 +94,21 @@ export function createNativeCompilerTrace(root: string) {
       })
       restores.push(() => nativeSpy.mockRestore())
       const prototype = StatefulHmrViteAdapter.prototype as unknown as AdapterObservation
-      const nativeBatch = prototype.handleHmrUpdates
-      const observing = new WeakSet<AdapterObservation['callbacks']>()
-      const batchSpy = vi.spyOn(prototype, 'handleHmrUpdates').mockImplementation(function (this: AdapterObservation, batch) {
-        record('native.batch.raw', batch instanceof Error
-          ? { name: batch.name, message: batch.message }
-          : { changedFiles: batch.changedFiles.map(file), updates: batch.updates.map(item => ({ clientId: item.clientId, type: item.update.type })) })
+      const install = prototype.install
+      const installSpy = vi.spyOn(prototype, 'install').mockImplementation(function (this: AdapterObservation) {
         const callbacks = this.callbacks
         const onBatch = callbacks.onBatch
-        if (!onBatch || observing.has(callbacks)) {
-          return nativeBatch.call(this, batch)
-        }
-        const observed: typeof onBatch = function (this: typeof callbacks, ...args) {
-          // 这里观察产品已筛选的 batch，不复制或替换它，也不在原生回调内抛错。
-          observeBatch(args[0])
-          return onBatch.apply(this, args)
-        }
-        observing.add(callbacks)
-        callbacks.onBatch = observed
-        try {
-          return nativeBatch.call(this, batch)
-        }
-        finally {
-          observing.delete(callbacks)
-          if (callbacks.onBatch === observed) {
-            callbacks.onBatch = onBatch
+        if (onBatch) {
+          // 拉取补丁可能跨越异步边界，直接观察适配器交给会话的最终批次。
+          callbacks.onBatch = function (batch) {
+            observeBatch(batch)
+            return onBatch.call(this, batch)
           }
+          restores.push(() => { callbacks.onBatch = onBatch })
         }
+        return install.call(this)
       })
-      restores.push(() => batchSpy.mockRestore())
-      const delivered = StatefulHmrViteAdapter.prototype.markPayloadDelivered
-      const deliveredSpy = vi.spyOn(StatefulHmrViteAdapter.prototype, 'markPayloadDelivered').mockImplementation(function (this: StatefulHmrViteAdapter, filename) {
-        initialPayloadConfirmations++
-        record('initial.payload.confirmed', { file: filename })
-        return delivered.call(this, filename)
-      })
-      restores.push(() => deliveredSpy.mockRestore())
+      restores.push(() => installSpy.mockRestore())
       const writeOutput = outputWriter.writeStatefulHmrOutput
       const outputSpy = vi.spyOn(outputWriter, 'writeStatefulHmrOutput').mockImplementation(function (this: unknown, ...args) {
         const targetMutation = measured
@@ -204,7 +182,7 @@ export function createNativeCompilerTrace(root: string) {
       return failures
     },
     report(kind: string, cleanupConfirmed: boolean, retainedFixture?: string) {
-      process.stderr.write(`[provider-real-native] ${JSON.stringify({ schemaVersion: 1, kind, dropped, initialPayloadConfirmations, shippedRuntimeObserved: false, cleanupConfirmed, retainedFixture, rows })}\n`)
+      process.stderr.write(`[provider-real-native] ${JSON.stringify({ schemaVersion: 1, kind, dropped, shippedRuntimeObserved: false, cleanupConfirmed, retainedFixture, rows })}\n`)
       if (dropped) {
         throw new Error(`Native compiler trace dropped ${dropped} observations`)
       }

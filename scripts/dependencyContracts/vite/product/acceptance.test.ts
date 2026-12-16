@@ -3,7 +3,7 @@ import { completeProductReport, createProductReport, failProductReport, recordPr
 import { applyViteAcceptancePolicy, finalizeViteAcceptanceReport } from './acceptance.mjs'
 import { viteProductContractNames, viteRequiredContractNames } from './inventory.mjs'
 
-const versions = { vite: '8.4.2', rolldown: '1.4.0' }
+const versions = { vite: '8.4.4', rolldown: '1.5.0' }
 
 type AcceptanceReport = Omit<ReturnType<typeof createProductReport>, 'results'> & {
   results: { name: string }[]
@@ -39,9 +39,10 @@ describe('version-bound Vite acceptance exception', () => {
   })
 
   it.each([
-    { vite: '8.4.1', rolldown: '1.4.0' },
-    { vite: '8.4.2', rolldown: '1.3.4' },
-    { vite: '8.4.3', rolldown: '1.4.0' },
+    { ...versions, vite: '8.4.2' },
+    { ...versions, vite: '8.4.5' },
+    { ...versions, rolldown: '1.4.0' },
+    { ...versions, rolldown: '1.5.1' },
   ])('rejects automatic inheritance by %j', (installed) => {
     const value = createProductReport('vite', viteRequiredContractNames)
     expect(() => applyViteAcceptancePolicy(value, installed)).toThrow(/review or remove/i)

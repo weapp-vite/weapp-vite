@@ -36,7 +36,7 @@ vi.mock('./viteAdapter', () => ({
 
     install() {}
     async close() {}
-    async registerBundleModules() { return 1 }
+    indexBundleModules() { return 1 }
   },
 }))
 

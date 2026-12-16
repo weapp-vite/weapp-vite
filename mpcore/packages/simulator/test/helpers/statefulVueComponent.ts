@@ -32,20 +32,7 @@ const { count: storeCount } = storeToRefs(store)
     files.set(file, content)
   }
   files.set('hmr-runtime.js', 'module.exports = require(\'./compiled-component.js\');')
-  // 真实引擎为每次编辑递增工厂序号；恢复后的同内容编辑也必须使用新补丁。
-  files.set('vue-counter-runtime.js', `let patchCount = 0;
-  module.exports = {
-    patched() {
-      if (patchCount++ === 0) { ${compiled.patched.code}
-      }
-      else { ${compiled.patchedAgain.code}
-      }
-    },
-    repatched() { ${compiled.repatched.code}
-    },
-    restored() { ${compiled.restored.code}
-    },
-  };`)
+  files.set('vue-counter-runtime.js', compiled.patchModule)
   const control = createStatefulHmrControlSource({ buildId: 'vue-companion', token: 'fixture', url: 'https://fixture.invalid/hmr' })
   files.set('hmr-client.js', `(function(wx) { ${control} })({
     request(options) {
@@ -61,7 +48,6 @@ const { count: storeCount } = storeToRefs(store)
     require('../../hmr-runtime.js');
     const runtime = globalThis.__rolldown_runtime__;
     const bridge = globalThis.__WEAPP_VITE_STATEFUL_HMR_BRIDGE__;
-    const component = require('../../vue-counter-runtime.js');
   `
   const moduleId = 'components/vue-counter/index.js'
   files.set(moduleId, `${header}
@@ -70,10 +56,12 @@ const { count: storeCount } = storeToRefs(store)
     for (const definition of bridge.takeNativeDefinitions('Component')) Component(definition);
   `)
   files.set('pages/index/index.js', `${header}
-    function update(register, changedIds) {
+    const [patched, repatched, restored, patchedAgain] = require('../../vue-counter-runtime.js');
+    let patchCount = 0;
+    function update({ apply, changedIds }) {
       const client = globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__;
       const fromVersion = client.getVersion();
-      client.receiveBatch({ buildId: 'vue-companion', fromVersion, targetVersion: fromVersion + 1, changedIds }, register);
+      client.receiveBatch({ buildId: 'vue-companion', fromVersion, targetVersion: fromVersion + 1, changedIds }, apply);
     }
     runtime.registrationModuleId = 'pages/index/index.js';
     bridge.installNative('Page', Page);
@@ -90,9 +78,9 @@ const { count: storeCount } = storeToRefs(store)
           wx.reLaunch({ url: '/pages/index/index', success: resolve, fail: reject });
         });
       },
-      patchChild() { update(component.patched, ${JSON.stringify(compiled.patched.changedIds)}); },
-      repatchChild() { update(component.repatched, ${JSON.stringify(compiled.repatched.changedIds)}); },
-      restoreChild() { update(component.restored, ${JSON.stringify(compiled.restored.changedIds)}); }
+      patchChild() { update(patchCount++ === 0 ? patched : patchedAgain); },
+      repatchChild() { update(repatched); },
+      restoreChild() { update(restored); }
     });
   `)
   return [...files]

@@ -48,24 +48,27 @@ export const statefulHmrUpdatePropagationSource = `
     return { changedIds: uniqueIds, updateSet: [...updateSet], boundaries: [...boundaries.values()] };
   }
   applyPreparedUpdate(update) {
+    this.throwIfReloadNeeded();
     const summary = { changedIds: update.changedIds, initialized: [], missing: [], executedBefore: [], executedAfterRemove: [] };
     for (const id of update.updateSet) {
       if (!this.hasFactory(id)) summary.missing.push(id);
       if (this.isExecuted(id)) summary.executedBefore.push(id);
     }
     if (summary.missing.length) throw new Error('HMR update is missing factories: ' + summary.missing.join(', '));
+    // 检查新图中的静态依赖；缓存一旦被清除，宿主不能再向开发服务器补取工厂。
+    if (update.updateSet.length && !this.canRun(new Set(update.updateSet))) throw new Error('HMR patch has incomplete static dependencies');
     for (const id of update.updateSet) {
       this.removeModuleCache(id);
       if (this.isExecuted(id)) summary.executedAfterRemove.push(id);
     }
     for (const { acceptedVia, callbacks } of update.boundaries) {
-      this.initModule(acceptedVia);
-      const fresh = this.loadExports(acceptedVia);
+      const fresh = this.initModule(acceptedVia);
       for (const { deps, callback } of callbacks) {
         if (callback) callback(Array.isArray(deps) ? deps.map((id) => id === acceptedVia ? fresh : undefined) : fresh);
       }
     }
     summary.initialized = update.updateSet.filter((id) => this.isExecuted(id));
+    this.setOutputGeneration(this.lastPayloadGen);
     return summary;
   }
 `

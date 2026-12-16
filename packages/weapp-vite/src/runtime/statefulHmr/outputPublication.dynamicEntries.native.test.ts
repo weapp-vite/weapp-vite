@@ -109,7 +109,6 @@ it('preserves complete native output after a watched module re-emits a component
   try {
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('dynamic-entry-contract')
     await engine.getBundleState()
     // 原生 watcher 的 OS 注册在首个输出回调之后完成，再写入真实变更。
     await new Promise(resolve => setTimeout(resolve, 100))

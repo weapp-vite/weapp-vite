@@ -290,7 +290,7 @@ function increment() { count.value += 1 }
       }
       if (result.changedFiles.some(file => path.resolve(root, file) === source)) {
         diagnostics.batch(result)
-        record('devengine-batch', { updates: result.updates.map(item => item.update.type) })
+        record('devengine-batch', { updates: [result.update.type] })
       }
     }
     harness.afterWrite = async (directory, output) => {

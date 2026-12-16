@@ -6,7 +6,7 @@ function fixture(waitForInitialBundle = async () => {}) {
     close: vi.fn(async () => {}),
     ensureCurrentBuildFinish: vi.fn(async () => {}),
     getBundleState: async () => ({ lastBuildErrored: false }),
-    registerClient: vi.fn(async () => {}),
+    renderPatch: vi.fn(),
     run: vi.fn(async () => {}),
   }
   const createEngine = vi.fn(async () => engine)
@@ -85,6 +85,21 @@ describe('borrowed stateful host lifecycle', () => {
     expect(() => f.adapter.install()).toThrow('私有 API')
     expect(f.client.pluginContainer.watchChange).toBe(f.original.watchChange)
     expect(f.bundledDev.getRolldownOptions).toBe(f.original.getRolldownOptions)
+  })
+
+  it('rejects an engine without renderPatch before it starts and releases it on close', async () => {
+    const f = fixture()
+    Reflect.deleteProperty(f.engine, 'renderPatch')
+    f.adapter.install()
+    await expect(f.adapter.start()).rejects.toMatchObject({
+      name: 'HmrRuntimeCapabilityError',
+      fallback: { code: 'runtime-contract', message: expect.stringContaining('renderPatch') },
+    })
+    expect(f.engine.run).not.toHaveBeenCalled()
+    await f.adapter.close()
+    expect(f.engine.close).toHaveBeenCalledOnce()
+    expect(f.bundledDev._devEngine).toBeUndefined()
+    expect(f.bundledDev.listen).toBe(f.original.listen)
   })
 
   it('closes its own engine without undoing a later host replacement', async () => {

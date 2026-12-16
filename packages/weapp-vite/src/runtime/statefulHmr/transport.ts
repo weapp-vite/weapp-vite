@@ -41,16 +41,13 @@ export class StatefulHmrTransport {
   private pageSession?: string
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
-  private confirmationChain: Promise<void> = Promise.resolve()
   private publishedVersion = 0
   private executedVersion = 0
   private clientExecutedVersion = 0
-  private initialPayloads = new Map<string, () => Promise<void>>()
   private readonly initializedSessions = new Set<string>()
   private readonly executions = new Map<number, {
     resolve: () => void
     reject: (error: Error) => void
-    delivered: () => Promise<void>
   }>()
 
   constructor(
@@ -114,11 +111,11 @@ export class StatefulHmrTransport {
     }
   }
 
-  addDelta(code: string, changedIds: string[], delivered?: () => Promise<void>): Promise<void> {
+  addDelta(code: string, changedIds: string[]): Promise<void> {
     this.apply({ type: 'delta-added', bytes: Buffer.byteLength(code), changedIds, code })
     const execution = Promise.withResolvers<void>()
     void execution.promise.catch(() => {})
-    this.executions.set(this.state.hostVersion, { ...execution, delivered: delivered ?? (async () => {}) })
+    this.executions.set(this.state.hostVersion, execution)
     this.respondToAll({ type: 'changed' })
     return execution.promise
   }
@@ -134,20 +131,15 @@ export class StatefulHmrTransport {
     this.clientExecutedVersion = 0
   }
 
-  private async acknowledge(body: ClientReport): Promise<void> {
+  private acknowledge(body: ClientReport): void {
     if (!this.isCurrentClient(body)
       || !Number.isInteger(body.version) || body.version < 0 || body.version > this.publishedVersion) {
       return
     }
     // 执行账本属于构建宿主；IDE 重建客户端会清除传输 inFlight，但不能丢弃待确认执行。
-    const buildId = this.state.buildId
-    for (const [version, execution] of [...this.executions]) {
+    for (const [version, execution] of this.executions) {
       if (version > body.version) {
         break
-      }
-      await execution.delivered()
-      if (!this.isCurrentClient(body) || this.state.buildId !== buildId || this.executions.get(version) !== execution) {
-        return
       }
       this.executions.delete(version)
       this.executedVersion = Math.max(this.executedVersion, version)
@@ -159,26 +151,9 @@ export class StatefulHmrTransport {
     }
   }
 
-  registerInitialPayloads(files: string[], delivered: (file: string) => Promise<void>): void {
-    this.initializedSessions.clear()
-    this.initialPayloads = new Map(files.map(file => [file, () => delivered(file)]))
-  }
-
-  private async acknowledgeInitial(body: ClientReport): Promise<void> {
+  private acknowledgeInitial(body: ClientReport): void {
     if (!this.isCurrentClient(body) || !Array.isArray(body.payloads)) {
       return
-    }
-    const payloads = this.initialPayloads
-    for (const file of body.payloads) {
-      const delivered = payloads.get(file)
-      if (delivered) {
-        await delivered()
-        // 等待原生确认期间可切换构建或客户端，旧回调不能消费新一代同名文件。
-        if (!this.isCurrentClient(body) || this.initialPayloads !== payloads) {
-          return
-        }
-        payloads.delete(file)
-      }
     }
     if (body.payloads.includes('app.js') && !this.initializedSessions.has(body.sessionId)) {
       this.initializedSessions.add(body.sessionId)
@@ -193,6 +168,7 @@ export class StatefulHmrTransport {
   commitFullBuild(buildId: string): void {
     this.cancelPendingDeliveries()
     this.apply({ type: 'full-build-committed', buildId })
+    this.initializedSessions.clear()
     this.suspended = false
     this.reportStage('output-published')
     this.respondToAll({ type: 'rebuilding' })
@@ -319,15 +295,7 @@ export class StatefulHmrTransport {
         respond(response, 202, { type: 'rebuilding' })
         return
       }
-      try {
-        const confirmation = this.confirmationChain.then(() => this.acknowledgeInitial(body))
-        this.confirmationChain = confirmation.catch(() => {})
-        await confirmation
-      }
-      catch {
-        respond(response, 500, { type: 'confirmation-failed' })
-        return
-      }
+      this.acknowledgeInitial(body)
       if (!this.isCurrentClient(body)) {
         respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
         return
@@ -354,18 +322,8 @@ export class StatefulHmrTransport {
       respond(response, 409, { type: 'confirmation-failed' })
       return
     }
-    try {
-      const confirmation = this.confirmationChain.then(async () => {
-        await this.acknowledgeInitial(body)
-        await this.acknowledge(body)
-      })
-      this.confirmationChain = confirmation.catch(() => {})
-      await confirmation
-    }
-    catch {
-      respond(response, 500, { type: 'confirmation-failed' })
-      return
-    }
+    this.acknowledgeInitial(body)
+    this.acknowledge(body)
     if (body.action === 'ack') {
       if (body.buildId !== this.state.buildId || body.sessionId !== this.state.activeSessionId || body.version > this.executedVersion) {
         respond(response, 409, { type: 'confirmation-failed' })

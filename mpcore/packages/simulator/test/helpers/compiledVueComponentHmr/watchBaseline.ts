@@ -15,37 +15,30 @@ export function createNativeWatchBaseline(root: string, record: RecordEvent) {
   const seedPath = path.join(root, 'watch-ready.seed')
   const fileId = (file: string) => path.resolve(root, file).replaceAll('\\', '/')
   const seedId = fileId(seedPath)
-  let observed = false
-  let failure: { error: unknown } | undefined
-  const seedUpdateTypes: string[] = []
+  const probe: { seedNoops: number, failure?: { error: unknown } } = { seedNoops: 0 }
 
   return {
     seedPath,
     fail(error: unknown) {
-      failure ??= { error }
+      probe.failure ??= { error }
     },
-    observe(changedFiles: string[], updateTypes: string[]) {
+    observe(changedFiles: string[], updateType: string) {
       const seedOnly = changedFiles.length > 0 && changedFiles.every(file => fileId(file) === seedId)
       if (!seedOnly) {
         return false
       }
-      record('watchBaseline:native-event', { updateTypes })
-      assert(updateTypes.length > 0, 'Independent watch baseline requires a real native client Noop')
-      assert(updateTypes.every(type => type === 'Noop'), 'Independent watch baseline must not compile an executable update')
-      seedUpdateTypes.push(...updateTypes)
-      observed = true
+      record('watchBaseline:native-event', { updateType })
+      assert.equal(updateType, 'Noop', 'Independent watch baseline must not compile an executable update')
+      probe.seedNoops += 1
       return true
     },
     async wait(engine: EngineFence) {
       const deadline = performance.now() + 10_000
       let tick = 0
       record('watchBaseline:start')
-      for (;;) {
-        if (observed) {
-          break
-        }
-        if (failure) {
-          throw failure.error
+      while (!probe.seedNoops) {
+        if (probe.failure) {
+          throw probe.failure.error
         }
         const remaining = deadline - performance.now()
         if (remaining <= 0) {
@@ -53,18 +46,18 @@ export function createNativeWatchBaseline(root: string, record: RecordEvent) {
         }
         await writeFile(seedPath, String(++tick))
         // 间隔仅驱动独立探针；成功仍必须由真实 native Noop 回执决定。
-        if (!observed) {
+        if (!probe.seedNoops) {
           await setTimeout(Math.min(20, remaining))
         }
       }
       record('watchBaseline:coordinator-start', { seedTick: tick })
       await engine.ensureCurrentBuildFinish()
       const state = await engine.getBundleState()
-      if (failure) {
-        throw failure.error
+      if (probe.failure) {
+        throw probe.failure.error
       }
       assert.equal(state.lastBuildErrored, false, 'Independent watch baseline coordinator failed')
-      record('watchBaseline:ready', { seedTick: tick, seedUpdateTypes: [...seedUpdateTypes], ...state })
+      record('watchBaseline:ready', { seedTick: tick, seedNoops: probe.seedNoops, ...state })
     },
   }
 }

@@ -39,7 +39,7 @@ describe('stateful HMR common runtime', () => {
     const source = composeStatefulHmrRuntimeSource(
       {
         filePath: '/rolldown/dist/experimental-runtime.mjs',
-        source: 'import { __exportAll } from "./runtime-helper.mjs";\nclass Module {}\nclass DevRuntime {}',
+        source: 'import { __exportAll } from "./runtime-helper.mjs";\nclass Module {}\nclass DevRuntime {\n  beginPayload() {}\n  markStale() {}\n}',
       },
       'var __exportAll = () => {};',
     )
@@ -53,7 +53,7 @@ describe('stateful HMR common runtime', () => {
     const source = composeStatefulHmrRuntimeSource(
       {
         filePath: '/rolldown/dist/experimental-runtime.mjs',
-        source: 'var __exportAll = () => {};\nvar Module = class {};\nvar DevRuntime = class {};',
+        source: 'var __exportAll = () => {};\nvar Module = class {};\nvar DevRuntime = class {\n  beginPayload() {}\n  markStale() {}\n};',
       },
       '',
     )
@@ -61,6 +61,13 @@ describe('stateful HMR common runtime', () => {
     expect(source.match(/var __exportAll/g)).toHaveLength(1)
     expect(source).toContain('new WeappViteDevRuntime')
     expect(source).not.toMatch(/^\s*(?:import|export)\s/m)
+  })
+
+  it('rejects a runtime that cannot apply generation-scoped payloads', () => {
+    expect(() => composeStatefulHmrRuntimeSource(
+      { filePath: '/rolldown/dist/experimental-runtime.mjs', source: 'class Module {}\nclass DevRuntime {}' },
+      'var __exportAll = () => {};',
+    )).toThrow(/beginPayload.*markStale/)
   })
 
   it('still rejects a runtime that omits the required helpers', () => {

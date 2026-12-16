@@ -20,10 +20,10 @@ describe('stateful HMR Vite adapter', () => {
     expect(toStableModuleId('C:\\project\\src\\pages\\index.ts', 'C:\\project')).toBe('src/pages/index.ts')
   })
 
-  it('accepts Vite 8 patch payloads without legacy hmr boundary metadata', () => {
+  it('accepts rendered patches without boundary metadata', () => {
     expect(isSafeJavaScriptPatch(['src/pages/index.ts'], {
       changedIds: ['src/pages/index.ts'],
-      code: 'createCjsInitializer("src/pages/index.ts")',
+      code: '__rolldown_payload__.registerFactory("src/pages/index.ts", () => {})',
       filename: '__weapp_vite_hmr/update.js',
       seq: 1,
       type: 'Patch',
@@ -35,7 +35,6 @@ describe('stateful HMR Vite adapter', () => {
     { name: 'explicit engine cwd', cwd: path.resolve('engine-root') },
     { name: 'disabled source watching', cwd: undefined, watch: null },
   ])('starts one stateful DevEngine and forwards watch settings ($name)', async ({ cwd, watch }) => {
-    let registeredClientId = ''
     let legacyListenCalls = 0
     let devOptions: any
     let devInput: any
@@ -43,9 +42,7 @@ describe('stateful HMR Vite adapter', () => {
       ensureCurrentBuildFinish: async () => {},
       ensureLatestBuildOutput: async () => {},
       getBundleState: async () => ({ lastBuildErrored: false }),
-      registerClient: (clientId: string) => {
-        registeredClientId = clientId
-      },
+      renderPatch: vi.fn(),
       run: async () => {},
       triggerFullBuild: () => {},
     }
@@ -91,7 +88,6 @@ describe('stateful HMR Vite adapter', () => {
     await bundledDev.listen()
 
     expect(devInput.cwd).toBe(cwd ?? '/project')
-    expect(registeredClientId).toBe('weapp-vite-stateful-hmr')
     expect(legacyListenCalls).toBe(0)
     expect(bundledDev._devEngine).toBe(engine)
     expect(devOptions.watch).toEqual({
@@ -298,7 +294,7 @@ describe('stateful HMR Vite adapter', () => {
     const engine = {
       ensureCurrentBuildFinish: async () => {},
       getBundleState: async () => ({ lastBuildErrored: false }),
-      registerClient: async () => {},
+      renderPatch: vi.fn(),
       run: async () => {},
     }
     const adapter = new StatefulHmrViteAdapter(
@@ -333,63 +329,12 @@ describe('stateful HMR Vite adapter', () => {
     adapter.install()
     const bundledDev = (adapter as any).bundledDev
     await bundledDev.listen()
-    devOptions.onHmrUpdates({
+    await devOptions.onHmrUpdates({
       changedFiles: ['src/pages/index.wxml'],
-      updates: [{
-        clientId: 'weapp-vite-stateful-hmr',
-        update: { type: 'Noop' },
-      }],
+      update: { type: 'Noop' },
     })
 
     expect(fallbackFiles).toEqual([['src/pages/index.wxml']])
-  })
-
-  it('keeps Vite 7 module registration compatibility when available', async () => {
-    const registeredModules: string[] = []
-    const deliveredPayloads: string[] = []
-    const adapter = new StatefulHmrViteAdapter(
-      { root: '/project' } as any,
-      {} as any,
-      {
-        onError: () => {},
-        onOutput: () => {},
-        onPatch: () => true,
-        waitForInitialBundle: async () => {},
-      },
-    )
-    Reflect.set(adapter as object, 'bundledDev', {
-      _devEngine: {
-        notifyPayloadDelivered: (filename: string) => {
-          deliveredPayloads.push(filename)
-        },
-        registerModules: (_clientId: string, modules: string[]) => {
-          registeredModules.push(...modules)
-        },
-      },
-    })
-
-    await expect(adapter.registerBundleModules([
-      {
-        code: 'registerModule("src/pages/index.ts")',
-        fileName: 'pages/index/index.js',
-        modules: {
-          '/project/src/components/card.ts': {},
-        },
-        type: 'chunk',
-      },
-    ])).resolves.toBe(2)
-    expect(deliveredPayloads).toEqual([])
-    await adapter.registerPatchModules('createCjsInitializer("src/pages/detail.ts")')
-    await adapter.markPayloadDelivered('__weapp_vite_hmr/update.js')
-
-    expect(registeredModules).toEqual([
-      'src/pages/index.ts',
-      'src/components/card.ts',
-      'src/pages/detail.ts',
-    ])
-    expect(deliveredPayloads).toEqual([
-      '__weapp_vite_hmr/update.js',
-    ])
   })
 
   it('fails a hung initial build instead of keeping the dev command alive', async () => {
@@ -416,7 +361,7 @@ describe('stateful HMR Vite adapter', () => {
       (async () => ({
         ensureCurrentBuildFinish: () => new Promise<void>(() => {}),
         getBundleState: async () => ({ lastBuildErrored: false }),
-        registerClient: async () => {},
+        renderPatch: vi.fn(),
         run: async () => {},
       })) as any,
       5,
@@ -426,26 +371,6 @@ describe('stateful HMR Vite adapter', () => {
     const bundledDev = (adapter as any).bundledDev
     await expect(bundledDev.listen()).rejects.toThrow('初始构建超时')
   })
-})
-
-it('preserves the callback batch and metadata for all patches of the registered client', () => {
-  const onBatch = vi.fn()
-  const onPatch = vi.fn()
-  const adapter = new StatefulHmrViteAdapter({ root: '/project' } as any, {} as any, {
-    onBatch,
-    onPatch,
-    onError: vi.fn(),
-    onOutput: vi.fn(),
-    waitForInitialBundle: async () => {},
-  })
-  const updates = ['first', 'second'].map((name, index) => ({
-    clientId: 'weapp-vite-stateful-hmr',
-    update: { type: 'Patch', code: name, filename: `${name}.js`, seq: index, futureMetadata: { name } },
-  }))
-  const batch = { changedFiles: ['page.ts'], updates }
-  Reflect.get(adapter, 'handleHmrUpdates').call(adapter, batch)
-  expect(onBatch).toHaveBeenCalledExactlyOnceWith(batch)
-  expect(onPatch).not.toHaveBeenCalled()
 })
 
 it('keeps invalidation owned by DevEngine instead of replaying Vite container watch hooks', async () => {

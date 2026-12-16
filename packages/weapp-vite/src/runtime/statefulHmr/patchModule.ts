@@ -32,7 +32,7 @@ export function transformStatefulHmrPatchImports(code: string, options: Stateful
             }
             const callee = candidate.node.callee
             return callee.type === 'MemberExpression'
-              && callee.object.type === 'Identifier' && callee.object.name === '__rolldown_runtime__'
+              && callee.object.type === 'Identifier' && callee.object.name === '__rolldown_payload__'
               && callee.property.type === 'Identifier' && callee.property.name === 'registerFactory'
           })
           if (!factory?.isCallExpression() || factory.node.arguments[0]?.type !== 'StringLiteral') {

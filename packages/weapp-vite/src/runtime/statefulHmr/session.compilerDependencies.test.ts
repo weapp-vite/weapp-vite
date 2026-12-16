@@ -51,9 +51,7 @@ vi.mock('./viteAdapter', () => ({
     async close() {}
     async waitForNativeUpdates() { await harness.nativeWait() }
     async whenSettled() { await this.waitForNativeUpdates() }
-    async registerBundleModules() { return 1 }
-    async registerPatchModules() {}
-    async markPayloadDelivered() {}
+    indexBundleModules() { return 1 }
     async rebuild(prepare?: () => void | Promise<void>) {
       await prepare?.()
       await harness.fullBuild()
@@ -213,9 +211,7 @@ describe('compiler dependency delivery boundary', () => {
   })
 
   it('consumes discarded native reasons without applying them to compiler work or a later native patch', async () => {
-    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-      await delivered?.()
-    })
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
     const fixture = await start()
     const { token, label, after, prepare, rebuild } = fixture
     fixture.sourceChange(label, ['entry-mixed-asset:1'])

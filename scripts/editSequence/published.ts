@@ -64,7 +64,7 @@ export class PublishedRuntime {
     bridge.beginUpdate()
     try {
       const prepared = runtime.prepareUpdate(update.changedIds)
-      runInContext(update.code, this.context)
+      runInContext(`(() => {\n${update.code}\n})()`, this.context)
       runtime.applyPreparedUpdate(prepared)
     }
     finally {

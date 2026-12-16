@@ -40,12 +40,7 @@ export async function createStatefulStoreBindingFiles(): Promise<Array<[string, 
       });
       module.exports = reports;
     `],
-    ['patches.js', `module.exports = [${compiled.patches.map(patch => `{
-      changedIds: ${JSON.stringify(patch.changedIds)},
-      apply() {
-        ${patch.code}
-      }
-    }`).join(',')}];`],
+    ['patches.js', compiled.patchModule],
     ['app.js', `App({
       applyEdit(index) {
         const patch = require('./patches.js')[index];

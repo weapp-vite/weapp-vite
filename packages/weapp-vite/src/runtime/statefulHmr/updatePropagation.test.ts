@@ -7,11 +7,8 @@ interface PreparedUpdate {
   updateSet: string[]
   boundaries: Array<{ boundary: string, acceptedVia: string }>
 }
-interface Runtime {
+interface Runtime extends Pick<DevRuntime, 'registerGraph' | 'beginPayload' | 'markStale' | 'registerModule' | 'requestLazy' | 'reloadNeeded' | 'getImporters'> {
   contexts: Map<string, { data: object }>
-  registerGraph: (graph: { ids: string[], localCount: number, edges: number[][], dynamicEdges: number[][] }) => void
-  registerFactory: DevRuntime['registerFactory']
-  registerModule: (id: string, module: { exports: unknown }) => void
   createModuleHotContext: (id: string) => { data: object, accept: (...args: unknown[]) => void }
   initModule: (id: string) => void
   isExecuted: (id: string) => boolean
@@ -26,21 +23,27 @@ function fixture(edges: Record<string, string[]>) {
   const runtime = context.__rolldown_runtime__ as Runtime
   const graph = (next: Record<string, string[]>) => {
     const ids = [...new Set([...Object.keys(next), ...Object.values(next).flat()])]
-    runtime.registerGraph({ ids, localCount: ids.length, edges: ids.map(id => (next[id] ?? []).map(dep => ids.indexOf(dep))), dynamicEdges: ids.map(() => []) })
+    return { ids, localCount: ids.length, edges: ids.map(id => (next[id] ?? []).map(dep => ids.indexOf(dep))) }
   }
-  graph(edges)
+  runtime.registerGraph({ ...graph(edges), epoch: 42 })
+  let payload = runtime.beginPayload(0)
+  const begin = (generation: number, staleIds: string[], next: Record<string, string[]>) => {
+    runtime.markStale(staleIds, generation)
+    payload = runtime.beginPayload(generation)
+    payload.registerGraph(graph(next))
+  }
   const register = (id: string, value: unknown, accept?: (hot: ReturnType<Runtime['createModuleHotContext']>) => void) => {
-    runtime.registerFactory(id, (moduleId) => {
+    payload.registerFactory(id, (moduleId) => {
       runtime.registerModule(moduleId, { exports: value })
       accept?.(runtime.createModuleHotContext(moduleId))
     })
   }
-  return { runtime, graph, register }
+  return { runtime, begin, register }
 }
 
 describe('stateful HMR executed importer propagation', () => {
   it('uses the old graph and old callback even when the payload replaces both', () => {
-    const { runtime, graph, register } = fixture({ owner: ['source'], source: [] })
+    const { runtime, begin, register } = fixture({ owner: ['source'], source: [] })
     const previous = vi.fn()
     register('source', 1)
     register('owner', 'old', hot => hot.accept(previous))
@@ -48,17 +51,20 @@ describe('stateful HMR executed importer propagation', () => {
     runtime.initModule('owner')
     const data = runtime.contexts.get('owner')!.data
     const prepared = runtime.prepareUpdate(['source'])
-    graph({ owner: [], source: [] })
+    begin(1, ['source', 'owner'], { owner: [], source: [] })
     register('source', 2)
     register('owner', 'new', hot => hot.accept(vi.fn()))
+    begin(0, [], { owner: ['source'] })
+    register('owner', 'stale')
     runtime.applyPreparedUpdate(prepared)
     expect(runtime.loadExports('owner')).toBe('new')
     expect(previous).toHaveBeenCalledExactlyOnceWith('new')
     expect(runtime.contexts.get('owner')!.data).toBe(data)
+    expect(runtime.getImporters('source')).toEqual([])
   })
 
   it('keeps a dependency-accepting importer cached and provides the new dependency', () => {
-    const { runtime, register } = fixture({ owner: ['source'], source: [] })
+    const { runtime, begin, register } = fixture({ owner: ['source'], source: [] })
     const accepted = vi.fn()
     register('source', 1)
     register('owner', 'held', hot => hot.accept('source', accepted))
@@ -66,6 +72,7 @@ describe('stateful HMR executed importer propagation', () => {
     runtime.initModule('owner')
     const prepared = runtime.prepareUpdate(['source', 'source'])
     expect(prepared.updateSet).toEqual(['source'])
+    begin(1, ['source'], { source: [] })
     register('source', 2)
     runtime.applyPreparedUpdate(prepared)
     expect(runtime.loadExports('owner')).toBe('held')
@@ -100,15 +107,44 @@ describe('stateful HMR executed importer propagation', () => {
     ])
   })
 
-  it('rejects missing factories before evicting any executed module', () => {
-    const { runtime, register } = fixture({ owner: ['source'], source: [] })
-    runtime.registerModule('source', { exports: 1 })
+  it('rejects stale factories before evicting any executed module', () => {
+    const { runtime, begin, register } = fixture({ owner: ['source'], source: [] })
+    register('source', 1)
     register('owner', 'held', hot => hot.accept())
+    runtime.initModule('source')
     runtime.initModule('owner')
     const prepared = runtime.prepareUpdate(['source'])
+    begin(1, ['source'], { source: [] })
+    runtime.beginPayload(0).registerFactory('source', id => runtime.registerModule(id, { exports: 'stale' }))
     expect(() => runtime.applyPreparedUpdate(prepared)).toThrow('missing factories: source')
     expect(runtime.isExecuted('source')).toBe(true)
     expect(runtime.isExecuted('owner')).toBe(true)
+  })
+
+  it('keeps the old module when a payload omits a new static dependency', () => {
+    const { runtime, begin, register } = fixture({ owner: [] })
+    register('owner', 'held', hot => hot.accept())
+    runtime.initModule('owner')
+    const prepared = runtime.prepareUpdate(['owner'])
+    begin(1, ['owner'], { owner: ['missing'] })
+    register('owner', 'new')
+    expect(() => runtime.applyPreparedUpdate(prepared)).toThrow('incomplete static dependencies')
+    expect(runtime.loadExports('owner')).toBe('held')
+  })
+
+  it('rejects reload payloads even without an executed boundary', () => {
+    const { runtime } = fixture({})
+    const prepared = runtime.prepareUpdate([])
+    runtime.reloadNeeded('expired generation')
+    expect(() => runtime.applyPreparedUpdate(prepared)).toThrow('expired generation')
+  })
+
+  it('uses the CommonJS registration flag and never fetches a missing payload', async () => {
+    const { runtime } = fixture({ common: [], missing: [] })
+    runtime.registerModule('common', { exports: 42 }, 1)
+    expect((await runtime.requestLazy('common')).default).toBe(42)
+    runtime.registerGraph({ ids: ['missing'], nums: [1], localCount: 1, edges: [[]] })
+    await expect(runtime.requestLazy('missing')).rejects.toThrow('compiled patch batch')
   })
 
   it('rejects executed roots and closed cycles without accepting boundaries', () => {
