@@ -797,6 +797,105 @@ const examples: Example[] = [
         ],
       }),
   },
+  {
+    name: '断轴柱图',
+    title: '活动日流量 · 点击断轴展开',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, left: 48 },
+        xAxis: { type: 'category', data: days },
+        yAxis: {
+          type: 'value',
+          max: 1000,
+          breaks: [{ start: 150, end: 850, gap: 18 }],
+          breakArea: { expandOnClick: true },
+        },
+        series: [
+          {
+            type: 'bar',
+            data: [76, 92, 84, 956, 120, 98, 73],
+            barMaxWidth: 24,
+            label: { show: true, position: 'top' },
+          },
+        ],
+      }),
+  },
+  {
+    name: '抖动散点',
+    title: '各时段订单耗时（分钟）',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: {
+          type: 'category',
+          data: ['早餐', '午餐', '下午茶', '晚餐'],
+          jitter: 52,
+          jitterOverlap: false,
+        },
+        yAxis: { type: 'value', max: 50 },
+        series: [
+          {
+            type: 'scatter',
+            symbolSize: 8,
+            itemStyle: { opacity: 0.72 },
+            data: [12, 29, 18, 34].flatMap((base, slot) =>
+              Array.from({ length: 22 }, (_, i) => [slot, base + ((i * 7) % 17) - 8]),
+            ),
+          },
+        ],
+      }),
+  },
+  {
+    name: '排名变化',
+    title: '季度渠道排名 · 越高越靠前',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, right: 56 },
+        xAxis: { type: 'category', boundaryGap: false, data: ['一季度', '二季度', '三季度', '四季度'] },
+        yAxis: { type: 'value', min: 1, max: 4, interval: 1, inverse: true },
+        series: [
+          [2, 1, 3, 2],
+          [1, 3, 2, 1],
+          [4, 2, 1, 3],
+          [3, 4, 4, 4],
+        ].map((data, index) => ({
+          name: channels[index],
+          type: 'line' as const,
+          data,
+          smooth: 0.3,
+          symbolSize: 9,
+          endLabel: { show: true, formatter: '{a}' },
+          labelLayout: { moveOverlap: 'shiftY' as const },
+        })),
+      }),
+  },
+  {
+    name: '时间轴',
+    title: '月度销量 · 点击月份切换',
+    create: () =>
+      defineEChartsOptions({
+        baseOption: {
+          timeline: {
+            axisType: 'category',
+            data: ['一月', '二月', '三月', '四月'],
+            bottom: 6,
+            left: 12,
+            right: 12,
+            autoPlay: false,
+          },
+          grid: { ...grid, bottom: 76 },
+          xAxis: { type: 'category', data: ['华东', '华南', '华中', '西南'] },
+          yAxis: { type: 'value', max: 120 },
+          series: [{ type: 'bar', barMaxWidth: 32, colorBy: 'data', label: { show: true, position: 'top' } }],
+        },
+        options: [
+          { series: [{ data: [35, 62, 43, 76] }] },
+          { series: [{ data: [72, 45, 68, 52] }] },
+          { series: [{ data: [90, 80, 55, 72] }] },
+          { series: [{ data: [105, 96, 81, 88] }] },
+        ],
+      }),
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

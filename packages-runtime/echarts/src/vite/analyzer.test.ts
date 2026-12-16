@@ -177,6 +177,29 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(true)
   })
 
+  it('registers layout features for axes and series across responsive options', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        baseOption: { xAxis: [{ jitter: 30 }], yAxis: axisOptions, series: [{ type: 'scatter' }] },
+        media: [{ option: { yAxis: { breaks: [{ start: 10, end: 50 }] }, series: [{ labelLayout: { hideOverlap: true } }] } }],
+      })
+    `)
+    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it('ignores disabled axis features and matching keys in business data', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        xAxis: { jitter: 0 }, yAxis: { breaks: [] },
+        series: [{ type: 'line', data: [{ value: 9, breaks: 4, jitter: 2, labelLayout: 'A' }] }],
+      })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart'])
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

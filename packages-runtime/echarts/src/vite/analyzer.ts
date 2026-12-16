@@ -213,7 +213,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   }
 
-  type Section = 'base' | 'media' | 'override' | 'series' | 'seriesOverride'
+  type Section = 'base' | 'media' | 'override' | 'series' | 'seriesOverride' | 'axis'
   const readSection = (expression: AstNode | undefined, section: Section): void => {
     const node = unwrapExpression(expression)
     if (node?.type === 'ConditionalExpression') {
@@ -227,7 +227,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       if (callback?.type === 'ArrowFunctionExpression' && body && !Array.isArray(body) && body.type !== 'BlockStatement') {
         readSection(body, section)
       }
-      else {
+      else if (section !== 'axis') {
         dynamicSeries = true
       }
     }
@@ -245,8 +245,27 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       }
       else if (section === 'base' || section === 'override') {
         readSection(propertyValue(node, 'series'), section === 'base' ? 'series' : 'seriesOverride')
+        for (const property of objectProperties(node)) {
+          const key = propertyName(property.key)
+          if (key === 'xAxis' || key === 'yAxis' || key === 'singleAxis') {
+            readSection(property.value as AstNode | undefined, 'axis')
+          }
+        }
+      }
+      else if (section === 'axis') {
+        const breaks = unwrapExpression(propertyValue(node, 'breaks'))
+        if (breaks && (breaks.type !== 'ArrayExpression' || breaks.elements?.length)) {
+          modules.add('AxisBreak')
+        }
+        const jitter = unwrapExpression(propertyValue(node, 'jitter'))
+        if (jitter && jitter.value !== 0) {
+          modules.add('ScatterJitter')
+        }
       }
       else {
+        if (propertyValue(node, 'labelLayout')) {
+          modules.add('LabelLayout')
+        }
         const type = propertyValue(node, 'type')
         // media 和时间轴可仅覆盖样式或数据，沿用基础系列类型。
         if (type || section === 'series') {
@@ -254,7 +273,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         }
       }
     }
-    else if (node) {
+    else if (node && section !== 'axis') {
       dynamicSeries = true
     }
   }

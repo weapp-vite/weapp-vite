@@ -246,7 +246,7 @@ function handleChartClick(event: unknown) {
       <text class="page-title">每周访问趋势</text>
       <button size="mini" :disabled="exporting || initializing" @tap="toggleTheme">{{ dark ? '浅色图表' : '深色图表' }}</button>
     </view>
-    <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 32 个示例 ›</navigator>
+    <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 36 个示例 ›</navigator>
     <view class="chart-mode">
       <text v-if="trendTip">{{ trendTip }}</text>
       <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
