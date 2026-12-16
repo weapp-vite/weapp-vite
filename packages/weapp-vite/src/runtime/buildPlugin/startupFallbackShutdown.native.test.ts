@@ -8,6 +8,7 @@ import process from 'node:process'
 import { finished } from 'node:stream/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../hmrRuntimeHostCapabilities'
 
 const cli = fileURLToPath(new URL('../../cli.ts', import.meta.url))
 const shutdown = new URL('../../devLifecycle/shutdown.ts', import.meta.url).href
@@ -53,6 +54,7 @@ async function waitFor(check: () => boolean | Promise<boolean>, exited: Promise<
 }
 
 it.each(['auto', 'stateful-experimental'] as const)('naturally exits after %s startup fallback, edits and config reload', async (requested) => {
+  const hostFallback = await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' })
   const startedAt = performance.now()
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-startup-fallback-shutdown-')))
   let child: ChildProcess | undefined
@@ -182,7 +184,7 @@ it.each(['auto', 'stateful-experimental'] as const)('naturally exits after %s st
     await waitFor(() => stdout.includes('[weapp-vite] HMR classic ready '), exited, 'startup classic readiness', output, startupTimeout)
     expect(stdout).toContain('STARTUP_PHASE:node-preload\n')
     expect(stdout).toContain('STARTUP_PHASE:observer-ready\n')
-    expect(output()).toContain('"reason":"compiler-provider"')
+    expect(output()).toContain(`"reason":"${hostFallback?.code ?? 'compiler-provider'}"`)
     await writeFile(source, original.replace('WV-STARTUP-BASE', 'WV-STARTUP-EDITED'))
     await waitFor(async () => (await readTarget()).includes('WV-STARTUP-EDITED'), exited, 'script edit publication', output)
     await writeFile(source, original.replace('"WV-STARTUP-BASE"', '__STARTUP_CONFIG_MARKER__'))

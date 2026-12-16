@@ -7,6 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { createServer } from 'vite'
 import { afterEach, expect, it, vi } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../src/runtime/hmrRuntimeHostCapabilities'
 import { weapp } from '../src/vite'
 import { observeClassicFallback } from '../src/vite/hmrFallback/settlementProbe'
 
@@ -181,6 +182,7 @@ it.each([
   { type: 'JS, WXSS and WXML', mixed: true, style: true, runtime: 'stateful-experimental' },
   { type: 'JS and WXML', mixed: true, style: false, runtime: 'stateful-experimental' },
 ] as const)('moves shared images used by $type between packages in $runtime', async ({ mixed, runtime, style }) => {
+  const hostSupportsStatefulHmr = !(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
   const home = 'pages/home/index'
   const feature = 'packages/feature/pages/home/index'
   const pic = '<image src="/packages/feature/image.png"/>'
@@ -206,7 +208,7 @@ it.each([
         : { assetsDir: '[subpackage]/assets', assetsInlineLimit: 0 },
     }
   })
-  expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental')
+  expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental' && hostSupportsStatefulHmr)
   const outputImage = async (route: string) => {
     const src = /<image\s+src="([^"]+)"/.exec(await read(`${route}.wxml`))?.[1]
     return src?.startsWith('/') ? src.slice(1) : src && path.posix.normalize(path.posix.join(path.posix.dirname(route), src))
@@ -227,7 +229,7 @@ it.each([
   await expectFeature(local!)
 
   const mainTemplate = path.join(root, 'src', `${home}.wxml`)
-  if (runtime === 'stateful-experimental' && style) {
+  if (runtime === 'stateful-experimental' && style && hostSupportsStatefulHmr) {
     const settled = await observeClassicFallback(server, () => writeFile(mainTemplate, pic))
     expect(settled.phase).toBe('classic')
     expect(settled.fallback?.code).toBe('stylesheet-output')
@@ -245,7 +247,7 @@ it.each([
   await expect.poll(() => payload(shared).catch(error => error.code), { timeout: 10_000 }).toBe('ENOENT')
   expect(await outputImage(home)).toBeUndefined()
   await expectFeature(local!)
-  expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental' && !style)
+  expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental' && hostSupportsStatefulHmr && !style)
 }, 35_000)
 
 it('reloads imported config exactly once through the host before rebuilding', async () => {

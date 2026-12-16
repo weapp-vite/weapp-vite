@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { build, createServer } from 'vite'
 import { afterEach, expect, it } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../src/runtime/hmrRuntimeHostCapabilities'
 import { weapp } from '../src/vite'
 
 const roots: string[] = []
@@ -120,6 +121,7 @@ it.each(['classic', 'stateful-experimental'] as const)('updates independent asse
 }, 30_000)
 
 it.each(['classic', 'stateful-experimental'] as const)('refreshes both copies of a shared image and retires old outputs in %s development', async (runtime) => {
+  const hostSupportsStatefulHmr = !(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
   const { config, read, edit } = await fixture()
   const main = 'pages/home/index'
   const independent = 'standalone/pages/home/index'
@@ -133,7 +135,7 @@ it.each(['classic', 'stateful-experimental'] as const)('refreshes both copies of
   await edit(`${independent}.wxml`, `<image src="/${image}"/>`)
   const server = await createServer(config)
   try {
-    expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental')
+    expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental' && hostSupportsStatefulHmr)
     const imagePath = async (route: string) => /<image\s+src="\/([^"]+)"/.exec(await read(`${route}.wxml`))?.[1] ?? ''
     const routes = [main, independent]
     const before = await Promise.all(routes.map(imagePath))
@@ -158,7 +160,7 @@ it.each(['classic', 'stateful-experimental'] as const)('refreshes both copies of
     expect(await read(copied)).toBe('unbundled image')
     await edit(copied, 'updated unbundled image')
     await expect.poll(() => read(copied), { timeout: 10_000 }).toBe('updated unbundled image')
-    expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental')
+    expect(server.config.experimental.bundledDev).toBe(runtime === 'stateful-experimental' && hostSupportsStatefulHmr)
   }
   finally {
     await server.close()
