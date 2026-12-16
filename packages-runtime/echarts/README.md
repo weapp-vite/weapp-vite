@@ -8,20 +8,15 @@ Wevu 的 Apache ECharts 组件，支持小程序 canvas 2D、legacy canvas 和 W
 pnpm add @wevu/echarts echarts
 ```
 
-`@wevu/echarts` 只提供 Wevu 组件、平台适配和模块分析，ECharts 由宿主项目单独安装和提供。小程序构建需要把 ECharts 作为宿主 npm 入口纳入构建，或通过 `provideECharts()` 注入已经注册模块的 ECharts core 实例。
+`@wevu/echarts` 只提供 Wevu 组件、平台适配和模块分析，ECharts 由宿主项目单独安装和提供。微信小程序建议将图表页及注册代码放在同一分包，不在主包导入图表，也不要将 `echarts` 添加到全局 npm 入口。
 
-在 `vite.config.ts` 中加入自动模块分析插件。
+在 `vite.config.ts` 中加入自动模块分析插件。页面必须在 setup 中调用 `provideECharts(echarts)`，让组件使用页面注册模块的同一个引擎。小程序使用组件子路径的默认导入，以便编译器生成 `usingComponents`。
 
 ```ts
 import { wevuECharts } from '@wevu/echarts/vite'
 import { defineConfig } from 'weapp-vite/config'
 
 export default defineConfig({
-  weapp: {
-    npm: {
-      include: ['echarts'],
-    },
-  },
   plugins: [wevuECharts()],
 })
 ```
@@ -30,7 +25,11 @@ export default defineConfig({
 
 ```vue
 <script setup lang="ts">
-import { defineEChartsOptions, ECharts } from '@wevu/echarts'
+import { defineEChartsOptions, provideECharts } from '@wevu/echarts'
+import ECharts from '@wevu/echarts/components/echarts'
+import * as echarts from 'echarts/core'
+
+provideECharts(echarts)
 
 const option = defineEChartsOptions({
   grid: { containLabel: true },
@@ -55,6 +54,8 @@ const option = defineEChartsOptions({
 }
 </style>
 ```
+
+默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。设置 `lazy-init` 后，在容器有尺寸时调用 `await chart.value?.init()`，成功返回实例，隐藏或失败时返回 `null`，失败通过 `error` 事件报告。隐藏期间的初始化请求会在显示后继续，可监听 `inited`。这只延迟 Canvas 初始化，代码下载由微信分包控制。
 
 `defineEChartsOptions()` 只分析静态对象。接口返回的 option 需要显式注册模块。
 

@@ -55,7 +55,6 @@
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./types/index.d.ts",
-  "miniprogram": "./dist/miniprogram",
   "files": [
     "README.md",
     "components",

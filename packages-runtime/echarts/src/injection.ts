@@ -1,3 +1,4 @@
+import type * as echarts from 'echarts/core'
 import type { MaybeRefOrGetter } from 'wevu'
 import type { EChartsLoadingOptions, EChartsOption, EChartsProps } from './types'
 import { inject, provide } from 'wevu'
@@ -44,7 +45,7 @@ export function provideEChartsLoadingOptions(value: MaybeRefOrGetter<EChartsLoad
 
 export function useEChartsContext() {
   return {
-    echarts: inject(ECHARTS_KEY, undefined),
+    echarts: inject<typeof echarts | undefined>(ECHARTS_KEY, undefined),
     theme: inject(THEME_KEY, undefined),
     option: inject(OPTION_KEY, undefined),
     initOptions: inject(INIT_OPTIONS_KEY, undefined),

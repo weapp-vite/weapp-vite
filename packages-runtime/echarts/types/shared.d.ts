@@ -30,6 +30,7 @@ export interface EChartsProps {
   updateOptions?: SetOptionOpts
   group?: string
   manualUpdate?: boolean
+  lazyInit?: boolean
   autoresize?: EChartsAutoResize
   loading?: boolean
   loadingOptions?: EChartsLoadingOptions
@@ -122,5 +123,6 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   | 'dispose'> {
   readonly chart: EChartsType | null
   readonly canvasId: string
+  init: () => Promise<EChartsType | null>
   toTempFilePath: (options?: Record<string, unknown>) => Promise<{ tempFilePath: string }>
 }

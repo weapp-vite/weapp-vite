@@ -1,23 +1,45 @@
 <script setup lang="ts">
 import type { EChartsInstance } from '@wevu/echarts'
-import { defineEChartsOptions, ECharts } from '@wevu/echarts'
-import { ref, shallowRef } from 'wevu'
+import { defineEChartsOptions, provideECharts } from '@wevu/echarts'
+import ECharts from '@wevu/echarts/components/echarts'
+import * as echarts from 'echarts/core'
+import { computed, ref, useTemplateRef } from 'wevu'
+
+definePageMeta({ layout: false })
+provideECharts(echarts)
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
-const chart = shallowRef<EChartsInstance | null>(null)
+const chart = useTemplateRef<EChartsInstance>('chart')
+const ready = ref(false)
+const failure = ref('')
+
+function handleError(error: Error) {
+  failure.value = error.message
+}
 const lastClicked = ref('')
-const option = defineEChartsOptions({
+const option = computed(() => defineEChartsOptions({
   grid: { left: 18, right: 18, top: 36, bottom: 24, containLabel: true },
   tooltip: { trigger: 'axis' },
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
   series: [{ name: 'Visits', type: 'line', smooth: true, data: values.value }],
-})
+}))
+
+const barOption = computed(() => defineEChartsOptions({
+  grid: { containLabel: true },
+  xAxis: { type: 'category', data: ['周一', '周二', '周三'] },
+  yAxis: { type: 'value' },
+  series: [{ type: 'bar', data: values.value.slice(0, 3) }],
+}))
+
+async function showBar() {
+  ready.value = Boolean(await chart.value?.init())
+}
 
 function updateChart() {
   const next = values.value.map(() => Math.round(60 + Math.random() * 180))
   values.value = next
-  chart.value?.setOption({ series: [{ data: next }] })
+  chart.value?.setOption({ series: [{ data: next.slice(0, 3) }] })
 }
 
 function handleChartClick(event: unknown) {
@@ -30,10 +52,15 @@ function handleChartClick(event: unknown) {
   <view class="page">
     <text class="page-title">ECharts</text>
     <view class="chart-frame">
-      <ECharts ref="chart" :option="option" autoresize @click="handleChartClick" />
+      <ECharts :option="option" autoresize @click="handleChartClick" @error="handleError" />
     </view>
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
+    <text v-if="failure">{{ failure }}</text>
     <button class="refresh" @tap="updateChart">更新数据</button>
+    <button v-if="!ready" class="refresh" @tap="showBar">加载柱状图</button>
+    <view class="chart-frame">
+      <ECharts ref="chart" :option="barOption" lazy-init manual-update autoresize @error="handleError" />
+    </view>
   </view>
 </template>
 

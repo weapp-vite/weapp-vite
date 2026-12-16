@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { defineEChartsOptions, ECharts } from '@wevu/echarts'
+import { defineEChartsOptions, provideECharts } from '@wevu/echarts'
+import ECharts from '@wevu/echarts/components/echarts'
+import * as echarts from 'echarts/core'
+
+provideECharts(echarts)
 
 const option = defineEChartsOptions({
   grid: { containLabel: true },

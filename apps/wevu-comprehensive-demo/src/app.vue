@@ -27,6 +27,7 @@ defineAppJson({
     ],
   },
   subpackages: [
+    { root: 'pages/echarts', pages: ['index'] },
     {
       root: 'subpackages/normal-a',
       name: 'normal-a',

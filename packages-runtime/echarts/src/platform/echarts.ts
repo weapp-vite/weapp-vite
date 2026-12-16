@@ -1,5 +1,5 @@
+import type * as echarts from 'echarts/core'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
-import * as echarts from 'echarts/core'
 
 interface MiniProgramCanvasApi {
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
@@ -57,7 +57,7 @@ function measureText(text: string, font?: string) {
   }
 }
 
-export function installEChartsCanvasPlatform(api: typeof echarts = echarts): void {
+export function installEChartsCanvasPlatform(api: typeof echarts): void {
   if (installedApis.has(api) || !import.meta.env.IS_MINIPROGRAM) {
     return
   }
