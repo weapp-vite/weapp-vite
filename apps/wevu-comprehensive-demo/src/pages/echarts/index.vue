@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EChartsInstance } from '@wevu/echarts'
-import { defineEChartsOptions, provideECharts } from '@wevu/echarts'
+import { defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import * as echarts from 'echarts/core'
 import { computed, ref, useTemplateRef } from 'wevu'
@@ -33,18 +33,21 @@ const option = computed(() => defineEChartsOptions({
 }))
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-const barOption = computed(() => defineEChartsOptions({
+provideEChartsOption('first-three-days', () => defineEChartsOptions({
   grid: { containLabel: true },
   xAxis: { type: 'category', data: weekdays.slice(0, 3) },
   yAxis: { type: 'value' },
   series: [{ type: 'bar', data: values.value.slice(0, 3) }],
 }))
 
-const pieOption = computed(() => defineEChartsOptions({
+provideEChartsOption('weekly-share', () => defineEChartsOptions({
   tooltip: { trigger: 'item' },
   series: [{
     type: 'pie',
-    radius: ['35%', '60%'],
+    radius: ['32%', '54%'],
+    label: {
+      formatter: ({ name, percent }) => `${name}\n${percent}%`,
+    },
     data: values.value.map((value, index) => ({
       name: weekdays[index],
       value,
@@ -69,7 +72,9 @@ function onBarReady() {
 function updateChart() {
   const next = values.value.map(() => Math.round(60 + Math.random() * 180))
   values.value = next
-  chart.value?.setOption({ series: [{ data: next.slice(0, 3) }] })
+  if (ready.value) {
+    chart.value?.setOption({ series: [{ data: next.slice(0, 3) }] })
+  }
 }
 
 function handleChartClick(event: unknown) {
@@ -94,11 +99,11 @@ function handleChartClick(event: unknown) {
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <button @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
     <view class="chart-frame">
-      <ECharts ref="chart" :option="barOption" lazy-init manual-update autoresize @inited="onBarReady" @error="handleError" />
+      <ECharts ref="chart" option-key="first-three-days" lazy-init manual-update autoresize @inited="onBarReady" @error="handleError" />
     </view>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
     <view class="chart-frame">
-      <ECharts class="weekly-share" :option="pieOption" init-on-visible autoresize @error="handleError" />
+      <ECharts class="weekly-share" option-key="weekly-share" init-on-visible autoresize @error="handleError" />
     </view>
   </view>
 </template>

@@ -593,7 +593,16 @@ function useChart() {
       }
     }
   })
-  watch(currentOption, option => updateOption(option), { deep: !props.manualUpdate })
+  // 不订阅尚未挂载的图表配置，避免提前执行注入的 getter 和遍历大数据集。
+  watch(
+    () => renderCanvas.value && !props.manualUpdate ? currentOption.value : undefined,
+    (option) => {
+      if (option) {
+        updateOption(option)
+      }
+    },
+    { deep: true },
+  )
   watch([currentTheme, currentInitOptions], () => {
     if (instanceRef) {
       dispose()

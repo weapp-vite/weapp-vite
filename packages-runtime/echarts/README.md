@@ -65,6 +65,30 @@ const option = defineEChartsOptions({
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
 
+### 在微信逻辑层生成配置
+
+包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(echarts)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
+
+```ts
+import { defineEChartsOptions, provideEChartsOption } from '@wevu/echarts'
+import { ref } from 'wevu'
+
+const visits = ref([{ name: '周一', value: 120 }, { name: '周二', value: 200 }])
+provideEChartsOption('share', () => defineEChartsOptions({
+  series: [{
+    type: 'pie',
+    label: { formatter: ({ name, percent }) => `${name} ${percent}%` },
+    data: visits.value,
+  }],
+}))
+```
+
+```vue
+<ECharts option-key="share" init-on-visible />
+```
+
+不要同时绑定 `:option`，它的优先级高于 `option-key`。同一页面有多张图时，用不同的名称隔离配置。
+
 `defineEChartsOptions()` 只分析静态对象。接口返回的 option 可用 `wevuECharts({ modules: ['BarChart', 'GridComponent'] })` 指定模块，再调用 `defineEChartsOptions(data)`。插件只向调用该助手的文件注入注册代码；不使用助手时，在分包内手动注册：
 
 ```ts
