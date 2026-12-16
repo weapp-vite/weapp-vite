@@ -35,6 +35,32 @@ it('keeps manual data, zoom and legend selection when switching themes in place'
   }
 })
 
+it('keeps responsive series overrides and current data after removal and theme changes', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const current = { id: 'current', type: 'line' as const, data: [1, 2] }
+  const option: EChartsOption = {
+    baseOption: { animation: false, xAxis: {}, yAxis: {}, series: [{ ...current, data: [4, 5] }] },
+    media: [
+      { query: { minHeight: 300 }, option: { series: [{ id: 'current', label: { show: true } }] } },
+      { option: { series: [{ id: 'current', label: { show: false } }] } },
+    ],
+  }
+  try {
+    chart.setOption({
+      baseOption: { animation: false, xAxis: {}, yAxis: {}, series: [current, { ...current, id: 'previous' }] },
+    })
+    chart.setOption(option, resolveUpdateOptions(option))
+    chart.resize({ height: 360 })
+    applyChartTheme(chart, 'dark', option)
+    expect(chart.getOption().series).toMatchObject([{ data: [4, 5], label: { show: true } }])
+    chart.resize({ height: 200 })
+    expect(chart.getOption().series).toMatchObject([{ data: [4, 5], label: { show: false } }])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('restores a deferred loading mask without modifying the caller options', () => {
   const loading = createChartLoading()
   const options = Object.freeze({ text: 'Loading visits', showSpinner: false })

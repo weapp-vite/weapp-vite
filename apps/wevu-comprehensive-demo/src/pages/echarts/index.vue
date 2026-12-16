@@ -68,6 +68,15 @@ const option = computed(() => defineEChartsOptions({
   },
   tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
   dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
+  media: [
+    {
+      query: { maxAspectRatio: 1.1 },
+      option: { series: [{ id: 'current', label: { show: true, position: 'top' } }] },
+    },
+    {
+      option: { series: [{ id: 'current', label: { show: false } }] },
+    },
+  ],
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
   series: [
@@ -286,6 +295,7 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
+    <navigator class="chart-mode" url="/pages/chart-gallery/index">查看全部 23 种图表 ›</navigator>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
     <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
     <view class="chart-frame">

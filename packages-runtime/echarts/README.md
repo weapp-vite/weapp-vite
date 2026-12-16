@@ -33,6 +33,12 @@ wevuECharts({
 
 上例中销售页可调用 `defineEChartsOptions(data)` 加载接口配置，其他分包的静态折线图不会因此引入柱状图。数组形式的 `modules` 仍对所有调用助手的文件生效。
 
+## 微信图表画廊
+
+综合示例首页的「图表画廊」对应 `pages/chart-gallery/index`，覆盖 ECharts 6.1 的 23 种内置系列。雷达、仪表盘、热力图、K 线、箱线图、桑基图、弦图、树图、地图和自定义区间条等示例见 `apps/wevu-comprehensive-demo/src/pages/chart-gallery/charts.ts`。地图使用本地虚构园区数据，不请求远程服务。
+
+画廊使用独立分包，进入时下载画廊所用的系列模块，不影响基础图表页的按需注册。切换时只构造当前选项，在同一个 Canvas 上使用 `notMerge: true` 清除上一种图表的坐标系和系列。业务页面只需引入实际使用的配置，不要从画廊整体导入。
+
 ## 使用
 
 ```vue
@@ -99,6 +105,8 @@ const option = defineEChartsOptions({
 `autoresize` 响应窗口变化和图表重新显示。折叠面板可同时使用 `v-show` 隐藏容器并将图表的 `visible` 设为 `false`。隐藏期间的声明式更新和尺寸请求会在恢复显示后应用，不会触发懒加载图表初始化。
 
 只改变父容器高度时，微信不一定触发窗口事件。请在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
+
+使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 
 ### 微信原生提示框
 

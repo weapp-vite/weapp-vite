@@ -34,7 +34,8 @@ export function createChartLoading() {
 
 const replaceSeries: SetOptionOpts = { replaceMerge: 'series' }
 
-export function resolveUpdateOptions({ series }: EChartsOption, explicit?: SetOptionOpts): SetOptionOpts | undefined {
+export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOptionOpts): SetOptionOpts | undefined {
+  const { series } = option.baseOption ?? option
   if (explicit || !Array.isArray(series)) {
     return explicit
   }
@@ -55,7 +56,7 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
     return false
   }
   chart.setTheme(theme ?? 'default', { silent: true })
-  const next: EChartsOption = option ? { ...option } : {}
+  const next: EChartsOption = { ...(option?.baseOption ?? option) }
   if (!next.series && state.series) {
     next.series = state.series.map(item => item && ({
       id: item.id,
@@ -79,6 +80,7 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
       selected: item.selected,
     }))
   }
-  chart.setOption(next, { ...resolveUpdateOptions(next), silent: true })
+  const restored = option?.baseOption ? { ...option, baseOption: next } : next
+  chart.setOption(restored, { ...resolveUpdateOptions(restored), silent: true })
   return true
 }

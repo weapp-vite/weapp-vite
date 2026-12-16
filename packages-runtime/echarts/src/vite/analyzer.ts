@@ -161,29 +161,44 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   }
 
-  const readSeries = (expression: AstNode | undefined): void => {
+  type Section = 'base' | 'media' | 'override' | 'series' | 'seriesOverride'
+  const readSection = (expression: AstNode | undefined, section: Section): void => {
     const node = unwrapExpression(expression)
     if (node?.type === 'ConditionalExpression') {
-      readSeries(node.consequent)
-      readSeries(node.alternate)
+      readSection(node.consequent, section)
+      readSection(node.alternate, section)
     }
     else if (node?.type === 'SpreadElement') {
-      readSeries(node.argument)
+      readSection(node.argument, section)
     }
     else if (node?.type === 'ArrayExpression') {
       for (const element of node.elements ?? []) {
-        readSeries(element)
+        readSection(element, section)
       }
     }
     else if (node?.type === 'ObjectExpression') {
-      readType(propertyValue(node, 'type'))
+      if (section === 'media') {
+        readSection(propertyValue(node, 'option'), 'override')
+      }
+      else if (section === 'base' || section === 'override') {
+        readSection(propertyValue(node, 'series'), section === 'base' ? 'series' : 'seriesOverride')
+      }
+      else {
+        const type = propertyValue(node, 'type')
+        // media 和时间轴可仅覆盖样式或数据，沿用基础系列类型。
+        if (type || section === 'series') {
+          readType(type)
+        }
+      }
     }
     else if (node) {
       dynamicSeries = true
     }
   }
 
-  readSeries(propertyValue(option, 'series'))
+  readSection(propertyValue(option, 'baseOption') ?? option, 'base')
+  readSection(propertyValue(option, 'media'), 'media')
+  readSection(propertyValue(option, 'options'), 'override')
   walk(option, (node) => {
     if (node.type === 'Property' && propertyName(node.key) === 'dataset') {
       if (usesDatasetTransform(node.value as AstNode | undefined)) {

@@ -82,6 +82,14 @@ const ranked = await measure(chartSource('reports/share.ts', `{
 }`), 'ranked-share.mjs')
 assert(ranked.retainedModules.some(path => path.includes('/component/transform/sortTransform.js')), 'The ranked dataset needs the sort transform.')
 assert(!line.retainedModules.some(path => path.includes('/component/transform/')), 'A plain line entry must not retain dataset transforms.')
+const responsive = await measure(chartSource('reports/responsive.ts', `{
+  baseOption: { xAxis: {}, yAxis: {}, series: [{ type: 'line', data }] },
+  media: [{ query: { minWidth: 480 }, option: { series: [{ type: 'bar' }] } }],
+}`), 'responsive.mjs')
+for (const type of ['line', 'bar']) {
+  assert(responsive.retainedModules.some(path => path.includes(`/chart/${type}/`)), `Missing responsive ${type} chart.`)
+}
+assert(!responsive.retainedModules.some(path => path.includes('/chart/pie/')), 'Responsive entries must not retain unrelated pie charts.')
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])

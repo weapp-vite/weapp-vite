@@ -1,3 +1,4 @@
+import * as charts from 'echarts/charts'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, it } from 'vitest'
 import { findOptionCalls, getHelperNames, resolveOptionModules, validateEChartsModules } from './analyzer'
@@ -10,6 +11,16 @@ function analyze(source: string) {
 }
 
 describe('ECharts option module analysis', () => {
+  it.each(Object.keys(charts))('selects %s without registering unrelated chart types', (name) => {
+    const type = name.charAt(0).toLowerCase() + name.slice(1, -'Chart'.length)
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts/core'
+      defineEChartsOptions({ series: [{ type: '${type}' }] })
+    `)
+    expect(result?.modules.filter(module => module.endsWith('Chart'))).toEqual([name])
+    expect(result?.unknownSeries).toEqual([])
+  })
+
   it('resolves chart series and option components from a static option', () => {
     const [result] = analyze(`
       import { defineEChartsOptions as chartOptions } from '@wevu/echarts'
@@ -91,6 +102,34 @@ describe('ECharts option module analysis', () => {
       defineEChartsOptions({ dataset: ${dataset}, series: [{ type: 'pie' }] })
     `)
     expect(result?.modules).toEqual(['CanvasRenderer', 'DatasetComponent', 'PieChart', 'TransformComponent'])
+  })
+
+  it('collects base, media and timeline series without interpreting data rows as options', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        baseOption: { timeline: {}, series: [{ type: 'line', data: [{ series: [{ type: 'pie' }] }] }] },
+        options: [{ series: [{ data: [1, 2] }] }, { series: [{ type: 'bar' }] }],
+        media: [
+          { query: { minWidth: 420 }, option: { series: { type: 'scatter' } } },
+          { option: { series: [{ label: { show: false } }] } },
+        ],
+      })
+    `)
+    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'LineChart', 'ScatterChart', 'TimelineComponent'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it('reports unresolved and unsupported series inside conditional media entries', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        series: { type: 'line' },
+        media: [...(wide ? [{ option: { series: [{ type: fromApi }] } }] : [{ option: { series: { type: 'unknownChart' } } }])],
+      })
+    `)
+    expect(result?.dynamicSeries).toBe(true)
+    expect(result?.unknownSeries).toEqual(['unknownChart'])
   })
 
   it('keeps module analysis scoped to imported helper bindings', () => {

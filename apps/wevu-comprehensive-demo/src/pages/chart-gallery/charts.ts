@@ -1,0 +1,581 @@
+import type { EChartsOption } from 'echarts'
+import { defineEChartsOptions, getMap, registerMap } from '@wevu/echarts/core'
+
+interface Example {
+  name: string
+  title: string
+  create: () => EChartsOption
+}
+
+const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const visits = [42, 75, 58, 92, 67, 103, 86]
+const grid = { left: 40, right: 24, top: 26, bottom: 36 }
+const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
+const shares = [36, 27, 18, 12, 7]
+const teams = ['产品', '设计', '研发', '运营', '市场']
+const areas = ['北园', '西园', '中心', '东园', '南园']
+
+function hierarchy() {
+  return [
+    {
+      name: '内容',
+      children: [
+        { name: '图文', value: 24 },
+        { name: '视频', value: 18 },
+      ],
+    },
+    {
+      name: '商品',
+      children: [
+        { name: '新品', value: 17 },
+        { name: '热销', value: 14 },
+      ],
+    },
+    {
+      name: '服务',
+      children: [
+        { name: '咨询', value: 16 },
+        { name: '售后', value: 11 },
+      ],
+    },
+  ]
+}
+
+function connections() {
+  return [
+    { source: 0, target: 1, value: 12 },
+    { source: 0, target: 2, value: 22 },
+    { source: 1, target: 2, value: 15 },
+    { source: 2, target: 3, value: 10 },
+    { source: 3, target: 4, value: 18 },
+    { source: 4, target: 0, value: 8 },
+  ]
+}
+
+function campusMap() {
+  const name = 'wevu-campus'
+  if (!getMap(name)) {
+    const polygons = [
+      [
+        [0, 4],
+        [2, 6],
+        [6, 5],
+        [5, 4],
+      ],
+      [
+        [0, 4],
+        [2, 4],
+        [2, 2],
+        [0, 1],
+      ],
+      [
+        [2, 4],
+        [5, 4],
+        [4, 2],
+        [2, 2],
+      ],
+      [
+        [5, 4],
+        [6, 5],
+        [7, 2],
+        [4, 2],
+      ],
+      [
+        [0, 1],
+        [2, 2],
+        [7, 2],
+        [5, 0],
+        [2, 0],
+      ],
+    ]
+    registerMap(name, {
+      type: 'FeatureCollection',
+      features: polygons.map((points, index) => ({
+        type: 'Feature',
+        properties: { name: areas[index]! },
+        geometry: { type: 'Polygon', coordinates: [[...points, points[0]!]] },
+      })),
+    })
+  }
+  return name
+}
+
+const examples: Example[] = [
+  {
+    name: '雷达图',
+    title: '服务体验评分',
+    create: () =>
+      defineEChartsOptions({
+        radar: {
+          radius: '66%',
+          indicator: ['响应', '质量', '交付', '支持', '成本', '稳定'].map(name => ({ name, max: 100 })),
+        },
+        series: [
+          {
+            type: 'radar',
+            areaStyle: { opacity: 0.24 },
+            data: [{ value: [94, 81, 88, 65, 79, 92] }, { value: [62, 90, 65, 87, 55, 72] }],
+          },
+        ],
+      }),
+  },
+  {
+    name: '仪表盘',
+    title: '本月目标完成率',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'gauge',
+            radius: '84%',
+            progress: { show: true },
+            detail: { formatter: '{value}%', fontSize: 24 },
+            data: [{ value: 78 }],
+          },
+        ],
+      }),
+  },
+  {
+    name: '漏斗图',
+    title: '下单转化路径',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'funnel',
+            top: 16,
+            bottom: 16,
+            gap: 3,
+            minSize: '26%',
+            label: { position: 'inside' },
+            data: ['浏览', '收藏', '加购', '下单', '支付'].map((name, i) => ({
+              name,
+              value: [100, 78, 51, 32, 24][i],
+            })),
+          },
+        ],
+      }),
+  },
+  {
+    name: '热力图',
+    title: '一周分时访问量',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, right: 14 },
+        xAxis: { type: 'category', data: days, splitArea: { show: true } },
+        yAxis: { type: 'category', data: ['08时', '11时', '14时', '17时', '20时'] },
+        visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#e5efff', '#80baf7', '#324dc9'] } },
+        series: [
+          {
+            type: 'heatmap',
+            itemStyle: { borderWidth: 3, borderColor: '#fff' },
+            data: Array.from({ length: 35 }, (_, i) => [i % 7, Math.floor(i / 7), (i * 37 + i * i) % 101]),
+          },
+        ],
+      }),
+  },
+  {
+    name: '散点图',
+    title: '停留时间与浏览页数',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: {},
+        yAxis: {},
+        series: [
+          {
+            type: 'scatter',
+            symbolSize: 10,
+            data: Array.from({ length: 32 }, (_, i) => [i + 1, Math.round(i * 0.6 + ((i * 11) % 13))]),
+          },
+        ],
+      }),
+  },
+  {
+    name: '涟漪散点',
+    title: '重点门店分布',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { max: 100 },
+        yAxis: { max: 100 },
+        series: [
+          {
+            type: 'effectScatter',
+            symbolSize: 15,
+            rippleEffect: { scale: 3 },
+            data: [
+              [15, 40],
+              [30, 75],
+              [45, 28],
+              [68, 60],
+              [83, 80],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: 'K 线图',
+    title: '一周开盘、收盘与高低价',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: days },
+        yAxis: { scale: true },
+        series: [
+          {
+            type: 'candlestick',
+            data: [
+              [20, 26, 18, 28],
+              [26, 23, 20, 30],
+              [23, 27, 21, 29],
+              [27, 33, 24, 35],
+              [33, 29, 26, 36],
+              [29, 31, 28, 34],
+              [31, 36, 29, 39],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '箱线图',
+    title: '各渠道配送用时分布',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: channels },
+        yAxis: {},
+        series: [
+          {
+            type: 'boxplot',
+            data: [
+              [8, 15, 22, 30, 38],
+              [12, 22, 28, 37, 55],
+              [11, 18, 30, 32, 45],
+              [6, 18, 20, 29, 35],
+              [9, 13, 17, 24, 30],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '关系图',
+    title: '跨团队协作网络',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'graph',
+            layout: 'circular',
+            top: 32,
+            bottom: 32,
+            symbolSize: 42,
+            label: { show: true, color: '#fff' },
+            lineStyle: { width: 2, curveness: 0.12 },
+            data: teams.map(name => ({ name })),
+            links: connections(),
+          },
+        ],
+      }),
+  },
+  {
+    name: '弦图',
+    title: '团队间需求流转',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'chord',
+            radius: ['63%', '72%'],
+            label: { show: true },
+            data: teams.map(name => ({ name })),
+            links: connections(),
+          },
+        ],
+      }),
+  },
+  {
+    name: '桑基图',
+    title: '流量来源与去向',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'sankey',
+            left: 14,
+            right: 50,
+            top: 20,
+            bottom: 20,
+            nodeWidth: 14,
+            nodeGap: 18,
+            lineStyle: { color: 'gradient', opacity: 0.4 },
+            data: ['搜索', '社群', '首页', '详情', '下单', '离开'].map(name => ({ name })),
+            links: [
+              { source: '搜索', target: '首页', value: 60 },
+              { source: '社群', target: '首页', value: 40 },
+              { source: '首页', target: '详情', value: 75 },
+              { source: '首页', target: '离开', value: 25 },
+              { source: '详情', target: '下单', value: 35 },
+              { source: '详情', target: '离开', value: 40 },
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '树图',
+    title: '站点内容结构',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'tree',
+            left: 50,
+            right: 54,
+            top: 14,
+            bottom: 14,
+            symbolSize: 9,
+            initialTreeDepth: -1,
+            label: { position: 'left' },
+            leaves: { label: { position: 'right' } },
+            data: [{ name: '首页', children: hierarchy() }],
+          },
+        ],
+      }),
+  },
+  {
+    name: '矩形树图',
+    title: '内容访问量分布',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          {
+            type: 'treemap',
+            width: '92%',
+            height: '88%',
+            roam: false,
+            breadcrumb: { show: false },
+            levels: [{ itemStyle: { gapWidth: 4 } }, { itemStyle: { gapWidth: 2 } }],
+            data: hierarchy(),
+          },
+        ],
+      }),
+  },
+  {
+    name: '旭日图',
+    title: '内容分层占比',
+    create: () =>
+      defineEChartsOptions({
+        series: [{ type: 'sunburst', radius: ['12%', '88%'], label: { rotate: 0 }, data: hierarchy() }],
+      }),
+  },
+  {
+    name: '平行坐标',
+    title: '五个团队的指标对比',
+    create: () =>
+      defineEChartsOptions({
+        parallel: { left: 34, right: 34, top: 44, bottom: 24 },
+        parallelAxis: ['响应', '质量', '交付', '成本'].map((name, dim) => ({ dim, name, max: 100 })),
+        series: [
+          {
+            type: 'parallel',
+            lineStyle: { width: 2 },
+            data: [
+              [35, 85, 67, 52],
+              [72, 64, 88, 33],
+              [90, 92, 43, 74],
+              [66, 34, 87, 64],
+              [21, 64, 55, 96],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '主题河流',
+    title: '一周内容热度变化',
+    create: () =>
+      defineEChartsOptions({
+        singleAxis: {
+          type: 'time',
+          left: 28,
+          right: 28,
+          top: 22,
+          bottom: 36,
+          axisLabel: { formatter: '{MM}/{dd}' },
+        },
+        series: [
+          {
+            type: 'themeRiver',
+            label: { show: false },
+            data: ['图文', '视频', '直播'].flatMap((name, i) =>
+              visits.map((_, j): [string, number, string] => [
+                `2026-01-0${j + 1}`,
+                visits[(j + i * 2) % 7]!,
+                name,
+              ]),
+            ),
+          },
+        ],
+      }),
+  },
+  {
+    name: '地图',
+    title: '园区客流 · 示意地图',
+    create: () =>
+      defineEChartsOptions({
+        visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#dbeafe', '#5275d5'] } },
+        series: [
+          {
+            type: 'map',
+            map: campusMap(),
+            top: 16,
+            bottom: 16,
+            label: { show: true },
+            itemStyle: { borderColor: '#fff', borderWidth: 2 },
+            data: areas.map((name, i) => ({ name, value: [32, 68, 95, 44, 21][i] })),
+          },
+        ],
+      }),
+  },
+  {
+    name: '路径图',
+    title: '园区接驳线路',
+    create: () =>
+      defineEChartsOptions({
+        geo: {
+          map: campusMap(),
+          top: 16,
+          bottom: 16,
+          label: { show: true },
+          itemStyle: { areaColor: '#edf2fc', borderColor: '#bbcbe9' },
+        },
+        series: [
+          {
+            type: 'lines',
+            coordinateSystem: 'geo',
+            symbol: ['circle', 'arrow'],
+            symbolSize: 9,
+            lineStyle: { color: '#355cd5', opacity: 0.9, curveness: 0.22, width: 3 },
+            data: [
+              {
+                coords: [
+                  [1, 3],
+                  [3, 5],
+                ],
+              },
+              {
+                coords: [
+                  [3, 5],
+                  [5.6, 3],
+                ],
+              },
+              {
+                coords: [
+                  [5.6, 3],
+                  [3, 1],
+                ],
+              },
+              {
+                coords: [
+                  [3, 1],
+                  [1, 3],
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '象形柱图',
+    title: '每日任务完成量',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: days },
+        yAxis: {},
+        series: [
+          {
+            type: 'pictorialBar',
+            symbol: 'roundRect',
+            symbolRepeat: true,
+            symbolSize: [21, 8],
+            symbolMargin: 2,
+            data: visits,
+          },
+        ],
+      }),
+  },
+  {
+    name: '自定义',
+    title: '项目排期 · 区间条',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, left: 48 },
+        xAxis: { min: 0, max: 14 },
+        yAxis: { type: 'category', data: ['上线', '验收', '开发', '设计'] },
+        series: [
+          {
+            type: 'custom',
+            renderItem: (_, api) => {
+              const [x, y] = api.coord([api.value(1), api.value(0)])
+              const [end] = api.coord([api.value(2), api.value(0)])
+              return {
+                type: 'rect',
+                shape: { x, y: y! - 10, width: end! - x!, height: 20, r: 5 },
+                style: { fill: '#516bd8' },
+              }
+            },
+            encode: { x: [1, 2], y: 0 },
+            data: [
+              [3, 0, 4],
+              [2, 3, 10],
+              [1, 9, 12],
+              [0, 12, 14],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '折线图',
+    title: '每日访问趋势',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: days },
+        yAxis: {},
+        series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: visits }],
+      }),
+  },
+  {
+    name: '柱状图',
+    title: '每日访问量',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: days },
+        yAxis: {},
+        series: [{ type: 'bar', barMaxWidth: 28, data: visits }],
+      }),
+  },
+  {
+    name: '饼图',
+    title: '访问渠道占比',
+    create: () =>
+      defineEChartsOptions({
+        series: [
+          { type: 'pie', radius: '69%', data: channels.map((name, i) => ({ name, value: shares[i] })) },
+        ],
+      }),
+  },
+]
+
+export const chartNames = examples.map(example => example.name)
+export function getExample(index: number) {
+  return examples[index]!
+}
