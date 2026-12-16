@@ -71,7 +71,7 @@ function toggleChart() {
         @inited="state = 'ready'" @error="onError"
       />
       <view v-if="state !== 'ready'" class="status">
-        <text v-if="engineState === 'loading'">正在加载分包引擎…</text>
+        <text v-if="engineState === 'loading'">{{ state === 'loading' ? '正在加载分包引擎…' : '正在预加载引擎，不创建画布' }}</text>
         <text v-else-if="engineState === 'failed'">分包加载失败，请重试</text>
         <text v-else-if="state === 'failed'">画布初始化失败，请重试</text>
         <text v-else-if="state === 'loading'">正在绘制图表…</text>

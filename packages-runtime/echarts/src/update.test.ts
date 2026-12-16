@@ -1,7 +1,39 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init } from 'echarts'
-import { expect, it } from 'vitest'
-import { applyChartTheme, createChartLoading, resolveUpdateOptions } from './update'
+import { expect, it, vi } from 'vitest'
+import { applyChartTheme, createChartInitialization, createChartLoading, resolveUpdateOptions } from './update'
+
+it('stops waiting immediately without cancelling another chart sharing the engine', async () => {
+  const { promise: download, resolve: complete } = Promise.withResolvers<string>()
+  const first = createChartInitialization()
+  const second = createChartInitialization()
+  const cancelled = first.wait(download)
+  const active = second.wait(download)
+  first.cancel()
+  await expect(cancelled).resolves.toBeNull()
+  complete('engine')
+  await expect(active).resolves.toBe('engine')
+  expect(second.cancelled).toBe(false)
+})
+
+it('clears a pending layout timer and ignores a late failure from a cancelled request', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const layout = task.delay(1000)
+    task.cancel()
+    expect(vi.getTimerCount()).toBe(0)
+    await layout
+    expect(task.cancelled).toBe(true)
+    const query = createChartInitialization()
+    const result = query.wait(Promise.reject(new Error('late failure')))
+    query.cancel()
+    await expect(result).resolves.toBeNull()
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
 
 it('keeps manual data, zoom and legend selection when switching themes in place', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })

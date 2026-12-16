@@ -23,7 +23,7 @@ import { useEChartsContext } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
-import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
+import { applyChartTheme, createChartInitialization, createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -161,7 +161,7 @@ function useChart() {
     : undefined
   let mounted = false
   let initializing: Promise<EChartsType | null> | undefined
-  let generation = 0
+  let initialization: ReturnType<typeof createChartInitialization> | undefined
 
   const active = computed(() => pageVisible.value && props.visible !== false)
   // 隐藏期间可能连续选图，恢复时与画布上实际应用的配置比较。
@@ -338,10 +338,10 @@ function useChart() {
     return { adapter, node, legacy, rect: { left: Number(rect?.left ?? 0), top: Number(rect?.top ?? 0), width, height }, ratio }
   }
 
-  async function createChart(version: number) {
-    const valid = () => version === generation && mounted && active.value
+  async function createChart(task: ReturnType<typeof createChartInitialization>) {
+    const valid = () => !task.cancelled && mounted && active.value
     try {
-      const echartsApi = context.loadEngine ? await context.loadEngine() : context.echarts
+      const echartsApi = context.loadEngine ? await task.wait(context.loadEngine()) : context.echarts
       if (!valid()) {
         return null
       }
@@ -349,7 +349,10 @@ function useChart() {
       is2D.value = props.canvasType === '2d'
       renderCanvas.value = true
       if (props.initDelay > 0) {
-        await new Promise(resolve => setTimeout(resolve, props.initDelay))
+        await task.delay(props.initDelay)
+        if (!valid()) {
+          return null
+        }
       }
       await nextTick()
       if (!valid()) {
@@ -358,7 +361,7 @@ function useChart() {
       if (!echartsApi) {
         throw new Error('Call provideECharts() or provideEChartsLoader() before mounting ECharts.')
       }
-      const canvas = await resolveCanvas(valid)
+      const canvas = await task.wait(resolveCanvas(valid))
       if (!canvas || !valid()) {
         return null
       }
@@ -409,9 +412,11 @@ function useChart() {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
-      const version = generation
-      initializing = createChart(version).finally(() => {
-        if (version === generation) {
+      const task = createChartInitialization()
+      initialization = task
+      initializing = createChart(task).finally(() => {
+        if (initialization === task) {
+          initialization = undefined
           initializing = undefined
         }
       })
@@ -533,7 +538,8 @@ function useChart() {
   }
 
   function releaseCanvas(resume = false) {
-    generation++
+    initialization?.cancel()
+    initialization = undefined
     appliedKey = undefined
     pendingOption.value = false
     resizeVersion++

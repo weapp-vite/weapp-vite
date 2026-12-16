@@ -1,5 +1,47 @@
 import type { EChartsOption, EChartsType, SetOptionOpts } from 'echarts'
 
+/** 一次画布初始化的等待边界。取消只结束本实例的等待，不中止共享引擎下载。 */
+export function createChartInitialization() {
+  let cancelWait: (() => void) | undefined
+  let cancelled = false
+
+  // 初始化按顺序等待引擎、布局和节点查询，同一时刻只有一个等待项。
+  function wait<T>(operation: Promise<T>): Promise<T | null> {
+    return new Promise((resolve, reject) => {
+      cancelWait = () => resolve(null)
+      operation.then(resolve, reject)
+    })
+  }
+
+  function delay(ms: number) {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        cancelWait = undefined
+        resolve()
+      }, ms)
+      cancelWait = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+  }
+
+  function cancel() {
+    cancelled = true
+    cancelWait?.()
+    cancelWait = undefined
+  }
+
+  return {
+    wait,
+    delay,
+    cancel,
+    get cancelled() {
+      return cancelled
+    },
+  }
+}
+
 export function createChartLoading() {
   let requested: { name: string, options?: object } | undefined
   let shown: typeof requested
