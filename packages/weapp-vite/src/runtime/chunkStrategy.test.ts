@@ -9,16 +9,27 @@ import { __clearSharedChunkDiagnosticsForTest, applyRuntimeChunkLocalization, ap
 
 const ROOT = '/project/src'
 
-type ImportGraph = Record<string, string[] | undefined | null>
+interface ImportGraphNode {
+  importers?: string[]
+  dynamicImporters?: string[]
+}
+
+type ImportGraph = Record<string, string[] | ImportGraphNode | undefined | null>
 
 function createCtx(graph: ImportGraph) {
   return {
     getModuleInfo: (id: string) => {
       if (id in graph) {
-        const importers = graph[id]
-        return importers ? { importers } : { importers: [] }
+        const node = graph[id]
+        if (Array.isArray(node)) {
+          return { importers: node, dynamicImporters: [] }
+        }
+        return {
+          importers: node?.importers ?? [],
+          dynamicImporters: node?.dynamicImporters ?? [],
+        }
       }
-      return { importers: [] }
+      return { importers: [], dynamicImporters: [] }
     },
   }
 }
@@ -77,6 +88,41 @@ describe('resolveSharedChunkName', () => {
     })
 
     expect(result).toBe('common')
+  })
+
+  it('duplicate 策略将其他普通分包的动态引用纳入复制范围', () => {
+    const graph: ImportGraph = {
+      [`${ROOT}/utils.ts`]: {
+        importers: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`],
+        dynamicImporters: [`${ROOT}/packageB/pages/other.ts`],
+      },
+    }
+    const result = resolveSharedChunkName({
+      id: `${ROOT}/utils.ts`,
+      ctx: createCtx(graph),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'duplicate',
+    })
+
+    expect(result).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/packageA+packageB/common`)
+  })
+
+  it('hoist 策略会阻止其他分包动态引用分包内的模块', () => {
+    const graph: ImportGraph = {
+      [`${ROOT}/packageA/utils.ts`]: {
+        importers: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`],
+        dynamicImporters: [`${ROOT}/packageB/pages/other.ts`],
+      },
+    }
+
+    expect(() => resolveSharedChunkName({
+      id: `${ROOT}/packageA/utils.ts`,
+      ctx: createCtx(graph),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+    })).toThrow('[分包]')
   })
 
   it('keeps cached shared chunk names across dev rebuild registry resets', () => {

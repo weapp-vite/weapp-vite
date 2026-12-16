@@ -174,6 +174,9 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
     }
 
     // 静态复用决定是否抽块，落到单个分包前还要确认所有动态引用也来自该分包。
+    // TODO(dynamicImports): `dynamicImports: 'native'` 在 transform 阶段就把跨分包 `import()` 改写为
+    // `require.async`，Rolldown 图中不存在对应动态边，hoist 与 duplicate 都无法把这类消费方计入判定，
+    // 待该模式单独支持。
     const { summary } = summarizeImportPrefixes({
       ctx,
       importers: moduleInfo.importers,
@@ -198,6 +201,8 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
   const { summary, ignoredMainImporters } = summarizeImportPrefixes({
     ctx,
     importers: moduleInfo.importers,
+    dynamicImporters: moduleInfo.dynamicImporters,
+    includeDynamicImporters: true,
     relativeAbsoluteSrcRoot,
     subPackageRoots: subPackageRootList,
     forceDuplicateTester,

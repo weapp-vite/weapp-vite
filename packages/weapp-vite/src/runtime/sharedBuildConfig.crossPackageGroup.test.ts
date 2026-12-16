@@ -188,6 +188,58 @@ describe('cross-package shared chunk group', () => {
     }
   })
 
+  it('duplicate accounts for main-package dynamic importers of sub-package shared modules', async () => {
+    const chunks = await buildFixture({
+      'pages/index/main.ts': `export const load = () => import('../../composables/form').then(m => m.useForm('lazy'))`,
+      'packageA/pages/a.ts': `import { useForm } from '../../composables/form'\nexport const a = useForm('a')`,
+      'packageA/pages/b.ts': `import { useForm } from '../../composables/form'\nexport const b = useForm('b')`,
+      'composables/form.ts': `export function useForm(value: string) { return { form: value } }`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'pages/index/main'], 'duplicate')
+
+    // 主包动态引用后，form 仍按跨包共享处理，不能只下沉到 packageA。
+    const form = findChunkOf(chunks, 'composables/form.ts')!
+    const loader = findChunkOf(chunks, 'pages/index/main.ts')!
+    expect(form.name).toBe('common')
+    expect(loader.dynamicImports).toContain(form.fileName)
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
+  it('duplicate keeps relay dependencies in the main common when main loads a sub-package relay dynamically', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { helper } from '../../composables/helper'\nexport const a = helper('a')`,
+      'packageA/pages/b.ts': `import { useForm } from '../../composables/form'\nexport const b = useForm('b')`,
+      'composables/helper.ts': `import { useForm } from './form'\nexport function helper(value: string) { return useForm(value) }`,
+      'composables/form.ts': `export function useForm(value: string) { return { form: value } }`,
+      'pages/index/main.ts': `export const load = () => import('../../composables/helper').then(m => m.helper('lazy'))`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b', 'pages/index/main'], 'duplicate')
+
+    // helper 仅一个页面静态引用，作为主包的独立动态入口输出；form 不能穿透它下沉到 packageA。
+    const form = findChunkOf(chunks, 'composables/form.ts')!
+    expect(form.name).toBe('common')
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
+  it('duplicate keeps a single-importer in-package module reachable from main without cross-package references', async () => {
+    // 单静态引用不参与共享命名，由默认落位决定；落位必须让两侧引用都留在主包内。
+    const chunks = await buildFixture({
+      'packageA/shared/util.ts': `export function util(value: string) { return 'util:' + value }`,
+      'packageA/pages/a.ts': `import { util } from '../shared/util'\nexport const a = util('a')`,
+      'pages/index/main.ts': `export const load = () => import('../../packageA/shared/util').then(m => m.util('lazy'))`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'pages/index/main'], 'duplicate')
+
+    const utilChunk = findChunkOf(chunks, 'packageA/shared/util.ts')!
+    expect(utilChunk.fileName.startsWith('packageA/')).toBe(false)
+    expect(findChunkOf(chunks, 'packageA/pages/a.ts')?.imports).toContain(utilChunk.fileName)
+    expect(findChunkOf(chunks, 'pages/index/main.ts')?.dynamicImports).toContain(utilChunk.fileName)
+    for (const chunk of chunks) {
+      expect(chunk.code).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
   it('keeps hoisting to the main package when both sides consume the module', async () => {
     const chunks = await buildFixture({
       'pages/index.ts': `import { useForm } from '../composables/form'\nexport const index = useForm('index')\n`,

@@ -99,6 +99,44 @@ describe('chunkStrategy collector', () => {
     expect(ignoredMainImporters).toEqual(['action/relay.ts'])
   })
 
+  it('rejects cross-subpackage dynamic importers of a subpackage module', () => {
+    expect(() => assertModuleScopedToRoot({
+      moduleInfo: {
+        importers: [`${ROOT}/packageA/pages/foo.ts`],
+        dynamicImporters: [`${ROOT}/pages/index/index.ts`],
+      },
+      moduleRoot: 'packageA',
+      moduleId: `${ROOT}/packageA/shared.ts`,
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+    })).toThrow('[分包]')
+  })
+
+  it('scopes subpackage modules that only have dynamic importers', () => {
+    const options = {
+      moduleRoot: 'packageA',
+      moduleId: `${ROOT}/packageA/lazy.ts`,
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+    }
+
+    expect(() => assertModuleScopedToRoot({
+      ...options,
+      moduleInfo: {
+        importers: [],
+        dynamicImporters: [`${ROOT}/pages/index/index.ts`],
+      },
+    })).toThrow('[分包]')
+
+    expect(() => assertModuleScopedToRoot({
+      ...options,
+      moduleInfo: {
+        importers: [],
+        dynamicImporters: [`${ROOT}/packageA/pages/foo.ts`],
+      },
+    })).not.toThrow()
+  })
+
   it('projects logical entry importers back to their physical subpackage source', () => {
     const pageId = `${ROOT}/packageA/pages/foo.ts`
     const logicalPageId = createLogicalEntryId(pageId, 'page')

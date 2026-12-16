@@ -1,6 +1,19 @@
 import type { BuildModuleInfo } from '../../moduleGraph/types'
 import { parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from '../../moduleGraph/protocol'
 
+/**
+ * 汇总模块的静态与动态引用方（去重）。动态 `import()` 同样是运行时依赖，
+ * 跨分包约束检查必须同时看到两种引用。
+ */
+export function collectModuleImporters(moduleInfo: BuildModuleInfo | null | undefined): string[] {
+  const importers = moduleInfo?.importers ?? []
+  const dynamicImporters = moduleInfo?.dynamicImporters ?? []
+  if (!dynamicImporters.length) {
+    return [...importers]
+  }
+  return Array.from(new Set([...importers, ...dynamicImporters]))
+}
+
 export interface ChunkingContextLike {
   getModuleInfo: (id: string) => BuildModuleInfo | null
 }
@@ -222,11 +235,12 @@ export function assertModuleScopedToRoot(options: ModuleScopeAssertionOptions) {
     moduleId,
   } = options
 
-  if (!moduleRoot || !moduleInfo?.importers?.length) {
+  const importers = collectModuleImporters(moduleInfo)
+  if (!moduleRoot || !importers.length) {
     return
   }
 
-  for (const importer of moduleInfo.importers) {
+  for (const importer of importers) {
     const sourceImporter = resolveChunkGraphSourceId(importer)
     const importerRoot = resolveSubPackagePrefix(relativeAbsoluteSrcRoot(sourceImporter), subPackageRoots)
     if (importerRoot !== moduleRoot) {
