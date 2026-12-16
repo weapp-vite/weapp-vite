@@ -9,7 +9,16 @@ interface Reef extends Point {
 }
 interface Effect extends Reef {
   life: number
-  kind: 'hit' | 'wake' | 'heal'
+  kind: 'hit' | 'hurt' | 'block' | 'wake' | 'heal'
+  amount?: number
+}
+
+interface Pulse extends Point {
+  target: Ship | Point
+  hostile: boolean
+  damage: number
+  age: number
+  duration: number
 }
 
 export interface Ship extends Point {
@@ -77,6 +86,7 @@ export class Voyage {
   reefs: Reef[] = []
   beacon: Point
   effects: Effect[] = []
+  pulses: Pulse[] = []
   target: Point | undefined
   formation: number
   wave = 1
@@ -319,11 +329,52 @@ export class Voyage {
     }
   }
 
+  private launch(from: Ship, target: Ship | Point, damage: number, hostile: boolean) {
+    const duration = 15 + Math.round(Math.sqrt(gap2(from, target)) / 10)
+    this.pulses.push({ x: from.x, y: from.y, target, hostile, damage, age: 0, duration })
+  }
+
+  /** 光弹保留出发点，追踪原目标；命中时才判定护阵，已离场的目标不转移伤害。 */
+  private advancePulses() {
+    let live = 0
+    for (const pulse of this.pulses) {
+      const { target, damage, hostile } = pulse
+      const unit = 'hp' in target ? target : undefined
+      if ((unit ? unit.hp : this.light) === 0) {
+        continue
+      }
+      pulse.age++
+      if (pulse.age < pulse.duration) {
+        this.pulses[live++] = pulse
+        continue
+      }
+      if (unit && hostile && this.guard > 0) {
+        this.effect(unit, 'block', 26)
+        continue
+      }
+      const amount = Math.min(damage, unit ? unit.hp : this.light)
+      if (unit) {
+        unit.hp -= amount
+      }
+      else {
+        this.light -= amount
+      }
+      this.effects.push({
+        x: target.x,
+        y: target.y,
+        r: unit?.hp === 0 ? 32 : 16,
+        kind: hostile ? 'hurt' : 'hit',
+        life: 1,
+        amount,
+      })
+    }
+    this.pulses.length = live
+  }
+
   private engage(unit: Ship, range: number, damage: number) {
     const enemy = nearest(unit, this.enemies, range ** 2)
     if (enemy) {
-      enemy.hp = Math.max(0, enemy.hp - damage)
-      this.effect(enemy, 'hit', enemy.hp ? 13 : 32)
+      this.launch(unit, enemy, damage, false)
     }
   }
 
@@ -351,19 +402,13 @@ export class Voyage {
       return
     }
     const damage = (6 + Math.floor(this.sea / 2)) * (enemy.boss ? 2 : 1)
-    if (raid) {
-      this.light = Math.max(0, this.light - damage)
-    }
-    else if (!this.guard) {
-      defender.hp = Math.max(0, defender.hp - damage)
-    }
-    this.effect(target, this.guard && !raid ? 'wake' : 'hit', 19)
+    this.launch(enemy, target, damage, true)
   }
 
   private tick() {
     this.frame++
     for (let i = this.effects.length - 1; i >= 0; i--) {
-      this.effects[i].life -= 0.05
+      this.effects[i].life -= this.effects[i].amount ? 1 / 26 : 0.05
       if (this.effects[i].life <= 0) {
         this.effects.splice(i, 1)
       }
@@ -378,6 +423,23 @@ export class Voyage {
       }
     }
     this.follow(this.escort === 0 ? 218 : 168)
+    this.advancePulses()
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      if (this.allies[i].hp <= 0) {
+        this.allies.splice(i, 1)
+      }
+    }
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (this.enemies[i].hp <= 0) {
+        this.enemies.splice(i, 1)
+        this.kills++
+      }
+    }
+    if (!this.leader.hp || !this.light || this.seconds <= 0) {
+      this.phase = 'lost'
+      this.pulses.length = 0
+      return
+    }
     if (this.frame % 30 === 0) {
       this.engage(this.leader, 78, this.captain === 2 ? 16 : 11)
     }
@@ -387,19 +449,7 @@ export class Voyage {
       }
     }
     for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const enemy = this.enemies[i]
-      if (enemy.hp > 0) {
-        this.pursue(enemy, i)
-      }
-      else {
-        this.enemies.splice(i, 1)
-        this.kills++
-      }
-    }
-    for (let i = this.allies.length - 1; i >= 0; i--) {
-      if (this.allies[i].hp <= 0) {
-        this.allies.splice(i, 1)
-      }
+      this.pursue(this.enemies[i], i)
     }
 
     const arrived = gap2(this.leader, this.beacon) <= 30 ** 2
@@ -407,10 +457,7 @@ export class Voyage {
       this.lit = true
       this.effect(this.beacon, 'heal', 42)
     }
-    if (!this.leader.hp || !this.light || this.seconds <= 0) {
-      this.phase = 'lost'
-    }
-    else if (!this.enemies.length && (this.mode !== '引航' || this.lit)) {
+    if (!this.enemies.length && !this.pulses.length && (this.mode !== '引航' || this.lit)) {
       if (this.wave === 1) {
         this.phase = 'choice'
       }

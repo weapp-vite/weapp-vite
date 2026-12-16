@@ -51,11 +51,91 @@ function shipGroup(layer: Container2D, art: Art, index: number, size: number, co
   }
 }
 
+const bright = '#73fffd'
+const ember = '#ff632e'
+
+function lightOrb(layer: Container2D, x: number, y: number, hostile: boolean) {
+  const orb = layer.group({ x, y })
+  const color = hostile ? ember : bright
+  disk(orb, 0, 0, 8, color, 0.42)
+  disk(orb, 0, 0, 5.8, hostile ? '#7e1921' : '#063a62')
+  disk(orb, 0, 0, 4.6, color)
+  disk(orb, 0, -0.5, 2.7, hostile ? '#fff4af' : '#ffffff')
+  return orb
+}
+
+function createPulse(layer: Container2D, hostile: boolean) {
+  const group = layer.group()
+  const color = hostile ? ember : bright
+  const flash = group.polygon([-15, 0, -5, -4, 0, -16, 4, -5, 14, 0, 5, 4, 0, 15, -4, 4], { color })
+  const tail = group.polygon([], { color: hostile ? '#a42322' : '#04629c' })
+  const trail = group.polygon([], { color: hostile ? '#ffc64c' : '#fff2a2' })
+  const orb = lightOrb(group, 0, 0, hostile)
+  return (pulse?: Voyage['pulses'][number]) => {
+    group.visible = !!pulse
+    if (!pulse) {
+      return
+    }
+    group.x = pulse.x
+    group.y = pulse.y
+    const t = pulse.age / pulse.duration
+    const dx = pulse.target.x - pulse.x
+    const dy = pulse.target.y - pulse.y
+    const distance = Math.hypot(dx, dy) || 1
+    // 两船贴近时仍留出弧度；往返光弹从航线两侧交错飞过。
+    const bendX = -dy / distance * 15
+    const bendY = dx / distance * 15 - 8
+    flash.alpha = Math.max(0, 1 - 3 * t)
+    const arc = 4 * t * (1 - t)
+    orb.x = dx * t + bendX * arc
+    orb.y = dy * t + bendY * arc
+    for (let i = 0; i <= 4; i++) {
+      const u = Math.max(0, t - i * 0.13)
+      const lift = 4 * u * (1 - u)
+      const x = dx * u + bendX * lift
+      const y = dy * u + bendY * lift
+      const tx = dx + bendX * (4 - 8 * u)
+      const ty = dy + bendY * (4 - 8 * u)
+      const size = (4 - i) / (Math.hypot(tx, ty) || 1)
+      const a = i * 2
+      const b = 16 - a
+      tail.points[a] = x - ty * size
+      tail.points[a + 1] = y + tx * size
+      tail.points[b] = x + ty * size
+      tail.points[b + 1] = y - tx * size
+      trail.points[a] = x - ty * size * 0.5
+      trail.points[a + 1] = y + tx * size * 0.5
+      trail.points[b] = x + ty * size * 0.5
+      trail.points[b + 1] = y - tx * size * 0.5
+    }
+  }
+}
+
+function volley(layer: Container2D, hostile: boolean) {
+  const pool: ReturnType<typeof createPulse>[] = []
+  return (v: Voyage) => {
+    let i = 0
+    for (const pulse of v.pulses) {
+      if (pulse.hostile === hostile) {
+        pool[i] ??= createPulse(layer, hostile)
+        pool[i++](pulse)
+      }
+    }
+    for (; i < pool.length; i++) {
+      pool[i]()
+    }
+  }
+}
+
 function splash(layer: Container2D) {
   const group = layer.group()
+  const scatter = group.group()
+  const caption = group.group()
+  const tag = rect(caption, -15, -9, 30, 18, ink, 5)
+  const value = text(caption, '', 0, 0, 13)
   const rays = Array.from({ length: 6 }, (_, i) => {
     const angle = (i * Math.PI) / 3
-    return group.polygon([-1.5, 5, 0, 11, 1.5, 5], { rotation: angle, color: gold })
+    return scatter.polygon([-1.5, 5, 0, 11, 1.5, 5], { rotation: angle, color: gold })
   })
   return (effect?: Voyage['effects'][number]) => {
     group.visible = !!effect
@@ -64,9 +144,21 @@ function splash(layer: Container2D) {
     }
     group.x = effect.x
     group.y = effect.y
-    group.alpha = effect.life
-    group.scaleX = group.scaleY = ((1.3 - effect.life) * effect.r) / 10
-    const color = effect.kind === 'heal' ? mint : effect.kind === 'wake' ? paper : gold
+    const blocked = effect.kind === 'block'
+    caption.visible = blocked || !!effect.amount
+    if (caption.visible) {
+      // 敌船的损伤向上飘，我方受击或拦截向下飘，近身交战时不盖住光弹。
+      const offset = 24 + 24 * (1 - effect.life)
+      const above = effect.kind === 'hit' ? effect.y > 130 : effect.y > 525
+      caption.y = above ? -offset : offset
+      caption.alpha = Math.min(1, effect.life * 3)
+      tag.color = blocked ? teal : effect.kind === 'hurt' ? '#8b2330' : ink
+      value.text = blocked ? '挡' : `-${effect.amount}`
+      value.color = blocked ? mint : effect.kind === 'hurt' ? paper : gold
+    }
+    scatter.alpha = effect.life
+    scatter.scaleX = scatter.scaleY = ((1.3 - effect.life) * effect.r) / 10
+    const color = blocked ? bright : effect.kind === 'hurt' ? ember : effect.kind === 'heal' ? mint : effect.kind === 'wake' ? paper : gold
     for (const ray of rays) {
       ray.color = color
     }
@@ -94,11 +186,19 @@ export function createSea(g: Container2D, art: Art, actions: Actions, voyage: Vo
   const boss = createVessel(world, art, 5, 48, '#ff6640')
   const lead = createVessel(world, art, 0, 46, gold)
   const pennant = world.polygon([-7, 4, 0, -4, 7, 4, 0, 1], { color: mint })
+  const outgoing = volley(world.group(), false)
+  const incoming = volley(world.group(), true)
   const effects: ReturnType<typeof splash>[] = []
   const hint = world.group()
   rect(hint, 81, -77, 198, 33, ink, 5, 0.92)
   text(hint, '点灯塔守卫 · 靠近自动交战', 180, -60, 14)
   hint.polygon([174, -44, 186, -44, 180, -36], { color: gold })
+  const legend = g.group({ x: 180, y: 94 })
+  rect(legend, -93, -13, 186, 26, deep, 8, 0.84)
+  for (const side of [-1, 1]) {
+    lightOrb(legend, side * 45 - 31, 0, side > 0)
+    text(legend, side > 0 ? '敌方光弹' : '我方光弹', side * 45 + 9, 0, 13, side > 0 ? '#ffab80' : bright)
+  }
   rect(g, 0, 0, 360, 72, ink)
   text(g, title(stage), 14, 21, 16, paper, 'left')
   const goal = text(g, '', 14, 50, 17, gold, 'left')
@@ -144,6 +244,9 @@ export function createSea(g: Container2D, art: Art, actions: Actions, voyage: Vo
     allies(v.allies)
     enemies(v.enemies)
     boss(v.enemies.find(unit => unit.boss))
+    outgoing(v)
+    incoming(v)
+    legend.visible = stage === 0 && v.wave === 1 && v.enemies.every(unit => unit.y > 125)
     for (let i = 0; i < Math.max(effects.length, v.effects.length); i++) {
       effects[i] ??= splash(world)
       effects[i](v.effects[i])
