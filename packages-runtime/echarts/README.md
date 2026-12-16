@@ -65,6 +65,8 @@ const option = defineEChartsOptions({
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
 
+微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
+
 ### 在微信逻辑层生成配置
 
 包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(echarts)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。

@@ -236,5 +236,6 @@ export function createCanvasAdapter(options: {
 }
 
 export function flushLegacyCanvas(context: LegacyCanvasContext | undefined): void {
-  context?.draw?.(false)
+  // zrender 已通过 clearRect 清理重绘区域，空帧或局部刷新不能再清空整张画布。
+  context?.draw?.(true)
 }

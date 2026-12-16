@@ -11,6 +11,8 @@ provideECharts(echarts)
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
+const legacy = ref(false)
+const initializing = ref(false)
 const failure = ref('')
 
 function handleError(error: Error) {
@@ -62,7 +64,13 @@ async function toggleBar() {
     return
   }
   failure.value = ''
-  await chart.value?.init()
+  initializing.value = true
+  try {
+    await chart.value?.init()
+  }
+  finally {
+    initializing.value = false
+  }
 }
 
 function onBarReady() {
@@ -97,9 +105,15 @@ function handleChartClick(event: unknown) {
       <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
     </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
-    <button @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
+    <view class="actions">
+      <button :disabled="initializing" @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
+      <button :disabled="ready || initializing" @tap="legacy = !legacy">{{ legacy ? '旧版画布' : 'Canvas 2D' }}</button>
+    </view>
     <view class="chart-frame">
-      <ECharts ref="chart" option-key="first-three-days" lazy-init manual-update autoresize @inited="onBarReady" @error="handleError" />
+      <ECharts
+        ref="chart" option-key="first-three-days" :canvas-type="legacy ? 'legacy' : '2d'"
+        lazy-init manual-update autoresize @inited="onBarReady" @error="handleError"
+      />
     </view>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
     <view class="chart-frame">

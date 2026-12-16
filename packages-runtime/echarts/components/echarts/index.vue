@@ -103,7 +103,7 @@ const emit = defineEmits<{
 defineComponentJson({ component: true, options: { virtualHost: true } })
 
 const canvasId = createEChartsCanvasId()
-const is2D = computed(() => props.canvasType === '2d')
+const is2D = shallowRef(false)
 const renderCanvas = shallowRef(false)
 
 function useChart() {
@@ -213,7 +213,7 @@ function useChart() {
         const query = wx.createSelectorQuery().in(nativeInstance)
         query.select('.wevu-echarts').boundingClientRect()
         if (withNode) {
-          query.select('.wevu-echarts__canvas').node()
+          query.select('.wevu-echarts__canvas').node?.()
         }
         query.exec(([rect, canvas]: CanvasFields[]) => resolve(rect && { ...rect, node: canvas?.node }))
       })
@@ -222,8 +222,11 @@ function useChart() {
     return rect && withNode ? { ...rect, node: (await canvasRef.value?.node())?.node } : rect
   }
 
-  async function resolveCanvas() {
+  async function resolveCanvas(valid: () => boolean) {
     const rect = await measureCanvas(is2D.value)
+    if (!valid()) {
+      return null
+    }
     const width = Number(rect?.width ?? 0)
     const height = Number(rect?.height ?? 0)
     if (!width || !height) {
@@ -233,15 +236,23 @@ function useChart() {
     const host = resolveHost()
     const node = rect?.node
     let legacy: LegacyCanvasContext | undefined
-    if (!node) {
-      const contextValue = host?.createCanvasContext?.(canvasId, nativeInstance)
-      legacy = resolveLegacyContext(contextValue)
+    if (!node && host?.createCanvasContext) {
+      if (is2D.value) {
+        // 微信旧版 API 只能绑定带 canvas-id 的画布，不能复用 type="2d" 节点。
+        is2D.value = false
+        await nextTick()
+        if (!valid()) {
+          return null
+        }
+      }
+      legacy = resolveLegacyContext(host.createCanvasContext(canvasId, nativeInstance))
     }
     if (!node && !legacy) {
       throw new Error(`The ${props.canvasType} canvas API is unavailable on this host.`)
     }
 
-    const ratio = props.canvasType === 'legacy' && import.meta.env.IS_WEB ? 1 : resolvePixelRatio()
+    // 旧版 CanvasContext 按逻辑像素绘制，由宿主处理屏幕缩放。
+    const ratio = legacy ? 1 : resolvePixelRatio()
     const adapter = createCanvasAdapter({
       id: canvasId,
       width: width * ratio,
@@ -264,8 +275,8 @@ function useChart() {
       if (!valid()) {
         return null
       }
-      const canvas = await resolveCanvas()
-      if (!valid()) {
+      const canvas = await resolveCanvas(valid)
+      if (!canvas || !valid()) {
         return null
       }
       const echartsApi = context.echarts
@@ -313,6 +324,7 @@ function useChart() {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
+      is2D.value = props.canvasType === '2d'
       renderCanvas.value = true
       const version = generation
       initializing = createChart(version).finally(() => {
@@ -415,7 +427,7 @@ function useChart() {
         return
       }
       canvasBounds.value = { left: Number(rect?.left ?? canvasBounds.value.left), top: Number(rect?.top ?? canvasBounds.value.top) }
-      instanceRef.resize({ width: nextWidth, height: nextHeight, devicePixelRatio: resolvePixelRatio() })
+      instanceRef.resize({ width: nextWidth, height: nextHeight, devicePixelRatio: legacyContext ? 1 : resolvePixelRatio() })
       pendingResize.value = false
     }
     catch (error) {
