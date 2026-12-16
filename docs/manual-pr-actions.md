@@ -98,6 +98,8 @@ gh workflow run ci-policy.yml --ref main -f pr-number=123
 gh workflow run ci-e2e.yml --ref main -f pr-number=123
 ```
 
+`ci-e2e.yml` 的独立手动完整诊断（`hmr-diagnostic=full`，默认值）包含共享编译器宿主、web 项目构建和 Firefox/WebKit 冒烟，填写 `pr-number` 后仍验证该 PR 的冻结合并候选。常规 PR CI 及其原生刷新跳过这三组检查，定时完整验证继续运行。其他定向诊断保持原有范围。
+
 根据修改范围补充原有专项检查，如 `ci-vite-host-consumer.yml`、`native-addon-correctness.yml`、`ci-tutorial-e2e.yml`、`ci-create-weapp-vite.yml`、`ci-acceptance.yml`、`ci-acceptance-http.yml`、`ci-vscode-extension.yml`、`ci-dimina.yml`、`deploy-website.yml`、`ci-performance.yml` 和 `wevu-runtime-size.yml`。原有 PR 路径条件仍生效，无关修改会在目标解析摘要中说明并跳过对应检查。
 
 每轮运行先解析并固定 PR 的 head/base SHA。普通检查沿用原有 PR 检查的合并候选语义：核对 GitHub 合并候选的两个父提交与固定 base/head 一致，再 checkout 该候选 SHA，构建产物也记录该提交。这样，切换前创建的 PR 也能使用主线新增的 CI 脚本；有合并冲突时先处理冲突，再手动验证。性能和运行时体积比较仍分别 checkout 固定的 PR head 与基线。
