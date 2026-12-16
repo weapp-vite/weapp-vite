@@ -55,14 +55,16 @@
   },
   "devDependencies": {
     "miniprogram-api-typings": "catalog:",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "wevu": "workspace:*"
   },
   "tsd": {
     "compilerOptions": {
       "module": "NodeNext",
       "moduleResolution": "NodeNext",
-      "types": ["miniprogram-api-typings"],
+      "types": [
+        "miniprogram-api-typings"
+      ],
       "paths": {}
     }
   },

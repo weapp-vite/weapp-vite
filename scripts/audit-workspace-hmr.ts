@@ -1302,7 +1302,7 @@ async function waitForClassicScenarioMutation(project: ProjectCase, scenario: Sc
 }
 
 async function prepareStatefulHmrAuditClient(project: ProjectCase) {
-  const client = statefulHmrAuditClients.get(project.root) ?? new StatefulHmrAuditClient()
+  const client = statefulHmrAuditClients.get(project.root) ?? new StatefulHmrAuditClient(undefined, undefined, project.distRoot)
   statefulHmrAuditClients.set(project.root, client)
   const controlPath = path.join(project.distRoot, '__weapp_vite_hmr/control.js')
   const control = parseStatefulHmrControlSource(await readFile(controlPath, 'utf8'))

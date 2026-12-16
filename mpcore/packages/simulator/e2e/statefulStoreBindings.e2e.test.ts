@@ -46,7 +46,7 @@ it('keeps the Wevu page DOM and Store through template B, restoration and a scri
     for (let index = 0; index < 3; index++) {
       files.set('pages/wevu/index.wxml', files.get(`fixture/templates/${index}.wxml`)!)
       const previousVersion = app.version()
-      app.applyEdit(index)
+      await app.applyEdit(index)
       expect(app.version()).toBe(previousVersion + 1)
       await check(count, index + 1, index === 0, index === 2 ? 'STATEFUL-WEVU-PATCHED' : 'STATEFUL-WEVU-BASE')
       if (index < 2) {

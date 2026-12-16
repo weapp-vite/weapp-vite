@@ -10,7 +10,7 @@ import * as outputWriter from '../../../../src/runtime/statefulHmr/outputWriter'
 import { StatefulHmrViteAdapter } from '../../../../src/runtime/statefulHmr/viteAdapter'
 
 interface AdapterObservation {
-  handleHmrUpdates: (batch: StatefulHmrDevEngineBatch | Error) => void
+  handleHmrUpdates: (batch: StatefulHmrDevEngineBatch | { changedFiles: string[], update: { type: string } } | Error) => void
   callbacks: { onBatch?: (batch: StatefulHmrDevEngineBatch) => void }
 }
 
@@ -53,7 +53,7 @@ export function createNativeCompilerTrace(root: string) {
     }
     const updates = batch.updates.map(item => ({ clientId: item.clientId, type: item.update.type }))
     record('native.batch', { changedFiles: batch.changedFiles.map(file), updateTypes: updates.map(update => update.type), updates })
-    if (updates.some(update => update.type !== 'Noop') && !unsupportedError) {
+    if (batch.updates.some(({ update }) => update.type !== 'Noop' && !(update.type === 'Patch' && update.generation !== undefined)) && !unsupportedError) {
       unsupportedError = new Error(`Unsupported no-client native update: ${updates.map(update => update.type).join(', ')}; this fixture does not execute or acknowledge runtime payloads`)
       unsupportedError.name = 'UnsupportedNoClientNativeUpdateError'
       record('native.unsupported', { changedFiles: batch.changedFiles.map(file), updates })
@@ -100,7 +100,7 @@ export function createNativeCompilerTrace(root: string) {
       const batchSpy = vi.spyOn(prototype, 'handleHmrUpdates').mockImplementation(function (this: AdapterObservation, batch) {
         record('native.batch.raw', batch instanceof Error
           ? { name: batch.name, message: batch.message }
-          : { changedFiles: batch.changedFiles.map(file), updates: batch.updates.map(item => ({ clientId: item.clientId, type: item.update.type })) })
+          : { changedFiles: batch.changedFiles.map(file), updates: 'updates' in batch ? batch.updates.map(item => ({ clientId: item.clientId, type: item.update.type })) : [{ type: batch.update.type }] })
         const callbacks = this.callbacks
         const onBatch = callbacks.onBatch
         if (!onBatch || observing.has(callbacks)) {

@@ -59,7 +59,7 @@
     "zod": "catalog:fixed"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@weapp-agent/core": "workspace:*",
     "@weapp-agent/mini-program": "workspace:*",
     "@weapp-agent/providers": "workspace:*",

@@ -365,7 +365,7 @@ async function benchmarkTemplate(template: TemplateCase): Promise<TemplateResult
 
       const scenarioResults: ScenarioResult[] = []
       result.scenarios = scenarioResults
-      const statefulClient = new StatefulHmrAuditClient()
+      const statefulClient = new StatefulHmrAuditClient(undefined, undefined, path.join(workspace.workspaceRoot, 'dist'))
       for (const scenario of scenarios) {
         const sample = await benchmarkScenario(workspace, profilePath, scenario, inspectorUrl, statefulClient, dev)
         scenarioResults.push(sample)

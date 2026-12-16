@@ -47,6 +47,23 @@ export const statefulHmrUpdatePropagationSource = `
     }
     return { changedIds: uniqueIds, updateSet: [...updateSet], boundaries: [...boundaries.values()] };
   }
+  async prepareRunnableUpdate(changedIds) {
+    const changed = new Set(changedIds);
+    for (;;) {
+      const count = this.registerCount;
+      const update = this.prepareUpdate([...changed]);
+      const result = await this.ensureRunnable(new Set(update.updateSet));
+      if (result.type === 'reload') {
+        throw new Error(result.reason);
+      }
+      if (result.type === 'caught-up') {
+        for (const id of result.changedIds) changed.add(id);
+        continue;
+      }
+      if (count !== this.registerCount) continue;
+      return update;
+    }
+  }
   applyPreparedUpdate(update) {
     const summary = { changedIds: update.changedIds, initialized: [], missing: [], executedBefore: [], executedAfterRemove: [] };
     for (const id of update.updateSet) {

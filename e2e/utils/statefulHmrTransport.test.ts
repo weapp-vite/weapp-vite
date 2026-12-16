@@ -78,7 +78,7 @@ describe('stateful HMR headless host transport', () => {
     expect(getWx).not.toHaveBeenCalled()
   })
 
-  it('executes emitted source only after a real batch-published response', async () => {
+  it.each(['batch-published', 'payload-published'])('executes emitted source only after a real %s response', async (type) => {
     const context = await fixture()
     await context.send()
     expect(context.received).toEqual([{ action: 'poll', version: 0 }])
@@ -86,7 +86,7 @@ describe('stateful HMR headless host transport', () => {
     context.respond('{"type":"changed"}')
     await context.send()
     expect(context.evaluateRuntime).not.toHaveBeenCalled()
-    context.respond('{"type":"batch-published"}')
+    context.respond(JSON.stringify({ type }))
     await context.send()
     await vi.waitFor(() => expect(context.evaluateRuntime).toHaveBeenCalledExactlyOnceWith('() => {\nglobalThis.received = "updated";\n}'))
     context.transport.assertHealthy()

@@ -40,10 +40,16 @@ it('transforms source coverage imports without loading unrelated generated app t
     const source = 'const receipt: { accepted: boolean } = { accepted: true }; globalThis.coverageReceipt = receipt'
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, source)
+    const nearestConfig = path.join(path.dirname(file), 'tsconfig.json')
+    await writeFile(nearestConfig, JSON.stringify({ compilerOptions: { useDefineForClassFields: false } }))
 
-    await expect(transformWithOxc(source, file)).rejects.toThrow('tsconfig.shared.json')
+    const discovered = await transformWithOxc(source, file)
+    expect(discovered.warnings).toEqual([])
+    expect(discovered.tsconfigFilePaths).toContain(nearestConfig)
 
     const result = await transformWithOxc(source, file, config.oxc)
+    expect(result.warnings).toEqual([])
+    expect(result.tsconfigFilePaths).toEqual([])
     const context: { coverageReceipt?: unknown } = {}
     runInNewContext(result.code, context)
     expect(context.coverageReceipt).toEqual({ accepted: true })

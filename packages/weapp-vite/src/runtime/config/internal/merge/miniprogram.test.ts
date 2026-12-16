@@ -385,6 +385,17 @@ describe('runtime config merge miniprogram', () => {
     })
 
     expect((result.build as any)?.rolldownOptions?.tsconfig).toBe(explicitTsconfig)
+    expect(result.tsconfig).toBe(explicitTsconfig)
+  })
+
+  it('preserves Vite tsconfig precedence when both levels are explicit', () => {
+    const result = mergeMiniprogramForTsconfig('/project', {
+      tsconfig: '/workspace/vite-tsconfig.json',
+      build: { rolldownOptions: { tsconfig: '/workspace/rolldown-tsconfig.json' } },
+    })
+
+    expect(result.tsconfig).toBe('/workspace/vite-tsconfig.json')
+    expect(result.build?.rolldownOptions?.tsconfig).toBe('/workspace/rolldown-tsconfig.json')
   })
 
   it('preserves deprecated resolve tsconfig filename for user compatibility', () => {
@@ -401,6 +412,7 @@ describe('runtime config merge miniprogram', () => {
 
     expect((result.build as any)?.rolldownOptions?.tsconfig).toBeUndefined()
     expect((result.build as any)?.rolldownOptions?.resolve?.tsconfigFilename).toBe(explicitTsconfig)
+    expect(result.tsconfig).toBe(explicitTsconfig)
   })
 
   it('builds development watch with plugin root inside src and default dist exclusion', () => {

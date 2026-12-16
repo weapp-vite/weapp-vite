@@ -6,7 +6,7 @@ import type { HmrRuntimeFallbackReason } from '../hmrRuntimeCapabilities'
 import { Buffer } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
-import { bundleHmrCode, readMappedHmrCode } from './patchPreparation'
+import { bundleHmrCode, readMappedHmrCode, wrapHmrCode } from './patchPreparation'
 import { createStatefulHmrServerState, transitionStatefulHmrServer } from './serverState'
 
 const endpointPath = '/__weapp_vite_stateful_hmr__'
@@ -15,7 +15,7 @@ const pollTimeout = 25_000
 const classicReloadTimeout = 90_000
 
 interface ClientReport {
-  action: 'ack' | 'poll' | 'rebuild' | 'register'
+  action: 'ack' | 'poll' | 'rebuild' | 'register' | 'pull' | 'payload-executed' | 'release'
   buildId: string
   sessionId: string
   token: string
@@ -24,6 +24,7 @@ interface ClientReport {
   initialReady?: boolean
   page?: string
   failure?: unknown
+  query?: string
 }
 
 interface PendingPoll {
@@ -46,6 +47,16 @@ export class StatefulHmrTransport {
   private executedVersion = 0
   private clientExecutedVersion = 0
   private initialPayloads = new Map<string, () => Promise<void>>()
+  private pullChain: Promise<void> = Promise.resolve()
+  private readonly pulls = new Map<string, {
+    sessionId: string
+    buildId: string
+    executed: boolean
+    released: boolean
+    resolve: () => void
+    reject: (error: Error) => void
+  }>()
+
   private readonly initializedSessions = new Set<string>()
   private readonly executions = new Map<number, {
     resolve: () => void
@@ -59,6 +70,7 @@ export class StatefulHmrTransport {
     private readonly requestFullBuild: () => void,
     private readonly requestClassic?: (reason: HmrRuntimeFallbackReason) => void,
     private readonly reportError?: (error: Error) => void,
+    private readonly renderPatch?: (query: string) => Promise<string | undefined>,
   ) {}
 
   get hasCurrentClient(): boolean {
@@ -129,6 +141,10 @@ export class StatefulHmrTransport {
       execution.reject(error)
     }
     this.executions.clear()
+    for (const pull of this.pulls.values()) {
+      pull.reject(error)
+    }
+    this.pulls.clear()
     this.publishedVersion = 0
     this.executedVersion = 0
     this.clientExecutedVersion = 0
@@ -309,6 +325,10 @@ export class StatefulHmrTransport {
       })
       if (this.state.activeSessionId !== previousSession) {
         this.clientExecutedVersion = 0
+        for (const pull of this.pulls.values()) {
+          pull.reject(new Error('HMR client replaced'))
+        }
+        this.pulls.clear()
       }
       if (commands.some(command => command.type === 'ignore-client')) {
         respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
@@ -340,6 +360,10 @@ export class StatefulHmrTransport {
       if (pageLoaded) {
         this.pageSession = body.sessionId
       }
+      return
+    }
+    if (body.action === 'pull' || body.action === 'payload-executed' || body.action === 'release') {
+      await this.handlePull(body, response)
       return
     }
     // 宿主可在 writeBundle 返回前执行已写出的补丁。发布尚未完成时，
@@ -425,6 +449,79 @@ export class StatefulHmrTransport {
     this.holdPoll(body.sessionId, response)
   }
 
+  /** 拉取、执行与释放分别确认；写入仍使用会话的 bundler 发布队列。 */
+  private async handlePull(body: ClientReport, response: ServerResponse): Promise<void> {
+    const query = body.query
+    if (!this.isCurrentClient(body) || !Number.isInteger(body.version) || body.version < 0
+      || body.version > this.publishedVersion || typeof query !== 'string' || !query.length) {
+      respond(response, 409, { type: 'rebuilding' })
+      return
+    }
+    const previous = this.pulls.get(query)
+    if (body.action !== 'pull') {
+      if (previous && previous.sessionId === body.sessionId && previous.buildId === body.buildId) {
+        if (body.action === 'payload-executed') {
+          previous.executed = true
+          previous.resolve()
+        }
+        else {
+          previous.released = true
+        }
+        if (previous.executed && previous.released) {
+          this.pulls.delete(query)
+        }
+      }
+      respond(response, 200, { type: 'acknowledged' })
+      return
+    }
+    if (!this.renderPatch || previous || this.pulls.size >= 1024) {
+      respond(response, 409, { type: 'rebuilding' })
+      this.requestFullBuild()
+      return
+    }
+    const execution = Promise.withResolvers<void>()
+    void execution.promise.catch(() => {})
+    const pull = { ...execution, buildId: body.buildId, sessionId: body.sessionId, executed: false, released: false }
+    this.pulls.set(query, pull)
+    const task = this.pullChain.then(async () => {
+      if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
+        throw new Error('HMR pull belongs to a retired client')
+      }
+      const code = await this.renderPatch!(query)
+      if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
+        throw new Error('HMR pull belongs to a retired client')
+      }
+      if (code === undefined) {
+        respond(response, 409, { type: 'rebuilding' })
+        this.pulls.delete(query)
+        this.requestFullBuild()
+        return
+      }
+      await this.publishUpdate(body.buildId, wrapHmrCode(readMappedHmrCode(code, '__weapp_vite_hmr/pull.js'), `// ${createId()}\nglobalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receivePayload(${JSON.stringify({ buildId: body.buildId, sessionId: body.sessionId, query })}, () => {\n`, '\n});\n'))
+      if (!this.isCurrentClient(body)) {
+        throw new Error('HMR pull belongs to a retired client')
+      }
+      respond(response, 200, { type: 'payload-published' })
+      const timeout = setTimeout(() => execution.reject(new Error('HMR pulled payload execution timed out')), 30_000)
+      try {
+        await execution.promise
+      }
+      finally {
+        clearTimeout(timeout)
+      }
+    })
+    this.pullChain = task.catch((error) => {
+      if (this.pulls.get(query) === pull) {
+        this.pulls.delete(query)
+      }
+      if (this.isCurrentClient(body)) {
+        this.reportError?.(error instanceof Error ? error : new Error(String(error)))
+      }
+      respond(response, 500, { type: 'pull-failed' })
+    })
+    await this.pullChain
+  }
+
   private apply(event: Parameters<typeof transitionStatefulHmrServer>[1]) {
     const transition = transitionStatefulHmrServer(this.state, event)
     this.state = transition.state
@@ -486,11 +583,12 @@ function isClientReport(value: unknown): value is ClientReport {
     return false
   }
   const candidate = value as Partial<ClientReport>
-  return (candidate.action === 'ack' || candidate.action === 'poll' || candidate.action === 'rebuild' || candidate.action === 'register')
-    && typeof candidate.buildId === 'string'
-    && typeof candidate.sessionId === 'string'
-    && typeof candidate.token === 'string'
-    && typeof candidate.version === 'number'
+  return (candidate.action === 'ack' || candidate.action === 'poll' || candidate.action === 'rebuild' || candidate.action === 'register'
+    || candidate.action === 'pull' || candidate.action === 'payload-executed' || candidate.action === 'release')
+  && typeof candidate.buildId === 'string'
+  && typeof candidate.sessionId === 'string'
+  && typeof candidate.token === 'string'
+  && typeof candidate.version === 'number'
 }
 
 async function readBody(request: IncomingMessage): Promise<string> {
@@ -499,7 +597,7 @@ async function readBody(request: IncomingMessage): Promise<string> {
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     size += buffer.length
-    if (size > 64 * 1024) {
+    if (size > 1024 * 1024) {
       throw new Error('stateful HMR request body is too large')
     }
     chunks.push(buffer)

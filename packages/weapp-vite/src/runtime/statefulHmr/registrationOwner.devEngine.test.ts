@@ -1,5 +1,5 @@
 import type { RolldownOutput } from 'rolldown'
-import type { StatefulHmrDevEngineUpdate } from './viteAdapter'
+import type { DevOptions } from 'rolldown/experimental'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createContext, runInContext } from 'node:vm'
@@ -14,6 +14,8 @@ import { isStatefulHmrBoundary } from './boundaries'
 import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrHostFormatPlugin } from './hostFormat'
 
+type NativeUpdate = Exclude<Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0], Error>['update']
+
 describe('registration owners in actual DevEngine output', () => {
   it.each(['component', 'page'] as const)('reexecutes the accepting %s owner across native HMR patches and restoration', async (kind) => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), 'component-registration-owner-')))
@@ -24,7 +26,7 @@ describe('registration owners in actual DevEngine output', () => {
     const runtimeId = path.join(root, 'wevu.js')
     await writeFile(source, sourceCode(1))
     const outputs: RolldownOutput[] = []
-    let nextUpdate = Promise.withResolvers<StatefulHmrDevEngineUpdate>()
+    let nextUpdate = Promise.withResolvers<NativeUpdate>()
     const engine = await dev({
       cwd: root,
       input: owner,
@@ -72,8 +74,8 @@ describe('registration owners in actual DevEngine output', () => {
         if (result instanceof Error) {
           nextUpdate.reject(result)
         }
-        else if (result.updates[0]) {
-          nextUpdate.resolve(result.updates[0].update as StatefulHmrDevEngineUpdate)
+        else if (result.update.type !== 'Noop') {
+          nextUpdate.resolve(result.update)
         }
       },
       onOutput(output) {
@@ -85,7 +87,6 @@ describe('registration owners in actual DevEngine output', () => {
     })
     const running = engine.run()
     try {
-      await engine.registerClient('registration-owner')
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       const files = new Map(outputs.at(-1)!.output.filter(item => item.type === 'chunk').map(item => [item.fileName, item.code]))
@@ -103,6 +104,14 @@ describe('registration owners in actual DevEngine output', () => {
         return module.exports
       }
       context.require('./component.js')
+      const runtime = context.__rolldown_runtime__
+      runtime.importPatch = async (query: string) => {
+        const patch = await engine.renderPatch(query)
+        if (patch.type !== 'Patch') {
+          throw new Error('Expected a runnable native payload')
+        }
+        runInContext(`(() => {\n${patch.code}\n})()`, context)
+      }
       // 首包依赖图由原生 ESM DevEngine 生成，注册所有者必须能够反向追溯源模块。
       expect(context.__rolldown_runtime__.getImporters(kind === 'component' ? 'index.vue' : 'page.js')).toContain(owner)
       const host = {
@@ -123,7 +132,7 @@ describe('registration owners in actual DevEngine output', () => {
       expect(context.registrations).toBe(1)
 
       for (const step of [2, 1]) {
-        nextUpdate = Promise.withResolvers<StatefulHmrDevEngineUpdate>()
+        nextUpdate = Promise.withResolvers<NativeUpdate>()
         // 轮询可能读到 writeFile 截断后的空模块；以原子替换提交完整的一次源码更新。
         const pendingSource = `${source}.pending`
         await writeFile(pendingSource, sourceCode(step))
@@ -132,20 +141,21 @@ describe('registration owners in actual DevEngine output', () => {
         const changed = await Promise.race([nextUpdate.promise, new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error('Native engine HMR event timed out')), 5_000)
         })]).finally(() => clearTimeout(timer))
-        expect(changed.type).toBe('Patch')
-        if (changed.type !== 'Patch') {
+        expect(changed.type).toBe('Changed')
+        if (changed.type !== 'Changed') {
           throw new Error('Expected a real DevEngine HMR patch')
         }
         const runtime = context.__rolldown_runtime__
         const bridge = context.__WEAPP_VITE_STATEFUL_HMR_BRIDGE__
         bridge.beginUpdate()
         try {
-          const prepared = runtime.prepareUpdate(changed.changedIds)
-          runInContext(changed.code, context)
+          runtime.markStale(changed.staleIds, changed.gen)
+          const prepared = await runtime.prepareRunnableUpdate(changed.changedIds)
           runtime.applyPreparedUpdate(prepared)
+          runtime.appliedGen = runtime.knownGen
+          runtime.refetchDropped()
         }
         finally { bridge.endUpdate() }
-        await engine.notifyPayloadDelivered(changed.filename)
         // 回调先于原生监听路径提交；下一次写文件必须等完整 coordinator 事务结束。
         await engine.ensureCurrentBuildFinish()
         await engine.getBundleState()

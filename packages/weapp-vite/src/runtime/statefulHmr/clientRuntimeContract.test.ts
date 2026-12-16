@@ -42,6 +42,15 @@ function createClient() {
 }
 
 describe('shared stateful runtime capability gate', () => {
+  it('encodes Rolldown 1.5 pull queries when the host has no browser btoa global', () => {
+    const fixture = createClient()
+    try {
+      expect(runInContext('typeof btoa', fixture.context)).toBe('function')
+      expect(fixture.runtime.encodeHave(new Set(['src/page.ts']), new Set(), 9)).toContain('&n=9')
+    }
+    finally { fixture.client.stop() }
+  })
+
   it.each(['bridge missing', 'bridge not ready', 'prepareUpdate', 'applyPreparedUpdate', 'installNative', 'takeNativeDefinitions', 'App', 'Page', 'Component'])(
     'reports %s once before accepting any more native entries or batches',
     (missing) => {
@@ -103,11 +112,11 @@ describe('shared stateful runtime capability gate', () => {
     finally { fixture.client.stop() }
   })
 
-  it('retains the accepted version when a later native replay loses its runtime contract', () => {
+  it('retains the accepted version when a later native replay loses its runtime contract', async () => {
     const fixture = createClient()
     try {
       fixture.client.receiveBatch(fixture.batch, () => {})
-      expect(fixture.client.getVersion()).toBe(1)
+      await vi.waitFor(() => expect(fixture.client.getVersion()).toBe(1))
       expect(runInContext(`Reflect.deleteProperty(globalThis, ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)})`, fixture.context)).toBe(true)
       expect(runInContext(`${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)} in globalThis`, fixture.context)).toBe(false)
       expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
@@ -194,7 +203,7 @@ describe('shared stateful runtime capability gate', () => {
     finally { fixture.client.stop() }
   })
 
-  it('keeps a late relaunch completion from replacing the in-flight classic fallback request', () => {
+  it('keeps a late relaunch completion from replacing the in-flight classic fallback request', async () => {
     const fixture = createClient()
     let complete: (() => void) | undefined
     try {
@@ -204,7 +213,7 @@ describe('shared stateful runtime capability gate', () => {
         complete = options.complete
       })
       fixture.client.receiveBatch({ ...fixture.batch, compatible: false }, () => {})
-      expect(fixture.client.getTransportState()).toMatchObject({ phase: 'relaunching', version: 1 })
+      await vi.waitFor(() => expect(fixture.client.getTransportState()).toMatchObject({ phase: 'relaunching', version: 1 }))
       expect(complete).toBeTypeOf('function')
       expect(runInContext(`Reflect.deleteProperty(globalThis, ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)})`, fixture.context)).toBe(true)
       expect(runInContext(`${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)} in globalThis`, fixture.context)).toBe(false)

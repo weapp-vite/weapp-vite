@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { loadHostRolldown, loadHostRolldownBuild, resolveViteHost } from './engine'
+import { loadHostRolldown, loadHostRolldownBuild, resolveHostRolldownRuntime, resolveViteHost } from './engine'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -20,7 +20,7 @@ async function hostFixture(kind: 'vite' | 'vite-plus', source = 'export function
     name: bundled ? '@voidzero-dev/vite-plus-core' : 'vite',
     version: bundled ? '1.0.0' : '8.3.1',
     type: 'module',
-    exports: { './package.json': './package.json', ...(bundled ? { './rolldown/experimental': './engine.js', './rolldown': './engine.js' } : {}) },
+    exports: { './package.json': './package.json', ...(bundled ? { './rolldown/experimental': './engine.js', './rolldown/experimental/runtime': './runtime.js', './rolldown': './engine.js' } : {}) },
   }))
   const engine = bundled ? path.join(host, 'engine.js') : path.join(host, 'node_modules/rolldown/engine.js')
   if (!bundled) {
@@ -29,10 +29,11 @@ async function hostFixture(kind: 'vite' | 'vite-plus', source = 'export function
       name: 'rolldown',
       version: '1.2.11',
       type: 'module',
-      exports: { '.': './engine.js', './experimental': './engine.js' },
+      exports: { '.': './engine.js', './experimental': './engine.js', './experimental/runtime': './runtime.js' },
     }))
   }
   await writeFile(engine, source)
+  await writeFile(path.join(path.dirname(engine), 'runtime.js'), `export const host = ${JSON.stringify(kind)}`)
   return { importer: path.join(root, 'consumer.mjs'), engine }
 }
 
@@ -41,6 +42,7 @@ it.each(['vite', 'vite-plus'] as const)('loads the exact %s engine module withou
   const identity = resolveViteHost(importer)
   expect(identity.kind).toBe(kind)
   expect(identity.experimentalPath).toBe(engine)
+  expect(resolveHostRolldownRuntime(importer)).toBe(path.join(path.dirname(engine), 'runtime.js'))
   expect(await loadHostRolldown(importer)).toBe(await import(pathToFileURL(engine).href))
   expect(await loadHostRolldownBuild(importer)).toBe(await import(pathToFileURL(engine).href))
 })

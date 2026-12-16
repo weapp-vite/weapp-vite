@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { parse } from 'comment-json'
 import { parseTsconfig } from 'get-tsconfig'
 import path from 'pathe'
-import { transformWithOxc } from 'vite'
+import { resolveConfig, transformWithOxc } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { rebaseTempConfigExtends, toConfigExtendsPath } from '../../../../scripts/testFixtures/configExtends'
 
@@ -42,13 +42,25 @@ describe('temporary fixture config extends', () => {
       const configFile = path.join(target, 'config/tsconfig.json')
       const code = 'export const marker: string = "config-transform-ready"'
       const filename = path.join(target, 'config/entry.ts')
+      async function transformConfigImport() {
+        // 配置修正发生在首次加载前，各阶段使用独立 Vite 配置，避免复用旧诊断缓存。
+        const config = await resolveConfig({ configFile: false, root: target, logLevel: 'silent' }, 'serve')
+        return transformWithOxc(code, filename, {}, undefined, config)
+      }
 
-      await expect(transformWithOxc(code, filename)).rejects.toThrow('Tsconfig not found')
+      const before = await transformConfigImport()
+      expect(before.warnings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'TSCONFIG_ERROR', message: expect.stringContaining('Tsconfig not found') }),
+      ]))
       const parentEntries = await readdir(path.dirname(target))
       await rebaseTempConfigExtends(source, target)
 
       expect(parseTsconfig(configFile).compilerOptions).toEqual(parseTsconfig(path.join(source, 'config/tsconfig.json')).compilerOptions)
-      await expect(transformWithOxc(code, filename)).resolves.toMatchObject({ code: expect.stringContaining('config-transform-ready') })
+      await expect(transformConfigImport()).resolves.toMatchObject({
+        code: expect.stringContaining('config-transform-ready'),
+        warnings: [],
+        tsconfigFilePaths: expect.arrayContaining([configFile]),
+      })
       expect(await readFile(path.join(source, 'config/tsconfig.json'), 'utf8')).toBe(configSource)
       expect(await readFile(configFile, 'utf8')).toContain('// Node config imports use the workspace settings.')
       expect(await readdir(path.dirname(target))).toEqual(parentEntries)

@@ -1,3 +1,5 @@
+import { StatefulHmrAuditArtifacts } from './statefulAuditArtifacts'
+
 export interface StatefulHmrAuditControl {
   buildId: string
   token: string
@@ -29,10 +31,12 @@ export class StatefulHmrAuditClient {
   private readonly sessionId: string
   private version = 0
   private explicitAcknowledgement = false
+  private artifacts?: StatefulHmrAuditArtifacts
 
   constructor(
     private readonly request: StatefulHmrAuditRequest = fetch,
     createSessionId: () => string = () => `workspace-hmr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    private readonly outputRoot?: string,
   ) {
     this.sessionId = createSessionId()
   }
@@ -65,6 +69,7 @@ export class StatefulHmrAuditClient {
       if (typeof targetVersion !== 'number' || !Number.isInteger(targetVersion) || targetVersion < this.version) {
         throw new Error('Stateful HMR audit server returned an invalid target version.')
       }
+      await this.artifacts?.consumeBatch(this.control!.buildId, this.sessionId, targetVersion, (action, query) => this.report(action, timeoutMs, signal, query), signal)
       this.version = targetVersion
     }
     else if (response.type === 'rebuilding') {
@@ -86,7 +91,7 @@ export class StatefulHmrAuditClient {
     }
   }
 
-  private async report(action: 'ack' | 'poll' | 'register', timeoutMs: number, signal?: AbortSignal) {
+  private async report(action: 'ack' | 'poll' | 'register' | 'pull' | 'payload-executed' | 'release', timeoutMs: number, signal?: AbortSignal, query?: string) {
     if (!this.control) {
       throw new Error('Stateful HMR audit client has no active control.')
     }
@@ -95,6 +100,7 @@ export class StatefulHmrAuditClient {
     const response = await this.request(this.control.url, {
       body: JSON.stringify({
         action,
+        ...(query ? { query } : {}),
         buildId: this.control.buildId,
         sessionId: this.sessionId,
         token: this.control.token,
@@ -125,5 +131,6 @@ export class StatefulHmrAuditClient {
     this.registered = false
     this.version = 0
     this.explicitAcknowledgement = false
+    this.artifacts = this.outputRoot ? new StatefulHmrAuditArtifacts(this.outputRoot) : undefined
   }
 }

@@ -41,10 +41,11 @@ async function withFixture(run: (fixture: Fixture) => Promise<void>) {
           module: 'ESNext',
           moduleResolution: 'Bundler',
           strict: true,
+          useDefineForClassFields: false,
         },
         include: ['../Fixture.vue'],
       })),
-      writeFile(componentFile, `<script setup lang="ts">\nconst message: string = '${marker}'\n</script>\n<template><div>{{ message }}</div></template>\n`),
+      writeFile(componentFile, `<script setup lang="ts">\nconst message: string = '${marker}'\nclass ConfigProbe { configValue = message }\nconst probe = new ConfigProbe()\n</script>\n<template><div>{{ probe.configValue }}</div></template>\n`),
     ])
     await expect(access(missingConfigFile)).rejects.toMatchObject({ code: 'ENOENT' })
     await run({
@@ -96,17 +97,20 @@ describe('Vue Oxc resolved TypeScript configuration', () => {
       }
       expect(result.code).toContain(marker)
       expect(result.code).not.toContain(': string')
+      expect(result.code).toMatch(/this\.configValue\s*=\s*message/u)
     })
   }, 30_000)
 
-  it('keeps the missing generated reference visible when no explicit tsconfig is provided', async () => {
+  it('skips unrelated missing generated references during automatic discovery', async () => {
     await withFixture(async ({ run }) => {
       const result = await run('serve-discovery')
-      expect(result.success).toBe(false)
-      if (result.success) {
-        throw new Error('Expected automatic discovery to reject the unprepared project reference')
+      expect(result.success).toBe(true)
+      if (!result.success) {
+        throw new Error(result.error)
       }
-      expect(result.error).toContain('tsconfig.shared.json')
+      expect(result.code).toContain(marker)
+      expect(result.code).not.toContain(': string')
+      expect(result.code).toMatch(/this\.configValue\s*=\s*message/u)
     })
   }, 30_000)
 

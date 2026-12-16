@@ -64,7 +64,8 @@ import { StatefulHmrOutputCapabilities } from './outputCapabilities'
 import { isStatefulHmrSnapshotAsset, selectStatefulHmrAdditionalOutput } from './outputOwnership'
 import { transformStatefulHmrOutput } from './outputTransform'
 import { writeStatefulHmrOutput } from './outputWriter'
-import { readMappedHmrCode, wrapHmrCode } from './patchPreparation'
+import { createStatefulHmrPatchImportResolver } from './patchModule'
+import { bundleHmrCode, prepareHmrPatch, readMappedHmrCode, wrapHmrCode } from './patchPreparation'
 import { createStatefulHmrProfile } from './profile'
 import { shouldResetStatefulHmrRetention } from './retention'
 import { createStatefulHmrControlSource } from './runtimeSource'
@@ -360,6 +361,7 @@ class StatefulHmrSession {
   private readonly profile: ReturnType<typeof createStatefulHmrProfile>
   private initialProfile?: StatefulHmrProfileBatch
   private readonly transport: StatefulHmrTransport
+  private pullPreparation?: { generation?: number, compiled: Awaited<ReturnType<typeof compileHmrBatch>> }
   private outputChain: Promise<void> = Promise.resolve()
   private readonly retiringOutputFailures = new Set<unknown>()
   private restartTimer?: ReturnType<typeof setTimeout>
@@ -426,6 +428,20 @@ class StatefulHmrSession {
       reason => this.requestClassic(reason),
       (error) => {
         this.buildEvents.emitEvent({ code: 'ERROR', error, result: undefined as never })
+      },
+      async (query) => {
+        if (this.closed) {
+          return undefined
+        }
+        const preparation = this.pullPreparation
+        const patch = await this.adapter.renderPatch(query, preparation?.generation ?? this.adapter.outputGeneration)
+        if (!patch || this.closed || preparation !== this.pullPreparation) {
+          return undefined
+        }
+        const prepared = preparation
+          ? await preparation.compiled.preparePatch(patch)
+          : await prepareHmrPatch(patch, [], { filename: patch.filename, resolveImport: createStatefulHmrPatchImportResolver(this.ctx, patch.filename) }, Boolean(this.server.config.build.sourcemap))
+        return bundleHmrCode([prepared])
       },
     )
     this.delivery = new HmrDeliveryCoordinator((error) => {
@@ -632,6 +648,11 @@ class StatefulHmrSession {
     // 同步封闭快照准入，异步等待留到传输关闭后，避免 pending prepare 抢先消费关闭中的会话。
     const closeSnapshots = release(() => this.fallbackSnapshotClose ?? this.snapshotScheduler.close())
     // 保持释放顺序，但某个资源失败不能跳过后续监听器、引擎或诊断的关闭。
+    await release(async () => {
+      const previous = this.pullPreparation
+      this.pullPreparation = undefined
+      await previous?.compiled.dispose()
+    })
     await release(() => this.initialProfile?.finish(status))
     this.initialProfile = undefined
     await release(() => this.interruptSettlement())
@@ -673,7 +694,7 @@ class StatefulHmrSession {
       await this.writeOutput('control', [{
         type: 'asset',
         fileName: WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE,
-        source: createStatefulHmrControlSource({ ...this.transport.createControl(), initialReady: true }),
+        source: createStatefulHmrControlSource({ ...this.transport.createControl(), outputGeneration: this.adapter.outputGeneration, initialReady: true }),
       }])
     })
   }
@@ -854,6 +875,9 @@ class StatefulHmrSession {
       const fullBuild = source === 'full'
       let buildId: string | undefined
       if (fullBuild) {
+        const previous = this.pullPreparation
+        this.pullPreparation = undefined
+        await previous?.compiled.dispose()
         registerStatefulHmrInitialChunkLoaders(compatibleOutput, [...this.ctx.scanService!.subPackageMap.keys()])
         mergeStatefulHmrSnapshotAssets(compatibleOutput, snapshotOutput ?? this.snapshotAssets.values())
         buildId = this.transport.createBuildId()
@@ -861,6 +885,7 @@ class StatefulHmrSession {
         setAsset(compatibleOutput, WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE, createStatefulHmrControlSource({
           ...this.transport.createControl(),
           buildId,
+          outputGeneration: this.adapter.outputGeneration,
         }))
         setAsset(compatibleOutput, WEAPP_VITE_STATEFUL_HMR_PRELOAD_FILE, 'void 0;\n')
         setAsset(compatibleOutput, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE, 'void 0;\n')
@@ -1142,6 +1167,12 @@ class StatefulHmrSession {
                 this.assertTemplateRegistrations(snapshot)
               }
               await this.commitSnapshotAssets(next)
+              const generation = patches.find(item => item.update.type === 'Patch' && item.update.generation !== undefined)?.update
+              if (generation?.type === 'Patch' && generation.generation !== undefined) {
+                const previous = this.pullPreparation
+                this.pullPreparation = { generation: generation.generation, compiled }
+                await previous?.compiled.dispose()
+              }
               if (snapshot) {
                 this.adoptSnapshot(snapshot, next)
                 this.commitSnapshotMetadata(snapshot, 'refresh')
@@ -1179,7 +1210,7 @@ class StatefulHmrSession {
             },
             dispose: () => {
               profile?.finish('incomplete')
-              return compiled.dispose()
+              return this.pullPreparation?.compiled === compiled ? undefined : compiled.dispose()
             },
           }
         }

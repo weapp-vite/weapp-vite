@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { dev } from 'rolldown/experimental'
+import { DevRuntime } from 'rolldown/experimental/runtime'
 import { compileVueFile, resolveVueSfcHmrSignatures } from 'wevu/compiler'
 import { renameAtomicFile } from '../../../../../../e2e/utils/hmrAtomicRename'
 import { createLogicalEntryModuleCode, createSidecarModuleCode } from '../../../../../../packages/weapp-vite/src/moduleGraph/logicalEntry'
@@ -42,6 +44,7 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
   let previousSource = source
   let previousCompiled = compiled
   let output: RolldownOutput | undefined
+  let queryRuntime: DevRuntime | undefined
   let buildError: Error | undefined
   let nextUpdate: PromiseWithResolvers<StatefulHmrDevEngineUpdate> | undefined
   let sourceLoads = 0
@@ -126,40 +129,57 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
       if (result instanceof Error) {
         fail(result)
       }
-      else { output = result }
+      else {
+        output = result
+        const entry = result.output.find(item => item.type === 'chunk' && item.isEntry)
+        const graphSource = entry?.type === 'chunk' ? /__rolldown_runtime__\.registerGraph\((\{[\s\S]*?\})\);/.exec(entry.code)?.[1] : undefined
+        if (graphSource) {
+          queryRuntime = new DevRuntime()
+          queryRuntime.registerGraph(runInNewContext(`(${graphSource})`) as Parameters<DevRuntime['registerGraph']>[0])
+        }
+      }
     },
-    onHmrUpdates(result) {
+    async onHmrUpdates(result) {
       record('onHmrUpdates', result instanceof Error
         ? { phase, error: trace.error(result) }
         : {
             phase,
             changedFiles: result.changedFiles.slice(0, 8).map(trace.file),
-            updateTypes: result.updates.map(({ update }) => update.type),
+            updateTypes: [result.update.type],
           })
       if (result instanceof Error) {
         fail(result)
         return
       }
       try {
-        if (baseline.observe(result.changedFiles, result.updates.map(({ update }) => update.type))) {
+        if (baseline.observe(result.changedFiles, [result.update.type])) {
           // 精确 seed-only Noop 可以晚到；它永远不能完成某次目标编辑。
           return
         }
-        if (phase === 'initializing' && result.updates.length === 0) {
+        if (phase === 'initializing' && result.update.type === 'Noop') {
           record('onHmrUpdates:initial-no-client')
           return
         }
         const targetChange = result.changedFiles.some(file => path.resolve(root, file).replaceAll('\\', '/') === sourceId)
-        if (targetPatchAwaitingDuplicateNoop && targetChange && result.updates.length === 1 && result.updates[0]!.update.type === 'Noop') {
+        if (targetPatchAwaitingDuplicateNoop && targetChange && result.update.type === 'Noop') {
           record('onHmrUpdates:duplicate-target-noop')
           return
         }
         assert(phase === 'editing' && nextUpdate, 'Unexpected native update outside an active Vue source edit')
         assert(targetChange, 'Vue target update must include the real edited source')
-        assert.equal(result.updates.length, 1, 'Vue target edit requires exactly one registered client update')
-        assert.equal(result.updates[0]!.update.type, 'Patch', 'Vue target edit requires a registered client Patch')
+        assert.equal(result.update.type, 'Changed', 'Vue target edit requires a native change notification')
+        if (result.update.type !== 'Changed' || !queryRuntime) {
+          throw new Error('Missing native change graph')
+        }
+        queryRuntime.markStale(result.update.staleIds, result.update.gen)
+        // 此夹具先生成补丁，再由 Node/browser 执行首包；预取全部图节点的工厂，传播仍由真实客户端决定。
+        const query = queryRuntime.encodeHave(new Set(queryRuntime.nums.keys()), undefined, result.update.gen)
+        const rendered = await engine.renderPatch(query)
+        if (rendered.type !== 'Patch') {
+          throw new Error(`Vue fixture requires a runnable payload: ${rendered.reason}`)
+        }
         targetPatchAwaitingDuplicateNoop = true
-        nextUpdate.resolve(result.updates[0]!.update as StatefulHmrDevEngineUpdate)
+        nextUpdate.resolve({ ...rendered, changedIds: result.update.changedIds, generation: result.update.gen, filename: `notification-${result.update.gen}.js` })
       }
       catch (error) {
         fail(error)
@@ -172,8 +192,6 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
   const templates: string[] = []
   let initialFiles: Array<[string, string]> = []
   try {
-    await engine.registerClient('vue-client-companion')
-    record('registerClient:end')
     // run 等待初次构建，不是 watcher 的整个存活期；它也不证明 polling 基线。
     await running
     record('run:observed')
@@ -246,7 +264,6 @@ async function collectVueHmrSequence(repoRoot: string, source: string, updates: 
         }
         patches.push(patch)
         templates.push(currentCompiled.template ?? '')
-        await engine.notifyPayloadDelivered(patch.filename)
         record('patch:delivered')
         // 回调先于原生监听路径提交；下一次写文件必须等完整 coordinator 事务结束。
         record('patch:coordinator-start')

@@ -15,7 +15,7 @@ import { parsePnpmLockfile } from './pnpmLockfile/index.mjs'
 const DEFAULT_MODE = 'strict'
 const PUBLISH_ROOTS = ['packages', '@weapp-core', 'mpcore/packages']
 const TAR_NULL_SUFFIX_RE = /\0.*$/
-const ROLLDOWN_RELATED_DEPENDENCIES = ['rolldown', 'rolldown-plugin-dts', 'rolldown-require']
+const ROLLDOWN_RELATED_DEPENDENCIES = ['vite', 'rolldown', 'tsdown', 'rolldown-plugin-dts', 'rolldown-require']
 const PACKAGE_JSON_ENTRY_NAME = 'package/package.json'
 let ansiEnabled = true
 const ANSI = {
@@ -605,8 +605,8 @@ function collectNonViteRolldownVersions(versions, viteVersions) {
   return nonViteVersions
 }
 
-function verifySingleWorkspaceRolldownVersion(versions, viteVersions = new Map()) {
-  verifySingleRolldownVersion(collectNonViteRolldownVersions(versions, viteVersions))
+function verifySingleWorkspaceRolldownVersion(versions) {
+  verifySingleRolldownVersion(versions)
 }
 
 function collectWorkspacePackageJsonPaths(projectRoot) {

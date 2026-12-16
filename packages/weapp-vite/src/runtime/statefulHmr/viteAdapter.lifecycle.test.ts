@@ -87,7 +87,7 @@ describe('borrowed stateful host lifecycle', () => {
     expect(f.bundledDev.getRolldownOptions).toBe(f.original.getRolldownOptions)
   })
 
-  it('rejects a pull-only engine before it starts and releases it on close', async () => {
+  it('rejects an engine without either HMR protocol before it starts and releases it on close', async () => {
     const f = fixture()
     Reflect.deleteProperty(f.engine, 'registerClient')
     f.adapter.install()

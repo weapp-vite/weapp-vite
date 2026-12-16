@@ -3,10 +3,7 @@ import assert from 'node:assert/strict'
 import { valid, validRange } from 'semver'
 import vitePlusVersions from '../../create-weapp-vite/src/vitePlusVersions.json' with { type: 'json' }
 
-// 消费方验证安装固定到 Rolldown 1.4 配套的 vite@8.4.3；8.4.4 起移除 stateful HMR 依赖的逐客户端会话 API。
-const verificationVite = '8.4.3'
-
-// Vite+ 的 launcher/core 必须使用同一批准版本。
+// Vite 使用候选发布包声明的引擎，Vite+ 的 launcher/core 使用同一配对版本。
 export const consumerToolchainVersions = {
   'vite': { vitest: vitePlusVersions.vitest },
   'vite-plus': vitePlusVersions,
@@ -32,7 +29,7 @@ const VITE_PLUS_VITEST_PACKAGES = [
 export function resolveConsumerToolchain(toolchain, candidateManifest, versions = consumerToolchainVersions) {
   assert(['wv', 'vite', 'vite-plus'].includes(toolchain), `Unknown consumer toolchain: ${toolchain}`)
   if (toolchain === 'wv') {
-    return { dependencies: {}, overrides: { vite: verificationVite } }
+    return { dependencies: {}, overrides: {} }
   }
   assert.equal(candidateManifest.name, 'weapp-vite', 'Expected the packed weapp-vite manifest')
   const compilerVite = candidateManifest.dependencies?.vite
@@ -40,7 +37,7 @@ export function resolveConsumerToolchain(toolchain, candidateManifest, versions 
   const pairing = versions[toolchain]
   assert(typeof pairing?.vitest === 'string' && valid(pairing.vitest), 'Consumer Vitest must use an exact paired version')
   if (toolchain === 'vite') {
-    return { dependencies: { vite: verificationVite, vitest: pairing.vitest }, overrides: { vite: verificationVite } }
+    return { dependencies: { vite: compilerVite, vitest: pairing.vitest }, overrides: {} }
   }
   assert(typeof pairing.version === 'string' && valid(pairing.version), 'Vite+ launcher must use one exact paired version')
   assert(typeof pairing.core === 'string' && valid(pairing.core), 'Vite+ core must use one exact paired version')

@@ -91,11 +91,11 @@ describe('stateful HMR loopback transport', () => {
     await expect.poll(() => sockets.size).toBe(0)
   })
 
-  it('applies the emitted update only after the batch-published success callback', async () => {
+  it.each(['batch-published', 'payload-published'])('applies the emitted update only after the %s success callback', async (type) => {
     const context = await fixture()
     const source = 'globalThis.received = "更新";'
     await writeFile(path.join(context.root, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE), source)
-    const url = await listen(createServer((_request, response) => response.end('{"type":"batch-published"}')))
+    const url = await listen(createServer((_request, response) => response.end(JSON.stringify({ type }))))
     const order: string[] = []
     context.evaluateRuntime.mockImplementation(() => order.push('runtime'))
     const fail = vi.fn()

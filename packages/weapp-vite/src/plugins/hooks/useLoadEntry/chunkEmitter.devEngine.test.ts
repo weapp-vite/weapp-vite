@@ -1,12 +1,33 @@
+import type { RolldownOutput } from 'rolldown'
 import type { CompilerContext } from '../../../context'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
 import path from 'pathe'
 import { dev } from 'rolldown/experimental'
+import { DevRuntime } from 'rolldown/experimental/runtime'
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeFsResolvedId } from '../../../utils/resolvedId'
 import { createChunkEmitter } from './chunkEmitter'
 import { EntryChunkLifecycle } from './entryChunkLifecycle'
+
+function createLazyEntryQuery(output: RolldownOutput | undefined, lazyId: string, root: string): string {
+  const runtime = new DevRuntime()
+  const graphSources = output?.output.flatMap(item => item.type === 'chunk'
+    ? [...item.code.matchAll(/__rolldown_runtime__\.registerGraph\((\{[\s\S]*?\})\);/g)].map(match => match[1]!)
+    : []) ?? []
+  if (!graphSources.length) {
+    throw new Error('Initial output did not register its module graph')
+  }
+  for (const graphSource of graphSources) {
+    runtime.registerGraph(runInNewContext(`(${graphSource})`) as Parameters<DevRuntime['registerGraph']>[0])
+  }
+  const candidate = path.relative(root, lazyId.replace(/([?&])rolldown-lazy=1(?:&|$)/, '$1').replace(/[?&]$/, ''))
+  if (!runtime.nums.has(candidate)) {
+    throw new Error(`Lazy module ${candidate} is absent from the initial module graph`)
+  }
+  return runtime.encodeHave(new Set(), new Set([candidate]), 1)
+}
 
 describe('entry chunks in the real DevEngine partial scanner', () => {
   it.each(['native', 'resolved-query-id'] as const)('reuses an independent component entry after the full scan with %s cache IDs', async (idStyle) => {
@@ -26,8 +47,10 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
       relativeOutputPath: (id: string) => path.relative(root, id),
     } as CompilerContext['configService'], new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, lifecycle)
     const errors: Error[] = []
+    let output: RolldownOutput | undefined
     const lazyModuleIds = new Map<string, string>()
     const engine = await dev({
+      cwd: root,
       input: main,
       experimental: { devMode: { lazy: true } },
       plugins: [{
@@ -35,7 +58,7 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
         buildStart: () => lifecycle.beginBuild(),
         buildEnd: () => lifecycle.endBuild(),
         moduleParsed(info) {
-          // compileEntry 消费引擎登记的完整 ID，不能用物理路径重建 cache key。
+          // 保留解析查询参数，仅在编码拉取请求时移除 scanner 的 lazy 标记。
           for (const id of info.dynamicallyImportedIds) {
             lazyModuleIds.set(normalizeFsResolvedId(id), id)
           }
@@ -61,20 +84,26 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
         if (result instanceof Error) {
           errors.push(result)
         }
+        else {
+          output = result
+        }
       },
     })
     try {
       await engine.run()
       await engine.ensureCurrentBuildFinish()
       expect(errors).toEqual([])
-      await engine.registerClient('entry-chunk-test')
       // 元数据扫描可能没有重放已缓存入口；注册权威仍是原生引擎的现存入口图。
       lifecycle.beginBuild()
       lifecycle.endBuild()
       const lazyId = lazyModuleIds.get(lazy)
       expect(lazyId, JSON.stringify([...lazyModuleIds.values()])).toBeTypeOf('string')
-      const output = await engine.compileEntry(lazyId!, 'entry-chunk-test')
-      expect(output.code).toContain('lazy-owner')
+      const patch = await engine.renderPatch(createLazyEntryQuery(output, lazyId!, root))
+      expect(patch.type).toBe('Patch')
+      if (patch.type !== 'Patch') {
+        throw new Error('Expected a rendered lazy entry payload')
+      }
+      expect(patch.code).toContain('lazy-owner')
     }
     finally {
       await engine.close()
@@ -102,8 +131,10 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
     let components: string[] = []
     const outputs: string[][] = []
     const errors: Error[] = []
+    let latestOutput: RolldownOutput | undefined
     const lazyModuleIds = new Map<string, string>()
     const engine = await dev({
+      cwd: root,
       input: main,
       experimental: { devMode: { lazy: true } },
       plugins: [{
@@ -111,7 +142,7 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
         buildStart: () => lifecycle.beginBuild(),
         buildEnd: () => lifecycle.endBuild(),
         moduleParsed(info) {
-          // compileEntry 消费引擎登记的完整 ID，不能用物理路径重建 cache key。
+          // 保留解析查询参数，仅在编码拉取请求时移除 scanner 的 lazy 标记。
           for (const id of info.dynamicallyImportedIds) {
             lazyModuleIds.set(normalizeFsResolvedId(id), id)
           }
@@ -130,6 +161,7 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
           errors.push(result)
         }
         else {
+          latestOutput = result
           outputs.push(result.output.map(item => item.fileName))
         }
       },
@@ -142,14 +174,13 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
     try {
       await engine.run()
       await engine.ensureCurrentBuildFinish()
-      await engine.registerClient('topology-test')
       expect(outputs.at(-1)).not.toContain('child.js')
       components = [child]
       const lazyId = lazyModuleIds.get(lazy)
       const nextLazyId = lazyModuleIds.get(nextLazy)
       expect(lazyId, JSON.stringify([...lazyModuleIds.values()])).toBeTypeOf('string')
       expect(nextLazyId, JSON.stringify([...lazyModuleIds.values()])).toBeTypeOf('string')
-      await expect(engine.compileEntry(lazyId!, 'topology-test')).resolves.toMatchObject({ code: expect.stringContaining('first-owner') })
+      await expect(engine.renderPatch(createLazyEntryQuery(latestOutput, lazyId!, root))).resolves.toMatchObject({ type: 'Patch', code: expect.stringContaining('first-owner') })
       expect(requestFullBuild).toHaveBeenCalledExactlyOnceWith(child)
       await rebuild()
       expect(outputs.at(-1)).toContain('child.js')
@@ -159,7 +190,7 @@ describe('entry chunks in the real DevEngine partial scanner', () => {
       components = [child]
       await rebuild()
       expect(outputs.at(-1)).toContain('child.js')
-      await expect(engine.compileEntry(nextLazyId!, 'topology-test')).resolves.toMatchObject({ code: expect.stringContaining('next-owner') })
+      await expect(engine.renderPatch(createLazyEntryQuery(latestOutput, nextLazyId!, root))).resolves.toMatchObject({ type: 'Patch', code: expect.stringContaining('next-owner') })
       expect(requestFullBuild).toHaveBeenCalledTimes(1)
     }
     finally {

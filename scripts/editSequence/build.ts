@@ -1,7 +1,6 @@
 import type { OutputBundle, PluginContext, RolldownOutput, RolldownWatcher } from 'rolldown'
 import type { DevEngine } from 'rolldown/experimental'
 import type { Plugin } from 'vite'
-import type { StatefulHmrDevEngineUpdate } from '../../packages/weapp-vite/src/runtime/statefulHmr/viteAdapter'
 import type { SequenceSaveOptions } from './buildSources'
 import type { SequenceInput } from './driver'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -410,28 +409,25 @@ export class BuildSequenceSession {
         }
         // 不在原生回调中等待当前原生事务，否则 FullReload 的完成屏障会等待自己。
         const updates = async () => {
-          for (const item of result.updates) {
-            const update = item.update as StatefulHmrDevEngineUpdate
-            if (update.type === 'Patch') {
-              this.runtime.apply(update)
-              this.trace.record('patch-consumed', { filename: update.filename })
-              this.measurements.patch(update.code)
-              const patchDelivery = this.trace.begin('patch-delivery')
-              try {
-                const delivered = this.engine!.notifyPayloadDelivered(update.filename)
-                this.consumed.consume(() => this.runtime.observe(true), delivered)
-                await delivered
-                this.trace.end(patchDelivery, 'completed')
+          const update = result.update
+          if (update.type === 'Changed') {
+            const patchDelivery = this.trace.begin('patch-delivery')
+            try {
+              const delivery = this.runtime.apply(update, query => this.engine!.renderPatch(query))
+              this.consumed.consume(() => this.runtime.observe(true), delivery.then(() => {}))
+              for (const code of await delivery) {
+                this.measurements.patch(code)
               }
-              catch (error) {
-                this.trace.end(patchDelivery, 'failed')
-                throw error
-              }
+              this.trace.record('patch-consumed', { generation: update.gen })
+              this.trace.end(patchDelivery, 'completed')
             }
-            else if (update.type === 'FullReload') {
-              // 与生产 adapter 相同，只在引擎要求 reload 时请求完整发布。
-              await this.publication.rebuild(this.engine!, 5_000)
+            catch (error) {
+              this.trace.end(patchDelivery, 'failed')
+              throw error
             }
+          }
+          else if (update.type === 'FullReload') {
+            await this.publication.rebuild(this.engine!, 5_000)
           }
           await this.outputTask
           this.failure = undefined
@@ -443,7 +439,6 @@ export class BuildSequenceSession {
     // run 的生命周期持续到 close；先启动引擎，再由发布回调确认当前输入已经可观察。
     this.engineRun = this.engine.run()
     void this.engineRun.catch(error => this.completion.reject(error))
-    await this.engine.registerClient('edit-sequence')
   }
 
   private publish(result: Error | RolldownOutput, additional = false) {
@@ -465,24 +460,7 @@ export class BuildSequenceSession {
           ? [[item.fileName, item.facadeModuleId && toStableModuleId(item.facadeModuleId, this.root)]]
           : []))
         await this.runtime.load(this.outDir)
-        const delivered = async () => {
-          for (const output of result.output) {
-            if (output.type === 'chunk') {
-              const fullDelivery = this.trace.begin('full-output-delivery')
-              try {
-                await this.engine?.notifyPayloadDelivered(output.fileName)
-                this.trace.end(fullDelivery, 'completed')
-              }
-              catch (error) {
-                this.trace.end(fullDelivery, 'failed')
-                throw error
-              }
-            }
-          }
-        }
-        const delivery = delivered()
-        this.consumed.consume(() => this.runtime.observe(true), delivery)
-        await delivery
+        this.consumed.consume(() => this.runtime.observe(true), Promise.resolve())
         this.failure = undefined
         this.finishPublication(receipt)
       }

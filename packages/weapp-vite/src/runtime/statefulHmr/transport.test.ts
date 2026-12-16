@@ -3,10 +3,18 @@ import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderBatch, StatefulHmrTransport } from './transport'
 
-function createTransport() {
+const transports: StatefulHmrTransport[] = []
+
+afterEach(() => {
+  for (const transport of transports.splice(0)) {
+    transport.close()
+  }
+})
+
+function createTransport(options: { renderPatch?: (query: string) => Promise<string | undefined>, publish?: (buildId: string, source: string) => Promise<void> } = {}) {
   let handler: ((request: IncomingMessage, response: ServerResponse) => Promise<void>) | undefined
   const fullBuild = vi.fn()
   const error = vi.fn()
@@ -17,7 +25,10 @@ function createTransport() {
     config: { server: { port: 0 }, logger },
     middlewares: { use: (_path: string, middleware: typeof handler) => { handler = middleware } },
   } as unknown as ViteDevServer
-  transport = new StatefulHmrTransport(server, async () => {}, fullBuild, classic, error)
+  const publish = vi.fn(options.publish ?? (async () => {}))
+  const renderPatch = options.renderPatch && vi.fn(options.renderPatch)
+  transport = new StatefulHmrTransport(server, publish, fullBuild, classic, error, renderPatch)
+  transports.push(transport)
   transport.install()
   return {
     transport,
@@ -25,18 +36,24 @@ function createTransport() {
     error,
     classic,
     logger,
+    publish,
+    renderPatch,
     async post(body: Record<string, unknown>) {
-      let result = ''
-      const request = Readable.from([JSON.stringify({ ...transport.createControl(), sessionId: 'test-session', version: 0, ...body })]) as IncomingMessage
-      request.method = 'POST'
-      const response = Object.assign(new EventEmitter(), {
-        writableEnded: false,
-        statusCode: 0,
-        setHeader: vi.fn(),
-        end(value: string) { result = value },
+      return new Promise<{ status: number, value: unknown }>((resolve, reject) => {
+        const request = Readable.from([JSON.stringify({ ...transport.createControl(), sessionId: 'test-session', version: 0, ...body })]) as IncomingMessage
+        request.method = 'POST'
+        const response = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          statusCode: 0,
+          setHeader: vi.fn(),
+          end(value: string) {
+            this.writableEnded = true
+            resolve({ status: this.statusCode, value: JSON.parse(value) as unknown })
+          },
+        })
+        // 与 HTTP 一样在响应写出时返回，处理器仍等待独立的客户端执行确认。
+        void handler!(request, response as unknown as ServerResponse).catch(reject)
       })
-      await handler!(request, response as unknown as ServerResponse)
-      return { status: response.statusCode, value: result ? JSON.parse(result) as unknown : undefined }
     },
   }
 }
@@ -119,6 +136,123 @@ describe('stateful hmr transport', () => {
     })
 
     fixture.transport.close()
+  })
+
+  it.each([true, false])('serializes pulled payloads until execution and releases in either order (releaseFirst=%s)', async (releaseFirst) => {
+    const fixture = createTransport({ renderPatch: async query => `install(${JSON.stringify(query)});` })
+    await fixture.post({ action: 'register' })
+    const firstQuery = 's=7&g=2&u=AA&l=AB&e=AC&f=AD&n=nonce%2B1'
+    const secondQuery = 's=7&g=2&u=BA&n=nonce-2'
+    expect(await fixture.post({ action: 'pull', query: firstQuery })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    expect(fixture.renderPatch).toHaveBeenCalledExactlyOnceWith(firstQuery)
+    expect(fixture.publish).toHaveBeenCalledExactlyOnceWith(fixture.transport.createControl().buildId, expect.stringContaining(JSON.stringify(firstQuery)))
+    const second = fixture.post({ action: 'pull', query: secondQuery })
+    if (releaseFirst) {
+      await fixture.post({ action: 'release', query: firstQuery })
+    }
+    else { await fixture.post({ action: 'payload-executed', query: firstQuery, sessionId: 'stale-session' }) }
+    expect(fixture.renderPatch).toHaveBeenCalledOnce()
+    expect(fixture.publish).toHaveBeenCalledOnce()
+    await fixture.post({ action: 'payload-executed', query: firstQuery })
+    expect(await second).toEqual({ status: 200, value: { type: 'payload-published' } })
+    if (!releaseFirst) {
+      await fixture.post({ action: 'release', query: firstQuery })
+    }
+    await fixture.post({ action: 'payload-executed', query: secondQuery })
+    await fixture.post({ action: 'release', query: secondQuery })
+    // 相同查询只有在执行与释放均确认后才能重新占用。
+    expect(await fixture.post({ action: 'pull', query: firstQuery })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    await fixture.post({ action: 'payload-executed', query: firstQuery })
+    await fixture.post({ action: 'release', query: firstQuery })
+    expect(fixture.renderPatch).toHaveBeenCalledTimes(3)
+    expect(fixture.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { token: 'invalid-token', status: 403 },
+    { buildId: 'stale-build', status: 409 },
+    { sessionId: 'stale-session', status: 409 },
+    { version: 1, status: 409 },
+    { query: '', status: 409 },
+  ])('rejects an unauthorized or stale pull %j', async ({ status, ...body }) => {
+    const fixture = createTransport({ renderPatch: async () => 'patch();' })
+    await fixture.post({ action: 'register' })
+    expect((await fixture.post({ action: 'pull', query: 's=1&n=1', ...body })).status).toBe(status)
+    expect(fixture.renderPatch).not.toHaveBeenCalled()
+    expect(fixture.publish).not.toHaveBeenCalled()
+  })
+
+  it.each(['render', 'publish', 'reload'] as const)('preserves %s failures without blocking a later pull', async (stage) => {
+    let fail = true
+    const original = new Error(`${stage} failed`)
+    const fixture = createTransport({
+      renderPatch: async () => {
+        if (fail && stage === 'render') {
+          throw original
+        }
+        return fail && stage === 'reload' ? undefined : 'patch();'
+      },
+      publish: async () => {
+        if (fail && stage === 'publish') {
+          throw original
+        }
+      },
+    })
+    await fixture.post({ action: 'register' })
+    const query = 's=1&g=2&n=failed'
+    expect(await fixture.post({ action: 'pull', query })).toEqual(stage === 'reload'
+      ? { status: 409, value: { type: 'rebuilding' } }
+      : { status: 500, value: { type: 'pull-failed' } })
+    if (stage === 'reload') {
+      expect(fixture.fullBuild).toHaveBeenCalledOnce()
+    }
+    else { expect(fixture.error).toHaveBeenCalledExactlyOnceWith(original) }
+    fail = false
+    expect(await fixture.post({ action: 'pull', query })).toEqual({ status: 200, value: { type: 'payload-published' } })
+    await fixture.post({ action: 'payload-executed', query })
+    await fixture.post({ action: 'release', query })
+  })
+
+  it.each(['replace', 'close', 'retire', 'full-build'] as const)('cancels an executing pull and queued pulls on %s', async (action) => {
+    const fixture = createTransport({ renderPatch: async () => 'patch();' })
+    await fixture.post({ action: 'register' })
+    const query = 's=1&g=2&n=executing'
+    await fixture.post({ action: 'pull', query })
+    const queued = fixture.post({ action: 'pull', query: 's=1&g=2&n=queued' })
+    await fixture.post({ action: 'release', query: 'queue-barrier' })
+    if (action === 'replace') {
+      await fixture.post({ action: 'register', sessionId: 'replacement' })
+    }
+    else if (action === 'full-build') {
+      fixture.transport.commitFullBuild(fixture.transport.createBuildId())
+    }
+    else { fixture.transport[action]() }
+    expect(await queued).toMatchObject({ status: 500, value: { type: 'pull-failed' } })
+    expect(fixture.renderPatch).toHaveBeenCalledOnce()
+    expect(fixture.publish).toHaveBeenCalledOnce()
+    expect(fixture.error).not.toHaveBeenCalled()
+    if (action === 'replace' || action === 'full-build') {
+      const sessionId = action === 'replace' ? 'replacement' : 'new-build'
+      if (action === 'full-build') {
+        await fixture.post({ action: 'register', sessionId })
+      }
+      expect(await fixture.post({ action: 'pull', sessionId, query })).toEqual({ status: 200, value: { type: 'payload-published' } })
+      await fixture.post({ action: 'payload-executed', sessionId, query })
+      await fixture.post({ action: 'release', sessionId, query })
+    }
+  })
+
+  it('never publishes a payload that finishes rendering after client replacement', async () => {
+    const rendering = Promise.withResolvers<string>()
+    const fixture = createTransport({ renderPatch: () => rendering.promise })
+    await fixture.post({ action: 'register' })
+    const pending = fixture.post({ action: 'pull', query: 's=1&n=old' })
+    await vi.waitFor(() => expect(fixture.renderPatch).toHaveBeenCalledOnce())
+    await fixture.post({ action: 'register', sessionId: 'replacement' })
+    rendering.resolve('obsolete();')
+    expect(await pending).toEqual({ status: 500, value: { type: 'pull-failed' } })
+    expect(fixture.publish).not.toHaveBeenCalled()
+    expect(fixture.error).not.toHaveBeenCalled()
   })
 
   it('renders executable deltas only into the literal update module', () => {

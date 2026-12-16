@@ -46,7 +46,7 @@ function createBundleRuntime(root: string) {
             return
           }
           options.success({ statusCode: response.status, data })
-          if (data.type === 'batch-published') {
+          if (data.type === 'batch-published' || data.type === 'payload-published') {
             const source = readFileSync(path.join(root, '__weapp_vite_hmr/update.js'), 'utf8')
             runInContext(source, context, { filename: 'update.js', timeout: 5_000 })
           }

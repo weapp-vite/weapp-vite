@@ -18,7 +18,7 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
   await writeFile(readinessSeed, '0')
   const sourceId = compilerSourceId(entry)
   const host = new CompilerHmrHost()
-  const batches: Array<{ input: ReturnType<CompilerHmrHost['freeze']>, code: string, filename: string, graphCode?: string | null }> = []
+  const batches: Array<{ input: ReturnType<CompilerHmrHost['freeze']>, changedIds: string[], query: string, graphCode?: string | null }> = []
   const runtime: Record<string, unknown> = {}
   const seedUpdateTypes: string[] = []
   let seedObserved = false
@@ -96,7 +96,7 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
     onHmrUpdates(result) {
       record('onHmrUpdates', result instanceof Error
         ? { error: true }
-        : { changedFiles: result.changedFiles.slice(0, 8).map(fileLabel), updateTypes: result.updates.slice(0, 8).map(({ update }) => update.type) })
+        : { changedFiles: result.changedFiles.slice(0, 8).map(fileLabel), updateTypes: [result.update.type] })
       if (result instanceof Error) {
         throw result
       }
@@ -104,12 +104,15 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
       record('freeze', { revision: input.revision, capturedSource: input.sources.has(sourceId) })
       if (result.changedFiles.length > 0 && result.changedFiles.every(file => compilerSourceId(file) === readinessSeedId)) {
         seedObserved = true
-        seedUpdateTypes.push(...result.updates.map(({ update }) => update.type))
+        seedUpdateTypes.push(result.update.type)
       }
-      for (const { update } of result.updates) {
-        if (update.type === 'Patch') {
-          batches.push({ input, code: update.code, filename: update.filename, graphCode: engine.moduleGraph.getModuleInfo('\0entry')?.code })
-        }
+      if (result.update.type === 'Changed') {
+        batches.push({
+          input,
+          changedIds: result.update.changedIds,
+          query: (runtime.__rolldown_runtime__ as { encodeHave: (updates: Set<string>, lazy?: Set<string>, nonce?: number) => string }).encodeHave(new Set(result.update.changedIds), new Set(), 77),
+          graphCode: engine.moduleGraph.getModuleInfo('\0entry')?.code,
+        })
       }
     },
   })
@@ -118,15 +121,11 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
   try {
     await running
     record('run:end')
-    await engine.registerClient('test-client')
-    record('registerClient:end')
     await engine.ensureCurrentBuildFinish()
     record('initialBuild:end')
     const initialState = await engine.getBundleState()
     record('initialState', { ...initialState })
     expect(runtime.utility).toBe('py-5.5')
-    await engine.notifyPayloadDelivered('app.js')
-    record('initialPayload:delivered')
     const initialCaptures = captures
     const initialRevision = host.freeze([]).revision
     // 路径登记回执早于 polling 首次扫描；只修改无模块依赖的探针，确认基线后再保存目标源码。
@@ -157,10 +156,17 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
       await vi.waitFor(() => expect(batches.length).toBe(index + 1), { timeout: 10_000 })
       record('patch:observed', { index, count: batches.length })
       expect(batches[index]!.input.sources.get(sourceId)).toBe(source(utility))
-      expect(batches[index]!.code).toContain(utility)
       expect(batches[index]!.graphCode).toContain(utility)
-      await engine.notifyPayloadDelivered(batches[index]!.filename)
-      record('patch:delivered', { index })
+      const patch = await engine.renderPatch(batches[index]!.query)
+      expect(patch.type).toBe('Patch')
+      if (patch.type !== 'Patch') {
+        throw new Error('Expected rendered native patch')
+      }
+      expect(patch.code).toContain(utility)
+      // Rolldown emits each payload with a top-level const. Real `import()` gives
+      // every payload its own module scope, so keep repeated test payloads scoped too.
+      runInNewContext(`(() => {\n${patch.code}\n})()`, runtime)
+      record('patch:rendered', { index })
       // 补丁回调早于原生 watcher 提交，下一轮编辑必须等待 coordinator 完成。
       await engine.ensureCurrentBuildFinish()
       record('patchBuild:end', { index })
@@ -170,7 +176,7 @@ it.each([false, true])('pins actual DevEngine inputs for virtual source ownershi
     }
     expect(batches[0]!.input.sources.get(sourceId)).toBe(source('py-6.5'))
     expect(batches[1]!.input.revision).toBeGreaterThan(batches[0]!.input.revision)
-    expect(batches[0]!.filename).not.toBe(batches[1]!.filename)
+    expect(batches[0]!.query).not.toBe(batches[1]!.query)
   }
   catch (error) {
     try {
