@@ -41,7 +41,7 @@ wevuECharts({
 
 微信可以通过 `/pages/chart-gallery/index?chart=sankey` 直达桑基图。页面在 `onLoad` 中按示例 `id` 选图，首次创建画布时只构造所选配置；缺少或无法识别的 `chart` 回退到雷达图。分享给好友、分享到朋友圈或添加收藏时保留当前示例，不携带业务数据、缩放位置或追加的散点。直达链接不会把独立分包拆成逐图下载。
 
-画廊共有 43 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻、双图对照、万点采样、峰值标注和分页图例。
+画廊共有 44 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻、双图对照、万点采样、峰值标注、分页图例和百分比堆叠。
 
 `/pages/chart-gallery/index?chart=annotations` 用 `markPoint` 自动标出全天峰值，用 `markArea` 标出午间时段。标注设为 `silent: true`，触摸时仍由折线图显示对应时刻的客流。插件分别识别点、线和区域标注；配置为 `null` 或 `false` 时不引入对应模块，运行时可能开启的分支仍会保留。
 
@@ -55,7 +55,9 @@ wevuECharts({
 
 ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' }`，将坐标轴标签限制在网格布局范围内。兼容旧项目时，插件会为 `grid.containLabel: true` 或运行时开关注册 `LegacyGridContainLabel`，显式关闭则不引入。若整个 `grid` 来自外部变量且使用旧布局，请在插件 `modules` 中显式添加该模块。此兼容选项与微信 `canvas-type="legacy"` 无关。
 
-声明 `matrix` 时插件注册 `MatrixComponent`。插件支持 `rows.map(data => ({ type: 'pie', data }))` 和 `Array.from(rows, (data, i) => ({ type: 'line', xAxisIndex: i, yAxisIndex: i, data }))` 这类直接返回配置的箭头函数。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
+声明 `matrix` 时插件注册 `MatrixComponent`。`rows.map()` 和 `Array.from()` 的内联同步回调可以直接返回配置，也可以先计算数据，再用 `return` 返回配置对象。插件合并不同分支返回的系列类型，不会把嵌套函数返回的数据项当作系列。外部回调或无法静态判断的返回值仍需显式指定图表模块。
+
+微信画廊 `/pages/chart-gallery/index?chart=percent-stack` 在选中后按天计算访客来源占比，使用同一 `stack` 绘制百分比堆叠柱。轻触柱子查看各来源的占比，原始数量不经过页面 `setData`。
 
 连续色阶和分段色阶可分别指定 `visualMap.type: 'continuous'` 或 `'piecewise'`。省略类型时，插件按 ECharts 的 `categories`、`pieces`、`splitNumber` 和 `calculable` 配置选择实现。混合使用或无法静态判断时注册完整的 `VisualMapComponent`。
 

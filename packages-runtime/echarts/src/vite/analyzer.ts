@@ -241,12 +241,30 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     else if (node?.type === 'CallExpression' && node.callee?.type === 'MemberExpression' && !node.callee.computed) {
       const method = propertyName(node.callee.property)
       const fromArray = method === 'from' && node.callee.object?.type === 'Identifier' && node.callee.object.name === 'Array'
-      const callback = fromArray ? node.arguments?.[1] : method === 'map' ? node.arguments?.[0] : undefined
+      const callback = unwrapExpression(fromArray ? node.arguments?.[1] : method === 'map' ? node.arguments?.[0] : undefined)
       const body = callback?.body
-      if (callback?.type === 'ArrowFunctionExpression' && body && !Array.isArray(body) && body.type !== 'BlockStatement') {
-        readSection(body, section)
+      let returned = false
+      if ((callback?.type === 'ArrowFunctionExpression' || callback?.type === 'FunctionExpression')
+        && !callback.async && !callback.generator && body && !Array.isArray(body)) {
+        if (body.type === 'BlockStatement') {
+          walk(body, (statement) => {
+            // 嵌套函数的返回值是数据或格式化结果，不是当前回调生成的系列。
+            if (statement.type === 'ArrowFunctionExpression' || statement.type === 'FunctionExpression' || statement.type === 'FunctionDeclaration') {
+              return false
+            }
+            if (statement.type === 'ReturnStatement') {
+              returned = true
+              readSection(statement.argument ?? statement, section)
+              return false
+            }
+          })
+        }
+        else {
+          returned = true
+          readSection(body, section)
+        }
       }
-      else if (section !== 'axis' && section !== 'grid') {
+      if (!returned && section !== 'axis' && section !== 'grid') {
         dynamicSeries = true
       }
     }

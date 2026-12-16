@@ -244,8 +244,40 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(false)
   })
 
+  it('collects branch returns but ignores returns from nested data helpers', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({
+        xAxis: Array.from(rows, function (row) { return { jitter: 5 } }),
+        series: rows.map((row) => {
+          function format() { return { type: 'pie' } }
+          const data = row.map(value => { return { type: 'gauge', value } })
+          if (row.points) return { type: 'scatter', data }
+          return { type: 'bar', labelLayout: { hideOverlap: true }, data }
+        }),
+      })
+    `)
+    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'GridComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it('keeps known branches when another return requires manual registration', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: Array.from(rows, row => {
+        if (row.custom) return makeSeries(row)
+        return { type: 'line', data: row }
+      }) })
+    `)
+    expect(result?.modules).toContain('LineChart')
+    expect(result?.dynamicSeries).toBe(true)
+  })
+
   it.each([
     'rows.map(createSeries)',
+    'rows.map(row => { row.map(v => { return { type: "pie" } }) })',
+    'rows.map(row => { return })',
+    'rows.map(async row => { return { type: "line" } })',
     'rows.map(row => ({ type: row.kind }))',
     'Array.from(rows)',
     'Array.from(rows, createSeries)',

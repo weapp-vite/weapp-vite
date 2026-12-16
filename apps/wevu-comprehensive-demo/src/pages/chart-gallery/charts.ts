@@ -1232,6 +1232,35 @@ const examples: Example[] = [
       })),
     }),
   },
+  {
+    id: 'percent-stack',
+    name: '百分比堆叠',
+    title: '访客来源 · 轻触查看占比',
+    create: () => {
+      const sources = [
+        { name: '搜索', counts: [42, 51, 47, 68, 39, 56, 72] },
+        { name: '推荐', counts: [31, 24, 42, 35, 41, 58, 64] },
+        { name: '社群', counts: [17, 26, 22, 17, 35, 47, 54] },
+      ]
+      const totals = days.map((_, i) => sources.reduce((sum, source) => sum + source.counts[i]!, 0))
+      return defineEChartsOptions({
+        grid: { ...grid, left: 50, top: 46 },
+        legend: { top: 4, selectedMode: false },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          valueFormatter: value => `${Number(value).toFixed(1)}%`,
+        },
+        xAxis: { type: 'category', data: days },
+        yAxis: { type: 'value', max: 100, interval: 25, axisLabel: { formatter: '{value}%' } },
+        series: sources.map(({ name, counts }) => {
+          const data = counts.map((count, i) => count / totals[i]! * 100)
+          return { name, type: 'bar' as const, stack: 'traffic', barMaxWidth: 28, data }
+        }),
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

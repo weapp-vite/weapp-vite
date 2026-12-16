@@ -92,10 +92,14 @@ for (const type of ['line', 'bar']) {
 assert(!responsive.retainedModules.some(path => path.includes('/chart/pie/')), 'Responsive entries must not retain unrelated pie charts.')
 const matrix = await measure(chartSource('reports/matrix.ts', `{
   matrix: { x: { data: ['A', 'B'] }, y: { data: ['C'] } },
-  series: data.map((row, i) => ({ type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data: row })),
+  series: data.map((row, i) => {
+    const values = row.map(value => ({ type: 'bar', value }))
+    return { type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data: values }
+  }),
 }`), 'matrix-pies.mjs')
 assert(matrix.retainedModules.some(path => path.includes('/component/matrix/MatrixView.js')), 'Matrix pies require the matrix view.')
 assert(matrix.retainedModules.some(path => path.includes('/chart/pie/')), 'Mapped pies require the pie series.')
+assert(!matrix.retainedModules.some(path => path.includes('/chart/bar/')), 'Data item types must not register bar charts.')
 assert(!line.retainedModules.some(path => path.includes('/component/matrix/')), 'Plain lines must not retain matrix components.')
 for (const [config, required, unused] of [
   ['{ min: 0, max: 100 }', 'Continuous', 'Piecewise'],
