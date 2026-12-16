@@ -995,6 +995,43 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'slider',
+    name: '区间滑块',
+    title: '小时客流 · 拖动下方滑块',
+    disableScroll: true,
+    create: () => {
+      const rows = Array.from({ length: 7 * 24 }, (_, i) => {
+        const hour = i % 24
+        const day = Math.floor(i / 24)
+        const peak = Math.max(0, 1 - Math.abs(hour - 14) / 9)
+        return [`${days[day]} ${hour}时`, Math.round(peak * (day < 5 ? 90 : 140)) + i * 17 % 23]
+      })
+      return defineEChartsOptions({
+        dataset: { sourceHeader: false, source: rows },
+        grid: { ...grid, bottom: 80 },
+        xAxis: { type: 'category', axisLabel: { hideOverlap: true } },
+        yAxis: { type: 'value' },
+        dataZoom: {
+          xAxisIndex: 0,
+          startValue: 120,
+          endValue: 167,
+          minValueSpan: 11,
+          bottom: 8,
+          height: 32,
+          handleSize: '110%',
+          realtime: false,
+          showDetail: false,
+        },
+        series: [{
+          type: 'line',
+          showSymbol: false,
+          areaStyle: { opacity: 0.15 },
+          encode: { x: 0, y: 1 },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

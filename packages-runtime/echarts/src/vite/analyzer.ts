@@ -182,7 +182,7 @@ function componentModule(key: keyof typeof componentFallbacks, value: AstNode | 
     if (type === 'inside') {
       return 'DataZoomInsideComponent'
     }
-    if (type === 'slider') {
+    if (!typeNode || type === 'slider') {
       return 'DataZoomSliderComponent'
     }
   }
@@ -303,6 +303,10 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
   readSection(propertyValue(option, 'media'), 'media')
   readSection(propertyValue(option, 'options'), 'override')
   walk(option, (node) => {
+    // encode.tooltip 是数据维度映射，不是提示框配置。
+    if (node.type === 'Property' && propertyName(node.key) === 'encode') {
+      return false
+    }
     if (node.type === 'Property' && propertyName(node.key) === 'dataset') {
       if (usesDatasetTransform(node.value as AstNode | undefined)) {
         modules.add('TransformComponent')

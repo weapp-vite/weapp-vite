@@ -41,9 +41,9 @@ wevuECharts({
 
 微信可以通过 `/pages/chart-gallery/index?chart=sankey` 直达桑基图。页面在 `onLoad` 中按示例 `id` 选图，首次创建画布时只构造所选配置；缺少或无法识别的 `chart` 回退到雷达图。分享给好友、分享到朋友圈或添加收藏时保留当前示例，不携带业务数据、缩放位置或追加的散点。直达链接不会把独立分包拆成逐图下载。
 
-画廊共有 37 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴和缩略导航。
+画廊共有 38 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航和区间滑块。
 
-`/pages/chart-gallery/index?chart=graph-overview` 展示可拖动、双指缩放的配送网络。设置 `thumbnail: { seriesIndex: 0 }` 后，插件按需引入 `ThumbnailComponent`，普通关系图无需该模块。微信示例仅在这个视图启用 `disable-scroll`，让画布内的拖动用于平移，切换后恢复页面滚动。
+`/pages/chart-gallery/index?chart=graph-overview` 展示可拖动、双指缩放的配送网络。设置 `thumbnail: { seriesIndex: 0 }` 后，插件按需引入 `ThumbnailComponent`，普通关系图无需该模块。缩略导航和区间滑块启用 `disable-scroll`，切换到普通图表后恢复页面滚动。
 
 插件根据坐标轴的 `breaks`、`jitter` 和系列的 `labelLayout` 按需注册 `AxisBreak`、`ScatterJitter` 和 `LabelLayout`。把这些配置放在 `baseOption`、`media` 或时间轴的 `options` 中也能识别。
 
@@ -164,7 +164,9 @@ const option = defineEChartsOptions({
 
 在 `defineEChartsOptions()` 里配置 `dataZoom: [{ type: 'inside', xAxisIndex: 0 }]` 可启用图内缩放。微信 Canvas 支持双指缩放，也可通过组件 ref 调用 `dispatchAction({ type: 'dataZoom', start: 0, end: 100 })` 还原全区间。长页面默认保留页面滚动，需要由画布接管滚动手势时再设置 `disable-scroll`。
 
-插件只为静态的 `inside` 或 `slider` 引入对应模块。混合使用两种模式或无法静态判断时，注册完整的 `DataZoomComponent`。
+插件只为静态的 `inside` 或 `slider` 引入对应模块。省略 `dataZoom.type` 时按 ECharts 默认值选择滑块。混合使用两种模式或无法静态判断时，注册完整的 `DataZoomComponent`。`series.encode.tooltip` 仅指定数据维度，不会自动引入提示框；需要提示框时请另设 `tooltip`。
+
+微信画廊的 `/pages/chart-gallery/index?chart=slider` 展示一周 168 个小时的客流，初始显示周末 48 小时。拖动选区平移，拖动手柄调整范围。`realtime: false` 让主图在松手后才更新，避免拖动过程中反复重绘主图。图表数据仍在本地，缩放不触发网络请求。
 
 ### 用静态图释放画布
 

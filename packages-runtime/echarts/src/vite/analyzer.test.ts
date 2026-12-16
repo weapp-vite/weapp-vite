@@ -64,6 +64,10 @@ describe('ECharts option module analysis', () => {
 
   it.each([
     ['{ type: "inside" }', 'DataZoomInsideComponent'],
+    ['{ start: 20, end: 80 }', 'DataZoomSliderComponent'],
+    ['[{ start: 10 }, { type: "slider" }]', 'DataZoomSliderComponent'],
+    ['[{ start: 10 }, { type: "inside" }]', 'DataZoomComponent'],
+    ['{ type: mode }', 'DataZoomComponent'],
     ['[{ type: "slider" }, { type: "slider" }]', 'DataZoomSliderComponent'],
     ['[{ type: "inside" }, { type: "slider" }]', 'DataZoomComponent'],
     ['{ type: "inside", ...settings }', 'DataZoomComponent'],
@@ -112,6 +116,16 @@ describe('ECharts option module analysis', () => {
       defineEChartsOptions({ visualMap: ${visualMap}, series: [{ type: 'scatter' }] })
     `)
     expect(result?.modules).toEqual(['CanvasRenderer', 'ScatterChart', expected])
+  })
+
+  it('distinguishes tooltip dimensions from a real tooltip', () => {
+    const [mapped, interactive] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: [{ type: 'line', encode: { tooltip: [1, 2] } }] })
+      chart({ tooltip: {}, series: [{ type: 'line', encode: { tooltip: [1, 2] } }] })
+    `)
+    expect(mapped?.modules).not.toContain('TooltipComponent')
+    expect(interactive?.modules).toContain('TooltipComponent')
   })
 
   it('does not register components named by dataset columns', () => {
