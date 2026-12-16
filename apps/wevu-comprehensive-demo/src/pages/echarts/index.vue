@@ -324,10 +324,10 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
-    <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
+    <text class="chart-mode">每周访问占比 · 进入时加载，离屏后释放画布</text>
     <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
     <view class="chart-frame">
-      <ECharts class="weekly-share" option-key="weekly-share" init-on-visible autoresize @error="handleError" />
+      <ECharts class="weekly-share" option-key="weekly-share" dispose-on-exit autoresize @error="handleError" />
     </view>
   </view>
 </template>

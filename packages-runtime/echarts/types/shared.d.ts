@@ -35,6 +35,8 @@ export interface EChartsProps {
   manualUpdate?: boolean
   lazyInit?: boolean
   initOnVisible?: boolean
+  /** 首次可见时初始化，完全离开可视区后释放实例和原生画布。 */
+  disposeOnExit?: boolean
   autoresize?: EChartsAutoResize
   loading?: boolean
   loadingOptions?: EChartsLoadingOptions

@@ -90,6 +90,8 @@ const option = defineEChartsOptions({
 
 长页面可使用 `<ECharts :option="option" init-on-visible />`。组件首次进入可视区时创建 Canvas 并应用最新配置，随后停止观察，滚出再返回不会重建。宿主没有可用的可视区观察器时回退到挂载初始化。可提前调用 `init()`；同时设置 `lazy-init` 时以手动初始化为准。`dispose()` 后需要主动调用 `init()` 才会重建。
 
+长列表中可改用 `<ECharts option-key="share" dispose-on-exit />`。它包含首次可见加载，并在容器完全离屏时销毁实例、移除原生画布、取消尚未完成的初始化。保留有尺寸的容器以继续观察，再次进入时按最新配置重建。仅存在于实例中的缩放、选择和手动更新不会保留，需要持久化时请将状态写入页面配置或使用 `init-on-visible`。`lazy-init` 优先，显式 `dispose()` 会停止观察，调用 `init()` 后恢复。
+
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
 
 普通图表分包通过 `wx.navigateTo` 进入，由微信按需下载。不要用只支持 workers 分包的 `wx.preDownloadSubpackage`。导航失败时重试导航，进入页面后若画布初始化失败则监听组件的 `error`，在容器可见且有尺寸后调用组件 `init()` 重试。`inited` 表示初始化完成，等待动画结束再导出图片应使用 `finished`。
@@ -124,7 +126,7 @@ const option = defineEChartsOptions({
 
 `defineEChartsOptions` 中声明 `dataset` 会注册 `DatasetComponent`。使用 `dataset.transform` 时，插件再注册 ECharts 内置的 `TransformComponent`，支持 `sort` 和 `filter`。`source` 中的业务列名不会触发图表组件注册。如果整个数据集来自运行时变量且包含转换，请显式补充 `TransformComponent`。
 
-微信示例的环形图通过 `datasetIndex` 在原始周序和访问量降序之间切换，不修改折线图与柱状图使用的原始数据。将配置放入 `provideEChartsOption` 的 getter 并启用 `init-on-visible`，可将数据集构造推迟到图表首次进入可视区。
+微信示例的环形图通过 `datasetIndex` 在原始周序和访问量降序之间切换，不修改折线图与柱状图使用的原始数据。配置放在 `provideEChartsOption` 的 getter 中并启用 `dispose-on-exit`，滚动离屏时不再计算排序数据，重新进入时按页面保存的排序方式绘制。
 
 ### 按需加载图例
 

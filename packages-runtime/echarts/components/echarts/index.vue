@@ -28,6 +28,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
   lazyInit: false,
   initOnVisible: false,
+  disposeOnExit: false,
   autoresize: false,
   loading: false,
   visible: true,
@@ -128,13 +129,21 @@ function useChart() {
   let moveFrame = 0
 
   let requested = false
-  const viewport = props.initOnVisible && !props.lazyInit
+  const recycle = props.disposeOnExit && !props.lazyInit
+  const viewport = (props.initOnVisible || recycle) && !props.lazyInit
     ? useElementIntersectionObserver<{ intersectionRatio: number }>({
         selector: '.wevu-echarts',
         onObserve({ intersectionRatio }) {
-          if (intersectionRatio > 0 && viewport?.observer) {
-            // eslint-disable-next-line ts/no-use-before-define -- 首次相交与主动初始化共用入口。
+          if (!viewport?.observer) {
+            return
+          }
+          if (intersectionRatio > 0) {
+            // eslint-disable-next-line ts/no-use-before-define -- 可视区与主动初始化共用入口。
             void init()
+          }
+          else if (recycle && requested) {
+            // eslint-disable-next-line ts/no-use-before-define -- 保留容器观察器以便下次进入时重新加载。
+            releaseCanvas()
           }
         },
       })
@@ -144,7 +153,12 @@ function useChart() {
   let generation = 0
 
   const active = computed(() => pageVisible.value && props.visible !== false)
-  const currentOption = computed(() => props.option ?? (injectedOption ? toValue(injectedOption) : undefined) ?? (context.option ? toValue(context.option) : undefined))
+  const currentOption = computed(() => {
+    if (!renderCanvas.value) {
+      return undefined
+    }
+    return props.option ?? (injectedOption ? toValue(injectedOption) : undefined) ?? (context.option ? toValue(context.option) : undefined)
+  })
   // 微信将未传入的 String 属性初始化为 ''，此时仍应继承页面主题。
   const currentTheme = computed(() => props.theme || (context.theme ? toValue(context.theme) : undefined))
   const currentInitOptions = computed(() => props.initOptions ?? (context.initOptions ? toValue(context.initOptions) : undefined))
@@ -331,8 +345,8 @@ function useChart() {
     }
     catch (error) {
       if (valid()) {
-      // eslint-disable-next-line ts/no-use-before-define -- 释放配置失败的实例，允许重试。
-        dispose()
+        // eslint-disable-next-line ts/no-use-before-define -- 释放配置失败的实例，允许重试。
+        releaseCanvas()
         reportError(error)
       }
       return null
@@ -357,7 +371,12 @@ function useChart() {
   }
 
   function init() {
-    viewport?.disconnect()
+    if (!recycle) {
+      viewport?.disconnect()
+    }
+    else if (mounted && !viewport?.observer) {
+      viewport?.observe()
+    }
     requested = true
     return initialize()
   }
@@ -527,9 +546,9 @@ function useChart() {
     lastMoveEvent = undefined
   }
 
-  function dispose() {
-    viewport?.disconnect()
+  function releaseCanvas() {
     generation++
+    pendingOption.value = false
     resizeVersion++
     pendingResize = undefined
     pendingTheme = false
@@ -550,6 +569,11 @@ function useChart() {
     renderCanvas.value = false
     canvasNode = null
     legacyContext = null
+  }
+
+  function dispose() {
+    viewport?.disconnect()
+    releaseCanvas()
   }
 
   function canvasRect() {
@@ -691,7 +715,7 @@ function useChart() {
   })
   // 不订阅尚未挂载的图表配置，避免提前执行注入的 getter 和遍历大数据集。
   watch(
-    () => renderCanvas.value && !props.manualUpdate ? currentOption.value : undefined,
+    () => props.manualUpdate ? undefined : currentOption.value,
     (option) => {
       if (option) {
         updateOption(option)
@@ -702,7 +726,7 @@ function useChart() {
   watch(currentTheme, updateTheme, { deep: true })
   watch(currentInitOptions, () => {
     if (instanceRef) {
-      dispose()
+      releaseCanvas()
       void init()
     }
   })
