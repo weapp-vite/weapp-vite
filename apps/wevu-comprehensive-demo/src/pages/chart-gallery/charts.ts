@@ -7,10 +7,11 @@ interface Example {
   title: string
   create: () => EChartsOption
   batch?: (offset: number) => number[][]
+  detail?: (index: number) => EChartsOption
   disableScroll?: boolean
 }
 
-const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+export const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const visits = [42, 75, 58, 92, 67, 103, 86]
 const grid = { left: 40, right: 24, top: 26, bottom: 36 }
 const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
@@ -19,6 +20,11 @@ const teams = ['产品', '设计', '研发', '运营', '市场']
 const areas = ['北园', '西园', '中心', '东园', '南园']
 
 export const batchSize = 64
+
+function hourlyTraffic(day: number, hour: number) {
+  const peak = Math.max(0, 1 - Math.abs(hour - 14) / 9)
+  return Math.round(peak * (day < 5 ? 90 : 140)) + (day * 24 + hour) * 17 % 23
+}
 
 function scatterBatch(offset: number) {
   return Array.from({ length: batchSize }, (_, i) => {
@@ -1004,8 +1010,7 @@ const examples: Example[] = [
       const rows = Array.from({ length: 7 * 24 }, (_, i) => {
         const hour = i % 24
         const day = Math.floor(i / 24)
-        const peak = Math.max(0, 1 - Math.abs(hour - 14) / 9)
-        return [`${days[day]} ${hour}时`, Math.round(peak * (day < 5 ? 90 : 140)) + i * 17 % 23]
+        return [`${days[day]} ${hour}时`, hourlyTraffic(day, hour)]
       })
       return defineEChartsOptions({
         dataset: { sourceHeader: false, source: rows },
@@ -1031,6 +1036,32 @@ const examples: Example[] = [
         }],
       })
     },
+  },
+  {
+    id: 'drilldown',
+    name: '客流下钻',
+    title: '每周客流 · 点击柱子查看明细',
+    create: () => defineEChartsOptions({
+      grid: { ...grid, left: 48 },
+      xAxis: { type: 'category', data: days },
+      yAxis: { type: 'value' },
+      series: [{
+        type: 'bar',
+        barMaxWidth: 30,
+        label: { show: true, position: 'top', fontSize: 10 },
+        data: [1063, 1080, 1074, 1068, 1085, 1529, 1523],
+      }],
+    }),
+    detail: day => defineEChartsOptions({
+      grid,
+      xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, hour) => `${hour}时`) },
+      yAxis: { type: 'value' },
+      series: [{
+        type: 'line',
+        areaStyle: { opacity: 0.15 },
+        data: Array.from({ length: 24 }, (_, hour) => hourlyTraffic(day, hour)),
+      }],
+    }),
   },
 ]
 

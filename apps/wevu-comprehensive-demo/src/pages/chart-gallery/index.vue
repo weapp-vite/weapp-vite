@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { EChartsInstance } from '@wevu/echarts'
+import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
-import { batchSize, chartNames, getExample, resolveChartIndex } from './charts'
+import { batchSize, chartNames, days, getExample, resolveChartIndex } from './charts'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
@@ -14,18 +14,24 @@ const ready = ref(false)
 const count = ref(batchSize)
 const maxPoints = batchSize * 8
 const canAppend = computed(() => Boolean(getExample(active.value).batch))
-const title = computed(() => getExample(active.value).title)
+const detailDay = ref(-1)
+const title = computed(() => detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`)
+const forwardEvents = computed(() => getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const)
 const disableScroll = computed(() => getExample(active.value).disableScroll === true)
 const failure = ref('')
 const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (getExample(active.value).detail && query?.day && /^[1-7]$/.test(query.day)) {
+    detailDay.value = Number(query.day) - 1
+  }
 })
 
 function shareChart() {
-  const { id, name, title } = getExample(active.value)
-  return { title: `${name} · ${title}`, query: `chart=${id}` }
+  const { id, name } = getExample(active.value)
+  const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
+  return { title: `${name} · ${title.value}`, query: `chart=${id}${day}` }
 }
 
 onShareAppMessage(() => {
@@ -37,10 +43,18 @@ onAddToFavorites(shareChart)
 
 provideECharts(canvasEngine)
 function previewOption() {
-  return { animation: false, ...getExample(active.value).create() }
+  const example = getExample(active.value)
+  const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
+  return { animation: false, ...option }
 }
 
 provideEChartsOption('preview', previewOption)
+
+function openDay({ seriesType, dataIndex }: EChartsEvents['click']) {
+  if (getExample(active.value).detail && detailDay.value < 0 && seriesType === 'bar' && days[dataIndex]) {
+    detailDay.value = dataIndex
+  }
+}
 
 function appendBatch() {
   const batch = getExample(active.value).batch
@@ -62,6 +76,7 @@ function select(index: number) {
     return
   }
   count.value = batchSize
+  detailDay.value = -1
   failure.value = ''
   active.value = index
 }
@@ -81,8 +96,13 @@ function onError(error: Error) {
       <view class="canvas-frame">
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" :update-options="updateOptions"
-          :forward-events="[]" :disable-scroll="disableScroll" init-on-visible autoresize @inited="ready = true" @error="onError"
+          :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
+          @click="openDay" @inited="ready = true" @error="onError"
         />
+      </view>
+      <view v-if="detailDay >= 0" class="batch-actions">
+        <text>全天 24 小时</text>
+        <button size="mini" @tap="detailDay = -1">返回周汇总</button>
       </view>
       <view v-if="canAppend" class="batch-actions">
         <text>{{ count }} 个点</text>
