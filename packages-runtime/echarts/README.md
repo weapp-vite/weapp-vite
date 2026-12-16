@@ -67,6 +67,12 @@ const option = defineEChartsOptions({
 
 微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
 
+### 按需加载区间缩放
+
+在 `defineEChartsOptions()` 里配置 `dataZoom: [{ type: 'inside', xAxisIndex: 0 }]` 可启用图内缩放。微信 Canvas 支持双指缩放，也可通过组件 ref 调用 `dispatchAction({ type: 'dataZoom', start: 0, end: 100 })` 还原全区间。长页面默认保留页面滚动，需要由画布接管滚动手势时再设置 `disable-scroll`。
+
+插件只为静态的 `inside` 或 `slider` 引入对应模块。混合使用两种模式或无法静态判断时，注册完整的 `DataZoomComponent`。
+
 ### 用静态图释放画布
 
 长列表里不需要持续交互的图表，可在 `finished` 事件后调用 `await chart.value.toTempFilePath({ fileType: 'png' })`。将返回的 `tempFilePath` 绑定到小程序 `<image>`，图片加载成功后再调用 `dispose()`，避免导出失败时丢失原图。需要恢复交互时调用 `init()`，在 `inited` 后移除图片。数据更新时应丢弃旧快照。

@@ -87,6 +87,31 @@ function walk(node: unknown, visit: (value: AstNode) => void): void {
   }
 }
 
+function zoomModule(value: AstNode | undefined): EChartsModuleName {
+  const node = unwrapExpression(value)
+  if (node?.type === 'ArrayExpression') {
+    let selected: EChartsModuleName | undefined
+    for (const element of node.elements ?? []) {
+      const next = zoomModule(element)
+      if (selected && selected !== next) {
+        return 'DataZoomComponent'
+      }
+      selected = next
+    }
+    return selected ?? 'DataZoomComponent'
+  }
+  if (node?.type === 'ObjectExpression' && !objectProperties(node).some(item => item.computed || item.type === 'SpreadElement')) {
+    const type = readStaticString(unwrapExpression(propertyValue(node, 'type')))
+    if (type === 'inside') {
+      return 'DataZoomInsideComponent'
+    }
+    if (type === 'slider') {
+      return 'DataZoomSliderComponent'
+    }
+  }
+  return 'DataZoomComponent'
+}
+
 export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[] } {
   const modules = new Set<EChartsModuleName>(['CanvasRenderer'])
   const unknownSeries = new Set<string>()
@@ -130,7 +155,10 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
     for (const property of objectProperties(node)) {
       const name = propertyName(property.key)
-      if (name && name in optionKeyToModules) {
+      if (name === 'dataZoom') {
+        modules.add(zoomModule(property.value as AstNode | undefined))
+      }
+      else if (name && name in optionKeyToModules) {
         for (const module of optionKeyToModules[name as keyof typeof optionKeyToModules]) {
           modules.add(module)
         }

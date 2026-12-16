@@ -107,7 +107,6 @@ export const optionKeyToModules = {
   axisPointer: ['AxisPointerComponent'],
   brush: ['BrushComponent'],
   calendar: ['CalendarComponent'],
-  dataZoom: ['DataZoomComponent'],
   dataset: ['DatasetComponent'],
   geo: ['GeoComponent'],
   graphic: ['GraphicComponent'],

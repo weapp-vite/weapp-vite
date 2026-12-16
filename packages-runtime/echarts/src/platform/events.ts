@@ -1,8 +1,15 @@
 import type { EChartsType } from 'echarts'
 
+interface TouchPoint {
+  x?: number
+  y?: number
+  clientX?: number
+  clientY?: number
+}
+
 export interface EChartsTouchEvent {
-  touches?: ArrayLike<{ x?: number, y?: number, clientX?: number, clientY?: number }>
-  changedTouches?: ArrayLike<{ x?: number, y?: number, clientX?: number, clientY?: number }>
+  touches?: ArrayLike<TouchPoint>
+  changedTouches?: ArrayLike<TouchPoint>
   wheelDelta?: number
   preventDefault?: () => void
   stopPropagation?: () => void
@@ -10,15 +17,19 @@ export interface EChartsTouchEvent {
 
 interface EventHandler {
   dispatch: (type: string, event: Record<string, unknown>) => void
-  processGesture?: (event: EChartsTouchEvent, phase: 'start' | 'change' | 'end') => void
+  processGesture?: (event: Record<string, unknown>, phase: 'start' | 'change' | 'end') => void
+}
+
+function localOffset(local: number | undefined, client: number | undefined, origin: number) {
+  return Math.max(0, local ?? (client ?? origin) - origin)
 }
 
 export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: { left: number, top: number }) {
   const first = phase === 'end'
     ? event.changedTouches?.[0] ?? event.touches?.[0]
     : event.touches?.[0] ?? event.changedTouches?.[0]
-  const x = Math.max(0, first?.clientX === undefined ? first?.x ?? 0 : first.clientX - rect.left)
-  const y = Math.max(0, first?.clientY === undefined ? first?.y ?? 0 : first.clientY - rect.top)
+  const x = localOffset(first?.x, first?.clientX, rect.left)
+  const y = localOffset(first?.y, first?.clientY, rect.top)
   const handler = chart.getZr().handler as unknown as EventHandler
   const touch = {
     zrX: x,
@@ -29,18 +40,26 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
     stopImmediatePropagation: () => {},
   }
 
+  // zrender 在非 DOM 宿主上从 offsetX/Y 计算双指距离和缩放中心。
+  if (event.touches && event.touches.length > 1) {
+    const touches = Array.from(event.touches, point => ({
+      offsetX: localOffset(point.x, point.clientX, rect.left),
+      offsetY: localOffset(point.y, point.clientY, rect.top),
+    }))
+    handler.processGesture?.({ ...touch, touches }, phase === 'move' ? 'change' : phase)
+    return { x, y, event: touch }
+  }
+
   if (phase === 'start') {
     handler.dispatch('mousedown', touch)
     handler.dispatch('mousemove', touch)
-    handler.processGesture?.(event, 'start')
   }
   else if (phase === 'move') {
     handler.dispatch('mousemove', touch)
-    handler.processGesture?.(event, 'change')
   }
   else {
     handler.dispatch('mouseup', touch)
-    handler.processGesture?.(event, 'end')
+    handler.processGesture?.({ ...touch, touches: [] }, 'end')
   }
 
   return { x, y, event: touch }

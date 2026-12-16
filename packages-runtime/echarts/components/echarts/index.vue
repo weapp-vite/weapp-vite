@@ -472,6 +472,19 @@ function useChart() {
     resizeObserver.observe(root)
   }
 
+  function cancelMove() {
+    if (moveFrame) {
+      if (canvasNode?.requestAnimationFrame && canvasNode.cancelAnimationFrame) {
+        canvasNode.cancelAnimationFrame(moveFrame)
+      }
+      else {
+        globalThis.clearTimeout(moveFrame)
+      }
+      moveFrame = 0
+    }
+    lastMoveEvent = undefined
+  }
+
   function dispose() {
     viewport?.disconnect()
     generation++
@@ -483,10 +496,8 @@ function useChart() {
       clearTimeout(resizeFrame)
       resizeFrame = 0
     }
-    if (moveFrame) {
-      globalThis.clearTimeout(moveFrame)
-      moveFrame = 0
-    }
+    cancelMove()
+    lastTouch = undefined
     instanceRef?.dispose()
     instanceRef = null
     renderCanvas.value = false
@@ -507,13 +518,16 @@ function useChart() {
     }
     const value = event as Parameters<typeof dispatchTouch>[1]
     const position = dispatchTouch(instanceRef, value, 'start', canvasRect())
-    lastTouch = { ...position, time: Date.now() }
+    lastTouch = (value.touches?.length ?? 0) > 1 ? undefined : { x: position.x, y: position.y, time: Date.now() }
     emit('native:touchstart', event)
   }
 
   function handleTouchMove(event: unknown) {
     if (!instanceRef) {
       return
+    }
+    if (((event as Parameters<typeof dispatchTouch>[1]).touches?.length ?? 0) > 1) {
+      lastTouch = undefined
     }
     lastMoveEvent = event
     if (moveFrame) {
@@ -526,11 +540,14 @@ function useChart() {
         dispatchTouch(instanceRef, lastMoveEvent as Parameters<typeof dispatchTouch>[1], 'move', canvasRect())
       }
     }
-    moveFrame = canvas?.requestAnimationFrame?.(callback) ?? globalThis.setTimeout(callback, 16) as unknown as number
+    moveFrame = canvas?.requestAnimationFrame && canvas.cancelAnimationFrame
+      ? canvas.requestAnimationFrame(callback)
+      : globalThis.setTimeout(callback, 16) as unknown as number
     emit('native:touchmove', event)
   }
 
   function handleTouchEnd(event: unknown) {
+    cancelMove()
     if (instanceRef) {
       const position = dispatchTouch(instanceRef, event as Parameters<typeof dispatchTouch>[1], 'end', canvasRect())
       if (lastTouch && Math.abs(lastTouch.x - position.x) < 10 && Math.abs(lastTouch.y - position.y) < 10 && Date.now() - lastTouch.time < 300) {
@@ -542,11 +559,11 @@ function useChart() {
   }
 
   function handleTouchCancel(event: unknown) {
+    cancelMove()
     if (instanceRef) {
       dispatchTouch(instanceRef, event as Parameters<typeof dispatchTouch>[1], 'end', canvasRect())
     }
     lastTouch = undefined
-    lastMoveEvent = undefined
     emit('native:touchcancel', event)
   }
 

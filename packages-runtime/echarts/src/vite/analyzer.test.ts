@@ -39,6 +39,20 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'LineChart', 'ScatterChart'])
   })
 
+  it.each([
+    ['{ type: "inside" }', 'DataZoomInsideComponent'],
+    ['[{ type: "slider" }, { type: "slider" }]', 'DataZoomSliderComponent'],
+    ['[{ type: "inside" }, { type: "slider" }]', 'DataZoomComponent'],
+    ['{ type: "inside", ...settings }', 'DataZoomComponent'],
+    ['settings', 'DataZoomComponent'],
+  ])('selects the zoom implementation for %s', (dataZoom, expected) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ dataZoom: ${dataZoom}, series: [{ type: 'line' }] })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', expected, 'LineChart'])
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

@@ -9,6 +9,7 @@ definePageMeta({ layout: false })
 provideECharts(echarts)
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
+const trend = useTemplateRef<EChartsInstance>('trend')
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
@@ -27,6 +28,7 @@ const previousWeek = [80, 160, 110, 130, 120, 90, 170]
 const option = computed(() => defineEChartsOptions({
   grid: { left: 18, right: 18, top: 36, bottom: 24, containLabel: true },
   tooltip: { trigger: 'axis' },
+  dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
   series: [
@@ -125,6 +127,14 @@ function updateChart() {
   }
 }
 
+function showRecentDays() {
+  trend.value?.dispatchAction({ type: 'dataZoom', startValue: 4, endValue: 6 })
+}
+
+function resetRange() {
+  trend.value?.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })
+}
+
 function handleChartClick(event: unknown) {
   const payload = event as { name?: string }
   lastClicked.value = payload.name ?? '图表元素'
@@ -134,15 +144,19 @@ function handleChartClick(event: unknown) {
 <template>
   <view class="page">
     <text class="page-title">每周访问趋势</text>
-    <text class="chart-mode">折线图 · 随数据自动更新</text>
+    <text class="chart-mode">折线图 · 双指缩放查看访问区间</text>
     <view class="chart-frame">
-      <ECharts :option="option" autoresize @click="handleChartClick" @error="handleError" />
+      <ECharts ref="trend" :option="option" autoresize @click="handleChartClick" @error="handleError" />
     </view>
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <view class="actions">
       <button :disabled="exporting || initializing" @tap="updateChart">更新数据</button>
       <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
+    </view>
+    <view class="actions">
+      <button @tap="showRecentDays">最近三天</button>
+      <button @tap="resetRange">查看全周</button>
     </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <view class="actions">

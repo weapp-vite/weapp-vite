@@ -1,4 +1,5 @@
 import type { EChartsType } from 'echarts'
+import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
 import { dispatchTouch } from './events'
 
@@ -16,6 +17,21 @@ describe('ECharts touch coordinates', () => {
 
     expect(position).toMatchObject({ x: 12, y: 18 })
     expect(dispatch).toHaveBeenCalledWith('mouseup', expect.objectContaining({ zrX: 12, zrY: 18 }))
+  })
+
+  it('delivers pinch distance and local center to zrender without a DOM', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const pinch = vi.fn()
+      chart.getZr().on('pinch', pinch)
+      const bounds = { left: 40, top: 60 }
+      dispatchTouch(chart, { touches: [{ x: 40, y: 50 }, { x: 80, y: 50 }] }, 'start', bounds)
+      dispatchTouch(chart, { touches: [{ clientX: 60, clientY: 110 }, { clientX: 140, clientY: 110 }] }, 'move', bounds)
+      expect(pinch).toHaveBeenLastCalledWith(expect.objectContaining({ pinchX: 60, pinchY: 50, pinchScale: 2 }))
+    }
+    finally {
+      chart.dispose()
+    }
   })
 
   it('keeps local touch coordinates and translates client coordinates', () => {
