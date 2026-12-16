@@ -69,7 +69,7 @@ const preload = provideEChartsBundle(loadCharts, {
 
 在「异步图表」页直接点击「对比上周」，本周和上周会共用一次分包加载，各自创建实例。上周图表只在开启对比时挂载；关闭对比不会释放本周画布。单独释放本周画布后仍能切换上周图表的类型，重新加载本周时两张图使用相同类型。柱状图共用相同的数值轴范围，方便比较同一来源的占比。
 
-轻触任一图中的来源，即可突出两图中的同一来源，并查看本周与上周相差的百分点。再次点选同一来源取消。单图模式只显示该周占比，点选不会提前初始化另一张图。页面只监听 `itemclick`，按来源名称而非数组下标匹配；后加入或重新加载的图表会读取当前选择。
+轻触任一图中的来源，即可突出两图中的同一来源，并查看本周与上周相差的百分点。再次点选同一来源，或点击任一画布的空白区域，可同时取消两图的高亮。单图模式只显示该周占比，点选不会提前初始化另一张图。页面只监听 `itemclick` 和 `blankclick`，按来源名称而非数组下标匹配；后加入或重新加载的图表会读取当前选择。
 
 `provideEChartsBundle()` 返回的 `preload` 还提供同步方法 `preload.getBundle()`。例如，点击图表后可用 `preload.getBundle()?.findVisitorChannel(event.name)` 查询分包内的数据，无需把两周数据附在每个图表元素上。该方法不触发下载、配置求值或画布创建；未加载、加载中、失败或超时时返回 `undefined`。它不是响应式状态，若需要等待加载完成请先调用 `await preload()`。
 
@@ -217,6 +217,8 @@ const option = defineEChartsOptions({
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 
 ### 按需转发事件
+
+`<ECharts :forward-events="['itemclick', 'blankclick']" @itemclick="selectItem" @blankclick="clearSelection" />` 可区分数据点与空白点击。`blankclick` 只返回相对画布左上角的 `{ x, y }`（逻辑像素）。图例、静默图元等被 ZRender 命中的区域不算空白。该事件需显式订阅，不改变默认 `zr:click` 的行为。
 
 只需要定位数据点时，用 `<ECharts :forward-events="['itemclick']" @itemclick="openDay" />`。`EChartsItemClickEvent` 只包含 `seriesIndex`、`dataIndex`、`name` 和可选的 `seriesType`、`dataType`，不传原始数据、样式或渲染对象。`dataIndex` 是缩放前的源数据索引。该派生事件需显式加入列表，默认 `all` 不会重复发送。需要业务数据或非系列点击时请使用原始 `click`。
 

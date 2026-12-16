@@ -48,6 +48,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
 const emit = defineEmits<{
   'click': [event: unknown]
   'itemclick': [event: EChartsEvents['itemclick']]
+  'blankclick': [event: EChartsEvents['blankclick']]
   'dblclick': [event: unknown]
   'mouseover': [event: unknown]
   'mouseout': [event: unknown]

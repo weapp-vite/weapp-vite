@@ -88,6 +88,8 @@ export interface EChartsItemClickEvent {
 export interface EChartsEvents {
   'click': ECElementEvent
   'itemclick': EChartsItemClickEvent
+  /** 未命中任何图元时的画布局部坐标，单位为逻辑像素。 */
+  'blankclick': { x: number, y: number }
   'dblclick': ECElementEvent
   'mouseover': ECElementEvent
   'mouseout': ECElementEvent

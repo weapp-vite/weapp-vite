@@ -80,13 +80,14 @@ function itemClickEvent(payload: EChartsEvents['click']): EChartsEvents['itemcli
 export function bindChartEvents(
   chart: EChartsType,
   events: EChartsProps['forwardEvents'],
-  forward: (name: typeof chartEvents[number] | 'itemclick', payload: unknown) => void,
+  forward: (name: typeof chartEvents[number] | 'itemclick' | 'blankclick', payload: unknown) => void,
 ) {
   if (events?.length === 0) {
     return
   }
   // 派生事件只在显式订阅时生成，默认模式不额外转发一次点击。
-  const onItemClick = events && events !== 'all' && events.includes('itemclick')
+  const explicit = events && events !== 'all' ? events : undefined
+  const onItemClick = explicit?.includes('itemclick')
     ? (payload: EChartsEvents['click']) => {
         const item = itemClickEvent(payload)
         if (item) {
@@ -97,9 +98,20 @@ export function bindChartEvents(
   if (onItemClick) {
     chart.on('click', onItemClick)
   }
+  const onBlankClick = explicit?.includes('blankclick')
+    ? ({ target, topTarget, offsetX, offsetY }: EChartsEvents['zr:click']) => {
+        // 静默图元只有 topTarget，不能当作空白区域。
+        if (!target && !topTarget) {
+          forward('blankclick', { x: offsetX, y: offsetY })
+        }
+      }
+    : undefined
+  if (onBlankClick) {
+    chart.getZr().on('click', onBlankClick)
+  }
   const handlers = new Map<string, (payload: unknown) => void>()
   for (const name of chartEvents) {
-    if (events && events !== 'all' && !events.includes(name)) {
+    if (explicit && !explicit.includes(name)) {
       continue
     }
     const handler: (...args: unknown[]) => void = payload => forward(name, payload)
@@ -114,6 +126,9 @@ export function bindChartEvents(
   return () => {
     if (onItemClick) {
       chart.off('click', onItemClick)
+    }
+    if (onBlankClick) {
+      chart.getZr().off('click', onBlankClick)
     }
     for (const [name, handler] of handlers) {
       if (name.startsWith('zr:')) {

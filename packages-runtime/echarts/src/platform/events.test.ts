@@ -20,7 +20,7 @@ it('forwards the source index of a zoomed bar without its raw record or renderer
       }
     }
     const forward = vi.fn()
-    const unbind = bindChartEvents(chart, ['itemclick'], forward)
+    const unbind = bindChartEvents(chart, ['itemclick', 'blankclick'], forward)
     click()
     expect(forward).toHaveBeenCalledExactlyOnceWith('itemclick', { seriesIndex: 0, seriesType: 'bar', dataIndex: 1, name: 'B' })
     unbind?.()
@@ -29,6 +29,45 @@ it('forwards the source index of a zoomed bar without its raw record or renderer
     click()
     expect(forward).toHaveBeenCalledWith('click', expect.objectContaining({ data: expect.objectContaining({ value: 8 }) }))
     expect(forward.mock.calls.some(([name]) => name === 'itemclick')).toBe(false)
+    all?.()
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('only forwards local coordinates on blank clicks and leaves independent zrender handlers intact', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    chart.setOption({
+      animation: false,
+      graphic: [
+        { type: 'rect', silent: true, shape: { x: 10, y: 10, width: 40, height: 40 } },
+        { type: 'rect', shape: { x: 70, y: 10, width: 40, height: 40 } },
+      ],
+    })
+    const click = (x: number) => {
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        dispatchMouseEvent(chart, type, { zrX: x, zrY: 25 })
+      }
+    }
+    const forward = vi.fn()
+    const listener = vi.fn()
+    chart.getZr().on('click', listener)
+    const unbind = bindChartEvents(chart, ['blankclick'], forward)
+    click(25)
+    click(85)
+    expect(forward).not.toHaveBeenCalled()
+    click(160)
+    expect(forward).toHaveBeenCalledExactlyOnceWith('blankclick', { x: 160, y: 25 })
+    unbind?.()
+    click(170)
+    expect(forward).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledTimes(4)
+    const all = bindChartEvents(chart, 'all', forward)
+    click(180)
+    expect(forward.mock.calls.filter(([name]) => name === 'blankclick')).toHaveLength(1)
+    expect(forward).toHaveBeenCalledWith('zr:click', expect.objectContaining({ offsetX: 180 }))
     all?.()
   }
   finally {

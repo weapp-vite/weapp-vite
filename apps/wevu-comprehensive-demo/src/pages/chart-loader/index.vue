@@ -16,6 +16,7 @@ const engineState = ref<'idle' | 'loading' | 'ready' | 'failed' | 'timeout'>('id
 const previousState = ref<ChartState>('idle')
 const bars = ref(false)
 const selected = ref('')
+const visitorEvents = ['itemclick', 'blankclick'] as const
 const preload = provideEChartsBundle(loadCharts, {
   sources: charts => charts.createVisitorOption(false, 'current', selected.value),
   ranking: charts => charts.createVisitorOption(true, 'current', selected.value),
@@ -26,7 +27,7 @@ const preload = provideEChartsBundle(loadCharts, {
 const summary = computed(() => {
   const channel = selected.value && preload.getBundle()?.findVisitorChannel(selected.value)
   if (!channel) {
-    return '轻触图表查看来源占比，再次点击取消'
+    return '轻触来源查看占比，点空白处取消'
   }
   const { name, current, previous } = channel
   if (previousState.value !== 'ready') {
@@ -108,8 +109,8 @@ function retryPrevious() {
     <view class="frame">
       <ECharts
         ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update
-        :forward-events="['itemclick']" :canvas-query-timeout="5000"
-        @itemclick="selectChannel" @inited="state = 'ready'" @error="onError(false)"
+        :forward-events="visitorEvents" :canvas-query-timeout="5000"
+        @itemclick="selectChannel" @blankclick="selected = ''" @inited="state = 'ready'" @error="onError(false)"
       />
       <view v-if="state !== 'ready'" class="status">
         <text v-if="engineState === 'loading'">{{ state === 'loading' ? '正在加载分包引擎…' : '正在预加载引擎，不创建画布' }}</text>
@@ -143,8 +144,8 @@ function retryPrevious() {
       <view class="frame">
         <ECharts
           ref="previousChart" class="previous-chart" :option-key="bars ? 'previousRanking' : 'previousSources'"
-          shallow-update :forward-events="['itemclick']" :canvas-query-timeout="5000"
-          @itemclick="selectChannel" @inited="previousState = 'ready'" @error="onError(true)"
+          shallow-update :forward-events="visitorEvents" :canvas-query-timeout="5000"
+          @itemclick="selectChannel" @blankclick="selected = ''" @inited="previousState = 'ready'" @error="onError(true)"
         />
         <view v-if="previousState !== 'ready'" class="status">
           <button v-if="previousState === 'failed'" size="mini" @tap="retryPrevious">上周图表加载失败，点击重试</button>
