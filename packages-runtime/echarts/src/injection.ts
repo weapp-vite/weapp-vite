@@ -17,11 +17,38 @@ export function provideECharts(value: EChartsEngine): void {
 
 type EngineLoader = () => Promise<EChartsEngine>
 
+export interface EChartsLoadOptions {
+  /** 单次共享加载请求的超时时间（毫秒），不设置或为 0 时不限时。 */
+  timeout?: number
+}
+
+function timedLoader<T>(load: () => Promise<T>, { timeout = 0 }: EChartsLoadOptions = {}) {
+  if (!Number.isFinite(timeout) || timeout < 0 || timeout > 2147483647) {
+    throw new RangeError('ECharts load timeout must be between 0 and 2147483647 ms.')
+  }
+  if (!timeout) {
+    return load
+  }
+  return () => {
+    const request = load()
+    let timer: ReturnType<typeof setTimeout>
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`ECharts load timed out after ${timeout} ms.`)
+        error.name = 'TimeoutError'
+        reject(error)
+      }, timeout)
+    })
+    return Promise.race([request, deadline]).finally(() => clearTimeout(timer))
+  }
+}
+
 /** 返回只预加载引擎的函数，与图表初始化共享请求和成功结果，失败后允许重试。 */
-export function provideEChartsLoader(load: EngineLoader): EngineLoader {
+export function provideEChartsLoader(load: EngineLoader, options?: EChartsLoadOptions): EngineLoader {
+  const request = timedLoader(load, options)
   let pending: Promise<EChartsEngine> | undefined
   const preload = () => {
-    pending ??= Promise.resolve().then(load).catch((error) => {
+    pending ??= Promise.resolve().then(request).catch((error) => {
       pending = undefined
       throw error
     })
@@ -65,7 +92,10 @@ type BundleOption<T> = (bundle: T) => EChartsOption
 export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
   load: () => Promise<T>,
   options: BundleOption<T> | Record<string, BundleOption<T>>,
+  loadOptions?: EChartsLoadOptions,
 ): EngineLoader {
+  // 先确定请求未超时，再写入配置来源，避免迟到的旧分包覆盖重试结果。
+  const request = timedLoader(load, loadOptions)
   let bundle: T | undefined
   function resolve(create: BundleOption<T>) {
     return () => {
@@ -76,7 +106,7 @@ export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
     }
   }
   const preload = provideEChartsLoader(async () => {
-    const loaded = await load()
+    const loaded = await request()
     if (!loaded.canvasEngine) {
       throw new Error('The ECharts bundle must export canvasEngine.')
     }

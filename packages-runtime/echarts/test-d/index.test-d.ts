@@ -26,6 +26,8 @@ expectType<() => Promise<typeof canvasEngine>>(provideEChartsLoader(async () => 
 const loadBundle = async () => ({ canvasEngine, option })
 expectType<() => Promise<typeof canvasEngine>>(provideEChartsBundle(loadBundle, bundle => bundle.option))
 expectType<() => Promise<typeof canvasEngine>>(provideEChartsBundle(loadBundle, { visits: bundle => bundle.option }))
+expectType<() => Promise<typeof canvasEngine>>(provideEChartsBundle(loadBundle, bundle => bundle.option, { timeout: 15000 }))
+expectError(provideEChartsLoader(async () => canvasEngine, { timeout: '15s' }))
 expectError(provideEChartsBundle(async () => ({ option }), () => option))
 expectError(provideEChartsBundle(loadBundle, bundle => bundle.unknown))
 expectError(provideEChartsLoader(async () => ({ init: echarts.init })))

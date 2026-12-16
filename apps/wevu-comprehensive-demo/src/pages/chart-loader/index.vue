@@ -11,33 +11,27 @@ definePageJson({ navigationBarTitleText: '异步图表' })
 const chart = useTemplateRef<EChartsInstance>('chart')
 const bars = ref(false)
 const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
-const engineState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+const engineState = ref<'idle' | 'loading' | 'ready' | 'failed' | 'timeout'>('idle')
 
-const preload = provideEChartsBundle(async () => {
-  engineState.value = 'loading'
-  try {
-    const charts = await loadCharts()
-    engineState.value = 'ready'
-    return charts
-  }
-  catch (error) {
-    engineState.value = 'failed'
-    throw error
-  }
-}, {
+const preload = provideEChartsBundle(loadCharts, {
   sources: charts => charts.createVisitorOption(false),
   ranking: charts => charts.createVisitorOption(true),
-})
+}, { timeout: 15000 })
 
-async function preloadOnly() {
+async function prepareEngine() {
+  if (engineState.value === 'ready' || engineState.value === 'loading') {
+    return
+  }
   if (state.value === 'failed') {
     state.value = 'idle'
   }
+  engineState.value = 'loading'
   try {
     await preload()
+    engineState.value = 'ready'
   }
-  catch {
-    wx.showToast({ title: '引擎预加载失败', icon: 'none' })
+  catch (error) {
+    engineState.value = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'failed'
   }
 }
 
@@ -56,6 +50,7 @@ function toggleChart() {
     state.value = 'idle'
     return
   }
+  void prepareEngine()
   state.value = 'loading'
   void chart.value.init()
 }
@@ -72,6 +67,7 @@ function toggleChart() {
       />
       <view v-if="state !== 'ready'" class="status">
         <text v-if="engineState === 'loading'">{{ state === 'loading' ? '正在加载分包引擎…' : '正在预加载引擎，不创建画布' }}</text>
+        <text v-else-if="engineState === 'timeout'">分包加载超时，请重试</text>
         <text v-else-if="engineState === 'failed'">分包加载失败，请重试</text>
         <text v-else-if="state === 'failed'">画布初始化失败，请重试</text>
         <text v-else-if="state === 'loading'">正在绘制图表…</text>
@@ -83,9 +79,9 @@ function toggleChart() {
     </button>
     <button
       v-if="engineState !== 'ready' && state !== 'loading'" class="preload"
-      :disabled="engineState === 'loading'" :loading="engineState === 'loading'" @tap="preloadOnly"
+      :disabled="engineState === 'loading'" :loading="engineState === 'loading'" @tap="prepareEngine"
     >
-      {{ engineState === 'failed' ? '重试预加载' : '仅预加载引擎' }}
+      {{ engineState === 'failed' || engineState === 'timeout' ? '重试预加载' : '仅预加载引擎' }}
     </button>
     <button v-if="engineState === 'ready' && state !== 'loading'" class="preload" @tap="bars = !bars">
       {{ bars ? '切换为环形图' : '切换为柱状图' }}

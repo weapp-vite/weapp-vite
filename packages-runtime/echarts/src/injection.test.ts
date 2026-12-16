@@ -63,6 +63,54 @@ it('retries a rejected bundle and supplies the successful module to the default 
   expect(typeof option === 'function' && option().title).toEqual({ text: 'Sales' })
 })
 
+it('times out once per shared request and ignores the previous bundle after retry', async () => {
+  vi.useFakeTimers()
+  try {
+    const canvasEngine = { init, setPlatformAPI }
+    const old = Promise.withResolvers<{ canvasEngine: typeof canvasEngine, title: string }>()
+    const load = vi.fn(async () => ({ canvasEngine, title: 'new' })).mockReturnValueOnce(old.promise)
+    const preload = provideEChartsBundle(load, bundle => ({ title: { text: bundle.title } }), { timeout: 100 })
+    expect(vi.getTimerCount()).toBe(0)
+    const pending = preload()
+    const rejected = expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+    await vi.advanceTimersByTimeAsync(75)
+    expect(useEChartsContext().loadEngine!()).toBe(pending)
+    await vi.advanceTimersByTimeAsync(25)
+    await rejected
+    expect(await preload()).toBe(canvasEngine)
+    expect(vi.getTimerCount()).toBe(0)
+    old.resolve({ canvasEngine, title: 'old' })
+    await vi.advanceTimersByTimeAsync(100)
+    const option = useEChartsOption()
+    expect(typeof option === 'function' && option().title).toEqual({ text: 'new' })
+    expect(await preload()).toBe(canvasEngine)
+    expect(load).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('clears engine deadlines on failure and leaves unlimited requests alone', async () => {
+  vi.useFakeTimers()
+  try {
+    const load = vi.fn(async () => ({ init, setPlatformAPI })).mockRejectedValueOnce(new Error('offline'))
+    const preload = provideEChartsLoader(load, { timeout: 100 })
+    await expect(preload()).rejects.toThrow('offline')
+    expect(vi.getTimerCount()).toBe(0)
+    const slow = Promise.withResolvers<{ init: typeof init, setPlatformAPI: typeof setPlatformAPI }>()
+    const pending = provideEChartsLoader(() => slow.promise, { timeout: 0 })()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(vi.getTimerCount()).toBe(0)
+    slow.resolve({ init, setPlatformAPI })
+    await expect(pending).resolves.toMatchObject({ init })
+    expect(() => provideEChartsLoader(load, { timeout: -1 })).toThrow(RangeError)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
 it('shares a pending preload with first render and caches the engine for later charts', async () => {
   const engine = { init, setPlatformAPI }
   const load = vi.fn(async () => engine)
