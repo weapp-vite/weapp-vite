@@ -23,6 +23,7 @@ const chartEvents = [
   'geoselected',
   'geounselected',
   'axisareaselected',
+  'axisbreakchanged',
   'graphroam',
   'georoam',
   'treeroam',

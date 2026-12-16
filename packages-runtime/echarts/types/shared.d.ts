@@ -113,6 +113,7 @@ export interface EChartsEvents {
   'geoselected': unknown
   'geounselected': unknown
   'axisareaselected': unknown
+  'axisbreakchanged': echarts.AxisBreakChangedEvent
   'graphroam': unknown
   'georoam': unknown
   'treeroam': unknown

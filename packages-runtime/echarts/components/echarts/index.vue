@@ -2,7 +2,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
 import type { EChartsTouchEvent } from '../../src/platform/events'
-import type { EChartsProps, EChartsTooltipEvent } from '../../src/types'
+import type { EChartsEvents, EChartsProps, EChartsTooltipEvent } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -74,6 +74,7 @@ const emit = defineEmits<{
   'geoselected': [event: unknown]
   'geounselected': [event: unknown]
   'axisareaselected': [event: unknown]
+  'axisbreakchanged': [event: EChartsEvents['axisbreakchanged']]
   'graphroam': [event: unknown]
   'georoam': [event: unknown]
   'treeroam': [event: unknown]

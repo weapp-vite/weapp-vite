@@ -341,6 +341,34 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(true)
   })
 
+  it('finds nested axis features in spread base, media and timeline options', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({
+        ...{ baseOption: { series: [{ type: 'scatter' }], ...(compact && { grid: { containLabel: true } }) } },
+        ...{ media: [{ ...{ option: { ...{ xAxis: [{ ...(wide && { jitter: 20 }) }] } } } }] },
+        ...{ options: [{ ...(split ? { yAxis: { ...{ breaks: ranges } } } : {}) }] },
+      })
+    `)
+    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridComponent', 'LegacyGridContainLabel', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it('omits overridden layouts and retains conditional single-axis breaks', () => {
+    const [plain, split] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({
+        grid: { ...{ containLabel: true }, containLabel: false },
+        xAxis: { ...{ jitter: 12 }, jitter: 0 },
+        ...{ yAxis: { breaks: ranges } }, yAxis: { breaks: [] },
+        series: [{ type: 'line' }],
+      })
+      chart({ singleAxis: { ...(enabled && { breaks: ranges }) }, series: [{ type: 'themeRiver' }] })
+    `)
+    expect(plain?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart'])
+    expect(split?.modules).toContain('AxisBreak')
+  })
+
   it('registers layout features for axes and series across responsive options', () => {
     const [result] = analyze(`
       import { defineEChartsOptions } from '@wevu/echarts'

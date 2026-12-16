@@ -33,6 +33,26 @@ it('filters chart and zrender events without removing independent listeners or d
   }
 })
 
+it('forwards axis break state changes only while subscribed', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    const breaks = [{ start: 10, end: 50 }]
+    chart.setOption({ animation: false, xAxis: { type: 'category' }, yAxis: { breaks }, series: [{ type: 'bar', data: [4, 60] }] })
+    const forward = vi.fn()
+    const unbind = bindChartEvents(chart, ['axisbreakchanged'], forward)
+    chart.dispatchAction({ type: 'expandAxisBreak', yAxisIndex: 0, breaks })
+    expect(forward.mock.calls[0]).toMatchObject(['axisbreakchanged', { breaks: [{ isExpanded: true, yAxisIndex: 0 }] }])
+    chart.dispatchAction({ type: 'collapseAxisBreak', yAxisIndex: 0, breaks })
+    expect(forward.mock.calls[1]).toMatchObject(['axisbreakchanged', { breaks: [{ isExpanded: false }] }])
+    unbind?.()
+    chart.dispatchAction({ type: 'toggleAxisBreak', yAxisIndex: 0, breaks })
+    expect(forward).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('keeps the original tooltip index after zoom without forwarding internal chart data', () => {
   const payload = {
     dataIndex: 4,

@@ -137,8 +137,9 @@ for (const marker of ['MarkPointView', 'MarkAreaView']) {
 assert(!annotated.retainedModules.some(path => path.endsWith('/marker/MarkLineView.js')), 'Point and area annotations must not retain mark lines.')
 assert(!line.retainedModules.some(path => /\/marker\/Mark\w+View\.js$/.test(path)), 'Plain lines must not retain markers.')
 const layouts = await measure(chartSource('reports/layouts.ts', `{
-  grid: { containLabel: true },
-  xAxis: { type: 'category', jitter: 30 }, yAxis: { breaks: [{ start: 10, end: 50 }] },
+  ...(data.compact && { grid: { containLabel: true } }),
+  xAxis: { type: 'category', ...(data.spread && { jitter: 30 }) },
+  ...{ yAxis: { breaks: [{ start: 10, end: 50 }] } },
   series: [{ type: 'scatter', data, labelLayout: { hideOverlap: true } }],
 }`), 'chart-layouts.mjs')
 for (const feature of ['axis/installBreak.js', 'scatter/jitterLayout.js', 'label/installLabelLayout.js', 'cartesian/legacyContainLabel.js']) {

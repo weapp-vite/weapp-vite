@@ -21,6 +21,7 @@ const teams = ['产品', '设计', '研发', '运营', '市场']
 const areas = ['北园', '西园', '中心', '东园', '南园']
 
 export const batchSize = 64
+export const trafficBreak = { start: 150, end: 850 }
 
 export function trafficWindow(overview: boolean) {
   return defineEChartsOptions({
@@ -876,7 +877,7 @@ const examples: Example[] = [
   {
     id: 'axis-break',
     name: '断轴柱图',
-    title: '活动日流量 · 点击断轴展开',
+    title: '活动日流量 · 对照完整刻度',
     create: () =>
       defineEChartsOptions({
         grid: { ...grid, left: 48 },
@@ -884,7 +885,7 @@ const examples: Example[] = [
         yAxis: {
           type: 'value',
           max: 1000,
-          breaks: [{ start: 150, end: 850, gap: 18 }],
+          breaks: [{ ...trafficBreak, gap: 18 }],
           breakArea: { expandOnClick: true },
         },
         series: [

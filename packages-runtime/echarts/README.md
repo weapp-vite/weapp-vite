@@ -95,6 +95,8 @@ const preload = provideEChartsBundle(loadCharts, {
 
 插件根据坐标轴的 `breaks`、`jitter` 和系列的 `labelLayout` 按需注册 `AxisBreak`、`ScatterJitter` 和 `LabelLayout`。把这些配置放在 `baseOption`、`media` 或时间轴的 `options` 中也能识别。
 
+内联对象展开同样支持网格、坐标轴与响应式覆盖配置，例如 `yAxis: { ...(compact && { breaks: ranges }) }`。微信画廊 `/pages/chart-gallery/index?chart=axis-break` 支持轻触断轴展开，也可以用按钮调用 `dispatchAction({ type: 'toggleAxisBreak', yAxisIndex: 0, breaks: [{ start: 150, end: 850 }] })`。监听 `@axisbreakchanged`，从 `event.breaks` 读取实际的 `isExpanded` 状态。
+
 ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' }`，将坐标轴标签限制在网格布局范围内。兼容旧项目时，插件会为 `grid.containLabel: true` 或运行时开关注册 `LegacyGridContainLabel`，显式关闭则不引入。若整个 `grid` 来自外部变量且使用旧布局，请在插件 `modules` 中显式添加该模块。此兼容选项与微信 `canvas-type="legacy"` 无关。
 
 声明 `matrix` 时插件注册 `MatrixComponent`。`rows.map()` 和 `Array.from()` 的内联同步回调可以直接返回配置，也可以先计算数据，再用 `return` 返回配置对象。插件合并不同分支返回的系列类型，不会把嵌套函数返回的数据项当作系列。外部回调或无法静态判断的返回值仍需显式指定图表模块。

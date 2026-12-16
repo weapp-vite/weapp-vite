@@ -321,39 +321,36 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
     else if (node?.type === 'ObjectExpression') {
       if (section === 'media') {
-        readSection(propertyValue(node, 'option'), 'override')
+        visitField(node, 'option', value => readSection(value, 'override'))
       }
       else if (section === 'base' || section === 'override') {
         visitField(node, 'series', value => readSection(value, section === 'base' ? 'series' : 'seriesOverride'))
-        for (const property of objectProperties(node)) {
-          const key = propertyName(property.key)
-          if (key === 'grid') {
-            readSection(property.value as AstNode | undefined, 'grid')
-          }
-          else if (key === 'xAxis' || key === 'yAxis' || key === 'singleAxis') {
-            readSection(property.value as AstNode | undefined, 'axis')
-          }
-        }
+        visitField(node, 'grid', value => readSection(value, 'grid'))
+        const readAxis = (value: AstNode | undefined) => readSection(value, 'axis')
+        visitField(node, 'xAxis', readAxis)
+        visitField(node, 'yAxis', readAxis)
+        visitField(node, 'singleAxis', readAxis)
       }
       else if (section === 'grid') {
-        for (const property of objectProperties(node)) {
-          if (property.type === 'SpreadElement') {
-            readSection(property.argument, 'grid')
-          }
-          else if (propertyName(property.key) === 'containLabel' && featureEnabled(property.value as AstNode | undefined)) {
+        visitField(node, 'containLabel', (value) => {
+          if (featureEnabled(value)) {
             modules.add('LegacyGridContainLabel')
           }
-        }
+        })
       }
       else if (section === 'axis') {
-        const breaks = unwrapExpression(propertyValue(node, 'breaks'))
-        if (breaks && (breaks.type !== 'ArrayExpression' || breaks.elements?.length)) {
-          modules.add('AxisBreak')
-        }
-        const jitter = unwrapExpression(propertyValue(node, 'jitter'))
-        if (jitter && jitter.value !== 0) {
-          modules.add('ScatterJitter')
-        }
+        visitField(node, 'breaks', (value) => {
+          const breaks = unwrapExpression(value)
+          if (breaks && (breaks.type !== 'ArrayExpression' || breaks.elements?.length)) {
+            modules.add('AxisBreak')
+          }
+        })
+        visitField(node, 'jitter', (value) => {
+          const jitter = unwrapExpression(value)
+          if (jitter && jitter.value !== 0) {
+            modules.add('ScatterJitter')
+          }
+        })
       }
       else {
         visitField(node, 'labelLayout', () => modules.add('LabelLayout'))
@@ -373,9 +370,11 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   }
 
-  readSection(propertyValue(option, 'baseOption') ?? option, 'base')
-  readSection(propertyValue(option, 'media'), 'media')
-  readSection(propertyValue(option, 'options'), 'override')
+  if (!visitField(option, 'baseOption', value => readSection(value, 'base'))) {
+    readSection(option, 'base')
+  }
+  visitField(option, 'media', value => readSection(value, 'media'))
+  visitField(option, 'options', value => readSection(value, 'override'))
   walk(option, (node) => {
     // encode.tooltip 是数据维度映射，不是提示框配置。
     if (node.type === 'Property' && propertyName(node.key) === 'encode') {

@@ -3,7 +3,7 @@ import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
-import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficWindow } from './charts'
+import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficBreak, trafficWindow } from './charts'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
@@ -25,7 +25,14 @@ const title = computed(() => {
   }
   return detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`
 })
-const forwardEvents = computed(() => getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const)
+const isAxisBreak = computed(() => getExample(active.value).id === 'axis-break')
+const expanded = ref(false)
+const forwardEvents = computed(() => {
+  if (isAxisBreak.value) {
+    return ['axisbreakchanged'] as const
+  }
+  return getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const
+})
 const disableScroll = computed(() => !overview.value && getExample(active.value).disableScroll === true)
 const failure = ref('')
 const updateOptions = { notMerge: true }
@@ -63,6 +70,17 @@ function openDay({ seriesType, dataIndex }: EChartsEvents['click']) {
   if (getExample(active.value).detail && detailDay.value < 0 && seriesType === 'bar' && days[dataIndex]) {
     detailDay.value = dataIndex
   }
+}
+
+function onBreakChange(event: EChartsEvents['axisbreakchanged']) {
+  const change = event.breaks.find(item => item.yAxisIndex === 0)
+  if (isAxisBreak.value && change) {
+    expanded.value = change.isExpanded
+  }
+}
+
+function toggleBreak() {
+  preview.value?.dispatchAction({ type: 'toggleAxisBreak', yAxisIndex: 0, breaks: [trafficBreak] })
 }
 
 function toggleWindow() {
@@ -103,6 +121,7 @@ function select(index: number) {
   detailDay.value = -1
   dark.value = false
   overview.value = false
+  expanded.value = false
   active.value = index
   if (ready.value) {
     failure.value = ''
@@ -132,12 +151,16 @@ function onError(error: Error) {
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
-          :canvas-query-timeout="5000" @click="openDay" @inited="ready = true" @error="onError"
+          :canvas-query-timeout="5000" @click="openDay" @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
         />
         <view v-if="!ready" class="preview-status">
           <button v-if="failure" size="mini" @tap="retryPreview">{{ failure }}，点击重试</button>
           <text v-else>正在加载图表…</text>
         </view>
+      </view>
+      <view v-if="ready && isAxisBreak" class="batch-actions">
+        <text>{{ expanded ? '完整刻度' : `已压缩 ${trafficBreak.start}–${trafficBreak.end}` }}</text>
+        <button size="mini" @tap="toggleBreak">{{ expanded ? '收起断轴' : '展开断轴' }}</button>
       </view>
       <view v-if="ready && isSlider" class="batch-actions">
         <text>{{ overview ? '全部 168 小时' : '拖动手柄调整范围' }}</text>
