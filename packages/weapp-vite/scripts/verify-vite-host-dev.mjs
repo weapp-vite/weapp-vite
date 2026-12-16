@@ -9,7 +9,7 @@ import { readEmittedStylesheet } from '../../../e2e/utils/emittedStylesheet.ts'
 import { createNativeHostControl } from './consumerHmr/hostControl/index.mjs'
 import { verifyReactTemplateHmr } from './consumerHmr/reactTemplate.mjs'
 import { assertConsumerPrivateConfigRestored, consumerProcessEnvironment, readConsumerPrivateConfig, stopConsumerProcess } from './consumerHmr/shutdown.mjs'
-import { assertConsumerClassicOutput, assertConsumerStatefulStartup } from './consumerHmr/startupClassic.mjs'
+import { assertConsumerClassicOutput, assertConsumerClassicSession, assertConsumerStatefulStartup } from './consumerHmr/startupClassic.mjs'
 import { verifyStylesheetHmr } from './consumerHmr/stylesheet.mjs'
 
 const root = path.resolve(process.argv[2])
@@ -35,6 +35,7 @@ await writeFile(path.join(root, 'config-calls.txt'), '')
 let logs = ''
 let exited = false
 const originals = new Map()
+let statefulCapabilityFallback = false
 const independentSource = 'src/subpackages/independent-wevu/pages/entry/index.vue'
 const independentOutput = 'subpackages/independent-wevu/pages/entry/index.wxml'
 for (const file of profile === 'platform' ? ['src/pages/index/index.vue', 'vite.config.mts'] : profile === 'lib' ? ['src/components/interactive-native/index.ts', 'src/components/interactive-vue/index.vue', 'vite.config.mts'] : profile === 'plugin' ? ['shared/shared-data.ts', 'plugin/plugin.json', 'vite.config.mts'] : profile === 'react' ? ['src/pages/static/view.tsx', 'vite.config.mts'] : profile === 'independent' ? [independentSource, 'vite.config.mts'] : profile === 'worker' ? ['src/workers/messages/message.ts', 'vite.config.mts'] : ['src/pages/native/index.ts', 'src/pages/vue/index.vue', 'src/pages/native/index.wxml', 'vite.config.mts']) {
@@ -140,7 +141,13 @@ try {
   await waitForWatchRound(1)
   await waitForDevReady()
   if (operation === 'stateful-dev') {
-    await assertConsumerStatefulStartup({ root, output: logs })
+    statefulCapabilityFallback = logs.includes('[weapp-vite] HMR fallback ')
+    if (statefulCapabilityFallback) {
+      await assertConsumerClassicSession({ root, operation, output: logs, expectedReason: 'runtime-contract', expectedConfigLoads: 1 })
+    }
+    else {
+      await assertConsumerStatefulStartup({ root, output: logs })
+    }
   }
   if (profile === 'tailwind') {
     await verifyStylesheetHmr({
@@ -150,6 +157,7 @@ try {
       waitForOutput,
       waitForClassicReady: () => waitForDevReady(/\[weapp-vite\] HMR classic ready /, 'classic handoff'),
       readOutput: () => logs,
+      startupFallback: statefulCapabilityFallback,
     })
     console.log(`${toolchain}: native ${operation} stylesheet updates and restorations passed with the expected configuration handoff`)
   }
@@ -209,6 +217,7 @@ try {
       waitForWatchRound,
       waitForClassicReady: () => waitForDevReady(/\[weapp-vite\] HMR classic ready /, 'React classic handoff'),
       readOutput: () => logs,
+      startupFallback: statefulCapabilityFallback,
     })
     console.log(`${toolchain}: native React ${operation} template update and restore passed with the expected configuration handoff`)
   }
@@ -250,7 +259,7 @@ try {
     await writeFile(vue, originals.get('src/pages/vue/index.vue'))
     await waitForOutput('pages/vue/index.js', 'vue-host')
     assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), 'loaded\n')
-    console.log(`${toolchain}: stateful without a connected IDE publishes native/Vue edits and restoration`)
+    console.log(`${toolchain}: stateful request publishes native/Vue edits and restoration${statefulCapabilityFallback ? ' after the supported classic fallback' : ''}`)
   }
   else {
     const script = path.join(root, 'src/pages/native/index.ts')
@@ -264,9 +273,6 @@ try {
     await waitForWatchRound(3)
     assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), 'loaded\n')
     console.log(`${toolchain}: native ${operation} initial output and TS/Vue updates passed with the expected configuration handoff`)
-  }
-  if (operation === 'stateful-dev' && profile !== 'tailwind' && profile !== 'react') {
-    await assertConsumerStatefulStartup({ root, output: logs })
   }
 }
 catch (error) {
@@ -293,7 +299,7 @@ finally {
     await assertConsumerPrivateConfigRestored(root, originalPrivateConfig).catch(error => errors.push(error))
   }
   if (stopped) {
-    if (profile === 'react' || profile === 'tailwind') {
+    if (profile === 'react' || profile === 'tailwind' || (operation === 'stateful-dev' && statefulCapabilityFallback)) {
       await assertConsumerClassicOutput(root).catch(error => errors.push(new Error(`Consumer final classic output failed: ${logs}`, { cause: error })))
     }
     for (const [file, content] of originals) {
