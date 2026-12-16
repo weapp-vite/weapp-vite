@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, nextTick, ref, useTemplateRef } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
 provideECharts(canvasEngine)
+const dark = ref(false)
+provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
@@ -23,6 +25,11 @@ const finished = ref(false)
 const exporting = ref(false)
 const snapshot = ref('')
 const failure = ref('')
+
+function toggleTheme() {
+  snapshot.value = ''
+  dark.value = !dark.value
+}
 
 function handleError(error: Error) {
   failure.value = error.message
@@ -218,7 +225,10 @@ function handleChartClick(event: unknown) {
 
 <template>
   <view class="page">
-    <text class="page-title">每周访问趋势</text>
+    <view class="chart-heading">
+      <text class="page-title">每周访问趋势</text>
+      <button size="mini" :disabled="exporting || initializing" @tap="toggleTheme">{{ dark ? '浅色图表' : '深色图表' }}</button>
+    </view>
     <view class="chart-mode">
       <text v-if="trendTip">{{ trendTip }}</text>
       <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
@@ -280,9 +290,19 @@ function handleChartClick(event: unknown) {
   padding: 32rpx;
 }
 
+.chart-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.chart-heading button {
+  margin: 0;
+}
+
 .page-title {
   display: block;
-  margin-bottom: 24rpx;
   font-size: 36rpx;
   font-weight: 600;
 }

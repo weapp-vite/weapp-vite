@@ -22,7 +22,7 @@ import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
-import { createChartLoading, resolveUpdateOptions } from '../../src/update'
+import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -145,7 +145,8 @@ function useChart() {
 
   const active = computed(() => pageVisible.value && props.visible !== false)
   const currentOption = computed(() => props.option ?? (injectedOption ? toValue(injectedOption) : undefined) ?? (context.option ? toValue(context.option) : undefined))
-  const currentTheme = computed(() => props.theme ?? (context.theme ? toValue(context.theme) : undefined))
+  // 微信将未传入的 String 属性初始化为 ''，此时仍应继承页面主题。
+  const currentTheme = computed(() => props.theme || (context.theme ? toValue(context.theme) : undefined))
   const currentInitOptions = computed(() => props.initOptions ?? (context.initOptions ? toValue(context.initOptions) : undefined))
   const currentUpdateOptions = computed(() => props.updateOptions ?? (context.updateOptions ? toValue(context.updateOptions) : undefined))
   const currentLoadingOptions = computed(() => props.loadingOptions ?? (context.loadingOptions ? toValue(context.loadingOptions) : undefined))
@@ -191,6 +192,26 @@ function useChart() {
     loading.sync(instanceRef, active.value)
   }
 
+  let pendingTheme = false
+
+  function updateTheme() {
+    if (!instanceRef) {
+      return
+    }
+    pendingTheme = !active.value || !applyChartTheme(
+      instanceRef,
+      toRaw(currentTheme.value),
+      props.manualUpdate ? undefined : toRaw(currentOption.value),
+    )
+  }
+
+  function setOption(option: EChartsOption, options?: Parameters<EChartsType['setOption']>[1]) {
+    instanceRef?.setOption(toRaw(option), options)
+    if (pendingTheme) {
+      updateTheme()
+    }
+  }
+
   function updateOption(option = currentOption.value) {
     if (!active.value) {
       pendingOption.value = true
@@ -199,8 +220,7 @@ function useChart() {
     if (!instanceRef || props.manualUpdate || !option) {
       return
     }
-    const raw = toRaw(option) as EChartsOption
-    instanceRef.setOption(raw, resolveUpdateOptions(raw, currentUpdateOptions.value))
+    setOption(option, resolveUpdateOptions(option, currentUpdateOptions.value))
     pendingOption.value = false
   }
 
@@ -512,6 +532,7 @@ function useChart() {
     generation++
     resizeVersion++
     pendingResize = undefined
+    pendingTheme = false
     initializing = undefined
     requested = false
     resizeObserver?.disconnect()
@@ -657,6 +678,9 @@ function useChart() {
     loading.sync(instanceRef, visible)
     if (visible) {
       void initialize()
+      if (pendingTheme) {
+        updateTheme()
+      }
       if (pendingOption.value) {
         updateOption()
       }
@@ -675,7 +699,8 @@ function useChart() {
     },
     { deep: true },
   )
-  watch([currentTheme, currentInitOptions], () => {
+  watch(currentTheme, updateTheme, { deep: true })
+  watch(currentInitOptions, () => {
     if (instanceRef) {
       dispose()
       void init()
@@ -717,7 +742,7 @@ function useChart() {
     showLoading,
     hideLoading,
     canvasId,
-    setOption: (option: EChartsOption, updateOptions?: Parameters<EChartsType['setOption']>[1]) => instanceRef?.setOption(toRaw(option), updateOptions),
+    setOption,
     resize,
     dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0]) => instanceRef?.dispatchAction(payload),
     getWidth: () => instanceRef?.getWidth() ?? 0,

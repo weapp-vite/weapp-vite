@@ -41,3 +41,44 @@ export function resolveUpdateOptions({ series }: EChartsOption, explicit?: SetOp
   // 无 id 的系列可能是按下标更新的局部配置，不能替换整个集合。
   return series.every(item => item?.id != null) ? replaceSeries : undefined
 }
+
+interface ChartState {
+  series?: { id?: string, name?: string, type: string, data?: unknown[] }[]
+  dataZoom?: { start: number, end: number }[]
+  legend?: { selected: Record<string, boolean> }[]
+}
+
+export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
+  // ECharts 6 换肤时从首次 setOption 的备份重建模型，不能直接回填含旧主题默认值的 getOption()。
+  const state = chart.getOption() as ChartState | null
+  if (!state) {
+    return false
+  }
+  chart.setTheme(theme ?? 'default', { silent: true })
+  const next: EChartsOption = option ? { ...option } : {}
+  if (!next.series && state.series) {
+    next.series = state.series.map(item => item && ({
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      data: item.data,
+    })) as EChartsOption['series']
+  }
+  if (state.dataZoom?.length) {
+    const zoom = next.dataZoom
+    next.dataZoom = state.dataZoom.map((item, index) => item && ({
+      ...(Array.isArray(zoom) ? zoom[index] : zoom),
+      start: item.start,
+      end: item.end,
+    }))
+  }
+  if (state.legend?.length) {
+    const legend = next.legend
+    next.legend = state.legend.map((item, index) => item && ({
+      ...(Array.isArray(legend) ? legend[index] : legend),
+      selected: item.selected,
+    }))
+  }
+  chart.setOption(next, { ...resolveUpdateOptions(next), silent: true })
+  return true
+}

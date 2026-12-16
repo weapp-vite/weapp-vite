@@ -84,6 +84,10 @@ const option = defineEChartsOptions({
 
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
+### 动态主题
+
+页面 setup 中调用 `provideEChartsTheme(() => dark.value ? 'dark' : 'default')` 可为多张图切换主题，单张图的 `theme` 属性优先。切换主题不重建 Canvas；尚未加载的图表在首次初始化时读取最新主题，隐藏的图表恢复显示时再更新。已导出的静态图片不会自动换肤，需要重新生成。
+
 ### 数据加载遮罩
 
 `<ECharts :loading="pending" :loading-options="{ text: '加载中' }" />` 控制已初始化图表的遮罩。也可以用组件 ref 调用 `showLoading({ text: '加载中' })`、`showLoading('default', options)` 和 `hideLoading()`。声明式属性变化会覆盖手动设置。

@@ -1,7 +1,39 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init } from 'echarts'
 import { expect, it } from 'vitest'
-import { createChartLoading, resolveUpdateOptions } from './update'
+import { applyChartTheme, createChartLoading, resolveUpdateOptions } from './update'
+
+it('keeps manual data, zoom and legend selection when switching themes in place', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    chart.setOption({
+      animation: false,
+      xAxis: { type: 'category', data: ['A', 'B', 'C'] },
+      yAxis: {},
+      legend: {},
+      dataZoom: [{ type: 'inside' }],
+      series: [
+        { name: 'current', type: 'line', data: [1, 2, 3] },
+        { name: 'previous', type: 'line', data: [3, 2, 1] },
+      ],
+    })
+    chart.setOption({ series: [{ data: [2, 4, 6] }] })
+    chart.dispatchAction({ type: 'dataZoom', start: 50, end: 100 })
+    chart.dispatchAction({ type: 'legendUnSelect', name: 'previous' })
+    for (const theme of ['dark', undefined]) {
+      applyChartTheme(chart, theme)
+      expect(chart.getOption()).toMatchObject({
+        series: [{ data: [2, 4, 6] }, { data: [3, 2, 1] }],
+        dataZoom: [{ start: 50, end: 100 }],
+        legend: [{ selected: { previous: false } }],
+      })
+      expect(Boolean(chart.getOption().backgroundColor)).toBe(theme === 'dark')
+    }
+  }
+  finally {
+    chart.dispose()
+  }
+})
 
 it('restores a deferred loading mask without modifying the caller options', () => {
   const loading = createChartLoading()
