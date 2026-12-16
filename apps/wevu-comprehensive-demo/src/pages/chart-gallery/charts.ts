@@ -22,6 +22,26 @@ const areas = ['北园', '西园', '中心', '东园', '南园']
 
 export const batchSize = 64
 
+export function trafficWindow(overview: boolean) {
+  return defineEChartsOptions({
+    grid: { ...grid, bottom: overview ? 42 : 80 },
+    dataZoom: overview
+      ? []
+      : [{
+          type: 'slider' as const,
+          xAxisIndex: 0,
+          startValue: 120,
+          endValue: 167,
+          minValueSpan: 11,
+          bottom: 8,
+          height: 32,
+          handleSize: '110%',
+          realtime: false,
+          showDetail: false,
+        }],
+  })
+}
+
 function hourlyTraffic(day: number, hour: number) {
   const peak = Math.max(0, 1 - Math.abs(hour - 14) / 9)
   return Math.round(peak * (day < 5 ? 90 : 140)) + (day * 24 + hour) * 17 % 23
@@ -1015,21 +1035,10 @@ const examples: Example[] = [
         return [`${days[day]} ${hour}时`, hourlyTraffic(day, hour)]
       })
       return defineEChartsOptions({
+        ...trafficWindow(false),
         dataset: { sourceHeader: false, source: rows },
-        grid: { ...grid, bottom: 80 },
         xAxis: { type: 'category', axisLabel: { hideOverlap: true } },
         yAxis: { type: 'value' },
-        dataZoom: {
-          xAxisIndex: 0,
-          startValue: 120,
-          endValue: 167,
-          minValueSpan: 11,
-          bottom: 8,
-          height: 32,
-          handleSize: '110%',
-          realtime: false,
-          showDetail: false,
-        },
         series: [{
           type: 'line',
           showSymbol: false,

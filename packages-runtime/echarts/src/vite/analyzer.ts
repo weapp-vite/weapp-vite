@@ -153,19 +153,30 @@ function visualMapModule(node: AstNode, typeNode: AstNode | undefined): EChartsM
   return !calculable || calculable.value === false ? piecewise : fallback
 }
 
-function componentModule(key: keyof typeof componentFallbacks, value: AstNode | undefined): EChartsModuleName {
+function componentModule(key: keyof typeof componentFallbacks, value: AstNode | undefined): EChartsModuleName | undefined {
   const fallback = componentFallbacks[key]
   const node = unwrapExpression(value)
+  if (node?.type === 'ConditionalExpression') {
+    const yes = componentModule(key, node.consequent)
+    const no = componentModule(key, node.alternate)
+    return yes && no && yes !== no ? fallback : yes ?? no
+  }
+  if (node?.type === 'SpreadElement') {
+    return componentModule(key, node.argument)
+  }
   if (node?.type === 'ArrayExpression') {
     let selected: EChartsModuleName | undefined
     for (const element of node.elements ?? []) {
       const next = componentModule(key, element)
+      if (!next) {
+        continue
+      }
       if (selected && selected !== next) {
         return fallback
       }
       selected = next
     }
-    return selected ?? fallback
+    return selected
   }
   if (node?.type === 'ObjectExpression' && !objectProperties(node).some(item => item.computed || item.type === 'SpreadElement')) {
     const typeNode = propertyValue(node, 'type')
@@ -355,7 +366,10 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         continue
       }
       if (name === 'dataZoom' || name === 'legend' || name === 'visualMap') {
-        modules.add(componentModule(name, property.value as AstNode | undefined))
+        const module = componentModule(name, property.value as AstNode | undefined)
+        if (module) {
+          modules.add(module)
+        }
       }
       else if (name && Object.hasOwn(optionKeyToModules, name)) {
         for (const module of optionKeyToModules[name as keyof typeof optionKeyToModules]) {

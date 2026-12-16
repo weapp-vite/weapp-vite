@@ -111,6 +111,11 @@ for (const [config, required, unused] of [
   assert(entry.retainedModules.some(path => path.includes(`/visualMap/${required}View.js`)), `Missing ${required} visual map.`)
   assert(!entry.retainedModules.some(path => path.includes(`/visualMap/${unused}View.js`)), `Unexpected ${unused} visual map.`)
 }
+const optionalSlider = await measure(chartSource('reports/window.ts', `{
+  xAxis: {}, yAxis: {}, dataZoom: data.enabled ? [{ type: 'slider' }] : [], series: [{ type: 'line', data: data.rows }],
+}`), 'optional-slider.mjs')
+assert(optionalSlider.retainedModules.some(path => path.endsWith('/dataZoom/SliderZoomView.js')), 'An optional slider needs its view.')
+assert(!optionalSlider.retainedModules.some(path => path.endsWith('/dataZoom/InsideZoomView.js')), 'An empty branch must not add inside zoom.')
 const pagedLegend = await measure(chartSource('reports/days.ts', `{
   legend: { type: 'scroll' }, xAxis: {}, yAxis: {}, series: [{ type: 'line', data }],
 }`), 'paged-legend.mjs')

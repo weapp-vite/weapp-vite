@@ -64,6 +64,10 @@ describe('ECharts option module analysis', () => {
 
   it.each([
     ['{ type: "inside" }', 'DataZoomInsideComponent'],
+    ['enabled ? [{ type: "slider" }] : []', 'DataZoomSliderComponent'],
+    ['[...(enabled ? [] : [{ type: "inside" }])]', 'DataZoomInsideComponent'],
+    ['enabled ? { type: "inside" } : { type: "slider" }', 'DataZoomComponent'],
+    ['enabled ? [] : settings', 'DataZoomComponent'],
     ['{ start: 20, end: 80 }', 'DataZoomSliderComponent'],
     ['[{ start: 10 }, { type: "slider" }]', 'DataZoomSliderComponent'],
     ['[{ start: 10 }, { type: "inside" }]', 'DataZoomComponent'],
@@ -82,6 +86,8 @@ describe('ECharts option module analysis', () => {
 
   it.each([
     ['{}', 'LegendPlainComponent'],
+    ['wide ? { top: 10 } : [{ type: "plain" }]', 'LegendPlainComponent'],
+    ['[...(more ? [{ type: "scroll" }] : []), { type: "plain" }]', 'LegendComponent'],
     ['[{ type: "plain" }, { top: 20 }]', 'LegendPlainComponent'],
     ['{ type: "scroll" as const }', 'LegendScrollComponent'],
     ['[{ type: "plain" }, { type: "scroll" }]', 'LegendComponent'],
@@ -98,6 +104,7 @@ describe('ECharts option module analysis', () => {
 
   it.each([
     ['{ min: 0, max: 100 }', 'VisualMapContinuousComponent'],
+    ['enabled ? { pieces: [{ lt: 5 }] } : []', 'VisualMapPiecewiseComponent'],
     ['{ type: "piecewise" }', 'VisualMapPiecewiseComponent'],
     ['{ type: "continuous", splitNumber: 4 }', 'VisualMapContinuousComponent'],
     ['{ categories: ["A", "B"], calculable: true }', 'VisualMapPiecewiseComponent'],
@@ -130,6 +137,14 @@ describe('ECharts option module analysis', () => {
     `)
     expect(result?.modules.filter(name => name.startsWith('Mark'))).toEqual(expected)
     expect(result?.unknownSeries).toEqual([])
+  })
+
+  it('omits empty component lists without dropping adjacent entries', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ legend: [], visualMap: active ? [] : [], dataZoom: [{ type: 'inside' }, ...[]], series: [{ type: 'line' }] })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'DataZoomInsideComponent', 'LineChart'])
   })
 
   it('distinguishes tooltip dimensions from a real tooltip', () => {

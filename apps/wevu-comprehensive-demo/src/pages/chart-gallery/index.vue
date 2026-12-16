@@ -3,7 +3,7 @@ import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
-import { batchSize, chartNames, days, getExample, resolveChartIndex } from './charts'
+import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficWindow } from './charts'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
@@ -17,9 +17,16 @@ const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const detailDay = ref(-1)
 const themeHint = computed(() => getExample(active.value).themeHint ?? '')
 const dark = ref(false)
-const title = computed(() => detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`)
+const isSlider = computed(() => getExample(active.value).id === 'slider')
+const overview = ref(false)
+const title = computed(() => {
+  if (overview.value) {
+    return '小时客流 · 全周概览'
+  }
+  return detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`
+})
 const forwardEvents = computed(() => getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const)
-const disableScroll = computed(() => getExample(active.value).disableScroll === true)
+const disableScroll = computed(() => !overview.value && getExample(active.value).disableScroll === true)
 const failure = ref('')
 const updateOptions = { notMerge: true }
 
@@ -31,9 +38,9 @@ onLoad((query) => {
 })
 
 function shareChart() {
-  const { id, name } = getExample(active.value)
+  const { id, name, title: initialTitle } = getExample(active.value)
   const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
-  return { title: `${name} · ${title.value}`, query: `chart=${id}${day}` }
+  return { title: `${name} · ${day ? title.value : initialTitle}`, query: `chart=${id}${day}` }
 }
 
 onShareAppMessage(() => {
@@ -58,6 +65,14 @@ function openDay({ seriesType, dataIndex }: EChartsEvents['click']) {
   }
 }
 
+function toggleWindow() {
+  if (!preview.value || !isSlider.value) {
+    return
+  }
+  preview.value.setOption(trafficWindow(!overview.value), { replaceMerge: 'dataZoom' })
+  overview.value = !overview.value
+}
+
 function appendBatch() {
   const batch = getExample(active.value).batch
   if (!batch || !ready.value || !preview.value || count.value >= maxPoints) {
@@ -80,6 +95,7 @@ function select(index: number) {
   count.value = batchSize
   detailDay.value = -1
   dark.value = false
+  overview.value = false
   failure.value = ''
   active.value = index
 }
@@ -102,6 +118,10 @@ function onError(error: Error) {
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
           @click="openDay" @inited="ready = true" @error="onError"
         />
+      </view>
+      <view v-if="isSlider" class="batch-actions">
+        <text>{{ overview ? '全部 168 小时' : '拖动手柄调整范围' }}</text>
+        <button size="mini" :disabled="!ready" @tap="toggleWindow">{{ overview ? '周末滑块' : '全周概览' }}</button>
       </view>
       <view v-if="themeHint" class="batch-actions">
         <text>{{ themeHint }}</text>

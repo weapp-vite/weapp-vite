@@ -192,6 +192,8 @@ const option = defineEChartsOptions({
 
 插件只为静态的 `inside` 或 `slider` 引入对应模块。省略 `dataZoom.type` 时按 ECharts 默认值选择滑块。混合使用两种模式或无法静态判断时，注册完整的 `DataZoomComponent`。`series.encode.tooltip` 仅指定数据维度，不会自动引入提示框；需要提示框时请另设 `tooltip`。
 
+`dataZoom: enabled ? [{ type: 'slider' }] : []` 只引入滑块实现，空数组不引入图内缩放。`legend` 和 `visualMap` 的条件分支及数组展开也遵循这一规则。微信画廊「区间滑块」使用 `setOption()` 配合 `replaceMerge: 'dataZoom'` 切换到全周概览，移除滑块并恢复页面滚动，不重建画布或重传数据。切回时重新定位到周末。运行时隐藏组件不会卸载已下载的模块。
+
 微信画廊的 `/pages/chart-gallery/index?chart=slider` 展示一周 168 个小时的客流，初始显示周末 48 小时。拖动选区平移，拖动手柄调整范围。`realtime: false` 让主图在松手后才更新，避免拖动过程中反复重绘主图。图表数据仍在本地，缩放不触发网络请求。
 
 ### 用静态图释放画布
