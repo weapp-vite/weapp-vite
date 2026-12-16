@@ -60,6 +60,11 @@
     "components",
     "dist",
     "examples",
+    "src/injection.ts",
+    "src/platform/canvas.ts",
+    "src/platform/echarts.ts",
+    "src/platform/events.ts",
+    "src/types.ts",
     "types"
   ],
   "engines": {
