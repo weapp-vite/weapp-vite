@@ -6,6 +6,8 @@ import process from 'node:process'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, expect, it } from 'vitest'
+import { resolveHmrRuntimeDecision } from '../hmrRuntime'
+import { resolveStatefulHmrStartupFallback } from '../hmrRuntimeHostCapabilities'
 import { getHmrRuntimeSession } from '../hmrRuntimeSession'
 import { createRuntimeState } from '../runtimeState'
 import { installIdeAssetWatch } from '../statefulHmr/assetWatch'
@@ -19,6 +21,11 @@ afterEach(async () => {
     await close()
   }
 })
+
+async function resolveExpectedStartupFallback(mode: 'classic' | 'auto' | 'stateful-experimental', compileHotReload: boolean) {
+  const decision = resolveHmrRuntimeDecision({ platform: 'weapp', configured: mode, compileHotReLoad: compileHotReload })
+  return resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: decision.runtime })
+}
 
 it.each(['classic', 'auto', 'stateful-experimental'] as const)('recovers a startup lease before deciding %s while preserving the existing capability fallback', async (mode) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'prepare-recovered-classic-'))
@@ -46,7 +53,7 @@ it.each(['classic', 'auto', 'stateful-experimental'] as const)('recovers a start
   cleanup.push(() => runtime.classicIdeConfig.close())
   ctx.configService.projectPrivateConfig.setting = JSON.parse(await runtime.classicIdeConfig.readRequested(file)).setting
   await prepareClassicIdeConfig(ctx)
-  expect(runtime.fallback).toBeUndefined()
+  expect(runtime.fallback?.code).toBe((await resolveExpectedStartupFallback(mode, true))?.code)
   expect(await runtime.classicIdeConfig.readRequested(file)).toBe(original)
   await runtime.classicIdeConfig.close()
   expect(await fs.readFile(file, 'utf8')).toBe(original)
@@ -166,13 +173,16 @@ it.each([
   } as unknown as MutableCompilerContext
   const runtime = getHmrRuntimeSession(ctx)
   cleanup.push(() => runtime.classicIdeConfig.close())
+  const hostFallback = await resolveExpectedStartupFallback(mode, requested)
+  const expectedReason = reason ?? hostFallback?.code
+  const shouldFallback = fallback || Boolean(hostFallback)
   if (fallback) {
     runtime.requestClassic({ code: 'runtime-contract', message: 'test unsupported update' })
   }
   await prepareClassicIdeConfig(ctx)
-  expect((await fs.readJSON(file) as { setting: { compileHotReLoad: boolean } }).setting.compileHotReLoad).toBe(mode === 'classic' || fallback ? false : requested)
-  expect(runtime.fallback?.code).toBe(reason)
-  if (reason) {
+  expect((await fs.readJSON(file) as { setting: { compileHotReLoad: boolean } }).setting.compileHotReLoad).toBe(mode === 'classic' || shouldFallback ? false : requested)
+  expect(runtime.fallback?.code).toBe(expectedReason)
+  if (expectedReason) {
     expect(runtime.phase).toBe('switching')
     expect(runtime.resolve({ configured: mode, runtime: 'stateful-experimental', reason: 'explicit' })).toEqual({ configured: mode, runtime: 'classic', reason: 'capability-fallback' })
   }

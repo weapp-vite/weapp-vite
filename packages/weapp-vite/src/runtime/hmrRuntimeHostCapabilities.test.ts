@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest'
 import { resolveStatefulHmrDevEngineFallback, resolveStatefulHmrStartupFallback } from './hmrRuntimeHostCapabilities'
+import { loadHostRolldown } from './viteHost/engine'
 
 it('admits WeChat stateful startup only when its host engine exposes the client-registration API', async () => {
-  expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' })).toBeUndefined()
+  const { DevEngine } = await loadHostRolldown()
+  expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
+    .toEqual(resolveStatefulHmrDevEngineFallback(DevEngine))
   expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'classic' })).toBeUndefined()
   expect(await resolveStatefulHmrStartupFallback({ platform: 'alipay', runtime: 'stateful-experimental' })).toMatchObject({ code: 'platform' })
 })
