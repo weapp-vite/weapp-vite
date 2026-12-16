@@ -160,7 +160,8 @@ catalog:
   typescript: ^6.0.3
   unplugin-auto-import: ^21.1.0
   uview-plus: 3.8.138
-  vite: ^8.4.2
+  # Vite 8.4.4 改用 Rolldown 1.5 的拉取式 HMR；升级前需同步适配 DevEngine 和小程序运行时。
+  vite: 8.4.2
   vite-plugin-inspect: ^12.1.0
   vite-plus: 1.10.0
   vitest: ^5.1.2

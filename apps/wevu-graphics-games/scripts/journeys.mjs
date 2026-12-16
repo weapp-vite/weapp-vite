@@ -32,7 +32,17 @@ const target = index => [71 + 109 * (index % 3), 242 + 100 * Math.floor(index / 
 const reload = [180, 580]
 const volley = indices => indices.map(target)
 
+// 360 × 720，扣掉上方 64、下方 20 的安全区；从航图选第一站，保证读档后也能重游。
+const firstPort = [[98, 659], [66, 554], [180, 652]]
 export const journeys = {
+  fleet: {
+    play: [...firstPort, [188, 334], 144, [180, 472], 185],
+    firstActionCount: 4,
+    expected: { phase: 'won', score: 7 },
+    restart: [244, 472],
+    restartPhase: 'ready',
+    alternate: { play: [...firstPort, 205], expected: { phase: 'lost', score: 0 }, savedRecord: 1 },
+  },
   tanks: {
     play: Array.from({ length: 24 }, (_, i) => [
       ...(i % 4 === 0 ? [[i % 8 === 0 ? 270 : 90, 480]] : []),

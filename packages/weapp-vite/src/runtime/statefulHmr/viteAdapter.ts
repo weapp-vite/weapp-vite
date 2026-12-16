@@ -602,6 +602,12 @@ export class StatefulHmrViteAdapter {
       if (this.closed) {
         throw new Error('stateful HMR 适配器已关闭。')
       }
+      if (typeof engine.registerClient !== 'function') {
+        throw new HmrRuntimeCapabilityError({
+          code: 'runtime-contract',
+          message: '当前 Vite 宿主的 Rolldown DevEngine 缺少 registerClient，无法推送状态保持 HMR 补丁。',
+        })
+      }
       void engine.run().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         this.callbacks.onError(message)

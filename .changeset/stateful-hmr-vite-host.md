@@ -1,0 +1,10 @@
+---
+"weapp-vite": patch
+"@weapp-vite/web": patch
+"vite-plugin-performance": patch
+"create-weapp-vite": patch
+---
+
+fix(hmr): 将 Vite 宿主和新建项目的 Vite 版本固定到 8.4.2，避免新安装的项目因 Rolldown 热更新协议变化而无法启动有状态热更新。
+
+已自行指定 Vite 版本的项目请将宿主依赖同步到 8.4.2，确保编译器与插件使用同一份 Vite。

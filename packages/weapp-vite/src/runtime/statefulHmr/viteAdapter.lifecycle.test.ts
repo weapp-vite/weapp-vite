@@ -87,6 +87,21 @@ describe('borrowed stateful host lifecycle', () => {
     expect(f.bundledDev.getRolldownOptions).toBe(f.original.getRolldownOptions)
   })
 
+  it('rejects a pull-only engine before it starts and releases it on close', async () => {
+    const f = fixture()
+    Reflect.deleteProperty(f.engine, 'registerClient')
+    f.adapter.install()
+    await expect(f.adapter.start()).rejects.toMatchObject({
+      name: 'HmrRuntimeCapabilityError',
+      fallback: { code: 'runtime-contract', message: expect.stringContaining('registerClient') },
+    })
+    expect(f.engine.run).not.toHaveBeenCalled()
+    await f.adapter.close()
+    expect(f.engine.close).toHaveBeenCalledOnce()
+    expect(f.bundledDev._devEngine).toBeUndefined()
+    expect(f.bundledDev.listen).toBe(f.original.listen)
+  })
+
   it('closes its own engine without undoing a later host replacement', async () => {
     const f = fixture()
     f.adapter.install()
