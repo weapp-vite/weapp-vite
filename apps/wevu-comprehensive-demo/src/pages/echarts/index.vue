@@ -119,8 +119,8 @@ function handleChartClick(event: unknown) {
 .chart-mode {
   display: block;
   margin: 32rpx 0 16rpx;
-  color: #516170;
   font-size: 28rpx;
+  color: #516170;
 }
 
 .chart-event {
