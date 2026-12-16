@@ -110,7 +110,7 @@ export const optionKeyToModules = {
   dataset: ['DatasetComponent'],
   geo: ['GeoComponent'],
   graphic: ['GraphicComponent'],
-  grid: ['GridComponent'],
+  grid: ['GridSimpleComponent'],
   markArea: ['MarkAreaComponent'],
   markLine: ['MarkLineComponent'],
   markPoint: ['MarkPointComponent'],
@@ -125,6 +125,6 @@ export const optionKeyToModules = {
   title: ['TitleComponent'],
   toolbox: ['ToolboxComponent'],
   tooltip: ['TooltipComponent'],
-  xAxis: ['GridComponent'],
-  yAxis: ['GridComponent'],
+  xAxis: ['GridSimpleComponent'],
+  yAxis: ['GridSimpleComponent'],
 } as const satisfies Record<string, readonly EChartsModuleName[]>

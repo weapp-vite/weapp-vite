@@ -33,6 +33,8 @@ wevuECharts({
 
 上例中销售页可调用 `defineEChartsOptions(data)` 加载接口配置，其他分包的静态折线图不会因此引入柱状图。数组形式的 `modules` 仍对所有调用助手的文件生效。
 
+`grid`、`xAxis` 和 `yAxis` 默认只引入 `GridSimpleComponent`。微信异步柱状图不需要坐标指示器，普通点击与 `itemclick` 仍可用。声明 `axisPointer` 或 `tooltip` 会按需带入指示器；若仅在运行时通过 `setOption()` 或 `dispatchAction()` 使用指示器，请在 `modules` 中显式指定 `AxisPointerComponent` 或 `GridComponent`。
+
 ## 微信主包按需加载图表引擎
 
 主包页面需要原地显示图表时，从 `@wevu/echarts/injection` 导入注入函数，避免在主包静态引用引擎。微信示例 `pages/chart-loader/index` 使用 `lazy-init`，可直接点击「加载图表」，也可先点「仅预加载引擎」，等用户需要时再绘制：

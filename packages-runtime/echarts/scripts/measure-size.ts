@@ -74,6 +74,14 @@ const line = await measure(lineSource, 'line-echarts-entry.mjs')
 const namespace = await measure(namespaceSource, 'namespace-echarts-entry.mjs')
 assert(line.bytes < namespace.bytes, 'The canvas engine must retain less code than the complete core namespace.')
 const sales = await measure(salesSource, 'bar-echarts-entry.mjs')
+const barOption = `{ xAxis: {}, yAxis: {}, series: [{ type: 'bar', data }] }`
+const simpleBar = await measure(chartSource('reports/basic.ts', barOption), 'simple-bar.mjs')
+const fullBar = await measure(chartSource('reports/sales.ts', barOption), 'full-grid-bar.mjs')
+const hasPointer = (entry: typeof simpleBar) => entry.retainedModules.some(path => path.endsWith('/axisPointer/CartesianAxisPointer.js'))
+assert(!hasPointer(simpleBar), 'A plain bar chart must not retain Cartesian axis pointers.')
+assert(hasPointer(fullBar), 'An explicit GridComponent must retain axis pointers.')
+assert(hasPointer(line), 'Tooltips must preserve axis pointer support.')
+assert(simpleBar.bytes < fullBar.bytes, 'The simple grid should reduce the plain bar chart bundle.')
 assert(sales.retainedModules.some(path => path.includes('/chart/bar/')), 'The dynamic sales entry must register bar charts.')
 assert(!sales.retainedModules.some(path => path.includes('/chart/line/')), 'The dynamic sales entry must not retain line charts.')
 const ranked = await measure(chartSource('reports/share.ts', `{
@@ -164,6 +172,7 @@ assert(!line.retainedModules.some(path => path.includes('/legend/ScrollableLegen
 
 stdout.write(`${JSON.stringify({
   ceilingBytes,
+  barGrid: { simpleBytes: simpleBar.bytes, fullBytes: fullBar.bytes },
   full: { bytes: full.bytes, gzipBytes: full.gzipBytes, buildMs: full.buildMs },
   namespace: { bytes: namespace.bytes, gzipBytes: namespace.gzipBytes },
   sales: { bytes: sales.bytes, gzipBytes: sales.gzipBytes, buildMs: sales.buildMs },

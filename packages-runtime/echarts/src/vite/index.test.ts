@@ -16,6 +16,22 @@ function transform(plugin: Plugin, code: string, id = '/project/src/chart.ts') {
 }
 
 describe('wevuECharts Vite plugin', () => {
+  it('keeps axis pointers opt-in and respects an explicitly configured full grid', () => {
+    const source = `
+      import { defineEChartsOptions } from '@wevu/echarts/core'
+      defineEChartsOptions({ xAxis: {}, yAxis: {}, series: [{ type: 'bar' }] })
+    `
+    const basic = transform(wevuECharts(), source)
+    expect(basic).toContain('GridSimpleComponent')
+    expect(basic).not.toContain('AxisPointerComponent')
+    const interactive = source.replace('xAxis: {}', 'xAxis: { axisPointer: { show: true } }')
+    expect(transform(wevuECharts(), interactive)).toContain('AxisPointerComponent')
+    const full = transform(wevuECharts({ modules: ['GridComponent'] }), interactive)
+    expect(full).toContain('GridComponent')
+    expect(full).not.toContain('GridSimpleComponent')
+    expect(full).not.toContain('AxisPointerComponent')
+  })
+
   it('emits only the modules used by a static option', () => {
     const plugin = wevuECharts()
     const result = transform(plugin, `

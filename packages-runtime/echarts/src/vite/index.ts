@@ -136,6 +136,11 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
       if (diagnostics.length) {
         this.error(`[@wevu/echarts-auto-modules] ${filename}: ${diagnostics.join('; ')}.`)
       }
+      // 手动指定的完整网格已包含基础网格和坐标指示器。
+      if (selected.has('GridComponent')) {
+        selected.delete('GridSimpleComponent')
+        selected.delete('AxisPointerComponent')
+      }
       return extracted.inject(createRegistrationSource([...selected].sort(), filename))
     },
   }

@@ -45,7 +45,7 @@ describe('ECharts option module analysis', () => {
       })
     `)
 
-    expect(result?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart', 'TitleComponent', 'TooltipComponent'])
+    expect(result?.modules).toEqual(['CanvasRenderer', 'GridSimpleComponent', 'LineChart', 'TitleComponent', 'TooltipComponent'])
     expect(result?.unknownSeries).toEqual([])
   })
 
@@ -255,7 +255,7 @@ describe('ECharts option module analysis', () => {
         })),
       })
     `)
-    expect(result?.modules).toEqual(['AxisBreak', 'BarChart', 'CanvasRenderer', 'GridComponent', 'LineChart'])
+    expect(result?.modules).toEqual(['AxisBreak', 'BarChart', 'CanvasRenderer', 'GridSimpleComponent', 'LineChart'])
     expect(result?.dynamicSeries).toBe(false)
   })
 
@@ -307,7 +307,7 @@ describe('ECharts option module analysis', () => {
         }),
       })
     `)
-    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'GridComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'GridSimpleComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
     expect(result?.dynamicSeries).toBe(false)
   })
 
@@ -350,7 +350,7 @@ describe('ECharts option module analysis', () => {
         ...{ options: [{ ...(split ? { yAxis: { ...{ breaks: ranges } } } : {}) }] },
       })
     `)
-    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridComponent', 'LegacyGridContainLabel', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridSimpleComponent', 'LegacyGridContainLabel', 'ScatterChart', 'ScatterJitter'])
     expect(result?.dynamicSeries).toBe(false)
   })
 
@@ -365,7 +365,7 @@ describe('ECharts option module analysis', () => {
       })
       chart({ singleAxis: { ...(enabled && { breaks: ranges }) }, series: [{ type: 'themeRiver' }] })
     `)
-    expect(plain?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart'])
+    expect(plain?.modules).toEqual(['CanvasRenderer', 'GridSimpleComponent', 'LineChart'])
     expect(split?.modules).toContain('AxisBreak')
   })
 
@@ -377,7 +377,7 @@ describe('ECharts option module analysis', () => {
         media: [{ option: { yAxis: { breaks: [{ start: 10, end: 50 }] }, series: [{ labelLayout: { hideOverlap: true } }] } }],
       })
     `)
-    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
+    expect(result?.modules).toEqual(['AxisBreak', 'CanvasRenderer', 'GridSimpleComponent', 'LabelLayout', 'ScatterChart', 'ScatterJitter'])
     expect(result?.dynamicSeries).toBe(false)
   })
 
@@ -389,7 +389,7 @@ describe('ECharts option module analysis', () => {
         series: [{ type: 'line', data: [{ value: 9, breaks: 4, jitter: 2, labelLayout: 'A' }] }],
       })
     `)
-    expect(result?.modules).toEqual(['CanvasRenderer', 'GridComponent', 'LineChart'])
+    expect(result?.modules).toEqual(['CanvasRenderer', 'GridSimpleComponent', 'LineChart'])
   })
 
   it.each([
