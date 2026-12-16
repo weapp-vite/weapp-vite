@@ -15,6 +15,7 @@ interface AstNode {
   argument?: AstNode
   consequent?: AstNode
   alternate?: AstNode
+  right?: AstNode
   properties?: AstNode[]
   key?: AstNode
   computed?: boolean
@@ -55,6 +56,37 @@ function unwrapExpression(node: AstNode | undefined): AstNode | undefined {
     node = node.expression
   }
   return node
+}
+
+/** 从后向前读取对象展开，只有所有分支都覆盖该字段时才停止查找。 */
+function visitField(expression: AstNode | undefined, name: string, visit: (value: AstNode | undefined) => void): boolean {
+  const node = unwrapExpression(expression)
+  if (node?.type === 'ConditionalExpression') {
+    const yes = visitField(node.consequent, name, visit)
+    const no = visitField(node.alternate, name, visit)
+    return yes && no
+  }
+  if (node?.type === 'LogicalExpression' && node.operator === '&&') {
+    visitField(node.right, name, visit)
+    return false
+  }
+  if (node?.type !== 'ObjectExpression') {
+    return false
+  }
+  const fields = objectProperties(node)
+  for (let i = fields.length - 1; i >= 0; i--) {
+    const field = fields[i]!
+    if (field.type === 'SpreadElement') {
+      if (visitField(field.argument, name, visit)) {
+        return true
+      }
+    }
+    else if (propertyName(field.key) === name) {
+      visit(field.value as AstNode | undefined)
+      return true
+    }
+  }
+  return false
 }
 
 function readStaticString(node: AstNode | undefined): string | undefined {
@@ -292,7 +324,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         readSection(propertyValue(node, 'option'), 'override')
       }
       else if (section === 'base' || section === 'override') {
-        readSection(propertyValue(node, 'series'), section === 'base' ? 'series' : 'seriesOverride')
+        visitField(node, 'series', value => readSection(value, section === 'base' ? 'series' : 'seriesOverride'))
         for (const property of objectProperties(node)) {
           const key = propertyName(property.key)
           if (key === 'grid') {
@@ -324,16 +356,15 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         }
       }
       else {
-        if (propertyValue(node, 'labelLayout')) {
-          modules.add('LabelLayout')
-        }
-        if (featureEnabled(propertyValue(node, 'universalTransition'))) {
-          modules.add('UniversalTransition')
-        }
-        const type = propertyValue(node, 'type')
+        visitField(node, 'labelLayout', () => modules.add('LabelLayout'))
+        visitField(node, 'universalTransition', (value) => {
+          if (featureEnabled(value)) {
+            modules.add('UniversalTransition')
+          }
+        })
         // media 和时间轴可仅覆盖样式或数据，沿用基础系列类型。
-        if (type || section === 'series') {
-          readType(type)
+        if (!visitField(node, 'type', readType) && section === 'series') {
+          dynamicSeries = true
         }
       }
     }

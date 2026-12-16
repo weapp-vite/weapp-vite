@@ -259,6 +259,41 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(false)
   })
 
+  it.each([
+    ['{ ...(bars ? { series: [{ type: \"bar\" }] } : { series: { type: \"pie\" } }) }', ['BarChart', 'PieChart']],
+    ['{ series: { type: \"pie\", ...(bars && { type: \"bar\" }) } }', ['BarChart', 'PieChart']],
+    ['{ series: { type: \"line\", ...(bars ? { type: \"bar\" } : { type: \"pie\" }) } }', ['BarChart', 'PieChart']],
+    ['{ series: { type: \"line\" }, ...{ ...{ series: { type: \"pie\" } } } }', ['PieChart']],
+    ['{ ...{ series: { type: \"pie\" } }, series: { type: \"bar\" } }', ['BarChart']],
+    ['{ baseOption: { series: { type: \"bar\" } }, media: [{ option: { ...(wide && { series: { type: \"line\" } }) } }] }', ['BarChart', 'LineChart']],
+  ] as const)('selects reachable series through object spreads: %s', (source, charts) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart(${source})
+    `)
+    expect(result?.modules.filter(name => name.endsWith('Chart'))).toEqual(charts)
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
+  it('includes layout and transition features attached to conditional series fragments', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: { ...(bars
+        ? { type: 'bar', universalTransition: true }
+        : { type: 'pie', labelLayout: { hideOverlap: true } }) } })
+    `)
+    expect(result?.modules).toEqual(['BarChart', 'CanvasRenderer', 'LabelLayout', 'PieChart', 'UniversalTransition'])
+  })
+
+  it('keeps the explicit module requirement for an unresolved spread branch', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: { ...(bars ? { type: 'bar' } : fromApi) } })
+    `)
+    expect(result?.modules).toContain('BarChart')
+    expect(result?.dynamicSeries).toBe(true)
+  })
+
   it('collects branch returns but ignores returns from nested data helpers', () => {
     const [result] = analyze(`
       import { defineEChartsOptions as chart } from '@wevu/echarts'

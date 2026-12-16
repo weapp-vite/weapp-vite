@@ -82,6 +82,13 @@ const ranked = await measure(chartSource('reports/share.ts', `{
 }`), 'ranked-share.mjs')
 assert(ranked.retainedModules.some(path => path.includes('/component/transform/sortTransform.js')), 'The ranked dataset needs the sort transform.')
 assert(!line.retainedModules.some(path => path.includes('/component/transform/')), 'A plain line entry must not retain dataset transforms.')
+const visitors = await measure(chartSource('reports/visitors.ts', `{
+  series: { type: 'line', ...(data.bars ? { type: 'bar' } : { type: 'pie' }), data: data.rows },
+}`), 'visitor-spread.mjs')
+for (const type of ['bar', 'pie']) {
+  assert(visitors.retainedModules.some(path => path.includes(`/chart/${type}/`)), `Missing spread series: ${type}.`)
+}
+assert(!visitors.retainedModules.some(path => path.includes('/chart/line/')), 'Overridden series must not retain line charts.')
 const responsive = await measure(chartSource('reports/responsive.ts', `{
   baseOption: { xAxis: {}, yAxis: {}, series: [{ type: 'line', data }] },
   media: [{ query: { minWidth: 480 }, option: { series: [{ type: 'bar' }] } }],
