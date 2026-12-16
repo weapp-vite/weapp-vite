@@ -116,6 +116,8 @@ const option = defineEChartsOptions({
 
 普通图表分包通过 `wx.navigateTo` 进入，由微信按需下载。不要用只支持 workers 分包的 `wx.preDownloadSubpackage`。导航失败时重试导航，进入页面后若画布初始化失败则监听组件的 `error`，在容器可见且有尺寸后调用组件 `init()` 重试。`inited` 表示初始化完成，等待动画结束再导出图片应使用 `finished`。
 
+微信画廊的首次加载由 `init-on-visible` 触发。若初始化失败，可点击画布区域的「加载失败，点击重试」，也可切换到其他示例重新加载。重试期间再次选图只更新目标配置，不会并行创建多张画布。已初始化的图表遇到尺寸更新错误时保留画布并单独显示错误。
+
 微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
 
 微信长列表中可设置 `<ECharts option-key="weekly" :max-pixel-ratio="2" dispose-on-exit />`。2D 画布默认跟随设备，指定 `initOptions.devicePixelRatio` 时优先使用指定值，再按 `max-pixel-ratio` 限制上限。上限不会提高低分屏的分辨率，也不改变布局和触摸坐标。在 3 倍屏上限制为 2 倍，画布像素数降至原来的 4/9，代价是细线和导出图片的清晰度可能降低。更改上限会重建已加载的实例；旧版画布始终按 1 倍绘制。

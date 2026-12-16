@@ -88,6 +88,13 @@ function resetBatch() {
   count.value = batchSize
 }
 
+function retryPreview() {
+  if (!ready.value && failure.value && preview.value) {
+    failure.value = ''
+    void preview.value.init()
+  }
+}
+
 function select(index: number) {
   if (active.value === index) {
     return
@@ -96,12 +103,17 @@ function select(index: number) {
   detailDay.value = -1
   dark.value = false
   overview.value = false
-  failure.value = ''
   active.value = index
+  if (ready.value) {
+    failure.value = ''
+  }
+  else {
+    retryPreview()
+  }
 }
 
 function onError(error: Error) {
-  failure.value = error.message
+  failure.value = error.message || '图表加载失败'
 }
 </script>
 
@@ -118,25 +130,29 @@ function onError(error: Error) {
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
           @click="openDay" @inited="ready = true" @error="onError"
         />
+        <view v-if="!ready" class="preview-status">
+          <button v-if="failure" size="mini" @tap="retryPreview">加载失败，点击重试</button>
+          <text v-else>正在加载图表…</text>
+        </view>
       </view>
-      <view v-if="isSlider" class="batch-actions">
+      <view v-if="ready && isSlider" class="batch-actions">
         <text>{{ overview ? '全部 168 小时' : '拖动手柄调整范围' }}</text>
-        <button size="mini" :disabled="!ready" @tap="toggleWindow">{{ overview ? '周末滑块' : '全周概览' }}</button>
+        <button size="mini" @tap="toggleWindow">{{ overview ? '周末滑块' : '全周概览' }}</button>
       </view>
-      <view v-if="themeHint" class="batch-actions">
+      <view v-if="ready && themeHint" class="batch-actions">
         <text>{{ themeHint }}</text>
         <button size="mini" @tap="dark = !dark">{{ dark ? '浅色图表' : '深色图表' }}</button>
       </view>
-      <view v-if="detailDay >= 0" class="batch-actions">
+      <view v-if="ready && detailDay >= 0" class="batch-actions">
         <text>全天 24 小时</text>
         <button size="mini" @tap="detailDay = -1">返回周汇总</button>
       </view>
-      <view v-if="canAppend" class="batch-actions">
+      <view v-if="ready && canAppend" class="batch-actions">
         <text>{{ count }} 个点</text>
-        <button size="mini" :disabled="!ready || count >= maxPoints" @tap="appendBatch">追加 {{ batchSize }} 个</button>
+        <button size="mini" :disabled="count >= maxPoints" @tap="appendBatch">追加 {{ batchSize }} 个</button>
         <button size="mini" :disabled="count === batchSize" @tap="resetBatch">重置</button>
       </view>
-      <text v-if="failure" class="failure">{{ failure }}</text>
+      <text v-if="ready && failure" class="failure">{{ failure }}</text>
     </view>
     <view class="choices">
       <button
@@ -180,8 +196,19 @@ function onError(error: Error) {
 }
 
 .canvas-frame {
+  position: relative;
   width: 100%;
   height: 490rpx;
+}
+
+.preview-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  color: #526381;
 }
 
 .batch-actions {
