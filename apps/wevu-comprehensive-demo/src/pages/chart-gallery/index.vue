@@ -15,6 +15,7 @@ const count = ref(batchSize)
 const maxPoints = batchSize * 8
 const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const title = computed(() => getExample(active.value).title)
+const disableScroll = computed(() => getExample(active.value).disableScroll === true)
 const failure = ref('')
 const updateOptions = { notMerge: true }
 
@@ -80,7 +81,7 @@ function onError(error: Error) {
       <view class="canvas-frame">
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" :update-options="updateOptions"
-          :forward-events="[]" init-on-visible autoresize @inited="ready = true" @error="onError"
+          :forward-events="[]" :disable-scroll="disableScroll" init-on-visible autoresize @inited="ready = true" @error="onError"
         />
       </view>
       <view v-if="canAppend" class="batch-actions">

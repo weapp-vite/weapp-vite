@@ -7,6 +7,7 @@ interface Example {
   title: string
   create: () => EChartsOption
   batch?: (offset: number) => number[][]
+  disableScroll?: boolean
 }
 
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -947,6 +948,52 @@ const examples: Example[] = [
           { series: [{ data: [105, 96, 81, 88] }] },
         ],
       }),
+  },
+  {
+    id: 'graph-overview',
+    name: '缩略导航',
+    title: '配送网络 · 拖动或双指缩放',
+    disableScroll: true,
+    create: () => {
+      const data = Array.from({ length: 25 }, (_, i) => ({
+        name: `${String.fromCharCode(65 + Math.floor(i / 5))}${i % 5 + 1}`,
+        x: i % 5 * 100,
+        y: Math.floor(i / 5) * 70,
+        itemStyle: { color: i === 12 ? '#e98036' : '#405bc7' },
+      }))
+      const links = data.flatMap((_, i) => [
+        ...(i % 5 < 4 ? [{ source: i, target: i + 1 }] : []),
+        ...(i < 20 ? [{ source: i, target: i + 5 }] : []),
+      ])
+      return defineEChartsOptions({
+        thumbnail: {
+          seriesIndex: 0,
+          right: 6,
+          bottom: 6,
+          width: '28%',
+          height: '28%',
+          itemStyle: { color: '#fff', borderColor: '#94a3b8', borderWidth: 1 },
+          windowStyle: { color: '#93c5fd', borderColor: '#1d4ed8', opacity: 0.55 },
+        },
+        series: [{
+          type: 'graph',
+          layout: 'none',
+          roam: true,
+          zoom: 1.6,
+          scaleLimit: { min: 1, max: 3 },
+          left: '10%',
+          right: '10%',
+          top: '10%',
+          bottom: '10%',
+          symbolSize: 26,
+          nodeScaleRatio: 0,
+          label: { show: true, color: '#fff', fontSize: 11 },
+          lineStyle: { color: '#94a3b8', width: 2 },
+          data,
+          links,
+        }],
+      })
+    },
   },
 ]
 

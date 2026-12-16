@@ -21,6 +21,18 @@ describe('ECharts option module analysis', () => {
     expect(result?.unknownSeries).toEqual([])
   })
 
+  it('loads the graph overview only when a thumbnail is declared', () => {
+    const [plain, overview, responsive] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: [{ type: 'graph' }] })
+      chart({ thumbnail: { seriesIndex: 0 }, series: [{ type: 'graph' }] })
+      chart({ baseOption: { series: [{ type: 'graph' }] }, media: [{ option: { thumbnail: {} } }] })
+    `)
+    expect(plain?.modules).not.toContain('ThumbnailComponent')
+    expect(overview?.modules).toContain('ThumbnailComponent')
+    expect(responsive?.modules).toContain('ThumbnailComponent')
+  })
+
   it('resolves chart series and option components from a static option', () => {
     const [result] = analyze(`
       import { defineEChartsOptions as chartOptions } from '@wevu/echarts'

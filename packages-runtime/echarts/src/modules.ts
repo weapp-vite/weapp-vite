@@ -120,6 +120,7 @@ export const optionKeyToModules = {
   radar: ['RadarComponent'],
   radiusAxis: ['PolarComponent'],
   singleAxis: ['SingleAxisComponent'],
+  thumbnail: ['ThumbnailComponent'],
   timeline: ['TimelineComponent'],
   title: ['TitleComponent'],
   toolbox: ['ToolboxComponent'],
