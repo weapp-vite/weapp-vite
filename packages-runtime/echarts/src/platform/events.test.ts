@@ -1,7 +1,37 @@
 import type { EChartsType } from 'echarts'
 import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
-import { dispatchTouch, tooltipEvent } from './events'
+import { bindChartEvents, dispatchTouch, tooltipEvent } from './events'
+
+it('filters chart and zrender events without removing independent listeners or disabling zoom', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    chart.setOption({ animation: false, xAxis: { type: 'category' }, yAxis: {}, dataZoom: [{ type: 'inside' }], series: [{ type: 'line', data: [1, 2, 3] }] })
+    const forward = vi.fn()
+    const listener = vi.fn()
+    chart.on('datazoom', listener)
+    const unbind = bindChartEvents(chart, ['datazoom', 'datazoom', 'zr:mousewheel'], forward)
+    chart.dispatchAction({ type: 'dataZoom', start: 50, end: 100 })
+    expect(forward).toHaveBeenCalledExactlyOnceWith('datazoom', expect.objectContaining({ start: 50 }))
+    chart.getZr().trigger('mousewheel', { wheelDelta: 1 })
+    expect(forward).toHaveBeenLastCalledWith('zr:mousewheel', expect.objectContaining({ wheelDelta: 1 }))
+    unbind?.()
+    forward.mockClear()
+    bindChartEvents(chart, [], forward)
+    chart.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })
+    chart.getZr().trigger('mousewheel', { wheelDelta: 1 })
+    expect(forward).not.toHaveBeenCalled()
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(chart.getOption().dataZoom).toMatchObject([{ start: 0 }])
+    const all = bindChartEvents(chart, undefined, forward)
+    chart.dispatchAction({ type: 'dataZoom', start: 50, end: 100 })
+    expect(forward).toHaveBeenCalledWith('datazoom', expect.objectContaining({ start: 50 }))
+    all?.()
+  }
+  finally {
+    chart.dispose()
+  }
+})
 
 it('keeps the original tooltip index after zoom without forwarding internal chart data', () => {
   const payload = {

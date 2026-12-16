@@ -12,6 +12,7 @@ provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
+const trendEvents = ['click', 'legendselectchanged', 'showtip', 'hidetip', 'datazoom'] as const
 const group = useEChartsGroup()
 const linked = ref(false)
 const dates = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -293,7 +294,7 @@ function handleChartClick(event: unknown) {
     </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
-        ref="trend" :option="option" :group="group" :visible="!collapsed" autoresize
+        ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
         :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @click="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
@@ -306,7 +307,7 @@ function handleChartClick(event: unknown) {
     <view v-if="linked" v-show="!collapsed">
       <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
       <view class="orders-frame">
-        <ECharts class="orders" option-key="orders" :group="group" :visible="!collapsed" autoresize @error="handleError" />
+        <ECharts class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]" autoresize @error="handleError" />
       </view>
     </view>
     <text v-if="legendEmpty" class="chart-event">已隐藏全部系列，点击图例重新显示</text>
@@ -335,7 +336,7 @@ function handleChartClick(event: unknown) {
     <view class="chart-frame">
       <ECharts
         ref="chart" option-key="first-three-days" :canvas-type="legacy ? 'legacy' : '2d'"
-        lazy-init manual-update autoresize @inited="onBarReady" @finished="finished = true" @error="handleError"
+        :forward-events="['finished']" lazy-init manual-update autoresize @inited="onBarReady" @finished="finished = true" @error="handleError"
       />
       <image
         v-if="snapshot" class="snapshot" :src="snapshot" mode="aspectFit"
@@ -348,7 +349,7 @@ function handleChartClick(event: unknown) {
       <button @tap="weeklyBars = !weeklyBars">{{ weeklyBars ? '查看占比' : '查看数量' }}</button>
     </view>
     <view class="chart-frame">
-      <ECharts class="weekly-share" option-key="weekly-share" dispose-on-exit autoresize @error="handleError" />
+      <ECharts class="weekly-share" option-key="weekly-share" :forward-events="[]" dispose-on-exit autoresize @error="handleError" />
     </view>
   </view>
 </template>

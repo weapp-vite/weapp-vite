@@ -32,6 +32,8 @@ export interface EChartsProps {
   initOptions?: Parameters<typeof import('echarts').init>[2]
   updateOptions?: SetOptionOpts
   group?: string
+  /** 只转发指定事件；初始化和错误事件不受此选项影响。 */
+  forwardEvents?: 'all' | readonly Exclude<keyof EChartsEvents, 'inited' | 'error'>[]
   manualUpdate?: boolean
   lazyInit?: boolean
   initOnVisible?: boolean
@@ -101,6 +103,7 @@ export interface EChartsEvents {
   'brush': unknown
   'brushEnd': unknown
   'brushselected': unknown
+  'globalcursortaken': unknown
   'rendered': { elapsedTime: number }
   'finished': undefined
   'inited': undefined

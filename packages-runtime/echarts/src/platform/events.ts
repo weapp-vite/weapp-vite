@@ -1,5 +1,55 @@
 import type { EChartsType } from 'echarts'
-import type { EChartsTooltipEvent } from '../types'
+import type { EChartsEvents, EChartsProps, EChartsTooltipEvent } from '../types'
+
+const chartEvents = [
+  'highlight',
+  'downplay',
+  'selectchanged',
+  'legendselectchanged',
+  'legendselected',
+  'legendunselected',
+  'legendselectall',
+  'legendinverseselect',
+  'legendscroll',
+  'datazoom',
+  'datarangeselected',
+  'timelinechanged',
+  'timelineplaychanged',
+  'restore',
+  'dataviewchanged',
+  'magictypechanged',
+  'geoselectchanged',
+  'geoselected',
+  'geounselected',
+  'axisareaselected',
+  'graphroam',
+  'georoam',
+  'treeroam',
+  'brush',
+  'brushEnd',
+  'brushselected',
+  'globalcursortaken',
+  'rendered',
+  'finished',
+  'showtip',
+  'hidetip',
+  'click',
+  'dblclick',
+  'mouseover',
+  'mouseout',
+  'mousemove',
+  'mousedown',
+  'mouseup',
+  'globalout',
+  'contextmenu',
+  'zr:click',
+  'zr:dblclick',
+  'zr:mousemove',
+  'zr:mousedown',
+  'zr:mouseup',
+  'zr:mousewheel',
+  'zr:contextmenu',
+] as const satisfies readonly (keyof EChartsEvents)[]
 
 const tooltipFields = ['seriesIndex', 'dataIndex', 'dataIndexInside', 'x', 'y'] as const
 
@@ -13,6 +63,42 @@ export function tooltipEvent(payload: EChartsTooltipEvent): EChartsTooltipEvent 
     }
   }
   return event
+}
+
+/** 只绑定需要跨组件转发的事件，清理时不影响业务自行添加的监听器。 */
+export function bindChartEvents(
+  chart: EChartsType,
+  events: EChartsProps['forwardEvents'],
+  forward: (name: typeof chartEvents[number], payload: unknown) => void,
+) {
+  if (events?.length === 0) {
+    return
+  }
+  const handlers = new Map<string, (payload: unknown) => void>()
+  for (const name of chartEvents) {
+    if (events && events !== 'all' && !events.includes(name)) {
+      continue
+    }
+    const handler: (...args: unknown[]) => void = payload => forward(name, payload)
+    if (name.startsWith('zr:')) {
+      chart.getZr().on(name.slice(3), handler)
+    }
+    else {
+      chart.on(name, handler)
+    }
+    handlers.set(name, handler)
+  }
+  return () => {
+    for (const [name, handler] of handlers) {
+      if (name.startsWith('zr:')) {
+        chart.getZr().off(name.slice(3), handler)
+      }
+      else {
+        chart.off(name, handler)
+      }
+    }
+    handlers.clear()
+  }
 }
 
 interface TouchPoint {

@@ -21,11 +21,12 @@ import {
 import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
-import { dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
+import { bindChartEvents, dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
+  forwardEvents: 'all',
   lazyInit: false,
   initOnVisible: false,
   disposeOnExit: false,
@@ -73,6 +74,8 @@ const emit = defineEmits<{
   'brush': [event: unknown]
   'brushEnd': [event: unknown]
   'brushselected': [event: unknown]
+  'globalout': [event: unknown]
+  'globalcursortaken': [event: unknown]
   'rendered': [event: { elapsedTime: number }]
   'finished': []
   'inited': []
@@ -106,6 +109,13 @@ defineComponentJson({ component: true, options: { virtualHost: true } })
 const canvasId = createEChartsCanvasId()
 const is2D = shallowRef(false)
 const renderCanvas = shallowRef(false)
+
+function forwardNative(name: string, payload: unknown) {
+  const events = props.forwardEvents
+  if (events === 'all' || events.includes(name as never)) {
+    emit(name as never, payload as never)
+  }
+}
 
 function useChart() {
   const canvasRef = useTemplateRef<{ node: () => Promise<{ node?: CanvasNodeLike } | null>, boundingClientRect: () => Promise<{ left?: number, top?: number, width?: number, height?: number } | null> }>('canvas')
@@ -331,6 +341,10 @@ function useChart() {
       if (props.group) {
         instance.group = props.group
       }
+      if (canvas.legacy) {
+        // 旧版画布必须在每一帧提交绘制，与页面是否监听 rendered 无关。
+        instance.on('rendered', () => flushLegacyCanvas(canvas.legacy))
+      }
       // eslint-disable-next-line ts/no-use-before-define -- Function declarations are intentionally shared below.
       bindEvents(instance)
       if (currentOption.value) {
@@ -381,70 +395,20 @@ function useChart() {
     return initialize()
   }
 
+  let unbindEvents: (() => void) | undefined
   function bindEvents(instance: EChartsType) {
-    const names = [
-      'highlight',
-      'downplay',
-      'selectchanged',
-      'legendselectchanged',
-      'legendselected',
-      'legendunselected',
-      'legendselectall',
-      'legendinverseselect',
-      'legendscroll',
-      'datazoom',
-      'datarangeselected',
-      'timelinechanged',
-      'timelineplaychanged',
-      'restore',
-      'dataviewchanged',
-      'magictypechanged',
-      'geoselectchanged',
-      'geoselected',
-      'geounselected',
-      'axisareaselected',
-      'brush',
-      'brushEnd',
-      'brushselected',
-      'globalcursortaken',
-      'rendered',
-      'finished',
-      'showtip',
-      'hidetip',
-      'click',
-      'dblclick',
-      'mouseover',
-      'mouseout',
-      'mousemove',
-      'mousedown',
-      'mouseup',
-      'globalout',
-      'contextmenu',
-    ]
-    for (const name of names) {
-      instance.on(name as never, ((payload: unknown) => {
-        if (name === 'rendered') {
-          emit('rendered', payload as { elapsedTime: number })
-          flushLegacyCanvas(legacyContext ?? undefined)
-        }
-        else if (name === 'finished') {
-          emit('finished')
-        }
-        else if (name === 'showtip') {
-          emit('showtip', tooltipEvent(payload as EChartsTooltipEvent))
-        }
-        else if (name === 'hidetip') {
-          emit('hidetip')
-        }
-        else {
-          emit(name as never, payload as never)
-        }
-      }) as never)
-    }
-    const zrEvents = ['click', 'dblclick', 'mousemove', 'mousedown', 'mouseup', 'mousewheel', 'contextmenu']
-    for (const name of zrEvents) {
-      instance.getZr().on(name as never, ((payload: unknown) => emit(`zr:${name}` as never, payload as never)) as never)
-    }
+    unbindEvents?.()
+    unbindEvents = bindChartEvents(instance, props.forwardEvents, (name, payload) => {
+      if (name === 'finished' || name === 'hidetip') {
+        emit(name)
+      }
+      else if (name === 'showtip') {
+        emit('showtip', tooltipEvent(payload as EChartsTooltipEvent))
+      }
+      else {
+        emit(name as never, payload as never)
+      }
+    })
   }
 
   async function resizeCanvas(options: ResizeOptions = {}, automatic = false) {
@@ -562,6 +526,8 @@ function useChart() {
     }
     cancelMove()
     lastTouch = undefined
+    unbindEvents?.()
+    unbindEvents = undefined
     instanceRef?.dispose()
     instanceRef = null
     loading.sync(null, false)
@@ -590,7 +556,7 @@ function useChart() {
     const value = event as Parameters<typeof dispatchTouch>[1]
     const position = dispatchTouch(instanceRef, value, 'start', canvasRect())
     lastTouch = (value.touches?.length ?? 0) > 1 ? undefined : { x: position.x, y: position.y, time: Date.now() }
-    emit('native:touchstart', event)
+    forwardNative('native:touchstart', event)
   }
 
   function handleTouchMove(event: unknown) {
@@ -614,7 +580,7 @@ function useChart() {
     moveFrame = canvas?.requestAnimationFrame && canvas.cancelAnimationFrame
       ? canvas.requestAnimationFrame(callback)
       : globalThis.setTimeout(callback, 16) as unknown as number
-    emit('native:touchmove', event)
+    forwardNative('native:touchmove', event)
   }
 
   function handleTouchEnd(event: unknown) {
@@ -626,7 +592,7 @@ function useChart() {
       }
     }
     lastTouch = undefined
-    emit('native:touchend', event)
+    forwardNative('native:touchend', event)
   }
 
   function handleTouchCancel(event: unknown) {
@@ -635,7 +601,7 @@ function useChart() {
       dispatchTouch(instanceRef, event as Parameters<typeof dispatchTouch>[1], 'end', canvasRect())
     }
     lastTouch = undefined
-    emit('native:touchcancel', event)
+    forwardNative('native:touchcancel', event)
   }
 
   function handleMousewheel(event: { deltaY?: number, wheelDelta?: number, clientX?: number, clientY?: number }) {
@@ -663,7 +629,7 @@ function useChart() {
       stopPropagation: event.stopPropagation ?? (() => {}),
       stopImmediatePropagation: () => {},
     })
-    emit(`native:${type}` as never, event as never)
+    forwardNative(`native:${type}`, event)
   }
 
   async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
@@ -734,6 +700,11 @@ function useChart() {
     loading.set(props.loading, 'default', currentLoadingOptions.value)
     loading.sync(instanceRef, active.value)
   }, { immediate: true, deep: true })
+  watch(() => props.forwardEvents, () => {
+    if (instanceRef) {
+      bindEvents(instanceRef)
+    }
+  }, { deep: true })
   watch(() => props.group, (group) => {
     if (instanceRef) {
       instanceRef.group = group ?? ''
@@ -810,9 +781,9 @@ defineExpose(exposeChart())
   <view
     class="wevu-echarts" :class="[props.customClass]"
     :style="props.customStyle"
-    @tap="emit('native:tap', $event)"
-    @longpress="emit('native:longpress', $event)"
-    @longtap="emit('native:longtap', $event)"
+    @tap="forwardNative('native:tap', $event)"
+    @longpress="forwardNative('native:longpress', $event)"
+    @longtap="forwardNative('native:longtap', $event)"
     @click="handleMouseEvent('click', $event)"
     @dblclick="handleMouseEvent('dblclick', $event)"
     @mousemove="handleMouseEvent('mousemove', $event)"

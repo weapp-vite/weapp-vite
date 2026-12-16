@@ -1,10 +1,10 @@
-import type { EChartsAutoResize, EChartsInstance } from '@wevu/echarts'
+import type { EChartsAutoResize, EChartsInstance, EChartsProps } from '@wevu/echarts'
 import type { Plugin } from 'vite'
 import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
-import { expectAssignable, expectError, expectType } from 'tsd'
+import { expectAssignable, expectError, expectNotAssignable, expectType } from 'tsd'
 
 const option = defineEChartsOptions({
   series: [{ type: 'line', data: [1, 2, 3] }],
@@ -12,6 +12,8 @@ const option = defineEChartsOptions({
 
 expectType<typeof option>(option)
 expectAssignable<EChartsAutoResize>({ throttle: 50 })
+expectAssignable<EChartsProps>({ forwardEvents: ['click', 'zr:click', 'native:touchmove'] })
+expectNotAssignable<EChartsProps>({ forwardEvents: ['unknown'] })
 expectType<typeof ECharts>(ECharts)
 expectType<void>(registerEChartsModules([]))
 expectType<void>(provideECharts(canvasEngine))

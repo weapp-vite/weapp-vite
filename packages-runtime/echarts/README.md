@@ -118,6 +118,12 @@ const option = defineEChartsOptions({
 
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 
+### 按需转发事件
+
+默认转发全部图表事件。微信页面可用 `:forward-events="['click', 'datazoom', 'showtip']"` 只转发需要的事件，减少 `rendered`、`mousemove` 等高频通知。列表包含 ECharts 事件、`zr:` 和 `native:` 前缀事件，修改列表不重建画布。
+
+纯展示图可设置 `:forward-events="[]"`，仍会收到 `inited` 和 `error`。图例点击、缩放联动和旧版画布提交绘制不依赖事件转发。如果页面需要在动画完成后导出快照，请将 `finished` 加入列表。
+
 ### 微信原生提示框
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
