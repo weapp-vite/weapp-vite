@@ -61,6 +61,38 @@ it('keeps responsive series overrides and current data after removal and theme c
   }
 })
 
+it.each(['manual', 'reactive'])('keeps the active timeline frame and play state across %s theme updates', (mode) => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const option: EChartsOption = {
+    baseOption: {
+      animation: false,
+      timeline: { axisType: 'category', data: ['Jan', 'Feb'], autoPlay: false, playInterval: 60000 },
+      xAxis: { type: 'category', data: ['A', 'B'] },
+      yAxis: {},
+      series: [{ type: 'bar' }],
+    },
+    options: [{ series: [{ data: [1, 2] }] }, { series: [{ data: [3, 4] }] }],
+  }
+  try {
+    chart.setOption(option)
+    chart.dispatchAction({ type: 'timelineChange', currentIndex: 1 })
+    for (const playing of [true, false]) {
+      chart.dispatchAction({ type: 'timelinePlayChange', playState: playing })
+      applyChartTheme(chart, playing ? 'dark' : undefined, mode === 'manual' ? undefined : option)
+      expect(chart.getOption()).toMatchObject({
+        timeline: [{ currentIndex: 1, autoPlay: playing }],
+        series: [{ data: [3, 4] }],
+      })
+    }
+    chart.dispatchAction({ type: 'timelineChange', currentIndex: 0 })
+    expect(chart.getOption().series).toMatchObject([{ data: [1, 2] }])
+    expect(option.baseOption?.timeline).not.toHaveProperty('currentIndex')
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('restores a deferred loading mask without modifying the caller options', () => {
   const loading = createChartLoading()
   const options = Object.freeze({ text: 'Loading visits', showSpinner: false })

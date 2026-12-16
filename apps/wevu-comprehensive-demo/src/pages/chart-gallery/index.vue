@@ -15,6 +15,8 @@ const count = ref(batchSize)
 const maxPoints = batchSize * 8
 const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const detailDay = ref(-1)
+const isTimeline = computed(() => getExample(active.value).id === 'timeline')
+const dark = ref(false)
 const title = computed(() => detailDay.value < 0 ? getExample(active.value).title : `${days[detailDay.value]} · 小时客流`)
 const forwardEvents = computed(() => getExample(active.value).detail && detailDay.value < 0 ? ['click'] as const : [] as const)
 const disableScroll = computed(() => getExample(active.value).disableScroll === true)
@@ -77,6 +79,7 @@ function select(index: number) {
   }
   count.value = batchSize
   detailDay.value = -1
+  dark.value = false
   failure.value = ''
   active.value = index
 }
@@ -96,9 +99,13 @@ function onError(error: Error) {
       <view class="canvas-frame">
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" :update-options="updateOptions"
-          :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
+          :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
           @click="openDay" @inited="ready = true" @error="onError"
         />
+      </view>
+      <view v-if="isTimeline" class="batch-actions">
+        <text>切换主题保留当前月份</text>
+        <button size="mini" @tap="dark = !dark">{{ dark ? '浅色图表' : '深色图表' }}</button>
       </view>
       <view v-if="detailDay >= 0" class="batch-actions">
         <text>全天 24 小时</text>

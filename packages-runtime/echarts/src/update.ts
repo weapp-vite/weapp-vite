@@ -47,6 +47,7 @@ interface ChartState {
   series?: { id?: string, name?: string, type: string, data?: unknown[] }[]
   dataZoom?: { start: number, end: number }[]
   legend?: { selected: Record<string, boolean> }[]
+  timeline?: { currentIndex: number, autoPlay: boolean }[]
 }
 
 export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
@@ -64,6 +65,11 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
       type: item.type,
       data: item.data,
     })) as EChartsOption['series']
+  }
+  const timeline = state.timeline?.[0]
+  if (timeline) {
+    // 与 options 一起恢复当前帧，避免换肤后先显示首帧或重新启动已暂停的播放。
+    next.timeline = { ...next.timeline, currentIndex: timeline.currentIndex, autoPlay: timeline.autoPlay }
   }
   if (state.dataZoom?.length) {
     const zoom = next.dataZoom
