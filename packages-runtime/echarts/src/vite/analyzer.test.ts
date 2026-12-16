@@ -53,6 +53,22 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['CanvasRenderer', expected, 'LineChart'])
   })
 
+  it.each([
+    ['{}', 'LegendPlainComponent'],
+    ['[{ type: "plain" }, { top: 20 }]', 'LegendPlainComponent'],
+    ['{ type: "scroll" as const }', 'LegendScrollComponent'],
+    ['[{ type: "plain" }, { type: "scroll" }]', 'LegendComponent'],
+    ['{ type: mode }', 'LegendComponent'],
+    ['{ ...settings }', 'LegendComponent'],
+    ['settings', 'LegendComponent'],
+  ])('selects the legend implementation for %s', (legend, expected) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ legend: ${legend}, series: [{ type: 'line' }] })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', expected, 'LineChart'])
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

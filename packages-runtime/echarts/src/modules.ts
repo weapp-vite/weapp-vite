@@ -111,7 +111,6 @@ export const optionKeyToModules = {
   geo: ['GeoComponent'],
   graphic: ['GraphicComponent'],
   grid: ['GridComponent'],
-  legend: ['LegendComponent'],
   markArea: ['MarkAreaComponent'],
   markLine: ['MarkLineComponent'],
   markPoint: ['MarkPointComponent'],

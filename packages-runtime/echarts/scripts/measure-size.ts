@@ -30,7 +30,7 @@ function chartSource(filename: string, option: string, engine = 'export { canvas
 }
 const salesSource = chartSource('reports/sales.ts', 'data')
 const lineOption = `{
-  title: {}, tooltip: {}, grid: {}, xAxis: {}, yAxis: {},
+  title: {}, tooltip: {}, legend: {}, grid: {}, xAxis: {}, yAxis: {},
   series: [{ type: 'line', data }],
 }`
 const lineSource = chartSource('analytics/trend.ts', lineOption)
@@ -84,6 +84,8 @@ assert(line.bytes < full.bytes, `Tree-shaken output (${line.bytes}) must be smal
 assert(line.bytes <= ceilingBytes, `Tree-shaken output (${line.bytes}) exceeded the ${ceilingBytes} byte package ceiling.`)
 assert(line.retainedModules.some(path => path.includes('/chart/line/')), 'The retained module report must include the line chart implementation.')
 assert(!line.retainedModules.some(path => path.includes('/chart/bar/')), 'The line sample must not retain bar chart modules.')
+assert(line.retainedModules.some(path => path.includes('/legend/LegendView.js')), 'The line sample must retain its plain legend.')
+assert(!line.retainedModules.some(path => path.includes('/legend/ScrollableLegend')), 'A plain legend must not retain scrolling controls.')
 
 stdout.write(`${JSON.stringify({
   ceilingBytes,

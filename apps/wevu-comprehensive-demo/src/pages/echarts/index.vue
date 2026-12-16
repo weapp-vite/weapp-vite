@@ -46,10 +46,18 @@ function retryTrend() {
 
 const lastClicked = ref('')
 const compare = ref(false)
+const selection = ref({ 本周: true, 上周: true })
+const legendEmpty = computed(() => !selection.value.本周 && !selection.value.上周)
 const showBars = ref(false)
 const previousWeek = [80, 160, 110, 130, 120, 90, 170]
 const option = computed(() => defineEChartsOptions({
-  grid: { left: 18, right: 18, top: 36, bottom: 24, containLabel: true },
+  grid: { left: 18, right: 18, top: compare.value ? 48 : 36, bottom: 24, containLabel: true },
+  legend: {
+    show: compare.value,
+    top: 6,
+    itemGap: 28,
+    selected: selection.value,
+  },
   tooltip: { trigger: 'axis' },
   dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
@@ -173,6 +181,18 @@ function resetRange() {
   trend.value?.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })
 }
 
+function handleLegendChange(event: unknown) {
+  const { selected } = event as { selected: { 本周: boolean, 上周: boolean } }
+  selection.value = selected
+}
+
+function toggleComparison() {
+  compare.value = !compare.value
+  if (!compare.value) {
+    selection.value = { 本周: true, 上周: true }
+  }
+}
+
 function handleChartClick(event: unknown) {
   const payload = event as { name?: string }
   lastClicked.value = payload.name ?? '图表元素'
@@ -187,18 +207,19 @@ function handleChartClick(event: unknown) {
       <ECharts
         ref="trend" :option="option" :visible="!collapsed" autoresize
         :loading="loading" :loading-options="loadingOptions"
-        @inited="trendState = 'ready'" @click="handleChartClick" @error="onTrendError"
+        @inited="trendState = 'ready'" @click="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
       />
       <view v-if="trendState !== 'ready'" class="trend-status">
         <text v-if="trendState === 'loading'">正在加载趋势图…</text>
         <button v-else size="mini" @tap="retryTrend">趋势图加载失败，点击重试</button>
       </view>
     </view>
-    <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
+    <text v-if="legendEmpty" class="chart-event">已隐藏全部系列，点击图例重新显示</text>
+    <text v-else-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <view class="actions">
       <button :disabled="exporting || initializing" @tap="updateChart">更新数据</button>
-      <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
+      <button @tap="toggleComparison">{{ compare ? '结束对比' : '对比上周' }}</button>
     </view>
     <view class="actions">
       <button @tap="showBars = !showBars">{{ showBars ? '切换折线' : '切换柱状' }}</button>

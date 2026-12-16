@@ -87,21 +87,29 @@ function walk(node: unknown, visit: (value: AstNode) => void): void {
   }
 }
 
-function zoomModule(value: AstNode | undefined): EChartsModuleName {
+function componentModule(key: 'dataZoom' | 'legend', value: AstNode | undefined): EChartsModuleName {
+  const fallback = key === 'legend' ? 'LegendComponent' : 'DataZoomComponent'
   const node = unwrapExpression(value)
   if (node?.type === 'ArrayExpression') {
     let selected: EChartsModuleName | undefined
     for (const element of node.elements ?? []) {
-      const next = zoomModule(element)
+      const next = componentModule(key, element)
       if (selected && selected !== next) {
-        return 'DataZoomComponent'
+        return fallback
       }
       selected = next
     }
-    return selected ?? 'DataZoomComponent'
+    return selected ?? fallback
   }
   if (node?.type === 'ObjectExpression' && !objectProperties(node).some(item => item.computed || item.type === 'SpreadElement')) {
-    const type = readStaticString(unwrapExpression(propertyValue(node, 'type')))
+    const typeNode = propertyValue(node, 'type')
+    const type = readStaticString(unwrapExpression(typeNode))
+    if (key === 'legend') {
+      if (!typeNode || type === 'plain') {
+        return 'LegendPlainComponent'
+      }
+      return type === 'scroll' ? 'LegendScrollComponent' : fallback
+    }
     if (type === 'inside') {
       return 'DataZoomInsideComponent'
     }
@@ -109,7 +117,7 @@ function zoomModule(value: AstNode | undefined): EChartsModuleName {
       return 'DataZoomSliderComponent'
     }
   }
-  return 'DataZoomComponent'
+  return fallback
 }
 
 export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[], dynamicSeries: boolean } {
@@ -165,8 +173,8 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
     for (const property of objectProperties(node)) {
       const name = propertyName(property.key)
-      if (name === 'dataZoom') {
-        modules.add(zoomModule(property.value as AstNode | undefined))
+      if (name === 'dataZoom' || name === 'legend') {
+        modules.add(componentModule(name, property.value as AstNode | undefined))
       }
       else if (name && name in optionKeyToModules) {
         for (const module of optionKeyToModules[name as keyof typeof optionKeyToModules]) {
