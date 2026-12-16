@@ -1,7 +1,9 @@
 /* eslint-disable no-template-curly-in-string -- GitHub Actions 表达式必须按字面量核验。 */
 import { readFile } from 'node:fs/promises'
+import { Script } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { resolvePrContext } from '../../.github/scripts/pr-context.mjs'
 import { frozenJobCondition, frozenWorkflowText, readWorkflowFixture, systems } from '../workflowFixture.mjs'
 
 interface WorkflowJob {
@@ -10,6 +12,17 @@ interface WorkflowJob {
   uses?: string
   strategy?: { 'fail-fast'?: boolean, 'matrix': { 'os'?: string[], 'node-version'?: string[], 'shard'?: number[], 'include'?: Array<{ 'os'?: string, 'node-version': string, 'shard'?: number }> } }
   with?: Record<string, unknown>
+}
+
+interface DiagnosticScenario {
+  name: string
+  event: string
+  contextEvent?: string
+  isPr: boolean
+  diagnostic?: string
+  cancelled?: boolean
+  buildResult?: string
+  expected: string[]
 }
 
 async function workflow() {
@@ -237,11 +250,64 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.with?.artifact_path).toBe('docs/reports/dom-acceptance/**')
   })
 
-  it('runs shared compiler hosts and web runtime suites nightly instead of on every PR', async () => {
+  it.each<DiagnosticScenario>([
+    { name: 'native PR', event: 'pull_request', contextEvent: 'pull_request', isPr: true, expected: [] },
+    { name: 'native PR refresh', event: 'workflow_dispatch', contextEvent: 'native_refresh', isPr: true, expected: [] },
+    { name: 'nightly full', event: 'schedule', isPr: false, expected: ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke'] },
+    { name: 'standalone manual full', event: 'workflow_dispatch', isPr: false, expected: ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke'] },
+    { name: 'selected PR manual full', event: 'workflow_dispatch', isPr: true, expected: ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke'] },
+    { name: 'selected PR legacy full', event: 'workflow_dispatch', isPr: true, diagnostic: '', expected: ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke'] },
+    { name: 'selected PR focused diagnosis', event: 'workflow_dispatch', isPr: true, diagnostic: 'lifecycle', expected: [] },
+    { name: 'standalone focused diagnosis', event: 'workflow_dispatch', isPr: false, diagnostic: 'lifecycle', expected: [] },
+    ...['schedule', 'workflow_dispatch'].map(event => ({ name: `cancelled ${event}`, event, isPr: event === 'workflow_dispatch', cancelled: true, expected: [] })),
+    ...['failure', 'cancelled', 'skipped'].flatMap(buildResult => ['schedule', 'workflow_dispatch'].map(event => ({ name: `${event} with ${buildResult} build`, event, isPr: event === 'workflow_dispatch', buildResult, expected: ['shared-compiler-hosts'] }))),
+  ])('selects shared compiler and web checks for $name', async ({ event, contextEvent, isPr, diagnostic = 'full', cancelled = false, buildResult = 'success', expected }) => {
     const { jobs } = await workflow()
-    for (const name of ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke']) {
-      expect(jobs[name]?.if, name).toContain('!fromJSON(inputs.pr_context).isPr')
+    const driverSha = 'a'.repeat(40)
+    const headSha = 'b'.repeat(40)
+    const baseSha = 'c'.repeat(40)
+    const mergeSha = 'd'.repeat(40)
+    const repository = 'example/project'
+    const pull = {
+      number: 42,
+      state: 'open',
+      merge_commit_sha: mergeSha,
+      head: { sha: headSha, ref: 'fix/diagnostics', repo: { full_name: repository } },
+      base: { sha: baseSha, ref: 'main', repo: { full_name: repository } },
     }
+    const context = await resolvePrContext({ repository, runId: '123', driverSha, refName: 'main', prNumber: isPr ? '42' : '' }, async (endpoint: string) => {
+      if (endpoint.startsWith('/git/ref/')) {
+        return { object: { sha: baseSha } }
+      }
+      if (endpoint.startsWith('/git/commits/')) {
+        return { sha: mergeSha, parents: [{ sha: baseSha }, { sha: headSha }] }
+      }
+      return pull
+    })
+    if (contextEvent) {
+      context.event = contextEvent
+    }
+    expect(context.isPr).toBe(isPr)
+    expect(context.checkoutSha).toBe(isPr ? mergeSha : driverSha)
+    const selected = ['shared-compiler-hosts', 'web-project-builds', 'web-browser-smoke'].filter((name) => {
+      const job = jobs[name]!
+      // 这些条件只使用与 JS 同义的布尔运算，方括号仅还原 Actions 中带连字符的属性访问。
+      const expression = job.if!.replace(/^\$\{\{\s*|\s*\}\}$/gu, '')
+        .replaceAll('inputs.hmr-diagnostic', 'inputs["hmr-diagnostic"]')
+        .replaceAll('needs.e2e-workspace-build-ubuntu', 'needs["e2e-workspace-build-ubuntu"]')
+      return new Script(expression).runInNewContext({
+        github: { event_name: event },
+        inputs: { 'pr_context': JSON.stringify(context), 'hmr-diagnostic': diagnostic },
+        needs: { 'e2e-workspace-build-ubuntu': { result: buildResult } },
+        fromJSON: JSON.parse,
+        contains: (values: unknown[], value: unknown) => values.includes(value),
+        cancelled: () => cancelled,
+      }, { timeout: 1000 })
+    })
+    expect(selected).toEqual(expected)
+    expect(jobs['shared-compiler-hosts']?.needs).toBeUndefined()
+    expect(jobs['web-project-builds']?.needs).toBe('e2e-workspace-build-ubuntu')
+    expect(jobs['web-browser-smoke']?.needs).toBe('e2e-workspace-build-ubuntu')
   })
 
   it('keeps every full OS/shard combination and excludes unrelated manual work', async () => {
