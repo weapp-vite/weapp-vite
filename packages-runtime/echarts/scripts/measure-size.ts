@@ -97,6 +97,16 @@ const matrix = await measure(chartSource('reports/matrix.ts', `{
 assert(matrix.retainedModules.some(path => path.includes('/component/matrix/MatrixView.js')), 'Matrix pies require the matrix view.')
 assert(matrix.retainedModules.some(path => path.includes('/chart/pie/')), 'Mapped pies require the pie series.')
 assert(!line.retainedModules.some(path => path.includes('/component/matrix/')), 'Plain lines must not retain matrix components.')
+for (const [config, required, unused] of [
+  ['{ min: 0, max: 100 }', 'Continuous', 'Piecewise'],
+  ['{ pieces: [{ gt: 80 }] }', 'Piecewise', 'Continuous'],
+]) {
+  const entry = await measure(chartSource('reports/scale.ts', `{
+    visualMap: ${config}, series: [{ type: 'scatter', data }],
+  }`), `scale-${required}.mjs`)
+  assert(entry.retainedModules.some(path => path.includes(`/visualMap/${required}View.js`)), `Missing ${required} visual map.`)
+  assert(!entry.retainedModules.some(path => path.includes(`/visualMap/${unused}View.js`)), `Unexpected ${unused} visual map.`)
+}
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])

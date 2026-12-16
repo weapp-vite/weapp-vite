@@ -246,6 +246,7 @@ function handleChartClick(event: unknown) {
       <text class="page-title">每周访问趋势</text>
       <button size="mini" :disabled="exporting || initializing" @tap="toggleTheme">{{ dark ? '浅色图表' : '深色图表' }}</button>
     </view>
+    <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 32 个示例 ›</navigator>
     <view class="chart-mode">
       <text v-if="trendTip">{{ trendTip }}</text>
       <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
@@ -295,7 +296,6 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
-    <navigator class="chart-mode" url="/pages/chart-gallery/index">查看全部 28 个图表示例 ›</navigator>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
     <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
     <view class="chart-frame">
@@ -314,6 +314,11 @@ function handleChartClick(event: unknown) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 24rpx;
+}
+
+.gallery-link {
+  font-size: 28rpx;
+  color: #405bc7;
 }
 
 .chart-heading button {

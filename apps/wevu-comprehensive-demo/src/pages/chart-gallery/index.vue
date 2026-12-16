@@ -35,7 +35,7 @@ function onError(error: Error) {
         <text class="counter">{{ active + 1 }} / {{ chartNames.length }}</text>
       </view>
       <view class="canvas-frame">
-        <ECharts option-key="preview" :update-options="updateOptions" autoresize @error="onError" />
+        <ECharts class="gallery-chart" option-key="preview" :update-options="updateOptions" init-on-visible autoresize @error="onError" />
       </view>
       <text v-if="failure" class="failure">{{ failure }}</text>
     </view>

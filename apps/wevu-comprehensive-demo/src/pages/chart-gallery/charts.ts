@@ -690,6 +690,113 @@ const examples: Example[] = [
         ],
       }),
   },
+  {
+    name: '阈值折线',
+    title: '每日访问量 · 超过 80 标红',
+    create: () =>
+      defineEChartsOptions({
+        grid,
+        xAxis: { type: 'category', data: days },
+        yAxis: { type: 'value' },
+        visualMap: {
+          show: false,
+          dimension: 1,
+          min: 0,
+          max: 120,
+          pieces: [
+            { gte: 0, lte: 80, color: '#405bc7' },
+            { gt: 80, lte: 120, color: '#d94841' },
+          ],
+        },
+        series: [
+          {
+            type: 'line',
+            data: visits.map((value, index) => [index, value]),
+            symbolSize: 8,
+            markLine: {
+              silent: true,
+              symbol: 'none',
+              label: { position: 'insideEndTop', formatter: '阈值 80' },
+              lineStyle: { color: '#a54642' },
+              data: [{ yAxis: 80 }],
+            },
+          },
+        ],
+      }),
+  },
+  {
+    name: '气泡图',
+    title: '投放与成交 · 气泡大小表示客流',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, top: 38, right: 42 },
+        xAxis: { name: '投放', max: 100 },
+        yAxis: { name: '成交', max: 100 },
+        visualMap: {
+          show: false,
+          dimension: 2,
+          min: 10,
+          max: 100,
+          inRange: { symbolSize: [10, 46], color: ['#4bb6ae', '#405bc7'] },
+        },
+        series: [
+          {
+            type: 'scatter',
+            data: [
+              [10, 20, 18],
+              [22, 48, 56],
+              [36, 28, 72],
+              [40, 64, 32],
+              [58, 50, 90],
+              [65, 76, 60],
+              [81, 32, 40],
+              [86, 85, 100],
+            ],
+          },
+        ],
+      }),
+  },
+  {
+    name: '堆叠面积',
+    title: '一周流量来源构成',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, top: 46 },
+        legend: { top: 4 },
+        xAxis: { type: 'category', data: days, boundaryGap: false },
+        yAxis: { type: 'value' },
+        series: [
+          { name: '搜索', type: 'line', stack: 'visits', areaStyle: {}, data: visits },
+          { name: '推荐', type: 'line', stack: 'visits', areaStyle: {}, data: [23, 35, 42, 33, 49, 38, 61] },
+          { name: '社群', type: 'line', stack: 'visits', areaStyle: {}, data: [15, 18, 11, 25, 22, 30, 29] },
+        ],
+      }),
+  },
+  {
+    name: '双轴图',
+    title: '每日访问量与转化率',
+    create: () =>
+      defineEChartsOptions({
+        grid: { ...grid, top: 46, right: 48 },
+        legend: { top: 4 },
+        xAxis: { type: 'category', data: days },
+        yAxis: [
+          { type: 'value', max: 120, interval: 30 },
+          { type: 'value', max: 12, interval: 3, axisLabel: { formatter: '{value}%' } },
+        ],
+        series: [
+          { name: '访问量', type: 'bar', barMaxWidth: 22, data: visits },
+          {
+            name: '转化率',
+            type: 'line',
+            yAxisIndex: 1,
+            symbolSize: 8,
+            itemStyle: { color: '#d97742' },
+            data: [5, 6, 8, 4, 7, 9, 11],
+          },
+        ],
+      }),
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

@@ -80,6 +80,28 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['CanvasRenderer', expected, 'LineChart'])
   })
 
+  it.each([
+    ['{ min: 0, max: 100 }', 'VisualMapContinuousComponent'],
+    ['{ type: "piecewise" }', 'VisualMapPiecewiseComponent'],
+    ['{ type: "continuous", splitNumber: 4 }', 'VisualMapContinuousComponent'],
+    ['{ categories: ["A", "B"], calculable: true }', 'VisualMapPiecewiseComponent'],
+    ['{ pieces: [{ gt: 10 }] }', 'VisualMapPiecewiseComponent'],
+    ['{ splitList: [{ start: 10 }] }', 'VisualMapPiecewiseComponent'],
+    ['{ pieces: [], splitNumber: 3 }', 'VisualMapContinuousComponent'],
+    ['{ splitNumber: 3 }', 'VisualMapPiecewiseComponent'],
+    ['{ splitNumber: 3, calculable: true }', 'VisualMapContinuousComponent'],
+    ['{ pieces: [...ranges] }', 'VisualMapComponent'],
+    ['{ splitNumber: count }', 'VisualMapComponent'],
+    ['{ type: mode }', 'VisualMapComponent'],
+    ['[{ min: 0 }, { pieces: [{ lt: 5 }] }]', 'VisualMapComponent'],
+  ])('selects the visual mapping implementation for %s', (visualMap, expected) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ visualMap: ${visualMap}, series: [{ type: 'scatter' }] })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'ScatterChart', expected])
+  })
+
   it('does not register components named by dataset columns', () => {
     const [result] = analyze(`
       import { defineEChartsOptions } from '@wevu/echarts'

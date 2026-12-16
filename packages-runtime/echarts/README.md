@@ -39,7 +39,9 @@ wevuECharts({
 
 画廊使用独立分包，进入时下载画廊所用的系列模块，不影响基础图表页的按需注册。切换时只构造当前选项，在同一个 Canvas 上使用 `notMerge: true` 清除上一种图表的坐标系和系列。业务页面只需引入实际使用的配置，不要从画廊整体导入。
 
-画廊共有 28 个示例，其中极坐标柱图、日历热力图、矩阵饼图、瀑布图和玫瑰图展示同一系列的不同组合。声明 `matrix` 时插件注册 `MatrixComponent`。`series: rows.map((data, i) => ({ type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data }))` 这类直接返回对象的箭头函数也可按需分析。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
+画廊共有 32 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图和双轴图。声明 `matrix` 时插件注册 `MatrixComponent`。`series: rows.map((data, i) => ({ type: 'pie', coordinateSystem: 'matrix', coord: [i, 0], data }))` 这类直接返回对象的箭头函数也可按需分析。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
+
+连续色阶和分段色阶可分别指定 `visualMap.type: 'continuous'` 或 `'piecewise'`。省略类型时，插件按 ECharts 的 `categories`、`pieces`、`splitNumber` 和 `calculable` 配置选择实现。混合使用或无法静态判断时注册完整的 `VisualMapComponent`。
 
 ## 使用
 

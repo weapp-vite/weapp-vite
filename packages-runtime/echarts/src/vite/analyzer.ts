@@ -104,8 +104,57 @@ function usesDatasetTransform(expression: AstNode | undefined): boolean {
   }
 }
 
-function componentModule(key: 'dataZoom' | 'legend', value: AstNode | undefined): EChartsModuleName {
-  const fallback = key === 'legend' ? 'LegendComponent' : 'DataZoomComponent'
+const componentFallbacks = {
+  dataZoom: 'DataZoomComponent',
+  legend: 'LegendComponent',
+  visualMap: 'VisualMapComponent',
+} as const
+
+function visualMapModule(node: AstNode, typeNode: AstNode | undefined): EChartsModuleName {
+  const continuous = 'VisualMapContinuousComponent'
+  const piecewise = 'VisualMapPiecewiseComponent'
+  const fallback = componentFallbacks.visualMap
+  if (typeNode) {
+    const type = readStaticString(unwrapExpression(typeNode))
+    if (type === 'continuous') {
+      return continuous
+    }
+    return type === 'piecewise' ? piecewise : fallback
+  }
+
+  // 与 ECharts 的子类型选择保持一致；无法静态判断时保留两种实现。
+  const categories = unwrapExpression(propertyValue(node, 'categories'))
+  if (categories) {
+    return categories.type === 'ArrayExpression' ? piecewise : fallback
+  }
+  const calculable = unwrapExpression(propertyValue(node, 'calculable'))
+  if (calculable?.value === true) {
+    return continuous
+  }
+  const pieces = unwrapExpression(propertyValue(node, 'pieces') ?? propertyValue(node, 'splitList'))
+  const split = unwrapExpression(propertyValue(node, 'splitNumber'))
+  if (pieces) {
+    if (pieces.type !== 'ArrayExpression') {
+      return fallback
+    }
+    if (!pieces.elements?.length) {
+      return continuous
+    }
+    if (pieces.elements.every(item => item?.type === 'SpreadElement')) {
+      return fallback
+    }
+  }
+  else if (!split || split.value === 0) {
+    return continuous
+  }
+  else if (typeof split.value !== 'number' || split.value < 0) {
+    return fallback
+  }
+  return !calculable || calculable.value === false ? piecewise : fallback
+}
+
+function componentModule(key: keyof typeof componentFallbacks, value: AstNode | undefined): EChartsModuleName {
+  const fallback = componentFallbacks[key]
   const node = unwrapExpression(value)
   if (node?.type === 'ArrayExpression') {
     let selected: EChartsModuleName | undefined
@@ -120,6 +169,9 @@ function componentModule(key: 'dataZoom' | 'legend', value: AstNode | undefined)
   }
   if (node?.type === 'ObjectExpression' && !objectProperties(node).some(item => item.computed || item.type === 'SpreadElement')) {
     const typeNode = propertyValue(node, 'type')
+    if (key === 'visualMap') {
+      return visualMapModule(node, typeNode)
+    }
     const type = readStaticString(unwrapExpression(typeNode))
     if (key === 'legend') {
       if (!typeNode || type === 'plain') {
@@ -223,7 +275,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
     for (const property of objectProperties(node)) {
       const name = propertyName(property.key)
-      if (name === 'dataZoom' || name === 'legend') {
+      if (name === 'dataZoom' || name === 'legend' || name === 'visualMap') {
         modules.add(componentModule(name, property.value as AstNode | undefined))
       }
       else if (name && Object.hasOwn(optionKeyToModules, name)) {

@@ -48,10 +48,14 @@ export interface EChartsCanvasLike {
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
 }
 
-let nextCanvasId = 0
+// 微信独立分包拥有自己的模块副本，但不同页面的原生画布可能同时存活。
+const canvasSequence = Symbol.for('@wevu/echarts/canvas-sequence')
 
 export function createEChartsCanvasId(): string {
-  return `wevu-echarts-${++nextCanvasId}`
+  const host = globalThis as typeof globalThis & { [canvasSequence]?: number }
+  const id = (host[canvasSequence] ?? 0) + 1
+  host[canvasSequence] = id
+  return `wevu-echarts-${id}`
 }
 
 const styleSetters: Record<string, keyof LegacyCanvasContext> = {

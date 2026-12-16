@@ -23,8 +23,14 @@ describe('ECharts canvas adapters', () => {
     expect(createLinearGradient).toHaveBeenCalledWith(0, 0, 20, 20)
   })
 
-  it('creates distinct canvas IDs for separate chart instances', () => {
-    expect(createEChartsCanvasId()).not.toBe(createEChartsCanvasId())
+  it('keeps canvas IDs distinct across independent copies of the adapter', async () => {
+    const first = createEChartsCanvasId()
+    // 静态导入会共享模块缓存，重载以模拟独立分包。
+    vi.resetModules()
+    const independent = await import('./canvas')
+    const second = independent.createEChartsCanvasId()
+    expect(second).not.toBe(first)
+    expect(createEChartsCanvasId()).not.toBe(second)
   })
 
   it('keeps a 2D canvas node dimensions synchronized', () => {

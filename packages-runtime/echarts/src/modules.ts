@@ -124,7 +124,6 @@ export const optionKeyToModules = {
   title: ['TitleComponent'],
   toolbox: ['ToolboxComponent'],
   tooltip: ['TooltipComponent'],
-  visualMap: ['VisualMapComponent'],
   xAxis: ['GridComponent'],
   yAxis: ['GridComponent'],
 } as const satisfies Record<string, readonly EChartsModuleName[]>
