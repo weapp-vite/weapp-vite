@@ -1,5 +1,6 @@
 ---
 'weapp-vite': patch
+'create-weapp-vite': patch
 ---
 
 fix(watch): 统一 Windows、macOS 与 Linux 的监听路径，并允许 Windows 替换仍被读取的 IDE 配置
