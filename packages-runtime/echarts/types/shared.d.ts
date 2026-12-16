@@ -41,6 +41,8 @@ export interface EChartsProps {
   viewportMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
   /** 首次进入观察区域时初始化，完全离开后释放实例和原生画布。 */
   disposeOnExit?: boolean
+  /** 页面隐藏或 visible 变为 false 时释放画布，显示时恢复已请求的图表。 */
+  disposeOnHide?: boolean
   autoresize?: EChartsAutoResize
   loading?: boolean
   loadingOptions?: EChartsLoadingOptions

@@ -122,6 +122,10 @@ const option = defineEChartsOptions({
 
 `autoresize` 响应窗口变化和图表重新显示。折叠面板可同时使用 `v-show` 隐藏容器并将图表的 `visible` 设为 `false`。隐藏期间的声明式更新和尺寸请求会在恢复显示后应用，不会触发懒加载图表初始化。
 
+默认隐藏时保留实例。微信多图页面可为次要图表设置 `dispose-on-hide`，在页面隐藏或 `visible` 变为 `false` 时取消初始化、释放实例和画布。再次显示时按最新配置重建并触发 `inited`，不会保留仅写入实例的交互和数据。示例中趋势图保留缩放状态，订单图重建时从趋势图读取日期范围。
+
+`dispose-on-hide` 不会唤醒尚未请求的 `lazy-init` 或 `init-on-visible` 图表。与 `dispose-on-exit` 同用时，完全离开观察区域后要等重新进入才会加载。显式 `dispose()` 会取消自动恢复，需调用 `init()` 重新加载。
+
 只改变父容器高度时，微信不一定触发窗口事件。请在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
 
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。

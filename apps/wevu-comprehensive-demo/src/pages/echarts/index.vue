@@ -307,7 +307,10 @@ function handleChartClick(event: unknown) {
     <view v-if="linked" v-show="!collapsed">
       <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
       <view class="orders-frame">
-        <ECharts class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]" autoresize @error="handleError" />
+        <ECharts
+          class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]"
+          dispose-on-hide autoresize @error="handleError"
+        />
       </view>
     </view>
     <text v-if="legendEmpty" class="chart-event">已隐藏全部系列，点击图例重新显示</text>

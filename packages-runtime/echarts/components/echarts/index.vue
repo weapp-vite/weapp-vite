@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   lazyInit: false,
   initOnVisible: false,
   disposeOnExit: false,
+  disposeOnHide: false,
   autoresize: false,
   loading: false,
   visible: true,
@@ -380,7 +381,7 @@ function useChart() {
   }
 
   function initialize() {
-    if (!mounted || !active.value || instanceRef || (!requested && (props.lazyInit || viewport))) {
+    if (!mounted || !active.value || instanceRef || !requested) {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
@@ -522,14 +523,14 @@ function useChart() {
     lastMoveEvent = undefined
   }
 
-  function releaseCanvas() {
+  function releaseCanvas(resume = false) {
     generation++
     pendingOption.value = false
     resizeVersion++
     pendingResize = undefined
     pendingTheme = false
     initializing = undefined
-    requested = false
+    requested = resume
     resizeObserver?.disconnect()
     resizeObserver = undefined
     if (resizeFrame) {
@@ -677,6 +678,11 @@ function useChart() {
   }
 
   watch(active, (visible) => {
+    if (!visible && props.disposeOnHide && renderCanvas.value) {
+      // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
+      releaseCanvas(true)
+      return
+    }
     loading.sync(instanceRef, visible)
     if (visible) {
       void initialize()
@@ -725,8 +731,8 @@ function useChart() {
 
   onMounted(() => {
     mounted = true
-    if (viewport && !viewport.observer) {
-      // 宿主没有可用的观察器时，回退到挂载初始化。
+    // 仅在挂载时默认请求一次，显式销毁后不随页面显示重新加载。
+    if (!props.lazyInit && !viewport?.observer) {
       requested = true
     }
     void initialize()
