@@ -2,7 +2,7 @@ import type { EChartsAutoResize, EChartsInstance, EChartsProps } from '@wevu/ech
 import type { Plugin } from 'vite'
 import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
-import { provideEChartsLoader } from '@wevu/echarts/injection'
+import { provideEChartsBundle, provideEChartsLoader } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
 import { expectAssignable, expectError, expectNotAssignable, expectType } from 'tsd'
@@ -23,6 +23,11 @@ expectType<typeof ECharts>(ECharts)
 expectType<void>(registerEChartsModules([]))
 expectType<void>(provideECharts(canvasEngine))
 expectType<() => Promise<typeof canvasEngine>>(provideEChartsLoader(async () => canvasEngine))
+const loadBundle = async () => ({ canvasEngine, option })
+expectType<() => Promise<typeof canvasEngine>>(provideEChartsBundle(loadBundle, bundle => bundle.option))
+expectType<() => Promise<typeof canvasEngine>>(provideEChartsBundle(loadBundle, { visits: bundle => bundle.option }))
+expectError(provideEChartsBundle(async () => ({ option }), () => option))
+expectError(provideEChartsBundle(loadBundle, bundle => bundle.unknown))
 expectError(provideEChartsLoader(async () => ({ init: echarts.init })))
 expectType<void>(provideECharts(echarts))
 expectError(provideECharts({ init: echarts.init }))

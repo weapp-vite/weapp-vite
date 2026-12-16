@@ -1,6 +1,6 @@
 import { init, setPlatformAPI } from 'echarts/core'
 import { expect, it, vi } from 'vitest'
-import { provideECharts, provideEChartsLoader, useEChartsContext } from './injection'
+import { provideECharts, provideEChartsBundle, provideEChartsLoader, useEChartsContext, useEChartsOption } from './injection'
 
 vi.mock('wevu', () => {
   const bindings = new Map<symbol, unknown>()
@@ -8,6 +8,43 @@ vi.mock('wevu', () => {
     provide: (key: symbol, value: unknown) => bindings.set(key, value),
     inject: (key: symbol) => bindings.get(key),
   }
+})
+
+it('loads the bundle once and evaluates only the requested option with current inputs', async () => {
+  const canvasEngine = { init, setPlatformAPI }
+  const load = vi.fn(async () => ({ canvasEngine, values: [18, 42] }))
+  let index = 0
+  const other = vi.fn(() => ({ animation: false }))
+  const preload = provideEChartsBundle(load, {
+    visits: bundle => ({ series: [{ type: 'bar', data: [bundle.values[index]!] }] }),
+    other,
+  })
+  const visits = useEChartsOption('visits')
+  if (typeof visits !== 'function') {
+    throw new TypeError('Expected a lazy option getter')
+  }
+  expect(visits).toThrow('Load the ECharts bundle')
+  expect(load).not.toHaveBeenCalled()
+  const pending = preload()
+  expect(useEChartsContext().loadEngine!()).toBe(pending)
+  expect(await pending).toBe(canvasEngine)
+  expect(other).not.toHaveBeenCalled()
+  index = 1
+  expect(visits().series).toMatchObject([{ data: [42] }])
+  index = 0
+  expect(visits().series).toMatchObject([{ data: [18] }])
+  expect(other).not.toHaveBeenCalled()
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+it('retries a rejected bundle and supplies the successful module to the default getter', async () => {
+  const canvasEngine = { init, setPlatformAPI }
+  const load = vi.fn(async () => ({ canvasEngine, name: 'Sales' })).mockRejectedValueOnce(new Error('offline'))
+  const preload = provideEChartsBundle(load, bundle => ({ title: { text: bundle.name } }))
+  await expect(preload()).rejects.toThrow('offline')
+  expect(await useEChartsContext().loadEngine!()).toBe(canvasEngine)
+  const option = useEChartsOption()
+  expect(typeof option === 'function' && option().title).toEqual({ text: 'Sales' })
 })
 
 it('shares a pending preload with first render and caches the engine for later charts', async () => {

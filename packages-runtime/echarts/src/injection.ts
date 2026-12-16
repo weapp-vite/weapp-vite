@@ -46,6 +46,41 @@ export function provideEChartsOption(keyOrValue: string | MaybeRefOrGetter<EChar
   provide(OPTION_KEY, keyOrValue)
 }
 
+type BundleOption<T> = (bundle: T) => EChartsOption
+
+/** 共享异步分包，按画布的 option-key 延迟生成配置；预加载只解析引擎。 */
+export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
+  load: () => Promise<T>,
+  options: BundleOption<T> | Record<string, BundleOption<T>>,
+): EngineLoader {
+  let bundle: T | undefined
+  function resolve(create: BundleOption<T>) {
+    return () => {
+      if (!bundle) {
+        throw new Error('Load the ECharts bundle before reading its options.')
+      }
+      return create(bundle)
+    }
+  }
+  const preload = provideEChartsLoader(async () => {
+    const loaded = await load()
+    if (!loaded.canvasEngine) {
+      throw new Error('The ECharts bundle must export canvasEngine.')
+    }
+    bundle = loaded
+    return loaded.canvasEngine
+  })
+  if (typeof options === 'function') {
+    provideEChartsOption(resolve(options))
+  }
+  else {
+    for (const [key, create] of Object.entries(options)) {
+      provideEChartsOption(key, resolve(create))
+    }
+  }
+  return preload
+}
+
 export function provideEChartsInitOptions(value: MaybeRefOrGetter<EChartsProps['initOptions']>): void {
   provide(INIT_OPTIONS_KEY, value)
 }

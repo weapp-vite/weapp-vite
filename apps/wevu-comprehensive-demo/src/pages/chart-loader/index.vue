@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { EChartsInstance } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { provideEChartsLoader, provideEChartsOption } from '@wevu/echarts/injection'
+import { provideEChartsBundle } from '@wevu/echarts/injection'
 import { ref, useTemplateRef } from 'wevu'
 import { loadCharts } from './engine'
 
@@ -11,21 +11,22 @@ definePageJson({ navigationBarTitleText: '异步图表' })
 const chart = useTemplateRef<EChartsInstance>('chart')
 const bars = ref(false)
 const updateOptions = { notMerge: true }
-let charts: Awaited<ReturnType<typeof loadCharts>>
 const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const engineState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 
-const preload = provideEChartsLoader(async () => {
+const preload = provideEChartsBundle(async () => {
   engineState.value = 'loading'
   try {
-    charts = await loadCharts()
+    const charts = await loadCharts()
     engineState.value = 'ready'
-    return charts.canvasEngine
+    return charts
   }
   catch (error) {
     engineState.value = 'failed'
     throw error
   }
+}, {
+  visitors: charts => charts.createVisitorOption(bars.value),
 })
 
 async function preloadOnly() {
@@ -39,9 +40,6 @@ async function preloadOnly() {
     wx.showToast({ title: '引擎预加载失败', icon: 'none' })
   }
 }
-
-// 引擎加载成功且画布挂载后才执行，预加载和释放期间不构造配置。
-provideEChartsOption(() => charts.createVisitorOption(bars.value))
 
 function onError() {
   if (state.value === 'loading') {
@@ -68,7 +66,7 @@ function toggleChart() {
     <view class="title">访客来源</view>
     <view class="frame">
       <ECharts
-        ref="chart" lazy-init shallow-update :update-options="updateOptions" :forward-events="[]"
+        ref="chart" option-key="visitors" lazy-init shallow-update :update-options="updateOptions" :forward-events="[]"
         @inited="state = 'ready'" @error="onError"
       />
       <view v-if="state !== 'ready'" class="status">

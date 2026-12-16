@@ -46,18 +46,21 @@ export function loadCharts() {
 
 ```ts
 // 页面 setup
-import { provideEChartsLoader, provideEChartsOption } from '@wevu/echarts/injection'
+import { provideEChartsBundle } from '@wevu/echarts/injection'
 import { ref } from 'wevu'
 import { loadCharts } from './engine'
 
 const bars = ref(false)
-let charts: Awaited<ReturnType<typeof loadCharts>>
-const preload = provideEChartsLoader(async () => {
-  charts = await loadCharts()
-  return charts.canvasEngine
+const preload = provideEChartsBundle(loadCharts, {
+  visitors: charts => charts.createVisitorOption(bars.value),
 })
-provideEChartsOption(() => charts.createVisitorOption(bars.value))
 ```
+
+```vue
+<ECharts ref="chart" option-key="visitors" lazy-init shallow-update :update-options="{ notMerge: true }" />
+```
+
+多张图可分别指定 `option-key`，共享分包但各自生成配置。单图可直接传 `provideEChartsBundle(loadCharts, charts => charts.createVisitorOption(bars.value))` 并省略 `option-key`。若配置由页面自己提供，只需 `provideEChartsLoader()` 加载引擎。
 
 开启 `weapp.chunks.dynamicImports: 'native'`，使用静态相对路径指向已声明的**普通分包**。示例 `pages/echarts/lazy.ts` 导出 `canvasEngine` 和 `createVisitorOption()`，在配置工厂内调用 `defineEChartsOptions()`，让插件将环形图、柱状图和所需组件注册在分包内。不要在主包调用这个助手，否则插件会把注册依赖引回主包。独立分包不适用这种跨包导入，仍通过页面导航进入。
 
