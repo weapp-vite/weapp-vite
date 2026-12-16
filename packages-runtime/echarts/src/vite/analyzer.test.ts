@@ -118,6 +118,20 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['CanvasRenderer', 'ScatterChart', expected])
   })
 
+  it.each([
+    ['markPoint: { data: [{ type: "max" }] }', ['MarkPointComponent']],
+    ['markArea: show ? { data: ranges } : null', ['MarkAreaComponent']],
+    ['markLine: config', ['MarkLineComponent']],
+    ['markPoint: null, markArea: false, markLine: show ? null : false', []],
+  ] as const)('selects only active marker components for %s', (markers, expected) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart({ series: [{ type: 'line', ${markers} }] })
+    `)
+    expect(result?.modules.filter(name => name.startsWith('Mark'))).toEqual(expected)
+    expect(result?.unknownSeries).toEqual([])
+  })
+
   it('distinguishes tooltip dimensions from a real tooltip', () => {
     const [mapped, interactive] = analyze(`
       import { defineEChartsOptions as chart } from '@wevu/echarts'

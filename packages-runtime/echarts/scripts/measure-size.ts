@@ -107,6 +107,15 @@ for (const [config, required, unused] of [
   assert(entry.retainedModules.some(path => path.includes(`/visualMap/${required}View.js`)), `Missing ${required} visual map.`)
   assert(!entry.retainedModules.some(path => path.includes(`/visualMap/${unused}View.js`)), `Unexpected ${unused} visual map.`)
 }
+const annotated = await measure(chartSource('reports/traffic.ts', `{
+  xAxis: {}, yAxis: {},
+  series: [{ type: 'line', data, markPoint: { data: [{ type: 'max' }] }, markArea: { data: [[{ xAxis: 11 }, { xAxis: 14 }]] } }],
+}`), 'traffic.mjs')
+for (const marker of ['MarkPointView', 'MarkAreaView']) {
+  assert(annotated.retainedModules.some(path => path.endsWith(`/marker/${marker}.js`)), `Missing ${marker}.`)
+}
+assert(!annotated.retainedModules.some(path => path.endsWith('/marker/MarkLineView.js')), 'Point and area annotations must not retain mark lines.')
+assert(!line.retainedModules.some(path => /\/marker\/Mark\w+View\.js$/.test(path)), 'Plain lines must not retain markers.')
 const layouts = await measure(chartSource('reports/layouts.ts', `{
   grid: { containLabel: true },
   xAxis: { type: 'category', jitter: 30 }, yAxis: { breaks: [{ start: 10, end: 50 }] },

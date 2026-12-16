@@ -189,15 +189,15 @@ function componentModule(key: keyof typeof componentFallbacks, value: AstNode | 
   return fallback
 }
 
-function featureEnabled(expression: AstNode | undefined): boolean {
+function featureEnabled(expression: AstNode | undefined, checkEnabledField = true): boolean {
   const node = unwrapExpression(expression)
   if (!node) {
     return false
   }
   if (node.type === 'ConditionalExpression') {
-    return featureEnabled(node.consequent) || featureEnabled(node.alternate)
+    return featureEnabled(node.consequent, checkEnabledField) || featureEnabled(node.alternate, checkEnabledField)
   }
-  if (node.type === 'ObjectExpression') {
+  if (checkEnabledField && node.type === 'ObjectExpression') {
     if (objectProperties(node).some(property => property.computed || property.type === 'SpreadElement')) {
       return true
     }
@@ -333,6 +333,9 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
     for (const property of objectProperties(node)) {
       const name = propertyName(property.key)
+      if ((name === 'markArea' || name === 'markPoint' || name === 'markLine') && !featureEnabled(property.value as AstNode | undefined, false)) {
+        continue
+      }
       if (name === 'dataZoom' || name === 'legend' || name === 'visualMap') {
         modules.add(componentModule(name, property.value as AstNode | undefined))
       }

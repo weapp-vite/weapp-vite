@@ -1165,6 +1165,39 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'annotations',
+    name: '峰值标注',
+    title: '周六客流 · 轻触查看时段',
+    create: () => {
+      const hours = Array.from({ length: 24 }, (_, hour) => `${hour}时`)
+      return defineEChartsOptions({
+        grid: { ...grid, top: 52 },
+        tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+        xAxis: { type: 'category', data: hours, axisLabel: { interval: 3 } },
+        yAxis: { type: 'value', max: 180 },
+        series: [{
+          type: 'line',
+          name: '客流',
+          showSymbol: false,
+          data: hours.map((_, hour) => hourlyTraffic(5, hour)),
+          markPoint: {
+            silent: true,
+            symbolSize: 48,
+            itemStyle: { color: '#c2410c' },
+            label: { color: '#fff', fontSize: 12 },
+            data: [{ name: '最高客流', type: 'max' }],
+          },
+          markArea: {
+            silent: true,
+            itemStyle: { color: 'rgba(64, 91, 199, 0.13)' },
+            label: { position: 'insideBottom', color: '#3048a3' },
+            data: [[{ name: '午间', xAxis: '11时' }, { xAxis: '14时' }]],
+          },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
