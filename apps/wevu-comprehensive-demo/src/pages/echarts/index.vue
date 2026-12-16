@@ -2,7 +2,7 @@
 import type { EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, ref, useTemplateRef } from 'wevu'
+import { computed, nextTick, ref, useTemplateRef } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
@@ -11,6 +11,8 @@ provideECharts(canvasEngine)
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
 const trendState = ref<'loading' | 'ready' | 'failed'>('loading')
+const expanded = ref(false)
+const collapsed = ref(false)
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
@@ -154,6 +156,12 @@ function updateChart() {
   }
 }
 
+async function toggleHeight() {
+  expanded.value = !expanded.value
+  await nextTick()
+  trend.value?.resize({ height: 'auto', silent: true })
+}
+
 function showRecentDays() {
   trend.value?.dispatchAction({ type: 'dataZoom', startValue: 4, endValue: 6 })
 }
@@ -172,9 +180,9 @@ function handleChartClick(event: unknown) {
   <view class="page">
     <text class="page-title">每周访问趋势</text>
     <text class="chart-mode">{{ showBars ? '柱状图' : '折线图' }} · 双指缩放查看访问区间</text>
-    <view class="chart-frame">
+    <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
-        ref="trend" :option="option" autoresize
+        ref="trend" :option="option" :visible="!collapsed" autoresize
         @inited="trendState = 'ready'" @click="handleChartClick" @error="onTrendError"
       />
       <view v-if="trendState !== 'ready'" class="trend-status">
@@ -192,6 +200,10 @@ function handleChartClick(event: unknown) {
       <button @tap="showBars = !showBars">{{ showBars ? '切换折线' : '切换柱状' }}</button>
       <button @tap="showRecentDays">最近三天</button>
       <button @tap="resetRange">查看全周</button>
+    </view>
+    <view class="actions">
+      <button :disabled="collapsed" @tap="toggleHeight">{{ expanded ? '标准高度' : '放大图表' }}</button>
+      <button @tap="collapsed = !collapsed">{{ collapsed ? '显示趋势' : '收起趋势' }}</button>
     </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <view class="actions">
@@ -252,6 +264,10 @@ function handleChartClick(event: unknown) {
   height: 520rpx;
   background: #fff;
   border-radius: 8rpx;
+}
+
+.chart-frame.expanded {
+  height: 760rpx;
 }
 
 .actions {

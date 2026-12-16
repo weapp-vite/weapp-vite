@@ -117,7 +117,9 @@ function useChart() {
   const injectedOption = useEChartsOption(props.optionKey)
   const canvasBounds = shallowRef({ left: 0, top: 0 })
   const pageVisible = shallowRef(true)
-  const pendingResize = shallowRef(false)
+  type ResizeOptions = NonNullable<Parameters<EChartsType['resize']>[0]>
+  let pendingResize: ResizeOptions | undefined
+  let resizeVersion = 0
   const pendingOption = shallowRef(false)
   let resizeObserver: ResizeObserver | undefined
   let resizeFrame = 0
@@ -410,33 +412,67 @@ function useChart() {
     }
   }
 
-  async function resizeCanvas(width?: number, height?: number) {
-    if (!instanceRef || !active.value) {
-      pendingResize.value = true
+  async function resizeCanvas(options: ResizeOptions = {}, automatic = false) {
+    const instance = instanceRef
+    if (!instance) {
+      return
+    }
+    const version = ++resizeVersion
+    if (!automatic) {
+      pendingResize = options
+    }
+    if (!active.value) {
       return
     }
     try {
-      const rect = await measureCanvas()
-      if (!instanceRef || !active.value) {
+      let { width, height } = options
+      if (typeof width !== 'number' || typeof height !== 'number') {
+        const rect = await measureCanvas()
+        if (version !== resizeVersion || !active.value) {
+          return
+        }
+        width = typeof width === 'number' ? width : rect?.width
+        height = typeof height === 'number' ? height : rect?.height
+        canvasBounds.value = { left: rect?.left ?? canvasBounds.value.left, top: rect?.top ?? canvasBounds.value.top }
+      }
+      if (!width || !height) {
         return
       }
-      const nextWidth = width ?? Number(rect?.width ?? 0)
-      const nextHeight = height ?? Number(rect?.height ?? 0)
-      if (!nextWidth || !nextHeight) {
-        pendingResize.value = true
-        return
+      pendingResize = undefined
+      instance.resize({ ...options, width, height })
+      if (automatic && typeof props.autoresize === 'object') {
+        props.autoresize.onResize?.()
       }
-      canvasBounds.value = { left: Number(rect?.left ?? canvasBounds.value.left), top: Number(rect?.top ?? canvasBounds.value.top) }
-      instanceRef.resize({ width: nextWidth, height: nextHeight, devicePixelRatio: legacyContext ? 1 : resolvePixelRatio() })
-      pendingResize.value = false
     }
     catch (error) {
-      reportError(error)
+      if (version === resizeVersion) {
+        reportError(error)
+      }
     }
   }
 
-  function resize() {
-    void resizeCanvas()
+  function resize(options?: ResizeOptions) {
+    if (resizeFrame) {
+      clearTimeout(resizeFrame)
+      resizeFrame = 0
+    }
+    void resizeCanvas(options)
+  }
+
+  function scheduleResize() {
+    if (!props.autoresize || !instanceRef || !active.value) {
+      return
+    }
+    if (resizeFrame) {
+      clearTimeout(resizeFrame)
+    }
+    const delay = typeof props.autoresize === 'object' ? props.autoresize.throttle ?? 100 : 100
+    resizeFrame = globalThis.setTimeout(() => {
+      resizeFrame = 0
+      if (props.autoresize && active.value) {
+        void resizeCanvas(undefined, true)
+      }
+    }, delay) as unknown as number
   }
 
   function observeResize(width: number, height: number) {
@@ -450,7 +486,6 @@ function useChart() {
     }
     let lastWidth = width
     let lastHeight = height
-    const delay = typeof props.autoresize === 'object' ? props.autoresize.throttle ?? 100 : 100
     resizeObserver = new globals.ResizeObserver((entries) => {
       const next = entries[0]?.contentRect
       if (!next || next.width === 0 || next.height === 0 || (next.width === lastWidth && next.height === lastHeight)) {
@@ -458,16 +493,7 @@ function useChart() {
       }
       lastWidth = next.width
       lastHeight = next.height
-      if (resizeFrame) {
-        clearTimeout(resizeFrame)
-      }
-      resizeFrame = globalThis.setTimeout(() => {
-        resizeFrame = 0
-        void resizeCanvas(next.width, next.height)
-        if (typeof props.autoresize === 'object') {
-          props.autoresize.onResize?.()
-        }
-      }, delay) as unknown as number
+      scheduleResize()
     })
     resizeObserver.observe(root)
   }
@@ -488,6 +514,8 @@ function useChart() {
   function dispose() {
     viewport?.disconnect()
     generation++
+    resizeVersion++
+    pendingResize = undefined
     initializing = undefined
     requested = false
     resizeObserver?.disconnect()
@@ -633,8 +661,8 @@ function useChart() {
       if (pendingOption.value) {
         updateOption()
       }
-      if (pendingResize.value) {
-        resize()
+      if (instanceRef && (pendingResize || props.autoresize)) {
+        void resizeCanvas(pendingResize, !pendingResize)
       }
     }
   })
@@ -670,15 +698,9 @@ function useChart() {
     }
     void initialize()
   })
-  onResize(() => resize())
+  onResize(scheduleResize)
   onShow(() => {
     pageVisible.value = true
-    if (pendingOption.value) {
-      updateOption()
-    }
-    if (pendingResize.value) {
-      resize()
-    }
   })
   onHide(() => {
     pageVisible.value = false

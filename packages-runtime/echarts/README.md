@@ -84,6 +84,12 @@ const option = defineEChartsOptions({
 
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
+### 微信页面中的尺寸变化
+
+`autoresize` 响应窗口变化和图表重新显示。折叠面板可同时使用 `v-show` 隐藏容器并将图表的 `visible` 设为 `false`。隐藏期间的声明式更新和尺寸请求会在恢复显示后应用，不会触发懒加载图表初始化。
+
+只改变父容器高度时，微信不一定触发窗口事件。请在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
+
 ### 按需加载区间缩放
 
 在 `defineEChartsOptions()` 里配置 `dataZoom: [{ type: 'inside', xAxisIndex: 0 }]` 可启用图内缩放。微信 Canvas 支持双指缩放，也可通过组件 ref 调用 `dispatchAction({ type: 'dataZoom', start: 0, end: 100 })` 还原全区间。长页面默认保留页面滚动，需要由画布接管滚动手势时再设置 `disable-scroll`。
