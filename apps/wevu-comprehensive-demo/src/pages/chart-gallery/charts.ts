@@ -876,6 +876,7 @@ const examples: Example[] = [
   },
   {
     id: 'axis-break',
+    themeHint: '换肤保留断轴状态',
     name: '断轴柱图',
     title: '活动日流量 · 对照完整刻度',
     create: () =>

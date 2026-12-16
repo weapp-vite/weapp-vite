@@ -1,4 +1,5 @@
 import type { EChartsOption, EChartsType, SetOptionOpts } from 'echarts'
+import type { ExpandAxisBreakPayload } from 'echarts/core'
 
 /** 一次画布初始化的等待边界。取消只结束本实例的等待，不中止共享引擎下载。 */
 export function createChartInitialization() {
@@ -110,11 +111,45 @@ export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOption
   return series.every(item => item?.id != null) ? replaceSeries : undefined
 }
 
+type AxisBreak = ExpandAxisBreakPayload['breaks'][number] & { isExpanded?: boolean }
+interface AxisState {
+  id?: string | number
+  breaks?: AxisBreak[]
+}
+
+function restoreAxisBreaks(option: AxisState | AxisState[] | undefined, axes: AxisState[] | undefined) {
+  if (!axes?.some(axis => axis?.breaks?.some(item => item.isExpanded != null))) {
+    return option
+  }
+  // 手动模式没有原配置，只回填区间，避免复制旧主题的轴样式。
+  if (!option) {
+    return axes.map(axis => axis && ({ id: axis.id, breaks: axis.breaks }))
+  }
+  function restore(axis: AxisState, index: number) {
+    if (!axis?.breaks?.length) {
+      return axis
+    }
+    const previous = (axis.id == null ? axes?.[index] : axes?.find(item => item?.id === axis.id))?.breaks
+    if (!previous?.length) {
+      return axis
+    }
+    const breaks = axis.breaks.map((item) => {
+      const match = previous.find(old => String(old.start) === String(item.start) && String(old.end) === String(item.end))
+      return match?.isExpanded == null ? item : { ...item, isExpanded: match.isExpanded }
+    })
+    return { ...axis, breaks }
+  }
+  return Array.isArray(option) ? option.map(restore) : restore(option, 0)
+}
+
 interface ChartState {
   series?: { id?: string, name?: string, type: string, data?: unknown[] }[]
   dataZoom?: { start: number, end: number }[]
   legend?: { selected: Record<string, boolean>, scrollDataIndex?: number }[]
   timeline?: { currentIndex: number, autoPlay: boolean }[]
+  xAxis?: AxisState[]
+  yAxis?: AxisState[]
+  singleAxis?: AxisState[]
 }
 
 export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
@@ -153,6 +188,12 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
       selected: item.selected,
       ...(item.scrollDataIndex != null && { scrollDataIndex: item.scrollDataIndex }),
     }))
+  }
+  for (const key of ['xAxis', 'yAxis', 'singleAxis'] as const) {
+    const axes = restoreAxisBreaks(next[key], state[key])
+    if (axes && axes !== next[key]) {
+      Object.assign(next, { [key]: axes })
+    }
   }
   const restored = option?.baseOption ? { ...option, baseOption: next } : next
   chart.setOption(restored, { ...resolveUpdateOptions(restored), silent: true })

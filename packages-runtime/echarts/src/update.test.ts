@@ -136,6 +136,42 @@ it.each(['manual', 'reactive'])('preserves scroll position and selection across 
   }
 })
 
+it.each(['manual', 'reactive'])('preserves independent break states across %s theme changes without replaying events', (mode) => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 360, height: 240 })
+  const first = { start: 10, end: 30, gap: 8 }
+  const second = { start: 60, end: 80, gap: 12, isExpanded: true }
+  const option: EChartsOption = {
+    animation: false,
+    xAxis: { type: 'category', data: ['A', 'B'] },
+    yAxis: [
+      { id: 'left', type: 'value', max: 100, breaks: [first, second] },
+      { id: 'right', type: 'value', max: 100, breaks: [first] },
+    ],
+    series: [{ type: 'bar', data: [5, 95] }, { type: 'line', yAxisIndex: 1, data: [4, 89] }],
+  }
+  try {
+    chart.setOption(option)
+    chart.dispatchAction({ type: 'expandAxisBreak', yAxisIndex: 0, breaks: [first] })
+    chart.dispatchAction({ type: 'collapseAxisBreak', yAxisIndex: 0, breaks: [second] })
+    const changed = vi.fn()
+    chart.on('axisbreakchanged', changed)
+    for (const theme of ['dark', undefined]) {
+      applyChartTheme(chart, theme, mode === 'manual' ? undefined : option)
+      expect(chart.getOption().yAxis).toMatchObject([
+        { breaks: [{ gap: 8, isExpanded: true }, { gap: 12, isExpanded: false }] },
+        { breaks: [first] },
+      ])
+      expect(chart.getOption()).not.toHaveProperty('yAxis.1.breaks.0.isExpanded', true)
+    }
+    expect(changed).not.toHaveBeenCalled()
+    expect(first).not.toHaveProperty('isExpanded')
+    expect(second.isExpanded).toBe(true)
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('keeps responsive series overrides and current data after removal and theme changes', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
   const current = { id: 'current', type: 'line' as const, data: [1, 2] }

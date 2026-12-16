@@ -188,6 +188,8 @@ const option = defineEChartsOptions({
 
 微信画廊 `/pages/chart-gallery/index?chart=timeline` 可在指定月份切换深浅主题。换肤会保留时间轴当前帧以及播放或暂停状态，无需页面额外订阅时间轴事件。这只适用于原实例换肤；释放画布后重建仍按传入的配置初始化。
 
+在「断轴柱图」中展开或收起断轴后切换主题，组件按坐标轴和区间起止值恢复展开状态，不重复触发 `axisbreakchanged`。多轴图建议为每个轴设置稳定的 `id`。
+
 ### 数据加载遮罩
 
 `<ECharts :loading="pending" :loading-options="{ text: '加载中' }" />` 控制已初始化图表的遮罩。也可以用组件 ref 调用 `showLoading({ text: '加载中' })`、`showLoading('default', options)` 和 `hideLoading()`。声明式属性变化会覆盖手动设置。
