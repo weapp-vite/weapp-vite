@@ -351,7 +351,7 @@ function handleChartClick(event: unknown) {
     <view class="chart-frame">
       <ECharts
         class="weekly-share" option-key="weekly-share" :forward-events="[]"
-        :viewport-margin="{ top: 96, bottom: 96 }" dispose-on-exit autoresize @error="handleError"
+        :viewport-margin="{ top: 96, bottom: 96 }" :max-pixel-ratio="2" dispose-on-exit autoresize @error="handleError"
       />
     </view>
   </view>

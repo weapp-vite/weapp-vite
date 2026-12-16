@@ -168,6 +168,15 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
   }) as unknown as CanvasRenderingContext2D
 }
 
+/** 旧版上下文由宿主缩放；2D 画布优先使用显式像素比，再应用上限。 */
+export function resolveCanvasPixelRatio(legacy: boolean, configured: number | undefined, maximum: number | undefined, deviceRatio: () => number) {
+  if (legacy) {
+    return 1
+  }
+  const ratio = configured && configured > 0 && Number.isFinite(configured) ? configured : deviceRatio()
+  return maximum && maximum > 0 ? Math.min(maximum, ratio) : ratio
+}
+
 export function createCanvasAdapter(options: {
   id: string
   width: number

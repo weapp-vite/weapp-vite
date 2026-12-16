@@ -1,7 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId } from './canvas'
+import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
+  it('caps the device ratio without upscaling smaller canvases', () => {
+    expect(resolveCanvasPixelRatio(false, undefined, 2, () => 3)).toBe(2)
+    expect(resolveCanvasPixelRatio(false, undefined, 2, () => 1.5)).toBe(1.5)
+    expect(resolveCanvasPixelRatio(false, undefined, undefined, () => 3)).toBe(3)
+    expect(resolveCanvasPixelRatio(false, 0, 0, () => 2)).toBe(2)
+  })
+
+  it('preserves legacy logical pixels and avoids device queries for fixed ratios', () => {
+    const readRatio = vi.fn(() => 3)
+    expect(resolveCanvasPixelRatio(true, 3, 2, readRatio)).toBe(1)
+    expect(resolveCanvasPixelRatio(false, 3, 2, readRatio)).toBe(2)
+    expect(resolveCanvasPixelRatio(false, 1.5, 2, readRatio)).toBe(1.5)
+    expect(readRatio).not.toHaveBeenCalled()
+  })
+
   it('maps canvas style setters onto legacy context setters', () => {
     const setFillStyle = vi.fn()
     const setFontSize = vi.fn()

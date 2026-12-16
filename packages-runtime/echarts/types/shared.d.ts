@@ -46,6 +46,8 @@ export interface EChartsProps {
   loadingOptions?: EChartsLoadingOptions
   visible?: boolean
   canvasType?: '2d' | 'legacy'
+  /** 限制 2D 画布的像素比，不改变布局和触摸坐标。 */
+  maxPixelRatio?: number
   disableScroll?: boolean
   supportHover?: boolean
   initDelay?: number

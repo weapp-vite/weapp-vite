@@ -19,7 +19,7 @@ import {
   watch,
 } from 'wevu'
 import { useEChartsContext, useEChartsOption } from '../../src/injection'
-import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
+import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
@@ -308,8 +308,7 @@ function useChart() {
       throw new Error(`The ${props.canvasType} canvas API is unavailable on this host.`)
     }
 
-    // 旧版 CanvasContext 按逻辑像素绘制，由宿主处理屏幕缩放。
-    const ratio = legacy ? 1 : resolvePixelRatio()
+    const ratio = resolveCanvasPixelRatio(!!legacy, currentInitOptions.value?.devicePixelRatio, props.maxPixelRatio, resolvePixelRatio)
     const adapter = createCanvasAdapter({
       id: canvasId,
       width: width * ratio,
@@ -347,8 +346,8 @@ function useChart() {
         renderer: 'canvas',
         width: canvas.rect.width,
         height: canvas.rect.height,
+        ...currentInitOptions.value,
         devicePixelRatio: canvas.ratio,
-        ...(currentInitOptions.value ?? {}),
       })
       instanceRef = instance
       if (props.group) {
@@ -703,7 +702,7 @@ function useChart() {
     { deep: true },
   )
   watch(currentTheme, updateTheme, { deep: true })
-  watch(currentInitOptions, () => {
+  watch([currentInitOptions, () => props.maxPixelRatio], () => {
     if (instanceRef) {
       releaseCanvas()
       void init()
