@@ -65,7 +65,7 @@ vite dev
 
 每次调用选择一个目标。纯 Web 使用 `weapp.platform: 'web'`；Web/小程序同宿主混合开发仍未开放。
 
-微信小程序请求 `stateful-experimental` 时，编译器会检查宿主引擎是否支持 `renderPatch`。Vite 8.4.4 配套的 Rolldown 1.5 支持该协议。Vite+ 1.10.0 的内置引擎尚未提供该接口，`vp dev` 会在启动时选择 `classic`，日志注明 `runtime-contract` 和 `renderPatch`。保存后仍会重新编译并刷新页面，但不保留当前页面状态。宿主支持该接口后，无需改配置即可使用有状态热更新。
+微信小程序请求 `stateful-experimental` 时，编译器会检查宿主引擎是否支持 `renderPatch`。Vite 8.4.4 配套的 Rolldown 1.5 和 Vite+ 1.11.0 内置的 Core 8.4.4000 均支持该协议。使用缺少该接口的旧宿主时，开发服务会在启动时选择 `classic`，日志注明 `runtime-contract` 和 `renderPatch`。保存后仍会重新编译并刷新页面，但不保留当前页面状态。
 
 npm 依赖复用共享编译器，支持 `npm.buildOptions` 和微信 `packNpmManually` 手工输出映射。回调接收最终逻辑路径，可修改构建选项、返回配置或返回 `false` 跳过依赖。JS 子构建返回内存产物，原生组件只复制到会话临时目录；宿主目录内的文件进入主 bundle，外部映射通过宿主配套的原生引擎写出。手工关联沿用 CLI 的主 manifest 与附加镜像语义，镜像 sourcemap 会重定位源码路径。外部文件归属保存在 `.weapp-vite/native-npm-output/`，后续构建只删除此前生成的文件。`build.write: false` 支持宿主目录内的 npm 产物；存在外部输出映射时明确报错，不会悄悄落盘。
 

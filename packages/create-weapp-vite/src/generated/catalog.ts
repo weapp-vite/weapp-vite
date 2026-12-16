@@ -86,7 +86,7 @@ export const TEMPLATE_CATALOG = {
   'unplugin-auto-import': '^21.1.0',
   'uview-plus': '3.8.138',
   'vite-plugin-inspect': '^12.1.0',
-  'vite-plus': '1.10.0',
+  'vite-plus': '1.11.0',
   'vue-eslint-parser': '^10.5.1',
   'vue-router': '5.7.1',
   'vue-tsc': '~3.4.1',

@@ -58,7 +58,7 @@ describe('scaffold toolchain selection', () => {
     expect(pkg.overrides?.['@vitest/browser-playwright']).toBe('5.1.2')
     expect(pkg.overrides?.['@vitest/mocker']).toBe('5.1.2')
     expect(workspace.peerDependencyRules.allowedVersions).toEqual({
-      'vite': '8.4.2000',
+      'vite': '8.4.4000',
       '@vitest/browser-playwright': '5.1.2',
     })
     expect(workspace.allowBuilds.rolldown).toBe(true)
@@ -136,7 +136,7 @@ describe('scaffold toolchain selection', () => {
     await fs.writeFile(workspaceFile, `${vitestPackagesConfigured}${peerPolicy}^7.0.0\n`)
     await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.vite')
     expect(await fs.pathExists(target)).toBe(false)
-    const vitePeerConfigured = `${vitestPackagesConfigured}${peerPolicy}8.4.2000 || ^8.0.0\n`
+    const vitePeerConfigured = `${vitestPackagesConfigured}${peerPolicy}8.4.4000 || ^8.0.0\n`
     await fs.writeFile(workspaceFile, vitePeerConfigured)
     await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.@vitest/browser-playwright')
     expect(await fs.pathExists(target)).toBe(false)

@@ -7,8 +7,8 @@
 | `vite@8.4.4` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
-工作区当前锁定 Vite `8.4.4` 和 Rolldown `1.5.0`，其中 Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.10.0` 使用独立的
-`@voidzero-dev/vite-plus-core@8.4.2000` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
+工作区当前锁定 Vite `8.4.4` 和 Rolldown `1.5.0`，其中 Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.11.0` 使用独立的
+`@voidzero-dev/vite-plus-core@8.4.4000` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
 
 ## 发布重试与恢复
 
