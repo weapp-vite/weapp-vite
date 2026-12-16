@@ -13,6 +13,9 @@ const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
 const initializing = ref(false)
+const finished = ref(false)
+const exporting = ref(false)
+const snapshot = ref('')
 const failure = ref('')
 
 function handleError(error: Error) {
@@ -57,10 +60,15 @@ provideEChartsOption('weekly-share', () => defineEChartsOptions({
   }],
 }))
 
+function releaseBar() {
+  chart.value?.dispose()
+  ready.value = false
+  finished.value = false
+}
+
 async function toggleBar() {
   if (ready.value) {
-    chart.value?.dispose()
-    ready.value = false
+    releaseBar()
     return
   }
   failure.value = ''
@@ -74,10 +82,42 @@ async function toggleBar() {
 }
 
 function onBarReady() {
+  snapshot.value = ''
   ready.value = true
 }
 
+async function captureBar() {
+  if (!chart.value || !finished.value || exporting.value) {
+    return
+  }
+  exporting.value = true
+  failure.value = ''
+  try {
+    const result = await chart.value.toTempFilePath({ fileType: 'png' })
+    snapshot.value = result.tempFilePath
+  }
+  catch (error) {
+    exporting.value = false
+    failure.value = error instanceof Error ? error.message : '柱状图导出失败，请重试'
+  }
+}
+
+function onSnapshotLoad() {
+  if (exporting.value) {
+    releaseBar()
+    exporting.value = false
+  }
+}
+
+function onSnapshotError() {
+  snapshot.value = ''
+  exporting.value = false
+  failure.value = '快照加载失败，请重试'
+}
+
 function updateChart() {
+  snapshot.value = ''
+  finished.value = false
   const next = values.value.map(() => Math.round(60 + Math.random() * 180))
   values.value = next
   if (ready.value) {
@@ -101,18 +141,23 @@ function handleChartClick(event: unknown) {
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <view class="actions">
-      <button @tap="updateChart">更新数据</button>
+      <button :disabled="exporting || initializing" @tap="updateChart">更新数据</button>
       <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
     </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <view class="actions">
-      <button :disabled="initializing" @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
-      <button :disabled="ready || initializing" @tap="legacy = !legacy">{{ legacy ? '旧版画布' : 'Canvas 2D' }}</button>
+      <button :disabled="initializing || exporting" @tap="toggleBar">{{ ready ? '卸载柱状图' : snapshot ? '恢复交互' : '加载柱状图' }}</button>
+      <button v-if="ready" :disabled="!finished || exporting" :loading="exporting" @tap="captureBar">转为静态图</button>
+      <button v-else :disabled="initializing" @tap="legacy = !legacy">{{ legacy ? '旧版画布' : 'Canvas 2D' }}</button>
     </view>
     <view class="chart-frame">
       <ECharts
         ref="chart" option-key="first-three-days" :canvas-type="legacy ? 'legacy' : '2d'"
-        lazy-init manual-update autoresize @inited="onBarReady" @error="handleError"
+        lazy-init manual-update autoresize @inited="onBarReady" @finished="finished = true" @error="handleError"
+      />
+      <image
+        v-if="snapshot" class="snapshot" :src="snapshot" mode="aspectFit"
+        @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
@@ -134,7 +179,16 @@ function handleChartClick(event: unknown) {
   font-weight: 600;
 }
 
+.snapshot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .chart-frame {
+  position: relative;
   width: 100%;
   height: 520rpx;
   background: #fff;

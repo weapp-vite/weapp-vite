@@ -578,20 +578,36 @@ function useChart() {
     emit(`native:${type}` as never, event as never)
   }
 
-  function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
+  async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
+    const instance = instanceRef
+    if (!instance) {
+      throw new Error('Initialize ECharts before exporting the canvas.')
+    }
     const host = resolveHost()
     const toFile = host?.canvasToTempFilePath
     if (!toFile) {
-      return Promise.resolve({ tempFilePath: instanceRef?.getDataURL() ?? '' })
+      return { tempFilePath: instance.getDataURL() }
     }
-    return new Promise((resolve, reject) => {
-      toFile({
+    const context = legacyContext
+    if (host === hostGlobals().wx && context?.draw) {
+      // 旧版微信画布的绘图命令异步提交，等待上一帧落到画布再截图。
+      await new Promise<void>(resolve => context.draw!(true, resolve))
+      if (instance !== instanceRef) {
+        throw new Error('The chart was disposed before export.')
+      }
+    }
+    const result = await new Promise<{ tempFilePath: string }>((resolve, reject) => {
+      toFile.call(host, {
         ...options,
         ...(canvasNode ? { canvas: canvasNode } : { canvasId }),
         success: resolve,
         fail: reject,
       }, nativeInstance)
     })
+    if (instance !== instanceRef) {
+      throw new Error('The chart was disposed during export.')
+    }
+    return { tempFilePath: result.tempFilePath }
   }
 
   watch(active, (visible) => {

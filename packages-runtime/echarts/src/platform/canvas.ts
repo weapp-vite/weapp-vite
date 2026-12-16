@@ -1,6 +1,6 @@
 export interface LegacyCanvasContext {
   [key: string]: unknown
-  draw?: (reserve?: boolean) => void
+  draw?: (reserve?: boolean, callback?: () => void) => void
   drawImage?: (...args: unknown[]) => void
   setFillStyle?: (value: unknown) => void
   setStrokeStyle?: (value: unknown) => void

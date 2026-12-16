@@ -67,6 +67,12 @@ const option = defineEChartsOptions({
 
 微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
 
+### 用静态图释放画布
+
+长列表里不需要持续交互的图表，可在 `finished` 事件后调用 `await chart.value.toTempFilePath({ fileType: 'png' })`。将返回的 `tempFilePath` 绑定到小程序 `<image>`，图片加载成功后再调用 `dispose()`，避免导出失败时丢失原图。需要恢复交互时调用 `init()`，在 `inited` 后移除图片。数据更新时应丢弃旧快照。
+
+导出不会主动初始化懒加载图表。未初始化、导出中销毁或宿主导出失败时，Promise 会拒绝。微信 2D 画布通过节点导出，旧版画布等待绘制提交后通过 `canvasId` 导出。
+
 ### 在微信逻辑层生成配置
 
 包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(echarts)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
