@@ -58,14 +58,14 @@ const preload = provideEChartsBundle(loadCharts, {
 ```
 
 ```vue
-<ECharts ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update :update-options="{ notMerge: true }" />
+<ECharts ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update />
 ```
 
 多张图可分别指定 `option-key`，共享分包但各自生成配置。单图可直接传 `provideEChartsBundle(loadCharts, charts => charts.createVisitorOption(bars.value))` 并省略 `option-key`。若配置由页面自己提供，只需 `provideEChartsLoader()` 加载引擎。
 
 开启 `weapp.chunks.dynamicImports: 'native'`，使用静态相对路径指向已声明的**普通分包**。示例 `pages/echarts/lazy.ts` 导出 `canvasEngine` 和 `createVisitorOption()`，在配置工厂内调用 `defineEChartsOptions()`，让插件将环形图、柱状图和所需组件注册在分包内。不要在主包调用这个助手，否则插件会把注册依赖引回主包。独立分包不适用这种跨包导入，仍通过页面导航进入。
 
-两种图表代码随同一分包加载，但只有当前选中的配置会被构造。预加载后可先选图再绘制；绘制后切换图表会复用画布，通过 `:update-options="{ notMerge: true }"` 清除上一个图表的坐标轴。释放再加载时使用最后一次选择。
+两种图表代码随同一分包加载，但只有当前选中的配置会被构造。预加载后可先选图再绘制；绘制后切换键名会复用画布并清除上一个图表的坐标轴。释放再加载时使用最后一次选择。
 
 调用 `await preload()` 只加载引擎，不读取图表配置、不创建 Canvas，也不触发 `inited`。预加载失败时 Promise 会拒绝，调用方应捕获错误；再次调用 `preload()` 或组件的 `init()` 即可重试。不需要预加载时可忽略返回值。
 
@@ -268,7 +268,9 @@ provideEChartsOption('share', () => defineEChartsOptions({
 <ECharts option-key="share" init-on-visible />
 ```
 
-`option-key` 可以动态绑定。自动更新时切换键名会读取对应配置，不重新加载引擎或重建画布。未挂载时只记录当前选择；使用 `manual-update` 时，初始化后仍需手动调用 `setOption()`。切换不同坐标系建议使用 `:update-options="{ notMerge: true }"`。显式传入的 `option` 优先于命名配置；未找到名称时使用默认注入配置。
+`option-key` 可以动态绑定。自动更新时切换键名默认使用 `notMerge: true`，清除旧坐标轴、缩放和系列，不重新加载引擎或重建画布。同一键名的数据更新沿用原合并策略。显式设置 `update-options` 时以业务配置为准；需要跨图保留状态时可指定 `{ notMerge: false }`。
+
+显式传入的 `option` 优先于命名配置。切换到未知名称时使用默认注入配置；若没有默认配置则清空旧图。未挂载时只记录当前选择；使用 `manual-update` 时，初始化后仍需手动调用 `setOption()`。
 
 `defineEChartsOptions()` 只分析静态对象。接口返回的 option 可用 `wevuECharts({ modules: ['BarChart', 'GridComponent'] })` 指定模块，再调用 `defineEChartsOptions(data)`。插件只向调用该助手的文件注入注册代码；不使用助手时，在分包内手动注册：
 

@@ -164,6 +164,9 @@ function useChart() {
   let generation = 0
 
   const active = computed(() => pageVisible.value && props.visible !== false)
+  // 隐藏期间可能连续选图，恢复时与画布上实际应用的配置比较。
+  let appliedKey: string | undefined
+  const currentKey = computed(() => !renderCanvas.value || props.option != null ? undefined : props.optionKey || undefined)
   const currentOption = computed(() => {
     if (!renderCanvas.value) {
       return undefined
@@ -171,7 +174,7 @@ function useChart() {
     if (props.option != null) {
       return props.option
     }
-    const selected = props.optionKey ? context.namedOptions?.[props.optionKey] : undefined
+    const selected = currentKey.value ? context.namedOptions?.[currentKey.value] : undefined
     return toValue(selected ?? context.option)
   })
   // 微信将未传入的 String 属性初始化为 ''，此时仍应继承页面主题。
@@ -253,15 +256,23 @@ function useChart() {
     instanceRef.appendData(toRaw(params))
   }
 
-  function updateOption(option = currentOption.value) {
+  function updateOption() {
+    if (!instanceRef || props.manualUpdate) {
+      return
+    }
     if (!active.value) {
       pendingOption.value = true
       return
     }
-    if (!instanceRef || props.manualUpdate || !option) {
-      return
+    const key = currentKey.value
+    const option = currentOption.value
+    if (option) {
+      setOption(option, resolveUpdateOptions(option, currentUpdateOptions.value, key !== appliedKey))
     }
-    setOption(option, resolveUpdateOptions(option, currentUpdateOptions.value))
+    else if (key || appliedKey) {
+      instanceRef.clear()
+    }
+    appliedKey = key
     pendingOption.value = false
   }
 
@@ -375,6 +386,7 @@ function useChart() {
       if (currentOption.value) {
         instance.setOption(toRaw(currentOption.value) as EChartsOption, currentUpdateOptions.value)
       }
+      appliedKey = currentKey.value
       pendingOption.value = false
       loading.sync(instance, active.value)
       // eslint-disable-next-line ts/no-use-before-define -- Function declarations are intentionally shared below.
@@ -522,6 +534,7 @@ function useChart() {
 
   function releaseCanvas(resume = false) {
     generation++
+    appliedKey = undefined
     pendingOption.value = false
     resizeVersion++
     pendingResize = undefined
@@ -644,11 +657,11 @@ function useChart() {
     loading.sync(instanceRef, visible)
     if (visible) {
       void initialize()
-      if (pendingTheme) {
-        updateTheme()
-      }
       if (pendingOption.value) {
         updateOption()
+      }
+      if (pendingTheme) {
+        updateTheme()
       }
       if (instanceRef && (pendingResize || props.autoresize)) {
         void resizeCanvas(pendingResize, !pendingResize)
@@ -657,12 +670,8 @@ function useChart() {
   })
   // 不订阅尚未挂载的图表配置，避免提前执行注入的 getter 和遍历大数据集。
   watch(
-    () => props.manualUpdate ? undefined : currentOption.value,
-    (option) => {
-      if (option) {
-        updateOption(option)
-      }
-    },
+    [() => props.manualUpdate ? undefined : currentOption.value, currentKey],
+    updateOption,
     { deep: !props.shallowUpdate },
   )
   watch(currentTheme, updateTheme, { deep: true })

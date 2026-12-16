@@ -33,8 +33,12 @@ export function createChartLoading() {
 }
 
 const replaceSeries: SetOptionOpts = { replaceMerge: 'series' }
+const replaceOption: SetOptionOpts = { notMerge: true }
 
-export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOptionOpts): SetOptionOpts | undefined {
+export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOptionOpts, switched = false): SetOptionOpts | undefined {
+  if (switched) {
+    return explicit ?? replaceOption
+  }
   const { series } = option.baseOption ?? option
   if (explicit || !Array.isArray(series)) {
     return explicit

@@ -10,7 +10,6 @@ definePageJson({ navigationBarTitleText: '异步图表' })
 
 const chart = useTemplateRef<EChartsInstance>('chart')
 const bars = ref(false)
-const updateOptions = { notMerge: true }
 const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const engineState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 
@@ -68,7 +67,7 @@ function toggleChart() {
     <view class="frame">
       <ECharts
         ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update
-        :update-options="updateOptions" :forward-events="[]"
+        :forward-events="[]"
         @inited="state = 'ready'" @error="onError"
       />
       <view v-if="state !== 'ready'" class="status">

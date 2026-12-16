@@ -142,6 +142,29 @@ it('restores a deferred loading mask without modifying the caller options', () =
   }
 })
 
+it('resets axes and zoom on a named option switch but respects explicit merge settings', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const pie: EChartsOption = { animation: false, series: [{ id: 'visits', type: 'pie', data: [1, 2] }] }
+  try {
+    chart.setOption({
+      animation: false,
+      xAxis: { type: 'category', data: ['A', 'B'] },
+      yAxis: {},
+      dataZoom: [{ type: 'inside' }],
+      series: [{ id: 'visits', type: 'bar', data: [3, 4] }],
+    })
+    chart.setOption(pie, resolveUpdateOptions(pie, { notMerge: false }, true))
+    expect(chart.getOption().xAxis).toHaveLength(1)
+    chart.setOption(pie, resolveUpdateOptions(pie, undefined, true))
+    expect(chart.getOption().xAxis).toBeUndefined()
+    expect(chart.getOption().dataZoom).toEqual([])
+    expect(chart.getOption().series).toMatchObject([{ type: 'pie', data: [1, 2] }])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('removes stale keyed series without discarding the axes or overriding explicit merges', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
   const update = (option: EChartsOption, explicit?: SetOptionOpts) => {
