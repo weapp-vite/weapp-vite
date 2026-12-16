@@ -8,6 +8,7 @@
     "dev": "wv dev",
     "dev:open": "wv dev -o",
     "build": "wv build",
+    "test:chart-size": "node scripts/check-chart-size.mjs",
     "typecheck": "vue-tsc --noEmit -p .weapp-vite/tsconfig.app.json",
     "open": "wv open",
     "postinstall": "wv prepare",

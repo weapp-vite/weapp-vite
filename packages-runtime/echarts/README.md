@@ -81,7 +81,9 @@ const preload = provideEChartsBundle(loadCharts, {
 
 同一提供者下的预加载和图表初始化共享加载请求和成功结果。组件调用 `init()` 时，等引擎就绪才创建原生画布并读取配置，失败通过 `error` 报告。在等待引擎、布局延迟或画布查询时调用 `dispose()`，本次 `await init()` 会立即返回 `null`，不必等待宿主回调。此时可重新调用 `init()`，旧请求不会创建画布或触发错误。取消不会中止其他图表共用的下载，释放画布也不会卸载已下载的分包。
 
-生产构建后检查主包入口是否生成 `require.async`，并检查共享依赖的归属。综合示例的普通图表页和异步入口同属 `pages/echarts`，因此在 `vite.config.ts` 中把二者共用的 ECharts 和 ZRender 实现放进该分包。其他项目应按自己的分包边界配置，不能让主包同步引用分包文件。
+生产构建后检查主包入口是否生成 `require.async`，并检查共享依赖的归属。综合示例将 `@wevu/echarts/core` 与共用的 ECharts、ZRender 实现分到普通分包的引擎文件，避免异步柱状图为了获取注册助手而执行趋势页的缩放和指示器代码。其他项目应按自己的分包边界配置，不能让主包同步引用分包文件。
+
+在仓库根目录运行 `pnpm --filter wevu-comprehensive-demo build`，随后运行 `pnpm --filter wevu-comprehensive-demo test:chart-size`。检查会执行生产产物中的异步入口，统计它同步加载的 JS 文件，验证依赖留在普通图表分包且总计不超过 512 KiB。这个数字不是微信分包下载大小：首次下载仍以整个分包为单位。
 
 ## 微信图表画廊
 

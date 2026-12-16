@@ -8,10 +8,10 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          // 普通分包页面与异步入口共用的引擎实现不能落到主包。
+          // 仅将引擎和注册助手放在一起，避免异步入口为了加载 core 而执行趋势页的交互模块。
           groups: [{
             name: 'pages/echarts/engine',
-            test: /node_modules\/(?:echarts|zrender)\//,
+            test: /node_modules\/(?:echarts|zrender)\/|\/(?:@wevu|packages-runtime)\/echarts\/dist\/core\.mjs$/,
             minShareCount: 2,
             priority: 10,
           }],
