@@ -22,8 +22,8 @@ function publication(output: string, runtime: 'classic' | 'stateful-experimental
 }
 
 describe('issue1015 capability and checkpoint contracts without an IDE', () => {
-  it('admits WeChat stateful startup and accepts a later stylesheet handoff', () => {
-    expect(resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
+  it('admits WeChat stateful startup and accepts a later stylesheet handoff', async () => {
+    expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
       .toBeUndefined()
     expect(publication(fallbackLog() + readyLog()).stateful).toBe(false)
   })

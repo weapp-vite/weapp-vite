@@ -12,7 +12,7 @@ export const classicReadyPrefix = '[weapp-vite] HMR classic ready '
 const fallbackPrefix = '[weapp-vite] HMR fallback '
 
 /** 在线核验 classic 交接与配置；活动 writer 的输出目录不具备快照语义。 */
-export async function assertConsumerClassicSession({ root, operation, output, expectedReason = 'stylesheet-output' }) {
+export async function assertConsumerClassicSession({ root, operation, output, expectedReason = 'stylesheet-output', expectedConfigLoads = 2 }) {
   assert.doesNotMatch(output, /Build failed|delivery failed|patch transform failed|classic HMR 切换失败|classic 回退失败|stateful HMR 旧引擎停止失败/)
   const stateful = operation === 'stateful-dev'
   assert.equal(output.split(fallbackPrefix).length - 1, stateful ? 1 : 0, 'The capability boundary must select classic exactly once')
@@ -39,7 +39,7 @@ export async function assertConsumerClassicSession({ root, operation, output, ex
     assert.deepEqual(JSON.parse(ready[1]), { reason: expectedReason, requested: 'stateful-experimental', actual: 'classic', phase: 'classic' })
     assert(fallback.index < ready.index, 'Classic readiness must follow its capability decision')
   }
-  assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), stateful ? 'loaded\nloaded\n' : 'loaded\n', 'Only the capability handoff may restart the configuration')
+  assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), 'loaded\n'.repeat(stateful ? expectedConfigLoads : 1), 'Only the capability handoff may restart the configuration')
   if (operation !== 'build-watch') {
     const privateConfig = JSON.parse(await readFile(path.join(root, 'project.private.config.json'), 'utf8'))
     assert.equal(privateConfig.setting?.compileHotReLoad, false, 'Effective classic IDE mode must disable script hot reload')

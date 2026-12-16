@@ -1,10 +1,18 @@
 import path from 'pathe'
 import { describe, expect, it } from 'vitest'
-import { createFileWatchIgnored, normalizeWatchTargets, resolveWatchPath } from './paths'
+import { createFileWatchIgnored, normalizeWatchTargets, resolveWatchIdentity, resolveWatchPath } from './paths'
 
 describe('file watcher path resolution', () => {
   it('resolves relative inputs against the current project directory', () => {
     expect(resolveWatchPath('watch-fixture/src/../config.ts')).toBe(path.resolve('watch-fixture/config.ts'))
+  })
+
+  it('keeps a shared watch identity across windows, macos and linux', () => {
+    expect(resolveWatchIdentity('/inputs')).toBe('/inputs')
+    expect(resolveWatchIdentity('/shared/nested')).toBe('/shared/nested')
+    expect(resolveWatchIdentity('C:\\project\\src\\app.ts')).toBe('C:/project/src/app.ts')
+    expect(resolveWatchIdentity('src/app.ts', '/project')).toBe('/project/src/app.ts')
+    expect(resolveWatchIdentity('src\\app.ts', 'C:\\project')).toBe('C:/project/src/app.ts')
   })
 
   it.each([

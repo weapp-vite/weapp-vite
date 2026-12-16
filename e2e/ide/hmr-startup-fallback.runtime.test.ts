@@ -158,10 +158,10 @@ for (const host of hosts) {
           env: createDevProcessEnv(),
           reject: false,
         })
-        publication = createNativeHmrPublication(app, dev, requested, ['compiler-provider'])
+        publication = createNativeHmrPublication(app, dev, requested, ['compiler-provider', 'runtime-contract'])
         await dev.waitForOutput('[weapp-vite] HMR classic ready ', 'startup classic fallback completion')
         await dev.waitFor(waitForFileContains(outputFile, 'STATEFUL-NATIVE-BASE'), 'initial classic native output')
-        expect(dev.getOutput()).toContain('"reason":"compiler-provider"')
+        expect(dev.getOutput()).toMatch(/"reason":"(?:compiler-provider|runtime-contract)"/)
         await assertClassicArtifacts()
         for (const extension of ['js', 'json', 'wxml']) {
           expect(await fs.pathExists(path.join(app, `dist/pages/native/index.${extension}`))).toBe(true)

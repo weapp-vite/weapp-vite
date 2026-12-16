@@ -2,9 +2,10 @@ import type { ViteDevServer } from 'vite'
 import type { DevModuleGraphChange } from '../../moduleGraph/devProvider'
 import type { createViteInputRegistration } from './viteRegistration'
 import fs from 'node:fs'
-import path from 'node:path'
 import process from 'node:process'
+import path from 'pathe'
 import { isPathInside } from '../../utils/path'
+import { resolveWatchIdentity } from './fileWatcher/paths'
 import { compileIgnored } from './ignored'
 import { resolveEnvWatchFiles } from './options'
 import { createViteInputRegistration as registerViteInputs } from './viteRegistration'
@@ -34,7 +35,7 @@ function getViteWatchInputs(config: WatchHost['config']) {
 
 function recursiveHostRoot({ config, watcher }: WatchHost) {
   return config?.root && !config.experimental?.bundledDev && watcher.options?.depth === undefined
-    ? path.resolve(config.root)
+    ? resolveWatchIdentity(config.root)
     : undefined
 }
 
@@ -52,7 +53,7 @@ function watchTargetStat(file: string) {
 /** getWatched 已产生目录快照；只对本次请求且尚未展开的目标做文件类型检查。 */
 function getHostWatchCoverage({ watcher, config }: WatchHost) {
   const base = watcher.options?.cwd ?? config?.root ?? process.cwd()
-  const watched = new Map(Object.entries(watcher.getWatched?.() ?? {}).map(([dir, children]) => [path.resolve(base, dir), children]))
+  const watched = new Map(Object.entries(watcher.getWatched?.() ?? {}).map(([dir, children]) => [resolveWatchIdentity(dir, base), children]))
   const recursiveRoot = recursiveHostRoot({ watcher, config })
   return {
     directories: watched,
@@ -79,7 +80,7 @@ function coversDirectoryAtDepth(root: string, directory: string, depth: number) 
   if (relative === '') {
     return true
   }
-  const segments = relative.split(path.sep)
+  const segments = relative.split('/')
   return !path.isAbsolute(relative) && segments[0] !== '..' && segments.length <= depth
 }
 
@@ -108,17 +109,23 @@ export function isHostWatchEventInScope({ watcher, config }: WatchHost, file: st
   if (depth === undefined || !scope?.releasedRoots.size) {
     return true
   }
-  const absolute = path.resolve(watcher.options?.cwd ?? config?.root ?? process.cwd(), file)
+  const base = watcher.options?.cwd ?? config?.root ?? process.cwd()
+  const absolute = resolveWatchIdentity(file, base)
   if (!scope.releasedRoots.values().some(root => isPathInside(root, absolute))) {
     return true
   }
   const parent = path.dirname(absolute)
-  const covers = (root: string | false | undefined) => Boolean(root
-    && (path.relative(root, absolute) === '' || coversDirectoryAtDepth(root, parent, depth)))
+  const covers = (root: string | false | undefined) => {
+    if (!root) {
+      return false
+    }
+    const normalized = resolveWatchIdentity(root, base)
+    return path.relative(normalized, absolute) === '' || coversDirectoryAtDepth(normalized, parent, depth)
+  }
   const hostInputs = getViteWatchInputs(config)
   return scope.targets.keys().some(covers)
     || hostInputs.directories.some(covers)
-    || hostInputs.files.some(file => path.relative(file, absolute) === '')
+    || hostInputs.files.some(input => input !== undefined && resolveWatchIdentity(input, base) === absolute)
 }
 
 /** 按宿主共享增量登记；已有观察目标可被多个插件借用，不能重复 add 重置基线。 */
@@ -130,7 +137,7 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   const root = recursiveHostRoot(server)
   let state = registrations.get(watcher)
   let covered: ReturnType<typeof getHostWatchCoverage> | undefined
-  const requested = [...new Set(targets.map(file => path.resolve(file)))].sort((a, b) => a.length - b.length)
+  const requested = [...new Set(targets.map(file => resolveWatchIdentity(file)))].sort((a, b) => a.length - b.length)
   // Chokidar unwatch 会忽略整棵子树并保留部分目录索引，必须重新 add 原路径才能解除忽略。
   const restored = [...(state?.released ?? [])].filter(file => requested.some(target => canRestoreReleasedTarget(target, file, watcher.options?.depth)))
   const missing = [...restored]
@@ -164,7 +171,7 @@ export function addHostWatchTargets(server: WatchHost, targets: readonly string[
   if (!state) {
     const roots = new Map<string, Set<symbol>>()
     const forget = (directory: string) => {
-      const removed = path.resolve(watcher.options?.cwd ?? process.cwd(), directory)
+      const removed = resolveWatchIdentity(directory, watcher.options?.cwd ?? process.cwd())
       for (const file of roots.keys()) {
         if (isPathInside(removed, file)) {
           roots.delete(file)
@@ -273,7 +280,7 @@ export function createWatchTargetRawObserver(
     const base = details && typeof details === 'object' && 'watchedPath' in details && typeof details.watchedPath === 'string'
       ? details.watchedPath
       : ''
-    const resolved = path.resolve(base, rawPath)
+    const resolved = resolveWatchIdentity(rawPath, base)
     if (!isHostWatchEventInScope(host, resolved)) {
       return
     }
@@ -302,7 +309,7 @@ export function createWatchTargetRawObserver(
       const root = recursiveHostRoot(host)
       addHostWatchTargets(host, paths, owner)
       for (const target of paths) {
-        const resolved = path.resolve(target)
+        const resolved = resolveWatchIdentity(target)
         if (directories.has(resolved) || isPathInside(root, resolved)) {
           continue
         }
@@ -387,8 +394,9 @@ export function createNativeWatchBridge(provider: {
         : {}),
     } satisfies NativeWatchBridge,
     dispatch(change: DevModuleGraphChange) {
+      const file = resolveWatchIdentity(change.file)
       for (const listener of [...listeners]) {
-        listener({ event: change.event, file: change.file })
+        listener({ event: change.event, file })
       }
     },
   }
@@ -401,13 +409,17 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
   const owner = Symbol('bridge')
   let subscribed = false
   const onAll = (event: string, file?: string) => {
-    if (!file || !isHostWatchEventInScope(server, file)) {
+    if (!file) {
+      return
+    }
+    const identity = resolveWatchIdentity(file, server.watcher.options?.cwd ?? server.config?.root)
+    if (!isHostWatchEventInScope(server, identity)) {
       return
     }
     // 目录新增只用于结构发现；普通订阅者会把输入当作可编译文件。
     if (event === 'addDir') {
       for (const listener of [...newInputListeners]) {
-        listener({ event: 'create', file, kind: 'directory' })
+        listener({ event: 'create', file: identity, kind: 'directory' })
       }
       return
     }
@@ -416,11 +428,11 @@ export function createViteWatchBridge(server: Pick<ViteDevServer, 'watcher'> & P
       return
     }
     for (const listener of [...listeners]) {
-      listener({ event: mapped, file })
+      listener({ event: mapped, file: identity })
     }
     if (event === 'add') {
       for (const listener of [...newInputListeners]) {
-        listener({ event: 'create', file, kind: 'file' })
+        listener({ event: 'create', file: identity, kind: 'file' })
       }
     }
   }

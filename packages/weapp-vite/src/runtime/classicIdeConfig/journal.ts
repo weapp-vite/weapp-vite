@@ -77,7 +77,123 @@ export function requestedClassicIdeConfig(source: string, saved: Pick<ClassicLea
   return isDeepStrictEqual(restored, current) ? source : formatIdeConfig(restored, source)
 }
 
-export async function writeAtomic(file: string, source: string, exclusive: boolean, preserveMode: boolean, onPublished?: () => void) {
+class WindowsConfigReplacementRecoveryPending extends AggregateError {}
+
+interface AtomicWriteOptions {
+  allowWindowsConfigFallback?: boolean
+}
+
+async function resolveClassicIdeConfigWriteTarget(file: string) {
+  let target = path.resolve(file)
+  const links = new Set<string>()
+  while (true) {
+    let info: Awaited<ReturnType<typeof fsNative.lstat>> | undefined
+    try {
+      info = await fsNative.lstat(target)
+    }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
+      }
+    }
+    if (!info) {
+      const directory = await fsNative.realpath(path.dirname(target)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') {
+          throw error
+        }
+        return path.dirname(target)
+      })
+      return path.join(directory, path.basename(target))
+    }
+    if (!info.isSymbolicLink()) {
+      return await fsNative.realpath(target)
+    }
+    if (links.has(target)) {
+      throw Object.assign(new Error(`Classic IDE config symlink cycle: ${target}`), { code: 'ELOOP' })
+    }
+    links.add(target)
+    target = path.resolve(path.dirname(target), await fsNative.readlink(target))
+  }
+}
+
+/** 恢复 Windows 配置替换在移开旧文件后中断的情况。仅匹配同一事务仍存在的临时文件。 */
+export async function recoverClassicIdeConfigWrite(configPath: string) {
+  const target = await resolveClassicIdeConfigWriteTarget(configPath)
+  const current = await fsNative.lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') {
+      throw error
+    }
+    return undefined
+  })
+  if (current) {
+    return false
+  }
+
+  const directory = path.dirname(target)
+  const basename = path.basename(target)
+  const prefix = `${basename}.`
+  const entries = await fsNative.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') {
+      throw error
+    }
+    return []
+  })
+  for (const name of entries) {
+    if (!name.startsWith(prefix) || !name.endsWith('.bak')) {
+      continue
+    }
+    const transaction = name.slice(prefix.length, -'.bak'.length)
+    if (!/^\d+\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(transaction)) {
+      continue
+    }
+    const backup = path.join(directory, name)
+    const temporary = path.join(directory, `${prefix}${transaction}.tmp`)
+    const staged = await fsNative.lstat(temporary).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') {
+        throw error
+      }
+      return undefined
+    })
+    if (!staged?.isFile()) {
+      continue
+    }
+    await fsNative.rename(backup, target)
+    await fsNative.rm(temporary, { force: true }).catch(() => {})
+    return true
+  }
+  return false
+}
+
+/** Windows 在目标仍被读取时拒绝直接改名覆盖。配置文件可选择先备份旧文件，租约 journal 始终只用原子改名。 */
+async function replacePublishedFile(temporary: string, file: string, allowWindowsConfigFallback: boolean) {
+  try {
+    await fsNative.rename(temporary, file)
+    return
+  }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (!allowWindowsConfigFallback || process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EEXIST' && code !== 'EBUSY')) {
+      throw error
+    }
+  }
+  const backup = `${temporary.slice(0, -'.tmp'.length)}.bak`
+  await fsNative.rename(file, backup)
+  try {
+    await fsNative.rename(temporary, file)
+  }
+  catch (error) {
+    try {
+      await fsNative.rename(backup, file)
+    }
+    catch (restoreError) {
+      throw new WindowsConfigReplacementRecoveryPending([error, restoreError], 'Classic IDE config restore after Windows replace failed', { cause: error })
+    }
+    throw error
+  }
+  await fsNative.rm(backup, { force: true }).catch(() => {})
+}
+
+export async function writeAtomic(file: string, source: string, exclusive: boolean, preserveMode: boolean, onPublished?: () => void, options: AtomicWriteOptions = {}) {
   const previousMode = preserveMode
     ? await fs.stat(file).then(value => value.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') {
@@ -96,16 +212,18 @@ export async function writeAtomic(file: string, source: string, exclusive: boole
       await fsNative.link(temporary, file)
     }
     else {
-      await fsNative.rename(temporary, file)
+      await replacePublishedFile(temporary, file, options.allowWindowsConfigFallback ?? false)
     }
     onPublished?.()
   }
   catch (error) {
-    try {
-      await fs.remove(temporary)
-    }
-    catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], 'Classic IDE config atomic write and cleanup failed', { cause: error })
+    if (!(error instanceof WindowsConfigReplacementRecoveryPending)) {
+      try {
+        await fs.remove(temporary)
+      }
+      catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Classic IDE config atomic write and cleanup failed', { cause: error })
+      }
     }
     throw error
   }
@@ -129,6 +247,7 @@ export async function writeClassicLease(configPath: string, saved: ClassicLease,
 
 /** 只原子替换 IDE 控制配置，保留现有权限；构建产物继续由 Vite/Rolldown 写出。 */
 export async function writeClassicIdeConfig(configPath: string, source: string) {
+  await recoverClassicIdeConfigWrite(configPath)
   const existing = await fsNative.lstat(configPath).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') {
       throw error
@@ -136,11 +255,12 @@ export async function writeClassicIdeConfig(configPath: string, source: string) 
     return undefined
   })
   const target = existing?.isSymbolicLink() ? await fsNative.realpath(configPath) : configPath
-  await writeAtomic(target, source, false, true)
+  await writeAtomic(target, source, false, true, undefined, { allowWindowsConfigFallback: true })
 }
 
 /** 仅撤销本租约的临时开关，保留用户字段、格式、明确修改的值和删除操作。 */
 export async function restoreClassicIdeConfig(configPath: string, saved: ClassicLease) {
+  await recoverClassicIdeConfigWrite(configPath)
   const current = await readIdeConfig(configPath)
   if (current === null) {
     return

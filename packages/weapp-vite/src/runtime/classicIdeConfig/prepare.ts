@@ -25,7 +25,7 @@ export async function prepareClassicIdeConfig(ctx: MutableCompilerContext): Prom
     configured: config.weappViteConfig.hmr?.runtime,
     compileHotReLoad: config.projectPrivateConfig.setting?.compileHotReLoad,
   }))
-  const fallback = resolveStatefulHmrStartupFallback({ platform: config.platform, runtime: decision.runtime })
+  const fallback = await resolveStatefulHmrStartupFallback({ platform: config.platform, runtime: decision.runtime })
   if (fallback) {
     runtime.requestClassic(fallback)
     decision = runtime.resolve(decision)
