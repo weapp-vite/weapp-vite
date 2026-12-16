@@ -13,6 +13,20 @@ export function provideECharts(value: EChartsEngine): void {
   provide(ECHARTS_KEY, value)
 }
 
+type EngineLoader = () => Promise<EChartsEngine>
+
+/** 首次初始化时才加载引擎。同一提供者下并发请求共享结果，失败后允许重新加载。 */
+export function provideEChartsLoader(load: EngineLoader): void {
+  let pending: Promise<EChartsEngine> | undefined
+  provide(ECHARTS_KEY, () => {
+    pending ??= Promise.resolve().then(load).catch((error) => {
+      pending = undefined
+      throw error
+    })
+    return pending
+  })
+}
+
 export function provideEChartsTheme(value: MaybeRefOrGetter<EChartsProps['theme']>): void {
   provide(THEME_KEY, value)
 }
@@ -43,8 +57,10 @@ export function provideEChartsLoadingOptions(value: MaybeRefOrGetter<EChartsLoad
 }
 
 export function useEChartsContext() {
+  const engine = inject<EChartsEngine | EngineLoader | undefined>(ECHARTS_KEY, undefined)
   return {
-    echarts: inject<EChartsEngine | undefined>(ECHARTS_KEY, undefined),
+    echarts: typeof engine === 'function' ? undefined : engine,
+    loadEngine: typeof engine === 'function' ? engine : undefined,
     theme: inject(THEME_KEY, undefined),
     option: inject(OPTION_KEY, undefined),
     initOptions: inject(INIT_OPTIONS_KEY, undefined),

@@ -5,10 +5,26 @@ import { TDesignResolver, VantResolver } from 'weapp-vite/auto-import-components
 export default defineConfig(({ mode }) => ({
   build: {
     minify: mode === 'production',
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // 普通分包页面与异步入口共用的引擎实现不能落到主包。
+          groups: [{
+            name: 'pages/echarts/engine',
+            test: /node_modules\/(?:echarts|zrender)\//,
+            minShareCount: 2,
+            priority: 10,
+          }],
+        },
+      },
+    },
   },
   plugins: [wevuECharts()],
   weapp: {
     srcRoot: 'src', // 源代码目录
+    chunks: {
+      dynamicImports: 'native',
+    },
     npm: {
       pruneUnusedFiles: true,
       subPackages: {

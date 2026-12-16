@@ -327,6 +327,13 @@ function useChart() {
   async function createChart(version: number) {
     const valid = () => version === generation && mounted && active.value
     try {
+      const echartsApi = context.loadEngine ? await context.loadEngine() : context.echarts
+      if (!valid()) {
+        return null
+      }
+      // 分包加载期间不占用原生画布，也不提前执行配置 getter。
+      is2D.value = props.canvasType === '2d'
+      renderCanvas.value = true
       if (props.initDelay > 0) {
         await new Promise(resolve => setTimeout(resolve, props.initDelay))
       }
@@ -334,13 +341,12 @@ function useChart() {
       if (!valid()) {
         return null
       }
+      if (!echartsApi) {
+        throw new Error('Call provideECharts() or provideEChartsLoader() before mounting ECharts.')
+      }
       const canvas = await resolveCanvas(valid)
       if (!canvas || !valid()) {
         return null
-      }
-      const echartsApi = context.echarts
-      if (!echartsApi) {
-        throw new Error('Call provideECharts(echarts) before mounting ECharts.')
       }
       installEChartsCanvasPlatform(echartsApi)
       canvasNode = canvas.node ?? null
@@ -388,8 +394,6 @@ function useChart() {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
-      is2D.value = props.canvasType === '2d'
-      renderCanvas.value = true
       const version = generation
       initializing = createChart(version).finally(() => {
         if (version === generation) {
@@ -629,7 +633,7 @@ function useChart() {
   }
 
   watch(active, (visible) => {
-    if (!visible && props.disposeOnHide && renderCanvas.value) {
+    if (!visible && props.disposeOnHide && (renderCanvas.value || initializing)) {
       // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
       releaseCanvas(true)
       return

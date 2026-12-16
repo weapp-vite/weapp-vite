@@ -2,6 +2,7 @@ import type { EChartsAutoResize, EChartsInstance, EChartsProps } from '@wevu/ech
 import type { Plugin } from 'vite'
 import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
+import { provideEChartsLoader } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
 import { expectAssignable, expectError, expectNotAssignable, expectType } from 'tsd'
@@ -21,6 +22,8 @@ expectNotAssignable<EChartsProps>({ forwardEvents: ['unknown'] })
 expectType<typeof ECharts>(ECharts)
 expectType<void>(registerEChartsModules([]))
 expectType<void>(provideECharts(canvasEngine))
+expectType<void>(provideEChartsLoader(async () => canvasEngine))
+expectError(provideEChartsLoader(async () => ({ init: echarts.init })))
 expectType<void>(provideECharts(echarts))
 expectError(provideECharts({ init: echarts.init }))
 expectType<void>(provideEChartsOption(option))

@@ -41,6 +41,10 @@
       "types": "./dist/vite.d.mts",
       "import": "./dist/vite.mjs"
     },
+    "./injection": {
+      "types": "./dist/injection.d.mts",
+      "import": "./dist/injection.mjs"
+    },
     "./platform": {
       "types": "./dist/platform.d.mts",
       "import": "./dist/platform.mjs"

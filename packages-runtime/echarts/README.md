@@ -33,6 +33,32 @@ wevuECharts({
 
 上例中销售页可调用 `defineEChartsOptions(data)` 加载接口配置，其他分包的静态折线图不会因此引入柱状图。数组形式的 `modules` 仍对所有调用助手的文件生效。
 
+## 微信主包按需加载图表引擎
+
+主包页面需要原地显示图表时，从 `@wevu/echarts/injection` 导入注入函数，避免在主包静态引用引擎。微信示例 `pages/chart-loader/index` 使用 `lazy-init`，点击按钮调用 `init()` 时才执行加载器：
+
+```ts
+// engine.ts：将跨包导入放在独立的 TS 模块中，交给原生分包分析器处理。
+export async function loadEngine() {
+  const { canvasEngine } = await import('../echarts/lazy')
+  return canvasEngine
+}
+```
+
+```ts
+// 页面 setup
+import { provideEChartsLoader } from '@wevu/echarts/injection'
+import { loadEngine } from './engine'
+
+provideEChartsLoader(loadEngine)
+```
+
+开启 `weapp.chunks.dynamicImports: 'native'`，使用静态相对路径指向已声明的**普通分包**。在目标模块中导入引擎并注册所需系列、组件和渲染器。不要在主包调用 `defineEChartsOptions()`，否则插件会把注册依赖引回主包。独立分包不适用这种跨包导入，仍通过页面导航进入。
+
+同一提供者下的图表共享加载请求和成功结果。引擎就绪后才创建原生画布并读取图表配置。加载失败通过 `error` 报告，再次调用 `init()` 重试。等待时调用 `dispose()` 会取消该实例的初始化，不会中止其他图表共用的下载。释放画布不会卸载已下载的分包。
+
+生产构建后检查主包入口是否生成 `require.async`，并检查共享依赖的归属。综合示例的普通图表页和异步入口同属 `pages/echarts`，因此在 `vite.config.ts` 中把二者共用的 ECharts 和 ZRender 实现放进该分包。其他项目应按自己的分包边界配置，不能让主包同步引用分包文件。
+
 ## 微信图表画廊
 
 综合示例首页的「图表画廊」对应 `pages/chart-gallery/index`，覆盖 ECharts 6.1 的 23 种内置系列。雷达、仪表盘、热力图、K 线、箱线图、桑基图、弦图、树图、地图和自定义区间条等示例见 `apps/wevu-comprehensive-demo/src/pages/chart-gallery/charts.ts`。地图使用本地虚构园区数据，不请求远程服务。
