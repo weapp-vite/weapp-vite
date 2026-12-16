@@ -1,4 +1,5 @@
 import type { PackageJson } from 'pkg-types'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
@@ -7,6 +8,7 @@ import { parse } from 'yaml'
 import { createProject, TemplateName } from '@/index'
 
 const roots: string[] = []
+const launcher = createRequire(import.meta.url)('vite-plus/package.json') as PackageJson
 
 async function generate(template: TemplateName, toolchain: 'wv' | 'vite' | 'vite-plus') {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-toolchain-'))
@@ -43,12 +45,11 @@ describe('scaffold toolchain selection', () => {
     const workspace = parse(await fs.readFile(path.join(root, 'pnpm-workspace.yaml'), 'utf8')) as { overrides: Record<string, string>, allowBuilds: Record<string, boolean>, peerDependencyRules: { allowedVersions: Record<string, string> } }
     expect(pkg.scripts?.dev).toBe('vp dev')
     expect(pkg.scripts?.build).toBe('vp build')
-    const version = pkg.devDependencies?.['vite-plus']
-    expect(version).toBeTruthy()
-    expect(pkg.devDependencies?.vite).toBe('npm:@voidzero-dev/vite-plus-core@8.3.8001')
+    expect(pkg.devDependencies?.['vite-plus']).toBe(launcher.version)
+    expect(pkg.devDependencies?.vite).toBe(launcher.dependencies?.vite)
+    expect(workspace.overrides.vitest).toBe(launcher.dependencies?.vitest)
     expect(pkg.overrides?.vite).toBe(pkg.devDependencies?.vite)
     expect(workspace.overrides.vite).toBe(pkg.devDependencies?.vite)
-    expect(workspace.overrides.vitest).toBe('5.1.2')
     expect(workspace.overrides['@vitest/browser']).toBe('5.1.2')
     expect(workspace.overrides['@vitest/browser-playwright']).toBe('5.1.2')
     expect(workspace.overrides['@vitest/mocker']).toBe('5.1.2')
@@ -57,7 +58,7 @@ describe('scaffold toolchain selection', () => {
     expect(pkg.overrides?.['@vitest/browser-playwright']).toBe('5.1.2')
     expect(pkg.overrides?.['@vitest/mocker']).toBe('5.1.2')
     expect(workspace.peerDependencyRules.allowedVersions).toEqual({
-      'vite': '8.3.8001',
+      'vite': '8.4.2000',
       '@vitest/browser-playwright': '5.1.2',
     })
     expect(workspace.allowBuilds.rolldown).toBe(true)
@@ -103,7 +104,7 @@ describe('scaffold toolchain selection', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'weapp-toolchain-runner-'))
     roots.push(root)
     const workspaceFile = path.join(root, 'pnpm-workspace.yaml')
-    const workspace = 'packages:\n  - apps/*\noverrides:\n  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001\n'
+    const workspace = `packages:\n  - apps/*\noverrides:\n  vite: ${launcher.dependencies?.vite}\n`
     await fs.writeFile(workspaceFile, workspace)
     const target = path.join(root, 'apps/demo')
     await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('overrides.vitest')
@@ -135,7 +136,7 @@ describe('scaffold toolchain selection', () => {
     await fs.writeFile(workspaceFile, `${vitestPackagesConfigured}${peerPolicy}^7.0.0\n`)
     await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.vite')
     expect(await fs.pathExists(target)).toBe(false)
-    const vitePeerConfigured = `${vitestPackagesConfigured}${peerPolicy}8.3.8001 || ^8.0.0\n`
+    const vitePeerConfigured = `${vitestPackagesConfigured}${peerPolicy}8.4.2000 || ^8.0.0\n`
     await fs.writeFile(workspaceFile, vitePeerConfigured)
     await expect(createProject(target, TemplateName.default, { toolchain: 'vite-plus' })).rejects.toThrow('peerDependencyRules.allowedVersions.@vitest/browser-playwright')
     expect(await fs.pathExists(target)).toBe(false)

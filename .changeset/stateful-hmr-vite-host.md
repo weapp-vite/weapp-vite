@@ -8,4 +8,4 @@
 
 fix(hmr): 升级到 Vite 8.4.4 和 Rolldown 1.5，按模块图拉取补丁，修复有状态热更新启动时找不到 `registerClient` 的问题。
 
-有状态热更新要求宿主引擎提供 `renderPatch`。旧版 Vite 和尚未提供该接口的 Vite+ 内置引擎不支持此模式，单独安装顶层 Rolldown 不会改变宿主的解析结果。
+新建 Vite+ 项目使用 Vite+ 1.10.0 和 Core 8.4.2000。有状态热更新要求宿主引擎提供 `renderPatch`，该版本的 Vite+ 内置引擎尚未提供此接口。需要有状态热更新时请选择 Vite 8.4.4。

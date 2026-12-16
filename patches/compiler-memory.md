@@ -4,9 +4,8 @@
 Vite 保留 `patches/vite@8.4.4.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
 Vite `8.4.4` 自身声明的 Rolldown 范围是 `~1.5.0`。有状态热更新要求宿主引擎提供 `renderPatch`，
 不能仅凭项目直接依赖的 Rolldown 版本判断。
-工作区 Vite+ `1.10.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.2000`，脚手架和消费测试配对的是
-Vite+ `1.8.0` 与 `@voidzero-dev/vite-plus-core@8.3.8001`。两者的内置引擎均未提供 `renderPatch`，
-不能用工作区 Rolldown 的验收结果证明 Vite+ 支持有状态热更新。
+工作区、脚手架和消费测试统一使用 Vite+ `1.10.0`、`@voidzero-dev/vite-plus-core@8.4.2000` 和 Vitest `5.1.2`。
+该 Core 的内置引擎未提供 `renderPatch`，不能用工作区 Rolldown 的验收结果证明 Vite+ 支持有状态热更新。
 本说明不代表本轮产品验证、正式资源验收、跨平台矩阵或真实微信 IDE 验收已经通过。
 
 ## 交付范围
