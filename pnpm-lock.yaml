@@ -547,7 +547,7 @@ catalogs:
       specifier: 3.8.138
       version: 3.8.138
     vite:
-      specifier: ^8.4.2
+      specifier: 8.4.2
       version: 8.4.2
     vite-plugin-inspect:
       specifier: ^12.1.0

@@ -11,7 +11,8 @@ import { createTerminalRuntimeLaunchGuard } from './terminalRuntimeLaunchGuard'
 const bootCode = 'E2E_DEVTOOLS_SIMULATOR_BOOT_FAILED'
 const deadlineCode = 'E2E_RUNTIME_LOG_SUBSCRIPTION_DEADLINE'
 
-describe('terminal runtime launch guard', () => {
+// 仅持久化用例需要真实 journal 的读写预算，下面的分类和解析仍使用默认超时。
+describe('terminal runtime launch guard', { timeout: 15_000 }, () => {
   let root = ''
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'terminal-runtime-guard-'))

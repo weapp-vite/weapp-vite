@@ -68,7 +68,6 @@ export function createStdioLeakFixture() {
   return {
     scriptPath,
     snapshot,
-    descendantPid: () => readFixturePid(readyPidFile),
     async cleanup(runPromise: Promise<number>) {
       let runnerSettled = false
       let runnerError: unknown
