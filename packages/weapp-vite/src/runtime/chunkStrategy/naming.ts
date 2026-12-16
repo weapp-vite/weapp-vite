@@ -3,7 +3,7 @@ import type { ChunkingContextLike } from './collector'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import { posix as path } from 'pathe'
 import { normalizeRelativePath } from '../../utils/path'
-import { assertModuleScopedToRoot, resolveSubPackagePrefix, summarizeImportPrefixes } from './collector'
+import { assertModuleScopedToRoot, collectModuleImporters, resolveSubPackagePrefix, summarizeImportPrefixes } from './collector'
 import { SHARED_CHUNK_VIRTUAL_PREFIX } from './constants'
 import { getCachedSharedChunkName, getTakeImporters, markForceDuplicateSharedChunk, recordSharedChunkDiagnostics, setCachedSharedChunkName } from './state'
 
@@ -103,7 +103,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
   }
 
   if (resolvedMode === 'path') {
-    if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
+    if (collectModuleImporters(moduleInfo).length <= 1) {
       setCachedSharedChunkName(id, undefined)
       return undefined
     }

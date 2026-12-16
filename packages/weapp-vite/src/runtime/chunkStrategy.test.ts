@@ -206,6 +206,24 @@ describe('resolveSharedChunkName', () => {
     expect(result).toBe('common')
   })
 
+  it('path 模式会校验只有一个静态引用方时的跨包动态引用', () => {
+    const moduleId = `${ROOT}/packageA/shared.ts`
+
+    expect(() => resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx({
+        [moduleId]: {
+          importers: [`${ROOT}/packageA/pages/foo.ts`],
+          dynamicImporters: [`${ROOT}/pages/index/index.ts`],
+        },
+      }),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'duplicate',
+      sharedMode: 'path',
+    })).toThrow('[分包]')
+  })
+
   it('hoist 策略会根据模块所在分包生成对应的 common chunk', () => {
     const graph: ImportGraph = {
       [`${ROOT}/packageA/utils.ts`]: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageA/bar.ts`],
