@@ -90,6 +90,8 @@ const option = defineEChartsOptions({
 
 长页面可使用 `<ECharts :option="option" init-on-visible />`。组件首次进入可视区时创建 Canvas 并应用最新配置，随后停止观察，滚出再返回不会重建。宿主没有可用的可视区观察器时回退到挂载初始化。可提前调用 `init()`；同时设置 `lazy-init` 时以手动初始化为准。`dispose()` 后需要主动调用 `init()` 才会重建。
 
+微信长页面可用 `<ECharts option-key="weekly" dispose-on-exit :viewport-margin="{ top: 96, bottom: 96 }" />`。在挂载时按逻辑像素（不是 rpx）扩展观察区域：图表距屏幕还有 96px 时开始创建画布，滚出这段缓冲区才释放。在屏幕边缘来回滚动时仍复用实例。只需预加载、不想回收时改用 `init-on-visible`。默认边距为零；单独设置边距不会启用观察，也不会预下载微信分包。
+
 长列表中可改用 `<ECharts option-key="share" dispose-on-exit />`。它包含首次可见加载，并在容器完全离屏时销毁实例、移除原生画布、取消尚未完成的初始化。保留有尺寸的容器以继续观察，再次进入时按最新配置重建。仅存在于实例中的缩放、选择和手动更新不会保留，需要持久化时请将状态写入页面配置或使用 `init-on-visible`。`lazy-init` 优先，显式 `dispose()` 会停止观察，调用 `init()` 后恢复。
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。

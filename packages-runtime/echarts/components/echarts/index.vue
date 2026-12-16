@@ -143,6 +143,7 @@ function useChart() {
   const viewport = (props.initOnVisible || recycle) && !props.lazyInit
     ? useElementIntersectionObserver<{ intersectionRatio: number }>({
         selector: '.wevu-echarts',
+        relativeToViewport: props.viewportMargin,
         onObserve({ intersectionRatio }) {
           if (!viewport?.observer) {
             return

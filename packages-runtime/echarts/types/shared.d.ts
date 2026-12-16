@@ -37,7 +37,9 @@ export interface EChartsProps {
   manualUpdate?: boolean
   lazyInit?: boolean
   initOnVisible?: boolean
-  /** 首次可见时初始化，完全离开可视区后释放实例和原生画布。 */
+  /** 挂载时设置观察区域相对视口的边距（px），正值向外扩展。 */
+  viewportMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
+  /** 首次进入观察区域时初始化，完全离开后释放实例和原生画布。 */
   disposeOnExit?: boolean
   autoresize?: EChartsAutoResize
   loading?: boolean

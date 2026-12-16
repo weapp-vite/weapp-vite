@@ -343,13 +343,16 @@ function handleChartClick(event: unknown) {
         @load="onSnapshotLoad" @error="onSnapshotError"
       />
     </view>
-    <text class="chart-mode">每周访问量 · 进入时加载，离屏后释放画布</text>
+    <text class="chart-mode">每周访问量 · 距屏幕 96px 预加载，滚远后释放</text>
     <view class="actions">
       <button @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
       <button @tap="weeklyBars = !weeklyBars">{{ weeklyBars ? '查看占比' : '查看数量' }}</button>
     </view>
     <view class="chart-frame">
-      <ECharts class="weekly-share" option-key="weekly-share" :forward-events="[]" dispose-on-exit autoresize @error="handleError" />
+      <ECharts
+        class="weekly-share" option-key="weekly-share" :forward-events="[]"
+        :viewport-margin="{ top: 96, bottom: 96 }" dispose-on-exit autoresize @error="handleError"
+      />
     </view>
   </view>
 </template>
