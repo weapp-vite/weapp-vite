@@ -1,7 +1,21 @@
 import type { EChartsType } from 'echarts'
 import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
-import { dispatchTouch } from './events'
+import { dispatchTouch, tooltipEvent } from './events'
+
+it('keeps the original tooltip index after zoom without forwarding internal chart data', () => {
+  const payload = {
+    dataIndex: 4,
+    dataIndexInside: 0,
+    seriesIndex: 0,
+    x: 0,
+    y: 37.5,
+    dataByCoordSys: [{ axis: 'x' }],
+    position: () => [0, 0],
+  }
+  expect(tooltipEvent(payload)).toEqual({ dataIndex: 4, dataIndexInside: 0, seriesIndex: 0, x: 0, y: 37.5 })
+  expect(tooltipEvent({ x: 0, y: Number.NaN })).toEqual({ x: 0 })
+})
 
 describe('ECharts touch coordinates', () => {
   it.each([

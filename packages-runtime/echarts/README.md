@@ -96,6 +96,10 @@ const option = defineEChartsOptions({
 
 只改变父容器高度时，微信不一定触发窗口事件。请在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
 
+### 微信原生提示框
+
+微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
+
 ### 按需加载图例
 
 `defineEChartsOptions()` 中的 `legend: {}` 和 `legend: { type: 'plain' }` 只注册普通图例。`type: 'scroll'` 注册滚动图例；混合或动态类型使用完整的 `LegendComponent`。为系列设置不同的 `name`，用户即可点击图例切换显示状态。通过 `@legendselectchanged` 读取事件中的 `selected`，例如 `selected['本周']`。

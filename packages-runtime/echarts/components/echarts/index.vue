@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
-import type { EChartsProps } from '../../src/types'
+import type { EChartsProps, EChartsTooltipEvent } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -21,7 +21,7 @@ import {
 import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
-import { dispatchMouseEvent, dispatchTouch } from '../../src/platform/events'
+import { dispatchMouseEvent, dispatchTouch, tooltipEvent } from '../../src/platform/events'
 import { createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
@@ -75,7 +75,7 @@ const emit = defineEmits<{
   'rendered': [event: { elapsedTime: number }]
   'finished': []
   'inited': []
-  'showtip': []
+  'showtip': [event: EChartsTooltipEvent]
   'hidetip': []
   'error': [error: Error]
   'zr:click': [event: unknown]
@@ -391,13 +391,11 @@ function useChart() {
         else if (name === 'finished') {
           emit('finished')
         }
-        else if (name === 'showtip' || name === 'hidetip') {
-          if (name === 'showtip') {
-            emit('showtip')
-          }
-          else {
-            emit('hidetip')
-          }
+        else if (name === 'showtip') {
+          emit('showtip', tooltipEvent(payload as EChartsTooltipEvent))
+        }
+        else if (name === 'hidetip') {
+          emit('hidetip')
         }
         else {
           emit(name as never, payload as never)

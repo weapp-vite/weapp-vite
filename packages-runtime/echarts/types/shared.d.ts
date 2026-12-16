@@ -47,6 +47,15 @@ export interface EChartsProps {
   customStyle?: string | Record<string, string | number>
 }
 
+export interface EChartsTooltipEvent {
+  seriesIndex?: number
+  /** 原始数据索引，缩放或筛选后仍指向源数据。 */
+  dataIndex?: number
+  dataIndexInside?: number
+  x?: number
+  y?: number
+}
+
 export interface EChartsEvents {
   'click': ECElementEvent
   'dblclick': ECElementEvent
@@ -93,7 +102,7 @@ export interface EChartsEvents {
   'rendered': { elapsedTime: number }
   'finished': undefined
   'inited': undefined
-  'showtip': undefined
+  'showtip': EChartsTooltipEvent
   'hidetip': undefined
   'error': Error
   'native:tap': unknown

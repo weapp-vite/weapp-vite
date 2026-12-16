@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EChartsInstance } from '@wevu/echarts'
+import type { EChartsInstance, EChartsTooltipEvent } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, nextTick, ref, useTemplateRef } from 'wevu'
@@ -45,6 +45,7 @@ function retryTrend() {
 }
 
 const lastClicked = ref('')
+const tipIndex = ref(-1)
 const compare = ref(false)
 const selection = ref({ 本周: true, 上周: true })
 const legendEmpty = computed(() => !selection.value.本周 && !selection.value.上周)
@@ -58,7 +59,7 @@ const option = computed(() => defineEChartsOptions({
     itemGap: 28,
     selected: selection.value,
   },
-  tooltip: { trigger: 'axis' },
+  tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
   dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
@@ -79,6 +80,22 @@ const option = computed(() => defineEChartsOptions({
 }))
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const trendTip = computed(() => {
+  const index = tipIndex.value
+  if (collapsed.value || loading.value || legendEmpty.value || !weekdays[index]) {
+    return ''
+  }
+  const current = selection.value.本周 ? ` · 本周 ${values.value[index]}` : ''
+  const previous = compare.value && selection.value.上周 ? ` · 上周 ${previousWeek[index]}` : ''
+  return `${weekdays[index]}${current}${previous}`
+})
+
+function onShowTip({ dataIndex }: EChartsTooltipEvent) {
+  if (dataIndex !== undefined) {
+    tipIndex.value = dataIndex
+  }
+}
+
 provideEChartsOption('first-three-days', () => defineEChartsOptions({
   grid: { containLabel: true },
   xAxis: { type: 'category', data: weekdays.slice(0, 3) },
@@ -202,12 +219,16 @@ function handleChartClick(event: unknown) {
 <template>
   <view class="page">
     <text class="page-title">每周访问趋势</text>
-    <text class="chart-mode">{{ showBars ? '柱状图' : '折线图' }} · 双指缩放查看访问区间</text>
+    <view class="chart-mode">
+      <text v-if="trendTip">{{ trendTip }}</text>
+      <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
+    </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :visible="!collapsed" autoresize
         :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @click="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
+        @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
       />
       <view v-if="trendState !== 'ready'" class="trend-status">
         <text v-if="trendState === 'loading'">正在加载趋势图…</text>
@@ -215,7 +236,7 @@ function handleChartClick(event: unknown) {
       </view>
     </view>
     <text v-if="legendEmpty" class="chart-event">已隐藏全部系列，点击图例重新显示</text>
-    <text v-else-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
+    <text v-else-if="lastClicked && !trendTip" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <view class="actions">
       <button :disabled="exporting || initializing" @tap="updateChart">更新数据</button>

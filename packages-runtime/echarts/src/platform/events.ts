@@ -1,4 +1,19 @@
 import type { EChartsType } from 'echarts'
+import type { EChartsTooltipEvent } from '../types'
+
+const tooltipFields = ['seriesIndex', 'dataIndex', 'dataIndexInside', 'x', 'y'] as const
+
+/** 仅跨组件传递定位信息，避免将完整坐标系数据和回调送入小程序事件。 */
+export function tooltipEvent(payload: EChartsTooltipEvent): EChartsTooltipEvent {
+  const event: EChartsTooltipEvent = {}
+  for (const key of tooltipFields) {
+    const value = payload[key]
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      event[key] = value
+    }
+  }
+  return event
+}
 
 interface TouchPoint {
   x?: number
