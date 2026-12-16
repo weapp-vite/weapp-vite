@@ -31,10 +31,11 @@ describe('stateful HMR Vite adapter', () => {
   })
 
   it.each([
-    { name: 'Vite root', cwd: undefined },
-    { name: 'explicit engine cwd', cwd: path.resolve('engine-root') },
-    { name: 'disabled source watching', cwd: undefined, watch: null },
-  ])('starts one stateful DevEngine and forwards watch settings ($name)', async ({ cwd, watch }) => {
+    { name: 'legacy host', cwd: undefined, legacy: true },
+    { name: 'Rolldown host', cwd: undefined, legacy: false },
+    { name: 'explicit engine cwd', cwd: path.resolve('engine-root'), legacy: true },
+    { name: 'disabled source watching', cwd: undefined, watch: null, legacy: true },
+  ])('starts one stateful DevEngine and forwards watch settings ($name)', async ({ cwd, watch, legacy }) => {
     let registeredClientId = ''
     let legacyListenCalls = 0
     let devOptions: any
@@ -43,9 +44,7 @@ describe('stateful HMR Vite adapter', () => {
       ensureCurrentBuildFinish: async () => {},
       ensureLatestBuildOutput: async () => {},
       getBundleState: async () => ({ lastBuildErrored: false }),
-      registerClient: (clientId: string) => {
-        registeredClientId = clientId
-      },
+      ...(legacy ? { registerClient: (clientId: string) => { registeredClientId = clientId } } : { renderPatch: async () => ({ type: 'Reload' as const, reason: 'test' }) }),
       run: async () => {},
       triggerFullBuild: () => {},
     }
@@ -91,7 +90,7 @@ describe('stateful HMR Vite adapter', () => {
     await bundledDev.listen()
 
     expect(devInput.cwd).toBe(cwd ?? '/project')
-    expect(registeredClientId).toBe('weapp-vite-stateful-hmr')
+    expect(registeredClientId).toBe(legacy ? 'weapp-vite-stateful-hmr' : '')
     expect(legacyListenCalls).toBe(0)
     expect(bundledDev._devEngine).toBe(engine)
     expect(devOptions.watch).toEqual({

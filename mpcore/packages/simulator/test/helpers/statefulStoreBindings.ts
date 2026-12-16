@@ -49,7 +49,7 @@ export async function createStatefulStoreBindingFiles(): Promise<Array<[string, 
     ['app.js', `App({
       applyEdit(index) {
         const patch = require('./patches.js')[index];
-        globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
+        return globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
           buildId: 'store-bindings', fromVersion: index, targetVersion: index + 1, changedIds: patch.changedIds
         }, patch.apply);
       },

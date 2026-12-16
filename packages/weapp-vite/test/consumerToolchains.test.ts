@@ -7,16 +7,16 @@ describe('published consumer toolchain selection', () => {
     'vite-plus': { version: '1.2.3', core: '8.3.5', vitest: '5.0.1' },
   }
 
-  it.each(['8.3.2', '8.4.0', '^8.4.0'])('pins the verification host for published range %s', (vite) => {
+  it.each(['8.3.2', '8.4.0', '^8.4.0', '8.4.4'])('uses the published Vite declaration %s for consumer verification', (vite) => {
     expect(resolveConsumerToolchain('vite', { name: 'weapp-vite', dependencies: { vite } }, versions)).toEqual({
-      dependencies: { vite: '8.4.3', vitest: '5.1.0' },
-      overrides: { vite: '8.4.3' },
+      dependencies: { vite, vitest: '5.1.0' },
+      overrides: {},
     })
   })
 
-  it('pins the transitive host for the standalone CLI via overrides', () => {
-    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.0' } }, versions))
-      .toEqual({ dependencies: {}, overrides: { vite: '8.4.3' } })
+  it('uses the standalone CLI dependency tree without overriding its host', () => {
+    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.4' } }, versions))
+      .toEqual({ dependencies: {}, overrides: {} })
   })
 
   it('keeps the Vite+ launcher, core alias and override on the same paired version', () => {

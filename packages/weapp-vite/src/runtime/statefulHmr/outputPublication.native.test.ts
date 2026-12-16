@@ -1,8 +1,12 @@
+import type { RolldownOutput } from 'rolldown'
 import type { StatefulHmrOutputFile } from './outputWriter'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
 import path from 'pathe'
+import { DevRuntime } from 'rolldown/experimental/runtime'
 import { expect, it } from 'vitest'
+import { toStableModuleId } from './initialModuleGraph'
 import { StatefulHmrOutputPublication } from './outputPublication'
 import { createViteDevEngine } from './viteDevEngine'
 
@@ -15,6 +19,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
   const events: Array<{ source: string, files: string[] }> = []
   const publication = new StatefulHmrOutputPublication()
   let lazyId = ''
+  let output: RolldownOutput | undefined
   let buildCount = 0
   let nextBuildGate: { entered: () => void, release: Promise<void> } | undefined
   const errors: Error[] = []
@@ -24,6 +29,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
     })
   }
   const engine = await createViteDevEngine({
+    cwd: root,
     input: main,
     experimental: { devMode: { lazy: true } },
     plugins: [{
@@ -54,6 +60,7 @@ it('separates lazy additional emission from a complete native rebuild with the w
         errors.push(result)
       }
       else {
+        output = result
         publish('full', result.output as StatefulHmrOutputFile[])
       }
     },
@@ -62,10 +69,26 @@ it('separates lazy additional emission from a complete native rebuild with the w
   try {
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('publication-contract')
     expect(errors).toEqual([])
     expect(events.at(-1)).toMatchObject({ source: 'full', files: expect.arrayContaining(['app.js']) })
-    await engine.compileEntry(lazyId, 'publication-contract')
+    const entry = output?.output.find(item => item.type === 'chunk' && item.isEntry)
+    if (!entry || entry.type !== 'chunk') {
+      throw new Error('Missing initial DevEngine entry output')
+    }
+    const graphSource = /__rolldown_runtime__\.registerGraph\((\{[\s\S]*?\})\);/.exec(entry.code)?.[1]
+    if (!graphSource) {
+      throw new Error('Initial entry did not register its module graph')
+    }
+    const graph = runInNewContext(`(${graphSource})`) as Parameters<DevRuntime['registerGraph']>[0]
+    const runtime = new DevRuntime()
+    runtime.registerGraph(graph)
+    const requestedId = lazyId.replace(/[?&]rolldown-lazy=1(?:&|$)/, '').replace(/[?&]$/, '')
+    const lazyRequestId = runtime.staticImports.has(requestedId)
+      ? requestedId
+      : [...runtime.nums.keys()].find(id => id.endsWith(`/${path.basename(requestedId)}`)) ?? toStableModuleId(requestedId, root)
+    const query = runtime.encodeHave(new Set(), new Set([lazyRequestId]), 1)
+    const patch = await engine.renderPatch(query)
+    expect(patch.type).toBe('Patch')
     expect(events).toContainEqual({ source: 'additional', files: expect.arrayContaining(['lazy.wxss']) })
     const priorBuildCount = buildCount
     const priorEventCount = events.length

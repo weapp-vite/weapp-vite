@@ -50,6 +50,15 @@ export function resolveViteHost(importer: string | URL = import.meta.url): ViteH
   }
 }
 
+/** 基础运行时必须与创建 DevEngine 的宿主一致，包含嵌套安装和 Vite+ 私有工具链。 */
+export function resolveHostRolldownRuntime(importer?: string | URL): string {
+  const identity = resolveViteHost(importer)
+  const hostRequire = createRequire(identity.packagePath)
+  return hostRequire.resolve(identity.kind === 'vite-plus'
+    ? '@voidzero-dev/vite-plus-core/rolldown/experimental/runtime'
+    : 'rolldown/experimental/runtime')
+}
+
 /** 加载与宿主绑定的引擎；缺失能力时保留原始错误，禁止回退到另一套引擎。 */
 export async function loadHostRolldown(importer?: string | URL): Promise<typeof RolldownExperimental> {
   let identity: ViteHostIdentity | undefined

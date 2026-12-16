@@ -42,3 +42,9 @@ node packages/weapp-vite/scripts/verify-dependency-install.mjs npm
 `WEAPP_VITE_DEPENDENCY_EVIDENCE` 可指定 JSON 证据输出，记录 Node、包管理器、版本、peer 与语义结果。CI 增加三系统 npm/pnpm 严格消费任务；原有三系统最低及当前 Node 矩阵也执行路径/CSS 语义验证。
 
 已通过本地定向单测 73 项、包级 typecheck、公开类型测试、包构建、网站构建，以及 pnpm 12.8.1 / Node 24.18.0 的严格安装、prepare、TS6 零诊断及默认/原生/高级三种生产构建。npm、其他系统和最低 Node 的当轮结果需由候选提交继续验证。此报告不宣称真实微信 IDE 运行时验收完成。
+
+## 2026-12-16 兼容边界复核
+
+本轮保留已有预发行基线 `vite-tsconfig-paths@7.0.0-rc.3` 并精确锁定。最新稳定版仍为 6.1.1，回退会重新引入上述 tsconfck 与 TypeScript 6 peer 冲突。VitePress 也保留已有 2.0 预发行基线。本轮没有新增预发行升级目标。
+
+TypeScript 最新稳定版为 7.0.2，但当前 `@volar/typescript@2.4.33` 的 peer 要求 TypeScript <7，仓库还直接调用旧编译器 API。按本轮确认的兼容策略，将两个 catalog 的 TypeScript 精确固定为 6.0.3，待 Volar 和编译器 API 完成适配后另行迁移 TS7。

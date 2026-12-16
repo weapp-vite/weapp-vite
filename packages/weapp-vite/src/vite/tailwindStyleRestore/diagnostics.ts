@@ -86,10 +86,10 @@ export function createStyleRestoreDiagnostics(options: DiagnosticOptions) {
     batch(result: Exclude<Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0], Error>) {
       record('native-patch', {
         changedFiles: result.changedFiles,
-        updates: result.updates.map(({ update }) => ({
-          type: update.type,
-          ...(update.type === 'Patch' ? { changedIds: update.changedIds, filename: update.filename, code: update.code } : {}),
-        })),
+        update: {
+          type: result.update.type,
+          ...(result.update.type === 'Changed' ? { changedIds: result.update.changedIds, staleIds: result.update.staleIds, gen: result.update.gen } : {}),
+        },
       })
     },
     output(output: StatefulHmrOutputFile[]) {

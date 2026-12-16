@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "@wevu/pixijs": "workspace:*",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "pngjs": "7.0.0",
     "vite": "catalog:"
   }

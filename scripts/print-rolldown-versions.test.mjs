@@ -82,7 +82,7 @@ it('verifySingleRolldownVersion accepts a single resolved rolldown version', () 
   })
 })
 
-it('verifySingleWorkspaceRolldownVersion allows vite to keep its declared internal rolldown version', () => {
+it('verifySingleWorkspaceRolldownVersion rejects a split between Vite and the workspace engine', () => {
   const versions = new Map([
     ['1.0.3', new Set(['vite@8.0.16'])],
     ['1.1.2', new Set(['packages/weapp-vite', 'packages/rolldown-require'])],
@@ -92,9 +92,9 @@ it('verifySingleWorkspaceRolldownVersion allows vite to keep its declared intern
   ])
 
   assert.deepEqual([...collectNonViteRolldownVersions(versions, viteVersions).keys()], ['1.1.2'])
-  assert.doesNotThrow(() => {
+  assert.throws(() => {
     verifySingleWorkspaceRolldownVersion(versions, viteVersions)
-  })
+  }, /multiple rolldown versions/)
 })
 
 it('verifySingleWorkspaceRolldownVersion still rejects split workspace rolldown versions', () => {
@@ -192,7 +192,7 @@ it('resolveWorkspacePackageSpecVersion resolves workspace protocol to published 
   )
 })
 
-it('collectRolldownExpectedPublishedSpecs keeps only rolldown-related dependencies', () => {
+it('collectRolldownExpectedPublishedSpecs includes the paired Vite and Rolldown toolchain', () => {
   const specs = collectRolldownExpectedPublishedSpecs(
     {
       dependencies: {
@@ -200,11 +200,14 @@ it('collectRolldownExpectedPublishedSpecs keeps only rolldown-related dependenci
         'rolldown-plugin-dts': '0.22.5',
         'rolldown-require': 'workspace:*',
         'vite': '8.0.2',
+        'tsdown': 'catalog:',
+        'unrelated': '^1.0.0',
       },
     },
     {
       catalog: {
         rolldown: '1.0.0-rc.11',
+        tsdown: '0.23.10',
       },
     },
     new Map([
@@ -213,7 +216,9 @@ it('collectRolldownExpectedPublishedSpecs keeps only rolldown-related dependenci
   )
 
   assert.deepEqual(specs, [
+    { section: 'dependencies', dependencyName: 'vite', expected: '8.0.2' },
     { section: 'dependencies', dependencyName: 'rolldown', expected: '1.0.0-rc.11' },
+    { section: 'dependencies', dependencyName: 'tsdown', expected: '0.23.10' },
     { section: 'dependencies', dependencyName: 'rolldown-plugin-dts', expected: '0.22.5' },
     { section: 'dependencies', dependencyName: 'rolldown-require', expected: '2.0.10' },
   ])

@@ -1,8 +1,8 @@
 # 官方编译依赖的生命周期与资源验收
 
-当前工作区使用官方 Vite `8.4.2` 和 Rolldown `1.4.0`，Vite 保留
-`patches/vite@8.4.2.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
-Vite+ `1.10.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.2000` 和 Vitest `5.1.2`；
+当前工作区使用官方 Vite `8.4.4` 和 Rolldown `1.5.0`，Vite 保留
+`patches/vite@8.4.4.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
+Vite+ `1.11.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.4000` 和 Vitest `5.1.2`；
 内置引擎与工作区依赖分别核对实际解析入口和版本。
 本说明不代表本轮产品验证、正式资源验收、跨平台矩阵或真实微信 IDE 验收已经通过。
 
@@ -11,8 +11,8 @@ Vite+ `1.10.0` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.2000` 和 Vites
 发布的 `weapp-vite` 继续加载外部官方 `vite` / `rolldown`。此前仅由工作区 pnpm 应用的补丁
 不会自动传递给普通 npm 消费者，现已移除，不能再据此宣称独立安装获得了相同内存修复。
 
-当前仍保留 Chokidar `6.0.0` 和 Vite `8.4.2` 两份独立补丁。
-其中 Chokidar 与 `readdirp` 由 `weapp-vite` 的 `alwaysBundle` 打入发布 JavaScript，消费者使用相同修补实现；
+当前仅保留 Vite `8.4.4` 的 ready 计数补丁。Chokidar `6.0.0` 旧补丁已移除，
+Chokidar 与 `readdirp` 仍由 `weapp-vite` 的 `alwaysBundle` 打入发布 JavaScript，监听生命周期由产品 owner 管理。
 Vite 补丁仅作用于 pnpm 工作区，不会自动修改消费者安装的对应依赖。plugin-vue `6.1.1`
 已原生提供 Oxc 配置与 watcher 上下文，旧补丁已移除。
 Vitest `5.1.2` 已包含原磁盘缓存文本读取修正，对应补丁已移除，冷、暖缓存错误回归继续保留。
@@ -49,7 +49,7 @@ pnpm test:dependency-contracts
 
 PR #1294 按用户授权引入两项临时验收例外：Web optimizer 关闭残留，以及连续构建的正式资源验收。
 这两项没有修复，也不记录为通过。例外随默认门禁持续生效至显式移除，不因 PR 合并自动结束；
-2026-12-12 已在 Vite `8.4.2` / Rolldown `1.4.0` 配对上重跑完整 Web optimizer 诊断，关闭扫描仍留下 `deps_temp_*` 缓存；
+2026-12-16 已在 Vite `8.4.4` / Rolldown `1.5.0` 配对上重跑完整 Web optimizer 诊断，关闭扫描仍留下 `deps_temp_*` 缓存；
 因此 Web optimizer 例外重新限定到该精确配对，不自动扩展到 Vite+ 独立内置引擎。
 更换依赖版本时，必需入口明确失败，必须重新评审或移除例外，不能沿用旧版本的接受记录。
 其他 CI、coverage、产品断言、审查及真实 IDE 门禁不因此获得豁免。
@@ -67,7 +67,7 @@ Vite 原六项完整产品清单保留为 `hooks`、`resolver`、`mini-optimizer
 - 通过实际文件保存观察多个监听 owner、独立原生 listener、两种关闭顺序和幸存者交付。
 - 观察缺失 env/public 目录下的首次保存，以及重启后立即保存、新 owner 登记与旧 owner 停止回调。
 
-当前官方 Vite `8.4.2` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
+当前官方 Vite `8.4.4` 的 Web scanner 关闭仍有真实失败：扫描尚在执行时请求关闭，
 扫描结束后会留下新建的 `deps_temp_*` 缓存。立即关闭和先等待公开 requests idle 再关闭均保留
 严格的缓存清空断言；完整产品诊断失败仍非零退出。命令名中的 `diagnose` 只表示验收职责调整，
 没有把该公开产品缺陷重新分类为内部实现差异，也不能以额外调用一次 `close()` 宣称修复。
@@ -88,7 +88,7 @@ Vite 必需报告的 `planned` / `completed` 仅含五项，同时保留六项 `
 CI 的 Linux、Windows 和 macOS 构建矩阵仍须运行适用入口并保存报告。
 当前机器上的单次通过不能代替跨平台、发布消费或被豁免的正式资源验收；验证只记录实际状态。
 
-当前候选的普通 npm tarball 消费验证已覆盖 `wv`、Vite 和 Vite+ 三条宿主：主包、独立分包、worker、
+此前候选的普通 npm tarball 消费验证已覆盖 `wv`、Vite 和 Vite+ 三条宿主：主包、独立分包、worker、
 imports 精确 query、源码更新、配置重启、headless 页面及 Web 构建均通过，所用官方编译依赖已逐文件核对无补丁。
 该结果不证明 Web optimizer 关闭或正式资源验收通过。
 
@@ -111,7 +111,7 @@ Web 开发服务器在依赖扫描尚未结束时关闭或重启，可能留下 
 但没有完成同一正式资源矩阵，不能把旧配对的数值或豁免适用性外推到独立内置引擎。
 普通一次构建成功、关闭后直属 worker 为零，以及上述消费结果均不等于所有 native 引用已释放。
 
-局部真实 DevTools 消费验证使用已安装 Stable `2.02.2608080`、基础库 `3.17.2`，不宣称为官方最新版本。
+此前局部真实 DevTools 消费验证使用已安装 Stable `2.02.2608080`、基础库 `3.17.2`，不宣称为官方最新版本。
 主包和独立分包的两个 DOM 检查点都捕获到预期内容，但宿主产生五条 `webapi_getwxaasyncsecinfo:fail`
 错误，严格日志断言失败；关窗也未取得完整原生销毁证据。本次验收仍为失败，后续仅通过正常退出安装和
 领域恢复终结本任务资源，保留原错误与关窗证据，没有通过重跑、忽略日志或补造销毁事件改变结果。
@@ -157,5 +157,5 @@ pnpm diagnose:dependency-internals
 独立内部诊断、发布消费验证和必要的跨平台及正式资源验收。内部诊断与产品行为不一致时，先保留双方证据，
 不能仅因版本号提高、一次构建通过或产品适配生效，就宣称上游内存和原生生命周期问题全部解决。
 
-后续若移除 Chokidar 等剩余补丁，仍须确认上游正式版本覆盖原行为契约，并完成跨平台与发布产物回归，
+后续若移除剩余 Vite 补丁，仍须确认上游正式版本覆盖原行为契约，并完成跨平台与发布产物回归，
 同步核对打包策略和第三方软件声明。不得为了通过当前官方版本而弱化既有内部诊断断言。

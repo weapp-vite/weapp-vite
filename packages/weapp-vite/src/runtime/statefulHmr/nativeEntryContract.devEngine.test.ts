@@ -45,7 +45,9 @@ async function buildNativeEntryFiles(): Promise<Map<string, string>> {
         globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}].App({ marker });`),
       writeFile(pageSource, `import { marker } from './dependency.js';
         globalThis.bodyExecutions++;
-        if (globalThis.businessFailure) throw globalThis.businessFailure;
+        if (globalThis.businessFailure) {
+          throw globalThis.businessFailure;
+        }
         globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}].Page({ data: { marker } });
         import.meta.hot.accept();`),
       writeFile(path.join(root, 'dependency.js'), 'globalThis.dependencyExecutions++; export const marker = "native-entry";'),
@@ -73,7 +75,6 @@ async function buildNativeEntryFiles(): Promise<Map<string, string>> {
     })
     const running = engine.run()
     try {
-      await engine.registerClient('native-entry-contract')
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       if (outputError) {

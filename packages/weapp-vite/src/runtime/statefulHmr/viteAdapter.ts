@@ -55,6 +55,7 @@ export type StatefulHmrDevEngineUpdate
       seq?: number
       sourcemap?: string
       sourcemapFilename?: string
+      generation?: number
     }
 
 export interface StatefulHmrDevEngineBatch {
@@ -63,8 +64,12 @@ export interface StatefulHmrDevEngineBatch {
 }
 
 type StatefulHmrDevEngine = DevEngine & {
+  registerClient?: (clientId: string) => Promise<void> | void
   registerModules?: (clientId: string, modules: string[]) => Promise<void> | void
+  notifyPayloadDelivered?: (filename: string) => Promise<void> | void
 }
+
+interface LegacyHmrResult { changedFiles: string[], updates: StatefulHmrDevEngineBatch['updates'] }
 
 export type StatefulHmrDevWatcherOptions = Pick<
   NonNullable<NonNullable<DevOptions['watch']>['watcher']>,
@@ -125,6 +130,8 @@ export class StatefulHmrViteAdapter {
   private initialOutputError?: Error
   private initialRuntimeValidated = false
   private expectingFullOutput = false
+  outputGeneration?: number
+  private hmrGeneration?: number
   private readonly publication = new StatefulHmrOutputPublication()
   private readonly chunkModulesByFile = new Map<string, TrackedChunkModules>()
   private readonly outputFilesByModuleId = new Map<string, Set<string>>()
@@ -284,6 +291,27 @@ export class StatefulHmrViteAdapter {
 
   async markPayloadDelivered(filename: string): Promise<void> {
     await this.markPayloadsDelivered([filename])
+  }
+
+  /** 原样传递上游的集合编码和 nonce，资源先完成发布再交付补丁。 */
+  async renderPatch(query: string, generation = this.outputGeneration): Promise<Extract<StatefulHmrDevEngineUpdate, { type: 'Patch' }> | undefined> {
+    const engine = this.engine
+    if (this.closed || !engine || typeof engine.renderPatch !== 'function') {
+      throw new Error('当前 HMR 引擎不支持补丁拉取。')
+    }
+    await engine.ensureCurrentBuildFinish()
+    if (generation !== this.hmrGeneration) {
+      return undefined
+    }
+    const result = await engine.renderPatch(query)
+    if (generation !== this.hmrGeneration) {
+      return undefined
+    }
+    await this.publication.whenSettled()
+    if (this.closed || engine !== this.engine) {
+      throw new Error('补丁所属的 HMR 引擎已经关闭。')
+    }
+    return result.type === 'Reload' ? undefined : { ...result, filename: '__weapp_vite_hmr/pull.js', type: 'Patch' }
   }
 
   async waitForNativeUpdates(): Promise<void> {
@@ -579,13 +607,15 @@ export class StatefulHmrViteAdapter {
       const engine = await this.createDevEngine(rolldownOptions, outputOptions, {
         onAdditionalAssets: result => bundledDev.storeOutputFiles(result.output as StatefulHmrOutputFile[], 'additional'),
         onHmrUpdates: result => this.handleHmrUpdates(result),
-        onOutput: (result) => {
+        onOutput: (result, info) => {
           if (result instanceof Error) {
             this.initialOutputError = result
             this.callbacks.onError(result.message)
             return
           }
           const output = result.output as StatefulHmrOutputFile[]
+          this.outputGeneration = info?.hmrGeneration
+          this.hmrGeneration = this.outputGeneration
           bundledDev.storeOutputFiles(output, output.some(item => item.fileName === 'app.js') ? 'full' : 'partial')
         },
         watch: {
@@ -602,17 +632,19 @@ export class StatefulHmrViteAdapter {
       if (this.closed) {
         throw new Error('stateful HMR 适配器已关闭。')
       }
-      if (typeof engine.registerClient !== 'function') {
+      if (typeof engine.renderPatch !== 'function' && typeof engine.registerClient !== 'function') {
         throw new HmrRuntimeCapabilityError({
           code: 'runtime-contract',
-          message: '当前 Vite 宿主的 Rolldown DevEngine 缺少 registerClient，无法推送状态保持 HMR 补丁。',
+          message: '当前 Vite 宿主的 Rolldown DevEngine 缺少 renderPatch 和 registerClient，无法交付状态保持 HMR 补丁。',
         })
       }
       void engine.run().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         this.callbacks.onError(message)
       })
-      await Promise.race([engine.registerClient(clientId), this.stopping.promise])
+      if (typeof engine.renderPatch !== 'function' && typeof engine.registerClient === 'function') {
+        await Promise.race([engine.registerClient(clientId), this.stopping.promise])
+      }
       await withInitialBuildTimeout(Promise.race([engine.ensureCurrentBuildFinish(), this.stopping.promise]), this.initialBuildTimeout)
       if (this.initialOutputError) {
         throw this.initialOutputError
@@ -625,7 +657,7 @@ export class StatefulHmrViteAdapter {
     bundledDev.listen = () => this.startTask ??= listen()
   }
 
-  private handleHmrUpdates(result: Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]): void {
+  private handleHmrUpdates(result: Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0] | LegacyHmrResult): void {
     if (this.closed) {
       return
     }
@@ -639,11 +671,28 @@ export class StatefulHmrViteAdapter {
       this.callbacks.onError(result.message)
       return
     }
+    if ('update' in result && result.update.type === 'Changed') {
+      this.hmrGeneration = result.update.gen
+    }
+    const updates = 'updates' in result
+      ? result.updates.filter(item => item.clientId === clientId)
+      : [{
+          clientId,
+          update: result.update.type === 'Changed'
+            ? {
+                type: 'Patch' as const,
+                generation: result.update.gen,
+                changedIds: result.update.changedIds,
+                filename: `__weapp_vite_hmr/notification-${result.update.gen}.js`,
+                code: `globalThis.__rolldown_runtime__.markStale(${JSON.stringify(result.update.staleIds)}, ${result.update.gen});`,
+              }
+            : result.update,
+        }]
     if (this.callbacks.onBatch) {
-      this.callbacks.onBatch({ ...result, updates: result.updates.filter(item => item.clientId === clientId) })
+      this.callbacks.onBatch({ changedFiles: result.changedFiles, updates })
       return
     }
-    for (const { clientId: updateClientId, update } of result.updates) {
+    for (const { clientId: updateClientId, update } of updates) {
       if (updateClientId === clientId) {
         this.callbacks.onPatch(result.changedFiles, update as StatefulHmrDevEngineUpdate)
       }

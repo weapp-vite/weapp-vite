@@ -10,14 +10,14 @@ crate-type = [ "cdylib" ]
 [dependencies]
 napi = { version = "3.17.0", default-features = false, features = [ "napi4" ] }
 napi-derive = "3.8.0"
-oxc_allocator = "0.162.0"
-oxc_ast = "0.162.0"
-oxc_ast_visit = "0.162.0"
-oxc_parser = "0.162.0"
-oxc_semantic = "0.162.0"
-oxc_span = "0.162.0"
-oxc_syntax = "0.162.0"
-serde = { version = "1.0.229", features = [ "derive" ] }
+oxc_allocator = "0.163.0"
+oxc_ast = "0.163.0"
+oxc_ast_visit = "0.163.0"
+oxc_parser = "0.163.0"
+oxc_semantic = "0.163.0"
+oxc_span = "0.163.0"
+oxc_syntax = "0.163.0"
+serde = { version = "1.0.230", features = [ "derive" ] }
 serde_json = "1.0.157"
 
 [build-dependencies]

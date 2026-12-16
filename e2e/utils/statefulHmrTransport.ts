@@ -57,7 +57,7 @@ export function installStatefulHmrTransport(session: HeadlessSession, outDir: st
         return
       }
       option.success?.({ data, statusCode, header: {}, cookies: [], errMsg: 'request:ok' })
-      if (data.type === 'batch-published') {
+      if (data.type === 'batch-published' || data.type === 'payload-published') {
         const source = await readFile(path.join(outDir, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE), 'utf8')
         if (!closed) {
           session.evaluateRuntime(`() => {\n${source}\n}`)

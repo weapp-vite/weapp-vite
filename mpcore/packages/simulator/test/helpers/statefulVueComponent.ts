@@ -73,7 +73,7 @@ const { count: storeCount } = storeToRefs(store)
     function update(register, changedIds) {
       const client = globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__;
       const fromVersion = client.getVersion();
-      client.receiveBatch({ buildId: 'vue-companion', fromVersion, targetVersion: fromVersion + 1, changedIds }, register);
+      return client.receiveBatch({ buildId: 'vue-companion', fromVersion, targetVersion: fromVersion + 1, changedIds }, register);
     }
     runtime.registrationModuleId = 'pages/index/index.js';
     bridge.installNative('Page', Page);
@@ -90,9 +90,9 @@ const { count: storeCount } = storeToRefs(store)
           wx.reLaunch({ url: '/pages/index/index', success: resolve, fail: reject });
         });
       },
-      patchChild() { update(component.patched, ${JSON.stringify(compiled.patched.changedIds)}); },
-      repatchChild() { update(component.repatched, ${JSON.stringify(compiled.repatched.changedIds)}); },
-      restoreChild() { update(component.restored, ${JSON.stringify(compiled.restored.changedIds)}); }
+      patchChild() { return update(component.patched, ${JSON.stringify(compiled.patched.changedIds)}); },
+      repatchChild() { return update(component.repatched, ${JSON.stringify(compiled.repatched.changedIds)}); },
+      restoreChild() { return update(component.restored, ${JSON.stringify(compiled.restored.changedIds)}); }
     });
   `)
   return [...files]

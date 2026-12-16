@@ -1,19 +1,19 @@
 import type { Buffer } from 'node:buffer'
 import type { Context } from 'node:vm'
-import type { StatefulHmrDevEngineUpdate } from '../../packages/weapp-vite/src/runtime/statefulHmr/viteAdapter'
+import type { DevOptions } from 'rolldown/experimental'
+import type { DevRuntime } from 'rolldown/experimental/runtime'
 import { readdir, readFile } from 'node:fs/promises'
 import { createContext, runInContext } from 'node:vm'
 import path from 'pathe'
+
+type StatefulHmrDevEngineUpdate = Exclude<Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0], Error>['update']
 
 interface ModuleExports {
   snapshot?: () => unknown
 }
 
-interface PublishedNativeRuntime {
-  staticImports: Map<string, { edges: string[] }>
-  dynamicImports: Map<string, { edges: string[] }>
-  moduleCache: Map<string, unknown>
-  prepareUpdate: (ids?: string[]) => unknown
+interface PublishedNativeRuntime extends DevRuntime {
+  prepareRunnableUpdate: (ids: string[]) => Promise<unknown>
   applyPreparedUpdate: (prepared: unknown) => void
   loadExports: (id: string) => ModuleExports
 }
@@ -55,17 +55,29 @@ export class PublishedRuntime {
     this.entry = requireFile(entry)
   }
 
-  apply(update: Extract<StatefulHmrDevEngineUpdate, { type: 'Patch' }>) {
+  async apply(update: Extract<StatefulHmrDevEngineUpdate, { type: 'Changed' }>, renderPatch: (query: string) => Promise<{ type: 'Patch', code: string } | { type: 'Reload', reason: string }>) {
     const runtime = this.context.__rolldown_runtime__ as PublishedNativeRuntime | undefined
     const bridge = this.context.__WEAPP_VITE_STATEFUL_HMR_BRIDGE__ as PublishedBridge | undefined
     if (!runtime || !bridge) {
       throw new Error('Native output did not install its runtime and bridge')
     }
+    const codes: string[] = []
+    runtime.importPatch = async (query: string) => {
+      const patch = await renderPatch(query)
+      if (patch.type !== 'Patch') {
+        throw new Error(`Native fixture requires a runnable payload: ${patch.reason}`)
+      }
+      codes.push(patch.code)
+      runInContext(`(() => {\n${patch.code}\n})()`, this.context)
+    }
     bridge.beginUpdate()
     try {
-      const prepared = runtime.prepareUpdate(update.changedIds)
-      runInContext(update.code, this.context)
+      runtime.markStale(update.staleIds, update.gen)
+      const prepared = await runtime.prepareRunnableUpdate(update.changedIds)
       runtime.applyPreparedUpdate(prepared)
+      runtime.appliedGen = runtime.knownGen
+      runtime.refetchDropped()
+      return codes
     }
     finally {
       bridge.endUpdate()

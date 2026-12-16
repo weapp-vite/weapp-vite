@@ -64,7 +64,8 @@ export function installStatefulHmrTransport(session: HeadlessSession, endpoint: 
           .filter((entry): entry is [string, string | string[]] => entry[1] !== undefined)
           .map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : value]))
         task.succeed({ data, statusCode: response.statusCode ?? 0, header, cookies: [], errMsg: 'request:ok' })
-        if (data && typeof data === 'object' && 'type' in data && data.type === 'batch-published') {
+        if (data && typeof data === 'object' && 'type' in data
+          && (data.type === 'batch-published' || data.type === 'payload-published')) {
           // 对齐 IDE 的宿主补丁加载；仅执行原生 emit 的完整文件，不能合成补丁或用文件存在替代发布协议。
           publication = publication.then(async () => {
             const code = await readFile(updateFile, 'utf8')

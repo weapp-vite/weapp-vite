@@ -38,10 +38,11 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
     profile?.finish('rejected', error)
     throw error
   }
+  const patchTasks = new Set<Promise<Awaited<ReturnType<typeof prepareHmrPatch>>>>()
   let disposal: Promise<void> | undefined
   let disposalFailures: unknown[] = []
   const dispose = () => {
-    disposal ??= Promise.allSettled(preparations.map(preparation => Promise.resolve().then(() => preparation.dispose?.()))).then((results) => {
+    disposal ??= Promise.allSettled([...patchTasks]).then(() => Promise.allSettled(preparations.map(preparation => Promise.resolve().then(() => preparation.dispose?.())))).then((results) => {
       disposalFailures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
       if (disposalFailures.length === 1) {
         throw disposalFailures[0]
@@ -96,6 +97,18 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
       }
       profile?.finish()
     }
+    const preparePatch = (patch: Extract<StatefulHmrDevEngineBatch['updates'][number]['update'], { type: 'Patch' }>) => {
+      if (disposal) {
+        return Promise.reject(new Error('HMR compiler preparation has been disposed'))
+      }
+      const task = prepareHmrPatch(patch, preparations, {
+        filename: patch.filename,
+        resolveImport: createStatefulHmrPatchImportResolver(ctx, patch.filename),
+      }, sourcemap)
+      patchTasks.add(task)
+      void task.finally(() => patchTasks.delete(task)).catch(() => {})
+      return task
+    }
     const transformed: Awaited<ReturnType<typeof prepareHmrPatch>>[] = []
     const changedIds: string[] = []
     const filenames: string[] = []
@@ -104,16 +117,13 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
       if (update.type !== 'Patch') {
         continue
       }
-      transformed.push(await prepareHmrPatch(update, preparations, {
-        filename: update.filename,
-        resolveImport: createStatefulHmrPatchImportResolver(ctx, update.filename),
-      }, sourcemap))
+      transformed.push(await preparePatch(update))
       changedIds.push(...update.changedIds ?? [])
       filenames.push(update.filename)
     }
     profile?.finish()
     const code = bundleHmrCode(transformed)
-    return { compilerAssets, snapshot, code, changedIds, filenames, dispose }
+    return { compilerAssets, snapshot, code, changedIds, filenames, dispose, preparePatch }
   }
   catch (error) {
     profile?.finish('rejected', error)

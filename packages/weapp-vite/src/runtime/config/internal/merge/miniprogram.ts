@@ -106,6 +106,13 @@ function normalizeInlineConfigAfterDefu(
   if (ctx.configService) {
     normalizePreserveModulesRolldownOptions(ctx.configService, mergedRolldownOptions)
   }
+  // Vite 8.4 优先使用顶层 tsconfig；显式的底层路径也必须用于转换和解析。
+  if (inline.tsconfig === undefined) {
+    const explicitTsconfig = mergedRolldownOptions.tsconfig ?? mergedRolldownOptions.resolve?.tsconfigFilename
+    if (typeof explicitTsconfig === 'string') {
+      inline.tsconfig = explicitTsconfig
+    }
+  }
   const defaultTsconfig = resolveDefaultRolldownTsconfig(cwd, configFilePath)
   const resolveOptions = mergedRolldownOptions.resolve as Record<string, unknown> | undefined
   if (defaultTsconfig) {

@@ -48,7 +48,6 @@ describe('native initial module graph', () => {
     })
     const running = engine.run()
     try {
-      await engine.registerClient('native-graph')
       await engine.ensureCurrentBuildFinish()
       await engine.getBundleState()
       const files = new Map(outputs.at(-1)!.output.filter(item => item.type === 'chunk').map(item => [item.fileName, item.code]))

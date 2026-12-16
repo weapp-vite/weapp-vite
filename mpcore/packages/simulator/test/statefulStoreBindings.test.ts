@@ -67,7 +67,7 @@ describe.each(['node', 'browser'] as const)('%s Wevu page template and script HM
           files.set('pages/wevu/index.wxml', template)
         }
         const previousVersion = app.version()
-        app.applyEdit(index)
+        await app.applyEdit(index)
         expect(app.version()).toBe(previousVersion + 1)
         await check(count, index + 1, index === 0, index === 2 ? 'STATEFUL-WEVU-PATCHED' : 'STATEFUL-WEVU-BASE')
         if (index < 2) {
