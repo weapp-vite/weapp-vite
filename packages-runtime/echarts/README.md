@@ -104,6 +104,12 @@ const option = defineEChartsOptions({
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
 
+### 数据集排序与筛选
+
+`defineEChartsOptions` 中声明 `dataset` 会注册 `DatasetComponent`。使用 `dataset.transform` 时，插件再注册 ECharts 内置的 `TransformComponent`，支持 `sort` 和 `filter`。`source` 中的业务列名不会触发图表组件注册。如果整个数据集来自运行时变量且包含转换，请显式补充 `TransformComponent`。
+
+微信示例的环形图通过 `datasetIndex` 在原始周序和访问量降序之间切换，不修改折线图与柱状图使用的原始数据。将配置放入 `provideEChartsOption` 的 getter 并启用 `init-on-visible`，可将数据集构造推迟到图表首次进入可视区。
+
 ### 按需加载图例
 
 `defineEChartsOptions()` 中的 `legend: {}` 和 `legend: { type: 'plain' }` 只注册普通图例。`type: 'scroll'` 注册滚动图例；混合或动态类型使用完整的 `LegendComponent`。为系列设置不同的 `name`，用户即可点击图例切换显示状态。通过 `@legendselectchanged` 读取事件中的 `selected`，例如 `selected['本周']`。

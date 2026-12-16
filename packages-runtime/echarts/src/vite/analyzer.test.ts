@@ -69,6 +69,30 @@ describe('ECharts option module analysis', () => {
     expect(result?.modules).toEqual(['CanvasRenderer', expected, 'LineChart'])
   })
 
+  it('does not register components named by dataset columns', () => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({
+        dataset: { source: [{ title: 'A', legend: 'B', transform: 9, tooltip: 3 }] },
+        series: [{ type: 'pie' }],
+      })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'DatasetComponent', 'PieChart'])
+  })
+
+  it.each([
+    '{ transform: { type: "filter", config: { dimension: "title" } } }',
+    '[{ source: rows }, { transform: [{ type: "filter" }, { type: "sort" }] }]',
+    '[{ source: rows }, ...(ranked ? [{ transform: sort }] : [])]',
+    'ranked ? { ...{ transform: sort } } : { source: rows }',
+  ])('loads transforms only from the dataset configuration: %s', (dataset) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ dataset: ${dataset}, series: [{ type: 'pie' }] })
+    `)
+    expect(result?.modules).toEqual(['CanvasRenderer', 'DatasetComponent', 'PieChart', 'TransformComponent'])
+  })
+
   it('keeps module analysis scoped to imported helper bindings', () => {
     expect(analyze(`
       const defineEChartsOptions = (value: unknown) => value

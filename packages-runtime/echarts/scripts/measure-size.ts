@@ -76,6 +76,12 @@ assert(line.bytes < namespace.bytes, 'The canvas engine must retain less code th
 const sales = await measure(salesSource, 'bar-echarts-entry.mjs')
 assert(sales.retainedModules.some(path => path.includes('/chart/bar/')), 'The dynamic sales entry must register bar charts.')
 assert(!sales.retainedModules.some(path => path.includes('/chart/line/')), 'The dynamic sales entry must not retain line charts.')
+const ranked = await measure(chartSource('reports/share.ts', `{
+  dataset: [{ source: data }, { transform: { type: 'sort', config: { dimension: 1, order: 'desc' } } }],
+  series: [{ type: 'pie', datasetIndex: 1 }],
+}`), 'ranked-share.mjs')
+assert(ranked.retainedModules.some(path => path.includes('/component/transform/sortTransform.js')), 'The ranked dataset needs the sort transform.')
+assert(!line.retainedModules.some(path => path.includes('/component/transform/')), 'A plain line entry must not retain dataset transforms.')
 const ceilingBytes = 545_000
 const retainedChartTypes = [...new Set(line.retainedModules
   .map(path => /echarts\/lib\/chart\/([^/]+)\//.exec(path)?.[1])

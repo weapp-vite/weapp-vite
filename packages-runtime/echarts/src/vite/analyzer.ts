@@ -64,13 +64,13 @@ function readStaticString(node: AstNode | undefined): string | undefined {
   return undefined
 }
 
-function walk(node: unknown, visit: (value: AstNode) => void): void {
+function walk(node: unknown, visit: (value: AstNode) => void | false): void {
   if (!node || typeof node !== 'object') {
     return
   }
   const value = node as AstNode
-  if (typeof value.type === 'string') {
-    visit(value)
+  if (typeof value.type === 'string' && visit(value) === false) {
+    return
   }
   for (const [key, child] of Object.entries(value)) {
     if (key === 'loc' || key === 'span' || key === 'leadingComments' || key === 'trailingComments') {
@@ -84,6 +84,23 @@ function walk(node: unknown, visit: (value: AstNode) => void): void {
     else if (child && typeof child === 'object') {
       walk(child, visit)
     }
+  }
+}
+
+function usesDatasetTransform(expression: AstNode | undefined): boolean {
+  const node = unwrapExpression(expression)
+  switch (node?.type) {
+    case 'ConditionalExpression':
+      return usesDatasetTransform(node.consequent) || usesDatasetTransform(node.alternate)
+    case 'ArrayExpression':
+      return node.elements?.some(usesDatasetTransform) ?? false
+    case 'SpreadElement':
+      return usesDatasetTransform(node.argument)
+    case 'ObjectExpression':
+      return objectProperties(node).some(property => propertyName(property.key) === 'transform'
+        || (property.type === 'SpreadElement' && usesDatasetTransform(property.argument)))
+    default:
+      return false
   }
 }
 
@@ -168,6 +185,13 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
 
   readSeries(propertyValue(option, 'series'))
   walk(option, (node) => {
+    if (node.type === 'Property' && propertyName(node.key) === 'dataset') {
+      if (usesDatasetTransform(node.value as AstNode | undefined)) {
+        modules.add('TransformComponent')
+      }
+      // 数据列名可能与 title、legend 等配置重名，不能作为组件继续分析。
+      return false
+    }
     if (node.type !== 'ObjectExpression') {
       return
     }
@@ -176,7 +200,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       if (name === 'dataZoom' || name === 'legend') {
         modules.add(componentModule(name, property.value as AstNode | undefined))
       }
-      else if (name && name in optionKeyToModules) {
+      else if (name && Object.hasOwn(optionKeyToModules, name)) {
         for (const module of optionKeyToModules[name as keyof typeof optionKeyToModules]) {
           modules.add(module)
         }

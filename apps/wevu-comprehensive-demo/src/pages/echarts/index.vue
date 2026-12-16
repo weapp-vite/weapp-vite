@@ -110,18 +110,26 @@ provideEChartsOption('first-three-days', () => defineEChartsOptions({
   series: [{ type: 'bar', data: values.value.slice(0, 3) }],
 }))
 
+const ranked = ref(false)
 provideEChartsOption('weekly-share', () => defineEChartsOptions({
   tooltip: { trigger: 'item' },
+  dataset: [
+    {
+      dimensions: ['day', 'visits'],
+      source: values.value.map((value, index) => [weekdays[index], value]),
+    },
+    {
+      transform: { type: 'sort', config: { dimension: 'visits', order: 'desc' } },
+    },
+  ],
   series: [{
     type: 'pie',
+    datasetIndex: ranked.value ? 1 : 0,
+    encode: { itemName: 'day', value: 'visits' },
     radius: ['32%', '54%'],
     label: {
       formatter: ({ name, percent }) => `${name}\n${percent}%`,
     },
-    data: values.value.map((value, index) => ({
-      name: weekdays[index],
-      value,
-    })),
   }],
 }))
 
@@ -279,6 +287,7 @@ function handleChartClick(event: unknown) {
       />
     </view>
     <text class="chart-mode">每周访问占比 · 首次进入可视区时加载</text>
+    <button size="mini" @tap="ranked = !ranked">{{ ranked ? '恢复周序' : '按访问量降序' }}</button>
     <view class="chart-frame">
       <ECharts class="weekly-share" option-key="weekly-share" init-on-visible autoresize @error="handleError" />
     </view>
