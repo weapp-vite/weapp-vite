@@ -2,8 +2,8 @@
 import type { EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, ref, useTemplateRef } from 'wevu'
-import { batchSize, chartNames, getExample } from './charts'
+import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
+import { batchSize, chartNames, getExample, resolveChartIndex } from './charts'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
@@ -17,6 +17,23 @@ const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const title = computed(() => getExample(active.value).title)
 const failure = ref('')
 const updateOptions = { notMerge: true }
+
+onLoad((query) => {
+  active.value = resolveChartIndex(query?.chart)
+})
+
+function shareChart() {
+  const { id, name, title } = getExample(active.value)
+  return { title: `${name} · ${title}`, query: `chart=${id}` }
+}
+
+onShareAppMessage(() => {
+  const { title, query } = shareChart()
+  return { title, path: `/pages/chart-gallery/index?${query}` }
+})
+onShareTimeline(shareChart)
+onAddToFavorites(shareChart)
+
 provideECharts(canvasEngine)
 function previewOption() {
   return { animation: false, ...getExample(active.value).create() }

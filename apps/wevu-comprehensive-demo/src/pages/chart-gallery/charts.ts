@@ -2,6 +2,7 @@ import type { EChartsOption } from 'echarts'
 import { defineEChartsOptions, getMap, registerMap } from '@wevu/echarts/core'
 
 interface Example {
+  id: string
   name: string
   title: string
   create: () => EChartsOption
@@ -114,6 +115,7 @@ function campusMap() {
 
 const examples: Example[] = [
   {
+    id: 'radar',
     name: '雷达图',
     title: '服务体验评分',
     create: () =>
@@ -132,6 +134,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'gauge',
     name: '仪表盘',
     title: '本月目标完成率',
     create: () =>
@@ -148,6 +151,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'funnel',
     name: '漏斗图',
     title: '下单转化路径',
     create: () =>
@@ -169,6 +173,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'heatmap',
     name: '热力图',
     title: '一周分时访问量',
     create: () =>
@@ -187,6 +192,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'scatter',
     name: '散点图',
     title: '停留时间与浏览页数',
     batch: scatterBatch,
@@ -207,6 +213,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'effect-scatter',
     name: '涟漪散点',
     title: '重点门店分布',
     create: () =>
@@ -231,6 +238,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'candlestick',
     name: 'K 线图',
     title: '一周开盘、收盘与高低价',
     create: () =>
@@ -255,6 +263,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'boxplot',
     name: '箱线图',
     title: '各渠道配送用时分布',
     create: () =>
@@ -277,6 +286,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'graph',
     name: '关系图',
     title: '跨团队协作网络',
     create: () =>
@@ -297,6 +307,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'chord',
     name: '弦图',
     title: '团队间需求流转',
     create: () =>
@@ -313,6 +324,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'sankey',
     name: '桑基图',
     title: '流量来源与去向',
     create: () =>
@@ -341,6 +353,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'tree',
     name: '树图',
     title: '站点内容结构',
     create: () =>
@@ -362,6 +375,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'treemap',
     name: '矩形树图',
     title: '内容访问量分布',
     create: () =>
@@ -380,6 +394,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'sunburst',
     name: '旭日图',
     title: '内容分层占比',
     create: () =>
@@ -388,6 +403,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'parallel',
     name: '平行坐标',
     title: '五个团队的指标对比',
     create: () =>
@@ -410,6 +426,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'theme-river',
     name: '主题河流',
     title: '一周内容热度变化',
     create: () =>
@@ -438,6 +455,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'map',
     name: '地图',
     title: '园区客流 · 示意地图',
     create: () =>
@@ -457,6 +475,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'lines',
     name: '路径图',
     title: '园区接驳线路',
     create: () =>
@@ -506,6 +525,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'pictorial-bar',
     name: '象形柱图',
     title: '每日任务完成量',
     create: () =>
@@ -526,6 +546,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'custom',
     name: '自定义',
     title: '项目排期 · 区间条',
     create: () =>
@@ -557,6 +578,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'line',
     name: '折线图',
     title: '每日访问趋势',
     create: () =>
@@ -568,6 +590,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'bar',
     name: '柱状图',
     title: '每日访问量',
     create: () =>
@@ -579,6 +602,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'pie',
     name: '饼图',
     title: '访问渠道占比',
     create: () =>
@@ -589,6 +613,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'polar-bar',
     name: '极坐标柱',
     title: '七日访问量 · 径向对比',
     create: () =>
@@ -600,6 +625,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'calendar-heatmap',
     name: '日历热力',
     title: '一月活跃度 · 颜色越深越活跃',
     create: () =>
@@ -632,6 +658,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'matrix-pie',
     name: '矩阵饼图',
     title: '各渠道新老访客占比',
     create: () =>
@@ -659,6 +686,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'waterfall',
     name: '瀑布图',
     title: '月度收支 · 余额变化',
     create: () =>
@@ -690,6 +718,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'rose',
     name: '玫瑰图',
     title: '渠道贡献 · 南丁格尔玫瑰图',
     create: () =>
@@ -706,6 +735,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'threshold-line',
     name: '阈值折线',
     title: '每日访问量 · 超过 80 标红',
     create: () =>
@@ -740,6 +770,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'bubble',
     name: '气泡图',
     title: '投放与成交 · 气泡大小表示客流',
     create: () =>
@@ -772,6 +803,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'stacked-area',
     name: '堆叠面积',
     title: '一周流量来源构成',
     create: () =>
@@ -788,6 +820,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'dual-axis',
     name: '双轴图',
     title: '每日访问量与转化率',
     create: () =>
@@ -813,6 +846,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'axis-break',
     name: '断轴柱图',
     title: '活动日流量 · 点击断轴展开',
     create: () =>
@@ -836,6 +870,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'jitter',
     name: '抖动散点',
     title: '各时段订单耗时（分钟）',
     create: () =>
@@ -861,6 +896,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'ranking',
     name: '排名变化',
     title: '季度渠道排名 · 越高越靠前',
     create: () =>
@@ -885,6 +921,7 @@ const examples: Example[] = [
       }),
   },
   {
+    id: 'timeline',
     name: '时间轴',
     title: '月度销量 · 点击月份切换',
     create: () =>
@@ -914,6 +951,11 @@ const examples: Example[] = [
 ]
 
 export const chartNames = examples.map(example => example.name)
+
+export function resolveChartIndex(id?: string) {
+  return id ? Math.max(0, examples.findIndex(example => example.id === id)) : 0
+}
+
 export function getExample(index: number) {
   return examples[index]!
 }
