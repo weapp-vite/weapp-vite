@@ -152,6 +152,8 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   | 'dispose'> {
   readonly chart: EChartsType | null
   readonly canvasId: string
+  /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
+  getCanvasType: () => '2d' | 'legacy' | null
   init: () => Promise<EChartsType | null>
   toTempFilePath: (options?: Record<string, unknown>) => Promise<{ tempFilePath: string }>
 }

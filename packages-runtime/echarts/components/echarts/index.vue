@@ -20,7 +20,7 @@ import {
   watch,
 } from 'wevu'
 import { useEChartsContext, useEChartsOption } from '../../src/injection'
-import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvasPixelRatio } from '../../src/platform/canvas'
+import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../../src/update'
@@ -292,7 +292,8 @@ function useChart() {
     }
 
     const host = resolveHost()
-    const node = rect?.node
+    const context2D = is2D.value ? resolveCanvas2D(rect?.node, typeof host?.createCanvasContext === 'function') : undefined
+    const node = context2D ? rect?.node : undefined
     let legacy: LegacyCanvasContext | undefined
     if (!node && host?.createCanvasContext) {
       if (is2D.value) {
@@ -315,6 +316,7 @@ function useChart() {
       width: width * ratio,
       height: height * ratio,
       node,
+      context2D,
       legacyContext: legacy,
       createImage: node?.createImage?.bind(node) ?? resolveHostCanvasApi()?.createImage?.bind(resolveHostCanvasApi()),
     })
@@ -708,6 +710,7 @@ function useChart() {
     appendData,
     resize,
     dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0], options?: Parameters<EChartsType['dispatchAction']>[1]) => instanceRef?.dispatchAction(payload, options),
+    getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
     getWidth: () => instanceRef?.getWidth() ?? 0,
     getHeight: () => instanceRef?.getHeight() ?? 0,
     getDom: () => instanceRef?.getDom() ?? null,

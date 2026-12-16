@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, resolveCanvasPixelRatio } from './canvas'
+import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
+  it('reuses the native context without acquiring it twice', () => {
+    const context = {} as CanvasRenderingContext2D
+    const node = { width: 100, height: 60, getContext: vi.fn(() => context) }
+    const context2D = resolveCanvas2D(node, true)
+    const adapter = createCanvasAdapter({ width: 100, height: 60, id: 'native', node, context2D })
+    expect(adapter.getContext('2d')).toBe(context)
+    expect(node.getContext).toHaveBeenCalledExactlyOnceWith('2d')
+  })
+
+  it('falls back only for unavailable 2D contexts and preserves errors without a legacy API', () => {
+    const unavailable = new Error('2D context unavailable')
+    const node = {
+      getContext() {
+        throw unavailable
+      },
+    }
+    expect(resolveCanvas2D(undefined, true)).toBeUndefined()
+    expect(resolveCanvas2D({}, true)).toBeUndefined()
+    expect(resolveCanvas2D({ getContext: () => null }, true)).toBeUndefined()
+    expect(resolveCanvas2D(node, true)).toBeUndefined()
+    expect(() => resolveCanvas2D(node, false)).toThrow(unavailable)
+  })
+
   it('caps the device ratio without upscaling smaller canvases', () => {
     expect(resolveCanvasPixelRatio(false, undefined, 2, () => 3)).toBe(2)
     expect(resolveCanvasPixelRatio(false, undefined, 2, () => 1.5)).toBe(1.5)

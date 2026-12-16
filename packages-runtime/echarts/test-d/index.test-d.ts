@@ -31,6 +31,7 @@ expectType<Plugin>(wevuECharts({
 }))
 
 declare const chart: EChartsInstance
+expectType<'2d' | 'legacy' | null>(chart.getCanvasType())
 expectType<void>(chart.appendData({ seriesIndex: 0, data: [[12, 4]] }))
 expectError(chart.appendData({ data: [[12, 4]] }))
 expectType<void>(chart.setOption(option, true, false))

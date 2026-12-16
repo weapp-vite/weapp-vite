@@ -24,6 +24,7 @@ const loadingOptions = { text: '正在加载访问数据', color: '#516bd8', mas
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
+const barMode = ref('')
 const initializing = ref(false)
 const finished = ref(false)
 const exporting = ref(false)
@@ -200,6 +201,9 @@ async function toggleBar() {
 }
 
 function onBarReady() {
+  barMode.value = chart.value?.getCanvasType() === 'legacy'
+    ? legacy.value ? '旧版画布' : '已回退到旧版画布'
+    : 'Canvas 2D'
   snapshot.value = ''
   ready.value = true
 }
@@ -330,7 +334,7 @@ function handleChartClick(event: unknown) {
       <button @tap="collapsed = !collapsed">{{ collapsed ? '显示趋势' : '收起趋势' }}</button>
       <button @tap="loading = !loading">{{ loading ? '关闭遮罩' : '加载遮罩' }}</button>
     </view>
-    <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
+    <text class="chart-mode">前三天访问量 · {{ ready ? barMode : snapshot ? '静态快照' : '手动加载与释放画布' }}</text>
     <view class="actions">
       <button :disabled="initializing || exporting" @tap="toggleBar">{{ ready ? '卸载柱状图' : snapshot ? '恢复交互' : '加载柱状图' }}</button>
       <button v-if="ready" :disabled="!finished || exporting" :loading="exporting" @tap="captureBar">转为静态图</button>

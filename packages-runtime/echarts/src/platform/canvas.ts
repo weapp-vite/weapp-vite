@@ -177,18 +177,32 @@ export function resolveCanvasPixelRatio(legacy: boolean, configured: number | un
   return maximum && maximum > 0 ? Math.min(maximum, ratio) : ratio
 }
 
+/** 部分微信宿主能返回节点，但没有可用的 2D 上下文。仅在存在旧版接口时允许降级。 */
+export function resolveCanvas2D(node: { getContext?: (type: '2d') => CanvasRenderingContext2D | null } | undefined, canFallback: boolean) {
+  try {
+    return node?.getContext?.('2d') ?? undefined
+  }
+  catch (error) {
+    if (!canFallback) {
+      throw error
+    }
+    return undefined
+  }
+}
+
 export function createCanvasAdapter(options: {
   id: string
   width: number
   height: number
   node?: CanvasNodeLike
+  context2D?: CanvasRenderingContext2D
   legacyContext?: LegacyCanvasContext
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
 }): EChartsCanvasLike {
   const attrs = new Map<string, string | number>([['id', options.id]])
   const style: Record<string, string> = {}
   const legacyContext = options.legacyContext
-  const context = options.node?.getContext('2d') ?? (legacyContext ? adaptLegacyContext(legacyContext) : undefined)
+  const context = options.context2D ?? options.node?.getContext('2d') ?? (legacyContext ? adaptLegacyContext(legacyContext) : undefined)
   if (!context) {
     throw new Error('ECharts canvas context is not available.')
   }

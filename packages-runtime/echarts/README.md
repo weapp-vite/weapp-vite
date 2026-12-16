@@ -118,7 +118,9 @@ const option = defineEChartsOptions({
 
 微信画廊的首次加载由 `init-on-visible` 触发。若初始化失败，可点击画布区域的「加载失败，点击重试」，也可切换到其他示例重新加载。重试期间再次选图只更新目标配置，不会并行创建多张画布。已初始化的图表遇到尺寸更新错误时保留画布并单独显示错误。
 
-微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
+微信默认使用 `canvas-type="2d"`。宿主没有返回节点、节点缺少 `getContext`、获取 2D 上下文返回空值或抛错时，若有 `createCanvasContext`，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。配置错误和容器尺寸为零不会触发降级。
+
+在 `inited` 后通过组件 ref 调用 `getCanvasType()` 可查看实际绘制模式（`'2d'` 或 `'legacy'`），未初始化或释放后返回 `null`。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。自动降级不会修改请求的类型，下次初始化会重新尝试 2D。
 
 微信长列表中可设置 `<ECharts option-key="weekly" :max-pixel-ratio="2" dispose-on-exit />`。2D 画布默认跟随设备，指定 `initOptions.devicePixelRatio` 时优先使用指定值，再按 `max-pixel-ratio` 限制上限。上限不会提高低分屏的分辨率，也不改变布局和触摸坐标。在 3 倍屏上限制为 2 倍，画布像素数降至原来的 4/9，代价是细线和导出图片的清晰度可能降低。更改上限会重建已加载的实例；旧版画布始终按 1 倍绘制。
 
