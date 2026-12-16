@@ -1,7 +1,9 @@
+import type { HmrRuntimeFallbackCode } from '../../packages/weapp-vite/src/runtime/hmrRuntimeCapabilities'
 import path from 'node:path'
 import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY } from '@weapp-core/constants'
 import { fs } from '@weapp-core/shared/node'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../../packages/weapp-vite/src/runtime/hmrRuntimeHostCapabilities'
 import { launchAutomator, reconnectAutomator } from '../utils/automator'
 import { runCleanupSteps } from '../utils/cleanupSteps'
 import { startDevProcess } from '../utils/dev-process'
@@ -31,6 +33,7 @@ for (const reason of ['engine-full-reload', 'patch-shape', 'skyline'] as const) 
     let updateFile = ''
     let outputFile = ''
     let profilePath = ''
+    let startupFallbackReason: HmrRuntimeFallbackCode | undefined
 
     function app() {
       if (!miniProgram) {
@@ -135,6 +138,10 @@ for (const reason of ['engine-full-reload', 'patch-shape', 'skyline'] as const) 
       updateFile = path.join(project, 'dist/__weapp_vite_hmr/update.js')
       outputFile = path.join(project, 'dist/pages/native/index.js')
       profilePath = path.join(project, '.tmp/hmr-profile.jsonl')
+      if (reason === 'skyline') {
+        const fallback = await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' })
+        startupFallbackReason = fallback?.code ?? 'skyline'
+      }
       devReleased = false
       dev = startDevProcess(process.execPath, [CLI, 'dev', project, '--platform', 'weapp', '--skipNpm'], {
         cwd: project,
@@ -142,13 +149,13 @@ for (const reason of ['engine-full-reload', 'patch-shape', 'skyline'] as const) 
         env: { ...createDevProcessEnv(), WEAPP_VITE_HMR_PROFILE_JSON: profilePath },
         reject: false,
       })
-      publication = createNativeHmrPublication(project, dev, 'stateful-experimental', [reason], profilePath)
+      publication = createNativeHmrPublication(project, dev, 'stateful-experimental', [startupFallbackReason ?? reason], profilePath)
       if (reason !== 'skyline') {
         await dev.waitFor(waitForStatefulHmrControl(controlFile), 'initial stateful control')
       }
       else {
         await dev.waitForOutput('[weapp-vite] HMR classic ready ', 'Skyline startup classic handoff')
-        expect(dev.getOutput()).toContain('"reason":"skyline"')
+        expect(dev.getOutput()).toContain(`"reason":"${startupFallbackReason}"`)
         await assertClassicArtifacts()
       }
       await dev.waitFor(waitForFileContains(outputFile, 'STATEFUL-NATIVE-BASE'), 'boundary initial page output')
@@ -237,7 +244,8 @@ for (const reason of ['engine-full-reload', 'patch-shape', 'skyline'] as const) 
         await replaceFileByRename(fixture!.source, patched)
       }
       await firstPublication.wait()
-      expect(dev!.getOutput()).toContain(`"reason":"${reason}"`)
+      const fallbackReason = reason === 'skyline' ? startupFallbackReason! : reason
+      expect(dev!.getOutput()).toContain(`"reason":"${fallbackReason}"`)
       await dev!.waitFor(waitForFileContains(outputFile, fallbackMarker), 'first boundary classic output')
       await observeClassic(fallbackMarker)
       page = await app().currentPage()
