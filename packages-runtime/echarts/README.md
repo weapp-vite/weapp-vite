@@ -41,7 +41,7 @@ wevuECharts({
 
 微信可以通过 `/pages/chart-gallery/index?chart=sankey` 直达桑基图。页面在 `onLoad` 中按示例 `id` 选图，首次创建画布时只构造所选配置；缺少或无法识别的 `chart` 回退到雷达图。分享给好友、分享到朋友圈或添加收藏时保留当前示例，不携带业务数据、缩放位置或追加的散点。直达链接不会把独立分包拆成逐图下载。
 
-画廊共有 40 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻和双图对照。
+画廊共有 41 个示例。除基础系列外，还包含极坐标柱图、日历热力图、矩阵饼图、瀑布图、玫瑰图、阈值折线、气泡图、堆叠面积图、双轴图、断轴柱图、抖动散点、排名变化、时间轴、缩略导航、区间滑块、客流下钻、双图对照和万点采样。
 
 `/pages/chart-gallery/index?chart=linked-panels` 用一个 Canvas 绘制周五和周六两组客流。通过 `axisPointer.link` 同步两组横轴，轻触任一面板即可对照同一小时。与两张独立图表的 `group` 联动不同，两个面板会一起加载和释放。
 
@@ -89,6 +89,10 @@ const option = defineEChartsOptions({
 ```
 
 默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。
+
+大数据图表可在挂载时设置 `<ECharts option-key="samples" shallow-update init-on-visible />`。默认深度监听，开启 `shallow-update` 后仅在配置对象引用改变时刷新，不会递归读取数据点。通过 `provideEChartsOption('samples', getter)` 提供配置时，getter 应在数据变化后返回新对象；原地修改 `series[0].data` 不会单独触发刷新。`manual-update` 优先于这两种自动更新模式。
+
+微信画廊 `/pages/chart-gallery/index?chart=sampling` 选中后才在逻辑层生成一周 10,080 个分钟样本。`shallow-update` 减少监听开销，折线的 `sampling: 'lttb'` 减少绘制点数；滑块松手后按新窗口重新采样。采样不会减少原始数据的存储量。
 
 动态增删曲线时，给 `series` 数组中的每一项设置稳定、唯一的 `id`。组件按 `id` 保留匹配项，移除不再出现的系列，`series: []` 清空全部系列。未提供 `series` 或数组中存在无 `id` 的项时，沿用 ECharts 默认合并规则。显式传入 `update-options` 或手动调用 `setOption()` 时不做自动替换。插件能识别 `series` 中使用三元表达式和数组展开声明的静态图表类型。
 

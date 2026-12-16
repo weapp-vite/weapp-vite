@@ -98,7 +98,7 @@ function onError(error: Error) {
       </view>
       <view class="canvas-frame">
         <ECharts
-          ref="preview" class="gallery-chart" option-key="preview" :update-options="updateOptions"
+          ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
           @click="openDay" @inited="ready = true" @error="onError"
         />

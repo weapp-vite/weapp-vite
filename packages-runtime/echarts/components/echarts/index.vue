@@ -27,6 +27,7 @@ import { applyChartTheme, createChartLoading, resolveUpdateOptions } from '../..
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
+  shallowUpdate: false,
   forwardEvents: 'all',
   lazyInit: false,
   initOnVisible: false,
@@ -653,7 +654,7 @@ function useChart() {
         updateOption(option)
       }
     },
-    { deep: true },
+    { deep: !props.shallowUpdate },
   )
   watch(currentTheme, updateTheme, { deep: true })
   watch([currentInitOptions, () => props.maxPixelRatio], () => {

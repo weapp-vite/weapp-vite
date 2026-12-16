@@ -12,6 +12,8 @@ const option = defineEChartsOptions({
 
 expectType<typeof option>(option)
 expectAssignable<EChartsAutoResize>({ throttle: 50 })
+expectAssignable<EChartsProps>({ shallowUpdate: true, optionKey: 'samples' })
+expectNotAssignable<EChartsProps>({ shallowUpdate: 'true' })
 expectAssignable<EChartsProps>({ initOnVisible: true, viewportMargin: { top: 24, bottom: 96 } })
 expectNotAssignable<EChartsProps>({ viewportMargin: { bottom: '96rpx' } })
 expectAssignable<EChartsProps>({ forwardEvents: ['click', 'zr:click', 'native:touchmove'] })

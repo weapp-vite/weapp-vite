@@ -35,6 +35,8 @@ export interface EChartsProps {
   /** 只转发指定事件；初始化和错误事件不受此选项影响。 */
   forwardEvents?: 'all' | readonly Exclude<keyof EChartsEvents, 'inited' | 'error'>[]
   manualUpdate?: boolean
+  /** 挂载时启用按引用更新，只监听配置对象替换，不遍历嵌套数据。 */
+  shallowUpdate?: boolean
   lazyInit?: boolean
   initOnVisible?: boolean
   /** 挂载时设置观察区域相对视口的边距（px），正值向外扩展。 */

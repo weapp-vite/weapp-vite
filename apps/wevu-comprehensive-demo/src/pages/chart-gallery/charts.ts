@@ -1116,6 +1116,55 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'sampling',
+    name: '万点采样',
+    title: '分钟负载 · 拖动滑块查看细节',
+    disableScroll: true,
+    create: () => {
+      const minutesPerDay = 24 * 60
+      const samples = Array.from({ length: days.length * minutesPerDay }, (_, minute) => {
+        const phase = minute % minutesPerDay / minutesPerDay
+        const load = 42 - 23 * Math.cos(phase * 2 * Math.PI) + 6 * Math.sin(minute / 17)
+        return [minute, Math.round(load) + (minute % 997 === 0 ? 25 : 0)]
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, bottom: 80 },
+        xAxis: {
+          type: 'value',
+          min: 0,
+          max: samples.length - 1,
+          splitNumber: 4,
+          minInterval: 1,
+          axisLabel: {
+            hideOverlap: true,
+            formatter(value: number) {
+              const hour = Math.floor(value / 60) % 24
+              return `${days[Math.floor(value / minutesPerDay)]}\n${hour}:${String(value % 60).padStart(2, '0')}`
+            },
+          },
+        },
+        yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
+        dataZoom: {
+          type: 'slider',
+          height: 28,
+          bottom: 6,
+          minValueSpan: 60,
+          realtime: false,
+          showDetail: false,
+          showDataShadow: false,
+        },
+        series: [{
+          type: 'line',
+          sampling: 'lttb',
+          showSymbol: false,
+          lineStyle: { width: 1.5 },
+          areaStyle: { opacity: 0.12 },
+          data: samples,
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
