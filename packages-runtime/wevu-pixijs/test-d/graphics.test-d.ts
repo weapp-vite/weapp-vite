@@ -5,7 +5,7 @@ import type { CanvasCaptureTarget, CreateMiniGame, MiniGame, MiniGameAbortContro
 import * as graphicsRoot from '@wevu/pixijs'
 import { createRasterLayer2D, createRenderer2D, createSpriteAnimation, createSpriteAtlas, loadSpriteAtlas, Rect2D, sliceSpriteSheet, Sprite2D } from '@wevu/pixijs/2d'
 import { createBoxGeometry, createProjection3D, createRenderer3D, createScene3D } from '@wevu/pixijs/3d'
-import { animateProgress, captureCanvas, createAnimationSlot, createCubicBezierEasing, createDragGesture, createFixedStep, createGameAbortController, createKeyframeTrack, createPinchGesture, createStepsEasing, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, loopProgress, startAlipayGame, startBaiduGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
+import { animateProgress, captureCanvas, createAnimationSlot, createCubicBezierEasing, createDragGesture, createFixedStep, createFlickGesture, createGameAbortController, createKeyframeTrack, createPinchGesture, createStepsEasing, createSwipeGesture, createTapGesture, createVectorKeyframeTrack, getViewportContent, loopProgress, startAlipayGame, startBaiduGame, startContainerGame, startDouyinGame, startJdGame, startMiniGame, startWebGame, startXiaohongshuGame } from '@wevu/pixijs/game'
 import { expectAssignable, expectError, expectType } from 'tsd'
 
 // @ts-expect-error 共享运行器不是公开 API，不能通过类型通配导出。
@@ -21,6 +21,15 @@ expectError(startAlipayGame(portableGame, portableScreen))
 expectType<() => void>(startBaiduGame(portableGame))
 expectType<() => void>(startBaiduGame(portableGame, { canvas: portableScreen }))
 expectError(startBaiduGame(portableGame, portableScreen))
+expectType<() => void>(startContainerGame(portableGame, { canvas: portableScreen, maxCachedImages: 2 }))
+expectType<() => void>(startContainerGame(portableGame, { imageSources: { 'assets/fleet.png': 'data:image/png;base64,AAAA' } }))
+expectError(startContainerGame(portableGame, { imageSources: { 'assets/fleet.png': 42 } }))
+expectError(startContainerGame(portableGame, portableScreen))
+expectError(graphicsRoot.startContainerGame)
+const flick = createFlickGesture({ onFlick: (dx, dy, id) => expectType<number>(dx + dy + id) })
+expectAssignable<NonNullable<MiniGame['input']>>(flick)
+expectType<void>(flick.reset())
+expectError(createFlickGesture({ onFlick() {}, maxDurationMs: '250' }))
 expectType<() => void>(startDouyinGame(portableGame))
 expectType<() => void>(startDouyinGame(portableGame, { canvas: portableScreen }))
 expectType<() => void>(startDouyinGame(portableGame, { maxCachedImages: 16, maxCachedImageBytes: 4 * 1024 ** 2 }))

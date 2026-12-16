@@ -9,6 +9,8 @@
       body { display: grid; justify-items: center; background: #10182a; }
       canvas { display: block; width: min(100%, 360px); height: 100%; min-height: 0; touch-action: none; }
       canvas.tanks { width: min(100%, max(360px, 56.25vh)); }
+      body:has(.fleet) { background: #061c23; }
+      canvas.fleet { width: min(100%, 51.72414vh); outline-offset: -3px; }
       @media (orientation: landscape) {
         canvas.tanks { width: min(100%, 150vh); }
       }

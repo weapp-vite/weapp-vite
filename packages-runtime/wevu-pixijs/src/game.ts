@@ -317,6 +317,7 @@ interface StartupCompatibility {
 }
 
 type GameRuntimeOptions = MiniGameOptions & {
+  imageSources?: Readonly<Record<string, string>>
   bundleSubpackages?: 'native' | 'direct'
   /** 提交宿主触点原点；返回 true 时即使画布尺寸不变也取消旧手势。 */
   commitTouchOrigin?: (window: MiniGameWindowInfo) => boolean
@@ -340,6 +341,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
   readRemoteAssetBytes,
   readGamepads,
   loadImage,
+  imageSources,
   loadRemoteImage,
   loadFont,
   loadRemoteFont,
@@ -382,6 +384,7 @@ function runGame(create: CreateMiniGame, host: RuntimeHost, {
     return createImage
   }
   const images = createGameImages(src => nativeImageFactory(src).call(host), loadImage, {
+    imageSources,
     maxCachedImages,
     maxCachedImageBytes,
     loadRemoteImage,

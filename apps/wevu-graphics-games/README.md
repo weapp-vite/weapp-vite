@@ -1,6 +1,6 @@
 # Wevu Graphics 小游戏集
 
-13 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音、支付宝、百度、京东、小红书小游戏和 H5／App WebView 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度、小红书小游戏和 H5 构建。
+14 个微信小游戏，复用 `@wevu/pixijs`。每款有自己的 `game.js`，由微信小游戏宿主提供画布、触摸和帧循环。《火把地牢》还提供抖音、支付宝、百度、京东、小红书小游戏和 H5／App WebView 构建，各入口复用同一份玩法和图集。《浮阶谜径》也提供百度、小红书小游戏和 H5 构建。
 
 | 玩法参考 | 本地游戏 | 入口 | 操作 |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@
 | [骗子酒馆](https://cg7xa5px3xa0z.space.mcode.cn) | 雾杯酒馆 | `tavern` · 2D | 扣牌或质疑对手；只有质疑才揭牌。 |
 | [跑跑卡丁车](https://e2qa0iq2onzzx.space.mcode.cn) | 弯道冲线 | `kart` · WebGL | 触摸按钮开赛和换道；支持加速度计的手机开赛后可左右倾斜换道；微信 PC 支持方向键或 A/W/D、Enter 重开。 |
 | 原创坦克对战 | 赤沙突围 | `tanks` · 3D | 左侧摇杆或 WASD / 方向键移动，长按右侧开火键或空格自动瞄准连射。击破木箱，躲开红色弹道，清掉三波巡逻车。 |
+| 原创海上护航 | 千帆渡 | `fleet` · 2D | 在五片海域护送船队，拖动领航，快划突进。可选领航人、护航船和阵型。 |
 | [小丑牌](https://v9z4yl6jxyagf.space.mcode.cn) | 章鱼牌 | `joker` · 2D | 保留、换牌、提交牌型，在有限手数内达标。 |
 | [饥荒](https://3ucnkzwf0yxo5.space.mcode.cn) | 荒野入夜 | `survival` · 2D | 采浆果和木柴，吃饱、生火，熬到天亮。 |
 | [DNF](https://t1s8ki9ejttuy.space.mcode.cn) | 旧日地下城 | `dnf` · 2D | 左右移动，在攻击范围内清完两波敌人。 |
@@ -19,6 +20,14 @@
 | [中式建筑](https://18mk0v09gq0cf.space.mcode.cn) | 榫卯营造 | `architecture` · WebGL | 按正确顺序放置构件，搭完楼阁。 |
 
 这是各自可玩的一局玩法示例，不是原作移植；没有联机、商业化、真实交易或账号功能。
+
+## 千帆渡
+
+先运行 `pnpm --filter @wevu/pixijs build`。`pnpm --filter wevu-graphics-games dev:web --mode fleet` 可直接试玩；`build:web --mode fleet` 输出静态站点 `dist/web/fleet`，`build fleet` 输出微信小游戏，`build:container fleet` 输出 `dist/container/fleet`。将容器目录用 `container-pack <目录> --game --out <包目录>` 打包。容器版内联两张原创图集，Web 和微信版从本地 `assets` 读取，不需要联网取图。
+
+点「整备船队」选择领航人、护航船、阵型，出港后点击或拖动海面领航，快划突进，接近红帆会自动交战。首航请靠近灯标，击退第一波后选择修复或增援。守卫要保住灯火，破围要退敌后抵达灯标，引航每波都要点灯。五片海域共一百站，通关后本地记录进度，航海图可重游。没有可用的同步存储时仍可在本局继续航行。
+
+Web 版回车整备与出港，方向键或 WASD 移动，Shift 突进，空格护阵，F 变阵，P 暂停或继续，数字 1、2 选择补给。
 
 ## 赤沙突围
 

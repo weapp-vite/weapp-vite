@@ -137,7 +137,8 @@ function startNativeImage(
 export function createGameImages(
   createImage: (src: string) => CanvasImage,
   loadDecodedImage?: MiniGameImageLoader,
-  { readDownloadedAsset, loadRemoteImage, maxCachedImages, maxCachedImageBytes, owner = 'game', deliveryError }: ImageCacheOptions & {
+  { readDownloadedAsset, loadRemoteImage, imageSources, maxCachedImages, maxCachedImageBytes, owner = 'game', deliveryError }: ImageCacheOptions & {
+    imageSources?: Readonly<Record<string, string>>
     readDownloadedAsset?: ReadDownloadedGameAsset
     loadRemoteImage?: MiniGameImageLoader
     owner?: 'game' | 'scene'
@@ -248,7 +249,8 @@ export function createGameImages(
       }
       const image = createImage(path)
       if (entry.cancel !== undefined) {
-        startNativeImage(image, path, (loaded, error) => {
+        const source = !remote && imageSources && Object.prototype.hasOwnProperty.call(imageSources, path) ? imageSources[path] : path
+        startNativeImage(image, source, (loaded, error) => {
           if (loaded) {
             succeed(image)
           }
