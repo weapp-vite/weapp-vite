@@ -112,6 +112,8 @@ export interface EChartsEvents {
 }
 
 export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
+  | 'showLoading'
+  | 'hideLoading'
   | 'resize'
   | 'dispatchAction'
   | 'getWidth'

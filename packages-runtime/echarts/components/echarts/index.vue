@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
-import type { EChartsLoadingOptions, EChartsProps } from '../../src/types'
+import type { EChartsProps } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -22,7 +22,7 @@ import { useEChartsContext, useEChartsOption } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { dispatchMouseEvent, dispatchTouch } from '../../src/platform/events'
-import { resolveUpdateOptions } from '../../src/update'
+import { createChartLoading, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -179,17 +179,16 @@ function useChart() {
     return Number(info?.pixelRatio ?? hostGlobals().devicePixelRatio ?? 1) || 1
   }
 
-  function updateLoading() {
-    const instance = instanceRef
-    if (!instance) {
-      return
-    }
-    if (props.loading) {
-      instance.showLoading('default', currentLoadingOptions.value as EChartsLoadingOptions | undefined)
-    }
-    else {
-      instance.hideLoading()
-    }
+  const loading = createChartLoading()
+
+  function showLoading(name?: string | object, options?: object) {
+    loading.set(true, name, options)
+    loading.sync(instanceRef, active.value)
+  }
+
+  function hideLoading() {
+    loading.set(false)
+    loading.sync(instanceRef, active.value)
   }
 
   function updateOption(option = currentOption.value) {
@@ -203,7 +202,6 @@ function useChart() {
     const raw = toRaw(option) as EChartsOption
     instanceRef.setOption(raw, resolveUpdateOptions(raw, currentUpdateOptions.value))
     pendingOption.value = false
-    updateLoading()
   }
 
   interface CanvasFields { left?: number, top?: number, width?: number, height?: number, node?: CanvasNodeLike }
@@ -305,7 +303,7 @@ function useChart() {
         instance.setOption(toRaw(currentOption.value) as EChartsOption, currentUpdateOptions.value)
       }
       pendingOption.value = false
-      updateLoading()
+      loading.sync(instance, active.value)
       // eslint-disable-next-line ts/no-use-before-define -- Function declarations are intentionally shared below.
       observeResize(canvas.rect.width, canvas.rect.height)
       emit('inited')
@@ -528,6 +526,8 @@ function useChart() {
     lastTouch = undefined
     instanceRef?.dispose()
     instanceRef = null
+    loading.sync(null, false)
+    loading.set(props.loading, 'default', currentLoadingOptions.value)
     renderCanvas.value = false
     canvasNode = null
     legacyContext = null
@@ -656,6 +656,7 @@ function useChart() {
   }
 
   watch(active, (visible) => {
+    loading.sync(instanceRef, visible)
     if (visible) {
       void initialize()
       if (pendingOption.value) {
@@ -682,8 +683,10 @@ function useChart() {
       void init()
     }
   })
-  watch(() => props.loading, updateLoading)
-  watch(currentLoadingOptions, updateLoading)
+  watch([() => props.loading, currentLoadingOptions], () => {
+    loading.set(props.loading, 'default', currentLoadingOptions.value)
+    loading.sync(instanceRef, active.value)
+  }, { immediate: true, deep: true })
   watch(() => props.group, (group) => {
     if (instanceRef) {
       instanceRef.group = group ?? ''
@@ -713,6 +716,8 @@ function useChart() {
   const exposeChart = () => ({
     get chart() { return instanceRef },
     init,
+    showLoading,
+    hideLoading,
     canvasId,
     setOption: (option: EChartsOption, updateOptions?: Parameters<EChartsType['setOption']>[1]) => instanceRef?.setOption(toRaw(option), updateOptions),
     resize,

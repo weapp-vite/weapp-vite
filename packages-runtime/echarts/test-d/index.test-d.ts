@@ -24,5 +24,8 @@ expectType<Plugin>(wevuECharts({
 }))
 
 declare const chart: EChartsInstance
+expectType<void>(chart.showLoading({ text: '加载中' }))
+expectType<void>(chart.showLoading('default', { showSpinner: false }))
+expectType<void>(chart.hideLoading())
 expectType<void>(chart.dispose())
 expectAssignable<EChartsInstance['setOption']>(chart.setOption)

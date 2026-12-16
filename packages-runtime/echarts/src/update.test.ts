@@ -1,7 +1,29 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init } from 'echarts'
 import { expect, it } from 'vitest'
-import { resolveUpdateOptions } from './update'
+import { createChartLoading, resolveUpdateOptions } from './update'
+
+it('restores a deferred loading mask without modifying the caller options', () => {
+  const loading = createChartLoading()
+  const options = Object.freeze({ text: 'Loading visits', showSpinner: false })
+  loading.set(true, options)
+  loading.sync(null, true)
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    loading.sync(chart, true)
+    expect(chart.renderToSVGString()).toContain(options.text)
+    loading.sync(chart, false)
+    expect(chart.renderToSVGString()).not.toContain(options.text)
+    loading.sync(chart, true)
+    expect(chart.renderToSVGString()).toContain(options.text)
+    loading.set(false)
+    loading.sync(chart, true)
+    expect(chart.renderToSVGString()).not.toContain(options.text)
+  }
+  finally {
+    chart.dispose()
+  }
+})
 
 it('removes stale keyed series without discarding the axes or overriding explicit merges', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })

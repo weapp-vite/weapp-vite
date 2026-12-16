@@ -13,6 +13,8 @@ const trend = useTemplateRef<EChartsInstance>('trend')
 const trendState = ref<'loading' | 'ready' | 'failed'>('loading')
 const expanded = ref(false)
 const collapsed = ref(false)
+const loading = ref(false)
+const loadingOptions = { text: '正在加载访问数据', color: '#516bd8', maskColor: 'rgba(255,255,255,0.85)' }
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
@@ -147,6 +149,7 @@ function onSnapshotError() {
 }
 
 function updateChart() {
+  loading.value = false
   snapshot.value = ''
   finished.value = false
   const next = values.value.map(() => Math.round(60 + Math.random() * 180))
@@ -183,6 +186,7 @@ function handleChartClick(event: unknown) {
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :visible="!collapsed" autoresize
+        :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @click="handleChartClick" @error="onTrendError"
       />
       <view v-if="trendState !== 'ready'" class="trend-status">
@@ -204,6 +208,7 @@ function handleChartClick(event: unknown) {
     <view class="actions">
       <button :disabled="collapsed" @tap="toggleHeight">{{ expanded ? '标准高度' : '放大图表' }}</button>
       <button @tap="collapsed = !collapsed">{{ collapsed ? '显示趋势' : '收起趋势' }}</button>
+      <button @tap="loading = !loading">{{ loading ? '关闭遮罩' : '加载遮罩' }}</button>
     </view>
     <text class="chart-mode">前三天访问量 · 手动加载与释放画布</text>
     <view class="actions">

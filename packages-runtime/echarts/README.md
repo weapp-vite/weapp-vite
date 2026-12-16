@@ -84,6 +84,12 @@ const option = defineEChartsOptions({
 
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
+### 数据加载遮罩
+
+`<ECharts :loading="pending" :loading-options="{ text: '加载中' }" />` 控制已初始化图表的遮罩。也可以用组件 ref 调用 `showLoading({ text: '加载中' })`、`showLoading('default', options)` 和 `hideLoading()`。声明式属性变化会覆盖手动设置。
+
+遮罩不会触发分包下载或提前创建懒加载画布。图表隐藏时暂停遮罩，重新显示后按最新状态恢复；`dispose()` 会清除手动状态。导出快照前先关闭遮罩并等待 `finished`。
+
 ### 微信页面中的尺寸变化
 
 `autoresize` 响应窗口变化和图表重新显示。折叠面板可同时使用 `v-show` 隐藏容器并将图表的 `visible` 设为 `false`。隐藏期间的声明式更新和尺寸请求会在恢复显示后应用，不会触发懒加载图表初始化。
