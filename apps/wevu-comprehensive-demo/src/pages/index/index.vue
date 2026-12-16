@@ -1,5 +1,11 @@
 <script lang="ts">
-import { defineComponent } from 'wevu'
+import { defineComponent, onHide, ref } from 'wevu'
+
+const tabPages = new Set([
+  '/pages/index/index',
+  '/pages/ui-tdesign/index',
+  '/pages/ui-vant/index',
+])
 
 export default defineComponent({
   data() {
@@ -36,20 +42,44 @@ export default defineComponent({
       ],
     }
   },
-  methods: {
-    navigateTo(event: any) {
+  setup() {
+    const openingPath = ref('')
+    const failedPath = ref('')
+    let navigation = 0
+    onHide(() => {
+      navigation++
+      openingPath.value = ''
+      failedPath.value = ''
+    })
+
+    function navigateTo(event: WechatMiniprogram.TouchEvent) {
+      if (openingPath.value) {
+        return
+      }
       const { path } = event.currentTarget.dataset
-      const tabPages = new Set([
-        '/pages/index/index',
-        '/pages/ui-tdesign/index',
-        '/pages/ui-vant/index',
-      ])
       if (tabPages.has(path)) {
         wx.switchTab({ url: path })
         return
       }
-      wx.navigateTo({ url: path })
-    },
+      failedPath.value = ''
+      openingPath.value = path
+      const request = ++navigation
+      wx.navigateTo({
+        url: path,
+        fail: () => {
+          if (request === navigation) {
+            failedPath.value = path
+          }
+        },
+        complete: () => {
+          if (request === navigation) {
+            openingPath.value = ''
+          }
+        },
+      })
+    }
+
+    return { openingPath, failedPath, navigateTo }
   },
 })
 </script>
@@ -75,7 +105,7 @@ export default defineComponent({
             {{ item.title }}
           </text>
           <text class="feature-desc">
-            {{ item.desc }}
+            {{ openingPath === item.path ? '正在打开…' : failedPath === item.path ? '打开失败，点击重试' : item.desc }}
           </text>
         </view>
       </view>

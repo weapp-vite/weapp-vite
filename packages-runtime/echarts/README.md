@@ -79,6 +79,8 @@ const option = defineEChartsOptions({
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
 
+普通图表分包通过 `wx.navigateTo` 进入，由微信按需下载。不要用只支持 workers 分包的 `wx.preDownloadSubpackage`。导航失败时重试导航，进入页面后若画布初始化失败则监听组件的 `error`，在容器可见且有尺寸后调用组件 `init()` 重试。`inited` 表示初始化完成，等待动画结束再导出图片应使用 `finished`。
+
 微信默认使用 `canvas-type="2d"`。宿主无法返回 2D 节点但提供 `createCanvasContext` 时，组件会切换到带 `canvas-id` 的旧版画布。也可显式设置 `canvas-type="legacy"`。旧版按逻辑像素绘制，不需要再手动乘以屏幕像素比。画布类型在初始化时读取；需要切换时先调用 `dispose()`，更新属性后再调用 `init()`。
 
 ### 按需加载区间缩放

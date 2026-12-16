@@ -10,6 +10,7 @@ provideECharts(echarts)
 
 const values = ref([120, 200, 150, 80, 70, 110, 130])
 const trend = useTemplateRef<EChartsInstance>('trend')
+const trendState = ref<'loading' | 'ready' | 'failed'>('loading')
 const chart = useTemplateRef<EChartsInstance>('chart')
 const ready = ref(false)
 const legacy = ref(false)
@@ -22,6 +23,23 @@ const failure = ref('')
 function handleError(error: Error) {
   failure.value = error.message
 }
+
+function onTrendError(error: Error) {
+  if (trendState.value === 'loading') {
+    trendState.value = 'failed'
+  }
+  else {
+    handleError(error)
+  }
+}
+
+function retryTrend() {
+  if (trendState.value === 'failed' && trend.value) {
+    trendState.value = 'loading'
+    void trend.value.init()
+  }
+}
+
 const lastClicked = ref('')
 const compare = ref(false)
 const showBars = ref(false)
@@ -147,7 +165,14 @@ function handleChartClick(event: unknown) {
     <text class="page-title">每周访问趋势</text>
     <text class="chart-mode">{{ showBars ? '柱状图' : '折线图' }} · 双指缩放查看访问区间</text>
     <view class="chart-frame">
-      <ECharts ref="trend" :option="option" autoresize @click="handleChartClick" @error="handleError" />
+      <ECharts
+        ref="trend" :option="option" autoresize
+        @inited="trendState = 'ready'" @click="handleChartClick" @error="onTrendError"
+      />
+      <view v-if="trendState !== 'ready'" class="trend-status">
+        <text v-if="trendState === 'loading'">正在加载趋势图…</text>
+        <button v-else size="mini" @tap="retryTrend">趋势图加载失败，点击重试</button>
+      </view>
     </view>
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
@@ -193,6 +218,16 @@ function handleChartClick(event: unknown) {
   margin-bottom: 24rpx;
   font-size: 36rpx;
   font-weight: 600;
+}
+
+.trend-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  color: #516170;
 }
 
 .snapshot {
