@@ -112,17 +112,24 @@ function zoomModule(value: AstNode | undefined): EChartsModuleName {
   return 'DataZoomComponent'
 }
 
-export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[] } {
+export function resolveOptionModules(option: AstNode): { modules: EChartsModuleName[], unknownSeries: string[], dynamicSeries: boolean } {
   const modules = new Set<EChartsModuleName>(['CanvasRenderer'])
   const unknownSeries = new Set<string>()
-  const addSeries = (node: AstNode) => {
-    const type = readStaticString(unwrapExpression(propertyValue(node, 'type')))
-    if (!type) {
+  let dynamicSeries = false
+  const readType = (expression: AstNode | undefined): void => {
+    const node = unwrapExpression(expression)
+    if (node?.type === 'ConditionalExpression') {
+      readType(node.consequent)
+      readType(node.alternate)
       return
     }
-    const module = seriesTypeToModule[type as keyof typeof seriesTypeToModule]
-    if (module) {
-      modules.add(module)
+    const type = readStaticString(node)
+    if (type === undefined) {
+      dynamicSeries = true
+      return
+    }
+    if (Object.hasOwn(seriesTypeToModule, type)) {
+      modules.add(seriesTypeToModule[type as keyof typeof seriesTypeToModule])
     }
     else {
       unknownSeries.add(type)
@@ -144,7 +151,10 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       }
     }
     else if (node?.type === 'ObjectExpression') {
-      addSeries(node)
+      readType(propertyValue(node, 'type'))
+    }
+    else if (node) {
+      dynamicSeries = true
     }
   }
 
@@ -166,7 +176,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   })
 
-  return { modules: [...modules].sort(), unknownSeries: [...unknownSeries].sort() }
+  return { modules: [...modules].sort(), unknownSeries: [...unknownSeries].sort(), dynamicSeries }
 }
 
 export function validateEChartsModules(names: readonly string[]): EChartsModuleName[] {
@@ -196,7 +206,11 @@ export function isStaticOption(node: AstNode | undefined): node is AstNode {
 export function getHelperNames(program: AstNode): Set<string> {
   const names = new Set<string>()
   for (const statement of program.body ?? []) {
-    if (statement.type !== 'ImportDeclaration' || readStaticString(statement.source) !== '@wevu/echarts') {
+    if (statement.type !== 'ImportDeclaration') {
+      continue
+    }
+    const source = readStaticString(statement.source)
+    if (source !== '@wevu/echarts' && source !== '@wevu/echarts/core') {
       continue
     }
     for (const specifier of statement.specifiers ?? []) {
@@ -221,7 +235,10 @@ export function findOptionCalls(program: AstNode, helperNames: ReadonlySet<strin
       && helperNames.has(node.callee.name ?? '')
       && node.arguments?.[0]
     ) {
-      calls.push(node.arguments[0])
+      const option = unwrapExpression(node.arguments[0])
+      if (option) {
+        calls.push(option)
+      }
     }
   })
   return calls

@@ -30,8 +30,30 @@ describe('wevuECharts Vite plugin', () => {
     expect(result).not.toContain('BarChart')
   })
 
-  it('requires modules for dynamic option data', () => {
-    const plugin = wevuECharts()
+  it('registers only reachable chart types for a conditional type in a typed option', () => {
+    const result = transform(wevuECharts(), `
+      import { defineEChartsOptions as define } from '@wevu/echarts/core'
+      define(({ series: [{ type: bars ? 'bar' : (points ? 'scatter' : 'line' as const) }] } satisfies EChartsOption))
+    `)
+    expect(result).toContain('BarChart')
+    expect(result).toContain('ScatterChart')
+    expect(result).toContain('LineChart')
+    expect(result).not.toContain('PieChart')
+  })
+
+  it('does not let a known branch or tooltip mask an unresolved chart type', () => {
+    const source = `
+      import { defineEChartsOptions } from '@wevu/echarts'
+      defineEChartsOptions({ tooltip: {}, series: [{ type: bars ? 'bar' : fromApi }] })
+    `
+    expect(() => transform(wevuECharts({ modules: ['TooltipComponent'] }), source)).toThrow('dynamic series type')
+    const result = transform(wevuECharts({ modules: ['LineChart'] }), source)
+    expect(result).toContain('BarChart')
+    expect(result).toContain('LineChart')
+  })
+
+  it.each([{}, { modules: ['TooltipComponent'] as const }])('requires a chart module for dynamic option data with %j', (options) => {
+    const plugin = wevuECharts(options)
     expect(() => transform(plugin, `
       import { defineEChartsOptions } from '@wevu/echarts'
       const option = loadOption()

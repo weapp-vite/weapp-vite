@@ -24,6 +24,7 @@ function handleError(error: Error) {
 }
 const lastClicked = ref('')
 const compare = ref(false)
+const showBars = ref(false)
 const previousWeek = [80, 160, 110, 130, 120, 90, 170]
 const option = computed(() => defineEChartsOptions({
   grid: { left: 18, right: 18, top: 36, bottom: 24, containLabel: true },
@@ -32,7 +33,7 @@ const option = computed(() => defineEChartsOptions({
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] },
   yAxis: { type: 'value' },
   series: [
-    { id: 'current', name: '本周', type: 'line', smooth: true, data: values.value },
+    { id: 'current', name: '本周', type: showBars.value ? 'bar' : 'line', smooth: true, data: values.value },
     ...(compare.value
       ? [{ id: 'previous', name: '上周', type: 'line' as const, smooth: true, data: previousWeek }]
       : []),
@@ -144,7 +145,7 @@ function handleChartClick(event: unknown) {
 <template>
   <view class="page">
     <text class="page-title">每周访问趋势</text>
-    <text class="chart-mode">折线图 · 双指缩放查看访问区间</text>
+    <text class="chart-mode">{{ showBars ? '柱状图' : '折线图' }} · 双指缩放查看访问区间</text>
     <view class="chart-frame">
       <ECharts ref="trend" :option="option" autoresize @click="handleChartClick" @error="handleError" />
     </view>
@@ -155,6 +156,7 @@ function handleChartClick(event: unknown) {
       <button @tap="compare = !compare">{{ compare ? '隐藏上周' : '对比上周' }}</button>
     </view>
     <view class="actions">
+      <button @tap="showBars = !showBars">{{ showBars ? '切换折线' : '切换柱状' }}</button>
       <button @tap="showRecentDays">最近三天</button>
       <button @tap="resetRange">查看全周</button>
     </view>
@@ -217,6 +219,9 @@ function handleChartClick(event: unknown) {
 
 .actions button {
   flex: 1;
+  padding: 0 8rpx;
+  font-size: 28rpx;
+  line-height: 80rpx;
 }
 
 .chart-mode {

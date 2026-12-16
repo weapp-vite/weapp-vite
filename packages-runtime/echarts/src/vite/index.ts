@@ -3,6 +3,7 @@ import type { EChartsModuleName } from '../modules'
 import { createHash } from 'node:crypto'
 import { parseSync } from 'oxc-parser'
 import { parse as parseSfc } from 'vue/compiler-sfc'
+import { echartsModuleGroupByName } from '../modules'
 import { findOptionCalls, getHelperNames, getModuleImports, isStaticOption, resolveOptionModules, validateEChartsModules } from './analyzer'
 
 export interface WevuEChartsPluginOptions {
@@ -68,6 +69,7 @@ function createRegistrationSource(modules: readonly EChartsModuleName[], id: str
 
 export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
   const configuredModules = validateEChartsModules(options.modules ?? [])
+  const hasConfiguredChart = configuredModules.some(name => echartsModuleGroupByName[name] === 'charts')
   return {
     name: '@wevu/echarts-auto-modules',
     enforce: 'post',
@@ -109,12 +111,15 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
       const diagnostics: string[] = []
       for (const option of optionCalls) {
         if (!isStaticOption(option)) {
-          if (!configuredModules.length) {
+          if (!hasConfiguredChart) {
             this.error(`[@wevu/echarts-auto-modules] ${filename}: dynamic option data requires an explicit modules list.`)
           }
           continue
         }
         const result = resolveOptionModules(option)
+        if (result.dynamicSeries && !hasConfiguredChart) {
+          diagnostics.push('dynamic series type requires an explicit chart in the modules list')
+        }
         for (const module of result.modules) {
           selected.add(module)
         }
