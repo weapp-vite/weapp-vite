@@ -52,12 +52,13 @@ import { loadCharts } from './engine'
 
 const bars = ref(false)
 const preload = provideEChartsBundle(loadCharts, {
-  visitors: charts => charts.createVisitorOption(bars.value),
+  sources: charts => charts.createVisitorOption(false),
+  ranking: charts => charts.createVisitorOption(true),
 })
 ```
 
 ```vue
-<ECharts ref="chart" option-key="visitors" lazy-init shallow-update :update-options="{ notMerge: true }" />
+<ECharts ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update :update-options="{ notMerge: true }" />
 ```
 
 多张图可分别指定 `option-key`，共享分包但各自生成配置。单图可直接传 `provideEChartsBundle(loadCharts, charts => charts.createVisitorOption(bars.value))` 并省略 `option-key`。若配置由页面自己提供，只需 `provideEChartsLoader()` 加载引擎。
@@ -267,7 +268,7 @@ provideEChartsOption('share', () => defineEChartsOptions({
 <ECharts option-key="share" init-on-visible />
 ```
 
-不要同时绑定 `:option`，它的优先级高于 `option-key`。同一页面有多张图时，用不同的名称隔离配置。
+`option-key` 可以动态绑定。自动更新时切换键名会读取对应配置，不重新加载引擎或重建画布。未挂载时只记录当前选择；使用 `manual-update` 时，初始化后仍需手动调用 `setOption()`。切换不同坐标系建议使用 `:update-options="{ notMerge: true }"`。显式传入的 `option` 优先于命名配置；未找到名称时使用默认注入配置。
 
 `defineEChartsOptions()` 只分析静态对象。接口返回的 option 可用 `wevuECharts({ modules: ['BarChart', 'GridComponent'] })` 指定模块，再调用 `defineEChartsOptions(data)`。插件只向调用该助手的文件注入注册代码；不使用助手时，在分包内手动注册：
 

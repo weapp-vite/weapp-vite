@@ -5,6 +5,8 @@ import { inject, provide } from 'wevu'
 const ECHARTS_KEY = Symbol.for('@wevu/echarts/instance')
 const THEME_KEY = Symbol.for('@wevu/echarts/theme')
 const OPTION_KEY = Symbol.for('@wevu/echarts/option')
+const NAMED_OPTIONS_KEY = Symbol.for('@wevu/echarts/named-options')
+type NamedOptions = Record<string, MaybeRefOrGetter<EChartsOption>>
 const INIT_OPTIONS_KEY = Symbol.for('@wevu/echarts/init-options')
 const UPDATE_OPTIONS_KEY = Symbol.for('@wevu/echarts/update-options')
 const LOADING_OPTIONS_KEY = Symbol.for('@wevu/echarts/loading-options')
@@ -33,6 +35,15 @@ export function provideEChartsTheme(value: MaybeRefOrGetter<EChartsProps['theme'
   provide(THEME_KEY, value)
 }
 
+function namedOptions() {
+  return inject<NamedOptions | undefined>(NAMED_OPTIONS_KEY, undefined)
+}
+
+function createNamedOptions(): NamedOptions {
+  // 子组件可覆盖同名配置，但不能修改父级或兄弟组件的配置。
+  return Object.create(namedOptions() ?? null)
+}
+
 export function provideEChartsOption(value: MaybeRefOrGetter<EChartsOption>): void
 export function provideEChartsOption(key: string, value: MaybeRefOrGetter<EChartsOption>): void
 export function provideEChartsOption(keyOrValue: string | MaybeRefOrGetter<EChartsOption>, value?: MaybeRefOrGetter<EChartsOption>): void {
@@ -40,7 +51,9 @@ export function provideEChartsOption(keyOrValue: string | MaybeRefOrGetter<EChar
     if (value === undefined) {
       throw new TypeError('provideEChartsOption(key, value) requires an option value.')
     }
-    provide(`${String(OPTION_KEY)}:${keyOrValue}`, value)
+    const options = createNamedOptions()
+    options[keyOrValue] = value
+    provide(NAMED_OPTIONS_KEY, options)
     return
   }
   provide(OPTION_KEY, keyOrValue)
@@ -74,9 +87,11 @@ export function provideEChartsBundle<T extends { canvasEngine: EChartsEngine }>(
     provideEChartsOption(resolve(options))
   }
   else {
+    const named = createNamedOptions()
     for (const [key, create] of Object.entries(options)) {
-      provideEChartsOption(key, resolve(create))
+      named[key] = resolve(create)
     }
+    provide(NAMED_OPTIONS_KEY, named)
   }
   return preload
 }
@@ -93,19 +108,20 @@ export function provideEChartsLoadingOptions(value: MaybeRefOrGetter<EChartsLoad
   provide(LOADING_OPTIONS_KEY, value)
 }
 
+export function useEChartsOption(key?: string): MaybeRefOrGetter<EChartsOption> | undefined {
+  return key ? namedOptions()?.[key] : inject(OPTION_KEY, undefined)
+}
+
 export function useEChartsContext() {
   const engine = inject<EChartsEngine | EngineLoader | undefined>(ECHARTS_KEY, undefined)
   return {
     echarts: typeof engine === 'function' ? undefined : engine,
     loadEngine: typeof engine === 'function' ? engine : undefined,
     theme: inject(THEME_KEY, undefined),
-    option: inject(OPTION_KEY, undefined),
+    option: useEChartsOption(),
+    namedOptions: namedOptions(),
     initOptions: inject(INIT_OPTIONS_KEY, undefined),
     updateOptions: inject(UPDATE_OPTIONS_KEY, undefined),
     loadingOptions: inject(LOADING_OPTIONS_KEY, undefined),
   }
-}
-
-export function useEChartsOption(key?: string): MaybeRefOrGetter<EChartsOption> | undefined {
-  return inject(key ? `${String(OPTION_KEY)}:${key}` : OPTION_KEY, undefined)
 }

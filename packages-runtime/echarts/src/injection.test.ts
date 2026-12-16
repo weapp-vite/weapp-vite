@@ -1,6 +1,6 @@
 import { init, setPlatformAPI } from 'echarts/core'
 import { expect, it, vi } from 'vitest'
-import { provideECharts, provideEChartsBundle, provideEChartsLoader, useEChartsContext, useEChartsOption } from './injection'
+import { provideECharts, provideEChartsBundle, provideEChartsLoader, provideEChartsOption, useEChartsContext, useEChartsOption } from './injection'
 
 vi.mock('wevu', () => {
   const bindings = new Map<symbol, unknown>()
@@ -8,6 +8,22 @@ vi.mock('wevu', () => {
     provide: (key: symbol, value: unknown) => bindings.set(key, value),
     inject: (key: symbol) => bindings.get(key),
   }
+})
+
+it('keeps named options lazy, inherited and isolated from later overrides', () => {
+  const first = vi.fn(() => ({ title: { text: 'first' } }))
+  const second = vi.fn(() => ({ title: { text: 'second' } }))
+  provideEChartsOption('first', first)
+  provideEChartsOption('second', second)
+  const parent = useEChartsContext()
+  provideEChartsOption('first', second)
+  const child = useEChartsContext()
+  expect(parent.namedOptions?.first).toBe(first)
+  expect(child.namedOptions?.first).toBe(second)
+  expect(child.namedOptions?.second).toBe(second)
+  expect(useEChartsOption('constructor')).toBeUndefined()
+  expect(first).not.toHaveBeenCalled()
+  expect(second).not.toHaveBeenCalled()
 })
 
 it('loads the bundle once and evaluates only the requested option with current inputs', async () => {

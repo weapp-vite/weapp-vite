@@ -26,7 +26,8 @@ const preload = provideEChartsBundle(async () => {
     throw error
   }
 }, {
-  visitors: charts => charts.createVisitorOption(bars.value),
+  sources: charts => charts.createVisitorOption(false),
+  ranking: charts => charts.createVisitorOption(true),
 })
 
 async function preloadOnly() {
@@ -66,7 +67,8 @@ function toggleChart() {
     <view class="title">访客来源</view>
     <view class="frame">
       <ECharts
-        ref="chart" option-key="visitors" lazy-init shallow-update :update-options="updateOptions" :forward-events="[]"
+        ref="chart" :option-key="bars ? 'ranking' : 'sources'" lazy-init shallow-update
+        :update-options="updateOptions" :forward-events="[]"
         @inited="state = 'ready'" @error="onError"
       />
       <view v-if="state !== 'ready'" class="status">

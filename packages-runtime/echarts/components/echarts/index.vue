@@ -19,7 +19,7 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
-import { useEChartsContext, useEChartsOption } from '../../src/injection'
+import { useEChartsContext } from '../../src/injection'
 import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
@@ -128,7 +128,6 @@ function useChart() {
   let legacyContext: LegacyCanvasContext | null = null
   const nativeInstance = useNativeInstance()
   const context = useEChartsContext()
-  const injectedOption = useEChartsOption(props.optionKey)
   const canvasBounds = shallowRef({ left: 0, top: 0 })
   const pageVisible = shallowRef(true)
   type ResizeOptions = NonNullable<Parameters<EChartsType['resize']>[0]>
@@ -169,7 +168,11 @@ function useChart() {
     if (!renderCanvas.value) {
       return undefined
     }
-    return props.option ?? (injectedOption ? toValue(injectedOption) : undefined) ?? (context.option ? toValue(context.option) : undefined)
+    if (props.option != null) {
+      return props.option
+    }
+    const selected = props.optionKey ? context.namedOptions?.[props.optionKey] : undefined
+    return toValue(selected ?? context.option)
   })
   // 微信将未传入的 String 属性初始化为 ''，此时仍应继承页面主题。
   const currentTheme = computed(() => props.theme || (context.theme ? toValue(context.theme) : undefined))
