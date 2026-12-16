@@ -1,5 +1,6 @@
 ---
 'weapp-vite': patch
+'create-weapp-vite': patch
 ---
 
 fix(chunks): 修复 path 模式漏检动态跨包引用
