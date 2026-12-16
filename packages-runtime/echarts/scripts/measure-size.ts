@@ -108,10 +108,11 @@ for (const [config, required, unused] of [
   assert(!entry.retainedModules.some(path => path.includes(`/visualMap/${unused}View.js`)), `Unexpected ${unused} visual map.`)
 }
 const layouts = await measure(chartSource('reports/layouts.ts', `{
+  grid: { containLabel: true },
   xAxis: { type: 'category', jitter: 30 }, yAxis: { breaks: [{ start: 10, end: 50 }] },
   series: [{ type: 'scatter', data, labelLayout: { hideOverlap: true } }],
 }`), 'chart-layouts.mjs')
-for (const feature of ['axis/installBreak.js', 'scatter/jitterLayout.js', 'label/installLabelLayout.js']) {
+for (const feature of ['axis/installBreak.js', 'scatter/jitterLayout.js', 'label/installLabelLayout.js', 'cartesian/legacyContainLabel.js']) {
   assert(layouts.retainedModules.some(path => path.endsWith(feature)), `Missing ${feature}.`)
   assert(!line.retainedModules.some(path => path.endsWith(feature)), `Plain lines must not retain ${feature}.`)
 }

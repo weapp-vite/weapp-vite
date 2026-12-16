@@ -195,6 +195,26 @@ describe('ECharts option module analysis', () => {
     expect(result?.dynamicSeries).toBe(false)
   })
 
+  it.each([
+    ['{ grid: { containLabel: true } }', true],
+    ['{ grid: [{}, { containLabel: compact }] }', true],
+    ['{ grid: { ...(compact ? { containLabel: true } : {}) } }', true],
+    ['{ grid: { containLabel: compact ? false : null } }', false],
+    ['{ grid: Array.from(rows, () => ({ containLabel: true })) }', true],
+    ['{ baseOption: { grid: {} }, media: [{ option: { grid: { containLabel: true } } }] }', true],
+    ['{ options: [{ grid: { containLabel: true } }] }', true],
+    ['{ grid: { containLabel: false } }', false],
+    ['{ grid: { outerBoundsMode: "same", outerBoundsContain: "axisLabel" } }', false],
+    ['{ grid: layout, series: [{ type: "bar", data: [{ containLabel: true }] }] }', false],
+  ] as const)('selects the legacy label layout only for matching grid options: %s', (source, expected) => {
+    const [result] = analyze(`
+      import { defineEChartsOptions as chart } from '@wevu/echarts'
+      chart(${source})
+    `)
+    expect(result?.modules.includes('LegacyGridContainLabel')).toBe(expected)
+    expect(result?.dynamicSeries).toBe(false)
+  })
+
   it('selects only the series returned by Array.from and checks generated axes', () => {
     const [result] = analyze(`
       import { defineEChartsOptions as chart } from '@wevu/echarts'

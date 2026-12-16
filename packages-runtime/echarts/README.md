@@ -51,6 +51,8 @@ wevuECharts({
 
 插件根据坐标轴的 `breaks`、`jitter` 和系列的 `labelLayout` 按需注册 `AxisBreak`、`ScatterJitter` 和 `LabelLayout`。把这些配置放在 `baseOption`、`media` 或时间轴的 `options` 中也能识别。
 
+ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' }`，将坐标轴标签限制在网格布局范围内。兼容旧项目时，插件会为 `grid.containLabel: true` 或运行时开关注册 `LegacyGridContainLabel`，显式关闭则不引入。若整个 `grid` 来自外部变量且使用旧布局，请在插件 `modules` 中显式添加该模块。此兼容选项与微信 `canvas-type="legacy"` 无关。
+
 声明 `matrix` 时插件注册 `MatrixComponent`。插件支持 `rows.map(data => ({ type: 'pie', data }))` 和 `Array.from(rows, (data, i) => ({ type: 'line', xAxisIndex: i, yAxisIndex: i, data }))` 这类直接返回配置的箭头函数。传入外部回调或由数据决定系列类型时，请显式指定图表模块。
 
 连续色阶和分段色阶可分别指定 `visualMap.type: 'continuous'` 或 `'piecewise'`。省略类型时，插件按 ECharts 的 `categories`、`pieces`、`splitNumber` 和 `calculable` 配置选择实现。混合使用或无法静态判断时注册完整的 `VisualMapComponent`。
@@ -65,7 +67,7 @@ import ECharts from '@wevu/echarts/components/echarts'
 provideECharts(canvasEngine)
 
 const option = defineEChartsOptions({
-  grid: { containLabel: true },
+  grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
   tooltip: {},
   xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed'] },
   yAxis: { type: 'value' },

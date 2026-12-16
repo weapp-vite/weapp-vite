@@ -189,19 +189,19 @@ function componentModule(key: keyof typeof componentFallbacks, value: AstNode | 
   return fallback
 }
 
-function usesUniversalTransition(expression: AstNode | undefined): boolean {
+function featureEnabled(expression: AstNode | undefined): boolean {
   const node = unwrapExpression(expression)
   if (!node) {
     return false
   }
   if (node.type === 'ConditionalExpression') {
-    return usesUniversalTransition(node.consequent) || usesUniversalTransition(node.alternate)
+    return featureEnabled(node.consequent) || featureEnabled(node.alternate)
   }
   if (node.type === 'ObjectExpression') {
     if (objectProperties(node).some(property => property.computed || property.type === 'SpreadElement')) {
       return true
     }
-    return usesUniversalTransition(propertyValue(node, 'enabled'))
+    return featureEnabled(propertyValue(node, 'enabled'))
   }
   // 运行时开关可能在任意一次更新时开启，只有确定关闭时才裁剪。
   return node.value !== false && node.value !== null
@@ -231,7 +231,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
     }
   }
 
-  type Section = 'base' | 'media' | 'override' | 'series' | 'seriesOverride' | 'axis'
+  type Section = 'base' | 'media' | 'override' | 'series' | 'seriesOverride' | 'axis' | 'grid'
   const readSection = (expression: AstNode | undefined, section: Section): void => {
     const node = unwrapExpression(expression)
     if (node?.type === 'ConditionalExpression') {
@@ -246,7 +246,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
       if (callback?.type === 'ArrowFunctionExpression' && body && !Array.isArray(body) && body.type !== 'BlockStatement') {
         readSection(body, section)
       }
-      else if (section !== 'axis') {
+      else if (section !== 'axis' && section !== 'grid') {
         dynamicSeries = true
       }
     }
@@ -266,8 +266,21 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         readSection(propertyValue(node, 'series'), section === 'base' ? 'series' : 'seriesOverride')
         for (const property of objectProperties(node)) {
           const key = propertyName(property.key)
-          if (key === 'xAxis' || key === 'yAxis' || key === 'singleAxis') {
+          if (key === 'grid') {
+            readSection(property.value as AstNode | undefined, 'grid')
+          }
+          else if (key === 'xAxis' || key === 'yAxis' || key === 'singleAxis') {
             readSection(property.value as AstNode | undefined, 'axis')
+          }
+        }
+      }
+      else if (section === 'grid') {
+        for (const property of objectProperties(node)) {
+          if (property.type === 'SpreadElement') {
+            readSection(property.argument, 'grid')
+          }
+          else if (propertyName(property.key) === 'containLabel' && featureEnabled(property.value as AstNode | undefined)) {
+            modules.add('LegacyGridContainLabel')
           }
         }
       }
@@ -285,7 +298,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         if (propertyValue(node, 'labelLayout')) {
           modules.add('LabelLayout')
         }
-        if (usesUniversalTransition(propertyValue(node, 'universalTransition'))) {
+        if (featureEnabled(propertyValue(node, 'universalTransition'))) {
           modules.add('UniversalTransition')
         }
         const type = propertyValue(node, 'type')
@@ -295,7 +308,7 @@ export function resolveOptionModules(option: AstNode): { modules: EChartsModuleN
         }
       }
     }
-    else if (node && section !== 'axis') {
+    else if (node && section !== 'axis' && section !== 'grid') {
       dynamicSeries = true
     }
   }

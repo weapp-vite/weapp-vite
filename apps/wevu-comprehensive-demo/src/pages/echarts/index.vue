@@ -63,7 +63,7 @@ const legendEmpty = computed(() => !selection.value.本周 && !selection.value.�
 const showBars = ref(false)
 const previousWeek = [80, 160, 110, 130, 120, 90, 170]
 const option = computed(() => defineEChartsOptions({
-  grid: { left: 18, right: 18, top: compare.value ? 48 : 36, bottom: 24, containLabel: true },
+  grid: { left: 18, right: 18, top: compare.value ? 48 : 36, bottom: 24, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
   legend: {
     show: compare.value,
     top: 6,
@@ -121,7 +121,7 @@ provideEChartsOption('orders', () => {
   const zoom = trend.value?.getOption()?.dataZoom as { start: number, end: number }[] | undefined
   const range = zoom?.[0]
   return defineEChartsOptions({
-    grid: { left: 18, right: 18, top: 24, bottom: 24, containLabel: true },
+    grid: { left: 18, right: 18, top: 24, bottom: 24, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
     xAxis: { type: 'category', data: dates },
     yAxis: { type: 'value' },
     dataZoom: [{ type: 'inside', minValueSpan: 1, start: range?.start, end: range?.end }],
@@ -131,7 +131,7 @@ provideEChartsOption('orders', () => {
 })
 
 provideEChartsOption('first-three-days', () => defineEChartsOptions({
-  grid: { containLabel: true },
+  grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
   xAxis: { type: 'category', data: weekdays.slice(0, 3) },
   yAxis: { type: 'value' },
   series: [{ type: 'bar', data: values.value.slice(0, 3) }],
