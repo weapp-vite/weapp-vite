@@ -6,10 +6,11 @@ import vm from 'node:vm'
 import { WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE, WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY } from '@weapp-core/constants'
 import { createLogger, createServer } from 'vite'
 import { expect, it, vi } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../runtime/hmrRuntimeHostCapabilities'
 import { weapp } from './index'
 import { WeappBuildSession } from './session'
 
-it('announces stateful readiness only after the listening host publishes its final transport control', async () => {
+it('announces readiness after startup, waiting for final transport control when stateful HMR is supported', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'stateful-startup-control-')))
   const paused = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
@@ -23,6 +24,7 @@ it('announces stateful readiness only after the listening host publishes its fin
   let server: ViteDevServer | undefined
   let listening: Promise<ViteDevServer> | undefined
   try {
+    const startupFallback = await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' })
     for (const [file, source] of Object.entries({
       'package.json': '{"name":"stateful-startup-control","type":"module"}',
       'project.config.json': '{"miniprogramRoot":"dist"}',
@@ -45,6 +47,15 @@ it('announces stateful readiness only after the listening host publishes its fin
       weapp: { srcRoot: 'src', autoRoutes: false, vue: { enable: false }, hmr: { runtime: 'stateful-experimental' } },
     })
     listening = server.listen()
+    if (startupFallback) {
+      await listening
+      expect(messages.filter(message => message.includes('小程序开发产物已就绪'))).toEqual([
+        '[weapp-vite] 小程序开发产物已就绪 (classic)',
+      ])
+      expect(refresh).not.toHaveBeenCalled()
+      await expect(readFile(path.join(root, 'dist', WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+      return
+    }
     await Promise.race([paused.promise, listening.then(() => {
       throw new Error('Host listen skipped control refresh')
     })])

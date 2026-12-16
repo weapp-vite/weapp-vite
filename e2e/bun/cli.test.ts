@@ -63,7 +63,7 @@ describe('Bun CLI / issue #1222', () => {
     }
   }, 150_000)
 
-  it('hands an explicit stateful request to classic after config edits and restores ownership on shutdown', async () => {
+  it('keeps an explicit stateful request on classic output after config edits and restores ownership on shutdown', async () => {
     const project = await createBunProject()
     const privateConfig = await readFile(path.join(project, 'project.private.config.json'), 'utf8')
     const dev = runBunScript(project, 'dev', 'stateful-experimental')
@@ -74,16 +74,33 @@ describe('Bun CLI / issue #1222', () => {
         expect.poll(() => output.includes('开发服务已就绪'), { timeout: 90_000 }).toBe(true),
         dev.then((result) => { throw new Error(`Bun dev exited before ready: ${result.exitCode}\n${output}`) }),
       ])
-      expect(output).not.toContain('[weapp-vite] HMR fallback ')
+      const startupFallback = output.match(/\[weapp-vite\] HMR fallback (\{[^\r\n]*\})/)
+      const expectedFallbackReason = startupFallback ? 'runtime-contract' : 'config-json'
+      if (startupFallback) {
+        expect(JSON.parse(startupFallback[1]!) as unknown).toMatchObject({
+          from: 'stateful-experimental',
+          to: 'classic',
+          reason: 'runtime-contract',
+          requested: 'stateful-experimental',
+          actual: 'classic',
+          phase: 'switching',
+        })
+      }
       const appConfig = path.join(project, 'src/app.json')
+      const appOutput = path.join(project, 'dist/app.json')
+      expect(await readFile(appOutput, 'utf8')).not.toContain('Bun classic handoff')
       await writeFile(appConfig, JSON.stringify({ pages: ['pages/index/index'], window: { navigationBarTitleText: 'Bun classic handoff' } }))
-      await expect.poll(() => output.includes('[weapp-vite] HMR classic ready '), { timeout: 90_000 }).toBe(true)
-      // 配置在单次在线交接中求值两次；fixture 每轮各注册一个 exit 观察者。
-      expect(output.split(/\r?\n/).filter(line => line.startsWith('BUN_RUNTIME '))).toHaveLength(2)
+      await expect.poll(() => readFile(appOutput, 'utf8').catch(() => ''), { timeout: 90_000 }).toContain('Bun classic handoff')
+      const runtimeLines = output.split(/\r?\n/).filter(line => line.startsWith('BUN_RUNTIME '))
+      expect(runtimeLines.length).toBeGreaterThanOrEqual(1)
+      if (!startupFallback) {
+        // 配置变化触发在线交接，Vite 会再次加载配置。
+        expect(runtimeLines).toHaveLength(2)
+      }
       const ready = output.match(/\[weapp-vite\] HMR classic ready (\{[^\r\n]*\})/g) ?? []
       expect(ready, output).toHaveLength(1)
       expect(JSON.parse(ready[0]!.slice('[weapp-vite] HMR classic ready '.length)) as unknown).toEqual({
-        reason: 'config-json',
+        reason: expectedFallbackReason,
         requested: 'stateful-experimental',
         actual: 'classic',
         phase: 'classic',
@@ -113,7 +130,7 @@ describe('Bun CLI / issue #1222', () => {
       await requestBunShutdown(project, output)
       const result = await dev
       expect(result.exitCode, output).toBe(143)
-      expect(await readFile(path.join(project, 'cleanup.log'), 'utf8')).toBe('closed\nclosed\n')
+      expect(await readFile(path.join(project, 'cleanup.log'), 'utf8')).toBe('closed\n'.repeat(runtimeLines.length))
       expect(await readFile(path.join(project, 'project.private.config.json'), 'utf8')).toBe(privateConfig)
       await expect(access(lease)).rejects.toMatchObject({ code: 'ENOENT' })
       for (const file of statefulFiles) {

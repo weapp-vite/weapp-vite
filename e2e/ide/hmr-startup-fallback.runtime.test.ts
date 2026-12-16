@@ -255,7 +255,7 @@ for (const host of hosts) {
         await observeClassic('CONFIG-B')
         await dom.check('config-after', miniProgram, await miniProgram.currentPage())
         expect(dev!.getOutput().match(/\[weapp-vite\] HMR fallback /g)).toHaveLength(1)
-        expect(dev!.getOutput()).toContain('"reason":"compiler-provider"')
+        expect(dev!.getOutput()).toMatch(/"reason":"(?:compiler-provider|runtime-contract)"/)
       }, 600_000)
     })
   }

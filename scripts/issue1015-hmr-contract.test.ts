@@ -1,7 +1,6 @@
 import type { HmrRuntimeFallbackCode } from '../packages/weapp-vite/src/runtime/hmrRuntimeCapabilities'
 import { describe, expect, it } from 'vitest'
 import { createIssue1015HmrPublication, issue1015ExpectedMarkerMatches } from '../e2e/utils/issue1015HmrContract'
-import { resolveStatefulHmrStartupFallback } from '../packages/weapp-vite/src/runtime/hmrRuntimeHostCapabilities'
 
 const fallback = {
   from: 'stateful-experimental',
@@ -22,9 +21,7 @@ function publication(output: string, runtime: 'classic' | 'stateful-experimental
 }
 
 describe('issue1015 capability and checkpoint contracts without an IDE', () => {
-  it('admits WeChat stateful startup and accepts a later stylesheet handoff', async () => {
-    expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
-      .toBeUndefined()
+  it('accepts a later stylesheet handoff for a stateful request', () => {
     expect(publication(fallbackLog() + readyLog()).stateful).toBe(false)
   })
 

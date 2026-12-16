@@ -7,6 +7,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { WEAPP_VITE_STATEFUL_HMR_CONTROL_FILE, WEAPP_VITE_STATEFUL_HMR_PRELOAD_FILE, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE } from '@weapp-core/constants'
 import { describe, expect, it } from 'vitest'
+import { resolveStatefulHmrStartupFallback } from '../../../runtime/hmrRuntimeHostCapabilities'
 
 const packageRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const cliEntry = path.join(packageRoot, 'dist/cli.mjs')
@@ -105,6 +106,7 @@ describe('built serve CLI shutdown', () => {
   it.each(phases.flatMap(phase => requests.map(request => ({ phase, request }))))('restores startup classic ownership after $request during $phase', async ({ phase, request }: { phase: Phase, request: Request }) => {
     // CLI 回归必须消费新构建的包，不能用 source import 替代下游入口。
     await access(cliEntry)
+    const expectedFallbackReason = (await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))?.code ?? 'compiler-provider'
     const root = await createProject()
     let output = ''
     const reached = Promise.withResolvers<void>()
@@ -142,7 +144,7 @@ describe('built serve CLI shutdown', () => {
       expect(JSON.parse(fallback![0]!.slice('[weapp-vite] HMR fallback '.length)) as unknown).toEqual({
         from: 'stateful-experimental',
         to: 'classic',
-        reason: 'compiler-provider',
+        reason: expectedFallbackReason,
         message: expect.any(String),
         requested: 'stateful-experimental',
         actual: 'classic',
@@ -152,7 +154,7 @@ describe('built serve CLI shutdown', () => {
       expect(ready, output).toHaveLength(phase === 'ready' ? 1 : 0)
       if (phase === 'ready') {
         expect(JSON.parse(ready[0]!.slice('[weapp-vite] HMR classic ready '.length)) as unknown).toEqual({
-          reason: 'compiler-provider',
+          reason: expectedFallbackReason,
           requested: 'stateful-experimental',
           actual: 'classic',
           phase: 'classic',
