@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveWatchIdentity } from './fileWatcher/paths'
 import { compileIgnored } from './ignored'
 import { createViteWatchBridge, createWatchTargetRawObserver } from './nativeWatch'
 import { createDevWatchIgnored } from './options'
@@ -63,7 +64,7 @@ describe('Vite host watcher contract', () => {
       await vi.waitFor(() => expect(host.watcher.getWatched()[root]).toContain('src'))
       const file = path.join(dir, 'app.ts')
       await writeFile(file, 'export const restored = true')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(file) }))
     }
     finally {
       bridge.dispose()
@@ -131,7 +132,7 @@ describe('Vite host watcher contract', () => {
       await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(file)] ?? []).toContain(path.basename(file)))
       expect(host.watcher.getWatched()[syncRoot]).not.toContain('project.config.json')
       await writeFile(file, 'after the initial build')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(file) }))
     }
     finally {
       bridge.dispose()
@@ -155,7 +156,7 @@ describe('Vite host watcher contract', () => {
       await vi.waitFor(() => expect(host.watcher.getWatched()[workspace]).toContain('supplemental'))
       const file = path.join(child, 'app.ts')
       await writeFile(file, 'export {}')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(file) }))
     }
     finally {
       first.dispose()
@@ -179,9 +180,9 @@ describe('Vite host watcher contract', () => {
       second.bridge.addTargets([file])
       first.dispose()
       await rm(file)
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'delete', file }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'delete', file: resolveWatchIdentity(file) }))
       await writeFile(file, 'export const value = 2')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(file) }))
     }
     finally {
       first.dispose()
@@ -209,14 +210,14 @@ describe('Vite host watcher contract', () => {
       const inside = path.join(depth === 0 ? parent : deep, 'in-depth.ts')
       await writeFile(outside, 'export {}')
       await writeFile(inside, 'export {}')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: inside }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(inside) }))
       await new Promise(resolve => setTimeout(resolve, 150))
-      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: outside })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(outside) })
 
       second.bridge.addTargets([path.dirname(outside)])
       await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(outside)]).toContain('out-of-depth.ts'))
       await writeFile(outside, 'export const enabled = true')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: outside }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(outside) }))
     }
     finally {
       first.dispose()
@@ -258,14 +259,14 @@ describe('Vite host watcher contract', () => {
       await vi.waitFor(() => expect(host.watcher.getWatched()[path.dirname(parent)] ?? []).toContain('src'))
       await vi.waitFor(() => expect(host.watcher.getWatched()[child] ?? []).toContain('index.ts'))
       await writeFile(inside, 'export const value = 123')
-      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: inside }))
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(inside) }))
       const outside = path.join(parent, 'extra.ts')
       await writeFile(outside, 'export {}')
       await vi.waitFor(() => expect(hostEvents).toHaveBeenCalledWith('add', outside, expect.anything()))
-      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: outside })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'create', file: resolveWatchIdentity(outside) })
       if (env) {
         await writeFile(env, 'EXAMPLE=changed')
-        await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: env }))
+        await vi.waitFor(() => expect(changes).toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(env) }))
       }
     }
     finally {
@@ -293,13 +294,13 @@ describe('Vite host watcher contract', () => {
       // to verify the supplemental observer still applies the effective host ignore patterns.
       host.watcher.emit('raw', 'rename', path.basename(ignored), { watchedPath: parent })
       expect(raw).toHaveBeenCalledWith('rename', path.basename(ignored), { watchedPath: parent })
-      expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: ignored })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(ignored) })
 
       await writeFile(visible, 'export {}')
       host.watcher.emit('raw', 'rename', path.basename(visible), { watchedPath: parent })
       expect(raw).toHaveBeenCalledWith('rename', path.basename(visible), { watchedPath: parent })
-      expect(changes).toHaveBeenCalledWith({ event: 'update', file: visible })
-      expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: ignored })
+      expect(changes).toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(visible) })
+      expect(changes).not.toHaveBeenCalledWith({ event: 'update', file: resolveWatchIdentity(ignored) })
     }
     finally {
       observer.dispose()

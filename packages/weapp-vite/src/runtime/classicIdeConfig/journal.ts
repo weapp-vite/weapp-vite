@@ -77,6 +77,35 @@ export function requestedClassicIdeConfig(source: string, saved: Pick<ClassicLea
   return isDeepStrictEqual(restored, current) ? source : formatIdeConfig(restored, source)
 }
 
+/** Windows 在目标仍被读取时拒绝直接改名覆盖。先挪开原文件，再换上已写完的临时文件，已打开的读取方继续看到旧内容。 */
+async function replacePublishedFile(temporary: string, file: string) {
+  try {
+    await fsNative.rename(temporary, file)
+    return
+  }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EEXIST' && code !== 'EBUSY')) {
+      throw error
+    }
+  }
+  const backup = `${file}.${process.pid}.${randomUUID()}.bak`
+  await fsNative.rename(file, backup)
+  try {
+    await fsNative.rename(temporary, file)
+  }
+  catch (error) {
+    try {
+      await fsNative.rename(backup, file)
+    }
+    catch (restoreError) {
+      throw new AggregateError([error, restoreError], 'Classic IDE config restore after Windows replace failed', { cause: error })
+    }
+    throw error
+  }
+  await fsNative.rm(backup, { force: true }).catch(() => {})
+}
+
 export async function writeAtomic(file: string, source: string, exclusive: boolean, preserveMode: boolean, onPublished?: () => void) {
   const previousMode = preserveMode
     ? await fs.stat(file).then(value => value.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
@@ -96,7 +125,7 @@ export async function writeAtomic(file: string, source: string, exclusive: boole
       await fsNative.link(temporary, file)
     }
     else {
-      await fsNative.rename(temporary, file)
+      await replacePublishedFile(temporary, file)
     }
     onPublished?.()
   }

@@ -91,6 +91,20 @@ it('never truncates a previous journal when replacement fails before rename', as
   expect((await fs.readdir(path.dirname(journal))).filter(name => name.endsWith('.tmp'))).toEqual([])
 })
 
+it('keeps the previous bytes visible to an open reader while replacing the config', async () => {
+  const { file, original, installed } = await fixture()
+  const reader = await fsNative.open(file, 'r')
+  try {
+    await writeClassicIdeConfig(file, installed)
+    expect(await reader.readFile('utf8')).toBe(original)
+  }
+  finally {
+    await reader.close()
+  }
+  expect(await fs.readFile(file, 'utf8')).toBe(installed)
+  expect((await fs.readdir(path.dirname(file))).filter(name => name.endsWith('.bak'))).toEqual([])
+})
+
 it('keeps complete user bytes when an installed-config rename is interrupted', async () => {
   const { file, original, installed } = await fixture()
   const failure = new Error('config publication interrupted')

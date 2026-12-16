@@ -9,6 +9,21 @@ export function resolveWatchPath(file: string) {
   return path.isAbsolute(normalized) ? normalized : path.resolve(normalized)
 }
 
+/**
+ * 监听登记与事件共用的绝对路径。
+ * POSIX 绝对路径保持原样，避免 Windows 把 `/inputs` 绑到当前盘符；盘符路径只统一成正斜杠。
+ */
+export function resolveWatchIdentity(file: string, base?: string) {
+  const normalized = normalizePath(file)
+  if (!normalized) {
+    return normalized
+  }
+  if (path.isAbsolute(normalized) || !base) {
+    return resolveWatchPath(normalized)
+  }
+  return resolveWatchPath(path.resolve(normalizePath(base), normalized))
+}
+
 export function normalizeWatchTargets(targets: FileWatchTargets) {
   return [...new Set((Array.isArray(targets) ? targets : [targets]).map(resolveWatchPath))]
 }
