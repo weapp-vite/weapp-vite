@@ -3,12 +3,13 @@ import type { HmrRuntime } from './hmrRuntime'
 import type { HmrRuntimeFallbackReason } from './hmrRuntimeCapabilities'
 import { loadHostRolldown, resolveViteHost } from './viteHost/engine'
 
-/** 仅接受仍支持客户端注册的 DevEngine；pull HMR 尚未接入小程序状态保持交付。 */
+/** 接受支持客户端注册或补丁拉取的 DevEngine。 */
 export function resolveStatefulHmrDevEngineFallback(DevEngine: unknown): HmrRuntimeFallbackReason | undefined {
-  if (typeof DevEngine !== 'function' || typeof DevEngine.prototype?.registerClient !== 'function') {
+  if (typeof DevEngine !== 'function'
+    || (typeof DevEngine.prototype?.registerClient !== 'function' && typeof DevEngine.prototype?.renderPatch !== 'function')) {
     return {
       code: 'runtime-contract',
-      message: '当前 Vite 配套的 Rolldown 缺少 stateful HMR 所需的 DevEngine 客户端注册能力，使用 classic 完整发布。',
+      message: '当前 Vite 配套的 Rolldown 缺少 stateful HMR 所需的客户端注册或补丁拉取能力，使用 classic 完整发布。',
     }
   }
 }
