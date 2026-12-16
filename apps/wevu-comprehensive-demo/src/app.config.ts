@@ -7,7 +7,7 @@ export const tabBarPages = [
   'pages/ui-vant/index',
 ] as const
 
-export const tdesignComponentPages = tdesignComponentTags.map(tag => `pages/ui-tdesign/components/${toTDesignComponentName(tag)}/index`)
+export const tdesignComponentPages = tdesignComponentTags.map(tag => `${toTDesignComponentName(tag)}/index`)
 export const vantComponentPages = vantComponentTags.map(tag => `pages/ui-vant/components/${toVantComponentName(tag)}/index`)
 
 export const extraPages = [
@@ -48,6 +48,5 @@ export const extraPages = [
 export const appPages = [
   ...tabBarPages,
   ...extraPages,
-  ...tdesignComponentPages,
   ...vantComponentPages,
 ]

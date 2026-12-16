@@ -6,6 +6,14 @@ export default defineConfig(() => ({
   plugins: [wevuECharts()],
   weapp: {
     srcRoot: 'src', // 源代码目录
+    npm: {
+      pruneUnusedFiles: true,
+      subPackages: {
+        'pages/ui-tdesign/components': {
+          dependencies: ['tdesign-miniprogram'],
+        },
+      },
+    },
     routeRules: {
       '/layouts/route-rules-demo': {
         appLayout: {
