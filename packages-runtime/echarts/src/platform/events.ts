@@ -14,8 +14,9 @@ interface EventHandler {
 }
 
 export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: { left: number, top: number }) {
-  const touches = event.touches ?? event.changedTouches ?? []
-  const first = touches[0]
+  const first = phase === 'end'
+    ? event.changedTouches?.[0] ?? event.touches?.[0]
+    : event.touches?.[0] ?? event.changedTouches?.[0]
   const x = Math.max(0, first?.clientX === undefined ? first?.x ?? 0 : first.clientX - rect.left)
   const y = Math.max(0, first?.clientY === undefined ? first?.y ?? 0 : first.clientY - rect.top)
   const handler = chart.getZr().handler as unknown as EventHandler

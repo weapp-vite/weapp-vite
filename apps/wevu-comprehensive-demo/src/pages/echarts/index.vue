@@ -32,8 +32,18 @@ const barOption = computed(() => defineEChartsOptions({
   series: [{ type: 'bar', data: values.value.slice(0, 3) }],
 }))
 
-async function showBar() {
-  ready.value = Boolean(await chart.value?.init())
+async function toggleBar() {
+  if (ready.value) {
+    chart.value?.dispose()
+    ready.value = false
+    return
+  }
+  failure.value = ''
+  await chart.value?.init()
+}
+
+function onBarReady() {
+  ready.value = true
 }
 
 function updateChart() {
@@ -57,9 +67,9 @@ function handleChartClick(event: unknown) {
     <text v-if="lastClicked" class="chart-event">已点击：{{ lastClicked }}</text>
     <text v-if="failure">{{ failure }}</text>
     <button class="refresh" @tap="updateChart">更新数据</button>
-    <button v-if="!ready" class="refresh" @tap="showBar">加载柱状图</button>
+    <button class="refresh" @tap="toggleBar">{{ ready ? '卸载柱状图' : '加载柱状图' }}</button>
     <view class="chart-frame">
-      <ECharts ref="chart" :option="barOption" lazy-init manual-update autoresize @error="handleError" />
+      <ECharts ref="chart" :option="barOption" lazy-init manual-update autoresize @inited="onBarReady" @error="handleError" />
     </view>
   </view>
 </template>

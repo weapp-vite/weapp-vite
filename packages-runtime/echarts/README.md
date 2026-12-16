@@ -55,7 +55,9 @@ const option = defineEChartsOptions({
 </style>
 ```
 
-默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。设置 `lazy-init` 后，在容器有尺寸时调用 `await chart.value?.init()`，成功返回实例，隐藏或失败时返回 `null`，失败通过 `error` 事件报告。隐藏期间的初始化请求会在显示后继续，可监听 `inited`。这只延迟 Canvas 初始化，代码下载由微信分包控制。
+默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。
+
+设置 `lazy-init` 后，组件只保留容器，直到调用 `await chart.value?.init()` 才创建原生 Canvas 和图表。成功返回实例，隐藏或失败时返回 `null`，失败通过 `error` 事件报告。隐藏期间的请求会在显示后继续，可监听 `inited`。调用 `dispose()` 可销毁实例并移除画布；再次 `init()` 时应用当前 `option`，不会恢复仅通过 `setOption()` 写入的数据。
 
 微信小程序可在 `defineAppJson` 中设置 `lazyCodeLoading: 'requiredComponents'`，只在需要时注入页面组件。将图表页放入 `subpackages`，不要在首页的 `preloadRule` 中预下载该分包。组件注入、分包下载和 `lazy-init` 控制的是三个不同阶段。
 

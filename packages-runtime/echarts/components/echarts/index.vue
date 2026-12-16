@@ -101,6 +101,7 @@ defineComponentJson({ component: true, options: { virtualHost: true } })
 
 const canvasId = createEChartsCanvasId()
 const is2D = computed(() => props.canvasType === '2d')
+const renderCanvas = shallowRef(false)
 
 function useChart() {
   const canvasRef = useTemplateRef<{ node: () => Promise<{ node?: CanvasNodeLike } | null>, boundingClientRect: () => Promise<{ left?: number, top?: number, width?: number, height?: number } | null> }>('canvas')
@@ -297,6 +298,7 @@ function useChart() {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
+      renderCanvas.value = true
       const version = generation
       initializing = createChart(version).finally(() => {
         if (version === generation) {
@@ -458,6 +460,7 @@ function useChart() {
     }
     instanceRef?.dispose()
     instanceRef = null
+    renderCanvas.value = false
     canvasNode = null
     legacyContext = null
   }
@@ -670,7 +673,7 @@ defineExpose(exposeChart())
     @mousewheel="handleMousewheel"
   >
     <canvas
-      v-if="is2D"
+      v-if="renderCanvas && is2D"
       :id="canvasId"
       ref="canvas"
       class="wevu-echarts__canvas"
@@ -682,7 +685,7 @@ defineExpose(exposeChart())
       @touchcancel="handleTouchCancel"
     />
     <canvas
-      v-else
+      v-else-if="renderCanvas"
       :id="canvasId"
       ref="canvas"
       class="wevu-echarts__canvas"
