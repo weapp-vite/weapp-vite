@@ -15,7 +15,7 @@ import { selectGames } from './selectGames.mjs'
 import { installSubpackageHarness, verifyDeferredRoof } from './subpackageCheck.mjs'
 import { readTrainingRecord, verifyUnavailableTrainingSave } from './trainingSaveCheck.mjs'
 
-const gameImages = { dungeon: '/assets/torch.png', architecture: '/roof/roof-tiles.png' }
+const gameImages = { dungeon: ['/assets/torch.png'], architecture: ['/roof/roof-tiles.png'], fleet: ['/assets/ports.png', '/assets/fleet.png'] }
 const roofEntry = '/roof/game.js'
 const dungeonFontPath = 'assets/ember-digits.ttf'
 const dungeonBoardClip = { x: 0, y: 166, width: 360, height: 530 }
@@ -84,6 +84,7 @@ try {
   await page.addInitScript(({ viewport, nativePlatform }) => {
     window.gameFilesRead = new Set()
     const settledImages = new WeakSet()
+    window.imagesByPath = new Map()
     window.hasGameImageSettled = () => settledImages.has(window.gameImage)
     let time = 0
     let wallOffset = 0
@@ -235,7 +236,10 @@ try {
       },
       createImage() {
         const image = new Image()
-        const settle = () => settledImages.add(image)
+        const settle = () => {
+          settledImages.add(image)
+          window.imagesByPath.set(new URL(image.src).pathname, image)
+        }
         image.addEventListener('load', settle, { once: true })
         image.addEventListener('error', settle, { once: true })
         window.gameImage = image
@@ -542,7 +546,7 @@ try {
       await route.fulfill({ path: path.join(root, 'scripts/fixtures/torch-upright.png') })
       return
     }
-    const imageGame = Object.keys(gameImages).find(id => gameImages[id] === pathname)
+    const imageGame = Object.keys(gameImages).find(id => gameImages[id].includes(pathname))
     if (imageGame) {
       await imageGate
       if (failImage) {
@@ -637,7 +641,13 @@ try {
   }
 
   async function waitForGameImage(id) {
-    if (id in gameImages) {
+    if (id === 'fleet') {
+      await page.waitForFunction((paths) => {
+        window.advanceGame(1)
+        return paths.every(path => window.imagesByPath.get(path)?.naturalWidth) && !window.pendingGameFrames()
+      }, gameImages[id], { polling: 20, timeout: 5000 })
+    }
+    else if (id in gameImages) {
       await waitForNativeImage()
     }
   }
@@ -722,6 +732,22 @@ try {
     assert.deepEqual(gameConfig.subPackages, nativePlatform === 'tt' ? roof : undefined)
     failures.length = 0
     await page.goto(`http://games.test/${id}`)
+    if (id === 'fleet') {
+      failImage = true
+      try {
+        const intro = await captureFrame()
+        assert.equal(await page.evaluate(() => window.gameImage), undefined, 'fleet: paint before synchronous image decoding')
+        await page.evaluate(() => window.advanceGame(1))
+        await waitForNativeImage()
+        const error = await captureFrame()
+        assert.notEqual(error, intro, 'fleet: failed artwork offers recovery')
+        await assertDormantGame(page, 'fleet after image failure')
+      }
+      finally {
+        failImage = false
+      }
+      await drive([[180, 605]])
+    }
     await waitForGameImage(id)
     if (monumentPlatform) {
       const { play, restart, alternate } = journeys.monument
@@ -1197,7 +1223,7 @@ try {
         let value = savedRecord
         let imageReady
         let jsonRead
-        const ready = hasImage
+        const ready = hasImage && id !== 'fleet'
           ? new Promise((resolve) => {
               imageReady = resolve
             })
@@ -1214,7 +1240,7 @@ try {
             return jsonRead
           },
           loadBundle: context.loadBundle,
-          loadImage: () => Promise.resolve(window.gameImage),
+          loadImage: path => Promise.resolve(id === 'fleet' ? window.imagesByPath.get(`/${path}`) : window.gameImage),
           clearImageCache: () => 0,
           playSound: () => undefined,
           stopSounds: () => {},
@@ -1242,6 +1268,14 @@ try {
           }
         }
         try {
+          if (id === 'fleet') {
+            game.resize(size)
+            // 参考画布也要经历首帧、两张图集的解码回调和启航动画。
+            for (let i = 0; i < 24; i++) {
+              draw(50)
+              await Promise.resolve()
+            }
+          }
           await ready
           if (jsonRead) {
             await jsonRead.catch(() => {})
@@ -1316,7 +1350,7 @@ try {
         : null
       return {
         main: await exercise(play, restart),
-        alternate: await exercise(alternate.play, restart, viewport, id === 'training' || id === 'dungeon' ? expected.score : undefined),
+        alternate: await exercise(alternate.play, restart, viewport, id === 'training' || id === 'dungeon' ? expected.score : alternate.savedRecord),
         wideKart,
       }
     }, { id, hasImage: id in gameImages, viewport, play, restart, alternate, expected, checkWideKart: id === 'kart' && !kartPlatform, isolatedHost: !!nativePlatform })

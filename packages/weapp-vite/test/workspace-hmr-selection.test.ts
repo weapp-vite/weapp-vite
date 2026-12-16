@@ -233,6 +233,21 @@ describe('workspace HMR changed-file selection', () => {
     expect(shouldFallbackToSmokeForChangedFiles(changedFiles)).toBe(false)
   })
 
+  it('distinguishes standalone mini-games from page HMR targets in mixed changes', () => {
+    const gameChanges = [
+      'apps/wevu-graphics-games/src/games/fleet.ts',
+      'apps/wevu-graphics-games/public/fleet/assets/ports.png',
+      'apps/wevu-graphics-games/vite.web.config.ts',
+    ]
+    expect([...resolveChangedProjectIds(gameChanges, 'workspace')]).toEqual([])
+    expect(shouldFallbackToSmokeForChangedFiles(gameChanges)).toBe(false)
+    expect([...resolveChangedProjectIds([
+      ...gameChanges,
+      'apps/wevu-vue-demo/src/pages/api-demos/graphics/index.vue',
+    ], 'workspace')]).toEqual(['apps/wevu-vue-demo'])
+    expect(shouldFallbackToSmokeForChangedFiles([...gameChanges, 'packages/weapp-vite/src/createContext.ts'])).toBe(true)
+  })
+
   it('keeps mini-program sources and shared runtime changes relevant', () => {
     expect([...resolveChangedProjectIds([
       'e2e-apps/base/src/pages/index.ts',

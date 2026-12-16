@@ -7,11 +7,16 @@ describe('published consumer toolchain selection', () => {
     'vite-plus': { version: '1.2.3', core: '8.3.5', vitest: '5.0.1' },
   }
 
-  it.each(['8.3.2', '8.4.0', '^8.4.0'])('uses the candidate Vite declaration %s without a second pinned engine', (vite) => {
+  it.each(['8.3.2', '8.4.0', '^8.4.0'])('pins the verification host for published range %s', (vite) => {
     expect(resolveConsumerToolchain('vite', { name: 'weapp-vite', dependencies: { vite } }, versions)).toEqual({
-      dependencies: { vite, vitest: '5.1.0' },
-      overrides: {},
+      dependencies: { vite: '8.4.3', vitest: '5.1.0' },
+      overrides: { vite: '8.4.3' },
     })
+  })
+
+  it('pins the transitive host for the standalone CLI via overrides', () => {
+    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.0' } }, versions))
+      .toEqual({ dependencies: {}, overrides: { vite: '8.4.3' } })
   })
 
   it('keeps the Vite+ launcher, core alias and override on the same paired version', () => {
@@ -19,11 +24,6 @@ describe('published consumer toolchain selection', () => {
     expect(resolved.dependencies).toEqual({ 'vite': 'npm:@voidzero-dev/vite-plus-core@8.3.5', 'vite-plus': '1.2.3', 'vitest': '5.0.1' })
     expect(resolved.overrides).toMatchObject({ 'vite': 'npm:@voidzero-dev/vite-plus-core@8.3.5', 'vitest': '5.0.1', '@vitest/browser-preview': '5.0.1' })
     expect(Object.keys(resolved.overrides)).toHaveLength(14)
-  })
-
-  it('does not install a separate host for the standalone CLI', () => {
-    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.0' } }, versions))
-      .toEqual({ dependencies: {}, overrides: {} })
   })
 
   it.each([undefined, '', ' ', 'catalog:', 'workspace:*', 'file:../vite', 'npm:other-vite@8.4.0', 'latest'])('rejects unpublished or unresolved Vite declarations: %s', (vite) => {

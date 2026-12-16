@@ -11,6 +11,7 @@ const entry = 'virtual:wevu-entry-bundle-check'
 const resolvedEntry = `\0${entry}`
 const entries = [
   ['微信', 'startMiniGame'],
+  ['weapp-container', 'startContainerGame'],
   ['抖音', 'startDouyinGame'],
   ['支付宝', 'startAlipayGame'],
   ['百度', 'startBaiduGame'],

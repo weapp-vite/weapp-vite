@@ -1,5 +1,7 @@
+import type { ChildProcess } from 'node:child_process'
 import type { IsolatedMachineLease } from '../../utils/testSupport/machineLease'
 import { execFile } from 'node:child_process'
+import { channel } from 'node:diagnostics_channel'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -151,6 +153,18 @@ describe('suiteRunner real process and machine lease integration', () => {
 
     const deadline = Promise.withResolvers<'timeout'>()
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined
+    let closedPid: number | undefined
+    const children = channel('child_process')
+    // Node 在构造 ChildProcess 时发布事件，spawnargs 要到启动后才能读取。
+    function observeChild(message: unknown) {
+      const { process: child } = message as { process: ChildProcess }
+      child.once('close', () => {
+        if (child.spawnargs.includes(fixture.scriptPath)) {
+          closedPid = child.pid
+          clearTimeout(deadlineTimer)
+        }
+      })
+    }
     const runPromise = runTaskSuite('e2e:test', [
       {
         label: 'pipe-leak-task',
@@ -158,8 +172,9 @@ describe('suiteRunner real process and machine lease integration', () => {
         args: [fixture.scriptPath],
       },
     ], {
-      // 先完成真实租约和 journal 初始化；1 秒预算覆盖任务启动、执行及 suite 收尾。
-      beforeEachTask: () => {
+      // 一秒内必须启动、退出并关闭管道；后续 journal 清理和租约释放不属于管道预算。
+      beforeTaskLaunch: () => {
+        children.subscribe(observeChild)
         deadlineTimer = setTimeout(deadline.resolve, 1000, 'timeout')
       },
       writeReport: false,
@@ -168,14 +183,19 @@ describe('suiteRunner real process and machine lease integration', () => {
     try {
       const result = await Promise.race([runPromise, deadline.promise])
 
-      expect(result, JSON.stringify(fixture.snapshot())).toBe(0)
-      expect(fixture.descendantPid()).toBeGreaterThan(0)
-      expect(() => process.kill(fixture.descendantPid()!, 0)).not.toThrow()
+      const snapshot = fixture.snapshot()
+      expect(result, JSON.stringify(snapshot)).toBe(0)
+      expect(snapshot.parent.pid).toBeGreaterThan(0)
+      expect(closedPid).toBe(snapshot.parent.pid)
+      expect(snapshot.parent.alive).toBe(false)
+      expect(snapshot.descendant.readyPid).toBe(snapshot.descendant.pid)
+      expect(snapshot.descendant.alive).toBe(true)
     }
     catch (error) {
       errors.push(error)
     }
     finally {
+      children.unsubscribe(observeChild)
       clearTimeout(deadlineTimer)
       try {
         await fixture.cleanup(runPromise)
@@ -187,13 +207,8 @@ describe('suiteRunner real process and machine lease integration', () => {
         process.exitCode = previousExitCode
       }
     }
-    if (errors.length === 1) {
-      throw errors[0]
-    }
-    if (errors.length > 1) {
-      throw new AggregateError(errors, 'Inherited stdio assertion and fixture cleanup failed.')
-    }
-  })
+    throwFixtureErrors(errors)
+  }, 15_000)
 
   it.each(['default', 'graceful'] as const)('fails a %s task that exceeds the configured task timeout', async (termination) => {
     const previousExitCode = process.exitCode

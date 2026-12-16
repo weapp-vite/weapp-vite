@@ -67,7 +67,8 @@ function snapshot() {
   return readMachineE2ELeaseSnapshot({ stateDirectory: mocks.directory })
 }
 
-describe('Vitest global setup owns its journal cleanup scope', () => {
+// 真实租约和 journal 会多次原子读写；仅给磁盘集成测试留出调度余量，不改租约的竞争预算。
+describe('Vitest global setup owns its journal cleanup scope', { timeout: 15_000 }, () => {
   beforeEach(async () => {
     vi.resetAllMocks()
     mocks.directory = await fs.mkdtemp(path.join(os.tmpdir(), 'vitest-machine-owner-'))

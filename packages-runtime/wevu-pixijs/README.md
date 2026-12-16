@@ -105,6 +105,14 @@ H5 和 App WebView 的挑战链接也使用 `enter(entry, reason)`：例如打�
 
 素材层借鉴 PixiJS [Loader](https://github.com/pixijs/pixijs/blob/v8.16.0/src/assets/loader/Loader.ts) 的加载 Promise 去重：玩法使用 `loadImage`、`loadJson` 等具体动作，不配置平台 URL 重写、全局加载器或解析器。图像缓存由游戏实例持有；失败不会变成缓存成功。
 
+## 在 weapp-container 中使用
+
+从 `@wevu/pixijs/game` 导入 `startContainerGame(createGame)`，也可传第二个参数 `{ canvas }`。容器只有一张屏幕画布时，`createOffscreenCanvas()` 返回 `undefined`。同步存档、按键和内存警告按宿主能力启用。
+
+容器的同步文件系统不一定能读取清单中的图片。用 Vite 的 `?inline` 导入 PNG 后，将生成的地址传给 `startContainerGame(createGame, { imageSources: { 'assets/fleet.png': fleetUrl } })`。玩法仍按 `context.loadImage('assets/fleet.png')` 加载，清理缓存也使用原路径。未映射的路径原样交给宿主。
+
+触点自动从 `game.event` 的 `x/y` 和 `timestampMs` 转为逻辑坐标和 `timeStamp`。需要任意方向的快划时，使用 `createFlickGesture({ threshold: 36, maxDurationMs: 250, onFlick(dx, dy, pointerId) { … } })` 作为 `input`，回调得到净位移而不是四方向枚举。取消、过慢或移回原点的手势不会触发；换场景时调用 `reset()`。
+
 ## 在抖音小游戏中使用
 
 ```ts

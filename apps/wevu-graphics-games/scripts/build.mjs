@@ -11,8 +11,8 @@ if (platform === 'container') {
   if (!args.length) {
     args.push('tanks')
   }
-  if (args.some(id => id !== 'tanks')) {
-    throw new Error('build:container supports: tanks')
+  if (args.some(id => id !== 'tanks' && id !== 'fleet')) {
+    throw new Error('build:container supports: tanks, fleet')
   }
 }
 else if (platform !== 'wx') {
@@ -41,7 +41,7 @@ const startGame = {
   jd: 'startJdGame',
   xhs: 'startXiaohongshuGame',
 }[platform]
-const hostModule = platform === 'wx' ? '/src/wechat.ts' : platform === 'container' ? '/src/container.ts' : '@wevu/pixijs/game'
+const hostModule = platform === 'wx' ? '/src/wechat.ts' : '@wevu/pixijs/game'
 const torchImage = 'assets/torch.png'
 const wechatAppId = platform === 'wx'
   ? loadEnv('production', root, 'WEVU_MINIGAME_APPID').WEVU_MINIGAME_APPID || 'touristappid'
@@ -55,10 +55,11 @@ for (const [id, title] of entries) {
   const hasRoof = id === 'architecture'
   const gameAssets = path.join(root, 'public', id)
   const torchOnly = platform === 'xhs' && id === 'dungeon'
+  const inlineFleet = platform === 'container' && id === 'fleet'
   await build({
     root,
     configFile: false,
-    publicDir: torchOnly ? false : gameAssets,
+    publicDir: torchOnly || inlineFleet ? false : gameAssets,
     logLevel: 'warn',
     plugins: [{
       name: 'wevu-minigame-entry',
@@ -75,9 +76,15 @@ if (typeof ${platform}.onShareAppMessage === 'function'
   ${platform}.showShareMenu(${platform === 'xhs' ? '{ shareTypes: "normal" }' : '{}'});
 }`
             : ''
+          const images = inlineFleet
+            ? `import ports from '/public/fleet/assets/ports.png?inline';
+import fleet from '/public/fleet/assets/fleet.png?inline';
+const imageSources = { 'assets/ports.png': ports, 'assets/fleet.png': fleet };`
+            : ''
           return `import { createGame } from '/src/games/${id}.ts';
 import { ${startGame} } from '${hostModule}';
-${startGame}(createGame);${showShareMenu}`
+${images}
+${startGame}(createGame${inlineFleet ? ', { imageSources }' : ''});${showShareMenu}`
         }
       },
       async generateBundle() {
