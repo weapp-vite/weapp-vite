@@ -5,7 +5,7 @@ import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { assertIdeAssetHandoff, readIdeAssetWatchLease, releaseIdeAssetWatchLease, restoreOwnedIdeAssetWatch, restoreRequestedAssetWatch } from './assetLease'
 import { formatIdeConfig, parseIdeConfig, readIdeConfig } from './document'
-import { classicIdeConfigBusy, isClassicLeaseProcessAlive, readClassicLease, requestedClassicIdeConfig, restoreClassicIdeConfig, writeClassicIdeConfig, writeClassicLease } from './journal'
+import { classicIdeConfigBusy, isClassicLeaseProcessAlive, readClassicLease, recoverClassicIdeConfigWrite, requestedClassicIdeConfig, restoreClassicIdeConfig, writeClassicIdeConfig, writeClassicLease } from './journal'
 import { classicIdeConfigLeasePath } from './leases'
 import { withClassicIdeConfigLock } from './lock'
 
@@ -20,6 +20,7 @@ const owners = new Map<string, string>()
 
 /** 调用者持有路径短锁；先核验两类租约，再恢复死亡进程的项目配置。 */
 async function recoverClassicLease(configPath: string, assetOwner?: string) {
+  await recoverClassicIdeConfigWrite(configPath)
   const saved = await readClassicLease(configPath)
   if (saved && isClassicLeaseProcessAlive(saved.pid)) {
     throw classicIdeConfigBusy()

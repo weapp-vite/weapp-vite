@@ -1,4 +1,5 @@
 import type { ClassicLease } from './journal'
+import { randomUUID } from 'node:crypto'
 import fsNative from 'node:fs/promises'
 import os from 'node:os'
 import process from 'node:process'
@@ -6,7 +7,7 @@ import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ClassicIdeConfigOwner } from './index'
-import { readClassicLease, writeClassicIdeConfig, writeClassicLease } from './journal'
+import { readClassicLease, recoverClassicIdeConfigWrite, restoreClassicIdeConfig, writeClassicIdeConfig, writeClassicLease } from './journal'
 import { classicIdeConfigLeasePath } from './leases'
 
 const cleanup: Array<() => Promise<unknown>> = []
@@ -91,9 +92,39 @@ it('never truncates a previous journal when replacement fails before rename', as
   expect((await fs.readdir(path.dirname(journal))).filter(name => name.endsWith('.tmp'))).toEqual([])
 })
 
+it.skipIf(process.platform !== 'win32')('keeps a lease journal at its canonical path when Windows rejects its atomic rename', async () => {
+  const { file, saved, journal } = await fixture()
+  await writeClassicLease(file, saved, true)
+  const before = await fs.readFile(journal, 'utf8')
+  const rename = fsNative.rename.bind(fsNative)
+  let attempts = 0
+  vi.spyOn(fsNative, 'rename').mockImplementation(async (source, target) => {
+    if (String(source).endsWith('.tmp') && target === journal) {
+      attempts++
+      throw Object.assign(new Error('journal is open'), { code: 'EPERM' })
+    }
+    await rename(source, target)
+  })
+
+  await expect(writeClassicLease(file, { ...saved, original: '{}' })).rejects.toMatchObject({ code: 'EPERM' })
+  expect(attempts).toBe(1)
+  expect(await fs.readFile(journal, 'utf8')).toBe(before)
+  expect((await fs.readdir(path.dirname(journal))).filter(name => name.endsWith('.bak'))).toEqual([])
+})
+
 it('keeps the previous bytes visible to an open reader while replacing the config', async () => {
   const { file, original, installed } = await fixture()
   const reader = await fsNative.open(file, 'r')
+  let replacementAttempts = 0
+  if (process.platform === 'win32') {
+    const rename = fsNative.rename.bind(fsNative)
+    vi.spyOn(fsNative, 'rename').mockImplementation(async (source, target) => {
+      if (String(source).endsWith('.tmp') && target === file && replacementAttempts++ === 0) {
+        throw Object.assign(new Error('config is open by the IDE'), { code: 'EPERM' })
+      }
+      await rename(source, target)
+    })
+  }
   try {
     await writeClassicIdeConfig(file, installed)
     expect(await reader.readFile('utf8')).toBe(original)
@@ -102,7 +133,60 @@ it('keeps the previous bytes visible to an open reader while replacing the confi
     await reader.close()
   }
   expect(await fs.readFile(file, 'utf8')).toBe(installed)
+  if (process.platform === 'win32') {
+    expect(replacementAttempts).toBe(2)
+  }
   expect((await fs.readdir(path.dirname(file))).filter(name => name.endsWith('.bak'))).toEqual([])
+})
+
+it.skipIf(process.platform !== 'win32')('recovers the old config if Windows replacement is interrupted between renames', async () => {
+  const { file, original, installed } = await fixture()
+  const rename = fsNative.rename.bind(fsNative)
+  let failRestore = true
+  vi.spyOn(fsNative, 'rename').mockImplementation(async (source, target) => {
+    if (String(source).endsWith('.tmp') && target === file) {
+      throw Object.assign(new Error('config is open by the IDE'), { code: 'EPERM' })
+    }
+    if (String(source).endsWith('.bak') && target === file && failRestore) {
+      throw Object.assign(new Error('config restore interrupted'), { code: 'EBUSY' })
+    }
+    await rename(source, target)
+  })
+  await expect(writeClassicIdeConfig(file, installed)).rejects.toBeInstanceOf(AggregateError)
+  await expect(fs.readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  const entries = await fs.readdir(path.dirname(file))
+  expect(entries.some(name => name.startsWith(`${path.basename(file)}.`) && name.endsWith('.tmp'))).toBe(true)
+  expect(entries.some(name => name.startsWith(`${path.basename(file)}.`) && name.endsWith('.bak'))).toBe(true)
+
+  failRestore = false
+  await expect(recoverClassicIdeConfigWrite(file)).resolves.toBe(true)
+  expect(await fs.readFile(file, 'utf8')).toBe(original)
+  expect((await fs.readdir(path.dirname(file))).filter(name => name.endsWith('.bak') || name.endsWith('.tmp'))).toEqual([])
+})
+
+it('restores a missing config from a matching interrupted Windows replacement', async () => {
+  const { file, original, installed, saved } = await fixture()
+  const transaction = `${process.pid}.${randomUUID()}`
+  const temporary = `${file}.${transaction}.tmp`
+  const backup = `${file}.${transaction}.bak`
+  await fsNative.rename(file, backup)
+  await fs.writeFile(temporary, installed)
+
+  await restoreClassicIdeConfig(file, saved)
+
+  expect(await fs.readFile(file, 'utf8')).toBe(original)
+  expect((await fs.readdir(path.dirname(file))).filter(name => name.endsWith('.bak') || name.endsWith('.tmp'))).toEqual([])
+})
+
+it('does not resurrect a deleted config from an unrelated stale backup', async () => {
+  const { file, original, saved } = await fixture()
+  const backup = `${file}.${process.pid}.${randomUUID()}.bak`
+  await fsNative.rename(file, backup)
+
+  await restoreClassicIdeConfig(file, saved)
+
+  await expect(fsNative.lstat(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await fs.readFile(backup, 'utf8')).toBe(original)
 })
 
 it('keeps complete user bytes when an installed-config rename is interrupted', async () => {
