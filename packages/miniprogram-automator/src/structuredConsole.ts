@@ -1,3 +1,7 @@
+/**
+ * `MiniProgram.enableLog()` 的日志来源范围是 AppService。view layer（包括 WXS）的
+ * `console` 输出不会进入 `MiniProgram` 的控制台事件流，需在微信开发者工具 Console 面板查看。
+ */
 export interface ConsoleLogOptions {
   /** 使用 CDP 原始参数，并读取 Error 的非枚举数据属性；默认保留 SDK 日志格式。 */
   structured?: boolean

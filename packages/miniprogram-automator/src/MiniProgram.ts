@@ -513,6 +513,13 @@ export default class MiniProgram extends EventEmitter {
     await this.structuredConsole.flush()
   }
 
+  /**
+   * 启用 AppService 控制台日志收集。
+   *
+   * `console` 事件及其结构化格式只覆盖逻辑层日志。view layer（包括 WXS）的输出不会转发到该事件，
+   * 即使日志显示在微信开发者工具的 Console 面板中。没有收到对应事件不能据此判断 WXS 是否执行。
+   * 查看 WXS 日志请使用开发者工具 Console 面板。
+   */
   enableLog(timeout?: number, options: ConsoleLogOptions = {}): Promise<void> {
     if (this.logEnabling) {
       if (options.structured !== undefined && options.structured !== this.structuredLogs) {
