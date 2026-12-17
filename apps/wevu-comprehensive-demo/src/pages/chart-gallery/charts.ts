@@ -1528,7 +1528,7 @@ const examples: Example[] = [
             const [before, after] = scores[point.dataIndex]!
             const delta = after - before
             const change = delta === 0 ? '持平' : `${delta > 0 ? '+' : ''}${delta} 分`
-            return `${stores[point.dataIndex]} · ${change}\n上月 ${before} 分　本月 ${after} 分`
+            return `${stores[point.dataIndex]} · ${change}\n上月 ${before} 分 / 本月 ${after} 分`
           },
         },
         series: [{
