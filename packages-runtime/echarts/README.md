@@ -169,6 +169,8 @@ ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 
 
 在微信画廊的 `?chart=heatmap` 中点击色块可切换访问量区间；在 `?chart=bubble` 中拖动色阶手柄可调整客流范围。原地切换主题会保留分段选中项和连续筛选范围，不重复发送 `datarangeselected`。连续色阶恢复全选后，范围会随新的 `min` 和 `max` 更新。
 
+分享或收藏气泡图时，`?chart=bubble&traffic=32-72` 会恢复客流 32 至 72 的筛选结果，包含两个端点。滑动产生的小数边界会保留，不会因取整改变入选的气泡。全选时省略 `traffic`；倒序、越界或格式错误的范围回退到全选。
+
 ## 使用
 
 ```vue

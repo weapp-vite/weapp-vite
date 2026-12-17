@@ -24,6 +24,7 @@ interface ChartRange {
   endValue: number
 }
 let initialRange: ChartRange | undefined
+let initialTraffic: [number, number] | undefined
 let initialMonth = 0
 let initialLegendDay = 0
 const overview = ref(false)
@@ -48,6 +49,16 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (getExample(active.value).id === 'bubble' && query?.traffic) {
+    const match = /^(\d{2,3}(?:\.\d+)?)-(\d{2,3}(?:\.\d+)?)$/.exec(query.traffic)
+    if (match) {
+      const low = Number(match[1])
+      const high = Number(match[2])
+      if (low >= 10 && low <= high && high <= 100) {
+        initialTraffic = [low, high]
+      }
+    }
+  }
   if (isAxisBreak.value && query?.expanded === '1') {
     initialExpanded = true
     expanded.value = true
@@ -101,6 +112,13 @@ function shareRange() {
 
 function shareChart() {
   const { id, name } = getExample(active.value)
+  if (id === 'bubble') {
+    const maps = preview.value?.getOption()?.visualMap as { range?: [number, number] }[] | undefined
+    const range = maps?.[0]?.range ?? initialTraffic
+    if (range && (range[0] > 10 || range[1] < 100)) {
+      return { title: `${name} · 客流筛选`, query: `chart=${id}&traffic=${range[0]}-${range[1]}` }
+    }
+  }
   if (isAxisBreak.value && expanded.value) {
     return { title: `${name} · 活动日流量完整刻度`, query: `chart=${id}&expanded=1` }
   }
@@ -137,6 +155,9 @@ function previewOption() {
     if (axisBreak) {
       Object.assign(axisBreak, { isExpanded: true })
     }
+  }
+  if (initialTraffic && option.visualMap) {
+    Object.assign(option.visualMap, { range: initialTraffic })
   }
   if (initialLegendDay && option.legend) {
     Object.assign(option.legend, {
@@ -225,6 +246,7 @@ function select(index: number) {
   detailDay.value = -1
   dark.value = false
   initialRange = undefined
+  initialTraffic = undefined
   initialMonth = 0
   initialLegendDay = 0
   overview.value = false
