@@ -1957,7 +1957,7 @@ const examples: Example[] = [
     create: () => {
       const minutes = [0, 6, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 25, 26, 28, 29, 30, 32, 35, 39, 50, 59]
       const width = 10
-      const counts = Array.from({ length: Math.floor(Math.max(...minutes) / width) + 1 }, () => 0)
+      const counts = Array.from<number>({ length: Math.floor(Math.max(...minutes) / width) + 1 }).fill(0)
       for (const minute of minutes) {
         const bin = Math.floor(minute / width)
         counts[bin] = counts[bin]! + 1
