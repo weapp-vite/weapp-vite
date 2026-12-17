@@ -144,36 +144,41 @@ onUnload(pause)
 
 <style scoped>
 .training {
-  padding: 28rpx;
-  background: #f5f7fa;
-  color: #1a253c;
-  font-size: 28rpx;
-  min-height: 100vh;
   box-sizing: border-box;
+  min-height: 100vh;
+  padding: 28rpx;
+  font-size: 28rpx;
+  color: #1a253c;
+  background: #f5f7fa;
 }
+
 .heading, .readings, .setting, .actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
+
 .heading {
-  font-weight: 600;
-  font-size: 36rpx;
   margin-bottom: 24rpx;
+  font-size: 36rpx;
+  font-weight: 600;
 }
+
 .status, .note, .readings {
   font-size: 24rpx;
   color: #526381;
 }
+
 .monitor {
   position: relative;
   height: 530rpx;
   min-height: 230px;
   max-height: 360px;
+  overflow: hidden;
   background: #102638;
   border-radius: 20rpx;
-  overflow: hidden;
 }
+
 .loading {
   position: absolute;
   inset: 0;
@@ -182,41 +187,45 @@ onUnload(pause)
   justify-content: center;
   color: white;
 }
+
 .readings {
   padding: 26rpx 0;
   text-align: center;
 }
 .readings view { flex: 1; }
 .readings view + view { border-left: 1px solid #d9e1eb; }
+
 .readings text {
   display: block;
-  color: #1a253c;
   margin-top: 6rpx;
   font-size: 40rpx;
   font-weight: 600;
+  color: #1a253c;
 }
+
 .settings {
-  background: white;
   padding: 12rpx 24rpx;
+  background: white;
   border-radius: 20rpx;
 }
 .setting { padding: 12rpx 0; }
 .setting > text:first-child { flex: 1; }
 .value { width: 190rpx; text-align: center; }
+
 .training button {
   padding: 0;
   margin: 0;
-  color: #354360;
-  background: #edf1fa;
   font-size: 32rpx;
   line-height: 88rpx;
+  color: #354360;
+  background: #edf1fa;
   border-radius: 16rpx;
 }
 .training button::after { border: none; }
 .training button[disabled] { opacity: 0.45; }
 .setting button { width: 88rpx; font-size: 40rpx; }
-.actions { margin: 28rpx 0 20rpx; gap: 20rpx; }
-.actions .primary { flex: 1; background: #405bc7; color: white; }
+.actions { gap: 20rpx; margin: 28rpx 0 20rpx; }
+.actions .primary { flex: 1; color: white; background: #405bc7; }
 .reset { width: 200rpx; }
 .note { display: block; line-height: 1.6; }
 </style>
