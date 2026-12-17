@@ -107,7 +107,7 @@ const preload = provideEChartsBundle(loadCharts, {
 
 `/pages/chart-gallery/index?chart=moving-average` 将每日订单量与 3 日、7 日移动平均线叠加。均值包含当天，样本不足时不补零。轻触日期可查看当日读数，点击图例可单独隐藏或恢复各条均线。
 
-分享或收藏移动平均图和布林带时，`series` 按图例顺序记录显示状态，`1` 显示、`0` 隐藏。例如 `?chart=moving-average&series=101` 显示订单和 7 日均线；`?chart=bollinger&series=0111` 只显示三条轨道。全部显示时省略参数，位数不符或包含其他字符时恢复全部显示。
+分享或收藏移动平均图、布林带、堆叠面积图、双轴图和矩阵饼图时，`series` 按图例顺序记录显示状态，`1` 显示、`0` 隐藏。例如 `?chart=moving-average&series=101` 显示订单和 7 日均线；`?chart=bollinger&series=0111` 只显示三条轨道。矩阵饼图的六个饼共用两个图例项，`?chart=matrix-pie&series=01` 只显示老访客。全部显示时省略参数，位数不符或包含其他字符时恢复全部显示。
 
 `/pages/chart-gallery/index?chart=control-chart` 展示 12 次模拟灌装量。以预设均值 500 毫升、标准差 2 毫升计算三倍标准差控制限。494 和 506 毫升仍在界内，只有超出范围的点才显示红色菱形。轻触可查看读数和越界方向。
 

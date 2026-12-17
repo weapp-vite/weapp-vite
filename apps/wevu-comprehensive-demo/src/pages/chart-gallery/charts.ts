@@ -10,7 +10,7 @@ interface Example {
   detail?: (index: number) => EChartsOption
   disableScroll?: boolean
   themeHint?: string
-  sharedSeriesCount?: number
+  sharedLegend?: number | string[]
 }
 
 export const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -20,6 +20,7 @@ const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
 const shares = [36, 27, 18, 12, 7]
 const teams = ['产品', '设计', '研发', '运营', '市场']
 const stores = ['东街', '南站', '西湖', '北门', '中心']
+const visitorTypes = ['新访客', '老访客']
 const waitMinutes = [0, 6, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 25, 26, 28, 29, 30, 32, 35, 39, 50, 59]
 const areas = ['北园', '西园', '中心', '东园', '南园']
 
@@ -705,11 +706,12 @@ const examples: Example[] = [
   },
   {
     id: 'matrix-pie',
+    sharedLegend: visitorTypes,
     name: '矩阵饼图',
     title: '各渠道新老访客占比',
     create: () =>
       defineEChartsOptions({
-        legend: { top: 2, data: ['新访客', '老访客'] },
+        legend: { top: 2, data: visitorTypes },
         matrix: {
           left: 8,
           right: 8,
@@ -725,8 +727,8 @@ const examples: Example[] = [
           radius: ['30%', '70%'],
           label: { show: false },
           data: [
-            { name: '新访客', value },
-            { name: '老访客', value: 100 - value },
+            { name: visitorTypes[0], value },
+            { name: visitorTypes[1], value: 100 - value },
           ],
         })),
       }),
@@ -859,6 +861,7 @@ const examples: Example[] = [
   },
   {
     id: 'stacked-area',
+    sharedLegend: 3,
     name: '堆叠面积',
     title: '一周流量来源构成',
     create: () =>
@@ -876,6 +879,7 @@ const examples: Example[] = [
   },
   {
     id: 'dual-axis',
+    sharedLegend: 2,
     name: '双轴图',
     title: '每日访问量与转化率',
     create: () =>
@@ -2135,7 +2139,7 @@ const examples: Example[] = [
   },
   {
     id: 'moving-average',
-    sharedSeriesCount: 3,
+    sharedLegend: 3,
     name: '移动平均',
     title: '每日订单 · 短期与一周趋势',
     create: () => {
@@ -2177,7 +2181,7 @@ const examples: Example[] = [
   },
   {
     id: 'bollinger',
-    sharedSeriesCount: 4,
+    sharedLegend: 4,
     name: '布林带',
     title: '模拟收盘价 · 5 日布林带',
     create: () => {

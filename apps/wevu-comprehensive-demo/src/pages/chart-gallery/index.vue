@@ -52,7 +52,8 @@ const updateOptions = { notMerge: true }
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
   const example = getExample(active.value)
-  if (query?.series && query.series.length === example.sharedSeriesCount && /^[01]+$/.test(query.series)) {
+  const legendSize = Array.isArray(example.sharedLegend) ? example.sharedLegend.length : example.sharedLegend
+  if (query?.series && query.series.length === legendSize && /^[01]+$/.test(query.series)) {
     initialSeries = query.series
   }
   if (example.id === 'heatmap' && query?.bands && /^[01]{3}$/.test(query.bands)) {
@@ -119,16 +120,19 @@ function shareRange() {
 }
 
 function shareChart() {
-  const { id, name, sharedSeriesCount } = getExample(active.value)
-  if (sharedSeriesCount) {
+  const { id, name, sharedLegend } = getExample(active.value)
+  if (sharedLegend) {
     const option = preview.value?.getOption() as {
       legend: { selected?: Record<string, boolean> }[]
       series: { name: string }[]
     } | undefined
     const selected = option?.legend[0]?.selected
-    const bits = option?.series.map(item => selected?.[item.name] === false ? '0' : '1').join('') ?? initialSeries
-    if (bits?.includes('0')) {
-      return { title: `${name} · ${title.value}`, query: `chart=${id}&series=${bits}` }
+    const items = Array.isArray(sharedLegend) ? sharedLegend : option?.series
+    const series = option && items
+      ? items.map(item => selected?.[typeof item === 'string' ? item : item.name] === false ? '0' : '1').join('')
+      : initialSeries
+    if (series?.includes('0')) {
+      return { title: `${name} · ${title.value}`, query: `chart=${id}&series=${series}` }
     }
   }
   if (id === 'heatmap') {
@@ -185,7 +189,8 @@ function previewOption() {
   }
   const bits = initialSeries
   if (bits && option.legend && Array.isArray(option.series)) {
-    const selected = Object.fromEntries(option.series.map((item, i) => [item.name, bits[i] === '1']))
+    const items = Array.isArray(example.sharedLegend) ? example.sharedLegend : option.series
+    const selected = Object.fromEntries(items.map((item, i) => [typeof item === 'string' ? item : item.name, bits[i] === '1']))
     Object.assign(option.legend, { selected })
   }
   if (initialBands && option.visualMap) {
