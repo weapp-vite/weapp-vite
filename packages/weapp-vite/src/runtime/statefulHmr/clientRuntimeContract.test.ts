@@ -8,14 +8,15 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
+import { createHost } from './runtimeTestHost'
 
 interface ClientRequest {
-  data: { action: string, version: number, query?: string, sessionId: string, failure?: { reason: string, message?: string } }
-  success: (result: { statusCode: number, data: { type?: string, ready?: boolean } }) => void
+  data: { action: string, buildId: string, version: number, query?: string, sessionId: string, failure?: { reason: string, message?: string } }
+  success: (result: { statusCode: number, data: { type?: string, ready?: boolean, buildId?: string } }) => void
   fail: (error: { errMsg: string, errno?: number }) => void
 }
 
-const runtimeMethods = ['prepareUpdate', 'prepareRunnableUpdate', 'ensureRunnable', 'applyPreparedUpdate', 'refetchDropped']
+const runtimeMethods = ['prepareUpdate', 'prepareRunnableUpdate', 'ensureRunnable', 'applyPreparedUpdate', 'refetchDropped', 'hasCaughtUpChanges', 'reloadNeeded']
 
 function createClient(outputGeneration?: number) {
   const requests: ClientRequest[] = []
@@ -41,6 +42,19 @@ function createClient(outputGeneration?: number) {
     runtime: context.__rolldown_runtime__,
     batch: { buildId: 'build', fromVersion: 0, targetVersion: 1, changedIds: [] },
   }
+}
+
+function createPageClient() {
+  const fixture = createClient()
+  const { runtime, client, batch } = fixture
+  runtime.registerGraph({ ids: ['page', 'dep'], localCount: 2, edges: [[1], []], nums: [0, 1], epoch: 42 })
+  runtime.registerModule('page', { exports: 'original' })
+  runtime.registerFactory('dep', () => runtime.registerModule('dep', { exports: 'initial dep' }))
+  const accepted = vi.fn()
+  runtime.createModuleHotContext('page').accept(accepted)
+  const update = (id = 'page') => client.receiveBatch({ ...batch, changedIds: [id] }, () => runtime.markStale([id], 1))
+  const firstPull = () => vi.waitUntil(() => fixture.requests.find(request => request.data.action === 'pull'), { interval: 1 })
+  return { ...fixture, update, accepted, firstPull }
 }
 
 describe('shared stateful runtime capability gate', () => {
@@ -106,9 +120,266 @@ describe('shared stateful runtime capability gate', () => {
       }
       const releases = requests.filter(request => request.data.action === 'release')
       expect(releases.map(request => request.data.query)).toEqual([requests.find(request => request.data.action === 'pull')!.data.query])
-      releases[0]!.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      const applying = client.receiveBatch({ ...batch, fromVersion: 2, targetVersion: 3, changedIds }, () => runtime.markStale(changedIds, 10))
+      const pull = await vi.waitUntil(() => requests.find(request => request.data.action === 'pull' && request.data.version === 2))
+      releases[0]!.fail({ errMsg: 'release unavailable' })
+      await Promise.resolve()
+      expect(client.getTransportState()).toMatchObject({ phase: 'applying', version: 2 })
+      client.receivePayload(pull.data, () => runtime.beginPayload(10).registerFactory('page', () => install(3)))
+      requests.at(-1)!.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      await applying
+      expect(runtime.loadExports('page')).toBe(3)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 3 })
+      expect(requests.some(request => request.data.action === 'rebuild')).toBe(false)
     }
     finally { client.stop() }
+  })
+
+  it.each([
+    { action: 'pull', statusCode: 202 },
+    { action: 'pull', statusCode: 409 },
+    { action: 'payload-executed', statusCode: 409 },
+    { action: 'refetch', statusCode: 202 },
+    { action: 'pull', statusCode: 410 },
+  ])('cancels the batch on $action HTTP $statusCode without reporting a business failure', async ({ action, statusCode }) => {
+    const { client, runtime, update, firstPull, requests, context } = createPageClient()
+    try {
+      const applying = update(action === 'refetch' ? 'dep' : 'page')
+      const pull = await firstPull()
+      const stale = vi.fn()
+      if (action === 'payload-executed') {
+        client.receivePayload(pull.data, () => runtime.beginPayload(1).registerFactory('page', stale))
+        expect(requests.at(-1)!.data.action).toBe(action)
+      }
+      const response = requests.at(-1)!
+      response.success({ statusCode, data: { type: statusCode === 410 ? 'retired' : 'rebuilding', buildId: 'next' } })
+      await applying
+      expect(client.getVersion()).toBe(0)
+      expect(context.console.error).not.toHaveBeenCalled()
+      expect(requests.some(request => request.data.action === 'rebuild')).toBe(false)
+      if (statusCode === 410) {
+        expect(client.getTransportState().phase).toBe('stopped')
+        expect(requests.at(-1)).toBe(pull)
+        return
+      }
+      expect(client.getTransportState()).toMatchObject({ phase: 'registering', initialReady: false })
+      context.setTimeout.mock.lastCall[0]()
+      const register = requests.at(-1)!
+      expect(register.data).toMatchObject({ action: 'register', version: 0, buildId: 'next' })
+      register.success({ statusCode: 200, data: { type: 'registered' } })
+      pull.success({ statusCode: 410, data: { type: 'retired' } })
+      response.fail({ errMsg: 'late response' })
+      client.receivePayload(pull.data, stale)
+      expect(stale).not.toHaveBeenCalled()
+      expect(runtime.loadExports('page')).toBe('original')
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 0, buildId: 'next' })
+      expect(client.getTransportState().phase).toBe('polling')
+    }
+    finally { client.stop() }
+  })
+
+  it('preserves edits and lifecycle callbacks while waiting for both the payload and execution receipt', async () => {
+    const { client, bridge, runtime, update, firstPull, requests, accepted } = createPageClient()
+    const host = createHost()
+    const onShow = vi.fn()
+    bridge.installNative('Page', (definition: object) => definition)
+    const page = bridge.Page({ onShow })
+    page.onLoad.call(host)
+    try {
+      const applying = update()
+      const pull = await firstPull()
+      expect(bridge.isApplying()).toBe(false)
+      page.onShow.call(host)
+      host.data.input = 'first edit'
+      const factory = vi.fn(() => {
+        page.onShow.call(host)
+        host.data.input = 'replacement default'
+        runtime.registerModule('page', { exports: 'updated' })
+      })
+      client.receivePayload(pull.data, () => runtime.beginPayload(1).registerFactory('page', factory))
+      const execution = requests.at(-1)!
+      client.receivePayload(pull.data, factory)
+      pull.success({ statusCode: 409, data: { type: 'rebuilding' } })
+      page.onShow.call(host)
+      host.data.input = 'second edit'
+      expect(bridge.isApplying()).toBe(false)
+      execution.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      await applying
+      page.onShow.call(host)
+      expect(onShow).toHaveBeenCalledTimes(3)
+      expect(factory).toHaveBeenCalledOnce()
+      expect(accepted).toHaveBeenCalledExactlyOnceWith('updated')
+      expect(host.data.input).toBe('second edit')
+      expect(client.getVersion()).toBe(1)
+    }
+    finally { client.stop() }
+  })
+
+  it('waits for dropped dependencies and applies catch-up before acknowledging the notification', async () => {
+    const { client, runtime, bridge, update, firstPull, requests, accepted } = createPageClient()
+    try {
+      const applying = update('dep')
+      const pull = await firstPull()
+      expect(bridge.isApplying()).toBe(false)
+      expect(client.getTransportState()).toMatchObject({ phase: 'applying', version: 0 })
+      expect(requests.map(request => request.data.action)).toEqual(['register', 'poll', 'pull'])
+      pull.success({ statusCode: 200, data: { type: 'payload-published' } })
+      client.receivePayload(pull.data, () => {
+        const payload = runtime.beginPayload(2, Number(new URLSearchParams(pull.data.query).get('n')))
+        payload.catchUp([{ gen: 2, staleIds: ['page'], changedIds: ['page'] }])
+        payload.registerFactory('dep', () => runtime.registerModule('dep', { exports: 'updated dep' }))
+        payload.registerFactory('page', () => runtime.registerModule('page', { exports: runtime.initModule('dep') }))
+      })
+      const execution = requests.at(-1)!
+      expect(execution.data).toMatchObject({ action: 'payload-executed', version: 0 })
+      expect(client.getVersion()).toBe(0)
+      execution.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      await applying
+      expect(accepted).toHaveBeenCalledExactlyOnceWith('updated dep')
+      expect(runtime.appliedGen).toBe(2)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 1 })
+    }
+    finally { client.stop() }
+  })
+
+  it('applies changes learned by dynamic import without waiting for a push or advancing its version', async () => {
+    const { client, runtime, firstPull, requests, accepted, update } = createPageClient()
+    try {
+      const dynamic = runtime.loadDynamic('other')
+      const pull = await firstPull()
+      requests[1]!.success({ statusCode: 200, data: { type: 'changed' } })
+      expect(requests.at(-1)).toBe(pull)
+      client.receivePayload(pull.data, () => {
+        const payload = runtime.beginPayload(1, Number(new URLSearchParams(pull.data.query).get('n')))
+        payload.catchUp([{ gen: 1, staleIds: ['page'], changedIds: ['page'] }])
+        payload.registerFactory('other', () => runtime.registerModule('other', { exports: 'dynamic' }))
+        payload.registerFactory('page', () => runtime.registerModule('page', { exports: 'caught up' }))
+      })
+      const execution = requests.at(-1)!
+      expect(execution.data.action).toBe('payload-executed')
+      execution.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      expect(await dynamic).toBe('dynamic')
+      await vi.waitFor(() => expect(accepted).toHaveBeenCalledExactlyOnceWith('caught up'), { interval: 1 })
+      expect(runtime.appliedGen).toBe(1)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 0 })
+      expect(client.getTransportState()).toMatchObject({ phase: 'polling', version: 0 })
+      expect(requests.filter(request => request.data.action === 'poll')).toHaveLength(2)
+      await update()
+      expect(client.getVersion()).toBe(1)
+      expect(accepted).toHaveBeenCalledOnce()
+      expect(runtime.loadExports('page')).toBe('caught up')
+    }
+    finally { client.stop() }
+  })
+
+  it('restores the bridge and keeps the original failure when a replacement factory throws', async () => {
+    const { client, runtime, bridge, firstPull, update, requests, context } = createPageClient()
+    const error = new TypeError('replacement setup failed')
+    const applying = update()
+    try {
+      const pull = await firstPull()
+      const factory = vi.fn(() => {
+        expect(bridge.isApplying()).toBe(true)
+        throw error
+      })
+      client.receivePayload(pull.data, () => runtime.beginPayload(1).registerFactory('page', factory))
+      requests.at(-1)!.success({ statusCode: 200, data: { type: 'acknowledged' } })
+      await applying
+      expect(factory).toHaveBeenCalledOnce()
+      expect(bridge.isApplying()).toBe(false)
+      expect(context.console.error).toHaveBeenCalledExactlyOnceWith('[weapp-vite] stateful HMR patch failed', error)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'rebuild', version: 0, failure: { reason: 'patch-failed', message: error.message } })
+    }
+    finally { client.stop() }
+  })
+
+  it('sends the failed payload identity immediately and reports the original exception even if the report fails', async () => {
+    const { client, update, firstPull, requests, context } = createPageClient()
+    const original = new TypeError('payload registration failed')
+    try {
+      const applying = update()
+      const pull = await firstPull()
+      client.receivePayload(pull.data, () => {
+        throw original
+      })
+      const failed = requests.at(-1)!
+      expect(failed.data).toMatchObject({ action: 'payload-failed', query: pull.data.query, version: 0, sessionId: pull.data.sessionId })
+      failed.fail({ errMsg: 'report unavailable' })
+      await applying
+      expect(context.console.error).toHaveBeenCalledExactlyOnceWith('[weapp-vite] stateful HMR patch failed', original)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'rebuild', failure: { reason: 'patch-failed', message: original.message } })
+      expect(requests.some(request => request.data.action === 'payload-executed')).toBe(false)
+      expect(client.getVersion()).toBe(0)
+    }
+    finally { client.stop() }
+  })
+
+  it('requests a full reload without a patch failure when a payload rejects the runtime generation', async () => {
+    const { client, runtime, update, firstPull, requests, context } = createPageClient()
+    try {
+      const applying = update()
+      const pull = await firstPull()
+      client.receivePayload(pull.data, () => runtime.reloadNeeded('unknown epoch'))
+      await applying
+      const rebuild = requests.at(-1)!
+      expect(rebuild.data.action).toBe('rebuild')
+      expect(rebuild.data.failure).toBeUndefined()
+      expect(client.getVersion()).toBe(0)
+      expect(context.console.error).not.toHaveBeenCalled()
+      rebuild.success({ statusCode: 202, data: { type: 'rebuilding' } })
+      expect(client.getTransportState().phase).toBe('registering')
+    }
+    finally { client.stop() }
+  })
+
+  it('defers a pending poll until every payload receipt settles and ignores stale sessions', async () => {
+    const { client, batch, requests } = createClient()
+    try {
+      const stale = vi.fn()
+      await client.receiveBatch({ ...batch, sessionId: 'old-session' }, stale)
+      expect(stale).not.toHaveBeenCalled()
+      const first = client.pullPatch('first')
+      const second = client.pullPatch('second')
+      requests[1]!.success({ statusCode: 200, data: { type: 'changed' } })
+      const apply = vi.fn()
+      for (const [index, pending] of [first, second].entries()) {
+        const pull = requests[index + 2]!
+        client.receivePayload(pull.data, apply)
+        const receipt = requests.at(-1)!
+        expect(receipt.data).toMatchObject({ action: 'payload-executed', version: 0, query: pull.data.query })
+        expect(requests.filter(request => request.data.action === 'poll')).toHaveLength(1)
+        receipt.success({ statusCode: 200, data: { type: 'acknowledged' } })
+        await pending
+      }
+      expect(apply).toHaveBeenCalledTimes(2)
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 0 })
+    }
+    finally { client.stop() }
+  })
+
+  it('does not classify malformed rebuild responses as recoverable', async () => {
+    const { client, firstPull, update, requests } = createPageClient()
+    try {
+      const applying = update()
+      const pull = await firstPull()
+      pull.success({ statusCode: 500, data: { type: 'rebuilding' } })
+      await applying
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'rebuild', failure: { reason: 'patch-failed' } })
+      expect(client.getVersion()).toBe(0)
+    }
+    finally { client.stop() }
+  })
+
+  it('does not import a query encoded before the control script was replaced', async () => {
+    const { client, update, context, requests } = createPageClient()
+    const applying = update()
+    runInContext(createStatefulHmrControlSource({ buildId: 'next', token: 'token', url: 'http://localhost/hmr' }), context)
+    try {
+      await applying
+      expect(client.getTransportState().phase).toBe('stopped')
+      expect(requests.map(request => request.data.action)).toEqual(['register', 'poll', 'register'])
+    }
+    finally { context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY].stop() }
   })
 
   it('does not release a cancelled pull through a replacement client', async () => {

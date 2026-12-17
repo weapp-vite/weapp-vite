@@ -5,8 +5,8 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { pathToFileURL } from 'node:url'
 import { readEmittedStylesheet } from '../../../e2e/utils/emittedStylesheet.ts'
+import { probeConsumerHmrHost } from './consumerHmr/hostCapabilities.mjs'
 import { createNativeHostControl } from './consumerHmr/hostControl/index.mjs'
 import { verifyReactTemplateHmr } from './consumerHmr/reactTemplate.mjs'
 import { assertConsumerPrivateConfigRestored, consumerProcessEnvironment, readConsumerPrivateConfig, stopConsumerProcess } from './consumerHmr/shutdown.mjs'
@@ -37,13 +37,15 @@ let logs = ''
 let exited = false
 const originals = new Map()
 // 从独立安装的宿主判断预期，不能让进程自己输出的回退日志决定是否通过。
-let statefulCapabilityFallback = false
-if (operation === 'stateful-dev') {
-  const compiler = createRequire(require.resolve('weapp-vite/package.json'))
-  const host = createRequire(compiler.resolve('vite/package.json'))
-  const entry = host.resolve(toolchain === 'vite-plus' ? '@voidzero-dev/vite-plus-core/rolldown/experimental' : 'rolldown/experimental')
-  const { DevEngine } = await import(pathToFileURL(entry).href)
-  statefulCapabilityFallback = typeof DevEngine?.prototype?.renderPatch !== 'function'
+const missingCapability = operation === 'stateful-dev'
+  ? await probeConsumerHmrHost(require.resolve('weapp-vite/package.json'))
+  : undefined
+const statefulCapabilityFallback = missingCapability !== undefined
+const deliveryProfile = operation === 'stateful-dev' && profile === 'basic' && !statefulCapabilityFallback
+  ? path.join(root, '.weapp-vite/consumer-hmr.jsonl')
+  : undefined
+if (deliveryProfile) {
+  await rm(deliveryProfile, { force: true })
 }
 const independentSource = 'src/subpackages/independent-wevu/pages/entry/index.vue'
 const independentOutput = 'subpackages/independent-wevu/pages/entry/index.wxml'
@@ -58,7 +60,11 @@ const hostControl = toolchain === 'wv' ? undefined : await createNativeHostContr
 if (hostControl) {
   args.push('--config', hostControl.configFile)
 }
-const child = execFile(process.execPath, [cli, ...args], { cwd: root, detached: process.platform !== 'win32', maxBuffer: 10 * 1024 * 1024, env: consumerProcessEnvironment(operation, process.env, { explicitControl: Boolean(hostControl) }) })
+const env = consumerProcessEnvironment(operation, process.env, { explicitControl: Boolean(hostControl) })
+if (deliveryProfile) {
+  env.WEAPP_VITE_HMR_PROFILE_JSON = deliveryProfile
+}
+const child = execFile(process.execPath, [cli, ...args], { cwd: root, detached: process.platform !== 'win32', maxBuffer: 10 * 1024 * 1024, env })
 const done = new Promise((resolve) => {
   child.once('error', error => resolve({ error }))
   child.once('exit', (code, signal) => {
@@ -161,7 +167,9 @@ try {
   if (operation === 'stateful-dev') {
     if (statefulCapabilityFallback) {
       await waitForDevReady(/\[weapp-vite\] HMR classic ready /, 'startup classic fallback')
-      assert.match(logs, /\[weapp-vite\] HMR fallback .*renderPatch/)
+      assert.match(logs, missingCapability === 'renderPatch'
+        ? /\[weapp-vite\] HMR fallback .*renderPatch/
+        : /\[weapp-vite\] HMR fallback .*无法加载宿主配套的 Rolldown/)
     }
     await assertRequestedRuntime()
   }
@@ -275,7 +283,16 @@ try {
     await writeFile(vue, originals.get('src/pages/vue/index.vue'))
     await waitForOutput('pages/vue/index.js', 'vue-host')
     assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), 'loaded\n')
-    console.log(`${toolchain}: stateful request publishes native/Vue edits and restoration${statefulCapabilityFallback ? ' after the supported classic fallback' : ''}`)
+    if (deliveryProfile) {
+      // 离线产物验证完成后才连接，避免把完整重构的文件变化当作客户端执行确认。
+      const { tsImport } = await import('tsx/esm/api')
+      const { verifyConnectedConsumer } = await tsImport('./consumerHmr/connected.ts', import.meta.url)
+      await verifyConnectedConsumer(root, originals.get('src/pages/native/index.ts'), deliveryProfile)
+      console.log(`${toolchain}: native/Vue publication and connected native client pull, execution ACK and restoration passed`)
+    }
+    else {
+      console.log(`${toolchain}: native/Vue edits and restoration passed in classic (missing ${missingCapability})`)
+    }
   }
   else {
     const script = path.join(root, 'src/pages/native/index.ts')
@@ -320,6 +337,9 @@ finally {
   if (stopped) {
     if (profile === 'react' || profile === 'tailwind' || (operation === 'stateful-dev' && statefulCapabilityFallback)) {
       await assertConsumerClassicOutput(root).catch(error => errors.push(new Error(`Consumer final classic output failed: ${logs}`, { cause: error })))
+    }
+    if (deliveryProfile) {
+      await rm(deliveryProfile, { force: true }).catch(error => errors.push(error))
     }
     for (const [file, content] of originals) {
       await writeFile(path.join(root, file), content).catch(error => errors.push(error))

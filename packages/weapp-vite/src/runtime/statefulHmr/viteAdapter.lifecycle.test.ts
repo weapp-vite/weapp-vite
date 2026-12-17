@@ -107,26 +107,56 @@ describe('borrowed stateful host lifecycle', () => {
     }
   })
 
-  it('closes a late engine without running it or overwriting the next host', async () => {
+  it('cancels unresolved host options without waiting for an engine that was never requested', async () => {
+    const f = fixture()
+    const options = Promise.withResolvers<Record<string, unknown>>()
+    f.bundledDev.getRolldownOptions = () => options.promise
+    f.adapter.install()
+    const rejected = expect(f.adapter.start()).rejects.toThrow('已关闭')
+    await f.adapter.close()
+    await rejected
+    expect(f.createEngine).not.toHaveBeenCalled()
+    expect(f.bundledDev.listen).toBe(f.original.listen)
+  })
+
+  it.each([false, true])('joins late engine cleanup on restart and close without disturbing the next host (failure: %s)', async (fails) => {
     const f = fixture()
     const creating = Promise.withResolvers<typeof f.engine>()
     const entered = Promise.withResolvers<void>()
-    const released = Promise.withResolvers<void>()
+    const closing = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
     f.createEngine.mockImplementationOnce(() => {
       entered.resolve()
       return creating.promise
     })
-    f.engine.close.mockImplementationOnce(async () => released.resolve())
+    f.engine.close.mockImplementationOnce(() => {
+      closing.resolve()
+      return release.promise
+    })
     f.adapter.install()
     const rejected = expect(f.adapter.start()).rejects.toThrow('已关闭')
     await entered.promise
-    await f.adapter.stopEngineForRestart()
+    const settled = vi.fn()
+    const stopped = f.adapter.stopEngineForRestart().finally(settled)
+    const closed = f.adapter.close().finally(settled)
     await rejected
     const replacement = { close: vi.fn() }
     f.bundledDev._devEngine = replacement
     creating.resolve(f.engine)
-    await released.promise
-    await f.adapter.close()
+    await closing.promise
+    expect(settled).not.toHaveBeenCalled()
+    if (fails) {
+      const failure = new Error('late engine close failed')
+      release.reject(failure)
+      await expect(stopped).rejects.toBe(failure)
+      await expect(closed).rejects.toBe(failure)
+      await expect(f.adapter.close()).rejects.toBe(failure)
+    }
+    else {
+      release.resolve()
+      await Promise.all([stopped, closed])
+    }
+    expect(f.bundledDev.listen).toBe(f.original.listen)
     expect(f.engine.run).not.toHaveBeenCalled()
     expect(f.engine.close).toHaveBeenCalledOnce()
     expect(replacement.close).not.toHaveBeenCalled()

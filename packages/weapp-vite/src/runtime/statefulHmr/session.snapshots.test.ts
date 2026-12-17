@@ -47,6 +47,7 @@ const harness = vi.hoisted(() => ({
   nativeOutput: [] as StatefulHmrOutputFile[],
   initialOutput: true,
   nativeSettlement: vi.fn<() => Promise<void>>(),
+  isCurrentGeneration: vi.fn(() => true),
   createServer: vi.fn(),
   writeOutput: vi.fn<(outDir: string, output: StatefulHmrOutputFile[], initialPublicAssets?: StatefulHmrInitialPublicAssets, removedAssets?: string[]) => Promise<void>>(),
   fullBuild: vi.fn<() => Promise<void>>(),
@@ -77,6 +78,7 @@ vi.mock('./viteAdapter', () => ({
     }
 
     renderPatch = harness.renderPatch
+    isCurrentGeneration = harness.isCurrentGeneration
     async waitForNativeUpdates() {}
     async whenSettled() {
       await harness.nativeSettlement()
@@ -225,6 +227,34 @@ async function start(initial = snapshot('red'), entryIds: string[] = [], inlineC
     },
     refresh: () => ctx.onStatefulHmrSourceChange!(path.join(root, 'src/page.wxss'), []),
     full,
+  }
+}
+
+function publicationClient(session: Awaited<ReturnType<typeof start>>) {
+  const control = session.transport.createControl()
+  return (action: string, version = 0, query?: string) => {
+    const { promise, resolve, reject } = Promise.withResolvers<{ status: number, value: unknown }>()
+    const incoming = Object.assign(Readable.from([JSON.stringify({
+      ...control,
+      action,
+      sessionId: 'publication-client',
+      version,
+      query,
+      page: route,
+      payloads: action === 'register' ? ['app.js'] : [],
+      initialReady: true,
+    })]), { method: 'POST' })
+    const outgoing = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      statusCode: 0,
+      setHeader: vi.fn(),
+      end(value: string) {
+        this.writableEnded = true
+        resolve({ status: this.statusCode, value: JSON.parse(value) })
+      },
+    })
+    void session.report(incoming as IncomingMessage, outgoing as unknown as ServerResponse).catch(reject)
+    return promise
   }
 }
 
@@ -1165,6 +1195,58 @@ describe('stateful snapshot output transactions', () => {
     }
   })
 
+  it('hands a pull-only unsupported external import to classic without publishing invalid code', async () => {
+    const session = await start()
+    const request = publicationClient(session)
+    const events = vi.fn()
+    session.events.watcher.on('event', events)
+    expect((await request('register')).status).toBe(200)
+    harness.writeOutput.mockClear()
+    harness.renderPatch.mockResolvedValueOnce({ type: 'Patch', code: 'import unsupported from "external";', filename: 'pull.js' })
+    expect((await request('pull', 0, 's=1&n=unsupported')).status).toBe(410)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(session.runtime.fallback?.code).toBe('patch-shape')
+    expect(session.classic).toHaveBeenCalledOnce()
+    expect(harness.writeOutput).not.toHaveBeenCalled()
+    expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ code: 'ERROR' }))
+  })
+
+  it.each(['success', 'capability-error'])('discards stale pull preparation on %s without switching the new generation to classic', async (outcome) => {
+    const session = await start()
+    const request = publicationClient(session)
+    await request('register')
+    const entered = Promise.withResolvers<void>()
+    const prepared = Promise.withResolvers<{ code: string }>()
+    getCompilerHmrHost(session.ctx).register('async-pull', () => ({
+      transformJavaScript({ code }) {
+        if (code === 'pending()') {
+          entered.resolve()
+          return prepared.promise
+        }
+        return { code }
+      },
+    }))
+    const file = path.join(root, 'src/page.js')
+    session.sourceChange(file)
+    emitUpdate([file], { type: 'Patch', generation: 7, code: 'void 0', filename: 'notice.js', changedIds: [file] })
+    await vi.advanceTimersByTimeAsync(50)
+    await request('poll')
+    harness.renderPatch.mockResolvedValueOnce({ type: 'Patch', code: 'pending()', filename: 'late.js' })
+    harness.writeOutput.mockClear()
+    const pull = request('pull', 0, 'g=7&n=late')
+    await entered.promise
+    harness.isCurrentGeneration.mockReturnValue(false)
+    if (outcome === 'success') {
+      prepared.resolve({ code: 'stale()' })
+    }
+    else {
+      prepared.reject(new HmrRuntimeCapabilityError({ code: 'patch-shape', message: 'retired generation' }))
+    }
+    expect(await pull).toMatchObject({ status: 409, value: { type: 'rebuilding' } })
+    expect(harness.writeOutput).not.toHaveBeenCalled()
+    expect(session.runtime.fallback).toBeUndefined()
+  })
+
   it('republishes update.js atomically and keeps the acknowledged generation prepared for late pulls', async () => {
     const session = await start()
     const order: string[] = []
@@ -1177,32 +1259,7 @@ describe('stateful snapshot output transactions', () => {
       return true
     })
 
-    const control = session.transport.createControl()
-    const request = (action: string, version = 0, query?: string) => {
-      const { promise, resolve, reject } = Promise.withResolvers<{ status: number, value: unknown }>()
-      const incoming = Object.assign(Readable.from([JSON.stringify({
-        ...control,
-        action,
-        sessionId: 'publication-client',
-        version,
-        query,
-        page: route,
-        payloads: action === 'register' ? ['app.js'] : [],
-        initialReady: true,
-      })]), { method: 'POST' })
-      const outgoing = Object.assign(new EventEmitter(), {
-        writableEnded: false,
-        statusCode: 0,
-        setHeader: vi.fn(),
-        end(value: string) {
-          this.writableEnded = true
-          resolve({ status: this.statusCode, value: JSON.parse(value) })
-        },
-      })
-      void session.report(incoming as IncomingMessage, outgoing as unknown as ServerResponse).catch(reject)
-      return promise
-    }
-
+    const request = publicationClient(session)
     expect(await request('register')).toMatchObject({ status: 200, value: { type: 'registered' } })
     const dispose = vi.fn()
     getCompilerHmrHost(session.ctx).register('pull-provider', () => ({
@@ -1274,6 +1331,7 @@ describe('stateful snapshot output transactions', () => {
     harness.nativeOutput = []
     harness.initialOutput = true
     harness.nativeSettlement.mockReset().mockResolvedValue()
+    harness.isCurrentGeneration.mockReset().mockReturnValue(true)
     harness.writeOutput.mockReset().mockResolvedValue()
     harness.beforeInitialReady.mockReset().mockResolvedValue()
     harness.beforeFullPrepare.mockReset().mockResolvedValue()

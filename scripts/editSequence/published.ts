@@ -13,7 +13,7 @@ interface ModuleExports {
 }
 
 interface PublishedNativeRuntime extends DevRuntime {
-  prepareRunnableUpdate: (ids: string[]) => Promise<unknown>
+  prepareRunnableUpdate: (ids: string[]) => Promise<{ generation: number }>
   applyPreparedUpdate: (prepared: unknown) => void
   loadExports: (id: string) => ModuleExports
 }
@@ -70,18 +70,18 @@ export class PublishedRuntime {
       codes.push(patch.code)
       runInContext(`(() => {\n${patch.code}\n})()`, this.context)
     }
+    runtime.markStale(update.staleIds, update.gen)
+    const prepared = await runtime.prepareRunnableUpdate(update.changedIds)
     bridge.beginUpdate()
     try {
-      runtime.markStale(update.staleIds, update.gen)
-      const prepared = await runtime.prepareRunnableUpdate(update.changedIds)
       runtime.applyPreparedUpdate(prepared)
-      runtime.appliedGen = runtime.knownGen
-      runtime.refetchDropped()
-      return codes
+      runtime.appliedGen = prepared.generation
     }
     finally {
       bridge.endUpdate()
     }
+    await runtime.refetchDropped()
+    return codes
   }
 
   observe(stateful: boolean) {

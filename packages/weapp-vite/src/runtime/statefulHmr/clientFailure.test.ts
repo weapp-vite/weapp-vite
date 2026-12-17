@@ -231,7 +231,7 @@ describe('stateful HMR client failure reporting', () => {
       ? WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE
       : undefined)
     expect(client.getVersion()).toBe(0)
-    expect(endUpdate).toHaveBeenCalledTimes(scenario === 'missing bridge' ? 0 : 1)
+    expect(endUpdate).not.toHaveBeenCalled()
     if (scenario === 'missing bridge') {
       expect(context.console.warn).toHaveBeenCalledExactlyOnceWith('[weapp-vite] stateful HMR bridge is not ready; rebuilding in classic mode')
       expect(context.console.error).not.toHaveBeenCalled()

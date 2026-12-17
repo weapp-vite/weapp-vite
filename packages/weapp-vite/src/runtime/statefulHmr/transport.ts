@@ -6,6 +6,7 @@ import type { HmrRuntimeFallbackReason } from '../hmrRuntimeCapabilities'
 import { Buffer } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
+import { getHmrRuntimeCapabilityFallback } from '../hmrRuntimeCapabilities'
 import { bundleHmrCode, readMappedHmrCode, wrapHmrCode } from './patchPreparation'
 import { createStatefulHmrServerState, transitionStatefulHmrServer } from './serverState'
 
@@ -15,7 +16,7 @@ const pollTimeout = 25_000
 const classicReloadTimeout = 90_000
 
 interface ClientReport {
-  action: 'ack' | 'poll' | 'rebuild' | 'register' | 'pull' | 'payload-executed' | 'release'
+  action: 'ack' | 'poll' | 'rebuild' | 'register' | 'pull' | 'payload-executed' | 'payload-failed' | 'release'
   buildId: string
   sessionId: string
   token: string
@@ -45,7 +46,8 @@ export class StatefulHmrTransport {
   private publishedVersion = 0
   private clientExecutedVersion = 0
   private initialReady = false
-  private pullChain: Promise<void> = Promise.resolve()
+  // 通知和拉取共用 update.js；收到执行结果之前，不能让下一次写入覆盖拉取载荷。
+  private publicationChain: Promise<void> = Promise.resolve()
   private readonly pulls = new Map<string, {
     sessionId: string
     buildId: string
@@ -61,7 +63,7 @@ export class StatefulHmrTransport {
     private readonly server: ViteDevServer,
     private readonly publishUpdate: (buildId: string, source: string) => Promise<void>,
     private readonly requestFullBuild: () => void,
-    private readonly requestClassic?: (reason: HmrRuntimeFallbackReason) => void,
+    private readonly requestClassic?: (reason: HmrRuntimeFallbackReason, cause?: unknown) => void,
     private readonly reportError?: (error: Error) => void,
     private readonly renderPatch?: (query: string) => Promise<string | undefined>,
   ) {}
@@ -319,7 +321,7 @@ export class StatefulHmrTransport {
       }
       return
     }
-    if (body.action === 'pull' || body.action === 'payload-executed' || body.action === 'release') {
+    if (body.action === 'pull' || body.action === 'payload-executed' || body.action === 'payload-failed' || body.action === 'release') {
       await this.handlePull(body, response)
       return
     }
@@ -356,9 +358,19 @@ export class StatefulHmrTransport {
     const publish = commands.find(command => command.type === 'publish-batch')
     if (publish?.type === 'publish-batch') {
       try {
-        await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId()))
-        if (!this.isCurrentBuild(publish.batch.buildId)) {
+        const task = this.publicationChain.then(async () => {
+          if (this.isCurrentClient(body) && this.clientExecutedVersion < publish.batch.targetVersion) {
+            await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId(), body.sessionId))
+          }
+        })
+        this.publicationChain = task.catch(() => {})
+        await task
+        if (!this.isCurrentClient(body)) {
           respond(response, 202, { type: 'rebuilding' })
+          return
+        }
+        if (this.clientExecutedVersion >= publish.batch.targetVersion) {
+          respond(response, 200, { type: 'changed' })
           return
         }
         this.publishedVersion = Math.max(this.publishedVersion, publish.batch.targetVersion)
@@ -394,17 +406,22 @@ export class StatefulHmrTransport {
     const query = body.query
     if (!this.isCurrentClient(body) || !Number.isInteger(body.version) || body.version < 0
       || body.version > this.publishedVersion || typeof query !== 'string' || !query.length) {
-      respond(response, 409, { type: 'rebuilding' })
+      respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
       return
     }
     const previous = this.pulls.get(query)
     if (body.action !== 'pull') {
       if (previous && previous.sessionId === body.sessionId && previous.buildId === body.buildId) {
-        if (body.action === 'payload-executed') {
+        // release 允许先于执行回执抵达；只有明确的失败才能终止正在等待的执行。
+        if (body.action === 'payload-failed' && !previous.executed) {
+          this.pulls.delete(query)
+          previous.reject(new Error('HMR client failed to execute a pulled payload'))
+        }
+        else if (body.action === 'payload-executed') {
           previous.executed = true
           previous.resolve()
         }
-        else {
+        else if (body.action === 'release') {
           previous.released = true
         }
         if (previous.executed && previous.released) {
@@ -423,7 +440,7 @@ export class StatefulHmrTransport {
     void execution.promise.catch(() => {})
     const pull = { ...execution, buildId: body.buildId, sessionId: body.sessionId, executed: false, released: false }
     this.pulls.set(query, pull)
-    const task = this.pullChain.then(async () => {
+    const task = this.publicationChain.then(async () => {
       if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
         throw new Error('HMR pull belongs to a retired client')
       }
@@ -450,16 +467,27 @@ export class StatefulHmrTransport {
         clearTimeout(timeout)
       }
     })
-    this.pullChain = task.catch((error) => {
-      if (this.pulls.get(query) === pull) {
-        this.pulls.delete(query)
+    this.publicationChain = task.catch((error) => {
+      if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
+        if (this.retired || this.closed || this.state.retiredSessionIds.includes(body.sessionId)) {
+          respond(response, 410, { type: 'retired' })
+        }
+        else {
+          respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+        }
+        return
       }
-      if (this.isCurrentClient(body)) {
-        this.reportError?.(error instanceof Error ? error : new Error(String(error)))
+      this.pulls.delete(query)
+      const fallback = getHmrRuntimeCapabilityFallback(error)
+      if (fallback && this.requestClassic) {
+        this.requestClassic(fallback, error)
+        respond(response, 410, { type: 'retired' })
+        return
       }
+      this.reportError?.(error instanceof Error ? error : new Error(String(error)))
       respond(response, 500, { type: 'pull-failed' })
     })
-    await this.pullChain
+    await this.publicationChain
   }
 
   private apply(event: Parameters<typeof transitionStatefulHmrServer>[1]) {
@@ -502,10 +530,12 @@ export class StatefulHmrTransport {
 export function renderBatch(
   batch: { buildId: string, deltas: Array<{ changedIds: string[], code: string }>, fromVersion: number, targetVersion: number },
   nonce: string,
+  sessionId?: string,
 ): string {
   const changedIds = [...new Set(batch.deltas.flatMap(delta => delta.changedIds))]
   const metadata = {
     buildId: batch.buildId,
+    sessionId,
     changedIds,
     compatible: true,
     fromVersion: batch.fromVersion,
@@ -524,7 +554,7 @@ function isClientReport(value: unknown): value is ClientReport {
   }
   const candidate = value as Partial<ClientReport>
   return (candidate.action === 'ack' || candidate.action === 'poll' || candidate.action === 'rebuild' || candidate.action === 'register'
-    || candidate.action === 'pull' || candidate.action === 'payload-executed' || candidate.action === 'release')
+    || candidate.action === 'pull' || candidate.action === 'payload-executed' || candidate.action === 'payload-failed' || candidate.action === 'release')
   && typeof candidate.buildId === 'string'
   && typeof candidate.sessionId === 'string'
   && typeof candidate.token === 'string'

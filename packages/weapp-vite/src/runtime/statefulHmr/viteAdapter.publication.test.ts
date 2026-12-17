@@ -204,7 +204,23 @@ describe('stateful adapter output publication', () => {
     await state.adapter.close()
   })
 
-  it.each(['close', 'retire', 'replace', 'full', 'partial', 'changed'] as const)('drops an in-flight client pull after %s', async (action) => {
+  it.each([2, 1, undefined])('keeps a client pull across additional assets and partial output at generation %s', async (generation) => {
+    const state = await setup()
+    state.callbacks.onOutput!(full(), { hmrGeneration: 1 })
+    state.callbacks.onHmrUpdates!(changed(2))
+    state.engine.renderPatch.mockImplementationOnce(async () => {
+      state.callbacks.onAdditionalAssets!(additional())
+      state.callbacks.onOutput!(additional(), generation === undefined ? undefined : { hmrGeneration: generation })
+      return { type: 'Patch', code: 'updated()' }
+    })
+
+    await expect(state.adapter.renderPatch('g=1&n=1', 2)).resolves.toMatchObject({ code: 'updated()' })
+    expect(state.adapter.isCurrentGeneration(2)).toBe(true)
+    expect(state.adapter.outputGeneration).toBe(1)
+    await state.adapter.close()
+  })
+
+  it.each(['close', 'retire', 'replace', 'full', 'promoted partial', 'changed'] as const)('drops an in-flight client pull after %s', async (action) => {
     const state = await setup()
     const entered = Promise.withResolvers<void>()
     const pull = Promise.withResolvers<{ type: 'Patch', code: string }>()
@@ -226,12 +242,20 @@ describe('stateful adapter output publication', () => {
     }
     else if (action === 'changed') {
       state.callbacks.onHmrUpdates!(changed(2))
+      state.callbacks.onOutput!(additional(), { hmrGeneration: 1 })
+    }
+    else if (action === 'promoted partial') {
+      state.engine.ensureLatestBuildOutput.mockImplementationOnce(async () => {
+        state.callbacks.onOutput!(additional(), { hmrGeneration: 1 })
+      })
+      await state.adapter.rebuild()
     }
     else {
-      state.callbacks.onOutput!(action === 'full' ? full() : additional(), { hmrGeneration: 1 })
+      state.callbacks.onOutput!(full(), { hmrGeneration: 1 })
     }
     pull.resolve({ type: 'Patch', code: 'old()' })
     await expect(pending).resolves.toBeUndefined()
+    expect(state.adapter.isCurrentGeneration(1)).toBe(action === 'full' || action === 'promoted partial')
     await state.adapter.close()
   })
 

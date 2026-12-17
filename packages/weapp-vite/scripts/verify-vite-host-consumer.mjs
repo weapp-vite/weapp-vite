@@ -17,8 +17,8 @@ assert.equal(consumer.private, true, '消费验证项目必须是 private 临时
 assert(consumer.name.startsWith('weapp-vite-host-') || consumer.name === 'weapp-vite-plus-host-probe')
 const weappPackage = require.resolve('weapp-vite/package.json')
 assert(realpathSync(weappPackage).startsWith(`${realpathSync(root)}${path.sep}node_modules${path.sep}`), '必须安装 tarball，不能链接 workspace')
-const plus = Boolean(consumer.dependencies?.['vite-plus'] ?? consumer.devDependencies?.['vite-plus'])
 const standalone = process.argv[3] === 'wv'
+const plus = !standalone && Boolean(consumer.dependencies?.['vite-plus'] ?? consumer.devDependencies?.['vite-plus'])
 const toolchain = standalone ? 'weapp-vite' : plus ? 'vite-plus' : 'vite'
 const toolchainPackage = require.resolve(`${toolchain}/package.json`)
 const cli = path.join(path.dirname(toolchainPackage), standalone ? 'bin/weapp-vite.js' : plus ? 'bin/vp' : 'bin/vite.js')
@@ -103,7 +103,7 @@ export default defineConfig(async () => ({
   'project.private.config.json': JSON.stringify({ setting: { compileHotReLoad: true } }),
   'src/app.ts': 'App({})',
   'src/app.json': JSON.stringify({ pages: ['pages/native/index', 'pages/vue/index'], subPackages: [{ root: 'extra', pages: ['detail/index'] }] }),
-  'src/pages/native/index.ts': 'Page({ data: { message: "native-host" } })',
+  'src/pages/native/index.ts': 'const message = "native-host"; Page({ data: { message }, readMessage() { return message } })',
   'src/pages/native/index.json': '{}',
   'src/pages/native/index.wxml': '<view>{{message}}</view>',
   'src/pages/native/index.wxss': 'view { color: red; }',
@@ -116,10 +116,11 @@ it('configuration does not start compilation or generate support files', () => {
   expect(existsSync('.weapp-vite')).toBe(false)
 })
 `,
+  'probe-hmr-host.mjs': await readFile(new URL('./consumerHmr/hostCapabilities.mjs', import.meta.url), 'utf8'),
   'probe-host.mjs': `import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 import { createServer, version } from 'vite'
+import { probeConsumerHmrHost } from './probe-hmr-host.mjs'
 ${probeDiagnostics
   ? `import { writeSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
@@ -133,16 +134,16 @@ process.once('exit', code => phase('exit', code))
 phase('engine-import-start')
 `
   : ''}const require = createRequire(import.meta.url)
-const hostRequire = createRequire(require.resolve('vite/package.json'))
-const engine = await import(pathToFileURL(hostRequire.resolve('${plus ? '@voidzero-dev/vite-plus-core/rolldown/experimental' : 'rolldown/experimental'}')).href)
-assert.equal(typeof engine.dev, 'function')
-assert.equal(typeof engine.scan, 'function')
-${probeDiagnostics ? 'phase(\'engine-import-complete\')\nphase(\'create-start\')\n' : ''}const server = await createServer({ configFile: false, experimental: { bundledDev: true }, server: { middlewareMode: true }, logLevel: 'silent' })
+const missing = await probeConsumerHmrHost(require.resolve('weapp-vite/package.json'))
+const bundledDev = missing === undefined
+${probeDiagnostics ? 'phase(\'engine-import-complete\')\nphase(\'create-start\')\n' : ''}const server = await createServer({ configFile: false, experimental: { bundledDev }, server: { middlewareMode: true }, logLevel: 'silent' })
 ${probeDiagnostics ? 'phase(\'create-complete\')\n' : ''}try {
-  const adapter = server.environments.client.bundledDev
-  for (const method of ['getRolldownOptions', 'storeOutputFiles', 'listen']) assert.equal(typeof adapter?.[method], 'function', method)
+  if (bundledDev) {
+    const adapter = server.environments.client.bundledDev
+    for (const method of ['getRolldownOptions', 'storeOutputFiles', 'listen']) assert.equal(typeof adapter?.[method], 'function', method)
+  }
   ${probeDiagnostics ? 'phase(\'capability-checked\')' : ''}
-  console.log('Vite ' + version + ': matched engine and bundled-development capability probe passed (not a stateful runtime test)')
+  console.log('Vite ' + version + (missing ? ': expecting classic startup (missing ' + missing + ')' : ': matched engine and bundled-development capability probe passed (not a stateful runtime test)'))
 } finally {
   ${probeDiagnostics ? 'phase(\'close-start\')' : ''}
   await server.close()

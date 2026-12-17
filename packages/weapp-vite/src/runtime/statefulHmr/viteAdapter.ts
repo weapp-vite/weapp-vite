@@ -91,6 +91,7 @@ function collectPatchModuleIds(code: string): Set<string> {
 export class StatefulHmrViteAdapter {
   private readonly listen = () => this.start()
   private startTask?: Promise<void>
+  private creatingEngine?: Promise<DevEngine>
   private cancelStartup?: (error: Error) => void
   private closeTask?: Promise<void>
   private engineCloseTask?: { engine: DevEngine, task: Promise<void> }
@@ -201,14 +202,14 @@ export class StatefulHmrViteAdapter {
     this.closed = true
     this.cancelStartup?.(new Error('stateful HMR 适配器已关闭。'))
     await this.startTask?.catch(() => {})
-    await this.stopEngine()
+    // 取消启动后只等已发起的引擎创建，不等配置、run 或首次发布。创建失败时没有资源要释放。
+    const engine = this.engine ?? await this.creatingEngine?.catch(() => undefined)
+    if (engine) {
+      await this.stopEngine(engine)
+    }
   }
 
-  private stopEngine(): Promise<void> {
-    const engine = this.engine
-    if (!engine) {
-      return Promise.resolve()
-    }
+  private stopEngine(engine: DevEngine): Promise<void> {
     if (this.engineCloseTask?.engine === engine) {
       return this.engineCloseTask.task
     }
@@ -243,12 +244,16 @@ export class StatefulHmrViteAdapter {
     }
   }
 
+  isCurrentGeneration(expected: number | undefined): boolean {
+    return this.engine !== undefined && this.ownsHost && this.hmrGeneration === expected
+  }
+
   /** 原样传递上游的集合编码和 nonce，资源先完成发布再交付补丁。 */
   async renderPatch(query: string, generation = this.outputGeneration): Promise<Extract<StatefulHmrDevEngineUpdate, { type: 'Patch' }> | undefined> {
     const engine = this.engine
     const revision = this.outputRevision
     // 同一代也可能重新发布完整输出；旧请求不能把补丁或错误交给新基线。
-    const current = () => this.ownsHost && this.engine === engine && this.outputRevision === revision && this.hmrGeneration === generation
+    const current = () => this.engine === engine && this.outputRevision === revision && this.isCurrentGeneration(generation)
     if (!engine || !current()) {
       return undefined
     }
@@ -571,7 +576,7 @@ export class StatefulHmrViteAdapter {
     const outputOptions = Array.isArray(rolldownOptions.output)
       ? rolldownOptions.output[0]
       : rolldownOptions.output
-    const engine = await this.createDevEngine(rolldownOptions, outputOptions, {
+    this.creatingEngine = this.createDevEngine(rolldownOptions, outputOptions, {
       onAdditionalAssets: (result) => {
         if (this.ownsHost) {
           bundledDev.storeOutputFiles(result.output as StatefulHmrOutputFile[], 'additional')
@@ -582,18 +587,20 @@ export class StatefulHmrViteAdapter {
         if (!this.ownsHost) {
           return
         }
-        this.outputRevision++
         if (result instanceof Error) {
+          this.outputRevision++
           this.initialOutputError = result
           this.callbacks.onError(result.message)
           return
         }
         const output = result.output as StatefulHmrOutputFile[]
         const source = output.some(item => item.fileName === 'app.js') ? 'full' : 'partial'
+        // 局部产物可能来自旧快照或没有代次，不能覆盖 Changed 通知或使正在拉取的补丁失效。
         if (source === 'full' || this.expectingFullOutput) {
+          this.outputRevision++
           this.outputGeneration = info?.hmrGeneration
+          this.hmrGeneration = this.outputGeneration
         }
-        this.hmrGeneration = info?.hmrGeneration
         bundledDev.storeOutputFiles(output, source)
       },
       watch: {
@@ -605,11 +612,13 @@ export class StatefulHmrViteAdapter {
         watcher: this.watchOptions,
       },
     })
+    const engine = await this.creatingEngine
+    this.creatingEngine = undefined
     const ownsHost = this.ownsHost
     this.engine = engine
     if (!ownsHost) {
       // 创建引擎时宿主已交接，仍须由原适配器唯一收尾，不能改写新宿主的 _devEngine。
-      await this.stopEngine()
+      await this.stopEngine(engine)
       throw new Error('stateful HMR 适配器已关闭或宿主已被替换。')
     }
     if (typeof engine.renderPatch !== 'function') {

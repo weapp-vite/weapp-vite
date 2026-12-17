@@ -14,7 +14,7 @@ const functionSource = source.slice(source.indexOf('async function saveProbeDiag
 function generatedProbe() {
   const start = source.indexOf('\'probe-host.mjs\': `') + '\'probe-host.mjs\': '.length
   const end = source.indexOf('\n  \'types.mts\':', start)
-  return runInNewContext(source.slice(start, end).trim().replace(/,$/, ''), { plus: false, probeDiagnostics: true, probePrefix: prefix })
+  return runInNewContext(source.slice(start, end).trim().replace(/,$/, ''), { probeDiagnostics: true, probePrefix: prefix })
 }
 
 function commandContext(extra = {}) {
@@ -33,24 +33,30 @@ function commandContext(extra = {}) {
 }
 
 describe('host capability diagnostic failure isolation', () => {
-  it.each([false, true])('keeps original close and errors when phase output throws, close failure=%s', async (failClose) => {
+  it.each([
+    { failClose: false, missing: undefined },
+    { failClose: true, missing: undefined },
+    { failClose: false, missing: 'experimental/runtime' },
+  ])('keeps original close and errors when phase output throws, close failure=$failClose, missing=$missing', async ({ failClose, missing }) => {
     const originalError = new Error('original close failure')
     let closed = 0
-    const code = generatedProbe().replace(/^import .*\n/gm, '').replaceAll('import.meta.url', '\'probe-host.mjs\'').replace(/const engine = await import\([^\n]+\)/, 'const engine = engineStub')
+    const code = generatedProbe().replace(/^import .*\n/gm, '').replaceAll('import.meta.url', '\'probe-host.mjs\'')
     const run = runInNewContext(`(async () => { ${code} })()`, {
       assert,
       createRequire: () => ({ resolve: value => value }),
-      pathToFileURL: value => ({ href: value }),
-      engineStub: { dev() {}, scan() {} },
-      createServer: async () => ({
-        environments: { client: { bundledDev: { getRolldownOptions() {}, storeOutputFiles() {}, listen() {} } } },
-        close: async () => {
-          closed++
-          if (failClose) {
-            throw originalError
-          }
-        },
-      }),
+      probeConsumerHmrHost: async () => missing,
+      createServer: async ({ experimental }) => {
+        assert.equal(experimental.bundledDev, missing === undefined)
+        return {
+          environments: missing ? {} : { client: { bundledDev: { getRolldownOptions() {}, storeOutputFiles() {}, listen() {} } } },
+          close: async () => {
+            closed++
+            if (failClose) {
+              throw originalError
+            }
+          },
+        }
+      },
       writeSync: () => { throw new Error('diagnostic output unavailable') },
       performance: { now: () => 100 },
       process: { once() {} },

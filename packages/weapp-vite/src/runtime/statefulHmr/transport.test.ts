@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HmrRuntimeCapabilityError } from '../hmrRuntimeCapabilities'
 import { renderBatch, StatefulHmrTransport } from './transport'
 
 const transports: StatefulHmrTransport[] = []
@@ -213,6 +214,35 @@ describe('stateful hmr transport', () => {
     await fixture.post({ action: 'release', query })
   })
 
+  it('retires a capability-incompatible pull without reporting a business failure', async () => {
+    const failure = new HmrRuntimeCapabilityError({ code: 'patch-shape', message: 'unsupported external import' })
+    const fixture = createTransport({ renderPatch: () => Promise.reject(failure) })
+    await fixture.post({ action: 'register' })
+    expect(await fixture.post({ action: 'pull', query: 's=1&n=unsupported' })).toEqual({ status: 410, value: { type: 'retired' } })
+    expect(fixture.classic).toHaveBeenCalledExactlyOnceWith(failure.fallback, failure)
+    expect(fixture.publish).not.toHaveBeenCalled()
+    expect(fixture.fullBuild).not.toHaveBeenCalled()
+    expect(fixture.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['payload-executed', 'payload-failed'])('holds the shared update file until %s, without waiting for a timeout', async (outcome) => {
+    const fixture = createTransport({ renderPatch: async () => 'factory();' })
+    await fixture.post({ action: 'register' })
+    const query = 's=1&n=dynamic'
+    await fixture.post({ action: 'pull', query })
+    const executed = fixture.transport.addDelta('notify();', ['page'])
+    const publication = fixture.post({ action: 'poll' })
+    await fixture.post({ action: 'release', query })
+    expect(fixture.publish).toHaveBeenCalledOnce()
+    expect((await fixture.post({ action: outcome, query })).status).toBe(200)
+    expect(await publication).toMatchObject({ status: 200, value: { type: 'batch-published', targetVersion: 1 } })
+    expect(fixture.publish).toHaveBeenCalledTimes(2)
+    expect(fixture.publish.mock.calls[1]![1]).toContain('notify();')
+    await fixture.post({ action: 'ack', version: 1 })
+    await executed
+    expect(fixture.error).not.toHaveBeenCalled()
+  })
+
   it.each(['replace', 'close', 'retire', 'full-build'] as const)('cancels an executing pull and queued pulls on %s', async (action) => {
     const fixture = createTransport({ renderPatch: async () => 'patch();' })
     await fixture.post({ action: 'register' })
@@ -227,7 +257,9 @@ describe('stateful hmr transport', () => {
       fixture.transport.commitFullBuild(fixture.transport.createBuildId())
     }
     else { fixture.transport[action]() }
-    expect(await queued).toMatchObject({ status: 500, value: { type: 'pull-failed' } })
+    expect(await queued).toMatchObject(action === 'full-build'
+      ? { status: 409, value: { type: 'rebuilding' } }
+      : { status: 410, value: { type: 'retired' } })
     expect(fixture.renderPatch).toHaveBeenCalledOnce()
     expect(fixture.publish).toHaveBeenCalledOnce()
     expect(fixture.error).not.toHaveBeenCalled()
@@ -250,7 +282,7 @@ describe('stateful hmr transport', () => {
     await vi.waitFor(() => expect(fixture.renderPatch).toHaveBeenCalledOnce())
     await fixture.post({ action: 'register', sessionId: 'replacement' })
     rendering.resolve('obsolete();')
-    expect(await pending).toEqual({ status: 500, value: { type: 'pull-failed' } })
+    expect(await pending).toEqual({ status: 410, value: { type: 'retired' } })
     expect(fixture.publish).not.toHaveBeenCalled()
     expect(fixture.error).not.toHaveBeenCalled()
   })
@@ -264,9 +296,10 @@ describe('stateful hmr transport', () => {
       ],
       fromVersion: 2,
       targetVersion: 4,
-    }, 'nonce-a')
+    }, 'nonce-a', 'client-a')
 
     expect(source).toContain('// nonce-a')
+    expect(source).toContain('"sessionId":"client-a"')
     expect(source).toContain('"fromVersion":2')
     expect(source).toContain('"targetVersion":4')
     expect(source).toContain('"changedIds":["src/a.ts","src/b.ts"]')

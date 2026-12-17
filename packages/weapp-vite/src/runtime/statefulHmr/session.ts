@@ -425,7 +425,7 @@ class StatefulHmrSession {
         })
       },
       () => this.requestFullBuild(),
-      reason => this.requestClassic(reason),
+      (reason, cause) => this.requestClassic(reason, cause),
       (error) => {
         this.buildEvents.emitEvent({ code: 'ERROR', error, result: undefined as never })
       },
@@ -434,14 +434,25 @@ class StatefulHmrSession {
           return undefined
         }
         const preparation = this.pullPreparation
-        const patch = await this.adapter.renderPatch(query, preparation?.generation ?? this.adapter.outputGeneration)
-        if (!patch || this.closed || preparation !== this.pullPreparation) {
-          return undefined
+        const generation = preparation?.generation ?? this.adapter.outputGeneration
+        const current = () => !this.closed && preparation === this.pullPreparation && this.adapter.isCurrentGeneration(generation)
+        try {
+          const patch = await this.adapter.renderPatch(query, generation)
+          if (!patch || !current()) {
+            return undefined
+          }
+          const prepared = preparation
+            ? await preparation.compiled.preparePatch(patch)
+            : await prepareHmrPatch(patch, [], { filename: patch.filename, resolveImport: createStatefulHmrPatchImportResolver(this.ctx, patch.filename) }, Boolean(this.server.config.build.sourcemap))
+          return current() ? bundleHmrCode([prepared]) : undefined
         }
-        const prepared = preparation
-          ? await preparation.compiled.preparePatch(patch)
-          : await prepareHmrPatch(patch, [], { filename: patch.filename, resolveImport: createStatefulHmrPatchImportResolver(this.ctx, patch.filename) }, Boolean(this.server.config.build.sourcemap))
-        return bundleHmrCode([prepared])
+        catch (error) {
+          // 旧 provider 迟到的能力拒绝不能令下一代会话降级。
+          if (!current()) {
+            return undefined
+          }
+          throw error
+        }
       },
     )
     this.delivery = new HmrDeliveryCoordinator((error) => {
