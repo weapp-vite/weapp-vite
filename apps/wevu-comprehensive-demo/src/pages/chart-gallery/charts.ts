@@ -1598,6 +1598,36 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'slope',
+    name: '斜率图',
+    title: '访客来源 · 两月占比变化',
+    create: () => {
+      const current = [26, 37, 12, 18, 7]
+      return defineEChartsOptions({
+        grid: { ...grid, left: 94, right: 94 },
+        xAxis: { type: 'category', boundaryGap: false, data: ['上月', '本月'], axisTick: { show: false } },
+        yAxis: { type: 'value', min: 3, max: 40, show: false },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          order: 'valueDesc',
+          valueFormatter: value => `${value}%`,
+        },
+        series: channels.map((name, i) => ({
+          name,
+          type: 'line' as const,
+          symbolSize: 8,
+          label: { show: true, formatter: '{a} {c}%' },
+          data: [
+            { value: shares[i]!, label: { position: 'left' as const } },
+            { value: current[i]!, label: { position: 'right' as const } },
+          ],
+        })),
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
