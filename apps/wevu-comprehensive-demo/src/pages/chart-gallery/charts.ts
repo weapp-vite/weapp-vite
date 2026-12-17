@@ -19,6 +19,7 @@ const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
 const shares = [36, 27, 18, 12, 7]
 const teams = ['产品', '设计', '研发', '运营', '市场']
 const stores = ['东街', '南站', '西湖', '北门', '中心']
+const waitMinutes = [0, 6, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 25, 26, 28, 29, 30, 32, 35, 39, 50, 59]
 const areas = ['北园', '西园', '中心', '东园', '南园']
 
 export const batchSize = 64
@@ -1955,10 +1956,9 @@ const examples: Example[] = [
     name: '直方图',
     title: '等候时长分布 · 分钟',
     create: () => {
-      const minutes = [0, 6, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 25, 26, 28, 29, 30, 32, 35, 39, 50, 59]
       const width = 10
-      const counts = Array.from<number>({ length: Math.floor(Math.max(...minutes) / width) + 1 }).fill(0)
-      for (const minute of minutes) {
+      const counts = Array.from<number>({ length: Math.floor(Math.max(...waitMinutes) / width) + 1 }).fill(0)
+      for (const minute of waitMinutes) {
         const bin = Math.floor(minute / width)
         counts[bin] = counts[bin]! + 1
       }
@@ -1978,7 +1978,7 @@ const examples: Example[] = [
               return ''
             }
             const count = counts[point.dataIndex]!
-            return `${point.name} 分钟 · ${count} 人 · 占比 ${(count / minutes.length * 100).toFixed(1)}%`
+            return `${point.name} 分钟 · ${count} 人 · 占比 ${(count / waitMinutes.length * 100).toFixed(1)}%`
           },
         },
         series: [{
@@ -1986,6 +1986,48 @@ const examples: Example[] = [
           barWidth: '100%',
           data: counts,
           label: { show: true, position: 'top' },
+        }],
+      })
+    },
+  },
+  {
+    id: 'ecdf',
+    name: '累计分布',
+    title: '等候时长 · 累计人数占比',
+    create: () => {
+      let count = 0
+      // 样本已升序排列，同一分钟的所有记录合并成一个台阶。
+      const data = Array.from({ length: 61 }, (_, minute) => {
+        while (count < waitMinutes.length && waitMinutes[count]! <= minute) {
+          count++
+        }
+        return [minute, count / waitMinutes.length * 100, count]
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44, left: 48 },
+        xAxis: { type: 'value', min: 0, max: 60, interval: 10 },
+        yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%' } },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { snap: true },
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [minute, percent, people] = data[point.dataIndex]!
+            return `≤ ${minute} 分钟 · ${people} 人 · ${percent!.toFixed(1)}%`
+          },
+        },
+        series: [{
+          type: 'line',
+          step: 'end',
+          showSymbol: false,
+          encode: { x: 0, y: 1 },
+          data,
         }],
       })
     },
