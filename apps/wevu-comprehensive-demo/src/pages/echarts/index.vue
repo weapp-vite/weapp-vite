@@ -286,7 +286,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <button size="mini" :disabled="exporting || initializing" @tap="toggleTheme">{{ dark ? '浅色图表' : '深色图表' }}</button>
     </view>
     <view class="chart-links">
-      <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 53 个示例 ›</navigator>
+      <navigator class="gallery-link" url="/pages/chart-gallery/index">图表画廊 · 54 个示例 ›</navigator>
       <button class="linked-toggle" :disabled="trendState !== 'ready' || collapsed" @tap="linked = !linked">
         {{ linked ? '关闭联动' : '联动订单图' }}
       </button>

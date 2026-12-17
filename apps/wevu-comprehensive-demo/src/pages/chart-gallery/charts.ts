@@ -1628,6 +1628,54 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'quadrant',
+    name: '四象限图',
+    title: '需求优先级 · 横轴成本，纵轴收益',
+    create: () => {
+      const threshold = 50
+      const tasks = [
+        { name: '搜索', value: [23, 76] },
+        { name: '推荐', value: [78, 70] },
+        { name: '换肤', value: [28, 19] },
+        { name: '动效', value: [74, 24] },
+        { name: '收藏', value: [50, 50] },
+      ]
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        xAxis: { type: 'value', min: 0, max: 100, interval: 25 },
+        yAxis: { type: 'value', min: 0, max: 100, interval: 25 },
+        tooltip: {
+          trigger: 'item',
+          position: { top: 0, left: 'center' },
+          renderMode: 'richText',
+          confine: true,
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [cost, benefit] = tasks[point.dataIndex]!.value
+            return `${point.name} · ${cost! >= threshold ? '高' : '低'}成本 ${cost} / ${benefit! >= threshold ? '高' : '低'}收益 ${benefit}`
+          },
+        },
+        series: [{
+          type: 'scatter',
+          symbolSize: 18,
+          label: { show: true, position: 'top', formatter: '{b}' },
+          markLine: {
+            z: 1,
+            silent: true,
+            symbol: 'none',
+            label: { show: false },
+            lineStyle: { color: '#be571f', type: 'dashed' },
+            data: [{ xAxis: threshold }, { yAxis: threshold }],
+          },
+          data: tasks,
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
