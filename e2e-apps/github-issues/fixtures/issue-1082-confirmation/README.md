@@ -16,5 +16,3 @@ WEAPP_VITE_E2E_RUNTIME_PROVIDER=devtools pnpm vitest run -c e2e/vitest.e2e.devto
 ```
 
 两种 provider 必须串行执行。本轮各通过 1 个 runtime 场景，三个文字检查点均通过，warning/error/exception 均为 0。完整的三系统性能门禁尚未完成，issue 保持 open。
-
-当前仓库使用的 Rolldown 可能只提供 `renderPatch` 补丁拉取接口。该接口尚未通过微信 DevTools 的小程序运行时会话替换验收，因此运行时能力探测会将显式 `stateful-experimental` 请求降级为 classic。DevTools 用例会确认降级原因和首屏交互可用；报告不会把 classic 模式记为 stateful 补丁交付通过。

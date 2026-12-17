@@ -49,7 +49,7 @@ describe('issue #1082: stateful publication confirmation', { concurrent: false }
     }
   }, 60_000)
 
-  it('verifies stateful delivery or a working classic fallback after client replacement', async (context) => {
+  it('continues delivering patches after the host replaces client sessions', async (context) => {
     context.onTestFailed(async () => {
       process.stdout.write(dev?.getOutput().slice(-12_000) ?? '')
       const diagnostics = await host?.evaluate((key: string) => {
@@ -62,19 +62,6 @@ describe('issue #1082: stateful publication confirmation', { concurrent: false }
     })
     const session = host!
     const page = await session.reLaunch(routes[0]!)
-    const hasStatefulClient = await session.evaluate((key: string) => {
-      const client = (globalThis as any)[key]
-      return typeof client?.getTransportState === 'function'
-    }, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)
-    if (!hasStatefulClient) {
-      expect(dev?.getOutput()).toContain('"reason":"runtime-contract"')
-      const current = await session.currentPage()
-      expect(await current.$('#source').then(node => node?.text())).toBe('vue-business-0')
-      await (await current.$('#increment'))!.tap()
-      await expect.poll(async () => (await current.$('#increment'))?.text()).toBe('1')
-      process.stdout.write('[issue-1082] runtime-contract classic fallback verified; the initial page remains interactive\n')
-      return
-    }
     await expect.poll(() => session.evaluate((key: string) => (globalThis as any)[key].getTransportState().initialReady, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toBe(true)
     const acceptance = createDomAcceptance(context, 'e2e-apps/github-issues/fixtures/issue-1082-confirmation', ['first', 'second', 'restored'].map(id => ({
       id,
