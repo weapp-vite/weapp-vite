@@ -18,6 +18,7 @@ const grid = { left: 40, right: 24, top: 26, bottom: 36 }
 const channels = ['搜索', '推荐', '社群', '广告', '直接访问']
 const shares = [36, 27, 18, 12, 7]
 const teams = ['产品', '设计', '研发', '运营', '市场']
+const stores = ['东街', '南站', '西湖', '北门', '中心']
 const areas = ['北园', '西园', '中心', '东园', '南园']
 
 export const batchSize = 64
@@ -1510,7 +1511,6 @@ const examples: Example[] = [
     name: '哑铃图',
     title: '满意度 · 空心为上月，实心为本月',
     create: () => {
-      const stores = ['东街', '南站', '西湖', '北门', '中心']
       const scores = [[78, 91], [88, 81], [85, 85], [72, 86], [92, 96]] as const
       return defineEChartsOptions({
         grid,
@@ -1548,6 +1548,53 @@ const examples: Example[] = [
             }
           },
         }],
+      })
+    },
+  },
+  {
+    id: 'bullet',
+    name: '子弹图',
+    title: '门店月销量 · 实际与目标',
+    create: () => {
+      const actual = [86, 68, 75, 0, 102]
+      const targets = [80, 90, 75, 60, 95]
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        legend: { top: 4, selectedMode: false },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const i = point.dataIndex
+            const gap = actual[i]! - targets[i]!
+            const status = gap === 0 ? '刚好达标' : `${gap > 0 ? '超出' : '还差'} ${Math.abs(gap)} 件`
+            return `${stores[i]} · ${status}\n实际 ${actual[i]} 件 / 目标 ${targets[i]} 件`
+          },
+        },
+        xAxis: { type: 'value', min: 0, max: 120, interval: 30 },
+        yAxis: { type: 'category', inverse: true, data: stores },
+        series: [
+          {
+            name: '实际',
+            type: 'bar',
+            showBackground: true,
+            barWidth: 14,
+            data: actual,
+          },
+          {
+            name: '目标',
+            type: 'scatter',
+            symbol: 'rect',
+            symbolSize: [4, 24],
+            itemStyle: { color: '#be571f', opacity: 1 },
+            data: targets.map((target, i) => [target, i]),
+          },
+        ],
       })
     },
   },
