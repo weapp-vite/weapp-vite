@@ -1439,6 +1439,41 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'temperature-band',
+    name: '温度区间带',
+    title: '一周气温 · 每日最低与最高温',
+    create: () => {
+      const lows = [-7, -5, -3, 0, 2, 4, 1]
+      const highs = [-2, 0, 4, 6, 9, 12, 8]
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        color: ['#5374d5', '#c56838'],
+        legend: { top: 4, selectedMode: false },
+        tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+        xAxis: { type: 'category', data: days, boundaryGap: false, axisLine: { onZero: false } },
+        yAxis: { type: 'value', axisLabel: { formatter: '{value}°' } },
+        series: [
+          {
+            name: '最低温',
+            type: 'line',
+            stack: 'temperature',
+            data: lows,
+            tooltip: { valueFormatter: value => `${value}°C` },
+          },
+          {
+            name: '最高温',
+            type: 'line',
+            stack: 'temperature',
+            stackStrategy: 'all',
+            areaStyle: { color: '#5374d5', opacity: 0.18 },
+            data: highs.map((high, i) => high - lows[i]!),
+            tooltip: { valueFormatter: (_, i) => `${highs[i]}°C` },
+          },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
