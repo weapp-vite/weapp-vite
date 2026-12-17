@@ -2221,7 +2221,8 @@ const examples: Example[] = [
   {
     id: 'price-volume',
     name: '量价联动',
-    title: '模拟行情 · K 线与成交量',
+    title: '量价联动 · 拖动滑块选日期',
+    disableScroll: true,
     create: () => {
       const quotes: [number, number, number, number, number][] = [
         [20, 26, 18, 28, 120],
@@ -2252,9 +2253,19 @@ const examples: Example[] = [
           },
         },
         grid: [
-          { ...grid, top: '20%', bottom: '40%' },
-          { ...grid, top: '68%', bottom: '13%' },
+          { ...grid, top: '18%', bottom: '51%' },
+          { ...grid, top: '56%', bottom: 68 },
         ],
+        dataZoom: {
+          type: 'slider',
+          xAxisIndex: [0, 1],
+          minValueSpan: 2,
+          bottom: 6,
+          height: 28,
+          realtime: false,
+          showDetail: false,
+          showDataShadow: false,
+        },
         xAxis: [
           { type: 'category', data: days, axisLabel: { show: false } },
           { type: 'category', gridIndex: 1, data: days },
