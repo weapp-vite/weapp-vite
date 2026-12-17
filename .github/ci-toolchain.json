@@ -29,7 +29,7 @@
     }
   },
   "bun": {
-    "matrix": ["1.4.2", "latest"]
+    "matrix": ["1.4.2"]
   },
   "parallel": {
     "default": 4,

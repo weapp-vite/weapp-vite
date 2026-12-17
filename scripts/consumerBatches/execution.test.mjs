@@ -127,7 +127,7 @@ describe('consumer completion and downloaded evidence', () => {
 it('rereads Node role evidence and refuses missing or mutated consumer and Dashboard artifacts', async () => {
   const { directory, identity } = await fixture()
   const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }
-  const plan = createNodeSupportPlan(identity, minimums, minimums)
+  const plan = createNodeSupportPlan(identity, minimums)
   for (const row of plan.matrix) {
     const output = path.join(directory, row.id)
     await mkdir(output)
@@ -137,7 +137,7 @@ it('rereads Node role evidence and refuses missing or mutated consumer and Dashb
     await writeFile(path.join(output, 'dashboard-public-types.json'), dashboard)
     await writeFile(path.join(output, 'node-support.json'), json({ schemaVersion: 1, identity, planHash: plan.planHash, node: row.node, roles: row.roles, status: 'passed', consumerHash: digest(consumer), dashboardHash: digest(dashboard) }))
   }
-  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(4)
+  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(2)
   const target = path.join(directory, plan.matrix[0].id, 'dashboard-public-types.json')
   await writeFile(target, json({ node: `v${plan.matrix[0].node}`, passed: false }))
   await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toThrow('digest')
@@ -148,7 +148,7 @@ it('rereads Node role evidence and refuses missing or mutated consumer and Dashb
 it('selects the latest Node support execution per version and refuses duplicate attempts', async () => {
   const { directory, identity } = await fixture()
   const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }
-  const plan = createNodeSupportPlan(identity, minimums, minimums)
+  const plan = createNodeSupportPlan(identity, minimums)
   for (const row of plan.matrix) {
     const output = path.join(directory, row.id)
     await mkdir(output)
