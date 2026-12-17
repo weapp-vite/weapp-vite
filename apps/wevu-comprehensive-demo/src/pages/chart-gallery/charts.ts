@@ -2218,6 +2218,70 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'price-volume',
+    name: '量价联动',
+    title: '模拟行情 · K 线与成交量',
+    create: () => {
+      const quotes: [number, number, number, number, number][] = [
+        [20, 26, 18, 28, 120],
+        [26, 23, 20, 30, 85],
+        [23, 27, 21, 29, 140],
+        [27, 27, 24, 31, 60],
+        [27, 33, 26, 36, 180],
+        [33, 31, 28, 34, 110],
+        [31, 36, 29, 39, 160],
+      ]
+      const up = '#c34538'
+      const down = '#16846c'
+      const flat = '#78849c'
+      return defineEChartsOptions({
+        axisPointer: { link: [{ xAxisIndex: 'all' }] },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter(params) {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [open, close, low, high, volume] = quotes[point.dataIndex]!
+            return `${point.name} · 开${open} 收${close} 低${low} 高${high} · ${volume}手`
+          },
+        },
+        grid: [
+          { ...grid, top: '20%', bottom: '40%' },
+          { ...grid, top: '68%', bottom: '13%' },
+        ],
+        xAxis: [
+          { type: 'category', data: days, axisLabel: { show: false } },
+          { type: 'category', gridIndex: 1, data: days },
+        ],
+        yAxis: [
+          { type: 'value', scale: true, splitNumber: 3 },
+          { type: 'value', gridIndex: 1, max: 200, interval: 100 },
+        ],
+        series: [
+          {
+            type: 'candlestick',
+            itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down, borderColorDoji: flat },
+            data: quotes.map(([open, close, low, high]) => [open, close, low, high]),
+          },
+          {
+            type: 'bar',
+            xAxisIndex: 1,
+            yAxisIndex: 1,
+            data: quotes.map(([open, close, , , volume]) => ({
+              value: volume,
+              itemStyle: { color: close === open ? flat : close > open ? up : down },
+            })),
+          },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
