@@ -1950,6 +1950,46 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'histogram',
+    name: '直方图',
+    title: '等候时长分布 · 分钟',
+    create: () => {
+      const minutes = [0, 6, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 25, 26, 28, 29, 30, 32, 35, 39, 50, 59]
+      const width = 10
+      const counts = Array.from({ length: Math.floor(Math.max(...minutes) / width) + 1 }, () => 0)
+      for (const minute of minutes) {
+        const bin = Math.floor(minute / width)
+        counts[bin] = counts[bin]! + 1
+      }
+      const labels = counts.map((_, i) => `${i * width}–${(i + 1) * width - 1}`)
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, fontSize: 10 } },
+        yAxis: { type: 'value', minInterval: 1, axisLabel: { formatter: '{value}人' } },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const count = counts[point.dataIndex]!
+            return `${point.name} 分钟 · ${count} 人 · 占比 ${(count / minutes.length * 100).toFixed(1)}%`
+          },
+        },
+        series: [{
+          type: 'bar',
+          barWidth: '100%',
+          data: counts,
+          label: { show: true, position: 'top' },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
