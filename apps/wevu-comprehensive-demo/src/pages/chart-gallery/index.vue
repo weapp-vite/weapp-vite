@@ -18,6 +18,7 @@ const detailDay = ref(-1)
 const themeHint = computed(() => getExample(active.value).themeHint ?? '')
 const dark = ref(false)
 const isSlider = computed(() => getExample(active.value).id === 'slider')
+const isPriceVolume = computed(() => getExample(active.value).id === 'price-volume')
 const overview = ref(false)
 const title = computed(() => {
   if (overview.value) {
@@ -81,6 +82,14 @@ function onBreakChange(event: EChartsEvents['axisbreakchanged']) {
 
 function toggleBreak() {
   preview.value?.dispatchAction({ type: 'toggleAxisBreak', yAxisIndex: 0, breaks: [trafficBreak] })
+}
+
+function showQuoteDays(count: number) {
+  preview.value?.dispatchAction({
+    type: 'dataZoom',
+    startValue: days.length - count,
+    endValue: days.length - 1,
+  })
 }
 
 function toggleWindow() {
@@ -166,8 +175,12 @@ function onError(error: Error) {
         <text>{{ overview ? '全部 168 小时' : '拖动手柄调整范围' }}</text>
         <button size="mini" @tap="toggleWindow">{{ overview ? '周末滑块' : '全周概览' }}</button>
       </view>
-      <view v-if="ready && themeHint" class="batch-actions">
-        <text>{{ themeHint }}</text>
+      <view v-if="ready && (themeHint || isPriceVolume)" class="batch-actions">
+        <template v-if="isPriceVolume">
+          <button size="mini" @tap="showQuoteDays(3)">近三日</button>
+          <button size="mini" @tap="showQuoteDays(days.length)">全周</button>
+        </template>
+        <text v-else>{{ themeHint }}</text>
         <button size="mini" @tap="dark = !dark">{{ dark ? '浅色图表' : '深色图表' }}</button>
       </view>
       <view v-if="ready && detailDay >= 0" class="batch-actions">
