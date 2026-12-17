@@ -25,6 +25,7 @@ interface ChartRange {
 }
 let initialRange: ChartRange | undefined
 let initialTraffic: [number, number] | undefined
+let initialBands: string | undefined
 let initialMonth = 0
 let initialLegendDay = 0
 const overview = ref(false)
@@ -49,6 +50,9 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (getExample(active.value).id === 'heatmap' && query?.bands && /^[01]{3}$/.test(query.bands)) {
+    initialBands = query.bands
+  }
   if (getExample(active.value).id === 'bubble' && query?.traffic) {
     const match = /^(\d{2,3}(?:\.\d+)?)-(\d{2,3}(?:\.\d+)?)$/.exec(query.traffic)
     if (match) {
@@ -112,6 +116,14 @@ function shareRange() {
 
 function shareChart() {
   const { id, name } = getExample(active.value)
+  if (id === 'heatmap') {
+    const maps = preview.value?.getOption()?.visualMap as { selected?: Record<number, boolean> }[] | undefined
+    const selected = maps?.[0]?.selected
+    const bands = selected ? [0, 1, 2].map(i => selected[i] === false ? '0' : '1').join('') : initialBands
+    if (bands && bands !== '111') {
+      return { title: `${name} · 访问量筛选`, query: `chart=${id}&bands=${bands}` }
+    }
+  }
   if (id === 'bubble') {
     const maps = preview.value?.getOption()?.visualMap as { range?: [number, number] }[] | undefined
     const range = maps?.[0]?.range ?? initialTraffic
@@ -155,6 +167,11 @@ function previewOption() {
     if (axisBreak) {
       Object.assign(axisBreak, { isExpanded: true })
     }
+  }
+  if (initialBands && option.visualMap) {
+    Object.assign(option.visualMap, {
+      selected: { 0: initialBands[0] === '1', 1: initialBands[1] === '1', 2: initialBands[2] === '1' },
+    })
   }
   if (initialTraffic && option.visualMap) {
     Object.assign(option.visualMap, { range: initialTraffic })
@@ -247,6 +264,7 @@ function select(index: number) {
   dark.value = false
   initialRange = undefined
   initialTraffic = undefined
+  initialBands = undefined
   initialMonth = 0
   initialLegendDay = 0
   overview.value = false
