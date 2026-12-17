@@ -2223,6 +2223,7 @@ const examples: Example[] = [
     name: '量价联动',
     title: '量价联动 · 拖动滑块选日期',
     disableScroll: true,
+    themeHint: '换肤保留量价日期范围',
     create: () => {
       const quotes: [number, number, number, number, number][] = [
         [20, 26, 18, 28, 120],
