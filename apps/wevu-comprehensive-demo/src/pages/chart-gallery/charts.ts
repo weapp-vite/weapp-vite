@@ -1742,6 +1742,55 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'activity-rings',
+    name: '多环进度',
+    title: '今日运动 · 轻触圆环查看目标',
+    create: () => {
+      const goals = [
+        { name: '步数', value: 7800, target: 10000, unit: '步', color: '#5374d5' },
+        { name: '锻炼', value: 30, target: 30, unit: '分钟', color: '#249879' },
+        { name: '站立', value: 12, target: 10, unit: '小时', color: '#c56838' },
+      ]
+      const labels = goals.map(goal => `${goal.name} ${Math.round(goal.value / goal.target * 100)}%`)
+      return defineEChartsOptions({
+        legend: {
+          orient: 'vertical',
+          right: '3%',
+          top: 'middle',
+          itemWidth: 12,
+          itemGap: 20,
+          selectedMode: false,
+          data: labels,
+        },
+        tooltip: {
+          trigger: 'item',
+          renderMode: 'richText',
+          confine: true,
+          position: { right: 0, top: 0 },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (point?.seriesIndex == null) {
+              return ''
+            }
+            const goal = goals[point.seriesIndex]!
+            return `${goal.name}\n${goal.value} / ${goal.target} ${goal.unit}`
+          },
+        },
+        series: goals.map((goal, i) => ({
+          type: 'pie' as const,
+          center: ['33%', '50%'],
+          radius: [`${65 - i * 20}%`, `${80 - i * 20}%`],
+          label: { show: false },
+          emphasis: { scale: false },
+          data: [
+            { name: labels[i]!, value: Math.min(goal.value, goal.target), itemStyle: { color: goal.color } },
+            { value: Math.max(0, goal.target - goal.value), itemStyle: { color: '#a0aec033' } },
+          ],
+        })),
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
