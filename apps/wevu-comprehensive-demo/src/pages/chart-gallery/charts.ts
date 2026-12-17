@@ -1888,6 +1888,68 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'error-bar',
+    name: '误差棒',
+    title: '配送耗时 · 均值与最短、最长时间',
+    create: () => {
+      const samples = [
+        [18, 22, 26, 30],
+        [20, 21, 22, 37],
+        [25, 25, 25, 25],
+        [22, 30, 31, 33],
+        [16, 20, 23, 25],
+      ]
+      const ranges = samples.map((values, i) => {
+        const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+        return [i, mean, Math.min(...values), Math.max(...values)]
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        xAxis: { type: 'category', data: stores },
+        yAxis: { type: 'value', min: 10, max: 40, axisLabel: { formatter: '{value}分' } },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [, mean, low, high] = ranges[point.dataIndex]!
+            return `${point.name} · 平均 ${mean} 分钟 · ${low === high ? '耗时相同' : `范围 ${low}–${high} 分钟`}`
+          },
+        },
+        series: [{
+          type: 'custom',
+          encode: { x: 0, y: [1, 2, 3] },
+          data: ranges,
+          renderItem: (_, api) => {
+            const category = api.value(0)
+            const [x, mean] = api.coord([category, api.value(1)])
+            const [, low] = api.coord([category, api.value(2)])
+            const [, high] = api.coord([category, api.value(3)])
+            const dot = { type: 'circle' as const, shape: { cx: x, cy: mean, r: 6 }, style: { fill: '#5374d5' } }
+            if (low === high) {
+              return dot
+            }
+            const style = { stroke: '#7486b2', lineWidth: 2 }
+            return {
+              type: 'group',
+              children: [
+                { type: 'line', shape: { x1: x, y1: low, x2: x, y2: high }, style },
+                { type: 'line', shape: { x1: x! - 9, y1: low, x2: x! + 9, y2: low }, style },
+                { type: 'line', shape: { x1: x! - 9, y1: high, x2: x! + 9, y2: high }, style },
+                dot,
+              ],
+            }
+          },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
