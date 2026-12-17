@@ -18,8 +18,20 @@ const failed = ref(false)
 const running = ref(false)
 const started = ref(false)
 const peak = ref(55)
-const rate = ref(110)
+const incomplete = ref(false)
+const lastPeak = ref(0)
+const lastResidual = ref(0)
 const count = ref(0)
+const feedback = computed(() => {
+  if (!count.value) {
+    return '等待按压'
+  }
+  if (lastPeak.value < 50) {
+    return '深度不足'
+  }
+  return lastPeak.value > 60 ? '深度过大' : '深度达标'
+})
+const rate = ref(110)
 const seconds = ref(0)
 const clock = computed(() => `${String(Math.floor(seconds.value / 60)).padStart(2, '0')}:${String(seconds.value % 60).padStart(2, '0')}`)
 let monitor: ReturnType<typeof createCompressionMonitor> | undefined
@@ -27,6 +39,14 @@ let timer: ReturnType<typeof setInterval> | undefined
 let elapsed = 0
 let phase = 0
 let lastTick = 0
+let cyclePeak = 0
+let cycleResidual = 0
+let residual = 0
+
+function selectMode(depth: number, partial: boolean) {
+  peak.value = depth
+  incomplete.value = partial
+}
 
 function pause() {
   if (timer !== undefined) {
@@ -41,6 +61,11 @@ function reset() {
   started.value = false
   elapsed = 0
   phase = 0
+  residual = 0
+  cyclePeak = 0
+  cycleResidual = 0
+  lastPeak.value = 0
+  lastResidual.value = 0
   count.value = 0
   seconds.value = 0
   monitor?.reset()
@@ -55,6 +80,10 @@ function toggle() {
     return
   }
   running.value = true
+  if (!started.value) {
+    cyclePeak = peak.value
+    cycleResidual = incomplete.value ? 12 : 0
+  }
   started.value = true
   lastTick = Date.now()
   timer = setInterval(() => {
@@ -67,9 +96,17 @@ function toggle() {
     phase -= cycles
     if (cycles) {
       count.value += cycles
+      lastPeak.value = cyclePeak
+      lastResidual.value = cycleResidual
+      residual = cycleResidual
+      cyclePeak = peak.value
+      cycleResidual = incomplete.value ? 12 : 0
     }
     seconds.value = Math.floor(elapsed / 1000)
-    const depth = phase < 0.88 ? peak.value * Math.sin(Math.PI * phase / 0.88) ** 2 : 0
+    if (phase >= 0.44) {
+      residual = cycleResidual
+    }
+    const depth = phase < 0.88 ? residual + (cyclePeak - residual) * Math.sin(Math.PI * phase / 0.88) ** 2 : residual
     monitor?.sample(elapsed, depth)
   }, 40)
 }
@@ -116,9 +153,22 @@ onUnload(pause)
         <text v-else>正在准备画布…</text>
       </view>
     </view>
+    <view class="feedback">
+      <view :class="{ warning: count && feedback !== '深度达标' }">
+        <text>{{ feedback }}</text>峰值 {{ lastPeak }} mm
+      </view>
+      <view :class="{ warning: lastResidual > 0 }">
+        <text>{{ !count ? '等待回弹' : lastResidual ? '回弹失败' : '完全回弹' }}</text>残留 {{ lastResidual }} mm
+      </view>
+    </view>
     <view class="readings">
-      <view>训练时长<text>{{ clock }}</text></view>
-      <view>完整按压<text>{{ count }} 次</text></view>
+      <text>成人模拟 · 目标 50–60 mm</text>
+      <text>{{ clock }} · {{ count }} 次</text>
+    </view>
+    <view class="modes">
+      <button :class="{ selected: !incomplete && peak < 50 }" @tap="selectMode(35, false)">深度不足</button>
+      <button :class="{ selected: !incomplete && peak >= 50 && peak <= 60 }" @tap="selectMode(55, false)">深度达标</button>
+      <button :class="{ selected: incomplete }" @tap="selectMode(55, true)">回弹失败</button>
     </view>
     <view class="settings">
       <view class="setting">
@@ -188,20 +238,37 @@ onUnload(pause)
   color: white;
 }
 
-.readings {
-  padding: 26rpx 0;
-  text-align: center;
+.feedback, .modes {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 16rpx;
 }
-.readings view { flex: 1; }
-.readings view + view { border-left: 1px solid #d9e1eb; }
 
-.readings text {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 40rpx;
-  font-weight: 600;
-  color: #1a253c;
+.feedback view {
+  flex: 1;
+  padding: 14rpx 0;
+  font-size: 24rpx;
+  color: #126854;
+  text-align: center;
+  background: #def5ed;
+  border-radius: 16rpx;
 }
+
+.feedback .warning {
+  color: #9a3412;
+  background: #ffead9;
+}
+
+.feedback text {
+  display: block;
+  margin-bottom: 4rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.readings { padding: 16rpx 0 0; }
+
+.modes { margin-bottom: 16rpx; }
 
 .settings {
   padding: 12rpx 24rpx;
@@ -222,6 +289,8 @@ onUnload(pause)
   border-radius: 16rpx;
 }
 .training button::after { border: none; }
+.modes button { flex: 1; font-size: 26rpx; line-height: 80rpx; }
+.modes .selected { color: white; background: #354360; }
 .training button[disabled] { opacity: 0.45; }
 .setting button { width: 88rpx; font-size: 40rpx; }
 .actions { gap: 20rpx; margin: 28rpx 0 20rpx; }

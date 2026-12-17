@@ -61,7 +61,7 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     const fraction = current.depth / maxDepth
     ribs.attr({ scaleY: 1 - fraction * 0.32, scaleX: 1 + fraction * 0.05 })
     marker.attr({ y: fraction * 21, scaleX: 1 - fraction * 0.2, scaleY: 1 - fraction * 0.2 })
-    const state = current.depth < 1 ? '已回弹' : previous && previous.depth > current.depth ? '回弹中' : '按压中'
+    const state = current.depth < 1 ? '已回弹' : previous?.depth === current.depth ? '未回弹' : previous && previous.depth > current.depth ? '回弹中' : '按压中'
     if (phaseLabel.style.text !== state) {
       phaseLabel.setStyle({ text: state })
     }
@@ -100,6 +100,10 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
       root.add(new graphic.Line({ shape: { x1: start, x2: end, y1: y, y2: y }, style: { stroke: grid } }))
       root.add(new graphic.Line({ shape: { x1: x, x2: x, y1: top, y2: bottom }, style: { stroke: grid } }))
     }
+    root.add(new graphic.Rect({
+      shape: { x: start, y: top + (bottom - top) * 50 / maxDepth, width: end - start, height: (bottom - top) * 10 / maxDepth },
+      style: { fill: 'rgba(82, 227, 193, 0.16)' },
+    }))
     root.add(text('4 秒前', start + 8, bottom + 18, 11))
     root.add(text('现在', end - 6, bottom + 18, 11))
     root.add(trace)
