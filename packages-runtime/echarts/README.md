@@ -83,7 +83,9 @@ const preload = provideEChartsBundle(loadCharts, {
 
 生产构建后检查主包入口是否生成 `require.async`，并检查共享依赖的归属。综合示例将 `@wevu/echarts/core` 与共用的 ECharts、ZRender 实现分到普通分包的引擎文件，避免异步柱状图为了获取注册助手而执行趋势页的缩放和指示器代码。其他项目应按自己的分包边界配置，不能让主包同步引用分包文件。
 
-在仓库根目录运行 `pnpm --filter wevu-comprehensive-demo build`，随后运行 `pnpm --filter wevu-comprehensive-demo test:chart-size`。检查会执行生产产物中的异步入口，统计它同步加载的 JS 文件，验证依赖留在普通图表分包且总计不超过 512 KiB。这个数字不是微信分包下载大小：首次下载仍以整个分包为单位。
+在仓库根目录运行 `pnpm --filter wevu-comprehensive-demo build`，随后运行 `pnpm --filter wevu-comprehensive-demo test:chart-size`。检查会从生产产物的应用入口、首页和两个图表示例页追踪同步依赖，检查图表分包未被同步引用或配置为页面预下载，并确认两个示例页能通过微信 `require.async` 到达普通分包入口。
+
+检查还会执行异步入口，统计它同步加载的 JS 文件，验证依赖留在普通图表分包且总计不超过 512 KiB。这个数字不是微信分包下载大小：首次下载仍以整个分包为单位。
 
 ## 微信图表画廊
 
