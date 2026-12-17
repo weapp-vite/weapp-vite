@@ -25,6 +25,7 @@ interface ChartRange {
 }
 let initialRange: ChartRange | undefined
 let initialMonth = 0
+let initialLegendDay = 0
 const overview = ref(false)
 const title = computed(() => {
   if (overview.value) {
@@ -64,8 +65,14 @@ onLoad((query) => {
       }
     }
   }
-  if (getExample(active.value).detail && query?.day && /^[1-7]$/.test(query.day)) {
-    detailDay.value = Number(query.day) - 1
+  if (query?.day && /^[1-7]$/.test(query.day)) {
+    const example = getExample(active.value)
+    if (example.detail) {
+      detailDay.value = Number(query.day) - 1
+    }
+    else if (example.id === 'scroll-legend') {
+      initialLegendDay = Number(query.day) - 1
+    }
   }
 })
 
@@ -94,8 +101,16 @@ function shareChart() {
     const month = (timeline?.[0]?.currentIndex ?? initialMonth) + 1
     return { title: `${name} · ${month} 月销量`, query: `chart=${id}${month === 1 ? '' : `&month=${month}`}` }
   }
+  if (id === 'scroll-legend') {
+    const legend = preview.value?.getOption()?.legend as { selected: Record<string, boolean> }[] | undefined
+    const selected = legend?.[0]?.selected
+    const index = selected ? days.findIndex(day => selected[day]) : -1
+    const day = index < 0 ? initialLegendDay : index
+    return { title: `${name} · ${days[day]}小时客流`, query: `chart=${id}${day ? `&day=${day + 1}` : ''}` }
+  }
   const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
-  return { title: `${name} · ${title.value}`, query: `chart=${id}${day}${shareRange()}` }
+  const shareTitle = title.value.startsWith(`${name} · `) ? title.value : `${name} · ${title.value}`
+  return { title: shareTitle, query: `chart=${id}${day}${shareRange()}` }
 }
 
 onShareAppMessage(() => {
@@ -109,6 +124,12 @@ provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
+  if (initialLegendDay && option.legend) {
+    Object.assign(option.legend, {
+      selected: Object.fromEntries(days.map((day, i) => [day, i === initialLegendDay])),
+      scrollDataIndex: initialLegendDay,
+    })
+  }
   if (initialMonth && option.baseOption?.timeline) {
     Object.assign(option.baseOption.timeline, { currentIndex: initialMonth })
   }
@@ -191,6 +212,7 @@ function select(index: number) {
   dark.value = false
   initialRange = undefined
   initialMonth = 0
+  initialLegendDay = 0
   overview.value = false
   expanded.value = false
   active.value = index

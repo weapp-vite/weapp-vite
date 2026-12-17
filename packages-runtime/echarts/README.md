@@ -310,6 +310,8 @@ const option = defineEChartsOptions({
 
 微信画廊 `/pages/chart-gallery/index?chart=scroll-legend` 使用 `legend.type: 'scroll'` 和 `selectedMode: 'single'`，点击翻页箭头浏览日期，点选日期查看当天客流。原地换肤会保留选中项和图例起始位置 `scrollDataIndex`，无需页面额外转发图例事件。
 
+分享给好友、分享到朋友圈或收藏时保留选中日，不记录只翻页未选中的日期。`?chart=scroll-legend&day=6` 直接显示周六客流，并将周六移到可见位置。周一省略 `day`，无效日期回退到周一。
+
 ### 多图联动与延迟加入
 
 在页面 `setup` 中调用一次 `const group = useEChartsGroup()`，将返回值通过 `:group="group"` 传给多张图。每次调用创建独立的 ECharts 联动组，页面作用域销毁时断开连接。已有 `echarts.connect()` 连接的项目仍可直接传入自己的组名。
