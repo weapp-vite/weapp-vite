@@ -1505,6 +1505,52 @@ const examples: Example[] = [
       ],
     }),
   },
+  {
+    id: 'dumbbell',
+    name: '哑铃图',
+    title: '满意度 · 空心为上月，实心为本月',
+    create: () => {
+      const stores = ['东街', '南站', '西湖', '北门', '中心']
+      const scores = [[78, 91], [88, 81], [85, 85], [72, 86], [92, 96]] as const
+      return defineEChartsOptions({
+        grid,
+        xAxis: { type: 'value', min: 70, max: 100, interval: 5 },
+        yAxis: { type: 'category', inverse: true, data: stores },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [before, after] = scores[point.dataIndex]!
+            const delta = after - before
+            const change = delta === 0 ? '持平' : `${delta > 0 ? '+' : ''}${delta} 分`
+            return `${stores[point.dataIndex]} · ${change}\n上月 ${before} 分　本月 ${after} 分`
+          },
+        },
+        series: [{
+          type: 'custom',
+          encode: { x: [1, 2], y: 0 },
+          data: scores.map(([before, after], i) => [i, before, after]),
+          renderItem: (_, api) => {
+            const [x1, y] = api.coord([api.value(1), api.value(0)])
+            const [x2] = api.coord([api.value(2), api.value(0)])
+            return {
+              type: 'group',
+              children: [
+                { type: 'line', shape: { x1, y1: y, x2, y2: y }, style: { stroke: '#8499ce', lineWidth: 3 } },
+                { type: 'circle', shape: { cx: x1, cy: y, r: 7 }, style: { fill: '#fff', stroke: '#5374d5', lineWidth: 2 } },
+                { type: 'circle', shape: { cx: x2, cy: y, r: 4 }, style: { fill: '#5374d5' } },
+              ],
+            }
+          },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
