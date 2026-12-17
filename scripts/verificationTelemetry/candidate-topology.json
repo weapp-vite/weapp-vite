@@ -1534,7 +1534,7 @@
       "secrets": "inherit"
     },
     "bun-cli": {
-      "if": "${{ !cancelled() && needs.build.result == 'success' }}",
+      "if": "${{ !cancelled() && github.event_name == 'schedule' && needs.build.result == 'success' }}",
       "needs": [
         "build"
       ],

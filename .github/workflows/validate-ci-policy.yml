@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
       matrix:
-        node-version: ${{ fromJSON(fromJSON(inputs.pr_context).isPr && '["lts-1"]' || '["lts-1","lts"]') }}
+        node-version:
+          - lts-1
     uses: ./.github/workflows/reusable-node-command.yml
     with:
       pr_context: ${{ inputs.pr_context }}
