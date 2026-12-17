@@ -2,15 +2,15 @@ import { expect, it } from 'vitest'
 import { resolveStatefulHmrDevEngineFallback, resolveStatefulHmrStartupFallback } from './hmrRuntimeHostCapabilities'
 import { loadHostRolldown } from './viteHost/engine'
 
-it('admits WeChat stateful startup only when its host engine exposes the client-registration API', async () => {
+it('admits the installed pull engine for WeChat and preserves the platform boundary', async () => {
   const { DevEngine } = await loadHostRolldown()
-  expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' }))
-    .toEqual(resolveStatefulHmrDevEngineFallback(DevEngine))
+  expect(typeof DevEngine.prototype.renderPatch).toBe('function')
+  expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'stateful-experimental' })).toBeUndefined()
   expect(await resolveStatefulHmrStartupFallback({ platform: 'weapp', runtime: 'classic' })).toBeUndefined()
   expect(await resolveStatefulHmrStartupFallback({ platform: 'alipay', runtime: 'stateful-experimental' })).toMatchObject({ code: 'platform' })
 })
 
-it('falls back when Rolldown exposes pull HMR without the push client-registration API', () => {
+it('requires renderPatch even if an older engine exposes client registration', () => {
   class PushHmrDevEngine {
     registerClient() {}
   }
@@ -18,7 +18,7 @@ it('falls back when Rolldown exposes pull HMR without the push client-registrati
     renderPatch() {}
   }
 
-  expect(resolveStatefulHmrDevEngineFallback(PushHmrDevEngine)).toBeUndefined()
-  expect(resolveStatefulHmrDevEngineFallback(PullHmrDevEngine)).toMatchObject({ code: 'runtime-contract' })
+  expect(resolveStatefulHmrDevEngineFallback(PushHmrDevEngine)).toMatchObject({ code: 'runtime-contract', message: expect.stringContaining('renderPatch') })
+  expect(resolveStatefulHmrDevEngineFallback(PullHmrDevEngine)).toBeUndefined()
   expect(resolveStatefulHmrDevEngineFallback(undefined)).toMatchObject({ code: 'runtime-contract' })
 })

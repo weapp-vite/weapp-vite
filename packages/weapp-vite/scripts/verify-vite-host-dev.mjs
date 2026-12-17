@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 import { readEmittedStylesheet } from '../../../e2e/utils/emittedStylesheet.ts'
 import { createNativeHostControl } from './consumerHmr/hostControl/index.mjs'
 import { verifyReactTemplateHmr } from './consumerHmr/reactTemplate.mjs'
@@ -35,7 +36,15 @@ await writeFile(path.join(root, 'config-calls.txt'), '')
 let logs = ''
 let exited = false
 const originals = new Map()
+// 从独立安装的宿主判断预期，不能让进程自己输出的回退日志决定是否通过。
 let statefulCapabilityFallback = false
+if (operation === 'stateful-dev') {
+  const compiler = createRequire(require.resolve('weapp-vite/package.json'))
+  const host = createRequire(compiler.resolve('vite/package.json'))
+  const entry = host.resolve(toolchain === 'vite-plus' ? '@voidzero-dev/vite-plus-core/rolldown/experimental' : 'rolldown/experimental')
+  const { DevEngine } = await import(pathToFileURL(entry).href)
+  statefulCapabilityFallback = typeof DevEngine?.prototype?.renderPatch !== 'function'
+}
 const independentSource = 'src/subpackages/independent-wevu/pages/entry/index.vue'
 const independentOutput = 'subpackages/independent-wevu/pages/entry/index.wxml'
 for (const file of profile === 'platform' ? ['src/pages/index/index.vue', 'vite.config.mts'] : profile === 'lib' ? ['src/components/interactive-native/index.ts', 'src/components/interactive-vue/index.vue', 'vite.config.mts'] : profile === 'plugin' ? ['shared/shared-data.ts', 'plugin/plugin.json', 'vite.config.mts'] : profile === 'react' ? ['src/pages/static/view.tsx', 'vite.config.mts'] : profile === 'independent' ? [independentSource, 'vite.config.mts'] : profile === 'worker' ? ['src/workers/messages/message.ts', 'vite.config.mts'] : ['src/pages/native/index.ts', 'src/pages/vue/index.vue', 'src/pages/native/index.wxml', 'vite.config.mts']) {
@@ -110,6 +119,15 @@ async function waitForDevReady(pattern = /开发服务已就绪|小程序开发�
   assert(ready(), `Native ${toolchain} ${stage} did not become ready: ${logs}`)
 }
 
+async function assertRequestedRuntime() {
+  if (statefulCapabilityFallback) {
+    await assertConsumerClassicSession({ root, operation, output: logs, expectedReason: 'runtime-contract', expectedConfigLoads: 1 })
+  }
+  else {
+    await assertConsumerStatefulStartup({ root, output: logs })
+  }
+}
+
 const errors = []
 try {
   if (profile === 'platform') {
@@ -141,13 +159,11 @@ try {
   await waitForWatchRound(1)
   await waitForDevReady()
   if (operation === 'stateful-dev') {
-    statefulCapabilityFallback = logs.includes('[weapp-vite] HMR fallback ')
     if (statefulCapabilityFallback) {
-      await assertConsumerClassicSession({ root, operation, output: logs, expectedReason: 'runtime-contract', expectedConfigLoads: 1 })
+      await waitForDevReady(/\[weapp-vite\] HMR classic ready /, 'startup classic fallback')
+      assert.match(logs, /\[weapp-vite\] HMR fallback .*renderPatch/)
     }
-    else {
-      await assertConsumerStatefulStartup({ root, output: logs })
-    }
+    await assertRequestedRuntime()
   }
   if (profile === 'tailwind') {
     await verifyStylesheetHmr({
@@ -273,6 +289,9 @@ try {
     await waitForWatchRound(3)
     assert.equal(await readFile(path.join(root, 'config-calls.txt'), 'utf8'), 'loaded\n')
     console.log(`${toolchain}: native ${operation} initial output and TS/Vue updates passed with the expected configuration handoff`)
+  }
+  if (operation === 'stateful-dev' && profile !== 'tailwind' && profile !== 'react') {
+    await assertRequestedRuntime()
   }
 }
 catch (error) {

@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { runInNewContext } from 'node:vm'
 import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
+import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
 import { StatefulHmrTransport } from './transport'
 
@@ -149,7 +150,6 @@ describe('stateful HMR client failure reporting', () => {
     const requests: any[] = []
     const context: Record<string, any> = {
       console: { error: vi.fn(), warn: vi.fn() },
-      __rolldown_runtime__: { prepareUpdate: vi.fn(), applyPreparedUpdate: vi.fn() },
       setTimeout: vi.fn(),
       clearTimeout: vi.fn(),
       wx: {
@@ -158,8 +158,8 @@ describe('stateful HMR client failure reporting', () => {
           return { abort: vi.fn() }
         },
       },
-      [WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]: { ready: true, beginUpdate: vi.fn(), endUpdate: vi.fn() },
     }
+    runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
     runInNewContext(createStatefulHmrControlSource(control), context)
     requests[0].success({ statusCode: 200, data: { type: 'registered' } })
     const client = context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]
@@ -199,7 +199,6 @@ describe('stateful HMR client failure reporting', () => {
     const message = scenario === 'registration-like business exception' ? 'Native registration failed; classic rebuild is required.' : 'replacement setup failed'
     const context: Record<string, any> = {
       console: { error: vi.fn(), warn: vi.fn() },
-      __rolldown_runtime__: { prepareUpdate: vi.fn(), applyPreparedUpdate: vi.fn() },
       setTimeout: vi.fn(),
       clearTimeout: vi.fn(),
       wx: {
@@ -210,7 +209,8 @@ describe('stateful HMR client failure reporting', () => {
       },
     }
     if (scenario !== 'missing bridge') {
-      context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY] = { ready: true, beginUpdate: vi.fn(), endUpdate }
+      runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
+      context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY].endUpdate = endUpdate
     }
     runInNewContext(createStatefulHmrControlSource({ buildId: 'build', token: 'test-token', url: 'http://localhost/hmr' }), context)
     requests[0].success({ statusCode: 200, data: { type: 'registered' } })

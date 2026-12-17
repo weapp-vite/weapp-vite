@@ -10,7 +10,7 @@ export const statefulHmrUpdatePropagationSource = `
         const callbacks = this.contexts.get(boundary)?.callbacks.filter(({ deps }) =>
           Array.isArray(deps) ? deps.includes(acceptedVia) : deps === acceptedVia
         ) ?? [];
-        boundaries.set(key, { boundary, acceptedVia, callbacks: [...callbacks] });
+        boundaries.set(key, { boundary, acceptedVia, callbacks });
       }
     };
     for (const changed of uniqueIds) {
@@ -61,6 +61,7 @@ export const statefulHmrUpdatePropagationSource = `
         continue;
       }
       if (count !== this.registerCount) continue;
+      update.generation = this.knownGen;
       return update;
     }
   }

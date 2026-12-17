@@ -42,11 +42,9 @@ export class StatefulHmrTransport {
   private pageSession?: string
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
-  private confirmationChain: Promise<void> = Promise.resolve()
   private publishedVersion = 0
-  private executedVersion = 0
   private clientExecutedVersion = 0
-  private initialPayloads = new Map<string, () => Promise<void>>()
+  private initialReady = false
   private pullChain: Promise<void> = Promise.resolve()
   private readonly pulls = new Map<string, {
     sessionId: string
@@ -57,12 +55,7 @@ export class StatefulHmrTransport {
     reject: (error: Error) => void
   }>()
 
-  private readonly initializedSessions = new Set<string>()
-  private readonly executions = new Map<number, {
-    resolve: () => void
-    reject: (error: Error) => void
-    delivered: () => Promise<void>
-  }>()
+  private readonly executions = new Map<number, PromiseWithResolvers<void>>()
 
   constructor(
     private readonly server: ViteDevServer,
@@ -126,11 +119,11 @@ export class StatefulHmrTransport {
     }
   }
 
-  addDelta(code: string, changedIds: string[], delivered?: () => Promise<void>): Promise<void> {
+  addDelta(code: string, changedIds: string[]): Promise<void> {
     this.apply({ type: 'delta-added', bytes: Buffer.byteLength(code), changedIds, code })
     const execution = Promise.withResolvers<void>()
     void execution.promise.catch(() => {})
-    this.executions.set(this.state.hostVersion, { ...execution, delivered: delivered ?? (async () => {}) })
+    this.executions.set(this.state.hostVersion, execution)
     this.respondToAll({ type: 'changed' })
     return execution.promise
   }
@@ -146,58 +139,31 @@ export class StatefulHmrTransport {
     }
     this.pulls.clear()
     this.publishedVersion = 0
-    this.executedVersion = 0
     this.clientExecutedVersion = 0
   }
 
-  private async acknowledge(body: ClientReport): Promise<void> {
+  private acknowledge(body: ClientReport): boolean {
     if (!this.isCurrentClient(body)
       || !Number.isInteger(body.version) || body.version < 0 || body.version > this.publishedVersion) {
-      return
+      return false
     }
+    this.acknowledgeInitial(body)
     // 执行账本属于构建宿主；IDE 重建客户端会清除传输 inFlight，但不能丢弃待确认执行。
-    const buildId = this.state.buildId
-    for (const [version, execution] of [...this.executions]) {
+    for (const [version, execution] of this.executions) {
       if (version > body.version) {
         break
       }
-      await execution.delivered()
-      if (!this.isCurrentClient(body) || this.state.buildId !== buildId || this.executions.get(version) !== execution) {
-        return
-      }
       this.executions.delete(version)
-      this.executedVersion = Math.max(this.executedVersion, version)
       execution.resolve()
       this.reportStage('script-executed', body.sessionId, version)
     }
-    if (body.sessionId === this.state.activeSessionId) {
-      this.clientExecutedVersion = Math.max(this.clientExecutedVersion, body.version)
-    }
+    this.clientExecutedVersion = Math.max(this.clientExecutedVersion, body.version)
+    return true
   }
 
-  registerInitialPayloads(files: string[], delivered: (file: string) => Promise<void>): void {
-    this.initializedSessions.clear()
-    this.initialPayloads = new Map(files.map(file => [file, () => delivered(file)]))
-  }
-
-  private async acknowledgeInitial(body: ClientReport): Promise<void> {
-    if (!this.isCurrentClient(body) || !Array.isArray(body.payloads)) {
-      return
-    }
-    const payloads = this.initialPayloads
-    for (const file of body.payloads) {
-      const delivered = payloads.get(file)
-      if (delivered) {
-        await delivered()
-        // 等待原生确认期间可切换构建或客户端，旧回调不能消费新一代同名文件。
-        if (!this.isCurrentClient(body) || this.initialPayloads !== payloads) {
-          return
-        }
-        payloads.delete(file)
-      }
-    }
-    if (body.payloads.includes('app.js') && !this.initializedSessions.has(body.sessionId)) {
-      this.initializedSessions.add(body.sessionId)
+  private acknowledgeInitial(body: ClientReport): void {
+    if (!this.initialReady && Array.isArray(body.payloads) && body.payloads.includes('app.js')) {
+      this.initialReady = true
       this.reportStage('script-executed', body.sessionId, 0)
     }
   }
@@ -209,6 +175,8 @@ export class StatefulHmrTransport {
   commitFullBuild(buildId: string): void {
     this.cancelPendingDeliveries()
     this.apply({ type: 'full-build-committed', buildId })
+    this.initialReady = false
+    this.pageSession = undefined
     this.suspended = false
     this.reportStage('output-published')
     this.respondToAll({ type: 'rebuilding' })
@@ -325,6 +293,7 @@ export class StatefulHmrTransport {
       })
       if (this.state.activeSessionId !== previousSession) {
         this.clientExecutedVersion = 0
+        this.initialReady = false
         for (const pull of this.pulls.values()) {
           pull.reject(new Error('HMR client replaced'))
         }
@@ -339,23 +308,11 @@ export class StatefulHmrTransport {
         respond(response, 202, { type: 'rebuilding' })
         return
       }
-      try {
-        const confirmation = this.confirmationChain.then(() => this.acknowledgeInitial(body))
-        this.confirmationChain = confirmation.catch(() => {})
-        await confirmation
-      }
-      catch {
-        respond(response, 500, { type: 'confirmation-failed' })
-        return
-      }
-      if (!this.isCurrentClient(body)) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
-        return
-      }
+      this.acknowledgeInitial(body)
       respond(response, 200, {
         type: 'registered',
         acknowledgement: 'explicit-v1',
-        ...(body.initialReady !== undefined ? { ready: this.initializedSessions.has(body.sessionId) } : {}),
+        ...(body.initialReady !== undefined ? { ready: this.initialReady } : {}),
       })
       if (pageLoaded) {
         this.pageSession = body.sessionId
@@ -373,37 +330,20 @@ export class StatefulHmrTransport {
       respond(response, 202, { type: 'publishing' })
       return
     }
-    if (body.action === 'ack' && (body.buildId !== this.state.buildId || body.sessionId !== this.state.activeSessionId
-      || !Number.isInteger(body.version) || body.version < 0 || body.version > this.publishedVersion)) {
-      respond(response, 409, { type: 'confirmation-failed' })
-      return
-    }
-    try {
-      const confirmation = this.confirmationChain.then(async () => {
-        await this.acknowledgeInitial(body)
-        await this.acknowledge(body)
-      })
-      this.confirmationChain = confirmation.catch(() => {})
-      await confirmation
-    }
-    catch {
-      respond(response, 500, { type: 'confirmation-failed' })
-      return
-    }
+    const acknowledged = this.acknowledge(body)
     if (body.action === 'ack') {
-      if (body.buildId !== this.state.buildId || body.sessionId !== this.state.activeSessionId || body.version > this.executedVersion) {
+      if (!acknowledged) {
         respond(response, 409, { type: 'confirmation-failed' })
         return
       }
       respond(response, 200, { type: 'acknowledged', version: body.version })
       return
     }
-    if (body.initialReady === false && body.buildId === this.state.buildId && body.sessionId === this.state.activeSessionId && this.initializedSessions.has(body.sessionId)) {
+    if (acknowledged && body.initialReady === false && this.initialReady) {
       respond(response, 200, { type: 'ready' })
       return
     }
-    if (body.buildId === this.state.buildId && body.sessionId === this.state.activeSessionId
-      && Number.isInteger(body.version) && body.version >= 0 && body.version < this.clientExecutedVersion) {
+    if (acknowledged && body.version < this.clientExecutedVersion) {
       respond(response, 200, { type: 'changed' })
       return
     }

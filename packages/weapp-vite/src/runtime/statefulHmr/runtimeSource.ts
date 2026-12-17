@@ -35,7 +35,7 @@ class WeappViteHotContext {
     else this.callbacks.push({ deps: args[0], callback: args[1] });
   }
   acceptExports(_exports, callback) { this.accept(callback); }
-  dispose() {}
+  dispose(callback) { this.disposer = callback; }
   prune() {}
   invalidate() {}
   on() {}
@@ -49,27 +49,6 @@ class WeappViteDevRuntime extends BaseDevRuntime {
   applyingPatch = false;
   currentModuleId = '';
   registrationModuleId = '';
-  createEsmInitializer = (id, initialize, _deduplicate, result) => () => {
-    if (!initialize) return result;
-    const callback = initialize;
-    initialize = undefined;
-    const previousId = this.currentModuleId;
-    this.currentModuleId = id;
-    try { result = callback(id); }
-    finally { this.currentModuleId = previousId; }
-    if (this.applyingPatch) this.patchedModules.add(id);
-    return result;
-  };
-  createCjsInitializer = (id, initialize, _deduplicate, module) => () => {
-    if (module) return module.exports;
-    module = { exports: {} };
-    const previousId = this.currentModuleId;
-    this.currentModuleId = id;
-    try { initialize(module.exports, module, id); }
-    finally { this.currentModuleId = previousId; }
-    if (this.applyingPatch) this.patchedModules.add(id);
-    return module.exports;
-  };
   requestQuery(updateIds, lazyIds, nonce) { return this.encodeHave(updateIds, lazyIds, nonce); }
   patchUrl(query) { return query; }
   importPatch(query) { return globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].pullPatch(query); }
@@ -110,32 +89,20 @@ class WeappViteDevRuntime extends BaseDevRuntime {
   beginPatch() { this.applyingPatch = true; }
   endPatch() { this.applyingPatch = false; }
 ${statefulHmrUpdatePropagationSource}
-  applyUpdates(boundaries) {
-    for (const [boundary, acceptedVia] of boundaries) {
-      const context = this.contexts.get(boundary);
-      if (!context) continue;
-      const callbacks = [...context.callbacks];
-      if (boundary === acceptedVia) context.callbacks = [];
-      for (const { deps, callback } of callbacks) {
-        if (!callback) continue;
-        if (Array.isArray(deps)) {
-          if (deps.includes(acceptedVia)) callback(deps.map((id) => this.loadExports(id)));
-        } else if (deps === acceptedVia) callback(this.loadExports(acceptedVia));
-      }
-    }
-  }
 }
-const runtime = typeof BaseDevRuntime.prototype.ensureRunnable === 'function'
-  ? new WeappViteDevRuntime('weapp-vite-stateful')
-  : new WeappViteDevRuntime(undefined, 'weapp-vite-stateful');
-if (typeof runtime.setOutputGeneration === 'function') {
-  const generation = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}]?.outputGeneration;
-  if (Number.isInteger(generation)) runtime.setOutputGeneration(generation);
-  runtime.hooks = {
-    onPayloadReleased(query) { globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.releasePayload(query); },
-    onModuleCacheRemoval() {},
-  };
-}
+const runtime = new WeappViteDevRuntime('weapp-vite-stateful');
+const generation = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}]?.outputGeneration;
+if (Number.isInteger(generation)) runtime.setOutputGeneration(generation);
+runtime.hooks = {
+  onPayloadReleased(query) { globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.releasePayload(query); },
+  onModuleCacheRemoval(id) {
+    const context = runtime.contexts.get(id);
+    if (!context) return;
+    context.disposer?.(context.data);
+    context.disposer = undefined;
+    context.callbacks.length = 0;
+  },
+};
 globalThis.__rolldown_runtime__ = runtime;
 const bridgeKey = ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)};
 const definitions = new Map();
@@ -520,6 +487,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
 (() => {
   const control = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}];
   globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.stop?.();
+  if (Number.isInteger(control.outputGeneration)) globalThis.__rolldown_runtime__?.setOutputGeneration(control.outputGeneration);
   let version = 0;
   const payloads = [];
   let initialReady = false;
@@ -532,6 +500,9 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   let lastResponse;
   let timer;
   const pulls = new Map();
+  // 旧客户端的异步拉取可能在控制脚本重载后才释放，不能用新会话发送它的回执。
+  const ownedPayloads = new Set();
+  const runtimeMethods = ['prepareUpdate', 'prepareRunnableUpdate', 'ensureRunnable', 'applyPreparedUpdate', 'refetchDropped'];
   const resourceRequests = new Map();
   const reportResource = (action, query) => new Promise((resolve, reject) => {
     if (phase === 'stopped') {
@@ -689,7 +660,8 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       if (classicFallbackRequested || phase === 'stopped') return false;
       const bridge = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}];
       const runtime = globalThis.__rolldown_runtime__;
-      if (bridge?.ready && typeof runtime?.prepareUpdate === 'function' && typeof runtime?.applyPreparedUpdate === 'function'
+      if (bridge?.ready && typeof bridge.beginUpdate === 'function' && typeof bridge.endUpdate === 'function'
+        && runtimeMethods.every(name => typeof runtime?.[name] === 'function')
         && (!nativeEntry || ['installNative', 'takeNativeDefinitions', 'App', 'Page', 'Component'].every(name => typeof bridge[name] === 'function'))) return true;
       console.warn('[weapp-vite] stateful HMR bridge is not ready; rebuilding in classic mode');
       requestClassicFallback({ reason: 'bridge-not-ready' });
@@ -712,6 +684,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
         reject(new Error('HMR payload execution timed out'));
       }, 30000) };
       pulls.set(query, pending);
+      ownedPayloads.add(query);
       reportResource('pull', query).catch(error => {
         if (pulls.get(query) !== pending) {
           return;
@@ -724,7 +697,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     },
     receivePayload(meta, apply) {
       const pending = pulls.get(meta.query);
-      if (!pending || phase === 'stopped' || meta.buildId !== control.buildId || meta.sessionId !== sessionId) {
+      if (!pending || phase === 'stopped' || classicFallbackRequested || meta.buildId !== control.buildId || meta.sessionId !== sessionId) {
         return;
       }
       clearTimeout(pending.timeout);
@@ -735,7 +708,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       } catch (error) { pending.reject(error); }
     },
     releasePayload(query) {
-      if (phase !== 'stopped') reportResource('release', query).catch(error => {
+      if (ownedPayloads.delete(query) && phase !== 'stopped') reportResource('release', query).catch(error => {
         if (phase !== 'stopped') { phase = 'polling'; send('rebuild', { reason: 'patch-failed', message: String(error) }); }
       });
     },
@@ -750,20 +723,17 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       resourceRequests.clear();
       for (const pending of pulls.values()) { clearTimeout(pending.timeout); pending.reject(new Error('HMR client stopped')); }
       pulls.clear();
+      ownedPayloads.clear();
     },
-    applyChangedModules(changedIds, preparedUpdate) {
-      const runtime = globalThis.__rolldown_runtime__;
-      if (!runtime || !Array.isArray(changedIds)) return;
-      this.lastApply = runtime.applyPreparedUpdate(preparedUpdate ?? runtime.prepareUpdate(changedIds));
-    },
-    receiveBatch(meta, apply) {
+    async receiveBatch(meta, apply) {
       if (classicFallbackRequested || phase === 'stopped') return;
       if (phase === 'registering') {
         pendingBatch = { meta, apply };
         return;
       }
       pendingBatch = undefined;
-      if (phase !== 'polling' || meta.buildId !== control.buildId || meta.fromVersion !== version) return send('poll');
+      if (phase !== 'polling') return;
+      if (meta.buildId !== control.buildId || meta.fromVersion !== version) return send('poll');
       // 已接受的批次接管交付；后续 poll 或 rebuild 自己负责失败恢复。
       cancelScheduledRequest();
       phase = 'applying';
@@ -773,14 +743,25 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       if (!this[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD)}]()) return;
       const bridge = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}];
       const runtime = globalThis.__rolldown_runtime__;
-      bridge.beginUpdate?.();
-      let ended = false;
-      const endUpdate = () => { if (!ended) { ended = true; bridge.endUpdate?.(); } };
-      const fail = (error) => {
-        endUpdate();
-        if (phase === 'stopped') {
-          return;
+      try {
+        bridge.beginUpdate();
+        try {
+          apply();
+          const prepared = await runtime.prepareRunnableUpdate(meta.changedIds);
+          if (phase !== 'applying' || meta.buildId !== control.buildId || classicFallbackRequested) return;
+          this.lastApply = runtime.applyPreparedUpdate(prepared);
+          runtime.appliedGen = prepared.generation;
+        } finally {
+          bridge.endUpdate();
         }
+        if (phase !== 'applying' || classicFallbackRequested) return;
+        runtime.refetchDropped();
+        version = meta.targetVersion;
+        phase = meta.compatible === false ? 'relaunching' : 'polling';
+        if (phase === 'relaunching') relaunch();
+        else send('poll');
+      } catch (error) {
+        if (phase === 'stopped' || classicFallbackRequested) return;
         const unsupportedRegistration = error?.code === ${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE)};
         if (unsupportedRegistration) console.warn('[weapp-vite] stateful HMR registration requires a classic rebuild', error);
         else console.error('[weapp-vite] stateful HMR patch failed', error);
@@ -788,29 +769,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
         if (unsupportedRegistration) return requestClassicFallback(failure);
         phase = 'polling';
         send('rebuild', failure);
-      };
-      const finish = (preparedUpdate) => {
-        if (phase !== 'applying' || meta.buildId !== control.buildId || classicFallbackRequested) { endUpdate(); return; }
-        try {
-          globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].applyChangedModules(meta.changedIds, preparedUpdate);
-          if (typeof runtime.ensureRunnable === 'function') {
-            runtime.appliedGen = runtime.knownGen;
-            runtime.refetchDropped();
-          }
-          version = meta.targetVersion;
-          phase = meta.compatible === false ? 'relaunching' : 'polling';
-        } finally { endUpdate(); }
-        if (phase === 'relaunching') relaunch();
-        else send('poll');
-      };
-      try {
-        const preparedUpdate = runtime.prepareUpdate(meta.changedIds);
-        apply();
-        if (typeof runtime.ensureRunnable === 'function') {
-          return runtime.prepareRunnableUpdate(meta.changedIds).then(finish).catch(fail);
-        }
-        finish(preparedUpdate);
-      } catch (error) { fail(error); }
+      }
     }
   };
   send('register');

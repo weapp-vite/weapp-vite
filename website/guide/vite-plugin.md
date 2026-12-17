@@ -11,7 +11,7 @@ keywords:
 
 # 标准 Vite 插件与 Vite+
 
-`weapp-vite/vite` 提供实验性的生产构建与 classic 开发入口。微信目标的 `auto`、`classic` 和显式 `stateful-experimental` 配置均从启动时使用 classic，保留请求模式、实际模式和回退原因。当前阶段支持六平台单目标原生 JS/TS、Wevu Vue SFC 编译；微信另已验收 React、自动路由、自动组件、普通分包、独立分包、worker、微信插件双产物与 lib mode。主产物由宿主 Vite 的编译管线生成。
+`weapp-vite/vite` 提供实验性的生产构建与开发入口。微信目标按配置和宿主能力选择热更新模式。当前阶段支持六平台单目标原生 JS/TS、Wevu Vue SFC 编译；微信另已验收 React、自动路由、自动组件、普通分包、独立分包、worker、微信插件双产物与 lib mode。主产物由宿主 Vite 的编译管线生成。
 
 ## 配置
 
@@ -56,7 +56,7 @@ vite dev
 | --- | --- |
 | `vite build` / `vp build` | 实验性单目标小程序生产构建 |
 | `wv dev` / `wv build` | 保留原有能力；显式插件不会重复安装编译器 |
-| `vite dev` / `vp dev` | 实验性 classic 开发；由宿主管理启动、重启与关闭 |
+| `vite dev` / `vp dev` | 由宿主管理启动、重启与关闭；支持 classic 与微信实验性状态保持 |
 | `vite build --watch` / `vp build --watch` | 实验性生产 watch：完整目标产物、入口增删与失败恢复 |
 | `vp test` | 插件不启动小程序编译；mpcore 测试继续显式使用 artifact API |
 | `wv prepare/open/upload/mcp` | 继续使用小程序专属命令 |
@@ -75,7 +75,7 @@ npm 依赖复用共享编译器，支持 `npm.buildOptions` 和微信 `packNpmMa
 
 `vite dev` / `vp dev` 由宿主负责服务器和配置重载，小程序会话复用现有增量编译调度，产物经 Vite/Rolldown 原生 write 落盘。首次完整产物就绪后才打印小程序就绪日志。脚本、模板、样式和页面增删会更新产物；语法错误修正后继续编译。宿主 `server.close()`（包括 middleware mode）会等待正在执行的构建再释放自有资源。
 
-classic 模式不支持宿主 `experimental.bundledDev: true`，开启时会在启动前报错。classic 更新遵循完整重载语义，不承诺实例状态保持。`wv dev`、`vite dev` 与 `vp dev` 对微信使用相同的启动 classic 准入规则。
+classic 模式不支持宿主 `experimental.bundledDev: true`，开启时会在启动前报错。classic 更新遵循完整重载语义，不承诺实例状态保持。`wv dev`、`vite dev` 与 `vp dev` 对微信使用相同的启动准入规则。
 
 同一宿主目前只编译一个小程序目标，暂不支持同时开发 Web。插件不会自动打开 IDE、启动 MCP 或上传。
 
@@ -97,11 +97,11 @@ classic 模式不支持宿主 `experimental.bundledDev: true`，开启时会在�
 
 ## stateful 配置与诊断边界
 
-保留顶层配置 `weapp.hmr.runtime: 'stateful-experimental'`，便于兼容已有项目；微信目标当前仍从启动时使用 classic，并记录 `ide-classic-handoff` 原因。`auto` 使用相同规则，显式 `classic` 直接使用 classic。三入口均不为微信安装 stateful DevEngine、增量脚本传输或状态保持宿主。
+微信目标可显式设置 `weapp.hmr.runtime: 'stateful-experimental'`。`auto` 在项目启用 `compileHotReLoad` 时尝试状态保持，否则使用 classic。显式 `classic` 始终完整刷新。
 
-脚本、模板、样式及配置修改按 classic 的完整重载语义验证。微信 IDE 热重载设置由会话配置租约管理，结束后恢复原值；开发者登录状态保持。启动失败、清理失败及资源归属不明均保留原始证据。
+状态保持要求宿主的 Rolldown DevEngine 提供 `renderPatch`。Vite 8.4.4 和 Vite+ 1.11.0 的配套引擎支持该接口。项目使用 `overrides` 或 Vite+ 别名时，以宿主实际加载的引擎为准，不会改写项目的依赖配置。旧宿主缺少接口时，启动日志会注明 `runtime-contract` 和 `renderPatch`，并切换到 classic，不保留页面状态。
 
-低级机制和历史 stateful 诊断继续保留，用于状态保持、实例身份及在线交接的实验排查。它们不代表当前生产入口支持这些能力。正式验收保留完整任务清单，将实验任务及混合文件中的实验 case 明确记录为范围外；classic 产物、DOM、事件、恢复和资源清理仍须完整通过。
+脚本修改由客户端按需拉取补丁。模板、样式、配置或注册变化超出可安全更新的范围时，会话会切换到 classic。微信 IDE 热重载设置在会话结束后恢复。
 
 middleware mode 支持 classic 构建与可等待关闭；只创建 middleware 服务不会自动提供 HTTP 监听端点。
 
@@ -163,7 +163,7 @@ export default defineConfig({
 
 目录式平台项目配置从 `config/<platform>/` 读取，默认发布到 `dist/<platform>/`，小程序产物位于其 `dist/` 子目录。项目配置同样通过配套原生引擎写出，生产 watch 更新并清理本会话已拥有的文件；拒绝覆盖小程序编译输出的配置目录内容。目录式配置暂不支持 `build.write: false`，内联 `multiPlatform.projectConfigs` 可随主 bundle 返回内存产物。配置目录中的符号链接尚未开放。
 
-原生 TS 和 Vue SFC 的六平台生产构建、classic 更新，以及普通 Vite/Vite+ 的生产 watch 使用同一消费矩阵。微信目标的 stateful 配置当前也启动 classic；其他小程序平台使用 classic。微信运行时使用 headless 与真实 IDE 验收；其他平台的构建/增量检查不代表各自真实 IDE runtime 均已通过，高级能力仍按平台分别验收。
+原生 TS 和 Vue SFC 的六平台生产构建、classic 更新，以及普通 Vite/Vite+ 的生产 watch 使用同一消费矩阵。微信目标按宿主能力启用状态保持，其他小程序平台使用 classic。微信运行时使用 headless 与真实 IDE 验收；其他平台的构建/增量检查不代表各自真实 IDE runtime 均已通过，高级能力仍按平台分别验收。
 
 
 ## 纯 Web 目标

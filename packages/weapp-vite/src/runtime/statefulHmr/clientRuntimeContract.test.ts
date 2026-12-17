@@ -10,12 +10,14 @@ import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
 
 interface ClientRequest {
-  data: { action: string, version: number, failure?: { reason: string, message?: string } }
+  data: { action: string, version: number, query?: string, sessionId: string, failure?: { reason: string, message?: string } }
   success: (result: { statusCode: number, data: { type?: string, ready?: boolean } }) => void
   fail: (error: { errMsg: string, errno?: number }) => void
 }
 
-function createClient() {
+const runtimeMethods = ['prepareUpdate', 'prepareRunnableUpdate', 'ensureRunnable', 'applyPreparedUpdate', 'refetchDropped']
+
+function createClient(outputGeneration?: number) {
   const requests: ClientRequest[] = []
   const context = createContext({
     console: { warn: vi.fn(), error: vi.fn() },
@@ -29,7 +31,7 @@ function createClient() {
     },
   })
   runInContext(createStatefulHmrRolldownRuntimeSource(), context)
-  runInContext(createStatefulHmrControlSource({ buildId: 'build', token: 'token', url: 'http://localhost/hmr' }), context)
+  runInContext(createStatefulHmrControlSource({ buildId: 'build', token: 'token', url: 'http://localhost/hmr', outputGeneration }), context)
   requests[0]!.success({ statusCode: 200, data: { type: 'registered', ready: true } })
   return {
     context,
@@ -51,7 +53,86 @@ describe('shared stateful runtime capability gate', () => {
     finally { fixture.client.stop() }
   })
 
-  it.each(['bridge missing', 'bridge not ready', 'prepareUpdate', 'applyPreparedUpdate', 'installNative', 'takeNativeDefinitions', 'App', 'Page', 'Component'])(
+  it('waits for payload execution before updating live exports, disposing and reporting the batch', async () => {
+    const { client, runtime, requests, batch } = createClient(7)
+    const changedIds = ['page']
+    const accepted = vi.fn()
+    const install = (value: number) => {
+      runtime.registerModule('page', { exports: value })
+      const hot = runtime.createModuleHotContext('page')
+      hot.accept(accepted)
+      hot.dispose((data: { saved: number }) => {
+        data.saved = value
+      })
+    }
+    runtime.registerGraph({ ids: changedIds, localCount: 1, edges: [[]], nums: [0], epoch: 42 })
+    install(0)
+    const data = runtime.contexts.get('page').data
+    try {
+      for (const version of [0, 1]) {
+        const generation = 8 + version
+        const meta = { ...batch, changedIds, fromVersion: version, targetVersion: version + 1 }
+        const applying = client.receiveBatch(meta, () => runtime.markStale(changedIds, generation))
+        const pull = await vi.waitUntil(() => requests.find(request => request.data.action === 'pull' && request.data.version === version))
+        const query = pull.data.query!
+        const params = new URLSearchParams(query)
+        expect(params.get('s')).toBe('42')
+        expect(params.get('g')).toBe(String(generation))
+        expect(params.has('u')).toBe(true)
+        pull.success({ statusCode: 200, data: { type: 'payload-published' } })
+        const duplicate = vi.fn()
+        await client.receiveBatch(meta, duplicate)
+        expect(duplicate).not.toHaveBeenCalled()
+        const payload = { buildId: batch.buildId, sessionId: pull.data.sessionId, query }
+        client.receivePayload({ ...payload, sessionId: 'retired' }, duplicate)
+        expect(duplicate).not.toHaveBeenCalled()
+        client.receivePayload(payload, () => {
+          runtime.beginPayload(generation, Number(params.get('n'))).registerFactory('page', () => install(version + 1))
+        })
+        expect(runtime.loadExports('page')).toBe(version)
+        expect(runtime.appliedGen).toBe(generation - 1)
+        expect(client.getVersion()).toBe(version)
+        const execution = requests.at(-1)!
+        expect(execution.data).toMatchObject({ action: 'payload-executed', query, version })
+        execution.success({ statusCode: 200, data: { type: 'acknowledged' } })
+        await applying
+        expect(client.getLastApply()).toMatchObject({ changedIds, initialized: changedIds })
+        expect(runtime.loadExports('page')).toBe(version + 1)
+        expect(runtime.appliedGen).toBe(generation)
+        expect(accepted).toHaveBeenLastCalledWith(version + 1)
+        expect(runtime.contexts.get('page').data).toBe(data)
+        expect(data.saved).toBe(version)
+        expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: version + 1 })
+      }
+      const releases = requests.filter(request => request.data.action === 'release')
+      expect(releases.map(request => request.data.query)).toEqual([requests.find(request => request.data.action === 'pull')!.data.query])
+      releases[0]!.success({ statusCode: 200, data: { type: 'acknowledged' } })
+    }
+    finally { client.stop() }
+  })
+
+  it('does not release a cancelled pull through a replacement client', async () => {
+    const { client, runtime, requests, batch, context, bridge } = createClient()
+    runtime.registerGraph({ ids: ['page'], localCount: 1, edges: [[]], nums: [0], epoch: 42 })
+    runtime.registerModule('page', { exports: 'original' })
+    runtime.createModuleHotContext('page').accept()
+    const applying = client.receiveBatch({ ...batch, changedIds: ['page'] }, () => runtime.markStale(['page'], 1))
+    const pull = await vi.waitUntil(() => requests.find(request => request.data.action === 'pull'))
+    runInContext(createStatefulHmrControlSource({ buildId: 'next', token: 'token', url: 'http://localhost/hmr' }), context)
+    try {
+      await applying
+      const stale = vi.fn()
+      client.receivePayload({ buildId: batch.buildId, sessionId: pull.data.sessionId, query: pull.data.query }, stale)
+      expect(stale).not.toHaveBeenCalled()
+      expect(bridge.isApplying()).toBe(false)
+      expect(runtime.loadExports('page')).toBe('original')
+      expect(client.getVersion()).toBe(0)
+      expect(requests.map(request => request.data.action)).toEqual(['register', 'poll', 'pull', 'register'])
+    }
+    finally { context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY].stop() }
+  })
+
+  it.each(['bridge missing', 'bridge not ready', 'beginUpdate', 'endUpdate', ...runtimeMethods, 'installNative', 'takeNativeDefinitions', 'App', 'Page', 'Component'])(
     'reports %s once before accepting any more native entries or batches',
     (missing) => {
       const fixture = createClient()
@@ -64,7 +145,7 @@ describe('shared stateful runtime capability gate', () => {
         else if (missing === 'bridge not ready') {
           fixture.bridge.ready = false
         }
-        else { Reflect.set(missing === 'prepareUpdate' || missing === 'applyPreparedUpdate' ? fixture.runtime : fixture.bridge, missing, undefined) }
+        else { Reflect.set(runtimeMethods.includes(missing) ? fixture.runtime : fixture.bridge, missing, undefined) }
         expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
         expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
         fixture.client.receiveBatch(fixture.batch, apply)
@@ -82,7 +163,7 @@ describe('shared stateful runtime capability gate', () => {
     },
   )
 
-  it.each(['prepareUpdate', 'applyPreparedUpdate'])('checks the batch dependency %s before executing business code', (missing) => {
+  it.each(runtimeMethods)('checks the batch dependency %s before executing business code', (missing) => {
     const fixture = createClient()
     const apply = vi.fn()
     try {

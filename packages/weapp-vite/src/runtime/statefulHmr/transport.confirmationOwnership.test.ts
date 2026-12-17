@@ -23,31 +23,24 @@ function fixture() {
   return { transport, report, rebuild, fallback }
 }
 
-it('does not let a retired initial confirmation consume the next build payloads', async () => {
+it('requires fresh app execution after replacing a client or committing another build', async () => {
   const { transport, report } = fixture()
-  const entered = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  const nextDelivered = vi.fn(async () => {})
-  transport.registerInitialPayloads(['app.js'], async () => {
-    entered.resolve()
-    await release.promise
-  })
-  let registering: ReturnType<typeof report> | undefined
+  const initial = { initialReady: false, payloads: ['app.js'] }
   try {
-    registering = report('register', { payloads: ['app.js'], initialReady: false })
-    await entered.promise
+    expect((await report('register', initial)).body).toMatchObject({ ready: true })
+    const replacement = { sessionId: 'replacement', initialReady: false }
+    expect((await report('register', replacement)).body).toMatchObject({ ready: false })
+    expect((await report('poll', initial)).status).toBe(409)
+    expect((await report('register', replacement)).body).toMatchObject({ ready: false })
+    expect((await report('poll', { ...replacement, payloads: ['app.js'] })).body).toEqual({ type: 'ready' })
+
     transport.commitFullBuild('next-build')
-    transport.registerInitialPayloads(['app.js'], nextDelivered)
-    release.resolve()
-    expect((await registering).status).toBe(409)
-    const next = { buildId: 'next-build', sessionId: 'replacement', initialReady: false }
-    expect((await report('register', { ...next, payloads: [] })).body).toMatchObject({ ready: false })
+    const next = { ...replacement, buildId: 'next-build' }
+    expect((await report('register', { ...replacement, payloads: ['app.js'] })).status).toBe(409)
+    expect((await report('register', next)).body).toMatchObject({ ready: false })
     expect((await report('register', { ...next, payloads: ['app.js'] })).body).toMatchObject({ ready: true })
-    expect(nextDelivered).toHaveBeenCalledExactlyOnceWith('app.js')
   }
   finally {
-    release.resolve()
-    await registering
     transport.close()
   }
 })
