@@ -19,6 +19,11 @@ const themeHint = computed(() => getExample(active.value).themeHint ?? '')
 const dark = ref(false)
 const isSlider = computed(() => getExample(active.value).id === 'slider')
 const isPriceVolume = computed(() => getExample(active.value).id === 'price-volume')
+interface QuoteRange {
+  startValue: number
+  endValue: number
+}
+let initialRange: QuoteRange | undefined
 const overview = ref(false)
 const title = computed(() => {
   if (overview.value) {
@@ -40,15 +45,32 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (isPriceVolume.value && query?.range && /^[1-7]-[1-7]$/.test(query.range)) {
+    const startValue = Number(query.range[0]) - 1
+    const endValue = Number(query.range[2]) - 1
+    if (endValue - startValue >= 2) {
+      initialRange = { startValue, endValue }
+    }
+  }
   if (getExample(active.value).detail && query?.day && /^[1-7]$/.test(query.day)) {
     detailDay.value = Number(query.day) - 1
   }
 })
 
+function shareQuoteRange() {
+  const zoom = preview.value?.getOption()?.dataZoom as QuoteRange[] | undefined
+  const range = zoom?.[0] ?? initialRange
+  if (!range || (range.startValue === 0 && range.endValue === days.length - 1)) {
+    return ''
+  }
+  return `&range=${range.startValue + 1}-${range.endValue + 1}`
+}
+
 function shareChart() {
   const { id, name, title: initialTitle } = getExample(active.value)
   const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
-  return { title: `${name} · ${day ? title.value : initialTitle}`, query: `chart=${id}${day}` }
+  const range = isPriceVolume.value ? shareQuoteRange() : ''
+  return { title: `${name} · ${day ? title.value : initialTitle}`, query: `chart=${id}${day}${range}` }
 }
 
 onShareAppMessage(() => {
@@ -62,6 +84,9 @@ provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
+  if (isPriceVolume.value && initialRange && option.dataZoom) {
+    Object.assign(option.dataZoom, initialRange)
+  }
   return { animation: false, ...option }
 }
 
@@ -129,6 +154,7 @@ function select(index: number) {
   count.value = batchSize
   detailDay.value = -1
   dark.value = false
+  initialRange = undefined
   overview.value = false
   expanded.value = false
   active.value = index
