@@ -61,7 +61,7 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     const fraction = current.depth / maxDepth
     ribs.attr({ scaleY: 1 - fraction * 0.32, scaleX: 1 + fraction * 0.05 })
     marker.attr({ y: fraction * 21, scaleX: 1 - fraction * 0.2, scaleY: 1 - fraction * 0.2 })
-    const state = current.depth < 1 ? '已回弹' : previous?.depth === current.depth ? '未回弹' : previous && previous.depth > current.depth ? '回弹中' : '按压中'
+    const state = current.depth < 1 ? '已回弹' : previous?.depth === current.depth ? '保持中' : previous && previous.depth > current.depth ? '回弹中' : '按压中'
     if (phaseLabel.style.text !== state) {
       phaseLabel.setStyle({ text: state })
     }

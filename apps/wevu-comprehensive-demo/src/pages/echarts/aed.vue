@@ -17,6 +17,8 @@ const ready = ref(false)
 const failed = ref(false)
 const running = ref(false)
 const started = ref(false)
+const manual = ref(false)
+const cadence = ref(0)
 const peak = ref(55)
 const incomplete = ref(false)
 const lastPeak = ref(0)
@@ -42,6 +44,39 @@ let lastTick = 0
 let cyclePeak = 0
 let cycleResidual = 0
 let residual = 0
+let finger: number | undefined
+let origin = 0
+let depthMm = 0
+let maximum = 0
+let trough = 0
+let previousPress: number | undefined
+
+interface FingerEvent {
+  touches: { identifier: number, clientY: number }[]
+  changedTouches: { identifier: number, clientY: number }[]
+}
+
+function finishPress(remaining: number) {
+  if (maximum < 5) {
+    return
+  }
+  lastPeak.value = maximum
+  lastResidual.value = remaining
+  count.value++
+  if (previousPress !== undefined && elapsed > previousPress) {
+    cadence.value = Math.round(60000 / (elapsed - previousPress))
+  }
+  previousPress = elapsed
+  maximum = 0
+  trough = 0
+}
+
+function cancelPress() {
+  finger = undefined
+  depthMm = 0
+  maximum = 0
+  trough = 0
+}
 
 function selectMode(depth: number, partial: boolean) {
   peak.value = depth
@@ -52,6 +87,12 @@ function pause() {
   if (timer !== undefined) {
     clearInterval(timer)
     timer = undefined
+  }
+  if (manual.value) {
+    cancelPress()
+    previousPress = undefined
+    cadence.value = 0
+    monitor?.sample(elapsed + 1, 0)
   }
   running.value = false
 }
@@ -69,6 +110,11 @@ function reset() {
   count.value = 0
   seconds.value = 0
   monitor?.reset()
+}
+
+function switchInput() {
+  reset()
+  manual.value = !manual.value
 }
 
 function toggle() {
@@ -91,6 +137,21 @@ function toggle() {
     const delta = Math.max(0, now - lastTick)
     lastTick = now
     elapsed += delta
+    seconds.value = Math.floor(elapsed / 1000)
+    if (manual.value) {
+      if (finger === undefined && depthMm > 0) {
+        depthMm = Math.max(0, depthMm - delta * 0.5)
+        if (!depthMm) {
+          finishPress(0)
+        }
+      }
+      if (previousPress !== undefined && elapsed - previousPress > 2000) {
+        previousPress = undefined
+        cadence.value = 0
+      }
+      monitor?.sample(elapsed, depthMm)
+      return
+    }
     phase += delta * rate.value / 60000
     const cycles = Math.floor(phase)
     phase -= cycles
@@ -102,13 +163,62 @@ function toggle() {
       cyclePeak = peak.value
       cycleResidual = incomplete.value ? 12 : 0
     }
-    seconds.value = Math.floor(elapsed / 1000)
     if (phase >= 0.44) {
       residual = cycleResidual
     }
     const depth = phase < 0.88 ? residual + (cyclePeak - residual) * Math.sin(Math.PI * phase / 0.88) ** 2 : residual
     monitor?.sample(elapsed, depth)
   }, 40)
+}
+
+function beginPress(event: FingerEvent) {
+  const touch = event.touches[0]
+  if (!manual.value || !ready.value || !touch || finger !== undefined || (started.value && !running.value)) {
+    return
+  }
+  if (!running.value) {
+    toggle()
+  }
+  finishPress(depthMm)
+  maximum = depthMm
+  trough = depthMm
+  finger = touch.identifier
+  origin = touch.clientY - depthMm
+}
+
+function movePress(event: FingerEvent) {
+  if (finger === undefined) {
+    return
+  }
+  const touch = event.touches.find(item => item.identifier === finger)
+  if (!touch) {
+    return
+  }
+  depthMm = Math.min(80, Math.max(0, Math.round(touch.clientY - origin)))
+  // 反向移动至少 4 像素再判定下一次下压，避免手指抖动重复计数。
+  if (maximum - trough >= 4 && depthMm - trough >= 4) {
+    finishPress(trough)
+  }
+  if (depthMm >= maximum) {
+    maximum = depthMm
+    trough = depthMm
+  }
+  else {
+    trough = Math.min(trough, depthMm)
+  }
+  if (!depthMm) {
+    finishPress(0)
+    maximum = 0
+  }
+}
+
+function endPress(event: FingerEvent) {
+  if (event.changedTouches.some(touch => touch.identifier === finger)) {
+    finger = undefined
+    if (maximum < 5) {
+      cancelPress()
+    }
+  }
 }
 
 provideZRender((zr, chart) => {
@@ -141,12 +251,16 @@ onUnload(pause)
   <view class="training">
     <view class="heading">
       <text>胸外按压反馈</text>
-      <text class="status">模拟 · {{ running ? '运行中' : started ? '已暂停' : '待开始' }}</text>
+      <text class="status">{{ manual ? '手动' : '模拟' }} · {{ running ? '运行中' : started ? '已暂停' : '待开始' }}</text>
     </view>
     <view class="monitor">
       <ECharts
         ref="canvas" autoresize init-on-visible :forward-events="[]"
         :canvas-query-timeout="5000" @error="failed = true"
+      />
+      <view
+        v-if="manual && ready" class="press-zone" aria-label="按住胸廓向下拖动，松手回弹"
+        @touchstart="beginPress" @touchmove.stop="movePress" @touchend="endPress" @touchcancel="cancelPress"
       />
       <view v-if="!ready" class="loading">
         <button v-if="failed" size="mini" @tap="retry">画布加载失败，重试</button>
@@ -165,12 +279,20 @@ onUnload(pause)
       <text>成人模拟 · 目标 50–60 mm</text>
       <text>{{ clock }} · {{ count }} 次</text>
     </view>
-    <view class="modes">
+    <view class="input-mode">
+      <text>{{ manual ? '手动节奏' : '自动演示' }} · {{ manual ? cadence || '—' : rate }} 次/分</text>
+      <button @tap="switchInput">{{ manual ? '切回演示' : '手动练习' }}</button>
+    </view>
+    <view v-if="manual" class="guide">
+      <text>按住左侧胸廓向下拖，松手自动回弹。</text>
+      <text>回弹未完成就再次下压，可观察残留深度。切换模式会重置本轮。</text>
+    </view>
+    <view v-if="!manual" class="modes">
       <button :class="{ selected: !incomplete && peak < 50 }" @tap="selectMode(35, false)">深度不足</button>
       <button :class="{ selected: !incomplete && peak >= 50 && peak <= 60 }" @tap="selectMode(55, false)">深度达标</button>
       <button :class="{ selected: incomplete }" @tap="selectMode(55, true)">回弹失败</button>
     </view>
-    <view class="settings">
+    <view v-if="!manual" class="settings">
       <view class="setting">
         <text>模拟深度</text>
         <button :disabled="peak <= 20" aria-label="减小模拟深度" @tap="peak -= 5">−</button>
@@ -185,10 +307,10 @@ onUnload(pause)
       </view>
     </view>
     <view class="actions">
-      <button class="primary" :disabled="!ready" @tap="toggle">{{ running ? '暂停' : started ? '继续模拟' : '开始模拟' }}</button>
+      <button class="primary" :disabled="!ready" @tap="toggle">{{ running ? '暂停' : started ? '继续' : manual ? '开始练习' : '开始模拟' }}</button>
       <button class="reset" :disabled="!ready" @tap="reset">重置</button>
     </view>
-    <text class="note">仅用于训练演示，未连接传感器。屏幕数据不用于实际急救或除颤判断。</text>
+    <text class="note">仅供模拟训练，手势位移不代表实际按压深度或力度。未连接传感器，不用于急救判断。</text>
   </view>
 </template>
 
@@ -228,6 +350,37 @@ onUnload(pause)
   background: #102638;
   border-radius: 20rpx;
 }
+
+.press-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 39%;
+}
+
+.input-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12rpx;
+}
+
+.input-mode button {
+  width: 190rpx;
+  font-size: 26rpx;
+  line-height: 76rpx;
+}
+
+.guide {
+  padding: 24rpx;
+  margin-top: 18rpx;
+  line-height: 1.7;
+  background: white;
+  border-radius: 20rpx;
+}
+
+.guide text { display: block; }
 
 .loading {
   position: absolute;
