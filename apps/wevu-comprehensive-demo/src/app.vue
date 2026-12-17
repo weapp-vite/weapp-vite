@@ -28,7 +28,7 @@ defineAppJson({
     ],
   },
   subpackages: [
-    { root: 'pages/echarts', pages: ['index'] },
+    { root: 'pages/echarts', pages: ['index', 'aed'] },
     { root: 'pages/chart-gallery', pages: ['index'], independent: true },
     { root: 'pages/ui-tdesign/components', pages: tdesignComponentPages },
     {
