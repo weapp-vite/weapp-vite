@@ -7,7 +7,7 @@ const entry = {
   'internal-reactivity': './src/internal-reactivity',
   'internal-runtime': './src/internal-runtime',
   'internal-template': './src/internal-template',
-  'store': './src/store',
+  'store': './src/store/index.ts',
   'api': './src/api',
   'api/vitest': './src/apiVitest',
   'api/vitest/setup': './src/apiVitestSetup',
