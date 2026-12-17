@@ -154,7 +154,7 @@ describe('issue #1065: third-party compiler runtime', { concurrent: false }, () 
         { selector: '#increment', text: '1' },
       ],
     })))
-    // connect() 已通过 warmupRoute 装载首页，避免在状态保持更新前再销毁一个页面实例。
+    await host!.reLaunch(route)
     await clientReady()
     const diagnostics = createHmrRuntimeDiagnostics(host!, fixture)
     const initial = await diagnostics.initialize()
@@ -167,7 +167,6 @@ describe('issue #1065: third-party compiler runtime', { concurrent: false }, () 
       }
       await expect.poll(async () => (await (await host!.currentPage()).$('#label'))!.text(), { timeout: 30_000 }).toBe(`script-after ${step}`)
       await dom.check(`script-${index}`, host!, await host!.currentPage())
-      await expect.poll(() => host!.evaluate((key: string) => (globalThis as any)[key]?.getTransportState?.().phase, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY), { timeout: 30_000 }).toBe('polling')
       const snapshot = await diagnostics.capture(`script-${index}`)
       expect(snapshot).toMatchObject({ errors: [], pageId: initial.pageId, runtime: { appMarkerRetained: true, pageMarkerRetained: true, clientPresent: true, transportPhase: 'polling' } })
       expect(publication.stateful).toBe(true)
