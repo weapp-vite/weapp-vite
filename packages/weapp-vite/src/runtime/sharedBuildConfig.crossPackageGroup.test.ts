@@ -259,4 +259,99 @@ describe('cross-package shared chunk group', () => {
     expect(indexPage?.imports).toEqual(['common.js'])
     expect(indexPage?.code).toMatch(/require\(['"]\.\.\/common\.js['"]\)/)
   })
+
+  it('keeps a hoisted vendor used by one sub-package in that sub-package vendor chunk', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const a = vendor('a')\n`,
+      'packageA/pages/b.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const b = vendor('b')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.name).toBe('packageA/vendors')
+    expect(vendorChunk?.fileName).toBe('packageA/vendors.js')
+    expect(chunks.some(chunk => chunk.fileName === 'vendors.js')).toBe(false)
+
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')
+    expect(pageA?.imports).toEqual(['packageA/vendors.js'])
+    expect(pageA?.code).toMatch(/require\(['"]\.\.\/vendors\.js['"]\)/)
+  })
+
+  it('inlines a hoisted vendor used only by one sub-package page', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const a = vendor('a')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.fileName).toBe('packageA/pages/a.js')
+    expect(chunks.some(chunk => chunk.name.includes('vendors') || chunk.fileName.endsWith('vendors.js'))).toBe(false)
+
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')
+    expect(pageA?.imports).toEqual([])
+    expect(pageA?.code).toContain('vendor:')
+  })
+
+  it('keeps a dynamically loaded vendor used by one sub-package page in that sub-package vendor chunk', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `export const load = () => import('../../node_modules/fake-pkg/index.js').then(m => m.vendor('lazy'))\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.name).toBe('packageA/vendors')
+    expect(vendorChunk?.fileName).toBe('packageA/vendors.js')
+    expect(chunks.some(chunk => chunk.fileName === 'vendors.js')).toBe(false)
+
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')
+    expect(pageA?.dynamicImports).toEqual(['packageA/vendors.js'])
+    expect(pageA?.code).toMatch(/require\(['"]\.\.\/vendors\.js['"]\)/)
+  })
+
+  it('keeps a dynamically loaded vendor used by one main-package module in the root vendor chunk', async () => {
+    const chunks = await buildFixture({
+      'pages/index.ts': `export const load = () => import('../node_modules/fake-pkg/index.js').then(m => m.vendor('lazy'))\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['pages/index'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.name).toBe('vendors')
+    expect(vendorChunk?.fileName).toBe('vendors.js')
+    expect(chunks.some(chunk => chunk.fileName === 'packageA/vendors.js')).toBe(false)
+
+    const indexPage = findChunkOf(chunks, 'pages/index.ts')
+    expect(indexPage?.dynamicImports).toEqual(['vendors.js'])
+    expect(indexPage?.code).toMatch(/require\(['"]\.\.\/vendors\.js['"]\)/)
+  })
+
+  it('inlines a hoisted vendor used only by one main-package module', async () => {
+    const chunks = await buildFixture({
+      'pages/index.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport const index = vendor('index')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['pages/index'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.fileName).toBe('pages/index.js')
+    expect(chunks.some(chunk => chunk.name.includes('vendors') || chunk.fileName === 'vendors.js')).toBe(false)
+
+    const indexPage = findChunkOf(chunks, 'pages/index.ts')
+    expect(indexPage?.imports).toEqual([])
+    expect(indexPage?.code).toContain('vendor:')
+  })
+
+  it('keeps a hoisted vendor shared with the main package in the root vendor chunk', async () => {
+    const chunks = await buildFixture({
+      'pages/index.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport const index = vendor('index')\n`,
+      'packageA/pages/a.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const a = vendor('a')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['pages/index', 'packageA/pages/a'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.name).toBe('vendors')
+    expect(vendorChunk?.fileName).toBe('vendors.js')
+    expect(chunks.some(chunk => chunk.fileName === 'packageA/vendors.js')).toBe(false)
+
+    expect(findChunkOf(chunks, 'pages/index.ts')?.imports).toEqual(['vendors.js'])
+    expect(findChunkOf(chunks, 'packageA/pages/a.ts')?.imports).toEqual(['vendors.js'])
+  })
 })

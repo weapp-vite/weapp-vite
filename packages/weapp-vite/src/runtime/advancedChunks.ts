@@ -52,7 +52,8 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
     const subPackageRoots = Array.from(getSubPackageRoots())
     const relativeId = relativeAbsoluteSrcRoot(id)
     const resolvedMode = resolveSharedMode ? resolveSharedMode(relativeId, id) : sharedMode
-    const sharedName = resolveSharedChunkName({
+    // vendor 桶与分包落位由命名层按消费者统一决策，避免依赖产物名后缀二次改名丢失消费者信息。
+    return resolveSharedChunkName({
       id,
       ctx,
       relativeAbsoluteSrcRoot,
@@ -62,16 +63,7 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
       sharedMode: resolvedMode,
       resolveSharedMode,
       resolveSharedPath,
+      vendor: isVendor(id),
     })
-
-    if (!isVendor(id)) {
-      return sharedName
-    }
-
-    if (strategy === 'hoist' && (resolvedMode ?? 'common') === 'common') {
-      return 'vendors'
-    }
-
-    return sharedName
   })
 }

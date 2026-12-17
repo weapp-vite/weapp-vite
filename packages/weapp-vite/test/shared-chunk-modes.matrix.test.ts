@@ -76,7 +76,8 @@ const moduleMeta = {
     pathRel: 'shared/vendor',
     marker: markers.vendor,
     hasMain: true,
-    importers: [importerFiles.main, importerFiles.packageA, importerFiles.packageB],
+    // 夹具通过 shared/vendor 中继引用 fake-pkg，最终由主包和两个分包共同消费。
+    importers: ['shared/vendor'],
     isVendor: true,
   },
 } as const
@@ -115,7 +116,8 @@ function expectedFilesForModule(
   }
 
   if (module.isVendor) {
-    return [strategy === 'hoist' ? 'vendors.js' : 'common.js']
+    // fake-pkg 仅由 shared/vendor 中继静态引用，common 模式下会内联并随中继模块的共享块落位。
+    return ['common.js']
   }
   if (module.hasMain) {
     return ['common.js']

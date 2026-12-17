@@ -21,6 +21,12 @@ export interface ResolveSharedChunkNameOptions {
    * 参数分别为：基于 srcRoot 的相对路径、以及绝对 id。
    */
   forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
+  /**
+   * 是否为第三方依赖模块。hoist + common 下 vendor 使用 `vendors` 桶：
+   * 同一普通分包内复用或需要动态成块时落到 `<分包根>/vendors`；
+   * 主包内复用或跨包复用落到根 `vendors`；仅单个静态消费者的依赖不单独抽块。
+   */
+  vendor?: boolean
 }
 
 interface ResolveTakeSharedChunkNameOptions {
@@ -29,6 +35,7 @@ interface ResolveTakeSharedChunkNameOptions {
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]
   importers: string[]
+  bucket?: string
 }
 
 function resolveTakeSharedChunkName(options: ResolveTakeSharedChunkNameOptions) {
@@ -37,6 +44,7 @@ function resolveTakeSharedChunkName(options: ResolveTakeSharedChunkNameOptions) 
     relativeAbsoluteSrcRoot,
     subPackageRoots,
     importers,
+    bucket = 'common',
   } = options
 
   if (!importers.length) {
@@ -55,18 +63,18 @@ function resolveTakeSharedChunkName(options: ResolveTakeSharedChunkNameOptions) 
     return undefined
   }
 
-  const sharedName = createSharedChunkNameFromKeys(keys)
+  const sharedName = createSharedChunkNameFromKeys(keys, bucket)
   markForceDuplicateSharedChunk(sharedName)
   return sharedName
 }
 
-function createSharedChunkNameFromKeys(keys: string[]) {
+function createSharedChunkNameFromKeys(keys: string[], bucket = 'common') {
   const combination = keys
     .sort()
     // Rolldown 会将分隔符 `+` 转成 `_`，两者与转义标记 `~` 都不能原样出现在分包名中。
     .map(root => root.replace(/[^a-z\d-]/gi, char => `~${char.charCodeAt(0).toString(16).padStart(4, '0')}`))
     .join('+')
-  return `${SHARED_CHUNK_VIRTUAL_PREFIX}/${combination}/common`
+  return `${SHARED_CHUNK_VIRTUAL_PREFIX}/${combination}/${bucket}`
 }
 
 function createSingleConsumerSharedChunkName(prefixes: string[]) {
@@ -85,6 +93,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
     resolveSharedMode,
     resolveSharedPath,
     forceDuplicateTester,
+    vendor = false,
   } = options
 
   const cached = getCachedSharedChunkName(id)
@@ -142,6 +151,7 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
       relativeAbsoluteSrcRoot,
       subPackageRoots: subPackageRootList,
       importers: Array.from(takeImporters),
+      bucket: strategy === 'hoist' && vendor ? 'vendors' : 'common',
     })
     if (takeSharedName) {
       setCachedSharedChunkName(id, takeSharedName)
@@ -159,36 +169,61 @@ export function resolveSharedChunkName(options: ResolveSharedChunkNameOptions): 
         subPackageRoots: subPackageRootList,
         moduleId: id,
       })
-      if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
+      if (vendor) {
+        if (collectModuleImporters(moduleInfo).length <= 1 && !moduleInfo?.dynamicImporters?.length) {
+          setCachedSharedChunkName(id, undefined)
+          return undefined
+        }
+      }
+      else if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
         setCachedSharedChunkName(id, undefined)
         return undefined
       }
-      const sharedName = path.join(moduleRoot, 'common')
+      const sharedName = path.join(moduleRoot, vendor ? 'vendors' : 'common')
       setCachedSharedChunkName(id, sharedName)
       return sharedName
     }
 
-    if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
+    const moduleImporters = collectModuleImporters(moduleInfo)
+    const isShared = moduleImporters.length > 1
+    const hasDynamicImporter = Boolean(moduleInfo?.dynamicImporters?.length)
+
+    if (vendor) {
+      if (!isShared && !hasDynamicImporter) {
+        setCachedSharedChunkName(id, undefined)
+        return undefined
+      }
+    }
+    else if (!moduleInfo?.importers || moduleInfo.importers.length <= 1) {
       setCachedSharedChunkName(id, undefined)
       return undefined
     }
 
-    // 静态复用决定是否抽块，落到单个分包前还要确认所有动态引用也来自该分包。
+    // 普通模块由静态复用决定是否抽块；vendor 只有多个消费者或动态引用才抽块。
+    // 落到单个分包前还要确认所有动态引用也来自该分包。
     // TODO(dynamicImports): `dynamicImports: 'native'` 在 transform 阶段就把跨分包 `import()` 改写为
     // `require.async`，Rolldown 图中不存在对应动态边，hoist 与 duplicate 都无法把这类消费方计入判定，
     // 待该模式单独支持。
     const { summary } = summarizeImportPrefixes({
       ctx,
-      importers: moduleInfo.importers,
-      dynamicImporters: moduleInfo.dynamicImporters,
+      importers: moduleImporters,
+      dynamicImporters: moduleInfo?.dynamicImporters,
       includeDynamicImporters: true,
       relativeAbsoluteSrcRoot,
       subPackageRoots: subPackageRootList,
     })
     const consumerRoots = Object.keys(summary)
-    const sharedName = consumerRoots.length === 1
-      ? createSingleConsumerSharedChunkName(consumerRoots)
-      : 'common'
+    const [root] = consumerRoots
+    const bucket = vendor ? 'vendors' : 'common'
+    // 单静态消费者的 vendor 已在上面内联；其余 vendor 按消费者根或动态成块落到对应 vendors 桶。
+    const singleSubPackage = consumerRoots.length === 1 && root
+    let sharedName: string | undefined
+    if (singleSubPackage) {
+      sharedName = path.join(root, bucket)
+    }
+    else if (isShared || consumerRoots.length > 1 || (vendor && hasDynamicImporter)) {
+      sharedName = bucket
+    }
     setCachedSharedChunkName(id, sharedName)
     return sharedName
   }

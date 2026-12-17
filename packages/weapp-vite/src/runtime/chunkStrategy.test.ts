@@ -176,6 +176,104 @@ describe('resolveSharedChunkName', () => {
     expect(result).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/packageA/common`)
   })
 
+  it('hoist 将单分包单静态引用的 vendor 内联', () => {
+    const moduleId = `${ROOT}/node_modules/pkg/index.js`
+    const importerId = `${ROOT}/packageA/pages/index.ts`
+    const result = resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx({
+        [moduleId]: [importerId],
+      }),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+      vendor: true,
+    })
+
+    expect(result).toBeUndefined()
+  })
+
+  it('hoist 将主包单动态引用的 vendor 留在根 vendors 桶', () => {
+    const moduleId = `${ROOT}/node_modules/pkg/index.js`
+    const importerId = `${ROOT}/pages/index.ts`
+    const result = resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx({
+        [moduleId]: {
+          importers: [],
+          dynamicImporters: [importerId],
+        },
+      }),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+      vendor: true,
+    })
+
+    expect(result).toBe('vendors')
+  })
+
+  it('hoist 将同一页面静态与动态引用的 vendor 留在分包 vendors 桶', () => {
+    const moduleId = `${ROOT}/node_modules/pkg/index.js`
+    const importerId = `${ROOT}/packageA/pages/index.ts`
+    const result = resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx({
+        [moduleId]: {
+          importers: [importerId],
+          dynamicImporters: [importerId],
+        },
+      }),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+      vendor: true,
+    })
+
+    expect(result).toBe('packageA/vendors')
+  })
+
+  it('hoist 将单分包动态引用的 vendor 留在分包 vendors 桶', () => {
+    const moduleId = `${ROOT}/node_modules/pkg/index.js`
+    const importerId = `${ROOT}/packageA/pages/index.ts`
+    const result = resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx({
+        [moduleId]: {
+          importers: [],
+          dynamicImporters: [importerId],
+        },
+      }),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+      vendor: true,
+    })
+
+    expect(result).toBe('packageA/vendors')
+  })
+
+  it('routes hoisted vendor take chunks into the sub-package vendor bucket', () => {
+    const moduleId = `${ROOT}/node_modules/pkg/index.js`
+    const importerId = `${ROOT}/packageA/foo.ts`
+    const graph: ImportGraph = {
+      [moduleId]: [importerId],
+      [importerId]: [],
+    }
+
+    markTakeModuleImporter(moduleId, importerId)
+    const result = resolveSharedChunkName({
+      id: moduleId,
+      ctx: createCtx(graph),
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+      strategy: 'hoist',
+      vendor: true,
+    })
+
+    expect(result).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/packageA/vendors`)
+  })
+
   it('在策略为 hoist 时会提炼到主包', () => {
     const graph: ImportGraph = {
       [`${ROOT}/utils.ts`]: [`${ROOT}/packageA/foo.ts`, `${ROOT}/packageB/bar.ts`],

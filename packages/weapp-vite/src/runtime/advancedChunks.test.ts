@@ -36,8 +36,8 @@ describe('advanced chunk resolvers', () => {
       strategy: DEFAULT_SHARED_CHUNK_STRATEGY,
     })
 
-    const ctx = { getModuleInfo: () => null }
     const id = `${ROOT}/../node_modules/pkg/index.js`
+    const ctx = createCtx({ [id]: [`${ROOT}/pages/a.ts`, `${ROOT}/pages/b.ts`] })
 
     expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
     expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
@@ -76,7 +76,7 @@ describe('advanced chunk resolvers', () => {
     expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
   })
 
-  it('keeps a vendor used only by one sub-package in the shared vendors bucket under hoist', () => {
+  it('keeps a vendor used only by one sub-package in that sub-package vendor bucket under hoist', () => {
     const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
       vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
       relativeAbsoluteSrcRoot,
@@ -89,7 +89,61 @@ describe('advanced chunk resolvers', () => {
     })
     const id = `${ROOT}/../node_modules/pkg/index.js`
 
-    expect(resolveAdvancedChunkName(id, ctx)).toBe('vendors')
+    expect(resolveAdvancedChunkName(id, ctx)).toBe('packageA/vendors')
+  })
+
+  it('inlines a hoisted vendor used by one sub-package page', () => {
+    const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+      vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => ['packageA'],
+      strategy: 'hoist',
+    })
+    const id = `${ROOT}/../node_modules/pkg/index.js`
+    const ctx = createCtx({ [id]: [`${ROOT}/packageA/pages/index.ts`] })
+
+    expect(resolveAdvancedChunkName(id, ctx)).toBeUndefined()
+  })
+
+  it('keeps a hoisted vendor used only by one main-package module out of the root vendor group', () => {
+    const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+      vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => ['packageA'],
+      strategy: 'hoist',
+    })
+    const id = `${ROOT}/../node_modules/pkg/index.js`
+    const ctx = createCtx({ [id]: [`${ROOT}/pages/index.ts`] })
+
+    expect(resolveAdvancedChunkName(id, ctx)).toBeUndefined()
+  })
+
+  it('keeps a hoisted vendor located inside one sub-package in that sub-package vendor bucket', () => {
+    const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+      vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => ['packageA'],
+      strategy: 'hoist',
+    })
+    const id = `${ROOT}/packageA/node_modules/pkg/index.js`
+    const ctx = createCtx({
+      [id]: [`${ROOT}/packageA/pages/a.ts`, `${ROOT}/packageA/pages/b.ts`],
+    })
+
+    expect(resolveAdvancedChunkName(id, ctx)).toBe('packageA/vendors')
+  })
+
+  it('inlines a single-import vendor located inside a sub-package', () => {
+    const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
+      vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => ['packageA'],
+      strategy: 'hoist',
+    })
+    const id = `${ROOT}/packageA/node_modules/pkg/index.js`
+    const ctx = createCtx({ [id]: [`${ROOT}/packageA/pages/index.ts`] })
+
+    expect(resolveAdvancedChunkName(id, ctx)).toBeUndefined()
   })
 
   it('returns undefined when only one importer participates', () => {
