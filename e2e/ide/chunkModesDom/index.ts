@@ -12,6 +12,7 @@ export function chunkRouteCheckpoint(scenarioId: string, route: RuntimeRouteCase
       { selector: '#chunk-scenario', text: scenarioId },
       { selector: '.chunk-token', count: route.expectedTokens.length },
       ...route.expectedTokens.map((text, index) => ({ selector: `#chunk-token-${index}`, text })),
+      ...(route.route === '/packageA/pages/foo' ? [{ selector: '#chunk-lazy-vendor', text: '__LAZY_VENDOR_MARKER__' }] : []),
       ...(route.route === '/pages/index/index' ? [{ selector: '#chunk-async', text: '__ASYNC_MARKER__' }] : []),
     ],
   }

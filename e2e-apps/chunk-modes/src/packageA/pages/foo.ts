@@ -23,9 +23,13 @@ Page({
     scenarioId,
     title: 'chunk modes packageA',
     tokens,
+    lazyToken: 'pending',
   },
   onLoad() {
     tokens.forEach(token => console.log(token))
+    void import('../helper').then(m => m.loadVendor()).then((lazyToken) => {
+      this.setData({ lazyToken })
+    })
   },
   _runE2E() {
     return {

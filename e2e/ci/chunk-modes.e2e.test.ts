@@ -215,6 +215,9 @@ describe('e2e chunk modes matrix', { concurrent: false }, () => {
           const dependencies = collectRelativeRequires(source).map((specifier) => {
             const resolvedPath = path.normalize(path.join(path.dirname(jsFile), specifier)).replaceAll('\\', '/')
             expect(outputFileSet.has(resolvedPath), `${label} ${jsFile} should resolve ${specifier} to an emitted file`).toBe(true)
+            if (matrixCase.strategy === 'hoist' && vendorMode === 'common' && !jsFile.startsWith('packageA/')) {
+              expect(resolvedPath, `${label} ${jsFile} must not load a packageA chunk`).not.toMatch(/^packageA\//)
+            }
             return resolvedPath
           })
           imports.set(jsFile, dependencies)

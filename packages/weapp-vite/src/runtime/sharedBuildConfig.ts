@@ -398,6 +398,7 @@ function createSharedBuildResolver(
   configService: ConfigService,
   getSubPackageRoots: () => Iterable<string>,
 ) {
+  const preserveModulesGroup = createPreserveModulesGroup(configService, getSubPackageRoots)
   const nodeModulesDeps: RegExp[] = [REG_NODE_MODULES_DIR]
   const commonjsHelpersDeps: RegExp[] = [REG_COMMONJS_HELPERS]
   const {
@@ -413,6 +414,9 @@ function createSharedBuildResolver(
 
   const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
     vendorsMatchers: [nodeModulesDeps, commonjsHelpersDeps],
+    resolvePreservedName: (id, ctx) => preserveModulesGroup?.test(id)
+      ? preserveModulesGroup.name(id, ctx)
+      : undefined,
     relativeAbsoluteSrcRoot: configService.relativeAbsoluteSrcRoot,
     getSubPackageRoots,
     strategy: sharedStrategy,
@@ -440,7 +444,7 @@ function createSharedBuildResolver(
     return resolveAdvancedChunkName(id, ctx)
   }
 
-  return { resolveAdvancedChunkName: resolveSharedBuildChunkName }
+  return { resolveAdvancedChunkName: resolveSharedBuildChunkName, preserveModulesGroup }
 }
 
 /**
@@ -465,12 +469,8 @@ export function createSharedBuildOutput(
   getSubPackageRoots: () => Iterable<string>,
   options: { runtime?: 'miniprogram' | 'web' } = {},
 ) {
-  const preserveModulesGroup = createPreserveModulesGroup(configService, getSubPackageRoots)
   const nativeAppPreludeChunkEnabled = options.runtime !== 'web' && isNativeAppPreludeChunkEnabled(configService)
-  const { resolveAdvancedChunkName } = createSharedBuildResolver(
-    configService,
-    getSubPackageRoots,
-  )
+  const { resolveAdvancedChunkName, preserveModulesGroup } = createSharedBuildResolver(configService, getSubPackageRoots)
 
   const output = {
     codeSplitting: {

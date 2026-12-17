@@ -116,7 +116,7 @@ export function resolvePreservedModuleName(options: ResolvePreservedModuleNameOp
 export function createPreserveModulesGroup(
   configService: ConfigService,
   getSubPackageRoots: () => Iterable<string>,
-): CodeSplittingGroup | undefined {
+) {
   const matches = createPreserveModuleMatcher(configService.weappViteConfig?.chunks?.preserveModules)
   if (!matches) {
     return undefined
@@ -124,7 +124,7 @@ export function createPreserveModulesGroup(
 
   return {
     debugName: 'weapp-vite:preserve-modules',
-    name: (id, ctx) => resolvePreservedModuleName({
+    name: (id, ctx: ChunkingContextLike) => resolvePreservedModuleName({
       configService,
       ctx,
       getSubPackageRoots,
@@ -140,5 +140,5 @@ export function createPreserveModulesGroup(
     minSize: 0,
     minModuleSize: 0,
     includeDependenciesRecursively: false,
-  }
+  } satisfies CodeSplittingGroup
 }

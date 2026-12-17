@@ -187,7 +187,7 @@ describe('resolveSharedChunkName', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
       strategy: 'hoist',
-      vendor: true,
+      isVendor: id => id === moduleId,
     })
 
     expect(result).toBeUndefined()
@@ -207,7 +207,7 @@ describe('resolveSharedChunkName', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
       strategy: 'hoist',
-      vendor: true,
+      isVendor: id => id === moduleId,
     })
 
     expect(result).toBe('vendors')
@@ -227,7 +227,7 @@ describe('resolveSharedChunkName', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
       strategy: 'hoist',
-      vendor: true,
+      isVendor: id => id === moduleId,
     })
 
     expect(result).toBe('packageA/vendors')
@@ -247,7 +247,7 @@ describe('resolveSharedChunkName', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
       strategy: 'hoist',
-      vendor: true,
+      isVendor: id => id === moduleId,
     })
 
     expect(result).toBe('packageA/vendors')
@@ -268,7 +268,7 @@ describe('resolveSharedChunkName', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA', 'packageB'],
       strategy: 'hoist',
-      vendor: true,
+      isVendor: id => id === moduleId,
     })
 
     expect(result).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/packageA/vendors`)
