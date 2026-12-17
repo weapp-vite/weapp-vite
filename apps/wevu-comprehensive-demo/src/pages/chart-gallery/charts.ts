@@ -2078,6 +2078,60 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'control-chart',
+    name: '过程控制图',
+    title: '灌装量 · 红色菱形表示越界',
+    create: () => {
+      const mean = 500
+      const sigma = 2
+      const upper = mean + 3 * sigma
+      const lower = mean - 3 * sigma
+      const volumes = [500, 502, 506, 508, 501, 498, 494, 492, 499, 503, 501, 500]
+      const data = volumes.map((value) => {
+        const status = value > upper ? '高于上限' : value < lower ? '低于下限' : '界内'
+        return status === '界内'
+          ? { value, status }
+          : { value, status, symbol: 'diamond', symbolSize: 14, itemStyle: { color: '#c34538' } }
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44, right: 46 },
+        xAxis: { type: 'category', data: volumes.map((_, i) => `${i + 1}`) },
+        yAxis: { type: 'value', min: 490, max: 510, interval: 5 },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          position: { top: 0, left: 'center' },
+          confine: true,
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const { value, status } = data[point.dataIndex]!
+            return `第 ${point.name} 次 · ${value} 毫升 · ${status}`
+          },
+        },
+        series: [{
+          type: 'line',
+          showAllSymbol: true,
+          symbolSize: 7,
+          data,
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            label: { formatter: '{b}' },
+            lineStyle: { color: '#c34538', type: 'dashed' },
+            data: [
+              { name: '上限', yAxis: upper },
+              { name: '均值', yAxis: mean, lineStyle: { color: '#249879', type: 'solid' } },
+              { name: '下限', yAxis: lower },
+            ],
+          },
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
