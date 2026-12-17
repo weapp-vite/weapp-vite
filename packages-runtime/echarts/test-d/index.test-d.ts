@@ -1,8 +1,8 @@
-import type { EChartsAutoResize, EChartsInstance, EChartsProps } from '@wevu/echarts'
+import type { EChartsAutoResize, EChartsInstance, EChartsProps, EChartsType, ZRenderInstance } from '@wevu/echarts'
 import type { Plugin } from 'vite'
 import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
-import { provideEChartsBundle, provideEChartsLoader } from '@wevu/echarts/injection'
+import { provideEChartsBundle, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
 import { expectAssignable, expectError, expectNotAssignable, expectType } from 'tsd'
@@ -52,6 +52,22 @@ expectType<Plugin>(wevuECharts({
 }))
 
 declare const chart: EChartsInstance
+expectType<ZRenderInstance | null>(chart.getZr())
+expectType<void>(provideZRender((zr, instance) => {
+  expectType<EChartsType>(instance)
+  expectType<ZRenderInstance>(zr)
+  const circle = new echarts.graphic.Circle({ shape: { cx: 10, cy: 20, r: 5 } })
+  zr.add(circle)
+  return {
+    resize(width, height) {
+      circle.attr({ x: width / 2, y: height / 2 })
+    },
+    dispose() {
+      zr.remove(circle)
+    },
+  }
+}))
+expectError(provideZRender(() => ({ resize: (width: string) => width })))
 expectType<'2d' | 'legacy' | null>(chart.getCanvasType())
 expectType<void>(chart.appendData({ seriesIndex: 0, data: [[12, 4]] }))
 expectError(chart.appendData({ data: [[12, 4]] }))

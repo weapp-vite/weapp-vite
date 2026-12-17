@@ -70,6 +70,15 @@ async function measure(source: string, filename: string) {
 }
 
 const full = await measure(fullSource, 'full-echarts-entry.mjs')
+const drawing = await measure(`
+  import { registerEChartsModules, graphic } from '@wevu/echarts/core'
+  import { CanvasRenderer } from 'echarts/renderers'
+  export { canvasEngine } from '@wevu/echarts/core'
+  registerEChartsModules([CanvasRenderer])
+  export const draw = zr => zr.add(new graphic.Circle({ shape: { cx: 24, cy: 24, r: 12 } }))
+`, 'zrender-only.mjs')
+assert(drawing.retainedModules.some(path => path.endsWith('/canvas/Painter.js')), 'Custom drawing must retain the canvas painter.')
+assert(!drawing.retainedModules.some(path => /\/chart\/[^/]+\/install\.js$/.test(path)), 'Custom drawing must not register chart series.')
 const line = await measure(lineSource, 'line-echarts-entry.mjs')
 const namespace = await measure(namespaceSource, 'namespace-echarts-entry.mjs')
 assert(line.bytes < namespace.bytes, 'The canvas engine must retain less code than the complete core namespace.')
@@ -172,6 +181,7 @@ assert(!line.retainedModules.some(path => path.includes('/legend/ScrollableLegen
 
 stdout.write(`${JSON.stringify({
   ceilingBytes,
+  drawing: { bytes: drawing.bytes, gzipBytes: drawing.gzipBytes },
   barGrid: { simpleBytes: simpleBar.bytes, fullBytes: fullBar.bytes },
   full: { bytes: full.bytes, gzipBytes: full.gzipBytes, buildMs: full.buildMs },
   namespace: { bytes: namespace.bytes, gzipBytes: namespace.gzipBytes },

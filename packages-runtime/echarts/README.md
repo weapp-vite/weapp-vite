@@ -2,6 +2,40 @@
 
 Wevu 的 Apache ECharts 组件，支持小程序 canvas 2D、legacy canvas 和 Web canvas。
 
+## 自定义绘制与系列覆盖
+
+ECharts 6.1 的 `echarts/charts` 导出 23 个内置系列，包含 `CustomChart`。需要坐标轴映射、数据缩放或系列提示时使用 `type: 'custom'` 和 `renderItem`。需要自己管理图元、动画和触摸时，可用 `provideZRender` 直接操作组件的 ZRender 实例。两者可以共用同一张画布。
+
+```ts
+import { canvasEngine, graphic, registerEChartsModules } from '@wevu/echarts/core'
+import { provideECharts, provideZRender } from '@wevu/echarts/injection'
+import { CanvasRenderer } from 'echarts/renderers'
+
+registerEChartsModules([CanvasRenderer])
+provideECharts(canvasEngine)
+provideZRender((zr, chart) => {
+  const dot = new graphic.Circle({ shape: { r: 12 }, style: { fill: '#5374d5' } })
+  function resize(width: number, height: number) {
+    dot.setShape({ cx: width / 2, cy: height / 2 })
+  }
+  resize(chart.getWidth(), chart.getHeight())
+  dot.on('click', () => {
+    dot.setStyle('fill', '#16755e')
+  })
+  zr.add(dot)
+  return {
+    resize,
+    dispose() {
+      zr.remove(dot)
+    },
+  }
+})
+```
+
+在页面或包装组件的 setup 中注入，用 `<ECharts init-on-visible autoresize />` 承载即可。纯绘制不需要传 `option` 或注册系列，但仍使用 ECharts 核心和 Canvas 渲染器。微信按需加载时把渲染器注册和图元代码放在图表分包中，不要从主包导入完整的 `echarts`。使用异步引擎时，预加载不会执行绘制回调。
+
+每个后代画布初始化后单独执行一次回调，在首次应用图表配置之后、`inited` 之前执行。尺寸变化后 `resize` 接收逻辑像素；销毁前 `dispose` 用于解绑业务监听和释放资源。不要自行销毁共享的 `zr`。只想操作某张图时，可通过组件 ref 的 `getZr()` 获取原生实例；初始化前和释放后返回 `null`，不会触发加载。图元、函数和实例都不要传给微信 `setData`。
+
 ## 安装
 
 ```sh

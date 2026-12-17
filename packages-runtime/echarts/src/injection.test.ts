@@ -1,12 +1,58 @@
-import { init, setPlatformAPI } from 'echarts/core'
+import { graphic, init, setPlatformAPI, use } from 'echarts/core'
+import { SVGRenderer } from 'echarts/renderers'
 import { expect, it, vi } from 'vitest'
-import { provideECharts, provideEChartsBundle, provideEChartsLoader, provideEChartsOption, useEChartsContext, useEChartsOption } from './injection'
+import { provideECharts, provideEChartsBundle, provideEChartsLoader, provideEChartsOption, provideZRender, useEChartsContext, useEChartsOption } from './injection'
+import { dispatchTouch } from './platform/events'
 
 vi.mock('wevu', () => {
   const bindings = new Map<symbol, unknown>()
   return {
     provide: (key: symbol, value: unknown) => bindings.set(key, value),
     inject: (key: symbol) => bindings.get(key),
+  }
+})
+
+it('draws independent interactive ZRender layers without series or an option', () => {
+  use([SVGRenderer])
+  const hits: string[] = []
+  provideZRender((zr, chart) => {
+    const dot = new graphic.Circle({ shape: { cx: 20, cy: 20, r: 10 }, style: { fill: '#123456' } })
+    dot.on('mousedown', () => {
+      hits.push(chart.id)
+    })
+    zr.add(dot)
+    return {
+      resize(width, height) {
+        dot.setShape({ cx: width / 2, cy: height / 2 })
+      },
+      dispose() {
+        zr.remove(dot)
+      },
+    }
+  })
+  const setup = useEChartsContext().setupZRender!
+  const create = () => init(null, undefined, { ssr: true, renderer: 'svg', width: 100, height: 80 })
+  const first = create()
+  const second = create()
+  try {
+    const layer = setup(first.getZr(), first)
+    setup(second.getZr(), second)
+    layer?.resize?.(100, 80)
+    expect(first.renderToSVGString()).toContain('#123456')
+    expect(second.renderToSVGString()).toContain('#123456')
+    const tap = (chart: typeof first, x: number, y: number) =>
+      dispatchTouch(chart, { touches: [{ x, y }] }, 'start', { left: 0, top: 0 })
+    tap(first, 20, 20)
+    tap(first, 50, 40)
+    tap(second, 20, 20)
+    expect(hits).toEqual([first.id, second.id])
+    layer?.dispose?.()
+    expect(first.renderToSVGString()).not.toContain('#123456')
+    expect(second.renderToSVGString()).toContain('#123456')
+  }
+  finally {
+    first.dispose()
+    second.dispose()
   }
 })
 

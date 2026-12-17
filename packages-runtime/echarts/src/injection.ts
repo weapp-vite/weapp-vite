@@ -1,8 +1,9 @@
 import type { MaybeRefOrGetter } from 'wevu'
-import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps } from './types'
+import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps, ZRenderSetup } from './types'
 import { inject, provide } from 'wevu'
 
 const ECHARTS_KEY = Symbol.for('@wevu/echarts/instance')
+const ZRENDER_KEY = Symbol.for('@wevu/echarts/zrender')
 const THEME_KEY = Symbol.for('@wevu/echarts/theme')
 const OPTION_KEY = Symbol.for('@wevu/echarts/option')
 const NAMED_OPTIONS_KEY = Symbol.for('@wevu/echarts/named-options')
@@ -13,6 +14,11 @@ const LOADING_OPTIONS_KEY = Symbol.for('@wevu/echarts/loading-options')
 
 export function provideECharts(value: EChartsEngine): void {
   provide(ECHARTS_KEY, value)
+}
+
+/** 向后代画布提供自定义绘制逻辑，不通过小程序属性传递函数或图元。 */
+export function provideZRender(setup: ZRenderSetup): void {
+  provide(ZRENDER_KEY, setup)
 }
 
 type EngineLoader = () => Promise<EChartsEngine>
@@ -153,6 +159,7 @@ export function useEChartsContext() {
   return {
     echarts: typeof engine === 'function' ? undefined : engine,
     loadEngine: typeof engine === 'function' ? engine : undefined,
+    setupZRender: inject<ZRenderSetup | undefined>(ZRENDER_KEY, undefined),
     theme: inject(THEME_KEY, undefined),
     option: useEChartsOption(),
     namedOptions: namedOptions(),

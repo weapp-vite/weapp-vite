@@ -2,7 +2,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
 import type { EChartsTouchEvent } from '../../src/platform/events'
-import type { EChartsEvents, EChartsProps, EChartsTooltipEvent } from '../../src/types'
+import type { EChartsEvents, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -135,6 +135,7 @@ function useChart() {
   let legacyContext: LegacyCanvasContext | null = null
   const nativeInstance = useNativeInstance()
   const context = useEChartsContext()
+  let layer: ZRenderLayer | void
   const canvasBounds = shallowRef({ left: 0, top: 0 })
   const pageVisible = shallowRef(true)
   type ResizeOptions = NonNullable<Parameters<EChartsType['resize']>[0]>
@@ -432,6 +433,7 @@ function useChart() {
       }
       appliedKey = currentKey.value
       pendingOption.value = false
+      layer = context.setupZRender?.(instance.getZr(), instance)
       loading.sync(instance, active.value)
       // eslint-disable-next-line ts/no-use-before-define -- Function declarations are intentionally shared below.
       observeResize(canvas.rect.width, canvas.rect.height)
@@ -522,6 +524,7 @@ function useChart() {
       }
       pendingResize = undefined
       instance.resize({ ...options, width, height })
+      layer?.resize?.(instance.getWidth(), instance.getHeight())
       if (automatic && typeof props.autoresize === 'object') {
         props.autoresize.onResize?.()
       }
@@ -601,6 +604,14 @@ function useChart() {
     touch = undefined
     unbindEvents?.()
     unbindEvents = undefined
+    const currentLayer = layer
+    layer = undefined
+    try {
+      currentLayer?.dispose?.()
+    }
+    catch (error) {
+      reportError(error)
+    }
     instanceRef?.dispose()
     instanceRef = null
     loading.sync(null, false)
@@ -780,6 +791,7 @@ function useChart() {
 
   const exposeChart = () => ({
     get chart() { return instanceRef },
+    getZr: () => instanceRef?.getZr() ?? null,
     init,
     showLoading,
     hideLoading,

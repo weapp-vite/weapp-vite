@@ -3,6 +3,20 @@ import type * as echarts from 'echarts/core'
 
 export type EChartsEngine = Pick<typeof echarts, 'init' | 'setPlatformAPI'>
 
+/** 当前画布的原生 ZRender 实例，沿用宿主 ECharts 的版本。 */
+export type ZRenderInstance = ReturnType<EChartsType['getZr']>
+
+/** 每张画布独立的业务图层。 */
+export interface ZRenderLayer {
+  /** 画布完成尺寸调整后调用，宽高使用逻辑像素。 */
+  resize?: (width: number, height: number) => void
+  /** 在 ECharts 销毁前解绑业务监听、停止动画或释放外部资源。 */
+  dispose?: () => void
+}
+
+/** 仅在图表初始化后调用；销毁后重新初始化会再次调用。 */
+export type ZRenderSetup = (zr: ZRenderInstance, chart: EChartsType) => void | ZRenderLayer
+
 export type { EChartsOption, EChartsType, SetOptionOpts }
 
 export type EChartsAutoResize = boolean | {
@@ -172,6 +186,8 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   | 'clear'
   | 'dispose'> {
   readonly chart: EChartsType | null
+  /** 不触发加载；未初始化或已释放时返回 null。 */
+  getZr: () => ZRenderInstance | null
   readonly canvasId: string
   /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
   getCanvasType: () => '2d' | 'legacy' | null
