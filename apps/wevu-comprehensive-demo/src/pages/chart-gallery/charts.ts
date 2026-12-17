@@ -1676,6 +1676,72 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'gantt',
+    name: '进度甘特图',
+    title: '版本排期 · 计划与完成进度',
+    create: () => {
+      const tasks = [
+        { name: '设计', start: 1, end: 3, progress: 100 },
+        { name: '开发', start: 3, end: 8, progress: 75 },
+        { name: '联调', start: 6, end: 10, progress: 40 },
+        { name: '验收', start: 10, end: 12, progress: 0 },
+        { name: '上线', start: 14, end: 14, progress: 0 },
+      ]
+      return defineEChartsOptions({
+        grid: { ...grid, top: 44 },
+        legend: { top: 4, selectedMode: false, data: ['已完成', '剩余'] },
+        xAxis: {
+          type: 'value',
+          min: 1,
+          max: 15,
+          interval: 2,
+          axisLabel: { formatter: '第{value}天', showMaxLabel: false },
+        },
+        yAxis: { type: 'category', inverse: true, data: tasks.map(task => task.name) },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const { name, start, end, progress } = tasks[point.dataIndex]!
+            const span = start === end ? `${start}` : `${start}–${end}`
+            return `${name} · 第${span}天 · 已完成 ${progress}%`
+          },
+        },
+        series: [
+          {
+            type: 'bar',
+            stack: 'schedule',
+            silent: true,
+            itemStyle: { color: 'transparent' },
+            emphasis: { disabled: true },
+            data: tasks.map(task => task.start),
+          },
+          {
+            name: '已完成',
+            type: 'bar',
+            stack: 'schedule',
+            barWidth: 18,
+            itemStyle: { color: '#5374d5' },
+            data: tasks.map(task => (task.end - task.start + 1) * task.progress / 100),
+          },
+          {
+            name: '剩余',
+            type: 'bar',
+            stack: 'schedule',
+            itemStyle: { color: '#b7c7ef' },
+            data: tasks.map(task => (task.end - task.start + 1) * (100 - task.progress) / 100),
+          },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
