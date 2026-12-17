@@ -35,6 +35,7 @@ const title = computed(() => {
 })
 const isAxisBreak = computed(() => getExample(active.value).id === 'axis-break')
 const expanded = ref(false)
+let initialExpanded = false
 const forwardEvents = computed(() => {
   if (isAxisBreak.value) {
     return ['axisbreakchanged'] as const
@@ -47,6 +48,10 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (isAxisBreak.value && query?.expanded === '1') {
+    initialExpanded = true
+    expanded.value = true
+  }
   if (getExample(active.value).id === 'timeline' && query?.month && /^[1-4]$/.test(query.month)) {
     initialMonth = Number(query.month) - 1
   }
@@ -96,6 +101,9 @@ function shareRange() {
 
 function shareChart() {
   const { id, name } = getExample(active.value)
+  if (isAxisBreak.value && expanded.value) {
+    return { title: `${name} · 活动日流量完整刻度`, query: `chart=${id}&expanded=1` }
+  }
   if (id === 'timeline') {
     const timeline = preview.value?.getOption()?.timeline as { currentIndex: number }[] | undefined
     const month = (timeline?.[0]?.currentIndex ?? initialMonth) + 1
@@ -124,6 +132,12 @@ provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
+  if (initialExpanded && option.yAxis && !Array.isArray(option.yAxis) && 'breaks' in option.yAxis) {
+    const axisBreak = option.yAxis.breaks?.[0]
+    if (axisBreak) {
+      Object.assign(axisBreak, { isExpanded: true })
+    }
+  }
   if (initialLegendDay && option.legend) {
     Object.assign(option.legend, {
       selected: Object.fromEntries(days.map((day, i) => [day, i === initialLegendDay])),
@@ -214,6 +228,7 @@ function select(index: number) {
   initialMonth = 0
   initialLegendDay = 0
   overview.value = false
+  initialExpanded = false
   expanded.value = false
   active.value = index
   if (ready.value) {
