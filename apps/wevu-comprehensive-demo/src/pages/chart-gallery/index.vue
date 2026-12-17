@@ -26,6 +26,7 @@ interface ChartRange {
 let initialRange: ChartRange | undefined
 let initialTraffic: [number, number] | undefined
 let initialBands: string | undefined
+let initialSeries: string | undefined
 let initialMonth = 0
 let initialLegendDay = 0
 const overview = ref(false)
@@ -50,10 +51,14 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
-  if (getExample(active.value).id === 'heatmap' && query?.bands && /^[01]{3}$/.test(query.bands)) {
+  const example = getExample(active.value)
+  if (query?.series && query.series.length === example.sharedSeriesCount && /^[01]+$/.test(query.series)) {
+    initialSeries = query.series
+  }
+  if (example.id === 'heatmap' && query?.bands && /^[01]{3}$/.test(query.bands)) {
     initialBands = query.bands
   }
-  if (getExample(active.value).id === 'bubble' && query?.traffic) {
+  if (example.id === 'bubble' && query?.traffic) {
     const match = /^(\d{2,3}(?:\.\d+)?)-(\d{2,3}(?:\.\d+)?)$/.exec(query.traffic)
     if (match) {
       const low = Number(match[1])
@@ -67,7 +72,7 @@ onLoad((query) => {
     initialExpanded = true
     expanded.value = true
   }
-  if (getExample(active.value).id === 'timeline' && query?.month && /^[1-4]$/.test(query.month)) {
+  if (example.id === 'timeline' && query?.month && /^[1-4]$/.test(query.month)) {
     initialMonth = Number(query.month) - 1
   }
   if (isSlider.value && query?.range === 'all') {
@@ -86,7 +91,6 @@ onLoad((query) => {
     }
   }
   if (query?.day && /^[1-7]$/.test(query.day)) {
-    const example = getExample(active.value)
     if (example.detail) {
       detailDay.value = Number(query.day) - 1
     }
@@ -115,7 +119,18 @@ function shareRange() {
 }
 
 function shareChart() {
-  const { id, name } = getExample(active.value)
+  const { id, name, sharedSeriesCount } = getExample(active.value)
+  if (sharedSeriesCount) {
+    const option = preview.value?.getOption() as {
+      legend: { selected?: Record<string, boolean> }[]
+      series: { name: string }[]
+    } | undefined
+    const selected = option?.legend[0]?.selected
+    const bits = option?.series.map(item => selected?.[item.name] === false ? '0' : '1').join('') ?? initialSeries
+    if (bits?.includes('0')) {
+      return { title: `${name} · ${title.value}`, query: `chart=${id}&series=${bits}` }
+    }
+  }
   if (id === 'heatmap') {
     const maps = preview.value?.getOption()?.visualMap as { selected?: Record<number, boolean> }[] | undefined
     const selected = maps?.[0]?.selected
@@ -167,6 +182,11 @@ function previewOption() {
     if (axisBreak) {
       Object.assign(axisBreak, { isExpanded: true })
     }
+  }
+  const bits = initialSeries
+  if (bits && option.legend && Array.isArray(option.series)) {
+    const selected = Object.fromEntries(option.series.map((item, i) => [item.name, bits[i] === '1']))
+    Object.assign(option.legend, { selected })
   }
   if (initialBands && option.visualMap) {
     Object.assign(option.visualMap, {
@@ -265,6 +285,7 @@ function select(index: number) {
   initialRange = undefined
   initialTraffic = undefined
   initialBands = undefined
+  initialSeries = undefined
   initialMonth = 0
   initialLegendDay = 0
   overview.value = false

@@ -10,6 +10,7 @@ interface Example {
   detail?: (index: number) => EChartsOption
   disableScroll?: boolean
   themeHint?: string
+  sharedSeriesCount?: number
 }
 
 export const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -2134,6 +2135,7 @@ const examples: Example[] = [
   },
   {
     id: 'moving-average',
+    sharedSeriesCount: 3,
     name: '移动平均',
     title: '每日订单 · 短期与一周趋势',
     create: () => {
@@ -2175,6 +2177,7 @@ const examples: Example[] = [
   },
   {
     id: 'bollinger',
+    sharedSeriesCount: 4,
     name: '布林带',
     title: '模拟收盘价 · 5 日布林带',
     create: () => {

@@ -107,6 +107,8 @@ const preload = provideEChartsBundle(loadCharts, {
 
 `/pages/chart-gallery/index?chart=moving-average` 将每日订单量与 3 日、7 日移动平均线叠加。均值包含当天，样本不足时不补零。轻触日期可查看当日读数，点击图例可单独隐藏或恢复各条均线。
 
+分享或收藏移动平均图和布林带时，`series` 按图例顺序记录显示状态，`1` 显示、`0` 隐藏。例如 `?chart=moving-average&series=101` 显示订单和 7 日均线；`?chart=bollinger&series=0111` 只显示三条轨道。全部显示时省略参数，位数不符或包含其他字符时恢复全部显示。
+
 `/pages/chart-gallery/index?chart=control-chart` 展示 12 次模拟灌装量。以预设均值 500 毫升、标准差 2 毫升计算三倍标准差控制限。494 和 506 毫升仍在界内，只有超出范围的点才显示红色菱形。轻触可查看读数和越界方向。
 
 `/pages/chart-gallery/index?chart=lorenz` 将十家门店按订单量从低到高排列。虚线表示订单均分时的占比，实线表示实际累计占比。轻触横轴 50% 处可看到，订单量最低的五家门店合计占全部订单的 18%。
