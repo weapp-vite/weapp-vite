@@ -1390,6 +1390,55 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'pareto',
+    name: '帕累托图',
+    title: '售后工单 · 原因与累计占比',
+    create: () => {
+      const tickets = [
+        { reason: '物流', count: 54 },
+        { reason: '退款', count: 24 },
+        { reason: '破损', count: 42 },
+        { reason: '错发', count: 8 },
+        { reason: '其他', count: 6 },
+        { reason: '漏发', count: 16 },
+      ].sort((a, b) => b.count - a.count)
+      const counts = tickets.map(ticket => ticket.count)
+      const total = counts.reduce((sum, count) => sum + count, 0)
+      let cumulative = 0
+      const percentages = counts.map((count) => {
+        cumulative += count
+        return cumulative / total * 100
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, top: 46, right: 48 },
+        legend: { top: 4, selectedMode: false },
+        tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+        xAxis: { type: 'category', data: tickets.map(ticket => ticket.reason) },
+        yAxis: [
+          { type: 'value', min: 0, max: 60, interval: 12 },
+          { type: 'value', min: 0, max: 100, interval: 20, axisLabel: { formatter: '{value}%' }, splitLine: { show: false } },
+        ],
+        series: [
+          {
+            name: '工单数',
+            type: 'bar',
+            barMaxWidth: 26,
+            data: counts,
+            tooltip: { valueFormatter: value => `${value} 单` },
+          },
+          {
+            name: '累计占比',
+            type: 'line',
+            yAxisIndex: 1,
+            symbolSize: 7,
+            data: percentages,
+            tooltip: { valueFormatter: value => `${Number(value).toFixed(1)}%` },
+          },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)

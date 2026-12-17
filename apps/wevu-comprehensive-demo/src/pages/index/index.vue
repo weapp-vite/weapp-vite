@@ -17,7 +17,7 @@ export default defineComponent({
         { title: '分包场景', desc: '多个普通分包与多个独立分包', path: '/pages/subpackage-scenarios/index', icon: '📦' },
         { title: '基础响应式', desc: 'reactive, ref, 嵌套对象响应式', path: '/pages/basic/index', icon: '🎯' },
         { title: 'ECharts', desc: '按需模块、图表事件与动态更新', path: '/pages/echarts/index', icon: '📈' },
-        { title: '图表画廊', desc: '23 种系列 · 47 个示例', path: '/pages/chart-gallery/index', icon: '47' },
+        { title: '图表画廊', desc: '23 种系列 · 48 个示例', path: '/pages/chart-gallery/index', icon: '48' },
         { title: '异步图表', desc: '点击后从普通分包加载引擎', path: '/pages/chart-loader/index', icon: 'JS' },
         { title: '计算属性', desc: 'computed 只读和可写模式', path: '/pages/computed/index', icon: '🧮' },
         { title: '侦听器', desc: 'watch immediate, deep 选项', path: '/pages/watch/index', icon: '👀' },
