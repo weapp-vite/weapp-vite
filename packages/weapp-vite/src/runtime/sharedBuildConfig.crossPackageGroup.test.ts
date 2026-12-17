@@ -354,4 +354,18 @@ describe('cross-package shared chunk group', () => {
     expect(findChunkOf(chunks, 'pages/index.ts')?.imports).toEqual(['vendors.js'])
     expect(findChunkOf(chunks, 'packageA/pages/a.ts')?.imports).toEqual(['vendors.js'])
   })
+
+  it('keeps a vendor used through a main-package relay in the root vendor chunk when a sub-package also loads it dynamically', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `import { relay } from '../../shared/relay.js'\nexport const a = relay()\n`,
+      'packageB/pages/b.ts': `export const load = () => import('../../node_modules/fake-pkg/index.js').then(m => m.vendor('lazy'))\n`,
+      'shared/relay.js': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport function relay() { return vendor('relay') }\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageB/pages/b'], 'hoist')
+
+    const vendorChunk = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')
+    expect(vendorChunk?.name).toBe('vendors')
+    expect(findChunkOf(chunks, 'shared/relay.js')?.imports).toEqual(['vendors.js'])
+    expect(chunks.some(chunk => chunk.fileName === 'packageA/vendors.js' || chunk.fileName === 'packageB/vendors.js')).toBe(false)
+  })
 })
