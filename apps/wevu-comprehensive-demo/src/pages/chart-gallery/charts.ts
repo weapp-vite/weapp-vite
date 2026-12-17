@@ -1843,6 +1843,51 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'likert',
+    name: '发散堆叠',
+    title: '服务问卷 · 四级满意度',
+    create: () => {
+      // 负值从零向左堆叠，先放靠近中线的「不满」。
+      const ratings = [
+        { name: '不满', color: '#edaa78', values: [-16, -35, -12, -36, -38] },
+        { name: '很不满', color: '#b84e31', values: [-8, -22, 0, -14, -32] },
+        { name: '满意', color: '#76b9be', values: [44, 28, 50, 32, 22] },
+        { name: '很满意', color: '#196e83', values: [32, 15, 38, 18, 8] },
+      ]
+      return defineEChartsOptions({
+        grid: { ...grid, top: 46, right: 28 },
+        legend: { top: 4, itemWidth: 12, selectedMode: false, data: ['很不满', '不满', '满意', '很满意'] },
+        xAxis: {
+          type: 'value',
+          min: -100,
+          max: 100,
+          interval: 50,
+          axisLabel: { formatter: value => `${Math.abs(value)}%` },
+        },
+        yAxis: {
+          type: 'category',
+          inverse: true,
+          axisLine: { onZero: false },
+          data: ['选购', '配送', '支付', '客服', '退换'],
+        },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          valueFormatter: value => `${Math.abs(Number(value))}%`,
+        },
+        series: ratings.map(rating => ({
+          type: 'bar' as const,
+          name: rating.name,
+          stack: 'survey',
+          barMaxWidth: 22,
+          itemStyle: { color: rating.color },
+          data: rating.values,
+        })),
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
