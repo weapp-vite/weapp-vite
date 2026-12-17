@@ -41,6 +41,8 @@ export class BuildSequenceSession {
   private completion = Promise.withResolvers<void>()
   private failure: unknown
   private outputTask: Promise<void> = Promise.resolve()
+  private updateTask: Promise<void> = Promise.resolve()
+  private readonly updateFailure = new AbortController()
   private readonly publication = new StatefulHmrOutputPublication()
   private readonly runtime = new PublishedRuntime()
   private readonly consumed = new SequencePublicationBarrier<ReturnType<PublishedRuntime['observe']>>()
@@ -157,7 +159,7 @@ export class BuildSequenceSession {
       this.trace.end(publicationWait, 'failed')
       throw error
     }
-    await this.outputTask
+    await bounded(() => this.settlePublications(), input.signal)
     const userFile = await readFile(path.join(this.outDir, 'user-owned.txt'), 'utf8')
     if (userFile !== 'owned by the user\n') {
       throw new Error('emptyOutDir:false deleted or changed a user-owned file')
@@ -389,7 +391,7 @@ export class BuildSequenceSession {
       return
     }
     const renderer = new StatefulHmrPatchRenderer()
-    this.engine = await createViteDevEngine({
+    const engine: DevEngine = await createViteDevEngine({
       cwd: this.root,
       // 此 JS/compiler fixture 显式提供全部编译选项，不读取外围工作区的 TS 项目引用。
       tsconfig: false,
@@ -407,15 +409,19 @@ export class BuildSequenceSession {
       },
       onAdditionalAssets: result => this.publish(result, true),
       onHmrUpdates: (result) => {
-        const receipt = this.capturePublication()
-        if (result instanceof Error) {
-          this.failure = result
-          this.finishPublication(receipt)
+        if (!this.started || this.engine !== engine) {
           return
         }
-        // 不在原生回调中等待当前原生事务，否则 FullReload 的完成屏障会等待自己。
-        const updates = async () => {
-          const update = await renderer.render(this.engine!, result.update)
+        const receipt = this.capturePublication()
+        // 后一次拉取可能依赖前一次补丁注册的模块。回调只入队，不能让原生事务等待自己的 FullReload。
+        this.updateTask = this.updateTask.then(async () => {
+          if (result instanceof Error) {
+            this.failure = result
+            this.finishPublication(receipt)
+            return
+          }
+          await this.outputTask
+          const update = await renderer.render(engine, result.update)
           if (update.type === 'Patch') {
             this.runtime.apply(update)
             this.trace.record('patch-consumed', { filename: update.filename })
@@ -423,16 +429,21 @@ export class BuildSequenceSession {
             this.consumed.consume(() => this.runtime.observe(true), this.outputTask)
           }
           else if (update.type === 'FullReload') {
-            await this.publication.rebuild(this.engine!, 5_000)
+            await this.publication.rebuild(engine, 5_000)
           }
           await this.outputTask
           this.failure = undefined
           this.finishPublication(receipt)
-        }
-        void updates().catch(error => receipt.completion.reject(error))
+        })
+        void this.updateTask.catch((error) => {
+          receipt.completion.reject(error)
+          // 中间保存可能仍在等待首次消费，尚未进入最终的 completion 屏障。
+          this.updateFailure.abort(error)
+        })
       },
     })
-    await this.engine.run()
+    this.engine = engine
+    await engine.run()
   }
 
   private publish(result: Error | RolldownOutput, additional = false) {
@@ -463,6 +474,18 @@ export class BuildSequenceSession {
     return this.outputTask
   }
 
+  private async settlePublications() {
+    for (;;) {
+      const updates = this.updateTask
+      await updates
+      const output = this.outputTask
+      await output
+      if (updates === this.updateTask && output === this.outputTask) {
+        return
+      }
+    }
+  }
+
   observeSession() {
     return { watchers: this.watcher ? 1 : 0, engines: this.engine ? 1 : 0 }
   }
@@ -484,22 +507,27 @@ export class BuildSequenceSession {
           this.trace.end(publicationWait, 'completed')
           publicationWait = this.trace.begin('output-persistence')
         }
-        await this.outputTask
+        await this.settlePublications()
         this.trace.end(publicationWait, 'completed')
       }
       catch (error) {
         this.trace.end(publicationWait, 'failed')
         throw error
       }
-    }, signal, phase => this.trace.record('intermediate-wait', { phase }))
+    }, AbortSignal.any([signal, this.updateFailure.signal]), phase => this.trace.record('intermediate-wait', { phase }))
   }
 
   async close() {
-    await this.watcher?.close()
-    await this.engine?.close()
-    await this.outputTask
-    this.watcher = undefined
-    this.engine = undefined
     this.started = false
+    try {
+      await this.updateTask
+    }
+    finally {
+      await this.watcher?.close()
+      await this.engine?.close()
+      this.watcher = undefined
+      this.engine = undefined
+      await this.outputTask
+    }
   }
 }

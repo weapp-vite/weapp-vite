@@ -25,7 +25,9 @@ function changed(id: string, gen: number) {
   return { changedFiles: [`/project/${id}`], update: { type: 'Changed' as const, changedIds: [id], staleIds: [id], gen } }
 }
 
-function fixture(publish: (output: StatefulHmrOutputFile[], source: string) => void | Promise<void> = () => {}) {
+type Publish = (output: StatefulHmrOutputFile[], source: string, graphSource?: 'full' | 'partial') => void | Promise<void>
+
+function fixture(publish: Publish = () => {}) {
   let callbacks: DevOptions
   const calls: string[] = []
   const engine = {
@@ -69,7 +71,7 @@ function fixture(publish: (output: StatefulHmrOutputFile[], source: string) => v
   }
 }
 
-async function setup(publish?: (output: StatefulHmrOutputFile[], source: string) => void | Promise<void>) {
+async function setup(publish?: Publish) {
   const state = fixture(publish)
   await state.start()
   state.calls.length = 0
@@ -127,6 +129,16 @@ describe('stateful adapter output publication', () => {
     await expect(state.adapter.whenSettled()).rejects.toBe(capability)
     expect(state.onError).not.toHaveBeenCalled()
     await state.adapter.close()
+  })
+
+  it('times out a hung run without querying the engine when it eventually starts', async () => {
+    const running = Promise.withResolvers<void>()
+    const state = fixture()
+    state.engine.run = () => running.promise
+    await expect(state.start()).rejects.toThrow('初始构建超时')
+    running.resolve()
+    await state.adapter.close()
+    expect(state.engine.ensureCurrentBuildFinish).not.toHaveBeenCalled()
   })
 
   it('rejects a failed native build and recovers from the current successful bundle state', async () => {
@@ -206,7 +218,7 @@ describe('stateful adapter output publication', () => {
     await state.adapter.close()
   })
 
-  it.each(['retire', 'replace'] as const)('drops an in-flight patch when the output changes (%s)', async (action) => {
+  it.each(['retire', 'replace', 'partial'] as const)('drops an in-flight patch when the output changes (%s)', async (action) => {
     const state = await setup()
     state.adapter.indexBundleModules(initialGraph)
     const pull = Promise.withResolvers<{ type: 'Patch', code: string }>()
@@ -218,7 +230,7 @@ describe('stateful adapter output publication', () => {
       await state.adapter.stopEngineForRestart()
     }
     else {
-      state.adapter.indexBundleModules(initialGraph)
+      state.adapter.indexBundleModules(initialGraph, action === 'partial' ? 'partial' : 'full')
     }
     pull.resolve({ type: 'Patch', code: 'old()' })
     await pending
@@ -242,6 +254,52 @@ describe('stateful adapter output publication', () => {
     written.resolve()
     await update
     expect(state.onBatch.mock.calls[0]![0].updates[0].update).toEqual({ type: 'FullReload', reason: 'new graph' })
+    await state.adapter.close()
+  })
+
+  it('hands edits after a failed full publication to reload until a new baseline commits', async () => {
+    const failure = new Error('full output write failed')
+    const publish = vi.fn<Publish>().mockRejectedValueOnce(failure)
+    const state = await setup(publish)
+    state.adapter.indexBundleModules(initialGraph)
+    await expect(state.adapter.rebuild()).rejects.toBe(failure)
+    await state.callbacks.onHmrUpdates!(changed('app.js', 1))
+    expect(state.onBatch).toHaveBeenCalledExactlyOnceWith({
+      changedFiles: ['/project/app.js'],
+      updates: [{ clientId: 'weapp-vite-stateful-hmr', update: expect.objectContaining({ type: 'FullReload' }) }],
+    })
+    expect(state.engine.renderPatch).not.toHaveBeenCalled()
+    await expect(state.adapter.whenSettled()).rejects.toBe(failure)
+    publish.mockImplementationOnce((_output, _source, graphSource) => {
+      state.adapter.indexBundleModules(initialGraph, graphSource)
+    })
+    await state.adapter.rebuild()
+    state.engine.renderPatch.mockResolvedValue({ type: 'Patch', code: 'recovered()' })
+    await state.callbacks.onHmrUpdates!(changed('app.js', 2))
+    await state.adapter.whenSettled()
+    expect(state.onBatch.mock.calls[1]![0].updates[0].update).toMatchObject({ type: 'Patch', seq: 2 })
+    await state.adapter.close()
+  })
+
+  it.each(['close', 'retire', 'replace'] as const)('ignores edits waiting on a failed output after %s', async (action) => {
+    const written = Promise.withResolvers<void>()
+    const state = await setup(vi.fn().mockReturnValueOnce(written.promise).mockResolvedValue(undefined))
+    state.callbacks.onOutput!(full() as RolldownOutput, { hmrGeneration: 1 })
+    const pending = state.callbacks.onHmrUpdates!(changed('app.js', 2))
+    await Promise.resolve()
+    if (action === 'replace') {
+      state.callbacks.onOutput!(full() as RolldownOutput, { hmrGeneration: 2 })
+    }
+    else if (action === 'retire') {
+      await state.adapter.stopEngineForRestart()
+    }
+    else {
+      await state.adapter.close()
+    }
+    written.reject(new Error('superseded publication'))
+    await pending
+    expect(state.onBatch).not.toHaveBeenCalled()
+    expect(state.engine.renderPatch).not.toHaveBeenCalled()
     await state.adapter.close()
   })
 
@@ -277,18 +335,28 @@ describe('stateful adapter output publication', () => {
     expect(state.onError).not.toHaveBeenCalled()
   })
 
-  it('promotes a partial callback from the requested full build without replacing chunk tracking', async () => {
+  it('promotes a partial callback for publication but retains unchanged modules across a queued graph commit', async () => {
     const received: string[] = []
-    const state = await setup((_output, source) => {
+    const state = await setup(async (output, source, graphSource) => {
       received.push(source)
+      await Promise.resolve()
+      if (source === 'full') {
+        state.adapter.indexBundleModules(output, graphSource)
+      }
     })
+    state.adapter.indexBundleModules(initialGraph)
     state.engine.ensureLatestBuildOutput.mockImplementation(async () => {
-      // Rolldown 可能在完整重建中只交付受影响 chunk；该回调仍是完整快照提交边界。
-      state.callbacks.onOutput!(additional() as any)
+      // 提交排队时又收到普通 partial，不能改变上一批次的原生索引范围。
+      state.callbacks.onOutput!(additional() as RolldownOutput)
+      state.callbacks.onOutput!(additional() as RolldownOutput)
     })
     await state.adapter.rebuild()
-    expect(received).toEqual(['full'])
+    expect(received).toEqual(['full', 'partial'])
+    state.engine.renderPatch.mockResolvedValue({ type: 'Patch', code: 'changed()' })
+    await state.callbacks.onHmrUpdates!(changed('app.js', 1))
+    expect(state.onBatch.mock.calls[0]![0].updates[0].update).toMatchObject({ type: 'Patch', seq: 1 })
     expect(state.onError).not.toHaveBeenCalled()
+    await state.adapter.close()
   })
 
   it('waits for actual full delivery even when the native state read has already completed', async () => {

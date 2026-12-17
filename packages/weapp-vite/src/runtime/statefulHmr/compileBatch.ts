@@ -98,12 +98,18 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
     }
     const transformed: Awaited<ReturnType<typeof prepareHmrPatch>>[] = []
     const changedIds: string[] = []
+    // 只有单代补丁能用该代的确认作为复用依据；混合批次仍按完整补丁交付。
+    const patch = patches.length === 1 ? patches[0]!.update : undefined
+    const receipt = patch?.type === 'Patch' && patch.seq !== undefined
+      ? { generation: patch.seq, factoryIds: [] as string[] }
+      : undefined
     profile?.begin('patch-prepare')
     for (const { update } of patches) {
       if (update.type !== 'Patch') {
         continue
       }
       transformed.push(await prepareHmrPatch(update, preparations, {
+        factoryIds: receipt?.factoryIds,
         filename: update.filename,
         resolveImport: createStatefulHmrPatchImportResolver(ctx, update.filename),
       }, sourcemap))
@@ -111,7 +117,7 @@ export async function compileHmrBatch(options: CompileHmrBatchOptions) {
     }
     profile?.finish()
     const code = bundleHmrCode(transformed)
-    return { compilerAssets, snapshot, code, changedIds, dispose }
+    return { compilerAssets, snapshot, code, changedIds, receipt, dispose }
   }
   catch (error) {
     profile?.finish('rejected', error)

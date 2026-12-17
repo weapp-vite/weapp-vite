@@ -54,6 +54,7 @@ const harness = vi.hoisted(() => ({
   beforeInitialReady: vi.fn<() => Promise<void>>(),
   beforeFullPrepare: vi.fn<() => Promise<void>>(),
   indexBundleModules: vi.fn<() => number>(),
+  acknowledgeFactories: vi.fn<(generation: number, ids: readonly string[]) => void>(),
   republishOutputAsset: vi.fn<(filename: string) => Promise<boolean>>(),
   closeAdapter: vi.fn<() => Promise<void>>(),
   closeServer: vi.fn<() => Promise<void>>(),
@@ -79,6 +80,8 @@ vi.mock('./viteAdapter', () => ({
     indexBundleModules() {
       return harness.indexBundleModules()
     }
+
+    acknowledgeFactories = harness.acknowledgeFactories
 
     async waitForNativeUpdates() {}
     async whenSettled() {
@@ -1029,6 +1032,33 @@ describe('stateful snapshot output transactions', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(writtenAssets()).toContainEqual(expect.objectContaining({ fileName: contentFile, source: '<view data-color="red"></view>' }))
     expect(harness.writeOutput.mock.calls.flatMap(call => call[3] ?? [])).toContain('resources/partial.txt')
+  })
+
+  it('credits transformed factories only after the client confirms execution', async () => {
+    const applied = Promise.withResolvers<void>()
+    const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(() => applied.promise)
+    const session = await start()
+    const file = path.join(root, 'src/page.js')
+    session.sourceChange(file)
+    try {
+      expect(harness.callbacks!.onPatch([file], {
+        type: 'Patch',
+        seq: 3,
+        code: '__rolldown_payload__.registerFactory("page.js", function () { globalThis.ready = true })',
+        filename: 'update.js',
+      })).toBe(true)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(delta).toHaveBeenCalledOnce()
+      expect(harness.acknowledgeFactories).not.toHaveBeenCalled()
+      applied.resolve()
+      await vi.advanceTimersByTimeAsync(1)
+      await session.whenSettled()
+      expect(harness.acknowledgeFactories).toHaveBeenCalledExactlyOnceWith(3, ['page.js'])
+    }
+    finally {
+      applied.resolve()
+      harness.acknowledgeFactories.mockClear()
+    }
   })
 
   it('issue #1081: commits final compiler assets before publishing a patch and only acknowledges scripts after execution', async () => {

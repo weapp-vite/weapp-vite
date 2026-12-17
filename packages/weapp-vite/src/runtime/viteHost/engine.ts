@@ -1,4 +1,5 @@
 import type * as RolldownExperimental from 'rolldown/experimental'
+import type * as RolldownRuntime from 'rolldown/experimental/runtime'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -48,6 +49,31 @@ export function resolveViteHost(importer: string | URL = import.meta.url): ViteH
     packageVersion: identity.version,
     experimentalPath: hostRequire.resolve('rolldown/experimental'),
   }
+}
+
+let defaultRuntimePath: string | undefined
+
+/** 服务端补丁编码和小程序注入源码必须使用同一宿主的运行时入口。 */
+export function resolveHostDevRuntimePath(importer?: string | URL): string {
+  if (importer === undefined && defaultRuntimePath) {
+    return defaultRuntimePath
+  }
+  const identity = resolveViteHost(importer)
+  const specifier = identity.kind === 'vite-plus'
+    ? '@voidzero-dev/vite-plus-core/rolldown/experimental/runtime'
+    : 'rolldown/experimental/runtime'
+  const entry = createRequire(identity.packagePath).resolve(specifier)
+  if (importer === undefined) {
+    defaultRuntimePath = entry
+  }
+  return entry
+}
+
+const requireFromHost = createRequire(import.meta.url)
+
+/** 同步建立首构模块图，避免在图提交与下一次拉取之间插入异步加载。 */
+export function loadHostDevRuntime(importer?: string | URL): typeof RolldownRuntime {
+  return requireFromHost(resolveHostDevRuntimePath(importer))
 }
 
 /** 加载与宿主绑定的引擎；缺失能力时保留原始错误，禁止回退到另一套引擎。 */

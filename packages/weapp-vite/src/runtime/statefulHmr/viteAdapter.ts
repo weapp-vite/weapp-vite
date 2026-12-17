@@ -25,25 +25,6 @@ export { toStableModuleId } from './initialModuleGraph'
 const clientId = 'weapp-vite-stateful-hmr'
 const initialBuildTimeoutMs = 60_000
 
-async function withInitialBuildTimeout<T>(task: Promise<T>, timeoutMs = initialBuildTimeoutMs): Promise<T> {
-  let timeout: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      task,
-      new Promise<T>((_resolve, reject) => {
-        timeout = setTimeout(() => {
-          reject(new Error(`stateful-experimental HMR 初始构建超时（>${timeoutMs}ms）。`))
-        }, timeoutMs)
-      }),
-    ])
-  }
-  finally {
-    if (timeout) {
-      clearTimeout(timeout)
-    }
-  }
-}
-
 export type StatefulHmrDevEngineUpdate
   = | { type: 'Noop' }
     | { type: 'FullReload', reason?: string }
@@ -111,7 +92,7 @@ function collectPatchModuleIds(code: string): Set<string> {
 }
 
 export class StatefulHmrViteAdapter {
-  private readonly stopping = Promise.withResolvers<void>()
+  private cancelStartup?: () => void
   private startTask?: Promise<void>
   private closeTask?: Promise<void>
   private engineCloseTask?: { engine: DevEngine, task: Promise<void> }
@@ -138,7 +119,7 @@ export class StatefulHmrViteAdapter {
     private readonly callbacks: {
       onError: (message: string) => void
       onNativeError?: (error: Error) => void
-      onOutput: (output: StatefulHmrOutputFile[], source: StatefulHmrOutputSource) => void | Promise<void>
+      onOutput: (output: StatefulHmrOutputFile[], source: StatefulHmrOutputSource, graphSource?: 'full' | 'partial') => void | Promise<void>
       onBatch?: (batch: StatefulHmrDevEngineBatch) => void
       onPatch: (files: string[], output: StatefulHmrDevEngineUpdate) => boolean
       waitForInitialBundle: () => Promise<void>
@@ -146,9 +127,7 @@ export class StatefulHmrViteAdapter {
     private readonly watchOptions: StatefulHmrDevWatcherOptions = {},
     private readonly createDevEngine: typeof dev = createViteDevEngine,
     private readonly initialBuildTimeout = initialBuildTimeoutMs,
-  ) {
-    void this.stopping.promise.catch(() => {})
-  }
+  ) {}
 
   install(): void {
     const bundledDev = this.server.environments.client.bundledDev as unknown as BundledDevInternal | undefined
@@ -204,7 +183,7 @@ export class StatefulHmrViteAdapter {
   close(): Promise<void> {
     return this.closeTask ??= (async () => {
       this.closed = true
-      this.stopping.reject(new Error('stateful HMR 适配器已关闭。'))
+      this.cancelStartup?.()
       await this.startTask?.catch(() => {})
       try {
         await this.stopEngine()
@@ -220,6 +199,7 @@ export class StatefulHmrViteAdapter {
    * 适配器本身仍由会话 close() 负责收尾，新的宿主可以安全接管 bundledDev。
    */
   async stopEngineForRestart(): Promise<void> {
+    this.cancelStartup?.()
     await this.stopEngine()
   }
 
@@ -260,10 +240,16 @@ export class StatefulHmrViteAdapter {
     }
   }
 
-  indexBundleModules(output: StatefulHmrOutputFile[]): number {
-    const count = this.renderer.indexBundleModules(output)
+  indexBundleModules(output: StatefulHmrOutputFile[], source: 'full' | 'partial' = 'full'): number {
+    const count = this.renderer.indexBundleModules(output, source)
     this.renderError = undefined
     return count
+  }
+
+  acknowledgeFactories(generation: number, ids: readonly string[]): void {
+    if (!this.closed) {
+      this.renderer.acknowledgeFactories(generation, ids)
+    }
   }
 
   async waitForNativeUpdates(): Promise<void> {
@@ -519,9 +505,10 @@ export class StatefulHmrViteAdapter {
         original(output)
         const publicationSource = source === 'partial' && this.expectingFullOutput ? 'full' : source
         // partial 输出只在显式完整重建请求的首个回调中升级为 publication full；
-        // chunk 追踪仍保留原生 source，避免不完整批次清空既有完整映射。
+        // chunk 追踪和排队写入后的模块图索引都必须保留本次回调的原生范围。
         this.rememberChunkModules(output, source)
-        const published = this.publication.publish(publicationSource, () => this.callbacks.onOutput(output, publicationSource))
+        const graphSource = source === 'additional' ? undefined : source
+        const published = this.publication.publish(publicationSource, () => this.callbacks.onOutput(output, publicationSource, graphSource))
         if (publicationSource === 'full') {
           // 完整输出写入后才提交模块编号；期间到达的新编辑不能沿用旧图。失败由发布链统一报告。
           this.fullOutput = published.then(() => true, () => false)
@@ -553,9 +540,16 @@ export class StatefulHmrViteAdapter {
         ? rolldownOptions.output[0]
         : rolldownOptions.output
       const engine: DevEngine = await this.createDevEngine(rolldownOptions, outputOptions, {
-        onAdditionalAssets: result => bundledDev.storeOutputFiles(result.output as StatefulHmrOutputFile[], 'additional'),
+        onAdditionalAssets: (result) => {
+          if (this.isActiveEngine(engine)) {
+            bundledDev.storeOutputFiles(result.output as StatefulHmrOutputFile[], 'additional')
+          }
+        },
         onHmrUpdates: result => this.handleHmrUpdates(engine, result),
         onOutput: (result, info) => {
+          if (!this.isActiveEngine(engine)) {
+            return
+          }
           if (result instanceof Error) {
             this.initialOutputError = result
             this.callbacks.onError(result.message)
@@ -583,25 +577,39 @@ export class StatefulHmrViteAdapter {
         throw new Error('stateful HMR 适配器已关闭。')
       }
       assertPatchRenderer(engine)
-      void engine.run().catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error)
-        this.callbacks.onError(message)
-      })
-      await withInitialBuildTimeout(Promise.race([engine.ensureCurrentBuildFinish(), this.stopping.promise]), this.initialBuildTimeout)
-      if (this.initialOutputError) {
-        throw this.initialOutputError
+      // Rolldown 1.5 的 run() 完成启动登记后才可查询构建。各阶段共享截止时间，取消后不再进入下一阶段。
+      const interrupted = Promise.withResolvers<never>()
+      this.cancelStartup = () => interrupted.reject(new Error('stateful HMR 适配器已关闭。'))
+      const timeout = setTimeout(() => {
+        interrupted.reject(new Error(`stateful-experimental HMR 初始构建超时（>${this.initialBuildTimeout}ms）。`))
+      }, this.initialBuildTimeout)
+      const wait = <T>(task: Promise<T>) => Promise.race([task, interrupted.promise])
+      try {
+        await wait(engine.run())
+        await wait(engine.ensureCurrentBuildFinish())
+        if (this.initialOutputError) {
+          throw this.initialOutputError
+        }
+        if ((await wait(engine.getBundleState())).lastBuildErrored) {
+          throw new Error('微信状态保持 HMR 初次构建失败。')
+        }
+        await wait(this.callbacks.waitForInitialBundle())
       }
-      if ((await engine.getBundleState()).lastBuildErrored) {
-        throw new Error('微信状态保持 HMR 初次构建失败。')
+      finally {
+        clearTimeout(timeout)
+        this.cancelStartup = undefined
       }
-      await withInitialBuildTimeout(Promise.race([this.callbacks.waitForInitialBundle(), this.stopping.promise]), this.initialBuildTimeout)
     }
     bundledDev.listen = () => this.startTask ??= listen()
   }
 
+  private isActiveEngine(engine: DevEngine): boolean {
+    return !this.closed && this.engineCloseTask?.engine !== engine && this.bundledDev?._devEngine === engine
+  }
+
   private handleHmrUpdates(engine: DevEngine, result: NativeHmrResult): Promise<void> {
     const baseline = this.fullOutput
-    const active = () => !this.closed && this.engineCloseTask?.engine !== engine && this.bundledDev?._devEngine === engine
+    const active = () => this.isActiveEngine(engine)
       && baseline === this.fullOutput
       && (result instanceof Error || result.update.type !== 'Changed' || result.update.gen > this.outputGeneration)
     // 后续更新可能引用上一次补丁引入的编号。回调只等待拉取和入队，不能等待引擎自己的构建。
@@ -613,10 +621,13 @@ export class StatefulHmrViteAdapter {
         this.reportNativeError(result)
         return
       }
-      if (result.update.type === 'Changed' && baseline && (!await baseline || !active())) {
+      const published = result.update.type !== 'Changed' || !baseline || await baseline
+      if (!active()) {
         return
       }
-      const update = await this.renderer.render(engine, result.update)
+      const update: StatefulHmrDevEngineUpdate = published
+        ? await this.renderer.render(engine, result.update)
+        : { type: 'FullReload', reason: 'Rolldown HMR 上一次完整输出未提交。' }
       if (!active() || (result.update.type === 'Changed' && update.type === 'Noop')) {
         return
       }

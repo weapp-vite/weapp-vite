@@ -15,7 +15,9 @@ import {
 import { createServer } from 'vite'
 import { expect, it, vi } from 'vitest'
 import { assertNoStatefulInstallations } from '../../scripts/consumerHmr/installedRuntime.mjs'
+import { logger } from '../context/shared'
 import { getHmrRuntimeSession } from '../runtime/hmrRuntimeSession'
+import { loadViteRolldown } from '../runtime/statefulHmr/viteDevEngine'
 import { observeClassicFallback } from './hmrFallback/settlementProbe'
 import { weapp } from './index'
 
@@ -170,6 +172,40 @@ it('uses classic after a startup capability request without retaining the failed
     expect(await project.read('pages/home/index.js')).toContain('initial-script')
   }
   finally {
+    await server?.close()
+    await project.cleanup()
+  }
+})
+
+it('starts classic once and publishes edits when the host lacks renderPatch', async () => {
+  const { DevEngine } = await loadViteRolldown()
+  const descriptor = Object.getOwnPropertyDescriptor(DevEngine.prototype, 'renderPatch')!
+  const project = await fixture()
+  const warnings = vi.spyOn(logger, 'warn')
+  let server: ViteDevServer | undefined
+  try {
+    const calls = path.join(project.root, 'config-calls.txt')
+    await writeFile(path.join(project.root, 'vite.config.mjs'), `
+import { appendFileSync } from 'node:fs'
+appendFileSync(${JSON.stringify(calls)}, 'loaded\\n')
+${project.configSource('initial-script')}`)
+    try {
+      Reflect.deleteProperty(DevEngine.prototype, 'renderPatch')
+      server = await project.start()
+    }
+    finally {
+      Object.defineProperty(DevEngine.prototype, 'renderPatch', descriptor)
+    }
+    expectClassicHost(server)
+    expect(warnings).toHaveBeenCalledWith(expect.stringMatching(/HMR fallback .*runtime-contract.*renderPatch/))
+    expect(await project.read('pages/home/index.js')).toContain('initial-script')
+    await writeFile(path.join(project.root, 'src/pages/home/index.js'), 'Page({ data: { message: "edited-in-classic" } })')
+    await expect.poll(() => project.read('pages/home/index.js')).toContain('edited-in-classic')
+    await expectClassicOutput(project.root)
+    expect(await readFile(calls, 'utf8')).toBe('loaded\n')
+  }
+  finally {
+    warnings.mockRestore()
     await server?.close()
     await project.cleanup()
   }

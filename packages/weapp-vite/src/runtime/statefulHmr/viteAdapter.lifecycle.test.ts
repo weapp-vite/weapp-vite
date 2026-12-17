@@ -49,6 +49,37 @@ describe('borrowed stateful host lifecycle', () => {
     await expect(f.adapter.start()).rejects.toThrow('已经关闭')
   })
 
+  it('propagates the original startup failure before querying an unstarted engine', async () => {
+    const f = fixture()
+    const failure = new Error('watcher initialization failed')
+    f.engine.run.mockRejectedValueOnce(failure)
+    f.adapter.install()
+    await expect(f.adapter.start()).rejects.toBe(failure)
+    expect(f.engine.ensureCurrentBuildFinish).not.toHaveBeenCalled()
+    await f.adapter.close()
+    expect(f.engine.close).toHaveBeenCalledOnce()
+  })
+
+  it.each(['close', 'stopEngineForRestart'] as const)('interrupts pending run on %s and observes its late rejection', async (stop) => {
+    const entered = Promise.withResolvers<void>()
+    const running = Promise.withResolvers<void>()
+    const f = fixture()
+    f.engine.run.mockImplementation(() => {
+      entered.resolve()
+      return running.promise
+    })
+    f.adapter.install()
+    const rejected = expect(f.adapter.start()).rejects.toThrow('已关闭')
+    await entered.promise
+    await f.adapter[stop]()
+    await rejected
+    running.reject(new Error('watcher stopped during startup'))
+    await f.adapter.close()
+    expect(f.engine.ensureCurrentBuildFinish).not.toHaveBeenCalled()
+    expect(f.engine.close).toHaveBeenCalledOnce()
+    expect(f.bundledDev.listen).toBe(f.original.listen)
+  })
+
   it('cancels a pending initial publication without waiting for the startup timeout', async () => {
     const reached = Promise.withResolvers<void>()
     const neverPublished = Promise.withResolvers<void>()

@@ -1,3 +1,4 @@
+import type { CallExpression, Node } from '@babel/types'
 import type { MutableCompilerContext } from '../../context'
 import type { EncodedSourceMapLike } from '../../utils/sourcemap'
 import { WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE } from '@weapp-core/constants'
@@ -10,9 +11,20 @@ import { HmrRuntimeCapabilityError } from '../hmrRuntimeCapabilities'
 import { resolveNpmBuildCandidateDependencyRecordSync } from '../npmPlugin/service'
 
 export interface StatefulHmrPatchImports {
+  factoryIds?: string[]
   onMap?: (map: EncodedSourceMapLike) => void
   filename: string
   resolveImport: (specifier: string, importers: string[]) => string
+}
+
+function isPayloadFactory(node: Node): node is CallExpression {
+  if (node.type !== 'CallExpression') {
+    return false
+  }
+  const { callee } = node
+  return callee.type === 'MemberExpression' && !callee.computed
+    && callee.object.type === 'Identifier' && callee.object.name === '__rolldown_payload__'
+    && callee.property.type === 'Identifier' && callee.property.name === 'registerFactory'
 }
 
 /** 将 DevEngine 的外置模块导入转换为宿主 require，保持首包相同的 namespace/default 互操作。 */
@@ -26,15 +38,7 @@ export function transformStatefulHmrPatchImports(code: string, options: Stateful
         const owners = new Set<string>()
         const references = importPath.scope.getBinding(binding.local.name)?.referencePaths ?? []
         for (const reference of references) {
-          const factory = reference.findParent((candidate) => {
-            if (!candidate.isCallExpression()) {
-              return false
-            }
-            const callee = candidate.node.callee
-            return callee.type === 'MemberExpression'
-              && callee.object.type === 'Identifier' && callee.object.name === '__rolldown_payload__'
-              && callee.property.type === 'Identifier' && callee.property.name === 'registerFactory'
-          })
+          const factory = reference.findParent(candidate => isPayloadFactory(candidate.node))
           if (!factory?.isCallExpression() || factory.node.arguments[0]?.type !== 'StringLiteral') {
             owners.add('')
             continue
@@ -46,6 +50,11 @@ export function transformStatefulHmrPatchImports(code: string, options: Stateful
     },
   })
   for (const statement of ast.program.body) {
+    // 只记录编译器转换后无条件执行的顶层注册，不能把字符串、嵌套函数或仅有图记录的模块当作工厂。
+    if (options.factoryIds && statement.type === 'ExpressionStatement' && isPayloadFactory(statement.expression)
+      && statement.expression.arguments[0]?.type === 'StringLiteral') {
+      options.factoryIds.push(statement.expression.arguments[0].value)
+    }
     if (statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' || statement.type === 'ExportAllDeclaration') {
       throw new HmrRuntimeCapabilityError({ code: 'patch-shape', message: `Stateful HMR patch must register exports through the runtime: ${options.filename}` })
     }

@@ -23,6 +23,19 @@ function createContext() {
 }
 
 describe('stateful patch external modules', () => {
+  it('only credits unconditional payload factories for a later acknowledged pull', () => {
+    const factoryIds: string[] = []
+    transformStatefulHmrPatchImports(`
+      __rolldown_payload__.registerGraph({ ids: ["graph-only"] })
+      __rolldown_payload__.registerFactory("present", function () {
+        __rolldown_payload__.registerFactory("nested", function () {})
+      })
+      if (false) __rolldown_payload__.registerFactory("conditional", function () {})
+      globalThis.text = '__rolldown_payload__.registerFactory("string", f)'
+    `, { factoryIds, filename: 'delta.js', resolveImport: id => id })
+    expect(factoryIds).toEqual(['present'])
+  })
+
   it('executes external namespace imports with the real runtime interop inside a batch', () => {
     const callbacks: Array<() => unknown> = []
     const requested: string[] = []

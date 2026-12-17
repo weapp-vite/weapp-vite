@@ -445,7 +445,7 @@ class StatefulHmrSession {
     this.adapter = new StatefulHmrViteAdapter(server.config, server, {
       onError: message => logger.error(`[weapp-vite] stateful HMR: ${message}`),
       onNativeError: () => this.profile?.recordNativeFailure(),
-      onOutput: (output, source) => this.handleOutput(output, source),
+      onOutput: (output, source, graphSource) => this.handleOutput(output, source, graphSource),
       onBatch: batch => this.handleBatch(batch),
       onPatch: (files, output) => this.handleBatch({ changedFiles: files, updates: [{ clientId: 'weapp-vite-stateful-hmr', update: output }] }),
       waitForInitialBundle: () => this.waitForInitialBundle(),
@@ -820,7 +820,7 @@ class StatefulHmrSession {
     }
   }
 
-  private handleOutput(output: StatefulHmrOutputFile[], source: StatefulHmrOutputSource): Promise<void> {
+  private handleOutput(output: StatefulHmrOutputFile[], source: StatefulHmrOutputSource, graphSource?: 'full' | 'partial'): Promise<void> {
     const snapshotBatch = this.activeSnapshotBatch
     // 必须在原生输出回调进入时封存输入，排队写出期间宿主可能已经编译下一次编辑。
     const outputSourceIds = source === 'full'
@@ -906,7 +906,7 @@ class StatefulHmrSession {
         if (!snapshotBatch?.isSuperseded()) {
           this.directoryUpdates.seedSources([...this.entryIds, ...this.emittedSourceIds])
         }
-        const moduleCount = this.adapter.indexBundleModules(compatibleOutput)
+        const moduleCount = this.adapter.indexBundleModules(compatibleOutput, graphSource)
         this.nativeVueBaselines.clear()
         for (const file of new Set([...this.entryIds, ...nativeSourceIds])) {
           if (!file.endsWith('.vue')) {
@@ -1157,6 +1157,9 @@ class StatefulHmrSession {
                 return
               }
               await this.transport.addDelta(code, [...new Set(changedIds)])
+              if (compiled.receipt?.factoryIds.length) {
+                this.adapter.acknowledgeFactories(compiled.receipt.generation, compiled.receipt.factoryIds)
+              }
               this.diagnostics?.delivery('acknowledge', input.revision, files)
               if (scriptFacts) {
                 refreshGlassEaselNativeScripts(this.ctx, scriptFacts)

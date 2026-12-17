@@ -1,10 +1,9 @@
 import type { StatefulHmrOutputFile } from './outputWriter'
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import path from 'node:path'
+import { resolveHostDevRuntimePath } from '../viteHost/engine'
 import { statefulHmrRolldownRuntimeSource } from './runtimeSource'
 
-const require = createRequire(import.meta.url)
 const STATIC_IMPORT_RE = /^import\s+(?:\{[^}\n]*\}|[A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"](?:;\s*)?$/gm
 const EXPORT_PREFIX_RE = /^export\s+/gm
 
@@ -19,17 +18,16 @@ export class StatefulHmrRuntimeCompatibilityError extends Error {
   }
 }
 
-function readRolldownRuntimeSource(subpath: string): { filePath: string, source: string } {
-  let filePath: string
+function readRolldownRuntimeSource(importer?: string | URL): { filePath: string, source: string } {
   try {
-    filePath = require.resolve(subpath)
+    const filePath = resolveHostDevRuntimePath(importer)
+    return { filePath, source: readFileSync(filePath, 'utf8') }
   }
   catch (error) {
     throw new StatefulHmrRuntimeCompatibilityError(
-      `无法读取 Rolldown 状态保持 HMR 基础运行时 ${subpath}：${error instanceof Error ? error.message : String(error)}`,
+      `无法读取宿主的 Rolldown 状态保持 HMR 基础运行时：${error instanceof Error ? error.message : String(error)}`,
     )
   }
-  return { filePath, source: readFileSync(filePath, 'utf8') }
 }
 
 function stripModuleSyntax(source: string): string {
@@ -72,8 +70,8 @@ export function composeStatefulHmrRuntimeSource(runtime: { filePath: string, sou
   return `${helpers}\n${stripModuleSyntax(runtime.source)}\n${statefulHmrRolldownRuntimeSource}`
 }
 
-export function createStatefulHmrRolldownRuntimeSource(): string {
-  const runtime = readRolldownRuntimeSource('rolldown/experimental/runtime')
+export function createStatefulHmrRolldownRuntimeSource(importer?: string | URL): string {
+  const runtime = readRolldownRuntimeSource(importer)
   const helpers = resolveRuntimeHelpers(runtime)
   return composeStatefulHmrRuntimeSource(runtime, helpers)
 }
