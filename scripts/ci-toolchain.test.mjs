@@ -94,18 +94,16 @@ describe('CI toolchain policy', () => {
     const workflow = read('reusable-node-command.yml')
     const consumer = read('reusable-consumer-platform.yml')
     const majors = supportedNodeMajors(readCiToolchain())
-    // 冻结计划按支持线分波输出；每个 major 都必须各自解析浮动版本并声明对应输出，避免漏掉某条线的漂移探测。
+    // 冻结计划按支持线分波输出；每个 major 都必须声明对应输出并消费，但不再解析浮动 LTS 版本。
     const declared = [...workflow.matchAll(/^\s+node_support_matrix_(\d+):$/gmu)].map(match => Number(match[1])).sort((left, right) => left - right)
     expect(declared).toEqual([...majors].sort((left, right) => left - right))
     for (const major of majors) {
       expect(workflow).toContain(`steps.node-support-plan.outputs.matrix_${major}`)
-      expect(workflow).toContain(`SUPPORT_LATEST_${major}`)
       expect(consumer).toContain(`needs.prepare.outputs.node_support_matrix_${major}`)
     }
-    // 浮动版本按 major 具名注入，命令本身不得再按位置罗列支持线：增减或调序都不会错位。
+    expect(workflow).not.toContain('SUPPORT_LATEST_')
     const planRun = workflow.match(/run: node scripts\/nodeSupport\/index\.mjs plan [^\n]*/u)?.[0]
     expect(planRun, '缺少 node-support plan 命令').toBeDefined()
-    expect(planRun).not.toContain('SUPPORT_LATEST_')
   })
 
   it('keeps the policy source in the repository', () => {

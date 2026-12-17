@@ -282,7 +282,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
     expect(scaffold.with).toMatchObject({ 'node-version': '${{ matrix.node-version }}', 'cache': '', 'install-dependencies': 'false', 'freeze-toolchain': 'false' })
   })
 
-  it('resolves floating support versions before freezing the exact v2 matrix and builder runtime', () => {
+  it('freezes only minimum support roles without resolving floating LTS versions', () => {
     const consumer = workflow('reusable-consumer-platform.yml')
     const run = workflow('reusable-node-command.yml').jobs.run!
     expect(consumer.jobs.prepare!.with).toMatchObject({ node_version: 'lts-1', resolve_node_support: true })
@@ -293,21 +293,16 @@ describe('ordinary CI Node setup before candidate installation', () => {
     })
     expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}' })
     expect(consumer.jobs['node-support-v2-node-24']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}' })
-    // 最新支持线（lts/*）的整波结束后才开始上一条线（lts/-1）；同一 major 的最低版与最新版仍可并行。
+    // 较新支持线的整波结束后才开始上一条线。
     expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['prepare', 'node-support-v2'])
     expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
-    for (const [major, selector] of [['24', 'lts-1'], ['26', 'lts']] as const) {
-      const resolver = run.steps!.find(step => step.id === `support-latest-${major}`)!
-      expect(resolver.if).toBe('inputs.resolve_node_support')
-      expect(resolver.uses).toBe('./.github/actions/setup-node')
-      expect(resolver.with).toEqual({ 'node-version': selector })
-    }
-    expect(run.steps!.some(step => step.id === 'support-latest-22')).toBe(false)
+    expect(run.steps!.some(step => step.id?.startsWith('support-latest-'))).toBe(false)
+    expect(run.steps!.some(step => step.uses === './.github/actions/setup-node' && String(step.with?.['node-version'] ?? '').startsWith('lts'))).toBe(false)
     expect(run.steps!.find(step => step.id === 'node-support-plan')).toMatchObject({
       if: 'inputs.resolve_node_support',
-      env: { SUPPORT_LATEST_24: '${{ steps.support-latest-24.outputs.node-version }}', SUPPORT_LATEST_26: '${{ steps.support-latest-26.outputs.node-version }}' },
       run: 'node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json',
     })
+    expect(run.steps!.find(step => step.id === 'node-support-plan')!.env).toBeUndefined()
     for (const [source, version] of frozenSetupSources) {
       expect(setupNodeSteps(source).some(step => step.uses === './.github/actions/setup-node' && step.with?.['node-version'] === version)).toBe(true)
     }

@@ -39,17 +39,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [provenanceFile, output] = args
     const provenance = JSON.parse(await readFile(provenanceFile, 'utf8'))
     const manifest = JSON.parse(await readFile('package.json', 'utf8'))
-    // 浮动版本按 major 具名传入，不再按位置对应：支持线增减或顺序变化时不会错位，
-    // 缺失时也能直接指出缺的是哪条线的探测结果。
-    const latest = Object.fromEntries(nodeSupportMajors.map((major) => {
-      const resolved = process.env[`SUPPORT_LATEST_${major}`]
-      assert(resolved, `Missing SUPPORT_LATEST_${major}: workflow 必须为每条支持线解析浮动版本`)
-      return [major, resolved]
-    }))
-    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node), latest)
+    const plan = createNodeSupportPlan(freezeConsumerIdentity(provenance.identity), minimumNodeVersions(manifest.engines.node))
     await writeJson(output, plan)
     if (process.env.GITHUB_OUTPUT) {
-      // 按支持线分波输出，由 workflow 串行消费：最新支持线（lts/*）整波跑完才开始上一条线（lts/-1）。
+      // 按支持线分波输出，由 workflow 串行消费：较新的支持线整波跑完才开始下一条线。
       const wave = major => plan.matrix.filter(row => row.node.split('.')[0] === String(major))
       await appendFile(process.env.GITHUB_OUTPUT, [
         ...nodeSupportMajors.map(major => `matrix_${major}=${JSON.stringify(wave(major))}`),
