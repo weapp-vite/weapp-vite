@@ -1474,6 +1474,37 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'population-pyramid',
+    name: '人口金字塔',
+    title: '社区人口 · 按年龄段对比',
+    create: () => defineEChartsOptions({
+      grid: { ...grid, left: 62, top: 42 },
+      legend: { top: 4, selectedMode: false },
+      tooltip: {
+        trigger: 'axis',
+        renderMode: 'richText',
+        confine: true,
+        valueFormatter: value => `${Math.abs(Number(value))} 人`,
+      },
+      xAxis: {
+        type: 'value',
+        min: -120,
+        max: 120,
+        interval: 60,
+        axisLabel: { formatter: value => `${Math.abs(value)}` },
+      },
+      yAxis: {
+        type: 'category',
+        axisLine: { onZero: false },
+        data: ['0–14 岁', '15–29 岁', '30–44 岁', '45–59 岁', '60–74 岁', '75 岁以上'],
+      },
+      series: [
+        { name: '男性', type: 'bar', stack: 'population', data: [-72, -93, -112, -85, -56, -21] },
+        { name: '女性', type: 'bar', stack: 'population', data: [68, 98, 106, 89, 63, 34] },
+      ],
+    }),
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
