@@ -172,8 +172,8 @@ export function validateCiToolchain(policy) {
   if (declaredOnly.some(major => !declared.includes(major))) {
     throw new Error('Node declared-only majors must exist in the root package engine')
   }
-  if (!Array.isArray(policy.bun?.matrix) || policy.bun.matrix.length !== 2 || new Set(policy.bun.matrix).size !== 2) {
-    throw new Error('Bun matrix must contain two unique entries')
+  if (!Array.isArray(policy.bun?.matrix) || policy.bun.matrix.length === 0 || policy.bun.matrix.some(value => typeof value !== 'string' || !value.trim()) || new Set(policy.bun.matrix).size !== policy.bun.matrix.length) {
+    throw new Error('Bun matrix must contain unique non-empty entries')
   }
   for (const value of [policy.parallel?.default, policy.parallel?.macos]) {
     if (!Number.isInteger(value) || value < 1) {

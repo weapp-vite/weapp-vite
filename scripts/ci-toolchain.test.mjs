@@ -25,7 +25,7 @@ describe('CI toolchain policy', () => {
         26: { minimum: '26.12.1', preferred: '26.13.1' },
       },
     })
-    expect(policy.bun.matrix).toEqual(['1.4.2', 'latest'])
+    expect(policy.bun.matrix).toEqual(['1.4.2'])
     expect(policy.parallel).toEqual({ default: 4, macos: 2 })
   })
 
