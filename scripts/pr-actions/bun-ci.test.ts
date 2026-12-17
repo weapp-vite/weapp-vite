@@ -44,8 +44,8 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(job.with.artifact_path).toContain('.tmp/bun-cli/**')
   const platform = readWorkflowFixture('reusable-miniapp-platform.yml')
   const standard = platform.jobs['bun-cli']
-  // 所有系统固定 Node LTS-1 后，bun-cli 只依赖构建成功，不再按 Node 版本筛选。
-  expect(standard.if).toBe(expression('!cancelled() && needs.build.result == \'success\''))
+  // Bun CLI 仅在每日夜间调度运行，PR 与普通提交不再重复触发。
+  expect(standard.if).toBe(expression('!cancelled() && github.event_name == \'schedule\' && needs.build.result == \'success\''))
   expect(standard.needs).toEqual(['build'])
   expect(standard.strategy.matrix).toEqual({ 'bun-version': bunMatrix })
   expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
