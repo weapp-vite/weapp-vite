@@ -2173,6 +2173,51 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'bollinger',
+    name: '布林带',
+    title: '模拟收盘价 · 5 日布林带',
+    create: () => {
+      const prices = [100, 102, 98, 101, 99, 104, 107, 103, 105, 105, 105, 105, 105, 109, 108]
+      const period = 5
+      let sum = 0
+      let squares = 0
+      const bands = prices.map((price, i) => {
+        sum += price
+        squares += price * price
+        if (i >= period) {
+          const previous = prices[i - period]!
+          sum -= previous
+          squares -= previous * previous
+        }
+        if (i + 1 < period) {
+          return null
+        }
+        const mean = sum / period
+        const spread = 2 * Math.sqrt(Math.max(0, squares / period - mean * mean))
+        return { upper: mean + spread, mean, lower: mean - spread }
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, top: 46 },
+        legend: { top: 4, itemWidth: 16, itemGap: 8 },
+        xAxis: { type: 'category', data: prices.map((_, i) => `${i + 1}日`) },
+        yAxis: { type: 'value', scale: true },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          valueFormatter: value => value === '-' ? '样本不足' : Number(value).toFixed(2),
+        },
+        color: ['#5374d5', '#bd5938', '#8864b8', '#16755e'],
+        series: [
+          { name: '收盘', type: 'line', data: prices },
+          { name: '上轨', type: 'line', showSymbol: false, lineStyle: { type: 'dashed' }, data: bands.map(band => band?.upper ?? '-') },
+          { name: '中轨', type: 'line', showSymbol: false, data: bands.map(band => band?.mean ?? '-') },
+          { name: '下轨', type: 'line', showSymbol: false, lineStyle: { type: 'dashed' }, data: bands.map(band => band?.lower ?? '-') },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
