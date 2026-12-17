@@ -1323,6 +1323,39 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'step-line',
+    name: '阶梯折线',
+    title: '分时电价 · 元/千瓦时',
+    create: () => {
+      const hours = Array.from({ length: 25 }, (_, hour) => `${hour}:00`)
+      const prices = hours.map((_, hour) => {
+        if (hour < 7 || hour >= 22) {
+          return 0.32
+        }
+        return (hour >= 10 && hour < 12) || hour >= 18 ? 1.08 : 0.68
+      })
+      return defineEChartsOptions({
+        grid: { ...grid, right: 28 },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          valueFormatter: value => `${Number(value).toFixed(2)} 元/千瓦时`,
+        },
+        xAxis: { type: 'category', boundaryGap: false, data: hours, axisLabel: { interval: 5 } },
+        yAxis: { type: 'value', min: 0, max: 1.2, interval: 0.3 },
+        series: [{
+          name: '电价',
+          type: 'line',
+          step: 'end',
+          showSymbol: false,
+          areaStyle: { opacity: 0.12 },
+          data: prices,
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
