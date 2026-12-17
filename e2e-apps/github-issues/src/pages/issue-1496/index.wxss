@@ -1,0 +1,5 @@
+#issue1496-touch {
+  height: 240px;
+  padding: 24px;
+  background: #e8f2ff;
+}
