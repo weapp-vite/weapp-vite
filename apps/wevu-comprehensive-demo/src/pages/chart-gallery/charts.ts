@@ -1791,6 +1791,58 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'nested-pie',
+    name: '嵌套饼图',
+    title: '订单来源 · 内层渠道，外层明细',
+    create: () => {
+      const orderChannels = [
+        {
+          name: '线上',
+          color: '#3656b5',
+          orders: [
+            { name: '小程序', value: 84, itemStyle: { color: '#5374d5' } },
+            { name: '商城', value: 36, itemStyle: { color: '#91a9eb' } },
+          ],
+        },
+        {
+          name: '线下',
+          color: '#16755e',
+          orders: [
+            { name: '门店', value: 56, itemStyle: { color: '#249879' } },
+            { name: '展会', value: 24, itemStyle: { color: '#7ac9b1' } },
+          ],
+        },
+      ]
+      return defineEChartsOptions({
+        tooltip: {
+          trigger: 'item',
+          renderMode: 'richText',
+          confine: true,
+          position: { left: 0, top: 0 },
+          formatter: '{b} · {c} 单\n占全部 {d}%',
+        },
+        series: [
+          {
+            type: 'pie',
+            radius: '40%',
+            label: { position: 'inside', color: '#fff' },
+            data: orderChannels.map(channel => ({
+              name: channel.name,
+              value: channel.orders.reduce((sum, order) => sum + order.value, 0),
+              itemStyle: { color: channel.color },
+            })),
+          },
+          {
+            type: 'pie',
+            radius: ['44%', '73%'],
+            labelLine: { length: 10, length2: 8 },
+            data: orderChannels.flatMap(channel => channel.orders),
+          },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
