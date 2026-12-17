@@ -1295,6 +1295,34 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'diverging-bar',
+    name: '正负条形图',
+    title: '每日客流 · 较上周同期增减',
+    create: () => {
+      const previous = [56, 57, 65, 92, 78, 80, 74]
+      return defineEChartsOptions({
+        grid: { left: 44, right: 22, top: 10, bottom: 32 },
+        tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+        xAxis: { type: 'value', min: -30, max: 30, interval: 15 },
+        yAxis: { type: 'category', inverse: true, data: days, axisLine: { onZero: false } },
+        series: [{
+          name: '客流变化',
+          type: 'bar',
+          barMaxWidth: 18,
+          label: { show: true, formatter: ({ value }) => Number(value) > 0 ? `+${value}` : `${value}` },
+          data: visits.map((count, i) => {
+            const value = count - previous[i]!
+            return {
+              value,
+              itemStyle: { color: value < 0 ? '#c56838' : '#5374d5' },
+              label: { position: value < 0 ? 'left' as const : 'right' as const },
+            }
+          }),
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
