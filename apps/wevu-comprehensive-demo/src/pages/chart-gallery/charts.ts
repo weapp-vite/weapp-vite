@@ -2132,6 +2132,47 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'moving-average',
+    name: '移动平均',
+    title: '每日订单 · 短期与一周趋势',
+    create: () => {
+      const orders = [42, 63, 51, 84, 70, 105, 96, 60, 75, 72, 90, 81, 120, 112]
+      function average(period: number) {
+        let sum = 0
+        return orders.map((value, i) => {
+          sum += value
+          if (i >= period) {
+            sum -= orders[i - period]!
+          }
+          return i + 1 < period ? '-' : sum / period
+        })
+      }
+      return defineEChartsOptions({
+        grid: { ...grid, top: 46 },
+        legend: { top: 4, itemWidth: 18 },
+        xAxis: { type: 'category', data: orders.map((_, i) => `${i + 1}日`) },
+        yAxis: { type: 'value' },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          valueFormatter: value => value === '-' ? '样本不足' : `${Number(value).toFixed(1)} 单`,
+        },
+        series: [
+          {
+            name: '订单',
+            type: 'bar',
+            itemStyle: { color: '#9fb9e5' },
+            tooltip: { valueFormatter: value => `${value} 单` },
+            data: orders,
+          },
+          { name: '3 日均线', type: 'line', itemStyle: { color: '#c56838' }, data: average(3) },
+          { name: '7 日均线', type: 'line', itemStyle: { color: '#16755e' }, data: average(7) },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
