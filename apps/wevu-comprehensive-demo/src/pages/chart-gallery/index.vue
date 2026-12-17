@@ -24,6 +24,7 @@ interface ChartRange {
   endValue: number
 }
 let initialRange: ChartRange | undefined
+let initialMonth = 0
 const overview = ref(false)
 const title = computed(() => {
   if (overview.value) {
@@ -45,6 +46,9 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
+  if (getExample(active.value).id === 'timeline' && query?.month && /^[1-4]$/.test(query.month)) {
+    initialMonth = Number(query.month) - 1
+  }
   if (isSlider.value && query?.range === 'all') {
     overview.value = true
   }
@@ -85,6 +89,11 @@ function shareRange() {
 
 function shareChart() {
   const { id, name } = getExample(active.value)
+  if (id === 'timeline') {
+    const timeline = preview.value?.getOption()?.timeline as { currentIndex: number }[] | undefined
+    const month = (timeline?.[0]?.currentIndex ?? initialMonth) + 1
+    return { title: `${name} · ${month} 月销量`, query: `chart=${id}${month === 1 ? '' : `&month=${month}`}` }
+  }
   const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
   return { title: `${name} · ${title.value}`, query: `chart=${id}${day}${shareRange()}` }
 }
@@ -100,6 +109,9 @@ provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
+  if (initialMonth && option.baseOption?.timeline) {
+    Object.assign(option.baseOption.timeline, { currentIndex: initialMonth })
+  }
   if (overview.value) {
     Object.assign(option, trafficWindow(true))
   }
@@ -178,6 +190,7 @@ function select(index: number) {
   detailDay.value = -1
   dark.value = false
   initialRange = undefined
+  initialMonth = 0
   overview.value = false
   expanded.value = false
   active.value = index
