@@ -19,11 +19,11 @@ const themeHint = computed(() => getExample(active.value).themeHint ?? '')
 const dark = ref(false)
 const isSlider = computed(() => getExample(active.value).id === 'slider')
 const isPriceVolume = computed(() => getExample(active.value).id === 'price-volume')
-interface QuoteRange {
+interface ChartRange {
   startValue: number
   endValue: number
 }
-let initialRange: QuoteRange | undefined
+let initialRange: ChartRange | undefined
 const overview = ref(false)
 const title = computed(() => {
   if (overview.value) {
@@ -45,11 +45,19 @@ const updateOptions = { notMerge: true }
 
 onLoad((query) => {
   active.value = resolveChartIndex(query?.chart)
-  if (isPriceVolume.value && query?.range && /^[1-7]-[1-7]$/.test(query.range)) {
-    const startValue = Number(query.range[0]) - 1
-    const endValue = Number(query.range[2]) - 1
-    if (endValue - startValue >= 2) {
-      initialRange = { startValue, endValue }
+  if (isSlider.value && query?.range === 'all') {
+    overview.value = true
+  }
+  else if ((isPriceVolume.value || isSlider.value) && query?.range) {
+    const match = /^([1-9]\d{0,2})-([1-9]\d{0,2})$/.exec(query.range)
+    if (match) {
+      const startValue = Number(match[1]) - 1
+      const endValue = Number(match[2]) - 1
+      const max = isSlider.value ? days.length * 24 : days.length
+      const minSpan = isSlider.value ? 11 : 2
+      if (endValue < max && endValue - startValue >= minSpan) {
+        initialRange = { startValue, endValue }
+      }
     }
   }
   if (getExample(active.value).detail && query?.day && /^[1-7]$/.test(query.day)) {
@@ -57,20 +65,28 @@ onLoad((query) => {
   }
 })
 
-function shareQuoteRange() {
-  const zoom = preview.value?.getOption()?.dataZoom as QuoteRange[] | undefined
-  const range = zoom?.[0] ?? initialRange
-  if (!range || (range.startValue === 0 && range.endValue === days.length - 1)) {
+function shareRange() {
+  if (overview.value) {
+    return '&range=all'
+  }
+  if (!isPriceVolume.value && !isSlider.value) {
     return ''
   }
-  return `&range=${range.startValue + 1}-${range.endValue + 1}`
+  const zoom = preview.value?.getOption()?.dataZoom as ChartRange[] | undefined
+  const range = zoom?.[0] ?? initialRange
+  if (!range) {
+    return ''
+  }
+  const defaults = isSlider.value
+    ? range.startValue === 120 && range.endValue === 167
+    : range.startValue === 0 && range.endValue === days.length - 1
+  return defaults ? '' : `&range=${range.startValue + 1}-${range.endValue + 1}`
 }
 
 function shareChart() {
-  const { id, name, title: initialTitle } = getExample(active.value)
+  const { id, name } = getExample(active.value)
   const day = detailDay.value < 0 ? '' : `&day=${detailDay.value + 1}`
-  const range = isPriceVolume.value ? shareQuoteRange() : ''
-  return { title: `${name} · ${day ? title.value : initialTitle}`, query: `chart=${id}${day}${range}` }
+  return { title: `${name} · ${title.value}`, query: `chart=${id}${day}${shareRange()}` }
 }
 
 onShareAppMessage(() => {
@@ -84,8 +100,14 @@ provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
-  if (isPriceVolume.value && initialRange && option.dataZoom) {
-    Object.assign(option.dataZoom, initialRange)
+  if (overview.value) {
+    Object.assign(option, trafficWindow(true))
+  }
+  else if (initialRange && option.dataZoom) {
+    const zoom = Array.isArray(option.dataZoom) ? option.dataZoom[0] : option.dataZoom
+    if (zoom) {
+      Object.assign(zoom, initialRange)
+    }
   }
   return { animation: false, ...option }
 }
@@ -121,6 +143,7 @@ function toggleWindow() {
   if (!preview.value || !isSlider.value) {
     return
   }
+  initialRange = undefined
   preview.value.setOption(trafficWindow(!overview.value), { replaceMerge: 'dataZoom' })
   overview.value = !overview.value
 }
