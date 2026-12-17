@@ -786,11 +786,17 @@
         {
           "name": "Pack local consumer archives with common immutable provenance",
           "if": "inputs.consumer_tarballs != '' && inputs.consume_aux_artifact == ''",
+          "env": {
+            "CONSUMER_BUILDER_NODE_LINE": "${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}"
+          },
           "run": "node scripts/consumerArtifacts/manifest.mjs pack \"${{ inputs.consumer_tarballs }}\""
         },
         {
           "name": "Verify immutable consumer archives",
           "if": "inputs.consumer_tarballs != ''",
+          "env": {
+            "CONSUMER_BUILDER_NODE_LINE": "${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}"
+          },
           "run": "node scripts/consumerArtifacts/manifest.mjs verify \"${{ inputs.consumer_tarballs }}\""
         },
         {
@@ -842,6 +848,7 @@
           "name": "Run command",
           "shell": "bash",
           "env": {
+            "CONSUMER_BUILDER_NODE_LINE": "${{ fromJSON(inputs.pr_context || '{}').isPr && 'latest' || 'previous' }}",
             "E2E_PLATFORM": "${{ inputs.e2e_platform }}",
             "CI_TIMED_COMMAND": "${{ inputs.main_command }}"
           },
@@ -860,6 +867,9 @@
           "if": "inputs.resolve_node_support",
           "id": "node-support-plan",
           "shell": "bash",
+          "env": {
+            "NODE_SUPPORT_INCLUDE_PREVIOUS": "${{ inputs.include_previous_node_support }}"
+          },
           "run": "node scripts/nodeSupport/index.mjs plan .cache/node-support-tarballs/ci-provenance.json .tmp/consumer-plan/node-support.json"
         },
         {
@@ -1508,7 +1518,7 @@
       "secrets": "inherit"
     },
     "bun-cli": {
-      "if": "${{ !cancelled() && github.event_name == 'schedule' && needs.build.result == 'success' }}",
+      "if": "${{ !cancelled() && needs.build.result == 'success' && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
       "needs": [
         "build"
       ],
@@ -1555,14 +1565,15 @@
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
         "runs_on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 30,
         "build_command": "pnpm exec turbo run build --filter=weapp-vite... --filter=@weapp-vite/react... --filter=rolldown-require... --filter=@mpcore/simulator...",
         "main_command": "node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs",
         "resolve_node_support": true,
+        "include_previous_node_support": "${{ !fromJSON(inputs.pr_context).isPr }}",
         "prepare_consumer_batches": "${{ inputs.runs_on == 'ubuntu-latest' }}",
         "plan_artifact_name": "${{ format('consumer-plans-{0}', inputs.runs_on) }}",
-        "build_artifact_name": "consumer-${{ inputs.runs_on }}-node-lts-1-build",
+        "build_artifact_name": "consumer-${{ inputs.runs_on }}-build",
         "artifact_name": "consumer-tarballs-${{ inputs.runs_on }}",
         "artifact_path": ".cache/node-support-tarballs",
         "timing_artifact_name": "timing-consumer-prepare-${{ inputs.runs_on }}"
@@ -1580,9 +1591,9 @@
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
         "runs_on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 30,
-        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-lts-1-build",
+        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-build",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -1612,13 +1623,13 @@
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-vite-host-consumer",
         "runs_on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 30,
         "build_command": "",
         "main_command": "pnpm exec cross-env WEAPP_VITE_DEPENDENCY_EVIDENCE=.cache/dependency-compatibility.json node packages/weapp-vite/scripts/verify-dependency-install.mjs ${{ matrix.manager }}",
         "artifact_name": "dependency-compatibility-${{ inputs.runs_on }}-${{ matrix.manager }}",
         "artifact_path": ".cache/dependency-compatibility.json",
-        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-lts-1-build",
+        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-build",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -1668,7 +1679,7 @@
       }
     },
     "node-support-v2-node-24": {
-      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' && !fromJSON(inputs.pr_context).isPr }}",
       "needs": [
         "vm-admission",
         "prepare",
@@ -1727,7 +1738,7 @@
         "runs_on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
         "node_version": "${{ needs.prepare.outputs.node_version }}",
         "timeout_minutes": 75,
-        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-node-lts-1-build",
+        "consume_build_artifact": "consumer-${{ inputs.runs_on }}-build",
         "build_artifact_scope": "packages/weapp-vite,packages-runtime/wevu,mpcore/packages/simulator",
         "consume_aux_artifact": "consumer-tarballs-${{ inputs.runs_on }}",
         "aux_artifact_path": ".cache/node-support-tarballs",
@@ -1899,7 +1910,7 @@
       {
         "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
         "with": {
-          "name": "consumer-${{ inputs.runs_on }}-node-lts-1-build",
+          "name": "consumer-${{ inputs.runs_on }}-build",
           "path": "."
         }
       },
@@ -1921,6 +1932,9 @@
       {
         "name": "Verify immutable candidate archives",
         "shell": "bash",
+        "env": {
+          "CONSUMER_BUILDER_NODE_LINE": "${{ fromJSON(inputs.pr_context).isPr && 'latest' || 'previous' }}"
+        },
         "run": "node scripts/consumerArtifacts/manifest.mjs verify .cache/node-support-tarballs"
       },
       {

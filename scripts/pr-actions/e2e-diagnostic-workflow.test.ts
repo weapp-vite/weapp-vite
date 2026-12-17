@@ -37,6 +37,19 @@ function diagnosticCondition(diagnostic: string) {
   return frozenJobCondition(`github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == '${diagnostic}'`, 'ci-e2e')
 }
 
+function evaluateJobCondition(job: WorkflowJob, { eventName, context }: { eventName: string, context: { isPr: boolean, event?: string } }) {
+  const expression = job.if!.replace(/^\$\{\{\s*|\s*\}\}$/gu, '')
+    .replaceAll('inputs.hmr-diagnostic', 'inputs["hmr-diagnostic"]')
+  return Boolean(new Script(expression).runInNewContext({
+    github: { event_name: eventName },
+    inputs: { 'pr_context': JSON.stringify(context), 'hmr-diagnostic': 'full' },
+    needs: { build: { result: 'success' } },
+    cancelled: () => false,
+    contains: (values: unknown, value: unknown) => Array.isArray(values) && values.includes(value),
+    fromJSON: JSON.parse,
+  }, { timeout: 1000 }))
+}
+
 describe('bounded HMR workflow diagnosis', () => {
   it('traces the full Windows DOM startup through the same artifact boundary and budget', async () => {
     const config = parse(await readFile(new URL('../../.github/workflows/windows-process-identity-probe.yml', import.meta.url), 'utf8')) as { jobs: Record<string, WorkflowJob> }
@@ -308,6 +321,16 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(jobs['shared-compiler-hosts']?.needs).toBeUndefined()
     expect(jobs['web-project-builds']?.needs).toBe('e2e-workspace-build-ubuntu')
     expect(jobs['web-browser-smoke']?.needs).toBe('e2e-workspace-build-ubuntu')
+  })
+
+  it('runs Bun CLI for manual PR full diagnostics without enabling native PR refreshes', () => {
+    const child = readWorkflowFixture('reusable-miniapp-platform.yml') as { jobs: Record<string, WorkflowJob> }
+    const job = child.jobs['bun-cli']!
+    expect(evaluateJobCondition(job, { eventName: 'workflow_dispatch', context: { isPr: true } })).toBe(true)
+    expect(evaluateJobCondition(job, { eventName: 'workflow_dispatch', context: { isPr: true, event: 'native_refresh' } })).toBe(false)
+    expect(evaluateJobCondition(job, { eventName: 'workflow_dispatch', context: { isPr: true, event: 'pull_request' } })).toBe(false)
+    expect(evaluateJobCondition(job, { eventName: 'pull_request', context: { isPr: true, event: 'pull_request' } })).toBe(false)
+    expect(evaluateJobCondition(job, { eventName: 'schedule', context: { isPr: false } })).toBe(true)
   })
 
   it('keeps every full OS/shard combination and excludes unrelated manual work', async () => {
