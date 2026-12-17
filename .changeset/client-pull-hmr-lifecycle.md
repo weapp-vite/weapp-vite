@@ -1,5 +1,6 @@
 ---
 "weapp-vite": patch
+"create-weapp-vite": patch
 ---
 
 fix(hmr): 修复支持拉取补丁的宿主被误判为需要完整刷新，以及引擎启动失败后仍等待超时的问题。
