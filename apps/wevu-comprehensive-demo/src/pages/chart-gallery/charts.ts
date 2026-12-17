@@ -2032,6 +2032,52 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'lorenz',
+    name: '洛伦兹曲线',
+    title: '门店订单集中度 · 按单量从低到高',
+    create: () => {
+      const orders = [40, 6, 16, 30, 0, 50, 20, 4, 24, 10].sort((a, b) => a - b)
+      const total = orders.reduce((sum, value) => sum + value, 0)
+      let cumulative = 0
+      const data: [number, number][] = [[0, 0]]
+      for (const [i, count] of orders.entries()) {
+        cumulative += count
+        data.push([(i + 1) / orders.length * 100, cumulative / total * 100])
+      }
+      return defineEChartsOptions({
+        grid: { ...grid, top: 48, left: 48, right: 28 },
+        legend: { top: 4, selectedMode: false },
+        xAxis: { type: 'value', min: 0, max: 100, interval: 20, axisLabel: { formatter: '{value}%' } },
+        yAxis: { type: 'value', min: 0, max: 100, interval: 20, axisLabel: { formatter: '{value}%' } },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { snap: true },
+          renderMode: 'richText',
+          confine: true,
+          position: { top: 0, left: 'center' },
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const [storeShare, orderShare] = data[point.dataIndex]!
+            return `门店累计 ${storeShare}% · 订单累计 ${orderShare.toFixed(1)}%`
+          },
+        },
+        series: [
+          {
+            name: '均分线',
+            type: 'line',
+            lineStyle: { type: 'dashed', color: '#8792a8' },
+            showSymbol: false,
+            data: data.map(([percent]) => [percent, percent]),
+          },
+          { name: '订单占比', type: 'line', itemStyle: { color: '#5374d5' }, data },
+        ],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
