@@ -87,6 +87,8 @@ const preload = provideEChartsBundle(loadCharts, {
 
 检查还会执行异步入口，统计它同步加载的 JS 文件，验证依赖留在普通图表分包且总计不超过 512 KiB。这个数字不是微信分包下载大小：首次下载仍以整个分包为单位。
 
+同一检查会验证 `pages/chart-gallery` 的独立分包声明、画布组件注册与分包内 JS 的静态引用。画廊不能引用主包或普通图表分包的脚本和组件；主包示例及趋势页通过页面导航进入画廊，不直接引入画廊代码。
+
 ## 微信图表画廊
 
 综合示例首页的「图表画廊」对应 `pages/chart-gallery/index`，覆盖 ECharts 6.1 的 23 种内置系列。雷达、仪表盘、热力图、K 线、箱线图、桑基图、弦图、树图、地图和自定义区间条等示例见 `apps/wevu-comprehensive-demo/src/pages/chart-gallery/charts.ts`。地图使用本地虚构园区数据，不请求远程服务。
