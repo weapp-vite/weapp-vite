@@ -1105,6 +1105,13 @@
           "query": "",
           "scene": null,
           "launchMode": "default"
+        },
+        {
+          "name": "issue 1496 WXS console forwarding boundary",
+          "pathName": "pages/issue-1496/index",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
         }
       ]
     }
