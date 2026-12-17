@@ -44,7 +44,7 @@ export default defineConfig({
 ## sharedStrategy：共享模块落盘策略
 
 - `duplicate`（默认）：跨分包共享模块复制到各自分包，避免分包首开时回主包取依赖。
-- `hoist`：跨分包共享模块统一提到主包，减少重复体积；主包也消费的模块保留在主包，只被单个普通分包复用的业务模块输出到该分包并生成 `<分包根>/common.js`。
+- `hoist`：跨分包共享模块统一提到主包，减少重复体积；主包也消费的模块保留在主包，只被单个普通分包复用的业务模块输出到该分包并生成 `<分包根>/common.js`；第三方依赖进入独立的 `vendors` 桶，在默认 `sharedMode: 'common'` 下，同一普通分包内复用或需要动态成块的依赖落到 `<分包根>/vendors.js`，主包内复用或跨包复用的依赖落到根 `vendors.js`；仅被单个消费者静态引用的依赖（无论在主包还是分包）不单独抽块。
 
 ```ts
 export default defineConfig({
@@ -238,6 +238,8 @@ export default defineConfig({
 ```
 
 `native` 会把目标路径规范化为实际 `.js` 产物路径，并让目标及其静态依赖留在目标分包。动态表达式、裸模块、同包导入、独立分包目标以及非微信平台仍保留 bundler 的动态导入语义。
+
+跨分包 `import()` 改写为 `require.async()` 后不再表现为 Rolldown 动态边，因此 `hoist` 与 `duplicate` 的消费者分析暂时无法计入这类动态引用；若共享模块落位依赖该消费方，请先使用 `preserve` 或确保静态引用覆盖实际消费范围。
 
 ## forceDuplicatePatterns：强制复制共享模块
 

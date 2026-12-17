@@ -191,8 +191,16 @@ function collectEffectivePrefixes(
   }
 }
 
+function resolveTopLevelImporters(options: SummarizeOptions) {
+  if (!options.includeDynamicImporters || !options.dynamicImporters?.length) {
+    return options.importers
+  }
+  // 顶层直接合并静态与动态消费者；动态入口隔离只用于中间模块的依赖穿透。
+  return [...new Set([...options.importers, ...options.dynamicImporters])]
+}
+
 export function summarizeImportPrefixes(options: SummarizeOptions) {
-  const importers = getConsumerImporters(options, options.includeDynamicImporters)
+  const importers = resolveTopLevelImporters(options)
   const summary: Record<string, number> = {}
   const ignoredImporters = new Set<string>()
   const state: CollectorState = {
