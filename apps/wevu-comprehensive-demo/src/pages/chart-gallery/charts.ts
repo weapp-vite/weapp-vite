@@ -1356,6 +1356,40 @@ const examples: Example[] = [
       })
     },
   },
+  {
+    id: 'missing-data',
+    name: '缺测折线',
+    title: '逐时降雨 · 断线表示缺测',
+    create: () => {
+      const rainfall = [1.2, 2.8, 1.6, 0, 0.8, '-', '-', 3.2, 4.6, 2.4, 1.8, 0.6, 0]
+      const hours = rainfall.map((_, i) => `${i + 6}:00`)
+      return defineEChartsOptions({
+        grid: { ...grid, right: 28 },
+        tooltip: {
+          trigger: 'axis',
+          renderMode: 'richText',
+          confine: true,
+          formatter: (params) => {
+            const point = Array.isArray(params) ? params[0] : params
+            if (!point) {
+              return ''
+            }
+            const value = rainfall[point.dataIndex]
+            return `${point.name}\n${value === '-' ? '缺测' : `降雨量 ${value} 毫米`}`
+          },
+        },
+        xAxis: { type: 'category', boundaryGap: false, data: hours, axisLabel: { interval: 2 } },
+        yAxis: { type: 'value', name: '毫米', min: 0 },
+        series: [{
+          type: 'line',
+          connectNulls: false,
+          showAllSymbol: true,
+          symbolSize: 7,
+          data: rainfall,
+        }],
+      })
+    },
+  },
 ]
 
 export const chartNames = examples.map(example => example.name)
