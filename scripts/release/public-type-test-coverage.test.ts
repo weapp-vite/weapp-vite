@@ -91,7 +91,7 @@ const packages: readonly (readonly [directory: string, build: string, check: str
 interface Workflow {
   jobs: Record<string, {
     if?: string
-    strategy?: { matrix?: { include?: { main_command?: string, run_types?: boolean }[] } }
+    strategy?: { matrix?: { include?: { main_command?: string, run_types?: boolean }[] | string } }
     with?: { main_command?: string, run_types?: string }
     steps?: { name?: string, shell?: string, run?: string, env?: Record<string, string> }[]
   }>

@@ -190,7 +190,11 @@ export function expectedFilesForModule(
     return []
   }
   if (mode === 'path') {
-    return [`${('pathRel' in module ? module.pathRel : module.rel)}.js`]
+    // 第三方模块沿用包路径输出，承载它的源码中继模块才使用 pathRel。
+    const outputPath = module === moduleMeta.vendor
+      ? module.rel.replace(/^node_modules\//u, '')
+      : ('pathRel' in module ? module.pathRel : module.rel)
+    return [`${outputPath}.js`]
   }
 
   if (module.hasMain) {
