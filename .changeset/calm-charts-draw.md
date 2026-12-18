@@ -17,3 +17,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 单图导出沿用画布尺寸上限，纯 ZRender 画布也可指定导出倍率。
 
 新增 `layoutEChartsTooltip`，支持微信原生提示框按画布边缘定位和滚动展示长内容。
+
+修复响应式更新或切换主题时，局部 `media` 规则和时间轴帧误删其他带 ID 系列的问题。

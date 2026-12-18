@@ -1,7 +1,7 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init } from 'echarts'
 import { expect, it, vi } from 'vitest'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, resolveUpdateOptions } from './update'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions } from './update'
 
 it('does not stack size queries or restart polling after a late completion', async () => {
   vi.useFakeTimers()
@@ -295,6 +295,69 @@ it.each(['manual', 'reactive'])('retains continuous and piecewise selections on 
     applyChartTheme(chart, 'dark', mode === 'manual' ? undefined : option)
     chart.setOption({ visualMap: [{ id: 'range', max: 200 }] })
     expect(chart.getOption()).toHaveProperty('visualMap.0.range', [0, 200])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('keeps comparison data across partial media rules, zoom, theme and removal', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const current = { id: 'current', type: 'line' as const, data: [3, 4, 5] }
+  const previous = { ...current, id: 'previous', data: [2, 3, 4] }
+  const option: EChartsOption = {
+    animation: false,
+    xAxis: { type: 'category', data: ['A', 'B', 'C'] },
+    yAxis: {},
+    dataZoom: [{ type: 'inside' }],
+    series: [current, previous],
+    media: [
+      { query: { minHeight: 300 }, option: { grid: { top: 60 } } },
+      { option: { series: [{ id: 'current', label: { show: true } }] } },
+    ],
+  }
+  function update(next: EChartsOption) {
+    const options = resolveUpdateOptions(next)
+    chart.setOption(prepareSeriesOverrides(next, options), options)
+  }
+  try {
+    chart.setOption({ ...option, series: [current] })
+    chart.dispatchAction({ type: 'dataZoom', startValue: 1, endValue: 2 })
+    update(option)
+    expect(chart.getOption().series).toMatchObject([{ ...current, label: { show: true } }, previous])
+    chart.resize({ height: 360 })
+    update(option)
+    applyChartTheme(chart, 'dark', option)
+    expect(chart.getOption().series).toMatchObject([current, previous])
+    expect(chart.getOption()).toHaveProperty('dataZoom.0.startValue', 1)
+    update({ ...option, series: [current] })
+    expect(chart.getOption().series).toMatchObject([current])
+    expect(option.media?.[1]?.option.series).toEqual([{ id: 'current', label: { show: true } }])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('applies positional timeline data without dropping other keyed series', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const option: EChartsOption = {
+    baseOption: {
+      animation: false,
+      timeline: { axisType: 'category', data: ['A', 'B'] },
+      xAxis: {},
+      yAxis: {},
+      series: [{ id: 'a', type: 'line', data: [1] }, { id: 'b', type: 'line', data: [2] }],
+    },
+    options: [{ series: [{ data: [3] }] }, { series: [{ id: 'b', data: [4] }] }],
+  }
+  try {
+    const options = resolveUpdateOptions(option)
+    chart.setOption(prepareSeriesOverrides(option, options), options)
+    expect(chart.getOption().series).toMatchObject([{ id: 'a', data: [3] }, { id: 'b', data: [2] }])
+    chart.dispatchAction({ type: 'timelineChange', currentIndex: 1 })
+    expect(chart.getOption().series).toMatchObject([{ id: 'a', data: [3] }, { id: 'b', data: [4] }])
+    expect(prepareSeriesOverrides(option, { replaceMerge: 'series' })).toBe(option)
   }
   finally {
     chart.dispose()

@@ -24,7 +24,7 @@ import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, resolveUpdateOptions, restoreChartOption } from '../../src/update'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, restoreChartOption } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -317,7 +317,8 @@ function useChart() {
     const key = currentKey.value
     const option = currentOption.value
     if (option) {
-      setOption(option, resolveUpdateOptions(option, currentUpdateOptions.value, key !== appliedKey))
+      const options = resolveUpdateOptions(option, currentUpdateOptions.value, key !== appliedKey)
+      setOption(prepareSeriesOverrides(toRaw(option), options), options)
     }
     else if (key || appliedKey) {
       instanceRef.clear()

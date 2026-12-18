@@ -162,6 +162,45 @@ export function resolveUpdateOptions(option: EChartsOption, explicit?: SetOption
   return series.every(item => item?.id != null) ? replaceSeries : undefined
 }
 
+/** ECharts 会把 replaceMerge 同时应用到媒体规则和时间轴帧，局部覆盖必须保留未提及的基础系列。 */
+export function prepareSeriesOverrides(option: EChartsOption, options?: SetOptionOpts): EChartsOption {
+  if (options !== replaceSeries || (!option.media?.length && !option.options?.length)) {
+    return option
+  }
+  const series = (option.baseOption ?? option).series
+  if (!Array.isArray(series) || !series.length) {
+    return option
+  }
+  const ids = series.map(item => ({ id: item.id }))
+  function complete<T extends NonNullable<EChartsOption['media']>[number]['option']>(unit: T) {
+    if (unit.series == null) {
+      return { ...unit, series: ids }
+    }
+    const overrides = Array.isArray(unit.series) ? unit.series : [unit.series]
+    const covered = new Set<string>()
+    for (const item of overrides) {
+      if (item?.id != null) {
+        covered.add(String(item.id))
+      }
+    }
+    const pending = ids.filter(item => !covered.has(String(item.id)))
+    if (!pending.length) {
+      return unit
+    }
+    let index = 0
+    const patches = overrides.map(item => item?.id == null && index < pending.length ? { ...item, ...pending[index++] } : item)
+    for (; index < pending.length; index++) {
+      patches.push(pending[index])
+    }
+    return { ...unit, series: patches }
+  }
+  return {
+    ...option,
+    media: option.media?.map(rule => ({ ...rule, option: complete(rule.option) })),
+    options: option.options?.map(complete),
+  }
+}
+
 type AxisBreak = ExpandAxisBreakPayload['breaks'][number] & { isExpanded?: boolean }
 interface AxisState {
   id?: string | number
@@ -269,6 +308,7 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
   }
   chart.setTheme(theme ?? 'default', { silent: true })
   const restored = restoreChartOption(state, option)
-  chart.setOption(restored, { ...resolveUpdateOptions(restored), silent: true })
+  const options = resolveUpdateOptions(restored)
+  chart.setOption(prepareSeriesOverrides(restored, options), { ...options, silent: true })
   return true
 }
