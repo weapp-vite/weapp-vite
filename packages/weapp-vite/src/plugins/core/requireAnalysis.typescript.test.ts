@@ -32,11 +32,11 @@ function createAnalysis() {
 }
 
 describe('require analysis before native TypeScript transforms', () => {
-  it.each(['ts', undefined] as const)('parses raw TypeScript with module type %s', async (moduleType) => {
+  it.each(['ts', undefined] as const)('parses raw TypeScript with module type %s when require analysis is needed', async (moduleType) => {
     const { root, handler, parse, resolve } = createAnalysis()
     const code = `
 interface NavigationTrace { events: string[] }
-const trace = { events: [] } as NavigationTrace
+const trace = { events: ['require'] } as NavigationTrace
 const increment = (delta: number) => delta + trace.events.length
 export { increment }
 `
@@ -87,7 +87,7 @@ const nativeModule = import('./feature/native.ts')
 
   it('uses the transformed module language even when its filename still ends in .ts', async () => {
     const { root, handler, parse, resolve } = createAnalysis()
-    const code = 'export const value = 42'
+    const code = 'export const value = "require"'
     const result = await handler.call(
       { parse, resolve } as any,
       code,
@@ -97,5 +97,24 @@ const nativeModule = import('./feature/native.ts')
 
     expect(parse).toHaveBeenCalledWith(code, { lang: 'js' })
     expect(result).toMatchObject({ code, ast: parse.mock.results[0]!.value })
+  })
+
+  it('short-circuits AST parsing when code contains neither require nor native dynamic import', async () => {
+    const { root, handler, parse, resolve } = createAnalysis()
+    const code = 'export const value = 42'
+    const result = await handler.call(
+      { parse, resolve } as any,
+      code,
+      path.join(root, 'page.ts'),
+      { moduleType: 'ts' } as any,
+    )
+
+    expect(parse).not.toHaveBeenCalled()
+    expect(resolve).not.toHaveBeenCalled()
+    expect(result).toEqual({
+      code,
+      map: null,
+      meta: { requireAsyncDependencies: [] },
+    })
   })
 })

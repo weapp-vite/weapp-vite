@@ -259,6 +259,37 @@ describe('ModuleGraphService', () => {
     expect(transformRequest).toHaveBeenCalledWith(dependencyId)
   })
 
+  it('deduplicates shared module transformRequest calls across logical entries within one syncDevGraph pass', async () => {
+    const firstLogical = createLogicalEntryId('/project/src/pages/first/index.ts', 'page')
+    const secondLogical = createLogicalEntryId('/project/src/pages/second/index.ts', 'page')
+    const sharedId = '/project/src/shared/common.ts'
+    const sharedNode = { id: sharedId, url: sharedId, importedModules: new Set() }
+    const firstNode = { id: firstLogical, url: firstLogical, importedModules: new Set([sharedNode]) }
+    const secondNode = { id: secondLogical, url: secondLogical, importedModules: new Set([sharedNode]) }
+    const transformRequest = vi.fn(async () => undefined)
+    const service = createModuleGraphService()
+    service.bindDevServer({
+      moduleGraph: {
+        getModulesByFile: () => undefined,
+        getModuleById: id => id === firstLogical
+          ? firstNode
+          : id === secondLogical
+            ? secondNode
+            : id === sharedId
+              ? sharedNode
+              : undefined,
+        invalidateModule: vi.fn(),
+      },
+      transformRequest,
+    })
+
+    await service.syncDevGraph({
+      getModuleIds: () => [firstLogical, secondLogical, sharedId],
+    })
+
+    expect(transformRequest.mock.calls.filter(([id]) => id === sharedId)).toHaveLength(1)
+  })
+
   it('funnels topology changes through one consumable full-rescan request', () => {
     const service = createModuleGraphService()
     service.requestTopologyRescan('sidecar-create', '/project/src/pages/home/index.json')

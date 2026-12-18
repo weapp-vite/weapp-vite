@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resolveRealpath, withRealpathScope } from './realpathScope'
+import { beginBuildRealpathCache, invalidateBuildRealpath, resolveRealpath, withRealpathScope } from './realpathScope'
 
 const directories: string[] = []
 
@@ -67,5 +67,51 @@ describe('synchronous path identity scope', () => {
       resolveRealpath(root)
     })
     expect(native).toHaveBeenCalledTimes(3)
+  })
+
+  it('reuses build-scoped realpath reads across async boundaries with idempotent nested releases and invalidation', async () => {
+    const root = fixture()
+    const first = path.join(root, 'first')
+    const second = path.join(root, 'second')
+    const link = path.join(root, 'link')
+    const missing = path.join(root, 'missing.txt')
+    mkdirSync(first)
+    mkdirSync(second)
+    symlinkSync(first, link, 'junction')
+    const native = vi.spyOn(realpathSync, 'native')
+
+    const releaseOuter = beginBuildRealpathCache()
+    const releaseInner = beginBuildRealpathCache()
+    try {
+      const initial = withRealpathScope(() => resolveRealpath(link))
+      await Promise.resolve()
+      expect(resolveRealpath(link)).toBe(initial)
+      expect(native).toHaveBeenCalledTimes(1)
+
+      // 失败结果不缓存，后续创建文件可立即解析成功。
+      expect(() => resolveRealpath(missing)).toThrow()
+      writeFileSync(missing, 'created')
+      expect(resolveRealpath(missing)).toBe(realpathSync.native(missing))
+
+      // 重复调用同一个释放回调必须幂等，不能提前释放外层构建作用域。
+      releaseInner()
+      releaseInner()
+      expect(resolveRealpath(link)).toBe(initial)
+
+      // 软链改指并触发失效后应立即可见新目标。
+      unlinkSync(link)
+      symlinkSync(second, link, 'junction')
+      invalidateBuildRealpath()
+      expect(resolveRealpath(link)).toBe(realpathSync.native(second))
+    }
+    finally {
+      releaseInner()
+      releaseOuter()
+      releaseOuter()
+    }
+
+    const callsBefore = native.mock.calls.length
+    resolveRealpath(link)
+    expect(native.mock.calls.length).toBe(callsBefore + 1)
   })
 })

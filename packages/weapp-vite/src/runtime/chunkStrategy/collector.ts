@@ -34,6 +34,22 @@ interface CollectorState {
   stack: Set<string>
 }
 
+interface EffectivePrefixCacheEntry {
+  rootsKey: string
+  tester: CollectorOptions['forceDuplicateTester']
+  relativeAbsoluteSrcRoot: CollectorOptions['relativeAbsoluteSrcRoot']
+  includeDynamicImporters: boolean
+  resolveImporterRoot: CollectorOptions['resolveImporterRoot']
+  cache: Map<string, CollectorResult>
+}
+
+let effectivePrefixCacheByCtx = new WeakMap<ChunkingContextLike, EffectivePrefixCacheEntry>()
+
+/** 在分块注册表重置时清空按构建上下文缓存的前缀汇总表。 */
+export function resetEffectivePrefixCache(): void {
+  effectivePrefixCacheByCtx = new WeakMap()
+}
+
 interface CollectorOptions {
   ctx: ChunkingContextLike
   includeDynamicImporters?: boolean
@@ -216,8 +232,38 @@ export function summarizeImportPrefixes(options: SummarizeOptions) {
   const importers = resolveTopLevelImporters(options)
   const summary: Record<string, number> = {}
   const ignoredImporters = new Set<string>()
+  const {
+    ctx,
+    relativeAbsoluteSrcRoot,
+    subPackageRoots,
+    forceDuplicateTester,
+    resolveImporterRoot,
+  } = options
+  const includeDynamicImporters = Boolean(options.includeDynamicImporters)
+  const rootsKey = Array.isArray(subPackageRoots) ? subPackageRoots.join('\0') : ''
+  let cacheEntry = ctx && typeof ctx === 'object' ? effectivePrefixCacheByCtx.get(ctx) : undefined
+  if (
+    !cacheEntry
+    || cacheEntry.rootsKey !== rootsKey
+    || cacheEntry.tester !== forceDuplicateTester
+    || cacheEntry.relativeAbsoluteSrcRoot !== relativeAbsoluteSrcRoot
+    || cacheEntry.includeDynamicImporters !== includeDynamicImporters
+    || cacheEntry.resolveImporterRoot !== resolveImporterRoot
+  ) {
+    cacheEntry = {
+      rootsKey,
+      tester: forceDuplicateTester,
+      relativeAbsoluteSrcRoot,
+      includeDynamicImporters,
+      resolveImporterRoot,
+      cache: new Map(),
+    }
+    if (ctx && typeof ctx === 'object') {
+      effectivePrefixCacheByCtx.set(ctx, cacheEntry)
+    }
+  }
   const state: CollectorState = {
-    cache: new Map(),
+    cache: cacheEntry.cache,
     stack: new Set(),
   }
 

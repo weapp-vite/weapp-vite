@@ -223,13 +223,12 @@ export function createModuleGraphService(): ModuleGraphService {
     return affected
   })
 
-  const warmDevModule = async (id: string, server: DevServerGraphHost, binding: object | undefined) => {
+  const warmDevModule = async (id: string, server: DevServerGraphHost, binding: object | undefined, visited: Set<string>) => {
     if (!server.transformRequest) {
       return
     }
     // 依赖的 URL 不等于模块 id；保留节点才能继续展开传递依赖。
     const queue: Array<string | DevModuleNode> = [id]
-    const visited = new Set<string>()
     for (let index = 0; index < queue.length; index += 1) {
       if (devServerBinding !== binding) {
         return
@@ -417,7 +416,8 @@ export function createModuleGraphService(): ModuleGraphService {
         return
       }
       const logicalEntryIds = Array.from(context.getModuleIds()).filter(id => parseLogicalEntryId(id))
-      await Promise.all(logicalEntryIds.map(id => warmDevModule(id, server, binding)))
+      const visited = new Set<string>()
+      await Promise.all(logicalEntryIds.map(id => warmDevModule(id, server, binding, visited)))
     },
     getTransformDependencies(sourceId) {
       if (!transformDependencies.size) {

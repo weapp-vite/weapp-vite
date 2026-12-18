@@ -19,6 +19,7 @@ import {
   WEB_RUNTIME_INJECT_VIRTUAL_ID,
 } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { beginHmrStyleUpdatePlan, clearPendingHmrStyleUpdates } from '../../../runtime/hmrStyleUpdate'
+import { beginBuildRealpathCache, invalidateBuildRealpath } from '../../../utils/realpathScope'
 import { bindEntryChunkLifecycle } from '../../hooks/useLoadEntry/entryChunkLifecycleRegistry'
 import { clearNativeEntryAssetOwners } from '../../utils/nativeEntryAssetOwners'
 import { createGenerateBundleHook, createRenderStartHook } from './emit'
@@ -53,9 +54,11 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
   })
   const buildEnd = createBuildEndHook(state)
   const buildStart = createBuildStartHook(state)
+  const watchChangeHook = createWatchChangeHook(state)
   let releaseServer: (() => void) | undefined
   let releaseStyleUpdate: ((success?: boolean) => void) | undefined
   let releaseEntryRegistration: (() => void) | undefined
+  let releaseBuildRealpath: (() => void) | undefined
 
   const releaseStyleGeneration = (success: boolean) => {
     releaseStyleUpdate?.(success)
@@ -81,6 +84,8 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
     },
     async buildStart() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
+      releaseBuildRealpath?.()
+      releaseBuildRealpath = beginBuildRealpathCache()
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       releaseStyleGeneration(false)
@@ -99,13 +104,18 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
         return await buildStart.call(this)
       }
       catch (error) {
+        releaseBuildRealpath?.()
+        releaseBuildRealpath = undefined
         releaseEntryRegistration?.()
         releaseEntryRegistration = undefined
         releaseStyleGeneration(false)
         throw error
       }
     },
-    watchChange: createWatchChangeHook(state),
+    watchChange(id, change) {
+      invalidateBuildRealpath()
+      return watchChangeHook.call(this, id, change)
+    },
     options: {
       order: 'post',
       handler: createOptionsHook(state),
@@ -209,6 +219,8 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       async handler(error) {
         state.entryChunkLifecycle?.endBuild()
         if (error) {
+          releaseBuildRealpath?.()
+          releaseBuildRealpath = undefined
           releaseStyleGeneration(false)
         }
         return await buildEnd.call(this)
@@ -216,6 +228,8 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
     },
     closeBundle() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
+      releaseBuildRealpath?.()
+      releaseBuildRealpath = undefined
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       if (state.resolvedConfig?.build?.write === false) {
@@ -228,6 +242,8 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
     },
     closeWatcher() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
+      releaseBuildRealpath?.()
+      releaseBuildRealpath = undefined
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       releaseStyleGeneration(false)

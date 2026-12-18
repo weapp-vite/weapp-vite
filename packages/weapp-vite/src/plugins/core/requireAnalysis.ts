@@ -15,6 +15,7 @@ export { rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
 
 const REQUIRE_ANALYSIS_FILTER_RE = /\.[jt]s$/
 const URL_SUFFIX_RE = /[?#].*$/
+const DYNAMIC_IMPORT_CALL_RE = /\bimport\s*\(/
 
 interface ResolvedAsyncDependency {
   fileName: string
@@ -140,6 +141,14 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
       async handler(code, id, options) {
         try {
           const dynamicImports = resolveDynamicImports()
+          // 源码不含 require 且非原生动态导入场景下不含 import() 时，跳过整文件 AST 解析并显式清空异步依赖元数据。
+          if (!code.includes('require') && (dynamicImports !== 'native' || !DYNAMIC_IMPORT_CALL_RE.test(code))) {
+            return {
+              code,
+              map: null,
+              meta: { requireAsyncDependencies: [] },
+            }
+          }
           // bundled-dev 的原生转换可以晚于 JS hook，按当前模块语言分析原始源码。
           const moduleType = options?.moduleType ?? (cleanModuleId(id).endsWith('.ts') ? 'ts' : 'js')
           const lang = moduleType === 'ts' ? 'ts' : moduleType === 'tsx' ? 'tsx' : moduleType === 'jsx' ? 'jsx' : 'js'
