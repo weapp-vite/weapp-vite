@@ -22,6 +22,7 @@ export interface AdvancedChunkResolverOptions {
   getSubPackageRoots: () => ResolveSharedChunkNameOptions['subPackageRoots']
   strategy: ResolveSharedChunkNameOptions['strategy']
   vendorsMatchers: RegExp[][]
+  resolvePreservedName?: AdvancedChunkNameResolver
   forceDuplicateTester?: ResolveSharedChunkNameOptions['forceDuplicateTester']
   sharedMode?: ResolveSharedChunkNameOptions['sharedMode']
   resolveSharedMode?: ResolveSharedChunkNameOptions['resolveSharedMode']
@@ -63,7 +64,8 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
       sharedMode: resolvedMode,
       resolveSharedMode,
       resolveSharedPath,
-      vendor: isVendor(id),
+      isVendor,
+      resolvePreservedName: options.resolvePreservedName,
     })
   })
 }

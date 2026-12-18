@@ -424,4 +424,41 @@ describe('cross-package shared chunk group', () => {
     expect(findChunkOf(chunks, 'pages/index.ts')?.imports).toEqual(['vendors.js'])
     expect(findChunkOf(chunks, 'packageA/pages/a.ts')?.imports).toEqual(['vendors.js'])
   })
+
+  it.each([
+    { kind: 'static', relay: 'packageA/helper', local: false },
+    { kind: 'nested', relay: 'packageA/helper', local: false },
+    { kind: 'indirect', relay: 'packageA/helper', local: false },
+    { kind: 'preserved', relay: 'shared/helper', local: false },
+    { kind: 'preserved', relay: 'packageA/helper', local: true },
+  ])('hoist respects the output boundary of $kind vendor consumer $relay', async ({ kind, relay, local }) => {
+    const vendor = 'node_modules/fake-pkg/index.js'
+    const nested = kind === 'nested'
+    const preserved = kind === 'preserved'
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': preserved
+        ? `import { value } from '../../${relay}'\nexport const a = value`
+        : `export const load = () => import('../../${relay}').then(m => m.value)`,
+      'packageA/pages/b.ts': `import { vendor } from '../../${vendor}'\nexport const b = vendor('b')`,
+      [`${relay}.ts`]: nested
+        ? `export const value = () => import('../${vendor}').then(m => m.vendor('lazy'))`
+        : kind === 'indirect'
+          ? `export { value } from './leaf'`
+          : `import { vendor } from '../${vendor}'\nexport const value = vendor('lazy')`,
+      'packageA/leaf.ts': `import { vendor } from '../${vendor}'\nexport const value = vendor('leaf')`,
+      [vendor]: `export function vendor(value) { return 'vendor:' + value }`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist', preserved ? { preserveModules: [`${relay}.ts`] } : undefined)
+
+    const consumer = findChunkOf(chunks, `${relay}.ts`)!
+    const dependency = findChunkOf(chunks, vendor)!
+    const loader = findChunkOf(chunks, 'packageA/pages/a.ts')!
+    expect(preserved ? loader.imports : loader.dynamicImports).toContain(consumer.fileName)
+    expect(nested ? consumer.dynamicImports : consumer.imports).toContain(dependency.fileName)
+    expect(findChunkOf(chunks, 'packageA/pages/b.ts')?.imports).toContain(dependency.fileName)
+    expect(consumer.fileName.startsWith('packageA/')).toBe(local)
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code, chunk.fileName).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+    expect(dependency.fileName.startsWith('packageA/')).toBe(local)
+  })
 })

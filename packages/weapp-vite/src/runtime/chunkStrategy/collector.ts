@@ -37,6 +37,8 @@ interface CollectorState {
 interface CollectorOptions {
   ctx: ChunkingContextLike
   includeDynamicImporters?: boolean
+  /** 返回消费方的输出包根。空串表示主包，未确定时继续追溯引用方。 */
+  resolveImporterRoot?: (id: string, relativeId: string, info: BuildModuleInfo | null) => string | undefined
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]
   forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
@@ -106,28 +108,34 @@ function collectEffectivePrefixes(
 
   const sourceImporter = resolveChunkGraphSourceId(importer)
   const relativeId = relativeAbsoluteSrcRoot(sourceImporter)
-  const subPackagePrefix = resolveSubPackagePrefix(relativeId, subPackageRoots)
   const moduleInfo = ctx.getModuleInfo(importer)
-  const importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
-  const isIndependentDynamicEntry = Boolean(
-    options.includeDynamicImporters
-    && moduleInfo?.dynamicImporters?.length
-    && (moduleInfo.importers?.length ?? 0) <= 1,
-  )
+  let prefix: string | undefined
+  let importerParents: readonly string[]
 
-  if (subPackagePrefix && !isIndependentDynamicEntry) {
+  if (options.resolveImporterRoot) {
+    prefix = options.resolveImporterRoot(importer, relativeId, moduleInfo)
+    importerParents = collectModuleImporters(moduleInfo)
+  }
+  else {
+    const subPackagePrefix = resolveSubPackagePrefix(relativeId, subPackageRoots)
+    const isIndependentDynamicEntry = Boolean(
+      options.includeDynamicImporters
+      && moduleInfo?.dynamicImporters?.length
+      && (moduleInfo.importers?.length ?? 0) <= 1,
+    )
+    prefix = subPackagePrefix && !isIndependentDynamicEntry ? subPackagePrefix : undefined
+    importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
+  }
+
+  if (prefix !== undefined) {
     const result: CollectorResult = {
-      prefixes: [subPackagePrefix],
-      hasRealMain: false,
+      prefixes: [prefix],
+      hasRealMain: !prefix,
       ignored: [],
     }
     state.cache.set(importer, result)
     state.stack.delete(importer)
-    return {
-      prefixes: [...result.prefixes],
-      hasRealMain: result.hasRealMain,
-      ignored: [],
-    }
+    return result
   }
 
   const forcedDuplicate = forceDuplicateTester?.(relativeId, sourceImporter) ?? false
