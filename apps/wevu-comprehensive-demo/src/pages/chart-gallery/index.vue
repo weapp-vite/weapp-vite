@@ -12,7 +12,7 @@ const active = ref(0)
 const preview = useTemplateRef<EChartsInstance>('preview')
 const ready = ref(false)
 const count = ref(batchSize)
-const maxPoints = batchSize * 8
+const appendWindow = { maxPoints: batchSize * 8 }
 const canAppend = computed(() => Boolean(getExample(active.value).batch))
 const detailDay = ref(-1)
 const themeHint = computed(() => getExample(active.value).themeHint ?? '')
@@ -360,7 +360,7 @@ function toggleWindow() {
 
 function appendBatch() {
   const batch = getExample(active.value).batch
-  if (!batch || !ready.value || !preview.value || count.value >= maxPoints) {
+  if (!batch || !ready.value || !preview.value) {
     return
   }
   const data = batch(count.value)
@@ -431,6 +431,7 @@ function onError(error: Error) {
       <view class="canvas-frame">
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions" auto-recover adaptive
+          :append-window="appendWindow" background-append="merge"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible pause-on-exit autoresize
           :canvas-query-timeout="5000" @itemclick="openDay" @blankclick="readPoint"
           @axisbreakchanged="onBreakChange" @inited="onReady" @recovering="ready = false" @error="onError"
@@ -473,8 +474,8 @@ function onError(error: Error) {
         <button size="mini" @tap="detailDay = -1">返回周汇总</button>
       </view>
       <view v-if="ready && canAppend && densePage < 0" class="batch-actions">
-        <text>{{ count }} 个点</text>
-        <button size="mini" :disabled="count >= maxPoints" @tap="appendBatch">追加 {{ batchSize }} 个</button>
+        <text>{{ count > appendWindow.maxPoints ? `最近 ${appendWindow.maxPoints}` : count }} 个点</text>
+        <button size="mini" @tap="appendBatch">追加 {{ batchSize }} 个</button>
         <button size="mini" :disabled="count === batchSize" @tap="resetBatch">重置</button>
       </view>
       <text v-if="ready && failure" class="failure">{{ failure }}</text>

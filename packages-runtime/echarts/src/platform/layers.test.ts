@@ -362,6 +362,16 @@ describe('canvas layer reservations', () => {
     expect(plan.estimateAppend({ seriesIndex: 1, data: [[2, 2]] })).toBe(5)
   })
 
+  it('does not reserve progressive layers for rows evicted by an append window', () => {
+    const plan = createCanvasLayerPlan()
+    plan.estimate({ series: { ...scatter, progressiveThreshold: 3 } })
+    plan.commit()
+    const batch = { seriesIndex: 0, data: [[2, 2], [3, 3], [4, 4]] }
+    expect(plan.estimateAppend(batch, undefined, { count: 2, replace: true })).toBe(1)
+    plan.commit()
+    expect(plan.estimateAppend(batch, undefined, { count: 2, replace: true })).toBe(1)
+  })
+
   it('counts committed append batches once and does not reserve rejected data', () => {
     const plan = createCanvasLayerPlan()
     const batch = { seriesIndex: 0, data: [[2, 2]] }

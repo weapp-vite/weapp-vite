@@ -16,13 +16,18 @@ interface Legend extends ComponentModel {
   getData: () => { get: (key: 'name') => string }[]
   isSelected: (name: string) => boolean
 }
+interface MemberKeys {
+  axes: Set<string>
+  legends: Set<string>
+}
 interface GroupState {
-  count: number
+  members: Set<MemberKeys>
   ranges: Map<string, ZoomRange>
   selected: Map<string, boolean>
 }
 
 const groups = new Map<string, GroupState>()
+const refreshers = new WeakMap<EChartsType, () => void>()
 const legendEvents = ['legendselectchanged', 'legendselected', 'legendunselected', 'legendselectall', 'legendinverseselect']
 
 function eachAxis(zoom: Zoom, visit: (key: string) => void) {
@@ -32,7 +37,44 @@ function eachAxis(zoom: Zoom, visit: (key: string) => void) {
   })
 }
 
-function captureZoom(model: Model, query: ZoomQuery, ranges: GroupState['ranges']) {
+function collectKeys(model: Model, keys: MemberKeys) {
+  keys.axes.clear()
+  keys.legends.clear()
+  model.eachComponent('dataZoom', component => eachAxis(component as Zoom, key => keys.axes.add(key)))
+  model.eachComponent('legend', (component) => {
+    for (const item of (component as Legend).getData()) {
+      keys.legends.add(item.get('name'))
+    }
+  })
+}
+
+/** 仅保留仍有成员使用的键；不按数量截断，避免丢失有效的联动状态。 */
+function prune(state: GroupState, field: keyof MemberKeys, snapshots: Map<string, unknown>) {
+  for (const key of snapshots.keys()) {
+    let active = false
+    for (const member of state.members) {
+      if (member[field].has(key)) {
+        active = true
+        break
+      }
+    }
+    if (!active) {
+      snapshots.delete(key)
+    }
+  }
+}
+
+function pruneGroup(state: GroupState) {
+  prune(state, 'axes', state.ranges)
+  prune(state, 'legends', state.selected)
+}
+
+/** 静默更新不会触发 ECharts 的 updated 事件，需在 setOption 成功后同步成员的有效键。 */
+export function refreshGroupState(chart: EChartsType): void {
+  refreshers.get(chart)?.()
+}
+
+function captureZoom(model: Model, query: ZoomQuery, save: (key: string, range: ZoomRange) => void) {
   // 只读取本次动作命中的控件，使用换算后的百分比，兼容按值缩放和只更新一端的动作。
   model.eachComponent({ mainType: 'dataZoom', query }, (component) => {
     const zoom = component as Zoom
@@ -40,7 +82,7 @@ function captureZoom(model: Model, query: ZoomQuery, ranges: GroupState['ranges'
     if (range) {
       const [start, end] = range
       const snapshot = { start, end }
-      eachAxis(zoom, key => ranges.set(key, snapshot))
+      eachAxis(zoom, key => save(key, snapshot))
     }
   })
 }
@@ -113,12 +155,36 @@ export function bindGroupState(chart: EChartsType, group?: string): () => void {
     return () => {}
   }
   const engine = chart as unknown as { getModel: () => Model }
-  const state: GroupState = groups.get(group) ?? { count: 0, ranges: new Map(), selected: new Map() }
+  const state: GroupState = groups.get(group) ?? { members: new Set(), ranges: new Map(), selected: new Map() }
+  const keys: MemberKeys = { axes: new Set(), legends: new Set() }
+  const initial = engine.getModel()
+  collectKeys(initial, keys)
   if (state.ranges.size) {
-    restoreZoom(chart, engine.getModel(), state.ranges)
+    restoreZoom(chart, initial, state.ranges)
   }
   if (state.selected.size) {
-    restoreLegend(chart, engine.getModel(), state.selected)
+    restoreLegend(chart, initial, state.selected)
+  }
+
+  function refresh() {
+    collectKeys(engine.getModel(), keys)
+    pruneGroup(state)
+  }
+
+  function onUpdated() {
+    // setOption 没有动作载荷；缩放、指针等高频动作不改变成员结构。
+    const payload = engine.getModel().getUpdatePayload()
+    if (!payload || payload.type === 'resize' || payload.type === 'timelineChange' || payload.type === 'restore' || payload.newOption) {
+      refresh()
+    }
+  }
+
+  // 延迟更新可能与下一次动作合并，此时不会单独收到配置更新事件。
+  function saveRange(key: string, range: ZoomRange) {
+    if (!keys.axes.has(key)) {
+      refresh()
+    }
+    state.ranges.set(key, range)
   }
 
   function onZoom(event: unknown) {
@@ -128,10 +194,10 @@ export function bindGroupState(chart: EChartsType, group?: string): () => void {
     }
     const model = engine.getModel()
     if (payload.batch) {
-      payload.batch.forEach(query => captureZoom(model, query, state.ranges))
+      payload.batch.forEach(query => captureZoom(model, query, saveRange))
     }
     else {
-      captureZoom(model, event as ZoomQuery, state.ranges)
+      captureZoom(model, event as ZoomQuery, saveRange)
     }
   }
 
@@ -139,14 +205,22 @@ export function bindGroupState(chart: EChartsType, group?: string): () => void {
     const payload = event as { selected: Selection, batch?: { selected: Selection }[] }
     const latest = payload.batch ? payload.batch[payload.batch.length - 1] : payload
     if (latest) {
-      for (const name of Object.keys(latest.selected)) {
-        state.selected.set(name, latest.selected[name]!)
+      const names = Object.keys(latest.selected)
+      if (names.length !== keys.legends.size || names.some(name => !keys.legends.has(name))) {
+        refresh()
+      }
+      for (const name of names) {
+        if (keys.legends.has(name)) {
+          state.selected.set(name, latest.selected[name]!)
+        }
       }
     }
   }
 
   groups.set(group, state)
-  state.count++
+  state.members.add(keys)
+  refreshers.set(chart, refresh)
+  chart.on('updated', onUpdated)
   chart.on('datazoom', onZoom)
   legendEvents.forEach(name => chart.on(name, onLegend))
   let bound = true
@@ -155,10 +229,16 @@ export function bindGroupState(chart: EChartsType, group?: string): () => void {
       return
     }
     bound = false
+    refreshers.delete(chart)
+    chart.off('updated', onUpdated)
     chart.off('datazoom', onZoom)
     legendEvents.forEach(name => chart.off(name, onLegend))
-    if (--state.count === 0) {
+    state.members.delete(keys)
+    if (state.members.size === 0) {
       groups.delete(group)
+    }
+    else {
+      pruneGroup(state)
     }
   }
 }

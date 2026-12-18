@@ -17,6 +17,51 @@ function setup(capacity: number, windowMs: number, columns?: number) {
   return { chart, frames, stream, frame }
 }
 
+it('keeps a bounded 1 kHz AED window through ten simulated minutes of intermittent frames', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 362, height: 275 })
+  const zr = chart.getZr()
+  let frames = 0
+  let maxPoints = 0
+  let oldest = 0
+  let latest = 0
+  let size = 0
+  const stream = createEChartsStream(zr, {
+    capacity: 4001,
+    windowMs: 4000,
+    onFrame(view) {
+      frames++
+      size = view.size
+      let count = 0
+      view.forEach((time) => {
+        if (!count++) {
+          oldest = time
+        }
+        latest = time
+      }, 174)
+      maxPoints = Math.max(maxPoints, count)
+    },
+  })
+  try {
+    for (let t = 0; t <= 600000; t++) {
+      stream.push(t, t % 550 < 250 ? 55 : 0)
+      if (t % 50 === 0 && t % 60000 >= 5000) {
+        zr.animation.trigger('frame', 50)
+      }
+    }
+    stream.flush()
+    expect({ oldest, latest, size, frames }).toEqual({ oldest: 596000, latest: 600000, size: 4001, frames: 11001 })
+    expect(maxPoints).toBeLessThanOrEqual(350)
+    stream.push(600001, 1)
+    stream.dispose()
+    zr.animation.trigger('frame', 50)
+    expect(latest).toBe(600000)
+  }
+  finally {
+    stream.dispose()
+    chart.dispose()
+  }
+})
+
 it('coalesces a 1 kHz AED signal and retains narrow peaks and recoil in timestamp order', () => {
   const { chart, frames, stream, frame } = setup(4001, 4000, 174)
   try {

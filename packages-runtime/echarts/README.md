@@ -266,7 +266,7 @@ const option = defineEChartsOptions({
 
 预加载只尝试一次，失败后首次绘制会重新请求，正式加载失败才触发 `error`。仅异步引擎配合 `init-on-visible` 或 `dispose-on-exit` 时启用；手动 `lazy-init` 不会自动预加载。
 
-长列表开启 `dispose-on-exit` 后，多个列表项共用同一引擎加载结果时，在引擎就绪后每 16 毫秒放行一张画布。滚出观察区域的待创建项立即退队，不占画布预算。此机制只虚拟化画布，不移除列表行本身。
+长列表开启 `dispose-on-exit` 后，多个列表项在引擎就绪后分批创建画布。默认间隔 16 毫秒，根据同宿主近期创建和绘制耗时调节，最长 64 毫秒。滚出观察区域的待创建项立即退队，不占画布预算。此机制只虚拟化画布，不移除列表行本身。
 
 微信「分包场景」页还启用了 `keep-canvas-node`。使用 `wx.pageScrollTo({ duration: 0 })` 瞬跳时，微信开发者工具可能不显示刚插入的 2D 画布。该模式从挂载时就保留 2D 节点，但仍按需加载引擎、读取配置和绘制。回收时销毁实例并将像素缓冲区缩至 1×1，再次进入时恢复实际尺寸。旧版画布不保留。每张图都会占用一个节点，建议只为需要瞬跳定位的图表开启；普通长列表默认移除节点。
 
@@ -473,7 +473,17 @@ const stream = createEChartsStream(zr, {
 
 微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。尚未初始化、显式销毁或长列表完全离屏回收后调用仍会抛错。
 
-自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据，按到达顺序在下一次 `inited` 前写入。用 `:append-buffer-limit="16"` 限制待处理批次（默认 64，0 禁用）。超过限制会同步抛出 `RangeError`，已接受的批次不被挤出；生产端应暂停发送，待 `inited` 后再提交未接受的批次。替换响应式配置、`clear()` 或显式 `dispose()` 会清除旧批次。暂存仅覆盖重建间隙，不限制正常绘制中的累计数据量。
+自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据。恢复时按顺序每轮最多写入 4 批，耗时达到 6 毫秒后让出执行权，单个批次不拆分。恢复开始时已暂存的批次会在 `inited` 前写入，期间新来的批次排在后面。`getPendingAppendCount()` 返回等待写入的批次数。用 `:append-buffer-limit="16"` 调整上限（默认 64，0 禁用），溢出时同步抛出 `RangeError`，由生产端暂停、稍后重试。替换系列数据、`clear()` 或显式 `dispose()` 清除旧批次。
+
+### 滑动窗口和后台输入
+
+```vue
+<ECharts :append-window="{ maxPoints: 2000, maxAgeMs: 30000 }" background-append="merge" />
+```
+
+- 默认不裁剪。每次 `appendData` 按目标系列取最近 2000 条与最近 30 秒的交集，可只指定一项。时间取数据首维的毫秒值或 Date，必须非递减，包含起点；重复时间戳不会自动限制条数。TypedArray 需要完整行且与系列格式一致。`lines` 只支持按整条线路计数。首次配置和 `setOption` 不裁剪。
+- 有淘汰时按保留窗口替换系列数据，建议采集端批量提交，避免每个采样点重绘。散点图示例可连续追加并保留最近 512 个点。高频自绘信号继续使用 `createEChartsStream`。
+- `background-append` 控制页面或图表隐藏期间的输入：默认 `continue`，有实例则继续写入；`pause` 丢弃隐藏期间的输入；`latest` 只留每个系列最后一批；`merge` 合并相邻同系列同格式批次。暂存受批次和元素上限约束。该策略不会关闭业务侧订阅。
 
 按 ECharts 的增量绘制要求，散点图使用直接的 `series.data`，预先指定数值轴 `min`、`max`，不要和 `dataset` 混用。追加不会自动扩展坐标范围。用 `setOption(initialOption, { notMerge: true })` 重置；离屏回收后若要恢复追加的数据，需由业务层保存。
 

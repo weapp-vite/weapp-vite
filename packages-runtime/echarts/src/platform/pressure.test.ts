@@ -1,6 +1,6 @@
 import { init } from 'echarts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createRenderPressure, enqueueCanvasRestore, subscribeMemoryWarning } from './pressure'
+import { createRenderPressure, enqueueCanvasRestore, recordCanvasCreation, subscribeMemoryWarning } from './pressure'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -122,6 +122,50 @@ it('staggers restores across independent bundles without delaying another host',
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('paces pending creations across bundles from actual startup costs and recovers on fast starts', async () => {
+  vi.stubGlobal('wx', host())
+  // 静态导入会复用同一模块，无法验证其他分包上报的创建耗时。
+  vi.resetModules()
+  const independent = await import('./pressure')
+  vi.useFakeTimers()
+  const starts: number[] = []
+  const start = Date.now()
+  for (const cost of [42, 4, 3, 2]) {
+    enqueueCanvasRestore(() => {
+      starts.push(Date.now() - start)
+      independent.recordCanvasCreation(cost)
+    })
+  }
+  vi.advanceTimersByTime(16)
+  for (const invalid of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    recordCanvasCreation(invalid)
+  }
+  vi.advanceTimersByTime(96)
+  expect(starts).toEqual([16, 64, 96, 112])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('drops partial waits on cancellation and forgets stale pressure without an idle timer', () => {
+  vi.stubGlobal('wx', host())
+  vi.useFakeTimers()
+  const run = vi.fn()
+  recordCanvasCreation(500)
+  const cancel = enqueueCanvasRestore(run)
+  vi.advanceTimersByTime(48)
+  cancel()
+  expect(vi.getTimerCount()).toBe(0)
+  enqueueCanvasRestore(run)
+  vi.advanceTimersByTime(63)
+  expect(run).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(1000)
+  enqueueCanvasRestore(run)
+  vi.advanceTimersByTime(16)
+  expect(run).toHaveBeenCalledTimes(2)
+})
+
 it('allows a failing restore to cancel and replace pending work without stalling the queue', () => {
   vi.stubGlobal('wx', host())
   vi.useFakeTimers()
@@ -195,6 +239,38 @@ function renderer() {
     dispose: () => chart.dispose(),
   }
 }
+
+it('adapts queued starts to live paints on their own host without starving under constant load', () => {
+  vi.stubGlobal('wx', host())
+  vi.useFakeTimers()
+  const chart = renderer()
+  const policy = createRenderPressure(vi.fn())
+  const run = vi.fn()
+  const other = vi.fn()
+  try {
+    policy.bind(chart.zr)
+    enqueueCanvasRestore(run)
+    enqueueCanvasRestore(run)
+    vi.stubGlobal('wx', host())
+    enqueueCanvasRestore(other)
+    for (let frame = 0; frame < 4; frame++) {
+      chart.draw(80)
+      expect(run).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(16)
+      expect(other).toHaveBeenCalledTimes(1)
+    }
+    expect(run).toHaveBeenCalledTimes(1)
+    chart.draw(4, 3)
+    policy.bind()
+    chart.draw(80)
+    vi.advanceTimersByTime(16)
+    expect(run).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    policy.bind()
+    chart.dispose()
+  }
+})
 
 it('only steps down after sustained slow paints and requires ample headroom to recover', () => {
   vi.useFakeTimers()

@@ -55,6 +55,10 @@ export interface EChartsProps {
   manualUpdate?: boolean
   /** 画布自动重建时最多暂存的追加批次，默认 64；0 表示不暂存。 */
   appendBufferLimit?: number
+  /** 按系列滚动保留最近的追加数据，未设置则不裁剪。 */
+  appendWindow?: EChartsAppendWindow
+  /** 不可见时继续写入、暂停接收、仅保留每个系列最后一批或合并相邻批次。 */
+  backgroundAppend?: 'continue' | 'pause' | 'latest' | 'merge'
   /** 挂载时启用按引用更新，只监听配置对象替换，不遍历嵌套数据。 */
   shallowUpdate?: boolean
   lazyInit?: boolean
@@ -192,6 +196,14 @@ export interface EChartsEvents {
   'native:contextmenu': unknown
 }
 
+/** 仅约束 appendData；同时配置时取两种窗口的交集。 */
+export interface EChartsAppendWindow {
+  /** 每个系列保留的最大数据条数。 */
+  maxPoints?: number
+  /** 相对最新样本时间的毫秒数，要求首维时间非递减。 */
+  maxAgeMs?: number
+}
+
 export interface EChartsImageOptions {
   /** 等待本图图片的总时限（毫秒），默认 30000。 */
   imageTimeout?: number
@@ -228,6 +240,8 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   getCanvasType: () => '2d' | 'legacy' | null
   /** 当前质量级别：0 正常，1 限制动画，2 同时限制分辨率。 */
   getQualityLevel: () => 0 | 1 | 2
+  /** 尚未写入引擎的追加批次数。 */
+  getPendingAppendCount: () => number
   /** 解除降级并按当前预算恢复。 */
   resetQuality: () => void
   /** 重新测量布局。开启 pauseOnExit 时可传入滚动容器的视口矩形，传 null 清除裁剪限制。 */

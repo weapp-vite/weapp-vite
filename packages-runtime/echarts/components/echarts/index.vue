@@ -19,17 +19,17 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
-import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, pruneAppendedData, resetAppendedData } from '../../src/appended'
+import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup, waitForCanvasImages } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { hasExportMasks, withExportMasksHidden } from '../../src/platform/export-mask'
-import { bindGroupState } from '../../src/platform/group-state'
+import { bindGroupState, refreshGroupState } from '../../src/platform/group-state'
 import { notifyEChartsInspector } from '../../src/platform/inspector'
 import { createCanvasLayerPlan, guardChartAnimation, releaseCanvasLayers } from '../../src/platform/layers'
-import { createRenderPressure, enqueueCanvasRestore, subscribeMemoryWarning } from '../../src/platform/pressure'
+import { createRenderPressure, enqueueCanvasRestore, recordCanvasCreation, subscribeMemoryWarning } from '../../src/platform/pressure'
 import { exportPreviewImage } from '../../src/platform/preview-export'
 import { createRecoveryGate, observeContextLoss } from '../../src/platform/recovery'
 import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareChartUpdate, resolveUpdateOptions, restoreChartInteractions, snapshotChartOption } from '../../src/update'
@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   forwardEvents: 'all',
   lazyInit: false,
   appendBufferLimit: 64,
+  backgroundAppend: 'continue',
   initOnVisible: false,
   disposeOnExit: false,
   pauseOnExit: false,
@@ -424,7 +425,13 @@ function useChart() {
     }
     layerPlan.commit()
     if (instanceRef) {
+      if (leaveGroup && (typeof options === 'object' ? options.silent || options.lazyUpdate : lazyUpdate)) {
+        refreshGroupState(instanceRef)
+      }
       joinGroup(instanceRef)
+    }
+    if (replace || (buffered?.size && (raw.series || raw.baseOption?.series))) {
+      buffered?.clear()
     }
     if (replace && instanceRef) {
       resetAppendedData(instanceRef)
@@ -440,37 +447,60 @@ function useChart() {
     }
   }
 
-  function appendData(params: Parameters<EChartsType['appendData']>[0]) {
-    const instance = instanceRef
-    if (!instance) {
-      if (requested && retained && props.appendBufferLimit > 0) {
-        buffered ??= createAppendQueue()
-        buffered.push(toRaw(params), props.appendBufferLimit)
-        return
-      }
-      throw new Error('Initialize ECharts before appending data.')
-    }
-    const raw = toRaw(params)
-    ensureLayers(instance, layerPlan.estimateAppend(raw, getAppendSeriesId(instance, raw.seriesIndex)), false)
+  type Append = Parameters<EChartsType['appendData']>[0]
+
+  function applyBatch(instance: EChartsType, raw: Append) {
+    const window = props.appendWindow
+    const plan = window && prepareAppendWindow(instance, raw, window)
+    const layers = layerPlan.estimateAppend(raw, getAppendSeriesId(instance, raw.seriesIndex), plan)
+    ensureLayers(instance, layers, false)
     if (!instanceRef) {
       throw new Error('The chart was disposed during append.')
     }
-    appendChartData(instanceRef, raw)
+    appendChartData(instanceRef, raw, window, instanceRef === instance ? plan : undefined)
     layerPlan.commit()
-    if (instanceRef !== instance && !buffered) {
+    if (instanceRef !== instance && !initializing) {
       emit('inited')
     }
+  }
+
+  function replayBatch(batch: Append) {
+    if (instanceRef) {
+      try {
+        applyBatch(instanceRef, batch)
+      }
+      catch (error) {
+        reportError(error)
+      }
+    }
+  }
+
+  function appendData(params: Append) {
+    if (!instanceRef && !(requested && retained && props.appendBufferLimit > 0)) {
+      throw new Error('Initialize ECharts before appending data.')
+    }
+    const policy = active.value ? 'continue' : props.backgroundAppend
+    if (policy === 'pause') {
+      return
+    }
+    if (!instanceRef || buffered?.size || policy !== 'continue') {
+      buffered ??= createAppendQueue()
+      buffered.push(toRaw(params), props.appendBufferLimit, policy)
+      return
+    }
+    applyBatch(instanceRef, toRaw(params))
   }
 
   function updateOption() {
     if (!instanceRef || props.manualUpdate) {
       if (!instanceRef && retained) {
         retained = { key: currentKey.value }
-        buffered = undefined
+        buffered?.clear()
       }
       return
     }
     if (!active.value) {
+      buffered?.clear()
       pendingOption.value = true
       return
     }
@@ -687,26 +717,20 @@ function useChart() {
           preview?.suspend()
         }
       }
+      const start = Date.now()
       rebuild(width, height, ratio, initialOption)
+      recordCanvasCreation(Date.now() - start)
       if (instanceRef) {
         restore?.append?.(instanceRef)
       }
       retained = undefined
       layerPlan.commit()
-      if (buffered) {
-        buffered.drain((batch) => {
-          try {
-            appendData(batch)
-          }
-          catch (error) {
-            // 目标系列只有建图后才能校验；坏批次不应销毁已恢复的画布或吞掉后续数据。
-            if (!instanceRef) {
-              throw error
-            }
-            reportError(error)
-          }
-        })
-        buffered = undefined
+      const replay = buffered?.play(replayBatch)
+      if (replay) {
+        await task.wait(replay)
+        if (task.cancelled || !instanceRef) {
+          return null
+        }
       }
       // eslint-disable-next-line ts/no-use-before-define -- 初始化后才观察容器。
       observeResize(canvas.width, canvas.height)
@@ -733,7 +757,7 @@ function useChart() {
 
   function initialize(retry = false) {
     if (!mounted || !active.value || instanceRef || !requested) {
-      return Promise.resolve(instanceRef)
+      return initializing ?? Promise.resolve(instanceRef)
     }
     if (!initializing) {
       const task = createChartInitialization()
@@ -1084,8 +1108,12 @@ function useChart() {
     cancelRestore?.()
     cancelRestore = undefined
     drawingState = undefined
-    if (!resume) {
+    if (resume) {
+      buffered?.pause()
+    }
+    else {
       retained = undefined
+      buffered?.clear()
       buffered = undefined
     }
     layouts.cancel()
@@ -1316,6 +1344,7 @@ function useChart() {
       pressure?.bind(visible ? instanceRef.getZr() : undefined)
     }
     if (!visible) {
+      buffered?.pause()
       layouts.cancel()
       stopResize()
       touch?.hide()
@@ -1336,6 +1365,7 @@ function useChart() {
         updateTheme()
       }
       if (instanceRef) {
+        void buffered?.play(replayBatch)
         observeResize(containerWidth, containerHeight)
         void refreshLayout()
       }
@@ -1427,6 +1457,7 @@ function useChart() {
     dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0], options?: Parameters<EChartsType['dispatchAction']>[1]) => instanceRef?.dispatchAction(payload, options),
     getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
     getQualityLevel: () => quality,
+    getPendingAppendCount: () => buffered?.size ?? 0,
     resetQuality: () => pressure?.reset(),
     refreshLayout,
     getWidth: () => instanceRef?.getWidth() ?? 0,
@@ -1450,7 +1481,7 @@ function useChart() {
         : instanceRef.getConnectedDataURL(options)
     },
     clear: () => {
-      buffered = undefined
+      buffered?.clear()
       if (retained) {
         retained = { key: currentKey.value }
       }

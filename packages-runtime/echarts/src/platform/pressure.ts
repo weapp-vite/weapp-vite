@@ -74,52 +74,94 @@ export function subscribeMemoryWarning(target: MemoryTarget) {
   }
 }
 
-type RestoreQueue = (run: () => void) => () => void
+interface RestoreQueue {
+  enqueue: (run: () => void) => () => void
+  sample: (elapsedTime: number) => void
+}
 
 const restoreQueues = Symbol.for('@wevu/echarts/canvas-restore-queues')
+const frameMs = 16
+const maxFrames = 4
 
 function createRestoreQueue(): RestoreQueue {
   const pending = new Map<symbol, () => void>()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let interval = 1
+  let waited = 0
+  let lastSlow = 0
+
+  function sample(elapsedTime: number) {
+    if (elapsedTime > frameMs) {
+      interval = Math.min(maxFrames, Math.ceil(elapsedTime / frameMs))
+      lastSlow = Date.now()
+    }
+    else if (interval > 1) {
+      interval--
+    }
+  }
 
   function restore() {
+    // 逐帧检查，已排队的任务也能响应异步首绘。连续慢帧不重置等待，空闲后旧样本失效。
+    if (interval > 1 && Date.now() - lastSlow >= 250) {
+      interval = 1
+    }
+    waited++
+    if (waited < interval) {
+      timer = setTimeout(restore, frameMs)
+      return
+    }
+    waited = 0
     const [id, run] = pending.entries().next().value!
     pending.delete(id)
     // 先交接定时器，恢复过程中即使取消、重新入队或抛错也不会阻塞其他实例。
-    timer = pending.size ? setTimeout(restore, 16) : undefined
+    timer = pending.size ? setTimeout(restore, frameMs) : undefined
     run()
   }
 
-  return (run: () => void) => {
+  function enqueue(run: () => void) {
     const id = Symbol('canvas-restore')
     pending.set(id, run)
-    timer ??= setTimeout(restore, 16)
+    timer ??= setTimeout(restore, frameMs)
     return () => {
       if (pending.delete(id) && !pending.size) {
         clearTimeout(timer)
         timer = undefined
+        waited = 0
       }
     }
   }
+  return { enqueue, sample }
 }
 
-/** 回收后可能已无告警订阅。独立分包按宿主共享恢复队列，每 16ms 只启动一个画布。 */
-export function enqueueCanvasRestore(run: () => void): () => void {
+function getRestoreQueue() {
   const scope = globalThis as typeof globalThis & { wx?: MemoryHost, [restoreQueues]?: WeakMap<object, RestoreQueue> }
   const host = scope.wx ?? scope
   const queues = scope[restoreQueues] ??= new WeakMap<object, RestoreQueue>()
-  let enqueue = queues.get(host)
-  if (!enqueue) {
-    enqueue = createRestoreQueue()
-    queues.set(host, enqueue)
+  let queue = queues.get(host)
+  if (!queue) {
+    queue = createRestoreQueue()
+    queues.set(host, queue)
   }
-  return enqueue(run)
+  return queue
+}
+
+/** 记录当前宿主同步初始化和首次设置配置的总耗时（毫秒），不含等待画布或分包的时间。 */
+export function recordCanvasCreation(elapsedTime: number): void {
+  if (Number.isFinite(elapsedTime) && elapsedTime >= 0) {
+    getRestoreQueue().sample(elapsedTime)
+  }
+}
+
+/** 独立分包按宿主共享恢复队列，按近期创建和绘制耗时每 1 到 4 帧启动一个画布。 */
+export function enqueueCanvasRestore(run: () => void): () => void {
+  return getRestoreQueue().enqueue(run)
 }
 
 export type PressureLevel = 0 | 1 | 2
 
 /** 只观察实际绘制耗时。等级和冷却属于组件，替换渲染器不重启降级策略。 */
 export function createRenderPressure(onChange: (level: PressureLevel) => void) {
+  const queue = getRestoreQueue()
   let zr: ZRenderInstance | undefined
   let level: PressureLevel = 0
   let locked = false
@@ -141,6 +183,7 @@ export function createRenderPressure(onChange: (level: PressureLevel) => void) {
       slow = fast = 0
       return
     }
+    queue.sample(elapsedTime)
     if (cooldown) {
       cooldown--
       return

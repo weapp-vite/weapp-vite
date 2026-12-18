@@ -1,6 +1,6 @@
 import type { EChartsOption } from 'echarts'
 import { init } from 'echarts'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
 import { applyChartTheme, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from './update'
 
@@ -160,6 +160,78 @@ it('resumes at the failing batch without duplicating earlier appends', () => {
   })).toThrow('canvas unavailable')
   queue.drain(params => replayed.push(params.seriesIndex))
   expect(replayed).toEqual([0, 1, 2])
+})
+
+it('bounds a replay frame by elapsed time and count, allowing suspension without overtaking', async () => {
+  vi.useFakeTimers()
+  const queue = createAppendQueue()
+  try {
+    const seen: number[] = []
+    const push = (value: number) => queue.push({ seriesIndex: 0, data: [value] }, 20)
+    for (let i = 0; i < 10; i++) {
+      push(i)
+    }
+    const apply = ({ data }: { data: number[] }) => {
+      seen.push(data[0]!)
+      if (data[0] === 1) {
+        vi.setSystemTime(Date.now() + 7)
+      }
+    }
+    const done = queue.play(apply)
+    expect(seen).toEqual([0, 1])
+    queue.pause()
+    vi.advanceTimersByTime(100)
+    expect(queue.size).toBe(8)
+    push(10)
+    queue.play(apply)
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5])
+    vi.advanceTimersByTime(16)
+    await done
+    expect(queue.size).toBe(1)
+    vi.advanceTimersByTime(16)
+    expect(seen).toEqual(Array.from({ length: 11 }, (_, i) => i))
+    expect(vi.getTimerCount()).toBe(0)
+    for (let i = 0; i < 10; i++) {
+      push(i)
+    }
+    const cancelled = queue.play(apply)
+    queue.clear()
+    await cancelled
+    expect(vi.getTimerCount()).toBe(0)
+    expect(queue.size).toBe(0)
+  }
+  finally {
+    queue.clear()
+    vi.useRealTimers()
+  }
+})
+
+it('retains the last background batch per series atomically when full', () => {
+  const queue = createAppendQueue()
+  const send = (seriesIndex: number, data: number[]) => queue.push({ seriesIndex, data }, 2, 'latest')
+  send(0, [1])
+  send(1, [2])
+  send(0, [3])
+  expect(() => send(0, Array.from({ length: 100000 }, (_, i) => i))).toThrow(RangeError)
+  expect(() => send(2, [4])).toThrow(RangeError)
+  const values: number[] = []
+  queue.drain(({ data }) => values.push(...data))
+  expect(values).toEqual([2, 3])
+})
+
+it('coalesces adjacent background batches without crossing a series or representation boundary', () => {
+  const queue = createAppendQueue()
+  const send = (seriesIndex: number, data: number[][] | Float32Array) => queue.push({ seriesIndex, data }, 3, 'merge')
+  send(0, [[1, 2]])
+  send(0, [[2, 3]])
+  const typed = new Float32Array([4, 5])
+  send(0, typed)
+  send(0, typed)
+  typed.fill(9)
+  send(1, typed)
+  const parts: unknown[] = []
+  queue.drain(({ data }) => parts.push(data))
+  expect(parts).toEqual([[[1, 2], [2, 3]], new Float32Array([4, 5, 4, 5]), typed])
 })
 
 it('replays multi-segment compact lines and rejects malformed coordinates before changing the chart', () => {

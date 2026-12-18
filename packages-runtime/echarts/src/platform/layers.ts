@@ -439,14 +439,14 @@ export function createCanvasLayerPlan() {
       pending = snapshot(replace ? undefined : current)
       return estimateOption(pending, option)
     },
-    estimateAppend({ seriesIndex, data }: Parameters<EChartsType['appendData']>[0], id?: string): number {
+    estimateAppend({ seriesIndex, data }: Parameters<EChartsType['appendData']>[0], id?: string, window?: { count: number, replace: boolean }): number {
       pending = snapshot(current)
       const series = pending.groups.get('series')
       const layer = id == null || series?.[seriesIndex]?.id === id ? series?.[seriesIndex] : series?.find(item => item.id === id)
       if (layer) {
-        layer.count = (layer.count ?? 0) + (data.length ?? 0)
+        layer.count = window?.count ?? (layer.count ?? 0) + (data.length ?? 0)
       }
-      return countBuffers(pending, true)
+      return countBuffers(pending, !window?.replace)
     },
     needsReset(): boolean {
       // 只有主画布时尚无离屏缓存。完整替换即使层数相同，也可能换了一批 zlevel。
