@@ -41,6 +41,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   canvasType: '2d',
   disableScroll: false,
   supportHover: false,
+  touchLeaveDelay: 1500,
   initDelay: 30,
   canvasQueryTimeout: 0,
 })
@@ -646,7 +647,7 @@ function useChart() {
 
   function handleTouchEnd(event: EChartsTouchEvent) {
     if (touch) {
-      touch.end(event)
+      touch.end(event, false, props.touchLeaveDelay)
       forwardNative('native:touchend', event)
     }
   }
@@ -676,6 +677,7 @@ function useChart() {
     if (!instanceRef || (!import.meta.env.IS_WEB && !props.supportHover)) {
       return
     }
+    touch?.cancelLeave()
     dispatchMouseEvent(instanceRef, type, {
       zrX: Math.max(0, (event.clientX ?? 0) - canvasBounds.value.left),
       zrY: Math.max(0, (event.clientY ?? 0) - canvasBounds.value.top),
@@ -759,6 +761,9 @@ function useChart() {
       // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
       releaseCanvas(requested)
       return
+    }
+    if (!visible) {
+      touch?.hide()
     }
     loading.sync(instanceRef, visible)
     if (visible) {
@@ -885,6 +890,7 @@ defineExpose(exposeChart())
     @click="handleMouseEvent('click', $event)"
     @dblclick="handleMouseEvent('dblclick', $event)"
     @mousemove="handleMouseEvent('mousemove', $event)"
+    @mouseleave="handleMouseEvent('mouseout', $event)"
     @mousedown="handleMouseEvent('mousedown', $event)"
     @mouseup="handleMouseEvent('mouseup', $event)"
     @contextmenu="handleMouseEvent('contextmenu', $event)"

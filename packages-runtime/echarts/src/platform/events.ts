@@ -163,7 +163,7 @@ interface EventHandler {
 }
 
 function localOffset(local: number | undefined, client: number | undefined, origin: number) {
-  return Math.max(0, local ?? (client ?? origin) - origin)
+  return local ?? (client ?? origin) - origin
 }
 
 export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: { left: number, top: number }) {
@@ -221,17 +221,47 @@ export function createTouchHandler(
   let frame: number | undefined
   let pending: EChartsTouchEvent | undefined
   let tap: { x: number, y: number, time: number } | undefined
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined
+  let inside = false
+
+  function cancelLeave() {
+    if (leaveTimer !== undefined) {
+      clearTimeout(leaveTimer)
+      leaveTimer = undefined
+    }
+  }
+
+  function outside(x: number, y: number) {
+    return x < 0 || y < 0 || x > chart.getWidth() || y > chart.getHeight()
+  }
+
+  function leave() {
+    cancelLeave()
+    if (inside && !chart.isDisposed()) {
+      inside = false
+      // 由 ZRender 统一派发 mouseout 和 globalout，沿用 ECharts 的提示框与指示器策略。
+      dispatchMouseEvent(chart, 'mouseout', {})
+    }
+  }
 
   function flush() {
     frame = undefined
     const event = pending
     pending = undefined
-    if (event) {
-      dispatchTouch(chart, event, 'move', bounds.value)
+    if (event && !chart.isDisposed()) {
+      const { x, y } = dispatchTouch(chart, event, 'move', bounds.value)
+      if (!chart.isDisposed() && event.touches?.length === 1) {
+        if (outside(x, y)) {
+          leave()
+        }
+        else {
+          inside = true
+        }
+      }
     }
   }
 
-  function clear() {
+  function cancelMove() {
     if (frame !== undefined) {
       canvas.cancelAnimationFrame(frame)
       frame = undefined
@@ -240,13 +270,26 @@ export function createTouchHandler(
     tap = undefined
   }
 
+  function clear() {
+    cancelMove()
+    cancelLeave()
+    inside = false
+  }
+
+  function hide() {
+    cancelMove()
+    leave()
+  }
+
   function nearStart(x: number, y: number) {
     return tap && Math.abs(tap.x - x) < 10 && Math.abs(tap.y - y) < 10
   }
 
   return {
     start(event: EChartsTouchEvent) {
-      clear()
+      cancelMove()
+      cancelLeave()
+      inside = true
       const { x, y } = dispatchTouch(chart, event, 'start', bounds.value)
       if ((event.touches?.length ?? 0) <= 1) {
         tap = { x, y, time: Date.now() }
@@ -269,9 +312,9 @@ export function createTouchHandler(
       frame = canvas.requestAnimationFrame(flush)
       return true
     },
-    end(event: EChartsTouchEvent, cancelled = false) {
+    end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500) {
       if (cancelled) {
-        clear()
+        cancelMove()
       }
       else if (frame !== undefined) {
         canvas.cancelAnimationFrame(frame)
@@ -281,11 +324,33 @@ export function createTouchHandler(
         return
       }
       const position = dispatchTouch(chart, event, 'end', bounds.value)
-      if (tap && nearStart(position.x, position.y) && Date.now() - tap.time < 300 && !chart.isDisposed()) {
+      const click = tap && nearStart(position.x, position.y) && Date.now() - tap.time < 300
+      tap = undefined
+      if (chart.isDisposed()) {
+        return
+      }
+      if (cancelled || outside(position.x, position.y)) {
+        leave()
+        return
+      }
+      if (event.touches?.length) {
+        return
+      }
+      if (click) {
         dispatchMouseEvent(chart, 'click', position.event)
       }
-      tap = undefined
+      if (inside && !chart.isDisposed() && leaveDelay >= 0) {
+        cancelLeave()
+        if (leaveDelay === 0) {
+          leave()
+        }
+        else {
+          leaveTimer = setTimeout(leave, leaveDelay)
+        }
+      }
     },
+    hide,
+    cancelLeave,
     clear,
   }
 }

@@ -74,6 +74,8 @@ export interface EChartsProps {
   maxPixelRatio?: number
   disableScroll?: boolean
   supportHover?: boolean
+  /** 最后一根手指松开后派发离开事件的延迟（毫秒），默认 1500，0 立即，负数关闭延时离开。 */
+  touchLeaveDelay?: number
   initDelay?: number
   /** 初始化时等待画布尺寸和节点查询的毫秒数，默认 0 表示不限时。 */
   canvasQueryTimeout?: number

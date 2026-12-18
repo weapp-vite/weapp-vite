@@ -140,9 +140,85 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('leaves through ZRender only after the last tap and cancels stale timers', () => {
+    vi.useFakeTimers()
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const forward = vi.fn()
+      bindChartEvents(chart, ['globalout'], forward)
+      const touch = createTouchHandler(chart, { requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn() }, { value: { left: 0, top: 0 } })
+      const point = { x: 42, y: 51 }
+      const start = { touches: [point] }
+      const end = { touches: [], changedTouches: [point] }
+      touch.start(start)
+      touch.end(end)
+      vi.advanceTimersByTime(1400)
+      touch.start(start)
+      touch.end(end, false, 500)
+      vi.advanceTimersByTime(499)
+      expect(forward).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(forward).toHaveBeenCalledExactlyOnceWith('globalout', expect.anything())
+      touch.start(start)
+      touch.end(end, false, -1)
+      vi.advanceTimersByTime(2000)
+      expect(forward).toHaveBeenCalledTimes(1)
+      touch.hide()
+      touch.hide()
+      expect(forward).toHaveBeenCalledTimes(2)
+      touch.start(start)
+      touch.end(end, false, 0)
+      expect(forward).toHaveBeenCalledTimes(3)
+      touch.start(start)
+      touch.end(end)
+      touch.clear()
+      vi.advanceTimersByTime(2000)
+      expect(forward).toHaveBeenCalledTimes(3)
+    }
+    finally {
+      chart.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves once outside the canvas, supports reentry and ignores partial pinch releases', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const out = vi.fn()
+      const click = vi.fn()
+      chart.getZr().on('globalout', out)
+      chart.getZr().on('click', click)
+      let frame!: FrameRequestCallback
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame(fn) {
+          frame = fn
+          return 1
+        },
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 20, top: 40 } })
+      const point = { x: 3, y: 8 }
+      touch.start({ touches: [point] })
+      for (const clientX of [18, 16, 70, 341]) {
+        touch.move({ touches: [{ clientX, clientY: 48 }] })
+        frame(0)
+      }
+      touch.end({ changedTouches: [{ x: 321, y: 8 }] })
+      expect(out).toHaveBeenCalledTimes(2)
+      touch.start({ touches: [point, { x: 30, y: 10 }] })
+      touch.end({ touches: [point], changedTouches: [{ x: 30, y: 10 }] }, false, 0)
+      expect(out).toHaveBeenCalledTimes(2)
+      touch.end({ touches: [], changedTouches: [point] }, false, 0)
+      expect(out).toHaveBeenCalledTimes(3)
+      expect(click).not.toHaveBeenCalled()
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
   it('commits a fast drag before release without clicking when it returns to the start', () => {
     const dispatch = vi.fn()
-    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false } as unknown as EChartsType
+    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false, getWidth: () => 320, getHeight: () => 200 } as unknown as EChartsType
     const canvas = { requestAnimationFrame: vi.fn(() => 0), cancelAnimationFrame: vi.fn() }
     const touch = createTouchHandler(chart, canvas, { value: { left: 40, top: 60 } })
     const point = (x: number) => ({ touches: [{ clientX: x + 40, clientY: 70 }] })
@@ -150,7 +226,7 @@ describe('ECharts touch coordinates', () => {
     dispatch.mockClear()
     touch.move(point(60))
     touch.move(point(12))
-    touch.end(point(12))
+    touch.end({ changedTouches: point(12).touches }, false, -1)
     expect(canvas.requestAnimationFrame).toHaveBeenCalledTimes(1)
     expect(canvas.cancelAnimationFrame).toHaveBeenCalledWith(0)
     expect(dispatch.mock.calls.map(([type, e]) => [type, e.zrX])).toEqual([['mousemove', 12], ['mouseup', 12]])
@@ -158,7 +234,7 @@ describe('ECharts touch coordinates', () => {
 
   it('drops cancelled and disposed moves and does not replay a delivered frame', () => {
     const dispatch = vi.fn()
-    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false } as unknown as EChartsType
+    const chart = { getZr: () => ({ handler: { dispatch } }), isDisposed: () => false, getWidth: () => 320, getHeight: () => 200 } as unknown as EChartsType
     let frame!: FrameRequestCallback
     const canvas = {
       requestAnimationFrame(fn: FrameRequestCallback) {
@@ -174,12 +250,12 @@ describe('ECharts touch coordinates', () => {
     touch.move(point)
     touch.end(point, true)
     frame(0)
-    expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mouseup'])
+    expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mouseup', 'mouseout'])
     touch.start(point)
     dispatch.mockClear()
     touch.move(point)
     frame(1)
-    touch.end(point)
+    touch.end({ changedTouches: point.touches })
     expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mousemove', 'mouseup', 'click'])
     dispatch.mockClear()
     touch.move(point)
