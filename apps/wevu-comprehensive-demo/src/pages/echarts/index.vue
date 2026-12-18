@@ -2,6 +2,7 @@
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, layoutEChartsTooltip, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
+import { graphic } from '@wevu/echarts/core'
 import { computed, ref, useTemplateRef, watch } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
@@ -121,23 +122,64 @@ const tipRows = computed(() => weekdays.map((day, index) => ({
   previous: previousWeek[index],
 })))
 
+// 微信可能把 Canvas 合成在原生浮层之上。最后绘制透明窗口，避免折线和图例穿过文字。
+function createTipMask() {
+  // 图元持有渲染器引用，不进入页面响应式数据。
+  let mask: InstanceType<typeof graphic.Rect> | undefined
+  return (box?: ReturnType<typeof layoutEChartsTooltip>) => {
+    const zr = trend.value?.getZr()
+    if (!box || !zr) {
+      if (mask) {
+        zr?.remove(mask)
+        mask = undefined
+      }
+      return
+    }
+    const shape = { x: box.left, y: box.top, width: box.width, height: box.height, r: 10 }
+    if (mask) {
+      mask.setShape(shape)
+      return
+    }
+    mask = new graphic.Rect({
+      shape,
+      silent: true,
+      z: 1000,
+      style: { fill: '#000', blend: 'destination-out' },
+    })
+    zr.add(mask)
+  }
+}
+
+const updateTipMask = createTipMask()
+
+function hideTip() {
+  tipIndex.value = -1
+  updateTipMask()
+}
+
+function onTrendReady() {
+  hideTip()
+  trendState.value = 'ready'
+}
+
 function closeTip() {
   if (tipIndex.value < 0) {
     return
   }
-  tipIndex.value = -1
+  hideTip()
   trend.value?.dispatchAction({ type: 'hideTip' })
 }
 
-watch([collapsed, loading, expanded, compare, showBars, dark, values], closeTip)
+watch([collapsed, loading, expanded, compare, showBars, dark, values, selection], closeTip)
 
 function onShowTip(event: EChartsTooltipEvent) {
   const { dataIndex } = event
   const box = trend.value && layoutEChartsTooltip(trend.value, event, compare.value ? 222 : 170, 174)
-  if (!box || dataIndex == null || !weekdays[dataIndex]) {
-    tipIndex.value = -1
+  if (!box || dataIndex == null || !weekdays[dataIndex] || collapsed.value || loading.value || legendEmpty.value) {
+    hideTip()
     return
   }
+  updateTipMask(box)
   tipIndex.value = dataIndex
   tipStyle.value = `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`
 }
@@ -321,8 +363,8 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
         long-press-inspect disable-scroll :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
-        @inited="trendState = 'ready'" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
-        @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
+        @inited="onTrendReady" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
+        @showtip="onShowTip" @hidetip="hideTip" @datazoom="hideTip"
       >
         <view v-if="trendTip" class="trend-tooltip" :style="tipStyle">
           <view class="tip-head">
