@@ -74,6 +74,48 @@ export function subscribeMemoryWarning(target: MemoryTarget) {
   }
 }
 
+type RestoreQueue = (run: () => void) => () => void
+
+const restoreQueues = Symbol.for('@wevu/echarts/canvas-restore-queues')
+
+function createRestoreQueue(): RestoreQueue {
+  const pending = new Map<symbol, () => void>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  function restore() {
+    const [id, run] = pending.entries().next().value!
+    pending.delete(id)
+    // 先交接定时器，恢复过程中即使取消、重新入队或抛错也不会阻塞其他实例。
+    timer = pending.size ? setTimeout(restore, 16) : undefined
+    run()
+  }
+
+  return (run: () => void) => {
+    const id = Symbol('canvas-restore')
+    pending.set(id, run)
+    timer ??= setTimeout(restore, 16)
+    return () => {
+      if (pending.delete(id) && !pending.size) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+  }
+}
+
+/** 回收后可能已无告警订阅。独立分包按宿主共享恢复队列，每 16ms 只启动一个画布。 */
+export function enqueueCanvasRestore(run: () => void): () => void {
+  const scope = globalThis as typeof globalThis & { wx?: MemoryHost, [restoreQueues]?: WeakMap<object, RestoreQueue> }
+  const host = scope.wx ?? scope
+  const queues = scope[restoreQueues] ??= new WeakMap<object, RestoreQueue>()
+  let enqueue = queues.get(host)
+  if (!enqueue) {
+    enqueue = createRestoreQueue()
+    queues.set(host, enqueue)
+  }
+  return enqueue(run)
+}
+
 export type PressureLevel = 0 | 1 | 2
 
 /** 只观察实际绘制耗时。等级和冷却属于组件，替换渲染器不重启降级策略。 */

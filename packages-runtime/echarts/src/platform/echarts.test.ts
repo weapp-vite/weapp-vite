@@ -5,7 +5,7 @@ import { graphic, init, setPlatformAPI, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCanvasAdapter } from './canvas'
-import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, setCanvasGroup } from './echarts'
+import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, setCanvasGroup, waitForCanvasImages } from './echarts'
 import { createEChartsOverlay, createEChartsTooltip } from './overlay'
 
 afterEach(() => {
@@ -316,6 +316,7 @@ function imageChart(id: string) {
   const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { renderer: 'canvas', width: 80, height: 40, devicePixelRatio: 1 })
   const zr = chart.getZr()
   return {
+    chart,
     drawImage,
     add(src: string) {
       const onload = vi.fn()
@@ -361,6 +362,92 @@ function installImageHost() {
   installEChartsCanvasPlatform({ init, setPlatformAPI })
   return images
 }
+
+it('waits for the exporting chart to paint its images, not other charts or failed requests', async () => {
+  const images = installImageHost()
+  const target = imageChart('export')
+  const other = imageChart('outside')
+  try {
+    other.add('outside.png')
+    target.add('broken-export.png')
+    target.chart.getZr().add(new graphic.Image({ style: { image: 'export.png', width: 8, height: 8 } }))
+    const capture = vi.fn()
+    const ready = waitForCanvasImages(target.chart).then(capture)
+    images[1]!.onerror!()
+    await Promise.resolve()
+    expect(capture).not.toHaveBeenCalled()
+    const marker = images[2]!
+    marker.complete()
+    await ready
+    expect(target.drawImage).toHaveBeenCalledWith(marker, 0, 0, 8, 8)
+    expect(images[0]!.onload).toBeTypeOf('function')
+  }
+  finally {
+    target.dispose()
+    other.dispose()
+  }
+})
+
+it('cancels only the disposed export while another chart waits on the same image', async () => {
+  const images = installImageHost()
+  const first = imageChart('closing')
+  const second = imageChart('open')
+  try {
+    first.add('export-shared.png')
+    second.add('export-shared.png')
+    const cancelled = expect(waitForCanvasImages(first.chart)).rejects.toThrow('disposed')
+    const ready = waitForCanvasImages(second.chart)
+    first.dispose()
+    await cancelled
+    images[0]!.complete()
+    await ready
+    expect(second.drawImage).toHaveBeenCalledWith(images[0], 0, 0, 8, 8)
+    expect(first.drawImage).not.toHaveBeenCalled()
+  }
+  finally {
+    first.dispose()
+    second.dispose()
+  }
+})
+
+it('shares the export deadline across redraws without cancelling the host request', async () => {
+  vi.useFakeTimers()
+  const images = installImageHost()
+  const target = imageChart('deadline')
+  try {
+    target.add('first-pass.png').mockImplementationOnce(() => {
+      target.add('second-pass.png')
+    })
+    const expired = expect(waitForCanvasImages(target.chart, 100)).rejects.toMatchObject({ name: 'TimeoutError' })
+    vi.advanceTimersByTime(60)
+    images[0]!.complete()
+    await vi.advanceTimersByTimeAsync(40)
+    await expired
+    const ready = waitForCanvasImages(target.chart)
+    images[1]!.complete()
+    await ready
+    expect(target.drawImage).toHaveBeenCalledWith(images[1], 0, 0, 8, 8)
+  }
+  finally {
+    target.dispose()
+  }
+})
+
+it('rejects an export when the underlying host image times out first', async () => {
+  vi.useFakeTimers()
+  installImageHost()
+  const target = imageChart('host-timeout')
+  try {
+    target.add('stalled-export.png')
+    vi.advanceTimersByTime(1000)
+    const expired = expect(waitForCanvasImages(target.chart)).rejects.toMatchObject({ name: 'TimeoutError' })
+    vi.advanceTimersByTime(29000)
+    await expired
+  }
+  finally {
+    target.dispose()
+  }
+})
 
 it('retries a failed URL on demand through the real ZRender cache without reviving old callbacks', () => {
   const images = installImageHost()

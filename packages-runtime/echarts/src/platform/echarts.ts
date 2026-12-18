@@ -215,6 +215,66 @@ interface ImageEntry {
 const loadingImages = new Map<CanvasImage, ImageListener>()
 const imageTimeout = 30000
 
+const imageWaits = new Set<{
+  chart: EChartsType
+  images: Set<CanvasImage>
+  finish: (error?: Error) => void
+}>()
+
+function imageTimeoutError(ms: number) {
+  const error = new Error(`Image load timed out after ${ms} ms.`)
+  error.name = 'TimeoutError'
+  return error
+}
+
+/** 只等待本图的 ZRender 订阅；重绘产生的新请求也共用本次导出的时限。 */
+export async function waitForCanvasImages(chart: EChartsType, timeout = imageTimeout) {
+  const budget = timeout > 0 && timeout <= 2147483647 ? timeout : imageTimeout
+  const deadline = Date.now() + budget
+  while (!chart.isDisposed()) {
+    const zr = chart.getZr()
+    zr.flush()
+    if (chart.isDisposed()) {
+      break
+    }
+    let pending: Set<CanvasImage> | undefined
+    for (const image of loadingImages.keys()) {
+      if (image.__cachedImgObj?.pending.some(item => item.hostEl.__zr === zr)) {
+        pending ??= new Set()
+        pending.add(image)
+      }
+    }
+    if (!pending) {
+      return
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      throw imageTimeoutError(budget)
+    }
+    const images = pending
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>
+      const wait = {
+        chart,
+        images,
+        finish(error?: Error) {
+          clearTimeout(timer)
+          imageWaits.delete(this)
+          if (error) {
+            reject(error)
+          }
+          else {
+            resolve()
+          }
+        },
+      }
+      timer = setTimeout(() => wait.finish(imageTimeoutError(budget)), remaining)
+      imageWaits.add(wait)
+    })
+  }
+  throw new Error('The chart was disposed during export.')
+}
+
 // ZRender 6.1 的私有 LRU 没有按 URL 删除的入口。失败后若保留空图，后续同址请求
 // 只会追加 pending，不再调用 loadImage。仅让本条目在下一次读取时重新创建原生图片。
 function allowImageReload(entry: ImageEntry, src: string, load: ImageLoader, onload: ImageListener, onerror: ImageListener) {
@@ -232,6 +292,11 @@ function allowImageReload(entry: ImageEntry, src: string, load: ImageLoader, onl
 
 /** 在 dispose 断开图元和渲染器之前移除订阅，不影响其他图表共享的图片。 */
 export function releaseCanvasImages(chart: EChartsType) {
+  for (const wait of imageWaits) {
+    if (wait.chart === chart) {
+      wait.finish(new Error('The chart was disposed during export.'))
+    }
+  }
   if (!loadingImages.size || chart.isDisposed()) {
     return
   }
@@ -292,6 +357,17 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
         if (entry) {
           entry.pending.length = 0
         }
+        for (const wait of imageWaits) {
+          if (!wait.images.delete(image)) {
+            continue
+          }
+          if (!loaded && event instanceof Error && event.name === 'TimeoutError') {
+            wait.finish(event)
+          }
+          else if (!wait.images.size) {
+            wait.finish()
+          }
+        }
       }
     }
 
@@ -313,11 +389,7 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
     }
 
     const fail: ImageListener = error => finish(false, error)
-    timer = setTimeout(() => {
-      const error = new Error(`Image load timed out after ${imageTimeout} ms.`)
-      error.name = 'TimeoutError'
-      fail(error)
-    }, imageTimeout)
+    timer = setTimeout(() => fail(imageTimeoutError(imageTimeout)), imageTimeout)
     loadingImages.set(image, fail)
     image.onload = event => finish(true, event)
     image.onerror = fail

@@ -1,6 +1,6 @@
 import { init } from 'echarts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createRenderPressure, subscribeMemoryWarning } from './pressure'
+import { createRenderPressure, enqueueCanvasRestore, subscribeMemoryWarning } from './pressure'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -95,6 +95,91 @@ it('ignores unsupported hosts and reuses the empty listener when wx cannot unreg
   warn()
   expect(target.release).toHaveBeenCalledTimes(1)
   again?.()
+})
+
+it('staggers restores across independent bundles without delaying another host', async () => {
+  vi.stubGlobal('wx', host())
+  // 绕过静态导入缓存，验证两个独立分包也共享同一恢复队列。
+  vi.resetModules()
+  const independent = await import('./pressure')
+  vi.useFakeTimers()
+  const events: string[] = []
+  const restore = () => events.push('a')
+  const cancel = enqueueCanvasRestore(restore)
+  const stop = independent.enqueueCanvasRestore(() => events.push('b'))
+  enqueueCanvasRestore(restore)
+  cancel()
+  cancel()
+  vi.stubGlobal('wx', host())
+  enqueueCanvasRestore(() => events.push('other'))
+  vi.advanceTimersByTime(15)
+  expect(events).toEqual([])
+  vi.advanceTimersByTime(1)
+  expect(events).toEqual(['b', 'other'])
+  stop()
+  vi.advanceTimersByTime(16)
+  expect(events).toEqual(['b', 'other', 'a'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('allows a failing restore to cancel and replace pending work without stalling the queue', () => {
+  vi.stubGlobal('wx', host())
+  vi.useFakeTimers()
+  const events: string[] = []
+  let cancel: () => void
+  enqueueCanvasRestore(() => {
+    cancel()
+    enqueueCanvasRestore(() => events.push('replacement'))
+    throw new Error('restore failed')
+  })
+  cancel = enqueueCanvasRestore(() => events.push('cancelled'))
+  enqueueCanvasRestore(() => events.push('next'))
+  expect(() => vi.advanceTimersByTime(16)).toThrow('restore failed')
+  vi.advanceTimersByTime(16)
+  expect(events).toEqual(['next'])
+  vi.advanceTimersByTime(16)
+  expect(events).toEqual(['next', 'replacement'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('releases listeners and cancels outstanding restores through repeated memory and hide cycles', () => {
+  const wx = host()
+  vi.stubGlobal('wx', wx)
+  vi.useFakeTimers()
+  const ids = Array.from({ length: 32 }, (_, id) => id)
+  const degrade = vi.fn()
+  for (let cycle = 0; cycle < 32; cycle++) {
+    const released: number[] = []
+    const restored: number[] = []
+    for (const id of ids) {
+      const stop = subscribeMemoryWarning({
+        isVisible: () => false,
+        release() {
+          stop?.()
+          released.push(id)
+        },
+        degrade,
+      })
+    }
+    const warn = wx.onMemoryWarning.mock.calls[cycle][0]
+    warn()
+    warn()
+    expect(released).toEqual(ids)
+    expect(wx.offMemoryWarning).toHaveBeenNthCalledWith(cycle + 1, warn)
+
+    const cancels = released.map(id => enqueueCanvasRestore(() => restored.push(id)))
+    expect(vi.getTimerCount()).toBe(1)
+    const shown = cycle % 4
+    vi.advanceTimersByTime(16 * shown)
+    for (const cancel of cancels) {
+      cancel()
+    }
+    expect(vi.getTimerCount()).toBe(0)
+    expect(restored).toEqual(ids.slice(0, shown))
+  }
+  expect(degrade).not.toHaveBeenCalled()
+  expect(wx.onMemoryWarning).toHaveBeenCalledTimes(32)
+  expect(wx.offMemoryWarning).toHaveBeenCalledTimes(32)
 })
 
 function renderer() {

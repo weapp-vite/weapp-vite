@@ -8,6 +8,8 @@ export type ZRenderInstance = ReturnType<EChartsType['getZr']>
 
 /** 每张画布独立的业务图层。 */
 export interface ZRenderLayer {
+  /** 自动重建前保存业务数据，不要返回图元、画布或实例。 */
+  snapshot?: () => unknown
   /** 画布完成尺寸调整后调用，宽高使用逻辑像素。 */
   resize?: (width: number, height: number) => void
   /** 在 ECharts 销毁前解绑业务监听、停止动画或释放外部资源。 */
@@ -15,7 +17,7 @@ export interface ZRenderLayer {
 }
 
 /** 仅在图表初始化后调用；销毁后重新初始化会再次调用。 */
-export type ZRenderSetup = (zr: ZRenderInstance, chart: EChartsType) => void | ZRenderLayer
+export type ZRenderSetup = (zr: ZRenderInstance, chart: EChartsType, snapshot?: unknown) => void | ZRenderLayer
 
 export type { EChartsOption, EChartsType, SetOptionOpts }
 

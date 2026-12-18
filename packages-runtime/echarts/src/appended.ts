@@ -50,11 +50,13 @@ export function appendChartData(chart: EChartsType, params: Parameters<EChartsTy
   }
 }
 
-export function resetAppendedData(chart: EChartsType, previous?: EChartsType) {
-  const tracked = previous && appended.get(previous)
-  appended.delete(chart)
-  if (tracked) {
-    appended.delete(previous)
+/** 仅保留追加批次元数据，不让待恢复的页面持有旧图表。 */
+export function captureAppendedData(previous: EChartsType) {
+  const tracked = appended.get(previous)
+  if (!tracked) {
+    return
+  }
+  return (chart: EChartsType) => {
     const next = new Map<string | number, BatchState>()
     modelOf(chart).eachRawSeries((model, index) => {
       const key = seriesKey(model.option.id, index)
@@ -67,6 +69,12 @@ export function resetAppendedData(chart: EChartsType, previous?: EChartsType) {
       appended.set(chart, next)
     }
   }
+}
+
+export function resetAppendedData(chart: EChartsType, previous?: EChartsType) {
+  const restore = previous && captureAppendedData(previous)
+  appended.delete(chart)
+  restore?.(chart)
 }
 
 export function pruneAppendedData(chart: EChartsType) {

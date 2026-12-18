@@ -1,7 +1,7 @@
 import type { EChartsOption } from 'echarts'
 import { init } from 'echarts'
 import { expect, it } from 'vitest'
-import { appendChartData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
+import { appendChartData, captureAppendedData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
 import { applyChartTheme, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from './update'
 
 function create() {
@@ -25,9 +25,11 @@ it('keeps appended points through theme and repeated DPR rebuilds without mutati
     }
     applyChartTheme(first, 'dark', option)
     const saved = snapshotChartOption(first, option)!
-    second.setOption(saved)
-    resetAppendedData(second, first)
+    const restore = captureAppendedData(first)
     first.dispose()
+    second.setOption(saved)
+    restore?.(second)
+    expect(snapshotChartOption(second, option)).toHaveProperty('series.0.data.63', [64, 65])
     appendChartData(second, { seriesIndex: 0, data: [[65, 66]] })
     applyChartTheme(second, 'default', option)
     expect(second.getOption()).toHaveProperty('series.0.data.64', [65, 66])

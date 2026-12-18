@@ -20,7 +20,6 @@ const ready = ref(false)
 const failed = ref(false)
 const running = ref(false)
 let resumeDemo = false
-let savedWindow: Float64Array | undefined
 const started = ref(false)
 const manual = ref(false)
 const cadence = ref(0)
@@ -117,7 +116,6 @@ function pause() {
 function reset() {
   pause()
   resumeDemo = false
-  savedWindow = undefined
   started.value = false
   elapsed = 0
   sampleTime = 0
@@ -258,10 +256,9 @@ function endPress(event: FingerEvent) {
   }
 }
 
-provideZRender((zr, chart) => {
+provideZRender((zr, chart, snapshot) => {
   attach(chart)
-  const drawing = createCompressionMonitor(zr, savedWindow)
-  savedWindow = undefined
+  const drawing = createCompressionMonitor(zr, started.value && snapshot instanceof Float64Array ? snapshot : undefined)
   drawing.resize(chart.getWidth(), chart.getHeight())
   monitor = drawing
   ready.value = true
@@ -272,12 +269,17 @@ provideZRender((zr, chart) => {
   }
   return {
     resize: drawing.resize,
+    snapshot() {
+      if (started.value) {
+        drawing.flush()
+        return drawing.snapshot()
+      }
+    },
     dispose() {
       detach()
       // 只在同页更换渲染器后续播模拟。手动训练必须等用户重新按压。
       resumeDemo = running.value && !manual.value
       pause()
-      savedWindow = started.value ? drawing.snapshot() : undefined
       drawing.dispose()
       monitor = undefined
       ready.value = false
