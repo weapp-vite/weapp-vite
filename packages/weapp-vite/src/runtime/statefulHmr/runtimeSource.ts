@@ -276,10 +276,11 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
       initializeNativeInstanceDefaults(this, moduleId, true, true);
       const wasTracked = instances.get(moduleId)?.has(this) === true;
       const replaced = restoreNativePageHandoff(this, moduleId);
-      // 开发者工具可能在重置 data 后对同一 Page 对象重放 onLoad，替换生命周期期间仍以页面快照为准。
-      if (!replaced && wasTracked && preserveNativeInstanceState) restoreInstanceState(this, moduleId);
+      // 开发者工具可能在 HMR 事务的短暂保留窗口结束后才对同一 Page 对象重放 onLoad。
+      const replayed = !replaced && wasTracked;
+      if (replayed) restoreInstanceState(this, moduleId);
       trackInstance(this, moduleId);
-      if (!replaced) return onLoad?.apply(this, args);
+      if (!replaced && !replayed) return onLoad?.apply(this, args);
     };
     result.onUnload = function (...args) {
       preserveNativePageHandoff(this, moduleId);
