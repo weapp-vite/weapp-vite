@@ -6,9 +6,9 @@ import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '../../../../../
 import { createValueResolver } from './values'
 
 /** 两个脚本保留独立模块作用域；模板只接收实际暴露的绑定，循环局部变量仍由 Babel 管理。 */
-export function prepareScriptScopes(source: string | File, component: boolean, setupSource: string | undefined, expressions: string | undefined, exported: (source: string, name: string) => Value | undefined) {
+export function prepareScriptScopes(source: string | File, component: boolean, setupSource: string | File | undefined, expressions: string | undefined, exported: (source: string, name: string) => Value | undefined) {
   const script = typeof source === 'string' ? parse(source, BABEL_TS_MODULE_PARSER_OPTIONS) : source
-  const setup = setupSource === undefined ? undefined : parse(setupSource, BABEL_TS_MODULE_PARSER_OPTIONS)
+  const setup = setupSource === undefined ? undefined : typeof setupSource === 'string' ? parse(setupSource, BABEL_TS_MODULE_PARSER_OPTIONS) : setupSource
   const template = expressions ? parse(expressions, BABEL_TS_MODULE_PARSER_OPTIONS) : undefined
   const scopes = new WeakMap<Node, Scope>()
   const observedFunctions = new Set<Node>()

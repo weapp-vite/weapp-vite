@@ -2,7 +2,7 @@ import type { NodePath, Scope } from '@weapp-vite/ast/babelTraverse'
 import type { File, Node } from '@weapp-vite/ast/babelTypes'
 import type { Value } from './values'
 import * as t from '@weapp-vite/ast/babelTypes'
-import { traverse } from '../../../../../utils/babel'
+import { BABEL_TS_MODULE_PARSER_OPTIONS, parse, traverse } from '../../../../../utils/babel'
 import { prepareScriptScopes } from './scopes'
 import { isCompilerMacro, isPrimitive, isSafeApi, propertyName, runtimeModule } from './values'
 
@@ -10,6 +10,79 @@ export interface ScriptFacts {
   required: boolean
   imports: Set<string>
   exports: Map<string, Value | undefined>
+}
+
+const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)\s*\(/
+
+function mayContainDynamicImport(
+  source: string | File,
+  setupSource?: string,
+  expressions?: string,
+  explicit?: boolean,
+) {
+  if (typeof explicit === 'boolean') {
+    return explicit
+  }
+  if (typeof source !== 'string') {
+    return true
+  }
+  return DYNAMIC_IMPORT_OR_REQUIRE_RE.test(source)
+    || (typeof setupSource === 'string' && DYNAMIC_IMPORT_OR_REQUIRE_RE.test(setupSource))
+    || (typeof expressions === 'string' && DYNAMIC_IMPORT_OR_REQUIRE_RE.test(expressions))
+}
+
+function isTypeOnlyImport(statement: t.ImportDeclaration) {
+  return statement.importKind === 'type'
+    || (statement.specifiers.length > 0 && statement.specifiers.every(s => t.isImportSpecifier(s) && s.importKind === 'type'))
+}
+
+function isTypeOnlyExportNamed(statement: t.ExportNamedDeclaration) {
+  return statement.exportKind === 'type'
+    || (statement.specifiers.length > 0 && statement.specifiers.every(s => t.isExportSpecifier(s) && s.exportKind === 'type'))
+}
+
+function hasStaticVueImport(ast: File | undefined) {
+  for (const statement of ast?.program.body ?? []) {
+    if (
+      t.isImportDeclaration(statement)
+      && !isTypeOnlyImport(statement)
+      && statement.source.value.endsWith('.vue')
+      && statement.specifiers.length > 0
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/** 在已知需要保留上下文且无动态导入时，直接收集顶层静态导入/再导出路径以跳过完整 AST 遍历。 */
+function collectStaticImportSources(ast: File | undefined, imports: Set<string>) {
+  for (const statement of ast?.program.body ?? []) {
+    if (t.isImportDeclaration(statement)) {
+      if (isTypeOnlyImport(statement)) {
+        continue
+      }
+      const source = statement.source.value
+      const onlyMacros = statement.specifiers.length > 0
+        && statement.specifiers.every(s => t.isImportSpecifier(s) && isCompilerMacro(propertyName(s.imported, false)!))
+      if (!runtimeModule(source) && !((source === 'weapp-vite' || source === 'wevu/router' || source === 'wevu/dev/router') && onlyMacros)) {
+        imports.add(source)
+      }
+    }
+    else if (t.isExportNamedDeclaration(statement)) {
+      if (isTypeOnlyExportNamed(statement) || !statement.source) {
+        continue
+      }
+      if (!runtimeModule(statement.source.value)) {
+        imports.add(statement.source.value)
+      }
+    }
+    else if (t.isExportAllDeclaration(statement)) {
+      if (statement.exportKind !== 'type' && !runtimeModule(statement.source.value)) {
+        imports.add(statement.source.value)
+      }
+    }
+  }
 }
 
 function isUnusedAlias(reference: NodePath) {
@@ -26,16 +99,24 @@ function isUnusedAlias(reference: NodePath) {
 }
 
 /** 仅证明已知调用、普通字段和静态绑定；未知读取及隐式执行必须保留上下文协议。 */
-export async function analyzeScript(source: string | File, component = false, setupSource?: string, expressions?: string, loadModule?: (source: string) => Promise<ScriptFacts | undefined>): Promise<ScriptFacts> {
+export async function analyzeScript(
+  source: string | File,
+  component = false,
+  setupSource?: string,
+  expressions?: string,
+  loadModule?: (source: string) => Promise<ScriptFacts | undefined>,
+  hasDynamicImport?: boolean,
+): Promise<ScriptFacts> {
   const facts: ScriptFacts = { required: false, imports: new Set(), exports: new Map() }
   try {
     const modules = new Map<string, ScriptFacts>()
-    const { script, setup, template, values, observedFunctions, scriptScope } = prepareScriptScopes(source, component, setupSource, expressions, (source, name) => modules.get(source)?.exports.get(name))
+    const scriptAst = typeof source === 'string' ? parse(source, BABEL_TS_MODULE_PARSER_OPTIONS) : source
+    const setupAst = setupSource === undefined ? undefined : parse(setupSource, BABEL_TS_MODULE_PARSER_OPTIONS)
     if (loadModule) {
-      for (const ast of [script, setup]) {
+      for (const ast of [scriptAst, setupAst]) {
         for (const statement of ast?.program.body ?? []) {
-          if ((t.isImportDeclaration(statement) && statement.specifiers.length > 0 && statement.specifiers.every(specifier => t.isImportSpecifier(specifier) && specifier.importKind === 'type'))
-            || (t.isExportNamedDeclaration(statement) && statement.specifiers.length > 0 && statement.specifiers.every(specifier => t.isExportSpecifier(specifier) && specifier.exportKind === 'type'))) {
+          if ((t.isImportDeclaration(statement) && isTypeOnlyImport(statement))
+            || (t.isExportNamedDeclaration(statement) && isTypeOnlyExportNamed(statement))) {
             continue
           }
           const source = (t.isImportDeclaration(statement) && statement.importKind !== 'type') || ((t.isExportNamedDeclaration(statement) || t.isExportAllDeclaration(statement)) && statement.exportKind !== 'type')
@@ -51,6 +132,17 @@ export async function analyzeScript(source: string | File, component = false, se
         }
       }
     }
+    if (
+      facts.required
+      && !mayContainDynamicImport(source, setupSource, expressions, hasDynamicImport)
+      && (!component || (!hasStaticVueImport(scriptAst) && !hasStaticVueImport(setupAst)))
+    ) {
+      // 依赖模块已要求保留上下文且无动态导入时，跳过完整作用域构建与全量 AST 遍历，仅收集顶层静态导入依赖。
+      collectStaticImportSources(scriptAst, facts.imports)
+      collectStaticImportSources(setupAst, facts.imports)
+      return facts
+    }
+    const { script, setup, template, values, observedFunctions, scriptScope } = prepareScriptScopes(scriptAst, component, setupAst, expressions, (source, name) => modules.get(source)?.exports.get(name))
     const { resolve: resolveValue, member, safeData } = values
     const inspectCallback = (value: Value | undefined) => {
       if (value?.kind === 'module') {

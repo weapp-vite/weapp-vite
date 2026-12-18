@@ -1,7 +1,9 @@
 import type { SFCDescriptor } from 'vue/compiler-sfc'
 import type { ComponentSourceInfo } from '../componentSources'
+import type { SourceFacts } from '../sourceReader'
 import type { CompileVueFileOptions } from '../types'
 import type { ScriptFacts } from './script'
+import type { NativeSlotContextAnalysisCache } from './source'
 import { prepareSfcScriptCompile } from '../../../../../pageDeclaration'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse } from '../../../../../utils/babel'
 import { resolveSfcBlockSrc } from '../../../../utils/vueSfc'
@@ -19,6 +21,97 @@ interface ParticipationNode {
   edges: Set<string>
 }
 
+interface ModuleTracker {
+  complete: boolean
+  deps: Set<string>
+  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>
+}
+
+interface CachedModuleAnalysis {
+  result: ScriptFacts
+  deps: Set<string>
+  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>
+}
+
+interface InFlightModuleAnalysis {
+  promise: Promise<CachedModuleAnalysis | undefined>
+  runId: symbol
+}
+
+const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)\s*\(/
+// 模块级静态分析结果按单文件 SourceFacts 弱引用缓存，随宿主 nativeSlotContextCache 删键或清空自动回收。
+const dynamicImportCache = new WeakMap<SourceFacts, boolean>()
+const moduleAnalysisCache = new WeakMap<SourceFacts, CachedModuleAnalysis>()
+const moduleInFlightCache = new WeakMap<SourceFacts, InFlightModuleAnalysis>()
+const activeRunWaitGraph = new Map<symbol, Set<symbol>>()
+
+function hasWaitPath(from: symbol, target: symbol): boolean {
+  const visited = new Set<symbol>([from])
+  const queue: symbol[] = [from]
+  for (let index = 0; index < queue.length; index++) {
+    const waitingOn = activeRunWaitGraph.get(queue[index]!)
+    if (!waitingOn) {
+      continue
+    }
+    for (const next of waitingOn) {
+      if (next === target) {
+        return true
+      }
+      if (!visited.has(next)) {
+        visited.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  return false
+}
+
+async function awaitInFlightModule(runId: symbol, inFlight: InFlightModuleAnalysis): Promise<CachedModuleAnalysis | undefined> {
+  if (inFlight.runId === runId || hasWaitPath(inFlight.runId, runId)) {
+    return undefined
+  }
+  let waitingOn = activeRunWaitGraph.get(runId)
+  if (!waitingOn) {
+    waitingOn = new Set()
+    activeRunWaitGraph.set(runId, waitingOn)
+  }
+  waitingOn.add(inFlight.runId)
+  try {
+    return await inFlight.promise
+  }
+  finally {
+    waitingOn.delete(inFlight.runId)
+    if (waitingOn.size === 0) {
+      activeRunWaitGraph.delete(runId)
+    }
+  }
+}
+
+function getSourceHasDynamicImport(input: SourceFacts): boolean {
+  const cached = dynamicImportCache.get(input)
+  if (cached !== undefined) {
+    return cached
+  }
+  const detected = DYNAMIC_IMPORT_OR_REQUIRE_RE.test(input.source)
+  dynamicImportCache.set(input, detected)
+  return detected
+}
+
+function isCachedAnalysisValid(
+  sharedCache: NativeSlotContextAnalysisCache | undefined,
+  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>,
+): boolean {
+  if (!sharedCache) {
+    return false
+  }
+  for (const [depId, snapshot] of loadedDeps) {
+    if (sharedCache.get(depId) !== snapshot) {
+      return false
+    }
+  }
+  return true
+}
+
 /** 从当前输入重建依赖图，再将上下文需求沿组件拥有关系向上传播。 */
 export async function analyzeNativeSlotContext({ descriptor, filename, options, components }: {
   descriptor: Descriptor
@@ -26,29 +119,113 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
   options: CompileVueFileOptions | undefined
   components: ComponentSourceInfo
 }): Promise<{ required: boolean, tags: Set<string>, dependencies: string[] }> {
+  const runId = Symbol('native-slot-context-run')
   const rootId = normalizeSourceId(filename)
   const rootTemplate = analyzeTemplate(descriptor.template?.content ?? '', options?.template)
   const dependencies = new Set<string>()
+  const sharedCache = options?.nativeSlotContextCache
   const sources = createSourceReader(options, dependencies)
+  const runResolveCache = new Map<string, Promise<string | undefined>>()
+  const resolveSource = (source: string, importer: string): Promise<string | undefined> => {
+    const key = `${importer}\0${source}`
+    let task = runResolveCache.get(key)
+    if (!task) {
+      task = sources.resolve(source, importer)
+      runResolveCache.set(key, task)
+    }
+    return task
+  }
   const graph = new Map<string, ParticipationNode>()
-  // 导出值依赖当前整张图，只在本轮持有；共享缓存仅保存源文件及其 AST。
   const modules = new Map<string, ScriptFacts>()
+  const moduleSnapshots = new Map<string, CachedModuleAnalysis>()
   const analyzingModules = new Set<string>()
-  const loadModule = async (source: string, importer: string): Promise<ScriptFacts | undefined> => {
-    const id = await sources.resolve(source, importer)
-    if (!id || id.endsWith('.vue')) {
+
+  const mergeTracker = (
+    target: ModuleTracker | undefined,
+    source: Pick<ModuleTracker, 'deps' | 'loadedDeps'>,
+  ) => {
+    if (!target) {
+      return
+    }
+    for (const dep of source.deps) {
+      target.deps.add(dep)
+    }
+    for (const [depId, snapshot] of source.loadedDeps) {
+      if (!target.loadedDeps.has(depId)) {
+        target.loadedDeps.set(depId, snapshot)
+      }
+    }
+  }
+
+  const applyCachedModule = (
+    id: string,
+    cached: CachedModuleAnalysis,
+    parentTracker?: ModuleTracker,
+  ) => {
+    for (const dep of cached.deps) {
+      dependencies.add(dep)
+    }
+    mergeTracker(parentTracker, cached)
+    modules.set(id, cached.result)
+    moduleSnapshots.set(id, cached)
+    return cached.result
+  }
+
+  const loadModule = async (
+    source: string,
+    importer: string,
+    parentTracker?: ModuleTracker,
+  ): Promise<ScriptFacts | undefined> => {
+    const id = await resolveSource(source, importer)
+    if (!id) {
+      if (parentTracker) {
+        parentTracker.complete = false
+      }
       return undefined
     }
-    const cached = modules.get(id)
-    if (cached) {
-      return cached
+    if (id.endsWith('.vue')) {
+      return undefined
+    }
+    if (parentTracker) {
+      parentTracker.deps.add(id)
+    }
+    const cachedInRun = modules.get(id)
+    if (cachedInRun) {
+      const snapshot = moduleSnapshots.get(id)
+      if (snapshot) {
+        return applyCachedModule(id, snapshot, parentTracker)
+      }
+      if (parentTracker) {
+        parentTracker.complete = false
+      }
+      return cachedInRun
     }
     if (analyzingModules.has(id)) {
+      if (parentTracker) {
+        parentTracker.complete = false
+      }
       return { required: true, imports: new Set(), exports: new Map() }
     }
     const input = await sources.load(id)
+    if (parentTracker && sharedCache) {
+      parentTracker.loadedDeps.set(id, sharedCache.get(id))
+    }
     if (!input) {
+      if (parentTracker) {
+        parentTracker.complete = false
+      }
       return undefined
+    }
+    const cachedAnalysis = sharedCache ? moduleAnalysisCache.get(input) : undefined
+    if (cachedAnalysis && isCachedAnalysisValid(sharedCache, cachedAnalysis.loadedDeps)) {
+      return applyCachedModule(id, cachedAnalysis, parentTracker)
+    }
+    const inFlight = sharedCache ? moduleInFlightCache.get(input) : undefined
+    if (inFlight) {
+      const awaited = await awaitInFlightModule(runId, inFlight)
+      if (awaited && isCachedAnalysisValid(sharedCache, awaited.loadedDeps)) {
+        return applyCachedModule(id, awaited, parentTracker)
+      }
     }
     try {
       input.ast ??= parse(input.source, BABEL_TS_MODULE_PARSER_OPTIONS)
@@ -56,13 +233,58 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
     catch {
       const result: ScriptFacts = { required: true, imports: new Set(), exports: new Map() }
       modules.set(id, result)
+      if (parentTracker) {
+        parentTracker.complete = false
+      }
       return result
     }
+    const tracker: ModuleTracker = {
+      complete: true,
+      deps: new Set([id]),
+      loadedDeps: new Map(sharedCache ? [[id, sharedCache.get(id)]] : []),
+    }
+    let resolveInFlight: ((value: CachedModuleAnalysis | undefined) => void) | undefined
+    const ownsInFlight = Boolean(sharedCache && !moduleInFlightCache.has(input))
+    if (ownsInFlight) {
+      const promise = new Promise<CachedModuleAnalysis | undefined>((resolve) => {
+        resolveInFlight = resolve
+      })
+      moduleInFlightCache.set(input, { promise, runId })
+    }
     analyzingModules.add(id)
-    const result = await analyzeScript(input.ast, false, undefined, undefined, source => loadModule(source, id))
-    analyzingModules.delete(id)
-    modules.set(id, result)
-    return result
+    let completedEntry: CachedModuleAnalysis | undefined
+    try {
+      const result = await analyzeScript(
+        input.ast,
+        false,
+        undefined,
+        undefined,
+        nextSource => loadModule(nextSource, id, tracker),
+        getSourceHasDynamicImport(input),
+      )
+      modules.set(id, result)
+      if (tracker.complete) {
+        completedEntry = { result, deps: tracker.deps, loadedDeps: tracker.loadedDeps }
+        moduleSnapshots.set(id, completedEntry)
+        if (sharedCache) {
+          moduleAnalysisCache.set(input, completedEntry)
+        }
+      }
+      else if (parentTracker) {
+        parentTracker.complete = false
+      }
+      mergeTracker(parentTracker, tracker)
+      return result
+    }
+    finally {
+      analyzingModules.delete(id)
+      if (ownsInFlight) {
+        if (moduleInFlightCache.get(input)?.runId === runId) {
+          moduleInFlightCache.delete(input)
+        }
+        resolveInFlight?.(completedEntry)
+      }
+    }
   }
   const pending: string[] = []
   const enqueue = (input: string) => {
@@ -76,7 +298,7 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
   }
   const addImports = async (node: ParticipationNode, imports: Set<string>, importer: string) => {
     for (const source of imports) {
-      const id = await sources.resolve(source, importer)
+      const id = await resolveSource(source, importer)
       if (id) {
         node.edges.add(enqueue(id))
       }
@@ -115,7 +337,7 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
         if (!block?.src) {
           continue
         }
-        const sourceId = await sources.resolve(block.src, id)
+        const sourceId = await resolveSource(block.src, id)
         if (sourceId) {
           dependencies.add(sourceId)
         }
@@ -146,7 +368,7 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
     try {
       const resolved = await resolveSfcBlockSrc({ ...current, styles: [] }, id, {
         ...options?.sfcSrc,
-        resolveId: (source, importer) => sources.resolve(source, importer ?? id),
+        resolveId: (source, importer) => resolveSource(source, importer ?? id),
         readFile: async (sourceId) => {
           const source = await sources.load(sourceId)
           if (!source) {
@@ -167,7 +389,7 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
       node.required = true
       for (const block of [current.template, current.script, current.scriptSetup]) {
         if (block?.src) {
-          await sources.resolve(block.src, id)
+          await resolveSource(block.src, id)
         }
       }
     }
