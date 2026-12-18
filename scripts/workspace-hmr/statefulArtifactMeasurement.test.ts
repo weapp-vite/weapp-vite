@@ -75,7 +75,7 @@ describe('concurrent template artifact consumption', () => {
       await expect(measurement).resolves.toBe(42)
     }
     else {
-      await expect(measurement).rejects.toThrow('poll failed with HTTP 410')
+      await expect(measurement).rejects.toThrow('Timed out consuming a stateful HMR batch')
     }
     expect(requests.map(item => item.action)).toEqual(['register', 'poll'])
   })

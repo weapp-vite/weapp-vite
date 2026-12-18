@@ -12,7 +12,7 @@ import { StatefulHmrAuditClient } from './statefulAuditClient'
 
 const control = { buildId: 'build-a', token: 'test-token', url: 'http://localhost/control' }
 
-async function createRetiredClient() {
+async function createRetiredClient(status: number) {
   const actions: string[] = []
   let retired = false
   const client = new StatefulHmrAuditClient(async (_url, init) => {
@@ -25,7 +25,7 @@ async function createRetiredClient() {
       throw new Error('retired endpoint was contacted again')
     }
     retired = true
-    return new Response(JSON.stringify({ type: 'retired' }))
+    return new Response(JSON.stringify({ type: 'retired' }), { status })
   })
   await client.ensureRegistered(control, 1_000)
   return { client, actions, hasRetired: () => retired }
@@ -144,20 +144,20 @@ it('stops polling a retired HTTP host while waiting for classic evidence and the
   }
 })
 
-it('rejects retirement without a classic fallback validator instead of polling again', async () => {
-  const { client, actions } = await createRetiredClient()
+it.each([200, 410])('rejects retirement without a classic fallback validator instead of polling again (HTTP %s)', async (status) => {
+  const { client, actions } = await createRetiredClient(status)
   await expect(measureStatefulTemplateArtifact({
     client,
     readControl: async () => control,
     isCurrentUpdate: async () => true,
     measure: async () => 42,
     timeoutMs: 1_000,
-  })).rejects.toThrow()
+  })).rejects.toThrow('Stateful HMR transport retired without a classic fallback verifier.')
   expect(actions).toEqual(['register', 'poll'])
 })
 
-it('requires retirement evidence within the original absolute deadline even when the marker is ready', async () => {
-  const { client, actions, hasRetired } = await createRetiredClient()
+it.each([200, 410])('requires retirement evidence within the original absolute deadline even when the marker is ready (HTTP %s)', async (status) => {
+  const { client, actions, hasRetired } = await createRetiredClient(status)
   const deadline = Date.now() + 50
   const now = vi.spyOn(Date, 'now').mockReturnValue(deadline - 1)
   try {
@@ -184,8 +184,8 @@ it('requires retirement evidence within the original absolute deadline even when
   }
 })
 
-it('preserves rejection of an unexpected fallback reason after retirement', async () => {
-  const { client, actions, hasRetired } = await createRetiredClient()
+it.each([200, 410])('preserves rejection of an unexpected fallback reason after retirement (HTTP %s)', async (status) => {
+  const { client, actions, hasRetired } = await createRetiredClient(status)
   const fallback = createAutoImportHmrFallback(tmpdir(), () => hasRetired()
     ? `[weapp-vite] HMR fallback ${JSON.stringify({ from: 'stateful-experimental', to: 'classic', reason: 'runtime-contract', message: 'bridge unavailable', requested: 'auto', actual: 'classic', phase: 'switching' })}`
     : '')
@@ -200,8 +200,8 @@ it('preserves rejection of an unexpected fallback reason after retirement', asyn
   expect(actions).toEqual(['register', 'poll'])
 })
 
-it('cancels a blocked retirement evidence check and the original marker measurement', async () => {
-  const { client, actions, hasRetired } = await createRetiredClient()
+it.each([200, 410])('cancels a blocked retirement evidence check and the original marker measurement (HTTP %s)', async (status) => {
+  const { client, actions, hasRetired } = await createRetiredClient(status)
   const entered = Promise.withResolvers<void>()
   const evidence = Promise.withResolvers<boolean>()
   const cancellation = new AbortController()

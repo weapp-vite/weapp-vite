@@ -85,7 +85,7 @@ export async function measureStatefulTemplateArtifact<T>(options: StatefulArtifa
     }
   }
 
-  async function consume() {
+  async function consumeStateful() {
     const client = options.client!
     try {
       while (true) {
@@ -135,13 +135,21 @@ export async function measureStatefulTemplateArtifact<T>(options: StatefulArtifa
       }
     }
     catch (error) {
-      if (isStatefulHmrAuditRetirementError(error) && await options.isClassicFallback?.(consumerSignal, deadlineAt)) {
-        consumerSignal.throwIfAborted()
-        if (Date.now() >= deadlineAt) {
-          throw timeoutFailure
-        }
-        return
+      if (!isStatefulHmrAuditRetirementError(error)) {
+        throw error
       }
+      // 正式传输通过 HTTP 410 终结旧会话；与成功响应体中的 retired 共用交接期限。
+      options.onEvent?.({ type: 'retired', targetVersion: undefined })
+      await waitForRetiredFallback()
+    }
+  }
+
+  async function consume() {
+    try {
+      await consumeStateful()
+      return
+    }
+    catch (error) {
       if (error !== timeoutFailure) {
         throw error
       }

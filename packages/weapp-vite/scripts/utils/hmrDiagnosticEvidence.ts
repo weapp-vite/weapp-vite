@@ -19,7 +19,7 @@ interface DiagnosticOutputFile {
   bytes: number
   canonicalBytes?: number
   canonicalSha256?: string
-  normalized?: 'registered-stateful-hmr-batch-nonce-and-build-id' | 'registered-stateful-build-id-first-line'
+  normalized?: 'registered-stateful-hmr-batch-nonce-and-build-id' | 'registered-stateful-build-id'
 }
 
 export async function snapshotPublishedOutputs(
@@ -88,7 +88,7 @@ export async function snapshotOutputCheckpoint(outDir: string, completionSignal:
         : undefined
       const buildStamp = file === WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE
         ? undefined
-        : canonicalizeRegisteredBuildStamp(source, registeredControl.buildId)
+        : canonicalizeRegisteredBuildStamp(source, registeredControl.buildId, file)
       const canonical = updateBatch ?? buildStamp
       if (canonical) {
         Object.assign(manifest, {
@@ -96,7 +96,7 @@ export async function snapshotOutputCheckpoint(outDir: string, completionSignal:
           canonicalSha256: createHash('sha256').update(canonical).digest('hex'),
           normalized: updateBatch
             ? 'registered-stateful-hmr-batch-nonce-and-build-id'
-            : 'registered-stateful-build-id-first-line',
+            : 'registered-stateful-build-id',
         })
       }
     }
@@ -129,12 +129,29 @@ export async function snapshotOutputCheckpoint(outDir: string, completionSignal:
   }
 }
 
-export function canonicalizeRegisteredBuildStamp(source: string, registeredBuildId: string): string | undefined {
+export function canonicalizeRegisteredBuildStamp(source: string, registeredBuildId: string, fileName: string): string | undefined {
   const stamp = `// weapp-vite-stateful-build:${registeredBuildId}\n`
   if (!source.startsWith(stamp)) {
     return undefined
   }
-  return `// weapp-vite-stateful-build:<REGISTERED_BUILD_ID>\n${source.slice(stamp.length)}`
+  const canonicalStamp = '// weapp-vite-stateful-build:<REGISTERED_BUILD_ID>\n'
+  const client = `globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]`
+  const deliveryPrefix = `\n${client} && ${client}.payloadDelivered(`
+  const deliveryStart = source.lastIndexOf(deliveryPrefix)
+  if (deliveryStart < 0) {
+    // 旧基线只有首行标记；业务源码中的相同字面量保持原样。
+    return `${canonicalStamp}${source.slice(stamp.length)}`
+  }
+  const delivery = `${deliveryPrefix}${JSON.stringify(fileName)}, ${JSON.stringify(registeredBuildId)});\n`
+  if (!source.startsWith(delivery, deliveryStart)) {
+    return undefined
+  }
+  const trailingSource = source.slice(deliveryStart + delivery.length)
+  if (trailingSource && !/^\n\/\/# sourceMappingURL=data:application\/json;charset=utf-8;base64,[A-Za-z0-9+/=]+\n?$/.test(trailingSource)) {
+    return undefined
+  }
+  const canonicalDelivery = `${deliveryPrefix}${JSON.stringify(fileName)}, "<REGISTERED_BUILD_ID>");\n`
+  return `${canonicalStamp}${source.slice(stamp.length, deliveryStart)}${canonicalDelivery}${trailingSource}`
 }
 
 export function canonicalizeRegisteredUpdateBatch(source: string, registeredBuildId: string): string | undefined {
