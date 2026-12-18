@@ -1,7 +1,8 @@
+import type { EChartsType } from 'echarts'
 import type { EChartsEngine } from '../types'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCanvasAdapter } from './canvas'
-import { installEChartsCanvasPlatform } from './echarts'
+import { exportCanvasGroup, installEChartsCanvasPlatform, setCanvasGroup } from './echarts'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -69,6 +70,50 @@ it('composites the native source for ECharts export and preserves ordinary image
   target.drawImage(image, 10, 12)
   expect(drawImage.mock.calls).toEqual([[native, 0, 0, 160, 100], [image, 10, 12]])
   expect(drawImage.mock.contexts).toEqual([context, context])
+})
+
+it('fits the whole group, omits detached charts and releases the output on encoding failures', () => {
+  const drawImage = vi.fn()
+  const context = { drawImage }
+  const target = {
+    width: 0,
+    height: 0,
+    getContext: () => context,
+    toDataURL: () => `data:image/png;base64,${target.width}x${target.height}`,
+  }
+  vi.stubGlobal('wx', { createOffscreenCanvas: () => target })
+  function member(top: number) {
+    const canvas = createCanvasAdapter({
+      id: String(top),
+      width: 200,
+      height: 100,
+      getLayout: () => ({ left: 10, top, width: 200, height: 100 }),
+      node: { width: 400, height: 200, getContext: () => ({} as CanvasRenderingContext2D) },
+    })
+    return {
+      getDom: () => canvas,
+      getDevicePixelRatio: () => 2,
+      isDisposed: () => false,
+      getZr: () => ({ flush() {} }),
+    } as unknown as EChartsType
+  }
+  const first = member(-20)
+  const second = member(130)
+  try {
+    setCanvasGroup(first, 'weekly')
+    setCanvasGroup(second, 'weekly')
+    expect(exportCanvasGroup(first, {}, 50000, 4096)).toBe('data:image/png;base64,200x250')
+    expect(drawImage.mock.calls.map(call => call.slice(1))).toEqual([[0, 0, 200, 100], [0, 150, 200, 100]])
+    setCanvasGroup(second)
+    expect(exportCanvasGroup(first, {}, 100000, 4096)).toBe('data:image/png;base64,400x200')
+    target.toDataURL = () => 'data:,'
+    expect(() => exportCanvasGroup(first, {}, 100000, 4096)).toThrow('empty image')
+    expect([target.width, target.height]).toEqual([1, 1])
+  }
+  finally {
+    setCanvasGroup(first)
+    setCanvasGroup(second)
+  }
 })
 
 it('uses the host image constructor without requiring an offscreen canvas', () => {

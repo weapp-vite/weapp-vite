@@ -22,7 +22,7 @@ import {
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
-import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
+import { exportCanvasGroup, installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, restoreChartOption } from '../../src/update'
 
@@ -383,6 +383,11 @@ function useChart() {
 
     const adapter = createCanvasAdapter({
       id: canvasId,
+      getLayout: () => ({
+        ...canvasBounds.value,
+        width: instanceRef?.getWidth() ?? width,
+        height: instanceRef?.getHeight() ?? height,
+      }),
       width,
       height,
       node,
@@ -440,7 +445,7 @@ function useChart() {
         instanceRef = instance
         touch = createTouchHandler(instance, canvas.adapter, canvasBounds)
         if (props.group) {
-          instance.group = props.group
+          setCanvasGroup(instance, props.group)
         }
         if (canvas.legacy) {
           // 旧版画布必须在每一帧提交绘制，与页面是否监听 rendered 无关。
@@ -682,7 +687,10 @@ function useChart() {
     catch (error) {
       reportError(error)
     }
-    instanceRef?.dispose()
+    if (instanceRef) {
+      setCanvasGroup(instanceRef)
+      instanceRef.dispose()
+    }
     instanceRef = null
     loading.sync(null, false)
     if (canvasNode) {
@@ -921,7 +929,7 @@ function useChart() {
   }, { deep: true })
   watch(() => props.group, (group) => {
     if (instanceRef) {
-      instanceRef.group = group ?? ''
+      setCanvasGroup(instanceRef, group)
     }
   })
 
@@ -966,7 +974,17 @@ function useChart() {
     containPixel: (...args: Parameters<EChartsType['containPixel']>) => instanceRef?.containPixel(...args),
     getDataURL,
     toBase64,
-    getConnectedDataURL: (options?: Parameters<EChartsType['getConnectedDataURL']>[0]) => instanceRef?.getConnectedDataURL(options),
+    getConnectedDataURL: (options: Parameters<EChartsType['getConnectedDataURL']>[0] = {}) => {
+      if (!instanceRef) {
+        throw new Error('Initialize ECharts before exporting the canvas.')
+      }
+      if (!instanceRef.group) {
+        return getDataURL(options)
+      }
+      return import.meta.env.IS_MINIPROGRAM
+        ? exportCanvasGroup(instanceRef, options, props.maxCanvasPixels, props.maxCanvasSide)
+        : instanceRef.getConnectedDataURL(options)
+    },
     clear: () => instanceRef?.clear(),
     dispose,
     toTempFilePath,

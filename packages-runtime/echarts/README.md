@@ -404,7 +404,9 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 ### 导出图片和 Base64
 
-组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。该保护针对单图导出，不限制直接调用底层 ECharts 实例或多图拼接时的总内存。
+组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。
+
+微信 Canvas 2D 可调用 `chart.value.getConnectedDataURL()`，按最近测得的位置拼接同一 `group` 内已初始化的组件，不包含页面文字和原生提示框。传入 `{ pixelRatio: 1, connectedBackgroundColor: '#fff' }` 可指定倍率和间隙底色。合成图片遵循调用方的单图尺寸上限，不代表所有临时图层的总内存上限。请先关闭原生浮层，再导出。直接调用底层 ECharts 实例不经过组件的合成适配。
 
 等 `finished` 后再导出完整图表。组件 ref 的 `getDataURL({ type: 'png' })` 同步返回带 `data:image/png;base64,` 前缀的地址，要求原生 2D 节点支持 `toDataURL`。微信旧版画布请用异步接口：
 

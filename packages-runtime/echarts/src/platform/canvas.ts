@@ -34,6 +34,7 @@ export interface CanvasNodeLike {
 }
 
 export interface EChartsCanvasLike {
+  getBoundingClientRect: () => { left: number, top: number, right: number, bottom: number, width: number, height: number }
   toDataURL: (type?: string, quality?: number) => string
   readonly tagName: 'canvas'
   readonly style: Record<string, string>
@@ -258,6 +259,7 @@ export async function imageBase64(source: string, fs?: ImageFileSystem): Promise
 
 export function createCanvasAdapter(options: {
   id: string
+  getLayout?: () => { left: number, top: number, width: number, height: number }
   width: number
   height: number
   node?: CanvasNodeLike
@@ -265,6 +267,7 @@ export function createCanvasAdapter(options: {
   legacyContext?: LegacyCanvasContext
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
 }): EChartsCanvasLike {
+  const initialLayout = { left: 0, top: 0, width: options.width, height: options.height }
   const attrs = new Map<string, string | number>([['id', options.id]])
   const style: Record<string, string> = {}
   const legacyContext = options.legacyContext
@@ -284,6 +287,11 @@ export function createCanvasAdapter(options: {
 
   const canvas: EChartsCanvasLike = {
     tagName: 'canvas',
+    getBoundingClientRect() {
+      // 联动图按逻辑坐标拼接，不能把随 DPR 变化的缓冲区宽高当作布局尺寸。
+      const { left, top, width, height } = options.getLayout?.() ?? initialLayout
+      return { left, top, width, height, right: left + width, bottom: top + height }
+    },
     style,
     width: options.width,
     height: options.height,

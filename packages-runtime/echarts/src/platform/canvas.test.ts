@@ -2,6 +2,17 @@ import { describe, expect, it, vi } from 'vitest'
 import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
+  it('reports current logical bounds for connected exports regardless of backing resolution', () => {
+    let layout = { left: 12, top: -36, width: 320, height: 200 }
+    const node = { width: 320, height: 200, getContext: () => ({} as CanvasRenderingContext2D) }
+    const canvas = createCanvasAdapter({ id: 'group', ...layout, node, getLayout: () => layout })
+    canvas.width = 960
+    canvas.height = 600
+    expect(canvas.getBoundingClientRect()).toEqual({ ...layout, right: 332, bottom: 164 })
+    layout = { left: 8.5, top: 120, width: 280, height: 300 }
+    expect(canvas.getBoundingClientRect()).toEqual({ ...layout, right: 288.5, bottom: 420 })
+  })
+
   it('encodes the current native canvas with its original receiver and preserves zero quality', async () => {
     const node = {
       width: 16,
