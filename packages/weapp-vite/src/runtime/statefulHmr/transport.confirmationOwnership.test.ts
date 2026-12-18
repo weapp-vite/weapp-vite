@@ -30,13 +30,13 @@ it('requires fresh app execution after replacing a client or committing another 
     expect((await report('register', initial)).body).toMatchObject({ ready: true })
     const replacement = { sessionId: 'replacement', initialReady: false }
     expect((await report('register', replacement)).body).toMatchObject({ ready: false })
-    expect((await report('poll', initial)).status).toBe(409)
+    expect((await report('poll', initial)).status).toBe(410)
     expect((await report('register', replacement)).body).toMatchObject({ ready: false })
     expect((await report('poll', { ...replacement, payloads: ['app.js'] })).body).toEqual({ type: 'ready' })
 
     transport.commitFullBuild('next-build')
     const next = { ...replacement, buildId: 'next-build' }
-    expect((await report('register', { ...replacement, payloads: ['app.js'] })).status).toBe(409)
+    expect((await report('register', { ...replacement, payloads: ['app.js'] })).status).toBe(410)
     expect((await report('register', next)).body).toMatchObject({ ready: false })
     expect((await report('register', { ...next, payloads: ['app.js'] })).body).toMatchObject({ ready: true })
   }
@@ -50,8 +50,8 @@ it('rejects stale registration instead of claiming the current runtime is regist
   try {
     transport.commitFullBuild('next-build')
     const result = await report('register', { payloads: ['app.js'], initialReady: false })
-    expect(result.status).toBe(409)
-    expect(result.body?.type).toBe('rebuilding')
+    expect(result.status).toBe(410)
+    expect(result.body?.type).toBe('retired')
   }
   finally {
     transport.close()
@@ -69,7 +69,7 @@ it.each(['stale-build', 'retired-session'])('rejects a %s rebuild without interr
       ...(kind === 'stale-build' ? { buildId: 'retired-build' } : {}),
       failure: { reason: 'bridge-not-ready' },
     })
-    expect(result.status).toBe(409)
+    expect(result.status).toBe(410)
     expect(rebuild).not.toHaveBeenCalled()
     expect(fallback).not.toHaveBeenCalled()
   }

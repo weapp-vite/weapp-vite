@@ -914,16 +914,22 @@ class StatefulHmrSession {
           }
         }
       }
-      await this.writeOutput(
-        fullBuild ? 'full' : 'additional',
-        publicationOutput,
-        fullBuild && this.initialSnapshot
-          ? { publicDir: this.server.config.publicDir, copyPublicDir: this.server.config.build.copyPublicDir }
-          : undefined,
-        snapshotBatch?.traceBatchId,
-        removedAssets,
-        fullBuild && Boolean(this.initialSnapshot),
-      )
+      this.transport.setPendingBuild(buildId)
+      try {
+        await this.writeOutput(
+          fullBuild ? 'full' : 'additional',
+          publicationOutput,
+          fullBuild && this.initialSnapshot
+            ? { publicDir: this.server.config.publicDir, copyPublicDir: this.server.config.build.copyPublicDir }
+            : undefined,
+          snapshotBatch?.traceBatchId,
+          removedAssets,
+          fullBuild && Boolean(this.initialSnapshot),
+        )
+      }
+      finally {
+        this.transport.setPendingBuild(undefined)
+      }
       if (buildId) {
         this.nativeScriptInputs.commit(nativeInputs!)
         this.delivery.reset()
@@ -1851,7 +1857,7 @@ export function stampStatefulHmrFullBuild(output: StatefulHmrOutputFile[], build
       item.code = wrapHmrCode(
         readMappedHmrCode(item.code, item.fileName),
         `// weapp-vite-stateful-build:${buildId}\n`,
-        `\nglobalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}] && globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].payloadDelivered(${JSON.stringify(item.fileName)});\n`,
+        `\nglobalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}] && globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].payloadDelivered(${JSON.stringify(item.fileName)}, ${JSON.stringify(buildId)});\n`,
       )
     }
   }

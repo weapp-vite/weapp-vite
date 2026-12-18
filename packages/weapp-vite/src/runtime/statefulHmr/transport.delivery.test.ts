@@ -143,7 +143,7 @@ it('confirms replayed execution after DevTools replaces its client session durin
     await report('poll', 1, { sessionId: 'replacement' })
     expect(delivered).toHaveBeenCalledOnce()
     await executed
-    expect((await report('ack', 1, { sessionId: 'client' })).statusCode).toBe(409)
+    expect((await report('ack', 1, { sessionId: 'client' })).statusCode).toBe(410)
     await report('register', 0, { sessionId: 'third' })
     const replay = await report('poll', 0, { sessionId: 'third' })
     expect(JSON.parse(replay.end.mock.calls[0]![0])).toMatchObject({ type: 'batch-published', targetVersion: 1 })

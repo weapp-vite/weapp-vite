@@ -6,7 +6,7 @@ export function createStatefulBatchDeliveryFiles(): Array<[string, string]> {
   const control = createStatefulHmrControlSource({ buildId: 'batch-fixture', token: 'fixture', url: 'https://fixture.invalid/hmr' })
   return [
     ['app.json', '{"pages":["pages/index/index"]}'],
-    ['app.js', 'require("./control.js"); App({}); globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.payloadDelivered("app.js");'],
+    ['app.js', 'require("./control.js"); App({}); globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.payloadDelivered("app.js", "batch-fixture");'],
     ['control.js', `
       globalThis.reports = [];
       globalThis.clientTimers = new Map();

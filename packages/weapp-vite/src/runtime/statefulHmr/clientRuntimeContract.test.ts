@@ -152,7 +152,7 @@ describe('shared stateful runtime capability gate', () => {
         expect(requests.at(-1)!.data.action).toBe(action)
       }
       const response = requests.at(-1)!
-      response.success({ statusCode, data: { type: statusCode === 410 ? 'retired' : 'rebuilding', buildId: 'next' } })
+      response.success({ statusCode, data: { type: statusCode === 410 ? 'retired' : 'rebuilding', buildId: 'build' } })
       await applying
       expect(client.getVersion()).toBe(0)
       expect(context.console.error).not.toHaveBeenCalled()
@@ -165,14 +165,14 @@ describe('shared stateful runtime capability gate', () => {
       expect(client.getTransportState()).toMatchObject({ phase: 'registering', initialReady: false })
       context.setTimeout.mock.lastCall[0]()
       const register = requests.at(-1)!
-      expect(register.data).toMatchObject({ action: 'register', version: 0, buildId: 'next' })
+      expect(register.data).toMatchObject({ action: 'register', version: 0, buildId: 'build' })
       register.success({ statusCode: 200, data: { type: 'registered' } })
       pull.success({ statusCode: 410, data: { type: 'retired' } })
       response.fail({ errMsg: 'late response' })
       client.receivePayload(pull.data, stale)
       expect(stale).not.toHaveBeenCalled()
       expect(runtime.loadExports('page')).toBe('original')
-      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 0, buildId: 'next' })
+      expect(requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 0, buildId: 'build' })
       expect(client.getTransportState().phase).toBe('polling')
     }
     finally { client.stop() }
@@ -420,7 +420,7 @@ describe('shared stateful runtime capability gate', () => {
         expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
         expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
         fixture.client.receiveBatch(fixture.batch, apply)
-        fixture.client.payloadDelivered('late-entry.js')
+        fixture.client.payloadDelivered('late-entry.js', 'build')
         const rebuilds = fixture.requests.filter(request => request.data.action === 'rebuild')
         expect(rebuilds).toHaveLength(1)
         expect(rebuilds[0]!.data).toMatchObject({ action: 'rebuild', version: 0, failure: { reason: 'bridge-not-ready' } })
@@ -511,7 +511,7 @@ describe('shared stateful runtime capability gate', () => {
       rebuild.fail({ errMsg: 'request:fail late duplicate' })
       expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
       fixture.client.receiveBatch(fixture.batch, apply)
-      fixture.client.payloadDelivered('late-entry.js')
+      fixture.client.payloadDelivered('late-entry.js', 'build')
       expect(fixture.requests.map(request => request.data.action)).toEqual(['register', 'poll', 'rebuild'])
       expect(fixture.context.setTimeout).not.toHaveBeenCalled()
       expect(apply).not.toHaveBeenCalled()
@@ -544,7 +544,7 @@ describe('shared stateful runtime capability gate', () => {
       rebuild.success({ statusCode: 200, data: { type: 'idle' } })
       rebuild.fail({ errMsg: 'request:fail late callback' })
       fixture.client.receiveBatch(fixture.batch, apply)
-      fixture.client.payloadDelivered('late-entry.js')
+      fixture.client.payloadDelivered('late-entry.js', 'build')
       expect(fixture.client[WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD](true)).toBe(false)
       expect(fixture.requests.map(request => request.data.action)).toEqual(['register', 'poll', 'rebuild'])
       expect(fixture.context.setTimeout).not.toHaveBeenCalled()

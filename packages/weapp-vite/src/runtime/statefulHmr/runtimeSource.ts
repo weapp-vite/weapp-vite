@@ -505,6 +505,8 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   const control = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}];
   globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.stop?.();
   if (Number.isInteger(control.outputGeneration)) globalThis.__rolldown_runtime__?.setOutputGeneration(control.outputGeneration);
+  const { buildId } = control;
+  let retryDelay = 100;
   let version = 0;
   const payloads = [];
   let initialReady = false;
@@ -534,7 +536,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     };
     const task = wx.request({
       url: control.url, method: 'POST', timeout: 30000,
-      data: { token: control.token, buildId: control.buildId, sessionId, version: requestVersion, action, query },
+      data: { token: control.token, buildId, sessionId, version: requestVersion, action, query },
       success(result) {
         const type = result?.data?.type;
         const statusCode = result?.statusCode;
@@ -571,11 +573,12 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   };
   const registerAgain = (nextBuildId, reason) => {
     phase = 'registering';
+    if (nextBuildId && nextBuildId !== buildId) return client.stop();
     cancelRequests(reason);
-    if (typeof nextBuildId === 'string' && nextBuildId) control.buildId = nextBuildId;
     version = 0;
     initialReady = false;
-    schedule(0);
+    schedule(retryDelay);
+    retryDelay = Math.min(1000, retryDelay * 2);
   };
   const finishPull = (query, pending, settle, value) => {
     if (pulls.get(query) !== pending) return;
@@ -624,7 +627,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     activeRequest = wx.request({
       url: control.url,
       method: 'POST',
-      data: { token: control.token, action, buildId: control.buildId, sessionId, version, failure, payloads, initialReady, page: page?.route || page?.__route__ },
+      data: { token: control.token, action, buildId, sessionId, version, failure, payloads, initialReady, page: page?.route || page?.__route__ },
       timeout: 30000,
       success(result) {
         if (generation !== requestGeneration) return;
@@ -654,6 +657,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
           return;
         }
         if (action === 'register' && type === 'registered') {
+          retryDelay = 100;
           initialReady = result.data.ready === true;
           phase = 'polling';
           if (pendingBatch) client.receiveBatch(pendingBatch.meta, pendingBatch.apply);
@@ -707,8 +711,8 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
   };
   const client = {
     lastApply: undefined,
-    payloadDelivered(filename) {
-      if (classicFallbackRequested || phase === 'stopped') return;
+    payloadDelivered(filename, sourceBuildId) {
+      if (sourceBuildId !== buildId || classicFallbackRequested || phase === 'stopped') return;
       if (payloads.indexOf(filename) < 0) { payloads.push(filename); schedule(0); }
     },
     getVersion() { return version; },
@@ -746,7 +750,7 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     },
     receivePayload(meta, apply) {
       const pending = pulls.get(meta.query);
-      if (!pending || pending.executing || meta.buildId !== control.buildId || meta.sessionId !== sessionId) return;
+      if (!pending || pending.executing || meta.buildId !== buildId || meta.sessionId !== sessionId) return;
       pending.executing = true;
       clearTimeout(pending.timeout);
       try {
@@ -783,12 +787,12 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
       if (classicFallbackRequested || phase === 'stopped') return;
       if (meta.sessionId !== undefined && meta.sessionId !== sessionId) return;
       if (phase === 'registering') {
-        if (meta.buildId === control.buildId && meta.fromVersion === version) pendingBatch = { meta, apply };
+        if (meta.buildId === buildId && meta.fromVersion === version) pendingBatch = { meta, apply };
         return;
       }
       pendingBatch = undefined;
       if (phase !== 'polling') return;
-      if (meta.buildId !== control.buildId || meta.fromVersion !== version) return send('poll');
+      if (meta.buildId !== buildId || meta.fromVersion !== version) return send('poll');
       return runUpdate(meta, apply);
     }
   };

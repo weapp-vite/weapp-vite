@@ -2,9 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
+import { runInNewContext } from 'node:vm'
+import { WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HmrRuntimeCapabilityError } from '../hmrRuntimeCapabilities'
+import { createStatefulHmrControlSource } from './runtimeSource'
 import { renderBatch, StatefulHmrTransport } from './transport'
 
 const transports: StatefulHmrTransport[] = []
@@ -81,6 +83,22 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it('preserves Classic handoff when the IDE loads the pending control before commit', async () => {
+    const { transport, post } = createTransport()
+    const page = 'pages/index'
+    const payloads = ['app.js', `${page}.js`]
+    await post({ action: 'register', page, payloads })
+    const buildId = transport.createBuildId()
+    transport.setPendingBuild(buildId)
+    transport.retire()
+    transport.setPendingBuild(undefined)
+    transport.commitFullBuild(buildId)
+    const report = { action: 'register', sessionId: 'fresh', buildId, page }
+    expect(await post({ ...report, payloads: ['app.js'] })).toEqual({ status: 202, value: { type: 'handoff-pending' } })
+    expect(await post({ ...report, payloads })).toEqual({ status: 410, value: { type: 'retired' } })
+    await transport.waitForClassicReload(async () => true)
+  })
+
   it('retains an early classic reload confirmation until the waiter is installed', async () => {
     const fixture = createTransport()
     const page = 'pages/index'
@@ -139,6 +157,51 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it.each([false, true])('stops a delayed pull without displacing the replacement (full build: %s)', async (full) => {
+    const fixture = createTransport({ renderPatch: async () => 'patch();' })
+    const control = fixture.transport.createControl()
+    const requests: Array<{ data: Record<string, unknown>, success: (result: { statusCode: number, data: unknown }) => void }> = []
+    const schedule = vi.fn()
+    const context = { wx: { request: (options: typeof requests[number]) => requests.push(options) }, setTimeout: schedule, clearTimeout: vi.fn() }
+    runInNewContext(createStatefulHmrControlSource(control), context)
+    const client = Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)
+    const deliver = async (request: typeof requests[number]) => {
+      const { status, value } = await fixture.post(request.data)
+      request.success({ statusCode: status, data: value })
+      return status
+    }
+    await deliver(requests[0]!)
+    client.payloadDelivered('app.js', control.buildId)
+    const pending = client.pullPatch('s=1&n=late')
+    const late = requests.at(-1)!
+    if (full) {
+      fixture.transport.commitFullBuild(fixture.transport.createBuildId())
+    }
+    const sessionId = 'replacement'
+    await fixture.post({ action: 'register', sessionId, payloads: ['app.js'] })
+    schedule.mockClear()
+    expect(await deliver(late)).toBe(410)
+    await expect(pending).rejects.toThrow()
+    expect(client.getTransportState().phase).toBe('stopped')
+    expect(schedule).not.toHaveBeenCalled()
+    expect(fixture.renderPatch).not.toHaveBeenCalled()
+    const execution = fixture.transport.addDelta('notify();', ['page'])
+    expect(await fixture.post({ action: 'poll', sessionId })).toMatchObject({ value: { type: 'batch-published' } })
+    expect(await fixture.post({ action: 'ack', sessionId, version: 1 })).toMatchObject({ status: 200 })
+    await execution
+  })
+
+  it('waits for the pending build without admitting a stale app execution', async () => {
+    const { transport, post } = createTransport()
+    const buildId = transport.createBuildId()
+    transport.setPendingBuild(buildId)
+    expect(await post({ action: 'register', buildId })).toEqual({ status: 202, value: { type: 'rebuilding' } })
+    transport.setPendingBuild(undefined)
+    transport.commitFullBuild(buildId)
+    expect(await post({ action: 'register', buildId, initialReady: false })).toMatchObject({ value: { type: 'registered', ready: false } })
+    expect(await post({ action: 'register', buildId, payloads: ['app.js'], initialReady: false })).toMatchObject({ value: { ready: true } })
+  })
+
   it.each([true, false])('serializes pulled payloads until execution and releases in either order (releaseFirst=%s)', async (releaseFirst) => {
     const fixture = createTransport({ renderPatch: async query => `install(${JSON.stringify(query)});` })
     await fixture.post({ action: 'register' })
@@ -171,7 +234,7 @@ describe('stateful hmr transport', () => {
 
   it.each([
     { token: 'invalid-token', status: 403 },
-    { buildId: 'stale-build', status: 409 },
+    { buildId: 'stale-build', status: 410 },
     { sessionId: 'stale-session', status: 409 },
     { version: 1, status: 409 },
     { query: '', status: 409 },
@@ -257,9 +320,7 @@ describe('stateful hmr transport', () => {
       fixture.transport.commitFullBuild(fixture.transport.createBuildId())
     }
     else { fixture.transport[action]() }
-    expect(await queued).toMatchObject(action === 'full-build'
-      ? { status: 409, value: { type: 'rebuilding' } }
-      : { status: 410, value: { type: 'retired' } })
+    expect(await queued).toEqual({ status: 410, value: { type: 'retired' } })
     expect(fixture.renderPatch).toHaveBeenCalledOnce()
     expect(fixture.publish).toHaveBeenCalledOnce()
     expect(fixture.error).not.toHaveBeenCalled()

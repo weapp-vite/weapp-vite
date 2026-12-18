@@ -40,9 +40,11 @@ export class StatefulHmrTransport {
   private closed = false
   private retired = false
   private suspended = false
+  private pendingBuildId?: string
   private pageSession?: string
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
+  private classicPendingBuildId?: string
   private publishedVersion = 0
   private clientExecutedVersion = 0
   private initialReady = false
@@ -96,6 +98,8 @@ export class StatefulHmrTransport {
   }
 
   retire(): void {
+    // 退役发生在写盘期间时，IDE 可能已经读到了下一代控制脚本。
+    this.classicPendingBuildId ??= this.pendingBuildId
     this.retired = true
     this.cancelPendingDeliveries()
     this.respondToAll({ type: 'retired' })
@@ -174,14 +178,26 @@ export class StatefulHmrTransport {
     return createId()
   }
 
+  // 控制脚本可能在 writeBundle 返回前执行；只允许这一代提前等待注册。
+  setPendingBuild(buildId: string | undefined): void {
+    this.pendingBuildId = buildId
+  }
+
+  private isRetiredClient(body: ClientReport): boolean {
+    return body.buildId !== this.state.buildId || this.state.retiredSessionIds.includes(body.sessionId)
+  }
+
   commitFullBuild(buildId: string): void {
+    if (this.retired || this.closed) {
+      return
+    }
     this.cancelPendingDeliveries()
     this.apply({ type: 'full-build-committed', buildId })
     this.initialReady = false
     this.pageSession = undefined
     this.suspended = false
     this.reportStage('output-published')
-    this.respondToAll({ type: 'rebuilding' })
+    this.respondToAll({ type: 'retired' })
   }
 
   isCurrentBuild(buildId: string): boolean {
@@ -227,7 +243,8 @@ export class StatefulHmrTransport {
     const pageLoaded = typeof body.page === 'string' && body.page.length > 0
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
-      if (this.hasLoadedPage && body.buildId === this.state.buildId && body.sessionId !== this.state.activeSessionId
+      const handoffBuild = body.buildId === this.state.buildId || body.buildId === this.classicPendingBuildId
+      if (this.hasLoadedPage && handoffBuild && body.sessionId !== this.state.activeSessionId
         && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
         if (!pageLoaded) {
           respond(response, 202, { type: 'handoff-pending' })
@@ -239,15 +256,22 @@ export class StatefulHmrTransport {
       respond(response, 410, { type: 'retired' })
       return
     }
+    if (body.buildId === this.pendingBuildId) {
+      respond(response, 202, { type: 'rebuilding' })
+      return
+    }
+    if (this.isRetiredClient(body)) {
+      respond(response, 410, { type: 'retired' })
+      return
+    }
     if (this.suspended && body.action !== 'rebuild') {
       respond(response, 202, { type: 'rebuilding' })
       return
     }
     if (body.action === 'rebuild') {
-      if (body.buildId !== this.state.buildId || !Number.isInteger(body.version) || body.version < 0
-        || body.version > this.state.hostVersion || this.state.retiredSessionIds.includes(body.sessionId)
+      if (!Number.isInteger(body.version) || body.version < 0 || body.version > this.state.hostVersion
         || (this.state.activeSessionId !== undefined && body.sessionId !== this.state.activeSessionId)) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+        respond(response, 409, { type: 'rebuilding' })
         return
       }
       const failure = body.failure
@@ -294,6 +318,10 @@ export class StatefulHmrTransport {
         version: body.version,
       })
       if (this.state.activeSessionId !== previousSession) {
+        const previousPoll = previousSession && this.pendingPolls.get(previousSession)
+        if (previousSession && previousPoll) {
+          this.finishPoll(previousSession, previousPoll, { type: 'retired' })
+        }
         this.clientExecutedVersion = 0
         this.initialReady = false
         for (const pull of this.pulls.values()) {
@@ -302,7 +330,7 @@ export class StatefulHmrTransport {
         this.pulls.clear()
       }
       if (commands.some(command => command.type === 'ignore-client')) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+        respond(response, 409, { type: 'rebuilding' })
         return
       }
       if (commands.some(command => command.type === 'request-full-build')) {
@@ -365,6 +393,10 @@ export class StatefulHmrTransport {
         })
         this.publicationChain = task.catch(() => {})
         await task
+        if (this.isRetiredClient(body) || this.retired || this.closed) {
+          respond(response, 410, { type: 'retired' })
+          return
+        }
         if (!this.isCurrentClient(body)) {
           respond(response, 202, { type: 'rebuilding' })
           return
@@ -392,7 +424,7 @@ export class StatefulHmrTransport {
       return
     }
     if (commands.some(command => command.type === 'ignore-client')) {
-      respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+      respond(response, 409, { type: 'rebuilding' })
       return
     }
     if (pageLoaded) {
@@ -406,7 +438,7 @@ export class StatefulHmrTransport {
     const query = body.query
     if (!this.isCurrentClient(body) || !Number.isInteger(body.version) || body.version < 0
       || body.version > this.publishedVersion || typeof query !== 'string' || !query.length) {
-      respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+      respond(response, 409, { type: 'rebuilding' })
       return
     }
     const previous = this.pulls.get(query)
@@ -469,11 +501,11 @@ export class StatefulHmrTransport {
     })
     this.publicationChain = task.catch((error) => {
       if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
-        if (this.retired || this.closed || this.state.retiredSessionIds.includes(body.sessionId)) {
+        if (this.retired || this.closed || this.isRetiredClient(body)) {
           respond(response, 410, { type: 'retired' })
         }
         else {
-          respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+          respond(response, 409, { type: 'rebuilding' })
         }
         return
       }
@@ -516,7 +548,7 @@ export class StatefulHmrTransport {
     clearTimeout(pending.timeout)
     this.pendingPolls.delete(sessionId)
     if (value) {
-      respond(pending.response, 200, value)
+      respond(pending.response, value.type === 'retired' ? 410 : 200, value)
     }
   }
 

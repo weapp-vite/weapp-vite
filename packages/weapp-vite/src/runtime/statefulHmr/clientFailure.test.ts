@@ -47,7 +47,32 @@ describe('stateful HMR client failure reporting', () => {
     }
   })
 
-  it('re-registers the current page after a full rebuild response', async () => {
+  it('backs off pending registrations and reports only chunks from its own build', async () => {
+    vi.useFakeTimers()
+    const requests: Array<{ data: { payloads: string[] }, success: (result: { statusCode: number, data: { type: string } }) => void }> = []
+    const context = { setTimeout, clearTimeout, wx: { request: (options: typeof requests[number]) => requests.push(options) } }
+    try {
+      runInNewContext(createStatefulHmrControlSource({ buildId: 'new', token: 'token', url: 'http://localhost/hmr' }), context)
+      const client = Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)
+      client.payloadDelivered('app.js', 'old')
+      requests[0]!.success({ statusCode: 202, data: { type: 'rebuilding' } })
+      await vi.advanceTimersByTimeAsync(99)
+      expect(requests).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests[1]!.data.payloads).toEqual([])
+      requests[1]!.success({ statusCode: 202, data: { type: 'rebuilding' } })
+      await vi.advanceTimersByTimeAsync(199)
+      expect(requests).toHaveLength(2)
+      client.payloadDelivered('app.js', 'new')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests[2]!.data).toMatchObject({ action: 'register', buildId: 'new', payloads: ['app.js'] })
+    }
+    finally {
+      Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)?.stop()
+      vi.useRealTimers()
+    }
+  })
+  it('never adopts a different build from a late poll response', async () => {
     vi.useFakeTimers()
     const requests: any[] = []
     const context: Record<string, any> = {
@@ -65,8 +90,9 @@ describe('stateful HMR client failure reporting', () => {
       requests[0].success({ statusCode: 200, data: { type: 'registered' } })
       expect(requests[1].data.action).toBe('poll')
       requests[1].success({ statusCode: 409, data: { type: 'rebuilding', buildId: 'next-build' } })
-      await vi.advanceTimersByTimeAsync(0)
-      expect(requests.at(-1).data).toMatchObject({ action: 'register', buildId: 'next-build', version: 0 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(requests).toHaveLength(2)
+      expect(context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY].getTransportState().phase).toBe('stopped')
     }
     finally {
       context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]?.stop()
