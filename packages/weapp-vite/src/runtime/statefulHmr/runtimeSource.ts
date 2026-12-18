@@ -132,6 +132,7 @@ const wevuRefreshes = new Map();
 const wevuDisposals = new Map();
 const wevuRefreshGenerations = new Map();
 const wevuInstanceGenerations = new WeakMap();
+const nativeLifecycleReplayInstances = new WeakSet();
 let suppressLifecycles = false;
 let preserveNativeInstanceState = false;
 let suppressNativeLifecycleReplay = false;
@@ -224,6 +225,11 @@ function restoreTrackedInstances() {
     }
   }
 }
+function markNativeLifecycleReplayInstances() {
+  for (const values of instances.values()) {
+    for (const instance of values) nativeLifecycleReplayInstances.add(instance);
+  }
+}
 function refreshWevuInstance(instance, moduleId) {
   if (!instance || (typeof instance !== 'object' && typeof instance !== 'function')) return;
   const generation = wevuRefreshGenerations.get(moduleId) || 0;
@@ -241,6 +247,12 @@ function refreshWevuInstance(instance, moduleId) {
 }
 function proxyFunction(moduleId, path, fallback, lifecycleOwned) {
   return function (...args) {
+    const replayLifecycle = lifecycleOwned && nativeLifecycleReplayInstances.has(this)
+      && /(?:created|attached|ready|onLoad|onShow|onHide|onUnload)$/.test(path);
+    if (replayLifecycle) {
+      nativeLifecycleReplayInstances.delete(this);
+      restoreInstanceState(this, moduleId);
+    }
     if (suppressLifecycles && /(?:created|attached|ready|detached|onLoad|onShow|onHide|onUnload)$/.test(path)) return;
     if (suppressNativeLifecycleReplay && /(?:created|attached|ready|detached|onLoad|onUnload)$/.test(path)) return;
     const definition = definitions.get(moduleId);
@@ -507,6 +519,7 @@ globalThis[bridgeKey] = {
       preserveNativeInstanceState = true;
       suppressNativeLifecycleReplay = true;
       suppressLifecycles = false;
+      markNativeLifecycleReplayInstances();
       setTimeout(() => {
         if (lifecycleSuppressionGeneration !== generation) return;
         preserveNativeInstanceState = false;
