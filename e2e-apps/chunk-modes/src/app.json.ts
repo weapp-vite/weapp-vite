@@ -6,7 +6,7 @@ export default {
   subPackages: [
     {
       root: 'packageA',
-      pages: ['pages/foo'],
+      pages: ['pages/foo', 'pages/lazy-vendor', 'pages/direct-vendor'],
     },
     {
       root: 'packageB',

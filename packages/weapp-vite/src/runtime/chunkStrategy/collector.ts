@@ -47,7 +47,7 @@ function getConsumerImporters(info: BuildModuleInfo | null, includeDynamicImport
   if (!includeDynamicImporters || !info?.dynamicImporters?.length) {
     return importers
   }
-  // 主包目录中未达到静态抽块阈值的动态入口会独立输出，不能穿透它把依赖下沉到分包。
+  // 静态引用不足以形成共享块的动态入口会独立输出到主包，不能穿透它把依赖下沉到分包。
   if (importers.length <= 1) {
     return []
   }
@@ -107,8 +107,15 @@ function collectEffectivePrefixes(
   const sourceImporter = resolveChunkGraphSourceId(importer)
   const relativeId = relativeAbsoluteSrcRoot(sourceImporter)
   const subPackagePrefix = resolveSubPackagePrefix(relativeId, subPackageRoots)
+  const moduleInfo = ctx.getModuleInfo(importer)
+  const importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
+  const isIndependentDynamicEntry = Boolean(
+    options.includeDynamicImporters
+    && moduleInfo?.dynamicImporters?.length
+    && (moduleInfo.importers?.length ?? 0) <= 1,
+  )
 
-  if (subPackagePrefix) {
+  if (subPackagePrefix && !isIndependentDynamicEntry) {
     const result: CollectorResult = {
       prefixes: [subPackagePrefix],
       hasRealMain: false,
@@ -123,8 +130,6 @@ function collectEffectivePrefixes(
     }
   }
 
-  const moduleInfo = ctx.getModuleInfo(importer)
-  const importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
   const forcedDuplicate = forceDuplicateTester?.(relativeId, sourceImporter) ?? false
 
   if (!importerParents.length) {

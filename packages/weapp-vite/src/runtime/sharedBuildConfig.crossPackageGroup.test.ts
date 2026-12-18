@@ -33,7 +33,11 @@ afterEach(async () => {
   }
 })
 
-function createConfigService(srcRoot: string, sharedStrategy: 'duplicate' | 'hoist' = 'duplicate'): ConfigService {
+function createConfigService(
+  srcRoot: string,
+  sharedStrategy: 'duplicate' | 'hoist' = 'duplicate',
+  chunkOptions: { preserveModules?: string[] } = {},
+): ConfigService {
   return {
     cwd: path.dirname(srcRoot),
     absoluteSrcRoot: srcRoot,
@@ -45,6 +49,8 @@ function createConfigService(srcRoot: string, sharedStrategy: 'duplicate' | 'hoi
     weappViteConfig: {
       chunks: {
         sharedStrategy,
+        sharedMode: 'common',
+        ...chunkOptions,
       },
     },
   } as unknown as ConfigService
@@ -55,6 +61,7 @@ async function buildFixture(
   subPackageRoots: string[],
   entries: string[],
   sharedStrategy: 'duplicate' | 'hoist' = 'duplicate',
+  chunkOptions: { preserveModules?: string[] } = {},
 ) {
   root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'weapp-vite-cross-package-group-')))
   const srcRoot = path.join(root, 'src')
@@ -64,7 +71,7 @@ async function buildFixture(
     await writeFile(target, code)
   }
 
-  const output = createSharedBuildOutput(createConfigService(srcRoot, sharedStrategy), () => subPackageRoots)
+  const output = createSharedBuildOutput(createConfigService(srcRoot, sharedStrategy, chunkOptions), () => subPackageRoots)
   const bundle = await rolldown({
     input: Object.fromEntries(entries.map(entry => [entry, path.join(srcRoot, `${entry}.ts`)])),
   })
@@ -185,6 +192,69 @@ describe('cross-package shared chunk group', () => {
     }
     for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
       expect(chunk.code).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
+  it('keeps a hoisted vendor reachable from a lazy in-package relay emitted in the main package', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `export const load = () => import('../helper').then(m => m.value)\n`,
+      'packageA/helper.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport const value = vendor('lazy')\n`,
+      'packageA/pages/b.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const b = vendor('b')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist')
+
+    const relay = findChunkOf(chunks, 'packageA/helper.ts')!
+    const dependency = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')!
+    const pageA = findChunkOf(chunks, 'packageA/pages/a.ts')!
+    const pageB = findChunkOf(chunks, 'packageA/pages/b.ts')!
+
+    expect(relay.fileName).toBe('helper.js')
+    expect(relay.imports).toContain(dependency.fileName)
+    expect(dependency.fileName).toBe('vendors.js')
+    expect(pageA.dynamicImports).toContain(relay.fileName)
+    expect(pageB.imports).toContain(dependency.fileName)
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code, chunk.fileName).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
+  it('keeps hoisted vendors in the main package through nested in-package dynamic entries', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `export const load = () => import('../helper').then(m => m.load())\n`,
+      'packageA/helper.ts': `export const load = () => import('./nested').then(m => m.value)\n`,
+      'packageA/nested.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport const value = vendor('nested')\n`,
+      'packageA/pages/b.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const b = vendor('b')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist')
+
+    const helper = findChunkOf(chunks, 'packageA/helper.ts')!
+    const nested = findChunkOf(chunks, 'packageA/nested.ts')!
+    const dependency = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')!
+    expect(helper.fileName).toBe('helper.js')
+    expect(helper.dynamicImports).toContain(nested.fileName)
+    expect(nested.imports).toContain(dependency.fileName)
+    expect(dependency.fileName).toBe('vendors.js')
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code, chunk.fileName).not.toMatch(/require\(['"][^'"]*packageA\//)
+    }
+  })
+
+  it('keeps preserved main-package relay dependencies out of sub-package vendors', async () => {
+    const chunks = await buildFixture({
+      'packageA/pages/a.ts': `export const load = () => import('../helper').then(m => m.value)\n`,
+      'packageA/helper.ts': `import { relay } from '../shared/relay'\nexport const value = relay()\n`,
+      'shared/relay.ts': `import { vendor } from '../node_modules/fake-pkg/index.js'\nexport function relay() { return vendor('relay') }\n`,
+      'packageA/pages/b.ts': `import { vendor } from '../../node_modules/fake-pkg/index.js'\nexport const b = vendor('b')\n`,
+      'node_modules/fake-pkg/index.js': `export function vendor(value) { return 'vendor:' + value }\n`,
+    }, SUB_PACKAGE_ROOTS, ['packageA/pages/a', 'packageA/pages/b'], 'hoist', { preserveModules: ['shared/**'] })
+
+    const relay = findChunkOf(chunks, 'shared/relay.ts')!
+    const dependency = findChunkOf(chunks, 'node_modules/fake-pkg/index.js')!
+    expect(relay.fileName).toBe('shared/relay.js')
+    expect(relay.imports).toContain(dependency.fileName)
+    expect(dependency.fileName).toBe('vendors.js')
+    for (const chunk of chunks.filter(chunk => !chunk.fileName.startsWith('packageA/'))) {
+      expect(chunk.code, chunk.fileName).not.toMatch(/require\(['"][^'"]*packageA\//)
     }
   })
 

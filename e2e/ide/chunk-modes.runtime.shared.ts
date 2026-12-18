@@ -222,6 +222,32 @@ async function prepareScenarioProject(runtimeCase: RuntimeMatrixCase) {
   return scenarioRoot
 }
 
+async function assertLazyMainVendorOutput(runtimeCase: RuntimeMatrixCase, projectPath: string) {
+  if (runtimeCase.id !== 'hoist-common-none-preserve') {
+    return
+  }
+
+  const distRoot = path.join(projectPath, 'dist')
+  const relayPath = path.join(distRoot, 'helper.js')
+  const vendorsPath = path.join(distRoot, 'vendors.js')
+  const lazyEntryPath = path.join(distRoot, 'packageA/pages/lazy-vendor.js')
+  const directEntryPath = path.join(distRoot, 'packageA/pages/direct-vendor.js')
+
+  for (const filePath of [relayPath, vendorsPath, lazyEntryPath, directEntryPath]) {
+    expect(await fs.pathExists(filePath), path.relative(distRoot, filePath)).toBe(true)
+  }
+  expect(await fs.pathExists(path.join(distRoot, 'packageA/vendors.js'))).toBe(false)
+
+  const relayCode = await fs.readFile(relayPath, 'utf8')
+  const lazyEntryCode = await fs.readFile(lazyEntryPath, 'utf8')
+  const directEntryCode = await fs.readFile(directEntryPath, 'utf8')
+  expect(relayCode).toMatch(/require\(["']\.\/vendors\.js["']\)/)
+  expect(relayCode).not.toMatch(/require\(["'][^"']*packageA\//)
+  expect(lazyEntryCode).toMatch(/require\(["'][^"']*helper\.js["']\)/)
+  expect(directEntryCode).toMatch(/require\(["'][^"']*vendors\.js["']\)/)
+  expect(directEntryCode).not.toMatch(/require\(["'][^"']*packageA\/vendors\.js["']\)/)
+}
+
 async function getSharedMiniProgram(
   projectPath: string,
   options: { skipWarmup?: boolean } = {},
@@ -389,6 +415,7 @@ export function createChunkModesRuntimeSuite(suiteName: string, runtimeCases: Ru
       it(`runs without runtime errors in devtools for ${runtimeCase.id}`, async (ctx) => {
         const dom = createDomAcceptance(ctx, 'e2e-apps/chunk-modes', runtimeCase.routes.map(routeCase => chunkRouteCheckpoint(runtimeCase.id, routeCase)))
         const projectPath = await prepareScenarioProject(runtimeCase)
+        await assertLazyMainVendorOutput(runtimeCase, projectPath)
         await resetDevtoolsProjectState()
 
         const launchOptions = {

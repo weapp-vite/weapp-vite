@@ -18,6 +18,20 @@
           "launchMode": "default"
         },
         {
+          "name": "packageA/pages/lazy-vendor",
+          "pathName": "packageA/pages/lazy-vendor",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
+          "name": "packageA/pages/direct-vendor",
+          "pathName": "packageA/pages/direct-vendor",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
           "name": "packageB/pages/bar",
           "pathName": "packageB/pages/bar",
           "query": "",

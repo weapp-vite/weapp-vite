@@ -524,6 +524,7 @@ const IDE_HEADLESS_FULL_TESTS = [...new Set([
   path.resolve(ROOT, 'ide/github-issues.runtime.issue1009.test.ts'),
   path.resolve(ROOT, 'ide/github-issues.runtime.issue1049.test.ts'),
   path.resolve(ROOT, 'ide/github-issues.runtime.issue1496.test.ts'),
+  path.resolve(ROOT, 'ide/chunk-modes.runtime.hoist.test.ts'),
   path.resolve(ROOT, 'ide/shared-styles.runtime.test.ts'),
   path.resolve(ROOT, 'ide/wevu-jsx-tsx.runtime.test.ts'),
   path.resolve(ROOT, 'ide/wevu-query.runtime.test.ts'),
