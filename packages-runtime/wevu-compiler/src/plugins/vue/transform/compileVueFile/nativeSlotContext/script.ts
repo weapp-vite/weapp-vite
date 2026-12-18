@@ -12,9 +12,10 @@ export interface ScriptFacts {
   exports: Map<string, Value | undefined>
 }
 
-const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)\s*\(/
+// 注释在 ECMAScript 词法中等价于空白，必须与空白一起跳过才能识别 `import /* ... */()`。
+const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r\n?|\n))*\(/
 
-function mayContainDynamicImport(
+export function mayContainDynamicImport(
   source: string | File,
   setupSource?: string,
   expressions?: string,

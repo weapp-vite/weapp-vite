@@ -254,6 +254,8 @@ describe('native slot context input and cache ownership', () => {
   it('short-circuits scope traversal when dependencies already require context while keeping dynamic imports and unused vue filters intact', async () => {
     const fixture = createAnalysisFixture({
       '/project/ctx.ts': `import { inject } from 'wevu'; export function useCtx() { return inject('token') }`,
+      '/project/required.ts': `import { inject } from 'wevu'; export const required = inject('token')`,
+      '/project/module-dynamic.ts': `import { required } from './required'; export function load() { return import /* comment */('./lazy') }`,
       '/project/extra.ts': 'export const extra = 1',
       '/project/lazy.ts': 'export const lazy = 2',
       '/project/cjs.ts': 'export const cjs = 3',
@@ -274,11 +276,17 @@ describe('native slot context input and cache ownership', () => {
       expect(scopeSpy.mock.calls.filter(args => args[1] === true)).toHaveLength(0)
 
       const withDynamicImport = await fixture.analyze(
-        `<script setup>import { useCtx } from './ctx'; useCtx(); const load = () => import ('./lazy'); load(); const mod = require('./cjs')</script><template><text /></template>`,
+        `<script setup>import { useCtx } from './ctx'; useCtx(); const load = () => import /* comment */ ('./lazy'); load(); const mod = require /* comment */ ('./cjs')</script><template><text /></template>`,
         '/project/Dynamic.vue',
       )
       expect(withDynamicImport.required).toBe(true)
       expect(withDynamicImport.dependencies).toEqual(expect.arrayContaining(['/project/ctx.ts', '/project/lazy.ts', '/project/cjs.ts']))
+
+      const withDynamicModule = await fixture.analyze(
+        `<script setup>import { load } from './module-dynamic'; load()</script><template><text /></template>`,
+        '/project/DynamicModule.vue',
+      )
+      expect(withDynamicModule.dependencies).toEqual(expect.arrayContaining(['/project/module-dynamic.ts', '/project/required.ts', '/project/lazy.ts']))
 
       const withUnusedVue = await fixture.analyze(
         `<script setup>import { useCtx } from './ctx'; import Unused from './Unused.vue'; useCtx()</script><template><text /></template>`,

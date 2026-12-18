@@ -8,7 +8,7 @@ import { prepareSfcScriptCompile } from '../../../../../pageDeclaration'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse } from '../../../../../utils/babel'
 import { resolveSfcBlockSrc } from '../../../../utils/vueSfc'
 import { collectComponentSourceInfo } from '../componentSources'
-import { analyzeScript } from './script'
+import { analyzeScript, mayContainDynamicImport } from './script'
 import { createSourceReader, normalizeSourceId } from './source'
 import { analyzeTemplate } from './template'
 
@@ -38,7 +38,6 @@ interface InFlightModuleAnalysis {
   runId: symbol
 }
 
-const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)\s*\(/
 // 模块级静态分析结果按单文件 SourceFacts 弱引用缓存，随宿主 nativeSlotContextCache 删键或清空自动回收。
 const dynamicImportCache = new WeakMap<SourceFacts, boolean>()
 const moduleAnalysisCache = new WeakMap<SourceFacts, CachedModuleAnalysis>()
@@ -92,7 +91,7 @@ function getSourceHasDynamicImport(input: SourceFacts): boolean {
   if (cached !== undefined) {
     return cached
   }
-  const detected = DYNAMIC_IMPORT_OR_REQUIRE_RE.test(input.source)
+  const detected = mayContainDynamicImport(input.source)
   dynamicImportCache.set(input, detected)
   return detected
 }
