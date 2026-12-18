@@ -20,7 +20,7 @@ import {
   watch,
 } from 'wevu'
 import { useEChartsContext } from '../../src/injection'
-import { fitCanvas } from '../../src/platform/budget'
+import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
@@ -786,7 +786,19 @@ function useChart() {
     if (!canvasNode?.toDataURL || (!options?.excludeComponents?.length && options?.pixelRatio == null && options?.backgroundColor == null)) {
       return canvasDataURL(canvasNode, options?.type === 'jpeg' ? 'image/jpeg' : 'image/png')
     }
-    return instance.getDataURL(options)
+    const { ratio } = fitCanvas({
+      width: instance.getWidth(),
+      height: instance.getHeight(),
+      ratio: options.pixelRatio ?? instance.getDevicePixelRatio(),
+      maxPixels: props.maxCanvasPixels,
+      maxSide: props.maxCanvasSide,
+      legacy: false,
+    })
+    // ECharts 的导出默认从模型读取背景色和组件；纯 ZRender 没有模型。
+    if (!currentOption.value && !instance.getOption()) {
+      return instance.getDataURL({ type: options.type, pixelRatio: ratio, backgroundColor: options.backgroundColor || 'transparent' })
+    }
+    return instance.getDataURL({ ...options, pixelRatio: ratio })
   }
 
   async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
@@ -810,9 +822,15 @@ function useChart() {
         throw new Error('The chart was disposed before export.')
       }
     }
+    const destination = fitImageDestination(
+      options,
+      canvasNode ?? { width: instance.getWidth(), height: instance.getHeight() },
+      props.maxCanvasPixels,
+      props.maxCanvasSide,
+    )
     const result = await new Promise<{ tempFilePath: string }>((resolve, reject) => {
       toFile.call(host, {
-        ...options,
+        ...destination,
         ...(canvasNode ? { canvas: canvasNode } : { canvasId }),
         success: resolve,
         fail: reject,

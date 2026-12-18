@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { createCanvasBudget, fitCanvas } from './budget'
+import { createCanvasBudget, fitCanvas, fitImageDestination } from './budget'
 
 const request = { width: 400, height: 300, ratio: 3, legacy: false }
 
 describe('canvas memory limits', () => {
+  it('reduces only the destination of a cropped export without mutating caller options', () => {
+    const options = Object.freeze({ x: 2, y: 4, width: 160, height: 80, destWidth: 8000, destHeight: 4000, fileType: 'jpg' })
+    expect(fitImageDestination(options, request, 2000000, 4096)).toEqual({
+      ...options,
+      destWidth: 2000,
+      destHeight: 1000,
+    })
+    expect(fitImageDestination(options, request, 0, 4096)).toMatchObject({ destWidth: 4096, destHeight: 2048 })
+    expect(fitImageDestination(options, request, 0, 0)).toBe(options)
+  })
+
+  it('keeps native defaults for ordinary exports and bounds single-axis overrides', () => {
+    const defaults = { fileType: 'png' }
+    expect(fitImageDestination(defaults, request, 120000, 400)).toBe(defaults)
+    expect(fitImageDestination({ destWidth: 800, y: 20 }, request, 0, 400)).toEqual({ destWidth: 400, destHeight: 140, y: 20 })
+    expect(fitImageDestination({ destHeight: 800, width: 160 }, request, 0, 400)).toEqual({ destWidth: 80, destHeight: 400, width: 160 })
+    for (const destWidth of [-1, 0, Infinity, Number.NaN]) {
+      expect(() => fitImageDestination({ destWidth }, request, 120000, 400)).toThrow(RangeError)
+    }
+  })
+
   it('caps the backing store without increasing a lower device ratio', () => {
     expect(fitCanvas({ ...request, maxPixels: 480000 })).toEqual({ ratio: 2, pixels: 480000 })
     expect(fitCanvas({ ...request, ratio: 1.5, maxPixels: 480000 })).toEqual({ ratio: 1.5, pixels: 270000 })

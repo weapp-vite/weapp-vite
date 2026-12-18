@@ -398,6 +398,8 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 ### 导出图片和 Base64
 
+组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。该保护针对单图导出，不限制直接调用底层 ECharts 实例或多图拼接时的总内存。
+
 等 `finished` 后再导出完整图表。组件 ref 的 `getDataURL({ type: 'png' })` 同步返回带 `data:image/png;base64,` 前缀的地址，要求原生 2D 节点支持 `toDataURL`。微信旧版画布请用异步接口：
 
 ```ts

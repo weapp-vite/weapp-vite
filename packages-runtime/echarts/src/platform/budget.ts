@@ -36,6 +36,25 @@ export function fitCanvas(request: CanvasRequest, available = Infinity) {
   return { ratio: scale, pixels: w * h }
 }
 
+/** 临时文件的目标尺寸是物理像素，不能再乘设备像素比或改变源裁剪区域。 */
+export function fitImageDestination(
+  options: Record<string, unknown>,
+  source: { width: number, height: number },
+  maxPixels: number,
+  maxSide: number,
+) {
+  if (options.destWidth == null && options.destHeight == null && options.width == null && options.height == null) {
+    return options
+  }
+  const width = Number(options.destWidth ?? options.width ?? (source.width - Number(options.x ?? 0)))
+  const height = Number(options.destHeight ?? options.height ?? (source.height - Number(options.y ?? 0)))
+  const { ratio } = fitCanvas({ width, height, ratio: 1, maxPixels, maxSide, legacy: false })
+  if (ratio === 1) {
+    return options
+  }
+  return { ...options, destWidth: Math.floor(width * ratio), destHeight: Math.floor(height * ratio) }
+}
+
 /** 仅记录画布标识和像素数，不持有图表、页面或原生节点。 */
 export function createCanvasBudget({ maxPixels, maxInstances }: CanvasBudgetOptions) {
   if (!Number.isSafeInteger(maxPixels) || maxPixels < 1
