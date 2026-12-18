@@ -15,3 +15,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 新增单画布像素和边长限制，可用 `provideEChartsCanvasBudget` 为多张图共享像素和实例额度。
 
 单图导出沿用画布尺寸上限，纯 ZRender 画布也可指定导出倍率。
+
+新增 `layoutEChartsTooltip`，支持微信原生提示框按画布边缘定位和滚动展示长内容。

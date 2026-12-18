@@ -1,7 +1,22 @@
 import type { EChartsType } from 'echarts'
 import { init } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
-import { bindChartEvents, createTouchHandler, dispatchMouseEvent, dispatchTouch, tooltipEvent } from './events'
+import { bindChartEvents, createTouchHandler, dispatchMouseEvent, dispatchTouch, layoutEChartsTooltip, tooltipEvent } from './events'
+
+describe('native tooltip placement', () => {
+  const chart = { getWidth: () => 360, getHeight: () => 240 }
+
+  it('flips at the right edge and clamps both vertical extremes', () => {
+    expect(layoutEChartsTooltip(chart, { x: 0, y: 0 })).toEqual({ left: 12, top: 6, width: 180, height: 160 })
+    expect(layoutEChartsTooltip(chart, { x: 360, y: 240 })).toEqual({ left: 168, top: 74, width: 180, height: 160 })
+  })
+
+  it('fits oversized content and ignores a hidden chart', () => {
+    expect(layoutEChartsTooltip(chart, { x: -30, y: 700 }, 512, 900)).toEqual({ left: 6, top: 6, width: 348, height: 228 })
+    expect(layoutEChartsTooltip({ ...chart, getWidth: () => 0 }, {})).toBeUndefined()
+    expect(layoutEChartsTooltip(chart, {}, 100, 100)).toMatchObject({ left: 192, top: 70 })
+  })
+})
 
 it('forwards the source index of a zoomed bar without its raw record or renderer event', () => {
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, layoutEChartsTooltip, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, ref, useTemplateRef } from 'wevu'
+import { computed, ref, useTemplateRef, watch } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
@@ -72,7 +72,7 @@ const option = computed(() => defineEChartsOptions({
     itemGap: 28,
     selected: selection.value,
   },
-  tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
+  tooltip: { trigger: 'axis', showContent: false },
   dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
   media: [
     {
@@ -102,20 +102,44 @@ const option = computed(() => defineEChartsOptions({
 }))
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const showCurrent = computed(() => selection.value.本周)
+const showPrevious = computed(() => compare.value && selection.value.上周)
 const trendTip = computed(() => {
   const index = tipIndex.value
   if (collapsed.value || loading.value || legendEmpty.value || !weekdays[index]) {
     return ''
   }
-  const current = selection.value.本周 ? ` · 本周 ${values.value[index]}` : ''
-  const previous = compare.value && selection.value.上周 ? ` · 上周 ${previousWeek[index]}` : ''
+  const current = showCurrent.value ? ` · 本周 ${values.value[index]}` : ''
+  const previous = showPrevious.value ? ` · 上周 ${previousWeek[index]}` : ''
   return `${weekdays[index]}${current}${previous}`
 })
 
-function onShowTip({ dataIndex }: EChartsTooltipEvent) {
-  if (dataIndex !== undefined) {
-    tipIndex.value = dataIndex
+const tipStyle = ref('')
+const tipRows = computed(() => weekdays.map((day, index) => ({
+  day,
+  current: values.value[index],
+  previous: previousWeek[index],
+})))
+
+function closeTip() {
+  if (tipIndex.value < 0) {
+    return
   }
+  tipIndex.value = -1
+  trend.value?.dispatchAction({ type: 'hideTip' })
+}
+
+watch([collapsed, loading, expanded, compare, showBars, dark, values], closeTip)
+
+function onShowTip(event: EChartsTooltipEvent) {
+  const { dataIndex } = event
+  const box = trend.value && layoutEChartsTooltip(trend.value, event, compare.value ? 222 : 170, 174)
+  if (!box || dataIndex == null || !weekdays[dataIndex]) {
+    tipIndex.value = -1
+    return
+  }
+  tipIndex.value = dataIndex
+  tipStyle.value = `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`
 }
 
 provideEChartsOption('orders', () => {
@@ -291,16 +315,34 @@ function handleChartClick(event: EChartsItemClickEvent) {
       </button>
     </view>
     <view class="chart-mode">
-      <text v-if="trendTip">{{ trendTip }}</text>
-      <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 长按滑动读数，直接拖动平移，双指缩放</text>
+      <text>{{ showBars ? '柱状图' : '折线图' }} · 长按滑动读数，直接拖动平移，双指缩放</text>
     </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
-        long-press-inspect disable-scroll :loading="loading" :loading-options="loadingOptions"
+        long-press-inspect disable-scroll :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
-      />
+      >
+        <view v-if="trendTip" class="trend-tooltip" :style="tipStyle">
+          <view class="tip-head">
+            <text>{{ trendTip }}</text>
+            <button class="tip-close" aria-label="关闭提示" @tap="closeTip">×</button>
+          </view>
+          <scroll-view class="tip-scroll" scroll-y>
+            <view class="tip-row tip-columns">
+              <text>日期</text>
+              <text v-if="showCurrent">本周</text>
+              <text v-if="showPrevious">上周</text>
+            </view>
+            <view v-for="(row, index) in tipRows" :key="row.day" class="tip-row" :class="{ 'tip-active': index === tipIndex }">
+              <text>{{ row.day }}</text>
+              <text v-if="showCurrent">{{ row.current }}</text>
+              <text v-if="showPrevious">{{ row.previous }}</text>
+            </view>
+          </scroll-view>
+        </view>
+      </ECharts>
       <view v-if="trendState !== 'ready'" class="trend-status">
         <text v-if="trendState === 'loading'">正在加载趋势图…</text>
         <button v-else size="mini" @tap="retryTrend">趋势图加载失败，点击重试</button>
@@ -406,6 +448,68 @@ function handleChartClick(event: EChartsItemClickEvent) {
   display: block;
   font-size: 36rpx;
   font-weight: 600;
+}
+
+.trend-tooltip {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  font-size: 13px;
+  color: #233751;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 2px 12px rgb(21 42 80 / 18%);
+}
+
+.tip-head,
+.tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+
+.tip-head {
+  height: 38px;
+  padding-right: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tip-close {
+  width: 40px;
+  padding: 0;
+  margin: 0;
+  font-size: 20px;
+  line-height: 38px;
+  color: #526684;
+  text-align: center;
+  background: transparent;
+}
+
+.tip-close::after {
+  border: none;
+}
+
+.tip-scroll {
+  height: calc(100% - 38px);
+  word-break: break-all;
+}
+
+.tip-row {
+  min-height: 29px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-columns {
+  font-size: 12px;
+  color: #596c84;
+}
+
+.tip-active {
+  font-weight: 600;
+  color: #294db8;
+  background: #edf2ff;
 }
 
 .trend-status {

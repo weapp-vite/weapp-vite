@@ -53,6 +53,32 @@ const chartEvents = [
   'zr:contextmenu',
 ] as const satisfies readonly (keyof EChartsEvents)[]
 
+/** 根据画布局部逻辑坐标放置原生提示框，优先避开触点，并将尺寸限制在画布内。 */
+export function layoutEChartsTooltip(
+  chart: Pick<EChartsType, 'getWidth' | 'getHeight'>,
+  { x, y }: Pick<EChartsTooltipEvent, 'x' | 'y'>,
+  width = 180,
+  height = 160,
+) {
+  const w = chart.getWidth()
+  const h = chart.getHeight()
+  if (!(w > 0 && h > 0 && width > 0 && height > 0)) {
+    return
+  }
+  const inset = Math.min(6, w / 4, h / 4)
+  width = Math.min(width, w - 2 * inset)
+  height = Math.min(height, h - 2 * inset)
+  const anchorX = x ?? w / 2
+  const anchorY = y ?? h / 2
+  const left = anchorX + 12 + width <= w - inset ? anchorX + 12 : anchorX - width - 12
+  return {
+    left: Math.max(inset, Math.min(left, w - inset - width)),
+    top: Math.max(inset, Math.min(anchorY - height / 2, h - inset - height)),
+    width,
+    height,
+  }
+}
+
 const tooltipFields = ['seriesIndex', 'dataIndex', 'dataIndexInside', 'x', 'y'] as const
 
 /** 仅跨组件传递定位信息，避免将完整坐标系数据和回调送入小程序事件。 */

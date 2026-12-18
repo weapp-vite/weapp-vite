@@ -354,6 +354,12 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
 
+### 微信原生滚动提示
+
+需要自定义排版时，配置 `tooltip: { trigger: 'axis', showContent: false }`，保留轴指示器并关闭内置浮层。把图表和原生 `<view>` 放在同一个相对定位的容器内。在 `@showtip` 中用 `layoutEChartsTooltip(chart.value, event, 170, 174)` 获取 `left`、`top`、`width`、`height`，按 `px` 设置绝对定位，不要再乘 DPR。画布尚无尺寸时返回 `undefined`。
+
+标题和关闭按钮放在固定区域，其余内容用限定高度的 `<scroll-view scroll-y>`。设置 `:touch-leave-delay="-1"` 让手指离开画布后仍可滚动。关闭时调用 `dispatchAction({ type: 'hideTip' })`，监听 `@hidetip`、`@datazoom` 并在容器变更时清除旧位置。完整示例见综合小程序的每周访问趋势。
+
 ### 分批加载散点数据
 
 微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。该方法不会主动初始化画布，在未加载或已经释放时调用会抛出错误。

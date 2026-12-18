@@ -1,4 +1,5 @@
 export { defineEChartsOptions } from './core'
 export { ECharts } from './index'
 export { provideEChartsCanvasBudget, provideZRender } from './injection'
+export { layoutEChartsTooltip } from './platform'
 export * from 'echarts'
