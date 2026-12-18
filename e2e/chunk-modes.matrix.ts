@@ -128,6 +128,29 @@ export const runtimeBaseRoutes: RuntimeRouteCase[] = [
   },
 ]
 
+export const lazyMainVendorRegression = {
+  id: 'hoist-common-none-preserve',
+  env: {
+    WEAPP_CHUNK_STRATEGY: 'hoist',
+    WEAPP_CHUNK_MODE: 'common',
+    WEAPP_CHUNK_OVERRIDE: 'none',
+    WEAPP_CHUNK_DYNAMIC: 'preserve',
+  },
+  routes: [
+    runtimeBaseRoutes[0]!,
+    {
+      route: '/packageA/pages/lazy-vendor',
+      readyText: 'chunk modes lazy vendor',
+      expectedTokens: [`vendor:${markers.vendor}`],
+    },
+    {
+      route: '/packageA/pages/direct-vendor',
+      readyText: 'chunk modes direct vendor',
+      expectedTokens: [markers.vendor],
+    },
+  ],
+}
+
 export function caseId(
   strategy: SharedStrategy,
   mode: SharedMode,

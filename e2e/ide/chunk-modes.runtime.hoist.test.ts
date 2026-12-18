@@ -1,4 +1,4 @@
-import { chunkMatrixCases, selectIdeRuntimeChunkMatrixCases } from '../chunk-modes.matrix'
+import { chunkMatrixCases, lazyMainVendorRegression, selectIdeRuntimeChunkMatrixCases } from '../chunk-modes.matrix'
 import { createChunkModesRuntimeSuite, withBaseRoutes } from './chunk-modes.runtime.shared'
 
 const hoistCases = selectIdeRuntimeChunkMatrixCases(chunkMatrixCases)
@@ -6,5 +6,5 @@ const hoistCases = selectIdeRuntimeChunkMatrixCases(chunkMatrixCases)
 
 createChunkModesRuntimeSuite(
   'e2e app: chunk-modes runtime hoist matrix',
-  withBaseRoutes(hoistCases),
+  [...withBaseRoutes(hoistCases), lazyMainVendorRegression],
 )

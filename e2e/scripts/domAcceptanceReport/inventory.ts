@@ -6,7 +6,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { assertDomInventoryUntracked, DOM_INVENTORY_FILES } from '../../../scripts/dom-inventory-policy.mjs'
 import { resolveVerificationTopology } from '../../../scripts/verification/topology.ts'
-import { chunkExtraCases, chunkMatrixCases, runtimeBaseRoutes, selectIdeRuntimeChunkExtraCases, selectIdeRuntimeChunkMatrixCases } from '../../chunk-modes.matrix'
+import { chunkExtraCases, chunkMatrixCases, lazyMainVendorRegression, runtimeBaseRoutes, selectIdeRuntimeChunkExtraCases, selectIdeRuntimeChunkMatrixCases } from '../../chunk-modes.matrix'
 import { CAPABILITY_FALLBACK_HOSTS, capabilityFallbackScenarios } from '../../ide/statefulHmrDom/capabilityFallbackCases'
 import { getIdeExhaustiveTasks, getIdeHeadlessTasks } from '../e2e-suite-manifest'
 import { ACCEPTANCE_ROOT } from './helpers'
@@ -46,14 +46,19 @@ function readTaskCaseSources(root: string, label: string, templates: string[] | 
   const runtimeCases = label.includes('.extras.')
     ? selectIdeRuntimeChunkExtraCases(chunkExtraCases)
     : selectIdeRuntimeChunkMatrixCases(chunkMatrixCases).filter(item => item.strategy === (label.includes('.duplicate.') ? 'duplicate' : 'hoist'))
+  const runtimeCasesWithRoutes = runtimeCases.map(item => ({ ...item, routes: runtimeBaseRoutes }))
+  // hoist suite 还包含主包动态 relay 的专项回归，必须与测试实际注册的 case 保持一致。
+  if (label === 'ide/chunk-modes.runtime.hoist.test.ts' && !runtimeCasesWithRoutes.some(item => item.id === lazyMainVendorRegression.id)) {
+    runtimeCasesWithRoutes.push(lazyMainVendorRegression)
+  }
   const factory = 'e2e/ide/chunk-modes.runtime.shared.ts'
   return analyzeCaseSource(readSource(factory), factory, [], {
     suiteName: title,
-    runtimeCases: runtimeCases.map(item => ({ ...item, routes: runtimeBaseRoutes })),
+    runtimeCases: runtimeCasesWithRoutes,
   })
     .map(item => ({
       ...item,
-      notes: [...item.notes, 'Each chunk topology reLaunches every runtimeBaseRoutes page through withBaseRoutes'],
+      notes: [...item.notes, 'Each chunk topology reLaunches every page declared in its runtime case routes'],
     }))
 }
 
