@@ -29,7 +29,7 @@ describe('stateful hmr runtime source', () => {
     expect(statefulHmrRolldownRuntimeSource).toContain('const moduleSnapshots = new Map()')
     expect(statefulHmrRolldownRuntimeSource).toContain('restoreInstanceState(instance, moduleId)')
     expect(statefulHmrRolldownRuntimeSource).toContain('wevuInstanceGenerations.get(instance)?.get(moduleId) === generation')
-    expect(statefulHmrRolldownRuntimeSource).toContain('if (!suppressLifecycles) moduleSnapshots.delete(moduleId)')
+    expect(statefulHmrRolldownRuntimeSource).toContain('if (!suppressLifecycles && !preserveNativeInstanceState) moduleSnapshots.delete(moduleId)')
     expect(statefulHmrRolldownRuntimeSource).toContain('pending.push(nativeDefinition)')
     expect(statefulHmrRolldownRuntimeSource).toContain('restoreTrackedInstances()')
     expect(statefulHmrRolldownRuntimeSource).toContain('wevuRefreshGenerations.set(moduleId')
