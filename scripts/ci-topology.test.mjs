@@ -5,6 +5,7 @@ import { consumerContractGroups } from './consumerArtifacts/contracts.mjs'
 import { expression, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 const read = name => readWorkflowFixture(name)
+const prNodeSelector = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
 
 describe('independent CI preparation with unchanged validation scope', () => {
   it('installs the build actual Node version in every coverage shard and merge', () => {
@@ -54,7 +55,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
-      node_version: 'lts-1',
+      node_version: 'lts',
       build_command: 'pnpm build:ci',
       lint_command: 'pnpm lint',
       run_types: false,
@@ -139,14 +140,13 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.node_version')
   })
 
-  it('packs once per OS on Node LTS-1 and retains every consumer host, profile and supported Node version', () => {
+  it('packs once per OS on the selected Node line and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
     expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'))
     const child = read('reusable-consumer-platform.yml')
-    const prNode = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
-    expect(child.jobs.prepare.with.node_version).toBe(prNode)
-    expect(child.jobs.contracts.with.node_version).toBe(prNode)
-    expect(child.jobs['dependency-compatibility'].with.node_version).toBe(prNode)
+    expect(child.jobs.prepare.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs.contracts.with.node_version).toBe(prNodeSelector)
+    expect(child.jobs['dependency-compatibility'].with.node_version).toBe(prNodeSelector)
     expect(child.jobs.prepare.with.build_artifact_name).toBe(`consumer-\${{ inputs.runs_on }}-build`)
     expect(child.jobs.contracts.with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
     expect(child.jobs['dependency-compatibility'].with.consume_build_artifact).toBe(`consumer-\${{ inputs.runs_on }}-build`)
