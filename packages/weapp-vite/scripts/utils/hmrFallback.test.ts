@@ -59,12 +59,13 @@ it('does not turn an unrelated fallback or unmatched readiness into successful d
 })
 
 it.each([
-  { output: '', error: 'poll failed with HTTP 410' },
+  { output: '', error: 'Timed out consuming a stateful HMR batch matching the current template artifact.' },
   { output: requested.replace('native-registration', 'stylesheet-output'), error: 'Unexpected auto-import HMR fallback: stylesheet-output' },
 ])('rejects a retired transport without verified native-registration delivery: $error', async ({ output: retiredOutput, error }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'auto-import-retirement-'))
   const control = { buildId: 'build-a', token: 'test-token', url: 'http://localhost/control' }
   let output = ''
+  const events: string[] = []
   const client = new StatefulHmrAuditClient(async (_url, init) => {
     const request = JSON.parse(String(init?.body)) as { action: string }
     if (request.action === 'register') {
@@ -83,7 +84,9 @@ it.each([
       isCurrentUpdate: async () => true,
       measure: async () => 42,
       timeoutMs: 1_000,
+      onEvent: event => events.push(event.type),
     })).rejects.toThrow(error)
+    expect(events).toEqual(['retired'])
     expect(fallback.evidence).toBeUndefined()
   }
   finally {
