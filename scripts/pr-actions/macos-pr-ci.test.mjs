@@ -72,15 +72,16 @@ describe('macOS platform partition', () => {
       expect([...shared.ciToolchain.matrices[key], ...macos.ciToolchain.matrices[key]]).toEqual(full.ciToolchain.matrices[key])
     }
     expect(full.ciToolchain.matrices.os).toEqual(['ubuntu-latest', 'windows-latest', 'macos-15'])
-    expect(full.ciToolchain.matrices.quality.map(row => [row.build_command, row.lint_command, row.run_types, row.run_coverage, row.run_weapi_compat])).toEqual([
-      ['pnpm build:ci', 'pnpm lint', isPr, true, true],
-      ['pnpm build:ci:windows', isPr ? '' : 'pnpm lint:ci:windows', false, !isPr, false],
-      ['pnpm build:ci:macos', isPr ? '' : 'pnpm lint', false, !isPr, false],
+    const expectedNodeVersion = isPr ? 'lts' : 'lts-1'
+    expect(full.ciToolchain.matrices.quality.map(row => [row['node-version'], row.build_command, row.lint_command, row.run_types, row.run_coverage, row.run_weapi_compat])).toEqual([
+      [expectedNodeVersion, 'pnpm build:ci', 'pnpm lint', isPr, true, true],
+      [expectedNodeVersion, 'pnpm build:ci:windows', isPr ? '' : 'pnpm lint:ci:windows', false, !isPr, false],
+      [expectedNodeVersion, 'pnpm build:ci:macos', isPr ? '' : 'pnpm lint', false, !isPr, false],
     ])
     expect(full.ciToolchain.matrices.miniapp.map(row => [row.platform, row['node-version'], row['build-command']])).toEqual([
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci'],
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci:windows'],
-      ['weapp', 'lts-1', 'pnpm build:pkgs:ci:macos'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci:windows'],
+      ['weapp', expectedNodeVersion, 'pnpm build:pkgs:ci:macos'],
     ])
     const targets = [...shared.ciToolchain.nativeAddon.targets, ...macos.ciToolchain.nativeAddon.targets]
     expect(targets.map(target => target.id).sort()).toEqual(full.ciToolchain.nativeAddon.targets.map(target => target.id).sort())

@@ -10,7 +10,7 @@
           "include": [
             {
               "os": "ubuntu-latest",
-              "node-version": "lts-1",
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
               "build_command": "pnpm build:ci",
               "lint_command": "pnpm lint",
               "run_types": "${{ fromJSON(inputs.pr_context).isPr }}",
@@ -19,7 +19,7 @@
             },
             {
               "os": "windows-latest",
-              "node-version": "lts-1",
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
               "build_command": "pnpm build:ci:windows",
               "lint_command": "${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || '' }}",
               "run_types": false,
@@ -28,7 +28,7 @@
             },
             {
               "os": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
-              "node-version": "lts-1",
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
               "build_command": "pnpm build:ci:macos",
               "lint_command": "${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint' || '' }}",
               "run_types": false,
@@ -54,13 +54,13 @@
     },
     "build-release-pr": {
       "if": "${{ !cancelled() && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}",
-      "name": "Build and Test (ubuntu-latest / Node LTS-1)",
+      "name": "Build and Test (ubuntu-latest / Node lts)",
       "uses": "./.github/workflows/reusable-quality-platform.yml",
       "with": {
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "pr_context": "${{ inputs.pr_context }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "lts",
         "build_command": "pnpm build:ci",
         "lint_command": "pnpm lint",
         "run_types": false,
@@ -73,7 +73,7 @@
   ".github/workflows/validate-ci-e2e.yml": {
     "native-compiler-batch-diagnostic": {
       "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'native-compiler-batch') }}",
-      "name": "Native Compiler Batch Diagnostic (${{ matrix.os }} / Node LTS-1)",
+      "name": "Native Compiler Batch Diagnostic (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "strategy": {
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
@@ -91,11 +91,11 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 20,
         "build_command": "pnpm exec turbo run build --filter=weapp-vite...",
         "main_command": "pnpm vitest run packages/weapp-vite/src/runtime/statefulHmr/compilerBatch.native.test.ts packages/weapp-vite/src/plugins/tailwindcss/contentInvalidation.test.ts packages/weapp-vite/src/plugins/tailwindcss/moduleDependencies.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/native-compiler-batch-report.json",
-        "artifact_name": "native-compiler-batch-${{ matrix.os }}-node-lts-1-${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
+        "artifact_name": "native-compiler-batch-${{ matrix.os }}-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
         "artifact_path": ".tmp/native-compiler-batch-report.json"
       },
       "secrets": "inherit"
@@ -108,11 +108,11 @@
         "matrix": {
           "include": [
             {
-              "node-version": "lts-1",
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
               "shard": 3
             },
             {
-              "node-version": "lts-1",
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
               "shard": 1
             }
           ]
@@ -142,7 +142,7 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -168,7 +168,7 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -190,20 +190,20 @@
     },
     "windows-startup-fallback-diagnostic": {
       "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'windows-startup-fallback') }}",
-      "name": "Startup Fallback Cleanup Diagnostic (Windows / Node lts-1)",
+      "name": "Startup Fallback Cleanup Diagnostic (Windows / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "windows-latest",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 20,
         "build_command": "pnpm exec turbo run build --filter=weapp-vite... --filter=@mpcore/simulator...",
         "e2e_native_tools": true,
         "main_command": "pnpm exec cross-env WEAPP_VITE_E2E_RUNTIME_PROVIDER=headless WEAPP_VITE_E2E_DOM_ACCEPTANCE=1 WEAPP_VITE_E2E_CLEANUP_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE=1 WEAPP_VITE_E2E_DEV_SHUTDOWN_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE_DIR=.tmp/windows-startup-fallback/dev-process pnpm vitest run -c e2e/vitest.e2e.headless.config.ts e2e/ide/hmr-startup-fallback.runtime.test.ts --reporter=default --reporter=json --reporter=./e2e/scripts/domAcceptanceReport/reporter.ts --outputFile=.tmp/windows-startup-fallback/report.json",
         "e2e_platform": "weapp",
-        "artifact_name": "windows-startup-fallback-node-lts-1-${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
+        "artifact_name": "windows-startup-fallback-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
         "artifact_path": ".tmp/windows-startup-fallback/**\ndocs/reports/dom-acceptance/**\n"
       },
       "secrets": "inherit"
@@ -221,7 +221,7 @@
             "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
           ],
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -253,7 +253,7 @@
             "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
           ],
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -287,7 +287,7 @@
             "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
           ],
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -315,7 +315,7 @@
         "fail-fast": false,
         "matrix": {
           "node-version": [
-            "lts-1"
+            "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
         }
       },
@@ -336,7 +336,7 @@
     },
     "shared-compiler-hosts": {
       "if": "${{ !cancelled() && ((!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
-      "name": "Shared Compiler Hosts (${{ matrix.os }} / Node LTS-1)",
+      "name": "Shared Compiler Hosts (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -353,7 +353,7 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 30,
         "build_command": "pnpm --filter weapp-vite... --filter @mpcore/simulator... build",
         "e2e_native_tools": true,
@@ -365,41 +365,41 @@
     },
     "e2e-workspace-build-ubuntu": {
       "if": "${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}",
-      "name": "Shared Workspace Build (Ubuntu / Node LTS-1)",
+      "name": "Shared Workspace Build (Ubuntu / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 40,
         "build_command": "pnpm build:pkgs:ci",
         "main_command": "node --version",
-        "build_artifact_name": "e2e-workspace-ubuntu-node-lts-1-weapp-build"
+        "build_artifact_name": "e2e-workspace-ubuntu-weapp-build"
       },
       "secrets": "inherit"
     },
     "e2e-workspace-build-macos": {
       "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
-      "name": "Shared Workspace Build (macOS / Node LTS-1)",
+      "name": "Shared Workspace Build (macOS / Node lts)",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
         "pr_context": "${{ inputs.pr_context }}",
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
-        "node_version": "lts-1",
+        "node_version": "lts",
         "timeout_minutes": 40,
         "build_command": "pnpm build:pkgs:ci",
         "main_command": "node --version",
-        "build_artifact_name": "e2e-workspace-macos-node-lts-1-weapp-build"
+        "build_artifact_name": "e2e-workspace-macos-weapp-build"
       },
       "secrets": "inherit"
     },
     "miniapp-platform-build-gate": {
       "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
-      "name": "Miniapp Platform Build Gate (Ubuntu / Node LTS-1)",
+      "name": "Miniapp Platform Build Gate (Ubuntu / Node lts)",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -407,16 +407,16 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "lts",
         "timeout_minutes": 30,
-        "consume_build_artifact": "e2e-workspace-ubuntu-node-lts-1-weapp-build",
+        "consume_build_artifact": "e2e-workspace-ubuntu-weapp-build",
         "main_command": "pnpm e2e:platform:build"
       },
       "secrets": "inherit"
     },
     "bun-build-diagnostic": {
       "if": "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && inputs.hmr-diagnostic == 'bun-cli') }}",
-      "name": "Bun Build Artifact (${{ matrix.os }} / Node LTS-1)",
+      "name": "Bun Build Artifact (${{ matrix.os }} / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -442,18 +442,18 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 40,
         "build_command": "${{ matrix.build-command }}",
         "e2e_native_tools": true,
         "main_command": "node -e \"console.log('Bun workspace build artifact ready')\"",
-        "build_artifact_name": "miniapp-${{ matrix.os }}-node-lts-1-weapp-build"
+        "build_artifact_name": "miniapp-${{ matrix.os }}-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-weapp-build"
       },
       "secrets": "inherit"
     },
     "web-e2e-baseline-pr": {
       "if": "${{ !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
-      "name": "Web E2E Baseline (Node LTS-1)",
+      "name": "Web E2E Baseline (Node lts)",
       "needs": "e2e-workspace-build-macos",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -461,9 +461,9 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
-        "node_version": "lts-1",
+        "node_version": "lts",
         "timeout_minutes": 35,
-        "consume_build_artifact": "e2e-workspace-macos-node-lts-1-weapp-build",
+        "consume_build_artifact": "e2e-workspace-macos-weapp-build",
         "main_command": "pnpm e2e:web",
         "install_playwright": true,
         "artifact_name": "web-runtime-visual-pr",
@@ -473,7 +473,7 @@
     },
     "web-project-builds": {
       "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
-      "name": "Web Project Builds (Node LTS-1)",
+      "name": "Web Project Builds (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -481,16 +481,16 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 45,
-        "consume_build_artifact": "e2e-workspace-ubuntu-node-lts-1-weapp-build",
+        "consume_build_artifact": "e2e-workspace-ubuntu-weapp-build",
         "main_command": "pnpm e2e:web:build-projects"
       },
       "secrets": "inherit"
     },
     "web-browser-smoke": {
       "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
-      "name": "Web Browser Smoke (Firefox / WebKit / Node LTS-1)",
+      "name": "Web Browser Smoke (Firefox / WebKit / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -498,9 +498,9 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "timeout_minutes": 45,
-        "consume_build_artifact": "e2e-workspace-ubuntu-node-lts-1-weapp-build",
+        "consume_build_artifact": "e2e-workspace-ubuntu-weapp-build",
         "main_command": "pnpm e2e:web:browser-smoke",
         "install_playwright": true,
         "playwright_browsers": "firefox webkit"
@@ -509,7 +509,7 @@
     },
     "workspace-hmr-pr": {
       "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}",
-      "name": "Workspace HMR Changed Projects (Node LTS-1)",
+      "name": "Workspace HMR Changed Projects (Node lts)",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -517,10 +517,10 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "ubuntu-latest",
-        "node_version": "lts-1",
+        "node_version": "lts",
         "timeout_minutes": 60,
         "fetch_depth": 0,
-        "consume_build_artifact": "e2e-workspace-ubuntu-node-lts-1-weapp-build",
+        "consume_build_artifact": "e2e-workspace-ubuntu-weapp-build",
         "main_command": "pnpm audit:hmr:changed",
         "increase_ulimit": true,
         "artifact_name": "workspace-hmr-pr",
@@ -587,19 +587,19 @@
               "platform": "weapp",
               "os": "ubuntu-latest",
               "build-command": "pnpm build:pkgs:ci",
-              "node-version": "lts-1"
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
             },
             {
               "platform": "weapp",
               "os": "windows-latest",
               "build-command": "pnpm build:pkgs:ci:windows",
-              "node-version": "lts-1"
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
             },
             {
               "platform": "weapp",
               "os": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
               "build-command": "pnpm build:pkgs:ci:macos",
-              "node-version": "lts-1"
+              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
             }
           ]
         }
@@ -638,10 +638,10 @@
         "pr_profile": "ci-e2e",
         "e2e_exclude_projects": "${{ inputs.exclude-e2e-projects }}",
         "runs_on": "${{ matrix.os }}",
-        "node_version": "lts-1",
+        "node_version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
         "bun_version": "${{ matrix.bun-version }}",
         "timeout_minutes": 15,
-        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-lts-1-weapp-build",
+        "consume_build_artifact": "miniapp-${{ matrix.os }}-node-${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}-weapp-build",
         "e2e_native_tools": true,
         "main_command": "bun --version\npnpm e2e:bun\n",
         "artifact_name": "bun-cli-${{ matrix.os }}-${{ matrix.bun-version }}-${{ (fromJSON(inputs.pr_context).checkoutSha) }}",

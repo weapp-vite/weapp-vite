@@ -25,6 +25,8 @@ interface DiagnosticScenario {
   expected: string[]
 }
 
+const nodeSelector = `\${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}`
+
 async function workflow() {
   return readWorkflowFixture('ci-e2e.yml') as {
     on: { workflow_dispatch: { inputs: Record<string, { default: string, options: string[] }> } }
@@ -89,7 +91,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(config.concurrency.group).toContain('inputs.hmr-diagnostic || \'full\'')
     const job = config.jobs['shared-layout-windows-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('shared-layout-windows'))
-    expect(job.strategy?.matrix).toEqual({ 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [nodeSelector] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       build_command: 'pnpm build:pkgs:ci:windows',
@@ -105,7 +107,7 @@ describe('bounded HMR workflow diagnosis', () => {
     })
   })
 
-  it('isolates the native compiler batch diagnostic to Node LTS-1 on every OS', async () => {
+  it('isolates the native compiler batch diagnostic to the selected Node line on every OS', async () => {
     const { jobs } = await workflow()
     const job = jobs['native-compiler-batch-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('native-compiler-batch'))
@@ -117,23 +119,23 @@ describe('bounded HMR workflow diagnosis', () => {
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
       runs_on: `\${{ matrix.os }}`,
-      node_version: 'lts-1',
+      node_version: nodeSelector,
       e2e_exclude_projects: `\${{ inputs.exclude-e2e-projects }}`,
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/src/runtime/statefulHmr/compilerBatch.native.test.ts packages/weapp-vite/src/plugins/tailwindcss/contentInvalidation.test.ts packages/weapp-vite/src/plugins/tailwindcss/moduleDependencies.test.ts --maxWorkers=1 --no-file-parallelism --reporter=default --reporter=json --outputFile=.tmp/native-compiler-batch-report.json',
-      artifact_name: expect.stringMatching(/^native-compiler-batch-.*matrix\.os.*-node-lts-1-.*fromJSON\(inputs\.pr_context\)\.checkoutSha/u),
+      artifact_name: `native-compiler-batch-\${{ matrix.os }}-node-${nodeSelector}-\${{ (fromJSON(inputs.pr_context).checkoutSha) }}`,
       artifact_path: '.tmp/native-compiler-batch-report.json',
       timeout_minutes: 20,
     })
   })
 
-  it('keeps the process lifecycle diagnostic manual and scoped to Windows Node LTS-1', async () => {
+  it('keeps the process lifecycle diagnostic manual and scoped to the selected Windows Node line', async () => {
     const { jobs } = await workflow()
     const job = jobs['windows-process-narrow-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('windows-process-narrow'))
     expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [nodeSelector] })
     expect(job.with).toMatchObject({
       runs_on: 'windows-latest',
       build_command: 'pnpm exec turbo run build --filter=weapp-ide-cli...',
@@ -151,7 +153,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.needs).toBeUndefined()
     expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'node-version': [nodeSelector] })
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
@@ -173,8 +175,8 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.if).toBe(diagnosticCondition('windows-startup-fallback'))
     // 不再套单元素矩阵：artifact 名里只能出现别名，矩阵扩到两条线时无法区分实际版本。
     expect(job.strategy).toBeUndefined()
-    expect(job.with?.node_version).toBe('lts-1')
-    expect(job.with?.artifact_name).toContain('windows-startup-fallback-node-lts-1-')
+    expect(job.with?.node_version).toBe(nodeSelector)
+    expect(job.with?.artifact_name).toContain(`windows-startup-fallback-node-${nodeSelector}-`)
     expect(job.with?.main_command).toContain('WEAPP_VITE_E2E_RUNTIME_PROVIDER=headless WEAPP_VITE_E2E_DOM_ACCEPTANCE=1')
     expect(job.with?.main_command).toContain('WEAPP_VITE_E2E_DEV_SHUTDOWN_TRACE=1 WEAPP_VITE_E2E_DEV_PROCESS_TRACE_DIR=.tmp/windows-startup-fallback/dev-process')
     expect(job.with?.main_command).toContain('-c e2e/vitest.e2e.headless.config.ts e2e/ide/hmr-startup-fallback.runtime.test.ts')
@@ -196,8 +198,8 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.strategy?.['fail-fast']).toBe(false)
     expect(job.strategy?.matrix).toEqual({
       include: [
-        { 'node-version': 'lts-1', 'shard': 3 },
-        { 'node-version': 'lts-1', 'shard': 1 },
+        { 'node-version': nodeSelector, 'shard': 3 },
+        { 'node-version': nodeSelector, 'shard': 1 },
       ],
     })
     expect(job.with).toMatchObject({
@@ -220,7 +222,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.if).toBe(diagnosticCondition('plugin-watch-readiness'))
     expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': [nodeSelector] })
     expect(job.with).toMatchObject({
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/test/vite-plugin-project.test.ts --reporter=default --reporter=json --outputFile=.tmp/plugin-watch-readiness-report.json',
@@ -234,7 +236,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['lifecycle-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('lifecycle'))
-    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': [nodeSelector] })
     const commands = String(job.with?.main_command).trim().split('\n')
     expect(commands).toHaveLength(2)
     expect(commands[0]).toContain('snapshotBuild.integration.test.ts')
@@ -253,7 +255,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['runtime-publication-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('runtime-publication'))
-    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': [nodeSelector] })
     const commands = String(job.with?.main_command)
     for (const file of ['scripts/utils/atomicRename.test.ts', 'scripts/editSequence/buildSources.test.ts', 'scripts/editSequence/frameworkSources.test.ts', 'devBuildCompletion.test.ts', 'hmrOutputDiagnostics.test.ts', 'statefulArtifactMeasurement.deadline.test.ts', 'auto-import-vue-sfc.test.ts', 'external-linked-vue-component.hmr.test.ts', 'issue-1134-native-topology.runtime.test.ts', 'script-setup-external-src.runtime.test.ts', 'issue-1015-css-hmr.runtime.test.ts', 'issue-1140-mode-cache.runtime.test.ts', 'issue-1058-template-tags.runtime.test.ts']) {
       expect(commands).toContain(file)

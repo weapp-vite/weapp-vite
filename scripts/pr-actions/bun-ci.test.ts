@@ -6,6 +6,7 @@ import { expression, readWorkflowFixture, systems } from '../workflowFixture.mjs
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const bunMatrix = expression('fromJSON(inputs.pr_context).ciToolchain.bun.matrix')
+const nodeSelector = expression(`fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1'`)
 
 it('normalizes Bun test globs for Windows test discovery', async () => {
   vi.doMock('node:path', () => ({
@@ -36,7 +37,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(diagnostic.strategy.matrix.include.map((row: { os: string }) => row.os)).toEqual(systems)
   expect(diagnostic.with.build_artifact_name).toBe(job.with.consume_build_artifact)
   expect(job).not.toHaveProperty('continue-on-error')
-  expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-lts-1-weapp-build`)
+  expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-${nodeSelector}-weapp-build`)
   expect(job.with).not.toHaveProperty('checkout_ref')
   expect(job.with.bun_version).toBe(expression('matrix.bun-version'))
   expect(job.with.main_command).toContain('pnpm e2e:bun')
