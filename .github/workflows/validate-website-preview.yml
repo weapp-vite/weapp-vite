@@ -34,7 +34,7 @@ jobs:
         with:
           context: ${{ inputs.pr_context }}
           profile: deploy-website
-          node-version: lts-1
+          node-version: lts
 
       - name: Download website build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

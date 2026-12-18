@@ -23,14 +23,25 @@ export function selectLatestNodeSupportExecutions(entries) {
   return [...latest.values()]
 }
 
-/** Node 角色验收必须同时回读消费者和 Dashboard 原始证据。 */
+async function findNodeSupportReports(directory) {
+  const entries = await readdir(directory, { withFileTypes: true })
+  const reports = await Promise.all(entries.map(async (entry) => {
+    const filename = path.join(directory, entry.name)
+    if (entry.isDirectory()) {
+      return findNodeSupportReports(filename)
+    }
+    if (entry.isFile() && entry.name === 'node-support.json') {
+      return [{ directory, report: JSON.parse(await readFile(filename, 'utf8')) }]
+    }
+    return []
+  }))
+  return reports.flat()
+}
+
+/** 单个 artifact 下载时报告会平铺在根目录，多个 artifact 时各自位于子目录；递归定位以兼容两种布局。 */
 export async function aggregateNodeSupportDirectory(plan, reportsRoot, commit) {
   assertConsumerExecutionIdentity(plan.identity)
-  const directories = (await readdir(reportsRoot, { withFileTypes: true })).filter(entry => entry.isDirectory())
-  const entries = selectLatestNodeSupportExecutions(await Promise.all(directories.map(async (entry) => {
-    const directory = path.join(reportsRoot, entry.name)
-    return { directory, report: JSON.parse(await readFile(path.join(directory, 'node-support.json'), 'utf8')) }
-  })))
+  const entries = selectLatestNodeSupportExecutions(await findNodeSupportReports(reportsRoot))
   const result = aggregateNodeSupport(plan, entries.map(entry => entry.report), commit)
   for (const { report, directory } of entries) {
     const consumerBytes = await readFile(path.join(directory, 'consumer-evidence.json'))

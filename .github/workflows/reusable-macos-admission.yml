@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: lts-1
+          node-version: "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
       - name: Verify server-side worker and PR identity
         env:
           GITHUB_TOKEN: ${{ github.token }}

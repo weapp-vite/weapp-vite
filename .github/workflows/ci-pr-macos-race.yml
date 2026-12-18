@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node
         with:
-          node-version: lts-1
+          node-version: lts
       - name: Race frozen macOS checks or clean up completed source
         env:
           GITHUB_TOKEN: ${{ github.token }}

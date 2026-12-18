@@ -6,6 +6,8 @@ import { assertFrozenConsumerIdentity } from '../consumerBatches/identity.mjs'
 export const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 /** 支持的 Node major 以 CI 工具链策略的最低版本表为唯一来源。 */
 export const nodeSupportMajors = supportedNodeMajors(readCiToolchain())
+/** 当前最新支持线（列表最后一条）；PR 只冻结并验证这条线，上一条线随定时任务完整验收。 */
+export const currentNodeSupportMajors = nodeSupportMajors.slice(-1)
 const versionPattern = /^v?(\d+)\.(\d+)\.(\d+)$/u
 
 export function normalizedNodeVersion(value) {
@@ -25,9 +27,20 @@ export function minimumNodeVersions(engines) {
   return minimums
 }
 
-export function createNodeSupportPlan(identity, minimums) {
+function normalizePlanMajors(majors) {
+  const selected = majors.map(String)
+  const allowed = [nodeSupportMajors.map(String), currentNodeSupportMajors.map(String)]
+  assert(
+    allowed.some(expected => expected.length === selected.length && expected.every((major, index) => major === selected[index])),
+    'Unsupported Node support major selection',
+  )
+  return selected
+}
+
+export function createNodeSupportPlan(identity, minimums, majors = nodeSupportMajors) {
   assertFrozenConsumerIdentity(identity)
-  const roles = nodeSupportMajors.map(major => ({ id: `minimum-${major}`, node: normalizedNodeVersion(minimums[major]) }))
+  const selected = normalizePlanMajors(majors)
+  const roles = selected.map(major => ({ id: `minimum-${major}`, node: normalizedNodeVersion(minimums[major]) }))
   const matrix = [...new Set(roles.map(role => role.node))].sort((left, right) => left.localeCompare(right, 'en', { numeric: true })).map(node => ({
     id: `node-${node.replaceAll('.', '-')}`,
     node,
@@ -41,7 +54,8 @@ export function assertNodeSupportPlan(plan) {
   const { planHash, ...content } = plan ?? {}
   assert.equal(planHash, hash(content), 'Node support plan digest mismatch')
   const minimums = Object.fromEntries(plan.roles.filter(role => role.id.startsWith('minimum-')).map(role => [role.id.slice(8), role.node]))
-  assert.deepEqual(plan, createNodeSupportPlan(plan.identity, minimums), 'Node support role inventory changed')
+  const minimumMajors = Object.keys(minimums).map(Number).sort((left, right) => left - right)
+  assert.deepEqual(plan, createNodeSupportPlan(plan.identity, minimums, minimumMajors), 'Node support role inventory changed')
 }
 
 /** 相同完整版本可共用一次执行；每条支持线最低版本的逻辑支持合同仍逐项验收。 */
