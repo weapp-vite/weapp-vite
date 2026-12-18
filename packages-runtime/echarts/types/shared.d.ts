@@ -55,6 +55,10 @@ export interface EChartsProps {
   manualUpdate?: boolean
   /** 画布自动重建时最多暂存的追加批次，默认 64；0 表示不暂存。 */
   appendBufferLimit?: number
+  /** 默认复制输入。borrow 模式要求业务在图表仍使用数据时不再修改或复用原缓冲区。 */
+  appendOwnership?: 'copy' | 'borrow'
+  /** 挂载时启用；仅在 series.data 和 dataset.source 始终不可变时复用来源指纹。 */
+  immutableSources?: boolean
   /** 按系列滚动保留最近的追加数据，未设置则不裁剪。 */
   appendWindow?: EChartsAppendWindow
   /** 不可见时继续写入、暂停接收、仅保留每个系列最后一批或合并相邻批次。 */
@@ -203,6 +207,18 @@ export interface EChartsAppendStats {
   dropped: number
   pending: number
   maxWaitMs: number
+  /** 已接收的可识别行数，紧凑线路按整条计。 */
+  receivedPoints: number
+  /** 引擎已接受的行数，不扣除滑动窗口淘汰。 */
+  consumedPoints: number
+  failedPoints: number
+  cancelledPoints: number
+  /** 已成功写入部分行、剩余行失败或取消的批数。 */
+  partial: number
+  /** 队列剩余有效载荷的估算字节数，不含引擎和 JS 对象头。 */
+  pendingBytes: number
+  /** 当前最早一批已等待的毫秒数。 */
+  currentWaitMs: number
 }
 
 /** 仅约束 appendData；同时配置时取两种窗口的交集。 */

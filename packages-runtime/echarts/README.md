@@ -475,9 +475,15 @@ const stream = createEChartsStream(zr, {
 
 自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据。每轮最多提交 4 片，每片初始最多 512 行，按耗时缩小到最低 32 行。达到 6 毫秒后让出执行权；这不是硬时限，单条线路和一次引擎调用不能拆分。TypedArray 按完整行、紧凑线路按整条切分。时间有序性和线路格式按原批次验证，坏批次通过 `error` 报告，不与相邻批次拼接。
 
-前台大批次也会分帧消费。空队列直接接收的前台大批次不复制，请在 `getPendingAppendCount()` 归零前不要修改输入。恢复开始时已暂存的批次会在 `inited` 前写入，新输入排在后面。用 `:append-buffer-limit="16"` 调整队列容量（默认 64，0 禁用暂存与切片）。溢出同步抛出 `RangeError`。样式更新保留待处理批次；显式替换系列数据或数据集时仅丢弃受影响的批次，`notMerge`、切换配置、`clear()` 和 `dispose()` 清空队列。
+前台大批次也会分帧消费。默认 `append-ownership="copy"` 会在调用返回前复制输入，可立即复用蓝牙、WebSocket 的数组或二进制缓冲区。显式设置 `append-ownership="borrow"` 可省去输入快照，只适用于不再修改的数据。切片和合并仍可能分配内存，队列归零后引擎仍可能引用原始数据；需要复用缓冲区时不要选此模式。
 
-`getAppendStats()` 按原始输入批次统计 `received`、`consumed`、`dropped`、`pending` 和累计最长等待 `maxWaitMs`，不包含样本内容。`getPendingAppendCount()` 则按合并后的队列项计数。向 `createEChartsDiagnostics` 传入 `getAppendStats: () => component.getAppendStats()`，即可在 `report.append` 读取每秒输入、消费和丢弃批数以及当前积压和最长等待。微信示例：`pages/chart-gallery/index?chart=scatter&diagnostics=1`。
+恢复开始时已暂存的批次会在 `inited` 前写入，新输入排在后面。用 `:append-buffer-limit="16"` 调整队列容量（默认 64，0 禁用暂存与切片）。溢出同步抛出 `RangeError`。样式更新保留待处理批次；显式替换系列数据或数据集时仅丢弃受影响的批次，`notMerge`、切换配置、`clear()` 和 `dispose()` 清空队列。默认检查原地修改；若 `series.data` 和 `dataset.source` 连同嵌套内容永远不可变，可在挂载时设置 `immutable-sources` 复用数据指纹，更新时必须换新引用。
+
+`getAppendStats()` 按原始批次统计。`received` 等于全部成功 `consumed`、部分成功 `partial`、整批丢弃 `dropped` 和等待中 `pending` 之和。`getPendingAppendCount()` 则按合并后的队列项计数。
+
+- `receivedPoints`、`consumedPoints`、`failedPoints`、`cancelledPoints` 按可识别数据行计数，紧凑线路按整条计。失败时保留已成功提交的点，当前批次未提交的剩余点计为失败；暂停丢弃、被新批次替代或清空的剩余点计为取消。滑动窗口淘汰不是丢弃。无法识别的残行只计失败批次。
+- `currentWaitMs` 是队首当前等待时间，`maxWaitMs` 是已结束批次的最长等待时间。`pendingBytes` 估算剩余数据载荷，不是 JS 堆或 GPU 使用量。
+- 向 `createEChartsDiagnostics` 传入 `getAppendStats: () => component.getAppendStats()`，在 `report.append` 查看批次和点数吞吐、失败及取消增量和队列快照。微信示例：`pages/chart-gallery/index?chart=scatter&diagnostics=1`。
 
 ### 滑动窗口和后台输入
 

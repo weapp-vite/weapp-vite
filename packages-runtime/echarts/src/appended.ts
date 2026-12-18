@@ -68,6 +68,15 @@ function rowStride(model: LiveSeries, raw: RawData, typed = ArrayBuffer.isView(m
   return typed && !model.getLineCoords ? raw.dimensions.length : 1
 }
 
+/** 回收画布时只保留行布局，后台收到二进制批次时不再依赖已销毁的图表。 */
+export function captureAppendLayouts(chart: EChartsType) {
+  const layouts: { lines: boolean, stride: number }[] = []
+  modelOf(chart)?.eachRawSeries((model, index) => {
+    layouts[index] = { lines: !!model.getLineCoords, stride: rowStride(model, model.getRawData()) }
+  })
+  return layouts
+}
+
 /** 普通数组按行切片，TypedArray 按原始维度切片；紧凑线路由点数决定行宽。 */
 export function getAppendLayout(chart: EChartsType, seriesIndex: number) {
   const model = modelOf(chart).getSeriesByIndex(seriesIndex)

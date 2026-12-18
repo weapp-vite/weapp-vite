@@ -425,7 +425,13 @@ function onReady() {
       getAppendStats: () => component.getAppendStats(),
       onReport({ append }) {
         if (append) {
-          throughput.value = `输入 ${append.receivedPerSecond.toFixed(1)} · 消费 ${append.consumedPerSecond.toFixed(1)} · 丢弃 ${append.droppedPerSecond.toFixed(1)} 批/秒\n待处理 ${append.pending} 批 · 最长等待 ${append.maxWaitMs} ms`
+          throughput.value = [
+            `输入 ${append.receivedPerSecond.toFixed(1)} · 消费 ${append.consumedPerSecond.toFixed(1)} · 丢弃 ${append.droppedPerSecond.toFixed(1)} 批/秒`,
+            `接收 ${append.receivedPointsPerSecond?.toFixed(0)} · 写入 ${append.consumedPointsPerSecond?.toFixed(0)} 点/秒`,
+            `待处理 ${append.pending} 批 · ${((append.pendingBytes ?? 0) / 1024).toFixed(1)} KiB · 已等 ${append.currentWaitMs} ms`,
+            `最长 ${append.maxWaitMs} ms · 部分成功 ${append.partial} 批`,
+            `失败 ${append.failedPoints} 点 · 取消 ${append.cancelledPoints} 点`,
+          ].join('\n')
         }
       },
     })

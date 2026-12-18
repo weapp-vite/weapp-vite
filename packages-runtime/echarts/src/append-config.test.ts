@@ -81,6 +81,48 @@ it('distinguishes equivalent reactive clones from in-place edits of nested and t
   expect(update(option)).toEqual([])
 })
 
+it('takes a fresh mutable baseline for each burst, including same-reference changes between bursts', () => {
+  const config = createAppendConfig()
+  const data = [[1, 2], [3, 4]]
+  const option: EChartsOption = { series: { type: 'scatter', data } }
+  config.reset(option)
+  data[1][1] = 5
+  config.reset(option)
+  expect(config.update({ series: { data: [[1, 2], [3, 5]] } }, undefined, true)(0)).toBe(false)
+  data[1][1] = 4
+  expect(config.update(option, undefined, true)(0)).toBe(true)
+})
+
+it('reuses immutable source fingerprints across styles and bursts but not across lifetimes', () => {
+  const config = createAppendConfig(true)
+  let reads = 0
+  const rows = new Proxy([[1, 2]], {
+    get(target, key, receiver) {
+      if (key === '0') {
+        reads++
+      }
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  const option: EChartsOption = {
+    dataset: { source: rows },
+    series: [{ type: 'scatter', data: rows }, { type: 'scatter' }],
+  }
+  const indices = [0, 1]
+  config.reset(option)
+  expect(reads).toBe(1)
+  expect(indices.filter(config.update({ ...option, color: ['red'] }, undefined, true))).toEqual([])
+  config.reset(option)
+  expect(reads).toBe(1)
+  expect(indices.filter(config.update({ dataset: { source: [[1, 2]] } }, undefined, true))).toEqual([])
+  expect(indices.filter(config.update({ dataset: { source: [[1, 3]] } }, undefined, true))).toEqual([1])
+  expect(indices.filter(config.update({ series: { data: rows } }))).toEqual([0])
+
+  config.reset()
+  config.reset(option)
+  expect(reads).toBe(2)
+})
+
 it('limits dataset invalidation to dependent series, including transformed sources and implicit dataset zero', () => {
   const config = createAppendConfig()
   const source = [[1, 2]]

@@ -1,5 +1,6 @@
 import type { EChartsType } from 'echarts'
 import type { EChartsAppendStats, EChartsAppendWindow } from './types'
+import { prepareAppendInput } from './append-input'
 import { getAppendLayout, isDataArray, prepareAppendWindow, validatePackedLines } from './appended'
 
 type Batch = Parameters<EChartsType['appendData']>[0]
@@ -12,6 +13,12 @@ interface Layout {
 interface Part {
   data: Batch['data']
   time: number
+  size: number
+  bytes: number
+  points: number
+  written: number
+  borrow: boolean
+  blocks?: Batch['data'][]
 }
 interface Entry {
   seriesIndex: number
@@ -91,6 +98,26 @@ function sliceEnd(data: Batch['data'], offset: number, layout: Layout, rows: num
   return end
 }
 
+// 独立分块后，已写入引擎的视图不会一直钉住整个 TypedArray 的底层缓冲。
+function partition(part: Part, layout: Layout) {
+  const { data } = part
+  if (part.borrow || Array.isArray(data) || data.length <= sliceRows) {
+    return
+  }
+  let start = 0
+  const blocks: Batch['data'][] = []
+  while (start < data.length) {
+    const end = sliceEnd(data, start, layout, sliceRows)
+    if (!start && end === data.length) {
+      return
+    }
+    blocks.push(data.slice(start, end))
+    start = end
+  }
+  part.blocks = blocks.reverse()
+  part.data = part.blocks.pop()
+}
+
 /** 按原始批次保留边界。配置失效、异常及回放延迟按输入批次计，不按图表写入次数计。 */
 export function createAppendQueue(options?: {
   stats: EChartsAppendStats
@@ -109,22 +136,51 @@ export function createAppendQueue(options?: {
   let boundary = 0
   let rows = sliceRows
   let draining = false
+  let applying: Entry | undefined
+  let cancelApplying = false
 
-  function remove(entry: Entry) {
-    if (pending.delete(entry)) {
-      used -= entry.size
+  function release(entry: Entry, next: number, outcome: 'consumed' | 'failedPoints' | 'cancelledPoints') {
+    while (entry.index < next) {
+      const part = entry.parts[entry.index]!
+      entry.index++
+      used -= part.size
+      entry.size -= part.size
       if (stats) {
-        const left = entry.parts.length - entry.index
-        stats.pending -= left
-        stats.dropped += left
+        stats.pending--
+        stats.pendingBytes -= part.bytes
+        stats.maxWaitMs = Math.max(stats.maxWaitMs, Date.now() - part.time)
+        if (outcome === 'consumed') {
+          stats.consumed++
+          stats.consumedPoints += part.points - part.written
+        }
+        else {
+          stats[outcome] += part.points - part.written
+          stats[part.written ? 'partial' : 'dropped']++
+        }
       }
+      part.data = undefined
+      part.blocks = undefined
+    }
+    entry.layout = undefined
+    entry.offset = 0
+    if (entry.index === entry.parts.length) {
+      pending.delete(entry)
       if (entry === tail) {
         tail = undefined
       }
     }
   }
 
-  function push({ seriesIndex, data }: Batch, limit: number, policy: 'continue' | 'latest' | 'merge' = 'continue', live = false) {
+  function remove(entry: Entry) {
+    if (applying === entry) {
+      // 引擎回调可能同步 clear/dispose，已交给引擎的切片要等调用返回后再结算。
+      cancelApplying = true
+      return
+    }
+    release(entry, entry.parts.length, 'cancelledPoints')
+  }
+
+  function push({ seriesIndex, data }: Batch, limit: number, policy: 'continue' | 'latest' | 'merge' = 'continue', input?: { live?: boolean, borrow?: boolean, points: number }) {
     if (!Number.isSafeInteger(seriesIndex) || seriesIndex < 0) {
       throw new RangeError('Invalid append series index.')
     }
@@ -142,45 +198,16 @@ export function createAppendQueue(options?: {
         }
       }
     }
-    const merge = policy === 'merge' && tail?.seriesIndex === seriesIndex && !tail.offset
+    const merge = policy === 'merge' && tail?.seriesIndex === seriesIndex && !tail.layout
       && compatible(tail.parts[tail.index]!.data, data)
     if (!Number.isSafeInteger(limit) || limit < 1 || (!previous && !merge && pending.size >= limit)) {
       throw new RangeError('ECharts append buffer limit reached or invalid.')
     }
-    let size = 0
-    function reserve(count: number) {
-      size += count
-      if (used - (previous?.size ?? 0) + size > maxQueuedElements) {
-        throw new RangeError('ECharts append buffer exceeds 100000 elements.')
-      }
-    }
-
-    function copy(value: unknown): unknown {
-      if (isDataArray(value)) {
-        reserve(value.length)
-        if (Array.isArray(value)) {
-          return value.map(copy)
-        }
-        const TypedArray = value.constructor as new (source: ArrayLike<unknown>) => ArrayLike<unknown>
-        return new TypedArray(value)
-      }
-      if (value instanceof Date) {
-        return new Date(value.getTime())
-      }
-      if (value && typeof value === 'object') {
-        const keys = Object.keys(value)
-        reserve(keys.length)
-        const item: Record<string, unknown> = { ...value }
-        for (const key of keys) {
-          item[key] = copy(item[key])
-        }
-        return item
-      }
-      return value
-    }
-
-    // 前台超大批次沿用引擎的数据所有权，只持有当前输入，避免为切片再深拷贝全量数据。
-    const part = { data: live ? data : copy(data), time: Date.now() }
+    const borrow = input?.borrow ?? false
+    const capacity = input?.live ? Infinity : maxQueuedElements - used + (previous?.size ?? 0)
+    const payload = prepareAppendInput(data, borrow, capacity)
+    const size = input?.live ? 0 : payload.size
+    const part: Part = { data: payload.data, size, bytes: payload.bytes, time: Date.now(), points: input?.points ?? data.length, written: 0, borrow }
     if (previous) {
       remove(previous)
     }
@@ -195,26 +222,32 @@ export function createAppendQueue(options?: {
     used += size
     if (stats) {
       stats.pending++
+      stats.pendingBytes += part.bytes
     }
   }
 
   function step(entry: Entry, append: Apply, budget: number) {
     const { parts, index, offset, seriesIndex } = entry
     const first = parts[index]!
-    const data = first.data
     let next = index + 1
-    let end = data.length
-    let failed = false
     try {
-      const layout = entry.layout ??= options?.inspect({ seriesIndex, data }) ?? { stride: 1, packed: false, separate: false }
-      end = sliceEnd(data, offset, layout, budget)
+      if (!entry.layout) {
+        entry.layout = options?.inspect({ seriesIndex, data: first.data }) ?? { stride: 1, packed: false, separate: false }
+        if (Number.isFinite(budget)) {
+          partition(first, entry.layout)
+        }
+      }
+      const { layout } = entry
+      const data = first.data
+      const end = sliceEnd(data, offset, layout, budget)
+      applying = entry
       if (offset || end < data.length) {
         append({ seriesIndex, data: Array.isArray(data) ? data.slice(offset, end) : data.subarray(offset, end) })
       }
       else {
         let length = data.length
         // 包含时间约束或紧凑线路时按原批次校验和提交，失败不牵连相邻输入。
-        if (!layout.separate && !layout.packed) {
+        if (!first.blocks && !layout.separate && !layout.packed) {
           while (next < parts.length) {
             const part = parts[next]!.data
             if (part.length % layout.stride || length + part.length > budget * layout.stride) {
@@ -226,31 +259,52 @@ export function createAppendQueue(options?: {
         }
         append({ seriesIndex, data: combine(parts, index, next, length) })
       }
+      if (end < data.length || first.blocks?.length) {
+        let points = (end - offset) / layout.stride
+        if (layout.packed) {
+          points = 0
+          for (let i = offset; i < end; i += 1 + data[i] * 2) {
+            points++
+          }
+        }
+        if (!first.borrow && Array.isArray(data)) {
+          data.fill(undefined, offset, end)
+        }
+        const bytes = Math.floor(first.bytes * points / (first.points - first.written))
+        first.written += points
+        first.bytes -= bytes
+        if (stats) {
+          stats.pendingBytes -= bytes
+          stats.consumedPoints += points
+        }
+        if (end === data.length) {
+          first.data = first.blocks!.pop()
+          entry.offset = 0
+        }
+        else {
+          entry.offset = end
+        }
+        return
+      }
+      release(entry, next, 'consumed')
     }
     catch (error) {
       if (!options) {
         throw error
       }
-      failed = true
+      if (pending.has(entry)) {
+        release(entry, next, 'failedPoints')
+      }
       options.onError(error)
     }
-    if (!pending.has(entry)) {
-      return
-    }
-    if (!failed && end < data.length) {
-      entry.offset = end
-      return
-    }
-    if (stats) {
-      stats.pending -= next - index
-      stats[failed ? 'dropped' : 'consumed'] += next - index
-      stats.maxWaitMs = Math.max(stats.maxWaitMs, Date.now() - first.time)
-    }
-    entry.layout = undefined
-    entry.offset = 0
-    entry.index = next
-    if (next === parts.length) {
-      remove(entry)
+    finally {
+      applying = undefined
+      if (cancelApplying) {
+        cancelApplying = false
+        if (pending.has(entry)) {
+          remove(entry)
+        }
+      }
     }
   }
 
@@ -345,6 +399,10 @@ export function createAppendQueue(options?: {
     play,
     pause,
     clear,
+    get currentWaitMs() {
+      const first = pending.values().next().value
+      return first ? Math.max(0, Date.now() - first.parts[first.index]!.time) : 0
+    },
     get size() { return pending.size },
   }
 }

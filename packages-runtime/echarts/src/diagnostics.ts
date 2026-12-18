@@ -25,17 +25,39 @@ export interface EChartsPerformanceReport {
   estimatedBytes: number
   /** 提供者作用域内的预留量，包含未释放的隐藏实例。 */
   budget?: CanvasBudgetUsage
-  /** 仅在提供 getAppendStats 时统计；速率按当前窗口的实际时长折算为批/秒。 */
+  /** 仅在提供 getAppendStats 时统计；按窗口实际时长折算速率，旧版批次统计不含可选指标。 */
   append?: {
     receivedPerSecond: number
     consumedPerSecond: number
     droppedPerSecond: number
+    /** 每秒实际接收的数据点数，不按批大小推算。 */
+    receivedPointsPerSecond?: number
+    /** 每秒实际消费的数据点数，包括部分消费的批次中已消费的点。 */
+    consumedPointsPerSecond?: number
+    /** 窗口内部分消费的批数。 */
+    partial?: number
+    /** 窗口内消费失败的点数。 */
+    failedPoints?: number
+    /** 窗口内取消的点数。 */
+    cancelledPoints?: number
     /** 窗口结束时仍在排队的批数。 */
     pending: number
+    /** 窗口结束时排队数据的估算字节数。 */
+    pendingBytes?: number
+    /** 窗口结束时队首已等待的毫秒数。 */
+    currentWaitMs?: number
     /** 追加队列自上次重置以来的最大等待毫秒数，不是窗口内的增量。 */
     maxWaitMs: number
   }
 }
+
+type AppendStats = Pick<EChartsAppendStats, 'received' | 'consumed' | 'dropped' | 'pending' | 'maxWaitMs'> & Partial<EChartsAppendStats>
+type AppendReport = NonNullable<EChartsPerformanceReport['append']>
+
+const outcomeCounts = ['partial', 'failedPoints', 'cancelledPoints'] as const
+const queueGauges = ['pendingBytes', 'currentWaitMs'] as const
+const appendCounters = ['received', 'consumed', 'dropped', 'receivedPoints', 'consumedPoints', ...outcomeCounts] as const
+const appendDetails = ['receivedPointsPerSecond', 'consumedPointsPerSecond', ...outcomeCounts, ...queueGauges] as const
 
 export interface EChartsDiagnosticsOptions {
   /** 默认每秒报告一次，最短 250 毫秒。 */
@@ -47,8 +69,8 @@ export interface EChartsDiagnosticsOptions {
   /** 达到该间隔时视为长空闲，不计入帧间隔统计，默认 1000 毫秒。 */
   idleGapMs?: number
   budget?: CanvasBudgetUsage
-  /** 启动、恢复及每个窗口结束时读取累计批数，不逐帧采样。 */
-  getAppendStats?: () => EChartsAppendStats
+  /** 启动、恢复及每个窗口结束时读取追加统计，兼容只返回批次统计的提供方。 */
+  getAppendStats?: () => AppendStats
   onReport: (report: EChartsPerformanceReport) => void
 }
 
@@ -85,6 +107,23 @@ function metric<T extends number | null>(value: T): T {
   return value
 }
 
+function sampleAppend(append: AppendReport) {
+  const result: AppendReport = {
+    receivedPerSecond: metric(append.receivedPerSecond),
+    consumedPerSecond: metric(append.consumedPerSecond),
+    droppedPerSecond: metric(append.droppedPerSecond),
+    pending: metric(append.pending),
+    maxWaitMs: metric(append.maxWaitMs),
+  }
+  for (const key of appendDetails) {
+    const value = append[key]
+    if (value !== undefined) {
+      result[key] = metric(value)
+    }
+  }
+  return Object.freeze(result)
+}
+
 /** 只投影诊断数值，避免回调附加的业务数据或自定义序列化函数进入历史。 */
 function sample(report: EChartsPerformanceReport, atMs: number) {
   const { append, budget } = report
@@ -106,15 +145,7 @@ function sample(report: EChartsPerformanceReport, atMs: number) {
     pixels: metric(report.pixels),
     estimatedBytes: metric(report.estimatedBytes),
     ...(budget && { budget: Object.freeze({ activeCount: metric(budget.activeCount), usedPixels: metric(budget.usedPixels) }) }),
-    ...(append && {
-      append: Object.freeze({
-        receivedPerSecond: metric(append.receivedPerSecond),
-        consumedPerSecond: metric(append.consumedPerSecond),
-        droppedPerSecond: metric(append.droppedPerSecond),
-        pending: metric(append.pending),
-        maxWaitMs: metric(append.maxWaitMs),
-      }),
-    }),
+    ...(append && { append: sampleAppend(append) }),
   })
 }
 
@@ -222,18 +253,16 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
   let maxRender = 0
   let maxGap = 0
   let slow = 0
-  let previousReceived = 0
-  let previousConsumed = 0
-  let previousDropped = 0
+  const previous: Partial<Record<typeof appendCounters[number], number | undefined>> | undefined = getAppendStats && {}
 
   function reset(time: number, stats = getAppendStats?.()) {
     started = time
     frames = elapsed = maxRender = maxGap = slow = gapCount = longFrames = 0
-    if (stats) {
+    if (stats && previous) {
       // 提供方可能复用同一对象，只保留窗口起点的计数。
-      previousReceived = stats.received
-      previousConsumed = stats.consumed
-      previousDropped = stats.dropped
+      for (const key of appendCounters) {
+        previous[key] = stats[key]
+      }
     }
   }
 
@@ -306,17 +335,40 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
       ...(budget && { budget: { activeCount: budget.activeCount, usedPixels: budget.usedPixels } }),
     }
     const stats = getAppendStats?.()
-    if (stats) {
-      const { received, consumed, dropped, pending, maxWaitMs } = stats
-      // 任一累计值回退表示队列已重置，三项都从零开始计算。
-      const restarted = received < previousReceived || consumed < previousConsumed || dropped < previousDropped
-      result.append = {
-        receivedPerSecond: (received - (restarted ? 0 : previousReceived)) * 1000 / durationMs,
-        consumedPerSecond: (consumed - (restarted ? 0 : previousConsumed)) * 1000 / durationMs,
-        droppedPerSecond: (dropped - (restarted ? 0 : previousDropped)) * 1000 / durationMs,
-        pending: metric(pending),
-        maxWaitMs: metric(maxWaitMs),
+    if (stats && previous) {
+      // 任一累计计数回退表示队列已重置；积压和等待时间的下降不算重置。
+      const restarted = appendCounters.some((key) => {
+        const current = stats[key]
+        const start = previous[key]
+        return current !== undefined && start !== undefined && current < start
+      })
+      const delta = (value: number, start: number | undefined) => restarted ? value : value - (start ?? value)
+      const append: AppendReport = {
+        receivedPerSecond: delta(stats.received, previous.received) * 1000 / durationMs,
+        consumedPerSecond: delta(stats.consumed, previous.consumed) * 1000 / durationMs,
+        droppedPerSecond: delta(stats.dropped, previous.dropped) * 1000 / durationMs,
+        pending: metric(stats.pending),
+        maxWaitMs: metric(stats.maxWaitMs),
       }
+      if (stats.receivedPoints !== undefined) {
+        append.receivedPointsPerSecond = delta(stats.receivedPoints, previous.receivedPoints) * 1000 / durationMs
+      }
+      if (stats.consumedPoints !== undefined) {
+        append.consumedPointsPerSecond = delta(stats.consumedPoints, previous.consumedPoints) * 1000 / durationMs
+      }
+      for (const key of outcomeCounts) {
+        const value = stats[key]
+        if (value !== undefined) {
+          append[key] = delta(value, previous[key])
+        }
+      }
+      for (const key of queueGauges) {
+        const value = stats[key]
+        if (value !== undefined) {
+          append[key] = metric(value)
+        }
+      }
+      result.append = append
     }
     reset(time, stats)
     onReport(result)

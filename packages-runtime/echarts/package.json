@@ -69,6 +69,7 @@
     "dist",
     "examples",
     "src/append-config.ts",
+    "src/append-input.ts",
     "src/append-queue.ts",
     "src/appended.ts",
     "src/injection.ts",

@@ -128,6 +128,93 @@ it('measures append batch rates without counting preexisting or paused work, eve
   }
 })
 
+it('reports point throughput and window outcomes without treating a draining queue as a reset', () => {
+  vi.useFakeTimers()
+  const chart = create()
+  const stats = {
+    received: 5,
+    consumed: 2,
+    dropped: 1,
+    pending: 2,
+    maxWaitMs: 40,
+    receivedPoints: 150,
+    consumedPoints: 60,
+    failedPoints: 5,
+    cancelledPoints: 3,
+    partial: 1,
+    pendingBytes: 656,
+    currentWaitMs: 30,
+  }
+  const history = createEChartsDiagnosticsHistory()
+  const meter = createEChartsDiagnostics(chart, {
+    interval: 500,
+    getAppendStats: () => stats,
+    onReport: history.onReport,
+  })
+  try {
+    Object.assign(stats, {
+      received: 7,
+      consumed: 4,
+      dropped: 2,
+      pending: 1,
+      receivedPoints: 180,
+      consumedPoints: 117,
+      failedPoints: 7,
+      cancelledPoints: 6,
+      partial: 2,
+      pendingBytes: 400,
+      currentWaitMs: 10,
+    })
+    vi.advanceTimersByTime(500)
+    expect(history.snapshot().reports[0]?.append).toStrictEqual({
+      receivedPerSecond: 4,
+      consumedPerSecond: 4,
+      droppedPerSecond: 2,
+      receivedPointsPerSecond: 60,
+      consumedPointsPerSecond: 114,
+      partial: 1,
+      failedPoints: 2,
+      cancelledPoints: 3,
+      pending: 1,
+      pendingBytes: 400,
+      currentWaitMs: 10,
+      maxWaitMs: 40,
+    })
+
+    // 只有失败点数回退，也应重置所有累计计数的基线。
+    Object.assign(stats, { receivedPoints: 200, consumedPoints: 142, failedPoints: 2 })
+    vi.advanceTimersByTime(500)
+    expect(history.snapshot().reports[1]?.append).toMatchObject({
+      receivedPerSecond: 14,
+      consumedPerSecond: 8,
+      droppedPerSecond: 4,
+      receivedPointsPerSecond: 400,
+      consumedPointsPerSecond: 284,
+      partial: 2,
+      failedPoints: 2,
+      cancelledPoints: 6,
+    })
+
+    meter.pause()
+    stats.receivedPoints += 1000
+    stats.consumedPoints += 990
+    stats.cancelledPoints += 10
+    meter.resume()
+    vi.advanceTimersByTime(500)
+    expect(history.snapshot().reports[2]?.append).toMatchObject({
+      receivedPointsPerSecond: 0,
+      consumedPointsPerSecond: 0,
+      partial: 0,
+      failedPoints: 0,
+      cancelledPoints: 0,
+    })
+  }
+  finally {
+    meter.dispose()
+    chart.dispose()
+  }
+})
+
 it('exports bounded, isolated histories without chart data, custom fields or exception details', () => {
   vi.useFakeTimers()
   const chart = create()
@@ -137,7 +224,21 @@ it('exports bounded, isolated histories without chart data, custom fields or exc
   history.recordError(new Error(secret))
   const meter = createEChartsDiagnostics(chart, {
     budget: { activeCount: 1, usedPixels: 20 },
-    getAppendStats: () => ({ received: 4, consumed: 2, dropped: 1, pending: 1, maxWaitMs: 12 }),
+    getAppendStats: () => ({
+      received: 4,
+      consumed: 2,
+      dropped: 1,
+      pending: 1,
+      maxWaitMs: 12,
+      receivedPoints: 40,
+      consumedPoints: 20,
+      failedPoints: 4,
+      cancelledPoints: 6,
+      partial: 1,
+      pendingBytes: 80,
+      currentWaitMs: 7,
+      data: secret,
+    }),
     onReport(report) {
       const budget = { ...report.budget!, toJSON: () => secret }
       const append = { ...report.append!, chart, toJSON: () => secret }
@@ -145,6 +246,7 @@ it('exports bounded, isolated histories without chart data, custom fields or exc
       history.onReport(enriched)
       budget.usedPixels = 300
       append.pending = 500
+      append.pendingBytes = 5000
     },
   })
   try {
@@ -156,10 +258,20 @@ it('exports bounded, isolated histories without chart data, custom fields or exc
       receivedPerSecond: 0,
       consumedPerSecond: 0,
       droppedPerSecond: 0,
+      receivedPointsPerSecond: 0,
+      consumedPointsPerSecond: 0,
+      partial: 0,
+      failedPoints: 0,
+      cancelledPoints: 0,
       pending: 1,
+      pendingBytes: 80,
+      currentWaitMs: 7,
       maxWaitMs: 12,
     })
     expect(Object.isFrozen(first.reports[0]?.append)).toBe(true)
+    const report = first.reports[0]!
+    expect(() => history.onReport({ ...report, append: { ...report.append!, failedPoints: Infinity } })).toThrow(TypeError)
+    expect(history.snapshot()).toEqual(first)
     history.recordError(Object.assign(new TypeError(secret), { name: secret, cause: chart }))
     vi.advanceTimersByTime(1000)
     history.recordError({ message: secret, stack: secret, chart })

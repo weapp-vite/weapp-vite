@@ -20,8 +20,9 @@ import {
   watch,
 } from 'wevu'
 import { createAppendConfig } from '../../src/append-config'
+import { appendPoints, createAppendStats, prepareAppendInput } from '../../src/append-input'
 import { createAppendQueue, inspectAppendBatch, sliceRows } from '../../src/append-queue'
-import { appendChartData, captureAppendedData, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
+import { appendChartData, captureAppendedData, captureAppendLayouts, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
@@ -42,6 +43,8 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   forwardEvents: 'all',
   lazyInit: false,
   appendBufferLimit: 64,
+  appendOwnership: 'copy',
+  immutableSources: false,
   backgroundAppend: 'continue',
   initOnVisible: false,
   disposeOnExit: false,
@@ -250,13 +253,14 @@ function useChart() {
   const claimRecovery = createRecoveryGate()
   interface Recovery {
     append?: ReturnType<typeof captureAppendedData>
+    layouts?: ReturnType<typeof captureAppendLayouts>
     option?: EChartsOption
     key?: string
     drawing?: unknown
   }
   let retained: Recovery | undefined
   let buffered: ReturnType<typeof createAppendQueue> | undefined
-  const appendStats = { received: 0, consumed: 0, dropped: 0, pending: 0, maxWaitMs: 0 }
+  const appendStats = createAppendStats()
   let appendConfig: ReturnType<typeof createAppendConfig> | undefined
   let leaveGroup: (() => void) | undefined
   let cancelRestore: (() => void) | undefined
@@ -476,20 +480,26 @@ function useChart() {
 
   function appendData(params: Append) {
     appendStats.received++
+    let points = 0
     try {
+      const raw = toRaw(params)
+      points = appendPoints(raw, instanceRef, retained?.layouts?.[raw.seriesIndex])
+      appendStats.receivedPoints += points
       if (!instanceRef && !(requested && retained && props.appendBufferLimit > 0)) {
         throw new Error('Initialize ECharts before appending data.')
       }
       const policy = active.value ? 'continue' : props.backgroundAppend
       if (policy === 'pause') {
         appendStats.dropped++
+        appendStats.cancelledPoints += points
         return
       }
-      const raw = toRaw(params)
+      const borrow = props.appendOwnership === 'borrow'
       const large = raw.data.length > sliceRows && props.appendBufferLimit > 0
       if (instanceRef && !buffered?.size && policy === 'continue' && !large) {
-        applyBatch(instanceRef, raw)
+        applyBatch(instanceRef, borrow ? raw : { seriesIndex: raw.seriesIndex, data: prepareAppendInput(raw.data, false).data })
         appendStats.consumed++
+        appendStats.consumedPoints += points
         return
       }
       if (!raw.data.length) {
@@ -503,16 +513,17 @@ function useChart() {
       })
       const live = !!instanceRef && active.value && !buffered.size
       if (!buffered.size) {
-        appendConfig ??= createAppendConfig()
+        appendConfig ??= createAppendConfig(props.immutableSources)
         appendConfig.reset(toRaw(currentOption.value))
       }
-      buffered.push(raw, props.appendBufferLimit, policy, live)
+      buffered.push(raw, props.appendBufferLimit, policy, { live, borrow, points })
       if (live) {
         void buffered.play(replayBatch)
       }
     }
     catch (error) {
       appendStats.dropped++
+      appendStats.failedPoints += points
       throw error
     }
   }
@@ -526,7 +537,7 @@ function useChart() {
     }
     if (!instanceRef || props.manualUpdate) {
       if (!instanceRef && retained) {
-        retained = { key }
+        retained = { key, layouts: key === retained.key ? retained.layouts : undefined }
       }
       return
     }
@@ -1028,7 +1039,7 @@ function useChart() {
   }
 
   function retainState(instance: EChartsType) {
-    const state: Recovery = { key: appliedKey }
+    const state: Recovery = { key: appliedKey, layouts: captureAppendLayouts(instance) }
     if (!pendingOption.value) {
       state.drawing = captureDrawing()
       try {
@@ -1487,7 +1498,7 @@ function useChart() {
     getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
     getQualityLevel: () => quality,
     getPendingAppendCount: () => buffered?.size ?? 0,
-    getAppendStats: () => ({ ...appendStats }),
+    getAppendStats: () => ({ ...appendStats, currentWaitMs: buffered?.currentWaitMs ?? 0 }),
     resetQuality: () => pressure?.reset(),
     refreshLayout,
     getWidth: () => instanceRef?.getWidth() ?? 0,
