@@ -133,6 +133,9 @@ const wevuDisposals = new Map();
 const wevuRefreshGenerations = new Map();
 const wevuInstanceGenerations = new WeakMap();
 let suppressLifecycles = false;
+let preserveNativeInstanceState = false;
+let suppressNativeLifecycleReplay = false;
+let lifecycleSuppressionGeneration = 0;
 const nativeRegistrations = {};
 ${nativeRegistrationSource}
 ${devtoolsTemplateCacheSource}
@@ -161,7 +164,7 @@ function rememberInstanceState(instance, moduleId) {
 function trackInstance(instance, moduleId) {
   getInstances(moduleId).add(instance);
   if (instanceSnapshots.has(instance)) return;
-  const snapshot = suppressLifecycles && moduleSnapshots.get(moduleId);
+  const snapshot = (suppressLifecycles || preserveNativeInstanceState) && moduleSnapshots.get(moduleId);
   if (snapshot) {
     instanceSnapshots.set(instance, snapshot);
     restoreInstanceState(instance, moduleId);
@@ -190,7 +193,7 @@ function forgetInstance(instance, moduleId) {
   instanceSnapshots.delete(instance);
   initializedNativeInstances.delete(instance);
   pendingNativeDefaults.delete(instance);
-  if (!suppressLifecycles) moduleSnapshots.delete(moduleId);
+  if (!suppressLifecycles && !preserveNativeInstanceState) moduleSnapshots.delete(moduleId);
 }
 function forgetWevuInstance(instance, moduleId) {
   try {
@@ -239,6 +242,7 @@ function refreshWevuInstance(instance, moduleId) {
 function proxyFunction(moduleId, path, fallback, lifecycleOwned) {
   return function (...args) {
     if (suppressLifecycles && /(?:created|attached|ready|detached|onLoad|onShow|onHide|onUnload)$/.test(path)) return;
+    if (suppressNativeLifecycleReplay && /(?:created|attached|ready|detached|onLoad|onUnload)$/.test(path)) return;
     const definition = definitions.get(moduleId);
     const segments = path.split('.');
     let value = definition;
@@ -348,6 +352,7 @@ function decorateWevuComponent(definition, moduleId) {
       refreshWevuInstance(this, moduleId);
       try {
         if (suppressLifecycles && /^(?:onLoad|onShow|onHide|onUnload)$/.test(name)) return;
+        if (suppressNativeLifecycleReplay && /^(?:onLoad|onUnload)$/.test(name)) return;
         return callLatestWevuFunction(this, name, fallback, args);
       } finally {
         rememberInstanceState(this, moduleId);
@@ -365,7 +370,7 @@ function decorateWevuComponent(definition, moduleId) {
         refreshWevuInstance(this, moduleId);
       }
       try {
-        if (suppressLifecycles) return;
+        if (suppressLifecycles || (suppressNativeLifecycleReplay && /^(?:created|attached|detached)$/.test(name))) return;
         return callLatestWevuFunction(this, 'lifetimes.' + name, fallback, args);
       } finally {
         if (name === 'detached') forgetWevuInstance(this, moduleId);
@@ -485,13 +490,25 @@ globalThis[bridgeKey] = {
   ready: true,
   beginUpdate() {
     rememberTrackedInstances();
+    lifecycleSuppressionGeneration++;
     suppressLifecycles = true;
     runtime.beginPatch();
   },
   endUpdate() {
     runtime.endPatch();
     try { restoreTrackedInstances(); }
-    finally { suppressLifecycles = false; }
+    finally {
+      // 保留页面状态到宿主完成替换生命周期，同时让 show/hide 等实时事件继续运行。
+      const generation = ++lifecycleSuppressionGeneration;
+      preserveNativeInstanceState = true;
+      suppressNativeLifecycleReplay = true;
+      suppressLifecycles = false;
+      setTimeout(() => {
+        if (lifecycleSuppressionGeneration !== generation) return;
+        preserveNativeInstanceState = false;
+        suppressNativeLifecycleReplay = false;
+      });
+    }
   }
 };
 const runtimeGlobal = globalThis.wx || globalThis.my || globalThis.swan || globalThis.tt || globalThis.ali || globalThis.hd || globalThis.qq || globalThis.ks || globalThis.zfb || globalThis.jd || globalThis.xhs;

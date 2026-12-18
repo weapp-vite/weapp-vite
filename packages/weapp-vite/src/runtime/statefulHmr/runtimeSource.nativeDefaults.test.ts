@@ -61,6 +61,36 @@ describe('stateful HMR native lifecycle defaults', () => {
     expect(active.data).toEqual({ count: 4, input: 'user value' })
   })
 
+  it('preserves active page state through the host lifecycle turn after a patch', () => {
+    const runtime = createRuntime()
+    const initialLoad = vi.fn()
+    const nextLoad = vi.fn()
+    const nextShow = vi.fn()
+    const definition = runtime.bridge.Page({ data: { count: 0, input: '' }, onLoad: initialLoad, onShow() {} })
+    const active = createHost()
+    definition.onLoad!.call(active)
+    active.data = { count: 4, input: 'held input' }
+
+    runtime.bridge.beginUpdate()
+    runtime.bridge.Page({ data: { count: 7, input: 'new default' }, onLoad: nextLoad, onShow: nextShow })
+    runtime.bridge.endUpdate()
+
+    // 微信开发者工具可能在下一个计时器回调前派发页面替换生命周期。
+    const replacement = createHost()
+    definition.onLoad!.call(replacement)
+    expect(replacement.data).toEqual({ count: 4, input: 'held input' })
+    expect(initialLoad).toHaveBeenCalledOnce()
+    expect(nextLoad).not.toHaveBeenCalled()
+    definition.onShow!.call(replacement)
+    expect(nextShow).toHaveBeenCalledOnce()
+
+    runtime.runScheduledTimers()
+    const navigated = createHost()
+    definition.onLoad!.call(navigated)
+    expect(navigated.data).toEqual({ count: 7, input: 'new default' })
+    expect(nextLoad).toHaveBeenCalledOnce()
+  })
+
   it.each([false, true])('updates mirrored component data while preserving declared props and lifecycle order (legacy hooks: %s)', (legacy) => {
     const runtime = createRuntime()
     const order: string[] = []
