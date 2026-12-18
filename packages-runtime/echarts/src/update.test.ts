@@ -1,7 +1,7 @@
-import type { EChartsOption, SetOptionOpts } from 'echarts'
+import type { EChartsOption, SeriesModel, SetOptionOpts } from 'echarts'
 import { init, registerMap } from 'echarts'
 import { assert, expect, it, vi } from 'vitest'
-import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from './update'
+import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, restoreChartInteractions, snapshotChartOption } from './update'
 
 it('rejects late layout results and never lets a poll preempt a manual measurement', async () => {
   const requests = createLayoutRequests()
@@ -347,6 +347,129 @@ it.each(['manual', 'reactive'])('keeps independent geo, map, graph and tree view
   finally {
     chart.dispose()
     rebuilt.dispose()
+  }
+})
+
+it.each(['manual', 'reactive'])('restores brush areas, graph drags and custom selections silently on %s rebuild and theme changes', (mode) => {
+  const initOptions = { ssr: true, renderer: 'svg' as const, width: 360, height: 240 }
+  const chart = init(null, undefined, initOptions)
+  const rebuilt = init(null, 'dark', initOptions)
+  function model(instance: typeof chart) {
+    const engine = instance as unknown as { getModel: () => SeriesModel['ecModel'] }
+    return engine.getModel()
+  }
+  const graph = {
+    type: 'graph' as const,
+    id: 'graph',
+    nodes: [{ name: 'A', x: 10, y: 20 }, { name: 'B', x: 80, y: 90, draggable: true }],
+    links: [{ source: 'A', target: 'B' }],
+  }
+  const custom = {
+    type: 'custom' as const,
+    id: 'custom',
+    selectedMode: 'multiple' as const,
+    renderItem: () => ({ type: 'circle' as const, shape: { cx: 50, cy: 50, r: 8 } }),
+    data: [{ name: 'one', value: [1, 2], selected: true }, { name: 'two', value: [3, 4] }, { name: 'three', value: [5, 6] }],
+  }
+  const first = { id: 'one', toolbox: [] }
+  const second = { id: 'two', toolbox: [] }
+  const option: EChartsOption = {
+    animation: false,
+    xAxis: {},
+    yAxis: {},
+    brush: [first, second],
+    series: [graph, custom],
+  }
+  const original = mode === 'reactive' ? { ...option, series: [custom, graph], brush: [second, first] } : undefined
+  const area = { brushType: 'rect', range: [[30, 70], [20, 80]] }
+  try {
+    chart.setOption(option)
+    chart.dispatchAction({ type: 'brush', brushId: 'two', areas: [area] })
+    chart.dispatchAction({ type: 'unselect', seriesId: 'custom', dataIndex: 0 })
+    chart.dispatchAction({ type: 'select', seriesId: 'custom', dataIndex: 1 })
+    const node = model(chart).getSeriesByType('graph')[0].getData().getItemGraphicEl(1)
+    node.attr({ x: 55, y: 65 })
+    const target: { trigger: (type: 'drag') => void } = node
+    target.trigger('drag')
+    const changed = vi.fn()
+    for (const instance of [chart, rebuilt]) {
+      instance.on('brush', changed)
+      instance.on('brushselected', changed)
+      instance.on('selectchanged', changed)
+    }
+    const snapshot = snapshotChartOption(chart, original)!
+    rebuilt.setOption(snapshot)
+    restoreChartInteractions(rebuilt, snapshot)
+    function check(instance: typeof chart) {
+      const current = model(instance)
+      expect(current.queryComponents({ mainType: 'brush', id: 'one' })[0]).toHaveProperty('areas', [])
+      expect(current.queryComponents({ mainType: 'brush', id: 'two' })[0]).toMatchObject({ areas: [area] })
+      expect(current.getSeriesByType('graph')[0].getData().getItemLayout(1)).toEqual([55, 65])
+      const series = current.getSeriesByType('custom')[0]
+      expect(series.isSelected(0)).toBeFalsy()
+      expect(series.isSelected(1)).toBe(true)
+      expect(series.getSelectedDataIndices()).toEqual([1])
+    }
+    check(rebuilt)
+    for (const theme of ['dark', undefined]) {
+      applyChartTheme(chart, theme, original)
+      check(chart)
+    }
+    expect(changed).not.toHaveBeenCalled()
+    rebuilt.dispatchAction({ type: 'select', seriesId: 'custom', dataIndex: 2 })
+    expect(changed.mock.calls.at(-1)?.[0].selected).toMatchObject([{ dataIndex: [1, 2] }])
+    expect(graph.nodes[1]).toMatchObject({ x: 80, y: 90 })
+    expect(custom).not.toHaveProperty('selectedMap')
+  }
+  finally {
+    chart.dispose()
+    rebuilt.dispose()
+  }
+})
+
+it.each(['circular', 'force'] as const)('retains dragged %s graph positions without pinning other nodes', (layout) => {
+  const options = { ssr: true, renderer: 'svg' as const, width: 360, height: 240 }
+  const chart = init(null, undefined, options)
+  const next = init(null, undefined, options)
+  const option: EChartsOption = {
+    animation: false,
+    series: {
+      type: 'graph',
+      layout,
+      draggable: true,
+      force: { gravity: 0, repulsion: 0, layoutAnimation: true },
+      data: [{ name: 'A', x: 10, y: 20 }, { name: 'B', x: 80, y: 90 }],
+    },
+  }
+  function data(instance: typeof chart) {
+    const engine = instance as unknown as { getModel: () => SeriesModel['ecModel'] }
+    return engine.getModel().getSeriesByIndex(0).getData()
+  }
+  try {
+    chart.setOption(option)
+    const original = data(chart).getItemLayout(0)
+    const node = data(chart).getItemGraphicEl(0)
+    node.attr({ x: 51, y: 65 })
+    const target = node as { trigger: (type: string, point?: { offsetX: number, offsetY: number }) => void }
+    target.trigger('drag', { offsetX: 200, offsetY: 80 })
+    target.trigger('dragend')
+    const point = data(chart).getItemLayout(0)
+    expect(point).not.toEqual(original)
+    const saved = snapshotChartOption(chart, option)!
+    const update = { lazyUpdate: true }
+    next.setOption(saved, update)
+    restoreChartInteractions(next, saved, update)
+    applyChartTheme(chart, 'dark', option)
+    for (const instance of [chart, next]) {
+      const series = data(instance)
+      expect(series.getItemLayout(0)[0]).toBeCloseTo(point[0])
+      expect(series.getItemLayout(0)[1]).toBeCloseTo(point[1])
+      expect(series.getItemLayout(1).fixed).toBeFalsy()
+    }
+  }
+  finally {
+    chart.dispose()
+    next.dispose()
   }
 })
 

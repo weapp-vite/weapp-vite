@@ -234,14 +234,11 @@ function onShowTip(event: EChartsTooltipEvent) {
 }
 
 provideEChartsOption('orders', () => {
-  // connect 不重放历史操作，后挂载的图表从当前窗口开始。
-  const zoom = trend.value?.getOption()?.dataZoom as { start: number, end: number }[] | undefined
-  const range = zoom?.[0]
   return defineEChartsOptions({
     grid: { left: 18, right: 18, top: 24, bottom: 24, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
     xAxis: { type: 'category', data: dates },
     yAxis: { type: 'value' },
-    dataZoom: [{ type: 'inside', minValueSpan: 1, start: range?.start, end: range?.end }],
+    dataZoom: [{ type: 'inside', minValueSpan: 1 }],
     tooltip: { trigger: 'axis', confine: true },
     series: [{ type: 'bar', name: '订单量', barMaxWidth: 32, itemStyle: { color: '#208574' }, data: [18, 23, 15, 32, 29, 51, 44] }],
   })

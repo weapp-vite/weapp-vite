@@ -75,6 +75,7 @@
     "src/platform/echarts.ts",
     "src/platform/events.ts",
     "src/platform/export-mask.ts",
+    "src/platform/group-state.ts",
     "src/platform/inspector.ts",
     "src/platform/layers.ts",
     "src/platform/pressure.ts",

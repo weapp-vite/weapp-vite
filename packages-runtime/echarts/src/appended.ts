@@ -29,8 +29,29 @@ export function getAppendSeriesId(chart: EChartsType, index: number) {
   return id == null ? undefined : String(id)
 }
 
-export function appendChartData(chart: EChartsType, params: Parameters<EChartsType['appendData']>[0]) {
+type AppendParams = Parameters<EChartsType['appendData']>[0]
+
+// 数字数组也可能是普通散点，等目标系列可用时才按紧凑线路格式检查。
+function validatePackedLines(data: ArrayLike<number>) {
+  for (let i = 0; i < data.length;) {
+    const count = data[i++]
+    if (!Number.isSafeInteger(count) || count < 2 || count * 2 > data.length - i) {
+      throw new RangeError('Invalid packed line point count.')
+    }
+    const end = i + count * 2
+    while (i < end) {
+      if (!Number.isFinite(data[i++])) {
+        throw new RangeError('Invalid packed line coordinate.')
+      }
+    }
+  }
+}
+
+export function appendChartData(chart: EChartsType, params: AppendParams) {
   const model = modelOf(chart).getSeriesByIndex(params.seriesIndex)
+  if (model.getLineCoords && typeof params.data[0] === 'number') {
+    validatePackedLines(params.data)
+  }
   const key = seriesKey(model.option.id, params.seriesIndex)
   const baseLength = model.option.data?.length ?? 0
   // lines 会用占位数组替换 params.data，不能修改调用者传入的批次。
@@ -154,6 +175,90 @@ function sameSample(a: unknown, b: unknown): boolean {
 
 function isDataArray(value: unknown): value is ArrayLike<unknown> {
   return Array.isArray(value) || (ArrayBuffer.isView(value) && 'length' in value)
+}
+
+// 批次数不能约束大数组；嵌套行、对象字段和 TypedArray 元素共用一个额度。
+const maxQueuedElements = 100000
+
+/** 仅在画布暂时不可用时复制批次，队满拒绝新批次，不挤掉已接受的数据。 */
+export function createAppendQueue() {
+  const pending = new Map<AppendParams, number>()
+  let used = 0
+  let draining = false
+
+  function push({ seriesIndex, data }: AppendParams, limit: number) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || pending.size >= limit) {
+      throw new RangeError('ECharts append buffer limit reached or invalid.')
+    }
+    if (!Number.isSafeInteger(seriesIndex) || seriesIndex < 0) {
+      throw new RangeError('Invalid append series index.')
+    }
+    if (!isDataArray(data)) {
+      throw new TypeError('Buffered append data must be an array or TypedArray.')
+    }
+
+    let size = 0
+    function reserve(count: number) {
+      size += count
+      if (used + size > maxQueuedElements) {
+        throw new RangeError('ECharts append buffer exceeds 100000 elements.')
+      }
+    }
+
+    function copy(value: unknown): unknown {
+      if (isDataArray(value)) {
+        reserve(value.length)
+        if (Array.isArray(value)) {
+          return value.map(copy)
+        }
+        const TypedArray = value.constructor as new (source: ArrayLike<unknown>) => ArrayLike<unknown>
+        return new TypedArray(value)
+      }
+      if (value instanceof Date) {
+        return new Date(value.getTime())
+      }
+      if (value && typeof value === 'object') {
+        const keys = Object.keys(value)
+        reserve(keys.length)
+        const item: Record<string, unknown> = { ...value }
+        for (const key of keys) {
+          item[key] = copy(item[key])
+        }
+        return item
+      }
+      return value
+    }
+
+    const batch = { seriesIndex, data: copy(data) }
+    pending.set(batch, size)
+    used += size
+  }
+
+  function drain(append: (params: AppendParams) => void) {
+    if (draining) {
+      return
+    }
+    draining = true
+    try {
+      // 只移除成功的批次；回调抛错时从失败处恢复，避免重复追加。
+      for (const [batch, size] of pending) {
+        append(batch)
+        if (pending.delete(batch)) {
+          used -= size
+        }
+      }
+    }
+    finally {
+      draining = false
+    }
+  }
+
+  function clear() {
+    pending.clear()
+    used = 0
+  }
+
+  return { push, drain, clear }
 }
 
 /** 自动合并时，不让换序后重复传入的原始数据截断此前追加的样本。 */

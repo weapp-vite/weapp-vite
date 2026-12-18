@@ -266,6 +266,8 @@ const option = defineEChartsOptions({
 
 预加载只尝试一次，失败后首次绘制会重新请求，正式加载失败才触发 `error`。仅异步引擎配合 `init-on-visible` 或 `dispose-on-exit` 时启用；手动 `lazy-init` 不会自动预加载。
 
+长列表开启 `dispose-on-exit` 后，多个列表项共用同一引擎加载结果时，在引擎就绪后每 16 毫秒放行一张画布。滚出观察区域的待创建项立即退队，不占画布预算。此机制只虚拟化画布，不移除列表行本身。
+
 微信「分包场景」页还启用了 `keep-canvas-node`。使用 `wx.pageScrollTo({ duration: 0 })` 瞬跳时，微信开发者工具可能不显示刚插入的 2D 画布。该模式从挂载时就保留 2D 节点，但仍按需加载引擎、读取配置和绘制。回收时销毁实例并将像素缓冲区缩至 1×1，再次进入时恢复实际尺寸。旧版画布不保留。每张图都会占用一个节点，建议只为需要瞬跳定位的图表开启；普通长列表默认移除节点。
 
 长列表中可改用 `<ECharts option-key="share" dispose-on-exit />`。它包含首次可见加载，并在容器完全离屏时销毁实例、移除原生画布、取消尚未完成的初始化。保留有尺寸的容器以继续观察，再次进入时按最新配置重建。仅存在于实例中的缩放、选择和手动更新不会保留，需要持久化时请将状态写入页面配置或使用 `init-on-visible`。`lazy-init` 优先，显式 `dispose()` 会停止观察，调用 `init()` 后恢复。
@@ -348,7 +350,11 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 自绘图层可在 `provideZRender((zr, chart, saved) => …)` 返回对象中实现 `snapshot()`，自动重建时由第三个参数 `saved` 取回。首次创建时为 `undefined`。只保存有界业务数据，例如最近四秒采样，不要保存图元、画布或实例。
 
+自绘快照抛错时通过 `error` 报告，图表状态仍单独保存。自动重建或换肤可恢复 Brush 选区、关系图视图坐标系中的拖动位置和系列选择（包括 `custom`）。给系列和节点设置稳定的 `id`；力导向图从原位置继续计算，不会冻结布局。自定义 `renderItem` 闭包中的业务变量仍由调用方管理。
+
 异步 `toBase64()` 和 `toTempFilePath()` 等待当前图表已发起的图片请求结束，超时或实例被替换时拒绝导出。同步 `getDataURL()` 仍截取当前帧。
+
+默认最多等待 30 秒，普通图片加载失败时仍导出已绘制内容。需要完整图片时用 `await chart.value.toBase64({ strictImages: true, imageTimeout: 3000 })`，或给 `toTempFilePath` 传同样的参数。严格模式拒绝等待期间发生的加载错误，无法检测调用前已经结束的请求。
 
 `dispose-on-hide` 不会唤醒尚未请求的 `lazy-init` 或 `init-on-visible` 图表。与 `dispose-on-exit` 同用时，完全离开观察区域后要等重新进入才会加载。显式 `dispose()` 会取消自动恢复，需调用 `init()` 重新加载。
 
@@ -460,10 +466,14 @@ const stream = createEChartsStream(zr, {
 
 ### 分批加载散点数据
 
+暂存队列还设有 100,000 个元素的总上限，嵌套数组项、对象字段和 TypedArray 元素一起计数。目标系列只能在恢复后验证；无法应用的批次通过 `error` 报告，不阻止后续有效数据写入。
+
 通过组件 ref 调用 `appendData` 追加的普通数组、带 `dimensions` 的 TypedArray 和紧凑线路数据，在换肤或像素预算触发的重建中保留。带稳定 ID 的系列使用自动合并时，重新传入相同的基础数据不会截断追加点。要主动重置，请明确调用 `setOption` 或指定 `updateOptions`。组件不缓存每一批数组；请不要绕过组件直接向底层引擎追加。
 
 
-微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。该方法不会主动初始化画布，在未加载或已经释放时调用会抛出错误。
+微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。尚未初始化、显式销毁或长列表完全离屏回收后调用仍会抛错。
+
+自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据，按到达顺序在下一次 `inited` 前写入。用 `:append-buffer-limit="16"` 限制待处理批次（默认 64，0 禁用）。超过限制会同步抛出 `RangeError`，已接受的批次不被挤出；生产端应暂停发送，待 `inited` 后再提交未接受的批次。替换响应式配置、`clear()` 或显式 `dispose()` 会清除旧批次。暂存仅覆盖重建间隙，不限制正常绘制中的累计数据量。
 
 按 ECharts 的增量绘制要求，散点图使用直接的 `series.data`，预先指定数值轴 `min`、`max`，不要和 `dataset` 混用。追加不会自动扩展坐标范围。用 `setOption(initialOption, { notMerge: true })` 重置；离屏回收后若要恢复追加的数据，需由业务层保存。
 
@@ -489,7 +499,7 @@ const stream = createEChartsStream(zr, {
 
 在页面 `setup` 中调用一次 `const group = useEChartsGroup()`，将返回值通过 `:group="group"` 传给多张图。每次调用创建独立的 ECharts 联动组，页面作用域销毁时断开连接。已有 `echarts.connect()` 连接的项目仍可直接传入自己的组名。
 
-微信示例 `pages/echarts/index` 将访问量和订单量放在同一时间轴上。点击「联动订单图」才通过 `v-if` 挂载第二张画布，关闭联动即卸载。联动只转发之后的操作，不重放历史事件，因此订单图的配置 getter 会读取访问图的 `dataZoom` 区间作为初始值。两图应使用相同顺序的类目和对应的缩放轴。
+微信示例 `pages/echarts/index` 将访问量和订单量放在同一时间轴上。点击「联动订单图」才挂载第二张画布，关闭联动即卸载。后加入或重建的图表从仍在组内的图表同步缩放窗口和图例选择，不需要业务层读取另一张图的配置。两图应使用相同顺序的类目和对应的缩放轴。最后一个成员离开后不再保存组状态。
 
 ### 按需加载区间缩放
 

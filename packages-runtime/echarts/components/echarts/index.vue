@@ -19,25 +19,27 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
-import { appendChartData, captureAppendedData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from '../../src/appended'
+import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, pruneAppendedData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup, waitForCanvasImages } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { hasExportMasks, withExportMasksHidden } from '../../src/platform/export-mask'
+import { bindGroupState } from '../../src/platform/group-state'
 import { notifyEChartsInspector } from '../../src/platform/inspector'
 import { createCanvasLayerPlan, guardChartAnimation, releaseCanvasLayers } from '../../src/platform/layers'
 import { createRenderPressure, enqueueCanvasRestore, subscribeMemoryWarning } from '../../src/platform/pressure'
 import { exportPreviewImage } from '../../src/platform/preview-export'
 import { createRecoveryGate, observeContextLoss } from '../../src/platform/recovery'
-import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from '../../src/update'
+import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareChartUpdate, resolveUpdateOptions, restoreChartInteractions, snapshotChartOption } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
   shallowUpdate: false,
   forwardEvents: 'all',
   lazyInit: false,
+  appendBufferLimit: 64,
   initOnVisible: false,
   disposeOnExit: false,
   pauseOnExit: false,
@@ -250,6 +252,8 @@ function useChart() {
     drawing?: unknown
   }
   let retained: Recovery | undefined
+  let buffered: ReturnType<typeof createAppendQueue> | undefined
+  let leaveGroup: (() => void) | undefined
   let cancelRestore: (() => void) | undefined
   let drawingState: unknown
 
@@ -340,12 +344,21 @@ function useChart() {
     return (context.canvasBudget?.reserve(canvasId, request) ?? fitCanvas(request)).ratio
   }
 
+  function captureDrawing() {
+    try {
+      return layer?.snapshot?.()
+    }
+    catch (error) {
+      reportError(error)
+    }
+  }
+
   function replaceRenderer(instance: EChartsType, width: number, height: number, ratio: number, option?: EChartsOption) {
     const mount = rebuild
     if (!mount) {
       return
     }
-    drawingState = layer?.snapshot?.()
+    drawingState = captureDrawing()
     // eslint-disable-next-line ts/no-use-before-define -- 释放旧渲染器，保留原生节点及额度。
     disposeInstance()
     try {
@@ -380,6 +393,12 @@ function useChart() {
     reservedLayers = layers
   }
 
+  function joinGroup(instance: EChartsType) {
+    if (props.group && !leaveGroup) {
+      leaveGroup = bindGroupState(instance, props.group)
+    }
+  }
+
   function setOption(option: EChartsOption, options?: boolean | Parameters<EChartsType['setOption']>[1], lazyUpdate?: boolean) {
     const instance = instanceRef
     if (!instance) {
@@ -404,6 +423,9 @@ function useChart() {
       throw error
     }
     layerPlan.commit()
+    if (instanceRef) {
+      joinGroup(instanceRef)
+    }
     if (replace && instanceRef) {
       resetAppendedData(instanceRef)
     }
@@ -421,6 +443,11 @@ function useChart() {
   function appendData(params: Parameters<EChartsType['appendData']>[0]) {
     const instance = instanceRef
     if (!instance) {
+      if (requested && retained && props.appendBufferLimit > 0) {
+        buffered ??= createAppendQueue()
+        buffered.push(toRaw(params), props.appendBufferLimit)
+        return
+      }
       throw new Error('Initialize ECharts before appending data.')
     }
     const raw = toRaw(params)
@@ -430,7 +457,7 @@ function useChart() {
     }
     appendChartData(instanceRef, raw)
     layerPlan.commit()
-    if (instanceRef !== instance) {
+    if (instanceRef !== instance && !buffered) {
       emit('inited')
     }
   }
@@ -438,8 +465,8 @@ function useChart() {
   function updateOption() {
     if (!instanceRef || props.manualUpdate) {
       if (!instanceRef && retained) {
-        retained.option = undefined
-        retained.append = undefined
+        retained = { key: currentKey.value }
+        buffered = undefined
       }
       return
     }
@@ -547,16 +574,19 @@ function useChart() {
       if (retry) {
         await task.delay(250)
       }
-      else if (retained) {
-        await task.wait(new Promise<void>((resolve) => {
-          cancelRestore = enqueueCanvasRestore(resolve)
-        }))
-      }
       if (!valid()) {
         return null
       }
-      cancelRestore = undefined
       const echartsApi = context.loadEngine ? await task.wait(context.loadEngine()) : context.echarts
+      // 共享分包加载完成时多个列表项同时唤醒，只有仍然可见的项才排队创建原生节点。
+      if (valid() && (retained || recycle)) {
+        await task.wait(new Promise<void>((resolve) => {
+          cancelRestore = enqueueCanvasRestore(resolve)
+        }))
+        if (!task.cancelled) {
+          cancelRestore = undefined
+        }
+      }
       if (!valid()) {
         return null
       }
@@ -643,6 +673,8 @@ function useChart() {
         bindEvents(instance)
         if (option) {
           instance.setOption(option, currentUpdateOptions.value)
+          restoreChartInteractions(instance, option, currentUpdateOptions.value)
+          joinGroup(instance)
         }
         appliedKey = currentKey.value
         pendingOption.value = false
@@ -661,6 +693,21 @@ function useChart() {
       }
       retained = undefined
       layerPlan.commit()
+      if (buffered) {
+        buffered.drain((batch) => {
+          try {
+            appendData(batch)
+          }
+          catch (error) {
+            // 目标系列只有建图后才能校验；坏批次不应销毁已恢复的画布或吞掉后续数据。
+            if (!instanceRef) {
+              throw error
+            }
+            reportError(error)
+          }
+        })
+        buffered = undefined
+      }
       // eslint-disable-next-line ts/no-use-before-define -- 初始化后才观察容器。
       observeResize(canvas.width, canvas.height)
       emit('inited')
@@ -930,15 +977,15 @@ function useChart() {
 
   function retainState(instance: EChartsType) {
     const state: Recovery = { key: appliedKey }
-    try {
-      state.drawing = layer?.snapshot?.()
-      if (!pendingOption.value) {
+    if (!pendingOption.value) {
+      state.drawing = captureDrawing()
+      try {
         state.option = snapshotChartOption(instance, props.manualUpdate ? undefined : toRaw(currentOption.value))
         state.append = captureAppendedData(instance)
       }
-    }
-    catch (error) {
-      reportError(error)
+      catch (error) {
+        reportError(error)
+      }
     }
     retained = state
   }
@@ -974,6 +1021,8 @@ function useChart() {
   }
 
   function disposeInstance() {
+    leaveGroup?.()
+    leaveGroup = undefined
     unbindPressure()
     if (instanceRef) {
       notifyEChartsInspector(instanceRef, 'dispose')
@@ -1037,6 +1086,7 @@ function useChart() {
     drawingState = undefined
     if (!resume) {
       retained = undefined
+      buffered = undefined
     }
     layouts.cancel()
     cancelExit()
@@ -1180,12 +1230,12 @@ function useChart() {
     return withExportMasksHidden(instance, () => encodeDataURL(instance, options))
   }
 
-  async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
+  async function toTempFilePath({ imageTimeout, strictImages, ...options }: NonNullable<Parameters<EChartsInstance['toTempFilePath']>[0]> = {}): Promise<{ tempFilePath: string }> {
     const instance = instanceRef
     if (!instance) {
       throw new Error('Initialize ECharts before exporting the canvas.')
     }
-    await waitForCanvasImages(instance)
+    await waitForCanvasImages(instance, imageTimeout, strictImages)
     if (instance !== instanceRef) {
       throw new Error('The chart was disposed before export.')
     }
@@ -1232,19 +1282,19 @@ function useChart() {
     return { tempFilePath: result.tempFilePath }
   }
 
-  async function toBase64({ fileType = 'png', quality }: EChartsImageOptions = {}) {
+  async function toBase64({ fileType = 'png', quality, imageTimeout, strictImages }: EChartsImageOptions = {}) {
     const instance = instanceRef
     if (!instance) {
       throw new Error('Initialize ECharts before exporting the canvas.')
     }
     if (canvasNode?.toDataURL) {
-      await waitForCanvasImages(instance)
+      await waitForCanvasImages(instance, imageTimeout, strictImages)
       if (instance !== instanceRef) {
         throw new Error('The chart was disposed before export.')
       }
       return imageBase64(withExportMasksHidden(instance, () => canvasDataURL(canvasNode, fileType === 'jpg' ? 'image/jpeg' : 'image/png', quality)))
     }
-    const { tempFilePath } = await toTempFilePath(quality == null ? { fileType } : { fileType, quality })
+    const { tempFilePath } = await toTempFilePath({ fileType, quality, imageTimeout, strictImages })
     const data = await imageBase64(tempFilePath, resolveHost()?.getFileSystemManager?.())
     if (instance !== instanceRef) {
       throw new Error('The chart was disposed during export.')
@@ -1331,7 +1381,12 @@ function useChart() {
   }, { deep: true })
   watch(() => props.group, (group) => {
     if (instanceRef) {
+      leaveGroup?.()
+      leaveGroup = undefined
       setCanvasGroup(instanceRef, group, () => active.value)
+      if (group && instanceRef.getOption()) {
+        joinGroup(instanceRef)
+      }
     }
   })
 
@@ -1395,7 +1450,13 @@ function useChart() {
         : instanceRef.getConnectedDataURL(options)
     },
     clear: () => {
+      buffered = undefined
+      if (retained) {
+        retained = { key: currentKey.value }
+      }
       if (instanceRef) {
+        leaveGroup?.()
+        leaveGroup = undefined
         instanceRef.clear()
         resetAppendedData(instanceRef)
       }

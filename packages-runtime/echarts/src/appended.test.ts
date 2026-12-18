@@ -1,7 +1,7 @@
 import type { EChartsOption } from 'echarts'
 import { init } from 'echarts'
 import { expect, it } from 'vitest'
-import { appendChartData, captureAppendedData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
+import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
 import { applyChartTheme, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from './update'
 
 function create() {
@@ -105,6 +105,87 @@ it('follows the appended series through reordered rebuilds and drops deleted ide
   finally {
     first.dispose()
     next.dispose()
+  }
+})
+
+it('replays buffered batches in order without retaining mutable caller data or evicting on overflow', () => {
+  const queue = createAppendQueue()
+  const batch = { seriesIndex: 2, data: [{ value: [1, 2], itemStyle: { color: 'red' } }] }
+  const coordinates = new Float32Array([0, 3, 4, 0])
+  queue.push(batch, 2)
+  queue.push({ seriesIndex: 0, data: coordinates.subarray(1, 3) }, 2)
+  batch.seriesIndex = 0
+  batch.data[0].value[1] = 99
+  batch.data[0].itemStyle.color = 'green'
+  batch.data.length = 0
+  coordinates.fill(0)
+  expect(() => queue.push({ seriesIndex: 1, data: [[5, 6]] }, 2)).toThrow(RangeError)
+
+  const replayed: unknown[] = []
+  queue.drain(params => replayed.push(params))
+  queue.drain(params => replayed.push(params))
+  expect(replayed).toEqual([
+    { seriesIndex: 2, data: [{ value: [1, 2], itemStyle: { color: 'red' } }] },
+    { seriesIndex: 0, data: new Float32Array([3, 4]) },
+  ])
+})
+
+it('bounds aggregate nested elements, releases space on drain and cancels buffered data on clear', () => {
+  const queue = createAppendQueue()
+  const point = { seriesIndex: 0, data: [[1, 2]] }
+  const large = { seriesIndex: 1, data: new Uint8Array(99998) }
+  queue.push(large, 2)
+  expect(() => queue.push(point, 2)).toThrow(RangeError)
+  const replayed: number[] = []
+  queue.drain(params => replayed.push(params.seriesIndex))
+  queue.push(large, 2)
+  queue.clear()
+  expect(() => queue.push({ seriesIndex: 0, data: new Float32Array(100001) }, 2)).toThrow(RangeError)
+  queue.push(point, 1)
+  queue.drain(params => replayed.push(params.seriesIndex))
+  expect(replayed).toEqual([1, 0])
+})
+
+it('resumes at the failing batch without duplicating earlier appends', () => {
+  const queue = createAppendQueue()
+  for (const seriesIndex of [0, 1, 2]) {
+    queue.push({ seriesIndex, data: [[1, 2]] }, 3)
+  }
+  const replayed: number[] = []
+  expect(() => queue.drain(({ seriesIndex }) => {
+    if (seriesIndex === 1) {
+      throw new Error('canvas unavailable')
+    }
+    replayed.push(seriesIndex)
+  })).toThrow('canvas unavailable')
+  queue.drain(params => replayed.push(params.seriesIndex))
+  expect(replayed).toEqual([0, 1, 2])
+})
+
+it('replays multi-segment compact lines and rejects malformed coordinates before changing the chart', () => {
+  const chart = create()
+  const initial = new Float64Array([2, 0, 1, 3, 4])
+  const packed = [2, 4, 5, 7, 8, 3, 1, 2, 3, 4, 5, 6]
+  const option: EChartsOption = {
+    animation: false,
+    xAxis: {},
+    yAxis: {},
+    series: [{ type: 'lines', coordinateSystem: 'cartesian2d', dimensions: ['value'], data: initial }],
+  }
+  try {
+    const queue = createAppendQueue()
+    const data = new Float64Array(packed)
+    queue.push({ seriesIndex: 0, data }, 1)
+    data.fill(0)
+    chart.setOption(option)
+    for (const invalid of [[2, 0, 1], [1.5, 0, 1, 2, 3], [2, 1, 2, NaN, 3], [...packed, -1]]) {
+      expect(() => appendChartData(chart, { seriesIndex: 0, data: invalid })).toThrow(RangeError)
+    }
+    queue.drain(params => appendChartData(chart, params))
+    expect(snapshotChartOption(chart, option)).toHaveProperty('series.0.data', new Float64Array([...initial, ...packed]))
+  }
+  finally {
+    chart.dispose()
   }
 })
 

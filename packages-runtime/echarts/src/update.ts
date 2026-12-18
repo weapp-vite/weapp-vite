@@ -1,4 +1,4 @@
-import type { EChartsOption, EChartsType, GeoComponentOption, List, SeriesModel, SeriesOption, SetOptionOpts, TreeSeriesOption } from 'echarts'
+import type { EChartsOption, EChartsType, GeoComponentOption, GraphSeriesOption, List, SeriesModel, SeriesOption, SetOptionOpts, TreeSeriesOption } from 'echarts'
 import type { ExpandAxisBreakPayload } from 'echarts/core'
 import { preserveReorderedData, resetAppendedData, restoreAppendedData } from './appended'
 
@@ -269,6 +269,7 @@ type TreeNode = NonNullable<List['tree']>['root']
 
 interface ChartState {
   series?: SeriesState[]
+  brush?: { id?: string | number }[]
   geo?: GeoComponentOption[]
   dataZoom?: { id?: string | number, start: number, end: number }[]
   legend?: { id?: string | number, selected: Record<string, boolean>, scrollDataIndex?: number }[]
@@ -277,6 +278,156 @@ interface ChartState {
   xAxis?: AxisState[]
   yAxis?: AxisState[]
   singleAxis?: AxisState[]
+}
+
+// getModel 没有公开在实例类型中；只访问已注册并出现在当前配置中的模型。
+function modelOf(chart: EChartsType) {
+  const engine = chart as unknown as { getModel: () => SeriesModel['ecModel'] }
+  return engine.getModel()
+}
+
+interface BrushModel {
+  areas: { brushStyle?: object, brushType: string }[]
+  setAreas: (areas: BrushModel['areas']) => void
+}
+
+interface GraphPositions {
+  layout: GraphSeriesOption['layout']
+  points: Map<string, [number, number]>
+}
+interface Interactions {
+  brushes?: Map<string | number, BrushModel['areas']>
+  graphs?: Map<string | number, GraphPositions>
+  selection?: boolean
+}
+
+// 画刷范围和图节点布局不属于 EChartsOption，随快照一起释放，不持有实例、图元或旧模型。
+const interactions = new WeakMap<EChartsOption, Interactions>()
+
+function componentKey(id: string | number | undefined, index: number) {
+  return id == null ? index : String(id)
+}
+
+function captureGraph(series: GraphSeriesOption, model: SeriesModel) {
+  const nodes = series.data ?? series.nodes
+  if (!nodes || model.coordinateSystem?.type !== 'view') {
+    return
+  }
+  const data = model.getData()
+  let points: GraphPositions['points'] | undefined
+  for (let i = 0; i < data.count(); i++) {
+    const node = nodes[data.getRawIndex(i)]
+    const item = typeof node === 'object' && !Array.isArray(node) && !(node instanceof Date) ? node : undefined
+    const point = data.getItemLayout(i)
+    if (!point || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      continue
+    }
+    if (series.layout === 'circular') {
+      // 环形拖拽只固定被拖动的节点；保留方向而非旧画布半径。
+      if (point.fixed) {
+        points ??= new Map()
+        points.set(data.getId(i), [point[0] - data.getLayout('cx'), point[1] - data.getLayout('cy')])
+      }
+    }
+    else if (series.layout === 'force' || ((item?.draggable ?? series.draggable) && (item?.x !== point[0] || item?.y !== point[1]))) {
+      points ??= new Map()
+      points.set(data.getId(i), [point[0], point[1]])
+    }
+  }
+  return points && { layout: series.layout, points }
+}
+
+function restoreGraph(chart: EChartsType, model: SeriesModel, graph: GraphPositions) {
+  const data = model.getData()
+  // GraphView 的 drag 处理只读取环形布局的指针坐标，不依赖 DOM 事件。
+  interface DragTarget {
+    x: number
+    y: number
+    trigger: (type: 'drag', point?: { offsetX: number, offsetY: number }) => void
+  }
+  let moved: DragTarget | undefined
+  for (let i = 0; i < data.count(); i++) {
+    const point = graph.points.get(data.getId(i))
+    if (!point) {
+      continue
+    }
+    const element = data.getItemGraphicEl(i) as DragTarget
+    if (!element) {
+      continue
+    }
+    // 交给 GraphView 原有的拖拽处理同步边和标签，不改变用于计算视口的原始 x/y 范围。
+    if (graph.layout === 'circular') {
+      const pixel = chart.convertToPixel({ seriesIndex: model.seriesIndex }, [data.getLayout('cx') + point[0], data.getLayout('cy') + point[1]])
+      element.trigger('drag', { offsetX: pixel[0], offsetY: pixel[1] })
+    }
+    else {
+      element.x = point[0]
+      element.y = point[1]
+      data.setItemLayout(i, [point[0], point[1]])
+      moved = element
+    }
+  }
+  // 普通布局每次拖拽会刷新所有边，批量恢复时只刷新一次。
+  moved?.trigger('drag')
+}
+
+/** 在新模型首次 setOption 后恢复不在 option 中的交互状态。 */
+export function restoreChartInteractions(chart: EChartsType, snapshot: EChartsOption, options?: SetOptionOpts) {
+  const saved = interactions.get(snapshot)
+  if (!saved) {
+    return
+  }
+  const model = modelOf(chart)
+  // lazyUpdate 的首帧还未建立数据处理管线和图元，不能在此之前读取 getData()。
+  let refresh = !!options?.lazyUpdate
+  if (saved.brushes) {
+    model.eachComponent('brush', (brush, index) => {
+      const areas = saved.brushes?.get(componentKey(brush.option.id, index))
+      if (areas) {
+        const brushModel = brush as unknown as BrushModel
+        brushModel.setAreas(areas)
+        refresh = true
+      }
+    })
+  }
+  if (saved.graphs) {
+    model.eachRawSeriesByType('graph', (series, index) => {
+      const graph = saved.graphs?.get(componentKey(series.option.id, index))
+      if (graph?.layout === 'force' && 'layout' in series.option && series.option.layout === 'force') {
+        // 力导向会原地修改坐标，不能让它改写快照，也不能永久固定节点。
+        const preservedPoints: Record<string, number[]> = Object.create(null)
+        for (const [id, point] of graph.points) {
+          preservedPoints[id] = [...point]
+        }
+        Object.assign(series, { preservedPoints })
+        refresh = true
+      }
+    })
+  }
+  if (refresh) {
+    // brush action 会触发经节流的 brushSelected，直接让模型静默重绘。
+    chart.setOption({}, { silent: true })
+  }
+  model.eachRawSeries((series, index) => {
+    if (series.subType === 'graph' && 'layout' in series.option && series.option.layout !== 'force') {
+      const graph = saved.graphs?.get(componentKey(series.option.id, index))
+      if (graph && graph.layout === series.option.layout) {
+        restoreGraph(chart, series, graph)
+      }
+    }
+    // selectedMap 足以恢复样式，但 ECharts 不会据此初始化 selectchanged 使用的原始下标。
+    const selected = series.option.selectedMap
+    if (saved.selection && selected && selected !== 'all') {
+      const data = series.getData()
+      const indices: number[] = []
+      for (let i = 0; i < data.count(); i++) {
+        if (selected[data.getName(i) || data.getId(i)] === true) {
+          indices.push(i)
+        }
+      }
+      series.select(indices)
+    }
+  })
 }
 
 // ECharts 6.1 的展开动作只修改 TreeNode，不写回配置。按虚拟根下的原始层级同步到 getOption 的副本。
@@ -317,8 +468,12 @@ function hasViewport(series: SeriesState): series is SeriesState & { type: 'tree
 }
 
 function restoreSeries(live: SeriesState, config?: SeriesState): SeriesState {
-  const base = config ?? { id: live.id, name: live.name, type: live.type, data: live.data } as SeriesState
-  if (!hasViewport(live) || (config?.type && config.type !== live.type)) {
+  const original = config ?? { id: live.id, name: live.name, type: live.type, data: live.data } as SeriesState
+  if (config?.type && config.type !== live.type) {
+    return original
+  }
+  const base = live.selectedMap ? { ...original, selectedMap: live.selectedMap } : original
+  if (!hasViewport(live)) {
     return base
   }
   return {
@@ -339,7 +494,7 @@ function restoreChartOption(state: ChartState, option: EChartsOption) {
       zoom: live.zoom,
     }))
   }
-  if (state.series && (!next.series || state.series.some(hasViewport))) {
+  if (state.series && (!next.series || state.series.some(item => hasViewport(item) || item?.selectedMap))) {
     next.series = restoreComponents(next.series, state.series, restoreSeries)
   }
   const timeline = state.timeline?.[0]
@@ -388,17 +543,40 @@ export function snapshotChartOption(chart: EChartsType, option?: EChartsOption):
     return
   }
   const current = state as ChartState
+  const saved: Interactions = {}
+  current.brush?.forEach((brush, index) => {
+    if (brush) {
+      const model = modelOf(chart).getComponent('brush', index) as unknown as BrushModel
+      if (model.areas.length) {
+        saved.brushes ??= new Map()
+        saved.brushes.set(componentKey(brush.id, index), model.areas.map(({ brushStyle: _, ...area }) => area))
+      }
+    }
+  })
   current.series?.forEach((series, index) => {
+    if (series?.selectedMap) {
+      saved.selection = true
+    }
+    if (series?.type === 'graph') {
+      const points = captureGraph(series, modelOf(chart).getSeriesByIndex(index))
+      if (points) {
+        saved.graphs ??= new Map()
+        saved.graphs.set(componentKey(series.id, index), points)
+      }
+    }
     if (series?.type === 'tree' && series.data?.length) {
-      // getModel 不在实例公开类型中，只在树图需要读取展开状态时访问。
-      const engine = chart as unknown as { getModel: () => SeriesModel['ecModel'] }
-      const tree = engine.getModel().getSeriesByIndex(index).getData().tree
+      const model = modelOf(chart).getSeriesByIndex(index)
+      const tree = model.coordinateSystem && model.getData().tree
       if (tree) {
         captureTree(series.data, tree.root)
       }
     }
   })
-  return restoreAppendedData(chart, state, option ? restoreChartOption(current, option) : state)
+  const snapshot = restoreAppendedData(chart, state, option ? restoreChartOption(current, option) : state)
+  if (saved.brushes || saved.graphs || saved.selection) {
+    interactions.set(snapshot, saved)
+  }
+  return snapshot
 }
 
 export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option: EChartsOption = {}) {
@@ -408,8 +586,21 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
     return false
   }
   chart.setTheme(theme ?? 'default', { silent: true })
+  if (interactions.get(restored)?.selection) {
+    // 换肤从初始配置重新选中数据，先清除，以免单选合并后残留两个选中项。
+    modelOf(chart).eachRawSeries((series) => {
+      if (series.option.selectedMap) {
+        const data = series.getData()
+        if (series.option.selectedMap !== 'all') {
+          series.unselect(series.getSelectedDataIndices().map(index => data.indexOfRawIndex(index)).filter(index => index >= 0))
+        }
+        series.option.selectedMap = {}
+      }
+    })
+  }
   const options = resolveUpdateOptions(restored)
   chart.setOption(prepareSeriesOverrides(restored, options), { ...options, silent: true })
+  restoreChartInteractions(chart, restored)
   resetAppendedData(chart, chart)
   return true
 }

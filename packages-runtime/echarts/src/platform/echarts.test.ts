@@ -339,7 +339,7 @@ class HostImage {
   height = 0
   src = ''
   onload: (() => void) | null = null
-  onerror: (() => void) | null = null
+  onerror: ((error?: unknown) => void) | null = null
 
   complete() {
     this.width = 8
@@ -388,6 +388,53 @@ it('waits for the exporting chart to paint its images, not other charts or faile
   }
 })
 
+it('isolates strict failures from concurrent best-effort exports and unrelated charts', async () => {
+  const images = installImageHost()
+  const target = imageChart('strict')
+  const other = imageChart('strict-other')
+  try {
+    target.add('strict-broken.png')
+    target.add('strict-shared.png')
+    other.add('strict-shared.png')
+    const strict = expect(waitForCanvasImages(target.chart, undefined, true)).rejects.toThrow('Image load failed')
+    const captured = vi.fn()
+    const bestEffort = waitForCanvasImages(target.chart).then(captured)
+    const otherReady = waitForCanvasImages(other.chart, undefined, true)
+    images[0]!.onerror!()
+    await strict
+    expect(captured).not.toHaveBeenCalled()
+    images[1]!.complete()
+    await Promise.all([bestEffort, otherReady])
+    expect(target.drawImage).toHaveBeenCalledWith(images[1], 0, 0, 8, 8)
+    expect(other.drawImage).toHaveBeenCalledWith(images[1], 0, 0, 8, 8)
+  }
+  finally {
+    target.dispose()
+    other.dispose()
+  }
+})
+
+it('preserves the host error for strict exports and rejects images without dimensions', async () => {
+  const images = installImageHost()
+  const target = imageChart('strict-invalid')
+  try {
+    const error = new Error('invalid image')
+    target.add('strict-invalid.png')
+    const failed = expect(waitForCanvasImages(target.chart, undefined, true)).rejects.toBe(error)
+    images[0]!.onerror!(error)
+    await failed
+
+    target.add('strict-empty.png')
+    const empty = expect(waitForCanvasImages(target.chart, undefined, true)).rejects.toThrow('Image load failed')
+    images[1]!.onload!()
+    await empty
+    expect(target.drawImage).not.toHaveBeenCalled()
+  }
+  finally {
+    target.dispose()
+  }
+})
+
 it('cancels only the disposed export while another chart waits on the same image', async () => {
   const images = installImageHost()
   const first = imageChart('closing')
@@ -396,9 +443,10 @@ it('cancels only the disposed export while another chart waits on the same image
     first.add('export-shared.png')
     second.add('export-shared.png')
     const cancelled = expect(waitForCanvasImages(first.chart)).rejects.toThrow('disposed')
+    const strict = expect(waitForCanvasImages(first.chart, undefined, true)).rejects.toThrow('disposed')
     const ready = waitForCanvasImages(second.chart)
     first.dispose()
-    await cancelled
+    await Promise.all([cancelled, strict])
     images[0]!.complete()
     await ready
     expect(second.drawImage).toHaveBeenCalledWith(images[0], 0, 0, 8, 8)
@@ -419,13 +467,14 @@ it('shares the export deadline across redraws without cancelling the host reques
       target.add('second-pass.png')
     })
     const expired = expect(waitForCanvasImages(target.chart, 100)).rejects.toMatchObject({ name: 'TimeoutError' })
+    const longer = waitForCanvasImages(target.chart, 200, true)
     vi.advanceTimersByTime(60)
     images[0]!.complete()
     await vi.advanceTimersByTimeAsync(40)
     await expired
     const ready = waitForCanvasImages(target.chart)
     images[1]!.complete()
-    await ready
+    await Promise.all([ready, longer])
     expect(target.drawImage).toHaveBeenCalledWith(images[1], 0, 0, 8, 8)
   }
   finally {
@@ -441,8 +490,9 @@ it('rejects an export when the underlying host image times out first', async () 
     target.add('stalled-export.png')
     vi.advanceTimersByTime(1000)
     const expired = expect(waitForCanvasImages(target.chart)).rejects.toMatchObject({ name: 'TimeoutError' })
+    const strict = expect(waitForCanvasImages(target.chart, undefined, true)).rejects.toMatchObject({ name: 'TimeoutError' })
     vi.advanceTimersByTime(29000)
-    await expired
+    await Promise.all([expired, strict])
   }
   finally {
     target.dispose()

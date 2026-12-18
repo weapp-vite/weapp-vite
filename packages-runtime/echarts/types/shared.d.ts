@@ -53,6 +53,8 @@ export interface EChartsProps {
   /** 只转发指定事件；初始化和错误事件不受此选项影响。 */
   forwardEvents?: 'all' | readonly Exclude<keyof EChartsEvents, 'inited' | 'error' | 'recovering' | 'qualitychange'>[]
   manualUpdate?: boolean
+  /** 画布自动重建时最多暂存的追加批次，默认 64；0 表示不暂存。 */
+  appendBufferLimit?: number
   /** 挂载时启用按引用更新，只监听配置对象替换，不遍历嵌套数据。 */
   shallowUpdate?: boolean
   lazyInit?: boolean
@@ -191,6 +193,10 @@ export interface EChartsEvents {
 }
 
 export interface EChartsImageOptions {
+  /** 等待本图图片的总时限（毫秒），默认 30000。 */
+  imageTimeout?: number
+  /** 任一待加载图片失败就拒绝导出，默认尽力导出。 */
+  strictImages?: boolean
   /** 图片格式，默认 PNG。 */
   fileType?: 'png' | 'jpg'
   /** JPEG 编码质量，范围 0 到 1。 */
@@ -229,5 +235,5 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   init: () => Promise<EChartsType | null>
   /** 返回不带 data URI 前缀的图片 Base64，旧版微信画布通过临时文件读取。 */
   toBase64: (options?: EChartsImageOptions) => Promise<string>
-  toTempFilePath: (options?: Record<string, unknown>) => Promise<{ tempFilePath: string }>
+  toTempFilePath: (options?: Record<string, unknown> & Pick<EChartsImageOptions, 'imageTimeout' | 'strictImages'>) => Promise<{ tempFilePath: string }>
 }

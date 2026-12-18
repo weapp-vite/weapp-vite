@@ -218,6 +218,7 @@ const imageTimeout = 30000
 const imageWaits = new Set<{
   chart: EChartsType
   images: Set<CanvasImage>
+  strict: boolean
   finish: (error?: Error) => void
 }>()
 
@@ -228,7 +229,7 @@ function imageTimeoutError(ms: number) {
 }
 
 /** 只等待本图的 ZRender 订阅；重绘产生的新请求也共用本次导出的时限。 */
-export async function waitForCanvasImages(chart: EChartsType, timeout = imageTimeout) {
+export async function waitForCanvasImages(chart: EChartsType, timeout = imageTimeout, strict = false) {
   const budget = timeout > 0 && timeout <= 2147483647 ? timeout : imageTimeout
   const deadline = Date.now() + budget
   while (!chart.isDisposed()) {
@@ -257,6 +258,7 @@ export async function waitForCanvasImages(chart: EChartsType, timeout = imageTim
       const wait = {
         chart,
         images,
+        strict,
         finish(error?: Error) {
           clearTimeout(timer)
           imageWaits.delete(this)
@@ -361,8 +363,8 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
           if (!wait.images.delete(image)) {
             continue
           }
-          if (!loaded && event instanceof Error && event.name === 'TimeoutError') {
-            wait.finish(event)
+          if (!loaded && (wait.strict || (event instanceof Error && event.name === 'TimeoutError'))) {
+            wait.finish(event instanceof Error ? event : new Error('Image load failed.'))
           }
           else if (!wait.images.size) {
             wait.finish()
