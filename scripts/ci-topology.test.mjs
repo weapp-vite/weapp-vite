@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { consumerContractGroups } from './consumerArtifacts/contracts.mjs'
-import { expression, readWorkflowFixture, readWorkflowGraph, systems } from './workflowFixture.mjs'
+import { expression, readWorkflowFixture, readWorkflowGraph } from './workflowFixture.mjs'
 
 const read = name => readWorkflowFixture(name)
 
@@ -48,18 +48,9 @@ describe('independent CI preparation with unchanged validation scope', () => {
   it('preserves quality matrices, lint/type coverage and all four coverage shards', () => {
     const quality = read('validate-ci.yml')
     const build = quality.jobs.build
-    const rows = build.strategy.matrix.include
-    expect(rows.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 'lts-1']))
+    expect(build.strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.quality'))
     expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
     expect(build.strategy['max-parallel']).toBe(expression(`fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default`))
-    expect(rows[0]).toMatchObject({ build_command: 'pnpm build:ci', lint_command: 'pnpm lint', run_coverage: true })
-    expect(rows[0].run_types).toBe(expression('fromJSON(inputs.pr_context).isPr'))
-    expect(rows[1]).toMatchObject({ build_command: 'pnpm build:ci:windows', run_types: false })
-    expect(rows[1].lint_command).toBe(expression(`!fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || ''`))
-    expect(rows[1].run_coverage).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
-    expect(rows[2]).toMatchObject({ build_command: 'pnpm build:ci:macos', run_types: false })
-    expect(rows[2].lint_command).toBe(expression(`!fromJSON(inputs.pr_context).isPr && 'pnpm lint' || ''`))
-    expect(rows[2].run_coverage).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
     expect(quality.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(quality.jobs['build-release-pr'].with).toMatchObject({
       runs_on: 'ubuntu-latest',
@@ -105,8 +96,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
   it('runs the Weapi compatibility guard in the same Ubuntu build that prepares platform types', () => {
     const quality = read('validate-ci.yml')
     expect(quality.jobs['weapi-compat']).toBeUndefined()
-    const rows = quality.jobs.build.strategy.matrix.include
-    expect(rows.filter(row => row.run_weapi_compat === true).map(row => row.os)).toEqual(['ubuntu-latest'])
+    expect(quality.jobs.build.strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.quality'))
     expect(quality.jobs.build.with.run_weapi_compat).toBe(expression('matrix.run_weapi_compat'))
     expect(quality.jobs['build-release-pr'].with.run_weapi_compat).toBe(true)
 
@@ -129,20 +119,20 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('lets each OS consume its own build immediately and requires every planned miniapp shard', () => {
     const outer = read('validate-ci-e2e.yml')
-    expect(outer.jobs['miniapp-platform'].strategy.matrix.include.map(row => [row.os, row['node-version']])).toEqual(systems.map(os => [os, 'lts-1']))
+    expect(outer.jobs['miniapp-platform'].strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))
     expect(outer.jobs['miniapp-platform'].with.mode).toBe(`\${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}`)
     const child = read('reusable-miniapp-platform.yml')
-    expect(child.jobs.plan.needs).toBeUndefined()
+    expect(child.jobs.plan.needs).toBe('vm-admission')
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['simulator-browser', 'ide-dom-headless', 'ide-dom-acceptance-internal', 'miniapp', 'hmr', 'bun-cli']) {
       expect(child.jobs[name].needs).toContain('build')
-      expect(child.jobs[name].needs.every(dependency => ['build', 'plan'].includes(dependency))).toBe(true)
+      expect(child.jobs[name].needs.every(dependency => ['vm-admission', 'build', 'plan'].includes(dependency))).toBe(true)
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
     expect(child.jobs['ide-dom-headless'].with).not.toHaveProperty('checkout_ref')
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
-    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
+    expect(child.jobs.aggregate.needs).toEqual(['vm-admission', 'build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
     expect(child.jobs.aggregate.steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence').run).toContain('run-verification-aggregate.mjs --bundle=')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.runs_on')
@@ -151,25 +141,33 @@ describe('independent CI preparation with unchanged validation scope', () => {
 
   it('packs once per OS on Node LTS-1 and retains every consumer host, profile and supported Node version', () => {
     const consumer = read('validate-ci-vite-host-consumer.yml')
-    expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toEqual(systems)
+    expect(consumer.jobs['consumer-platform'].strategy.matrix.os).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'))
     const child = read('reusable-consumer-platform.yml')
     expect(child.jobs.prepare.with.node_version).toBe('lts-1')
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
-    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['prepare', 'node-support-v2'])
-    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
     expect(child.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
     expect(child.jobs['consumer-batches-v2'].with.consumer_tarballs).toBe('.cache/node-support-tarballs')
     expect(child.jobs['consumer-batches-v2'].with.consume_aux_artifact).toBe(child.jobs.prepare.with.artifact_name)
     expect(Object.keys(consumerContractGroups)).toEqual(['react-host-paths', 'watch-validation', 'route-topology', 'host-paths', 'native-path-controls'])
     expect(Object.values(consumerContractGroups).flat()).toHaveLength(17)
-    // 消费者执行固定到 Ubuntu 24.04 以满足 Playwright 系统依赖；runs_on 仍只作逻辑泳道与产物键。
+    // 可复用 Linux 消费者命令固定到 Ubuntu 24.04 以满足 Playwright 系统依赖；直接调度任务支持受管的 macOS VM。
     const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
-    const consumerRunnerReferences = Object.values(child.jobs).flatMap(job => [job['runs-on'], job.with?.runs_on]).filter(Boolean)
-    expect(consumerRunnerReferences.length).toBeGreaterThan(0)
-    expect(consumerRunnerReferences.every(runner => runner === linuxConsumerRunner)).toBe(true)
+    const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
+    const consumerJobs = Object.entries(child.jobs).filter(([name]) => name !== 'vm-admission')
+    expect(consumerJobs.length).toBeGreaterThan(0)
+    for (const [, job] of consumerJobs) {
+      if (job['runs-on']) {
+        expect([linuxConsumerRunner, macosConsumerRunner]).toContain(job['runs-on'])
+      }
+      if (job.with?.runs_on) {
+        expect(job.with.runs_on).toBe(linuxConsumerRunner)
+      }
+    }
   })
 
   it('freezes the single consumer topology and validates actual jobs, single installs and strict aggregate evidence', () => {
