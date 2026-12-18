@@ -65,6 +65,7 @@
     "dist",
     "examples",
     "src/injection.ts",
+    "src/platform/budget.ts",
     "src/platform/canvas.ts",
     "src/platform/echarts.ts",
     "src/platform/events.ts",

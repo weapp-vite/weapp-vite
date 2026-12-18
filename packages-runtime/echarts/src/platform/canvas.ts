@@ -311,7 +311,7 @@ export function createCanvasAdapter(options: {
       set: (value: number) => {
         options.width = value
         if (options.node) {
-          options.node.width = value
+          options.node.width = Math.floor(value)
         }
       },
     },
@@ -320,7 +320,7 @@ export function createCanvasAdapter(options: {
       set: (value: number) => {
         options.height = value
         if (options.node) {
-          options.node.height = value
+          options.node.height = Math.floor(value)
         }
       },
     },

@@ -284,6 +284,22 @@ const option = defineEChartsOptions({
 
 微信长列表中可设置 `<ECharts option-key="weekly" :max-pixel-ratio="2" dispose-on-exit />`。2D 画布默认跟随设备，指定 `initOptions.devicePixelRatio` 时优先使用指定值，再按 `max-pixel-ratio` 限制上限。上限不会提高低分屏的分辨率，也不改变布局和触摸坐标。在 3 倍屏上限制为 2 倍，画布像素数降至原来的 4/9，代价是细线和导出图片的清晰度可能降低。更改上限会重建已加载的实例；旧版画布始终按 1 倍绘制。
 
+### 超大画布和多图预算
+
+单张主画布默认最多 4,194,304 个物理像素、最长边 4096 像素。用 `:max-canvas-pixels="2000000"` 和 `:max-canvas-side="3072"` 调整，分别设为 `0` 可关闭对应限制。Canvas 2D 会在设备像素比和 `max-pixel-ratio` 的基础上继续降低分辨率，必要时低于 1 倍，逻辑尺寸和触摸坐标不变。旧版画布不能降采样，超限时触发 `error`。
+
+在页面或父组件的 setup 中设置共享额度，限制其后代图表，其他页面不受影响：
+
+```ts
+import { provideEChartsCanvasBudget } from '@wevu/echarts/injection'
+
+const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 })
+```
+
+`usage.usedPixels` 和 `usage.activeCount` 可按需读取，不是响应式状态。设置 `maxInstances` 后，剩余像素按可用名额均分，小图未使用的额度可供后续图表使用。只设置 `maxPixels` 则按初始化顺序分配，不为后续图表预留。实例数已满或无法分配有效宽高时，初始化返回 `null` 并触发 `error`；释放其他图表后可调用 `init()` 重试。隐藏但保留实例、等待延迟回收的画布仍占用额度。长列表建议搭配 `dispose-on-exit`，切页可搭配 `dispose-on-hide`。
+
+尺寸放大超限时组件在原节点重建低分辨率实例，重新触发 `inited`，不要缓存旧实例。缩小时归还像素额度，不自动升高像素比。预算只统计主画布，不含图表数据、原生节点自身开销、额外图层和导出临时图片；按每像素 4 字节估算，240 万像素约为 9.2 MiB，并非进程内存上限。
+
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
 ### 动态主题

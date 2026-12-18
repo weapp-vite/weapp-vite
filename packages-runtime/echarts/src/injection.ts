@@ -1,8 +1,13 @@
 import type { MaybeRefOrGetter } from 'wevu'
+import type { CanvasBudgetOptions, CanvasBudgetUsage } from './platform/budget'
 import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps, ZRenderSetup } from './types'
 import { inject, provide } from 'wevu'
+import { createCanvasBudget } from './platform/budget'
+
+export type { CanvasBudgetOptions, CanvasBudgetUsage } from './platform/budget'
 
 const ECHARTS_KEY = Symbol.for('@wevu/echarts/instance')
+const BUDGET_KEY = Symbol.for('@wevu/echarts/canvas-budget')
 const ZRENDER_KEY = Symbol.for('@wevu/echarts/zrender')
 const THEME_KEY = Symbol.for('@wevu/echarts/theme')
 const OPTION_KEY = Symbol.for('@wevu/echarts/option')
@@ -11,6 +16,13 @@ type NamedOptions = Record<string, MaybeRefOrGetter<EChartsOption>>
 const INIT_OPTIONS_KEY = Symbol.for('@wevu/echarts/init-options')
 const UPDATE_OPTIONS_KEY = Symbol.for('@wevu/echarts/update-options')
 const LOADING_OPTIONS_KEY = Symbol.for('@wevu/echarts/loading-options')
+
+/** 限制当前作用域内同时存活的图表，返回可按需读取的实时用量。 */
+export function provideEChartsCanvasBudget(options: CanvasBudgetOptions): CanvasBudgetUsage {
+  const budget = createCanvasBudget(options)
+  provide(BUDGET_KEY, budget)
+  return budget.usage
+}
 
 export function provideECharts(value: EChartsEngine): void {
   provide(ECHARTS_KEY, value)
@@ -160,6 +172,7 @@ export function useEChartsContext() {
     echarts: typeof engine === 'function' ? undefined : engine,
     loadEngine: typeof engine === 'function' ? engine : undefined,
     setupZRender: inject<ZRenderSetup | undefined>(ZRENDER_KEY, undefined),
+    canvasBudget: inject<ReturnType<typeof createCanvasBudget> | undefined>(BUDGET_KEY, undefined),
     theme: inject(THEME_KEY, undefined),
     option: useEChartsOption(),
     namedOptions: namedOptions(),

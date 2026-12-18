@@ -11,3 +11,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 首次初始化等待有效容器尺寸，开启 `autoresize` 后小程序画布可跟随父容器尺寸变化。
 
 支持 `long-press-inspect`，在图内缩放时区分长按滑动读数和直接拖动平移。
+
+新增单画布像素和边长限制，可用 `provideEChartsCanvasBudget` 为多张图共享像素和实例额度。

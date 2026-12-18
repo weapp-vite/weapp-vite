@@ -204,13 +204,8 @@ interface ChartState {
   singleAxis?: AxisState[]
 }
 
-export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
-  // ECharts 6 换肤时从首次 setOption 的备份重建模型，不能直接回填含旧主题默认值的 getOption()。
-  const state = chart.getOption() as ChartState | null
-  if (!state) {
-    return false
-  }
-  chart.setTheme(theme ?? 'default', { silent: true })
+/** 重建模型时仅从旧图表提取交互状态，不覆盖新布局的默认值。 */
+export function restoreChartOption(state: ChartState, option?: EChartsOption) {
   const next: EChartsOption = { ...(option?.baseOption ?? option) }
   if (!next.series && state.series) {
     next.series = state.series.map(item => item && ({
@@ -263,7 +258,17 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
       Object.assign(next, { [key]: axes })
     }
   }
-  const restored = option?.baseOption ? { ...option, baseOption: next } : next
+  return option?.baseOption ? { ...option, baseOption: next } : next
+}
+
+export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
+  // ECharts 6 换肤时从首次 setOption 的备份重建模型，不能直接回填含旧主题默认值的 getOption()。
+  const state = chart.getOption() as ChartState | null
+  if (!state) {
+    return false
+  }
+  chart.setTheme(theme ?? 'default', { silent: true })
+  const restored = restoreChartOption(state, option)
   chart.setOption(restored, { ...resolveUpdateOptions(restored), silent: true })
   return true
 }

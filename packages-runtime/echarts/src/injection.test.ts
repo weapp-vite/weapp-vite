@@ -1,7 +1,7 @@
 import { graphic, init, setPlatformAPI, use } from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
 import { expect, it, vi } from 'vitest'
-import { provideECharts, provideEChartsBundle, provideEChartsLoader, provideEChartsOption, provideZRender, useEChartsContext, useEChartsOption } from './injection'
+import { provideECharts, provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideEChartsOption, provideZRender, useEChartsContext, useEChartsOption } from './injection'
 import { dispatchTouch } from './platform/events'
 
 vi.mock('wevu', () => {
@@ -10,6 +10,21 @@ vi.mock('wevu', () => {
     provide: (key: symbol, value: unknown) => bindings.set(key, value),
     inject: (key: symbol) => bindings.get(key),
   }
+})
+
+it('shares the budget within a provider and keeps other providers independent', () => {
+  const usage = provideEChartsCanvasBudget({ maxPixels: 50000 })
+  const first = useEChartsContext().canvasBudget!
+  const second = useEChartsContext().canvasBudget!
+  const request = { width: 100, height: 100, ratio: 2, legacy: false }
+  first.reserve('a', request)
+  expect(second.reserve('b', request).ratio).toBe(1)
+  expect(usage).toMatchObject({ activeCount: 2, usedPixels: 50000 })
+  const other = provideEChartsCanvasBudget({ maxPixels: 50000 })
+  expect(useEChartsContext().canvasBudget!.reserve('a', request).ratio).toBe(2)
+  first.release('a')
+  expect(usage.usedPixels).toBe(10000)
+  expect(other.usedPixels).toBe(40000)
 })
 
 it('draws independent interactive ZRender layers without series or an option', () => {

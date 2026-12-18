@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, ref, useTemplateRef } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
 provideECharts(canvasEngine)
+provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 })
 const dark = ref(false)
 provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
@@ -355,7 +356,8 @@ function handleChartClick(event: EChartsItemClickEvent) {
     <view class="chart-frame">
       <ECharts
         class="weekly-share" option-key="weekly-share" :forward-events="[]"
-        :viewport-margin="{ top: 96, bottom: 96 }" :max-pixel-ratio="2" dispose-on-exit autoresize @error="handleError"
+        :viewport-margin="{ top: 96, bottom: 96 }" :max-pixel-ratio="2" :max-canvas-pixels="320000"
+        dispose-on-exit autoresize @error="handleError"
       />
     </view>
   </view>

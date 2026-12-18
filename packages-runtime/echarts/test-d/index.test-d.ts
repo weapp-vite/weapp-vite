@@ -2,7 +2,7 @@ import type { EChartsAutoResize, EChartsInstance, EChartsProps, EChartsType, ZRe
 import type { Plugin } from 'vite'
 import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
-import { provideEChartsBundle, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
+import { provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
 import { expectAssignable, expectError, expectNotAssignable, expectType } from 'tsd'
@@ -12,6 +12,13 @@ const option = defineEChartsOptions({
 })
 
 expectType<typeof option>(option)
+expectAssignable<EChartsProps>({ maxCanvasPixels: 2000000, maxCanvasSide: 4096 })
+expectNotAssignable<EChartsProps>({ maxCanvasPixels: '2000000' })
+const usage = provideEChartsCanvasBudget({ maxPixels: 3000000, maxInstances: 4 })
+expectType<number>(usage.activeCount)
+expectType<number>(usage.usedPixels)
+expectError(usage.usedPixels = 0)
+expectError(provideEChartsCanvasBudget({ maxInstances: 4 }))
 expectAssignable<EChartsAutoResize>({ throttle: 50 })
 expectAssignable<EChartsAutoResize>({ pollInterval: 0 })
 expectNotAssignable<EChartsAutoResize>({ pollInterval: '300' })
