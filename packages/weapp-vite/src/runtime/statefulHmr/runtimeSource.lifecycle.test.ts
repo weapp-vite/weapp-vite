@@ -79,6 +79,33 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(runtime.instanceCount()).toBe(1)
   })
 
+  it('restores the active page snapshot when DevTools replays onLoad on the same instance after a patch', () => {
+    const runtime = createRuntime()
+    const onLoad = vi.fn()
+    const definition = runtime.bridge.Page({ data: { count: 0, input: '' }, onLoad })
+    const active = createHost()
+    definition.onLoad!.call(active)
+    active.setData({ count: 4, input: 'held input' })
+
+    runtime.bridge.beginUpdate()
+    runtime.bridge.Page({ data: { count: 7, input: 'new default' }, onLoad: vi.fn() })
+    runtime.bridge.endUpdate()
+
+    // Simulate the DevTools hot reload resetting Page.data before replaying its lifecycle.
+    active.data = { count: 0, input: '' }
+    definition.onLoad!.call(active)
+
+    expect(active.data).toEqual({ count: 4, input: 'held input' })
+    expect(active.setData).toHaveBeenLastCalledWith({ count: 4, input: 'held input' })
+    expect(onLoad).toHaveBeenCalledOnce()
+
+    runtime.runScheduledTimers()
+    definition.onUnload!.call(active)
+    const navigated = createHost()
+    definition.onLoad!.call(navigated)
+    expect(navigated.data).toEqual({ count: 7, input: 'new default' })
+  })
+
   it('suppresses user page lifecycle callbacks while still tracking and cleaning replacement hosts', () => {
     const runtime = createRuntime()
     const onLoad = vi.fn()

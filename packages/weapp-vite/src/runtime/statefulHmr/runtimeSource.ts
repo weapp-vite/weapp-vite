@@ -274,7 +274,10 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
     const onUnload = result.onUnload;
     result.onLoad = function (...args) {
       initializeNativeInstanceDefaults(this, moduleId, true, true);
+      const wasTracked = instances.get(moduleId)?.has(this) === true;
       const replaced = restoreNativePageHandoff(this, moduleId);
+      // 开发者工具可能在重置 data 后对同一 Page 对象重放 onLoad，替换生命周期期间仍以页面快照为准。
+      if (!replaced && wasTracked && preserveNativeInstanceState) restoreInstanceState(this, moduleId);
       trackInstance(this, moduleId);
       if (!replaced) return onLoad?.apply(this, args);
     };
