@@ -2,7 +2,7 @@
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
 import { canvasEngine, defineEChartsOptions, provideECharts, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, nextTick, ref, useTemplateRef } from 'wevu'
+import { computed, ref, useTemplateRef } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
@@ -248,10 +248,8 @@ function updateChart() {
   }
 }
 
-async function toggleHeight() {
+function toggleHeight() {
   expanded.value = !expanded.value
-  await nextTick()
-  trend.value?.resize({ height: 'auto', silent: true })
 }
 
 function showRecentDays() {

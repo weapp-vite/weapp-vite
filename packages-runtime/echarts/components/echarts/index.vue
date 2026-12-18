@@ -23,7 +23,7 @@ import { useEChartsContext } from '../../src/injection'
 import { canvasDataURL, createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
-import { applyChartTheme, createChartInitialization, createChartLoading, resolveUpdateOptions } from '../../src/update'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, resolveUpdateOptions } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -143,7 +143,9 @@ function useChart() {
   let pendingResize: ResizeOptions | undefined
   let resizeVersion = 0
   const pendingOption = shallowRef(false)
-  let resizeObserver: ResizeObserver | undefined
+  let resizeObserver: Pick<ResizeObserver, 'disconnect'> | undefined
+  let containerWidth = 0
+  let containerHeight = 0
   let resizeFrame = 0
   let touch: ReturnType<typeof createTouchHandler> | undefined
 
@@ -338,15 +340,12 @@ function useChart() {
   }
 
   async function resolveCanvas(task: ReturnType<typeof createChartInitialization>, valid: () => boolean) {
-    const rect = await task.wait(measureCanvas(is2D.value), props.canvasQueryTimeout)
-    if (!valid()) {
+    const rect = await task.waitForSize(() => measureCanvas(is2D.value), props.canvasQueryTimeout)
+    if (!rect || !valid()) {
       return null
     }
-    const width = Number(rect?.width ?? 0)
-    const height = Number(rect?.height ?? 0)
-    if (!width || !height) {
-      throw new Error('ECharts canvas must have a non-zero width and height.')
-    }
+    const width = Number(rect.width)
+    const height = Number(rect.height)
 
     const host = resolveHost()
     const context2D = is2D.value ? resolveCanvas2D(rect?.node, typeof host?.createCanvasContext === 'function') : undefined
@@ -518,12 +517,23 @@ function useChart() {
         }
         width = typeof width === 'number' ? width : rect?.width
         height = typeof height === 'number' ? height : rect?.height
-        canvasBounds.value = { left: rect?.left ?? canvasBounds.value.left, top: rect?.top ?? canvasBounds.value.top }
+        if (rect) {
+          const left = rect.left ?? canvasBounds.value.left
+          const top = rect.top ?? canvasBounds.value.top
+          if (left !== canvasBounds.value.left || top !== canvasBounds.value.top) {
+            canvasBounds.value = { left, top }
+          }
+          if (automatic && rect.width === containerWidth && rect.height === containerHeight) {
+            return
+          }
+          containerWidth = rect.width ?? 0
+          containerHeight = rect.height ?? 0
+        }
       }
+      pendingResize = undefined
       if (!width || !height) {
         return
       }
-      pendingResize = undefined
       instance.resize({ ...options, width, height })
       layer?.resize?.(instance.getWidth(), instance.getHeight())
       if (automatic && typeof props.autoresize === 'object') {
@@ -532,6 +542,7 @@ function useChart() {
     }
     catch (error) {
       if (version === resizeVersion) {
+        pendingResize = undefined
         reportError(error)
       }
     }
@@ -561,27 +572,52 @@ function useChart() {
     }, delay) as unknown as number
   }
 
+  function stopResize() {
+    resizeObserver?.disconnect()
+    resizeObserver = undefined
+    if (resizeFrame) {
+      clearTimeout(resizeFrame)
+      resizeFrame = 0
+    }
+    if (!pendingResize) {
+      resizeVersion++
+    }
+  }
+
   function observeResize(width: number, height: number) {
+    stopResize()
+    containerWidth = width
+    containerHeight = height
+    if (!props.autoresize || !instanceRef || !active.value) {
+      return
+    }
+    if (import.meta.env.IS_MINIPROGRAM) {
+      const interval = typeof props.autoresize === 'object' ? props.autoresize.pollInterval ?? 300 : 300
+      if (interval > 0) {
+        resizeObserver = pollCanvasSize(async () => {
+          if (!pendingResize) {
+            await resizeCanvas(undefined, true)
+          }
+        }, Math.max(100, interval))
+      }
+      return
+    }
     const globals = globalThis as typeof globalThis & { document?: Document, ResizeObserver?: typeof ResizeObserver }
-    if (!import.meta.env.IS_WEB || props.autoresize === false || !globals.document || !globals.ResizeObserver) {
+    if (!import.meta.env.IS_WEB || !globals.document || !globals.ResizeObserver) {
       return
     }
     const root = globals.document.getElementById(canvasId)?.parentElement
     if (!root) {
       return
     }
-    let lastWidth = width
-    let lastHeight = height
-    resizeObserver = new globals.ResizeObserver((entries) => {
+    const observer = new globals.ResizeObserver((entries) => {
       const next = entries[0]?.contentRect
-      if (!next || next.width === 0 || next.height === 0 || (next.width === lastWidth && next.height === lastHeight)) {
-        return
+      if (next && next.width > 0 && next.height > 0 && (next.width !== containerWidth || next.height !== containerHeight)) {
+        scheduleResize()
       }
-      lastWidth = next.width
-      lastHeight = next.height
-      scheduleResize()
     })
-    resizeObserver.observe(root)
+    observer.observe(root)
+    resizeObserver = observer
   }
 
   function releaseCanvas(resume = false) {
@@ -590,17 +626,11 @@ function useChart() {
     initialization = undefined
     appliedKey = undefined
     pendingOption.value = false
-    resizeVersion++
     pendingResize = undefined
+    stopResize()
     pendingTheme = false
     initializing = undefined
     requested = resume
-    resizeObserver?.disconnect()
-    resizeObserver = undefined
-    if (resizeFrame) {
-      clearTimeout(resizeFrame)
-      resizeFrame = 0
-    }
     touch?.clear()
     touch = undefined
     unbindEvents?.()
@@ -757,12 +787,13 @@ function useChart() {
   }
 
   watch(active, (visible) => {
-    if (!visible && props.disposeOnHide && (renderCanvas.value || initializing)) {
+    if (!visible && ((!instanceRef && initializing) || (props.disposeOnHide && renderCanvas.value))) {
       // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
       releaseCanvas(requested)
       return
     }
     if (!visible) {
+      stopResize()
       touch?.hide()
     }
     loading.sync(instanceRef, visible)
@@ -775,6 +806,7 @@ function useChart() {
         updateTheme()
       }
       if (instanceRef && (pendingResize || props.autoresize)) {
+        observeResize(0, 0)
         void resizeCanvas(pendingResize, !pendingResize)
       }
     }
@@ -786,6 +818,12 @@ function useChart() {
     { deep: !props.shallowUpdate },
   )
   watch(currentTheme, updateTheme, { deep: true })
+  watch(() => props.autoresize, () => {
+    if (instanceRef) {
+      observeResize(instanceRef.getWidth(), instanceRef.getHeight())
+      scheduleResize()
+    }
+  }, { deep: true })
   watch([currentInitOptions, () => props.maxPixelRatio], () => {
     if (instanceRef) {
       const reload = requested

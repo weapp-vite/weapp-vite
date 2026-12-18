@@ -13,6 +13,8 @@ const option = defineEChartsOptions({
 
 expectType<typeof option>(option)
 expectAssignable<EChartsAutoResize>({ throttle: 50 })
+expectAssignable<EChartsAutoResize>({ pollInterval: 0 })
+expectNotAssignable<EChartsAutoResize>({ pollInterval: '300' })
 expectAssignable<EChartsProps>({ shallowUpdate: true, optionKey: 'samples' })
 expectAssignable<EChartsProps>({ canvasQueryTimeout: 5000 })
 expectAssignable<EChartsProps>({ touchLeaveDelay: 0 })

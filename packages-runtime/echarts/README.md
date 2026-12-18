@@ -310,7 +310,11 @@ const option = defineEChartsOptions({
 
 `dispose-on-hide` 不会唤醒尚未请求的 `lazy-init` 或 `init-on-visible` 图表。与 `dispose-on-exit` 同用时，完全离开观察区域后要等重新进入才会加载。显式 `dispose()` 会取消自动恢复，需调用 `init()` 重新加载。
 
-只改变父容器高度时，微信不一定触发窗口事件。请在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
+首次查询不到容器或宽高为零时，组件等待布局完成再初始化，不会用零尺寸创建实例。查询间隔从 40 毫秒逐步增加到 500 毫秒。`canvas-query-timeout` 限制整个查询和等待过程，默认不设时限。容器可能长期折叠时，请绑定 `visible` 或设置超时。隐藏时停止等待，重新显示后按原请求初始化；显式销毁会取消请求。
+
+启用 `autoresize` 后，Web 使用 `ResizeObserver`，微信小程序默认每 300 毫秒串行检查父容器布局，宽高不变不重绘。页面隐藏、`visible` 为假或实例释放时停止检查。用 `:autoresize="{ pollInterval: 600 }"` 降低检查频率，正值最小为 100 毫秒；设为 `0` 关闭轮询，仍响应窗口变化和重新显示。
+
+需要立即更新时可在 `await nextTick()` 后调用 `chart.value?.resize({ height: 'auto', silent: true })`。未传入或设为 `'auto'` 的维度从容器测量，数字按逻辑像素处理。`resize()` 不会修改容器样式。
 
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 

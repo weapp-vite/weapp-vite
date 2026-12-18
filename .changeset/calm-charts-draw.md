@@ -7,3 +7,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 支持 Canvas 2D 图片地址导出，并可通过 `toBase64()` 读取 2D 和微信旧版画布的图片编码。
 
 触摸结束后自动收起图表提示和轴指示器，支持通过 `touch-leave-delay` 调整读数保留时间。
+
+首次初始化等待有效容器尺寸，开启 `autoresize` 后小程序画布可跟随父容器尺寸变化。

@@ -21,6 +21,8 @@ export type { EChartsOption, EChartsType, SetOptionOpts }
 
 export type EChartsAutoResize = boolean | {
   throttle?: number
+  /** 小程序容器尺寸检查间隔（毫秒），默认 300，最小 100，0 只响应窗口事件。 */
+  pollInterval?: number
   onResize?: () => void
 }
 

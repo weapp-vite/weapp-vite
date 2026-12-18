@@ -6,15 +6,19 @@ export function createChartInitialization() {
   let cancelWait: (() => void) | undefined
   let cancelled = false
 
+  function timeoutError(ms: number) {
+    const error = new Error(`ECharts canvas query timed out after ${ms} ms.`)
+    error.name = 'TimeoutError'
+    return error
+  }
+
   // 初始化按顺序等待引擎、布局和节点查询，同一时刻只有一个等待项。
-  function wait<T>(operation: Promise<T>, canvasTimeout = 0): Promise<T | null> {
+  function wait<T>(operation: Promise<T>, canvasTimeout = 0, budget = canvasTimeout): Promise<T | null> {
     return new Promise((resolve, reject) => {
       if (canvasTimeout > 0 && canvasTimeout <= 2147483647) {
         let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
           timer = undefined
-          const error = new Error(`ECharts canvas query timed out after ${canvasTimeout} ms.`)
-          error.name = 'TimeoutError'
-          reject(error)
+          reject(timeoutError(budget))
         }, canvasTimeout)
         const stop = () => {
           if (timer !== undefined) {
@@ -48,6 +52,33 @@ export function createChartInitialization() {
     })
   }
 
+  /** 布局尚未完成时退避查询，所有查询和间隔共用一次超时预算。 */
+  async function waitForSize<T extends { width?: number, height?: number }>(
+    measure: () => Promise<T | null | undefined>,
+    timeout = 0,
+  ): Promise<T | null> {
+    const deadline = timeout > 0 && timeout <= 2147483647 ? Date.now() + timeout : Infinity
+    let interval = 40
+    for (;;) {
+      if (cancelled) {
+        return null
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw timeoutError(timeout)
+      }
+      const rect = await wait(measure(), remaining, timeout)
+      if (cancelled) {
+        return null
+      }
+      if (rect && Number(rect.width) > 0 && Number(rect.height) > 0) {
+        return rect
+      }
+      await delay(Math.min(interval, Math.max(0, deadline - Date.now())))
+      interval = Math.min(interval * 2, 500)
+    }
+  }
+
   function cancel() {
     cancelled = true
     cancelWait?.()
@@ -56,10 +87,30 @@ export function createChartInitialization() {
 
   return {
     wait,
+    waitForSize,
     delay,
     cancel,
     get cancelled() {
       return cancelled
+    },
+  }
+}
+
+/** 小程序没有 DOM ResizeObserver，串行测量以免慢查询堆积。 */
+export function pollCanvasSize(check: () => Promise<void>, interval: number) {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout>
+  async function tick() {
+    await check()
+    if (!stopped) {
+      timer = setTimeout(tick, interval)
+    }
+  }
+  timer = setTimeout(tick, interval)
+  return {
+    disconnect() {
+      stopped = true
+      clearTimeout(timer)
     },
   }
 }

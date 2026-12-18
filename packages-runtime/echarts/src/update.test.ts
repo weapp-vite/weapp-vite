@@ -1,7 +1,98 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init } from 'echarts'
 import { expect, it, vi } from 'vitest'
-import { applyChartTheme, createChartInitialization, createChartLoading, resolveUpdateOptions } from './update'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, resolveUpdateOptions } from './update'
+
+it('does not stack size queries or restart polling after a late completion', async () => {
+  vi.useFakeTimers()
+  try {
+    const pending = Promise.withResolvers<void>()
+    const check = vi.fn().mockResolvedValueOnce(undefined).mockReturnValue(pending.promise)
+    const observer = pollCanvasSize(check, 300)
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(check).toHaveBeenCalledTimes(2)
+    observer.disconnect()
+    pending.resolve()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('times out a persistently collapsed canvas even between queries', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const result = task.waitForSize(async () => ({ width: 320, height: 0 }), 75)
+    const rejected = expect(result).rejects.toMatchObject({ name: 'TimeoutError' })
+    await vi.advanceTimersByTimeAsync(75)
+    await rejected
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('waits for both dimensions and returns the node from the usable layout', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const visible = { width: 320, height: 180, node: 'visible' }
+    const measure = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ width: 320, height: 0, node: 'hidden' })
+      .mockResolvedValueOnce({ width: 0, height: 180 })
+      .mockResolvedValue(visible)
+    const result = task.waitForSize(measure)
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toBe(visible)
+    expect(measure).toHaveBeenCalledTimes(4)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('uses one deadline for zero dimensions and a later stalled query', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const late = Promise.withResolvers<{ width: number, height: number }>()
+    const measure = vi.fn().mockResolvedValueOnce({ width: 0, height: 0 }).mockReturnValue(late.promise)
+    const result = task.waitForSize(measure, 100)
+    const rejected = expect(result).rejects.toMatchObject({ name: 'TimeoutError', message: expect.stringContaining('100 ms') })
+    await vi.advanceTimersByTimeAsync(100)
+    await rejected
+    late.resolve({ width: 320, height: 180 })
+    expect(measure).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
+
+it('stops measuring a hidden canvas when cancelled during layout backoff', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = createChartInitialization()
+    const measure = vi.fn(async () => ({ width: 120, height: 0 }))
+    const result = task.waitForSize(measure, 500)
+    await vi.advanceTimersByTimeAsync(10)
+    task.cancel()
+    await expect(result).resolves.toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(measure).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    vi.useRealTimers()
+  }
+})
 
 it('stops waiting immediately without cancelling another chart sharing the engine', async () => {
   const { promise: download, resolve: complete } = Promise.withResolvers<string>()
