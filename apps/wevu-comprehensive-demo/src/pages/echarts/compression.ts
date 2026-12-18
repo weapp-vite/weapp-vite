@@ -1,10 +1,11 @@
-import type { ZRenderInstance } from '@wevu/echarts'
+import type { EChartsStreamWindow, ZRenderInstance } from '@wevu/echarts'
 import { graphic } from '@wevu/echarts/core'
+import { createEChartsStream } from '@wevu/echarts/platform'
 
 const mint = '#52e3c1'
 const muted = '#a3bfd0'
 const grid = '#2b465c'
-const windowMs = 4000
+export const windowMs = 4000
 const maxDepth = 80
 
 function text(value: string, x: number, y: number, size = 12, fill = muted) {
@@ -47,35 +48,52 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
   const cursor = new graphic.Circle({ shape: { r: 4 }, style: { fill: mint, stroke: '#102638', lineWidth: 1 } })
   const depthLabel = text('', 0, 53, 27, mint)
   const phaseLabel = text('', 0, 52, 15, mint)
-  const history: { time: number, depth: number }[] = []
   const points: number[][] = []
+  let latest: EChartsStreamWindow | undefined
+  let used = 0
+  let currentTime = 0
+  let xScale = 0
+  let yScale = 0
+  let depthReading = -1
   let start = 0
   let end = 0
   let bottom = 0
   const top = 86
   zr.add(root)
 
-  function paint() {
-    const current = history[history.length - 1]!
-    const previous = history[history.length - 2]
-    const fraction = current.depth / maxDepth
-    ribs.attr({ scaleY: 1 - fraction * 0.32, scaleX: 1 + fraction * 0.05 })
-    marker.attr({ y: fraction * 21, scaleX: 1 - fraction * 0.2, scaleY: 1 - fraction * 0.2 })
-    const state = current.depth < 1 ? '已回弹' : previous?.depth === current.depth ? '保持中' : previous && previous.depth > current.depth ? '回弹中' : '按压中'
+  function plot(time: number, depth: number) {
+    const point = points[used++] ??= [0, 0]
+    point[0] = end - (currentTime - time) * xScale
+    point[1] = top + depth * yScale
+  }
+
+  function paint(view: EChartsStreamWindow) {
+    latest = view
+    const { value: depth, previousValue } = view
+    const fraction = depth / maxDepth
+    if (marker.y !== fraction * 21) {
+      ribs.attr({ scaleY: 1 - fraction * 0.32, scaleX: 1 + fraction * 0.05 })
+      marker.attr({ y: fraction * 21, scaleX: 1 - fraction * 0.2, scaleY: 1 - fraction * 0.2 })
+    }
+    const state = depth < 1 ? '已回弹' : previousValue === depth ? '保持中' : previousValue != null && previousValue > depth ? '回弹中' : '按压中'
     if (phaseLabel.style.text !== state) {
       phaseLabel.setStyle({ text: state })
     }
-    depthLabel.setStyle({ text: `${Math.round(current.depth)} mm` })
-    points.length = history.length
-    for (let i = 0; i < history.length; i++) {
-      const sample = history[i]!
-      const point = points[i] ??= [0, 0]
-      point[0] = end - (current.time - sample.time) / windowMs * (end - start)
-      point[1] = top + sample.depth / maxDepth * (bottom - top)
+    const reading = Math.round(depth)
+    if (depthReading !== reading) {
+      depthReading = reading
+      depthLabel.setStyle({ text: `${reading} mm` })
     }
+    used = 0
+    currentTime = view.time
+    view.forEach(plot, Math.max(1, end - start))
+    points.length = used
     trace.setShape({ points })
-    cursor.setShape({ cx: end, cy: points[points.length - 1]![1] })
+    cursor.setShape({ cx: end, cy: top + depth * yScale })
   }
+
+  // 4 秒、最高每毫秒一个样本，包含窗口左右端点。
+  const stream = createEChartsStream(zr, { capacity: windowMs + 1, windowMs, onFrame: paint })
 
   function resize(width: number, height: number) {
     root.removeAll()
@@ -83,6 +101,8 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     start = split + 31
     end = width - 16
     bottom = height - 35
+    xScale = (end - start) / windowMs
+    yScale = (bottom - top) / maxDepth
     const scale = Math.min((split - 14) / 126, (bottom - top) / 145)
     torso.attr({ x: split / 2, y: (top + bottom) / 2, scaleX: scale, scaleY: scale })
     phaseLabel.setStyle({ x: split / 2 })
@@ -108,8 +128,8 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     root.add(text('现在', end - 6, bottom + 18, 11))
     root.add(trace)
     root.add(cursor)
-    if (history.length) {
-      paint()
+    if (latest) {
+      paint(latest)
     }
   }
 
@@ -117,21 +137,23 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     if (!Number.isFinite(time) || !Number.isFinite(depth) || time < 0 || depth < 0 || depth > maxDepth) {
       return
     }
-    const last = history[history.length - 1]
-    if (last && time <= last.time) {
-      return
-    }
-    while (history.length && history[0]!.time < time - windowMs) {
-      history.shift()
-    }
-    history.push({ time, depth })
-    paint()
+    stream.push(time, depth)
   }
 
   function reset() {
-    history.length = 0
+    stream.clear()
     sample(0, 0)
+    stream.flush()
   }
   reset()
-  return { sample, reset, resize, dispose: () => zr.remove(root) }
+  return {
+    sample,
+    reset,
+    resize,
+    flush: stream.flush,
+    dispose() {
+      stream.dispose()
+      zr.remove(root)
+    },
+  }
 }

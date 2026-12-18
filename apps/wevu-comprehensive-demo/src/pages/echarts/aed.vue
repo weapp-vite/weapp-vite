@@ -4,8 +4,8 @@ import ECharts from '@wevu/echarts/components/echarts'
 import { canvasEngine, registerEChartsModules } from '@wevu/echarts/core'
 import { provideECharts, provideZRender } from '@wevu/echarts/injection'
 import { CanvasRenderer } from 'echarts/renderers'
-import { computed, onHide, onUnload, ref, useTemplateRef } from 'wevu'
-import { createCompressionMonitor } from './compression'
+import { computed, onHide, onLoad, onUnload, ref, useTemplateRef } from 'wevu'
+import { createCompressionMonitor, windowMs } from './compression'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'AED 按压训练' })
@@ -39,6 +39,14 @@ const clock = computed(() => `${String(Math.floor(seconds.value / 60)).padStart(
 let monitor: ReturnType<typeof createCompressionMonitor> | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 let elapsed = 0
+const sampleHz = ref(250)
+const inputLabel = computed(() => manual.value ? '手动节奏' : `模拟 ${sampleHz.value} Hz`)
+onLoad((query) => {
+  if (query?.hz === '1000') {
+    sampleHz.value = 1000
+  }
+})
+let sampleTime = 0
 let phase = 0
 let lastTick = 0
 let cyclePeak = 0
@@ -92,8 +100,12 @@ function pause() {
     cancelPress()
     previousPress = undefined
     cadence.value = 0
-    monitor?.sample(elapsed + 1, 0)
+    if (running.value) {
+      elapsed += Math.max(1, Date.now() - lastTick)
+      monitor?.sample(elapsed, 0)
+    }
   }
+  monitor?.flush()
   running.value = false
 }
 
@@ -101,6 +113,7 @@ function reset() {
   pause()
   started.value = false
   elapsed = 0
+  sampleTime = 0
   phase = 0
   residual = 0
   cyclePeak = 0
@@ -115,6 +128,26 @@ function reset() {
 function switchInput() {
   reset()
   manual.value = !manual.value
+}
+
+function advanceSimulation(delta: number) {
+  sampleTime += delta
+  phase += delta * rate.value / 60000
+  const cycles = Math.floor(phase)
+  phase -= cycles
+  if (cycles) {
+    count.value += cycles
+    lastPeak.value = cycles > 1 ? peak.value : cyclePeak
+    lastResidual.value = cycles > 1 ? (incomplete.value ? 12 : 0) : cycleResidual
+    residual = lastResidual.value
+    cyclePeak = peak.value
+    cycleResidual = incomplete.value ? 12 : 0
+  }
+  if (phase >= 0.44) {
+    residual = cycleResidual
+  }
+  const depth = phase < 0.88 ? residual + (cyclePeak - residual) * Math.sin(Math.PI * phase / 0.88) ** 2 : residual
+  monitor?.sample(sampleTime, depth)
 }
 
 function toggle() {
@@ -132,6 +165,7 @@ function toggle() {
   }
   started.value = true
   lastTick = Date.now()
+  const samplePeriod = 1000 / sampleHz.value
   timer = setInterval(() => {
     const now = Date.now()
     const delta = Math.max(0, now - lastTick)
@@ -152,23 +186,15 @@ function toggle() {
       monitor?.sample(elapsed, depthMm)
       return
     }
-    phase += delta * rate.value / 60000
-    const cycles = Math.floor(phase)
-    phase -= cycles
-    if (cycles) {
-      count.value += cycles
-      lastPeak.value = cyclePeak
-      lastResidual.value = cycleResidual
-      residual = cycleResidual
-      cyclePeak = peak.value
-      cycleResidual = incomplete.value ? 12 : 0
+    // 按固定时钟批量采集，长时间阻塞只补当前窗口。
+    const skip = elapsed - sampleTime - windowMs
+    if (skip >= samplePeriod) {
+      advanceSimulation(Math.floor(skip / samplePeriod) * samplePeriod)
     }
-    if (phase >= 0.44) {
-      residual = cycleResidual
+    while (sampleTime + samplePeriod <= elapsed) {
+      advanceSimulation(samplePeriod)
     }
-    const depth = phase < 0.88 ? residual + (cyclePeak - residual) * Math.sin(Math.PI * phase / 0.88) ** 2 : residual
-    monitor?.sample(elapsed, depth)
-  }, 40)
+  }, 16)
 }
 
 function beginPress(event: FingerEvent) {
@@ -195,6 +221,10 @@ function movePress(event: FingerEvent) {
     return
   }
   depthMm = Math.min(80, Math.max(0, Math.round(touch.clientY - origin)))
+  const now = Date.now()
+  elapsed += Math.max(0, now - lastTick)
+  lastTick = now
+  monitor?.sample(elapsed, depthMm)
   // 反向移动至少 4 像素再判定下一次下压，避免手指抖动重复计数。
   if (maximum - trough >= 4 && depthMm - trough >= 4) {
     finishPress(trough)
@@ -280,7 +310,7 @@ onUnload(pause)
       <text>{{ clock }} · {{ count }} 次</text>
     </view>
     <view class="input-mode">
-      <text>{{ manual ? '手动节奏' : '自动演示' }} · {{ manual ? cadence || '—' : rate }} 次/分</text>
+      <text>{{ inputLabel }} · {{ manual ? cadence || '—' : rate }} 次/分</text>
       <button @tap="switchInput">{{ manual ? '切回演示' : '手动练习' }}</button>
     </view>
     <view v-if="manual" class="guide">

@@ -7,3 +7,5 @@ export { dispatchMouseEvent, dispatchTouch, layoutEChartsTooltip } from './event
 export type { EChartsTouchEvent } from './events'
 export { createEChartsOverlay, createEChartsTooltip } from './overlay'
 export type { EChartsOverlayRect } from './overlay'
+export { createEChartsStream } from './stream'
+export type { EChartsStreamWindow } from './stream'

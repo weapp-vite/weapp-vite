@@ -394,6 +394,26 @@ const { data, sourceIndices } = index.window(bounds)
 
 把 `data` 交给系列；`itemclick` 的 `dataIndex` 用 `sourceIndices[dataIndex]` 还原。点击点间空隙时，用 `convertFromPixel` 还原数据坐标，再以 `index.nearest(x, y, 9, { bounds, xScale, yScale })` 查找 9 个逻辑像素内最近的源下标，两个比例分别为每个数据单位的像素数。热力图使用 `index.hit(x, y, bounds)`，局部类目编号需先加回窗口起点。未命中均返回 `-1`。窗口包含边界，分窗时注意避免重复包含分界点。
 
+### 高频时间序列与 AED 模拟训练
+
+`createEChartsStream` 从 `@wevu/echarts/platform` 导入。适用于连续读数、传感器曲线等需要滚动时间窗的场景。`push(time, value)` 接收严格递增的毫秒时间和有限数值；重复、乱序或无效输入返回 `false`。超过时间窗或容量时先淘汰最旧的数据，不向页面 `setData` 传递历史数组。
+
+```ts
+const stream = createEChartsStream(zr, {
+  capacity: 4001,
+  windowMs: 4000,
+  onFrame(window) {
+    const points: number[][] = []
+    window.forEach((time, value) => points.push([time, value]), 180)
+    chart.setOption({ series: [{ id: 'signal', data: points }] })
+  },
+})
+```
+
+在 `provideZRender` 回调中创建流，收到采样时调用 `stream.push(time, value)`，销毁时调用 `stream.dispose()`。同一帧只通知一次，回调收到的是可复用的当前窗口而非历史快照。`forEach` 不传列数时按时间遍历原始样本；指定绘图区逻辑像素列数后，密集区保留各列最小值和最大值以及全局首尾。`flush()` 立即处理待提交数据，`clear()` 取消待提交帧并允许时间从头开始。
+
+综合小程序 `pages/echarts/aed` 默认以 250 Hz 生成模拟信号。用 `pages/echarts/aed?hz=1000` 打开 1,000 Hz 压测模式，点击「开始模拟」。两种模式都按批写入最近 4 秒的窗口，胸廓、深度和曲线共用同一帧。手动练习使用同一个绘制入口。该页面不连接医疗设备，模拟采样频率不是屏幕帧率，也不代表设备采集能力。
+
 ### 分批加载散点数据
 
 通过组件 ref 调用 `appendData` 追加的普通数组、带 `dimensions` 的 TypedArray 和紧凑线路数据，在换肤或像素预算触发的重建中保留。不缓存每一批数组；只在重建时从当前模型恢复。请不要绕过组件直接向底层引擎追加。

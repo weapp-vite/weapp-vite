@@ -1,6 +1,6 @@
 import type { EChartsAutoResize, EChartsInstance, EChartsProps, EChartsType, ZRenderInstance } from '@wevu/echarts'
 import type { Plugin } from 'vite'
-import { canvasEngine, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
+import { canvasEngine, createEChartsStream, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
 import { provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
@@ -78,6 +78,16 @@ expectError(chart.toBase64({ quality: '1' }))
 expectType<void>(provideZRender((zr, instance) => {
   expectType<EChartsType>(instance)
   expectType<ZRenderInstance>(zr)
+  const stream = createEChartsStream(zr, {
+    capacity: 4001,
+    windowMs: 4000,
+    onFrame(view) {
+      expectType<number | undefined>(view.previousValue)
+      view.forEach((time, value) => expectType<number>(time + value), 174)
+    },
+  })
+  expectType<boolean>(stream.push(1, 55))
+  expectType<void>(stream.dispose())
   const circle = new echarts.graphic.Circle({ shape: { cx: 10, cy: 20, r: 5 } })
   zr.add(circle)
   return {
