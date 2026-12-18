@@ -284,6 +284,14 @@ const option = defineEChartsOptions({
 
 微信长列表中可设置 `<ECharts option-key="weekly" :max-pixel-ratio="2" dispose-on-exit />`。2D 画布默认跟随设备，指定 `initOptions.devicePixelRatio` 时优先使用指定值，再按 `max-pixel-ratio` 限制上限。上限不会提高低分屏的分辨率，也不改变布局和触摸坐标。在 3 倍屏上限制为 2 倍，画布像素数降至原来的 4/9，代价是细线和导出图片的清晰度可能降低。更改上限会重建已加载的实例；旧版画布始终按 1 倍绘制。
 
+### 故障恢复和资源降级
+
+两个选项都默认关闭。`<ECharts auto-recover adaptive :canvas-query-timeout="5000" />` 开启后：
+
+- 引擎加载、节点查询或初始化画布失败时，等待 250 毫秒再试一次。动画帧、原生画布错误或 `contextlost` 触发时，先释放失效实例和节点，尝试恢复数据和交互。`recovering` 可记录本次错误，成功后重新触发 `inited`。同一组件 10 秒内最多自动重试一次，取消、超预算和无效配置不循环重试。最终失败触发 `error`；修正原因后可调用 `init()`。隐藏、卸载或主动销毁会取消正在等待的重试。
+- `adaptive` 按 ZRender 的实际绘制耗时采样，不把静止时间当慢帧。连续 8 次超过约 16.7 ms 降一级，变级后冷却 30 次绘制；连续 120 次不超过约 8.3 ms 后恢复一级。0 级正常，1 级限制动画至约 30 FPS，2 级限制至约 20 FPS 且 2D 像素比不超过 1.5，不提高原有低分辨率。同步绘制和触摸事件不节流。监听 `qualitychange` 或调用 `getQualityLevel()` 读取等级。
+- 收到微信内存告警时先释放开启 `adaptive` 的隐藏画布，再将可见图表锁定到 2 级。内存恢复后由业务调用 `resetQuality()` 解锁，仍受像素预算约束。隐藏画布重新显示后按最新配置初始化；需要保留手动追加或自绘状态时，请在业务层保存数据并在 `inited` 后恢复。
+
 ### 超大画布和多图预算
 
 单图默认最多 4,194,304 个物理像素、最长边 4096 像素。用 `:max-canvas-pixels="2000000"` 和 `:max-canvas-side="3072"` 调整，分别设为 `0` 可关闭对应限制。Canvas 2D 会在设备像素比和 `max-pixel-ratio` 的基础上继续降低分辨率，必要时低于 1 倍，逻辑尺寸和触摸坐标不变。旧版画布不能降采样，超限时触发 `error`。
@@ -378,9 +386,9 @@ Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支
 
 综合小程序「每周访问趋势」中，点击「自动轮播」按当前可见日期循环显示读数，手动读数或缩放时停止。启用「框选缩放」后，在绘图区左右任意方向拖动，松手放大选中的日期范围。双击绘图区只恢复全范围，保留图例选择。
 
-从 `@wevu/echarts` 引入 `createEChartsInspector`，从 `@wevu/echarts/core` 引入 `graphic`。在 `inited` 后创建 `createEChartsInspector(chart.value.chart, graphic.Rect, { interval: 2000 })`，适用于首个直角坐标系的横轴和第一个 `dataZoom`。使用 `tooltip.trigger: 'axis'`、`tooltip.axisPointer.type: 'cross'` 和 `long-press-inspect` 实现长按十字读数。使用原生浮层时可关闭 `tooltip.showContent`。
+从 `@wevu/echarts` 引入 `createEChartsInspector`，从 `@wevu/echarts/core` 引入 `graphic`。在 `inited` 后创建 `createEChartsInspector(chart.value.chart, graphic.Rect, { interval: 2000 })`。多网格图可以传 `gridIndex`、`xAxisIndex` 和 `dataZoomIndex`，仅操作对应横轴。缩放器指向其他轴或共用多轴时拒绝框选和复位，以免串改其他网格。使用 `tooltip.trigger: 'axis'`、`tooltip.axisPointer.type: 'cross'` 和 `long-press-inspect` 实现长按十字读数。使用原生浮层时可关闭 `tooltip.showContent`。
 
-调用 `play()`、`stop()` 控制轮播，`reset()` 复位。框选模式下用覆盖画布的透明 `view` 接收 `touchstart`、`touchmove`、`touchend`，分别把事件传给 `begin`、`move`、`end`，用 `cancel()` 放弃选区。短拖或多指不会提交。隐藏页面时停止轮播并取消选区，重建实例前或卸载时调用 `dispose()` 释放监听和定时器。
+调用 `play()`、`stop()` 控制轮播，`reset()` 复位。框选模式下用覆盖画布的透明 `view` 接收 `touchstart`、`touchmove`、`touchend`，分别把事件传给 `begin`、`move`、`end`，用 `cancel()` 放弃选区。短拖或多指不会提交。组件隐藏时暂停轮播并取消选区，显示后只恢复未主动停止的轮播。组件释放实例时自动注销控制器；业务也可以主动调用 `dispose()` 提前解绑。
 
 ### 微信原生滚动提示
 
@@ -420,9 +428,11 @@ const meter = createEChartsDiagnostics(chart, {
 
 传入 `inited` 后取得的 ECharts 实例，不是组件 ref。可选 `budget` 参数接收 `provideEChartsCanvasBudget()` 的返回值。页面隐藏时 `meter.pause()`，显示时 `meter.resume()` 从新窗口开始；重建时重新绑定，卸载时 `meter.dispose()`。报告间隔不得低于 250 毫秒。
 
-- `fps` 是窗口内 ZRender 完成绘制的次数除以实际秒数，不代表屏幕刷新率或传感器采样率。静态画面为 0 属正常。`frameP95Ms` 取窗口内最近 256 个帧间隔的第 95 百分位，`maxFrameGapMs` 取整个窗口最大间隔，不足两帧均为 `null`。
+- `fps` 是窗口内 ZRender 完成绘制的次数除以实际秒数，不代表屏幕刷新率或传感器采样率。静态画面为 0 属正常。`frameP95Ms` 取最近 256 个有效间隔的第 95 百分位，`maxFrameGapMs` 取窗口最大间隔，没有有效间隔均为 `null`。跨窗口间隔归入后一帧所在窗口；默认达到 50 ms 计入 `longFrames`，达到 1000 ms 视为空闲，可用 `longFrameMs` 和 `idleGapMs` 调整。
 - `averageRenderMs`、`maxRenderMs`、`slowRenders` 使用引擎 `rendered.elapsedTime`，不包含业务计算、跨线程传输或屏幕合成。慢绘制只计超过 `renderBudgetMs` 的次数，不把静止算成卡顿。
 - `width`、`height` 为主缓冲物理尺寸。`buffers`、`pixels`、`estimatedBytes` 统计主画布、内置离屏图层及拖尾缓冲，按 RGBA 每像素 4 字节估算，不代表进程内存。`budget` 是共享作用域的存活实例数与预留像素快照，不应再叠加主图占用。
+
+在诊断入口调用 `createEChartsDiagnosticsHistory(60)`，将 `history.onReport` 传给采样器，错误时调用 `history.recordError(error)`。`history.snapshot()` 提供近期趋势，`history.exportJSON()` 导出脱敏报告。报告和错误各保留最近 60 条，容量可设为 1–600。报告不包含图表数据、错误原文或绝对时间。示例面板点击「复制报告」才写入剪贴板。
 
 ### 高频时间序列与 AED 模拟训练
 
@@ -496,7 +506,7 @@ Skyline 离屏预览模式的 `toTempFilePath()` 使用微信本地用户文件�
 
 组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。
 
-微信 Canvas 2D 可调用 `chart.value.getConnectedDataURL()`，按最近测得的位置拼接同一 `group` 内已初始化且可见的组件，不包含页面文字和原生提示框。全部隐藏时抛错。传入 `{ pixelRatio: 1, connectedBackgroundColor: '#fff', excludeComponents: ['legend'] }` 可指定倍率、间隙底色和要排除的组件。`connectedBackgroundColor` 和单图的 `backgroundColor` 都支持纯色、线性和径向渐变。合成图片遵循调用方的单图尺寸上限，不代表所有临时图层的总内存上限。请先关闭原生浮层，再导出。直接调用底层 ECharts 实例不经过组件的合成适配。
+微信 Canvas 2D 可调用 `chart.value.getConnectedDataURL()`，按最近测得的位置拼接同一 `group` 内已初始化且可见的组件。全部隐藏时抛错。传入 `{ pixelRatio: 1, connectedBackgroundColor: '#fff', excludeComponents: ['legend'] }` 可指定倍率、间隙底色和要排除的组件。`connectedBackgroundColor` 和单图的 `backgroundColor` 都支持纯色、线性和径向渐变。单图和联动导出会临时补回原生提示框遮住的图表区域，取像后恢复屏幕遮罩，不包含页面文字或浮层本身。有遮罩时微信 2D 临时图片使用与 Skyline 相同的文件管理规则。合成图片遵循调用方的单图尺寸上限，不代表所有临时图层的总内存上限。直接调用底层 ECharts 实例不经过组件的合成适配。
 
 等 `finished` 后再导出完整图表。组件 ref 的 `getDataURL({ type: 'png' })` 同步返回带 `data:image/png;base64,` 前缀的地址，要求原生 2D 节点支持 `toDataURL`。微信旧版画布请用异步接口：
 

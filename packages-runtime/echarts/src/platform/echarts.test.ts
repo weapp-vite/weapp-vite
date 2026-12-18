@@ -6,6 +6,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCanvasAdapter } from './canvas'
 import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, setCanvasGroup } from './echarts'
+import { createEChartsOverlay, createEChartsTooltip } from './overlay'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -146,12 +147,17 @@ it('exports real ECharts component layers and gradients without changing the dis
     }
     const context = {
       fillStyle: '',
+      globalCompositeOperation: 'source-over',
       save() {},
       restore() {},
       setTransform() {},
       beginPath() {},
       rect() {},
-      fill() {},
+      fill() {
+        if (this.globalCompositeOperation === 'destination-out') {
+          marks.push('window')
+        }
+      },
       stroke() {},
       measureText: (text: string) => ({ width: text.length * 6 }),
       clearRect() { marks.length = 0 },
@@ -180,9 +186,16 @@ it('exports real ECharts component layers and gradients without changing the dis
   vi.stubGlobal('wx', { createOffscreenCanvas: canvas })
   use([CanvasRenderer, TitleComponent])
   installEChartsCanvasPlatform({ init, setPlatformAPI })
-  const screen = canvas()
-  const adapter = createCanvasAdapter({ id: 'daily', width: 100, height: 60, node: screen })
-  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { renderer: 'canvas', width: 100, height: 60, devicePixelRatio: 1 })
+  function createMember(id: string) {
+    const screen = canvas()
+    const adapter = createCanvasAdapter({ id, width: 100, height: 60, node: screen })
+    const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { renderer: 'canvas', width: 100, height: 60, devicePixelRatio: 1 })
+    return { screen, chart }
+  }
+  const { chart, screen } = createMember('daily')
+  const other = createMember('weekly')
+  const tooltip = createEChartsTooltip(graphic.Rect)
+  const popup = createEChartsOverlay(graphic.Rect)
   try {
     chart.setOption({ animation: false, title: { text: 'heading' }, backgroundColor: '#ddd' })
     chart.getZr().add(new graphic.Text({ style: { text: 'body', fill: '#222' } }))
@@ -194,35 +207,57 @@ it('exports real ECharts component layers and gradients without changing the dis
       connectedBackgroundColor: new graphic.LinearGradient(0, 0, 1, 1, [{ offset: 0, color: 'red' }, { offset: 1, color: 'blue' }]),
     }, 100000, 4096)
     chart.getZr().flush()
+    const content = screen.marks.slice()
+    tooltip.show(chart, { x: 20, y: 20 }, 30, 20)
+    chart.getZr().flush()
+    expect(screen.marks).toEqual([...content, 'window'])
     frames.length = 0
+    expect(JSON.parse(exportCanvasGroup(chart, {}, 100000, 4096))).toEqual(content)
+    expect(screen.marks).toEqual([...content, 'window'])
     for (const ratio of [1, 2]) {
       expect(JSON.parse(capture(ratio))).toEqual([
         { coordinates: [0, 0, 100 * ratio, 60 * ratio], stops: [[0, 'red'], [1, 'blue']] },
         '#fff',
         'body',
       ])
-      expect(screen.marks).toEqual(expect.arrayContaining(['#ddd', 'heading', 'body']))
+      expect(screen.marks).toEqual([...content, 'window'])
     }
     fail = true
     expect(() => capture(1)).toThrow('draw failed')
+    expect(screen.marks).toEqual([...content, 'window'])
     expect(() => capture(2)).toThrow('draw failed')
+    expect(screen.marks).toEqual([...content, 'window'])
     fail = false
     const filtered = exportCanvasGroup(chart, { excludeComponents: ['title'] }, 100000, 4096)
     expect(JSON.parse(filtered)).toEqual(['#ddd', 'body'])
     const gradient = Object.freeze(new graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: 'red' }]))
     for (const ratio of [1, 2]) {
       const image = exportCanvasGroup(chart, { backgroundColor: gradient, pixelRatio: ratio }, 100000, 4096)
-      expect(JSON.parse(image)).toEqual([{ coordinates: [0, 0, 100 * ratio, 0], stops: [[0, 'red']] }, ...screen.marks.slice(1)])
+      expect(JSON.parse(image)).toEqual([{ coordinates: [0, 0, 100 * ratio, 0], stops: [[0, 'red']] }, ...content.slice(1)])
     }
     const result = exportCanvasGroup(chart, {
       connectedBackgroundColor: new graphic.RadialGradient(0.5, 0.5, 0.5, [{ offset: 0, color: 'green' }]),
     }, 100000, 4096)
-    expect(JSON.parse(result)).toEqual([{ coordinates: [50, 30, 0, 50, 30, 30], stops: [[0, 'green']] }, ...screen.marks])
-    expect(screen.marks).toEqual(expect.arrayContaining(['#ddd', 'heading', 'body']))
+    expect(JSON.parse(result)).toEqual([{ coordinates: [50, 30, 0, 50, 30, 30], stops: [[0, 'green']] }, ...content])
+    expect(screen.marks).toEqual([...content, 'window'])
+    expect(content).toEqual(expect.arrayContaining(['#ddd', 'heading', 'body']))
     expect([screen.width, screen.height]).toEqual([100, 60])
     expect(frames.every(frame => frame.width === 1 && frame.height === 1)).toBe(true)
+
+    const zr = other.chart.getZr()
+    zr.add(new graphic.Text({ style: { text: 'bottom', fill: '#222' } }))
+    zr.add(new graphic.Text({ zlevel: 1, style: { text: 'top', fill: '#333' } }))
+    popup.show(other.chart, { left: 4, top: 5, width: 60, height: 40 })
+    setCanvasGroup(other.chart, 'daily')
+    expect(JSON.parse(exportCanvasGroup(chart, {}, 100000, 4096))).toEqual([...content, 'bottom', 'top'])
+    expect(screen.marks).toEqual([...content, 'window'])
+    expect(other.screen.marks).toEqual(['bottom', 'top', 'window'])
   }
   finally {
+    tooltip.dispose()
+    popup.dispose()
+    setCanvasGroup(other.chart)
+    other.chart.dispose()
     setCanvasGroup(chart)
     chart.dispose()
   }

@@ -1,14 +1,49 @@
 import type { CanvasBudgetUsage, EChartsType } from '@wevu/echarts'
-import type { EChartsPerformanceReport } from '@wevu/echarts/diagnostics'
-import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
+import type { EChartsDiagnostics, EChartsDiagnosticsHistory, EChartsPerformanceReport } from '@wevu/echarts/diagnostics'
+import { createEChartsDiagnostics, createEChartsDiagnosticsHistory } from '@wevu/echarts/diagnostics'
 import { onHide, onLoad, onShow, onUnload, shallowRef } from 'wevu'
+
+export interface ChartDiagnosticsSummary {
+  trend: string
+  errors: number
+  lastError: string
+}
 
 /** 只有显式打开诊断时才监听渲染，页面切换和实例重建都不复用旧的采样窗口。 */
 export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
   const enabled = shallowRef(false)
   const report = shallowRef<EChartsPerformanceReport | undefined>(undefined)
-  let monitor: ReturnType<typeof createEChartsDiagnostics> | undefined
+  const summary = shallowRef<ChartDiagnosticsSummary | undefined>(undefined)
+  let monitor: EChartsDiagnostics | undefined
+  let history: EChartsDiagnosticsHistory | undefined
   let visible = true
+
+  function refreshSummary(session: EChartsDiagnosticsHistory) {
+    const { reports, errors } = session.snapshot()
+    summary.value = {
+      trend: reports.slice(-6).map(r => r.fps.toFixed(1)).join(' → '),
+      errors: errors.length,
+      lastError: errors[errors.length - 1]?.kind ?? '',
+    }
+  }
+
+  function recordError(error: unknown) {
+    if (history) {
+      history.recordError(error)
+      refreshSummary(history)
+    }
+  }
+
+  function copyReport() {
+    if (history && summary.value) {
+      wx.setClipboardData({
+        data: history.exportJSON(),
+        fail() {
+          wx.showToast({ title: '复制失败，请重试', icon: 'none' })
+        },
+      })
+    }
+  }
 
   function detach() {
     monitor?.dispose()
@@ -17,7 +52,8 @@ export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
   }
 
   function attach(chart?: EChartsType | null) {
-    if (!enabled.value) {
+    const session = history
+    if (!session) {
       return
     }
     detach()
@@ -33,7 +69,9 @@ export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
             && last.budget?.activeCount === next.budget?.activeCount && last.budget?.usedPixels === next.budget?.usedPixels) {
             return
           }
+          session.onReport(next)
           report.value = next
+          refreshSummary(session)
         },
       })
       if (!visible) {
@@ -43,7 +81,10 @@ export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
   }
 
   onLoad((query) => {
-    enabled.value = query?.diagnostics === '1'
+    if (query?.diagnostics === '1') {
+      history = createEChartsDiagnosticsHistory()
+      enabled.value = true
+    }
   })
   onHide(() => {
     visible = false
@@ -53,6 +94,10 @@ export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
     visible = true
     monitor?.resume()
   })
-  onUnload(detach)
-  return { enabled, report, attach, detach }
+  onUnload(() => {
+    detach()
+    history = undefined
+    summary.value = undefined
+  })
+  return { enabled, report, summary, attach, detach, recordError, copyReport }
 }

@@ -15,10 +15,12 @@ definePageJson({ navigationBarTitleText: 'AED 按压训练' })
 registerEChartsModules([CanvasRenderer])
 provideECharts(canvasEngine)
 const canvas = useTemplateRef<EChartsInstance>('canvas')
-const { enabled: diagnostics, report, attach, detach } = useChartDiagnostics()
+const { enabled: diagnostics, report, summary, attach, detach, recordError, copyReport } = useChartDiagnostics()
 const ready = ref(false)
 const failed = ref(false)
 const running = ref(false)
+let resumeDemo = false
+let savedWindow: Float64Array | undefined
 const started = ref(false)
 const manual = ref(false)
 const cadence = ref(0)
@@ -114,6 +116,8 @@ function pause() {
 
 function reset() {
   pause()
+  resumeDemo = false
+  savedWindow = undefined
   started.value = false
   elapsed = 0
   sampleTime = 0
@@ -256,16 +260,24 @@ function endPress(event: FingerEvent) {
 
 provideZRender((zr, chart) => {
   attach(chart)
-  const drawing = createCompressionMonitor(zr)
+  const drawing = createCompressionMonitor(zr, savedWindow)
+  savedWindow = undefined
   drawing.resize(chart.getWidth(), chart.getHeight())
   monitor = drawing
   ready.value = true
   failed.value = false
+  if (resumeDemo) {
+    resumeDemo = false
+    toggle()
+  }
   return {
     resize: drawing.resize,
     dispose() {
       detach()
+      // 只在同页更换渲染器后续播模拟。手动训练必须等用户重新按压。
+      resumeDemo = running.value && !manual.value
       pause()
+      savedWindow = started.value ? drawing.snapshot() : undefined
       drawing.dispose()
       monitor = undefined
       ready.value = false
@@ -273,12 +285,23 @@ provideZRender((zr, chart) => {
   }
 })
 
+function onCanvasError(error: Error) {
+  recordError(error)
+  failed.value = !canvas.value?.chart
+  if (failed.value) {
+    resumeDemo = false
+  }
+}
+
 function retry() {
   failed.value = false
   void canvas.value?.init()
 }
 
-onHide(pause)
+onHide(() => {
+  resumeDemo = false
+  pause()
+})
 onUnload(pause)
 </script>
 
@@ -291,7 +314,7 @@ onUnload(pause)
     <view class="monitor">
       <ECharts
         ref="canvas" autoresize init-on-visible :forward-events="[]"
-        :canvas-query-timeout="5000" @error="failed = true"
+        auto-recover adaptive :canvas-query-timeout="5000" @recovering="recordError" @error="onCanvasError"
       />
       <view
         v-if="manual && ready" class="press-zone" aria-label="按住胸廓向下拖动，松手回弹"
@@ -302,7 +325,7 @@ onUnload(pause)
         <text v-else>正在准备画布…</text>
       </view>
     </view>
-    <ChartPerformance v-if="diagnostics" :report="report" />
+    <ChartPerformance v-if="diagnostics" :report="report" :summary="summary" @copy="copyReport" />
     <view class="feedback">
       <view :class="{ warning: count && feedback !== '深度达标' }">
         <text>{{ feedback }}</text>峰值 {{ lastPeak }} mm

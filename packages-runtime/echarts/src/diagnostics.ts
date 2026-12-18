@@ -6,9 +6,11 @@ export interface EChartsPerformanceReport {
   frames: number
   /** 每秒完成的绘制次数，不是设备刷新率或输入采样率。 */
   fps: number
-  /** 窗口内不足两帧时没有间隔。 */
+  /** 按结束帧归入窗口，包含跨窗口间隔；无有效间隔时为 null。 */
   frameP95Ms: number | null
   maxFrameGapMs: number | null
+  /** 达到长帧阈值但未进入长空闲的帧间隔数，与单次绘制耗时分开统计。 */
+  longFrames: number
   averageRenderMs: number | null
   maxRenderMs: number | null
   slowRenders: number
@@ -29,8 +31,117 @@ export interface EChartsDiagnosticsOptions {
   interval?: number
   /** 单次绘制耗时超过该值时计入慢绘制，默认约 16.7 毫秒。 */
   renderBudgetMs?: number
+  /** 两次绘制的间隔达到该值时计入长帧，默认 50 毫秒。 */
+  longFrameMs?: number
+  /** 达到该间隔时视为长空闲，不计入帧间隔统计，默认 1000 毫秒。 */
+  idleGapMs?: number
   budget?: CanvasBudgetUsage
   onReport: (report: EChartsPerformanceReport) => void
+}
+
+export interface EChartsDiagnostics {
+  pause: () => void
+  resume: () => void
+  dispose: () => void
+}
+
+export interface EChartsDiagnosticsSnapshot {
+  version: 1
+  reports: Readonly<EChartsPerformanceReport & { atMs: number }>[]
+  errors: Readonly<{ atMs: number, kind: 'TypeError' | 'RangeError' | 'SyntaxError' | 'Error' | 'unknown' }>[]
+}
+
+export interface EChartsDiagnosticsHistory {
+  onReport: (report: EChartsPerformanceReport) => void
+  recordError: (error: unknown) => void
+  snapshot: () => EChartsDiagnosticsSnapshot
+  exportJSON: () => string
+}
+
+function createClock() {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return () => performance.now()
+  }
+  return Date.now
+}
+
+function metric<T extends number | null>(value: T): T {
+  if (value !== null && !Number.isFinite(value)) {
+    throw new TypeError('Expected a finite diagnostics metric.')
+  }
+  return value
+}
+
+/** 只投影诊断数值，避免回调附加的业务数据或自定义序列化函数进入历史。 */
+function sample(report: EChartsPerformanceReport, atMs: number) {
+  const { budget } = report
+  return Object.freeze({
+    atMs,
+    durationMs: metric(report.durationMs),
+    frames: metric(report.frames),
+    fps: metric(report.fps),
+    frameP95Ms: metric(report.frameP95Ms),
+    maxFrameGapMs: metric(report.maxFrameGapMs),
+    longFrames: metric(report.longFrames),
+    averageRenderMs: metric(report.averageRenderMs),
+    maxRenderMs: metric(report.maxRenderMs),
+    slowRenders: metric(report.slowRenders),
+    pixelRatio: metric(report.pixelRatio),
+    width: metric(report.width),
+    height: metric(report.height),
+    buffers: metric(report.buffers),
+    pixels: metric(report.pixels),
+    estimatedBytes: metric(report.estimatedBytes),
+    ...(budget && { budget: Object.freeze({ activeCount: metric(budget.activeCount), usedPixels: metric(budget.usedPixels) }) }),
+  })
+}
+
+function errorKind(error: unknown): EChartsDiagnosticsSnapshot['errors'][number]['kind'] {
+  if (error instanceof TypeError) {
+    return 'TypeError'
+  }
+  if (error instanceof RangeError) {
+    return 'RangeError'
+  }
+  if (error instanceof SyntaxError) {
+    return 'SyntaxError'
+  }
+  return error instanceof Error ? 'Error' : 'unknown'
+}
+
+/** 独立于图表生命周期，窗口与异常各保留最近 limit 条。只记录相对毫秒数、指标和异常类别。 */
+export function createEChartsDiagnosticsHistory(limit = 60): EChartsDiagnosticsHistory {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 600) {
+    throw new RangeError('Diagnostics history limit must be an integer between 1 and 600.')
+  }
+  const now = createClock()
+  const start = now()
+  const data: EChartsDiagnosticsSnapshot = { version: 1, reports: [], errors: [] }
+
+  function append<T>(items: T[], item: T) {
+    if (items.length === limit) {
+      items.shift()
+    }
+    items.push(item)
+  }
+
+  function onReport(report: EChartsPerformanceReport) {
+    append(data.reports, sample(report, now() - start))
+  }
+
+  function recordError(error: unknown) {
+    append(data.errors, Object.freeze({ atMs: now() - start, kind: errorKind(error) }))
+  }
+
+  function snapshot() {
+    return { version: data.version, reports: data.reports.slice(), errors: data.errors.slice() }
+  }
+
+  function exportJSON() {
+    return JSON.stringify(data)
+  }
+
+  return { onReport, recordError, snapshot, exportJSON }
 }
 
 interface BufferSize {
@@ -63,23 +174,28 @@ function readBuffers(chart: EChartsType) {
 }
 
 /** 监听已有的 ZRender 渲染结果，不驱动新帧，也不读取图表数据。 */
-export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDiagnosticsOptions) {
-  const { interval = 1000, renderBudgetMs = 1000 / 60, onReport, budget } = options
+export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDiagnosticsOptions): EChartsDiagnostics {
+  const { interval = 1000, renderBudgetMs = 1000 / 60, longFrameMs = 50, idleGapMs = 1000, onReport, budget } = options
   if (!Number.isFinite(interval) || interval < 250 || interval > 2147483647 || !Number.isFinite(renderBudgetMs) || renderBudgetMs <= 0) {
     throw new RangeError('Invalid diagnostics interval or render budget.')
+  }
+  if (!Number.isFinite(longFrameMs) || longFrameMs <= 0 || !Number.isFinite(idleGapMs) || idleGapMs <= longFrameMs) {
+    throw new RangeError('Invalid diagnostics long frame or idle gap threshold.')
   }
   if (chart.isDisposed()) {
     throw new Error('Cannot observe a disposed chart.')
   }
   const zr = chart.getZr()
-  const now = typeof performance !== 'undefined' && typeof performance.now === 'function' ? () => performance.now() : Date.now
+  const now = createClock()
   // 仅保留最近 256 个间隔，排序只在生成报告时发生。每帧不创建样本对象。
   const gaps = new Float64Array(256)
   let timer: ReturnType<typeof setInterval> | undefined
   let disposed = false
   let started = 0
-  let last = 0
+  let last: number | undefined
   let frames = 0
+  let gapCount = 0
+  let longFrames = 0
   let elapsed = 0
   let maxRender = 0
   let maxGap = 0
@@ -87,15 +203,20 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
 
   function reset(time: number) {
     started = time
-    frames = elapsed = maxRender = maxGap = slow = 0
+    frames = elapsed = maxRender = maxGap = slow = gapCount = longFrames = 0
   }
 
   function rendered({ elapsedTime }: { elapsedTime: number }) {
     const time = now()
-    if (frames) {
-      const gap = Math.max(0, time - last)
-      gaps[(frames - 1) % gaps.length] = gap
-      maxGap = Math.max(maxGap, gap)
+    if (last !== undefined) {
+      const gap = time - last
+      if (gap >= 0 && gap < idleGapMs) {
+        gaps[gapCount++ % gaps.length] = gap
+        maxGap = Math.max(maxGap, gap)
+        if (gap >= longFrameMs) {
+          longFrames++
+        }
+      }
     }
     last = time
     frames++
@@ -129,10 +250,11 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
     const time = now()
     const durationMs = time - started
     if (durationMs <= 0) {
+      last = undefined
       reset(time)
       return
     }
-    const count = Math.min(frames - 1, gaps.length)
+    const count = Math.min(gapCount, gaps.length)
     let frameP95Ms: number | null = null
     if (count > 0) {
       const intervals = count === gaps.length ? gaps : gaps.subarray(0, count)
@@ -143,7 +265,8 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
       frames,
       fps: frames * 1000 / durationMs,
       frameP95Ms,
-      maxFrameGapMs: frames > 1 ? maxGap : null,
+      maxFrameGapMs: gapCount ? maxGap : null,
+      longFrames,
       averageRenderMs: frames ? elapsed / frames : null,
       maxRenderMs: frames ? maxRender : null,
       slowRenders: slow,
@@ -157,6 +280,7 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
 
   function resume() {
     if (!disposed && !chart.isDisposed() && timer === undefined) {
+      last = undefined
       reset(now())
       zr.on('rendered', rendered)
       timer = setInterval(report, interval)

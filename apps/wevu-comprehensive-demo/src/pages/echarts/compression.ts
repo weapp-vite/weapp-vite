@@ -41,7 +41,7 @@ function chest() {
 }
 
 /** 两个视图共用一个采样时钟。时间为本轮训练的累计毫秒，深度为相对回弹位置的毫米数。 */
-export function createCompressionMonitor(zr: ZRenderInstance) {
+export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64Array) {
   const root = new graphic.Group({ silent: true })
   const { torso, ribs, marker } = chest()
   const trace = new graphic.Polyline({ style: { stroke: mint, lineWidth: 2, lineJoin: 'round' } })
@@ -145,8 +145,31 @@ export function createCompressionMonitor(zr: ZRenderInstance) {
     sample(0, 0)
     stream.flush()
   }
-  reset()
+
+  if (samples?.length) {
+    for (let i = 0; i < samples.length; i += 2) {
+      stream.push(samples[i]!, samples[i + 1]!)
+    }
+    stream.flush()
+  }
+  else {
+    reset()
+  }
+
   return {
+    // 只在换画布时复制当前原始窗口，避免保留旧图元、定时器或按像素降采样后的曲线。
+    snapshot() {
+      if (!latest?.size) {
+        return
+      }
+      const result = new Float64Array(latest.size * 2)
+      let index = 0
+      latest.forEach((time, depth) => {
+        result[index++] = time
+        result[index++] = depth
+      })
+      return result
+    },
     sample,
     reset,
     resize,

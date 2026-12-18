@@ -406,6 +406,11 @@ function select(index: number) {
   }
 }
 
+function onReady() {
+  failure.value = ''
+  ready.value = true
+}
+
 function onError(error: Error) {
   if (ready.value && preview.value?.chart) {
     failure.value = error.message || '图表更新失败'
@@ -425,10 +430,10 @@ function onError(error: Error) {
       </view>
       <view class="canvas-frame">
         <ECharts
-          ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
+          ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions" auto-recover adaptive
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible pause-on-exit autoresize
           :canvas-query-timeout="5000" @itemclick="openDay" @blankclick="readPoint"
-          @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
+          @axisbreakchanged="onBreakChange" @inited="onReady" @recovering="ready = false" @error="onError"
         />
         <view v-if="!ready" class="preview-status">
           <button v-if="failure" size="mini" @tap="retryPreview">{{ failure }}，点击重试</button>

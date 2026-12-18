@@ -2,6 +2,7 @@ import { graphic, init } from 'echarts'
 import { expect, it, vi } from 'vitest'
 import { createCanvasAdapter } from './canvas'
 import { layoutEChartsTooltip } from './events'
+import { hasExportMasks, withExportMasksHidden } from './export-mask'
 import { createEChartsOverlay, createEChartsTooltip } from './overlay'
 
 function createChart() {
@@ -40,15 +41,50 @@ function createCanvas() {
       })
     },
   }
-  return { width: 8, height: 2, pixels, getContext: () => context as unknown as CanvasRenderingContext2D }
+  return { width: 8, height: 2, pixels, getContext: () => context as unknown as CanvasRenderingContext2D, toDataURL: () => pixels.join('') }
 }
 
-function createCanvasChart() {
+function createCanvasChart(useDirtyRect = false) {
   const node = createCanvas()
   const adapter = createCanvasAdapter({ id: 'overlay', width: 8, height: 2, node })
-  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { ssr: true, renderer: 'canvas', devicePixelRatio: 2 })
-  return { chart, zr: chart.getZr(), row: () => node.pixels.join('') }
+  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { ssr: true, renderer: 'canvas', devicePixelRatio: 2, useDirtyRect })
+  return { chart, zr: chart.getZr(), row: node.toDataURL }
 }
+
+it('captures a clean single layer across package copies and restores it before the file promise settles', async () => {
+  // 静态导入会复用组件的模块缓存，重载以模拟独立分包里的浮层控制器。
+  vi.resetModules()
+  const independent = await import('./overlay')
+  const { chart, zr, row } = createCanvasChart(true)
+  const popup = independent.createEChartsOverlay(graphic.Rect)
+  try {
+    zr.add(new graphic.Rect({ shape: { width: 8, height: 2 }, style: { fill: 'red' } }))
+    popup.show(chart, { left: 1, top: 0, width: 3, height: 2 })
+    zr.flush()
+    expect(row()).toBe('rr......rrrrrrrr')
+    expect(hasExportMasks(chart)).toBe(true)
+    const file = withExportMasksHidden(chart, () => Promise.resolve(row()))
+    expect(row()).toBe('rr......rrrrrrrr')
+    expect(await file).toBe('rrrrrrrrrrrrrrrr')
+
+    vi.stubGlobal('document', { createElement: createCanvas })
+    const capture = () => chart.getDataURL({ pixelRatio: 3, backgroundColor: 'transparent' })
+    expect(withExportMasksHidden(chart, capture)).toBe('rrrrrrrrrrrrrrrr')
+    expect(row()).toBe('rr......rrrrrrrr')
+    expect(() => withExportMasksHidden(chart, () => {
+      expect(row()).toBe('rrrrrrrrrrrrrrrr')
+      throw new Error('encode failed')
+    })).toThrow('encode failed')
+    expect(row()).toBe('rr......rrrrrrrr')
+    popup.hide()
+    expect(hasExportMasks(chart)).toBe(false)
+  }
+  finally {
+    popup.dispose()
+    chart.dispose()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('keeps overlapping windows clear when a single canvas gains another zlevel and restores each vacated area', () => {
   const { chart, zr, row } = createCanvasChart()
@@ -65,6 +101,12 @@ it('keeps overlapping windows clear when a single canvas gains another zlevel an
     zr.add(new graphic.Rect({ zlevel: 4, shape: { width: 6, height: 2 }, style: { fill: 'blue' } }))
     second.show(chart, { left: 3, top: 0, width: 2, height: 2 })
     zr.flush()
+    expect(row()).toBe('bb........bbrrrr')
+    expect(withExportMasksHidden(chart, row)).toBe('bbbbbbbbbbbbrrrr')
+    expect(row()).toBe('bb........bbrrrr')
+    expect(() => withExportMasksHidden(chart, () => {
+      throw new Error('capture failed')
+    })).toThrow('capture failed')
     expect(row()).toBe('bb........bbrrrr')
 
     first.show(chart, { left: 6, top: 0, width: 1, height: 2 })
@@ -105,6 +147,8 @@ it('reapplies the window after each progressive composition and preserves the co
     zr.add(right)
     popup.show(chart, { left: 2, top: 0, width: 4, height: 2 })
     zr.flush()
+    expect(row()).toBe('rrrr........bbbb')
+    expect(withExportMasksHidden(chart, row)).toBe('rrrrrrrrbbbbbbbb')
     expect(row()).toBe('rrrr........bbbb')
     vi.advanceTimersByTime(16)
     expect(row()).toBe('rrrr........gggg')

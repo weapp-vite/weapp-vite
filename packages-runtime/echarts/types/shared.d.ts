@@ -49,7 +49,7 @@ export interface EChartsProps {
   updateOptions?: SetOptionOpts
   group?: string
   /** 只转发指定事件；初始化和错误事件不受此选项影响。 */
-  forwardEvents?: 'all' | readonly Exclude<keyof EChartsEvents, 'inited' | 'error'>[]
+  forwardEvents?: 'all' | readonly Exclude<keyof EChartsEvents, 'inited' | 'error' | 'recovering' | 'qualitychange'>[]
   manualUpdate?: boolean
   /** 挂载时启用按引用更新，只监听配置对象替换，不遍历嵌套数据。 */
   shallowUpdate?: boolean
@@ -74,6 +74,10 @@ export interface EChartsProps {
   loadingOptions?: EChartsLoadingOptions
   visible?: boolean
   canvasType?: '2d' | 'legacy'
+  /** 遇到引擎加载、节点查询或绘制故障时自动重试一次，持续故障不会循环重建。 */
+  autoRecover?: boolean
+  /** 根据内存告警和持续绘制耗时控制动画帧率与像素比。隐藏实例可被回收。 */
+  adaptive?: boolean
   /** 限制 2D 画布的像素比，不改变布局和触摸坐标。 */
   maxPixelRatio?: number
   /** 单图主画布和预估图层的物理像素总量上限，0 表示不限。 */
@@ -164,6 +168,8 @@ export interface EChartsEvents {
   'rendered': { elapsedTime: number }
   'finished': undefined
   'inited': undefined
+  'recovering': Error
+  'qualitychange': 0 | 1 | 2
   'showtip': EChartsTooltipEvent
   'hidetip': undefined
   'error': Error
@@ -212,6 +218,10 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   readonly canvasId: string
   /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
   getCanvasType: () => '2d' | 'legacy' | null
+  /** 当前质量级别：0 正常，1 限制动画，2 同时限制分辨率。 */
+  getQualityLevel: () => 0 | 1 | 2
+  /** 解除降级并按当前预算恢复。 */
+  resetQuality: () => void
   /** 重新测量布局。开启 pauseOnExit 时可传入滚动容器的视口矩形，传 null 清除裁剪限制。 */
   refreshLayout: (clip?: { left: number, top: number, width: number, height: number } | null) => Promise<void>
   init: () => Promise<EChartsType | null>

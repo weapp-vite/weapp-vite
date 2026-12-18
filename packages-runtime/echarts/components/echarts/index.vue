@@ -25,8 +25,12 @@ import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
+import { hasExportMasks, withExportMasksHidden } from '../../src/platform/export-mask'
+import { notifyEChartsInspector } from '../../src/platform/inspector'
 import { createCanvasLayerPlan, guardChartAnimation, releaseCanvasLayers } from '../../src/platform/layers'
+import { createRenderPressure, subscribeMemoryWarning } from '../../src/platform/pressure'
 import { exportPreviewImage } from '../../src/platform/preview-export'
+import { createRecoveryGate, observeContextLoss } from '../../src/platform/recovery'
 import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
@@ -44,6 +48,8 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   loading: false,
   visible: true,
   canvasType: '2d',
+  autoRecover: false,
+  adaptive: false,
   maxCanvasPixels: 4194304,
   maxCanvasSide: 4096,
   disableScroll: false,
@@ -98,6 +104,8 @@ const emit = defineEmits<{
   'rendered': [event: { elapsedTime: number }]
   'finished': []
   'inited': []
+  'recovering': [error: Error]
+  'qualitychange': [level: 0 | 1 | 2]
   'showtip': [event: EChartsTooltipEvent]
   'hidetip': []
   'error': [error: Error]
@@ -152,6 +160,9 @@ function useChart() {
   let reservedLayers = 1
   const layerPlan = createCanvasLayerPlan()
   let animation: ReturnType<typeof guardChartAnimation> | undefined
+  let pressure: ReturnType<typeof createRenderPressure> | undefined
+  let unsubscribeMemory: (() => void) | undefined
+  let quality: 0 | 1 | 2 = 0
   let rebuild: ((width: number, height: number, ratio: number, option?: EChartsOption) => void) | undefined
   const canvasBounds = shallowRef({ left: 0, top: 0 })
   const pageVisible = shallowRef(true)
@@ -230,6 +241,14 @@ function useChart() {
   let mounted = false
   let initializing: Promise<EChartsType | null> | undefined
   let initialization: ReturnType<typeof createChartInitialization> | undefined
+  let removeContextListener: (() => void) | undefined
+  const claimRecovery = createRecoveryGate()
+  interface Recovery {
+    previous?: EChartsType
+    option?: EChartsOption
+    source?: EChartsOption
+    key?: string
+  }
 
   const active = computed(() => pageVisible.value && props.visible !== false && inViewport.value && inContainer.value)
   // 隐藏期间可能连续选图，恢复时与画布上实际应用的配置比较。
@@ -307,6 +326,9 @@ function useChart() {
   }
 
   function reserveCanvas(width: number, height: number, ratio: number, legacy: boolean, layers = reservedLayers) {
+    if (!legacy && quality === 2) {
+      ratio = Math.min(ratio, 1.5)
+    }
     // 预览图片需跨 setData，限制单帧原始像素，给 Base64 和事件数据留出空间。
     const maxPixels = previewMode.value ? Math.min(props.maxCanvasPixels || Infinity, 150000 * layers) : props.maxCanvasPixels
     const request = { width, height, ratio, legacy, layers, maxPixels, maxSide: props.maxCanvasSide }
@@ -508,9 +530,16 @@ function useChart() {
     return { adapter, node, legacy, width, height }
   }
 
-  async function createChart(task: ReturnType<typeof createChartInitialization>) {
+  async function createChart(task: ReturnType<typeof createChartInitialization>, recovery?: Recovery): Promise<EChartsType | null> {
     const valid = () => !task.cancelled && mounted && active.value
+    let retryable = true
     try {
+      if (recovery) {
+        await task.delay(250)
+        if (!valid()) {
+          return null
+        }
+      }
       const echartsApi = context.loadEngine ? await task.wait(context.loadEngine()) : context.echarts
       if (!valid()) {
         return null
@@ -533,12 +562,14 @@ function useChart() {
         return null
       }
       if (!echartsApi) {
+        retryable = false
         throw new Error('Call provideECharts() or provideEChartsLoader() before mounting ECharts.')
       }
       const canvas = await resolveCanvas(task, valid)
       if (!canvas || !valid()) {
         return null
       }
+      retryable = false
       installEChartsCanvasPlatform(echartsApi)
       canvasNode = canvas.node ?? null
       legacyContext = canvas.legacy ?? null
@@ -546,10 +577,12 @@ function useChart() {
       const width = initDimension(options?.width, canvas.width)
       const height = initDimension(options?.height, canvas.height)
       const preferred = resolveCanvasPixelRatio(!!canvas.legacy, options?.devicePixelRatio, props.maxPixelRatio, resolvePixelRatio)
-      const initialOption = toRaw(currentOption.value)
+      const restore = recovery?.previous && recovery.key === currentKey.value && recovery.source === props.option
+      const initialOption = restore ? recovery.option : toRaw(currentOption.value)
       reservedLayers = layerPlan.estimate(initialOption, true)
       const ratio = reserveCanvas(width, height, preferred, !!canvas.legacy)
       rebuild = (width, height, ratio, option) => {
+        retryable = true
         const instance = echartsApi.init(canvas.adapter as never, currentTheme.value as never, {
           renderer: 'canvas',
           ...currentInitOptions.value,
@@ -557,17 +590,23 @@ function useChart() {
           height,
           devicePixelRatio: ratio,
         })
+        retryable = false
         instanceRef = instance
-        animation = guardChartAnimation(instance, (error) => {
-          // 同步刷新也会推进动画，不能在渲染器仍使用 painter 时销毁它。
+        // 先退出渲染器调用栈，再重建失败实例，过期回调不能销毁替代实例。
+        const fail = (error: unknown) => {
           void Promise.resolve().then(() => {
             if (instance === instanceRef) {
-              // eslint-disable-next-line ts/no-use-before-define -- 仅清理当前失败实例。
-              releaseCanvas()
-              reportError(error)
+              // eslint-disable-next-line ts/no-use-before-define -- 初始化与运行时故障共用资源释放逻辑。
+              handleFailure(error)
             }
           })
-        })
+        }
+        animation = guardChartAnimation(instance, fail)
+        if (canvas.node) {
+          removeContextListener = observeContextLoss(canvas.node, fail)
+        }
+        // eslint-disable-next-line ts/no-use-before-define -- 创建后再绑定本实例的资源策略。
+        bindPressure()
         touch = createTouchHandler(instance, canvas.adapter, canvasBounds, () => props.horizontalLock)
         if (props.group) {
           setCanvasGroup(instance, props.group, () => active.value)
@@ -575,7 +614,7 @@ function useChart() {
         if (previewMode.value && canvas.node) {
           preview = createCanvasPreview(canvas.node, (url) => {
             previewImage.value = url
-          }, reportError)
+          }, fail)
           instance.on('rendered', preview.schedule)
         }
         if (canvas.legacy) {
@@ -592,11 +631,15 @@ function useChart() {
         layer = context.setupZRender?.(instance.getZr(), instance)
         loading.sync(instance, active.value)
         if (!active.value) {
+          notifyEChartsInspector(instance, false)
           animation.suspend()
           preview?.suspend()
         }
       }
       rebuild(width, height, ratio, initialOption)
+      if (restore && instanceRef) {
+        resetAppendedData(instanceRef, recovery.previous)
+      }
       layerPlan.commit()
       // eslint-disable-next-line ts/no-use-before-define -- 初始化后才观察容器。
       observeResize(canvas.width, canvas.height)
@@ -605,6 +648,14 @@ function useChart() {
     }
     catch (error) {
       if (valid()) {
+        if (retryable && !recovery && props.autoRecover && claimRecovery(error)) {
+          // 只重试引擎和节点阶段，不重复执行错误配置或业务 setup。
+          // eslint-disable-next-line ts/no-use-before-define -- 保留同一初始化任务和等待它的调用者。
+          discardCanvas()
+          is2D.value = false
+          emit('recovering', error instanceof Error ? error : new Error(String(error)))
+          return createChart(task, {})
+        }
         // eslint-disable-next-line ts/no-use-before-define -- 释放配置失败的实例，允许重试。
         releaseCanvas()
         reportError(error)
@@ -613,14 +664,14 @@ function useChart() {
     }
   }
 
-  function initialize() {
+  function initialize(recovery?: Recovery) {
     if (!mounted || !active.value || instanceRef || !requested) {
       return Promise.resolve(instanceRef)
     }
     if (!initializing) {
       const task = createChartInitialization()
       initialization = task
-      initializing = createChart(task).finally(() => {
+      initializing = createChart(task, recovery).finally(() => {
         if (initialization === task) {
           initialization = undefined
           initializing = undefined
@@ -842,7 +893,57 @@ function useChart() {
     resizeObserver = observer
   }
 
+  function changeQuality(level: 0 | 1 | 2) {
+    const wasLimited = quality === 2
+    quality = level
+    animation?.setFrameInterval?.(level === 2 ? 50 : level === 1 ? 1000 / 30 : 0)
+    if (instanceRef && !legacyContext && wasLimited !== (level === 2)
+      && (level !== 2 || instanceRef.getDevicePixelRatio() > 1.5)) {
+      // rendered 回调内不能直接 dispose。等本帧退出，再按当前布局和预算重建。
+      reconfigure = true
+      if (active.value) {
+        void refreshLayout()
+      }
+    }
+    emit('qualitychange', level)
+  }
+
+  function bindPressure() {
+    if (!props.adaptive || !instanceRef) {
+      return
+    }
+    pressure ??= createRenderPressure(changeQuality)
+    if (active.value) {
+      pressure.bind(instanceRef.getZr())
+    }
+    if (quality) {
+      animation?.setFrameInterval?.(quality === 2 ? 50 : 1000 / 30)
+    }
+    unsubscribeMemory ??= subscribeMemoryWarning({
+      isVisible: () => active.value,
+      release() {
+        if (!active.value && instanceRef) {
+          // eslint-disable-next-line ts/no-use-before-define -- 仅在内存告警时提前回收隐藏实例。
+          releaseCanvas(requested)
+        }
+      },
+      degrade: () => pressure?.memoryWarning(),
+    })
+  }
+
+  function unbindPressure() {
+    pressure?.bind()
+    unsubscribeMemory?.()
+    unsubscribeMemory = undefined
+  }
+
   function disposeInstance() {
+    unbindPressure()
+    if (instanceRef) {
+      notifyEChartsInspector(instanceRef, 'dispose')
+    }
+    removeContextListener?.()
+    removeContextListener = undefined
     preview?.dispose()
     preview = undefined
     previewImage.value = ''
@@ -876,6 +977,21 @@ function useChart() {
     }
   }
 
+  function discardCanvas() {
+    try {
+      disposeInstance()
+    }
+    finally {
+      context.canvasBudget?.release(canvasId)
+      layerPlan.reset()
+      rebuild = undefined
+      canvasNode = null
+      legacyContext = null
+      renderCanvas.value = false
+      loading.set(props.loading, 'default', currentLoadingOptions.value)
+    }
+  }
+
   function releaseCanvas(resume = false) {
     layouts.cancel()
     cancelExit()
@@ -889,17 +1005,45 @@ function useChart() {
     pendingTheme = false
     initializing = undefined
     requested = resume
-    try {
-      disposeInstance()
+    discardCanvas()
+  }
+
+  function handleFailure(value: unknown) {
+    if (!mounted || !renderCanvas.value) {
+      return
     }
-    finally {
-      context.canvasBudget?.release(canvasId)
-      layerPlan.reset()
-      rebuild = undefined
-      canvasNode = null
-      legacyContext = null
-      renderCanvas.value = false
-      loading.set(props.loading, 'default', currentLoadingOptions.value)
+    const error = value instanceof Error ? value : new Error(String(value))
+    const previous = instanceRef ?? undefined
+    const retry = props.autoRecover && active.value && requested && claimRecovery(error)
+    let recovery: Recovery | undefined
+    if (retry) {
+      recovery = { key: currentKey.value, source: props.option }
+      if (previous && !previous.isDisposed()) {
+        try {
+          recovery.option = snapshotChartOption(previous, props.manualUpdate ? undefined : toRaw(currentOption.value))
+          recovery.previous = previous
+        }
+        catch (snapshotError) {
+          // 已损坏的模型不能保证还原交互；保留原始故障并改用声明式配置。
+          reportError(snapshotError)
+        }
+      }
+    }
+    releaseCanvas(retry)
+    // 即使启用 keepCanvasNode，也不能再次绑定丢失上下文的节点。
+    is2D.value = false
+    if (recovery) {
+      emit('recovering', error)
+      void initialize(recovery)
+    }
+    else {
+      reportError(error)
+    }
+  }
+
+  function handleCanvasError(event: { detail?: { errMsg?: string } }) {
+    if (!previewMode.value || previewImage.value) {
+      handleFailure(new Error(event.detail?.errMsg || 'Canvas rendering failed.'))
     }
   }
 
@@ -973,12 +1117,7 @@ function useChart() {
     forwardNative(`native:${type}`, event)
   }
 
-  function getDataURL(options?: Parameters<EChartsType['getDataURL']>[0]) {
-    const instance = instanceRef
-    if (!instance) {
-      throw new Error('Initialize ECharts before exporting the canvas.')
-    }
-    instance.getZr().flush()
+  function encodeDataURL(instance: EChartsType, options?: Parameters<EChartsType['getDataURL']>[0]) {
     // 无系列的 ZRender 画布没有 ECharts 模型，直接编码当前像素。
     if (!canvasNode?.toDataURL || (!options?.excludeComponents?.length && options?.pixelRatio == null && options?.backgroundColor == null)) {
       return canvasDataURL(canvasNode, options?.type === 'jpeg' ? 'image/jpeg' : 'image/png')
@@ -998,21 +1137,32 @@ function useChart() {
     return instance.getDataURL({ ...options, pixelRatio: ratio })
   }
 
+  function getDataURL(options?: Parameters<EChartsType['getDataURL']>[0]) {
+    const instance = instanceRef
+    if (!instance) {
+      throw new Error('Initialize ECharts before exporting the canvas.')
+    }
+    instance.getZr().flush()
+    return withExportMasksHidden(instance, () => encodeDataURL(instance, options))
+  }
+
   async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
     const instance = instanceRef
     if (!instance) {
       throw new Error('Initialize ECharts before exporting the canvas.')
     }
     instance.getZr().flush()
-    if (previewMode.value && canvasNode) {
-      return exportPreviewImage(canvasNode, options, props.maxCanvasPixels, props.maxCanvasSide, () => instance === instanceRef)
-    }
     const host = resolveHost()
+    const node = canvasNode
+    if (node && (previewMode.value || (hasExportMasks(instance) && host === hostGlobals().wx && host?.getFileSystemManager))) {
+      // 异步截图不能长时间撤下屏幕遮罩。先同步编码，再由文件系统异步落盘。
+      return withExportMasksHidden(instance, () => exportPreviewImage(node, options, props.maxCanvasPixels, props.maxCanvasSide, () => instance === instanceRef))
+    }
     const toFile = host?.canvasToTempFilePath
     if (!toFile) {
       const type = options.fileType === 'jpg' ? 'image/jpeg' : 'image/png'
       const quality = typeof options.quality === 'number' ? options.quality : undefined
-      return { tempFilePath: canvasDataURL(canvasNode, type, quality) }
+      return { tempFilePath: withExportMasksHidden(instance, () => canvasDataURL(node, type, quality)) }
     }
     const context = legacyContext
     if (host === hostGlobals().wx && context?.draw) {
@@ -1052,7 +1202,7 @@ function useChart() {
     }
     if (canvasNode?.toDataURL) {
       instance.getZr().flush()
-      return imageBase64(canvasDataURL(canvasNode, fileType === 'jpg' ? 'image/jpeg' : 'image/png', quality))
+      return imageBase64(withExportMasksHidden(instance, () => canvasDataURL(canvasNode, fileType === 'jpg' ? 'image/jpeg' : 'image/png', quality)))
     }
     const { tempFilePath } = await toTempFilePath(quality == null ? { fileType } : { fileType, quality })
     const data = await imageBase64(tempFilePath, resolveHost()?.getFileSystemManager?.())
@@ -1067,6 +1217,10 @@ function useChart() {
       // 保留加载请求，不保留实例；离屏回收或手动销毁仍可取消恢复。
       releaseCanvas(requested)
       return
+    }
+    if (instanceRef) {
+      notifyEChartsInspector(instanceRef, visible)
+      pressure?.bind(visible ? instanceRef.getZr() : undefined)
     }
     if (!visible) {
       layouts.cancel()
@@ -1117,6 +1271,16 @@ function useChart() {
     loading.set(props.loading, 'default', currentLoadingOptions.value)
     loading.sync(instanceRef, active.value)
   }, { immediate: true, deep: true })
+  watch(() => props.adaptive, (enabled) => {
+    if (enabled) {
+      bindPressure()
+    }
+    else {
+      unbindPressure()
+      pressure?.reset()
+      pressure = undefined
+    }
+  })
   watch(() => props.forwardEvents, () => {
     if (instanceRef) {
       bindEvents(instanceRef)
@@ -1164,6 +1328,8 @@ function useChart() {
     resize,
     dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0], options?: Parameters<EChartsType['dispatchAction']>[1]) => instanceRef?.dispatchAction(payload, options),
     getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
+    getQualityLevel: () => quality,
+    resetQuality: () => pressure?.reset(),
     refreshLayout,
     getWidth: () => instanceRef?.getWidth() ?? 0,
     getHeight: () => instanceRef?.getHeight() ?? 0,
@@ -1195,6 +1361,7 @@ function useChart() {
     toTempFilePath,
   })
   return {
+    handleCanvasError,
     handleCanvasTap,
     handleTouchStart,
     handleTouchMove,
@@ -1207,6 +1374,7 @@ function useChart() {
 }
 
 const {
+  handleCanvasError,
   handleCanvasTap,
   handleTouchStart,
   handleTouchMove,
@@ -1242,6 +1410,7 @@ defineExpose(exposeChart())
       class="wevu-echarts__canvas wevu-echarts__preview"
       :src="previewImage"
       mode="scaleToFill"
+      @error="handleCanvasError"
       @tap="handleCanvasTap"
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"
@@ -1255,6 +1424,7 @@ defineExpose(exposeChart())
       class="wevu-echarts__canvas"
       type="2d"
       :disable-scroll="renderCanvas && props.disableScroll"
+      @error="handleCanvasError"
       @tap="handleCanvasTap"
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"
@@ -1268,6 +1438,7 @@ defineExpose(exposeChart())
       class="wevu-echarts__canvas"
       :canvas-id="canvasId"
       :disable-scroll="props.disableScroll"
+      @error="handleCanvasError"
       @tap="handleCanvasTap"
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"

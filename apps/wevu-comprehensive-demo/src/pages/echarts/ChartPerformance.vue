@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { EChartsPerformanceReport } from '@wevu/echarts/diagnostics'
+import type { ChartDiagnosticsSummary } from './useChartDiagnostics'
 import { computed } from 'wevu'
 
-const props = defineProps<{ report?: EChartsPerformanceReport }>()
+const props = defineProps<{ report?: EChartsPerformanceReport, summary?: ChartDiagnosticsSummary }>()
+const emit = defineEmits<{ copy: [] }>()
 const readings = computed(() => {
   const r = props.report
   return [
@@ -11,9 +13,16 @@ const readings = computed(() => {
     { label: '平均绘制', value: r?.averageRenderMs == null ? '—' : `${r.averageRenderMs.toFixed(1)} ms` },
   ]
 })
+const gaps = computed(() => {
+  const r = props.report
+  if (r?.maxFrameGapMs == null) {
+    return ''
+  }
+  return `长帧 ${r.longFrames} 次 · 最大间隔 ${r.maxFrameGapMs.toFixed(0)} ms`
+})
 const memory = computed(() => {
   const r = props.report
-  return r ? `${r.width} × ${r.height} · DPR ${r.pixelRatio.toFixed(2)} · 缓冲约 ${(r.estimatedBytes / 1048576).toFixed(2)} MiB` : '正在采样…'
+  return r ? `${r.width} × ${r.height} · DPR ${r.pixelRatio.toFixed(2)} · 缓冲约 ${(r.estimatedBytes / 1048576).toFixed(2)} MiB` : '暂无绘制样本'
 })
 const group = computed(() => {
   const b = props.report?.budget
@@ -26,7 +35,7 @@ const group = computed(() => {
     <view class="header">
       <text>主图诊断</text>
       <text v-if="report && report.slowRenders" class="slow">慢绘制 {{ report.slowRenders }} 次</text>
-      <text v-else>{{ report && !report.frames ? '静止' : '每秒更新' }}</text>
+      <text v-else-if="report">{{ report.frames ? '每秒更新' : '静止' }}</text>
     </view>
     <view class="metrics">
       <view v-for="item in readings" :key="item.label">
@@ -34,8 +43,15 @@ const group = computed(() => {
         {{ item.label }}
       </view>
     </view>
+    <text v-if="summary && summary.trend" class="detail">FPS 趋势 · {{ summary.trend }}</text>
+    <text v-if="gaps" class="detail" :class="{ slow: report && report.longFrames }">{{ gaps }}</text>
     <text class="detail">{{ memory }}</text>
     <text v-if="group" class="detail">{{ group }}</text>
+    <text v-if="summary && summary.errors" class="detail slow">异常记录 {{ summary.errors }} 条 · 最近一次 {{ summary.lastError }}</text>
+    <view class="export">
+      <text>不含图表数据和错误原文</text>
+      <button size="mini" :disabled="!summary" @tap="emit('copy')">复制报告</button>
+    </view>
   </view>
 </template>
 
@@ -52,7 +68,8 @@ const group = computed(() => {
 }
 
 .header,
-.metrics {
+.metrics,
+.export {
   display: flex;
   justify-content: space-between;
 }
@@ -79,5 +96,16 @@ const group = computed(() => {
 
 .detail {
   display: block;
+}
+
+.export {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 12rpx;
+}
+
+.export button {
+  margin: 0;
+  color: #334eb4;
 }
 </style>

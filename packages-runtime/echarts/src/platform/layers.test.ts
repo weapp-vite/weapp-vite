@@ -83,6 +83,111 @@ it('drains the scheduled frame, ignores hidden wakeups and resumes one loop with
   }
 })
 
+it.each(['_startLoop', '_running', '_paused', 'pause', 'resume', 'start', 'stop'])('resumes one real animation loop without access to %s', (missing) => {
+  vi.useFakeTimers()
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const clock = zr.animation
+  const frame = vi.fn()
+  clock.on('frame', frame)
+  zr.wakeUp()
+  // 仅对适配层隐藏能力，保留引擎自身运行所需的状态。
+  zr.animation = new Proxy(clock, {
+    get: (target, key) => key === missing ? undefined : Reflect.get(target, key),
+  })
+  const controller = guardChartAnimation(chart, (error) => {
+    throw error
+  })
+  try {
+    controller.suspend()
+    vi.advanceTimersByTime(64)
+    expect(frame).not.toHaveBeenCalled()
+    controller.resume()
+    vi.advanceTimersByTime(48)
+    expect(frame).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(1)
+
+    frame.mockClear()
+    clock.pause()
+    controller.suspend()
+    controller.resume()
+    vi.advanceTimersByTime(48)
+    expect(frame).not.toHaveBeenCalled()
+    clock.resume()
+    vi.advanceTimersByTime(16)
+    expect(frame).toHaveBeenCalledOnce()
+  }
+  finally {
+    controller.dispose()
+    zr.animation = clock
+    chart.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('does not synthesize a redraw token or repaint when the painter cannot cancel progressive batches', () => {
+  vi.useFakeTimers()
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const rendered = vi.fn()
+  const controller = guardChartAnimation(chart, vi.fn())
+  try {
+    Reflect.set(zr.painter, '_needsManuallyCompositing', true)
+    zr.flush()
+    zr.on('rendered', rendered)
+    zr.wakeUp()
+    controller.suspend()
+    controller.resume()
+    vi.advanceTimersByTime(32)
+    zr.flush()
+    expect(rendered).not.toHaveBeenCalled()
+    controller.dispose()
+    expect('_redrawId' in zr.painter).toBe(false)
+  }
+  finally {
+    controller.dispose()
+    chart.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('limits only animated frames and leaves immediate draws and gestures responsive', () => {
+  vi.useFakeTimers({ now: 0 })
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const frame = vi.fn()
+  const wheel = vi.fn()
+  const target = { x: 0 }
+  const controller = guardChartAnimation(chart, (error) => {
+    throw error
+  })
+  try {
+    zr.animation.on('frame', frame)
+    zr.on('mousewheel', wheel)
+    zr.animation.animate(target, {}).when(100, { x: 100 }).start()
+    controller.setFrameInterval?.(48)
+    vi.advanceTimersByTime(32)
+    expect(frame).toHaveBeenCalledOnce()
+    expect(target.x).toBe(0)
+    zr.trigger('mousewheel', { wheelDelta: 1 })
+    expect(wheel).toHaveBeenCalledOnce()
+    zr.refreshImmediately()
+    expect(target.x).toBeCloseTo(16)
+    vi.advanceTimersByTime(32)
+    expect(frame).toHaveBeenCalledTimes(2)
+    expect(target.x).toBeCloseTo(48)
+    controller.setFrameInterval?.(0)
+    vi.advanceTimersByTime(16)
+    expect(frame).toHaveBeenCalledTimes(3)
+    expect(target.x).toBeCloseTo(64)
+  }
+  finally {
+    controller.dispose()
+    chart.dispose()
+    vi.useRealTimers()
+  }
+})
+
 it('does not restart the clock when the engine is disposed before the resume frame', () => {
   vi.useFakeTimers()
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })

@@ -10,40 +10,62 @@ function afterQueuedFrame(run: () => void) {
   return () => clearTimeout(id)
 }
 
+function invalidateRedraw(painter: object | undefined) {
+  if (!painter || typeof Reflect.get(painter, '_redrawId') !== 'number') {
+    return false
+  }
+  return Reflect.set(painter, '_redrawId', null)
+}
+
 /** 仅管理当前实例的帧循环，不改原型或全局调度器。 */
 export function guardChartAnimation(chart: EChartsType, report: (error: unknown) => void) {
   const zr = chart.getZr()
   const { animation, painter } = zr
-  const { update, start } = animation
+  const update = animation?.update
+  const start = animation?.start
   let failed = false
   let suspended = false
-  let requested = false
-  let wasRunning = false
-  let wasPaused = false
+  let pausedByGuard = false
+  let restart: (() => void) | undefined
   let cancelResume: (() => void) | undefined
+  let frameInterval = 0
+  let lastFrame = -Infinity
 
   function deferStart() {
-    requested = true
+    restart ??= start
   }
 
   function suspend() {
     cancelResume?.()
     cancelResume = undefined
-    if (suspended || failed || chart.isDisposed()) {
+    if (!animation || suspended || failed || chart.isDisposed()) {
       return
     }
     suspended = true
-    // ZRender 6 的 pause 只跳过 update，并不会停止预约下一帧。
-    wasRunning = Reflect.get(animation, '_running') === true
-    wasPaused = Reflect.get(animation, '_paused') === true
-    if (!wasPaused) {
+    const running: unknown = Reflect.get(animation, '_running')
+    const paused: unknown = Reflect.get(animation, '_paused')
+    // 只恢复自己发起的暂停，无法判断暂停归属时保留引擎状态。
+    pausedByGuard = paused === false && typeof animation.pause === 'function' && typeof animation.resume === 'function'
+    if (pausedByGuard) {
       animation.pause()
     }
+    if (typeof start !== 'function') {
+      return
+    }
     animation.start = deferStart
-    animation.stop()
-    // 渐进层的续帧绕过 Animation，令排队的旧绘制批次失效。
-    if (wasRunning && Reflect.get(painter, '_needsManuallyCompositing')) {
-      Reflect.set(painter, '_redrawId', null)
+    // ZRender 6.1 的 pause 仍会预约帧，start 又会重置累计暂停时间。
+    // 仅在能识别并续接原循环时停止它，否则保留引擎调度，由 update 挡住后台帧。
+    const startLoop = Reflect.get(animation, '_startLoop')
+    if (typeof running === 'boolean' && typeof paused === 'boolean'
+      && typeof animation.stop === 'function' && typeof startLoop === 'function') {
+      if (running) {
+        restart = pausedByGuard || paused ? startLoop : start
+      }
+      animation.stop()
+    }
+    // 渐进层的续帧绕过 Animation，只有能取消旧批次时才请求重绘。
+    if (running === true && painter && Reflect.get(painter, '_needsManuallyCompositing')
+      && typeof zr.refresh === 'function' && invalidateRedraw(painter)) {
       zr.refresh()
     }
   }
@@ -55,22 +77,29 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
     cancelResume = afterQueuedFrame(() => {
       cancelResume = undefined
       suspended = false
-      animation.start = start
+      if (animation.start === deferStart) {
+        animation.start = start
+      }
       if (chart.isDisposed()) {
         return
       }
-      if (!wasPaused) {
+      if (pausedByGuard) {
         animation.resume()
       }
-      if (wasRunning) {
-        // start 会重置累计暂停时间，导致第二次恢复时飞线或过渡动画跳帧。
-        animation._startLoop()
-      }
-      else if (requested) {
-        animation.start()
-      }
-      requested = false
+      lastFrame = -Infinity
+      const run = restart
+      restart = undefined
+      run?.call(animation)
     })
+  }
+
+  /** 限制当前实例的动画更新间隔（毫秒），传入 0 恢复原帧率。 */
+  function setFrameInterval(ms: number) {
+    const interval = Number.isFinite(ms) && ms > 0 ? ms : 0
+    if (frameInterval !== interval) {
+      frameInterval = interval
+      lastFrame = -Infinity
+    }
   }
 
   function guardedUpdate(skipFrame?: boolean) {
@@ -79,35 +108,45 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
     }
     if (failed) {
       // refresh / wakeUp 可能重新启动已停止的动画。
-      animation.stop()
+      animation.stop?.()
       return
+    }
+    // flush 和 refreshImmediately 用 update(true) 同步推进动画，不消耗异步帧的额度。
+    if (frameInterval && !skipFrame) {
+      const now = Date.now()
+      if (now >= lastFrame && now - lastFrame < frameInterval) {
+        return
+      }
+      lastFrame = now
     }
     try {
       update.call(animation, skipFrame)
     }
     catch (error) {
       failed = true
-      animation.stop()
+      animation.stop?.()
       report(error)
     }
   }
-  animation.update = guardedUpdate
+  if (typeof update === 'function') {
+    animation.update = guardedUpdate
+  }
   return {
     suspend,
     resume,
+    setFrameInterval: typeof update === 'function' ? setFrameInterval : undefined,
     dispose() {
       cancelResume?.()
       cancelResume = undefined
       suspended = false
-      if (animation.start === deferStart) {
+      restart = undefined
+      if (animation?.start === deferStart) {
         animation.start = start
       }
-      if (animation.update === guardedUpdate) {
+      if (animation?.update === guardedUpdate) {
         animation.update = update
       }
-      if ('_redrawId' in painter) {
-        Reflect.set(painter, '_redrawId', null)
-      }
+      invalidateRedraw(painter)
     },
   }
 }
@@ -121,7 +160,7 @@ interface CanvasLayer {
 /** ZRender 销毁时仅断开引用，提前缩小本实例的离屏层和拖尾缓存，不碰页面主画布。 */
 export function releaseCanvasLayers(chart: EChartsType) {
   const painter = chart.getZr().painter
-  if ('eachBuiltinLayer' in painter && typeof painter.eachBuiltinLayer === 'function') {
+  if (painter && 'eachBuiltinLayer' in painter && typeof painter.eachBuiltinLayer === 'function') {
     painter.eachBuiltinLayer((layer: CanvasLayer) => {
       if (layer.virtual && layer.dom) {
         layer.dom.width = 1

@@ -4,6 +4,7 @@ import type { EChartsEngine, ZRenderInstance } from '../types'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
 import { fitCanvas } from './budget'
 import { canvasDataURL, createCompositeCanvas } from './canvas'
+import { withExportMasksHidden } from './export-mask'
 
 interface MiniProgramCanvasApi {
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
@@ -91,7 +92,6 @@ function drawMember(
   height: number,
 ) {
   const zr = member.getZr()
-  zr.flush()
   const dom = member.getDom() as HTMLCanvasElement
   const { backgroundColor, excludeComponents } = options
   const excluded = excludeComponents?.length
@@ -188,7 +188,10 @@ export function exportCanvasGroup(
     const context = target.getContext('2d')
     fillBackground(context, options.connectedBackgroundColor, target.width, target.height)
     for (const { member, rect } of members) {
-      drawMember(context, member, options, ratio, (rect.left - left) * ratio, (rect.top - top) * ratio, rect.width * ratio, rect.height * ratio)
+      member.getZr().flush()
+      withExportMasksHidden(member, () => {
+        drawMember(context, member, options, ratio, (rect.left - left) * ratio, (rect.top - top) * ratio, rect.width * ratio, rect.height * ratio)
+      })
     }
     return canvasDataURL(target, options.type === 'jpeg' ? 'image/jpeg' : 'image/png')
   }

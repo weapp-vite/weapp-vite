@@ -74,8 +74,12 @@
     "src/platform/canvas.ts",
     "src/platform/echarts.ts",
     "src/platform/events.ts",
+    "src/platform/export-mask.ts",
+    "src/platform/inspector.ts",
     "src/platform/layers.ts",
+    "src/platform/pressure.ts",
     "src/platform/preview-export.ts",
+    "src/platform/recovery.ts",
     "src/types.ts",
     "src/update.ts",
     "types"

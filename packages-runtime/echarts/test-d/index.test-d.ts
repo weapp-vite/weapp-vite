@@ -2,7 +2,7 @@ import type { EChartsAutoResize, EChartsInstance, EChartsProps, EChartsType, ZRe
 import type { Plugin } from 'vite'
 import { canvasEngine, createEChartsStream, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
-import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
+import { createEChartsDiagnostics, createEChartsDiagnosticsHistory } from '@wevu/echarts/diagnostics'
 import { provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
@@ -28,6 +28,9 @@ expectAssignable<EChartsProps>({ canvasQueryTimeout: 5000 })
 expectAssignable<EChartsProps>({ touchLeaveDelay: 0 })
 expectAssignable<EChartsProps>({ longPressInspect: true })
 expectAssignable<EChartsProps>({ horizontalLock: true })
+expectAssignable<EChartsProps>({ autoRecover: true, adaptive: true })
+expectNotAssignable<EChartsProps>({ autoRecover: 2 })
+expectNotAssignable<EChartsProps>({ adaptive: 'true' })
 expectNotAssignable<EChartsProps>({ horizontalLock: 'true' })
 expectNotAssignable<EChartsProps>({ longPressInspect: 'true' })
 expectNotAssignable<EChartsProps>({ touchLeaveDelay: '1500' })
@@ -79,14 +82,25 @@ expectError(chart.toBase64({ quality: '1' }))
 expectType<void>(provideZRender((zr, instance) => {
   expectType<EChartsType>(instance)
   expectType<ZRenderInstance>(zr)
+  const history = createEChartsDiagnosticsHistory(30)
   const diagnostics = createEChartsDiagnostics(instance, {
     budget: usage,
+    longFrameMs: 50,
+    idleGapMs: 1500,
     onReport(report) {
       expectType<number>(report.fps)
       expectType<number | null>(report.frameP95Ms)
+      expectType<number>(report.longFrames)
+      expectType<void>(history.onReport(report))
       expectType<number | undefined>(report.budget?.usedPixels)
     },
   })
+  expectType<void>(history.recordError(new Error('render failed')))
+  expectType<string>(history.exportJSON())
+  expectType<number>(history.snapshot().reports[0]!.longFrames)
+  expectError(history.snapshot().errors[0]!.message)
+  expectError(createEChartsDiagnosticsHistory('30'))
+  expectError(createEChartsDiagnostics(instance, { onReport: history.onReport, idleGapMs: '1s' }))
   expectType<void>(diagnostics.pause())
   expectType<void>(diagnostics.resume())
   expectType<void>(diagnostics.dispose())
@@ -115,6 +129,8 @@ expectType<void>(provideZRender((zr, instance) => {
 expectError(provideZRender(() => ({ resize: (width: string) => width })))
 expectType<'2d' | 'legacy' | null>(chart.getCanvasType())
 expectType<Promise<void>>(chart.refreshLayout())
+expectType<0 | 1 | 2>(chart.getQualityLevel())
+expectType<void>(chart.resetQuality())
 expectType<Promise<void>>(chart.refreshLayout({ left: 0, top: 32, width: 360, height: 400 }))
 expectType<Promise<void>>(chart.refreshLayout(null))
 expectType<void>(chart.appendData({ seriesIndex: 0, data: [[12, 4]] }))

@@ -11,7 +11,7 @@ import { useChartDiagnostics } from './useChartDiagnostics'
 definePageMeta({ layout: false })
 definePageJson({ pageOrientation: 'auto' })
 provideECharts(canvasEngine)
-const { enabled: diagnostics, report, attach } = useChartDiagnostics(
+const { enabled: diagnostics, report, summary, attach, detach, recordError, copyReport } = useChartDiagnostics(
   provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }),
 )
 const dark = ref(false)
@@ -44,16 +44,24 @@ function toggleTheme() {
 }
 
 function handleError(error: Error) {
-  failure.value = error.message
+  recordError(error)
+  failure.value = error.message || '图表更新失败'
+}
+
+function onTrendRecovering(error: Error) {
+  recordError(error)
+  detach()
+  trendState.value = 'loading'
 }
 
 function onTrendError(error: Error) {
-  if (trendState.value === 'loading') {
-    trendState.value = 'failed'
-  }
-  else {
+  if (trend.value?.chart) {
     handleError(error)
+    return
   }
+  recordError(error)
+  detach()
+  trendState.value = 'failed'
 }
 
 function retryTrend() {
@@ -157,6 +165,7 @@ function onTrendReady() {
   inspector?.dispose()
   selecting.value = false
   hideTip()
+  failure.value = ''
   const instance = trend.value?.chart
   attach(instance)
   if (instance) {
@@ -307,6 +316,14 @@ async function toggleBar() {
   }
 }
 
+function onBarError(error: Error) {
+  if (!chart.value?.chart) {
+    ready.value = false
+    finished.value = false
+  }
+  handleError(error)
+}
+
 function onBarReady() {
   barMode.value = chart.value?.getCanvasType() === 'legacy'
     ? legacy.value ? '旧版画布' : '已回退到旧版画布'
@@ -326,6 +343,7 @@ async function captureBar() {
     snapshot.value = result.tempFilePath
   }
   catch (error) {
+    recordError(error)
     exporting.value = false
     failure.value = error instanceof Error ? error.message : '柱状图导出失败，请重试'
   }
@@ -402,7 +420,9 @@ function handleChartClick(event: EChartsItemClickEvent) {
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
+        auto-recover adaptive :canvas-query-timeout="5000"
         long-press-inspect horizontal-lock :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
+        @recovering="onTrendRecovering"
         @inited="onTrendReady" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="hideTip" @datazoom="stopInspection"
       >
@@ -440,13 +460,13 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <button :disabled="loading || legendEmpty" :class="{ active: selecting }" @tap="toggleSelect">{{ selecting ? '取消框选' : '框选缩放' }}</button>
       <button :disabled="loading" @tap="resetRange">查看全周</button>
     </view>
-    <ChartPerformance v-if="diagnostics" :report="report" />
+    <ChartPerformance v-if="diagnostics" :report="report" :summary="summary" @copy="copyReport" />
     <view v-if="linked" v-show="!collapsed">
       <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
       <view class="orders-frame">
         <ECharts
           class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]"
-          long-press-inspect horizontal-lock dispose-on-hide autoresize @error="handleError"
+          long-press-inspect horizontal-lock dispose-on-hide autoresize auto-recover adaptive @recovering="recordError" @error="handleError"
         />
       </view>
     </view>
@@ -475,7 +495,8 @@ function handleChartClick(event: EChartsItemClickEvent) {
     <view class="chart-frame">
       <ECharts
         ref="chart" option-key="first-three-days" :canvas-type="legacy ? 'legacy' : '2d'"
-        :forward-events="['finished']" lazy-init manual-update autoresize @inited="onBarReady" @finished="finished = true" @error="handleError"
+        :forward-events="['finished']" lazy-init manual-update autoresize adaptive auto-recover
+        @inited="onBarReady" @finished="finished = true" @recovering="recordError" @error="onBarError"
       />
       <image
         v-if="snapshot" class="snapshot" :src="snapshot" mode="aspectFit"
@@ -491,7 +512,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <ECharts
         class="weekly-share" option-key="weekly-share" :forward-events="[]"
         :viewport-margin="{ top: 96, bottom: 96 }" :max-pixel-ratio="2" :max-canvas-pixels="320000"
-        dispose-on-exit autoresize @error="handleError"
+        dispose-on-exit autoresize adaptive auto-recover @recovering="recordError" @error="handleError"
       />
     </view>
   </view>

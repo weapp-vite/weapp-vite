@@ -1,7 +1,9 @@
 import type { EChartsType, zrender } from 'echarts'
 import type { graphic } from 'echarts/core'
 import type { EChartsTooltipEvent } from '../types'
+import type { ExportMask } from './export-mask'
 import { dispatchMouseEvent, layoutEChartsTooltip } from './events'
+import { exportMask } from './export-mask'
 
 /** 与原生浮层共用的逻辑像素矩形，不乘设备像素比。 */
 export interface EChartsOverlayRect {
@@ -21,7 +23,10 @@ type CanvasPainter = zrender.ZRenderType['painter'] & {
   _compositeManually?: () => void
 }
 
-const composites = new WeakMap<CanvasPainter, { masks: Set<Mask>, restore: () => void }>()
+interface MaskGroup extends ExportMask {
+  masks: Set<Mask>
+  restore?: () => void
+}
 
 function eraseWindows(context: CanvasRenderingContext2D, dpr: number, masks: Set<Mask>) {
   context.save()
@@ -42,49 +47,59 @@ function eraseWindows(context: CanvasRenderingContext2D, dpr: number, masks: Set
   }
 }
 
-function bindComposite(zr: zrender.ZRenderType, mask: Mask) {
+function createMaskGroup(zr: zrender.ZRenderType) {
   const painter = zr.painter as CanvasPainter
-  const composite = painter?._compositeManually
-  if (!composite) {
-    return
+  const group: MaskGroup = {
+    masks: new Set(),
+    hidden: false,
+    repaint() {
+      if (painter._needsManuallyCompositing && painter._compositeManually) {
+        // 源图层没有孔洞，直接合成当前帧，不重启正在进行的渐进绘制。
+        painter._compositeManually()
+      }
+      else {
+        // 单层画布上的孔洞已经写入像素，脏矩形模式下也要完整恢复底图。
+        painter.setBackgroundColor(zr.getBackgroundColor())
+        painter.refresh({ paintAll: true })
+      }
+    },
   }
-
-  let group = composites.get(painter)
-  if (!group) {
-    const context = (painter.getViewportRoot() as HTMLCanvasElement | null)?.getContext?.('2d')
-    if (!context) {
-      return
-    }
-    const masks = new Set<Mask>()
+  const composite = painter._compositeManually
+  const context = composite && (painter.getViewportRoot() as HTMLCanvasElement | null)?.getContext?.('2d')
+  if (composite && context) {
     // 渐进绘制的续帧会再次合成，却不一定触发 rendered；必须跟随每一次合成。
     const draw = () => {
       composite.call(painter)
-      eraseWindows(context, painter.dpr, masks)
+      if (!group.hidden) {
+        eraseWindows(context, painter.dpr, group.masks)
+      }
     }
     painter._compositeManually = draw
-    group = {
-      masks,
-      restore() {
-        if (painter._compositeManually === draw) {
-          painter._compositeManually = composite
-        }
-        composites.delete(painter)
-      },
+    group.restore = () => {
+      if (painter._compositeManually === draw) {
+        painter._compositeManually = composite
+      }
     }
-    composites.set(painter, group)
   }
+  return group
+}
 
-  if (!painter._needsManuallyCompositing) {
+function bindMask(chart: EChartsType & { [exportMask]?: MaskGroup }, mask: Mask) {
+  const zr = chart.getZr()
+  const painter = zr.painter as CanvasPainter
+  const group = chart[exportMask] ??= createMaskGroup(zr)
+  if (group.restore && !painter._needsManuallyCompositing) {
     // 单层图沿用原有图层，不能因为浮层的默认 zlevel 而额外分配离屏画布。
     mask.zlevel = zr.storage.getDisplayList()[0]?.zlevel ?? 0
   }
   // 合成模式下仅保留图元的刷新调度，不在可复用的源图层上留下透明洞。
-  Object.defineProperty(mask, 'ignore', { get: () => painter._needsManuallyCompositing })
+  Object.defineProperty(mask, 'ignore', { get: () => group.hidden || (!!group.restore && painter._needsManuallyCompositing) })
   group.masks.add(mask)
   return () => {
     group.masks.delete(mask)
     if (!group.masks.size) {
-      group.restore()
+      group.restore?.()
+      delete chart[exportMask]
     }
   }
 }
@@ -94,12 +109,12 @@ export function createEChartsOverlay(Rect: typeof graphic.Rect, radius = 0) {
   // 组件重建时，必须从原来的渲染器注销窗口并移除图元。
   let owner: EChartsType | undefined
   let mask: Mask | undefined
-  let releaseComposite: (() => void) | undefined
+  let releaseMask: (() => void) | undefined
   let disposed = false
 
   function hide() {
-    releaseComposite?.()
-    releaseComposite = undefined
+    releaseMask?.()
+    releaseMask = undefined
     if (mask && owner && !owner.isDisposed()) {
       owner.getZr().remove(mask)
     }
@@ -128,10 +143,9 @@ export function createEChartsOverlay(Rect: typeof graphic.Rect, radius = 0) {
     else {
       hide()
       owner = chart
-      const zr = chart.getZr()
       mask = new Rect({ shape, silent: true, z: Number.MAX_VALUE, style: { fill: '#000', blend: 'destination-out' } })
-      releaseComposite = bindComposite(zr, mask)
-      zr.add(mask)
+      releaseMask = bindMask(chart, mask)
+      chart.getZr().add(mask)
     }
     return canvasOrigin ? { left: x, top: y, width, height } : box
   }
