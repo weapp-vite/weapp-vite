@@ -24,6 +24,7 @@ export interface LegacyGradient {
 }
 
 export interface CanvasNodeLike {
+  toDataURL?: (type: string, quality: number) => string
   width: number
   height: number
   getContext: (type: '2d') => CanvasRenderingContext2D
@@ -33,6 +34,7 @@ export interface CanvasNodeLike {
 }
 
 export interface EChartsCanvasLike {
+  toDataURL: (type?: string, quality?: number) => string
   readonly tagName: 'canvas'
   readonly style: Record<string, string>
   width: number
@@ -50,6 +52,21 @@ export interface EChartsCanvasLike {
 
 // 微信独立分包拥有自己的模块副本，但不同页面的原生画布可能同时存活。
 const canvasSequence = Symbol.for('@wevu/echarts/canvas-sequence')
+const canvasSource = Symbol.for('@wevu/echarts/canvas-source')
+
+/** 导出和多图层合成时，原生 drawImage 不接受组件的画布适配器。 */
+export function createCompositeCanvas(node: CanvasNodeLike) {
+  const context = node.getContext('2d')
+  const drawImage = context.drawImage
+  context.drawImage = (...args: [CanvasImageSource, ...number[]]) => {
+    const source = args[0] as CanvasImageSource & { [canvasSource]?: CanvasNodeLike }
+    if (source[canvasSource]) {
+      args[0] = source[canvasSource] as HTMLCanvasElement
+    }
+    Reflect.apply(drawImage, context, args)
+  }
+  return node
+}
 
 export function createEChartsCanvasId(): string {
   const host = globalThis as typeof globalThis & { [canvasSequence]?: number }
@@ -190,6 +207,55 @@ export function resolveCanvas2D(node: { getContext?: (type: '2d') => CanvasRende
   }
 }
 
+/** 保留原生节点作为接收者，避免把空画布返回的 data:, 当成图片。 */
+export function canvasDataURL(node: CanvasNodeLike | null | undefined, type = 'image/png', quality = 0.92) {
+  if (!node?.toDataURL) {
+    throw new Error('Synchronous canvas export is unavailable. Use toBase64() or toTempFilePath().')
+  }
+  const url = node.toDataURL(type, quality)
+  if (!url || url === 'data:,') {
+    throw new Error('Canvas export returned an empty image.')
+  }
+  return url
+}
+
+interface ImageFileSystem {
+  readFile: (options: {
+    filePath: string
+    encoding: 'base64'
+    success: (result: { data: string }) => void
+    fail: (error: unknown) => void
+  }) => void
+}
+
+/** 从原生图片地址或临时文件读取纯 Base64，不把大图片发送到视图层。 */
+export async function imageBase64(source: string, fs?: ImageFileSystem): Promise<string> {
+  if (source.startsWith('data:')) {
+    const header = /^data:image\/[^;,]+;base64,/i.exec(source)
+    if (!header || source.length === header[0].length) {
+      throw new Error('Canvas export did not return a Base64 image.')
+    }
+    return source.slice(header[0].length)
+  }
+  if (!fs) {
+    throw new Error('The host cannot read image files as Base64.')
+  }
+  return new Promise<string>((resolve, reject) => {
+    fs.readFile({
+      filePath: source,
+      encoding: 'base64',
+      success({ data }) {
+        if (typeof data !== 'string' || !data.length) {
+          reject(new Error('Canvas export returned an empty image file.'))
+          return
+        }
+        resolve(data)
+      },
+      fail: reject,
+    })
+  })
+}
+
 export function createCanvasAdapter(options: {
   id: string
   width: number
@@ -222,6 +288,7 @@ export function createCanvasAdapter(options: {
     width: options.width,
     height: options.height,
     getContext: () => context,
+    toDataURL: (type, quality) => canvasDataURL(options.node, type, quality),
     setAttribute(name, value) {
       attrs.set(name, value)
     },
@@ -238,6 +305,7 @@ export function createCanvasAdapter(options: {
     createImage: options.createImage ?? options.node?.createImage?.bind(options.node),
   }
   Object.defineProperties(canvas, {
+    [canvasSource]: { value: options.node },
     width: {
       get: () => options.node?.width ?? options.width,
       set: (value: number) => {

@@ -2,7 +2,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
 import type { EChartsTouchEvent } from '../../src/platform/events'
-import type { EChartsEvents, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
+import type { EChartsEvents, EChartsImageOptions, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -20,7 +20,7 @@ import {
   watch,
 } from 'wevu'
 import { useEChartsContext } from '../../src/injection'
-import { createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
+import { canvasDataURL, createCanvasAdapter, createEChartsCanvasId, flushLegacyCanvas, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { applyChartTheme, createChartInitialization, createChartLoading, resolveUpdateOptions } from '../../src/update'
@@ -686,15 +686,31 @@ function useChart() {
     forwardNative(`native:${type}`, event)
   }
 
+  function getDataURL(options?: Parameters<EChartsType['getDataURL']>[0]) {
+    const instance = instanceRef
+    if (!instance) {
+      throw new Error('Initialize ECharts before exporting the canvas.')
+    }
+    instance.getZr().flush()
+    // 无系列的 ZRender 画布没有 ECharts 模型，直接编码当前像素。
+    if (!canvasNode?.toDataURL || (!options?.excludeComponents?.length && options?.pixelRatio == null && options?.backgroundColor == null)) {
+      return canvasDataURL(canvasNode, options?.type === 'jpeg' ? 'image/jpeg' : 'image/png')
+    }
+    return instance.getDataURL(options)
+  }
+
   async function toTempFilePath(options: Record<string, unknown> = {}): Promise<{ tempFilePath: string }> {
     const instance = instanceRef
     if (!instance) {
       throw new Error('Initialize ECharts before exporting the canvas.')
     }
+    instance.getZr().flush()
     const host = resolveHost()
     const toFile = host?.canvasToTempFilePath
     if (!toFile) {
-      return { tempFilePath: instance.getDataURL() }
+      const type = options.fileType === 'jpg' ? 'image/jpeg' : 'image/png'
+      const quality = typeof options.quality === 'number' ? options.quality : undefined
+      return { tempFilePath: canvasDataURL(canvasNode, type, quality) }
     }
     const context = legacyContext
     if (host === hostGlobals().wx && context?.draw) {
@@ -715,7 +731,27 @@ function useChart() {
     if (instance !== instanceRef) {
       throw new Error('The chart was disposed during export.')
     }
+    if (!result.tempFilePath) {
+      throw new Error('Canvas export returned no temporary file.')
+    }
     return { tempFilePath: result.tempFilePath }
+  }
+
+  async function toBase64({ fileType = 'png', quality }: EChartsImageOptions = {}) {
+    const instance = instanceRef
+    if (!instance) {
+      throw new Error('Initialize ECharts before exporting the canvas.')
+    }
+    if (canvasNode?.toDataURL) {
+      instance.getZr().flush()
+      return imageBase64(canvasDataURL(canvasNode, fileType === 'jpg' ? 'image/jpeg' : 'image/png', quality))
+    }
+    const { tempFilePath } = await toTempFilePath(quality == null ? { fileType } : { fileType, quality })
+    const data = await imageBase64(tempFilePath, resolveHost()?.getFileSystemManager?.())
+    if (instance !== instanceRef) {
+      throw new Error('The chart was disposed during export.')
+    }
+    return data
   }
 
   watch(active, (visible) => {
@@ -808,7 +844,8 @@ function useChart() {
     convertToPixel: (...args: Parameters<EChartsType['convertToPixel']>) => instanceRef?.convertToPixel(...args),
     convertFromPixel: (...args: Parameters<EChartsType['convertFromPixel']>) => instanceRef?.convertFromPixel(...args),
     containPixel: (...args: Parameters<EChartsType['containPixel']>) => instanceRef?.containPixel(...args),
-    getDataURL: (options?: Parameters<EChartsType['getDataURL']>[0]) => instanceRef?.getDataURL(options),
+    getDataURL,
+    toBase64,
     getConnectedDataURL: (options?: Parameters<EChartsType['getConnectedDataURL']>[0]) => instanceRef?.getConnectedDataURL(options),
     clear: () => instanceRef?.clear(),
     dispose,

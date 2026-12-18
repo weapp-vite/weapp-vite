@@ -168,6 +168,13 @@ export interface EChartsEvents {
   'native:contextmenu': unknown
 }
 
+export interface EChartsImageOptions {
+  /** 图片格式，默认 PNG。 */
+  fileType?: 'png' | 'jpg'
+  /** JPEG 编码质量，范围 0 到 1。 */
+  quality?: number
+}
+
 export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   | 'appendData'
   | 'showLoading'
@@ -192,5 +199,7 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
   getCanvasType: () => '2d' | 'legacy' | null
   init: () => Promise<EChartsType | null>
+  /** 返回不带 data URI 前缀的图片 Base64，旧版微信画布通过临时文件读取。 */
+  toBase64: (options?: EChartsImageOptions) => Promise<string>
   toTempFilePath: (options?: Record<string, unknown>) => Promise<{ tempFilePath: string }>
 }

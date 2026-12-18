@@ -1,5 +1,6 @@
 import type { EChartsEngine } from '../types'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
+import { createCompositeCanvas } from './canvas'
 
 interface MiniProgramCanvasApi {
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
@@ -41,7 +42,7 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
   let scratch: CanvasNodeLike | undefined
   let context: CanvasRenderingContext2D | undefined
   api.setPlatformAPI({
-    createCanvas: createCanvas as () => HTMLCanvasElement,
+    createCanvas: () => createCompositeCanvas(createCanvas()) as HTMLCanvasElement,
     loadImage(src, onload, onerror) {
       const image = hostApi()?.createImage?.() ?? (scratch ??= createCanvas()).createImage?.()
       if (!image) {

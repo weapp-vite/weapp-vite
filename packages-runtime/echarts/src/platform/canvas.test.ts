@@ -1,7 +1,46 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
+import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
+  it('encodes the current native canvas with its original receiver and preserves zero quality', async () => {
+    const node = {
+      width: 16,
+      height: 8,
+      getContext: () => ({} as CanvasRenderingContext2D),
+      toDataURL(type: string, quality: number) {
+        expect(this).toBe(node)
+        expect(quality).toBe(type === 'image/png' ? 0.92 : 0)
+        return `data:${type};base64,AA+/AQ==`
+      },
+    }
+    const canvas = createCanvasAdapter({ id: 'export', width: 16, height: 8, node })
+    expect(canvas.toDataURL()).toBe('data:image/png;base64,AA+/AQ==')
+    const jpeg = canvas.toDataURL('image/jpeg', 0)
+    expect(jpeg).toBe('data:image/jpeg;base64,AA+/AQ==')
+    await expect(imageBase64(jpeg)).resolves.toBe('AA+/AQ==')
+    node.toDataURL = () => 'data:,'
+    expect(() => canvas.toDataURL()).toThrow('empty image')
+  })
+
+  it('reads legacy image files using the host Base64 encoding and rejects failed or empty exports', async () => {
+    const canvas = createCanvasAdapter({ id: 'legacy', width: 16, height: 8, legacyContext: {} })
+    expect(() => canvas.toDataURL()).toThrow('toBase64')
+    const path = 'wxfile://tmp/chart.png'
+    await expect(imageBase64(path, {
+      readFile({ filePath, encoding, success }) {
+        expect(filePath).toBe(path)
+        expect(encoding).toBe('base64')
+        success({ data: 'iVBORw==' })
+      },
+    })).resolves.toBe('iVBORw==')
+    const denied = new Error('denied')
+    await expect(imageBase64(path, { readFile: ({ fail }) => fail(denied) })).rejects.toBe(denied)
+    await expect(imageBase64(path, { readFile: ({ success }) => success({ data: '' }) })).rejects.toThrow('empty')
+    await expect(imageBase64(path)).rejects.toThrow('cannot read')
+    await expect(imageBase64('data:image/png;base64,')).rejects.toThrow('Base64 image')
+    await expect(imageBase64('data:text/plain;base64,QQ==')).rejects.toThrow('Base64 image')
+  })
+
   it('reuses the native context without acquiring it twice', () => {
     const context = {} as CanvasRenderingContext2D
     const node = { width: 100, height: 60, getContext: vi.fn(() => context) }

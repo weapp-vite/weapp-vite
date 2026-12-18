@@ -1,5 +1,6 @@
 import type { EChartsEngine } from '../types'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createCanvasAdapter } from './canvas'
 import { installEChartsCanvasPlatform } from './echarts'
 
 afterEach(() => {
@@ -52,6 +53,22 @@ it('loads images through the WeChat offscreen canvas and resets fonts between me
   expect(loaded.mock.contexts).toEqual([marker])
   expect(failed.mock.contexts).toEqual([missing])
   expect(createOffscreenCanvas).toHaveBeenCalledTimes(1)
+})
+
+it('composites the native source for ECharts export and preserves ordinary image sources', () => {
+  const drawImage = vi.fn()
+  const context = { drawImage }
+  const offscreen = { getContext: () => context }
+  vi.stubGlobal('wx', { createOffscreenCanvas: () => offscreen })
+  const platform = install()
+  const native = { width: 320, height: 200, getContext: () => ({} as CanvasRenderingContext2D) }
+  const adapter = createCanvasAdapter({ id: 'chart', width: 320, height: 200, node: native })
+  const target = platform.createCanvas!().getContext('2d')!
+  target.drawImage(adapter as unknown as HTMLCanvasElement, 0, 0, 160, 100)
+  const image = {} as HTMLImageElement
+  target.drawImage(image, 10, 12)
+  expect(drawImage.mock.calls).toEqual([[native, 0, 0, 160, 100], [image, 10, 12]])
+  expect(drawImage.mock.contexts).toEqual([context, context])
 })
 
 it('uses the host image constructor without requiring an offscreen canvas', () => {

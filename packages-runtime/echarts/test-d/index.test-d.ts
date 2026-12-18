@@ -53,6 +53,11 @@ expectType<Plugin>(wevuECharts({
 
 declare const chart: EChartsInstance
 expectType<ZRenderInstance | null>(chart.getZr())
+expectType<string>(chart.getDataURL({ type: 'png' }))
+expectType<Promise<string>>(chart.toBase64())
+expectType<Promise<string>>(chart.toBase64({ fileType: 'jpg', quality: 0.8 }))
+expectError(chart.toBase64({ fileType: 'svg' }))
+expectError(chart.toBase64({ quality: '1' }))
 expectType<void>(provideZRender((zr, instance) => {
   expectType<EChartsType>(instance)
   expectType<ZRenderInstance>(zr)

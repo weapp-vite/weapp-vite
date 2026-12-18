@@ -372,6 +372,17 @@ const option = defineEChartsOptions({
 
 分享时 `range=1-24` 表示周一 0 时至 23 时，首尾均计入。滑块选区至少包含 12 小时，超出 1–168 或格式无效时回到默认周末。`range=1-168` 保留全宽滑块，`range=all` 则直接打开无滑块的全周概览。
 
+### 导出图片和 Base64
+
+等 `finished` 后再导出完整图表。组件 ref 的 `getDataURL({ type: 'png' })` 同步返回带 `data:image/png;base64,` 前缀的地址，要求原生 2D 节点支持 `toDataURL`。微信旧版画布请用异步接口：
+
+```ts
+const base64 = await chart.value.toBase64({ fileType: 'jpg', quality: 0.85 })
+const { tempFilePath } = await chart.value.toTempFilePath({ fileType: 'png' })
+```
+
+`toBase64()` 默认导出 PNG，返回不带前缀的字符串。2D 画布直接编码当前像素；没有同步编码能力时，先导出临时文件，再用宿主文件系统按 Base64 读取。导出前不要释放画布。大图预览优先使用临时文件，避免把整段 Base64 传给小程序视图层。
+
 ### 用静态图释放画布
 
 长列表里不需要持续交互的图表，可在 `finished` 事件后调用 `await chart.value.toTempFilePath({ fileType: 'png' })`。将返回的 `tempFilePath` 绑定到小程序 `<image>`，图片加载成功后再调用 `dispose()`，避免导出失败时丢失原图。需要恢复交互时调用 `init()`，在 `inited` 后移除图片。数据更新时应丢弃旧快照。
