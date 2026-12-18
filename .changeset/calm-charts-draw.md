@@ -33,3 +33,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 按稳定 ID 恢复重排后的追加数据、缩放、图例和视觉映射状态，避免旧布局测量覆盖新操作，修复触摸后快速点击其他位置被误过滤的问题。
 
 新增 `createEChartsInspector`，支持可见范围内的提示轮播、双击复位及双向框选缩放；趋势图支持长按十字读数和订单图联动。
+
+新增独立入口 `@wevu/echarts/diagnostics`，支持按需采集绘制频率、帧间隔、慢绘制、画布缓冲区和共享预算。综合示例的 AED 和趋势页可用 `diagnostics=1` 开启面板。

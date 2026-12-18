@@ -2,6 +2,7 @@ import type { EChartsAutoResize, EChartsInstance, EChartsProps, EChartsType, ZRe
 import type { Plugin } from 'vite'
 import { canvasEngine, createEChartsStream, defineEChartsOptions, ECharts, provideECharts, provideEChartsOption, useEChartsGroup } from '@wevu/echarts'
 import { registerEChartsModules } from '@wevu/echarts/core'
+import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
 import { provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideZRender } from '@wevu/echarts/injection'
 import { wevuECharts } from '@wevu/echarts/vite'
 import * as echarts from 'echarts/core'
@@ -78,6 +79,18 @@ expectError(chart.toBase64({ quality: '1' }))
 expectType<void>(provideZRender((zr, instance) => {
   expectType<EChartsType>(instance)
   expectType<ZRenderInstance>(zr)
+  const diagnostics = createEChartsDiagnostics(instance, {
+    budget: usage,
+    onReport(report) {
+      expectType<number>(report.fps)
+      expectType<number | null>(report.frameP95Ms)
+      expectType<number | undefined>(report.budget?.usedPixels)
+    },
+  })
+  expectType<void>(diagnostics.pause())
+  expectType<void>(diagnostics.resume())
+  expectType<void>(diagnostics.dispose())
+  expectError(createEChartsDiagnostics(instance, { interval: 1000 }))
   const stream = createEChartsStream(zr, {
     capacity: 4001,
     windowMs: 4000,

@@ -69,6 +69,8 @@ async function measure(source: string, filename: string) {
   }
 }
 
+const diagnostics = await measure(`export { createEChartsDiagnostics } from './src/diagnostics'`, 'diagnostics-only.mjs')
+assert(!diagnostics.retainedModules.some(path => path.includes('node_modules/')), 'Diagnostics must not load a rendering engine or a UI runtime.')
 const full = await measure(fullSource, 'full-echarts-entry.mjs')
 const drawing = await measure(`
   import { registerEChartsModules, graphic } from '@wevu/echarts/core'
@@ -82,6 +84,7 @@ assert(!drawing.retainedModules.some(path => /\/chart\/[^/]+\/install\.js$/.test
 const line = await measure(lineSource, 'line-echarts-entry.mjs')
 const namespace = await measure(namespaceSource, 'namespace-echarts-entry.mjs')
 assert(line.bytes < namespace.bytes, 'The canvas engine must retain less code than the complete core namespace.')
+assert(!line.retainedModules.some(path => path.endsWith('/diagnostics.ts')), 'Plain charts must not include diagnostics.')
 const sales = await measure(salesSource, 'bar-echarts-entry.mjs')
 const barOption = `{ xAxis: {}, yAxis: {}, series: [{ type: 'bar', data }] }`
 const simpleBar = await measure(chartSource('reports/basic.ts', barOption), 'simple-bar.mjs')
@@ -181,6 +184,7 @@ assert(!line.retainedModules.some(path => path.includes('/legend/ScrollableLegen
 
 stdout.write(`${JSON.stringify({
   ceilingBytes,
+  diagnostics: { bytes: diagnostics.bytes, gzipBytes: diagnostics.gzipBytes },
   drawing: { bytes: drawing.bytes, gzipBytes: drawing.gzipBytes },
   barGrid: { simpleBytes: simpleBar.bytes, fullBytes: fullBar.bytes },
   full: { bytes: full.bytes, gzipBytes: full.gzipBytes, buildMs: full.buildMs },

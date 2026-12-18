@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     index: './src/index.ts',
     core: './src/core.ts',
+    diagnostics: './src/diagnostics.ts',
     auto: './src/auto.ts',
     vite: './src/vite/index.ts',
     platform: './src/platform/index.ts',

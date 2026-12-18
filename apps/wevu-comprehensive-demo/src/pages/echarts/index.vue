@@ -4,12 +4,16 @@ import { canvasEngine, createEChartsInspector, createEChartsTooltip, defineEChar
 import ECharts from '@wevu/echarts/components/echarts'
 import { graphic } from '@wevu/echarts/core'
 import { computed, onHide, onResize, onUnload, ref, useTemplateRef, watch } from 'wevu'
+import ChartPerformance from './ChartPerformance.vue'
 import previousWeekMarker from './previous-week.png?inline'
+import { useChartDiagnostics } from './useChartDiagnostics'
 
 definePageMeta({ layout: false })
 definePageJson({ pageOrientation: 'auto' })
 provideECharts(canvasEngine)
-provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 })
+const { enabled: diagnostics, report, attach } = useChartDiagnostics(
+  provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }),
+)
 const dark = ref(false)
 provideEChartsTheme(() => dark.value ? 'dark' : 'default')
 
@@ -154,6 +158,7 @@ function onTrendReady() {
   selecting.value = false
   hideTip()
   const instance = trend.value?.chart
+  attach(instance)
   if (instance) {
     inspector = createEChartsInspector(instance, graphic.Rect, {
       onPlayingChange(value) {
@@ -435,6 +440,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <button :disabled="loading || legendEmpty" :class="{ active: selecting }" @tap="toggleSelect">{{ selecting ? '取消框选' : '框选缩放' }}</button>
       <button :disabled="loading" @tap="resetRange">查看全周</button>
     </view>
+    <ChartPerformance v-if="diagnostics" :report="report" />
     <view v-if="linked" v-show="!collapsed">
       <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
       <view class="orders-frame">

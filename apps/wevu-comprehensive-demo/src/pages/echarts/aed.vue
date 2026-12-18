@@ -5,7 +5,9 @@ import { canvasEngine, registerEChartsModules } from '@wevu/echarts/core'
 import { provideECharts, provideZRender } from '@wevu/echarts/injection'
 import { CanvasRenderer } from 'echarts/renderers'
 import { computed, onHide, onLoad, onUnload, ref, useTemplateRef } from 'wevu'
+import ChartPerformance from './ChartPerformance.vue'
 import { createCompressionMonitor, windowMs } from './compression'
+import { useChartDiagnostics } from './useChartDiagnostics'
 
 definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'AED 按压训练' })
@@ -13,6 +15,7 @@ definePageJson({ navigationBarTitleText: 'AED 按压训练' })
 registerEChartsModules([CanvasRenderer])
 provideECharts(canvasEngine)
 const canvas = useTemplateRef<EChartsInstance>('canvas')
+const { enabled: diagnostics, report, attach, detach } = useChartDiagnostics()
 const ready = ref(false)
 const failed = ref(false)
 const running = ref(false)
@@ -252,6 +255,7 @@ function endPress(event: FingerEvent) {
 }
 
 provideZRender((zr, chart) => {
+  attach(chart)
   const drawing = createCompressionMonitor(zr)
   drawing.resize(chart.getWidth(), chart.getHeight())
   monitor = drawing
@@ -260,6 +264,7 @@ provideZRender((zr, chart) => {
   return {
     resize: drawing.resize,
     dispose() {
+      detach()
       pause()
       drawing.dispose()
       monitor = undefined
@@ -297,6 +302,7 @@ onUnload(pause)
         <text v-else>正在准备画布…</text>
       </view>
     </view>
+    <ChartPerformance v-if="diagnostics" :report="report" />
     <view class="feedback">
       <view :class="{ warning: count && feedback !== '深度达标' }">
         <text>{{ feedback }}</text>峰值 {{ lastPeak }} mm

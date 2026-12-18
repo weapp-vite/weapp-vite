@@ -402,6 +402,28 @@ const { data, sourceIndices } = index.window(bounds)
 
 把 `data` 交给系列；`itemclick` 的 `dataIndex` 用 `sourceIndices[dataIndex]` 还原。点击点间空隙时，用 `convertFromPixel` 还原数据坐标，再以 `index.nearest(x, y, 9, { bounds, xScale, yScale })` 查找 9 个逻辑像素内最近的源下标，两个比例分别为每个数据单位的像素数。热力图使用 `index.hit(x, y, bounds)`，局部类目编号需先加回窗口起点。未命中均返回 `-1`。窗口包含边界，分窗时注意避免重复包含分界点。
 
+### 按需性能诊断
+
+`@wevu/echarts/diagnostics` 是独立入口。未开启时没有帧监听或采样定时器。综合小程序可用 `pages/echarts/aed?hz=1000&diagnostics=1` 查看高频模拟，或用 `pages/echarts/index?diagnostics=1` 查看主图和共享预算，加载、卸载其他图表时观察实例数变化。
+
+```ts
+import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
+
+const meter = createEChartsDiagnostics(chart, {
+  interval: 1000,
+  renderBudgetMs: 1000 / 60,
+  onReport(report) {
+    console.log(report.fps, report.frameP95Ms, report.slowRenders)
+  },
+})
+```
+
+传入 `inited` 后取得的 ECharts 实例，不是组件 ref。可选 `budget` 参数接收 `provideEChartsCanvasBudget()` 的返回值。页面隐藏时 `meter.pause()`，显示时 `meter.resume()` 从新窗口开始；重建时重新绑定，卸载时 `meter.dispose()`。报告间隔不得低于 250 毫秒。
+
+- `fps` 是窗口内 ZRender 完成绘制的次数除以实际秒数，不代表屏幕刷新率或传感器采样率。静态画面为 0 属正常。`frameP95Ms` 取窗口内最近 256 个帧间隔的第 95 百分位，`maxFrameGapMs` 取整个窗口最大间隔，不足两帧均为 `null`。
+- `averageRenderMs`、`maxRenderMs`、`slowRenders` 使用引擎 `rendered.elapsedTime`，不包含业务计算、跨线程传输或屏幕合成。慢绘制只计超过 `renderBudgetMs` 的次数，不把静止算成卡顿。
+- `width`、`height` 为主缓冲物理尺寸。`buffers`、`pixels`、`estimatedBytes` 统计主画布、内置离屏图层及拖尾缓冲，按 RGBA 每像素 4 字节估算，不代表进程内存。`budget` 是共享作用域的存活实例数与预留像素快照，不应再叠加主图占用。
+
 ### 高频时间序列与 AED 模拟训练
 
 `createEChartsStream` 从 `@wevu/echarts/platform` 导入。适用于连续读数、传感器曲线等需要滚动时间窗的场景。`push(time, value)` 接收严格递增的毫秒时间和有限数值；重复、乱序或无效输入返回 `false`。超过时间窗或容量时先淘汰最旧的数据，不向页面 `setData` 传递历史数组。
