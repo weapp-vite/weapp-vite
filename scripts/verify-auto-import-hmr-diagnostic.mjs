@@ -53,6 +53,7 @@ function manifestsEqual(control, probe) {
 function filesEquivalent(control, probe) {
   const normalizedKinds = new Set([
     'registered-stateful-build-id-first-line',
+    'registered-stateful-build-id',
     'registered-stateful-hmr-batch-nonce-and-build-id',
   ])
   if (normalizedKinds.has(control?.normalized) || normalizedKinds.has(probe?.normalized)) {
@@ -74,7 +75,7 @@ function filesEquivalent(control, probe) {
   return control?.bytes === probe?.bytes && control?.sha256 === probe?.sha256
 }
 
-const result = { schemaVersion: 1, equivalence: 'all non-control outputs match byte-for-byte except JS chunks with the exact registered build-ID first-line stamp and update.js batches with the exact generated wrapper and registered buildId metadata. Their canonical full-file hashes replace only the chunk stamp, or only the batch nonce and metadata buildId; all remaining metadata, body, and inline map bytes remain compared. Raw hashes are retained, and allOriginalOutputBytesIdentical reports whether every original output file, including control.js, was byte-identical. Complete control.js source is separately checked against each registered session after replacing only buildId, token, and dynamic port literals.', comparisons, failures }
+const result = { schemaVersion: 1, equivalence: 'all non-control outputs match byte-for-byte except JS chunks with the exact registered build-ID first-line stamp and optional generated payload-delivery receipt, and update.js batches with the exact generated wrapper and registered buildId metadata. Their canonical full-file hashes replace only the registered build ID in the chunk stamp and receipt, or only the batch nonce and metadata buildId. Receipt filename, position, all remaining metadata, body, and inline map bytes remain compared. Legacy stamp-only evidence remains supported. Raw hashes are retained, and allOriginalOutputBytesIdentical reports whether every original output file, including control.js, was byte-identical. Complete control.js source is separately checked against each registered session after replacing only buildId, token, and dynamic port literals.', comparisons, failures }
 await writeFile(path.join(root, 'equivalence.json'), `${JSON.stringify(result, null, 2)}\n`)
 if (failures.length) {
   throw new Error(`Control/probe dist equivalence failed: ${failures.length} discrepancy(s)`)

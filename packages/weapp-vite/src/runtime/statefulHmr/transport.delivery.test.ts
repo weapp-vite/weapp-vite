@@ -28,7 +28,7 @@ it('confirms a consumed batch without holding another poll open', async () => {
   try {
     const registered = await report('register')
     expect(JSON.parse(registered.end.mock.calls[0]![0])).toMatchObject({ acknowledgement: 'explicit-v1' })
-    const completed = transport.addDelta('first()', [], delivered)
+    const completed = transport.addDelta('first()', []).then(delivered)
     expect((await report('ack', 1)).statusCode).toBe(409)
     expect(delivered).not.toHaveBeenCalled()
     await report('poll')
@@ -53,7 +53,7 @@ it('acknowledges execution once, after successful publication and a valid client
   const delivered = vi.fn(async () => {})
   try {
     await report('register')
-    const executed = transport.addDelta('first()', [], delivered)
+    const executed = transport.addDelta('first()', []).then(delivered)
     expect(delivered).not.toHaveBeenCalled()
     await report('poll')
     expect(write).toHaveBeenCalledOnce()
@@ -74,19 +74,22 @@ it('acknowledges execution once, after successful publication and a valid client
 
 it.each(['poll', 'ack'])('retries publication and %s confirmation without adding another delta', async (confirmation) => {
   const { transport, report, write } = fixture()
-  const delivered = vi.fn().mockRejectedValueOnce(new Error('engine unavailable')).mockResolvedValue(undefined)
+  const delivered = vi.fn()
   try {
     await report('register')
-    const executed = transport.addDelta('first()', [], delivered)
+    const executed = transport.addDelta('first()', []).then(delivered)
     write.mockRejectedValueOnce(new Error('disk unavailable'))
     expect((await report('poll')).statusCode).toBe(500)
     expect(delivered).not.toHaveBeenCalled()
     expect((await report('poll')).statusCode).toBe(200)
-    expect((await report(confirmation, 1)).statusCode).toBe(500)
+    expect((await report(confirmation, 1, { sessionId: 'stale' })).statusCode).toBe(409)
+    expect(delivered).not.toHaveBeenCalled()
     await report(confirmation, 1)
     await executed
+    await report(confirmation, 1)
     expect(transport.retainedDeltaCount).toBe(1)
-    expect(delivered).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(delivered).toHaveBeenCalledOnce()
   }
   finally {
     transport.close()
@@ -104,7 +107,7 @@ it.each(['poll', 'ack'])('keeps %s confirmation pending when the host runs a pat
   })
   try {
     await report('register')
-    const executed = transport.addDelta('first()', [], delivered)
+    const executed = transport.addDelta('first()', []).then(delivered)
     const publishing = report('poll')
     await publicationStarted.promise
     // 宿主的文件监听可在 writeBundle 完成前执行已经写出的补丁。
@@ -117,7 +120,7 @@ it.each(['poll', 'ack'])('keeps %s confirmation pending when the host runs a pat
     await report('poll', 1)
     expect(delivered).toHaveBeenCalledOnce()
     await executed
-    const second = transport.addDelta('second()', [], delivered)
+    const second = transport.addDelta('second()', []).then(delivered)
     await report('poll', 1)
     await report('poll', 2)
     await second
@@ -134,13 +137,13 @@ it('confirms replayed execution after DevTools replaces its client session durin
   const delivered = vi.fn(async () => {})
   try {
     await report('register')
-    const executed = transport.addDelta('first()', [], delivered)
+    const executed = transport.addDelta('first()', []).then(delivered)
     await report('poll')
     await report('register', 0, { sessionId: 'replacement' })
     await report('poll', 1, { sessionId: 'replacement' })
     expect(delivered).toHaveBeenCalledOnce()
     await executed
-    expect((await report('ack', 1, { sessionId: 'client' })).statusCode).toBe(409)
+    expect((await report('ack', 1, { sessionId: 'client' })).statusCode).toBe(410)
     await report('register', 0, { sessionId: 'third' })
     const replay = await report('poll', 0, { sessionId: 'third' })
     expect(JSON.parse(replay.end.mock.calls[0]![0])).toMatchObject({ type: 'batch-published', targetVersion: 1 })

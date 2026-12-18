@@ -1,14 +1,14 @@
 import type { MpPlatform } from '../types'
 import type { HmrRuntime } from './hmrRuntime'
 import type { HmrRuntimeFallbackReason } from './hmrRuntimeCapabilities'
-import { loadHostRolldown, resolveViteHost } from './viteHost/engine'
+import { loadHostRolldown, resolveHostRolldownRuntime } from './viteHost/engine'
 
-/** 仅接受仍支持客户端注册的 DevEngine；pull HMR 尚未接入小程序状态保持交付。 */
+/** 按实际宿主的拉取能力准入，不以顶层 Rolldown 版本或旧注册接口推断。 */
 export function resolveStatefulHmrDevEngineFallback(DevEngine: unknown): HmrRuntimeFallbackReason | undefined {
-  if (typeof DevEngine !== 'function' || typeof DevEngine.prototype?.registerClient !== 'function') {
+  if (typeof DevEngine !== 'function' || typeof DevEngine.prototype?.renderPatch !== 'function') {
     return {
       code: 'runtime-contract',
-      message: '当前 Vite 配套的 Rolldown 缺少 stateful HMR 所需的 DevEngine 客户端注册能力，使用 classic 完整发布。',
+      message: '当前宿主的 Rolldown DevEngine 缺少 renderPatch，无法保持页面状态，使用 classic 完整刷新。',
     }
   }
 }
@@ -29,15 +29,18 @@ export async function resolveStatefulHmrStartupFallback(options: {
   }
 
   try {
-    resolveViteHost()
+    const { DevEngine } = await loadHostRolldown()
+    const fallback = resolveStatefulHmrDevEngineFallback(DevEngine)
+    if (fallback) {
+      return fallback
+    }
+    resolveHostRolldownRuntime()
   }
-  catch {
+  catch (error) {
+    // 只在探测宿主能力时降级；实际运行和编译错误仍由启动流程原样上报。
     return {
       code: 'runtime-contract',
-      message: '当前 Vite 宿主未提供可兼容的 Rolldown DevEngine，使用 classic 完整发布。',
+      message: `无法加载宿主配套的 Rolldown 拉取接口，使用 classic 完整刷新：${error instanceof Error ? error.message : String(error)}`,
     }
   }
-
-  const { DevEngine } = await loadHostRolldown()
-  return resolveStatefulHmrDevEngineFallback(DevEngine)
 }

@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { runInNewContext } from 'node:vm'
 import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { describe, expect, it, vi } from 'vitest'
+import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
 import { StatefulHmrTransport } from './transport'
 
@@ -46,7 +47,32 @@ describe('stateful HMR client failure reporting', () => {
     }
   })
 
-  it('re-registers the current page after a full rebuild response', async () => {
+  it('backs off pending registrations and reports only chunks from its own build', async () => {
+    vi.useFakeTimers()
+    const requests: Array<{ data: { payloads: string[] }, success: (result: { statusCode: number, data: { type: string } }) => void }> = []
+    const context = { setTimeout, clearTimeout, wx: { request: (options: typeof requests[number]) => requests.push(options) } }
+    try {
+      runInNewContext(createStatefulHmrControlSource({ buildId: 'new', token: 'token', url: 'http://localhost/hmr' }), context)
+      const client = Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)
+      client.payloadDelivered('app.js', 'old')
+      requests[0]!.success({ statusCode: 202, data: { type: 'rebuilding' } })
+      await vi.advanceTimersByTimeAsync(99)
+      expect(requests).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests[1]!.data.payloads).toEqual([])
+      requests[1]!.success({ statusCode: 202, data: { type: 'rebuilding' } })
+      await vi.advanceTimersByTimeAsync(199)
+      expect(requests).toHaveLength(2)
+      client.payloadDelivered('app.js', 'new')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests[2]!.data).toMatchObject({ action: 'register', buildId: 'new', payloads: ['app.js'] })
+    }
+    finally {
+      Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)?.stop()
+      vi.useRealTimers()
+    }
+  })
+  it('never adopts a different build from a late poll response', async () => {
     vi.useFakeTimers()
     const requests: any[] = []
     const context: Record<string, any> = {
@@ -64,8 +90,9 @@ describe('stateful HMR client failure reporting', () => {
       requests[0].success({ statusCode: 200, data: { type: 'registered' } })
       expect(requests[1].data.action).toBe('poll')
       requests[1].success({ statusCode: 409, data: { type: 'rebuilding', buildId: 'next-build' } })
-      await vi.advanceTimersByTimeAsync(0)
-      expect(requests.at(-1).data).toMatchObject({ action: 'register', buildId: 'next-build', version: 0 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(requests).toHaveLength(2)
+      expect(context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY].getTransportState().phase).toBe('stopped')
     }
     finally {
       context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]?.stop()
@@ -149,7 +176,6 @@ describe('stateful HMR client failure reporting', () => {
     const requests: any[] = []
     const context: Record<string, any> = {
       console: { error: vi.fn(), warn: vi.fn() },
-      __rolldown_runtime__: { prepareUpdate: vi.fn(), applyPreparedUpdate: vi.fn() },
       setTimeout: vi.fn(),
       clearTimeout: vi.fn(),
       wx: {
@@ -158,8 +184,8 @@ describe('stateful HMR client failure reporting', () => {
           return { abort: vi.fn() }
         },
       },
-      [WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]: { ready: true, beginUpdate: vi.fn(), endUpdate: vi.fn() },
     }
+    runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
     runInNewContext(createStatefulHmrControlSource(control), context)
     requests[0].success({ statusCode: 200, data: { type: 'registered' } })
     const client = context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]
@@ -199,7 +225,6 @@ describe('stateful HMR client failure reporting', () => {
     const message = scenario === 'registration-like business exception' ? 'Native registration failed; classic rebuild is required.' : 'replacement setup failed'
     const context: Record<string, any> = {
       console: { error: vi.fn(), warn: vi.fn() },
-      __rolldown_runtime__: { prepareUpdate: vi.fn(), applyPreparedUpdate: vi.fn() },
       setTimeout: vi.fn(),
       clearTimeout: vi.fn(),
       wx: {
@@ -210,7 +235,8 @@ describe('stateful HMR client failure reporting', () => {
       },
     }
     if (scenario !== 'missing bridge') {
-      context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY] = { ready: true, beginUpdate: vi.fn(), endUpdate }
+      runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
+      context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY].endUpdate = endUpdate
     }
     runInNewContext(createStatefulHmrControlSource({ buildId: 'build', token: 'test-token', url: 'http://localhost/hmr' }), context)
     requests[0].success({ statusCode: 200, data: { type: 'registered' } })
@@ -231,7 +257,7 @@ describe('stateful HMR client failure reporting', () => {
       ? WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE
       : undefined)
     expect(client.getVersion()).toBe(0)
-    expect(endUpdate).toHaveBeenCalledTimes(scenario === 'missing bridge' ? 0 : 1)
+    expect(endUpdate).not.toHaveBeenCalled()
     if (scenario === 'missing bridge') {
       expect(context.console.warn).toHaveBeenCalledExactlyOnceWith('[weapp-vite] stateful HMR bridge is not ready; rebuilding in classic mode')
       expect(context.console.error).not.toHaveBeenCalled()

@@ -425,7 +425,7 @@ class StatefulHmrSession {
         })
       },
       () => this.requestFullBuild(),
-      reason => this.requestClassic(reason),
+      (reason, cause) => this.requestClassic(reason, cause),
       (error) => {
         this.buildEvents.emitEvent({ code: 'ERROR', error, result: undefined as never })
       },
@@ -434,14 +434,25 @@ class StatefulHmrSession {
           return undefined
         }
         const preparation = this.pullPreparation
-        const patch = await this.adapter.renderPatch(query, preparation?.generation ?? this.adapter.outputGeneration)
-        if (!patch || this.closed || preparation !== this.pullPreparation) {
-          return undefined
+        const generation = preparation?.generation ?? this.adapter.outputGeneration
+        const current = () => !this.closed && preparation === this.pullPreparation && this.adapter.isCurrentGeneration(generation)
+        try {
+          const patch = await this.adapter.renderPatch(query, generation)
+          if (!patch || !current()) {
+            return undefined
+          }
+          const prepared = preparation
+            ? await preparation.compiled.preparePatch(patch)
+            : await prepareHmrPatch(patch, [], { filename: patch.filename, resolveImport: createStatefulHmrPatchImportResolver(this.ctx, patch.filename) }, Boolean(this.server.config.build.sourcemap))
+          return current() ? bundleHmrCode([prepared]) : undefined
         }
-        const prepared = preparation
-          ? await preparation.compiled.preparePatch(patch)
-          : await prepareHmrPatch(patch, [], { filename: patch.filename, resolveImport: createStatefulHmrPatchImportResolver(this.ctx, patch.filename) }, Boolean(this.server.config.build.sourcemap))
-        return bundleHmrCode([prepared])
+        catch (error) {
+          // 旧 provider 迟到的能力拒绝不能令下一代会话降级。
+          if (!current()) {
+            return undefined
+          }
+          throw error
+        }
       },
     )
     this.delivery = new HmrDeliveryCoordinator((error) => {
@@ -463,7 +474,6 @@ class StatefulHmrSession {
       onNativeError: () => this.profile?.recordNativeFailure(),
       onOutput: (output, source) => this.handleOutput(output, source),
       onBatch: batch => this.handleBatch(batch),
-      onPatch: (files, output) => this.handleBatch({ changedFiles: files, updates: [{ clientId: 'weapp-vite-stateful-hmr', update: output }] }),
       waitForInitialBundle: () => this.waitForInitialBundle(),
     }, devWatchOptions)
     this.snapshotScheduler = new StatefulHmrSnapshotScheduler({
@@ -904,16 +914,22 @@ class StatefulHmrSession {
           }
         }
       }
-      await this.writeOutput(
-        fullBuild ? 'full' : 'additional',
-        publicationOutput,
-        fullBuild && this.initialSnapshot
-          ? { publicDir: this.server.config.publicDir, copyPublicDir: this.server.config.build.copyPublicDir }
-          : undefined,
-        snapshotBatch?.traceBatchId,
-        removedAssets,
-        fullBuild && Boolean(this.initialSnapshot),
-      )
+      this.transport.setPendingBuild(buildId)
+      try {
+        await this.writeOutput(
+          fullBuild ? 'full' : 'additional',
+          publicationOutput,
+          fullBuild && this.initialSnapshot
+            ? { publicDir: this.server.config.publicDir, copyPublicDir: this.server.config.build.copyPublicDir }
+            : undefined,
+          snapshotBatch?.traceBatchId,
+          removedAssets,
+          fullBuild && Boolean(this.initialSnapshot),
+        )
+      }
+      finally {
+        this.transport.setPendingBuild(undefined)
+      }
       if (buildId) {
         this.nativeScriptInputs.commit(nativeInputs!)
         this.delivery.reset()
@@ -921,7 +937,6 @@ class StatefulHmrSession {
         const compilerHmrHost = getCompilerHmrHost(this.ctx)
         const nativeSourceIds = collectStatefulHmrEmittedSourceIds(compatibleOutput, this.server.config.root)
         compilerHmrHost.setNativeSources(nativeSourceIds)
-        this.transport.registerInitialPayloads(compatibleOutput.filter(item => item.type === 'chunk').map(item => item.fileName), file => this.adapter.markPayloadDelivered(file))
         if (snapshot && snapshotOutput) {
           this.adoptSnapshot(snapshot, snapshotOutput, Boolean(snapshotBatch))
           this.initialSnapshot = undefined
@@ -932,7 +947,6 @@ class StatefulHmrSession {
         if (!snapshotBatch?.isSuperseded()) {
           this.directoryUpdates.seedSources([...this.entryIds, ...this.emittedSourceIds])
         }
-        const moduleCount = await this.adapter.registerBundleModules(compatibleOutput)
         this.nativeVueBaselines.clear()
         for (const file of new Set([...this.entryIds, ...nativeSourceIds])) {
           if (!file.endsWith('.vue')) {
@@ -955,7 +969,7 @@ class StatefulHmrSession {
           this.initialProfile = undefined
           this.buildEvents.emitEvent({ code: 'END' })
         }
-        this.server.config.logger.info(`[weapp-vite] 微信状态保持 HMR 已就绪（${moduleCount} modules）`)
+        this.server.config.logger.info(`[weapp-vite] 微信状态保持 HMR 已就绪（${nativeSourceIds.size} modules）`)
         this.initialBundle.resolve()
       }
     })
@@ -1137,7 +1151,7 @@ class StatefulHmrSession {
               ? observation => this.diagnostics!.preparation(input.revision, files, observation)
               : undefined,
           })
-          const { compilerAssets, snapshot, code, changedIds, filenames } = compiled
+          const { compilerAssets, snapshot, code, changedIds } = compiled
           profile?.mark('commitQueueMs')
           if (snapshot && this.restartForEntryGraph(snapshot)) {
             // reset 已撤销本代交付；保留 dispose 供协调器释放预编译资源。
@@ -1181,27 +1195,12 @@ class StatefulHmrSession {
             publish: async () => {
               profile?.mark('publishMs')
               this.diagnostics?.delivery('publish', input.revision, files)
-              if (!filenames.length) {
-                this.clearRestoredNativeScripts(nativeScriptChanges, input.sources)
-                commitNativeVueBaselines()
-                this.buildEvents.emitEvent({ code: 'END' })
-                profile?.finish('complete')
-                return
-              }
-              let acknowledged = 0
-              await this.transport.addDelta(code, [...new Set(changedIds)], async () => {
+              if (patches.length) {
+                await this.transport.addDelta(code, [...new Set(changedIds)])
                 this.diagnostics?.delivery('acknowledge', input.revision, files)
-                while (acknowledged < filenames.length) {
-                  const update = patches[acknowledged]?.update
-                  if (update?.type === 'Patch') {
-                    await this.adapter.registerPatchModules(update.code)
-                  }
-                  await this.adapter.markPayloadDelivered(filenames[acknowledged]!)
-                  acknowledged += 1
+                if (scriptFacts) {
+                  refreshGlassEaselNativeScripts(this.ctx, scriptFacts)
                 }
-              })
-              if (scriptFacts) {
-                refreshGlassEaselNativeScripts(this.ctx, scriptFacts)
               }
               this.clearRestoredNativeScripts(nativeScriptChanges, input.sources)
               commitNativeVueBaselines()
@@ -1858,7 +1857,7 @@ export function stampStatefulHmrFullBuild(output: StatefulHmrOutputFile[], build
       item.code = wrapHmrCode(
         readMappedHmrCode(item.code, item.fileName),
         `// weapp-vite-stateful-build:${buildId}\n`,
-        `\nglobalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}] && globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].payloadDelivered(${JSON.stringify(item.fileName)});\n`,
+        `\nglobalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}] && globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}].payloadDelivered(${JSON.stringify(item.fileName)}, ${JSON.stringify(buildId)});\n`,
       )
     }
   }

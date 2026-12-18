@@ -147,15 +147,15 @@ describe('registration owners in actual DevEngine output', () => {
         }
         const runtime = context.__rolldown_runtime__
         const bridge = context.__WEAPP_VITE_STATEFUL_HMR_BRIDGE__
+        runtime.markStale(changed.staleIds, changed.gen)
+        const prepared = await runtime.prepareRunnableUpdate(changed.changedIds)
         bridge.beginUpdate()
         try {
-          runtime.markStale(changed.staleIds, changed.gen)
-          const prepared = await runtime.prepareRunnableUpdate(changed.changedIds)
           runtime.applyPreparedUpdate(prepared)
-          runtime.appliedGen = runtime.knownGen
-          runtime.refetchDropped()
+          runtime.appliedGen = prepared.generation
         }
         finally { bridge.endUpdate() }
+        await runtime.refetchDropped()
         // 回调先于原生监听路径提交；下一次写文件必须等完整 coordinator 事务结束。
         await engine.ensureCurrentBuildFinish()
         await engine.getBundleState()

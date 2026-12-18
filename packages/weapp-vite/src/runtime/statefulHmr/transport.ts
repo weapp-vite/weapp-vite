@@ -6,6 +6,7 @@ import type { HmrRuntimeFallbackReason } from '../hmrRuntimeCapabilities'
 import { Buffer } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
+import { getHmrRuntimeCapabilityFallback } from '../hmrRuntimeCapabilities'
 import { bundleHmrCode, readMappedHmrCode, wrapHmrCode } from './patchPreparation'
 import { createStatefulHmrServerState, transitionStatefulHmrServer } from './serverState'
 
@@ -15,7 +16,7 @@ const pollTimeout = 25_000
 const classicReloadTimeout = 90_000
 
 interface ClientReport {
-  action: 'ack' | 'poll' | 'rebuild' | 'register' | 'pull' | 'payload-executed' | 'release'
+  action: 'ack' | 'poll' | 'rebuild' | 'register' | 'pull' | 'payload-executed' | 'payload-failed' | 'release'
   buildId: string
   sessionId: string
   token: string
@@ -39,15 +40,16 @@ export class StatefulHmrTransport {
   private closed = false
   private retired = false
   private suspended = false
+  private pendingBuildId?: string
   private pageSession?: string
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
-  private confirmationChain: Promise<void> = Promise.resolve()
+  private classicPendingBuildId?: string
   private publishedVersion = 0
-  private executedVersion = 0
   private clientExecutedVersion = 0
-  private initialPayloads = new Map<string, () => Promise<void>>()
-  private pullChain: Promise<void> = Promise.resolve()
+  private initialReady = false
+  // 通知和拉取共用 update.js；收到执行结果之前，不能让下一次写入覆盖拉取载荷。
+  private publicationChain: Promise<void> = Promise.resolve()
   private readonly pulls = new Map<string, {
     sessionId: string
     buildId: string
@@ -57,18 +59,13 @@ export class StatefulHmrTransport {
     reject: (error: Error) => void
   }>()
 
-  private readonly initializedSessions = new Set<string>()
-  private readonly executions = new Map<number, {
-    resolve: () => void
-    reject: (error: Error) => void
-    delivered: () => Promise<void>
-  }>()
+  private readonly executions = new Map<number, PromiseWithResolvers<void>>()
 
   constructor(
     private readonly server: ViteDevServer,
     private readonly publishUpdate: (buildId: string, source: string) => Promise<void>,
     private readonly requestFullBuild: () => void,
-    private readonly requestClassic?: (reason: HmrRuntimeFallbackReason) => void,
+    private readonly requestClassic?: (reason: HmrRuntimeFallbackReason, cause?: unknown) => void,
     private readonly reportError?: (error: Error) => void,
     private readonly renderPatch?: (query: string) => Promise<string | undefined>,
   ) {}
@@ -101,6 +98,8 @@ export class StatefulHmrTransport {
   }
 
   retire(): void {
+    // 退役发生在写盘期间时，IDE 可能已经读到了下一代控制脚本。
+    this.classicPendingBuildId ??= this.pendingBuildId
     this.retired = true
     this.cancelPendingDeliveries()
     this.respondToAll({ type: 'retired' })
@@ -126,11 +125,11 @@ export class StatefulHmrTransport {
     }
   }
 
-  addDelta(code: string, changedIds: string[], delivered?: () => Promise<void>): Promise<void> {
+  addDelta(code: string, changedIds: string[]): Promise<void> {
     this.apply({ type: 'delta-added', bytes: Buffer.byteLength(code), changedIds, code })
     const execution = Promise.withResolvers<void>()
     void execution.promise.catch(() => {})
-    this.executions.set(this.state.hostVersion, { ...execution, delivered: delivered ?? (async () => {}) })
+    this.executions.set(this.state.hostVersion, execution)
     this.respondToAll({ type: 'changed' })
     return execution.promise
   }
@@ -146,58 +145,31 @@ export class StatefulHmrTransport {
     }
     this.pulls.clear()
     this.publishedVersion = 0
-    this.executedVersion = 0
     this.clientExecutedVersion = 0
   }
 
-  private async acknowledge(body: ClientReport): Promise<void> {
+  private acknowledge(body: ClientReport): boolean {
     if (!this.isCurrentClient(body)
       || !Number.isInteger(body.version) || body.version < 0 || body.version > this.publishedVersion) {
-      return
+      return false
     }
+    this.acknowledgeInitial(body)
     // 执行账本属于构建宿主；IDE 重建客户端会清除传输 inFlight，但不能丢弃待确认执行。
-    const buildId = this.state.buildId
-    for (const [version, execution] of [...this.executions]) {
+    for (const [version, execution] of this.executions) {
       if (version > body.version) {
         break
       }
-      await execution.delivered()
-      if (!this.isCurrentClient(body) || this.state.buildId !== buildId || this.executions.get(version) !== execution) {
-        return
-      }
       this.executions.delete(version)
-      this.executedVersion = Math.max(this.executedVersion, version)
       execution.resolve()
       this.reportStage('script-executed', body.sessionId, version)
     }
-    if (body.sessionId === this.state.activeSessionId) {
-      this.clientExecutedVersion = Math.max(this.clientExecutedVersion, body.version)
-    }
+    this.clientExecutedVersion = Math.max(this.clientExecutedVersion, body.version)
+    return true
   }
 
-  registerInitialPayloads(files: string[], delivered: (file: string) => Promise<void>): void {
-    this.initializedSessions.clear()
-    this.initialPayloads = new Map(files.map(file => [file, () => delivered(file)]))
-  }
-
-  private async acknowledgeInitial(body: ClientReport): Promise<void> {
-    if (!this.isCurrentClient(body) || !Array.isArray(body.payloads)) {
-      return
-    }
-    const payloads = this.initialPayloads
-    for (const file of body.payloads) {
-      const delivered = payloads.get(file)
-      if (delivered) {
-        await delivered()
-        // 等待原生确认期间可切换构建或客户端，旧回调不能消费新一代同名文件。
-        if (!this.isCurrentClient(body) || this.initialPayloads !== payloads) {
-          return
-        }
-        payloads.delete(file)
-      }
-    }
-    if (body.payloads.includes('app.js') && !this.initializedSessions.has(body.sessionId)) {
-      this.initializedSessions.add(body.sessionId)
+  private acknowledgeInitial(body: ClientReport): void {
+    if (!this.initialReady && Array.isArray(body.payloads) && body.payloads.includes('app.js')) {
+      this.initialReady = true
       this.reportStage('script-executed', body.sessionId, 0)
     }
   }
@@ -206,12 +178,26 @@ export class StatefulHmrTransport {
     return createId()
   }
 
+  // 控制脚本可能在 writeBundle 返回前执行；只允许这一代提前等待注册。
+  setPendingBuild(buildId: string | undefined): void {
+    this.pendingBuildId = buildId
+  }
+
+  private isRetiredClient(body: ClientReport): boolean {
+    return body.buildId !== this.state.buildId || this.state.retiredSessionIds.includes(body.sessionId)
+  }
+
   commitFullBuild(buildId: string): void {
+    if (this.retired || this.closed) {
+      return
+    }
     this.cancelPendingDeliveries()
     this.apply({ type: 'full-build-committed', buildId })
+    this.initialReady = false
+    this.pageSession = undefined
     this.suspended = false
     this.reportStage('output-published')
-    this.respondToAll({ type: 'rebuilding' })
+    this.respondToAll({ type: 'retired' })
   }
 
   isCurrentBuild(buildId: string): boolean {
@@ -257,7 +243,8 @@ export class StatefulHmrTransport {
     const pageLoaded = typeof body.page === 'string' && body.page.length > 0
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
-      if (this.hasLoadedPage && body.buildId === this.state.buildId && body.sessionId !== this.state.activeSessionId
+      const handoffBuild = body.buildId === this.state.buildId || body.buildId === this.classicPendingBuildId
+      if (this.hasLoadedPage && handoffBuild && body.sessionId !== this.state.activeSessionId
         && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
         if (!pageLoaded) {
           respond(response, 202, { type: 'handoff-pending' })
@@ -269,15 +256,22 @@ export class StatefulHmrTransport {
       respond(response, 410, { type: 'retired' })
       return
     }
+    if (body.buildId === this.pendingBuildId) {
+      respond(response, 202, { type: 'rebuilding' })
+      return
+    }
+    if (this.isRetiredClient(body)) {
+      respond(response, 410, { type: 'retired' })
+      return
+    }
     if (this.suspended && body.action !== 'rebuild') {
       respond(response, 202, { type: 'rebuilding' })
       return
     }
     if (body.action === 'rebuild') {
-      if (body.buildId !== this.state.buildId || !Number.isInteger(body.version) || body.version < 0
-        || body.version > this.state.hostVersion || this.state.retiredSessionIds.includes(body.sessionId)
+      if (!Number.isInteger(body.version) || body.version < 0 || body.version > this.state.hostVersion
         || (this.state.activeSessionId !== undefined && body.sessionId !== this.state.activeSessionId)) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+        respond(response, 409, { type: 'rebuilding' })
         return
       }
       const failure = body.failure
@@ -324,14 +318,19 @@ export class StatefulHmrTransport {
         version: body.version,
       })
       if (this.state.activeSessionId !== previousSession) {
+        const previousPoll = previousSession && this.pendingPolls.get(previousSession)
+        if (previousSession && previousPoll) {
+          this.finishPoll(previousSession, previousPoll, { type: 'retired' })
+        }
         this.clientExecutedVersion = 0
+        this.initialReady = false
         for (const pull of this.pulls.values()) {
           pull.reject(new Error('HMR client replaced'))
         }
         this.pulls.clear()
       }
       if (commands.some(command => command.type === 'ignore-client')) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+        respond(response, 409, { type: 'rebuilding' })
         return
       }
       if (commands.some(command => command.type === 'request-full-build')) {
@@ -339,30 +338,18 @@ export class StatefulHmrTransport {
         respond(response, 202, { type: 'rebuilding' })
         return
       }
-      try {
-        const confirmation = this.confirmationChain.then(() => this.acknowledgeInitial(body))
-        this.confirmationChain = confirmation.catch(() => {})
-        await confirmation
-      }
-      catch {
-        respond(response, 500, { type: 'confirmation-failed' })
-        return
-      }
-      if (!this.isCurrentClient(body)) {
-        respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
-        return
-      }
+      this.acknowledgeInitial(body)
       respond(response, 200, {
         type: 'registered',
         acknowledgement: 'explicit-v1',
-        ...(body.initialReady !== undefined ? { ready: this.initializedSessions.has(body.sessionId) } : {}),
+        ...(body.initialReady !== undefined ? { ready: this.initialReady } : {}),
       })
       if (pageLoaded) {
         this.pageSession = body.sessionId
       }
       return
     }
-    if (body.action === 'pull' || body.action === 'payload-executed' || body.action === 'release') {
+    if (body.action === 'pull' || body.action === 'payload-executed' || body.action === 'payload-failed' || body.action === 'release') {
       await this.handlePull(body, response)
       return
     }
@@ -373,37 +360,20 @@ export class StatefulHmrTransport {
       respond(response, 202, { type: 'publishing' })
       return
     }
-    if (body.action === 'ack' && (body.buildId !== this.state.buildId || body.sessionId !== this.state.activeSessionId
-      || !Number.isInteger(body.version) || body.version < 0 || body.version > this.publishedVersion)) {
-      respond(response, 409, { type: 'confirmation-failed' })
-      return
-    }
-    try {
-      const confirmation = this.confirmationChain.then(async () => {
-        await this.acknowledgeInitial(body)
-        await this.acknowledge(body)
-      })
-      this.confirmationChain = confirmation.catch(() => {})
-      await confirmation
-    }
-    catch {
-      respond(response, 500, { type: 'confirmation-failed' })
-      return
-    }
+    const acknowledged = this.acknowledge(body)
     if (body.action === 'ack') {
-      if (body.buildId !== this.state.buildId || body.sessionId !== this.state.activeSessionId || body.version > this.executedVersion) {
+      if (!acknowledged) {
         respond(response, 409, { type: 'confirmation-failed' })
         return
       }
       respond(response, 200, { type: 'acknowledged', version: body.version })
       return
     }
-    if (body.initialReady === false && body.buildId === this.state.buildId && body.sessionId === this.state.activeSessionId && this.initializedSessions.has(body.sessionId)) {
+    if (acknowledged && body.initialReady === false && this.initialReady) {
       respond(response, 200, { type: 'ready' })
       return
     }
-    if (body.buildId === this.state.buildId && body.sessionId === this.state.activeSessionId
-      && Number.isInteger(body.version) && body.version >= 0 && body.version < this.clientExecutedVersion) {
+    if (acknowledged && body.version < this.clientExecutedVersion) {
       respond(response, 200, { type: 'changed' })
       return
     }
@@ -416,9 +386,23 @@ export class StatefulHmrTransport {
     const publish = commands.find(command => command.type === 'publish-batch')
     if (publish?.type === 'publish-batch') {
       try {
-        await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId()))
-        if (!this.isCurrentBuild(publish.batch.buildId)) {
+        const task = this.publicationChain.then(async () => {
+          if (this.isCurrentClient(body) && this.clientExecutedVersion < publish.batch.targetVersion) {
+            await this.publishUpdate(publish.batch.buildId, renderBatch(publish.batch, createId(), body.sessionId))
+          }
+        })
+        this.publicationChain = task.catch(() => {})
+        await task
+        if (this.isRetiredClient(body) || this.retired || this.closed) {
+          respond(response, 410, { type: 'retired' })
+          return
+        }
+        if (!this.isCurrentClient(body)) {
           respond(response, 202, { type: 'rebuilding' })
+          return
+        }
+        if (this.clientExecutedVersion >= publish.batch.targetVersion) {
+          respond(response, 200, { type: 'changed' })
           return
         }
         this.publishedVersion = Math.max(this.publishedVersion, publish.batch.targetVersion)
@@ -440,7 +424,7 @@ export class StatefulHmrTransport {
       return
     }
     if (commands.some(command => command.type === 'ignore-client')) {
-      respond(response, 409, { type: 'rebuilding', buildId: this.state.buildId })
+      respond(response, 409, { type: 'rebuilding' })
       return
     }
     if (pageLoaded) {
@@ -460,11 +444,16 @@ export class StatefulHmrTransport {
     const previous = this.pulls.get(query)
     if (body.action !== 'pull') {
       if (previous && previous.sessionId === body.sessionId && previous.buildId === body.buildId) {
-        if (body.action === 'payload-executed') {
+        // release 允许先于执行回执抵达；只有明确的失败才能终止正在等待的执行。
+        if (body.action === 'payload-failed' && !previous.executed) {
+          this.pulls.delete(query)
+          previous.reject(new Error('HMR client failed to execute a pulled payload'))
+        }
+        else if (body.action === 'payload-executed') {
           previous.executed = true
           previous.resolve()
         }
-        else {
+        else if (body.action === 'release') {
           previous.released = true
         }
         if (previous.executed && previous.released) {
@@ -483,7 +472,7 @@ export class StatefulHmrTransport {
     void execution.promise.catch(() => {})
     const pull = { ...execution, buildId: body.buildId, sessionId: body.sessionId, executed: false, released: false }
     this.pulls.set(query, pull)
-    const task = this.pullChain.then(async () => {
+    const task = this.publicationChain.then(async () => {
       if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
         throw new Error('HMR pull belongs to a retired client')
       }
@@ -510,16 +499,27 @@ export class StatefulHmrTransport {
         clearTimeout(timeout)
       }
     })
-    this.pullChain = task.catch((error) => {
-      if (this.pulls.get(query) === pull) {
-        this.pulls.delete(query)
+    this.publicationChain = task.catch((error) => {
+      if (!this.isCurrentClient(body) || this.pulls.get(query) !== pull) {
+        if (this.retired || this.closed || this.isRetiredClient(body)) {
+          respond(response, 410, { type: 'retired' })
+        }
+        else {
+          respond(response, 409, { type: 'rebuilding' })
+        }
+        return
       }
-      if (this.isCurrentClient(body)) {
-        this.reportError?.(error instanceof Error ? error : new Error(String(error)))
+      this.pulls.delete(query)
+      const fallback = getHmrRuntimeCapabilityFallback(error)
+      if (fallback && this.requestClassic) {
+        this.requestClassic(fallback, error)
+        respond(response, 410, { type: 'retired' })
+        return
       }
+      this.reportError?.(error instanceof Error ? error : new Error(String(error)))
       respond(response, 500, { type: 'pull-failed' })
     })
-    await this.pullChain
+    await this.publicationChain
   }
 
   private apply(event: Parameters<typeof transitionStatefulHmrServer>[1]) {
@@ -548,7 +548,7 @@ export class StatefulHmrTransport {
     clearTimeout(pending.timeout)
     this.pendingPolls.delete(sessionId)
     if (value) {
-      respond(pending.response, 200, value)
+      respond(pending.response, value.type === 'retired' ? 410 : 200, value)
     }
   }
 
@@ -562,10 +562,12 @@ export class StatefulHmrTransport {
 export function renderBatch(
   batch: { buildId: string, deltas: Array<{ changedIds: string[], code: string }>, fromVersion: number, targetVersion: number },
   nonce: string,
+  sessionId?: string,
 ): string {
   const changedIds = [...new Set(batch.deltas.flatMap(delta => delta.changedIds))]
   const metadata = {
     buildId: batch.buildId,
+    sessionId,
     changedIds,
     compatible: true,
     fromVersion: batch.fromVersion,
@@ -584,7 +586,7 @@ function isClientReport(value: unknown): value is ClientReport {
   }
   const candidate = value as Partial<ClientReport>
   return (candidate.action === 'ack' || candidate.action === 'poll' || candidate.action === 'rebuild' || candidate.action === 'register'
-    || candidate.action === 'pull' || candidate.action === 'payload-executed' || candidate.action === 'release')
+    || candidate.action === 'pull' || candidate.action === 'payload-executed' || candidate.action === 'payload-failed' || candidate.action === 'release')
   && typeof candidate.buildId === 'string'
   && typeof candidate.sessionId === 'string'
   && typeof candidate.token === 'string'

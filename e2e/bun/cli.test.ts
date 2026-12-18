@@ -90,7 +90,11 @@ describe('Bun CLI / issue #1222', () => {
       const appOutput = path.join(project, 'dist/app.json')
       expect(await readFile(appOutput, 'utf8')).not.toContain('Bun classic handoff')
       await writeFile(appConfig, JSON.stringify({ pages: ['pages/index/index'], window: { navigationBarTitleText: 'Bun classic handoff' } }))
-      await expect.poll(() => readFile(appOutput, 'utf8').catch(() => ''), { timeout: 90_000 }).toContain('Bun classic handoff')
+      // app.json 可能先于整批发布和 stdout 回执可见；两个条件都满足后才核验次数与租约。
+      await expect.poll(async () => ({
+        published: (await readFile(appOutput, 'utf8').catch(() => '')).includes('Bun classic handoff'),
+        ready: /\[weapp-vite\] HMR classic ready \{[^\r\n]*\}/.test(output),
+      }), { timeout: 90_000 }).toEqual({ published: true, ready: true })
       const runtimeLines = output.split(/\r?\n/).filter(line => line.startsWith('BUN_RUNTIME '))
       expect(runtimeLines.length).toBeGreaterThanOrEqual(1)
       if (!startupFallback) {

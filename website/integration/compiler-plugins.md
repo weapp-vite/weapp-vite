@@ -58,7 +58,7 @@ export default defineConfig({
 
 返回值可以包含 `assets`、`dependencies`、`invalidated`、`transformJavaScript`、`transformTemplate` 和 `dispose`。每个资产使用最终相对输出路径 `fileName` 和文本 `code`；所有 Patch 转换必须共用本次准备持有的编译状态。开启 sourcemap 时，修改代码的转换必须返回相应映射。
 
-宿主按批次提交资产、发布补丁并等待客户端执行回报，随后才通知 DevEngine。provider 不写构建输出，也不调用 `notifyPayloadDelivered`。生成或写入失败不会发布该批次补丁；后续请求可重试，无法连续交付时完整重同步。批次确认、取消或会话关闭后，宿主释放准备结果。
+宿主按批次提交资产并通知客户端哪些模块已失效。客户端根据已执行模块和热更新边界按需拉取补丁，执行后确认。provider 不直接写构建输出。生成或写入失败时不确认交付，无法连续交付时完整重同步。宿主保留当前代的准备结果供拉取使用，在切换代次、重建或关闭时释放。
 
 未实现该接口的内容 provider 继续支持普通构建；状态保持模式下的相关更新采用完整构建回退。该接口不改变 `weapp.tailwindcss` 配置入口。
 

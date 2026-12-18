@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm'
 import { WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY } from '@weapp-core/constants'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createStatefulHmrRolldownRuntimeSource } from './commonRuntime'
 import { createStatefulHmrControlSource } from './runtimeSource'
 
 interface Batch {
@@ -11,7 +12,7 @@ interface Batch {
 }
 
 interface Client {
-  receiveBatch: (batch: Batch, apply: () => void) => void
+  receiveBatch: (batch: Batch, apply: () => void) => Promise<void>
   getVersion: () => number
   stop: () => void
 }
@@ -39,8 +40,6 @@ function createClient() {
     console: diagnostics,
     setTimeout,
     clearTimeout,
-    __rolldown_runtime__: { prepareUpdate: vi.fn(), applyPreparedUpdate: vi.fn() },
-    [WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY]: bridge,
     wx: {
       request(options: Request) {
         requests.push(options)
@@ -48,6 +47,8 @@ function createClient() {
       },
     },
   }
+  runInNewContext(createStatefulHmrRolldownRuntimeSource(), context)
+  context[WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY] = bridge
   runInNewContext(createStatefulHmrControlSource({ buildId: 'build', token: 'token', url: 'http://localhost/hmr' }), context)
   const current = context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY] as Client
   client = current
@@ -69,7 +70,7 @@ describe('stateful client scheduled request ownership', () => {
     const apply = vi.fn(() => {
       timerCountWhenApplying = vi.getTimerCount()
     })
-    fixture.client.receiveBatch(fixture.batch, apply)
+    await fixture.client.receiveBatch(fixture.batch, apply)
     expect(apply).toHaveBeenCalledOnce()
     expect(timerCountWhenApplying).toBe(0)
     expect(fixture.client.getVersion()).toBe(1)
@@ -111,6 +112,7 @@ describe('stateful client scheduled request ownership', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(fixture.requests.at(-1)!.data.action).toBe('register')
     fixture.respond('registered')
+    await vi.advanceTimersByTimeAsync(0)
     expect(apply).toHaveBeenCalledOnce()
     expect(fixture.requests.at(-1)!.data).toMatchObject({ action: 'poll', version: 1 })
     expect(vi.getTimerCount()).toBe(0)

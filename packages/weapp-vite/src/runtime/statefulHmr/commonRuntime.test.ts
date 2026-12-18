@@ -1,3 +1,4 @@
+import { DevRuntime } from 'rolldown/experimental/runtime'
 import { describe, expect, it } from 'vitest'
 import {
   assertStatefulHmrRuntimeOutput,
@@ -39,7 +40,7 @@ describe('stateful HMR common runtime', () => {
     const source = composeStatefulHmrRuntimeSource(
       {
         filePath: '/rolldown/dist/experimental-runtime.mjs',
-        source: 'import { __exportAll } from "./runtime-helper.mjs";\nclass Module {}\nclass DevRuntime {}',
+        source: `import { __exportAll } from "./runtime-helper.mjs";\nclass Module {}\nclass DevRuntime extends (${DevRuntime}) {}`,
       },
       'var __exportAll = () => {};',
     )
@@ -53,7 +54,7 @@ describe('stateful HMR common runtime', () => {
     const source = composeStatefulHmrRuntimeSource(
       {
         filePath: '/rolldown/dist/experimental-runtime.mjs',
-        source: 'var __exportAll = () => {};\nvar Module = class {};\nvar DevRuntime = class {};',
+        source: `var __exportAll = () => {};\nvar Module = class {};\nvar DevRuntime = ${DevRuntime};`,
       },
       '',
     )
@@ -63,9 +64,16 @@ describe('stateful HMR common runtime', () => {
     expect(source).not.toMatch(/^\s*(?:import|export)\s/m)
   })
 
-  it('still rejects a runtime that omits the required helpers', () => {
+  it('rejects a runtime without pull support before emitting the application', () => {
     expect(() => composeStatefulHmrRuntimeSource(
       { filePath: '/rolldown/dist/experimental-runtime.mjs', source: 'class Module {}\nclass DevRuntime {}' },
+      'var __exportAll = () => {};',
+    )).toThrow('ensureRunnable')
+  })
+
+  it('still rejects a runtime that omits the required helpers', () => {
+    expect(() => composeStatefulHmrRuntimeSource(
+      { filePath: '/rolldown/dist/experimental-runtime.mjs', source: `class Module {}\nvar DevRuntime = ${DevRuntime};` },
       '',
     )).toThrow('common runtime helpers')
   })

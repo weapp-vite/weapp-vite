@@ -297,7 +297,7 @@ it('retires an unacknowledged delivery before transport shutdown and waits for i
   expect(errorLog).not.toHaveBeenCalled()
 })
 
-it.each(['batch', 'patch'] as const)('does not capture or prepare a late %s while an asset watcher is closing', async (kind) => {
+it('does not capture or prepare a late batch while an asset watcher is closing', async () => {
   const assetsClosing = Promise.withResolvers<void>()
   const assetsClosed = Promise.withResolvers<void>()
   harness.closeAssets.mockImplementation(async () => {
@@ -321,12 +321,7 @@ it.each(['batch', 'patch'] as const)('does not capture or prepare a late %s whil
   try {
     await assetsClosing.promise
     const update = { type: 'Patch' as const, code: 'void 0', filename: 'update.js' }
-    if (kind === 'batch') {
-      harness.callbacks!.onBatch!({ changedFiles: [source], updates: [{ clientId: 'weapp-vite-stateful-hmr', update }] })
-    }
-    else {
-      harness.callbacks!.onPatch([source], update)
-    }
+    expect(harness.callbacks!.onBatch({ changedFiles: [source], updates: [{ clientId: 'weapp-vite-stateful-hmr', update }] })).toBe(false)
     expect(freeze).not.toHaveBeenCalled()
     expect(prepare).not.toHaveBeenCalled()
     expect(prepareProvider).not.toHaveBeenCalled()

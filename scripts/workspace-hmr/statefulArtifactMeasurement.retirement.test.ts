@@ -20,11 +20,11 @@ async function createRetiringClient(poll: typeof fetch) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('terminal template audit retirement', () => {
-  it('stops the old poll after a successful retired response and preserves the measured artifact', async () => {
+  it.each([200, 410])('stops the old poll after a retired response and preserves the measured artifact (HTTP %s)', async (status) => {
     let retired = false
     const { client, requests } = await createRetiringClient(async () => {
       retired = true
-      return new Response(JSON.stringify({ type: 'retired' }), { status: 200 })
+      return new Response(JSON.stringify({ type: 'retired' }), { status })
     })
     const observed = vi.fn()
     const readControl = vi.fn(async () => control)
@@ -42,13 +42,13 @@ describe('terminal template audit retirement', () => {
     expect(observed).toHaveBeenCalledExactlyOnceWith({ type: 'retired', targetVersion: undefined })
   })
 
-  it('waits for delayed matching classic readiness without polling or reading the old control again', async () => {
+  it.each([200, 410])('waits for delayed matching classic readiness without polling or reading the old control again (HTTP %s)', async (status) => {
     let retired = false
     const entered = Promise.withResolvers<void>()
     const ready = Promise.withResolvers<boolean>()
     const { client, requests } = await createRetiringClient(async () => {
       retired = true
-      return new Response(JSON.stringify({ type: 'retired' }))
+      return new Response(JSON.stringify({ type: 'retired' }), { status })
     })
     const readControl = vi.fn(async () => control)
     const result = measureStatefulTemplateArtifact({
@@ -77,8 +77,8 @@ describe('terminal template audit retirement', () => {
     expect(requests).toEqual(['register', 'poll'])
   })
 
-  it('fails within the original deadline when retirement has no matching classic readiness', async () => {
-    const { client, requests } = await createRetiringClient(async () => new Response(JSON.stringify({ type: 'retired' })))
+  it.each([200, 410])('fails within the original deadline when retirement has no matching classic readiness (HTTP %s)', async (status) => {
+    const { client, requests } = await createRetiringClient(async () => new Response(JSON.stringify({ type: 'retired' }), { status }))
     await expect(measureStatefulTemplateArtifact({
       client,
       readControl: async () => control,
@@ -90,12 +90,12 @@ describe('terminal template audit retirement', () => {
     expect(requests).toEqual(['register', 'poll'])
   })
 
-  it('preserves the original classic readiness failure after retirement', async () => {
+  it.each([200, 410])('preserves the original classic readiness failure after retirement (HTTP %s)', async (status) => {
     let retired = false
     const failure = new Error('classic publication failed')
     const { client, requests } = await createRetiringClient(async () => {
       retired = true
-      return new Response(JSON.stringify({ type: 'retired' }))
+      return new Response(JSON.stringify({ type: 'retired' }), { status })
     })
     await expect(measureStatefulTemplateArtifact({
       client,
@@ -113,13 +113,13 @@ describe('terminal template audit retirement', () => {
     expect(requests).toEqual(['register', 'poll'])
   })
 
-  it('rejects matching readiness that arrives after the original absolute deadline', async () => {
+  it.each([200, 410])('rejects matching readiness that arrives after the original absolute deadline (HTTP %s)', async (status) => {
     let retired = false
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const { client, requests } = await createRetiringClient(async () => {
       retired = true
-      return new Response(JSON.stringify({ type: 'retired' }))
+      return new Response(JSON.stringify({ type: 'retired' }), { status })
     })
     await expect(measureStatefulTemplateArtifact({
       client,

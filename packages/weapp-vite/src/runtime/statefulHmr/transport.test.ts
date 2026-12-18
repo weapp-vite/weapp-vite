@@ -2,8 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ViteDevServer } from 'vite'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
-import { WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
+import { runInNewContext } from 'node:vm'
+import { WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY, WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE } from '@weapp-core/constants'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HmrRuntimeCapabilityError } from '../hmrRuntimeCapabilities'
+import { createStatefulHmrControlSource } from './runtimeSource'
 import { renderBatch, StatefulHmrTransport } from './transport'
 
 const transports: StatefulHmrTransport[] = []
@@ -80,6 +83,22 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it('preserves Classic handoff when the IDE loads the pending control before commit', async () => {
+    const { transport, post } = createTransport()
+    const page = 'pages/index'
+    const payloads = ['app.js', `${page}.js`]
+    await post({ action: 'register', page, payloads })
+    const buildId = transport.createBuildId()
+    transport.setPendingBuild(buildId)
+    transport.retire()
+    transport.setPendingBuild(undefined)
+    transport.commitFullBuild(buildId)
+    const report = { action: 'register', sessionId: 'fresh', buildId, page }
+    expect(await post({ ...report, payloads: ['app.js'] })).toEqual({ status: 202, value: { type: 'handoff-pending' } })
+    expect(await post({ ...report, payloads })).toEqual({ status: 410, value: { type: 'retired' } })
+    await transport.waitForClassicReload(async () => true)
+  })
+
   it('retains an early classic reload confirmation until the waiter is installed', async () => {
     const fixture = createTransport()
     const page = 'pages/index'
@@ -138,6 +157,51 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it.each([false, true])('stops a delayed pull without displacing the replacement (full build: %s)', async (full) => {
+    const fixture = createTransport({ renderPatch: async () => 'patch();' })
+    const control = fixture.transport.createControl()
+    const requests: Array<{ data: Record<string, unknown>, success: (result: { statusCode: number, data: unknown }) => void }> = []
+    const schedule = vi.fn()
+    const context = { wx: { request: (options: typeof requests[number]) => requests.push(options) }, setTimeout: schedule, clearTimeout: vi.fn() }
+    runInNewContext(createStatefulHmrControlSource(control), context)
+    const client = Reflect.get(context, WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)
+    const deliver = async (request: typeof requests[number]) => {
+      const { status, value } = await fixture.post(request.data)
+      request.success({ statusCode: status, data: value })
+      return status
+    }
+    await deliver(requests[0]!)
+    client.payloadDelivered('app.js', control.buildId)
+    const pending = client.pullPatch('s=1&n=late')
+    const late = requests.at(-1)!
+    if (full) {
+      fixture.transport.commitFullBuild(fixture.transport.createBuildId())
+    }
+    const sessionId = 'replacement'
+    await fixture.post({ action: 'register', sessionId, payloads: ['app.js'] })
+    schedule.mockClear()
+    expect(await deliver(late)).toBe(410)
+    await expect(pending).rejects.toThrow()
+    expect(client.getTransportState().phase).toBe('stopped')
+    expect(schedule).not.toHaveBeenCalled()
+    expect(fixture.renderPatch).not.toHaveBeenCalled()
+    const execution = fixture.transport.addDelta('notify();', ['page'])
+    expect(await fixture.post({ action: 'poll', sessionId })).toMatchObject({ value: { type: 'batch-published' } })
+    expect(await fixture.post({ action: 'ack', sessionId, version: 1 })).toMatchObject({ status: 200 })
+    await execution
+  })
+
+  it('waits for the pending build without admitting a stale app execution', async () => {
+    const { transport, post } = createTransport()
+    const buildId = transport.createBuildId()
+    transport.setPendingBuild(buildId)
+    expect(await post({ action: 'register', buildId })).toEqual({ status: 202, value: { type: 'rebuilding' } })
+    transport.setPendingBuild(undefined)
+    transport.commitFullBuild(buildId)
+    expect(await post({ action: 'register', buildId, initialReady: false })).toMatchObject({ value: { type: 'registered', ready: false } })
+    expect(await post({ action: 'register', buildId, payloads: ['app.js'], initialReady: false })).toMatchObject({ value: { ready: true } })
+  })
+
   it.each([true, false])('serializes pulled payloads until execution and releases in either order (releaseFirst=%s)', async (releaseFirst) => {
     const fixture = createTransport({ renderPatch: async query => `install(${JSON.stringify(query)});` })
     await fixture.post({ action: 'register' })
@@ -170,7 +234,7 @@ describe('stateful hmr transport', () => {
 
   it.each([
     { token: 'invalid-token', status: 403 },
-    { buildId: 'stale-build', status: 409 },
+    { buildId: 'stale-build', status: 410 },
     { sessionId: 'stale-session', status: 409 },
     { version: 1, status: 409 },
     { query: '', status: 409 },
@@ -213,6 +277,35 @@ describe('stateful hmr transport', () => {
     await fixture.post({ action: 'release', query })
   })
 
+  it('retires a capability-incompatible pull without reporting a business failure', async () => {
+    const failure = new HmrRuntimeCapabilityError({ code: 'patch-shape', message: 'unsupported external import' })
+    const fixture = createTransport({ renderPatch: () => Promise.reject(failure) })
+    await fixture.post({ action: 'register' })
+    expect(await fixture.post({ action: 'pull', query: 's=1&n=unsupported' })).toEqual({ status: 410, value: { type: 'retired' } })
+    expect(fixture.classic).toHaveBeenCalledExactlyOnceWith(failure.fallback, failure)
+    expect(fixture.publish).not.toHaveBeenCalled()
+    expect(fixture.fullBuild).not.toHaveBeenCalled()
+    expect(fixture.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['payload-executed', 'payload-failed'])('holds the shared update file until %s, without waiting for a timeout', async (outcome) => {
+    const fixture = createTransport({ renderPatch: async () => 'factory();' })
+    await fixture.post({ action: 'register' })
+    const query = 's=1&n=dynamic'
+    await fixture.post({ action: 'pull', query })
+    const executed = fixture.transport.addDelta('notify();', ['page'])
+    const publication = fixture.post({ action: 'poll' })
+    await fixture.post({ action: 'release', query })
+    expect(fixture.publish).toHaveBeenCalledOnce()
+    expect((await fixture.post({ action: outcome, query })).status).toBe(200)
+    expect(await publication).toMatchObject({ status: 200, value: { type: 'batch-published', targetVersion: 1 } })
+    expect(fixture.publish).toHaveBeenCalledTimes(2)
+    expect(fixture.publish.mock.calls[1]![1]).toContain('notify();')
+    await fixture.post({ action: 'ack', version: 1 })
+    await executed
+    expect(fixture.error).not.toHaveBeenCalled()
+  })
+
   it.each(['replace', 'close', 'retire', 'full-build'] as const)('cancels an executing pull and queued pulls on %s', async (action) => {
     const fixture = createTransport({ renderPatch: async () => 'patch();' })
     await fixture.post({ action: 'register' })
@@ -227,7 +320,7 @@ describe('stateful hmr transport', () => {
       fixture.transport.commitFullBuild(fixture.transport.createBuildId())
     }
     else { fixture.transport[action]() }
-    expect(await queued).toMatchObject({ status: 500, value: { type: 'pull-failed' } })
+    expect(await queued).toEqual({ status: 410, value: { type: 'retired' } })
     expect(fixture.renderPatch).toHaveBeenCalledOnce()
     expect(fixture.publish).toHaveBeenCalledOnce()
     expect(fixture.error).not.toHaveBeenCalled()
@@ -250,7 +343,7 @@ describe('stateful hmr transport', () => {
     await vi.waitFor(() => expect(fixture.renderPatch).toHaveBeenCalledOnce())
     await fixture.post({ action: 'register', sessionId: 'replacement' })
     rendering.resolve('obsolete();')
-    expect(await pending).toEqual({ status: 500, value: { type: 'pull-failed' } })
+    expect(await pending).toEqual({ status: 410, value: { type: 'retired' } })
     expect(fixture.publish).not.toHaveBeenCalled()
     expect(fixture.error).not.toHaveBeenCalled()
   })
@@ -264,9 +357,10 @@ describe('stateful hmr transport', () => {
       ],
       fromVersion: 2,
       targetVersion: 4,
-    }, 'nonce-a')
+    }, 'nonce-a', 'client-a')
 
     expect(source).toContain('// nonce-a')
+    expect(source).toContain('"sessionId":"client-a"')
     expect(source).toContain('"fromVersion":2')
     expect(source).toContain('"targetVersion":4')
     expect(source).toContain('"changedIds":["src/a.ts","src/b.ts"]')

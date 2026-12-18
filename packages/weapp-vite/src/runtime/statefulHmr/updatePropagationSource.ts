@@ -10,7 +10,7 @@ export const statefulHmrUpdatePropagationSource = `
         const callbacks = this.contexts.get(boundary)?.callbacks.filter(({ deps }) =>
           Array.isArray(deps) ? deps.includes(acceptedVia) : deps === acceptedVia
         ) ?? [];
-        boundaries.set(key, { boundary, acceptedVia, callbacks: [...callbacks] });
+        boundaries.set(key, { boundary, acceptedVia, callbacks });
       }
     };
     for (const changed of uniqueIds) {
@@ -47,20 +47,23 @@ export const statefulHmrUpdatePropagationSource = `
     }
     return { changedIds: uniqueIds, updateSet: [...updateSet], boundaries: [...boundaries.values()] };
   }
-  async prepareRunnableUpdate(changedIds) {
+  async prepareRunnableUpdate(changedIds, current) {
     const changed = new Set(changedIds);
     for (;;) {
       const count = this.registerCount;
       const update = this.prepareUpdate([...changed]);
       const result = await this.ensureRunnable(new Set(update.updateSet));
+      if (current && !current()) return;
       if (result.type === 'reload') {
+        this.reloadNeeded(result.reason);
         throw new Error(result.reason);
       }
       if (result.type === 'caught-up') {
         for (const id of result.changedIds) changed.add(id);
         continue;
       }
-      if (count !== this.registerCount) continue;
+      if (count !== this.registerCount || this.hasCaughtUpChanges()) continue;
+      update.generation = this.knownGen;
       return update;
     }
   }

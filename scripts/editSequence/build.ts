@@ -41,6 +41,8 @@ export class BuildSequenceSession {
   private completion = Promise.withResolvers<void>()
   private failure: unknown
   private outputTask: Promise<void> = Promise.resolve()
+  private updateTask: Promise<void> = Promise.resolve()
+  private readonly publicationFailure = new AbortController()
   private readonly publication = new StatefulHmrOutputPublication()
   private readonly runtime = new PublishedRuntime()
   private readonly consumed = new SequencePublicationBarrier<ReturnType<PublishedRuntime['observe']>>()
@@ -125,30 +127,24 @@ export class BuildSequenceSession {
     else if (topologyChange && this.engine) {
       // 与生产会话的拓扑路径一致，新增/删除源请求原生完整发布，而非等待已有模块的文件监听。
       this.pendingChanges.clear()
-      try {
-        await this.publication.rebuild(this.engine, 5_000)
-      }
-      catch (error) {
-        if (error !== this.failure) {
-          throw error
-        }
-      }
+      await this.rebuild(this.engine)
     }
     else if (this.inputRevision === previousRevision) {
       // 没有改写引擎监听的输入时复用已发布状态，包括上一轮的诊断。
       this.finishPublication(this.capturePublication())
     }
+    const signal = AbortSignal.any([input.signal, this.publicationFailure.signal])
     let publicationWait = this.trace.begin('final-publication')
     try {
-      await bounded(() => this.completion.promise, input.signal)
+      await bounded(() => this.completion.promise, signal)
       this.trace.end(publicationWait, 'completed')
       if (this.engine) {
         publicationWait = this.trace.begin('native-build-finish')
-        await bounded(() => this.engine!.ensureCurrentBuildFinish(), input.signal)
+        await bounded(() => this.engine!.ensureCurrentBuildFinish(), signal)
         this.trace.end(publicationWait, 'completed')
         if (this.failure === undefined) {
           publicationWait = this.trace.begin('native-bundle-state')
-          await this.engine.getBundleState()
+          await bounded(() => this.engine!.getBundleState(), signal)
           this.trace.end(publicationWait, 'completed')
         }
       }
@@ -157,7 +153,7 @@ export class BuildSequenceSession {
       this.trace.end(publicationWait, 'failed')
       throw error
     }
-    await this.outputTask
+    await bounded(() => this.settlePublications(), signal)
     const userFile = await readFile(path.join(this.outDir, 'user-owned.txt'), 'utf8')
     if (userFile !== 'owned by the user\n') {
       throw new Error('emptyOutDir:false deleted or changed a user-owned file')
@@ -388,7 +384,7 @@ export class BuildSequenceSession {
       })
       return
     }
-    this.engine = await createViteDevEngine({
+    const engine: DevEngine = await createViteDevEngine({
       cwd: this.root,
       // 此 JS/compiler fixture 显式提供全部编译选项，不读取外围工作区的 TS 项目引用。
       tsconfig: false,
@@ -401,23 +397,27 @@ export class BuildSequenceSession {
       onOutput: result => this.publish(result),
       onAdditionalAssets: result => this.publish(result, true),
       onHmrUpdates: (result) => {
-        const receipt = this.capturePublication()
-        if (result instanceof Error) {
-          this.failure = result
-          this.finishPublication(receipt)
+        if (!this.started || this.engine !== engine) {
           return
         }
-        // 不在原生回调中等待当前原生事务，否则 FullReload 的完成屏障会等待自己。
-        const updates = async () => {
+        const receipt = this.capturePublication()
+        // 拉取由上一次消费后的客户端状态决定；原生回调只入队，不能等待自己的 FullReload 事务。
+        this.updateTask = this.updateTask.then(async () => {
+          await this.outputTask
+          if (result instanceof Error) {
+            this.failure = result
+            this.finishPublication(receipt)
+            return
+          }
           const update = result.update
           if (update.type === 'Changed') {
             const patchDelivery = this.trace.begin('patch-delivery')
             try {
-              const delivery = this.runtime.apply(update, query => this.engine!.renderPatch(query))
-              this.consumed.consume(() => this.runtime.observe(true), delivery.then(() => {}))
-              for (const code of await delivery) {
+              const codes = await this.runtime.apply(update, query => engine.renderPatch(query))
+              for (const code of codes) {
                 this.measurements.patch(code)
               }
+              this.consumed.consume(() => this.runtime.observe(true), this.outputTask)
               this.trace.record('patch-consumed', { generation: update.gen })
               this.trace.end(patchDelivery, 'completed')
             }
@@ -427,18 +427,33 @@ export class BuildSequenceSession {
             }
           }
           else if (update.type === 'FullReload') {
-            await this.publication.rebuild(this.engine!, 5_000)
+            await this.rebuild(engine)
+            return
           }
           await this.outputTask
           this.failure = undefined
           this.finishPublication(receipt)
-        }
-        void updates().catch(error => receipt.completion.reject(error))
+        })
+        // 中间保存可能仍在等待首次消费，尚未进入最终的 completion 屏障。
+        void this.updateTask.catch(error => this.publicationFailure.abort(error))
       },
     })
-    // run 的生命周期持续到 close；先启动引擎，再由发布回调确认当前输入已经可观察。
-    this.engineRun = this.engine.run()
-    void this.engineRun.catch(error => this.completion.reject(error))
+    this.engine = engine
+    // 启动失败需打断当前观测；首轮输入的可见性仍以实际发布为准。
+    this.engineRun = engine.run()
+    void this.engineRun.catch(error => this.publicationFailure.abort(error))
+  }
+
+  private async rebuild(engine: DevEngine) {
+    try {
+      await this.publication.rebuild(engine, 5_000)
+    }
+    catch (error) {
+      // onOutput 已确认本轮成功或诊断；源错误可在后续保存时恢复，不应使拉取队列永久失败。
+      if (error !== this.failure) {
+        throw error
+      }
+    }
   }
 
   private publish(result: Error | RolldownOutput, additional = false) {
@@ -460,13 +475,25 @@ export class BuildSequenceSession {
           ? [[item.fileName, item.facadeModuleId && toStableModuleId(item.facadeModuleId, this.root)]]
           : []))
         await this.runtime.load(this.outDir)
-        this.consumed.consume(() => this.runtime.observe(true), Promise.resolve())
+        this.consumed.consume(() => this.runtime.observe(true), this.outputTask)
         this.failure = undefined
         this.finishPublication(receipt)
       }
     })
-    void this.outputTask.catch(error => receipt.completion.reject(error))
+    void this.outputTask.catch(error => this.publicationFailure.abort(error))
     return this.outputTask
+  }
+
+  private async settlePublications() {
+    for (;;) {
+      const updates = this.updateTask
+      await updates
+      const output = this.outputTask
+      await output
+      if (updates === this.updateTask && output === this.outputTask) {
+        return
+      }
+    }
   }
 
   observeSession() {
@@ -490,24 +517,33 @@ export class BuildSequenceSession {
           this.trace.end(publicationWait, 'completed')
           publicationWait = this.trace.begin('output-persistence')
         }
-        await this.outputTask
+        await this.settlePublications()
         this.trace.end(publicationWait, 'completed')
       }
       catch (error) {
         this.trace.end(publicationWait, 'failed')
         throw error
       }
-    }, signal, phase => this.trace.record('intermediate-wait', { phase }))
+    }, AbortSignal.any([signal, this.publicationFailure.signal]), phase => this.trace.record('intermediate-wait', { phase }))
   }
 
   async close() {
-    await this.watcher?.close()
-    await this.engine?.close()
-    await this.engineRun
-    await this.outputTask
-    this.watcher = undefined
-    this.engine = undefined
-    this.engineRun = undefined
     this.started = false
+    try {
+      await this.updateTask
+    }
+    finally {
+      try {
+        await this.watcher?.close()
+        await this.engine?.close()
+        await this.engineRun
+      }
+      finally {
+        this.watcher = undefined
+        this.engine = undefined
+        this.engineRun = undefined
+        await this.outputTask
+      }
+    }
   }
 }

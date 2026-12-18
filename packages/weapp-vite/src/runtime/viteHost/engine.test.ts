@@ -47,6 +47,22 @@ it.each(['vite', 'vite-plus'] as const)('loads the exact %s engine module withou
   expect(await loadHostRolldownBuild(importer)).toBe(await import(pathToFileURL(engine).href))
 })
 
+it.each(['vite', 'vite-plus'] as const)('keeps the %s classic writer usable without the experimental entry', async (kind) => {
+  const { importer, engine } = await hostFixture(kind)
+  const directory = path.dirname(engine)
+  const writer = path.join(directory, 'writer.js')
+  await writeFile(writer, 'export function rolldown() { return "host-writer" }')
+  const plus = kind === 'vite-plus'
+  await writeFile(path.join(directory, 'package.json'), JSON.stringify({
+    name: plus ? '@voidzero-dev/vite-plus-core' : 'rolldown',
+    version: '1.0.0',
+    type: 'module',
+    exports: plus ? { './package.json': './package.json', './rolldown': './writer.js' } : { '.': './writer.js' },
+  }))
+  await expect(loadHostRolldown(importer)).rejects.toThrow()
+  expect(await loadHostRolldownBuild(importer)).toBe(await import(pathToFileURL(writer).href))
+})
+
 it('reports missing host capabilities instead of silently loading the library engine', async () => {
   const { importer } = await hostFixture('vite-plus', 'export const scan = 1')
   await expect(loadHostRolldown(importer)).rejects.toThrow('vite-plus@1.0.0')

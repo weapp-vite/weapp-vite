@@ -1,3 +1,4 @@
+import type { DevEngine } from 'rolldown/experimental'
 import type { ResolvedConfig, ViteDevServer } from 'vite'
 import type { CompilerContext } from '../../context'
 import type { StatefulHmrOutputSource } from './outputPublication'
@@ -12,9 +13,11 @@ interface CurrentModule {
   code: string | null
 }
 
-function createFixture() {
+async function createFixture() {
   const modules = new Map<string, CurrentModule>()
   const engine = {
+    run: async () => {},
+    renderPatch: async () => ({ type: 'Reload', reason: 'unused' }),
     ensureCurrentBuildFinish: async () => {},
     getBundleState: async () => ({ lastBuildErrored: false }),
     moduleGraph: {
@@ -23,7 +26,6 @@ function createFixture() {
     },
   }
   const bundledDev = {
-    _devEngine: engine,
     getRolldownOptions: async () => ({}),
     listen: async () => {},
     storeOutputFiles: (_output: StatefulHmrOutputFile[], _source?: StatefulHmrOutputSource) => {},
@@ -34,10 +36,11 @@ function createFixture() {
   const adapter = new StatefulHmrViteAdapter(config, server, {
     onError: () => {},
     onOutput: () => {},
-    onPatch: () => true,
+    onBatch: () => {},
     waitForInitialBundle: async () => {},
-  })
+  }, {}, async () => engine as unknown as DevEngine)
   adapter.install()
+  await adapter.start()
   const ctx: CompilerContext = createCompilerContextInstance()
   ctx.runtimeState.glassEasel.silent = true
   analyzeGlassEaselBundle(ctx, {
@@ -76,7 +79,7 @@ function invalidSelector(name: string) {
 
 describe('stateful HMR GlassEasel module facts', () => {
   it('retains unchanged modules and chunks while discovering new payload modules beyond changedIds', async () => {
-    const { bundledDev, diagnostics, modules, refresh } = createFixture()
+    const { bundledDev, diagnostics, modules, refresh } = await createFixture()
     const first = '/project/src/first.ts'
     const sibling = '/project/src/sibling.ts'
     const other = '/project/src/other.ts'
@@ -98,7 +101,7 @@ describe('stateful HMR GlassEasel module facts', () => {
   })
 
   it('retains last complete findings when module code is unavailable and clears a removed module', async () => {
-    const { bundledDev, diagnostics, modules, refresh } = createFixture()
+    const { bundledDev, diagnostics, modules, refresh } = await createFixture()
     const changed = '/project/src/changed.ts'
     const unavailable = '/project/src/unavailable.ts'
     modules.set(changed, { code: invalidSelector('changed') })
@@ -116,7 +119,7 @@ describe('stateful HMR GlassEasel module facts', () => {
   })
 
   it('uses new full-output identities without losing additional chunks or unmapped sources', async () => {
-    const { bundledDev, diagnostics, modules, refresh } = createFixture()
+    const { bundledDev, diagnostics, modules, refresh } = await createFixture()
     const removed = '/project/src/removed.ts'
     const additional = '/project/src/additional.ts'
     const added = '/project/src/added.ts'
@@ -131,7 +134,7 @@ describe('stateful HMR GlassEasel module facts', () => {
   })
 
   it('retires a previously unmapped source when it leaves the current module graph', async () => {
-    const { diagnostics, modules, refresh } = createFixture()
+    const { diagnostics, modules, refresh } = await createFixture()
     const source = '/project/src/new.ts'
     modules.set(source, { code: invalidSelector('new') })
     await refresh(['src/new.ts'])
@@ -142,7 +145,7 @@ describe('stateful HMR GlassEasel module facts', () => {
   })
 
   it('does not retract the last successful findings from an errored native graph', async () => {
-    const { bundledDev, diagnostics, engine, modules, refresh } = createFixture()
+    const { bundledDev, diagnostics, engine, modules, refresh } = await createFixture()
     const source = '/project/src/index.ts'
     modules.set(source, { code: invalidSelector('index') })
     bundledDev.storeOutputFiles([chunk('pages/index.js', [source])], 'full')

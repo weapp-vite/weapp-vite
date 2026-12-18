@@ -10,8 +10,8 @@ import * as outputWriter from '../../../../src/runtime/statefulHmr/outputWriter'
 import { StatefulHmrViteAdapter } from '../../../../src/runtime/statefulHmr/viteAdapter'
 
 interface AdapterObservation {
-  handleHmrUpdates: (batch: StatefulHmrDevEngineBatch | { changedFiles: string[], update: { type: string } } | Error) => void
-  callbacks: { onBatch?: (batch: StatefulHmrDevEngineBatch) => void }
+  handleHmrUpdates: (batch: { changedFiles: string[], update: { type: string } } | Error) => void
+  callbacks: { onBatch: (batch: StatefulHmrDevEngineBatch) => boolean | void }
 }
 
 /** 有界记录真实边界，所有观察器都同步透传原参数、接收者与返回值。 */
@@ -29,7 +29,6 @@ export function createNativeCompilerTrace(root: string) {
   let sequence = 0
   let dropped = 0
   let unsupportedError: Error | undefined
-  let initialPayloadConfirmations = 0
   const hash = (value: string) => createHash('sha256').update(value).digest('hex')
   const file = (value: string) => {
     if (value.startsWith('\0')) {
@@ -75,7 +74,7 @@ export function createNativeCompilerTrace(root: string) {
     assertSupported,
     begin() {
       measured = true
-      record('observation.boundary', { initialPayloadConfirmations, shippedRuntimeObserved: false })
+      record('observation.boundary', { shippedRuntimeObserved: false })
     },
     hasNativeFile: (value: string, includeSetup = false) => (includeSetup ? allNativeFiles : nativeFiles).has(compilerSourceId(value)),
     hasDependencyChange: (value: string) => dependencyChanges.has(compilerSourceId(value)),
@@ -100,10 +99,10 @@ export function createNativeCompilerTrace(root: string) {
       const batchSpy = vi.spyOn(prototype, 'handleHmrUpdates').mockImplementation(function (this: AdapterObservation, batch) {
         record('native.batch.raw', batch instanceof Error
           ? { name: batch.name, message: batch.message }
-          : { changedFiles: batch.changedFiles.map(file), updates: 'updates' in batch ? batch.updates.map(item => ({ clientId: item.clientId, type: item.update.type })) : [{ type: batch.update.type }] })
+          : { changedFiles: batch.changedFiles.map(file), updates: [{ type: batch.update.type }] })
         const callbacks = this.callbacks
         const onBatch = callbacks.onBatch
-        if (!onBatch || observing.has(callbacks)) {
+        if (observing.has(callbacks)) {
           return nativeBatch.call(this, batch)
         }
         const observed: typeof onBatch = function (this: typeof callbacks, ...args) {
@@ -124,13 +123,6 @@ export function createNativeCompilerTrace(root: string) {
         }
       })
       restores.push(() => batchSpy.mockRestore())
-      const delivered = StatefulHmrViteAdapter.prototype.markPayloadDelivered
-      const deliveredSpy = vi.spyOn(StatefulHmrViteAdapter.prototype, 'markPayloadDelivered').mockImplementation(function (this: StatefulHmrViteAdapter, filename) {
-        initialPayloadConfirmations++
-        record('initial.payload.confirmed', { file: filename })
-        return delivered.call(this, filename)
-      })
-      restores.push(() => deliveredSpy.mockRestore())
       const writeOutput = outputWriter.writeStatefulHmrOutput
       const outputSpy = vi.spyOn(outputWriter, 'writeStatefulHmrOutput').mockImplementation(function (this: unknown, ...args) {
         const targetMutation = measured
@@ -204,7 +196,7 @@ export function createNativeCompilerTrace(root: string) {
       return failures
     },
     report(kind: string, cleanupConfirmed: boolean, retainedFixture?: string) {
-      process.stderr.write(`[provider-real-native] ${JSON.stringify({ schemaVersion: 1, kind, dropped, initialPayloadConfirmations, shippedRuntimeObserved: false, cleanupConfirmed, retainedFixture, rows })}\n`)
+      process.stderr.write(`[provider-real-native] ${JSON.stringify({ schemaVersion: 1, kind, dropped, shippedRuntimeObserved: false, cleanupConfirmed, retainedFixture, rows })}\n`)
       if (dropped) {
         throw new Error(`Native compiler trace dropped ${dropped} observations`)
       }

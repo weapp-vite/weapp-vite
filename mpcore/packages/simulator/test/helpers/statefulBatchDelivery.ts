@@ -1,3 +1,4 @@
+import { createStatefulHmrRolldownRuntimeSource } from '../../../../../packages/weapp-vite/src/runtime/statefulHmr/commonRuntime'
 import { createStatefulHmrControlSource } from '../../../../../packages/weapp-vite/src/runtime/statefulHmr/runtimeSource'
 
 /** 复用真实交付客户端，检查成功执行、失败版本及原始 payload 回报。 */
@@ -5,14 +6,13 @@ export function createStatefulBatchDeliveryFiles(): Array<[string, string]> {
   const control = createStatefulHmrControlSource({ buildId: 'batch-fixture', token: 'fixture', url: 'https://fixture.invalid/hmr' })
   return [
     ['app.json', '{"pages":["pages/index/index"]}'],
-    ['app.js', 'require("./control.js"); App({}); globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.payloadDelivered("app.js");'],
+    ['app.js', 'require("./control.js"); App({}); globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.payloadDelivered("app.js", "batch-fixture");'],
     ['control.js', `
       globalThis.reports = [];
       globalThis.clientTimers = new Map();
       const runtimeSetTimeout = setTimeout;
       const runtimeClearTimeout = clearTimeout;
-      globalThis.__WEAPP_VITE_STATEFUL_HMR_BRIDGE__ = { ready: true };
-      globalThis.__rolldown_runtime__ = { prepareUpdate() {}, applyPreparedUpdate() {} };
+      ${createStatefulHmrRolldownRuntimeSource()}
       (function(wx, setTimeout, clearTimeout) { ${control} })({
         request(options) {
           globalThis.reports.push(JSON.parse(JSON.stringify(options.data)));
@@ -45,18 +45,18 @@ export function createStatefulBatchDeliveryFiles(): Array<[string, string]> {
           globalThis.pendingPoll.success({ statusCode: 410, data: { type: 'retired' } });
         },
         stalePatch() {
-          globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
+          return globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
             buildId: 'old-build', fromVersion: 0, targetVersion: 1, changedIds: []
           }, () => this.setData({ utility: 'stale', count: 99 }));
         },
         stopClient() { globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.stop(); },
         patch() {
-          globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
+          return globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
             buildId: 'batch-fixture', fromVersion: 0, targetVersion: 1, changedIds: []
           }, () => this.setData({ utility: 'py-5_d5', count: 1 }));
         },
         failPatch() {
-          globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
+          return globalThis.__WEAPP_VITE_STATEFUL_HMR_CLIENT__.receiveBatch({
             buildId: 'batch-fixture', fromVersion: 1, targetVersion: 2, changedIds: []
           }, () => { throw new Error('injected execution failure'); });
         },

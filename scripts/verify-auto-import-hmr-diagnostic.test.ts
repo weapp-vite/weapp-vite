@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest'
 const execFileAsync = promisify(execFile)
 
 describe('auto-import HMR diagnostic output verifier', () => {
-  it('compares canonical registered session metadata and preserves raw output identity evidence', async () => {
+  it.each(['registered-stateful-build-id-first-line', 'registered-stateful-build-id'])('compares canonical registered session metadata and preserves raw output identity evidence (%s)', async (normalizedKind) => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'auto-import-hmr-verify-'))
     try {
-      await writePhase(root, 'control', 'a'.repeat(32), 'b'.repeat(32))
-      await writePhase(root, 'probe', 'c'.repeat(32), 'd'.repeat(32))
+      await writePhase(root, 'control', 'a'.repeat(32), 'b'.repeat(32), normalizedKind)
+      await writePhase(root, 'probe', 'c'.repeat(32), 'd'.repeat(32), normalizedKind)
       const verifier = path.resolve(import.meta.dirname, 'verify-auto-import-hmr-diagnostic.mjs')
       await expect(execFileAsync(process.execPath, [verifier, root])).resolves.toBeDefined()
       const equivalence = JSON.parse(await readFile(path.join(root, 'equivalence.json'), 'utf8'))
@@ -42,7 +42,7 @@ describe('auto-import HMR diagnostic output verifier', () => {
       const unnormalizedFailure = JSON.parse(await readFile(path.join(root, 'equivalence.json'), 'utf8'))
       expect(unnormalizedFailure.failures).toContainEqual(expect.objectContaining({ reason: 'deterministic output differs' }))
 
-      probeReport.results[0].raw.manual[0].pairEvidence.initial.files['app.js'].normalized = 'registered-stateful-build-id-first-line'
+      probeReport.results[0].raw.manual[0].pairEvidence.initial.files['app.js'].normalized = normalizedKind
       probeReport.results[0].raw.manual[0].pairEvidence.initial.controlContract.canonicalSourceSha256 = 'different'
       await writeFile(probeReportPath, JSON.stringify(probeReport))
       await expect(execFileAsync(process.execPath, [verifier, root])).rejects.toThrow()
@@ -55,7 +55,7 @@ describe('auto-import HMR diagnostic output verifier', () => {
   })
 })
 
-async function writePhase(root: string, phase: 'control' | 'probe', buildFingerprint: string, tokenFingerprint: string) {
+async function writePhase(root: string, phase: 'control' | 'probe', buildFingerprint: string, tokenFingerprint: string, normalizedKind: string) {
   const directory = path.join(root, 'candidate', phase)
   await mkdir(directory, { recursive: true })
   const checkpoints = () => ({
@@ -65,7 +65,7 @@ async function writePhase(root: string, phase: 'control' | 'probe', buildFingerp
         bytes: 4,
         canonicalSha256: 'a'.repeat(64),
         canonicalBytes: 4,
-        normalized: 'registered-stateful-build-id-first-line',
+        normalized: normalizedKind,
       },
       '__weapp_vite_hmr/update.js': {
         sha256: phase,

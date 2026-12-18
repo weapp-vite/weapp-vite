@@ -2,7 +2,7 @@ import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 import type { CompilerContext } from '../../../src/context'
 import type { StatefulHmrSnapshot } from '../../../src/runtime/statefulHmr/globalStyles'
 import type { StatefulHmrOutputFile } from '../../../src/runtime/statefulHmr/outputWriter'
-import type { StatefulHmrDevEngineUpdate } from '../../../src/runtime/statefulHmr/viteAdapter'
+import type { StatefulHmrDevEngineBatch } from '../../../src/runtime/statefulHmr/viteAdapter'
 import type { WeappCompilerHmrRequest, WeappCompilerPlugin } from '../../../src/types/compilerPlugin'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -22,7 +22,7 @@ import { createMockViteWatcher } from '../viteWatcher'
 
 interface Callbacks {
   onOutput: (output: StatefulHmrOutputFile[], source: 'full') => Promise<void>
-  onPatch: (files: string[], update: StatefulHmrDevEngineUpdate) => boolean
+  onBatch: (batch: StatefulHmrDevEngineBatch) => boolean
   waitForInitialBundle: () => Promise<void>
 }
 
@@ -49,9 +49,6 @@ vi.mock('../../../src/runtime/statefulHmr/viteAdapter', () => ({
     async close() {}
     async waitForNativeUpdates() {}
     async whenSettled() {}
-    async registerBundleModules() { return 1 }
-    async registerPatchModules() {}
-    async markPayloadDelivered() {}
   },
 }))
 
@@ -184,9 +181,7 @@ export async function baselineHandoffFixture(
     classicRequested.resolve()
   })
   runtime.bindRequest(classic)
-  const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockImplementation(async (_code, _ids, delivered) => {
-    await delivered?.()
-  })
+  const delta = vi.spyOn(StatefulHmrTransport.prototype, 'addDelta').mockResolvedValue()
   const watcher = await runStatefulHmrDev(ctx, { root }, async () => {}, { initial, entryIds: [file], rebuild }, createDevBuildWatcher())
   cleanups.push(() => watcher.close())
   const server = await harness.createServer.mock.results.at(-1)!.value as ViteDevServer
@@ -200,7 +195,10 @@ export async function baselineHandoffFixture(
     // 使用生产的同步 pre watch hook 捕获此次真实磁盘保存，后续才交给 DevEngine callback。
     await watch.call({} as never, file, { event: 'update' })
     ctx.onStatefulHmrSourceChange!(file, dirtyReasons)
-    const accepted = harness.callbacks!.onPatch([file], type === 'Noop' ? { type } : { type, code: 'void 0', filename, changedIds: [file] })
+    const accepted = harness.callbacks!.onBatch({
+      changedFiles: [file],
+      updates: [{ clientId: 'baseline', update: type === 'Noop' ? { type } : { type, code: 'void 0', filename, changedIds: [file] } }],
+    })
     await vi.advanceTimersByTimeAsync(40)
     return accepted
   }

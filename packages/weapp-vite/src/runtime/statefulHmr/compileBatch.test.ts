@@ -209,7 +209,8 @@ it('attributes sequential preparation work to the captured input without changin
   expect(snapshot.output[0]).toMatchObject({ source: '<view>before</view>' })
   expect(result.code).toContain('globalThis.value = 2;')
   expect(result.changedIds).toEqual(['page.vue'])
-  expect(result.filenames).toEqual(['update.js'])
+  const pulled = await result.preparePatch({ type: 'Patch', filename: 'pulled.js', code: 'globalThis.value = 1;' })
+  expect(pulled.code).toContain('globalThis.value = 2;')
   await result.dispose()
 })
 
