@@ -117,4 +117,27 @@ const nativeModule = import('./feature/native.ts')
       meta: { requireAsyncDependencies: [] },
     })
   })
+
+  it('keeps parsing native dynamic imports separated from the call by comments', async () => {
+    const { root, handler, parse, resolve } = createAnalysis()
+    const code = `const nativeModule = import /* webpackChunkName: "feature" */ ('./feature/native.ts')`
+    const result = await handler.call(
+      { parse, resolve } as any,
+      code,
+      path.join(root, 'page.ts'),
+      { moduleType: 'ts' } as any,
+    )
+    const marker = (file: string) => `__weapp_vite_require_async_target__${Buffer.from(file).toString('base64url')}`
+
+    expect(parse).toHaveBeenCalledWith(code, { lang: 'ts' })
+    expect(resolve).toHaveBeenCalledWith(path.join(root, 'feature/native.ts'), path.join(root, 'page.ts'))
+    expect(result).toMatchObject({
+      code: expect.stringContaining(`const nativeModule = require.async(${JSON.stringify(marker('feature/native.js'))})`),
+      meta: {
+        requireAsyncDependencies: [
+          { id: path.join(root, 'feature/native.ts'), fileName: 'feature/native.js' },
+        ],
+      },
+    })
+  })
 })

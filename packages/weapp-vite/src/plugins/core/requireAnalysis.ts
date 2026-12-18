@@ -15,7 +15,8 @@ export { rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
 
 const REQUIRE_ANALYSIS_FILTER_RE = /\.[jt]s$/
 const URL_SUFFIX_RE = /[?#].*$/
-const DYNAMIC_IMPORT_CALL_RE = /\bimport\s*\(/
+// 动态 import 与左括号之间允许出现空白、块注释或行注释；检测阶段不做完整 AST 解析，仍需覆盖这些合法分隔符。
+const DYNAMIC_IMPORT_CALL_RE = /\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*\(/
 
 interface ResolvedAsyncDependency {
   fileName: string
