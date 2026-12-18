@@ -14,6 +14,11 @@ describe('static DOM plan inventory', () => {
       'e2e app: chunk-modes runtime hoist matrix > runs without runtime errors in devtools for hoist-common-mixed-inline',
       'e2e app: chunk-modes runtime hoist matrix > runs without runtime errors in devtools for hoist-common-none-preserve',
     ])
+    expect(cases[1]?.routes).toEqual([
+      '/pages/index/index',
+      '/packageA/pages/lazy-vendor',
+      '/packageA/pages/direct-vendor',
+    ])
   })
 
   it.each(['casesMissingPlan', 'unresolvedParameterizations', 'tasksWithoutCaseDeclarations'] as const)('rejects a regenerated but incomplete inventory: %s', (field) => {
