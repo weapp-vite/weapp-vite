@@ -138,7 +138,7 @@ describe('HMR acceptance across distinct runtime providers', () => {
 
   it('rejects three passing E2E layers without successful matching unit evidence', () => {
     const stages = cloneStages()
-    const empty = createHmrUnitReceipt({ summary: { testFiles: 0, totalTests: 0, passedTests: 0, failedTests: 0, pendingTests: 0, todoTests: 0 } })
+    const empty = createHmrUnitReceipt({ summary: { testFiles: 0, totalTests: 0, passedTests: 0, failedTests: 0, pendingTests: 0, todoTests: 0, outOfScopeTests: [] } })
     for (const unit of [
       undefined,
       empty,
