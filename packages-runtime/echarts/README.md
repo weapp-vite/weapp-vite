@@ -473,7 +473,11 @@ const stream = createEChartsStream(zr, {
 
 微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。尚未初始化、显式销毁或长列表完全离屏回收后调用仍会抛错。
 
-自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据。恢复时按顺序每轮最多写入 4 批，耗时达到 6 毫秒后让出执行权，单个批次不拆分。恢复开始时已暂存的批次会在 `inited` 前写入，期间新来的批次排在后面。`getPendingAppendCount()` 返回等待写入的批次数。用 `:append-buffer-limit="16"` 调整上限（默认 64，0 禁用），溢出时同步抛出 `RangeError`，由生产端暂停、稍后重试。替换系列数据、`clear()` 或显式 `dispose()` 清除旧批次。
+自动故障恢复、`dispose-on-hide` 或内存告警回收期间，组件复制待追加的数据。每轮最多提交 4 片，每片初始最多 512 行，按耗时缩小到最低 32 行。达到 6 毫秒后让出执行权；这不是硬时限，单条线路和一次引擎调用不能拆分。TypedArray 按完整行、紧凑线路按整条切分。时间有序性和线路格式按原批次验证，坏批次通过 `error` 报告，不与相邻批次拼接。
+
+前台大批次也会分帧消费。空队列直接接收的前台大批次不复制，请在 `getPendingAppendCount()` 归零前不要修改输入。恢复开始时已暂存的批次会在 `inited` 前写入，新输入排在后面。用 `:append-buffer-limit="16"` 调整队列容量（默认 64，0 禁用暂存与切片）。溢出同步抛出 `RangeError`。样式更新保留待处理批次；显式替换系列数据或数据集时仅丢弃受影响的批次，`notMerge`、切换配置、`clear()` 和 `dispose()` 清空队列。
+
+`getAppendStats()` 按原始输入批次统计 `received`、`consumed`、`dropped`、`pending` 和累计最长等待 `maxWaitMs`，不包含样本内容。`getPendingAppendCount()` 则按合并后的队列项计数。向 `createEChartsDiagnostics` 传入 `getAppendStats: () => component.getAppendStats()`，即可在 `report.append` 读取每秒输入、消费和丢弃批数以及当前积压和最长等待。微信示例：`pages/chart-gallery/index?chart=scatter&diagnostics=1`。
 
 ### 滑动窗口和后台输入
 
@@ -482,7 +486,7 @@ const stream = createEChartsStream(zr, {
 ```
 
 - 默认不裁剪。每次 `appendData` 按目标系列取最近 2000 条与最近 30 秒的交集，可只指定一项。时间取数据首维的毫秒值或 Date，必须非递减，包含起点；重复时间戳不会自动限制条数。TypedArray 需要完整行且与系列格式一致。`lines` 只支持按整条线路计数。首次配置和 `setOption` 不裁剪。
-- 有淘汰时按保留窗口替换系列数据，建议采集端批量提交，避免每个采样点重绘。散点图示例可连续追加并保留最近 512 个点。高频自绘信号继续使用 `createEChartsStream`。
+- 淘汰时按保留窗口替换系列数据。非 SSR 环境同步更新模型、合并同帧绘制，读取最终像素请等待队列归零和 `finished`。散点图示例可连续追加并保留最近 512 个点。高频自绘信号继续使用 `createEChartsStream`。
 - `background-append` 控制页面或图表隐藏期间的输入：默认 `continue`，有实例则继续写入；`pause` 丢弃隐藏期间的输入；`latest` 只留每个系列最后一批；`merge` 合并相邻同系列同格式批次。暂存受批次和元素上限约束。该策略不会关闭业务侧订阅。
 
 按 ECharts 的增量绘制要求，散点图使用直接的 `series.data`，预先指定数值轴 `min`、`max`，不要和 `dataset` 混用。追加不会自动扩展坐标范围。用 `setOption(initialOption, { notMerge: true })` 重置；离屏回收后若要恢复追加的数据，需由业务层保存。

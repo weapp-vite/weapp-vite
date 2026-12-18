@@ -41,6 +41,7 @@ it('distinguishes slow paints, frame gaps and idle time, without waking the rend
     })
     vi.advanceTimersByTime(1000)
     expect(reports[1]).toMatchObject({ frames: 0, fps: 0, averageRenderMs: null, frameP95Ms: null, slowRenders: 0 })
+    expect(reports[0]).not.toHaveProperty('append')
     expect(wake).not.toHaveBeenCalled()
   }
   finally {
@@ -88,6 +89,45 @@ it('attributes a gap to its ending frame across windows, excluding long idle and
   }
 })
 
+it('measures append batch rates without counting preexisting or paused work, even when counters restart', () => {
+  vi.useFakeTimers()
+  const chart = create()
+  const stats = { received: 10, consumed: 6, dropped: 3, pending: 1, maxWaitMs: 12, chart }
+  const reports: EChartsPerformanceReport[] = []
+  const meter = createEChartsDiagnostics(chart, {
+    interval: 500,
+    getAppendStats: () => stats,
+    onReport: report => reports.push(report),
+  })
+  try {
+    Object.assign(stats, { received: 15, consumed: 9, dropped: 4, pending: 2, maxWaitMs: 24 })
+    vi.advanceTimersByTime(500)
+    Object.assign(stats, { consumed: 11, pending: 0 })
+    vi.advanceTimersByTime(500)
+    meter.pause()
+    stats.received += 100
+    stats.consumed += 100
+    vi.advanceTimersByTime(1000)
+    meter.resume()
+    stats.received++
+    stats.dropped++
+    vi.advanceTimersByTime(500)
+    Object.assign(stats, { received: 10, consumed: 1, dropped: 7, pending: 2, maxWaitMs: 4 })
+    vi.advanceTimersByTime(1000)
+    expect(reports.map(report => report.append)).toEqual([
+      { receivedPerSecond: 10, consumedPerSecond: 6, droppedPerSecond: 2, pending: 2, maxWaitMs: 24 },
+      { receivedPerSecond: 0, consumedPerSecond: 4, droppedPerSecond: 0, pending: 0, maxWaitMs: 24 },
+      { receivedPerSecond: 2, consumedPerSecond: 0, droppedPerSecond: 2, pending: 0, maxWaitMs: 24 },
+      { receivedPerSecond: 20, consumedPerSecond: 2, droppedPerSecond: 14, pending: 2, maxWaitMs: 4 },
+      { receivedPerSecond: 0, consumedPerSecond: 0, droppedPerSecond: 0, pending: 2, maxWaitMs: 4 },
+    ])
+  }
+  finally {
+    meter.dispose()
+    chart.dispose()
+  }
+})
+
 it('exports bounded, isolated histories without chart data, custom fields or exception details', () => {
   vi.useFakeTimers()
   const chart = create()
@@ -97,11 +137,14 @@ it('exports bounded, isolated histories without chart data, custom fields or exc
   history.recordError(new Error(secret))
   const meter = createEChartsDiagnostics(chart, {
     budget: { activeCount: 1, usedPixels: 20 },
+    getAppendStats: () => ({ received: 4, consumed: 2, dropped: 1, pending: 1, maxWaitMs: 12 }),
     onReport(report) {
       const budget = { ...report.budget!, toJSON: () => secret }
-      const enriched = { ...report, budget, option: secret, toJSON: () => secret }
+      const append = { ...report.append!, chart, toJSON: () => secret }
+      const enriched = { ...report, budget, append, option: secret, toJSON: () => secret }
       history.onReport(enriched)
       budget.usedPixels = 300
+      append.pending = 500
     },
   })
   try {
@@ -109,6 +152,14 @@ it('exports bounded, isolated histories without chart data, custom fields or exc
     const first = history.snapshot()
     expect(first.errors).toEqual([{ atMs: 0, kind: 'Error' }])
     expect(first.reports[0]).toMatchObject({ atMs: 1000, budget: { usedPixels: 20 } })
+    expect(first.reports[0]?.append).toEqual({
+      receivedPerSecond: 0,
+      consumedPerSecond: 0,
+      droppedPerSecond: 0,
+      pending: 1,
+      maxWaitMs: 12,
+    })
+    expect(Object.isFrozen(first.reports[0]?.append)).toBe(true)
     history.recordError(Object.assign(new TypeError(secret), { name: secret, cause: chart }))
     vi.advanceTimersByTime(1000)
     history.recordError({ message: secret, stack: secret, chart })

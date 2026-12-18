@@ -1,5 +1,6 @@
 import type { EChartsType } from 'echarts'
 import type { CanvasBudgetUsage } from './platform/budget'
+import type { EChartsAppendStats } from './types'
 
 export interface EChartsPerformanceReport {
   durationMs: number
@@ -24,6 +25,16 @@ export interface EChartsPerformanceReport {
   estimatedBytes: number
   /** 提供者作用域内的预留量，包含未释放的隐藏实例。 */
   budget?: CanvasBudgetUsage
+  /** 仅在提供 getAppendStats 时统计；速率按当前窗口的实际时长折算为批/秒。 */
+  append?: {
+    receivedPerSecond: number
+    consumedPerSecond: number
+    droppedPerSecond: number
+    /** 窗口结束时仍在排队的批数。 */
+    pending: number
+    /** 追加队列自上次重置以来的最大等待毫秒数，不是窗口内的增量。 */
+    maxWaitMs: number
+  }
 }
 
 export interface EChartsDiagnosticsOptions {
@@ -36,6 +47,8 @@ export interface EChartsDiagnosticsOptions {
   /** 达到该间隔时视为长空闲，不计入帧间隔统计，默认 1000 毫秒。 */
   idleGapMs?: number
   budget?: CanvasBudgetUsage
+  /** 启动、恢复及每个窗口结束时读取累计批数，不逐帧采样。 */
+  getAppendStats?: () => EChartsAppendStats
   onReport: (report: EChartsPerformanceReport) => void
 }
 
@@ -74,7 +87,7 @@ function metric<T extends number | null>(value: T): T {
 
 /** 只投影诊断数值，避免回调附加的业务数据或自定义序列化函数进入历史。 */
 function sample(report: EChartsPerformanceReport, atMs: number) {
-  const { budget } = report
+  const { append, budget } = report
   return Object.freeze({
     atMs,
     durationMs: metric(report.durationMs),
@@ -93,6 +106,15 @@ function sample(report: EChartsPerformanceReport, atMs: number) {
     pixels: metric(report.pixels),
     estimatedBytes: metric(report.estimatedBytes),
     ...(budget && { budget: Object.freeze({ activeCount: metric(budget.activeCount), usedPixels: metric(budget.usedPixels) }) }),
+    ...(append && {
+      append: Object.freeze({
+        receivedPerSecond: metric(append.receivedPerSecond),
+        consumedPerSecond: metric(append.consumedPerSecond),
+        droppedPerSecond: metric(append.droppedPerSecond),
+        pending: metric(append.pending),
+        maxWaitMs: metric(append.maxWaitMs),
+      }),
+    }),
   })
 }
 
@@ -175,7 +197,7 @@ function readBuffers(chart: EChartsType) {
 
 /** 监听已有的 ZRender 渲染结果，不驱动新帧，也不读取图表数据。 */
 export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDiagnosticsOptions): EChartsDiagnostics {
-  const { interval = 1000, renderBudgetMs = 1000 / 60, longFrameMs = 50, idleGapMs = 1000, onReport, budget } = options
+  const { interval = 1000, renderBudgetMs = 1000 / 60, longFrameMs = 50, idleGapMs = 1000, onReport, budget, getAppendStats } = options
   if (!Number.isFinite(interval) || interval < 250 || interval > 2147483647 || !Number.isFinite(renderBudgetMs) || renderBudgetMs <= 0) {
     throw new RangeError('Invalid diagnostics interval or render budget.')
   }
@@ -200,10 +222,19 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
   let maxRender = 0
   let maxGap = 0
   let slow = 0
+  let previousReceived = 0
+  let previousConsumed = 0
+  let previousDropped = 0
 
-  function reset(time: number) {
+  function reset(time: number, stats = getAppendStats?.()) {
     started = time
     frames = elapsed = maxRender = maxGap = slow = gapCount = longFrames = 0
+    if (stats) {
+      // 提供方可能复用同一对象，只保留窗口起点的计数。
+      previousReceived = stats.received
+      previousConsumed = stats.consumed
+      previousDropped = stats.dropped
+    }
   }
 
   function rendered({ elapsedTime }: { elapsedTime: number }) {
@@ -274,7 +305,20 @@ export function createEChartsDiagnostics(chart: EChartsType, options: EChartsDia
       ...readBuffers(chart),
       ...(budget && { budget: { activeCount: budget.activeCount, usedPixels: budget.usedPixels } }),
     }
-    reset(time)
+    const stats = getAppendStats?.()
+    if (stats) {
+      const { received, consumed, dropped, pending, maxWaitMs } = stats
+      // 任一累计值回退表示队列已重置，三项都从零开始计算。
+      const restarted = received < previousReceived || consumed < previousConsumed || dropped < previousDropped
+      result.append = {
+        receivedPerSecond: (received - (restarted ? 0 : previousReceived)) * 1000 / durationMs,
+        consumedPerSecond: (consumed - (restarted ? 0 : previousConsumed)) * 1000 / durationMs,
+        droppedPerSecond: (dropped - (restarted ? 0 : previousDropped)) * 1000 / durationMs,
+        pending: metric(pending),
+        maxWaitMs: metric(maxWaitMs),
+      }
+    }
+    reset(time, stats)
     onReport(result)
   }
 

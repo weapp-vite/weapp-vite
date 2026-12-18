@@ -2,7 +2,8 @@
 import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
 import { canvasEngine, createHeatmapIndex, createScatterIndex, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
-import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
+import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
+import { computed, onAddToFavorites, onHide, onLoad, onShareAppMessage, onShareTimeline, onShow, onUnload, ref, useTemplateRef } from 'wevu'
 import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficBreak, trafficWindow } from './charts'
 
 definePageMeta({ layout: false })
@@ -122,7 +123,15 @@ const disableScroll = computed(() => !overview.value && getExample(active.value)
 const failure = ref('')
 const updateOptions = { notMerge: true }
 
+let diagnostics = false
+let meter: ReturnType<typeof createEChartsDiagnostics> | undefined
+const throughput = ref('')
+onHide(() => meter?.pause())
+onShow(() => meter?.resume())
+onUnload(() => meter?.dispose())
+
 onLoad((query) => {
+  diagnostics = query?.diagnostics === '1'
   active.value = resolveChartIndex(query?.chart)
   const example = getExample(active.value)
   const legendSize = Array.isArray(example.sharedLegend) ? example.sharedLegend.length : example.sharedLegend
@@ -409,6 +418,18 @@ function select(index: number) {
 function onReady() {
   failure.value = ''
   ready.value = true
+  meter?.dispose()
+  const component = preview.value
+  if (diagnostics && component?.chart) {
+    meter = createEChartsDiagnostics(component.chart, {
+      getAppendStats: () => component.getAppendStats(),
+      onReport({ append }) {
+        if (append) {
+          throughput.value = `输入 ${append.receivedPerSecond.toFixed(1)} · 消费 ${append.consumedPerSecond.toFixed(1)} · 丢弃 ${append.droppedPerSecond.toFixed(1)} 批/秒\n待处理 ${append.pending} 批 · 最长等待 ${append.maxWaitMs} ms`
+        }
+      },
+    })
+  }
 }
 
 function onError(error: Error) {
@@ -478,6 +499,7 @@ function onError(error: Error) {
         <button size="mini" @tap="appendBatch">追加 {{ batchSize }} 个</button>
         <button size="mini" :disabled="count === batchSize" @tap="resetBatch">重置</button>
       </view>
+      <text v-if="ready && canAppend && densePage < 0 && throughput" class="counter">{{ throughput }}</text>
       <text v-if="ready && failure" class="failure">{{ failure }}</text>
     </view>
     <view class="choices">

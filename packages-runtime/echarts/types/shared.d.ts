@@ -196,6 +196,15 @@ export interface EChartsEvents {
   'native:contextmenu': unknown
 }
 
+/** 按原始调用批次统计，跨画布自动重建累积，不包含数据内容。 */
+export interface EChartsAppendStats {
+  received: number
+  consumed: number
+  dropped: number
+  pending: number
+  maxWaitMs: number
+}
+
 /** 仅约束 appendData；同时配置时取两种窗口的交集。 */
 export interface EChartsAppendWindow {
   /** 每个系列保留的最大数据条数。 */
@@ -242,6 +251,8 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   getQualityLevel: () => 0 | 1 | 2
   /** 尚未写入引擎的追加批次数。 */
   getPendingAppendCount: () => number
+  /** 获取追加批次及最长等待时间的独立快照。 */
+  getAppendStats: () => EChartsAppendStats
   /** 解除降级并按当前预算恢复。 */
   resetQuality: () => void
   /** 重新测量布局。开启 pauseOnExit 时可传入滚动容器的视口矩形，传 null 清除裁剪限制。 */

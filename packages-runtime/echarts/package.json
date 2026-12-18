@@ -68,6 +68,8 @@
     "components",
     "dist",
     "examples",
+    "src/append-config.ts",
+    "src/append-queue.ts",
     "src/appended.ts",
     "src/injection.ts",
     "src/platform/budget.ts",

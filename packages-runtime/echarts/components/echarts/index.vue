@@ -19,7 +19,9 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
-import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
+import { createAppendConfig } from '../../src/append-config'
+import { createAppendQueue, inspectAppendBatch, sliceRows } from '../../src/append-queue'
+import { appendChartData, captureAppendedData, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
@@ -254,6 +256,8 @@ function useChart() {
   }
   let retained: Recovery | undefined
   let buffered: ReturnType<typeof createAppendQueue> | undefined
+  const appendStats = { received: 0, consumed: 0, dropped: 0, pending: 0, maxWaitMs: 0 }
+  let appendConfig: ReturnType<typeof createAppendConfig> | undefined
   let leaveGroup: (() => void) | undefined
   let cancelRestore: (() => void) | undefined
   let drawingState: unknown
@@ -400,7 +404,7 @@ function useChart() {
     }
   }
 
-  function setOption(option: EChartsOption, options?: boolean | Parameters<EChartsType['setOption']>[1], lazyUpdate?: boolean) {
+  function setOption(option: EChartsOption, options?: boolean | Parameters<EChartsType['setOption']>[1], lazyUpdate?: boolean, reactive = false) {
     const instance = instanceRef
     if (!instance) {
       return
@@ -430,8 +434,8 @@ function useChart() {
       }
       joinGroup(instanceRef)
     }
-    if (replace || (buffered?.size && (raw.series || raw.baseOption?.series))) {
-      buffered?.clear()
+    if (!reactive && buffered?.size && appendConfig) {
+      buffered.clear(appendConfig.update(raw, options))
     }
     if (replace && instanceRef) {
       resetAppendedData(instanceRef)
@@ -466,50 +470,74 @@ function useChart() {
 
   function replayBatch(batch: Append) {
     if (instanceRef) {
-      try {
-        applyBatch(instanceRef, batch)
-      }
-      catch (error) {
-        reportError(error)
-      }
+      applyBatch(instanceRef, batch)
     }
   }
 
   function appendData(params: Append) {
-    if (!instanceRef && !(requested && retained && props.appendBufferLimit > 0)) {
-      throw new Error('Initialize ECharts before appending data.')
+    appendStats.received++
+    try {
+      if (!instanceRef && !(requested && retained && props.appendBufferLimit > 0)) {
+        throw new Error('Initialize ECharts before appending data.')
+      }
+      const policy = active.value ? 'continue' : props.backgroundAppend
+      if (policy === 'pause') {
+        appendStats.dropped++
+        return
+      }
+      const raw = toRaw(params)
+      const large = raw.data.length > sliceRows && props.appendBufferLimit > 0
+      if (instanceRef && !buffered?.size && policy === 'continue' && !large) {
+        applyBatch(instanceRef, raw)
+        appendStats.consumed++
+        return
+      }
+      if (!raw.data.length) {
+        appendStats.consumed++
+        return
+      }
+      buffered ??= createAppendQueue({
+        stats: appendStats,
+        inspect: batch => inspectAppendBatch(instanceRef!, batch, props.appendWindow),
+        onError: reportError,
+      })
+      const live = !!instanceRef && active.value && !buffered.size
+      if (!buffered.size) {
+        appendConfig ??= createAppendConfig()
+        appendConfig.reset(toRaw(currentOption.value))
+      }
+      buffered.push(raw, props.appendBufferLimit, policy, live)
+      if (live) {
+        void buffered.play(replayBatch)
+      }
     }
-    const policy = active.value ? 'continue' : props.backgroundAppend
-    if (policy === 'pause') {
-      return
+    catch (error) {
+      appendStats.dropped++
+      throw error
     }
-    if (!instanceRef || buffered?.size || policy !== 'continue') {
-      buffered ??= createAppendQueue()
-      buffered.push(toRaw(params), props.appendBufferLimit, policy)
-      return
-    }
-    applyBatch(instanceRef, toRaw(params))
   }
 
-  function updateOption() {
+  function updateOption(resuming = false) {
+    const key = currentKey.value
+    const option = currentOption.value
+    if (buffered?.size && appendConfig && !resuming) {
+      const previousKey = retained ? retained.key : appliedKey
+      buffered.clear(key === previousKey && option ? appendConfig.update(toRaw(option), currentUpdateOptions.value, true) : undefined)
+    }
     if (!instanceRef || props.manualUpdate) {
       if (!instanceRef && retained) {
-        retained = { key: currentKey.value }
-        buffered?.clear()
+        retained = { key }
       }
       return
     }
     if (!active.value) {
-      buffered?.clear()
       pendingOption.value = true
       return
     }
-    const key = currentKey.value
-    const option = currentOption.value
     if (option) {
       const options = resolveUpdateOptions(option, currentUpdateOptions.value, key !== appliedKey)
       try {
-        setOption(prepareChartUpdate(instanceRef, toRaw(option), options), options)
+        setOption(prepareChartUpdate(instanceRef, toRaw(option), options), options, undefined, true)
       }
       catch (error) {
         reportError(error)
@@ -1115,6 +1143,7 @@ function useChart() {
       retained = undefined
       buffered?.clear()
       buffered = undefined
+      appendConfig = undefined
     }
     layouts.cancel()
     cancelExit()
@@ -1359,7 +1388,7 @@ function useChart() {
     if (visible) {
       void initialize()
       if (pendingOption.value) {
-        updateOption()
+        updateOption(true)
       }
       if (pendingTheme) {
         updateTheme()
@@ -1374,7 +1403,7 @@ function useChart() {
   // 不订阅尚未挂载的图表配置，避免提前执行注入的 getter 和遍历大数据集。
   watch(
     [() => props.manualUpdate ? undefined : currentOption.value, currentKey],
-    updateOption,
+    () => updateOption(),
     { deep: !props.shallowUpdate },
   )
   watch(currentTheme, updateTheme, { deep: true })
@@ -1458,6 +1487,7 @@ function useChart() {
     getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
     getQualityLevel: () => quality,
     getPendingAppendCount: () => buffered?.size ?? 0,
+    getAppendStats: () => ({ ...appendStats }),
     resetQuality: () => pressure?.reset(),
     refreshLayout,
     getWidth: () => instanceRef?.getWidth() ?? 0,

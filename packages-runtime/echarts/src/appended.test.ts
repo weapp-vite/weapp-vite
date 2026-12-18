@@ -1,7 +1,8 @@
 import type { EChartsOption } from 'echarts'
 import { init } from 'echarts'
 import { expect, it, vi } from 'vitest'
-import { appendChartData, captureAppendedData, createAppendQueue, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
+import { createAppendQueue } from './append-queue'
+import { appendChartData, captureAppendedData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from './appended'
 import { applyChartTheme, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from './update'
 
 function create() {

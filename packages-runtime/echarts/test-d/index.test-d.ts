@@ -90,12 +90,15 @@ expectType<void>(provideZRender((zr, instance) => {
   const history = createEChartsDiagnosticsHistory(30)
   const diagnostics = createEChartsDiagnostics(instance, {
     budget: usage,
+    getAppendStats: () => chart.getAppendStats(),
     longFrameMs: 50,
     idleGapMs: 1500,
     onReport(report) {
       expectType<number>(report.fps)
       expectType<number | null>(report.frameP95Ms)
       expectType<number>(report.longFrames)
+      expectType<number | undefined>(report.append?.consumedPerSecond)
+      expectType<number | undefined>(report.append?.maxWaitMs)
       expectType<void>(history.onReport(report))
       expectType<number | undefined>(report.budget?.usedPixels)
     },

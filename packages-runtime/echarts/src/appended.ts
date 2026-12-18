@@ -32,8 +32,8 @@ export function getAppendSeriesId(chart: EChartsType, index: number) {
 
 type AppendParams = Parameters<EChartsType['appendData']>[0]
 
-// 数字数组也可能是普通散点，等目标系列可用时才按紧凑线路格式检查。
-function validatePackedLines(data: ArrayLike<number>) {
+/** 数字数组也可能是普通散点，等目标系列可用时才按紧凑线路格式检查并计数。 */
+export function validatePackedLines(data: ArrayLike<number>) {
   let lines = 0
   for (let i = 0; i < data.length;) {
     lines++
@@ -64,6 +64,17 @@ interface LiveSeries {
   getLineCoords?: (index: number, coords: number[][]) => number
 }
 
+function rowStride(model: LiveSeries, raw: RawData, typed = ArrayBuffer.isView(model.option.data)) {
+  return typed && !model.getLineCoords ? raw.dimensions.length : 1
+}
+
+/** 普通数组按行切片，TypedArray 按原始维度切片；紧凑线路由点数决定行宽。 */
+export function getAppendLayout(chart: EChartsType, seriesIndex: number) {
+  const model = modelOf(chart).getSeriesByIndex(seriesIndex)
+  const typed = ArrayBuffer.isView(model.option.data)
+  return { lines: !!model.getLineCoords, stride: rowStride(model, model.getRawData(), typed), typed }
+}
+
 // 原始数据重建后重新验证顺序；连续追加只检查新样本和跨批次边界。
 const orderedCounts = new WeakMap<RawData, number>()
 
@@ -75,6 +86,27 @@ function timestamp(item: unknown) {
     throw new RangeError('Append window requires finite timestamps in milliseconds.')
   }
   return time
+}
+
+// 连续采样往往只过期零到一行；时间跳跃时在已验证有序的区间内二分，保留边界上的重复值。
+function firstRetainedRow(start: number, end: number, cutoff: number, timeAt: (index: number) => number) {
+  if (start === end || timeAt(start) >= cutoff) {
+    return start
+  }
+  if (timeAt(start + 1) >= cutoff) {
+    return start + 1
+  }
+  start += 2
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2)
+    if (timeAt(mid) < cutoff) {
+      start = mid + 1
+    }
+    else {
+      end = mid
+    }
+  }
+  return start
 }
 
 /** 在申请画布额度前计算实际保留行数，不复制历史数据或写入图表。 */
@@ -96,7 +128,7 @@ export function prepareAppendWindow(chart: EChartsType, params: AppendParams, wi
   const lines = !!model.getLineCoords
   const packed = lines && typeof data[0] === 'number'
   const typed = ArrayBuffer.isView(live)
-  const stride = typed && !lines ? raw.dimensions.length : 1
+  const stride = rowStride(model, raw, typed)
   const incoming = packed ? validatePackedLines(data) : data.length / stride
   if (!Number.isSafeInteger(incoming) || (!lines && data.length && typed !== ArrayBuffer.isView(data))) {
     throw new RangeError('Append window requires complete rows matching the series data format.')
@@ -122,20 +154,23 @@ export function prepareAppendWindow(chart: EChartsType, params: AppendParams, wi
       }
       latest = time
     }
-    // 时间下界包含端点；先应用条数限制，无需遍历已淘汰的前缀。
-    while (skip < total && timeAt(skip) < latest - maxAgeMs) {
-      skip++
-    }
+    skip = firstRetainedRow(skip, total, latest - maxAgeMs, timeAt)
   }
   return { count: total - skip, skip, packed, replace: skip > 0 || (lines && typed) }
 }
 
-/** TypedArray 的已消费批次只在数据仓库中，直接写入最终大小的缓冲区。 */
-function typedRows(raw: RawData, data: ArrayBufferView, skip: number, incoming?: ArrayLike<number>) {
+interface NumericBuffer extends ArrayBufferView, ArrayLike<number> {
+  [index: number]: number
+  set: (source: ArrayLike<number>, offset: number) => void
+  subarray: (start: number) => ArrayLike<number>
+}
+
+/** 已消费的历史以仓库为准，调用者仍可能复用输入缓冲区。新增尾段整块写入最终缓冲区。 */
+function typedRows(raw: RawData, data: ArrayBufferView, skip: number, incoming?: NumericBuffer) {
   const size = raw.dimensions.length
   const store = raw.getStore()
   const end = raw.count()
-  const TypedArray = data.constructor as new (size: number) => ArrayBufferView & { [index: number]: number }
+  const TypedArray = data.constructor as new (size: number) => NumericBuffer
   const result = new TypedArray((end - skip) * size + (incoming?.length ?? 0))
   let cursor = 0
   for (let row = skip; row < end; row++) {
@@ -143,10 +178,9 @@ function typedRows(raw: RawData, data: ArrayBufferView, skip: number, incoming?:
       result[cursor++] = store.get(dim, row)
     }
   }
-  if (incoming) {
-    for (let i = Math.max(0, skip - end) * size; i < incoming.length; i++) {
-      result[cursor++] = incoming[i]
-    }
+  if (incoming?.length) {
+    const offset = (skip - end) * size
+    result.set(offset > 0 ? incoming.subarray(offset) : incoming, cursor)
   }
   return result
 }
@@ -173,8 +207,12 @@ function retainedRows(model: LiveSeries, skip: number, incoming?: AppendParams['
   if (ArrayBuffer.isView(live) && !model.getLineCoords) {
     return typedRows(raw, live, skip, incoming)
   }
-  const rows: unknown[] = []
   const end = raw.count()
+  if (skip >= end && !packed && Array.isArray(incoming)) {
+    // setOption 会克隆普通数组；整批保留时无需再复制一次。
+    return skip === end ? incoming : incoming.slice(skip - end)
+  }
+  const rows: unknown[] = []
   for (let i = skip; i < end; i++) {
     if (model.getLineCoords && ArrayBuffer.isView(live)) {
       const coords: number[][] = []
@@ -209,7 +247,7 @@ function replaceWindow(chart: EChartsType, params: AppendParams, skip: number, p
         return
       }
       const raw = model.getRawData()
-      if (live.length === raw.count() * (model.getLineCoords ? 1 : raw.dimensions.length)) {
+      if (live.length === raw.count() * rowStride(model, raw, true)) {
         return
       }
     }
@@ -222,7 +260,9 @@ function replaceWindow(chart: EChartsType, params: AppendParams, skip: number, p
     }
     series.push({ id, data } as SeriesOption)
   })
-  chart.setOption({ series }, { silent: true })
+  // 原生 appendData 不支持删除。同步更新模型供下一批读取，与原生追加一样在下一帧合并绘制。
+  // SSR 没有动画帧，必须同步绘制。
+  chart.setOption({ series }, { silent: true, lazyUpdate: !chart.isSSR() })
 }
 
 /** 未启用窗口时走原生追加；淘汰时只提交保留的尾段，避免先追加整个批次再裁剪。 */
@@ -354,214 +394,8 @@ function sameSample(a: unknown, b: unknown): boolean {
   return false
 }
 
-function isDataArray(value: unknown): value is ArrayLike<unknown> {
+export function isDataArray(value: unknown): value is ArrayLike<unknown> {
   return Array.isArray(value) || (ArrayBuffer.isView(value) && 'length' in value)
-}
-
-// 批次数不能约束大数组；嵌套行、对象字段和 TypedArray 元素共用一个额度。
-const maxQueuedElements = 100000
-
-/** 仅在画布暂时不可用时复制批次，队满拒绝新批次，不挤掉已接受的数据。 */
-export function createAppendQueue() {
-  interface Entry {
-    batch: AppendParams
-    size: number
-    parts?: AppendParams['data'][]
-  }
-  const pending = new Set<Entry>()
-  let used = 0
-  let draining = false
-  let tail: Entry | undefined
-
-  function push({ seriesIndex, data }: AppendParams, limit: number, policy: 'continue' | 'latest' | 'merge' = 'continue') {
-    let previous: Entry | undefined
-    if (policy === 'latest') {
-      for (const entry of pending) {
-        if (entry.batch.seriesIndex === seriesIndex) {
-          previous = entry
-        }
-      }
-    }
-    // 微信页面和组件可能来自不同执行上下文，普通数组不能用构造函数身份比较。
-    const merge = policy === 'merge' && tail?.batch.seriesIndex === seriesIndex
-      && (Array.isArray(data) ? Array.isArray(tail.batch.data) : tail.batch.data.constructor === data?.constructor)
-    if (!Number.isSafeInteger(limit) || limit < 1 || (!previous && !merge && pending.size >= limit)) {
-      throw new RangeError('ECharts append buffer limit reached or invalid.')
-    }
-    if (!Number.isSafeInteger(seriesIndex) || seriesIndex < 0) {
-      throw new RangeError('Invalid append series index.')
-    }
-    if (!isDataArray(data)) {
-      throw new TypeError('Buffered append data must be an array or TypedArray.')
-    }
-
-    let size = 0
-    function reserve(count: number) {
-      size += count
-      if (used - (previous?.size ?? 0) + size > maxQueuedElements) {
-        throw new RangeError('ECharts append buffer exceeds 100000 elements.')
-      }
-    }
-
-    function copy(value: unknown): unknown {
-      if (isDataArray(value)) {
-        reserve(value.length)
-        if (Array.isArray(value)) {
-          return value.map(copy)
-        }
-        const TypedArray = value.constructor as new (source: ArrayLike<unknown>) => ArrayLike<unknown>
-        return new TypedArray(value)
-      }
-      if (value instanceof Date) {
-        return new Date(value.getTime())
-      }
-      if (value && typeof value === 'object') {
-        const keys = Object.keys(value)
-        reserve(keys.length)
-        const item: Record<string, unknown> = { ...value }
-        for (const key of keys) {
-          item[key] = copy(item[key])
-        }
-        return item
-      }
-      return value
-    }
-
-    if (!data.length) {
-      return
-    }
-    const batch = { seriesIndex, data: copy(data) as AppendParams['data'] }
-    if (previous) {
-      pending.delete(previous)
-      used -= previous.size
-    }
-    if (merge && tail) {
-      // 合并时先保留分段，消费时只分配一次连续存储，避免反复复制大批次。
-      tail.parts ??= [tail.batch.data]
-      tail.parts.push(batch.data)
-      tail.size += size
-    }
-    else {
-      tail = { batch, size }
-      pending.add(tail)
-    }
-    used += size
-  }
-
-  function combine({ batch, parts }: Entry): AppendParams {
-    if (!parts) {
-      return batch
-    }
-    if (Array.isArray(batch.data)) {
-      return { seriesIndex: batch.seriesIndex, data: parts.flat() }
-    }
-    const length = parts.reduce((total, part) => total + part.length, 0)
-    const BufferType = batch.data.constructor as new (length: number) => AppendParams['data']
-    const data = new BufferType(length)
-    let offset = 0
-    for (const part of parts) {
-      data.set(part, offset)
-      offset += part.length
-    }
-    return { seriesIndex: batch.seriesIndex, data }
-  }
-
-  function drain(append: (params: AppendParams) => void, shouldYield?: () => boolean) {
-    if (draining) {
-      return
-    }
-    draining = true
-    try {
-      // 只移除成功的批次；回调抛错时从失败处恢复，避免重复追加。
-      for (const entry of pending) {
-        append(combine(entry))
-        if (pending.delete(entry)) {
-          used -= entry.size
-          if (entry === tail) {
-            tail = undefined
-          }
-        }
-        if (shouldYield?.()) {
-          break
-        }
-      }
-    }
-    finally {
-      draining = false
-    }
-  }
-
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let consume: ((params: AppendParams) => void) | undefined
-  let ready: (() => void) | undefined
-  let completion: Promise<void> | undefined
-  let remaining = 0
-
-  function pause() {
-    if (timer !== undefined) {
-      clearTimeout(timer)
-      timer = undefined
-    }
-    consume = undefined
-  }
-
-  function frame() {
-    timer = undefined
-    const apply = consume
-    if (!apply) {
-      return
-    }
-    const start = Date.now()
-    let batches = 0
-    drain(apply, () => ++batches >= 4 || consume !== apply || Date.now() - start >= 6)
-    remaining -= batches
-    if (!pending.size || remaining <= 0) {
-      ready?.()
-      ready = undefined
-      completion = undefined
-    }
-    if (consume === apply) {
-      if (pending.size) {
-        timer = setTimeout(frame, 16)
-      }
-      else {
-        consume = undefined
-      }
-    }
-  }
-
-  /** 就绪仅等待恢复时已有的批次；持续输入不会让初始化一直挂起。 */
-  function play(append: (params: AppendParams) => void) {
-    if (consume || !pending.size) {
-      return completion
-    }
-    consume = append
-    completion ??= new Promise<void>((resolve) => {
-      ready = resolve
-      remaining = pending.size
-    })
-    frame()
-    return completion
-  }
-
-  function clear() {
-    pause()
-    ready?.()
-    ready = undefined
-    completion = undefined
-    pending.clear()
-    tail = undefined
-    used = 0
-  }
-
-  return {
-    push,
-    drain,
-    play,
-    pause,
-    clear,
-    get size() { return pending.size },
-  }
 }
 
 /** 自动合并时，不让换序后重复传入的原始数据截断此前追加的样本。 */

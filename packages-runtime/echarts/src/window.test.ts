@@ -1,7 +1,8 @@
 import type { EChartsOption } from 'echarts'
 import { init } from 'echarts'
 import { expect, it, vi } from 'vitest'
-import { appendChartData, captureAppendedData, prepareAppendWindow } from './appended'
+import { appendChartData, captureAppendedData, getAppendLayout, prepareAppendWindow } from './appended'
+import { createCanvasAdapter } from './platform/canvas'
 import { applyChartTheme, snapshotChartOption } from './update'
 
 function create() {
@@ -20,6 +21,7 @@ it('keeps only the target tail before ingestion, including oversized batches and
     const append = vi.spyOn(chart, 'appendData')
     const limits = { maxPoints: 2 }
     const batch = { seriesIndex: 1, data: [[2, 3], [3, 4], [4, 5]] }
+    expect(getAppendLayout(chart, 1)).toEqual({ lines: false, stride: 1, typed: false })
     const plan = prepareAppendWindow(chart, batch, limits)
     expect(plan).toMatchObject({ count: 2, replace: true })
     appendChartData(chart, batch, limits, plan)
@@ -62,6 +64,45 @@ it('retains timestamps on the inclusive boundary, intersects both limits and res
   }
 })
 
+it('keeps the model current across interleaved age evictions and native appends, painting only the final frame', () => {
+  const fill = vi.fn()
+  const context = { save() {}, restore() {}, setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, moveTo() {}, closePath() {}, fill }
+  const adapter = createCanvasAdapter({ id: 'window', width: 320, height: 160, context2D: context as unknown as CanvasRenderingContext2D })
+  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { renderer: 'canvas', width: 320, height: 160, devicePixelRatio: 1 })
+  try {
+    chart.setOption({ animation: false, xAxis: { show: false }, yAxis: { show: false }, series: [{ type: 'scatter', clip: false, data: [[0, 1], [1, 2]] }] })
+    fill.mockClear()
+    const append = (time: number, value: number) => appendChartData(chart, { seriesIndex: 0, data: [[time, value]] }, { maxAgeMs: 5 })
+    append(6, 3)
+    append(6, 4)
+    expect(chart.getOption()).toHaveProperty('series.0.data', [[1, 2], [6, 3], [6, 4]])
+    append(8, 5)
+    append(9, 6)
+    expect(chart.getOption()).toHaveProperty('series.0.data', [[6, 3], [6, 4], [8, 5], [9, 6]])
+    expect(fill).not.toHaveBeenCalled()
+    chart.getZr().animation.update()
+    expect(fill).toHaveBeenCalledTimes(4)
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('retains all samples on the inclusive boundary after a large timestamp jump', () => {
+  const chart = create()
+  try {
+    const data = Array.from({ length: 128 }, (_, i) => [i, i])
+    chart.setOption({ ...axes, series: [{ type: 'scatter', data }] })
+    const limits = { maxAgeMs: 128 }
+    appendChartData(chart, { seriesIndex: 0, data: [[127, 200], [128, 201]] }, limits)
+    appendChartData(chart, { seriesIndex: 0, data: [[255, 202]] }, limits)
+    expect(chart.getOption()).toHaveProperty('series.0.data', [[127, 127], [127, 200], [128, 201], [255, 202]])
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
 it('counts typed rows by dimension, including consumed rows in a neighbouring series', () => {
   const chart = create()
   const option: EChartsOption = { ...axes, series: [
@@ -71,6 +112,7 @@ it('counts typed rows by dimension, including consumed rows in a neighbouring se
   const limits = { maxAgeMs: 10, maxPoints: 2 }
   try {
     chart.setOption(option)
+    expect(getAppendLayout(chart, 0)).toEqual({ lines: false, stride: 3, typed: true })
     appendChartData(chart, { seriesIndex: 1, data: new Float32Array([6, 7]) })
     appendChartData(chart, { seriesIndex: 0, data: new Float64Array([2, 3, 4]) }, limits)
     expect(() => appendChartData(chart, { seriesIndex: 0, data: new Float64Array([3, 4]) }, limits)).toThrow(RangeError)
@@ -99,6 +141,7 @@ it('evicts whole compact lines, preserving all vertices and accepting further pa
   try {
     chart.setOption(option)
     const batch = { seriesIndex: 0, data: new Float64Array([3, 4, 4, 5, 5, 6, 6]) }
+    expect(getAppendLayout(chart, 0)).toEqual({ lines: true, stride: 1, typed: true })
     expect(() => appendChartData(chart, batch, { maxAgeMs: 1 })).toThrow(RangeError)
     appendChartData(chart, batch, limits)
     const middle = [[4, 4], [5, 5], [6, 6]]
