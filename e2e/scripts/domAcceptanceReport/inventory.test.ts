@@ -2,11 +2,20 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assertDomAcceptanceInventoryComplete } from './inventory'
+import { ACCEPTANCE_ROOT } from './helpers'
+import { assertDomAcceptanceInventoryComplete, readTaskCases } from './inventory'
 import { analyzeCaseSource, importedTestSources } from './inventoryAnalyzer'
 import { collectInventorySources } from './inventorySources'
 
 describe('static DOM plan inventory', () => {
+  it('includes the hoist relay regression case in the static runtime plan', () => {
+    const cases = readTaskCases(ACCEPTANCE_ROOT, 'ide/chunk-modes.runtime.hoist.test.ts')
+    expect(cases.map(item => item.name)).toEqual([
+      'e2e app: chunk-modes runtime hoist matrix > runs without runtime errors in devtools for hoist-common-mixed-inline',
+      'e2e app: chunk-modes runtime hoist matrix > runs without runtime errors in devtools for hoist-common-none-preserve',
+    ])
+  })
+
   it.each(['casesMissingPlan', 'unresolvedParameterizations', 'tasksWithoutCaseDeclarations'] as const)('rejects a regenerated but incomplete inventory: %s', (field) => {
     const summary = {
       taskCount: 1,

@@ -46,6 +46,14 @@ function readTaskCaseSources(root: string, label: string, templates: string[] | 
   const runtimeCases = label.includes('.extras.')
     ? selectIdeRuntimeChunkExtraCases(chunkExtraCases)
     : selectIdeRuntimeChunkMatrixCases(chunkMatrixCases).filter(item => item.strategy === (label.includes('.duplicate.') ? 'duplicate' : 'hoist'))
+  // hoist suite 还包含主包动态 relay 的专项回归，必须与测试实际注册的 case 保持一致。
+  if (label === 'ide/chunk-modes.runtime.hoist.test.ts' && !runtimeCases.some(item => item.id === 'hoist-common-none-preserve')) {
+    runtimeCases.push({
+      id: 'hoist-common-none-preserve',
+      env: {},
+      routes: runtimeBaseRoutes,
+    })
+  }
   const factory = 'e2e/ide/chunk-modes.runtime.shared.ts'
   return analyzeCaseSource(readSource(factory), factory, [], {
     suiteName: title,
