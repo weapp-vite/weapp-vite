@@ -185,6 +185,14 @@ describe('single-canvas buffer estimates', () => {
 })
 
 describe('canvas layer reservations', () => {
+  it('charges the active keyed series rather than a reused array position', () => {
+    const plan = createCanvasLayerPlan()
+    plan.estimate({ series: [{ type: 'line', id: 'old' }, { ...scatter, id: 'live' }] })
+    plan.commit()
+    // 主画布、普通下层、散点渐进层和上方的折线层。
+    expect(plan.estimateAppend({ seriesIndex: 0, data: [[3, 4]] }, 'live')).toBe(4)
+  })
+
   it('does not charge old offscreen buffers after a release and a new initialization', () => {
     const plan = createCanvasLayerPlan()
     expect(plan.estimate({ series: [trail] })).toBeGreaterThan(1)

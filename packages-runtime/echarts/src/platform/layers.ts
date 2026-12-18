@@ -400,9 +400,10 @@ export function createCanvasLayerPlan() {
       pending = snapshot(replace ? undefined : current)
       return estimateOption(pending, option)
     },
-    estimateAppend({ seriesIndex, data }: Parameters<EChartsType['appendData']>[0]): number {
+    estimateAppend({ seriesIndex, data }: Parameters<EChartsType['appendData']>[0], id?: string): number {
       pending = snapshot(current)
-      const layer = pending.groups.get('series')?.[seriesIndex]
+      const series = pending.groups.get('series')
+      const layer = id == null || series?.[seriesIndex]?.id === id ? series?.[seriesIndex] : series?.find(item => item.id === id)
       if (layer) {
         layer.count = (layer.count ?? 0) + (data.length ?? 0)
       }

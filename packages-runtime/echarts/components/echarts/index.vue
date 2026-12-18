@@ -19,15 +19,15 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
-import { appendChartData, resetAppendedData } from '../../src/appended'
+import { appendChartData, getAppendSeriesId, pruneAppendedData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
-import { canvasDataURL, canvasTapPoint, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
+import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
 import { createCanvasLayerPlan, guardChartAnimation, releaseCanvasLayers } from '../../src/platform/layers'
 import { exportPreviewImage } from '../../src/platform/preview-export'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from '../../src/update'
+import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareChartUpdate, resolveUpdateOptions, snapshotChartOption } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -158,7 +158,7 @@ function useChart() {
   type ResizeOptions = NonNullable<Parameters<EChartsType['resize']>[0]>
   let pendingResize: ResizeOptions | undefined
   let reconfigure = false
-  let resizeVersion = 0
+  const layouts = createLayoutRequests()
   const pendingOption = shallowRef(false)
   let resizeObserver: Pick<ResizeObserver, 'disconnect'> | undefined
   let containerWidth = 0
@@ -180,7 +180,6 @@ function useChart() {
   const pauseOutside = props.pauseOnExit || (recycle && props.disposeDelay > 0)
   const inViewport = shallowRef(true)
   const inContainer = shallowRef(true)
-  let layoutVersion = 0
   const viewport = (props.initOnVisible && !props.lazyInit) || recycle || pauseOutside
     ? useElementIntersectionObserver<{ intersectionRatio: number }>({
         selector: '.wevu-echarts',
@@ -380,6 +379,9 @@ function useChart() {
     if (replace && instanceRef) {
       resetAppendedData(instanceRef)
     }
+    else if (instanceRef && (raw.series || raw.baseOption?.series || (typeof options === 'object' && options.replaceMerge))) {
+      pruneAppendedData(instanceRef)
+    }
     if (pendingTheme) {
       updateTheme()
     }
@@ -394,7 +396,7 @@ function useChart() {
       throw new Error('Initialize ECharts before appending data.')
     }
     const raw = toRaw(params)
-    ensureLayers(instance, layerPlan.estimateAppend(raw), false)
+    ensureLayers(instance, layerPlan.estimateAppend(raw, getAppendSeriesId(instance, raw.seriesIndex)), false)
     if (!instanceRef) {
       throw new Error('The chart was disposed during append.')
     }
@@ -418,7 +420,7 @@ function useChart() {
     if (option) {
       const options = resolveUpdateOptions(option, currentUpdateOptions.value, key !== appliedKey)
       try {
-        setOption(prepareSeriesOverrides(toRaw(option), options), options)
+        setOption(prepareChartUpdate(instanceRef, toRaw(option), options), options)
       }
       catch (error) {
         reportError(error)
@@ -657,23 +659,38 @@ function useChart() {
     })
   }
 
-  async function resizeCanvas(options: ResizeOptions = {}, automatic = false) {
+  type Clip = Parameters<EChartsInstance['refreshLayout']>[0]
+
+  async function resizeCanvas(options: ResizeOptions = {}, automatic = false, refresh?: { clip: Clip }) {
     const instance = instanceRef
-    if (!instance) {
+    if (!instance && !refresh) {
       return
     }
-    const version = ++resizeVersion
-    if (!automatic) {
-      pendingResize = options
-    }
-    if (!active.value) {
+    const ticket = layouts.begin(automatic && !refresh)
+    if (ticket == null) {
       return
     }
     try {
+      if (refresh) {
+        await nextTick()
+        if (!mounted || !layouts.current(ticket) || instance !== instanceRef) {
+          return
+        }
+        if (refresh.clip === null) {
+          inContainer.value = true
+        }
+      }
+      else if (!automatic) {
+        pendingResize = options
+      }
+      const clip = pauseOutside && refresh?.clip
+      if (!active.value && !clip) {
+        return
+      }
       let { width, height } = options
-      if (typeof width !== 'number' || typeof height !== 'number') {
+      if (clip || typeof width !== 'number' || typeof height !== 'number') {
         const rect = await measureCanvas()
-        if (version !== resizeVersion || instance !== instanceRef || !active.value) {
+        if (!layouts.current(ticket) || instance !== instanceRef || !mounted) {
           return
         }
         width = typeof width === 'number' ? width : rect?.width
@@ -684,12 +701,23 @@ function useChart() {
           if (left !== canvasBounds.value.left || top !== canvasBounds.value.top) {
             canvasBounds.value = { left, top }
           }
+          if (clip) {
+            const right = Math.min(left + (rect.width ?? 0), clip.left + clip.width)
+            const bottom = Math.min(top + (rect.height ?? 0), clip.top + clip.height)
+            inContainer.value = right > Math.max(left, clip.left) && bottom > Math.max(top, clip.top)
+          }
+          if (!instance || !active.value || (refresh && !props.autoresize && !pendingResize && !reconfigure)) {
+            return
+          }
           if (automatic && !reconfigure && rect.width === containerWidth && rect.height === containerHeight) {
             return
           }
           containerWidth = rect.width ?? 0
           containerHeight = rect.height ?? 0
         }
+      }
+      if (!instance || !active.value) {
+        return
       }
       pendingResize = undefined
       if (!width || !height) {
@@ -707,7 +735,14 @@ function useChart() {
       if ((reconfigure || ratio < previousRatio) && rebuild) {
         const option = snapshotChartOption(instance, props.manualUpdate ? undefined : toRaw(currentOption.value))
         reconfigure = false
-        replaceRenderer(instance, width, height, ratio, option)
+        try {
+          replaceRenderer(instance, width, height, ratio, option)
+        }
+        catch (error) {
+          // 重建失败会注销布局请求，但当前错误仍需上报。
+          reportError(error)
+          return
+        }
         emit('inited')
       }
       else {
@@ -723,41 +758,19 @@ function useChart() {
       }
     }
     catch (error) {
-      if (version === resizeVersion || !instanceRef) {
+      if (layouts.current(ticket)) {
         pendingResize = undefined
         reconfigure = false
         reportError(error)
       }
     }
+    finally {
+      layouts.finish(ticket)
+    }
   }
 
-  async function refreshLayout(clip?: Parameters<EChartsInstance['refreshLayout']>[0]) {
-    const version = ++layoutVersion
-    await nextTick()
-    if (!mounted || version !== layoutVersion) {
-      return
-    }
-    if (clip === null) {
-      inContainer.value = true
-    }
-    // 微信视口观察器不一定考虑父 scroll-view 的裁剪，嵌套时按同一视口坐标再求交。
-    if ((clip && pauseOutside) || (instanceRef && active.value && !props.autoresize && !pendingResize && !reconfigure)) {
-      const rect = await measureCanvas()
-      if (!rect || version !== layoutVersion || !mounted) {
-        return
-      }
-      const left = rect.left ?? 0
-      const top = rect.top ?? 0
-      canvasBounds.value = { left, top }
-      if (clip && pauseOutside) {
-        const right = Math.min(left + (rect.width ?? 0), clip.left + clip.width)
-        const bottom = Math.min(top + (rect.height ?? 0), clip.top + clip.height)
-        inContainer.value = right > Math.max(left, clip.left) && bottom > Math.max(top, clip.top)
-      }
-    }
-    if (instanceRef && active.value && (props.autoresize || pendingResize || reconfigure)) {
-      await resizeCanvas(pendingResize, !pendingResize)
-    }
+  function refreshLayout(clip?: Clip) {
+    return resizeCanvas(pendingResize, !pendingResize, { clip })
   }
 
   function resize(options?: ResizeOptions) {
@@ -790,9 +803,6 @@ function useChart() {
     if (resizeFrame) {
       clearTimeout(resizeFrame)
       resizeFrame = 0
-    }
-    if (!pendingResize) {
-      resizeVersion++
     }
   }
 
@@ -867,6 +877,7 @@ function useChart() {
   }
 
   function releaseCanvas(resume = false) {
+    layouts.cancel()
     cancelExit()
     initialization?.cancel()
     initialization = undefined
@@ -893,7 +904,6 @@ function useChart() {
   }
 
   function dispose() {
-    layoutVersion++
     inContainer.value = true
     prefetch?.disconnect()
     viewport?.disconnect()
@@ -901,15 +911,9 @@ function useChart() {
     inViewport.value = true
   }
 
-  let lastTouch = -Infinity
   function handleCanvasTap(event: { detail?: { x?: number, y?: number } }) {
-    if (!import.meta.env.IS_MINIPROGRAM || !touch || !active.value) {
-      return
-    }
-    const point = canvasTapPoint(event.detail, canvasBounds.value, Date.now() - lastTouch)
-    if (point) {
-      touch.start({ touches: [point] })
-      touch?.end({ touches: [], changedTouches: [point] }, false, props.touchLeaveDelay)
+    if (import.meta.env.IS_MINIPROGRAM && active.value) {
+      touch?.tapOnly(event.detail, props.touchLeaveDelay)
     }
   }
 
@@ -928,7 +932,6 @@ function useChart() {
 
   function handleTouchEnd(event: EChartsTouchEvent) {
     if (touch && active.value) {
-      lastTouch = Date.now()
       touch.end(event, false, props.touchLeaveDelay)
       forwardNative('native:touchend', event)
     }
@@ -936,7 +939,6 @@ function useChart() {
 
   function handleTouchCancel(event: EChartsTouchEvent) {
     if (touch) {
-      lastTouch = Date.now()
       touch.end(event, true)
       forwardNative('native:touchcancel', event)
     }
@@ -1067,6 +1069,7 @@ function useChart() {
       return
     }
     if (!visible) {
+      layouts.cancel()
       stopResize()
       touch?.hide()
       animation?.suspend()

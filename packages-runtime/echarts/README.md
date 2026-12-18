@@ -308,7 +308,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 ### 动态主题
 
-通过组件切换主题、调整像素预算或因尺寸变化重建渲染器时，会恢复地图、Geo、Tree 和 Graph 的缩放中心及倍率，并保留树节点的展开状态。多系列建议使用稳定的 `id`。完整替换数据、主动 `dispose()` 或配置离屏销毁后重新挂载，不属于保留交互的重建。
+通过组件切换主题、调整像素预算或因尺寸变化重建渲染器时，会恢复地图、Geo、Tree 和 Graph 的缩放中心及倍率，并保留树节点的展开状态。需要重排时，请为 `series`、`dataZoom`、`legend` 和 `visualMap` 分别设置稳定的 `id`，未指定时按下标匹配。删除后重新创建的系列不会继承旧系列的追加记录。完整替换数据、主动 `dispose()` 或配置离屏销毁后重新挂载，不属于保留交互的重建。
 
 
 页面 setup 中调用 `provideEChartsTheme(() => dark.value ? 'dark' : 'default')` 可为多张图切换主题，单张图的 `theme` 属性优先。切换主题不重建 Canvas；尚未加载的图表在首次初始化时读取最新主题，隐藏的图表恢复显示时再更新。已导出的静态图片不会自动换肤，需要重新生成。
@@ -329,7 +329,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 页面隐藏或设置 `:visible="false"` 时，保留实例的图表会停止预约动画帧。隐藏期间的唤醒请求合并到恢复显示时，动画不补跑后台时间。自定义定时器和业务请求仍由页面自行暂停。在 `swiper`、Tab 或弹窗中，把 `visible` 绑定到当前页或弹窗的显示状态；在 `scroll-view` 或嵌套组件中可增加 `pause-on-exit`，完全离开可视区后暂停绘制和手势，保留数据与预算。需要释放内存则使用 `dispose-on-exit`。
 
-在轮播 `animationfinish`、滚动结束或弹窗定位完成时调用 `await chart.value?.refreshLayout()`，再读取位置或导出联动图。未启用 `autoresize` 时只更新坐标，不覆盖手动指定的画布尺寸。多个联动图表需分别更新。
+在轮播 `animationfinish`、滚动结束或弹窗定位完成时调用 `await chart.value?.refreshLayout()`，再读取位置或导出联动图。未启用 `autoresize` 时只更新坐标，不覆盖手动指定的画布尺寸。连续调用 `refreshLayout()` 和 `resize()` 时，旧的异步查询结果不再覆盖较新的请求；自动轮询会让正在进行的显式请求先完成。多个联动图表需分别更新。
 
 若 `scroll-view` 只占屏幕的一部分，完全滚出容器的画布仍可能在屏幕范围内。开启 `pause-on-exit` 后，在每次滚动结束时调用 `await chart.value?.refreshLayout(rect)`，传入容器 `boundingClientRect()` 返回的 `left`、`top`、`width`、`height`。重新进入时也要调用；传 `null` 可清除容器裁剪限制。
 
@@ -416,7 +416,7 @@ const stream = createEChartsStream(zr, {
 
 ### 分批加载散点数据
 
-通过组件 ref 调用 `appendData` 追加的普通数组、带 `dimensions` 的 TypedArray 和紧凑线路数据，在换肤或像素预算触发的重建中保留。不缓存每一批数组；只在重建时从当前模型恢复。请不要绕过组件直接向底层引擎追加。
+通过组件 ref 调用 `appendData` 追加的普通数组、带 `dimensions` 的 TypedArray 和紧凑线路数据，在换肤或像素预算触发的重建中保留。带稳定 ID 的系列使用自动合并时，重新传入相同的基础数据不会截断追加点。要主动重置，请明确调用 `setOption` 或指定 `updateOptions`。组件不缓存每一批数组；请不要绕过组件直接向底层引擎追加。
 
 
 微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。该方法不会主动初始化画布，在未加载或已经释放时调用会抛出错误。

@@ -1,6 +1,6 @@
 import type { EChartsOption, EChartsType, GeoComponentOption, List, SeriesModel, SeriesOption, SetOptionOpts, TreeSeriesOption } from 'echarts'
 import type { ExpandAxisBreakPayload } from 'echarts/core'
-import { restoreAppendedData } from './appended'
+import { preserveReorderedData, resetAppendedData, restoreAppendedData } from './appended'
 
 /** 一次画布初始化的等待边界。取消只结束本实例的等待，不中止共享引擎下载。 */
 export function createChartInitialization() {
@@ -93,6 +93,32 @@ export function createChartInitialization() {
     cancel,
     get cancelled() {
       return cancelled
+    },
+  }
+}
+
+/** 位置、尺寸和裁剪共享一个提交顺序。自动轮询不能抢占显式请求或叠加查询。 */
+export function createLayoutRequests() {
+  let revision = 0
+  let pending = false
+  return {
+    begin(automatic: boolean) {
+      if (automatic && pending) {
+        return
+      }
+      pending = true
+      return ++revision
+    },
+    current(ticket: number) {
+      return pending && ticket === revision
+    },
+    finish(ticket: number) {
+      if (ticket === revision) {
+        pending = false
+      }
+    },
+    cancel() {
+      pending = false
     },
   }
 }
@@ -202,6 +228,11 @@ export function prepareSeriesOverrides(option: EChartsOption, options?: SetOptio
   }
 }
 
+/** 仅对组件自动选择的按 ID 合并保留追加值，显式合并策略交给 ECharts。 */
+export function prepareChartUpdate(chart: EChartsType, option: EChartsOption, options?: SetOptionOpts) {
+  return options === replaceSeries ? prepareSeriesOverrides(preserveReorderedData(chart, option), options) : option
+}
+
 type AxisBreak = ExpandAxisBreakPayload['breaks'][number] & { isExpanded?: boolean }
 interface AxisState {
   id?: string | number
@@ -239,8 +270,8 @@ type TreeNode = NonNullable<List['tree']>['root']
 interface ChartState {
   series?: SeriesState[]
   geo?: GeoComponentOption[]
-  dataZoom?: { start: number, end: number }[]
-  legend?: { selected: Record<string, boolean>, scrollDataIndex?: number }[]
+  dataZoom?: { id?: string | number, start: number, end: number }[]
+  legend?: { id?: string | number, selected: Record<string, boolean>, scrollDataIndex?: number }[]
   timeline?: { currentIndex: number, autoPlay: boolean }[]
   visualMap?: { id?: string | number, min?: number, max?: number, range?: number[], selected?: Record<string, boolean> }[]
   xAxis?: AxisState[]
@@ -261,10 +292,10 @@ function captureTree(data: NonNullable<TreeSeriesOption['data']>, root: TreeNode
 }
 
 // 有 id 时按 id 匹配，避免 replaceMerge 留下的空位或声明顺序变化导致视口串到其他组件。
-function restoreComponents<T extends { id?: string | number }>(
+function restoreComponents<T extends { id?: string | number }, S extends { id?: string | number }>(
   option: T | T[] | undefined,
-  current: T[],
-  restore: (live: T, config?: T) => T,
+  current: S[],
+  restore: (live: S, config?: T) => T,
 ) {
   if (!option) {
     return current.map(item => item && restore(item))
@@ -275,7 +306,7 @@ function restoreComponents<T extends { id?: string | number }>(
     }
     const live = item.id == null || current[index]?.id === item.id
       ? current[index]
-      : current.find(other => other?.id === item.id)
+      : current.find(other => other?.id != null && String(other.id) === String(item.id))
     return live ? restore(live, item) : item
   }
   return Array.isArray(option) ? option.map(match) : match(option, 0)
@@ -317,20 +348,14 @@ function restoreChartOption(state: ChartState, option: EChartsOption) {
     next.timeline = { ...next.timeline, currentIndex: timeline.currentIndex, autoPlay: timeline.autoPlay }
   }
   if (state.dataZoom?.length) {
-    const zoom = next.dataZoom
-    next.dataZoom = state.dataZoom.map((item, index) => item && ({
-      ...(Array.isArray(zoom) ? zoom[index] : zoom),
+    next.dataZoom = restoreComponents(next.dataZoom, state.dataZoom, (item, config) => ({
+      ...(config ?? { id: item.id }),
       start: item.start,
       end: item.end,
     }))
   }
   if (state.visualMap?.length) {
-    const maps = next.visualMap
-    next.visualMap = state.visualMap.map((item, index) => {
-      if (!item) {
-        return item
-      }
-      const original = Array.isArray(maps) ? maps[index] : maps
+    next.visualMap = restoreComponents(next.visualMap, state.visualMap, (item, original) => {
       const config = original ?? { id: item.id }
       if (item.range) {
         // 全选时保留自动范围，避免后续更新 min/max 后仍锁定旧边界。
@@ -341,9 +366,8 @@ function restoreChartOption(state: ChartState, option: EChartsOption) {
     })
   }
   if (state.legend?.length) {
-    const legend = next.legend
-    next.legend = state.legend.map((item, index) => item && ({
-      ...(Array.isArray(legend) ? legend[index] : legend),
+    next.legend = restoreComponents(next.legend, state.legend, (item, config) => ({
+      ...(config ?? { id: item.id }),
       selected: item.selected,
       ...(item.scrollDataIndex != null && { scrollDataIndex: item.scrollDataIndex }),
     }))
@@ -386,5 +410,6 @@ export function applyChartTheme(chart: EChartsType, theme: string | object | und
   chart.setTheme(theme ?? 'default', { silent: true })
   const options = resolveUpdateOptions(restored)
   chart.setOption(prepareSeriesOverrides(restored, options), { ...options, silent: true })
+  resetAppendedData(chart, chart)
   return true
 }

@@ -301,6 +301,7 @@ export function createTouchHandler(
   let frame: number | undefined
   let pending: EChartsTouchEvent | undefined
   let tap: { x: number, y: number, time: number } | undefined
+  let echo: typeof tap
   // 未判定方向时连悬停也暂缓，避免滚动页面时弹出提示框或启动漫游。
   let owner: 'pending' | 'scroll' | 'chart' = 'chart'
   let holdTimer: ReturnType<typeof setTimeout> | undefined
@@ -375,6 +376,7 @@ export function createTouchHandler(
   }
 
   function clear() {
+    echo = undefined
     cancelMove()
     panning = false
     cancelLeave()
@@ -389,6 +391,7 @@ export function createTouchHandler(
   }
 
   function hide() {
+    echo = undefined
     cancelMove()
     stopPan()
     leave()
@@ -481,7 +484,25 @@ export function createTouchHandler(
       frame = canvas.requestAnimationFrame(flush)
       return true
     },
-    end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500) {
+    // Skyline、桌面端可能只发 tap。只消费一次同位置的触摸回声，不吞掉后续独立点击。
+    tapOnly(detail: { x?: number, y?: number } | undefined, leaveDelay = 1500) {
+      if (detail?.x == null || detail.y == null) {
+        return
+      }
+      const x = detail.x - bounds.value.left
+      const y = detail.y - bounds.value.top
+      if (!Number.isFinite(x) || !Number.isFinite(y) || outside(x, y)) {
+        return
+      }
+      if (echo && Date.now() - echo.time < 400 && Math.abs(x - echo.x) < tapDistance && Math.abs(y - echo.y) < tapDistance) {
+        echo = undefined
+        return
+      }
+      const points = [{ x, y }]
+      this.start({ touches: points })
+      this.end({ changedTouches: points }, false, leaveDelay, true)
+    },
+    end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500, fromTap = false) {
       if (owner === 'scroll' || (owner === 'pending' && cancelled)) {
         cancelMove()
         return
@@ -535,6 +556,9 @@ export function createTouchHandler(
           if (chart.isDisposed()) {
             return
           }
+        }
+        if (!fromTap) {
+          echo = { x: position.x, y: position.y, time: Date.now() }
         }
         dispatchMouseEvent(chart, 'click', position.event)
       }

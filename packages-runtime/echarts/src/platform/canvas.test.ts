@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptLegacyContext, canvasTapPoint, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
+import { adaptLegacyContext, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
   it('only selects the preview bridge for Skyline hosts missing native 2D', () => {
@@ -157,14 +157,6 @@ describe('ECharts canvas adapters', () => {
     const commandQueue = { getContext: () => ({ clearRect: vi.fn() } as unknown as CanvasRenderingContext2D) }
     expect(resolveCanvas2D(commandQueue, true)).toBeUndefined()
     expect(() => resolveCanvas2D(node, false)).toThrow(unavailable)
-  })
-
-  it('routes tap-only hosts to local chart coordinates once without replaying touch events', () => {
-    const rect = { left: 8, top: -40 }
-    expect(canvasTapPoint({ x: 8, y: 15 }, rect, Infinity)).toEqual({ x: 0, y: 55 })
-    expect(canvasTapPoint({ x: 8, y: 15 }, rect, 20)).toBeUndefined()
-    expect(canvasTapPoint({ y: 20 }, rect, 500)).toBeUndefined()
-    expect(canvasTapPoint({ x: 15, y: Number.NaN }, rect, 500)).toBeUndefined()
   })
 
   it('caps the device ratio without upscaling smaller canvases', () => {

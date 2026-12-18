@@ -1,7 +1,41 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
 import { init, registerMap } from 'echarts'
 import { assert, expect, it, vi } from 'vitest'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from './update'
+import { applyChartTheme, createChartInitialization, createChartLoading, createLayoutRequests, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from './update'
+
+it('rejects late layout results and never lets a poll preempt a manual measurement', async () => {
+  const requests = createLayoutRequests()
+  const applied: number[] = []
+  async function measure(result: Promise<number>, poll = false) {
+    const ticket = requests.begin(poll)
+    if (ticket == null) {
+      return
+    }
+    try {
+      const width = await result
+      if (requests.current(ticket)) {
+        applied.push(width)
+      }
+    }
+    finally {
+      requests.finish(ticket)
+    }
+  }
+  const stale = Promise.withResolvers<number>()
+  const manual = Promise.withResolvers<number>()
+  const first = measure(stale.promise, true)
+  const second = measure(manual.promise)
+  stale.resolve(120)
+  await first
+  await measure(Promise.resolve(180), true)
+  manual.resolve(320)
+  await second
+  const old = measure(Promise.resolve(200))
+  requests.cancel()
+  await measure(Promise.resolve(400))
+  await old
+  expect(applied).toEqual([320, 400])
+})
 
 it('does not stack size queries or restart polling after a late completion', async () => {
   vi.useFakeTimers()
@@ -194,6 +228,33 @@ it('keeps manual data, zoom and legend selection when switching themes in place'
       })
       expect(Boolean(chart.getOption().backgroundColor)).toBe(theme === 'dark')
     }
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('matches zoom, legend and visual map state by id after reordering', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  const dataZoom = [
+    { type: 'inside' as const, id: 'x', xAxisIndex: 0, start: 5, end: 80 },
+    { type: 'inside' as const, id: 'y', yAxisIndex: 0, start: 20, end: 90 },
+  ]
+  const legend = [{ id: 'one', selected: { A: false } }, { id: 'two', selected: { B: false } }]
+  const visualMap = [
+    { id: 'low', min: 0, max: 100, range: [10, 30], show: false },
+    { id: 'high', min: 0, max: 100, range: [55, 75], show: false },
+  ]
+  try {
+    chart.setOption({ animation: false, xAxis: {}, yAxis: {}, dataZoom, legend, visualMap, series: [{ type: 'scatter', data: [[1, 2]] }] })
+    const saved = snapshotChartOption(chart, {
+      dataZoom: [{ id: 'y' }, { id: 'x' }],
+      legend: [{ id: 'two' }, { id: 'one' }],
+      visualMap: [{ id: 'high' }, { id: 'low' }],
+    })
+    expect(saved?.dataZoom).toMatchObject([{ id: 'y', start: 20 }, { id: 'x', start: 5 }])
+    expect(saved?.legend).toMatchObject([{ id: 'two', selected: { B: false } }, { id: 'one', selected: { A: false } }])
+    expect(saved?.visualMap).toMatchObject([{ id: 'high', range: [55, 75] }, { id: 'low', range: [10, 30] }])
   }
   finally {
     chart.dispose()

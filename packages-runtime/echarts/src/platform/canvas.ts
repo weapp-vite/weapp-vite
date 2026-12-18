@@ -291,22 +291,6 @@ export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string)
   }
 }
 
-/** Skyline 或桌面端可能只有 tap，已有触摸序列时不能再合成一次点击。 */
-export function canvasTapPoint(
-  detail: { x?: number, y?: number } | undefined,
-  bounds: { left: number, top: number },
-  sinceTouch: number,
-) {
-  if (sinceTouch < 400 || detail?.x == null || detail.y == null) {
-    return
-  }
-  const x = detail.x - bounds.left
-  const y = detail.y - bounds.top
-  if (Number.isFinite(x) && Number.isFinite(y)) {
-    return { x, y }
-  }
-}
-
 interface ImageFileSystem {
   readFile: (options: {
     filePath: string

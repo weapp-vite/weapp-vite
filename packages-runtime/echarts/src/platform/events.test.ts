@@ -155,6 +155,45 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('deduplicates one matching tap after a click without blocking rapid mixed input', () => {
+    vi.useFakeTimers()
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    const clicks: number[] = []
+    chart.getZr().on('click', (event) => {
+      clicks.push(event.offsetX)
+    })
+    const touch = createTouchHandler(chart, {
+      requestAnimationFrame: fn => setTimeout(fn, 16, 0) as unknown as number,
+      cancelAnimationFrame: id => clearTimeout(id),
+    }, { value: { left: 8, top: -40 } })
+    try {
+      const hit = [{ x: 0, y: 55 }]
+      touch.start({ touches: hit })
+      touch.end({ changedTouches: hit }, false, -1)
+      vi.advanceTimersByTime(20)
+      touch.tapOnly({ x: 108, y: 15 }, -1)
+      touch.tapOnly({ x: 9, y: 16 }, -1)
+      touch.tapOnly({ x: 8, y: 15 }, -1)
+      touch.tapOnly({ x: 8, y: 15 }, -1)
+      touch.tapOnly({ y: 15 })
+      touch.tapOnly({ x: Number.NaN, y: 15 })
+      expect(clicks).toEqual([0, 100, 0, 0])
+      touch.start({ touches: hit })
+      touch.end({ changedTouches: hit }, false, -1)
+      vi.advanceTimersByTime(401)
+      touch.tapOnly({ x: 8, y: 15 }, -1)
+      touch.start({ touches: hit })
+      touch.end({ changedTouches: hit }, true)
+      touch.tapOnly({ x: 8, y: 15 }, -1)
+      expect(clicks).toEqual([0, 100, 0, 0, 0, 0, 0])
+    }
+    finally {
+      touch.clear()
+      chart.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('defers chart events until a horizontal drag, tap or long press wins over scrolling', () => {
     vi.useFakeTimers()
     const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
