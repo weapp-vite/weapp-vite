@@ -3,6 +3,26 @@ import type { EChartsDiagnostics, EChartsDiagnosticsHistory, EChartsPerformanceR
 import { createEChartsDiagnostics, createEChartsDiagnosticsHistory } from '@wevu/echarts/diagnostics'
 import { onHide, onLoad, onShow, onUnload, shallowRef } from 'wevu'
 
+// 视图只接收可见指标，完整精度与历史留在逻辑层供导出。
+function displayReport(r: EChartsPerformanceReport) {
+  return {
+    frames: r.frames,
+    fps: Math.round(r.fps * 10) / 10,
+    frameP95Ms: r.frameP95Ms == null ? null : Math.round(r.frameP95Ms),
+    maxFrameGapMs: r.maxFrameGapMs == null ? null : Math.round(r.maxFrameGapMs),
+    longFrames: r.longFrames,
+    averageRenderMs: r.averageRenderMs == null ? null : Math.round(r.averageRenderMs * 10) / 10,
+    slowRenders: r.slowRenders,
+    pixelRatio: r.pixelRatio,
+    width: r.width,
+    height: r.height,
+    estimatedBytes: r.estimatedBytes,
+    budget: r.budget,
+  }
+}
+
+export type DisplayReport = ReturnType<typeof displayReport>
+
 export interface ChartDiagnosticsSummary {
   trend: string
   errors: number
@@ -12,7 +32,7 @@ export interface ChartDiagnosticsSummary {
 /** 只有显式打开诊断时才监听渲染，页面切换和实例重建都不复用旧的采样窗口。 */
 export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
   const enabled = shallowRef(false)
-  const report = shallowRef<EChartsPerformanceReport | undefined>(undefined)
+  const report = shallowRef<DisplayReport | undefined>(undefined)
   const summary = shallowRef<ChartDiagnosticsSummary | undefined>(undefined)
   let monitor: EChartsDiagnostics | undefined
   let history: EChartsDiagnosticsHistory | undefined
@@ -65,12 +85,12 @@ export function useChartDiagnostics(budget?: CanvasBudgetUsage) {
           const last = report.value
           if (last?.frames === 0 && next.frames === 0
             && last.width === next.width && last.height === next.height && last.pixelRatio === next.pixelRatio
-            && last.buffers === next.buffers && last.pixels === next.pixels
+            && last.estimatedBytes === next.estimatedBytes
             && last.budget?.activeCount === next.budget?.activeCount && last.budget?.usedPixels === next.budget?.usedPixels) {
             return
           }
           session.onReport(next)
-          report.value = next
+          report.value = displayReport(next)
           refreshSummary(session)
         },
       })

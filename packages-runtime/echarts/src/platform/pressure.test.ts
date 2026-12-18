@@ -272,6 +272,47 @@ it('adapts queued starts to live paints on their own host without starving under
   }
 })
 
+it('detects uneven low FPS despite cheap paints without treating deliberate pacing or idle time as load', () => {
+  vi.useFakeTimers()
+  const chart = renderer()
+  const change = vi.fn()
+  const policy = createRenderPressure(change)
+  function draw(gap: number) {
+    vi.advanceTimersByTime(gap)
+    chart.draw(2)
+  }
+  try {
+    policy.bind(chart.zr)
+    draw(16)
+    for (let i = 0; i < 48; i++) {
+      draw(50)
+    }
+    draw(5000)
+    for (let i = 0; i < 24; i++) {
+      draw(i === 10 ? 117 : 16)
+    }
+    expect(change).not.toHaveBeenCalled()
+    for (let i = 0; i < 24; i++) {
+      draw(i % 4 === 0 ? 46 : 16)
+    }
+    expect(policy.level).toBe(1)
+    // 真机限帧后仍有长间隔，但画布绘制只需约 9ms，不能继续降至 20 FPS。
+    for (let i = 0; i < 96; i++) {
+      vi.advanceTimersByTime(i % 3 ? 33 : 80)
+      chart.draw(9)
+    }
+    expect(policy.level).toBe(1)
+    for (let i = 0; i < 150; i++) {
+      draw(i % 2 ? 34 : 33)
+    }
+    expect(change.mock.calls).toEqual([[1], [0]])
+  }
+  finally {
+    policy.bind()
+    chart.dispose()
+  }
+})
+
 it('only steps down after sustained slow paints and requires ample headroom to recover', () => {
   vi.useFakeTimers()
   const chart = renderer()

@@ -117,7 +117,9 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
       if (now >= lastFrame && now - lastFrame < frameInterval) {
         return
       }
-      lastFrame = now
+      // 保留小于一帧的余量。否则 16ms 时钟按 33.3ms 限帧会固定等到 48ms。
+      const gap = now - lastFrame
+      lastFrame = gap >= frameInterval && gap < frameInterval * 2 ? lastFrame + frameInterval : now
     }
     try {
       update.call(animation, skipFrame)

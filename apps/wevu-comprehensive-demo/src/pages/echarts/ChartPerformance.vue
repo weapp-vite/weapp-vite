@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import type { EChartsPerformanceReport } from '@wevu/echarts/diagnostics'
-import type { ChartDiagnosticsSummary } from './useChartDiagnostics'
+import type { ChartDiagnosticsSummary, DisplayReport } from './useChartDiagnostics'
 import { computed } from 'wevu'
 
-const props = defineProps<{ report?: EChartsPerformanceReport, summary?: ChartDiagnosticsSummary }>()
+const props = defineProps<{ report?: DisplayReport, summary?: ChartDiagnosticsSummary }>()
 const emit = defineEmits<{ copy: [] }>()
 const readings = computed(() => {
   const r = props.report

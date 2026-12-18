@@ -362,6 +362,13 @@ function useChart() {
     }
   }
 
+  function applyQuality() {
+    if (layer?.setReducedDetail) {
+      layer.setReducedDetail(quality > 0)
+    }
+    animation?.setFrameInterval?.(quality === 2 ? 50 : quality === 1 && !layer?.setReducedDetail ? 1000 / 30 : 0)
+  }
+
   function replaceRenderer(instance: EChartsType, width: number, height: number, ratio: number, option?: EChartsOption) {
     const mount = rebuild
     if (!mount) {
@@ -748,6 +755,9 @@ function useChart() {
         appliedKey = currentKey.value
         pendingOption.value = false
         layer = context.setupZRender?.(instance.getZr(), instance, drawingState)
+        if (quality) {
+          applyQuality()
+        }
         drawingState = undefined
         loading.sync(instance, active.value)
         if (!active.value) {
@@ -1026,7 +1036,7 @@ function useChart() {
   function changeQuality(level: 0 | 1 | 2) {
     const wasLimited = quality === 2
     quality = level
-    animation?.setFrameInterval?.(level === 2 ? 50 : level === 1 ? 1000 / 30 : 0)
+    applyQuality()
     if (instanceRef && !legacyContext && wasLimited !== (level === 2)
       && (level !== 2 || instanceRef.getDevicePixelRatio() > 1.5)) {
       // rendered 回调内不能直接 dispose。等本帧退出，再按当前布局和预算重建。
@@ -1060,9 +1070,6 @@ function useChart() {
     pressure ??= createRenderPressure(changeQuality)
     if (active.value) {
       pressure.bind(instanceRef.getZr())
-    }
-    if (quality) {
-      animation?.setFrameInterval?.(quality === 2 ? 50 : 1000 / 30)
     }
     unsubscribeMemory ??= subscribeMemoryWarning({
       isVisible: () => active.value,

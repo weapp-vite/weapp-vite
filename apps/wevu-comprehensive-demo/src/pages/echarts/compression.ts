@@ -55,6 +55,9 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
   let xScale = 0
   let yScale = 0
   let depthReading = -1
+  let flatSince = 0
+  let flatDrawn = false
+  let bucketWidth = 2
   let start = 0
   let end = 0
   let bottom = 0
@@ -70,6 +73,12 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
   function paint(view: EChartsStreamWindow) {
     latest = view
     const { value: depth, previousValue } = view
+    // 手动练习松手后仍需滚出历史波形。整个窗口归零后不再重绘相同的水平线。
+    const flat = depth === 0 && view.time - flatSince > windowMs
+    if (flat && flatDrawn) {
+      return
+    }
+    flatDrawn = flat
     const fraction = depth / maxDepth
     if (marker.y !== fraction * 21) {
       ribs.attr({ scaleY: 1 - fraction * 0.32, scaleX: 1 + fraction * 0.05 })
@@ -86,10 +95,14 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
     }
     used = 0
     currentTime = view.time
-    view.forEach(plot, Math.max(1, end - start))
+    // 降级只改变屏幕分桶，不丢弃原始采样、峰值和回弹谷值。
+    view.forEach(plot, Math.max(1, (end - start) / bucketWidth))
     points.length = used
     trace.setShape({ points })
-    cursor.setShape({ cx: end, cy: top + depth * yScale })
+    const cy = top + depth * yScale
+    if (cursor.shape.cx !== end || cursor.shape.cy !== cy) {
+      cursor.setShape({ cx: end, cy })
+    }
   }
 
   // 4 秒、最高每毫秒一个样本，包含窗口左右端点。
@@ -129,6 +142,7 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
     root.add(trace)
     root.add(cursor)
     if (latest) {
+      flatDrawn = false
       paint(latest)
     }
   }
@@ -137,18 +151,22 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
     if (!Number.isFinite(time) || !Number.isFinite(depth) || time < 0 || depth < 0 || depth > maxDepth) {
       return
     }
-    stream.push(time, depth)
+    if (stream.push(time, depth) && depth > 0) {
+      flatSince = time
+    }
   }
 
   function reset() {
     stream.clear()
+    flatSince = 0
+    flatDrawn = false
     sample(0, 0)
     stream.flush()
   }
 
   if (samples?.length) {
     for (let i = 0; i < samples.length; i += 2) {
-      stream.push(samples[i]!, samples[i + 1]!)
+      sample(samples[i]!, samples[i + 1]!)
     }
     stream.flush()
   }
@@ -169,6 +187,9 @@ export function createCompressionMonitor(zr: ZRenderInstance, samples?: Float64A
         result[index++] = depth
       })
       return result
+    },
+    setReducedDetail(reduced: boolean) {
+      bucketWidth = reduced ? 3 : 2
     },
     sample,
     reset,

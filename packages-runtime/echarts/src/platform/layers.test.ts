@@ -151,6 +151,28 @@ it('does not synthesize a redraw token or repaint when the painter cannot cancel
   }
 })
 
+it('keeps a 30 FPS budget on a 16 ms source clock without dropping to 21 FPS', () => {
+  vi.useFakeTimers({ now: 0 })
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const frame = vi.fn()
+  const controller = guardChartAnimation(chart, vi.fn())
+  try {
+    controller.setFrameInterval?.(1000 / 30)
+    zr.animation.on('frame', frame)
+    for (let i = 0; i < 63; i++) {
+      vi.setSystemTime(i * 16)
+      zr.animation.update()
+    }
+    expect(frame).toHaveBeenCalledTimes(30)
+  }
+  finally {
+    controller.dispose()
+    chart.dispose()
+    vi.useRealTimers()
+  }
+})
+
 it('limits only animated frames and leaves immediate draws and gestures responsive', () => {
   vi.useFakeTimers({ now: 0 })
   const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })

@@ -135,9 +135,9 @@ function switchInput() {
   manual.value = !manual.value
 }
 
-function advanceSimulation(delta: number) {
+function advanceSimulation(delta: number, phaseStep: number) {
   sampleTime += delta
-  phase += delta * rate.value / 60000
+  phase += delta * phaseStep
   const cycles = Math.floor(phase)
   phase -= cycles
   if (cycles) {
@@ -170,36 +170,43 @@ function toggle() {
   }
   started.value = true
   lastTick = Date.now()
+  timer = setInterval(tick, 16)
+}
+
+// 独立时钟按训练时间批量补齐采样，避免在微信 Canvas 绘制回调中执行采集循环。
+function tick() {
+  const now = Date.now()
+  const delta = Math.max(0, now - lastTick)
+  lastTick = now
+  elapsed += delta
+  const second = Math.floor(elapsed / 1000)
+  if (second !== seconds.value) {
+    seconds.value = second
+  }
+  if (manual.value) {
+    if (finger === undefined && depthMm > 0) {
+      depthMm = Math.max(0, depthMm - delta * 0.5)
+      if (!depthMm) {
+        finishPress(0)
+      }
+    }
+    if (previousPress !== undefined && elapsed - previousPress > 2000) {
+      previousPress = undefined
+      cadence.value = 0
+    }
+    monitor?.sample(elapsed, depthMm)
+    return
+  }
+  // 按固定时钟批量采集，长时间阻塞只补当前窗口。
   const samplePeriod = 1000 / sampleHz.value
-  timer = setInterval(() => {
-    const now = Date.now()
-    const delta = Math.max(0, now - lastTick)
-    lastTick = now
-    elapsed += delta
-    seconds.value = Math.floor(elapsed / 1000)
-    if (manual.value) {
-      if (finger === undefined && depthMm > 0) {
-        depthMm = Math.max(0, depthMm - delta * 0.5)
-        if (!depthMm) {
-          finishPress(0)
-        }
-      }
-      if (previousPress !== undefined && elapsed - previousPress > 2000) {
-        previousPress = undefined
-        cadence.value = 0
-      }
-      monitor?.sample(elapsed, depthMm)
-      return
-    }
-    // 按固定时钟批量采集，长时间阻塞只补当前窗口。
-    const skip = elapsed - sampleTime - windowMs
-    if (skip >= samplePeriod) {
-      advanceSimulation(Math.floor(skip / samplePeriod) * samplePeriod)
-    }
-    while (sampleTime + samplePeriod <= elapsed) {
-      advanceSimulation(samplePeriod)
-    }
-  }, 16)
+  const phaseStep = rate.value / 60000
+  const skip = elapsed - sampleTime - windowMs
+  if (skip >= samplePeriod) {
+    advanceSimulation(Math.floor(skip / samplePeriod) * samplePeriod, phaseStep)
+  }
+  while (sampleTime + samplePeriod <= elapsed) {
+    advanceSimulation(samplePeriod, phaseStep)
+  }
 }
 
 function beginPress(event: FingerEvent) {
@@ -269,6 +276,7 @@ provideZRender((zr, chart, snapshot) => {
   }
   return {
     resize: drawing.resize,
+    setReducedDetail: drawing.setReducedDetail,
     snapshot() {
       if (started.value) {
         drawing.flush()

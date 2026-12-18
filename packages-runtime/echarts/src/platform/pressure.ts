@@ -159,7 +159,7 @@ export function enqueueCanvasRestore(run: () => void): () => void {
 
 export type PressureLevel = 0 | 1 | 2
 
-/** 只观察实际绘制耗时。等级和冷却属于组件，替换渲染器不重启降级策略。 */
+/** 结合绘制成本与连续帧节奏判定压力，换画布只清除当前采样窗口。 */
 export function createRenderPressure(onChange: (level: PressureLevel) => void) {
   const queue = getRestoreQueue()
   let zr: ZRenderInstance | undefined
@@ -168,10 +168,20 @@ export function createRenderPressure(onChange: (level: PressureLevel) => void) {
   let slow = 0
   let fast = 0
   let cooldown = 0
+  let previous = 0
+  let frames = 0
+  let duration = 0
+  let late = 0
+  let onTime = 0
+
+  function resetCadence() {
+    previous = frames = duration = late = onTime = 0
+  }
 
   function change(next: PressureLevel, hold = 30) {
     slow = fast = 0
     cooldown = hold
+    resetCadence()
     if (level !== next) {
       level = next
       onChange(next)
@@ -181,6 +191,7 @@ export function createRenderPressure(onChange: (level: PressureLevel) => void) {
   function rendered({ elapsedTime }: { elapsedTime: number }) {
     if (!Number.isFinite(elapsedTime) || elapsedTime < 0) {
       slow = fast = 0
+      resetCadence()
       return
     }
     queue.sample(elapsedTime)
@@ -188,9 +199,39 @@ export function createRenderPressure(onChange: (level: PressureLevel) => void) {
       cooldown--
       return
     }
-    // 连续超出 60 帧预算才降一级；恢复要求更长时间、至少一半预算的余量。
+    const now = Date.now()
+    const gap = previous ? now - previous : 0
+    previous = now
+    // 按本级目标帧率判断。要求同时出现正常帧与掉帧，避免把低频数据源误认作卡顿。
+    const target = level === 0 ? 1000 / 60 : level === 1 ? 1000 / 30 : 50
+    if (gap < 0 || gap >= 250) {
+      resetCadence()
+      previous = now
+      fast = slow = 0
+    }
+    // 限帧后，宿主帧源与目标时钟之间的抖动不代表像素压力，不据此重建画布。
+    else if (level === 0 && gap > 0) {
+      frames++
+      duration += gap
+      if (gap <= target * 1.2) {
+        onTime++
+      }
+      else if (gap >= target * 1.75) {
+        late++
+      }
+      if (frames === 24) {
+        const fps = 1000 * frames / duration
+        const stalled = onTime >= 6 && late >= 3 && fps < 60 * 0.82
+        frames = duration = late = onTime = 0
+        if (stalled) {
+          change(1)
+          return
+        }
+      }
+    }
+    // 即便单次绘制便宜，持续丢帧时也不能升档。
     slow = level < 2 && elapsedTime > 1000 / 60 ? slow + 1 : 0
-    fast = level > 0 && elapsedTime <= 1000 / 120 ? fast + 1 : 0
+    fast = level > 0 && gap <= target * 1.65 && elapsedTime <= 1000 / 120 ? fast + 1 : 0
     if (slow === 8) {
       change(level === 0 ? 1 : 2)
     }
@@ -204,6 +245,7 @@ export function createRenderPressure(onChange: (level: PressureLevel) => void) {
       return
     }
     slow = fast = 0
+    resetCadence()
     if (!locked) {
       zr?.off('rendered', rendered)
       next?.on('rendered', rendered)

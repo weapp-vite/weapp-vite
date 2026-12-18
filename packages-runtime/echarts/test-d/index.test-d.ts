@@ -135,6 +135,8 @@ expectType<void>(provideZRender((zr, instance) => {
   }
 }))
 expectError(provideZRender(() => ({ resize: (width: string) => width })))
+expectType<void>(provideZRender(() => ({ setReducedDetail: reduced => expectType<boolean>(reduced) })))
+expectError(provideZRender(() => ({ setReducedDetail: (value: number) => value })))
 expectType<'2d' | 'legacy' | null>(chart.getCanvasType())
 expectType<Promise<void>>(chart.refreshLayout())
 expectType<0 | 1 | 2>(chart.getQualityLevel())

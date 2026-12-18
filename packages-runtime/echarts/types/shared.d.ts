@@ -8,6 +8,8 @@ export type ZRenderInstance = ReturnType<EChartsType['getZr']>
 
 /** 每张画布独立的业务图层。 */
 export interface ZRenderLayer {
+  /** 提供后一级降级由图层减少细节替代限帧；二级仍受帧率和分辨率限制。 */
+  setReducedDetail?: (reduced: boolean) => void
   /** 自动重建前保存业务数据，不要返回图元、画布或实例。 */
   snapshot?: () => unknown
   /** 画布完成尺寸调整后调用，宽高使用逻辑像素。 */
