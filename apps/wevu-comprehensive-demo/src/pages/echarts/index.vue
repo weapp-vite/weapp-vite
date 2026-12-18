@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, dispatchMouseEvent, layoutEChartsTooltip, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
+import { canvasEngine, createEChartsTooltip, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { graphic } from '@wevu/echarts/core'
-import { computed, onHide, onResize, ref, useTemplateRef, watch } from 'wevu'
+import { computed, onHide, onResize, onUnload, ref, useTemplateRef, watch } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
+definePageJson({ pageOrientation: 'auto' })
 provideECharts(canvasEngine)
 provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 })
 const dark = ref(false)
@@ -122,39 +123,11 @@ const tipRows = computed(() => weekdays.map((day, index) => ({
   previous: previousWeek[index],
 })))
 
-// 微信可能把 Canvas 合成在原生浮层之上。最后绘制透明窗口，避免折线和图例穿过文字。
-function createTipMask() {
-  // 图元持有渲染器引用，不进入页面响应式数据。
-  let mask: InstanceType<typeof graphic.Rect> | undefined
-  return (box?: ReturnType<typeof layoutEChartsTooltip>) => {
-    const zr = trend.value?.getZr()
-    if (!box || !zr) {
-      if (mask) {
-        zr?.remove(mask)
-        mask = undefined
-      }
-      return
-    }
-    const shape = { x: box.left, y: box.top, width: box.width, height: box.height, r: 10 }
-    if (mask) {
-      mask.setShape(shape)
-      return
-    }
-    mask = new graphic.Rect({
-      shape,
-      silent: true,
-      z: 1000,
-      style: { fill: '#000', blend: 'destination-out' },
-    })
-    zr.add(mask)
-  }
-}
-
-const updateTipMask = createTipMask()
+const tooltip = createEChartsTooltip(graphic.Rect, 10)
 
 function hideTip() {
   tipIndex.value = -1
-  updateTipMask()
+  tooltip.hide()
 }
 
 function onTrendReady() {
@@ -163,29 +136,26 @@ function onTrendReady() {
 }
 
 function closeTip() {
-  if (tipIndex.value < 0) {
-    return
-  }
-  hideTip()
-  // 只派发 hideTip 会保留轴指示线和联动图的高亮，按手指离开画布处理。
-  const chart = trend.value?.chart
-  if (chart && !chart.isDisposed()) {
-    dispatchMouseEvent(chart, 'mouseout', {})
-  }
+  tipIndex.value = -1
+  tooltip.close()
 }
 
 watch([collapsed, loading, expanded, compare, showBars, dark, values, selection], closeTip)
 onHide(closeTip)
 onResize(closeTip)
+onUnload(tooltip.dispose)
 
 function onShowTip(event: EChartsTooltipEvent) {
   const { dataIndex } = event
-  const box = trend.value && layoutEChartsTooltip(trend.value, event, compare.value ? 222 : 170, 174)
-  if (!box || dataIndex == null || !weekdays[dataIndex] || collapsed.value || loading.value || legendEmpty.value) {
+  if (dataIndex == null || !weekdays[dataIndex] || collapsed.value || loading.value || legendEmpty.value) {
     hideTip()
     return
   }
-  updateTipMask(box)
+  const box = tooltip.show(trend.value?.chart, event, compare.value ? 222 : 170, 174)
+  if (!box) {
+    tipIndex.value = -1
+    return
+  }
   tipIndex.value = dataIndex
   tipStyle.value = `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`
 }
@@ -368,7 +338,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
-        long-press-inspect disable-scroll :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
+        long-press-inspect horizontal-lock :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
         @inited="onTrendReady" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="hideTip" @datazoom="closeTip"
       >
@@ -401,7 +371,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <view class="orders-frame">
         <ECharts
           class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]"
-          long-press-inspect disable-scroll dispose-on-hide autoresize @error="handleError"
+          long-press-inspect horizontal-lock dispose-on-hide autoresize @error="handleError"
         />
       </view>
     </view>

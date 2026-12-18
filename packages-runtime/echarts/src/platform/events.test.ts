@@ -1,5 +1,5 @@
 import type { EChartsType } from 'echarts'
-import { init } from 'echarts'
+import { init, registerMap } from 'echarts'
 import { describe, expect, it, vi } from 'vitest'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, dispatchTouch, layoutEChartsTooltip, tooltipEvent } from './events'
 
@@ -155,6 +155,124 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('defers chart events until a horizontal drag, tap or long press wins over scrolling', () => {
+    vi.useFakeTimers()
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const events: string[] = []
+      for (const name of ['mousedown', 'mouseup', 'click', 'mousemove', 'globalout']) {
+        chart.getZr().on(name, (event) => {
+          events.push(`${name}:${event.offsetX}`)
+        })
+      }
+      let lock = true
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: fn => setTimeout(fn, 16, 0) as unknown as number,
+        cancelAnimationFrame: id => clearTimeout(id),
+      }, { value: { left: 20, top: 40 } }, () => lock)
+      const at = (x: number, y = 50) => ({ touches: [{ x, y }] })
+      const release = (x: number, y = 50) => touch.end({ changedTouches: at(x, y).touches }, false, -1)
+
+      touch.start(at(40), true)
+      touch.move(at(43, 57))
+      vi.advanceTimersByTime(16)
+      touch.move({ touches: [{ clientX: 63, clientY: 105 }] })
+      touch.move(at(190))
+      vi.advanceTimersByTime(300)
+      release(40)
+      touch.start(at(40), true)
+      touch.end({}, true)
+      vi.advanceTimersByTime(300)
+      expect(events).toEqual([])
+
+      touch.start(at(40))
+      touch.move(at(58, 53))
+      touch.move(at(65, 150))
+      release(65, 150)
+      expect(events.splice(0)).toEqual(['mousedown:40', 'mousemove:65', 'mouseup:65'])
+
+      touch.start(at(40))
+      touch.move(at(65))
+      touch.end({}, true)
+      vi.advanceTimersByTime(16)
+      expect(events.splice(0)).toEqual(['mousedown:40', 'mouseup:-1', 'globalout:undefined'])
+
+      touch.start(at(70))
+      release(70)
+      expect(events.splice(0)).toEqual(['mousemove:70', 'mousedown:70', 'mouseup:70', 'click:70'])
+
+      touch.start(at(80), true)
+      vi.advanceTimersByTime(300)
+      expect(events.splice(0)).toEqual(['mousemove:80'])
+      touch.move(at(110))
+      release(110)
+      expect(events.splice(0)).toEqual(['mousemove:110'])
+
+      lock = false
+      touch.start(at(50))
+      expect(events).toEqual(['mousedown:50', 'mousemove:50'])
+      touch.clear()
+    }
+    finally {
+      chart.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['tree', 'graph', 'geo'] as const)('pans and pinches a real %s without roaming on vertical scroll', (type) => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      if (type === 'geo') {
+        registerMap('touch-square', {
+          type: 'FeatureCollection',
+          features: [{
+            type: 'Feature',
+            properties: { name: 'square' },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]],
+            },
+          }],
+        })
+        chart.setOption({ animation: false, geo: { map: 'touch-square', roam: true } })
+      }
+      else {
+        const data = type === 'graph'
+          ? [{ name: 'A', x: 10, y: 20 }, { name: 'B', x: 40, y: 70 }]
+          : [{ name: 'A', children: [{ name: 'B' }] }]
+        chart.setOption({ animation: false, series: [{ type, roam: true, data }] })
+      }
+      const forward = vi.fn()
+      bindChartEvents(chart, [`${type}roam`], forward)
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 40, top: 60 } }, () => true)
+      const from = { touches: [{ x: 150, y: 90 }] }
+      touch.start(from)
+      touch.move({ touches: [{ x: 153, y: 125 }] })
+      touch.end({ changedTouches: from.touches }, false, -1)
+      expect(forward).not.toHaveBeenCalled()
+      touch.start(from)
+      touch.move({ touches: [{ pageX: 220, pageY: 160 }] })
+      touch.end({ changedTouches: [{ x: 180, y: 100 }] }, false, -1)
+      expect(forward).toHaveBeenCalledWith(`${type}roam`, expect.objectContaining({ dx: 30, dy: 10 }))
+
+      touch.start(from, true)
+      touch.start({ touches: [{ x: 140, y: 95 }, { x: 180, y: 95 }] }, true)
+      touch.move({
+        target: { offsetLeft: 40, offsetTop: 260 },
+        touches: [{ clientX: 160, clientY: 155 }, { pageX: 240, pageY: 355 }],
+      })
+      touch.end({ changedTouches: [{ x: 120, y: 95 }] }, false, -1)
+      expect(forward).toHaveBeenLastCalledWith(`${type}roam`, expect.objectContaining({ originX: 160, originY: 95, zoom: expect.any(Number) }))
+      expect(forward.mock.calls.at(-1)?.[1].zoom).toBeGreaterThan(1)
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
   it('keeps long-press inspection separate from taps, quick drags and pinch', () => {
     vi.useFakeTimers()
     const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
@@ -377,5 +495,13 @@ describe('ECharts touch coordinates', () => {
 
     expect(localPosition).toMatchObject({ x: 12, y: 18 })
     expect(clientPosition).toMatchObject({ x: 12, y: 18 })
+    const mixed = dispatchTouch(chart, {
+      currentTarget: { offsetLeft: 40, offsetTop: 260 },
+      changedTouches: [{ x: 0, clientX: 100, clientY: Number.NaN, pageY: 278 }],
+    }, 'start', { left: 40, top: 60 })
+    expect(mixed).toMatchObject({ x: 0, y: 18 })
+    dispatch.mockClear()
+    dispatchTouch(chart, { touches: [{ x: 0 }] }, 'start', { left: 40, top: 60 })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 })

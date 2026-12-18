@@ -198,7 +198,12 @@ export function resolveCanvasPixelRatio(legacy: boolean, configured: number | un
 /** 部分微信宿主能返回节点，但没有可用的 2D 上下文。仅在存在旧版接口时允许降级。 */
 export function resolveCanvas2D(node: { getContext?: (type: '2d') => CanvasRenderingContext2D | null } | undefined, canFallback: boolean) {
   try {
-    return node?.getContext?.('2d') ?? undefined
+    const context = node?.getContext?.('2d')
+    // 部分多端宿主能返回节点，却只提供旧版命令队列，不能交给 2D 渲染器。
+    if (context && canFallback && (typeof context.setTransform !== 'function' || typeof context.clearRect !== 'function')) {
+      return undefined
+    }
+    return context ?? undefined
   }
   catch (error) {
     if (!canFallback) {
@@ -218,6 +223,54 @@ export function canvasDataURL(node: CanvasNodeLike | null | undefined, type = 'i
     throw new Error('Canvas export returned an empty image.')
   }
   return url
+}
+
+/** 部分 Skyline 宿主的 canvas.node 查询不会返回，但支持离屏 2D 和原生 image。 */
+export function needsCanvasPreview(renderer?: string, wx?: { canIUse?: (key: string) => boolean, createOffscreenCanvas?: unknown }) {
+  return renderer === 'skyline' && typeof wx?.createOffscreenCanvas === 'function' && wx.canIUse?.('canvas.type.2d') === false
+}
+
+/** 仅在离屏降级模式发送最新一帧，限制图片编码和逻辑层到视图层的传输频率。 */
+export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string) => void, report: (error: unknown) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+  function flush() {
+    timer = undefined
+    try {
+      publish(canvasDataURL(node))
+    }
+    catch (error) {
+      disposed = true
+      report(error)
+    }
+  }
+  return {
+    schedule() {
+      if (!disposed && timer === undefined) {
+        timer = setTimeout(flush, 100)
+      }
+    },
+    dispose() {
+      disposed = true
+      clearTimeout(timer)
+    },
+  }
+}
+
+/** Skyline 或桌面端可能只有 tap，已有触摸序列时不能再合成一次点击。 */
+export function canvasTapPoint(
+  detail: { x?: number, y?: number } | undefined,
+  bounds: { left: number, top: number },
+  sinceTouch: number,
+) {
+  if (sinceTouch < 400 || detail?.x == null || detail.y == null) {
+    return
+  }
+  const x = detail.x - bounds.left
+  const y = detail.y - bounds.top
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    return { x, y }
+  }
 }
 
 interface ImageFileSystem {

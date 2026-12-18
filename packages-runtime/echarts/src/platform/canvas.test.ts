@@ -1,7 +1,44 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptLegacyContext, createCanvasAdapter, createEChartsCanvasId, imageBase64, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
+import { adaptLegacyContext, canvasTapPoint, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from './canvas'
 
 describe('ECharts canvas adapters', () => {
+  it('only selects the preview bridge for Skyline hosts missing native 2D', () => {
+    const host = { createOffscreenCanvas: vi.fn(), canIUse: () => false }
+    expect(needsCanvasPreview('skyline', host)).toBe(true)
+    expect(needsCanvasPreview('webview', host)).toBe(false)
+    expect(needsCanvasPreview('skyline', { ...host, canIUse: () => true })).toBe(false)
+    expect(needsCanvasPreview('skyline', {})).toBe(false)
+  })
+
+  it('coalesces Skyline paints, cancels deferred encoding and stops after an encoding error', () => {
+    vi.useFakeTimers()
+    try {
+      const node = { width: 10, height: 10, getContext: () => ({} as CanvasRenderingContext2D), toDataURL: vi.fn(() => 'data:image/png;base64,YQ==') }
+      const publish = vi.fn()
+      const report = vi.fn()
+      const preview = createCanvasPreview(node, publish, report)
+      preview.schedule()
+      preview.schedule()
+      vi.advanceTimersByTime(100)
+      expect(publish).toHaveBeenCalledExactlyOnceWith('data:image/png;base64,YQ==')
+      preview.schedule()
+      preview.dispose()
+      vi.advanceTimersByTime(100)
+      expect(node.toDataURL).toHaveBeenCalledTimes(1)
+      const failed = createCanvasPreview(node, publish, report)
+      node.toDataURL.mockReturnValue('data:,')
+      failed.schedule()
+      vi.advanceTimersByTime(100)
+      failed.schedule()
+      vi.advanceTimersByTime(100)
+      expect(report).toHaveBeenCalledTimes(1)
+      expect(publish).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports current logical bounds for connected exports regardless of backing resolution', () => {
     let layout = { left: 12, top: -36, width: 320, height: 200 }
     const node = { width: 320, height: 200, getContext: () => ({} as CanvasRenderingContext2D) }
@@ -53,7 +90,7 @@ describe('ECharts canvas adapters', () => {
   })
 
   it('reuses the native context without acquiring it twice', () => {
-    const context = {} as CanvasRenderingContext2D
+    const context = { clearRect: vi.fn(), setTransform: vi.fn() } as unknown as CanvasRenderingContext2D
     const node = { width: 100, height: 60, getContext: vi.fn(() => context) }
     const context2D = resolveCanvas2D(node, true)
     const adapter = createCanvasAdapter({ width: 100, height: 60, id: 'native', node, context2D })
@@ -72,7 +109,17 @@ describe('ECharts canvas adapters', () => {
     expect(resolveCanvas2D({}, true)).toBeUndefined()
     expect(resolveCanvas2D({ getContext: () => null }, true)).toBeUndefined()
     expect(resolveCanvas2D(node, true)).toBeUndefined()
+    const commandQueue = { getContext: () => ({ clearRect: vi.fn() } as unknown as CanvasRenderingContext2D) }
+    expect(resolveCanvas2D(commandQueue, true)).toBeUndefined()
     expect(() => resolveCanvas2D(node, false)).toThrow(unavailable)
+  })
+
+  it('routes tap-only hosts to local chart coordinates once without replaying touch events', () => {
+    const rect = { left: 8, top: -40 }
+    expect(canvasTapPoint({ x: 8, y: 15 }, rect, Infinity)).toEqual({ x: 0, y: 55 })
+    expect(canvasTapPoint({ x: 8, y: 15 }, rect, 20)).toBeUndefined()
+    expect(canvasTapPoint({ y: 20 }, rect, 500)).toBeUndefined()
+    expect(canvasTapPoint({ x: 15, y: Number.NaN }, rect, 500)).toBeUndefined()
   })
 
   it('caps the device ratio without upscaling smaller canvases', () => {

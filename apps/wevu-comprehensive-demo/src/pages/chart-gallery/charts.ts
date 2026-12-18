@@ -336,12 +336,15 @@ const examples: Example[] = [
     id: 'graph',
     name: '关系图',
     title: '跨团队协作网络',
+    disableScroll: true,
     create: () =>
       defineEChartsOptions({
         series: [
           {
             type: 'graph',
             layout: 'circular',
+            roam: true,
+            scaleLimit: { min: 0.6, max: 5 },
             top: 32,
             bottom: 32,
             symbolSize: 42,
@@ -403,11 +406,14 @@ const examples: Example[] = [
     id: 'tree',
     name: '树图',
     title: '站点内容结构',
+    disableScroll: true,
     create: () =>
       defineEChartsOptions({
         series: [
           {
             type: 'tree',
+            roam: true,
+            scaleLimit: { min: 0.6, max: 5 },
             left: 50,
             right: 54,
             top: 14,
@@ -505,6 +511,7 @@ const examples: Example[] = [
     id: 'map',
     name: '地图',
     title: '园区客流 · 示意地图',
+    disableScroll: true,
     create: () =>
       defineEChartsOptions({
         visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#dbeafe', '#5275d5'] } },
@@ -512,6 +519,8 @@ const examples: Example[] = [
           {
             type: 'map',
             map: campusMap(),
+            roam: true,
+            scaleLimit: { min: 0.6, max: 5 },
             top: 16,
             bottom: 16,
             label: { show: true },
@@ -525,10 +534,13 @@ const examples: Example[] = [
     id: 'lines',
     name: '路径图',
     title: '园区接驳线路',
+    disableScroll: true,
     create: () =>
       defineEChartsOptions({
         geo: {
           map: campusMap(),
+          roam: true,
+          scaleLimit: { min: 0.6, max: 5 },
           top: 16,
           bottom: 16,
           label: { show: true },
@@ -538,6 +550,8 @@ const examples: Example[] = [
           {
             type: 'lines',
             coordinateSystem: 'geo',
+            zlevel: 1,
+            effect: { show: true, symbol: 'arrow', symbolSize: 9, period: 3, trailLength: 0.18 },
             symbol: ['circle', 'arrow'],
             symbolSize: 9,
             lineStyle: { color: '#355cd5', opacity: 0.9, curveness: 0.22, width: 3 },

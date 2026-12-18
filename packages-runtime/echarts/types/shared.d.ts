@@ -74,11 +74,13 @@ export interface EChartsProps {
   canvasType?: '2d' | 'legacy'
   /** 限制 2D 画布的像素比，不改变布局和触摸坐标。 */
   maxPixelRatio?: number
-  /** 单张主画布的物理像素总量上限，0 表示不限。 */
+  /** 单图主画布和预估图层的物理像素总量上限，0 表示不限。 */
   maxCanvasPixels?: number
   /** 主画布任一物理边长的像素上限，0 表示不限。 */
   maxCanvasSide?: number
   disableScroll?: boolean
+  /** 纵向滚动容器内仅接管横向单指拖动，保留点击、长按和双指缩放。 */
+  horizontalLock?: boolean
   supportHover?: boolean
   /** 最后一根手指松开后派发离开事件的延迟（毫秒），默认 1500，0 立即，负数关闭延时离开。 */
   touchLeaveDelay?: number

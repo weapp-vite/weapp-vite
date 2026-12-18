@@ -69,6 +69,7 @@
     "src/platform/canvas.ts",
     "src/platform/echarts.ts",
     "src/platform/events.ts",
+    "src/platform/layers.ts",
     "src/types.ts",
     "src/update.ts",
     "types"

@@ -1,5 +1,5 @@
 export { defineEChartsOptions } from './core'
 export { ECharts } from './index'
 export { provideEChartsCanvasBudget, provideZRender } from './injection'
-export { layoutEChartsTooltip } from './platform'
+export { createEChartsOverlay, createEChartsTooltip, createHeatmapIndex, createScatterIndex, dispatchMouseEvent, layoutEChartsTooltip } from './platform'
 export * from 'echarts'

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
-import { canvasEngine, provideECharts, provideEChartsOption } from '@wevu/echarts'
+import { canvasEngine, createHeatmapIndex, createScatterIndex, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { computed, onAddToFavorites, onLoad, onShareAppMessage, onShareTimeline, ref, useTemplateRef } from 'wevu'
 import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficBreak, trafficWindow } from './charts'
 
 definePageMeta({ layout: false })
-definePageJson({ navigationBarTitleText: 'ECharts 图表画廊' })
+definePageJson({ navigationBarTitleText: 'ECharts 图表画廊', pageOrientation: 'auto' })
 
 const active = ref(0)
 const preview = useTemplateRef<EChartsInstance>('preview')
@@ -30,7 +30,12 @@ let initialSeries: string | undefined
 let initialMonth = 0
 let initialLegendDay = 0
 const overview = ref(false)
+const densePage = ref(-1)
+const denseMode = computed(() => densePage.value >= 0)
 const title = computed(() => {
+  if (denseMode.value) {
+    return `${getExample(active.value).name} · 30,000 点`
+  }
   if (overview.value) {
     return '小时客流 · 全周概览'
   }
@@ -39,7 +44,75 @@ const title = computed(() => {
 const isAxisBreak = computed(() => getExample(active.value).id === 'axis-break')
 const expanded = ref(false)
 let initialExpanded = false
+const denseTip = ref('')
+const supportsDense = computed(() => ['scatter', 'heatmap'].includes(getExample(active.value).id))
+
+// 只把当前窗口和读数交给组件。索引保留在逻辑层，退出大数据模式后即可回收。
+function createWindowReader() {
+  function build(heat: boolean) {
+    const rows = Array.from({ length: 30000 }, (_, i) => {
+      const x = i % 300
+      const y = Math.floor(i / 300)
+      return heat ? [x, y, (x * 37 + y * 19) % 101] : [x + (i * 17 % 97) / 100, y + (i * 13 % 89) / 100]
+    })
+    return { rows, index: heat ? createHeatmapIndex(rows) : createScatterIndex(rows) }
+  }
+  let source: ReturnType<typeof build> | undefined
+  const view = computed(() => {
+    const page = densePage.value
+    if (page < 0) {
+      source = undefined
+      return
+    }
+    source ??= build(getExample(active.value).id === 'heatmap')
+    const x = page % 10 * 30
+    const y = Math.floor(page / 10) * 20
+    const bounds = { xMin: x, xMax: x + 29.99, yMin: y, yMax: y + 19.99 }
+    return { x, y, bounds, source, ...source.index.window(bounds) }
+  })
+  return () => view.value
+}
+const readWindow = createWindowReader()
+
+function setWindow(page: number) {
+  denseTip.value = ''
+  count.value = batchSize
+  densePage.value = page
+  if (page < 0) {
+    readWindow()
+  }
+}
+
+function showPoint(index: number) {
+  const point = readWindow()?.source.rows[index]
+  denseTip.value = point ? `#${index + 1} · ${point.map(n => Number(n.toFixed(2))).join(' / ')}` : ''
+}
+
+function readPoint({ x, y }: EChartsEvents['blankclick']) {
+  const chart = preview.value
+  const view = readWindow()
+  if (!chart || !view || !chart.containPixel({ gridIndex: 0 }, [x, y])) {
+    denseTip.value = ''
+    return
+  }
+  const { source } = view
+  const finder = { seriesIndex: 0 }
+  const [a, b] = chart.convertFromPixel(finder, [x, y])
+  let index: number
+  if ('hit' in source.index) {
+    index = source.index.hit(view.x + a, view.y + b, view.bounds)
+  }
+  else {
+    const [u, v] = chart.convertToPixel(finder, [a + 1, b + 1])
+    index = source.index.nearest(a, b, 9, { bounds: view.bounds, xScale: Math.abs(u - x), yScale: Math.abs(v - y) })
+  }
+  showPoint(index)
+}
+
 const forwardEvents = computed(() => {
+  if (densePage.value >= 0) {
+    return ['itemclick', 'blankclick'] as const
+  }
   if (isAxisBreak.value) {
     return ['axisbreakchanged'] as const
   }
@@ -180,6 +253,28 @@ onAddToFavorites(shareChart)
 provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
+  const view = readWindow()
+  if (view) {
+    const { x, y, data } = view
+    const grid = { left: 36, top: 12, right: 18, bottom: 30 }
+    if (example.id === 'heatmap') {
+      return defineEChartsOptions({
+        animation: false,
+        grid,
+        xAxis: { type: 'category', data: Array.from({ length: 30 }, (_, i) => String(x + i)) },
+        yAxis: { type: 'category', data: Array.from({ length: 20 }, (_, i) => String(y + i)) },
+        visualMap: { show: false, min: 0, max: 100, inRange: { color: ['#dbeafe', '#3456c9'] } },
+        series: [{ type: 'heatmap', data: data.map(([a, b, value]) => [a - x, b - y, value]) }],
+      })
+    }
+    return defineEChartsOptions({
+      animation: false,
+      grid,
+      xAxis: { min: x, max: x + 30 },
+      yAxis: { min: y, max: y + 20 },
+      series: [{ type: 'scatter', symbolSize: 5, data }],
+    })
+  }
   const option = example.detail && detailDay.value >= 0 ? example.detail(detailDay.value) : example.create()
   if (initialExpanded && option.yAxis && !Array.isArray(option.yAxis) && 'breaks' in option.yAxis) {
     const axisBreak = option.yAxis.breaks?.[0]
@@ -225,6 +320,11 @@ function previewOption() {
 provideEChartsOption('preview', previewOption)
 
 function openDay({ seriesType, dataIndex }: EChartsEvents['itemclick']) {
+  const view = readWindow()
+  if (view) {
+    showPoint(view.sourceIndices[dataIndex] ?? -1)
+    return
+  }
   if (getExample(active.value).detail && detailDay.value < 0 && seriesType === 'bar' && days[dataIndex]) {
     detailDay.value = dataIndex
   }
@@ -284,6 +384,7 @@ function select(index: number) {
   if (active.value === index) {
     return
   }
+  setWindow(-1)
   count.value = batchSize
   detailDay.value = -1
   dark.value = false
@@ -306,10 +407,11 @@ function select(index: number) {
 }
 
 function onError(error: Error) {
-  if (ready.value) {
+  if (ready.value && preview.value?.chart) {
     failure.value = error.message || '图表更新失败'
     return
   }
+  ready.value = false
   failure.value = error.name === 'TimeoutError' ? '画布查询超时' : '图表加载失败'
 }
 </script>
@@ -325,7 +427,8 @@ function onError(error: Error) {
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
-          :canvas-query-timeout="5000" @itemclick="openDay" @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
+          :canvas-query-timeout="5000" @itemclick="openDay" @blankclick="readPoint"
+          @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
         />
         <view v-if="!ready" class="preview-status">
           <button v-if="failure" size="mini" @tap="retryPreview">{{ failure }}，点击重试</button>
@@ -340,7 +443,19 @@ function onError(error: Error) {
         <text>{{ overview ? '全部 168 小时' : '拖动手柄调整范围' }}</text>
         <button size="mini" @tap="toggleWindow">{{ overview ? '周末滑块' : '全周概览' }}</button>
       </view>
-      <view v-if="ready && (themeHint || isPriceVolume)" class="batch-actions">
+      <view v-if="ready && supportsDense" class="batch-actions">
+        <button v-if="densePage < 0" size="mini" @tap="setWindow(0)">查看 3 万点</button>
+        <template v-else>
+          <button size="mini" :disabled="densePage === 0" @tap="setWindow(densePage - 1)">上一窗</button>
+          <text>{{ densePage + 1 }} / 50</text>
+          <button size="mini" :disabled="densePage === 49" @tap="setWindow(densePage + 1)">下一窗</button>
+          <button size="mini" @tap="setWindow(-1)">返回</button>
+        </template>
+      </view>
+      <view v-if="ready && densePage >= 0" class="batch-actions">
+        <text>{{ denseTip || '每窗 600 点 · 点击查看原始编号和坐标' }}</text>
+      </view>
+      <view v-if="ready && densePage < 0 && (themeHint || isPriceVolume)" class="batch-actions">
         <template v-if="isPriceVolume">
           <button size="mini" @tap="showQuoteDays(3)">近三日</button>
           <button size="mini" @tap="showQuoteDays(days.length)">全周</button>
@@ -352,7 +467,7 @@ function onError(error: Error) {
         <text>全天 24 小时</text>
         <button size="mini" @tap="detailDay = -1">返回周汇总</button>
       </view>
-      <view v-if="ready && canAppend" class="batch-actions">
+      <view v-if="ready && canAppend && densePage < 0" class="batch-actions">
         <text>{{ count }} 个点</text>
         <button size="mini" :disabled="count >= maxPoints" @tap="appendBatch">追加 {{ batchSize }} 个</button>
         <button size="mini" :disabled="count === batchSize" @tap="resetBatch">重置</button>

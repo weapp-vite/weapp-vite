@@ -1,0 +1,166 @@
+import type { BarSeriesOption, EChartsOption, LinesSeriesOption, ScatterSeriesOption } from 'echarts'
+import { init } from 'echarts'
+import { describe, expect, it, vi } from 'vitest'
+import { createCanvasLayerPlan, estimateCanvasLayers, guardChartAnimation } from './layers'
+
+it('stops and reports only the failing ZRender instance, even if it wakes up again', () => {
+  const create = () => init(null, undefined, { renderer: 'svg', ssr: true, width: 160, height: 100 })
+  const first = create()
+  const second = create()
+  const animation = first.getZr().animation
+  const other = second.getZr().animation
+  const stop = vi.spyOn(animation, 'stop')
+  const error = new Error('drawImage failed')
+  const draw = vi.fn(() => {
+    throw error
+  })
+  const render = vi.fn()
+  const report = vi.fn()
+  animation.on('frame', draw)
+  other.on('frame', render)
+  const cleanup = guardChartAnimation(first, report)
+  try {
+    animation.update(true)
+    expect(draw).not.toHaveBeenCalled()
+    animation.update()
+    expect(stop).toHaveBeenCalledOnce()
+    first.getZr().wakeUp()
+    animation.update()
+    expect(stop).toHaveBeenCalledTimes(2)
+    expect(draw).toHaveBeenCalledOnce()
+    expect(report).toHaveBeenCalledExactlyOnceWith(error)
+    other.update()
+    expect(render).toHaveBeenCalledOnce()
+    cleanup()
+    expect(() => animation.update()).toThrow(error)
+  }
+  finally {
+    cleanup()
+    first.dispose()
+    second.dispose()
+  }
+})
+
+const trail: LinesSeriesOption = { type: 'lines', effect: { show: true } }
+const scatter: ScatterSeriesOption = { type: 'scatter', progressive: 1, progressiveThreshold: 2, data: [[1, 1]] }
+
+describe('single-canvas buffer estimates', () => {
+  it('counts distinct zlevels, not drawing order, point contents or the largest level number', () => {
+    expect(estimateCanvasLayers()).toBe(1)
+    expect(estimateCanvasLayers({ series: [{ type: 'line', z: 5 }, { type: 'bar', z: 10 }] })).toBe(1)
+    expect(estimateCanvasLayers({
+      geo: { zlevel: -2 },
+      title: { text: 'A', zlevel: 20 },
+      series: [{ type: 'line', zlevel: 20 }, { type: 'bar', zlevel: 0 }],
+    })).toBe(4)
+  })
+
+  it('includes nested graphic layers without walking ordinary dataset records', () => {
+    expect(estimateCanvasLayers({
+      graphic: { elements: [{ type: 'group', children: [{ type: 'rect', zlevel: 3 }] }] },
+      dataset: { source: [{ zlevel: 10, cost: 1 }] },
+    })).toBe(3)
+  })
+
+  it('reserves distinct levels across media and timeline overrides before internal switches', () => {
+    expect(estimateCanvasLayers({
+      baseOption: { series: { id: 'a', type: 'bar', data: [1] } },
+      options: [{ series: { id: 'a', zlevel: 1 } }, { series: { id: 'a', zlevel: 2 } }],
+      media: [{ option: { series: { id: 'a', zlevel: 2 } } }, { option: { series: { id: 'a', zlevel: 3 } } }],
+    })).toBe(5)
+  })
+
+  it('shares a trail buffer only for consecutive lines with the same effect and level', () => {
+    expect(estimateCanvasLayers({ series: { ...trail, effect: { show: true, trailLength: 0 } } })).toBe(1)
+    expect(estimateCanvasLayers({ series: { ...trail, effect: { show: false, trailLength: 0.3 } } })).toBe(1)
+    expect(estimateCanvasLayers({ series: [trail, { ...trail, effect: { show: true, trailLength: 0.2 } }] })).toBe(4)
+    expect(estimateCanvasLayers({ series: [trail, { ...trail, effect: { show: true, trailLength: 0.5 } }] })).toBe(6)
+    expect(estimateCanvasLayers({ series: [trail, scatter] })).toBe(5)
+    expect(estimateCanvasLayers({ series: [scatter, trail] })).toBe(4)
+  })
+
+  it('accounts for incremental sublayers and the distinct scatter zlevel threshold', () => {
+    const data = [[1, 1], [2, 2]]
+    const atThreshold = { ...scatter, data }
+    expect(estimateCanvasLayers({ series: scatter })).toBe(1)
+    expect(estimateCanvasLayers({ series: [atThreshold, atThreshold] })).toBe(3)
+    expect(estimateCanvasLayers({ series: { ...atThreshold, progressive: 0 } })).toBe(1)
+    const above = { ...atThreshold, progressiveThreshold: 1 }
+    expect(estimateCanvasLayers({ series: [above, above] })).toBe(4)
+    expect(estimateCanvasLayers({ series: { ...above, progressive: 0 } })).toBe(3)
+    const bar: BarSeriesOption = { type: 'bar', progressiveThreshold: 2, data: [1, 2] }
+    expect(estimateCanvasLayers({ series: bar })).toBe(1)
+    expect(estimateCanvasLayers({ title: { text: 'A' }, series: { ...bar, large: true } })).toBe(4)
+  })
+})
+
+describe('canvas layer reservations', () => {
+  it('keeps cached levels across partial updates, but discards rejected estimates and resets on replacement', () => {
+    const plan = createCanvasLayerPlan()
+    const option = (zlevel: number): EChartsOption => ({ series: { id: 'sales', type: 'bar', zlevel } })
+    expect(plan.estimate(option(1))).toBe(3)
+    plan.commit()
+    expect(plan.estimate(option(2))).toBe(4)
+    expect(plan.estimate(option(3))).toBe(4)
+    plan.commit()
+    expect(plan.estimate(option(1))).toBe(4)
+    expect(plan.estimate(option(1), true)).toBe(3)
+    plan.commit()
+    expect(plan.estimate({ series: { id: 'sales', data: [1, 2] } })).toBe(3)
+  })
+
+  it('requires a fresh painter only when a replacement abandons cached offscreen buffers', () => {
+    const plan = createCanvasLayerPlan()
+    const first: EChartsOption = { series: { type: 'line', zlevel: 1 } }
+    plan.estimate({ series: { type: 'line' } })
+    plan.commit()
+    expect(plan.estimate(first, true)).toBe(3)
+    expect(plan.needsReset()).toBe(false)
+    plan.commit()
+    expect(plan.estimate(first, true)).toBe(3)
+    expect(plan.needsReset()).toBe(false)
+    expect(plan.estimate({ series: { type: 'line', zlevel: 2 } }, true)).toBe(3)
+    expect(plan.needsReset()).toBe(true)
+    plan.commit()
+    expect(plan.needsReset()).toBe(false)
+    plan.estimate(first)
+    expect(plan.needsReset()).toBe(false)
+    plan.estimate({ series: { type: 'line' } }, true)
+    expect(plan.needsReset()).toBe(true)
+  })
+
+  it('merges partial series by id, and retains only data counts, not mutable input', () => {
+    const plan = createCanvasLayerPlan()
+    const data = [[1, 1]]
+    const option: EChartsOption = { series: [{ id: 'normal', type: 'bar' }, { ...scatter, id: 'points', data }] }
+    expect(plan.estimate(option)).toBe(1)
+    plan.commit()
+    data.push([2, 2])
+    expect(plan.estimate({ title: { text: 'A' } })).toBe(1)
+    expect(plan.estimate({ series: { id: 'points', data: [[1, 1], [2, 2]] } })).toBe(3)
+    plan.commit()
+    expect(plan.estimate({ series: { id: 'points', progressiveThreshold: 1 } })).toBe(4)
+  })
+
+  it('keeps both named and positional series in a mixed option', () => {
+    const plan = createCanvasLayerPlan()
+    expect(plan.estimate({ series: [{ id: 'a', type: 'pie', zlevel: 3 }, { ...scatter, zlevel: 5 }] })).toBe(4)
+    plan.commit()
+    expect(plan.estimateAppend({ seriesIndex: 1, data: [[2, 2]] })).toBe(5)
+  })
+
+  it('counts committed append batches once and does not reserve rejected data', () => {
+    const plan = createCanvasLayerPlan()
+    const batch = { seriesIndex: 0, data: [[2, 2]] }
+    plan.estimate({ series: { ...scatter, progressiveThreshold: 3 } })
+    plan.commit()
+    expect(plan.estimateAppend(batch)).toBe(1)
+    expect(plan.estimateAppend(batch)).toBe(1)
+    plan.commit()
+    expect(plan.estimateAppend(batch)).toBe(3)
+    plan.commit()
+    expect(plan.estimateAppend(batch)).toBe(3)
+    plan.commit()
+    expect(plan.estimate({ title: { text: 'A' } })).toBe(5)
+  })
+})

@@ -1,4 +1,5 @@
 import type { EChartsType } from 'echarts'
+import type { ComponentView } from 'echarts/core'
 import type { EChartsEngine } from '../types'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
 import { fitCanvas } from './budget'
@@ -36,22 +37,118 @@ function createCanvas(): CanvasNodeLike {
 }
 
 // 与当前引擎模块共享生命周期；离组和销毁时移除，不收集普通单图。
-const groupedCharts = new Set<EChartsType>()
+const groupedCharts = new Map<EChartsType, (() => boolean) | undefined>()
 
-export function setCanvasGroup(chart: EChartsType, group?: string) {
+export function setCanvasGroup(chart: EChartsType, group?: string, isVisible?: () => boolean) {
   chart.group = group ?? ''
   if (group) {
-    groupedCharts.add(chart)
+    groupedCharts.set(chart, isVisible)
   }
   else {
     groupedCharts.delete(chart)
   }
 }
 
+type GroupExportOptions = NonNullable<Parameters<EChartsType['getConnectedDataURL']>[0]>
+
+function fillBackground(context: CanvasRenderingContext2D, color: GroupExportOptions['backgroundColor'], width: number, height: number, left = 0, top = 0) {
+  if (!color) {
+    return false
+  }
+  if (typeof color === 'string') {
+    context.fillStyle = color
+  }
+  else if ('colorStops' in color) {
+    // 全局渐变按物理坐标绘制，相对渐变以当前背景的绘制区域为边界。
+    const w = color.global ? 1 : width
+    const h = color.global ? 1 : height
+    const radial = color.type === 'radial'
+    const x = left + (color.x ?? (radial ? 0.5 : 0)) * w
+    const y = top + (color.y ?? (radial ? 0.5 : 0)) * h
+    const gradient = radial
+      ? context.createRadialGradient(x, y, 0, x, y, (color.r ?? 0.5) * Math.min(w, h))
+      : context.createLinearGradient(x, y, left + (color.x2 ?? 1) * w, top + (color.y2 ?? 0) * h)
+    for (const { offset, color: stop } of color.colorStops) {
+      gradient.addColorStop(offset, stop)
+    }
+    context.fillStyle = gradient
+  }
+  else {
+    return false
+  }
+  context.fillRect(left, top, width, height)
+  return true
+}
+
+function drawMember(
+  context: CanvasRenderingContext2D,
+  member: EChartsType,
+  options: GroupExportOptions,
+  ratio: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  const zr = member.getZr()
+  zr.flush()
+  const dom = member.getDom() as HTMLCanvasElement
+  const { backgroundColor, excludeComponents } = options
+  const excluded = excludeComponents?.length
+    ? zr.storage.getRoots().filter((root) => {
+        const info = (root as ComponentView['group']).__ecComponentInfo
+        return !root.ignore && info && excludeComponents.includes(info.mainType)
+      })
+    : undefined
+  const nativeScale = ratio <= member.getDevicePixelRatio()
+  if (nativeScale && backgroundColor == null && !excluded?.length) {
+    context.drawImage(dom, x, y, width, height)
+    return
+  }
+  // 低倍率时 ZRender 复用屏幕图层，已绘制的底色会盖住导出底色。
+  const original = zr.getBackgroundColor()
+  const repaint = nativeScale && (excluded?.length || (original && original !== 'transparent'))
+  const useScreen = nativeScale && (backgroundColor == null || fillBackground(context, backgroundColor, width, height, x, y))
+  let source = dom
+  try {
+    excluded?.forEach((root) => {
+      root.ignore = true
+    })
+    if (repaint) {
+      // 重新指定背景也会让脏矩形模式重绘被排除组件原来覆盖的区域。
+      zr.painter.setBackgroundColor(backgroundColor == null ? original : 'transparent')
+      zr.painter.refresh({ paintAll: true })
+    }
+    if (!useScreen) {
+      // 纯 ZRender 场景没有 ECharts 模型；渐变缓存也不能写回调用方的配置。
+      const color = backgroundColor ?? (original as GroupExportOptions['backgroundColor']) ?? 'transparent'
+      source = member.renderToCanvas({ pixelRatio: ratio, backgroundColor: typeof color === 'string' ? color : { ...color } })
+    }
+    context.drawImage(source, x, y, width, height)
+  }
+  finally {
+    excluded?.forEach((root) => {
+      root.ignore = false
+    })
+    if (source !== dom) {
+      source.width = 1
+      source.height = 1
+    }
+    if (repaint) {
+      zr.painter.setBackgroundColor(original)
+      zr.painter.refresh({ paintAll: true })
+    }
+    else if (excluded?.length) {
+      // 高倍率只重建显示列表，不重绘屏幕；恢复命中检测所用的列表。
+      zr.storage.updateDisplayList()
+    }
+  }
+}
+
 /** 按逻辑布局合成同组图表，避免在微信离屏画布上额外创建常驻 ZRender 实例。 */
 export function exportCanvasGroup(
   chart: EChartsType,
-  options: NonNullable<Parameters<EChartsType['getConnectedDataURL']>[0]>,
+  options: GroupExportOptions,
   maxPixels: number,
   maxSide: number,
 ) {
@@ -60,16 +157,26 @@ export function exportCanvasGroup(
   let top = Infinity
   let right = -Infinity
   let bottom = -Infinity
-  for (const member of groupedCharts) {
-    if (member.group !== chart.group || member.isDisposed()) {
+  for (const [member, isVisible] of groupedCharts) {
+    if (member.isDisposed()) {
+      groupedCharts.delete(member)
+      continue
+    }
+    if (member.group !== chart.group || isVisible?.() === false) {
       continue
     }
     const rect = member.getDom().getBoundingClientRect()
+    if (!(rect.width > 0 && rect.height > 0)) {
+      continue
+    }
     members.push({ member, rect })
     left = Math.min(left, rect.left)
     top = Math.min(top, rect.top)
     right = Math.max(right, rect.right)
     bottom = Math.max(bottom, rect.bottom)
+  }
+  if (!members.length) {
+    throw new Error('No visible charts in the canvas group.')
   }
   const width = right - left
   const height = bottom - top
@@ -79,16 +186,9 @@ export function exportCanvasGroup(
     target.width = Math.floor(width * ratio)
     target.height = Math.floor(height * ratio)
     const context = target.getContext('2d')
-    if (typeof options.connectedBackgroundColor === 'string') {
-      context.fillStyle = options.connectedBackgroundColor
-      context.fillRect(0, 0, target.width, target.height)
-    }
+    fillBackground(context, options.connectedBackgroundColor, target.width, target.height)
     for (const { member, rect } of members) {
-      member.getZr().flush()
-      const source = ratio <= member.getDevicePixelRatio() && options.backgroundColor == null
-        ? member.getDom() as HTMLCanvasElement
-        : member.renderToCanvas({ pixelRatio: ratio, backgroundColor: options.backgroundColor ?? 'transparent' })
-      context.drawImage(source, (rect.left - left) * ratio, (rect.top - top) * ratio, rect.width * ratio, rect.height * ratio)
+      drawMember(context, member, options, ratio, (rect.left - left) * ratio, (rect.top - top) * ratio, rect.width * ratio, rect.height * ratio)
     }
     return canvasDataURL(target, options.type === 'jpeg' ? 'image/jpeg' : 'image/png')
   }

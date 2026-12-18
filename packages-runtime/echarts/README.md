@@ -286,7 +286,7 @@ const option = defineEChartsOptions({
 
 ### 超大画布和多图预算
 
-单张主画布默认最多 4,194,304 个物理像素、最长边 4096 像素。用 `:max-canvas-pixels="2000000"` 和 `:max-canvas-side="3072"` 调整，分别设为 `0` 可关闭对应限制。Canvas 2D 会在设备像素比和 `max-pixel-ratio` 的基础上继续降低分辨率，必要时低于 1 倍，逻辑尺寸和触摸坐标不变。旧版画布不能降采样，超限时触发 `error`。
+单图默认最多 4,194,304 个物理像素、最长边 4096 像素。用 `:max-canvas-pixels="2000000"` 和 `:max-canvas-side="3072"` 调整，分别设为 `0` 可关闭对应限制。Canvas 2D 会在设备像素比和 `max-pixel-ratio` 的基础上继续降低分辨率，必要时低于 1 倍，逻辑尺寸和触摸坐标不变。旧版画布不能降采样，超限时触发 `error`。
 
 在页面或父组件的 setup 中设置共享额度，限制其后代图表，其他页面不受影响：
 
@@ -298,7 +298,9 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 `usage.usedPixels` 和 `usage.activeCount` 可按需读取，不是响应式状态。设置 `maxInstances` 后，剩余像素按可用名额均分，小图未使用的额度可供后续图表使用。只设置 `maxPixels` 则按初始化顺序分配，不为后续图表预留。实例数已满或无法分配有效宽高时，初始化返回 `null` 并触发 `error`；释放其他图表后可调用 `init()` 重试。隐藏但保留实例、等待延迟回收的画布仍占用额度。长列表建议搭配 `dispose-on-exit`，切页可搭配 `dispose-on-hide`。
 
-尺寸放大超限时组件在原节点重建低分辨率实例，重新触发 `inited`，不要缓存旧实例。缩小时归还像素额度，不自动升高像素比。预算只统计主画布，不含图表数据、原生节点自身开销、额外图层和导出临时图片；按每像素 4 字节估算，240 万像素约为 9.2 MiB，并非进程内存上限。
+尺寸放大或增加图层超限时组件会在原节点重建实例并重新触发 `inited`，不要缓存旧实例。尺寸缩小时归还像素额度，不自动升高像素比。预算包括主画布和根据基础配置、媒体规则及时间轴帧估算的 `zlevel`、渐进绘制层、飞线拖尾缓冲。增量更新保留历史图层预留；切换完整配置时用 `notMerge: true` 释放不需要的层。自绘新增的层、数据、原生节点和导出临时图片不在估算内。按每像素 4 字节估算，240 万像素约为 9.2 MiB，并非进程内存上限。
+
+地图飞线请给 `lines` 设置独立 `zlevel`，避免拖尾影响底图；不需要残影时设置 `effect.trailLength: 0`。画廊的「路径图」可拖动、双指缩放。若某个实例的动画帧绘制抛错，组件会停止并释放出错的实例，触发 `error`，修正配置后可调用 `init()` 重试，不会停止同页其他图表。
 
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
@@ -334,6 +336,12 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 使用 ECharts `media` 可以按画布尺寸调整展示。微信示例在放大趋势图后显示数值标签，并用没有 `query` 的默认分支在缩小时关闭标签。插件会合并 `baseOption.series`、`media[].option.series` 和时间轴 `options[].series` 所需的模块，切换布局时不用额外下载代码。只修改数据或样式的分支可省略 `type`，沿用基础系列。
 
+微信页面需要横竖屏切换时，配置 `pageOrientation: 'auto'` 并开启 `autoresize`。窗口改变时会结束旧触摸并重新测量。仅提供 `tap` 的小程序宿主可通过画布点击位置触发读数；已有触摸序列时不重复派发。多端宿主若没有可用的 2D 上下文但提供旧 API，会降级到旧版画布；2D 原生导出和多层特效仍需要宿主支持。
+
+Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支持 `canvas.type.2d` 但支持离屏画布，组件改用离屏 2D 绘制，原生 `image` 显示并接收触摸。此时 `getCanvasType()` 仍为 `2d`。为限制图片编码和 `setData` 负担，预览上限为 15 万像素、每秒最多 10 次更新。高帧率动画建议使用原生 2D 可用的 WebView 页面。
+
+竖向滚动容器内用 `<ECharts horizontal-lock long-press-inspect />`，不要同时打开 `disable-scroll`。单指轻点仍可选中数据点，纵向拖动不触发图内平移，横向拖动交给图表；长按可查看读数。树图、关系图和地图需要任意方向平移时，请用 `roam: true` 和 `disable-scroll`，并通过 `scaleLimit` 限制缩放范围。
+
 ### 按需转发事件
 
 `<ECharts :forward-events="['itemclick', 'blankclick']" @itemclick="selectItem" @blankclick="clearSelection" />` 可区分数据点与空白点击。`blankclick` 只返回相对画布左上角的 `{ x, y }`（逻辑像素）。图例、静默图元等被 ZRender 命中的区域不算空白。该事件需显式订阅，不改变默认 `zr:click` 的行为。
@@ -359,6 +367,20 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 需要自定义排版时，配置 `tooltip: { trigger: 'axis', showContent: false }`，保留轴指示器并关闭内置浮层。把图表和原生 `<view>` 放在同一个相对定位的容器内。在 `@showtip` 中用 `layoutEChartsTooltip(chart.value, event, 170, 174)` 获取 `left`、`top`、`width`、`height`，按 `px` 设置绝对定位，不要再乘 DPR。画布尚无尺寸时返回 `undefined`。
 
 标题和关闭按钮放在固定区域，其余内容用限定高度的 `<scroll-view scroll-y>`。设置 `:touch-leave-delay="-1"` 让手指离开画布后仍可滚动。主动关闭时，对仍存活的 ECharts 实例调用 `dispatchMouseEvent(instance, 'mouseout', {})`，同时结束悬停和轴指示；仅派发 `hideTip` 可能留下指示线。`@hidetip` 只清理原生浮层，不重复派发离开事件。缩放、切页或容器尺寸变化时也应关闭旧提示。完整示例见综合小程序的每周访问趋势。
+
+`createEChartsTooltip(graphic.Rect, 10)` 返回可复用的提示控制器。`graphic` 从 `@wevu/echarts/core` 按需导入。调用 `controller.show(chart.value.chart, event, 170, 174)` 会按触点定位并在画布中留出透明区域，返回浮层矩形。响应 `hidetip` 时用 `hide()`，主动关闭用 `close()`，卸载用 `dispose()`。普通弹窗用 `createEChartsOverlay(graphic.Rect, radius)`，以 `show(instance, popupRect, canvasRect)` 传入同一视口测得的矩形，滚动后重新测量。遮挡解决方案需要 Canvas 2D 支持 `destination-out`，不改变系统原生控件的层级。
+
+### 大数据窗口与命中
+
+微信画廊的热力图和散点图可切换到 3 万点模式，每次只绘制 600 点。`createHeatmapIndex(rows)` 和 `createScatterIndex(rows)` 从 `@wevu/echarts` 导入，数据行前两列为数值坐标。索引只建一次，坐标或顺序改变后重建，不要把索引和全量数组绑定到小程序模板。
+
+```ts
+const index = createScatterIndex(rows)
+const bounds = { xMin: 0, xMax: 30, yMin: 0, yMax: 20 }
+const { data, sourceIndices } = index.window(bounds)
+```
+
+把 `data` 交给系列；`itemclick` 的 `dataIndex` 用 `sourceIndices[dataIndex]` 还原。点击点间空隙时，用 `convertFromPixel` 还原数据坐标，再以 `index.nearest(x, y, 9, { bounds, xScale, yScale })` 查找 9 个逻辑像素内最近的源下标，两个比例分别为每个数据单位的像素数。热力图使用 `index.hit(x, y, bounds)`，局部类目编号需先加回窗口起点。未命中均返回 `-1`。窗口包含边界，分窗时注意避免重复包含分界点。
 
 ### 分批加载散点数据
 
@@ -406,7 +428,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。
 
-微信 Canvas 2D 可调用 `chart.value.getConnectedDataURL()`，按最近测得的位置拼接同一 `group` 内已初始化的组件，不包含页面文字和原生提示框。传入 `{ pixelRatio: 1, connectedBackgroundColor: '#fff' }` 可指定倍率和间隙底色。合成图片遵循调用方的单图尺寸上限，不代表所有临时图层的总内存上限。请先关闭原生浮层，再导出。直接调用底层 ECharts 实例不经过组件的合成适配。
+微信 Canvas 2D 可调用 `chart.value.getConnectedDataURL()`，按最近测得的位置拼接同一 `group` 内已初始化且可见的组件，不包含页面文字和原生提示框。全部隐藏时抛错。传入 `{ pixelRatio: 1, connectedBackgroundColor: '#fff', excludeComponents: ['legend'] }` 可指定倍率、间隙底色和要排除的组件。`connectedBackgroundColor` 和单图的 `backgroundColor` 都支持纯色、线性和径向渐变。合成图片遵循调用方的单图尺寸上限，不代表所有临时图层的总内存上限。请先关闭原生浮层，再导出。直接调用底层 ECharts 实例不经过组件的合成适配。
 
 等 `finished` 后再导出完整图表。组件 ref 的 `getDataURL({ type: 'png' })` 同步返回带 `data:image/png;base64,` 前缀的地址，要求原生 2D 节点支持 `toDataURL`。微信旧版画布请用异步接口：
 

@@ -4,6 +4,17 @@ import { createCanvasBudget, fitCanvas, fitImageDestination } from './budget'
 const request = { width: 400, height: 300, ratio: 3, legacy: false }
 
 describe('canvas memory limits', () => {
+  it('charges each full-resolution layer and returns the complete reservation on release', () => {
+    const pool = createCanvasBudget({ maxPixels: 1920000 })
+    expect(pool.reserve('routes', { ...request, layers: 4 })).toEqual({ ratio: 2, pixels: 1920000 })
+    expect(() => pool.reserve('extra', request)).toThrow(RangeError)
+    expect(pool.reserve('routes', { ...request, layers: 2, ratio: 2 }).pixels).toBe(960000)
+    expect(pool.reserve('other', { ...request, layers: 2 }).ratio).toBe(2)
+    pool.release('routes')
+    expect(pool.usage.usedPixels).toBe(960000)
+    expect(fitCanvas({ ...request, layers: 3, maxPixels: 360000 }).ratio).toBe(1)
+  })
+
   it('reduces only the destination of a cropped export without mutating caller options', () => {
     const options = Object.freeze({ x: 2, y: 4, width: 160, height: 80, destWidth: 8000, destHeight: 4000, fileType: 'jpg' })
     expect(fitImageDestination(options, request, 2000000, 4096)).toEqual({

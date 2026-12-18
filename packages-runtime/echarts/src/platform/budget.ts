@@ -1,5 +1,5 @@
 export interface CanvasBudgetOptions {
-  /** 同一提供者下所有已初始化画布的主缓冲区总像素数。 */
+  /** 同一提供者下所有已初始化画布的主缓冲区及预估图层总像素数。 */
   maxPixels: number
   /** 同时存活实例上限。指定后为尚未初始化的图表预留像素。 */
   maxInstances?: number
@@ -16,24 +16,25 @@ export interface CanvasRequest {
   ratio: number
   maxPixels?: number
   maxSide?: number
+  layers?: number
   legacy: boolean
 }
 
 /** 只降低物理分辨率，逻辑坐标保持不变。旧版上下文不能修改像素比。 */
 export function fitCanvas(request: CanvasRequest, available = Infinity) {
-  const { width, height, ratio, maxPixels, maxSide, legacy } = request
+  const { width, height, ratio, maxPixels, maxSide, layers = 1, legacy } = request
   if (!(width > 0 && height > 0 && ratio > 0 && Number.isFinite(width * height * ratio))) {
     throw new RangeError('Invalid canvas dimensions or pixel ratio.')
   }
   const limit = Math.min(available, maxPixels && maxPixels > 0 ? maxPixels : Infinity)
   const side = maxSide && maxSide > 0 ? maxSide : Infinity
-  const scale = Math.min(ratio, side / Math.max(width, height), Math.sqrt(limit / (width * height)))
+  const scale = Math.min(ratio, side / Math.max(width, height), Math.sqrt(limit / (width * height * layers)))
   const w = Math.floor(width * scale)
   const h = Math.floor(height * scale)
   if (w < 1 || h < 1 || (legacy && scale < 1)) {
     throw new RangeError('Insufficient canvas pixel budget.')
   }
-  return { ratio: scale, pixels: w * h }
+  return { ratio: scale, pixels: w * h * layers }
 }
 
 /** 临时文件的目标尺寸是物理像素，不能再乘设备像素比或改变源裁剪区域。 */
