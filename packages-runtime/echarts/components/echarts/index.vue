@@ -42,6 +42,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   disableScroll: false,
   supportHover: false,
   touchLeaveDelay: 1500,
+  longPressInspect: false,
   initDelay: 30,
   canvasQueryTimeout: 0,
 })
@@ -664,7 +665,7 @@ function useChart() {
 
   function handleTouchStart(event: EChartsTouchEvent) {
     if (touch) {
-      touch.start(event)
+      touch.start(event, props.longPressInspect)
       forwardNative('native:touchstart', event)
     }
   }

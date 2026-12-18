@@ -140,6 +140,59 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('keeps long-press inspection separate from taps, quick drags and pinch', () => {
+    vi.useFakeTimers()
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const events: string[] = []
+      for (const name of ['mousedown', 'mouseup', 'click', 'mousemove', 'pinch']) {
+        chart.getZr().on(name, (event) => {
+          events.push(`${name}:${event.offsetX}`)
+        })
+      }
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: fn => setTimeout(fn, 16, 0) as unknown as number,
+        cancelAnimationFrame: id => clearTimeout(id),
+      }, { value: { left: 0, top: 0 } })
+      const at = (x: number) => ({ touches: [{ x, y: 50 }] })
+      const release = (x: number) => touch.end({ changedTouches: at(x).touches }, false, -1)
+
+      touch.start(at(40), true)
+      touch.move(at(44))
+      vi.advanceTimersByTime(300)
+      touch.move(at(200))
+      release(200)
+      expect(events.splice(0)).toEqual(['mousemove:40', 'mousemove:44', 'mousemove:200'])
+
+      touch.start(at(40), true)
+      vi.advanceTimersByTime(299)
+      touch.move(at(50))
+      vi.advanceTimersByTime(100)
+      release(50)
+      expect(events.splice(0)).toEqual(['mousemove:40', 'mousedown:40', 'mousemove:50', 'mouseup:50'])
+
+      touch.start(at(70), true)
+      release(70)
+      expect(events.splice(0)).toEqual(['mousemove:70', 'mousedown:70', 'mouseup:70', 'click:70'])
+      touch.start(at(80), true)
+      touch.end({ changedTouches: at(80).touches }, true)
+      expect(events.splice(0)).toEqual(['mousemove:80'])
+
+      touch.start(at(40), true)
+      touch.move(at(65))
+      touch.start({ touches: [{ x: 65, y: 50 }, { x: 120, y: 50 }] }, true)
+      touch.move({ touches: [{ x: 45, y: 50 }, { x: 140, y: 50 }] })
+      vi.advanceTimersByTime(16)
+      expect(events).toContain('mouseup:-1')
+      expect(events.some(event => event.startsWith('pinch:'))).toBe(true)
+      touch.clear()
+    }
+    finally {
+      chart.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves through ZRender only after the last tap and cancels stale timers', () => {
     vi.useFakeTimers()
     const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })

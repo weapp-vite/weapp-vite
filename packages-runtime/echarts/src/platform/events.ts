@@ -166,13 +166,12 @@ function localOffset(local: number | undefined, client: number | undefined, orig
   return local ?? (client ?? origin) - origin
 }
 
-export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: { left: number, top: number }) {
-  const first = phase === 'end'
+function touchPosition(event: EChartsTouchEvent, end: boolean, rect: { left: number, top: number }) {
+  const first = end
     ? event.changedTouches?.[0] ?? event.touches?.[0]
     : event.touches?.[0] ?? event.changedTouches?.[0]
   const x = localOffset(first?.x, first?.clientX, rect.left)
   const y = localOffset(first?.y, first?.clientY, rect.top)
-  const handler = chart.getZr().handler as unknown as EventHandler
   const touch = {
     zrX: x,
     zrY: y,
@@ -182,6 +181,14 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
     stopImmediatePropagation: () => {},
   }
 
+  return { x, y, event: touch }
+}
+
+export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: { left: number, top: number }) {
+  const position = touchPosition(event, phase === 'end', rect)
+  const { event: touch } = position
+  const handler = chart.getZr().handler as unknown as EventHandler
+
   // zrender 在非 DOM 宿主上从 offsetX/Y 计算双指距离和缩放中心。
   if (event.touches && event.touches.length > 1) {
     const touches = Array.from(event.touches, point => ({
@@ -189,7 +196,7 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
       offsetY: localOffset(point.y, point.clientY, rect.top),
     }))
     handler.processGesture?.({ ...touch, touches }, phase === 'move' ? 'change' : phase)
-    return { x, y, event: touch }
+    return position
   }
 
   if (phase === 'start') {
@@ -204,7 +211,7 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
     handler.processGesture?.({ ...touch, touches: [] }, 'end')
   }
 
-  return { x, y, event: touch }
+  return position
 }
 
 export function dispatchMouseEvent(chart: EChartsType, type: string, event: Record<string, unknown>): void {
@@ -221,6 +228,9 @@ export function createTouchHandler(
   let frame: number | undefined
   let pending: EChartsTouchEvent | undefined
   let tap: { x: number, y: number, time: number } | undefined
+  // 只在区分长按的模式下暂缓 mousedown，避免先启动 dataZoom 再回滚。
+  let deferredDown: ReturnType<typeof touchPosition>['event'] | undefined
+  let panning = false
   let leaveTimer: ReturnType<typeof setTimeout> | undefined
   let inside = false
 
@@ -268,16 +278,26 @@ export function createTouchHandler(
     }
     pending = undefined
     tap = undefined
+    deferredDown = undefined
   }
 
   function clear() {
     cancelMove()
+    panning = false
     cancelLeave()
     inside = false
   }
 
+  function stopPan() {
+    if (panning && !chart.isDisposed()) {
+      panning = false
+      dispatchMouseEvent(chart, 'mouseup', { zrX: -1, zrY: -1 })
+    }
+  }
+
   function hide() {
     cancelMove()
+    stopPan()
     leave()
   }
 
@@ -286,22 +306,44 @@ export function createTouchHandler(
   }
 
   return {
-    start(event: EChartsTouchEvent) {
+    start(event: EChartsTouchEvent, longPressInspect = false) {
+      stopPan()
+      if (chart.isDisposed()) {
+        return
+      }
       cancelMove()
       cancelLeave()
       inside = true
-      const { x, y } = dispatchTouch(chart, event, 'start', bounds.value)
-      if ((event.touches?.length ?? 0) <= 1) {
-        tap = { x, y, time: Date.now() }
+      const single = (event.touches?.length ?? 0) <= 1
+      const defer = longPressInspect && single
+      const position = dispatchTouch(chart, event, defer ? 'move' : 'start', bounds.value)
+      if (single) {
+        tap = { x: position.x, y: position.y, time: Date.now() }
+        if (defer) {
+          deferredDown = position.event
+        }
       }
     },
     move(event: EChartsTouchEvent) {
-      if (tap) {
+      if ((event.touches?.length ?? 0) > 1) {
+        stopPan()
+        tap = undefined
+        deferredDown = undefined
+      }
+      else if (tap) {
         const point = event.touches?.[0] ?? event.changedTouches?.[0]
-        if ((event.touches?.length ?? 0) > 1 || !point || !nearStart(
+        if (!point || !nearStart(
           localOffset(point.x, point.clientX, bounds.value.left),
           localOffset(point.y, point.clientY, bounds.value.top),
         )) {
+          if (deferredDown && Date.now() - tap.time < 300) {
+            panning = true
+            dispatchMouseEvent(chart, 'mousedown', deferredDown)
+            deferredDown = undefined
+            if (chart.isDisposed()) {
+              return false
+            }
+          }
           tap = undefined
         }
       }
@@ -313,6 +355,7 @@ export function createTouchHandler(
       return true
     },
     end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500) {
+      const down = deferredDown
       if (cancelled) {
         cancelMove()
       }
@@ -323,9 +366,11 @@ export function createTouchHandler(
       if (chart.isDisposed()) {
         return
       }
-      const position = dispatchTouch(chart, event, 'end', bounds.value)
+      panning = false
+      const position = down ? touchPosition(event, true, bounds.value) : dispatchTouch(chart, event, 'end', bounds.value)
       const click = tap && nearStart(position.x, position.y) && Date.now() - tap.time < 300
       tap = undefined
+      deferredDown = undefined
       if (chart.isDisposed()) {
         return
       }
@@ -337,6 +382,16 @@ export function createTouchHandler(
         return
       }
       if (click) {
+        if (down) {
+          dispatchMouseEvent(chart, 'mousedown', down)
+          if (chart.isDisposed()) {
+            return
+          }
+          dispatchMouseEvent(chart, 'mouseup', position.event)
+          if (chart.isDisposed()) {
+            return
+          }
+        }
         dispatchMouseEvent(chart, 'click', position.event)
       }
       if (inside && !chart.isDisposed() && leaveDelay >= 0) {

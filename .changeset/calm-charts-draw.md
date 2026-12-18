@@ -9,3 +9,5 @@ feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静�
 触摸结束后自动收起图表提示和轴指示器，支持通过 `touch-leave-delay` 调整读数保留时间。
 
 首次初始化等待有效容器尺寸，开启 `autoresize` 后小程序画布可跟随父容器尺寸变化。
+
+支持 `long-press-inspect`，在图内缩放时区分长按滑动读数和直接拖动平移。

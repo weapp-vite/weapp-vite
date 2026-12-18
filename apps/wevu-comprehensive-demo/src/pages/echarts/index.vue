@@ -291,12 +291,12 @@ function handleChartClick(event: EChartsItemClickEvent) {
     </view>
     <view class="chart-mode">
       <text v-if="trendTip">{{ trendTip }}</text>
-      <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 轻触查看数值，双指缩放</text>
+      <text v-else>{{ showBars ? '柱状图' : '折线图' }} · 长按滑动读数，直接拖动平移，双指缩放</text>
     </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
-        :loading="loading" :loading-options="loadingOptions"
+        long-press-inspect disable-scroll :loading="loading" :loading-options="loadingOptions"
         @inited="trendState = 'ready'" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
         @showtip="onShowTip" @hidetip="tipIndex = -1" @datazoom="tipIndex = -1"
       />
@@ -310,7 +310,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
       <view class="orders-frame">
         <ECharts
           class="orders" option-key="orders" :group="group" :visible="!collapsed" :forward-events="[]"
-          dispose-on-hide autoresize @error="handleError"
+          long-press-inspect disable-scroll dispose-on-hide autoresize @error="handleError"
         />
       </view>
     </view>

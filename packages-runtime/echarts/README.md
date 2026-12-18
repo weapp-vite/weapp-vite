@@ -332,6 +332,8 @@ const option = defineEChartsOptions({
 
 ### 微信原生提示框
 
+同时使用轴提示和 `dataZoom.type: 'inside'` 时，可设置 `<ECharts long-press-inspect disable-scroll />`。单指按住 300 毫秒再滑动只移动读数；在 300 毫秒内移动达到 10 个逻辑像素则从起点平移，拖动中途停顿不会改成查看模式。轻点仍可点击图例和数据点，双指仍用于缩放。此模式会延迟派发 `mousedown`，默认关闭，不建议用于需要立即响应按下的自定义拖拽或滑块。
+
 最后一根手指松开后默认保留读数 1500 毫秒，再通过 ZRender 的 `globalout` 通知图表收起提示框和轴指示器。再次触摸会取消上一次倒计时。设置 `:touch-leave-delay="0"` 可在点击派发后立即离开，设置 `:touch-leave-delay="-1"` 可保留原来的松手行为。滑出画布、取消触摸或隐藏页面时立即离开。提示框的 `hideDelay`、`alwaysShowContent` 和手动触发配置仍由 ECharts 处理。
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
