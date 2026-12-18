@@ -7,35 +7,7 @@
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}",
         "matrix": {
-          "include": [
-            {
-              "os": "ubuntu-latest",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
-              "build_command": "pnpm build:ci",
-              "lint_command": "pnpm lint",
-              "run_types": "${{ fromJSON(inputs.pr_context).isPr }}",
-              "run_coverage": true,
-              "run_weapi_compat": true
-            },
-            {
-              "os": "windows-latest",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
-              "build_command": "pnpm build:ci:windows",
-              "lint_command": "${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || '' }}",
-              "run_types": false,
-              "run_coverage": "${{ !fromJSON(inputs.pr_context).isPr }}",
-              "run_weapi_compat": false
-            },
-            {
-              "os": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}",
-              "build_command": "pnpm build:ci:macos",
-              "lint_command": "${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint' || '' }}",
-              "run_types": false,
-              "run_coverage": "${{ !fromJSON(inputs.pr_context).isPr }}",
-              "run_weapi_compat": false
-            }
-          ]
+          "include": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.quality }}"
         }
       },
       "uses": "./.github/workflows/reusable-quality-platform.yml",
@@ -53,7 +25,7 @@
       "secrets": "inherit"
     },
     "build-release-pr": {
-      "if": "${{ !cancelled() && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}",
+      "if": "${{ !cancelled() && fromJSON(inputs.pr_context).platformLane != 'macos' && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}",
       "name": "Build and Test (ubuntu-latest / Node lts)",
       "uses": "./.github/workflows/reusable-quality-platform.yml",
       "with": {
@@ -78,11 +50,7 @@
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ]
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}"
         }
       },
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -215,11 +183,7 @@
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ],
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}",
           "node-version": [
             "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
@@ -247,11 +211,7 @@
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ],
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}",
           "node-version": [
             "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
@@ -281,11 +241,7 @@
         "fail-fast": false,
         "max-parallel": "${{ fromJSON(inputs.pr_context).ciToolchain.parallel.macos }}",
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ],
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}",
           "node-version": [
             "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
           ]
@@ -340,11 +296,7 @@
       "strategy": {
         "fail-fast": false,
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ]
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}"
         }
       },
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -364,7 +316,7 @@
       "secrets": "inherit"
     },
     "e2e-workspace-build-ubuntu": {
-      "if": "${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}",
       "name": "Shared Workspace Build (Ubuntu / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -381,7 +333,7 @@
       "secrets": "inherit"
     },
     "e2e-workspace-build-macos": {
-      "if": "${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Shared Workspace Build (macOS / Node lts)",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -398,7 +350,7 @@
       "secrets": "inherit"
     },
     "miniapp-platform-build-gate": {
-      "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Miniapp Platform Build Gate (Ubuntu / Node lts)",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -452,7 +404,7 @@
       "secrets": "inherit"
     },
     "web-e2e-baseline-pr": {
-      "if": "${{ !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web E2E Baseline (Node lts)",
       "needs": "e2e-workspace-build-macos",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -472,7 +424,7 @@
       "secrets": "inherit"
     },
     "web-project-builds": {
-      "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
       "name": "Web Project Builds (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -489,7 +441,7 @@
       "secrets": "inherit"
     },
     "web-browser-smoke": {
-      "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('[\"pull_request\",\"native_refresh\"]'), fromJSON(inputs.pr_context).event))) }}",
       "name": "Web Browser Smoke (Firefox / WebKit / Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -508,7 +460,7 @@
       "secrets": "inherit"
     },
     "workspace-hmr-pr": {
-      "if": "${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}",
       "name": "Workspace HMR Changed Projects (Node lts)",
       "needs": "e2e-workspace-build-ubuntu",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -529,7 +481,7 @@
       "secrets": "inherit"
     },
     "workspace-hmr-nightly": {
-      "if": "${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}",
       "name": "${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node LTS-1)' || 'Workspace HMR Nightly Full (Node LTS-1)' }}",
       "uses": "./.github/workflows/reusable-node-command.yml",
       "with": {
@@ -549,7 +501,7 @@
       "secrets": "inherit"
     },
     "web-e2e-baseline-full": {
-      "if": "${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
+      "if": "${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}",
       "name": "Web E2E Baseline (Node ${{ matrix.node-version }})",
       "strategy": {
         "fail-fast": false,
@@ -582,26 +534,7 @@
       "strategy": {
         "fail-fast": false,
         "matrix": {
-          "include": [
-            {
-              "platform": "weapp",
-              "os": "ubuntu-latest",
-              "build-command": "pnpm build:pkgs:ci",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
-            },
-            {
-              "platform": "weapp",
-              "os": "windows-latest",
-              "build-command": "pnpm build:pkgs:ci:windows",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
-            },
-            {
-              "platform": "weapp",
-              "os": "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}",
-              "build-command": "pnpm build:pkgs:ci:macos",
-              "node-version": "${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }}"
-            }
-          ]
+          "include": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp }}"
         }
       },
       "uses": "./.github/workflows/reusable-miniapp-platform.yml",
@@ -624,11 +557,7 @@
       "strategy": {
         "fail-fast": false,
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ],
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}",
           "bun-version": "${{ fromJSON(inputs.pr_context).ciToolchain.bun.matrix }}"
         }
       },
@@ -656,11 +585,7 @@
       "strategy": {
         "fail-fast": false,
         "matrix": {
-          "os": [
-            "ubuntu-latest",
-            "windows-latest",
-            "${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}"
-          ]
+          "os": "${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}"
         }
       },
       "uses": "./.github/workflows/reusable-consumer-platform.yml",
@@ -672,8 +597,16 @@
     }
   },
   ".github/workflows/reusable-node-command.yml": {
+    "vm-admission": {
+      "uses": "./.github/workflows/reusable-macos-admission.yml",
+      "with": {
+        "pr_context": "${{ inputs.pr_context }}",
+        "runner_target": "${{ inputs.runs_on }}"
+      }
+    },
     "run": {
-      "runs-on": "${{ inputs.runs_on }}",
+      "needs": "vm-admission",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || inputs.runs_on }}",
       "timeout-minutes": "${{ inputs.timeout_minutes }}",
       "outputs": {
         "node_version": "${{ steps.toolchain.outputs.node-version }}",
@@ -1228,6 +1161,13 @@
     }
   },
   ".github/workflows/reusable-miniapp-platform.yml": {
+    "vm-admission": {
+      "uses": "./.github/workflows/reusable-macos-admission.yml",
+      "with": {
+        "pr_context": "${{ inputs.pr_context }}",
+        "runner_target": "${{ inputs.runs_on }}"
+      }
+    },
     "build": {
       "name": "Build and freeze suite plan",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -1248,7 +1188,8 @@
     },
     "plan": {
       "name": "Freeze complete suite plan",
-      "runs-on": "${{ inputs.runs_on }}",
+      "needs": "vm-admission",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || inputs.runs_on }}",
       "timeout-minutes": 15,
       "env": {
         "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}",
@@ -1327,8 +1268,9 @@
       "secrets": "inherit"
     },
     "ide-dom-headless": {
-      "if": "${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
       "needs": [
+        "vm-admission",
         "build",
         "plan"
       ],
@@ -1366,12 +1308,13 @@
     "aggregate": {
       "name": "Require every planned ${{ matrix.label }}",
       "needs": [
+        "vm-admission",
         "build",
         "plan",
         "ide-dom-headless",
         "miniapp"
       ],
-      "if": "${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -1401,7 +1344,7 @@
           ]
         }
       },
-      "runs-on": "${{ inputs.runs_on }}",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || inputs.runs_on }}",
       "timeout-minutes": 15,
       "env": {
         "BUILD_ARTIFACT_EXPECTED_COMMIT": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}"
@@ -1479,9 +1422,10 @@
       "secrets": "inherit"
     },
     "miniapp": {
-      "if": "${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}",
       "name": "Miniapp suite shard ${{ matrix.shard }}",
       "needs": [
+        "vm-admission",
         "build",
         "plan"
       ],
@@ -1577,6 +1521,13 @@
     }
   },
   ".github/workflows/reusable-consumer-platform.yml": {
+    "vm-admission": {
+      "uses": "./.github/workflows/reusable-macos-admission.yml",
+      "with": {
+        "pr_context": "${{ inputs.pr_context }}",
+        "runner_target": "${{ inputs.runs_on }}"
+      }
+    },
     "prepare": {
       "name": "Build and pack consumer candidates",
       "uses": "./.github/workflows/reusable-node-command.yml",
@@ -1658,8 +1609,9 @@
       "secrets": "inherit"
     },
     "node-support-v2": {
-      "if": "${{ !cancelled() && needs.prepare.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}",
       "needs": [
+        "vm-admission",
         "prepare"
       ],
       "name": "Published Node support (${{ matrix.node }})",
@@ -1669,7 +1621,7 @@
           "include": "${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}"
         }
       },
-      "runs-on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}",
       "timeout-minutes": 40,
       "steps": [
         {
@@ -1697,8 +1649,9 @@
       }
     },
     "node-support-v2-node-24": {
-      "if": "${{ !cancelled() && needs.prepare.result == 'success' && !fromJSON(inputs.pr_context).isPr }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' && !fromJSON(inputs.pr_context).isPr }}",
       "needs": [
+        "vm-admission",
         "prepare",
         "node-support-v2"
       ],
@@ -1709,7 +1662,7 @@
           "include": "${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}"
         }
       },
-      "runs-on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}",
       "timeout-minutes": 40,
       "steps": [
         {
@@ -1771,13 +1724,14 @@
     },
     "node-support-aggregate-v2": {
       "name": "Require every node-support logical scenario",
-      "if": "${{ !cancelled() && needs.prepare.result == 'success' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}",
       "needs": [
+        "vm-admission",
         "prepare",
         "node-support-v2",
         "node-support-v2-node-24"
       ],
-      "runs-on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}",
       "timeout-minutes": 5,
       "env": {
         "FROZEN_CHECKOUT_SHA": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}"
@@ -1835,12 +1789,13 @@
     },
     "consumer-aggregate-v2": {
       "name": "Require every scenarios logical scenario",
-      "if": "${{ !cancelled() && needs.prepare.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}",
+      "if": "${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}",
       "needs": [
+        "vm-admission",
         "prepare",
         "consumer-batches-v2"
       ],
-      "runs-on": "${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}",
+      "runs-on": "${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{\"group\":\"weapp-vite-pr-macos-vm\",\"labels\":\"{0}\"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}",
       "timeout-minutes": 5,
       "env": {
         "FROZEN_CHECKOUT_SHA": "${{ (fromJSON(inputs.pr_context).checkoutSha) }}"
