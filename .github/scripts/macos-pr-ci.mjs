@@ -32,7 +32,7 @@ export async function verifySource(context, get, { requireAllowlist = false, rev
   const repo = await get('')
   const source = await get(`/actions/runs/${context.runId}`)
   assert(source.status !== 'completed' && source.run_attempt === Number(context.runAttempt), 'Source run is no longer active')
-  const result = await verifyNativePrContext(context, source, repo.full_name, get)
+  const result = await verifyNativePrContext(context, source, repo.full_name, get, { allowUnassociatedPr: true })
   assert(result.valid, `Invalid PR snapshot ${result.reason}`)
   const author = result.pull.user?.login
   assert(typeof author === 'string' && author, 'Missing PR author')

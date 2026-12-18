@@ -48,7 +48,7 @@ describe('complete headless DOM workflow sharding', () => {
   it('keeps the original job budget and Windows cleanup checks while consuming every frozen shard', () => {
     const { jobs } = workflow()
     const job = jobs['ide-dom-headless']!
-    expect(job.needs).toEqual(['build', 'plan'])
+    expect(job.needs).toEqual(['vm-admission', 'build', 'plan'])
     expect(job.strategy).toEqual({ 'fail-fast': false, 'max-parallel': macosParallel, 'matrix': { shard: [1, 2] } })
     expect(job.with).toMatchObject({
       timeout_minutes: 30,
@@ -90,8 +90,8 @@ describe('complete headless DOM workflow sharding', () => {
   it('requires strict aggregation of the frozen bundle after ordinary failures', () => {
     const { jobs } = workflow()
     const job = jobs.aggregate!
-    expect(job.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
-    expect(job.if).toBe('${{ !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
+    expect(job.needs).toEqual(['vm-admission', 'build', 'plan', 'ide-dom-headless', 'miniapp'])
+    expect(job.if).toBe('${{ needs.vm-admission.result == \'success\' && !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
     expect(job.env).toEqual({ BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout })
     expect(job.strategy!.matrix.include!.find(row => row.plan === 'ide-dom-headless.json')).toMatchObject({
       bundle: 'headless-runner',

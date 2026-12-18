@@ -137,6 +137,12 @@ describe('server-side macOS admission', () => {
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
   })
 
+  it('resolves fork PR identity from the live PR when the run omits pull_requests', async () => {
+    const { state, get, context } = fixture('external-contributor')
+    state.source.pull_requests = []
+    await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
+  })
+
   it.each([
     ['non-default worker', state => state.worker.head_branch = 'feature'],
     ['wrong worker workflow', state => state.worker.path = '.github/workflows/other.yml'],
