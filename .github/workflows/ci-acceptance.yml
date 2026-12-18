@@ -15,6 +15,7 @@ on:
           - full
           - windows-runtime-diagnostic
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 concurrency:

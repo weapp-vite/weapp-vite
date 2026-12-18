@@ -29,6 +29,11 @@ permissions:
   pull-requests: read
   actions: read
 jobs:
+  vm-admission:
+    uses: ./.github/workflows/reusable-macos-admission.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      runner_target: ${{ inputs.runs_on }}
   build:
     name: Build and freeze suite plan
     uses: ./.github/workflows/reusable-node-command.yml
@@ -47,7 +52,8 @@ jobs:
     secrets: inherit
   plan:
     name: Freeze complete suite plan
-    runs-on: ${{ inputs.runs_on }}
+    needs: vm-admission
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: 15
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
@@ -109,8 +115,9 @@ jobs:
       timing_artifact_name: timing-simulator-browser-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   ide-dom-headless:
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
     needs:
+      - vm-admission
       - build
       - plan
     name: IDE DOM Headless shard ${{ matrix.shard }} (${{ inputs.runs_on }} / Node ${{ inputs.node_version }})
@@ -149,11 +156,12 @@ jobs:
   aggregate:
     name: Require every planned ${{ matrix.label }}
     needs:
+      - vm-admission
       - build
       - plan
       - ide-dom-headless
       - miniapp
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +184,7 @@ jobs:
             output: .tmp/ide-dom-headless-aggregate/report.json
             artifact_path: .tmp/ide-dom-headless-aggregate
             artifact_name: ide-dom-headless-aggregate-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}
-    runs-on: ${{ inputs.runs_on }}
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: 15
     env:
       BUILD_ARTIFACT_EXPECTED_COMMIT: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
@@ -238,9 +246,10 @@ jobs:
       timing_artifact_name: timing-ide-dom-acceptance-internal-${{ inputs.runs_on }}-${{ inputs.node_version }}-${{ inputs.mode }}
     secrets: inherit
   miniapp:
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.build.result == 'success' && needs.plan.result == 'success' }}
     name: Miniapp suite shard ${{ matrix.shard }}
     needs:
+      - vm-admission
       - build
       - plan
     strategy:

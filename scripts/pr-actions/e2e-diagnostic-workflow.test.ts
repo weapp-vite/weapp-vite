@@ -4,7 +4,7 @@ import { Script } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { resolvePrContext } from '../../.github/scripts/pr-context.mjs'
-import { frozenJobCondition, frozenWorkflowText, readWorkflowFixture, systems } from '../workflowFixture.mjs'
+import { expression, frozenJobCondition, frozenWorkflowText, readWorkflowFixture } from '../workflowFixture.mjs'
 
 interface WorkflowJob {
   if?: string
@@ -99,7 +99,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.needs).toBeUndefined()
     expect(job.uses).toBe('./.github/workflows/reusable-node-command.yml')
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ os: systems })
+    expect(job.strategy?.matrix).toEqual({ os: expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os') })
     expect(job.with).toEqual({
       pr_context: '${{ inputs.pr_context }}',
       pr_profile: 'ci-e2e',
@@ -207,7 +207,7 @@ describe('bounded HMR workflow diagnosis', () => {
     expect(job.if).toBe(diagnosticCondition('plugin-watch-readiness'))
     expect(job.needs).toBeUndefined()
     expect(job.strategy?.['fail-fast']).toBe(false)
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
     expect(job.with).toMatchObject({
       build_command: 'pnpm exec turbo run build --filter=weapp-vite...',
       main_command: 'pnpm vitest run packages/weapp-vite/test/vite-plugin-project.test.ts --reporter=default --reporter=json --outputFile=.tmp/plugin-watch-readiness-report.json',
@@ -221,7 +221,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['lifecycle-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('lifecycle'))
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
     const commands = String(job.with?.main_command).trim().split('\n')
     expect(commands).toHaveLength(2)
     expect(commands[0]).toContain('snapshotBuild.integration.test.ts')
@@ -240,7 +240,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const job = jobs['runtime-publication-diagnostic']!
     expect(job.if).toBe(diagnosticCondition('runtime-publication'))
-    expect(job.strategy?.matrix).toEqual({ 'os': systems, 'node-version': ['lts-1'] })
+    expect(job.strategy?.matrix).toEqual({ 'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'), 'node-version': ['lts-1'] })
     const commands = String(job.with?.main_command)
     for (const file of ['scripts/utils/atomicRename.test.ts', 'scripts/editSequence/buildSources.test.ts', 'scripts/editSequence/frameworkSources.test.ts', 'devBuildCompletion.test.ts', 'hmrOutputDiagnostics.test.ts', 'statefulArtifactMeasurement.deadline.test.ts', 'auto-import-vue-sfc.test.ts', 'external-linked-vue-component.hmr.test.ts', 'issue-1134-native-topology.runtime.test.ts', 'script-setup-external-src.runtime.test.ts', 'issue-1015-css-hmr.runtime.test.ts', 'issue-1140-mode-cache.runtime.test.ts', 'issue-1058-template-tags.runtime.test.ts']) {
       expect(commands).toContain(file)
@@ -314,8 +314,7 @@ describe('bounded HMR workflow diagnosis', () => {
     const { jobs } = await workflow()
     const child = readWorkflowFixture('reusable-miniapp-platform.yml')
     expect(child.jobs.miniapp.strategy.matrix).toEqual({ shard: [1, 2, 3, 4] })
-    const expected = systems.flatMap(os => ['lts-1'].map(node => `${os}/${node}`)).sort()
-    expect(jobs['miniapp-platform']?.strategy?.matrix.include?.map(row => `${row.os}/${row['node-version']}`).sort()).toEqual(expected)
+    expect(jobs['miniapp-platform']?.strategy?.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))
     for (const [name, job] of Object.entries(jobs)) {
       if (['pr-context', 'shared-layout-windows-diagnostic', 'lifecycle-diagnostic', 'runtime-publication-diagnostic', 'plugin-watch-readiness-diagnostic', 'windows-process-narrow-diagnostic', 'windows-native-runtime-cleanup-diagnostic', 'windows-startup-fallback-diagnostic', 'windows-dev-cleanup-diagnostic', 'native-compiler-batch-diagnostic', 'bun-build-diagnostic'].includes(name)) {
         continue

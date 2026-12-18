@@ -11,6 +11,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 jobs:
   build:
@@ -20,28 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.pr_context).isPr && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}
       matrix:
-        include:
-          - os: ubuntu-latest
-            node-version: lts-1
-            build_command: pnpm build:ci
-            lint_command: pnpm lint
-            run_types: ${{ fromJSON(inputs.pr_context).isPr }}
-            run_coverage: true
-            run_weapi_compat: true
-          - os: windows-latest
-            node-version: lts-1
-            build_command: pnpm build:ci:windows
-            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint:ci:windows' || '' }}
-            run_types: false
-            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
-            run_weapi_compat: false
-          - os: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
-            node-version: lts-1
-            build_command: pnpm build:ci:macos
-            lint_command: ${{ !fromJSON(inputs.pr_context).isPr && 'pnpm lint' || '' }}
-            run_types: false
-            run_coverage: ${{ !fromJSON(inputs.pr_context).isPr }}
-            run_weapi_compat: false
+        include: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.quality }}
     uses: ./.github/workflows/reusable-quality-platform.yml
     with:
       e2e_exclude_projects: ${{ inputs.exclude-e2e-projects }}
@@ -55,7 +35,7 @@ jobs:
       run_weapi_compat: ${{ matrix.run_weapi_compat }}
     secrets: inherit
   build-release-pr:
-    if: ${{ !cancelled() && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}
+    if: ${{ !cancelled() && fromJSON(inputs.pr_context).platformLane != 'macos' && fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version') }}
     name: Build and Test (ubuntu-latest / Node LTS-1)
     uses: ./.github/workflows/reusable-quality-platform.yml
     with:

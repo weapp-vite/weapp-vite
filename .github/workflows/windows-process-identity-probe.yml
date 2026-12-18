@@ -17,7 +17,9 @@ defaults:
   run:
     shell: bash
 permissions:
+  pull-requests: read
   contents: read
+  actions: read
 
 jobs:
   writer-full-build:

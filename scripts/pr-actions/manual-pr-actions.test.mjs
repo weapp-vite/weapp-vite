@@ -149,8 +149,7 @@ describe('manual PR workflow entry points', () => {
     const ci = readWorkflowFixture('ci.yml')
     const build = ci.jobs.build
     expect(build.if).toBe(expression(`!cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version'))`))
-    expect(build.strategy.matrix.include).toHaveLength(3)
-    expect(build.strategy.matrix.include.map(row => row.run_coverage)).toEqual([true, expression('!fromJSON(inputs.pr_context).isPr'), expression('!fromJSON(inputs.pr_context).isPr')])
+    expect(build.strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.quality'))
     expect(ci.jobs['build-release-pr'].strategy).toBeUndefined()
     expect(ci.jobs['build-release-pr'].with).toMatchObject({ run_types: false, run_coverage: true })
     expect(ci.jobs['build-pr']).toBeUndefined()

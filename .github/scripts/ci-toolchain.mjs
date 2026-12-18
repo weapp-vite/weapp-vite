@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { nativeTargets } from '../../scripts/nativeAddonPublication/targets.mjs'
+import { selectCiPlatforms } from './ci-platforms.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const policyPath = fileURLToPath(new URL('../ci-toolchain.json', import.meta.url))
@@ -75,14 +76,14 @@ export function supportedNodeMajors(policy) {
 export function exportCiToolchain(policy) {
   const support = policy.node.support
   const majors = supportedNodeMajors(policy)
-  return {
+  return selectCiPlatforms({ isPr: false, ciToolchain: {
     ...policy,
     node: {
       declaredOnlyMajors: policy.node.declaredOnlyMajors,
       minimumFloor: support[String(majors[0])].minimum,
       support,
     },
-  }
+  } }).ciToolchain
 }
 
 export function validateCiToolchain(policy) {

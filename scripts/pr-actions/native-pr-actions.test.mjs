@@ -288,7 +288,7 @@ describe('native approval workflow graph', () => {
     expect(workflow.on.workflow_dispatch.inputs).toEqual(Object.fromEntries(['pr-number', 'head-sha', 'base-sha', 'merge-sha'].map(name => [name, { required: true, type: 'string' }])))
     expect(workflow.concurrency).toEqual({ 'group': 'pr-ci-${{ github.event.pull_request.number || inputs.pr-number }}', 'cancel-in-progress': true })
     expect(workflow.permissions).toEqual({ 'contents': 'read', 'pull-requests': 'read', 'actions': 'read' })
-    const { approval, plan, documentation, verdict, 'website-preview': preview, ...checks } = workflow.jobs
+    const { approval, plan, documentation, verdict, macos, 'website-preview': preview, ...checks } = workflow.jobs
     expect(approval.environment).toBe(admissionPolicy.environment)
     expect(approval.if).toBe('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)')
     expect(approval.needs).toBeUndefined()
@@ -299,6 +299,10 @@ describe('native approval workflow graph', () => {
     expect(plan.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.name)).toEqual(['pr-context'])
     const { prProfiles: profiles, alwaysPaths } = resolvePrCheckPolicy(JSON.parse(await readFile(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8')))
     expect(Object.keys(checks)).toEqual(Object.keys(profiles))
+    expect(macos.needs).toBe('plan')
+    expect(macos.if).toBe('${{ !fromJSON(needs.plan.outputs.pr_context).documentationOnly }}')
+    expect(macos.steps.at(-1).run).toBe('node .github/scripts/macos-pr-ci.mjs wait')
+    expect(verdict.needs).toContain('macos')
     // 建议性任务复用构建产物，只提供信号，不能被裁决等待，也不能被当作独立验证入口。
     expect(preview.needs).toEqual(['plan', 'deploy-website'])
     expect(preview.if).toContain('selections[\'deploy-website\']')

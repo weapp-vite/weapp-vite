@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { lightweightChanges, requiredLightweightContracts } from '../../scripts/verification/documentPolicy.mjs'
+import { selectCiPlatforms } from './ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from './ci-toolchain.mjs'
 import { createGitHubGet } from './github-api.mjs'
 import { validateNativeContextShape, validateNativeRunIdentity } from './native-pr-identity.mjs'
@@ -67,7 +68,7 @@ export async function resolveNativePrContext({ repository, runId, runAttempt = 1
     assert(base.object?.sha === context.baseSha && mergeRef.ref === `refs/pull/${context.prNumber}/merge`
       && mergeRef.object?.sha === context.checkoutSha, 'PR changed while selecting checks; approve the new run')
   }
-  return { ...context, ...selection, deferredJobs: deferredProfiles(profiles), documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
+  return { ...context, author: current.user?.login, ...selection, deferredJobs: deferredProfiles(profiles), documentationOnly, documentationPaths: documentationPaths ?? [], documentationChecks: documentationOnly ? requiredLightweightContracts(paths) : [] }
 }
 
 /** 子流程只投影固定上下文，不重新请求 PR，也不重复发布 artifact 或提交状态。 */
@@ -106,7 +107,7 @@ async function main() {
   const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL })
   const resolved = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, alwaysPaths, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
   // 工具链路随冻结上下文下发，验证任务不再单独接收参数。
-  const context = { ...resolved, ciToolchain: exportCiToolchain(readCiToolchain()) }
+  const context = selectCiPlatforms({ ...resolved, ciToolchain: exportCiToolchain(readCiToolchain()) }, 'non-macos')
   await mkdir('.tmp/pr-context', { recursive: true })
   await writeFile('.tmp/pr-context/context.json', `${JSON.stringify(context, null, 2)}\n`)
   await outputs(context)

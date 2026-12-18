@@ -26,14 +26,14 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   const workflow = readWorkflowFixture('ci-e2e.yml')
   const job = workflow.jobs['bun-cli']
   expect(job.strategy.matrix).toEqual({
-    'os': systems,
+    'os': expression('fromJSON(inputs.pr_context).ciToolchain.matrices.os'),
     'bun-version': bunMatrix,
   })
   expect(job.needs).toEqual(['bun-build-diagnostic'])
   expect(job.if).toContain('needs.bun-build-diagnostic.result == \'success\'')
   const diagnostic = workflow.jobs['bun-build-diagnostic']
   expect(diagnostic.if).toContain('inputs.hmr-diagnostic == \'bun-cli\'')
-  expect(diagnostic.strategy.matrix.include.map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
+  expect(diagnostic.strategy.matrix.include.map((row: { os: string }) => row.os)).toEqual(systems)
   expect(diagnostic.with.build_artifact_name).toBe(job.with.consume_build_artifact)
   expect(job).not.toHaveProperty('continue-on-error')
   expect(job.with.consume_build_artifact).toBe(`miniapp-${expression('matrix.os')}-node-lts-1-weapp-build`)
@@ -51,7 +51,7 @@ it('runs Bun CLI on all three systems against frozen workspace artifacts', async
   expect(standard.with.consume_build_artifact).toBe(platform.jobs.build.with.build_artifact_name)
   expect(standard.with.main_command).toContain('pnpm e2e:bun')
   const platforms = workflow.jobs['miniapp-platform'].strategy.matrix.include
-  expect(platforms.filter((row: { 'node-version'?: string }) => row['node-version'] === 'lts-1').map((row: { os: string }) => row.os)).toEqual(job.strategy.matrix.os)
+  expect(platforms).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))
   const reusable = parse(await readFile(path.join(ROOT, '.github/workflows/reusable-node-command.yml'), 'utf8'))
   expect(reusable.on.workflow_call.inputs.bun_version.default).toBe('')
   const install = reusable.jobs.run.steps.find((step: { name?: string }) => step.name === 'Install Bun runtime')

@@ -8,7 +8,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  pull-requests: read
   contents: read
+  actions: read
 
 jobs:
   watcher:

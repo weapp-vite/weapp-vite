@@ -1,0 +1,13 @@
+{
+  "group": "weapp-vite-pr-macos-vm",
+  "repository": "weapp-vite/weapp-vite",
+  "branch": "main",
+  "workflows": [
+    "reusable-node-command.yml",
+    "reusable-miniapp-platform.yml",
+    "reusable-consumer-platform.yml",
+    "validate-ci-acceptance.yml",
+    "validate-ci-vscode-extension.yml",
+    "validate-native-addon-correctness.yml"
+  ]
+}

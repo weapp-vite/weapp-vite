@@ -7,6 +7,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 
 jobs:

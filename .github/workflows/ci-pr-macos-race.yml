@@ -1,0 +1,35 @@
+name: PR macOS race
+run-name: PR macOS race source=${{ github.event.workflow_run.id }} attempt=${{ github.event.workflow_run.run_attempt }}
+on:
+  workflow_run:
+    workflows: [PR CI]
+    types: [in_progress, completed]
+permissions:
+  contents: read
+  actions: write
+  pull-requests: read
+concurrency:
+  group: pr-macos-race-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}-${{ github.event.action }}
+  cancel-in-progress: false
+jobs:
+  race:
+    if: github.event.workflow_run.path == '.github/workflows/ci-pr.yml' && contains(fromJSON('["pull_request","workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: lts-1
+      - name: Race frozen macOS checks or clean up completed source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/macos-pr-ci.mjs race
+      - name: Cancel remaining workers after controller failure
+        if: failure() || cancelled()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/macos-pr-ci.mjs cleanup

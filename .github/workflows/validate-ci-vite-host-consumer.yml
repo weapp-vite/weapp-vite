@@ -7,6 +7,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 jobs:
   consumer-platform:
@@ -14,10 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-          - ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+        os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
     uses: ./.github/workflows/reusable-consumer-platform.yml
     with:
       pr_context: ${{ inputs.pr_context }}

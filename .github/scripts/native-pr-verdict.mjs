@@ -37,14 +37,15 @@ export function assertNativePrVerdict(context, needs, profiles) {
   const selected = names.filter(name => context.selections[name])
   assert(context.documentationOnly ? selected.length === 0 : selected.length > 0, 'Frozen snapshot must select profiles or documentation only')
   assert(record(needs), 'Invalid native PR job results')
-  assert.deepEqual(sortedKeys(needs), ['approval', 'plan', ...names, 'documentation'].sort(), 'Incomplete or unknown native PR job results')
+  assert.deepEqual(sortedKeys(needs), ['approval', 'plan', ...names, 'documentation', 'macos'].sort(), 'Incomplete or unknown native PR job results')
   const results = {}
-  for (const name of ['approval', 'plan', ...names, 'documentation']) {
+  for (const name of ['approval', 'plan', ...names, 'documentation', 'macos']) {
     assert(record(needs[name]), `Invalid native PR job result: ${name}`)
     results[name] = needs[name].result
   }
   assert.equal(results.approval, 'success', 'Native PR job approval must be success')
   assert.equal(results.plan, 'success', 'Native PR job plan must be success')
+  assert.equal(results.macos, context.documentationOnly ? 'skipped' : 'success', 'Native PR job macos must be success or documentation-only skipped')
   const documentation = context.documentationOnly ? 'success' : 'skipped'
   assert.equal(results.documentation, documentation, `Native PR job documentation must be ${documentation}`)
   // 只有后置任务会因上游失败被跳过；前置任务一旦被选中就必须真的成功，跳过会掩盖失败。
