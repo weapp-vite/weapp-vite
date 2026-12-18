@@ -358,7 +358,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 需要自定义排版时，配置 `tooltip: { trigger: 'axis', showContent: false }`，保留轴指示器并关闭内置浮层。把图表和原生 `<view>` 放在同一个相对定位的容器内。在 `@showtip` 中用 `layoutEChartsTooltip(chart.value, event, 170, 174)` 获取 `left`、`top`、`width`、`height`，按 `px` 设置绝对定位，不要再乘 DPR。画布尚无尺寸时返回 `undefined`。
 
-标题和关闭按钮放在固定区域，其余内容用限定高度的 `<scroll-view scroll-y>`。设置 `:touch-leave-delay="-1"` 让手指离开画布后仍可滚动。关闭时调用 `dispatchAction({ type: 'hideTip' })`，监听 `@hidetip`、`@datazoom` 并在容器变更时清除旧位置。完整示例见综合小程序的每周访问趋势。
+标题和关闭按钮放在固定区域，其余内容用限定高度的 `<scroll-view scroll-y>`。设置 `:touch-leave-delay="-1"` 让手指离开画布后仍可滚动。主动关闭时，对仍存活的 ECharts 实例调用 `dispatchMouseEvent(instance, 'mouseout', {})`，同时结束悬停和轴指示；仅派发 `hideTip` 可能留下指示线。`@hidetip` 只清理原生浮层，不重复派发离开事件。缩放、切页或容器尺寸变化时也应关闭旧提示。完整示例见综合小程序的每周访问趋势。
 
 ### 分批加载散点数据
 

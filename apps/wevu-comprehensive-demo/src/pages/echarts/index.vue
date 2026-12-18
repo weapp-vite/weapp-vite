@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, defineEChartsOptions, layoutEChartsTooltip, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
+import { canvasEngine, defineEChartsOptions, dispatchMouseEvent, layoutEChartsTooltip, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { graphic } from '@wevu/echarts/core'
-import { computed, ref, useTemplateRef, watch } from 'wevu'
+import { computed, onHide, onResize, ref, useTemplateRef, watch } from 'wevu'
 import previousWeekMarker from './previous-week.png?inline'
 
 definePageMeta({ layout: false })
@@ -167,10 +167,16 @@ function closeTip() {
     return
   }
   hideTip()
-  trend.value?.dispatchAction({ type: 'hideTip' })
+  // 只派发 hideTip 会保留轴指示线和联动图的高亮，按手指离开画布处理。
+  const chart = trend.value?.chart
+  if (chart && !chart.isDisposed()) {
+    dispatchMouseEvent(chart, 'mouseout', {})
+  }
 }
 
 watch([collapsed, loading, expanded, compare, showBars, dark, values, selection], closeTip)
+onHide(closeTip)
+onResize(closeTip)
 
 function onShowTip(event: EChartsTooltipEvent) {
   const { dataIndex } = event
@@ -364,7 +370,7 @@ function handleChartClick(event: EChartsItemClickEvent) {
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
         long-press-inspect disable-scroll :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
         @inited="onTrendReady" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
-        @showtip="onShowTip" @hidetip="hideTip" @datazoom="hideTip"
+        @showtip="onShowTip" @hidetip="hideTip" @datazoom="closeTip"
       >
         <view v-if="trendTip" class="trend-tooltip" :style="tipStyle">
           <view class="tip-head">
