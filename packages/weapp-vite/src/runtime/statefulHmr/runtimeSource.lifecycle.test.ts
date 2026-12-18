@@ -91,7 +91,8 @@ describe('stateful HMR host lifecycle tracking', () => {
     runtime.bridge.Page({ data: { count: 7, input: 'new default' }, onLoad: vi.fn() })
     runtime.bridge.endUpdate()
 
-    // Simulate the DevTools hot reload resetting Page.data before replaying its lifecycle.
+    // The DevTools page reload can replay onLoad after the HMR preservation timer has elapsed.
+    runtime.runScheduledTimers()
     active.data = { count: 0, input: '' }
     definition.onLoad!.call(active)
 
@@ -99,7 +100,6 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(active.setData).toHaveBeenLastCalledWith({ count: 4, input: 'held input' })
     expect(onLoad).toHaveBeenCalledOnce()
 
-    runtime.runScheduledTimers()
     definition.onUnload!.call(active)
     const navigated = createHost()
     definition.onLoad!.call(navigated)
