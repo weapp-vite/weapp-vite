@@ -62,7 +62,7 @@ export function validateNativeContextShape(context) {
 }
 
 /** 可信 artifact 消费者要求原始 PR 关联，再独立核验仓库、ref 与合并父节点。 */
-export async function verifyNativePrContext(context, run, repository, get) {
+export async function verifyNativePrContext(context, run, repository, get, { allowUnassociatedPr = false } = {}) {
   validateNativeContextShape(context)
   if (context.repository !== repository) {
     throw new Error('Untrusted native PR context repository')
@@ -78,7 +78,7 @@ export async function verifyNativePrContext(context, run, repository, get) {
   else {
     validateNativeRunIdentity(context, run, repository, true)
   }
-  if (context.event === 'pull_request' && !run.pull_requests.length) {
+  if (context.event === 'pull_request' && !run.pull_requests.length && !allowUnassociatedPr) {
     return { valid: false, reason: 'unassociated-pr' }
   }
   const pull = await get(`/pulls/${context.prNumber}`)
