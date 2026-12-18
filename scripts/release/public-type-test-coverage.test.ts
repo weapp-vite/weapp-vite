@@ -91,7 +91,7 @@ const packages: readonly (readonly [directory: string, build: string, check: str
 interface Workflow {
   jobs: Record<string, {
     if?: string
-    strategy?: { matrix?: { include?: { main_command?: string, run_types?: boolean }[] } }
+    strategy?: { matrix?: { include?: { main_command?: string, run_types?: boolean }[] | string } }
     with?: { main_command?: string, run_types?: string }
     steps?: { name?: string, shell?: string, run?: string, env?: Record<string, string> }[]
   }>
@@ -266,7 +266,7 @@ describe('public type tests in CI', () => {
     const job = workflow.jobs.build
     expect(job?.if).toBe(`$${'{{'} !cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version')) }}`)
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
-    expect(job?.strategy?.matrix?.include?.filter(entry => entry.run_types === '${{ fromJSON(inputs.pr_context).isPr }}')).toHaveLength(1)
+    expect(job?.strategy?.matrix?.include).toBe('${{ fromJSON(inputs.pr_context).ciToolchain.matrices.quality }}')
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。
     expect(job?.with?.run_types).toBe('${{ matrix.run_types }}')
     const platform = readWorkflowFixture('reusable-quality-platform.yml') as Workflow

@@ -71,7 +71,8 @@ async function collectMarkerLocations(root: string, filter?: (file: string) => b
     jsFiles.map(async (file) => {
       const content = await fs.readFile(path.resolve(root, file), 'utf8')
       for (const marker of Object.values(markers)) {
-        if (content.includes(marker)) {
+        const escapedMarker = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        if (new RegExp(`\\b(?:var|let|const)\\s+[A-Za-z_$][\\w$]*\\s*=\\s*(["'])${escapedMarker}\\1`, 'u').test(content)) {
           locations[marker].push(file)
         }
       }
