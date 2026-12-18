@@ -374,6 +374,14 @@ Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支
 
 微信没有浏览器 DOM，轴提示可配置 `tooltip: { trigger: 'axis', renderMode: 'richText', confine: true }`，让提示留在画布内。需要同步显示到页面的 `<view>` 时，监听 `@showtip` 和 `@hidetip`。`showtip` 只传递可用的数值字段：`seriesIndex`、`dataIndex`、`dataIndexInside`、`x` 和 `y`，不传递内部坐标系或回调。缩放后请用 `dataIndex` 读取原始数据，不能把当前窗口内的 `dataIndexInside` 当作源数据索引。仅按坐标触发的提示可能没有数据索引。
 
+### 轮播、十字准星与框选缩放
+
+综合小程序「每周访问趋势」中，点击「自动轮播」按当前可见日期循环显示读数，手动读数或缩放时停止。启用「框选缩放」后，在绘图区左右任意方向拖动，松手放大选中的日期范围。双击绘图区只恢复全范围，保留图例选择。
+
+从 `@wevu/echarts` 引入 `createEChartsInspector`，从 `@wevu/echarts/core` 引入 `graphic`。在 `inited` 后创建 `createEChartsInspector(chart.value.chart, graphic.Rect, { interval: 2000 })`，适用于首个直角坐标系的横轴和第一个 `dataZoom`。使用 `tooltip.trigger: 'axis'`、`tooltip.axisPointer.type: 'cross'` 和 `long-press-inspect` 实现长按十字读数。使用原生浮层时可关闭 `tooltip.showContent`。
+
+调用 `play()`、`stop()` 控制轮播，`reset()` 复位。框选模式下用覆盖画布的透明 `view` 接收 `touchstart`、`touchmove`、`touchend`，分别把事件传给 `begin`、`move`、`end`，用 `cancel()` 放弃选区。短拖或多指不会提交。隐藏页面时停止轮播并取消选区，重建实例前或卸载时调用 `dispose()` 释放监听和定时器。
+
 ### 微信原生滚动提示
 
 需要自定义排版时，配置 `tooltip: { trigger: 'axis', showContent: false }`，保留轴指示器并关闭内置浮层。把图表和原生 `<view>` 放在同一个相对定位的容器内。在 `@showtip` 中用 `layoutEChartsTooltip(chart.value, event, 170, 174)` 获取 `left`、`top`、`width`、`height`，按 `px` 设置绝对定位，不要再乘 DPR。画布尚无尺寸时返回 `undefined`。

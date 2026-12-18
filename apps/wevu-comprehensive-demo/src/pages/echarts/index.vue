@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent } from '@wevu/echarts'
-import { canvasEngine, createEChartsTooltip, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
+import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent, EChartsTouchEvent } from '@wevu/echarts'
+import { canvasEngine, createEChartsInspector, createEChartsTooltip, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import ECharts from '@wevu/echarts/components/echarts'
 import { graphic } from '@wevu/echarts/core'
 import { computed, onHide, onResize, onUnload, ref, useTemplateRef, watch } from 'wevu'
@@ -74,7 +74,11 @@ const option = computed(() => defineEChartsOptions({
     itemGap: 28,
     selected: selection.value,
   },
-  tooltip: { trigger: 'axis', showContent: false },
+  tooltip: {
+    trigger: 'axis',
+    showContent: false,
+    axisPointer: { type: 'cross', animation: false, label: { show: false }, crossStyle: { color: '#7087bb' } },
+  },
   dataZoom: [{ type: 'inside', xAxisIndex: 0, minValueSpan: 1 }],
   media: [
     {
@@ -124,30 +128,85 @@ const tipRows = computed(() => weekdays.map((day, index) => ({
 })))
 
 const tooltip = createEChartsTooltip(graphic.Rect, 10)
+const playing = ref(false)
+const selecting = ref(false)
+let inspector: ReturnType<typeof createEChartsInspector> | undefined
 
 function hideTip() {
   tipIndex.value = -1
   tooltip.hide()
 }
 
-function onTrendReady() {
-  hideTip()
-  trendState.value = 'ready'
-}
-
 function closeTip() {
+  inspector?.stop()
   tipIndex.value = -1
   tooltip.close()
 }
 
-watch([collapsed, loading, expanded, compare, showBars, dark, values, selection], closeTip)
-onHide(closeTip)
-onResize(closeTip)
-onUnload(tooltip.dispose)
+function stopInspection() {
+  selecting.value = false
+  inspector?.cancel()
+  closeTip()
+}
+
+function onTrendReady() {
+  inspector?.dispose()
+  selecting.value = false
+  hideTip()
+  const instance = trend.value?.chart
+  if (instance) {
+    inspector = createEChartsInspector(instance, graphic.Rect, {
+      onPlayingChange(value) {
+        playing.value = value
+      },
+    })
+  }
+  trendState.value = 'ready'
+}
+
+function togglePlay() {
+  if (playing.value) {
+    closeTip()
+    return
+  }
+  stopInspection()
+  inspector?.play()
+}
+
+function toggleSelect() {
+  const enable = !selecting.value
+  stopInspection()
+  selecting.value = enable
+  if (enable) {
+    void trend.value?.refreshLayout()
+  }
+}
+
+function beginSelection(event: EChartsTouchEvent) {
+  inspector?.begin(event)
+}
+
+function moveSelection(event: EChartsTouchEvent) {
+  inspector?.move(event)
+}
+
+function finishSelection(event: EChartsTouchEvent) {
+  if (inspector?.end(event)) {
+    selecting.value = false
+  }
+}
+
+watch([collapsed, loading, expanded, compare, showBars, dark, values, selection], stopInspection)
+onHide(stopInspection)
+onResize(stopInspection)
+onUnload(() => {
+  inspector?.dispose()
+  tooltip.dispose()
+})
 
 function onShowTip(event: EChartsTooltipEvent) {
   const { dataIndex } = event
-  if (dataIndex == null || !weekdays[dataIndex] || collapsed.value || loading.value || legendEmpty.value) {
+  if (dataIndex == null || !weekdays[dataIndex] || selecting.value || collapsed.value || loading.value || legendEmpty.value) {
     hideTip()
     return
   }
@@ -333,15 +392,20 @@ function handleChartClick(event: EChartsItemClickEvent) {
       </button>
     </view>
     <view class="chart-mode">
-      <text>{{ showBars ? '柱状图' : '折线图' }} · 长按滑动读数，直接拖动平移，双指缩放</text>
+      <text>{{ selecting ? '在绘图区横拖选择日期，松手放大' : '长按十字读数 · 双指缩放 · 双击复位' }}</text>
     </view>
     <view v-show="!collapsed" class="chart-frame" :class="{ expanded }">
       <ECharts
         ref="trend" :option="option" :group="group" :visible="!collapsed" :forward-events="trendEvents" autoresize
         long-press-inspect horizontal-lock :touch-leave-delay="-1" :loading="loading" :loading-options="loadingOptions"
         @inited="onTrendReady" @itemclick="handleChartClick" @legendselectchanged="handleLegendChange" @error="onTrendError"
-        @showtip="onShowTip" @hidetip="hideTip" @datazoom="closeTip"
+        @showtip="onShowTip" @hidetip="hideTip" @datazoom="stopInspection"
       >
+        <view
+          v-if="selecting" class="range-input"
+          @touchstart="beginSelection" @touchmove.stop="moveSelection"
+          @touchend="finishSelection" @touchcancel="stopInspection"
+        />
         <view v-if="trendTip" class="trend-tooltip" :style="tipStyle">
           <view class="tip-head">
             <text>{{ trendTip }}</text>
@@ -366,6 +430,11 @@ function handleChartClick(event: EChartsItemClickEvent) {
         <button v-else size="mini" @tap="retryTrend">趋势图加载失败，点击重试</button>
       </view>
     </view>
+    <view v-if="!collapsed && trendState === 'ready'" class="actions inspection">
+      <button :disabled="loading || legendEmpty" :class="{ active: playing }" @tap="togglePlay">{{ playing ? '停止轮播' : '自动轮播' }}</button>
+      <button :disabled="loading || legendEmpty" :class="{ active: selecting }" @tap="toggleSelect">{{ selecting ? '取消框选' : '框选缩放' }}</button>
+      <button :disabled="loading" @tap="resetRange">查看全周</button>
+    </view>
     <view v-if="linked" v-show="!collapsed">
       <text class="chart-mode">订单量 · 缩放任一图表同步日期范围</text>
       <view class="orders-frame">
@@ -385,7 +454,6 @@ function handleChartClick(event: EChartsItemClickEvent) {
     <view class="actions">
       <button @tap="showBars = !showBars">{{ showBars ? '切换折线' : '切换柱状' }}</button>
       <button @tap="showRecentDays">最近三天</button>
-      <button @tap="resetRange">查看全周</button>
     </view>
     <view class="actions">
       <button :disabled="collapsed" @tap="toggleHeight">{{ expanded ? '标准高度' : '放大图表' }}</button>
@@ -466,6 +534,12 @@ function handleChartClick(event: EChartsItemClickEvent) {
   display: block;
   font-size: 36rpx;
   font-weight: 600;
+}
+
+.range-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
 .trend-tooltip {
@@ -571,6 +645,16 @@ function handleChartClick(event: EChartsItemClickEvent) {
   padding: 0 8rpx;
   font-size: 28rpx;
   line-height: 80rpx;
+}
+
+.inspection button {
+  color: #405bc7;
+  background: #e7edff;
+}
+
+.inspection .active {
+  color: #fff;
+  background: #405bc7;
 }
 
 .chart-mode {
