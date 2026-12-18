@@ -151,7 +151,7 @@ function useChart() {
   let layer: ZRenderLayer | void
   let reservedLayers = 1
   const layerPlan = createCanvasLayerPlan()
-  let unguardAnimation: (() => void) | undefined
+  let animation: ReturnType<typeof guardChartAnimation> | undefined
   let rebuild: ((width: number, height: number, ratio: number, option?: EChartsOption) => void) | undefined
   const canvasBounds = shallowRef({ left: 0, top: 0 })
   const pageVisible = shallowRef(true)
@@ -556,7 +556,7 @@ function useChart() {
           devicePixelRatio: ratio,
         })
         instanceRef = instance
-        unguardAnimation = guardChartAnimation(instance, (error) => {
+        animation = guardChartAnimation(instance, (error) => {
           // 同步刷新也会推进动画，不能在渲染器仍使用 painter 时销毁它。
           void Promise.resolve().then(() => {
             if (instance === instanceRef) {
@@ -574,11 +574,7 @@ function useChart() {
           preview = createCanvasPreview(canvas.node, (url) => {
             previewImage.value = url
           }, reportError)
-          instance.on('rendered', () => {
-            if (active.value) {
-              preview?.schedule()
-            }
-          })
+          instance.on('rendered', preview.schedule)
         }
         if (canvas.legacy) {
           // 旧版画布必须在每一帧提交绘制，与页面是否监听 rendered 无关。
@@ -593,6 +589,10 @@ function useChart() {
         pendingOption.value = false
         layer = context.setupZRender?.(instance.getZr(), instance)
         loading.sync(instance, active.value)
+        if (!active.value) {
+          animation.suspend()
+          preview?.suspend()
+        }
       }
       rebuild(width, height, ratio, initialOption)
       layerPlan.commit()
@@ -836,8 +836,8 @@ function useChart() {
     preview?.dispose()
     preview = undefined
     previewImage.value = ''
-    unguardAnimation?.()
-    unguardAnimation = undefined
+    animation?.dispose()
+    animation = undefined
     touch?.clear()
     touch = undefined
     unbindEvents?.()
@@ -1069,15 +1069,16 @@ function useChart() {
     if (!visible) {
       stopResize()
       touch?.hide()
-      instanceRef?.getZr().animation.pause()
+      animation?.suspend()
+      preview?.suspend()
     }
     else {
-      instanceRef?.getZr().animation.resume()
+      animation?.resume()
+      preview?.resume()
     }
     loading.sync(instanceRef, visible)
     if (visible) {
       void initialize()
-      preview?.schedule()
       if (pendingOption.value) {
         updateOption()
       }
@@ -1085,7 +1086,7 @@ function useChart() {
         updateTheme()
       }
       if (instanceRef) {
-        observeResize(0, 0)
+        observeResize(containerWidth, containerHeight)
         void refreshLayout()
       }
     }

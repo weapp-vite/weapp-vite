@@ -18,7 +18,7 @@ it('stops and reports only the failing ZRender instance, even if it wakes up aga
   const report = vi.fn()
   animation.on('frame', draw)
   other.on('frame', render)
-  const cleanup = guardChartAnimation(first, report)
+  const controller = guardChartAnimation(first, report)
   try {
     animation.update(true)
     expect(draw).not.toHaveBeenCalled()
@@ -31,13 +31,103 @@ it('stops and reports only the failing ZRender instance, even if it wakes up aga
     expect(report).toHaveBeenCalledExactlyOnceWith(error)
     other.update()
     expect(render).toHaveBeenCalledOnce()
-    cleanup()
+    controller.dispose()
     expect(() => animation.update()).toThrow(error)
   }
   finally {
-    cleanup()
+    controller.dispose()
     first.dispose()
     second.dispose()
+  }
+})
+
+it('drains the scheduled frame, ignores hidden wakeups and resumes one loop without advancing hidden time', () => {
+  vi.useFakeTimers()
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const controller = guardChartAnimation(chart, (error) => {
+    throw error
+  })
+  const frame = vi.fn()
+  zr.animation.on('frame', frame)
+  try {
+    zr.wakeUp()
+    vi.advanceTimersByTime(32)
+    expect(frame).toHaveBeenCalledTimes(2)
+    for (let cycle = 0; cycle < 3; cycle++) {
+      frame.mockClear()
+      controller.suspend()
+      controller.resume()
+      controller.suspend()
+      zr.wakeUp()
+      zr.refresh()
+      vi.advanceTimersByTime(1000)
+      expect(frame).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      controller.resume()
+      controller.resume()
+      vi.advanceTimersByTime(64)
+      expect(frame.mock.calls.map(([elapsed]) => elapsed)).toEqual([16, 16, 16])
+      expect(vi.getTimerCount()).toBe(1)
+    }
+    controller.suspend()
+    controller.resume()
+    controller.dispose()
+    vi.advanceTimersByTime(1000)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    controller.dispose()
+    chart.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('does not restart the clock when the engine is disposed before the resume frame', () => {
+  vi.useFakeTimers()
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const controller = guardChartAnimation(chart, vi.fn())
+  try {
+    zr.wakeUp()
+    controller.suspend()
+    controller.resume()
+    chart.dispose()
+    vi.advanceTimersByTime(100)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  finally {
+    controller.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps idle charts asleep and delivers a stream pushed during suspension on return', () => {
+  vi.useFakeTimers()
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 300, height: 160 })
+  const zr = chart.getZr()
+  const controller = guardChartAnimation(chart, vi.fn())
+  const frame = vi.fn()
+  zr.animation.on('frame', frame)
+  try {
+    zr.animation.stop()
+    controller.suspend()
+    controller.resume()
+    vi.advanceTimersByTime(100)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(frame).not.toHaveBeenCalled()
+    controller.suspend()
+    zr.wakeUp()
+    vi.advanceTimersByTime(500)
+    expect(vi.getTimerCount()).toBe(0)
+    controller.resume()
+    vi.advanceTimersByTime(32)
+    expect(frame).toHaveBeenCalledOnce()
+  }
+  finally {
+    controller.dispose()
+    chart.dispose()
+    vi.useRealTimers()
   }
 })
 

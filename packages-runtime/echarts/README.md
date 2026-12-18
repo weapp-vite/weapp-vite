@@ -327,7 +327,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 ### 微信页面中的尺寸变化
 
-页面隐藏或设置 `:visible="false"` 时，保留实例的图表会暂停 ZRender 动画，恢复显示时继续。自定义定时器和业务请求仍由页面自行暂停。在 `swiper`、Tab 或弹窗中，把 `visible` 绑定到当前页或弹窗的显示状态；在 `scroll-view` 或嵌套组件中可增加 `pause-on-exit`，完全离开可视区后暂停绘制和手势，保留数据与预算。需要释放内存则使用 `dispose-on-exit`。
+页面隐藏或设置 `:visible="false"` 时，保留实例的图表会停止预约动画帧。隐藏期间的唤醒请求合并到恢复显示时，动画不补跑后台时间。自定义定时器和业务请求仍由页面自行暂停。在 `swiper`、Tab 或弹窗中，把 `visible` 绑定到当前页或弹窗的显示状态；在 `scroll-view` 或嵌套组件中可增加 `pause-on-exit`，完全离开可视区后暂停绘制和手势，保留数据与预算。需要释放内存则使用 `dispose-on-exit`。
 
 在轮播 `animationfinish`、滚动结束或弹窗定位完成时调用 `await chart.value?.refreshLayout()`，再读取位置或导出联动图。未启用 `autoresize` 时只更新坐标，不覆盖手动指定的画布尺寸。多个联动图表需分别更新。
 
@@ -350,7 +350,7 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 微信页面需要横竖屏切换时，配置 `pageOrientation: 'auto'` 并开启 `autoresize`。窗口改变时会结束旧触摸并重新测量。仅提供 `tap` 的小程序宿主可通过画布点击位置触发读数；已有触摸序列时不重复派发。多端宿主若没有可用的 2D 上下文但提供旧 API，会降级到旧版画布；2D 原生导出和多层特效仍需要宿主支持。
 
-Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支持 `canvas.type.2d` 但支持离屏画布，组件改用离屏 2D 绘制，原生 `image` 显示并接收触摸。此时 `getCanvasType()` 仍为 `2d`。为限制图片编码和 `setData` 负担，预览上限为 15 万像素、每秒最多 10 次更新。高帧率动画建议使用原生 2D 可用的 WebView 页面。
+Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支持 `canvas.type.2d` 但支持离屏画布，组件改用离屏 2D 绘制，原生 `image` 显示并接收触摸。此时 `getCanvasType()` 仍为 `2d`。预览上限为 15 万像素、每秒最多 10 次更新。编码慢时自动降低频率，内容相同的图片不重复发送。隐藏期间不编码，重新显示时只补有变化的画面。高帧率动画建议使用原生 2D 可用的 WebView 页面。
 
 竖向滚动容器内用 `<ECharts horizontal-lock long-press-inspect />`，不要同时打开 `disable-scroll`。单指轻点仍可选中数据点，纵向拖动不触发图内平移，横向拖动交给图表；长按可查看读数。树图、关系图和地图需要任意方向平移时，请用 `roam: true` 和 `disable-scroll`，并通过 `scaleLimit` 限制缩放范围。
 

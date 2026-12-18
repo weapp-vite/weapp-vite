@@ -234,25 +234,59 @@ export function needsCanvasPreview(renderer?: string, wx?: { canIUse?: (key: str
 export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string) => void, report: (error: unknown) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  let suspended = false
+  let dirty = false
+  let previous: string | undefined
+  let delay = 100
+
   function flush() {
     timer = undefined
+    dirty = false
     try {
-      publish(canvasDataURL(node))
+      const start = Date.now()
+      const url = canvasDataURL(node)
+      // 编码慢时让出逻辑线程，避免低端机连续编码。相同图片不重复跨桥。
+      delay = Math.min(500, Math.max(100, (Date.now() - start) * 10))
+      if (url !== previous) {
+        previous = url
+        publish(url)
+      }
     }
     catch (error) {
       disposed = true
       report(error)
     }
   }
+
+  function schedule() {
+    if (disposed) {
+      return
+    }
+    dirty = true
+    if (!suspended && timer === undefined) {
+      timer = setTimeout(flush, delay)
+    }
+  }
+
+  function suspend() {
+    suspended = true
+    clearTimeout(timer)
+    timer = undefined
+  }
+
   return {
-    schedule() {
-      if (!disposed && timer === undefined) {
-        timer = setTimeout(flush, 100)
+    schedule,
+    suspend,
+    resume() {
+      suspended = false
+      if (dirty) {
+        schedule()
       }
     },
     dispose() {
+      suspend()
       disposed = true
-      clearTimeout(timer)
+      previous = undefined
     },
   }
 }

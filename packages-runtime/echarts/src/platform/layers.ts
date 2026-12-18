@@ -1,11 +1,82 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 
-/** ZRender 在执行当前帧前已预约下一帧；只停止出错实例，不改原型或全局调度器。 */
-export function guardChartAnimation(chart: EChartsType, report: (error: unknown) => void): () => void {
-  const animation = chart.getZr().animation
-  const update = animation.update
+// 同步切页时，旧循环可能还有一帧在队列中。与 ZRender 使用同一帧源，等旧回调退出再恢复。
+function afterQueuedFrame(run: () => void) {
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function' && typeof window.cancelAnimationFrame === 'function') {
+    const id = window.requestAnimationFrame(run)
+    return () => window.cancelAnimationFrame(id)
+  }
+  const id = setTimeout(run, 16)
+  return () => clearTimeout(id)
+}
+
+/** 仅管理当前实例的帧循环，不改原型或全局调度器。 */
+export function guardChartAnimation(chart: EChartsType, report: (error: unknown) => void) {
+  const zr = chart.getZr()
+  const { animation, painter } = zr
+  const { update, start } = animation
   let failed = false
+  let suspended = false
+  let requested = false
+  let wasRunning = false
+  let wasPaused = false
+  let cancelResume: (() => void) | undefined
+
+  function deferStart() {
+    requested = true
+  }
+
+  function suspend() {
+    cancelResume?.()
+    cancelResume = undefined
+    if (suspended || failed || chart.isDisposed()) {
+      return
+    }
+    suspended = true
+    // ZRender 6 的 pause 只跳过 update，并不会停止预约下一帧。
+    wasRunning = Reflect.get(animation, '_running') === true
+    wasPaused = Reflect.get(animation, '_paused') === true
+    if (!wasPaused) {
+      animation.pause()
+    }
+    animation.start = deferStart
+    animation.stop()
+    // 渐进层的续帧绕过 Animation，令排队的旧绘制批次失效。
+    if (wasRunning && Reflect.get(painter, '_needsManuallyCompositing')) {
+      Reflect.set(painter, '_redrawId', null)
+      zr.refresh()
+    }
+  }
+
+  function resume() {
+    if (!suspended || cancelResume || failed) {
+      return
+    }
+    cancelResume = afterQueuedFrame(() => {
+      cancelResume = undefined
+      suspended = false
+      animation.start = start
+      if (chart.isDisposed()) {
+        return
+      }
+      if (!wasPaused) {
+        animation.resume()
+      }
+      if (wasRunning) {
+        // start 会重置累计暂停时间，导致第二次恢复时飞线或过渡动画跳帧。
+        animation._startLoop()
+      }
+      else if (requested) {
+        animation.start()
+      }
+      requested = false
+    })
+  }
+
   function guardedUpdate(skipFrame?: boolean) {
+    if (suspended) {
+      return
+    }
     if (failed) {
       // refresh / wakeUp 可能重新启动已停止的动画。
       animation.stop()
@@ -21,10 +92,23 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
     }
   }
   animation.update = guardedUpdate
-  return () => {
-    if (animation.update === guardedUpdate) {
-      animation.update = update
-    }
+  return {
+    suspend,
+    resume,
+    dispose() {
+      cancelResume?.()
+      cancelResume = undefined
+      suspended = false
+      if (animation.start === deferStart) {
+        animation.start = start
+      }
+      if (animation.update === guardedUpdate) {
+        animation.update = update
+      }
+      if ('_redrawId' in painter) {
+        Reflect.set(painter, '_redrawId', null)
+      }
+    },
   }
 }
 

@@ -39,6 +39,51 @@ describe('ECharts canvas adapters', () => {
     }
   })
 
+  it('defers only dirty Skyline previews while hidden and backs off for slow encoders', () => {
+    vi.useFakeTimers()
+    try {
+      const node = {
+        width: 20,
+        height: 10,
+        getContext: () => ({} as CanvasRenderingContext2D),
+        toDataURL: vi.fn(() => 'data:image/png;base64,AA=='),
+      }
+      const publish = vi.fn()
+      const preview = createCanvasPreview(node, publish, vi.fn())
+      preview.schedule()
+      preview.suspend()
+      preview.schedule()
+      vi.advanceTimersByTime(1000)
+      expect(node.toDataURL).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      node.toDataURL.mockImplementationOnce(() => {
+        vi.setSystemTime(Date.now() + 30)
+        return 'data:image/png;base64,AA=='
+      })
+      preview.resume()
+      vi.advanceTimersByTime(100)
+      expect(publish).toHaveBeenCalledOnce()
+      preview.schedule()
+      vi.advanceTimersByTime(299)
+      expect(node.toDataURL).toHaveBeenCalledOnce()
+      vi.advanceTimersByTime(1)
+      expect(node.toDataURL).toHaveBeenCalledTimes(2)
+      expect(publish).toHaveBeenCalledOnce()
+      preview.suspend()
+      preview.resume()
+      vi.advanceTimersByTime(500)
+      expect(node.toDataURL).toHaveBeenCalledTimes(2)
+      node.toDataURL.mockReturnValue('data:image/png;base64,AQ==')
+      preview.schedule()
+      vi.advanceTimersByTime(100)
+      expect(publish).toHaveBeenLastCalledWith('data:image/png;base64,AQ==')
+      preview.dispose()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports current logical bounds for connected exports regardless of backing resolution', () => {
     let layout = { left: 12, top: -36, width: 320, height: 200 }
     const node = { width: 320, height: 200, getContext: () => ({} as CanvasRenderingContext2D) }
