@@ -426,7 +426,7 @@ function onError(error: Error) {
       <view class="canvas-frame">
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions"
-          :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible autoresize
+          :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible pause-on-exit autoresize
           :canvas-query-timeout="5000" @itemclick="openDay" @blankclick="readPoint"
           @axisbreakchanged="onBreakChange" @inited="ready = true" @error="onError"
         />

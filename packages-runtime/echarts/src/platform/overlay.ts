@@ -1,4 +1,4 @@
-import type { EChartsType } from 'echarts'
+import type { EChartsType, zrender } from 'echarts'
 import type { graphic } from 'echarts/core'
 import type { EChartsTooltipEvent } from '../types'
 import { dispatchMouseEvent, layoutEChartsTooltip } from './events'
@@ -12,15 +12,94 @@ export interface EChartsOverlayRect {
 }
 
 type Chart = EChartsType | null | undefined
+type Mask = InstanceType<typeof graphic.Rect>
+
+// ZRender 6 的单画布模式会在首次遇到多个 zlevel 或渐进图元时切换到手动合成。
+type CanvasPainter = zrender.ZRenderType['painter'] & {
+  dpr: number
+  _needsManuallyCompositing: boolean
+  _compositeManually?: () => void
+}
+
+const composites = new WeakMap<CanvasPainter, { masks: Set<Mask>, restore: () => void }>()
+
+function eraseWindows(context: CanvasRenderingContext2D, dpr: number, masks: Set<Mask>) {
+  context.save()
+  try {
+    context.setTransform(dpr, 0, 0, dpr, 0, 0)
+    context.globalAlpha = 1
+    context.globalCompositeOperation = 'destination-out'
+    context.fillStyle = '#000'
+    context.beginPath()
+    // 同向子路径按非零规则取并集，重叠部分不会反转，也不重复擦除圆角。
+    for (const mask of masks) {
+      mask.buildPath(context, mask.shape)
+    }
+    context.fill()
+  }
+  finally {
+    context.restore()
+  }
+}
+
+function bindComposite(zr: zrender.ZRenderType, mask: Mask) {
+  const painter = zr.painter as CanvasPainter
+  const composite = painter?._compositeManually
+  if (!composite) {
+    return
+  }
+
+  let group = composites.get(painter)
+  if (!group) {
+    const context = (painter.getViewportRoot() as HTMLCanvasElement | null)?.getContext?.('2d')
+    if (!context) {
+      return
+    }
+    const masks = new Set<Mask>()
+    // 渐进绘制的续帧会再次合成，却不一定触发 rendered；必须跟随每一次合成。
+    const draw = () => {
+      composite.call(painter)
+      eraseWindows(context, painter.dpr, masks)
+    }
+    painter._compositeManually = draw
+    group = {
+      masks,
+      restore() {
+        if (painter._compositeManually === draw) {
+          painter._compositeManually = composite
+        }
+        composites.delete(painter)
+      },
+    }
+    composites.set(painter, group)
+  }
+
+  if (!painter._needsManuallyCompositing) {
+    // 单层图沿用原有图层，不能因为浮层的默认 zlevel 而额外分配离屏画布。
+    mask.zlevel = zr.storage.getDisplayList()[0]?.zlevel ?? 0
+  }
+  // 合成模式下仅保留图元的刷新调度，不在可复用的源图层上留下透明洞。
+  Object.defineProperty(mask, 'ignore', { get: () => painter._needsManuallyCompositing })
+  group.masks.add(mask)
+  return () => {
+    group.masks.delete(mask)
+    if (!group.masks.size) {
+      group.restore()
+    }
+  }
+}
 
 /** 微信可能把画布合成在原生浮层之上。由调用方提供 graphic.Rect，按需在画布上擦出透明窗口。 */
 export function createEChartsOverlay(Rect: typeof graphic.Rect, radius = 0) {
-  // 图元只留在闭包中；组件重建时，必须从原来的渲染器移除。
+  // 组件重建时，必须从原来的渲染器注销窗口并移除图元。
   let owner: EChartsType | undefined
-  let mask: InstanceType<typeof Rect> | undefined
+  let mask: Mask | undefined
+  let releaseComposite: (() => void) | undefined
   let disposed = false
 
   function hide() {
+    releaseComposite?.()
+    releaseComposite = undefined
     if (mask && owner && !owner.isDisposed()) {
       owner.getZr().remove(mask)
     }
@@ -49,8 +128,10 @@ export function createEChartsOverlay(Rect: typeof graphic.Rect, radius = 0) {
     else {
       hide()
       owner = chart
-      mask = new Rect({ shape, silent: true, z: 1000, style: { fill: '#000', blend: 'destination-out' } })
-      chart.getZr().add(mask)
+      const zr = chart.getZr()
+      mask = new Rect({ shape, silent: true, z: Number.MAX_VALUE, style: { fill: '#000', blend: 'destination-out' } })
+      releaseComposite = bindComposite(zr, mask)
+      zr.add(mask)
     }
     return canvasOrigin ? { left: x, top: y, width, height } : box
   }

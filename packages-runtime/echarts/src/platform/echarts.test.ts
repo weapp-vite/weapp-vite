@@ -5,9 +5,10 @@ import { graphic, init, setPlatformAPI, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCanvasAdapter } from './canvas'
-import { exportCanvasGroup, installEChartsCanvasPlatform, setCanvasGroup } from './echarts'
+import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, setCanvasGroup } from './echarts'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -19,7 +20,7 @@ function install() {
   return setPlatformAPI.mock.calls[0]![0]
 }
 
-it('loads images through the WeChat offscreen canvas and resets fonts between measurements', () => {
+it('loads images through the WeChat offscreen canvas and resets fonts between measurements', async () => {
   const context = {
     font: '',
     measureText(text: string) {
@@ -54,6 +55,9 @@ it('loads images through the WeChat offscreen canvas and resets fonts between me
   const failed = vi.fn()
   const marker = platform.loadImage!('marker.png', loaded, failed)
   const missing = platform.loadImage!('missing.png', loaded, failed)
+  expect(loaded).not.toHaveBeenCalled()
+  expect(failed).not.toHaveBeenCalled()
+  await Promise.resolve()
   expect(loaded.mock.contexts).toEqual([marker])
   expect(failed.mock.contexts).toEqual([missing])
   expect(createOffscreenCanvas).toHaveBeenCalledTimes(1)
@@ -224,9 +228,163 @@ it('exports real ECharts component layers and gradients without changing the dis
   }
 })
 
-it('uses the host image constructor without requiring an offscreen canvas', () => {
+it('reports a throwing src setter once after returning the native image', async () => {
+  vi.useFakeTimers()
+  const error = new Error('invalid URL')
+  const native = {
+    get src() {
+      return ''
+    },
+    set src(_: string) {
+      throw error
+    },
+  }
+  vi.stubGlobal('wx', { createImage: () => native })
+  const loaded = vi.fn()
+  const failed = vi.fn()
+  const image = install().loadImage!('invalid.png', loaded, failed)
+  expect(image).toBe(native)
+  expect(failed).not.toHaveBeenCalled()
+  await Promise.resolve()
+  expect(failed.mock.contexts).toEqual([native])
+  expect(failed).toHaveBeenCalledWith(error)
+  expect(loaded).not.toHaveBeenCalled()
+  expect([image.onload, image.onerror]).toEqual([null, null])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('expires stalled host requests without an offscreen canvas and ignores late events', () => {
+  vi.useFakeTimers()
   vi.stubGlobal('wx', { createImage: () => ({ src: '' }) })
   const platform = install()
-  expect(platform.loadImage!('local.png', vi.fn(), vi.fn()).src).toBe('local.png')
+  const loaded = vi.fn()
+  const failed = vi.fn()
+  const image = platform.loadImage!('local.png', loaded, failed)
+  expect(image.src).toBe('local.png')
   expect(platform.measureText!('AB', '20px sans-serif').width).toBeCloseTo(22)
+  const lateLoad = image.onload!
+  const lateError = image.onerror!
+  vi.advanceTimersByTime(30000)
+  expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: 'TimeoutError' }))
+  expect([image.onload, image.onerror]).toEqual([null, null])
+  lateLoad.call(image, new Event('load'))
+  lateError.call(image, 'network error')
+  expect(failed.mock.contexts).toEqual([image])
+  expect(loaded).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+function imageChart(id: string) {
+  const drawImage = vi.fn()
+  const context = { save() {}, restore() {}, setTransform() {}, clearRect() {}, drawImage }
+  const adapter = createCanvasAdapter({ id, width: 80, height: 40, context2D: context as unknown as CanvasRenderingContext2D })
+  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { renderer: 'canvas', width: 80, height: 40, devicePixelRatio: 1 })
+  const zr = chart.getZr()
+  return {
+    drawImage,
+    add(src: string) {
+      const onload = vi.fn()
+      zr.add(new graphic.Image({ style: { image: src, width: 8, height: 8 }, onload }))
+      zr.flush()
+      return onload
+    },
+    flush: () => zr.flush(),
+    dispose() {
+      if (!chart.isDisposed()) {
+        releaseCanvasImages(chart)
+        chart.dispose()
+      }
+    },
+  }
+}
+
+class HostImage {
+  width = 0
+  height = 0
+  src = ''
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+
+  complete() {
+    this.width = 8
+    this.height = 8
+    this.onload!()
+  }
+}
+
+function installImageHost() {
+  vi.stubEnv('IS_MINIPROGRAM', 'true')
+  const images: HostImage[] = []
+  vi.stubGlobal('wx', {
+    createImage() {
+      const image = new HostImage()
+      images.push(image)
+      return image
+    },
+  })
+  use([CanvasRenderer])
+  installEChartsCanvasPlatform({ init, setPlatformAPI })
+  return images
+}
+
+it('retries a failed URL on demand through the real ZRender cache without reviving old callbacks', () => {
+  const images = installImageHost()
+  const chart = imageChart('retry')
+  try {
+    const failed = chart.add('retry.png')
+    const first = images[0]!
+    const late = first.onload!
+    first.onerror!()
+    expect(failed).not.toHaveBeenCalled()
+    expect(images).toHaveLength(1)
+    const loaded = chart.add('retry.png')
+    const next = images[1]!
+    expect(next.src).toBe('retry.png')
+    late()
+    expect(loaded).not.toHaveBeenCalled()
+    next.complete()
+    chart.flush()
+    expect(loaded).toHaveBeenCalledTimes(1)
+    expect(failed).not.toHaveBeenCalled()
+    expect(chart.drawImage).toHaveBeenCalledWith(next, 0, 0, 8, 8)
+    chart.add('retry.png')
+    expect(images).toHaveLength(2)
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('detaches only the disposed chart from shared loads and releases orphaned requests for reuse', () => {
+  const images = installImageHost()
+  const first = imageChart('first')
+  const second = imageChart('second')
+  try {
+    const removed = first.add('shared.png')
+    const live = second.add('shared.png')
+    const abandoned = first.add('orphan.png')
+    const shared = images[0]!
+    const orphan = images[1]!
+    const late = orphan.onload!
+    first.dispose()
+    expect([orphan.onload, orphan.onerror]).toEqual([null, null])
+    shared.complete()
+    second.flush()
+    expect(removed).not.toHaveBeenCalled()
+    expect(live).toHaveBeenCalledTimes(1)
+    expect(second.drawImage).toHaveBeenCalledWith(shared, 0, 0, 8, 8)
+    const resumed = second.add('orphan.png')
+    const replacement = images[2]!
+    late()
+    expect(abandoned).not.toHaveBeenCalled()
+    expect(resumed).not.toHaveBeenCalled()
+    replacement.complete()
+    second.flush()
+    expect(second.drawImage).toHaveBeenCalledWith(replacement, 0, 0, 8, 8)
+    expect(resumed).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    first.dispose()
+    second.dispose()
+  }
 })

@@ -1,11 +1,124 @@
 import { graphic, init } from 'echarts'
 import { expect, it, vi } from 'vitest'
+import { createCanvasAdapter } from './canvas'
 import { layoutEChartsTooltip } from './events'
 import { createEChartsOverlay, createEChartsTooltip } from './overlay'
 
 function createChart() {
   return init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
 }
+
+// 只替代宿主画布：用一行物理像素观察 CanvasRenderer 绘制、缓存及合成后的颜色。
+function createCanvas() {
+  const pixels = Array.from<string>({ length: 16 }).fill('.')
+  const path: [number, number][] = []
+  const stack: [number, string][] = []
+  let scale = 1
+  const context = {
+    fillStyle: '',
+    globalCompositeOperation: 'source-over',
+    save() { stack.push([scale, this.globalCompositeOperation]) },
+    restore() { [scale, this.globalCompositeOperation] = stack.pop()! },
+    setTransform(ratio: number) { scale = ratio },
+    clearRect() { pixels.fill('.') },
+    beginPath() { path.length = 0 },
+    rect(x: number, y: number, width: number, height: number) {
+      if (y * scale <= 2 && (y + height) * scale > 2) {
+        path.push([x * scale, (x + width) * scale])
+      }
+    },
+    fill() {
+      for (const [left, right] of path) {
+        pixels.fill(this.globalCompositeOperation === 'destination-out' ? '.' : this.fillStyle[0]!, left, right)
+      }
+    },
+    drawImage(source: { pixels: string[] }) {
+      source.pixels.forEach((color, i) => {
+        if (color !== '.') {
+          pixels[i] = this.globalCompositeOperation === 'destination-out' ? '.' : color
+        }
+      })
+    },
+  }
+  return { width: 8, height: 2, pixels, getContext: () => context as unknown as CanvasRenderingContext2D }
+}
+
+function createCanvasChart() {
+  const node = createCanvas()
+  const adapter = createCanvasAdapter({ id: 'overlay', width: 8, height: 2, node })
+  const chart = init(adapter as unknown as HTMLCanvasElement, undefined, { ssr: true, renderer: 'canvas', devicePixelRatio: 2 })
+  return { chart, zr: chart.getZr(), row: () => node.pixels.join('') }
+}
+
+it('keeps overlapping windows clear when a single canvas gains another zlevel and restores each vacated area', () => {
+  const { chart, zr, row } = createCanvasChart()
+  const first = createEChartsOverlay(graphic.Rect)
+  const second = createEChartsOverlay(graphic.Rect)
+  try {
+    // 单层即使不在 zlevel 0，也无需 DOM 或离屏画布。
+    zr.add(new graphic.Rect({ zlevel: 3, z: 2000, shape: { width: 8, height: 2 }, style: { fill: 'red' } }))
+    first.show(chart, { left: 1, top: 0, width: 3, height: 2 })
+    zr.flush()
+    expect(row()).toBe('rr......rrrrrrrr')
+
+    vi.stubGlobal('document', { createElement: createCanvas })
+    zr.add(new graphic.Rect({ zlevel: 4, shape: { width: 6, height: 2 }, style: { fill: 'blue' } }))
+    second.show(chart, { left: 3, top: 0, width: 2, height: 2 })
+    zr.flush()
+    expect(row()).toBe('bb........bbrrrr')
+
+    first.show(chart, { left: 6, top: 0, width: 1, height: 2 })
+    zr.flush()
+    expect(row()).toBe('bbbbbb....bb..rr')
+    first.dispose()
+    zr.flush()
+    expect(row()).toBe('bbbbbb....bbrrrr')
+    second.close()
+    zr.flush()
+    expect(row()).toBe('bbbbbbbbbbbbrrrr')
+    second.show(chart, { left: 4, top: 0, width: 3, height: 2 })
+    zr.flush()
+    expect(row()).toBe('bbbbbbbb......rr')
+  }
+  finally {
+    first.dispose()
+    second.dispose()
+    chart.dispose()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('reapplies the window after each progressive composition and preserves the completed source on hide', () => {
+  vi.useFakeTimers({ now: 0 })
+  vi.stubGlobal('document', { createElement: createCanvas })
+  const { chart, zr, row } = createCanvasChart()
+  const popup = createEChartsOverlay(graphic.Rect)
+  try {
+    zr.add(new graphic.Rect({ shape: { width: 8, height: 2 }, style: { fill: 'blue' } }))
+    const left = new graphic.Rect({ shape: { width: 4, height: 2 }, style: { fill: 'red' } })
+    const right = new graphic.Rect({ shape: { x: 4, width: 4, height: 2 }, style: { fill: 'green' } })
+    left.incremental = true
+    right.incremental = true
+    // 超过 ZRender 的单帧绘制时限，让右半边在下一帧才参与合成。
+    left.afterBrush = () => vi.setSystemTime(20)
+    zr.add(left)
+    zr.add(right)
+    popup.show(chart, { left: 2, top: 0, width: 4, height: 2 })
+    zr.flush()
+    expect(row()).toBe('rrrr........bbbb')
+    vi.advanceTimersByTime(16)
+    expect(row()).toBe('rrrr........gggg')
+    popup.hide()
+    zr.flush()
+    expect(row()).toBe('rrrrrrrrgggggggg')
+  }
+  finally {
+    popup.dispose()
+    chart.dispose()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
 
 it('keeps a single transparent window aligned with the native tooltip and only leaves on active close', () => {
   const chart = createChart()

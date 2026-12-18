@@ -95,6 +95,16 @@ describe('single-canvas buffer estimates', () => {
 })
 
 describe('canvas layer reservations', () => {
+  it('does not charge old offscreen buffers after a release and a new initialization', () => {
+    const plan = createCanvasLayerPlan()
+    expect(plan.estimate({ series: [trail] })).toBeGreaterThan(1)
+    plan.commit()
+    plan.estimate({ series: [{ type: 'line', zlevel: 5 }] })
+    plan.reset()
+    plan.commit()
+    expect(plan.estimate({ series: [{ type: 'bar', data: [12, 13] }] })).toBe(1)
+  })
+
   it('keeps cached levels across partial updates, but discards rejected estimates and resets on replacement', () => {
     const plan = createCanvasLayerPlan()
     const option = (zlevel: number): EChartsOption => ({ series: { id: 'sales', type: 'bar', zlevel } })

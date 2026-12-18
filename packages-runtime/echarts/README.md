@@ -304,7 +304,12 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 微信 Canvas 2D 支持 ECharts 的 `image://` 图片标记。可在图表分包中用 `import marker from './marker.png?inline'` 引入小图，再设置 `symbol: 'image://' + marker`。图片数据随分包下载，绘制到该系列时才创建图片对象；不需要在首页预加载图片。
 
+网络图片加载失败或 30 秒未完成时，本次请求结束；再次创建同地址图片时可重新加载。销毁图表只解除自身等待中的图片订阅，不中断其他实例共享的加载，也不清空引擎中已成功加载的图片缓存。
+
 ### 动态主题
+
+通过组件切换主题、调整像素预算或因尺寸变化重建渲染器时，会恢复地图、Geo、Tree 和 Graph 的缩放中心及倍率，并保留树节点的展开状态。多系列建议使用稳定的 `id`。完整替换数据、主动 `dispose()` 或配置离屏销毁后重新挂载，不属于保留交互的重建。
+
 
 页面 setup 中调用 `provideEChartsTheme(() => dark.value ? 'dark' : 'default')` 可为多张图切换主题，单张图的 `theme` 属性优先。切换主题不重建 Canvas；尚未加载的图表在首次初始化时读取最新主题，隐藏的图表恢复显示时再更新。已导出的静态图片不会自动换肤，需要重新生成。
 
@@ -321,6 +326,13 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 遮罩不会触发分包下载或提前创建懒加载画布。图表隐藏时暂停遮罩，重新显示后按最新状态恢复；`dispose()` 会清除手动状态。导出快照前先关闭遮罩并等待 `finished`。
 
 ### 微信页面中的尺寸变化
+
+页面隐藏或设置 `:visible="false"` 时，保留实例的图表会暂停 ZRender 动画，恢复显示时继续。自定义定时器和业务请求仍由页面自行暂停。在 `swiper`、Tab 或弹窗中，把 `visible` 绑定到当前页或弹窗的显示状态；在 `scroll-view` 或嵌套组件中可增加 `pause-on-exit`，完全离开可视区后暂停绘制和手势，保留数据与预算。需要释放内存则使用 `dispose-on-exit`。
+
+在轮播 `animationfinish`、滚动结束或弹窗定位完成时调用 `await chart.value?.refreshLayout()`，再读取位置或导出联动图。未启用 `autoresize` 时只更新坐标，不覆盖手动指定的画布尺寸。多个联动图表需分别更新。
+
+若 `scroll-view` 只占屏幕的一部分，完全滚出容器的画布仍可能在屏幕范围内。开启 `pause-on-exit` 后，在每次滚动结束时调用 `await chart.value?.refreshLayout(rect)`，传入容器 `boundingClientRect()` 返回的 `left`、`top`、`width`、`height`。重新进入时也要调用；传 `null` 可清除容器裁剪限制。
+
 
 `autoresize` 响应窗口变化和图表重新显示。折叠面板可同时使用 `v-show` 隐藏容器并将图表的 `visible` 设为 `false`。隐藏期间的声明式更新和尺寸请求会在恢复显示后应用，不会触发懒加载图表初始化。
 
@@ -384,6 +396,9 @@ const { data, sourceIndices } = index.window(bounds)
 
 ### 分批加载散点数据
 
+通过组件 ref 调用 `appendData` 追加的普通数组、带 `dimensions` 的 TypedArray 和紧凑线路数据，在换肤或像素预算触发的重建中保留。不缓存每一批数组；只在重建时从当前模型恢复。请不要绕过组件直接向底层引擎追加。
+
+
 微信画廊的「散点图」首次绘制 64 个点，之后只把新增的点交给图表实例，不把累计数组传入 `setData`。在 `inited` 之后调用 `chart.value.appendData({ seriesIndex: 0, data: nextPoints })`。该方法不会主动初始化画布，在未加载或已经释放时调用会抛出错误。
 
 按 ECharts 的增量绘制要求，散点图使用直接的 `series.data`，预先指定数值轴 `min`、`max`，不要和 `dataset` 混用。追加不会自动扩展坐标范围。用 `setOption(initialOption, { notMerge: true })` 重置；离屏回收后若要恢复追加的数据，需由业务层保存。
@@ -425,6 +440,9 @@ const { data, sourceIndices } = index.window(bounds)
 分享时 `range=1-24` 表示周一 0 时至 23 时，首尾均计入。滑块选区至少包含 12 小时，超出 1–168 或格式无效时回到默认周末。`range=1-168` 保留全宽滑块，`range=all` 则直接打开无滑块的全周概览。
 
 ### 导出图片和 Base64
+
+Skyline 离屏预览模式的 `toTempFilePath()` 使用微信本地用户文件目录保存 PNG/JPEG，支持裁剪、缩放和 JPEG 质量。实例销毁不删除已交付的文件。无需继续使用时用 `wx.getFileSystemManager().unlink` 主动清理；长期保存请复制到其他路径。每个小程序最多 64 份此类快照，达到上限会拒绝新导出；后续运行会在导出时清理超过 24 小时的旧快照。只需要字符串时用 `toBase64()`，无需落盘。
+
 
 组件 ref 的 `getDataURL({ pixelRatio: 2 })` 支持纯 ZRender 绘制。`pixelRatio` 和小程序 `toTempFilePath({ destWidth, destHeight })` 的目标尺寸同样受 `max-canvas-pixels`、`max-canvas-side` 限制，超过时等比例缩小输出，不修改源裁剪区域、屏幕画布或共享额度。
 

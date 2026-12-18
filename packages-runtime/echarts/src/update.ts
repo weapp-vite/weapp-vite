@@ -1,5 +1,6 @@
-import type { EChartsOption, EChartsType, SetOptionOpts } from 'echarts'
+import type { EChartsOption, EChartsType, GeoComponentOption, List, SeriesModel, SeriesOption, SetOptionOpts, TreeSeriesOption } from 'echarts'
 import type { ExpandAxisBreakPayload } from 'echarts/core'
+import { restoreAppendedData } from './appended'
 
 /** 一次画布初始化的等待边界。取消只结束本实例的等待，不中止共享引擎下载。 */
 export function createChartInitialization() {
@@ -232,8 +233,12 @@ function restoreAxisBreaks(option: AxisState | AxisState[] | undefined, axes: Ax
   return Array.isArray(option) ? option.map(restore) : restore(option, 0)
 }
 
+type SeriesState = SeriesOption & { data?: unknown }
+type TreeNode = NonNullable<List['tree']>['root']
+
 interface ChartState {
-  series?: { id?: string, name?: string, type: string, data?: unknown[] }[]
+  series?: SeriesState[]
+  geo?: GeoComponentOption[]
   dataZoom?: { start: number, end: number }[]
   legend?: { selected: Record<string, boolean>, scrollDataIndex?: number }[]
   timeline?: { currentIndex: number, autoPlay: boolean }[]
@@ -243,16 +248,68 @@ interface ChartState {
   singleAxis?: AxisState[]
 }
 
+// ECharts 6.1 的展开动作只修改 TreeNode，不写回配置。按虚拟根下的原始层级同步到 getOption 的副本。
+function captureTree(data: NonNullable<TreeSeriesOption['data']>, root: TreeNode) {
+  for (let index = 0; index < data.length; index++) {
+    const item = data[index]
+    const node = root.children[index]
+    if (node && item.children?.length) {
+      item.collapsed = !node.isExpand
+      captureTree(item.children, node)
+    }
+  }
+}
+
+// 有 id 时按 id 匹配，避免 replaceMerge 留下的空位或声明顺序变化导致视口串到其他组件。
+function restoreComponents<T extends { id?: string | number }>(
+  option: T | T[] | undefined,
+  current: T[],
+  restore: (live: T, config?: T) => T,
+) {
+  if (!option) {
+    return current.map(item => item && restore(item))
+  }
+  function match(item: T, index: number) {
+    if (!item) {
+      return item
+    }
+    const live = item.id == null || current[index]?.id === item.id
+      ? current[index]
+      : current.find(other => other?.id === item.id)
+    return live ? restore(live, item) : item
+  }
+  return Array.isArray(option) ? option.map(match) : match(option, 0)
+}
+
+function hasViewport(series: SeriesState): series is SeriesState & { type: 'tree' | 'map' | 'graph' } {
+  return series?.type === 'tree' || series?.type === 'map' || series?.type === 'graph'
+}
+
+function restoreSeries(live: SeriesState, config?: SeriesState): SeriesState {
+  const base = config ?? { id: live.id, name: live.name, type: live.type, data: live.data } as SeriesState
+  if (!hasViewport(live) || (config?.type && config.type !== live.type)) {
+    return base
+  }
+  return {
+    ...base,
+    center: live.center,
+    zoom: live.zoom,
+    ...(live.type === 'tree' && { data: live.data }),
+  } as SeriesState
+}
+
 /** 重建模型时仅从旧图表提取交互状态，不覆盖新布局的默认值。 */
-export function restoreChartOption(state: ChartState, option?: EChartsOption) {
-  const next: EChartsOption = { ...(option?.baseOption ?? option) }
-  if (!next.series && state.series) {
-    next.series = state.series.map(item => item && ({
-      id: item.id,
-      name: item.name,
-      type: item.type,
-      data: item.data,
-    })) as EChartsOption['series']
+function restoreChartOption(state: ChartState, option: EChartsOption) {
+  const next: EChartsOption = { ...(option.baseOption ?? option) }
+  if (state.geo?.length) {
+    next.geo = restoreComponents(next.geo, state.geo, (live, config) => ({
+      ...(config ?? { id: live.id }),
+      center: live.center,
+      zoom: live.zoom,
+    }))
+  }
+  if (state.series && (!next.series || state.series.some(hasViewport))) {
+    next.series = restoreComponents(next.series, state.series, restoreSeries)
   }
   const timeline = state.timeline?.[0]
   if (timeline) {
@@ -297,17 +354,36 @@ export function restoreChartOption(state: ChartState, option?: EChartsOption) {
       Object.assign(next, { [key]: axes })
     }
   }
-  return option?.baseOption ? { ...option, baseOption: next } : next
+  return option.baseOption ? { ...option, baseOption: next } : next
 }
 
-export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option?: EChartsOption) {
-  // ECharts 6 换肤时从首次 setOption 的备份重建模型，不能直接回填含旧主题默认值的 getOption()。
-  const state = chart.getOption() as ChartState | null
+/** 手动重建没有声明式配置，须保留完整模型；换肤则只在原配置上补回交互和追加数据。 */
+export function snapshotChartOption(chart: EChartsType, option?: EChartsOption): EChartsOption | undefined {
+  const state = chart.getOption() as EChartsOption | undefined
   if (!state) {
+    return
+  }
+  const current = state as ChartState
+  current.series?.forEach((series, index) => {
+    if (series?.type === 'tree' && series.data?.length) {
+      // getModel 不在实例公开类型中，只在树图需要读取展开状态时访问。
+      const engine = chart as unknown as { getModel: () => SeriesModel['ecModel'] }
+      const tree = engine.getModel().getSeriesByIndex(index).getData().tree
+      if (tree) {
+        captureTree(series.data, tree.root)
+      }
+    }
+  })
+  return restoreAppendedData(chart, state, option ? restoreChartOption(current, option) : state)
+}
+
+export function applyChartTheme(chart: EChartsType, theme: string | object | undefined, option: EChartsOption = {}) {
+  // ECharts 6 换肤时从首次 setOption 的备份重建模型，不能直接回填含旧主题默认值的 getOption()。
+  const restored = snapshotChartOption(chart, option)
+  if (!restored) {
     return false
   }
   chart.setTheme(theme ?? 'default', { silent: true })
-  const restored = restoreChartOption(state, option)
   const options = resolveUpdateOptions(restored)
   chart.setOption(prepareSeriesOverrides(restored, options), { ...options, silent: true })
   return true

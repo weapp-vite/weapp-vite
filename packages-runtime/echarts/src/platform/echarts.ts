@@ -1,6 +1,6 @@
 import type { EChartsType } from 'echarts'
 import type { ComponentView } from 'echarts/core'
-import type { EChartsEngine } from '../types'
+import type { EChartsEngine, ZRenderInstance } from '../types'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
 import { fitCanvas } from './budget'
 import { canvasDataURL, createCompositeCanvas } from './canvas'
@@ -198,6 +198,60 @@ export function exportCanvasGroup(
   }
 }
 
+type ImageListener = (event?: unknown) => void
+type ImageLoader = (src: string, onload: ImageListener, onerror: ImageListener) => CanvasImage
+type CanvasImage = HTMLImageElement & {
+  __zrImageSrc?: string
+  __cachedImgObj?: ImageEntry | null
+}
+interface ImageEntry {
+  image: CanvasImage
+  pending: { hostEl: { __zr?: ZRenderInstance | null } }[]
+}
+
+const loadingImages = new Map<CanvasImage, ImageListener>()
+const imageTimeout = 30000
+
+// ZRender 6.1 的私有 LRU 没有按 URL 删除的入口。失败后若保留空图，后续同址请求
+// 只会追加 pending，不再调用 loadImage。仅让本条目在下一次读取时重新创建原生图片。
+function allowImageReload(entry: ImageEntry, src: string, load: ImageLoader, onload: ImageListener, onerror: ImageListener) {
+  Object.defineProperty(entry, 'image', {
+    configurable: true,
+    get() {
+      const image = load(src, onload, onerror)
+      image.__zrImageSrc = src
+      image.__cachedImgObj = entry
+      Object.defineProperty(entry, 'image', { configurable: true, writable: true, value: image })
+      return image
+    },
+  })
+}
+
+/** 在 dispose 断开图元和渲染器之前移除订阅，不影响其他图表共享的图片。 */
+export function releaseCanvasImages(chart: EChartsType) {
+  if (!loadingImages.size || chart.isDisposed()) {
+    return
+  }
+  const zr = chart.getZr()
+  for (const [image, cancel] of loadingImages) {
+    const pending = image.__cachedImgObj?.pending
+    if (!pending) {
+      continue
+    }
+    let kept = 0
+    for (const item of pending) {
+      const owner = item.hostEl.__zr
+      if (owner !== zr && owner !== null) {
+        pending[kept++] = item
+      }
+    }
+    pending.length = kept
+    if (!kept) {
+      cancel()
+    }
+  }
+}
+
 export function installEChartsCanvasPlatform(api: EChartsEngine): void {
   if (installedApis.has(api.setPlatformAPI) || !import.meta.env.IS_MINIPROGRAM) {
     return
@@ -206,19 +260,77 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
   // 只缓存平台自己的离屏画布，不持有页面卸载后失效的 Canvas 节点。
   let scratch: CanvasNodeLike | undefined
   let context: CanvasRenderingContext2D | undefined
+  const loadImage: ImageLoader = (src, onload, onerror) => {
+    const native = hostApi()?.createImage?.() ?? (scratch ??= createCanvas()).createImage?.()
+    if (!native) {
+      throw new Error('The host does not provide an image constructor.')
+    }
+    // ZRender 的类型固定为 DOM Image，微信绘制时必须保留原生图片对象。
+    const image = native as unknown as CanvasImage
+    let assigning = true
+    let settled = false
+    let timer: ReturnType<typeof setTimeout>
+
+    function notify(loaded: boolean, event: unknown) {
+      loadingImages.delete(image)
+      const entry = image.__cachedImgObj
+      if (entry && (!loaded || !image.width || !image.height)) {
+        // ZRender 成败共用同一个回调；不能把无尺寸的图片交给图元的 onload 做布局。
+        loaded = false
+        entry.pending.length = 0
+        allowImageReload(entry, src, loadImage, onload, onerror)
+      }
+      try {
+        const listener = loaded ? onload : onerror
+        listener.call(image, event)
+      }
+      finally {
+        // 图元回调抛错时，LRU 也不能继续持有图表。
+        if (entry) {
+          entry.pending.length = 0
+        }
+      }
+    }
+
+    function finish(loaded: boolean, event: unknown) {
+      if (settled) {
+        return
+      }
+      settled = true
+      clearTimeout(timer)
+      image.onload = null
+      image.onerror = null
+      // 同步命中缓存或赋值抛错时，等 ZRender 在返回值上挂好 pending 再通知。
+      if (assigning) {
+        void Promise.resolve().then(() => notify(loaded, event))
+      }
+      else {
+        notify(loaded, event)
+      }
+    }
+
+    const fail: ImageListener = error => finish(false, error)
+    timer = setTimeout(() => {
+      const error = new Error(`Image load timed out after ${imageTimeout} ms.`)
+      error.name = 'TimeoutError'
+      fail(error)
+    }, imageTimeout)
+    loadingImages.set(image, fail)
+    image.onload = event => finish(true, event)
+    image.onerror = fail
+    try {
+      image.src = src
+    }
+    catch (error) {
+      fail(error)
+    }
+    assigning = false
+    return image
+  }
+
   api.setPlatformAPI({
     createCanvas: () => createCompositeCanvas(createCanvas()) as HTMLCanvasElement,
-    loadImage(src, onload, onerror) {
-      const image = hostApi()?.createImage?.() ?? (scratch ??= createCanvas()).createImage?.()
-      if (!image) {
-        throw new Error('The host does not provide an image constructor.')
-      }
-      image.onload = onload
-      image.onerror = onerror
-      image.src = src
-      // zrender 的类型固定为 DOM Image，微信绘制时必须保留原生图片对象。
-      return image as unknown as HTMLImageElement
-    },
+    loadImage,
     measureText(text, font = '12px sans-serif') {
       try {
         context ??= (scratch ??= createCanvas()).getContext('2d')

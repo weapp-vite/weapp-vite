@@ -61,6 +61,8 @@ export interface EChartsProps {
   preloadMargin?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>
   /** 首次进入观察区域时初始化，完全离开后释放实例和原生画布。 */
   disposeOnExit?: boolean
+  /** 离开可视区时暂停动画和交互，保留图表实例与数据，回到视口时恢复。 */
+  pauseOnExit?: boolean
   /** 离开观察区域后保留已绘制画布的毫秒数，仅配合 disposeOnExit 使用。 */
   disposeDelay?: number
   /** 微信长页面保留 2D 节点，释放实例时将像素缓冲区缩至 1×1。 */
@@ -210,6 +212,8 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   readonly canvasId: string
   /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
   getCanvasType: () => '2d' | 'legacy' | null
+  /** 重新测量布局。开启 pauseOnExit 时可传入滚动容器的视口矩形，传 null 清除裁剪限制。 */
+  refreshLayout: (clip?: { left: number, top: number, width: number, height: number } | null) => Promise<void>
   init: () => Promise<EChartsType | null>
   /** 返回不带 data URI 前缀的图片 Base64，旧版微信画布通过临时文件读取。 */
   toBase64: (options?: EChartsImageOptions) => Promise<string>

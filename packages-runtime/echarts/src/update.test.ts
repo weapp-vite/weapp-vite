@@ -1,7 +1,7 @@
 import type { EChartsOption, SetOptionOpts } from 'echarts'
-import { init } from 'echarts'
-import { expect, it, vi } from 'vitest'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions } from './update'
+import { init, registerMap } from 'echarts'
+import { assert, expect, it, vi } from 'vitest'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from './update'
 
 it('does not stack size queries or restart polling after a late completion', async () => {
   vi.useFakeTimers()
@@ -194,6 +194,122 @@ it('keeps manual data, zoom and legend selection when switching themes in place'
       })
       expect(Boolean(chart.getOption().backgroundColor)).toBe(theme === 'dark')
     }
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it('defers theme and rebuild snapshots until a model exists', () => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+  try {
+    expect(snapshotChartOption(chart)).toBeUndefined()
+    expect(applyChartTheme(chart, 'dark')).toBe(false)
+    chart.setOption({ animation: false, series: [] })
+    expect(snapshotChartOption(chart)).toMatchObject({ series: [] })
+  }
+  finally {
+    chart.dispose()
+  }
+})
+
+it.each(['manual', 'reactive'])('keeps independent geo, map, graph and tree views through %s theme and DPR changes', (mode) => {
+  const initOptions = { ssr: true, renderer: 'svg' as const, width: 360, height: 240 }
+  const chart = init(null, undefined, { ...initOptions, devicePixelRatio: 2 })
+  const rebuilt = init(null, 'dark', { ...initOptions, devicePixelRatio: 1 })
+  const map = 'snapshot-square'
+  registerMap(map, {
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      properties: { name: 'square' },
+      geometry: { type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]] },
+    }],
+  })
+  const children = [
+    { name: 'branch', collapsed: true, children: [{ name: 'revealed' }] },
+    { name: 'branch', children: [{ name: 'hidden' }] },
+  ]
+  const option: EChartsOption = {
+    animation: false,
+    geo: [{ id: 'fixed', map }, { id: 'moving', map, roam: true }],
+    series: [
+      { id: 'map', type: 'map', map, roam: true },
+      { id: 'tree', type: 'tree', roam: true, data: [{ name: 'root', children }] },
+      { id: 'graph', type: 'graph', roam: true, data: [{ name: 'A', x: 20, y: 15 }, { name: 'B', x: 80, y: 85 }] },
+    ],
+  }
+  const original = mode === 'reactive' ? option : undefined
+  try {
+    chart.setOption(option)
+    const pan = { dx: 10, dy: 5, originX: 75, originY: 123 }
+    chart.dispatchAction({ type: 'geoRoam', geoId: 'moving', zoom: 1.25, ...pan })
+    chart.dispatchAction({ type: 'geoRoam', seriesId: 'map', zoom: 1.5, ...pan })
+    chart.dispatchAction({ type: 'treeRoam', seriesId: 'tree', zoom: 2, ...pan })
+    chart.dispatchAction({ type: 'graphRoam', seriesId: 'graph', zoom: 3, ...pan })
+    for (const dataIndex of [2, 4]) {
+      chart.dispatchAction({ type: 'treeExpandAndCollapse', seriesId: 'tree', dataIndex })
+    }
+    interface Viewport {
+      center: (string | number)[] | null
+      zoom: number
+    }
+    const state = chart.getOption() as { geo: Viewport[], series: Viewport[] }
+    const viewport = ({ center, zoom }: Viewport) => ({ center, zoom })
+    const expected = { geo: state.geo.map(viewport), series: state.series.map(viewport) }
+    expect(expected.geo[1].zoom).toBeCloseTo(1.25)
+    expect(expected.series[0].zoom).toBeCloseTo(1.5)
+    expect(expected.series[1].zoom).toBeCloseTo(2)
+    expect(expected.series[2].zoom).toBeCloseTo(3)
+    function check(instance: typeof chart) {
+      expect(instance.getOption()).toMatchObject(expected)
+      const svg = instance.renderToSVGString()
+      expect(svg).toContain('>revealed</text>')
+      expect(svg).not.toContain('>hidden</text>')
+    }
+    const changed = vi.fn()
+    chart.on('treeexpandandcollapse', changed)
+    chart.on('georoam', changed)
+    const snapshot = snapshotChartOption(chart, original)
+    assert.isDefined(snapshot)
+    rebuilt.setOption(snapshot)
+    check(rebuilt)
+    for (const theme of ['dark', undefined]) {
+      applyChartTheme(chart, theme, original)
+      check(chart)
+    }
+    expect(changed).not.toHaveBeenCalled()
+    expect(children[0].collapsed).toBe(true)
+    expect(children[1]).not.toHaveProperty('collapsed')
+    expect(option).not.toHaveProperty('geo.1.center')
+  }
+  finally {
+    chart.dispose()
+    rebuilt.dispose()
+  }
+})
+
+it.each(['manual', 'reactive'])('matches reordered tree series by id and retains collapsed descendants on %s rebuild', (mode) => {
+  const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 360, height: 240 })
+  const tree = (id: string) => ({
+    id,
+    type: 'tree' as const,
+    initialTreeDepth: 1,
+    data: [{ name: id, children: [{ name: 'branch', children: [{ name: `${id}-leaf` }] }] }],
+  })
+  const first = tree('first')
+  const second = tree('second')
+  try {
+    chart.setOption({ animation: false, series: [first, second] })
+    chart.dispatchAction({ type: 'treeExpandAndCollapse', seriesId: 'second', dataIndex: 2 })
+    chart.dispatchAction({ type: 'treeExpandAndCollapse', seriesId: 'second', dataIndex: 1 })
+    const option = { baseOption: { animation: false, series: [second, first] } }
+    applyChartTheme(chart, 'dark', mode === 'reactive' ? option : undefined)
+    expect(chart.renderToSVGString()).not.toContain('>second-leaf</text>')
+    chart.dispatchAction({ type: 'treeExpandAndCollapse', seriesId: 'second', dataIndex: 1 })
+    const svg = chart.renderToSVGString()
+    expect(svg).toContain('>second-leaf</text>')
+    expect(svg).not.toContain('>first-leaf</text>')
   }
   finally {
     chart.dispose()

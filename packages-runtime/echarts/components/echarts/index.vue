@@ -2,7 +2,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/canvas'
 import type { EChartsTouchEvent } from '../../src/platform/events'
-import type { EChartsEvents, EChartsImageOptions, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
+import type { EChartsEvents, EChartsImageOptions, EChartsInstance, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
 import {
   computed,
   nextTick,
@@ -19,13 +19,15 @@ import {
   useTemplateRef,
   watch,
 } from 'wevu'
+import { appendChartData, resetAppendedData } from '../../src/appended'
 import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, canvasTapPoint, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
-import { exportCanvasGroup, installEChartsCanvasPlatform, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup } from '../../src/platform/echarts'
+import { exportCanvasGroup, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup } from '../../src/platform/echarts'
 import { bindChartEvents, createTouchHandler, dispatchMouseEvent, tooltipEvent } from '../../src/platform/events'
-import { createCanvasLayerPlan, guardChartAnimation } from '../../src/platform/layers'
-import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, restoreChartOption } from '../../src/update'
+import { createCanvasLayerPlan, guardChartAnimation, releaseCanvasLayers } from '../../src/platform/layers'
+import { exportPreviewImage } from '../../src/platform/preview-export'
+import { applyChartTheme, createChartInitialization, createChartLoading, pollCanvasSize, prepareSeriesOverrides, resolveUpdateOptions, snapshotChartOption } from '../../src/update'
 
 const props = withDefaults(defineProps<EChartsProps>(), {
   manualUpdate: false,
@@ -34,6 +36,7 @@ const props = withDefaults(defineProps<EChartsProps>(), {
   lazyInit: false,
   initOnVisible: false,
   disposeOnExit: false,
+  pauseOnExit: false,
   disposeDelay: 0,
   keepCanvasNode: false,
   disposeOnHide: false,
@@ -154,6 +157,7 @@ function useChart() {
   const pageVisible = shallowRef(true)
   type ResizeOptions = NonNullable<Parameters<EChartsType['resize']>[0]>
   let pendingResize: ResizeOptions | undefined
+  let reconfigure = false
   let resizeVersion = 0
   const pendingOption = shallowRef(false)
   let resizeObserver: Pick<ResizeObserver, 'disconnect'> | undefined
@@ -173,7 +177,11 @@ function useChart() {
   }
 
   const recycle = props.disposeOnExit && !props.lazyInit
-  const viewport = (props.initOnVisible || recycle) && !props.lazyInit
+  const pauseOutside = props.pauseOnExit || (recycle && props.disposeDelay > 0)
+  const inViewport = shallowRef(true)
+  const inContainer = shallowRef(true)
+  let layoutVersion = 0
+  const viewport = (props.initOnVisible && !props.lazyInit) || recycle || pauseOutside
     ? useElementIntersectionObserver<{ intersectionRatio: number }>({
         selector: '.wevu-echarts',
         relativeToViewport: props.viewportMargin,
@@ -181,7 +189,10 @@ function useChart() {
           if (!viewport?.observer) {
             return
           }
-          if (intersectionRatio > 0) {
+          if (pauseOutside) {
+            inViewport.value = intersectionRatio > 0
+          }
+          if (intersectionRatio > 0 && !props.lazyInit) {
             // eslint-disable-next-line ts/no-use-before-define -- 可视区与主动初始化共用入口。
             void init()
           }
@@ -221,7 +232,7 @@ function useChart() {
   let initializing: Promise<EChartsType | null> | undefined
   let initialization: ReturnType<typeof createChartInitialization> | undefined
 
-  const active = computed(() => pageVisible.value && props.visible !== false)
+  const active = computed(() => pageVisible.value && props.visible !== false && inViewport.value && inContainer.value)
   // 隐藏期间可能连续选图，恢复时与画布上实际应用的配置比较。
   let appliedKey: string | undefined
   const currentKey = computed(() => !renderCanvas.value || props.option != null ? undefined : props.optionKey || undefined)
@@ -303,6 +314,26 @@ function useChart() {
     return (context.canvasBudget?.reserve(canvasId, request) ?? fitCanvas(request)).ratio
   }
 
+  function replaceRenderer(instance: EChartsType, width: number, height: number, ratio: number, option?: EChartsOption) {
+    const mount = rebuild
+    if (!mount) {
+      return
+    }
+    // eslint-disable-next-line ts/no-use-before-define -- 释放旧渲染器，保留原生节点及额度。
+    disposeInstance()
+    try {
+      mount(width, height, ratio, option)
+      if (option && instanceRef) {
+        resetAppendedData(instanceRef, instance)
+      }
+    }
+    catch (error) {
+      // eslint-disable-next-line ts/no-use-before-define -- 重建失败时归还整份额度。
+      releaseCanvas()
+      throw error
+    }
+  }
+
   function ensureLayers(instance: EChartsType, layers: number, replace: boolean) {
     const reset = replace && layerPlan.needsReset()
     if (!rebuild || (layers === reservedLayers && !reset)) {
@@ -317,17 +348,7 @@ function useChart() {
     const ratio = reserveCanvas(width, height, preferred, !!legacyContext, layers)
     if (ratio < previousRatio || reset || layers < reservedLayers) {
       // 渲染器缓存旧离屏层，只有实际重建后才允许归还这部分额度。
-      const previous = replace ? undefined : instance.getOption() as EChartsOption | undefined
-      // eslint-disable-next-line ts/no-use-before-define -- 释放旧渲染器，复用原生节点。
-      disposeInstance()
-      try {
-        rebuild(width, height, ratio, previous || undefined)
-      }
-      catch (error) {
-        // eslint-disable-next-line ts/no-use-before-define -- 重建失败归还已预留额度。
-        releaseCanvas()
-        throw error
-      }
+      replaceRenderer(instance, width, height, ratio, replace ? undefined : snapshotChartOption(instance))
     }
     reservedLayers = layers
   }
@@ -356,6 +377,9 @@ function useChart() {
       throw error
     }
     layerPlan.commit()
+    if (replace && instanceRef) {
+      resetAppendedData(instanceRef)
+    }
     if (pendingTheme) {
       updateTheme()
     }
@@ -371,7 +395,10 @@ function useChart() {
     }
     const raw = toRaw(params)
     ensureLayers(instance, layerPlan.estimateAppend(raw), false)
-    instanceRef?.appendData(raw)
+    if (!instanceRef) {
+      throw new Error('The chart was disposed during append.')
+    }
+    appendChartData(instanceRef, raw)
     layerPlan.commit()
     if (instanceRef !== instance) {
       emit('inited')
@@ -604,7 +631,7 @@ function useChart() {
   function init() {
     cancelExit()
     prefetch?.disconnect()
-    if (!recycle) {
+    if (!recycle && !pauseOutside) {
       viewport?.disconnect()
     }
     else if (mounted && !viewport?.observer) {
@@ -646,7 +673,7 @@ function useChart() {
       let { width, height } = options
       if (typeof width !== 'number' || typeof height !== 'number') {
         const rect = await measureCanvas()
-        if (version !== resizeVersion || !active.value) {
+        if (version !== resizeVersion || instance !== instanceRef || !active.value) {
           return
         }
         width = typeof width === 'number' ? width : rect?.width
@@ -657,7 +684,7 @@ function useChart() {
           if (left !== canvasBounds.value.left || top !== canvasBounds.value.top) {
             canvasBounds.value = { left, top }
           }
-          if (automatic && rect.width === containerWidth && rect.height === containerHeight) {
+          if (automatic && !reconfigure && rect.width === containerWidth && rect.height === containerHeight) {
             return
           }
           containerWidth = rect.width ?? 0
@@ -669,24 +696,18 @@ function useChart() {
         return
       }
       const previousRatio = instance.getDevicePixelRatio()
-      const ratio = reserveCanvas(width, height, previousRatio, !!legacyContext)
-      if (ratio < previousRatio && rebuild) {
-        // ZRender 的 resize 不能修改 DPR。仅超限时在原节点降采样，缩小时不反复重建。
-        const state = instance.getOption()
-        const option = state && !props.manualUpdate && currentOption.value
-          ? restoreChartOption(state as Parameters<typeof restoreChartOption>[0], toRaw(currentOption.value))
-          : state as EChartsOption | undefined
-        // eslint-disable-next-line ts/no-use-before-define -- 仅释放旧实例，保留当前节点及额度。
-        disposeInstance()
-        try {
-          rebuild(width, height, ratio, option)
-        }
-        catch (error) {
-          // eslint-disable-next-line ts/no-use-before-define -- 失败时归还额度并清理半初始化实例。
-          releaseCanvas()
-          reportError(error)
-          return
-        }
+      const preferred = reconfigure
+        ? resolveCanvasPixelRatio(!!legacyContext, currentInitOptions.value?.devicePixelRatio, props.maxPixelRatio, resolvePixelRatio)
+        : previousRatio
+      if (reconfigure) {
+        width = initDimension(currentInitOptions.value?.width, width)
+        height = initDimension(currentInitOptions.value?.height, height)
+      }
+      const ratio = reserveCanvas(width, height, preferred, !!legacyContext)
+      if ((reconfigure || ratio < previousRatio) && rebuild) {
+        const option = snapshotChartOption(instance, props.manualUpdate ? undefined : toRaw(currentOption.value))
+        reconfigure = false
+        replaceRenderer(instance, width, height, ratio, option)
         emit('inited')
       }
       else {
@@ -702,10 +723,40 @@ function useChart() {
       }
     }
     catch (error) {
-      if (version === resizeVersion) {
+      if (version === resizeVersion || !instanceRef) {
         pendingResize = undefined
+        reconfigure = false
         reportError(error)
       }
+    }
+  }
+
+  async function refreshLayout(clip?: Parameters<EChartsInstance['refreshLayout']>[0]) {
+    const version = ++layoutVersion
+    await nextTick()
+    if (!mounted || version !== layoutVersion) {
+      return
+    }
+    if (clip === null) {
+      inContainer.value = true
+    }
+    // 微信视口观察器不一定考虑父 scroll-view 的裁剪，嵌套时按同一视口坐标再求交。
+    if ((clip && pauseOutside) || (instanceRef && active.value && !props.autoresize && !pendingResize && !reconfigure)) {
+      const rect = await measureCanvas()
+      if (!rect || version !== layoutVersion || !mounted) {
+        return
+      }
+      const left = rect.left ?? 0
+      const top = rect.top ?? 0
+      canvasBounds.value = { left, top }
+      if (clip && pauseOutside) {
+        const right = Math.min(left + (rect.width ?? 0), clip.left + clip.width)
+        const bottom = Math.min(top + (rect.height ?? 0), clip.top + clip.height)
+        inContainer.value = right > Math.max(left, clip.left) && bottom > Math.max(top, clip.top)
+      }
+    }
+    if (instanceRef && active.value && (props.autoresize || pendingResize || reconfigure)) {
+      await resizeCanvas(pendingResize, !pendingResize)
     }
   }
 
@@ -801,7 +852,11 @@ function useChart() {
     }
     if (instanceRef) {
       setCanvasGroup(instanceRef)
-      instanceRef.dispose()
+      if (!instanceRef.isDisposed()) {
+        releaseCanvasImages(instanceRef)
+        releaseCanvasLayers(instanceRef)
+        instanceRef.dispose()
+      }
     }
     instanceRef = null
     loading.sync(null, false)
@@ -818,6 +873,7 @@ function useChart() {
     appliedKey = undefined
     pendingOption.value = false
     pendingResize = undefined
+    reconfigure = false
     stopResize()
     pendingTheme = false
     initializing = undefined
@@ -827,6 +883,7 @@ function useChart() {
     }
     finally {
       context.canvasBudget?.release(canvasId)
+      layerPlan.reset()
       rebuild = undefined
       canvasNode = null
       legacyContext = null
@@ -836,9 +893,12 @@ function useChart() {
   }
 
   function dispose() {
+    layoutVersion++
+    inContainer.value = true
     prefetch?.disconnect()
     viewport?.disconnect()
     releaseCanvas()
+    inViewport.value = true
   }
 
   let lastTouch = -Infinity
@@ -854,20 +914,20 @@ function useChart() {
   }
 
   function handleTouchStart(event: EChartsTouchEvent) {
-    if (touch) {
+    if (touch && active.value) {
       touch.start(event, props.longPressInspect)
       forwardNative('native:touchstart', event)
     }
   }
 
   function handleTouchMove(event: EChartsTouchEvent) {
-    if (touch?.move(event)) {
+    if (active.value && touch?.move(event)) {
       forwardNative('native:touchmove', event)
     }
   }
 
   function handleTouchEnd(event: EChartsTouchEvent) {
-    if (touch) {
+    if (touch && active.value) {
       lastTouch = Date.now()
       touch.end(event, false, props.touchLeaveDelay)
       forwardNative('native:touchend', event)
@@ -883,7 +943,7 @@ function useChart() {
   }
 
   function handleMousewheel(event: { deltaY?: number, wheelDelta?: number, clientX?: number, clientY?: number }) {
-    if (!instanceRef || (!import.meta.env.IS_WEB && !props.supportHover)) {
+    if (!instanceRef || !active.value || (!import.meta.env.IS_WEB && !props.supportHover)) {
       return
     }
     dispatchMouseEvent(instanceRef, 'mousewheel', {
@@ -897,7 +957,7 @@ function useChart() {
   }
 
   function handleMouseEvent(type: string, event: { clientX?: number, clientY?: number, preventDefault?: () => void, stopPropagation?: () => void }) {
-    if (!instanceRef || (!import.meta.env.IS_WEB && !props.supportHover)) {
+    if (!instanceRef || !active.value || (!import.meta.env.IS_WEB && !props.supportHover)) {
       return
     }
     touch?.cancelLeave()
@@ -942,6 +1002,9 @@ function useChart() {
       throw new Error('Initialize ECharts before exporting the canvas.')
     }
     instance.getZr().flush()
+    if (previewMode.value && canvasNode) {
+      return exportPreviewImage(canvasNode, options, props.maxCanvasPixels, props.maxCanvasSide, () => instance === instanceRef)
+    }
     const host = resolveHost()
     const toFile = host?.canvasToTempFilePath
     if (!toFile) {
@@ -1006,6 +1069,10 @@ function useChart() {
     if (!visible) {
       stopResize()
       touch?.hide()
+      instanceRef?.getZr().animation.pause()
+    }
+    else {
+      instanceRef?.getZr().animation.resume()
     }
     loading.sync(instanceRef, visible)
     if (visible) {
@@ -1017,9 +1084,9 @@ function useChart() {
       if (pendingTheme) {
         updateTheme()
       }
-      if (instanceRef && (pendingResize || props.autoresize)) {
+      if (instanceRef) {
         observeResize(0, 0)
-        void resizeCanvas(pendingResize, !pendingResize)
+        void refreshLayout()
       }
     }
   })
@@ -1038,11 +1105,8 @@ function useChart() {
   }, { deep: true })
   watch([currentInitOptions, () => props.maxPixelRatio, () => props.maxCanvasPixels, () => props.maxCanvasSide], () => {
     if (instanceRef) {
-      const reload = requested
-      releaseCanvas()
-      if (reload) {
-        void init()
-      }
+      reconfigure = true
+      void refreshLayout()
     }
   })
   watch([() => props.loading, currentLoadingOptions], () => {
@@ -1096,6 +1160,7 @@ function useChart() {
     resize,
     dispatchAction: (payload: Parameters<EChartsType['dispatchAction']>[0], options?: Parameters<EChartsType['dispatchAction']>[1]) => instanceRef?.dispatchAction(payload, options),
     getCanvasType: () => instanceRef ? (canvasNode ? '2d' : 'legacy') : null,
+    refreshLayout,
     getWidth: () => instanceRef?.getWidth() ?? 0,
     getHeight: () => instanceRef?.getHeight() ?? 0,
     getDom: () => instanceRef?.getDom() ?? null,
@@ -1116,7 +1181,12 @@ function useChart() {
         ? exportCanvasGroup(instanceRef, options, props.maxCanvasPixels, props.maxCanvasSide)
         : instanceRef.getConnectedDataURL(options)
     },
-    clear: () => instanceRef?.clear(),
+    clear: () => {
+      if (instanceRef) {
+        instanceRef.clear()
+        resetAppendedData(instanceRef)
+      }
+    },
     dispose,
     toTempFilePath,
   })

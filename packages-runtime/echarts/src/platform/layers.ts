@@ -28,6 +28,29 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
   }
 }
 
+interface CanvasLayer {
+  virtual?: boolean
+  dom?: { width: number, height: number }
+  domBack?: { width: number, height: number }
+}
+
+/** ZRender 销毁时仅断开引用，提前缩小本实例的离屏层和拖尾缓存，不碰页面主画布。 */
+export function releaseCanvasLayers(chart: EChartsType) {
+  const painter = chart.getZr().painter
+  if ('eachBuiltinLayer' in painter && typeof painter.eachBuiltinLayer === 'function') {
+    painter.eachBuiltinLayer((layer: CanvasLayer) => {
+      if (layer.virtual && layer.dom) {
+        layer.dom.width = 1
+        layer.dom.height = 1
+      }
+      if (layer.domBack) {
+        layer.domBack.width = 1
+        layer.domBack.height = 1
+      }
+    })
+  }
+}
+
 interface Layer {
   id?: string
   name?: string
@@ -311,6 +334,10 @@ export function createCanvasLayerPlan() {
         }
       }
       return false
+    },
+    reset() {
+      current = undefined
+      pending = undefined
     },
     commit() {
       if (pending) {
