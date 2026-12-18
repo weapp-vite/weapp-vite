@@ -37,6 +37,8 @@ interface CollectorState {
 interface CollectorOptions {
   ctx: ChunkingContextLike
   includeDynamicImporters?: boolean
+  /** 返回消费方的输出包根。空串表示主包，未确定时继续追溯引用方。 */
+  resolveImporterRoot?: (id: string, relativeId: string, info: BuildModuleInfo | null) => string | undefined
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]
   forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
@@ -106,25 +108,25 @@ function collectEffectivePrefixes(
 
   const sourceImporter = resolveChunkGraphSourceId(importer)
   const relativeId = relativeAbsoluteSrcRoot(sourceImporter)
-  const subPackagePrefix = resolveSubPackagePrefix(relativeId, subPackageRoots)
+  const moduleInfo = ctx.getModuleInfo(importer)
+  const prefix = options.resolveImporterRoot
+    ? options.resolveImporterRoot(importer, relativeId, moduleInfo)
+    : resolveSubPackagePrefix(relativeId, subPackageRoots) || undefined
 
-  if (subPackagePrefix) {
+  if (prefix !== undefined) {
     const result: CollectorResult = {
-      prefixes: [subPackagePrefix],
-      hasRealMain: false,
+      prefixes: [prefix],
+      hasRealMain: !prefix,
       ignored: [],
     }
     state.cache.set(importer, result)
     state.stack.delete(importer)
-    return {
-      prefixes: [...result.prefixes],
-      hasRealMain: result.hasRealMain,
-      ignored: [],
-    }
+    return result
   }
 
-  const moduleInfo = ctx.getModuleInfo(importer)
-  const importerParents = getConsumerImporters(moduleInfo, options.includeDynamicImporters)
+  const importerParents = options.resolveImporterRoot
+    ? collectModuleImporters(moduleInfo)
+    : getConsumerImporters(moduleInfo, options.includeDynamicImporters)
   const forcedDuplicate = forceDuplicateTester?.(relativeId, sourceImporter) ?? false
 
   if (!importerParents.length) {

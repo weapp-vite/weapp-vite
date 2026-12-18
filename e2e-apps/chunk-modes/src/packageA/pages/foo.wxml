@@ -4,3 +4,4 @@
 <view wx:for="{{tokens}}" wx:key="*this">
   <text id="chunk-token-{{index}}" class="chunk-token">{{item}}</text>
 </view>
+<view id="chunk-lazy-vendor">{{lazyToken}}</view>
