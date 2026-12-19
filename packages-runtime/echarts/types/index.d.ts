@@ -1,0 +1,7 @@
+export { canvasEngine, defineEChartsOptions, registerEChartsModules } from '../dist/core.mjs'
+export { useEChartsGroup } from '../dist/group.mjs'
+export * from '../dist/injection.mjs'
+export * from '../dist/platform.mjs'
+export { ECharts } from './component.js'
+export { default } from './component.js'
+export * from './shared.js'
