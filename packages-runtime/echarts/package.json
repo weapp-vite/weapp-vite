@@ -57,7 +57,10 @@
       "types": "./dist/registrations.d.mts",
       "import": "./dist/registrations.mjs"
     },
-    "./miniprogram/echarts": "./dist/miniprogram/echarts/index.js",
+    "./miniprogram/echarts": {
+      "types": "./types/miniprogram/echarts/index.d.ts",
+      "default": "./dist/miniprogram/echarts/index.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.mjs",
