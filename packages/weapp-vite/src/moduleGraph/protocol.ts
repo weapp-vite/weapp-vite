@@ -43,6 +43,12 @@ const VIRTUAL_MODULE_SUFFIX = ':module.js'
 const SIDECAR_SOURCE_JS_SUFFIX = '&lang.js'
 const SIDECAR_SOURCE_STYLE_SUFFIX = '&lang.css'
 
+/** 已解析的图包装模块不是磁盘脚本；仅识别本插件保留的前缀及模块后缀。 */
+export function isResolvedGraphWrapper(id: string): boolean {
+  return id.endsWith(VIRTUAL_MODULE_SUFFIX)
+    && (id.startsWith(WEAPP_VITE_LOGICAL_ENTRY_RESOLVED_PREFIX) || id.startsWith(WEAPP_VITE_SIDECAR_RESOLVED_PREFIX))
+}
+
 function normalizeProtocolPath(id: string) {
   const normalized = path.normalize(id.replaceAll('\\', '/'))
   if (!path.isAbsolute(normalized)) {
@@ -66,10 +72,6 @@ function normalizeSidecarRequest(ownerId: string, sourceId: string, kind: Sideca
   }
 }
 
-function decodePath(id: string) {
-  return normalizeProtocolPath(decodeURIComponent(id))
-}
-
 function resolveProtocolPrefix(id: string, virtualPrefix: string, resolvedPrefix: string) {
   if (id.startsWith(resolvedPrefix)) {
     return id.slice(resolvedPrefix.length)
@@ -91,7 +93,7 @@ export function createLogicalEntrySpecifier(sourceId: string, type: LogicalEntry
   return serializeLogicalEntry({ sourceId: normalizeProtocolPath(sourceId), type }, WEAPP_VITE_LOGICAL_ENTRY_VIRTUAL_PREFIX)
 }
 
-export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined {
+function readLogicalEntry(id: string): LogicalEntryRequest | undefined {
   const request = resolveProtocolPrefix(
     id,
     WEAPP_VITE_LOGICAL_ENTRY_VIRTUAL_PREFIX,
@@ -113,9 +115,22 @@ export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined
     return
   }
   return {
-    sourceId: decodePath(normalizedRequest.slice(separator + 1)),
+    sourceId: decodeURIComponent(normalizedRequest.slice(separator + 1)),
     type,
   }
+}
+
+/** 图预热仅需识别合法入口，路径身份由加载阶段解析。 */
+export function isLogicalEntryId(id: string): boolean {
+  return readLogicalEntry(id) !== undefined
+}
+
+export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined {
+  const entry = readLogicalEntry(id)
+  if (entry) {
+    entry.sourceId = normalizeProtocolPath(entry.sourceId)
+  }
+  return entry
 }
 
 function serializeSidecarModule(request: SidecarModuleRequest, prefix: string) {
@@ -200,6 +215,17 @@ export function parseSidecarSourceRequest(id: string): SidecarSourceRequest | un
   if (request) {
     return normalizeSidecarRequest(request.ownerId, request.sourceId, request.kind, request.dependencyOnly)
   }
+}
+
+/** CSS 钩子只解析发射样式的源路径。普通请求返回 undefined，非发射侧车返回 null。 */
+export function parseStyleSidecar(id: string) {
+  const request = readSidecarSourceRequest(id)
+  if (!request) {
+    return undefined
+  }
+  return request.kind === 'style' && !request.dependencyOnly
+    ? { sourceId: normalizeProtocolPath(request.sourceId) }
+    : null
 }
 
 /** 仅校验协议及交付类型；需要文件身份的图操作仍使用完整路径解析。 */

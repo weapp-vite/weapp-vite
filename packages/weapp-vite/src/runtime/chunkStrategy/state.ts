@@ -1,3 +1,5 @@
+import { resetEffectivePrefixCache } from './collector'
+
 interface SharedChunkDiagnostics {
   ignoredMainImporters: string[]
 }
@@ -24,6 +26,7 @@ export function resetTakeImportRegistry(options: { preserveSharedChunkNameCache?
   takeImportersMap.clear()
   forceDuplicateSharedChunks.clear()
   sharedChunkDiagnostics.clear()
+  resetEffectivePrefixCache()
   if (!options.preserveSharedChunkNameCache) {
     sharedChunkNameCache.clear()
   }
