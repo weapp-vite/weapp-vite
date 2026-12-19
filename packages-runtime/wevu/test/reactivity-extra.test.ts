@@ -88,6 +88,30 @@ describe('utils and scheduler', () => {
     await expect(nextTick()).resolves.toBeUndefined()
     expect(calls).toEqual(['failed', 'continued', 'recovered'])
   })
+
+  it('drains deferred jobs and recovers when an async job rejects during flush', async () => {
+    const calls: string[] = []
+    let reentered = false
+    const deferredJob = () => {
+      calls.push(reentered ? 'deferred-2' : 'deferred-1')
+      if (!reentered) {
+        reentered = true
+        queueJob(deferredJob)
+      }
+    }
+
+    queueJob(() => Promise.reject(new Error('async scheduler failure')))
+    queueJob(deferredJob)
+
+    await expect(nextTick()).rejects.toThrow('async scheduler failure')
+    expect(calls).toEqual(['deferred-1', 'deferred-2'])
+
+    queueJob(() => {
+      calls.push('after-recovery')
+    })
+    await expect(nextTick()).resolves.toBeUndefined()
+    expect(calls).toEqual(['deferred-1', 'deferred-2', 'after-recovery'])
+  })
 })
 
 describe('ref and customRef branches', () => {

@@ -260,7 +260,7 @@
     "verify:plan": "node --import tsx scripts/verification/cli.ts plan",
     "verify": "node --import tsx scripts/verification/cli.ts run",
     "verify:push": "node --import tsx scripts/verification/prePush/index.ts",
-    "verify:tla": "tla -noTE \"packages/**/*.tla.ts\"",
+    "verify:tla": "tla -noTE \"packages/**/*.tla.ts\" \"packages-runtime/**/*.tla.ts\"",
     "test:pure": "node --import tsx scripts/verification/pure.ts",
     "e2e:ci:diagnostic": "node --import tsx ./e2e/scripts/run-e2e-suite.ts ci",
     "e2e:ci:full:diagnostic": "node --import tsx ./e2e/scripts/run-e2e-suite.ts ci-full",
