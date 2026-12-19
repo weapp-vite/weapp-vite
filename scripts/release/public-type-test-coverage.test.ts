@@ -262,7 +262,7 @@ describe('public type tests in CI', () => {
   it('reaches package contracts through the PR type-check job and root task', async () => {
     const manifest = await readManifest(root)
     expect(manifest.scripts['test:types']).toBe('turbo run test:types:check --filter=./packages/* --filter=./packages-runtime/* --filter=./mpcore/packages/* --filter=./@weapp-core/* --filter=weapp-vite-lib-mode-e2e --filter=!@weapp-vite/dashboard')
-    const workflow = readWorkflowFixture('ci.yml') as Workflow
+    const workflow = readWorkflowFixture('validate-ci.yml') as Workflow
     const job = workflow.jobs.build
     expect(job?.if).toBe(`$${'{{'} !cancelled() && !(fromJSON(inputs.pr_context).isPr && startsWith(fromJSON(inputs.pr_context).headRef, 'release/pnpm-version')) }}`)
     // eslint-disable-next-line no-template-curly-in-string -- 校验 GitHub Actions 表达式原文。

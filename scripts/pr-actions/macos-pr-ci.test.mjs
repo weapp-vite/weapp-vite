@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { createApi, paginatedItems, parseWorkerTitle, raceOutcome, raceTitle, verifySource, verifyWorker, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { createApi, paginatedItems, parseWorkerTitle, raceOutcome, raceTitle, raceWaitOutcome, verifySource, verifyWorker, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { vmJobCandidate, vmRunArguments } from '../ci/macos-vm-host.mjs'
 
@@ -137,6 +137,12 @@ describe('server-side macOS admission', () => {
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
   })
 
+  it('resolves fork PR identity from the live PR when the run omits pull_requests', async () => {
+    const { state, get, context } = fixture('external-contributor')
+    state.source.pull_requests = []
+    await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
+  })
+
   it.each([
     ['non-default worker', state => state.worker.head_branch = 'feature'],
     ['wrong worker workflow', state => state.worker.path = '.github/workflows/other.yml'],
@@ -174,6 +180,15 @@ describe('race results and runner boundary', () => {
     expect(raceOutcome([failed, { ...pending, status: 'completed', conclusion: 'success' }])).toEqual({ done: true, success: true, winner: 2 })
     expect(raceOutcome([{ ...failed, conclusion: 'success' }, pending])).toEqual({ done: true, success: true, winner: 1 })
     expect(raceOutcome([failed, { ...failed, conclusion: 'cancelled' }])).toEqual({ done: true, success: false })
+  })
+
+  it('ignores a completed duplicate controller while another controller is active', () => {
+    const title = raceTitle(123, 1)
+    const failed = { id: 1, display_title: title, status: 'completed', conclusion: 'cancelled', html_url: 'https://example.test/failed' }
+    const active = { id: 2, display_title: title, status: 'in_progress', conclusion: null }
+    expect(raceWaitOutcome([failed, active], 123, 1)).toEqual({ done: false, success: false })
+    expect(raceWaitOutcome([failed, { ...active, status: 'completed', conclusion: 'success' }], 123, 1)).toEqual({ done: true, success: true, winner: { ...active, status: 'completed', conclusion: 'success' } })
+    expect(raceWaitOutcome([failed], 123, 1)).toEqual({ done: true, success: false, failed })
   })
 
   it('discovers jobs after the first page', async () => {

@@ -27,12 +27,27 @@ export function raceOutcome(runs) {
   return { done: runs.every(run => run?.status === 'completed'), success: false }
 }
 
+/** 仅在没有其他活动控制器时，才把已完成的竞速失败报告给源工作流。 */
+export function raceWaitOutcome(runs, id, attempt) {
+  const matching = runs.filter(run => run?.display_title === raceTitle(id, attempt))
+  const winner = matching.find(run => run.status === 'completed' && run.conclusion === 'success')
+  if (winner) {
+    return { done: true, success: true, winner }
+  }
+  const active = matching.find(run => run.status !== 'completed')
+  if (active) {
+    return { done: false, success: false }
+  }
+  const failed = matching.find(run => run.status === 'completed' && !['success', 'skipped'].includes(run.conclusion))
+  return { done: true, success: false, failed }
+}
+
 /** API 的默认分支和运行身份决定权限，artifact 与输入都不能替代服务端事实。 */
 export async function verifySource(context, get, { requireAllowlist = false, reviewers = [] } = {}) {
   const repo = await get('')
   const source = await get(`/actions/runs/${context.runId}`)
   assert(source.status !== 'completed' && source.run_attempt === Number(context.runAttempt), 'Source run is no longer active')
-  const result = await verifyNativePrContext(context, source, repo.full_name, get)
+  const result = await verifyNativePrContext(context, source, repo.full_name, get, { allowUnassociatedPr: true })
   assert(result.valid, `Invalid PR snapshot ${result.reason}`)
   const author = result.pull.user?.login
   assert(typeof author === 'string' && author, 'Missing PR author')
@@ -178,12 +193,13 @@ async function main() {
   if (mode === 'wait') {
     while (Date.now() < deadline) {
       const runs = await workflowRuns(api, RACE_WORKFLOW, '&event=workflow_run')
-      const race = runs.find(run => run.display_title === raceTitle(id, attempt) && run.status === 'completed' && run.conclusion === 'success')
-      if (race) {
+      const outcome = raceWaitOutcome(runs, id, attempt)
+      if (outcome.success) {
         return
       }
-      const failed = runs.find(run => run.display_title === raceTitle(id, attempt) && run.status === 'completed' && !['success', 'skipped'].includes(run.conclusion))
-      assert(!failed, `macOS race failed ${failed?.html_url ?? ''}`)
+      if (outcome.done) {
+        assert(false, `macOS race failed ${outcome.failed?.html_url ?? ''}`)
+      }
       await delay(15_000)
     }
     throw new Error('Timed out waiting for macOS race')
