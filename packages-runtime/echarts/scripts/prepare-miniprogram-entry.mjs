@@ -1,7 +1,8 @@
 import { copyFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const miniprogramRoot = path.resolve(new URL('../dist/miniprogram/', import.meta.url).pathname)
+const miniprogramRoot = fileURLToPath(new URL('../dist/miniprogram/', import.meta.url))
 const entry = path.join(miniprogramRoot, 'echarts', 'index')
 
 await copyFile(`${entry}.js`, `${entry}.cjs`)
