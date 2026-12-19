@@ -1,8 +1,10 @@
 import type { WeappWebPluginOptions } from '@weapp-vite/web/plugin'
 import type { InlineConfig, PluginOption } from 'vite'
 import type { MutableCompilerContext } from '../../../../context'
+import type { ReExportResolutionCache } from '../../../../utils/reExport'
 import type { WevuRuntimeAliasMode } from '../../../packageAliases'
 import type { ConfigService, ResolvedWeappWebConfig } from '../../types'
+import { readFile } from 'node:fs/promises'
 import { WEAPP_VITE_RUNTIME_VIRTUAL_ID } from '@weapp-core/constants'
 import { defu } from '@weapp-core/shared'
 import { createBabelBackendLoader } from '@weapp-vite/ast/babelLoader'
@@ -16,6 +18,7 @@ import {
   resolveRuntimeProvider,
   resolveRuntimeProviderHmrFooter,
 } from '../../../../runtimeProviders'
+import { resolveReExportedName } from '../../../../utils/reExport'
 import { normalizePreserveModulesRolldownOptions } from '../../../preserveModules'
 import { resolvePollingWatchOptions } from '../../../watch/options'
 import { stripRollupOptions } from './inline'
@@ -140,10 +143,16 @@ export function mergeWeb(options: MergeWebOptions, ...configs: Partial<InlineCon
 
   const runtimeProvider = resolveRuntimeProvider('web', 'web')
   const runtimeProviderPlugin = markOwnedPlugin(createSelectedRuntimeProviderPlugin(runtimeProvider, isDev))
+  const componentExports: ReExportResolutionCache = new Map()
   const webPlugin = loadWebPlugin().then(({ weappWebPlugin }) => markOwnedPlugins(weappWebPlugin({
     ...web.pluginOptions,
     __uniApp: options.uniApp || undefined,
     __autoImportResolvers: options.autoImportResolvers,
+    __resolveComponentExport: (file, name, resolveId) => resolveReExportedName(file, name, {
+      cache: componentExports,
+      resolveId,
+      readFile: id => readFile(id, 'utf8'),
+    }),
     __resolveAppConfig: options.resolveAppConfig,
     __runtimeProvider: {
       moduleId: WEAPP_VITE_RUNTIME_VIRTUAL_ID,

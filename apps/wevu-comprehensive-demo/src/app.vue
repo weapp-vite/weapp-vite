@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { onError, onErrorCaptured, onHide, onShow, use } from 'wevu'
 import { storeManager } from './stores/storeDemo'
-import { appPages } from './app.config'
+import { appPages, tdesignComponentPages } from './app.config'
 
 import { pushLifecycleLog } from './stores/lifecycleLogs'
 
@@ -10,6 +10,7 @@ use(storeManager)
 
 defineAppJson({
   pages: appPages,
+  lazyCodeLoading: 'requiredComponents',
   window: {
     navigationBarTitleText: 'WeVu 综合示例',
     navigationBarBackgroundColor: '#667eea',
@@ -27,6 +28,9 @@ defineAppJson({
     ],
   },
   subpackages: [
+    { root: 'pages/echarts', pages: ['index', 'aed'] },
+    { root: 'pages/chart-gallery', pages: ['index'], independent: true },
+    { root: 'pages/ui-tdesign/components', pages: tdesignComponentPages },
     {
       root: 'subpackages/normal-a',
       name: 'normal-a',

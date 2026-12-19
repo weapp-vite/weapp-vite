@@ -1,0 +1,6 @@
+export { default, default as ECharts } from '../components/echarts/index.vue'
+export { canvasEngine, defineEChartsOptions } from './core.mjs'
+export { useEChartsGroup } from './group.mjs'
+export * from './injection.mjs'
+export * from './platform.mjs'
+export { registerEChartsModules } from './register.mjs'

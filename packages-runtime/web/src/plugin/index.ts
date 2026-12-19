@@ -191,6 +191,7 @@ export function weappWebPlugin(options: WeappWebPluginOptions = {}): WeappWebVit
     const result = scanQueue.then(async () => {
       const previousState = state
       const nextState = createEmptyScanState()
+      nextState.resolveComponentExport = options.__resolveComponentExport
       await scanProject({
         srcRoot,
         warn: context.warn?.bind(context),
