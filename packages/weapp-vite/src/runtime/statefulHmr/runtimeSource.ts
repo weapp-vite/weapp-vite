@@ -189,6 +189,18 @@ function rememberInstanceState(instance, moduleId) {
   instanceSnapshots.set(instance, snapshot);
   moduleSnapshots.set(moduleId, snapshot);
 }
+function rememberRefreshedInstanceState(instance, moduleId) {
+  if (!instance?.data || typeof instance.data !== 'object') return;
+  const snapshot = { data: cloneInstanceData(instance.data), moduleId };
+  instanceSnapshots.set(instance, snapshot);
+  moduleSnapshots.set(moduleId, snapshot);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  if (typeof viewId !== 'number' || !route) return;
+  const snapshotsByView = nativeUpdateSnapshots.get(moduleId);
+  const updateSnapshot = snapshotsByView?.get(viewId);
+  if (updateSnapshot?.route === route) snapshotsByView.set(viewId, { route, snapshot });
+}
 function trackInstance(instance, moduleId) {
   const values = getInstances(moduleId);
   const viewId = pageViewId(instance);
@@ -348,7 +360,7 @@ function refreshWevuInstance(instance, moduleId) {
   restoreInstanceState(instance, moduleId);
   const snapshot = instanceSnapshots.get(instance) || moduleSnapshots.get(moduleId);
   refresh(instance, cloneInstanceData(snapshot?.data));
-  rememberInstanceState(instance, moduleId);
+  rememberRefreshedInstanceState(instance, moduleId);
   if (!generations) wevuInstanceGenerations.set(instance, generations = new Map());
   generations.set(moduleId, generation);
 }
