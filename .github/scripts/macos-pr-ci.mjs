@@ -42,6 +42,12 @@ export function raceWaitOutcome(runs, id, attempt) {
   return { done: true, success: false, failed }
 }
 
+/** 源运行在派发 macOS 前结束时，控制器无需继续竞速，但仍要核对运行尝试。 */
+export function sourceRunEndedBeforeMacosDispatch(source, attempt) {
+  assert(source.run_attempt === attempt, 'Source run attempt changed before macOS dispatch')
+  return source.status === 'completed'
+}
+
 /** API 的默认分支和运行身份决定权限，artifact 与输入都不能替代服务端事实。 */
 export async function verifySource(context, get, { requireAllowlist = false, reviewers = [] } = {}) {
   const repo = await get('')
@@ -208,7 +214,10 @@ async function main() {
   let context
   while (Date.now() < deadline) {
     const source = await api(`/actions/runs/${id}`)
-    assert(source.status !== 'completed' && source.run_attempt === attempt, 'Source run ended before macOS dispatch')
+    if (sourceRunEndedBeforeMacosDispatch(source, attempt)) {
+      await cancel(api, await workers(api, id, attempt))
+      return
+    }
     context = await contextArtifact(id, api, env.GITHUB_TOKEN)
     if (context && Number(context.runAttempt) === attempt) {
       break
