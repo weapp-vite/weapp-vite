@@ -32,29 +32,34 @@ interface CollectorResult {
 interface CollectorState {
   cache: Map<string, CollectorResult>
   stack: Set<string>
+  local?: Map<string, CollectorResult>
 }
 
 interface EffectivePrefixCacheEntry {
   rootsKey: string
   tester: CollectorOptions['forceDuplicateTester']
   relativeAbsoluteSrcRoot: CollectorOptions['relativeAbsoluteSrcRoot']
-  includeDynamicImporters: boolean
   resolveImporterRoot: CollectorOptions['resolveImporterRoot']
   cache: Map<string, CollectorResult>
 }
 
-let effectivePrefixCacheByCtx = new WeakMap<ChunkingContextLike, EffectivePrefixCacheEntry>()
+// take 只看静态引用，常规分块还看动态引用；两者交错命名时分别复用。
+let staticPrefixes = new WeakMap<ChunkingContextLike, EffectivePrefixCacheEntry>()
+let consumerPrefixes = new WeakMap<ChunkingContextLike, EffectivePrefixCacheEntry>()
 
 /** 在分块注册表重置时清空按构建上下文缓存的前缀汇总表。 */
 export function resetEffectivePrefixCache(): void {
-  effectivePrefixCacheByCtx = new WeakMap()
+  staticPrefixes = new WeakMap()
+  consumerPrefixes = new WeakMap()
 }
+
+export type ImporterRootResolver = (id: string, relativeId: string, info: BuildModuleInfo | null, options: CollectorOptions) => string | undefined
 
 interface CollectorOptions {
   ctx: ChunkingContextLike
   includeDynamicImporters?: boolean
   /** 返回消费方的输出包根。空串表示主包，未确定时继续追溯引用方。 */
-  resolveImporterRoot?: (id: string, relativeId: string, info: BuildModuleInfo | null) => string | undefined
+  resolveImporterRoot?: ImporterRootResolver
   relativeAbsoluteSrcRoot: (id: string) => string
   subPackageRoots: string[]
   forceDuplicateTester?: (relativeId: string, absoluteId: string) => boolean
@@ -96,7 +101,7 @@ function collectEffectivePrefixes(
   options: CollectorOptions,
   state: CollectorState,
 ): CollectorResult {
-  const cached = state.cache.get(importer)
+  const cached = state.cache.get(importer) ?? state.local?.get(importer)
   if (cached) {
     return {
       prefixes: [...cached.prefixes],
@@ -106,6 +111,7 @@ function collectEffectivePrefixes(
   }
 
   if (state.stack.has(importer)) {
+    state.local ??= new Map()
     return {
       prefixes: [''],
       hasRealMain: true,
@@ -129,7 +135,7 @@ function collectEffectivePrefixes(
   let importerParents: readonly string[]
 
   if (options.resolveImporterRoot) {
-    prefix = options.resolveImporterRoot(importer, relativeId, moduleInfo)
+    prefix = options.resolveImporterRoot(importer, relativeId, moduleInfo, options)
     importerParents = collectModuleImporters(moduleInfo)
   }
   else {
@@ -210,7 +216,9 @@ function collectEffectivePrefixes(
     ignored: Array.from(new Set([...aggregatedIgnored, ...ignored])),
   }
 
-  state.cache.set(importer, result)
+  // 命中回边后，本次根遍历的汇总（含菱形分支复用的截断结果）只允许在该根内使用。
+  const cache = state.local ?? state.cache
+  cache.set(importer, result)
   state.stack.delete(importer)
 
   return {
@@ -239,28 +247,24 @@ export function summarizeImportPrefixes(options: SummarizeOptions) {
     forceDuplicateTester,
     resolveImporterRoot,
   } = options
-  const includeDynamicImporters = Boolean(options.includeDynamicImporters)
-  const rootsKey = Array.isArray(subPackageRoots) ? subPackageRoots.join('\0') : ''
-  let cacheEntry = ctx && typeof ctx === 'object' ? effectivePrefixCacheByCtx.get(ctx) : undefined
+  const cacheByCtx = options.includeDynamicImporters ? consumerPrefixes : staticPrefixes
+  const rootsKey = subPackageRoots.join('\0')
+  let cacheEntry = cacheByCtx.get(ctx)
   if (
     !cacheEntry
     || cacheEntry.rootsKey !== rootsKey
     || cacheEntry.tester !== forceDuplicateTester
     || cacheEntry.relativeAbsoluteSrcRoot !== relativeAbsoluteSrcRoot
-    || cacheEntry.includeDynamicImporters !== includeDynamicImporters
     || cacheEntry.resolveImporterRoot !== resolveImporterRoot
   ) {
     cacheEntry = {
       rootsKey,
       tester: forceDuplicateTester,
       relativeAbsoluteSrcRoot,
-      includeDynamicImporters,
       resolveImporterRoot,
       cache: new Map(),
     }
-    if (ctx && typeof ctx === 'object') {
-      effectivePrefixCacheByCtx.set(ctx, cacheEntry)
-    }
+    cacheByCtx.set(ctx, cacheEntry)
   }
   const state: CollectorState = {
     cache: cacheEntry.cache,
@@ -268,6 +272,7 @@ export function summarizeImportPrefixes(options: SummarizeOptions) {
   }
 
   for (const importer of importers) {
+    state.local = undefined
     const { prefixes, ignored } = collectEffectivePrefixes(importer, options, state)
 
     for (const prefix of prefixes) {

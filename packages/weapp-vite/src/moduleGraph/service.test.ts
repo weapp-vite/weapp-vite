@@ -263,7 +263,7 @@ describe('ModuleGraphService', () => {
     const firstLogical = createLogicalEntryId('/project/src/pages/first/index.ts', 'page')
     const secondLogical = createLogicalEntryId('/project/src/pages/second/index.ts', 'page')
     const sharedId = '/project/src/shared/common.ts'
-    const sharedNode = { id: sharedId, url: sharedId, importedModules: new Set() }
+    const sharedNode = { id: sharedId, url: sharedId, importedModules: new Set([{ id: 'theme', url: '/theme.scss' }]) }
     const firstNode = { id: firstLogical, url: firstLogical, importedModules: new Set([sharedNode]) }
     const secondNode = { id: secondLogical, url: secondLogical, importedModules: new Set([sharedNode]) }
     const transformRequest = vi.fn(async () => undefined)
@@ -288,6 +288,12 @@ describe('ModuleGraphService', () => {
     })
 
     expect(transformRequest.mock.calls.filter(([id]) => id === sharedId)).toHaveLength(1)
+    expect(transformRequest).toHaveBeenCalledWith('/theme.scss')
+    transformRequest.mockClear()
+    sharedNode.importedModules = new Set([{ id: 'replacement', url: '/replacement.scss' }])
+    await service.syncDevGraph({ getModuleIds: () => [firstLogical, secondLogical] })
+    expect(transformRequest).toHaveBeenCalledWith('/replacement.scss')
+    expect(transformRequest).not.toHaveBeenCalledWith('/theme.scss')
   })
 
   it('funnels topology changes through one consumable full-rescan request', () => {

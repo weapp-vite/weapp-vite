@@ -15,8 +15,8 @@ export { rewriteRequireAsyncChunkPaths } from './requireAsyncTarget'
 
 const REQUIRE_ANALYSIS_FILTER_RE = /\.[jt]s$/
 const URL_SUFFIX_RE = /[?#].*$/
-// 动态 import 与左括号之间允许出现空白、块注释或行注释；检测阶段不做完整 AST 解析，仍需覆盖这些合法分隔符。
-const DYNAMIC_IMPORT_CALL_RE = /\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*\(/
+// 只探测左括号或注释起始符；分隔符与表达式是否合法交给解析器判断。
+const DYNAMIC_IMPORT_CALL_RE = /\bimport\s*[(/]/
 
 interface ResolvedAsyncDependency {
   fileName: string
@@ -142,8 +142,9 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
       async handler(code, id, options) {
         try {
           const dynamicImports = resolveDynamicImports()
-          // 源码不含 require 且非原生动态导入场景下不含 import() 时，跳过整文件 AST 解析并显式清空异步依赖元数据。
-          if (!code.includes('require') && (dynamicImports !== 'native' || !DYNAMIC_IMPORT_CALL_RE.test(code))) {
+          // 标识符可能用 Unicode 转义拼写 require，不能仅按字面量排除。
+          if (!code.includes('require') && !code.includes('\\u')
+            && (dynamicImports !== 'native' || !DYNAMIC_IMPORT_CALL_RE.test(code))) {
             return {
               code,
               map: null,

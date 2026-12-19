@@ -3,6 +3,7 @@ import { parseSidecarSourceRequest } from '../moduleGraph/protocol'
 import { isLogicalEntrySource } from '../moduleGraph/traversal'
 import { withRealpathScope } from '../utils/realpathScope'
 import { resolveSharedChunkName } from './chunkStrategy'
+import { createHoistRootResolver } from './chunkStrategy/naming'
 
 export type AdvancedChunkNameResolver = (
   id: string,
@@ -42,6 +43,9 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
   } = options
 
   const isVendor = testByReg2DExpList(vendorsMatchers)
+  const resolveHoistRoot = strategy === 'hoist'
+    ? createHoistRootResolver({ isVendor, resolveSharedMode, resolveSharedPath, resolvePreservedName: options.resolvePreservedName })
+    : undefined
 
   return (id, ctx) => withRealpathScope(() => {
     if (parseSidecarSourceRequest(id)) {
@@ -65,7 +69,7 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
       resolveSharedMode,
       resolveSharedPath,
       isVendor,
-      resolvePreservedName: options.resolvePreservedName,
+      resolveHoistRoot,
     })
   })
 }

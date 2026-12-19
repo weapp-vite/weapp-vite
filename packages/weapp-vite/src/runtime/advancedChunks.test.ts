@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createLogicalEntryId, createSidecarModuleId, createSidecarSourceSpecifier } from '../moduleGraph/protocol'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
-import { __clearSharedChunkDiagnosticsForTest, DEFAULT_SHARED_CHUNK_STRATEGY, SHARED_CHUNK_VIRTUAL_PREFIX } from './chunkStrategy'
+import { __clearSharedChunkDiagnosticsForTest, DEFAULT_SHARED_CHUNK_STRATEGY, markTakeModuleImporter, SHARED_CHUNK_VIRTUAL_PREFIX } from './chunkStrategy'
 
 const ROOT = '/project/src'
 
@@ -26,6 +26,34 @@ function createCtx(graph: ImportGraph) {
 describe('advanced chunk resolvers', () => {
   beforeEach(() => {
     __clearSharedChunkDiagnosticsForTest()
+  })
+
+  it('shares hoist traversal across distinct modules without retaining earlier roots', () => {
+    let roots = ['pkg']
+    let relayReads = 0
+    const resolve = createAdvancedChunkNameResolver({
+      vendorsMatchers: [],
+      relativeAbsoluteSrcRoot,
+      getSubPackageRoots: () => roots,
+      strategy: 'hoist',
+    })
+    const ctx = {
+      getModuleInfo(id: string) {
+        if (id === 'relay') {
+          relayReads++
+          return { importers: ['pkg/a'] }
+        }
+        return { importers: id.startsWith('pkg/') ? [] : ['relay', 'pkg/b'] }
+      },
+    }
+    expect(resolve('first', ctx)).toBe('pkg/common')
+    markTakeModuleImporter('taken', 'pkg/a')
+    expect(resolve('taken', ctx)).toBe(`${SHARED_CHUNK_VIRTUAL_PREFIX}/pkg/common`)
+    expect(resolve('second', ctx)).toBe('pkg/common')
+    expect(relayReads).toBe(1)
+    roots = []
+    expect(resolve('third', ctx)).toBe('common')
+    expect(relayReads).toBe(2)
   })
 
   it('prefers vendor buckets and resets regex state between calls', () => {

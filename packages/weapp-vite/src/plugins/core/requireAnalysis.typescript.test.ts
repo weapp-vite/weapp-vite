@@ -118,9 +118,14 @@ const nativeModule = import('./feature/native.ts')
     })
   })
 
-  it('keeps parsing native dynamic imports separated from the call by comments', async () => {
+  it.each([
+    'import /* webpackChunkName: "feature" */ ',
+    'import // lazy\n',
+    'import /* first */ /* second */ // lazy\u2028',
+    String.raw`r\u0065quire.async`,
+  ])('keeps the async dependency for %s', async (callee) => {
     const { root, handler, parse, resolve } = createAnalysis()
-    const code = `const nativeModule = import /* webpackChunkName: "feature" */ ('./feature/native.ts')`
+    const code = `const nativeModule = ${callee}('./feature/native.ts')`
     const result = await handler.call(
       { parse, resolve } as any,
       code,
@@ -131,8 +136,9 @@ const nativeModule = import('./feature/native.ts')
 
     expect(parse).toHaveBeenCalledWith(code, { lang: 'ts' })
     expect(resolve).toHaveBeenCalledWith(path.join(root, 'feature/native.ts'), path.join(root, 'page.ts'))
+    const emitted = callee.startsWith('import') ? 'require.async' : callee
     expect(result).toMatchObject({
-      code: expect.stringContaining(`const nativeModule = require.async(${JSON.stringify(marker('feature/native.js'))})`),
+      code: expect.stringContaining(`const nativeModule = ${emitted}(${JSON.stringify(marker('feature/native.js'))})`),
       meta: {
         requireAsyncDependencies: [
           { id: path.join(root, 'feature/native.ts'), fileName: 'feature/native.js' },

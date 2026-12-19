@@ -183,6 +183,21 @@ describe('chunkStrategy collector', () => {
     })).not.toThrow()
   })
 
+  it.each(['a', 'b'])('does not reuse incomplete prefixes through a cycle starting at %s', (first) => {
+    const ctx = createCtx({ a: ['b', 'packageA/page'], b: ['a', 'packageB/page'] })
+    const options = { ctx, relativeAbsoluteSrcRoot, subPackageRoots: ['packageA', 'packageB'] }
+    for (const id of [first, first === 'a' ? 'b' : 'a']) {
+      expect(summarizeImportPrefixes({ ...options, importers: [id] }).summary).toEqual({ '': 1, 'packageA': 1, 'packageB': 1 })
+    }
+  })
+
+  it('does not promote a truncated diamond branch into the next root traversal', () => {
+    const ctx = createCtx({ a: ['b', 'c', 'packageB/page'], b: ['d'], c: ['d'], d: ['a'] })
+    const options = { ctx, relativeAbsoluteSrcRoot, subPackageRoots: ['packageB'] }
+    summarizeImportPrefixes({ ...options, importers: ['a'] })
+    expect(summarizeImportPrefixes({ ...options, importers: ['c'] }).summary).toEqual({ '': 1, 'packageB': 1 })
+  })
+
   it('reuses prefix summaries per context and invalidates when strategy options or registry reset', () => {
     const relay = `${ROOT}/shared/relay.ts`
     const pageA = `${ROOT}/packageA/pages/foo.ts`

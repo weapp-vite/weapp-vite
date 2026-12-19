@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { beginBuildRealpathCache, invalidateBuildRealpath, resolveRealpath, withRealpathScope } from './realpathScope'
+import { createBuildRealpathCache, resolveRealpath, withRealpathScope } from './realpathScope'
 
 const directories: string[] = []
 
@@ -69,49 +69,63 @@ describe('synchronous path identity scope', () => {
     expect(native).toHaveBeenCalledTimes(3)
   })
 
-  it('reuses build-scoped realpath reads across async boundaries with idempotent nested releases and invalidation', async () => {
+  it('isolates overlapping builds, ordinary reads and late continuations after close', async () => {
     const root = fixture()
     const first = path.join(root, 'first')
     const second = path.join(root, 'second')
     const link = path.join(root, 'link')
-    const missing = path.join(root, 'missing.txt')
     mkdirSync(first)
     mkdirSync(second)
     symlinkSync(first, link, 'junction')
+    const a = createBuildRealpathCache()
+    const b = createBuildRealpathCache()
+    const read = () => withRealpathScope(() => resolveRealpath(link))
+    const initial = realpathSync.native(first)
+    const next = realpathSync.native(second)
     const native = vi.spyOn(realpathSync, 'native')
-
-    const releaseOuter = beginBuildRealpathCache()
-    const releaseInner = beginBuildRealpathCache()
-    try {
-      const initial = withRealpathScope(() => resolveRealpath(link))
+    const resume = Promise.withResolvers<void>()
+    a.begin()
+    const late = a.wrap(async () => {
+      expect(read()).toBe(initial)
       await Promise.resolve()
       expect(resolveRealpath(link)).toBe(initial)
-      expect(native).toHaveBeenCalledTimes(1)
+      await resume.promise
+      return read()
+    })()
+    await Promise.resolve()
+    expect(a.wrap(read)()).toBe(initial)
+    expect(native).toHaveBeenCalledTimes(1)
+    unlinkSync(link)
+    symlinkSync(second, link, 'junction')
+    b.begin()
+    a.wrap(() => withRealpathScope(() => {
+      expect(read()).toBe(initial)
+      expect(b.wrap(read)()).toBe(next)
+      expect(read()).toBe(initial)
+    }))()
+    expect(read()).toBe(next)
+    a.close()
+    a.close()
+    a.begin()
+    resume.resolve()
+    await expect(late).resolves.toBe(next)
+    expect(a.wrap(read)()).toBe(next)
+    expect(b.wrap(read)()).toBe(next)
+    a.close()
+    b.close()
+  })
 
-      // 失败结果不缓存，后续创建文件可立即解析成功。
-      expect(() => resolveRealpath(missing)).toThrow()
-      writeFileSync(missing, 'created')
-      expect(resolveRealpath(missing)).toBe(realpathSync.native(missing))
-
-      // 重复调用同一个释放回调必须幂等，不能提前释放外层构建作用域。
-      releaseInner()
-      releaseInner()
-      expect(resolveRealpath(link)).toBe(initial)
-
-      // 软链改指并触发失效后应立即可见新目标。
-      unlinkSync(link)
-      symlinkSync(second, link, 'junction')
-      invalidateBuildRealpath()
-      expect(resolveRealpath(link)).toBe(realpathSync.native(second))
-    }
-    finally {
-      releaseInner()
-      releaseOuter()
-      releaseOuter()
-    }
-
-    const callsBefore = native.mock.calls.length
-    resolveRealpath(link)
-    expect(native.mock.calls.length).toBe(callsBefore + 1)
+  it('does not cache missing files and discards previous generations', () => {
+    const file = path.join(fixture(), 'created.ts')
+    const cache = createBuildRealpathCache()
+    const read = cache.wrap(() => resolveRealpath(file))
+    cache.begin()
+    expect(read).toThrow()
+    writeFileSync(file, 'created')
+    expect(read()).toBe(realpathSync.native(file))
+    unlinkSync(file)
+    cache.begin()
+    expect(read).toThrow()
+    cache.close()
   })
 })

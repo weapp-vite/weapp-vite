@@ -1,47 +1,49 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { realpathSync } from 'node:fs'
 
+interface BuildScope {
+  paths?: Map<string, string>
+}
+
+const builds = new AsyncLocalStorage<BuildScope | undefined>()
 let activePaths: Map<string, string> | undefined
-let buildPaths: Map<string, string> | undefined
-let buildScopeCount = 0
 
-/**
- * 在单次构建生命周期内启用真实路径解析缓存，返回幂等释放函数。
- * 嵌套调用共享同一份构建级缓存，直至所有作用域释放后清空。
- */
-export function beginBuildRealpathCache(): () => void {
-  buildScopeCount += 1
-  buildPaths ??= new Map()
-  let released = false
-  return () => {
-    if (released) {
-      return
+/** 每个插件实例持有自己的构建代次；仅在其钩子执行期间传播，不能污染其他宿主或监听器。 */
+export function createBuildRealpathCache() {
+  let current: BuildScope | undefined
+  function close() {
+    if (current) {
+      current.paths = undefined
+      current = undefined
     }
-    released = true
-    buildScopeCount = Math.max(0, buildScopeCount - 1)
-    if (buildScopeCount === 0) {
-      buildPaths = undefined
-    }
+  }
+
+  return {
+    begin() {
+      close()
+      current = { paths: new Map() }
+    },
+    close,
+    wrap<This, Args extends unknown[], Result>(hook: (this: This, ...args: Args) => Result) {
+      return function (this: This, ...args: Args): Result {
+        // 子构建可能由另一个构建的同步图遍历触发，不能继承父级的临时缓存。
+        const previous = activePaths
+        activePaths = undefined
+        try {
+          return builds.run(current, () => hook.apply(this, args))
+        }
+        finally {
+          activePaths = previous
+        }
+      }
+    },
   }
 }
 
-/**
- * 清理构建级真实路径缓存；不传文件时清空整份缓存，确保 watch 变更或软链改指立即可见。
- */
-export function invalidateBuildRealpath(file?: string): void {
-  if (!buildPaths) {
-    return
-  }
-  if (!file) {
-    buildPaths.clear()
-    return
-  }
-  buildPaths.delete(file)
-}
-
-/** 仅在同步图遍历中复用成功的真实路径解析；若存在构建级作用域则复用构建级缓存。 */
+/** 同步遍历在未绑定构建时仍只复用本次调用的成功结果。 */
 export function withRealpathScope<T>(read: () => T): T {
   const previous = activePaths
-  activePaths ??= buildPaths ?? new Map()
+  activePaths ??= builds.getStore()?.paths ?? new Map()
   try {
     return read()
   }
@@ -52,16 +54,12 @@ export function withRealpathScope<T>(read: () => T): T {
 
 /** 失败保持原始异常语义，避免缺失文件在随后创建后仍命中失败缓存。 */
 export function resolveRealpath(file: string): string {
-  const cached = activePaths?.get(file) ?? buildPaths?.get(file)
+  const paths = activePaths ?? builds.getStore()?.paths
+  const cached = paths?.get(file)
   if (cached !== undefined) {
     return cached
   }
   const resolved = realpathSync.native(file)
-  if (activePaths) {
-    activePaths.set(file, resolved)
-  }
-  if (buildPaths && buildPaths !== activePaths) {
-    buildPaths.set(file, resolved)
-  }
+  paths?.set(file, resolved)
   return resolved
 }

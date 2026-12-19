@@ -19,7 +19,7 @@ import {
   WEB_RUNTIME_INJECT_VIRTUAL_ID,
 } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { beginHmrStyleUpdatePlan, clearPendingHmrStyleUpdates } from '../../../runtime/hmrStyleUpdate'
-import { beginBuildRealpathCache, invalidateBuildRealpath } from '../../../utils/realpathScope'
+import { createBuildRealpathCache } from '../../../utils/realpathScope'
 import { bindEntryChunkLifecycle } from '../../hooks/useLoadEntry/entryChunkLifecycleRegistry'
 import { clearNativeEntryAssetOwners } from '../../utils/nativeEntryAssetOwners'
 import { createGenerateBundleHook, createRenderStartHook } from './emit'
@@ -33,10 +33,11 @@ import { createBuildStartHook, createWatchChangeHook } from './watch'
 const CORE_TRANSFORM_FILTER_RE = /(?:\.(?:[cm]?[jt]sx?|vue)(?:\?.*)?$|^weapp-vite:web-runtime:app-prelude(?:\.js)?$)/
 
 export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
+  const paths = createBuildRealpathCache()
   const isPluginBuild = state.buildTarget === 'plugin'
-  const loadLogicalEntry = createLogicalEntryLoadHook(state)
-  const resolveLogicalEntry = createLogicalEntryResolveHook(state)
-  const loadSource = createLoadHook(state)
+  const loadLogicalEntry = paths.wrap(createLogicalEntryLoadHook(state))
+  const resolveLogicalEntry = paths.wrap(createLogicalEntryResolveHook(state))
+  const loadSource = paths.wrap(createLoadHook(state))
   const requestGlobalsOptions = resolveRequestRuntimeOptions({
     appPrelude: state.ctx.configService?.weappViteConfig?.appPrelude,
     webRuntime: state.ctx.configService?.weappViteConfig?.injectWebRuntimeGlobals,
@@ -52,13 +53,12 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
   const isNativeWebRuntimeInjectModuleId = createNativeWebRuntimeModuleMatcher({
     resolveImplementationRoot: () => nativeWebApisImplementationRoot,
   })
-  const buildEnd = createBuildEndHook(state)
-  const buildStart = createBuildStartHook(state)
+  const buildEnd = paths.wrap(createBuildEndHook(state))
+  const buildStart = paths.wrap(createBuildStartHook(state))
   const watchChangeHook = createWatchChangeHook(state)
   let releaseServer: (() => void) | undefined
   let releaseStyleUpdate: ((success?: boolean) => void) | undefined
   let releaseEntryRegistration: (() => void) | undefined
-  let releaseBuildRealpath: (() => void) | undefined
 
   const releaseStyleGeneration = (success: boolean) => {
     releaseStyleUpdate?.(success)
@@ -84,8 +84,7 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
     },
     async buildStart() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
-      releaseBuildRealpath?.()
-      releaseBuildRealpath = beginBuildRealpathCache()
+      paths.close()
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       releaseStyleGeneration(false)
@@ -97,6 +96,10 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
           )
         : undefined
       try {
+        // serve 宿主的 buildStart 不等于一次编译，不能一直缓存到服务器关闭。
+        if (state.resolvedConfig?.command !== 'serve') {
+          paths.begin()
+        }
         state.entryChunkLifecycle?.beginBuild(state.hmrRootInputIds)
         releaseEntryRegistration = state.entryChunkLifecycle
           ? bindEntryChunkLifecycle(this?.environment ?? state.ctx, state.entryChunkLifecycle)
@@ -104,8 +107,7 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
         return await buildStart.call(this)
       }
       catch (error) {
-        releaseBuildRealpath?.()
-        releaseBuildRealpath = undefined
+        paths.close()
         releaseEntryRegistration?.()
         releaseEntryRegistration = undefined
         releaseStyleGeneration(false)
@@ -113,7 +115,7 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       }
     },
     watchChange(id, change) {
-      invalidateBuildRealpath()
+      paths.close()
       return watchChangeHook.call(this, id, change)
     },
     options: {
@@ -200,10 +202,11 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       filter: {
         id: CORE_TRANSFORM_FILTER_RE,
       },
-      handler: createTransformHook(state, isNativeWebRuntimeInjectModuleId),
+      handler: paths.wrap(createTransformHook(state, isNativeWebRuntimeInjectModuleId)),
     },
-    renderStart: createRenderStartHook(state),
-    generateBundle: createGenerateBundleHook(state, isPluginBuild),
+    renderError: paths.close,
+    renderStart: paths.wrap(createRenderStartHook(state)),
+    generateBundle: paths.wrap(createGenerateBundleHook(state, isPluginBuild)),
     writeBundle: {
       order: 'post',
       sequential: true,
@@ -217,19 +220,23 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
       order: 'pre',
       sequential: true,
       async handler(error) {
-        state.entryChunkLifecycle?.endBuild()
-        if (error) {
-          releaseBuildRealpath?.()
-          releaseBuildRealpath = undefined
-          releaseStyleGeneration(false)
+        try {
+          state.entryChunkLifecycle?.endBuild()
+          if (error) {
+            paths.close()
+            releaseStyleGeneration(false)
+          }
+          return await buildEnd.call(this)
         }
-        return await buildEnd.call(this)
+        catch (cause) {
+          paths.close()
+          throw cause
+        }
       },
     },
     closeBundle() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
-      releaseBuildRealpath?.()
-      releaseBuildRealpath = undefined
+      paths.close()
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       if (state.resolvedConfig?.build?.write === false) {
@@ -242,8 +249,7 @@ export function createCoreLifecyclePlugin(state: CorePluginState): Plugin {
     },
     closeWatcher() {
       clearNativeEntryAssetOwners(state.ctx, this?.environment)
-      releaseBuildRealpath?.()
-      releaseBuildRealpath = undefined
+      paths.close()
       releaseEntryRegistration?.()
       releaseEntryRegistration = undefined
       releaseStyleGeneration(false)
