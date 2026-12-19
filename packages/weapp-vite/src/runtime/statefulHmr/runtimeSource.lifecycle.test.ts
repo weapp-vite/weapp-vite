@@ -1,4 +1,4 @@
-import type { HostInstance } from './runtimeTestHost'
+import type { Hook, HostInstance } from './runtimeTestHost'
 import { describe, expect, it, vi } from 'vitest'
 import { createHost, createRuntime } from './runtimeTestHost'
 
@@ -77,6 +77,56 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(navigated.data).toEqual({ count: 0, input: 'initial layout' })
     expect(onLoad).toHaveBeenCalledTimes(2)
     expect(runtime.instanceCount()).toBe(1)
+  })
+
+  it('restores the active page snapshot when DevTools replays onLoad on the same instance after a patch', () => {
+    const runtime = createRuntime()
+    const onLoad = vi.fn()
+    const definition = runtime.bridge.Page({ data: { count: 0, input: '' }, onLoad })
+    const active = createHost()
+    definition.onLoad!.call(active)
+    active.setData({ count: 4, input: 'held input' })
+
+    runtime.bridge.beginUpdate()
+    runtime.bridge.Page({ data: { count: 7, input: 'new default' }, onLoad: vi.fn() })
+    runtime.bridge.endUpdate()
+
+    // The DevTools page reload can replay onLoad after the HMR preservation timer has elapsed.
+    runtime.runScheduledTimers()
+    active.data = { count: 0, input: '' }
+    definition.onLoad!.call(active)
+
+    expect(active.data).toEqual({ count: 4, input: 'held input' })
+    expect(active.setData).toHaveBeenLastCalledWith({ count: 4, input: 'held input' })
+    expect(onLoad).toHaveBeenCalledOnce()
+
+    definition.onUnload!.call(active)
+    const navigated = createHost()
+    definition.onLoad!.call(navigated)
+    expect(navigated.data).toEqual({ count: 7, input: 'new default' })
+  })
+
+  it('restores the active page snapshot when DevTools replays onShow after a patch', () => {
+    const runtime = createRuntime()
+    const onShow = vi.fn()
+    const definition = runtime.bridge.Page({ data: { count: 0, input: '' }, onShow })
+    const active = createHost()
+    definition.onLoad!.call(active)
+    active.setData({ count: 4, input: 'held input' })
+
+    runtime.bridge.beginUpdate()
+    const updatedOnShow = vi.fn()
+    runtime.bridge.Page({ data: { count: 7, input: 'new default' }, onShow: updatedOnShow })
+    runtime.bridge.endUpdate()
+
+    active.data = { count: 0, input: '' }
+    const show = (definition as { onShow?: Hook }).onShow
+    show!.call(active)
+
+    expect(active.data).toEqual({ count: 4, input: 'held input' })
+    expect(active.setData).toHaveBeenLastCalledWith({ count: 4, input: 'held input' })
+    expect(onShow).not.toHaveBeenCalled()
+    expect(updatedOnShow).toHaveBeenCalledOnce()
   })
 
   it('suppresses user page lifecycle callbacks while still tracking and cleaning replacement hosts', () => {

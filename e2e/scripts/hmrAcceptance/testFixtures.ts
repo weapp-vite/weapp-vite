@@ -17,7 +17,7 @@ export function createHmrUnitReceipt(overrides: Partial<HmrUnitReceipt> = {}): H
     startedAt: '2026-10-19T00:00:00.000Z',
     finishedAt: '2026-10-19T00:01:00.000Z',
     artifacts: { stdout: 'unit/stdout.log', stderr: 'unit/stderr.log', vitest: 'unit/vitest.json' },
-    summary: { testFiles: 1, totalTests: 2, passedTests: 2, failedTests: 0, pendingTests: 0, todoTests: 0 },
+    summary: { testFiles: 1, totalTests: 2, passedTests: 2, failedTests: 0, pendingTests: 0, todoTests: 0, outOfScopeTests: [] },
     ...overrides,
   }
 }

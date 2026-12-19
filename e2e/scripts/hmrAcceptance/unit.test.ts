@@ -175,4 +175,46 @@ describe('Vitest result semantics', () => {
       expect(() => summarizeHmrUnitResults(report)).toThrow('non-empty complete passing')
     }
   })
+
+  it('records only the exact Windows-specific filesystem cases as out of scope on other hosts', () => {
+    const report = passingVitestJson()
+    report.numTotalTests = 4
+    report.numPassedTests = 2
+    report.numPendingTests = 2
+    report.testResults[0]!.name = '/repo/packages/weapp-vite/src/runtime/classicIdeConfig/journal.test.ts'
+    report.testResults[0]!.assertionResults.push(
+      {
+        fullName: 'keeps a lease journal at its canonical path when Windows rejects its atomic rename',
+        status: 'skipped',
+      },
+      {
+        fullName: 'recovers the old config if Windows replacement is interrupted between renames',
+        status: 'skipped',
+      },
+    )
+    const summary = summarizeHmrUnitResults(report, 'darwin')
+    expect(summary).toMatchObject({ totalTests: 4, passedTests: 2, pendingTests: 2 })
+    expect(summary.outOfScopeTests).toEqual([
+      {
+        file: 'packages/weapp-vite/src/runtime/classicIdeConfig/journal.test.ts',
+        title: 'keeps a lease journal at its canonical path when Windows rejects its atomic rename',
+        reason: 'Windows-only filesystem replacement semantics',
+      },
+      {
+        file: 'packages/weapp-vite/src/runtime/classicIdeConfig/journal.test.ts',
+        title: 'recovers the old config if Windows replacement is interrupted between renames',
+        reason: 'Windows-only filesystem replacement semantics',
+      },
+    ])
+    expect(() => summarizeHmrUnitResults(report, 'win32')).toThrow('non-empty complete passing')
+  })
+
+  it('rejects additional or renamed skipped cases instead of treating them as out of scope', () => {
+    const report = passingVitestJson()
+    report.numTotalTests = 3
+    report.numPassedTests = 2
+    report.numPendingTests = 1
+    report.testResults[0]!.assertionResults.push({ fullName: 'unplanned skip', status: 'skipped' })
+    expect(() => summarizeHmrUnitResults(report, 'darwin')).toThrow('non-empty complete passing')
+  })
 })
