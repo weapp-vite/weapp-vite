@@ -30,6 +30,7 @@ let watchedPresent = false
 let onChangeBeforeReady = false
 let onChangeAfterClose = false
 let onErrorDispatched = false
+let lateErrorForwarded = false
 let closingFailureRecorded = false
 let closeReportedFailure = false
 
@@ -134,13 +135,21 @@ export function finishReconcile() {
 
 /**
  * 模拟 `fail(error)`：
- * - 在关闭排空期（`closeState === 'closing'` 且仍有在途扫描）写入 `closingFailures`；
+ * - 关闭排空期（`closeState === 'closing'`）写入 `closingFailures` 由 `close()` 上报；
+ * - `close()` 已收敛后（`closeState === 'settled'`）直接转发 `onError`，避免静默吞错；
  * - 未初始化前 reject `ready`（不触发 `onError`）；
  * - 初始化后且未关闭时转发 `onError`。
  */
 export function callFail() {
   if (closed) {
-    if (closeState !== 'closing' || queueState === 'idle' || closingFailureRecorded) {
+    if (closeState === 'settled') {
+      if (lateErrorForwarded) {
+        return
+      }
+      lateErrorForwarded = true
+      return
+    }
+    if (closingFailureRecorded) {
       return
     }
     closingFailureRecorded = true

@@ -7,6 +7,7 @@ import { watchAssetSources } from './assets'
 
 const state = vi.hoisted(() => ({
   onChange: undefined as ((changes: FileWatchChange[]) => void) | undefined,
+  onError: undefined as ((error: unknown) => void) | undefined,
   scan: vi.fn<() => Promise<string[]>>(),
   close: vi.fn<() => Promise<void>>(),
 }))
@@ -18,7 +19,10 @@ vi.mock('./fileWatcher', () => ({
       state.onChange = listener
       return () => {}
     },
-    onError: () => () => {},
+    onError(listener: (error: unknown) => void) {
+      state.onError = listener
+      return () => {}
+    },
     close: state.close,
   }),
 }))
@@ -93,4 +97,28 @@ it.each(['complete', 'fail'] as const)('drains a pending asset scan when backend
   expect(onChange).not.toHaveBeenCalled()
   expect(onError).not.toHaveBeenCalled()
   expect(state.close).toHaveBeenCalledOnce()
+})
+
+it('forwards backend errors emitted after session close has settled instead of dropping them silently', async () => {
+  const root = path.resolve('asset-lifecycle-late-error-fixture')
+  const src = path.join(root, 'src')
+  const backendClose = Promise.withResolvers<void>()
+  const lateError = new Error('late backend error during slow close')
+  const onChange = vi.fn()
+  const onError = vi.fn()
+  const watcher = watchAssetSources({
+    cwd: root,
+    absoluteSrcRoot: src,
+    outDir: path.join(root, 'dist'),
+    inlineConfig: {},
+  } as CompilerContext['configService'], { onChange, onError })
+  await watcher.ready
+  state.close.mockImplementationOnce(() => backendClose.promise)
+  const closing = watcher.close()
+  // 等待 session.close() 在空闲队列下先收敛，再模拟慢速 backend close 期间上报错误。
+  await nextTurn()
+  state.onError!(lateError)
+  backendClose.resolve()
+  await closing
+  expect(onError).toHaveBeenCalledWith(lateError)
 })
