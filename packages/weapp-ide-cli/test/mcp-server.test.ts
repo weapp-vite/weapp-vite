@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { Buffer } from 'node:buffer'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { registerWeappIdeMcpTools } from '../src/mcp/server'
@@ -48,6 +49,44 @@ describe('weapp-ide-cli mcp server', () => {
       'weapp_runtime_tap_node',
       'weapp_runtime_input_node',
     ]))
+    for (const [name, tool] of server.tools) {
+      expect(tool.options.annotations, `missing annotations on ${name}`).toBeDefined()
+      expect(tool.options.outputSchema, `missing outputSchema on ${name}`).toBeDefined()
+    }
+    expect(server.tools.get('weapp_devtools_active_page')?.options.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+    })
+  })
+
+  it('returns standard image content blocks from weapp_devtools_capture', async () => {
+    const server = createMockServer()
+    const base64 = Buffer.from('png-data').toString('base64')
+    const withMiniProgram = vi.fn(async (_options, runner) => await runner({
+      screenshot: vi.fn(async () => base64),
+    }))
+
+    registerWeappIdeMcpTools(server as any, {
+      runtimeHooks: { withMiniProgram },
+      workspaceRoot: '/workspace',
+    })
+
+    const result = await server.tools.get('weapp_devtools_capture')!.handler({
+      projectPath: 'dist/dev/mp-weixin',
+    })
+
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: base64,
+        mimeType: 'image/png',
+      }),
+    ]))
+    expect(result.structuredContent.result).toMatchObject({
+      base64,
+      bytes: 8,
+      mimeType: 'image/png',
+    })
   })
 
   it('forwards validated channel and version selection to the runtime hook', async () => {

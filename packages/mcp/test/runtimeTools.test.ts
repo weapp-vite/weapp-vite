@@ -476,11 +476,24 @@ describe('runtime MCP tools', () => {
     const result = await getTool(tools, 'weapp_devtools_capture')({
       projectPath: 'apps/demo',
       timeout: 60_000,
-    })
+    }) as {
+      content: Array<{ type: string, text?: string, data?: string, mimeType?: string }>
+      structuredContent: { result: Record<string, unknown> }
+    }
 
     expect(readStructuredResult(result)).toMatchObject({
+      base64: Buffer.from('png').toString('base64'),
       bytes: 3,
+      mimeType: 'image/png',
     })
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: Buffer.from('png').toString('base64'),
+        mimeType: 'image/png',
+      }),
+    ]))
+    expect(result.content.find(item => item.type === 'text')?.text).not.toContain(Buffer.from('png').toString('base64'))
 
     expect(fixture.miniProgram.screenshot).toHaveBeenCalledTimes(2)
 

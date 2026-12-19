@@ -4,7 +4,14 @@ import type {
   RuntimeSessionManager,
 } from './shared'
 import { z } from 'zod'
-import { toToolError, toToolResult } from '../../utils'
+import {
+  DESTRUCTIVE_LOCAL_TOOL_ANNOTATIONS,
+  MUTATING_TOOL_ANNOTATIONS,
+  READ_ONLY_TOOL_ANNOTATIONS,
+  toolResultOutputSchema,
+  toToolError,
+  toToolResult,
+} from '../../utils'
 import {
   callRequiredMethod,
   connectionInputSchema,
@@ -35,6 +42,8 @@ export function registerRuntimePageTools(
     title: 'Get Page Element',
     description: '通过选择器获取当前页面元素摘要，支持 selector[index=N]、innerSelector 与 withWxml。',
     inputSchema: z.object(selectorSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, innerSelector, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -60,6 +69,8 @@ export function registerRuntimePageTools(
       selector: z.string().trim().min(1),
       withWxml: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -84,6 +95,8 @@ export function registerRuntimePageTools(
     title: 'Get Page Element by XPath',
     description: '通过 XPath 获取当前页面第一个匹配元素，适合按文本、属性或层级关系定位。',
     inputSchema: z.object(xpathSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ xpath, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -107,6 +120,8 @@ export function registerRuntimePageTools(
     title: 'Get Page Elements by XPath',
     description: '通过 XPath 获取当前页面全部匹配元素，适合批量检查结构与内容。',
     inputSchema: z.object(xpathSchema),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ xpath, withWxml, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -136,6 +151,8 @@ export function registerRuntimePageTools(
       timeoutMs: z.number().int().positive().optional(),
       intervalMs: z.number().int().positive().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ selector, timeoutMs = 5000, intervalMs = 200, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -168,6 +185,8 @@ export function registerRuntimePageTools(
       ...connectionInputSchema,
       milliseconds: z.number().int().nonnegative(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ milliseconds, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -188,6 +207,8 @@ export function registerRuntimePageTools(
       ...connectionInputSchema,
       path: z.string().trim().min(1).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
   }, async ({ path, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async page => ({
@@ -209,6 +230,8 @@ export function registerRuntimePageTools(
       data: z.record(z.string(), z.unknown()),
       verify: z.boolean().optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: MUTATING_TOOL_ANNOTATIONS,
   }, async ({ data, verify, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
@@ -233,6 +256,8 @@ export function registerRuntimePageTools(
       method: z.string().trim().min(1),
       args: z.array(z.unknown()).optional(),
     }),
+    outputSchema: toolResultOutputSchema,
+    annotations: DESTRUCTIVE_LOCAL_TOOL_ANNOTATIONS,
   }, async ({ method, args, ...connection }) => {
     try {
       const result = await manager.withPage(connection, async (page) => {
