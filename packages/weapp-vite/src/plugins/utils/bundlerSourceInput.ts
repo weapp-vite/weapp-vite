@@ -1,3 +1,4 @@
+import { isResolvedGraphWrapper } from '../../moduleGraph/protocol'
 import { withRealpathScope } from '../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 import { compilerSnapshotSourceId, getCompilerSourceSnapshot, hasCompilerInputObservers, notifyCompilerInput } from './sourceSnapshot'
@@ -14,7 +15,7 @@ export function observeBundlerScriptInput(owner: BundlerSourceInputOwner, code: 
   if (!hasCompilerInputObservers(configService)) {
     return
   }
-  if (id.includes('\0') || id.includes('?') || id.includes('#') || !/\.[cm]?[jt]sx?$/.test(id)) {
+  if (isResolvedGraphWrapper(id) || id.includes('\0') || id.includes('?') || id.includes('#') || !/\.[cm]?[jt]sx?$/.test(id)) {
     return
   }
   const sourceId = normalizeFsResolvedId(id)

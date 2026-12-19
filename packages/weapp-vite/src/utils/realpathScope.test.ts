@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resolveRealpath, withRealpathScope } from './realpathScope'
+import { createBuildRealpathCache, resolveRealpath, withRealpathScope } from './realpathScope'
 
 const directories: string[] = []
 
@@ -67,5 +67,65 @@ describe('synchronous path identity scope', () => {
       resolveRealpath(root)
     })
     expect(native).toHaveBeenCalledTimes(3)
+  })
+
+  it('isolates overlapping builds, ordinary reads and late continuations after close', async () => {
+    const root = fixture()
+    const first = path.join(root, 'first')
+    const second = path.join(root, 'second')
+    const link = path.join(root, 'link')
+    mkdirSync(first)
+    mkdirSync(second)
+    symlinkSync(first, link, 'junction')
+    const a = createBuildRealpathCache()
+    const b = createBuildRealpathCache()
+    const read = () => withRealpathScope(() => resolveRealpath(link))
+    const initial = realpathSync.native(first)
+    const next = realpathSync.native(second)
+    const native = vi.spyOn(realpathSync, 'native')
+    const resume = Promise.withResolvers<void>()
+    a.begin()
+    const late = a.wrap(async () => {
+      expect(read()).toBe(initial)
+      await Promise.resolve()
+      expect(resolveRealpath(link)).toBe(initial)
+      await resume.promise
+      return read()
+    })()
+    await Promise.resolve()
+    expect(a.wrap(read)()).toBe(initial)
+    expect(native).toHaveBeenCalledTimes(1)
+    unlinkSync(link)
+    symlinkSync(second, link, 'junction')
+    b.begin()
+    a.wrap(() => withRealpathScope(() => {
+      expect(read()).toBe(initial)
+      expect(b.wrap(read)()).toBe(next)
+      expect(read()).toBe(initial)
+    }))()
+    expect(read()).toBe(next)
+    a.close()
+    a.close()
+    a.begin()
+    resume.resolve()
+    await expect(late).resolves.toBe(next)
+    expect(a.wrap(read)()).toBe(next)
+    expect(b.wrap(read)()).toBe(next)
+    a.close()
+    b.close()
+  })
+
+  it('does not cache missing files and discards previous generations', () => {
+    const file = path.join(fixture(), 'created.ts')
+    const cache = createBuildRealpathCache()
+    const read = cache.wrap(() => resolveRealpath(file))
+    cache.begin()
+    expect(read).toThrow()
+    writeFileSync(file, 'created')
+    expect(read()).toBe(realpathSync.native(file))
+    unlinkSync(file)
+    cache.begin()
+    expect(read).toThrow()
+    cache.close()
   })
 })
