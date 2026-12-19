@@ -33,6 +33,7 @@
     "scripts/**/*.ts",
     "src/**/*.test.ts",
     "src/**/*.spec.ts",
+    "src/**/*.tla.ts",
     "test/**/*.ts",
     "client.d.ts"
   ],
