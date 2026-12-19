@@ -1,5 +1,51 @@
 # @mpcore/simulator
 
+## 1.4.0
+
+### Minor Changes
+
+- feat(mpcore): 新增 `hasMiniProgramEventBinding()`，并修复组件事件收集与分阶段绑定派发。
+
+  组件 `triggerEvent` 会同时通知会话级 `componentEvent` 订阅，供页面测试统一收集组件事件。
+
+  逻辑快照节点新增可选 `component` 字段，标记组件根节点，供交互解析区分组件宿主锚点。
+
+  包根新增 `hasMiniProgramEventBinding()`：判断节点声明中是否存在该事件派发时会执行的 handler，同时识别捕获与冒泡绑定；只有可执行 method 才算命中，空绑定只影响传播，不会遮蔽另一阶段的可执行绑定。
+
+  测试节点句柄的 `trigger()` 先按原生语义派发，原生未处理时回落到匹配节点自身的绑定：捕获与冒泡绑定都识别、可执行的冒泡绑定优先，空绑定不算命中、也不会遮蔽另一阶段的可执行绑定；只有原生未处理且两个阶段都没有可执行 method 时才报错，原生已处理但该事件没有绑定时保持宿主行为、直接返回。原生表单值事件（`input` / `change`）与 `form-type` 按钮触发的表单 `submit` / `reset` 由各自的原生处理入口按同一分阶段规则解析实际绑定。此前只识别冒泡绑定，纯捕获绑定的自定义事件会报未找到绑定，表单值事件与表单动作会静默跳过绑定，空冒泡绑定还会让同类捕获绑定失效或触发误报。
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/parser, @babel/traverse, @babel/types, @types/node, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, lru-cache, miniprogram-api-typings, postcss, rolldown, sass, sass-embedded, tdesign-miniprogram, tsdown, vite, vite-plus, vue-router, vue-tsc。命名 catalog 变更键：latest(miniprogram-api-typings)；tdesign-miniprogram-fixed(tdesign-miniprogram)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.playwright
+  - @wevu/json-render：dependencies.@json-render/core
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @mpcore/weapp-vite：devDependencies.@mpcore/vitest、devDependencies.vitest
+  - weapp-vite：dependencies.rolldown-plugin-dts（保持 Rolldown 1.4 兼容）、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 更新 A2UI 核心、终端代理检测和工作区工具链。
+
+  - `@wevu/a2ui` 升级到 A2UI Core 0.18.0。自定义表达式函数和具名参数须使用 UAX #31 标识符，`@checks` 的校验函数须返回布尔类型的 `valid` 字段。
+  - `weapp-vite` 使用 `@vercel/detect-agent` 2.0 识别终端代理。
+  - 编译与声明生成继续使用 Vite 8.4 支持的 Rolldown 1.4，并同步脚手架依赖和工作区 lint 配置。
+
+- chore(deps): 升级兼容依赖并锁定官方编译工具链
+
+  固定 Vite 8.4.4、Rolldown 1.5.0、tsdown 0.23.10、rolldown-plugin-dts 0.31.2 和 Vitest 5.1.2。Vite+ 升级至 1.11.0，并配套 core 8.4.4000。升级其余兼容依赖并同步模板 catalog。Rust/Oxc 更新至 0.163.0。
+
+  保留 TypeScript 6.0.3，以满足 Volar 的 TypeScript <7 约束及现有编译器 API。已有预发行依赖继续保持原有基线，vite-tsconfig-paths 精确固定为 7.0.0-rc.3。
+
+- Updated dependencies:
+  - @weapp-core/constants@0.6.6
+  - @weapp-core/shared@3.6.2
+  - @weapp-vite/wxml@0.0.8
+
 ## 1.3.9
 
 ### Patch Changes
