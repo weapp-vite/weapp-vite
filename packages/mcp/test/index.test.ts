@@ -184,6 +184,7 @@ describe('mcp server registration', () => {
       'weapp_runtime_tap_node',
     ]))
     for (const tool of tools) {
+      expect(tool.title, `missing title on ${tool.name}`).toBeTruthy()
       expect(tool.annotations, `missing annotations on ${tool.name}`).toBeDefined()
       expect(tool.outputSchema, `missing outputSchema on ${tool.name}`).toBeDefined()
     }

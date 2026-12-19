@@ -63,7 +63,7 @@ describe('weapp-ide-cli mcp server', () => {
     const server = createMockServer()
     const base64 = Buffer.from('png-data').toString('base64')
     const withMiniProgram = vi.fn(async (_options, runner) => await runner({
-      screenshot: vi.fn(async () => base64),
+      screenshot: vi.fn(async () => `data:image/png;base64,${base64}`),
     }))
 
     registerWeappIdeMcpTools(server as any, {
@@ -87,6 +87,25 @@ describe('weapp-ide-cli mcp server', () => {
       bytes: 8,
       mimeType: 'image/png',
     })
+  })
+
+  it('returns tool error when DevTools screenshot returns no data', async () => {
+    const server = createMockServer()
+    const withMiniProgram = vi.fn(async (_options, runner) => await runner({
+      screenshot: vi.fn(async () => undefined),
+    }))
+
+    registerWeappIdeMcpTools(server as any, {
+      runtimeHooks: { withMiniProgram },
+      workspaceRoot: '/workspace',
+    })
+
+    const result = await server.tools.get('weapp_devtools_capture')!.handler({
+      projectPath: 'dist/dev/mp-weixin',
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('no data')
   })
 
   it('forwards validated channel and version selection to the runtime hook', async () => {

@@ -502,6 +502,35 @@ describe('runtime MCP tools', () => {
     expect(fixture.miniProgram.currentPage).toHaveBeenCalled()
   })
 
+  it('writes screenshot to outputPath while also returning standard image content block', async () => {
+    const fixture = createMiniProgram()
+    const payload = Buffer.from('png-file')
+    fixture.miniProgram.screenshot.mockResolvedValueOnce(`data:image/png;base64,${payload.toString('base64')}`)
+    mocks.acquireSharedMiniProgram.mockResolvedValue(fixture.miniProgram)
+
+    const { tools } = createRuntimeToolRegistry()
+    const result = await getTool(tools, 'weapp_devtools_capture')({
+      projectPath: 'apps/demo',
+      outputPath: '.tmp/capture.png',
+    }) as {
+      content: Array<{ type: string, text?: string, data?: string, mimeType?: string }>
+      structuredContent: { result: { path: string, bytes: number, mimeType: string } }
+    }
+
+    expect(result.structuredContent.result).toEqual({
+      path: path.resolve(workspaceRoot, '.tmp/capture.png'),
+      bytes: payload.byteLength,
+      mimeType: 'image/png',
+    })
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'image',
+        data: payload.toString('base64'),
+        mimeType: 'image/png',
+      }),
+    ]))
+  })
+
   it('invokes page and component methods through automator callMethod', async () => {
     const fixture = createMiniProgram()
 

@@ -382,8 +382,17 @@ export function registerWeappIdeMcpTools(server: ToolRegistrar, options: WeappId
     try {
       const captured = await withConnectedMiniProgram(options.runtimeHooks, workspaceRoot, input, async (miniProgram) => {
         const screenshot = await miniProgram.screenshot()
-        const base64 = typeof screenshot === 'string' ? screenshot : Buffer.from(screenshot ?? '').toString('base64')
-        const buffer = Buffer.from(base64, 'base64')
+        if (screenshot == null) {
+          throw new Error('DevTools screenshot returned no data.')
+        }
+        const normalizedBase64 = typeof screenshot === 'string'
+          ? screenshot.replace(/^data:image\/[^;]+;base64,/i, '').trim()
+          : Buffer.from(screenshot).toString('base64')
+        const buffer = Buffer.from(normalizedBase64, 'base64')
+        if (buffer.byteLength === 0) {
+          throw new Error('DevTools screenshot returned empty data.')
+        }
+        const base64 = buffer.toString('base64')
         if (input.outputPath) {
           const resolvedOutputPath = createResolvedOutputPath(workspaceRoot, input.outputPath)
           await fs.mkdir(path.dirname(resolvedOutputPath), { recursive: true })
