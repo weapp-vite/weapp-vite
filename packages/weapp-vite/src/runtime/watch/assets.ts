@@ -37,8 +37,16 @@ export function watchAssetSources(config: CompilerContext['configService'], opti
       closing ??= (async () => {
         const errors: unknown[] = []
         closingErrors = errors
-        const results = await Promise.allSettled([watcher.close(), session.close()])
-        closingErrors = undefined
+        let results: PromiseSettledResult<void>[]
+        try {
+          results = await Promise.allSettled([
+            Promise.resolve().then(() => watcher.close()),
+            Promise.resolve().then(() => session.close()),
+          ])
+        }
+        finally {
+          closingErrors = undefined
+        }
         errors.push(...results.flatMap(result => result.status === 'rejected' ? [result.reason] : []))
         if (errors.length) {
           const unique = [...new Set(errors)]
