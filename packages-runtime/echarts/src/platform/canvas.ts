@@ -1,3 +1,6 @@
+import type { CanvasRotation } from './rotation'
+import { canvasRotation, rotateContext } from './rotation'
+
 export interface LegacyCanvasContext {
   [key: string]: unknown
   draw?: (reserve?: boolean, callback?: () => void) => void
@@ -15,6 +18,7 @@ export interface LegacyCanvasContext {
   setTextBaseline?: (value: string) => void
   setLineDash?: (segments: number[], offset?: number) => void
   createLinearGradient?: (x: number, y: number, x2: number, y2: number) => LegacyGradient
+  createRadialGradient?: (x: number, y: number, radius: number, x2: number, y2: number, radius2: number) => LegacyGradient
   createCircularGradient?: (x: number, y: number, radius: number) => LegacyGradient
   measureText?: (text: string) => { width: number }
 }
@@ -55,20 +59,6 @@ export interface EChartsCanvasLike {
 const canvasSequence = Symbol.for('@wevu/echarts/canvas-sequence')
 const canvasSource = Symbol.for('@wevu/echarts/canvas-source')
 
-/** 导出和多图层合成时，原生 drawImage 不接受组件的画布适配器。 */
-export function createCompositeCanvas(node: CanvasNodeLike) {
-  const context = node.getContext('2d')
-  const drawImage = context.drawImage
-  context.drawImage = (...args: [CanvasImageSource, ...number[]]) => {
-    const source = args[0] as CanvasImageSource & { [canvasSource]?: CanvasNodeLike }
-    if (source[canvasSource]) {
-      args[0] = source[canvasSource] as HTMLCanvasElement
-    }
-    Reflect.apply(drawImage, context, args)
-  }
-  return node
-}
-
 export function createEChartsCanvasId(): string {
   const host = globalThis as typeof globalThis & { [canvasSequence]?: number }
   const id = (host[canvasSequence] ?? 0) + 1
@@ -88,6 +78,263 @@ const styleSetters: Record<string, keyof LegacyCanvasContext> = {
   textBaseline: 'setTextBaseline',
 }
 
+function fontPixels(font: string) {
+  const match = /(?:^|\s)(\d+(?:\.\d+)?|\.\d+)(px|pt)\b/i.exec(font)
+  if (match) {
+    const size = Number(match[1])
+    if (size > 0 && Number.isFinite(size)) {
+      return match[2]!.toLowerCase() === 'pt' ? size * 4 / 3 : size
+    }
+  }
+}
+
+/** 无离屏画布时按码点估算，避免把中文算成半角或把代理对算成两个字。 */
+function estimateText(text: string, font: string) {
+  let units = 0
+  for (const char of text) {
+    units += char.charCodeAt(0) < 0x2E80 ? 0.55 : 1
+  }
+  return { width: units * (fontPixels(font) ?? 12) }
+}
+
+type TextContext = Pick<LegacyCanvasContext, 'measureText' | 'setFontSize'> & { font?: unknown }
+
+/** 平台测量使用专用画布；旧版绘制上下文已设置好字号，测量时不再写入字体。 */
+export function measureCanvasText(context: TextContext | null | undefined, text: string, font: string, applyFont = true) {
+  if (context && typeof context.measureText === 'function') {
+    try {
+      if (applyFont && context.font !== font) {
+        if (!('font' in context) && context.setFontSize) {
+          context.setFontSize(fontPixels(font) ?? 12)
+        }
+        else {
+          context.font = font
+        }
+      }
+      const metrics = context.measureText(text)
+      if (Number.isFinite(metrics?.width) && metrics.width >= 0) {
+        return metrics
+      }
+    }
+    catch {
+      // 部分宿主虽暴露 measureText，但在离屏画布上不可用。
+    }
+  }
+  return estimateText(text, font)
+}
+
+/** 缺少渐变接口时选起始色，避免把无效的渐变对象传给原生样式接口。 */
+class SolidGradient {
+  color = 'transparent'
+  private offset = Infinity
+
+  addColorStop(offset: number, color: string) {
+    if (offset < this.offset) {
+      this.offset = offset
+      this.color = color
+    }
+  }
+
+  toString() {
+    return this.color
+  }
+}
+
+/** 仅在缺失渐变接口的原生画布上转换降级颜色，保留宿主的样式读写。 */
+function adaptGradientStyle(context: CanvasRenderingContext2D, key: 'fillStyle' | 'strokeStyle') {
+  let owner = context
+  let descriptor = Object.getOwnPropertyDescriptor(owner, key)
+  while (!descriptor && Object.getPrototypeOf(owner)) {
+    owner = Object.getPrototypeOf(owner)
+    descriptor = Object.getOwnPropertyDescriptor(owner, key)
+  }
+  if (owner === context && !descriptor?.configurable) {
+    // 不可重定义的原生属性由宿主执行字符串转换。
+    return
+  }
+  let style = context[key]
+  Object.defineProperty(context, key, {
+    configurable: true,
+    enumerable: descriptor?.enumerable ?? true,
+    get: descriptor?.get ?? (() => style),
+    set(value) {
+      const paint = value instanceof SolidGradient ? value.color : value
+      if (descriptor?.set) {
+        descriptor.set.call(context, paint)
+      }
+      else {
+        style = paint
+      }
+    },
+  })
+}
+
+type Radius = number | DOMPointInit
+
+/** 仅追加子路径；保持负宽高的绕行方向，避免环形裁剪变成实心。 */
+function roundRect(this: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radii: Radius | Iterable<Radius> = 0) {
+  const values = typeof radii === 'object' && Symbol.iterator in radii ? radii : [radii]
+  const corners = Array.from(values, (value) => {
+    const rx = typeof value === 'number' ? value : value.x ?? 0
+    const ry = typeof value === 'number' ? value : value.y ?? 0
+    if (rx < 0 || ry < 0) {
+      throw new RangeError('Corner radii must not be negative.')
+    }
+    return { rx, ry }
+  })
+  if (!corners.length || corners.length > 4) {
+    throw new RangeError('Expected one to four corner radii.')
+  }
+  if (!Number.isFinite(x + y + width + height) || corners.some(({ rx, ry }) => !Number.isFinite(rx + ry))) {
+    return
+  }
+  const a = corners[0]!
+  const [, b = a, c = a, d = b] = corners
+  const horizontal = Math.max(a.rx + b.rx, c.rx + d.rx)
+  const vertical = Math.max(a.ry + d.ry, b.ry + c.ry)
+  const scale = Math.min(1, horizontal ? Math.abs(width) / horizontal : 1, vertical ? Math.abs(height) / vertical : 1)
+  const sx = Math.sign(width) * scale
+  const sy = Math.sign(height) * scale
+  const corner = (cx: number, cy: number, dx: number, dy: number, ex: number, ey: number) => {
+    this.lineTo(cx + dx, cy + dy)
+    const r = Math.abs(dx || dy)
+    if (!r || !(ex || ey)) {
+      this.lineTo(cx + ex, cy + ey)
+    }
+    else if (r === Math.abs(ex || ey) && typeof this.arcTo === 'function') {
+      this.arcTo(cx, cy, cx + ex, cy + ey, r)
+    }
+    else if (typeof this.bezierCurveTo === 'function') {
+      // 四分之一椭圆的三次贝塞尔控制点距角点的比例。
+      const k = 1 - 4 * (Math.SQRT2 - 1) / 3
+      this.bezierCurveTo(cx + k * dx, cy + k * dy, cx + k * ex, cy + k * ey, cx + ex, cy + ey)
+    }
+    else {
+      this.quadraticCurveTo(cx, cy, cx + ex, cy + ey)
+    }
+  }
+  this.moveTo(x + a.rx * sx, y)
+  corner(x + width, y, -b.rx * sx, 0, 0, b.ry * sy)
+  corner(x + width, y + height, 0, -c.ry * sy, -c.rx * sx, 0)
+  corner(x, y + height, d.rx * sx, 0, 0, -d.ry * sy)
+  corner(x, y, 0, a.ry * sy, a.rx * sx, 0)
+  this.closePath()
+  this.moveTo(x, y)
+}
+
+/** 不用函数参数个数猜测重载支持；只在宿主拒绝规则参数时退回默认绕行规则。 */
+function adaptFillRule(context: object, method: CallableFunction) {
+  const draw = method as (first?: CanvasFillRule | Path2D, rule?: CanvasFillRule) => void
+  let supportsRule = true
+  return (first?: CanvasFillRule | Path2D, rule?: CanvasFillRule) => {
+    if (first === undefined) {
+      return draw.call(context)
+    }
+    if (typeof first !== 'string' && rule === undefined) {
+      return draw.call(context, first)
+    }
+    if (supportsRule) {
+      try {
+        return rule === undefined ? draw.call(context, first) : draw.call(context, first, rule)
+      }
+      catch (error) {
+        if (!(error instanceof TypeError) && !(error instanceof Error && error.name === 'NotSupportedError')) {
+          throw error
+        }
+        supportsRule = false
+      }
+    }
+    return typeof first === 'string' ? draw.call(context) : draw.call(context, first)
+  }
+}
+
+/** 仅支持命令式字号的宿主无法回读字体，保存和恢复画笔时同步测量所用的字体。 */
+function adaptFont(context: Partial<CanvasRenderingContext2D>, host: TextContext) {
+  if ('font' in host || typeof host.setFontSize !== 'function') {
+    return
+  }
+  let font = '10px sans-serif'
+  Object.defineProperty(context, 'font', {
+    configurable: true,
+    get: () => font,
+    set(value: string) {
+      const size = fontPixels(value)
+      if (size) {
+        host.setFontSize!(size)
+        font = value
+      }
+    },
+  })
+  const { save, restore } = context
+  if (save && restore) {
+    const stack: string[] = []
+    context.save = () => {
+      save.call(context)
+      stack.push(font)
+    }
+    context.restore = () => {
+      restore.call(context)
+      font = stack.pop() ?? font
+    }
+  }
+}
+
+function completeDrawing(context: Partial<CanvasRenderingContext2D>, host: Pick<LegacyCanvasContext, 'createCircularGradient'>) {
+  if (typeof context.createLinearGradient !== 'function') {
+    context.createLinearGradient = () => new SolidGradient()
+  }
+  if (typeof context.createRadialGradient !== 'function') {
+    const circular = host.createCircularGradient
+    context.createRadialGradient = typeof circular === 'function'
+      ? (_x, _y, _r, x, y, r) => circular.call(host, x, y, r)
+      : () => new SolidGradient()
+  }
+  if (typeof context.roundRect !== 'function') {
+    context.roundRect = roundRect
+  }
+}
+
+const adaptedRules = new WeakSet<CanvasRenderingContext2D>()
+
+/** 只补当前画布实例缺失的能力；完整 2D 上下文不经过代理。 */
+function adaptCanvas2D(context: CanvasRenderingContext2D) {
+  const host = context as CanvasRenderingContext2D & Pick<LegacyCanvasContext, 'createCircularGradient' | 'setFontSize'>
+  if (typeof context.createLinearGradient !== 'function'
+    || (typeof context.createRadialGradient !== 'function' && typeof host.createCircularGradient !== 'function')) {
+    adaptGradientStyle(context, 'fillStyle')
+    adaptGradientStyle(context, 'strokeStyle')
+  }
+  completeDrawing(context, host)
+  adaptFont(context, host)
+  if (typeof context.measureText !== 'function') {
+    context.measureText = text => estimateText(text, context.font) as TextMetrics
+  }
+  if (typeof context.isPointInPath !== 'function' && !adaptedRules.has(context)) {
+    for (const key of ['fill', 'clip'] as const) {
+      if (typeof context[key] === 'function') {
+        context[key] = adaptFillRule(context, context[key])
+      }
+    }
+    adaptedRules.add(context)
+  }
+  return context
+}
+
+/** 导出和多图层合成时，原生 drawImage 不接受组件的画布适配器。 */
+export function createCompositeCanvas(node: CanvasNodeLike) {
+  const context = adaptCanvas2D(node.getContext('2d'))
+  const drawImage = context.drawImage
+  context.drawImage = (...args: [CanvasImageSource, ...number[]]) => {
+    const source = args[0] as CanvasImageSource & { [canvasSource]?: CanvasNodeLike }
+    if (source[canvasSource]) {
+      args[0] = source[canvasSource] as HTMLCanvasElement
+    }
+    Reflect.apply(drawImage, context, args)
+  }
+  return node
+}
+
+/** 将微信旧版命令队列适配为 CanvasRenderer 使用的绘制上下文。 */
 export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderingContext2D {
   const shadow = { x: 0, y: 0, blur: 0, color: '#000000' }
   const target: Record<string, unknown> = {}
@@ -99,6 +346,8 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
     'clearRect',
     'clip',
     'closePath',
+    'createLinearGradient',
+    'createRadialGradient',
     'drawImage',
     'fill',
     'fillRect',
@@ -107,6 +356,7 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
     'moveTo',
     'quadraticCurveTo',
     'rect',
+    'roundRect',
     'restore',
     'rotate',
     'save',
@@ -122,6 +372,10 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
   for (const method of methods) {
     const legacyMethod = context[method]
     if (typeof legacyMethod === 'function') {
+      if (method === 'fill' || method === 'clip') {
+        target[method] = adaptFillRule(context, legacyMethod)
+        continue
+      }
       target[method] = (...args: unknown[]) => {
         if (method === 'drawImage' && args[0] && typeof args[0] === 'object' && 'src' in args[0]) {
           args[0] = (args[0] as { src: string }).src
@@ -131,17 +385,12 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
     }
   }
 
-  if (typeof context.createLinearGradient === 'function') {
-    target.createLinearGradient = (...args: number[]) => context.createLinearGradient!(args[0] ?? 0, args[1] ?? 0, args[2] ?? 0, args[3] ?? 0)
-  }
-  if (typeof context.createCircularGradient === 'function') {
-    target.createRadialGradient = (...args: number[]) => context.createCircularGradient!(args[args.length - 3] ?? 0, args[args.length - 2] ?? 0, args[args.length - 1] ?? 0)
-  }
+  completeDrawing(target, context)
+  adaptFont(target, context)
   if (typeof context.setLineDash === 'function') {
     target.setLineDash = (segments: number[]) => context.setLineDash!(segments)
   }
-  target.measureText = (text: string) => context.measureText?.(text) ?? { width: text.length * 7 }
-  target.createLinearGradient ??= () => ({ addColorStop() {} })
+  target.measureText = (text: string) => measureCanvasText(context, text, String(target.font ?? context.font ?? '10px sans-serif'), false)
   target.createPattern = () => null
   target.getImageData = () => ({ data: new Uint8ClampedArray(), width: 0, height: 0 })
   target.putImageData = () => {}
@@ -168,16 +417,16 @@ export function adaptLegacyContext(context: LegacyCanvasContext): CanvasRenderin
         }
         return true
       }
+      if ((name === 'fillStyle' || name === 'strokeStyle') && value instanceof SolidGradient) {
+        value = value.color
+      }
       const setter = styleSetters[name]
       if (setter && typeof context[setter] === 'function') {
         ;(context[setter] as (next: unknown) => void)(value)
         return true
       }
-      if (name === 'font' && typeof context.setFontSize === 'function') {
-        const size = /([\d.]+)px/.exec(String(value))?.[1]
-        if (size) {
-          context.setFontSize(Number(size))
-        }
+      if ((name === 'font' || name === 'fillStyle' || name === 'strokeStyle') && name in context) {
+        context[name] = value
         return true
       }
       object[name] = value
@@ -230,14 +479,66 @@ export function needsCanvasPreview(renderer?: string, wx?: { canIUse?: (key: str
   return renderer === 'skyline' && typeof wx?.createOffscreenCanvas === 'function' && wx.canIUse?.('canvas.type.2d') === false
 }
 
-/** 仅在离屏降级模式发送最新一帧，限制图片编码和逻辑层到视图层的传输频率。 */
-export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string) => void, report: (error: unknown) => void) {
+/** Skyline 离屏预览的单层像素上限，仍受组件和共享画布预算约束。 */
+export const defaultPreviewPixelLimit = 150000
+const previewPixelStep = defaultPreviewPixelLimit / 4
+const previewFrameMs = 100
+const previewFrameBytes = 128 * 1024
+
+/**
+ * 合并离屏重绘，按编码耗时和跨桥图片大小调整下一帧间隔。
+ * 持续过载才降低像素上限；重建渲染器时由调用方传回当前上限。
+ */
+export function createCanvasPreview(
+  node: CanvasNodeLike,
+  publish: (url: string) => void,
+  report: (error: unknown) => void,
+  onPixelLimit?: (pixels: number) => void,
+  initialPixelLimit = defaultPreviewPixelLimit,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   let suspended = false
   let dirty = false
   let previous: string | undefined
-  let delay = 100
+  let delay = previewFrameMs
+  let pixelLimit = initialPixelLimit
+  let heavy = 0
+  let light = 0
+  let lastFrame = 0
+
+  function sample(start: number, end: number) {
+    if (!onPixelLimit || suspended || disposed) {
+      return
+    }
+    // 零散更新不构成持续压力，降档后需更长的低负载窗口才能逐级恢复。
+    if (start - lastFrame > 1000) {
+      heavy = light = 0
+    }
+    lastFrame = end
+    heavy = delay >= previewFrameMs * 2 && pixelLimit > defaultPreviewPixelLimit / 2 ? heavy + 1 : 0
+    light = delay === previewFrameMs && pixelLimit < defaultPreviewPixelLimit ? light + 1 : 0
+    if (heavy === 3 || light === 12) {
+      pixelLimit += heavy ? -previewPixelStep : previewPixelStep
+      heavy = light = 0
+      onPixelLimit(pixelLimit)
+    }
+  }
+
+  function suspend() {
+    suspended = true
+    clearTimeout(timer)
+    timer = undefined
+    heavy = light = 0
+    delay = previewFrameMs
+  }
+
+  function dispose() {
+    suspend()
+    disposed = true
+    dirty = false
+    previous = undefined
+  }
 
   function flush() {
     timer = undefined
@@ -245,15 +546,19 @@ export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string)
     try {
       const start = Date.now()
       const url = canvasDataURL(node)
-      // 编码慢时让出逻辑线程，避免低端机连续编码。相同图片不重复跨桥。
-      delay = Math.min(500, Math.max(100, (Date.now() - start) * 10))
-      if (url !== previous) {
+      const end = Date.now()
+      // Base64 数据地址仅含 ASCII；相同图片不跨桥，只计编码开销。
+      const changed = url !== previous
+      const transferMs = changed ? Math.ceil(url.length * previewFrameMs / previewFrameBytes) : 0
+      delay = Math.min(500, Math.max(previewFrameMs, (end - start) * 10, transferMs))
+      if (changed) {
         previous = url
         publish(url)
       }
+      sample(start, end)
     }
     catch (error) {
-      disposed = true
+      dispose()
       report(error)
     }
   }
@@ -268,12 +573,6 @@ export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string)
     }
   }
 
-  function suspend() {
-    suspended = true
-    clearTimeout(timer)
-    timer = undefined
-  }
-
   return {
     schedule,
     suspend,
@@ -283,11 +582,7 @@ export function createCanvasPreview(node: CanvasNodeLike, publish: (url: string)
         schedule()
       }
     },
-    dispose() {
-      suspend()
-      disposed = true
-      previous = undefined
-    },
+    dispose,
   }
 }
 
@@ -330,6 +625,7 @@ export async function imageBase64(source: string, fs?: ImageFileSystem): Promise
 
 export function createCanvasAdapter(options: {
   id: string
+  rotation?: CanvasRotation
   getLayout?: () => { left: number, top: number, width: number, height: number }
   width: number
   height: number
@@ -342,10 +638,16 @@ export function createCanvasAdapter(options: {
   const attrs = new Map<string, string | number>([['id', options.id]])
   const style: Record<string, string> = {}
   const legacyContext = options.legacyContext
-  const context = options.context2D ?? options.node?.getContext('2d') ?? (legacyContext ? adaptLegacyContext(legacyContext) : undefined)
-  if (!context) {
+  const native = options.context2D ?? options.node?.getContext('2d')
+  const base = native ? adaptCanvas2D(native) : legacyContext ? adaptLegacyContext(legacyContext) : undefined
+  if (!base) {
     throw new Error('ECharts canvas context is not available.')
   }
+  const rotation = options.rotation
+  const rotated = rotation?.angle ? rotateContext(base, rotation) : undefined
+  const context = rotated?.context ?? base
+  const widthKey = rotation?.swap ? 'height' : 'width'
+  const heightKey = rotation?.swap ? 'width' : 'height'
   // 调度和取消必须来自同一宿主，避免旧画布的回调在释放后执行。
   const frames = options.node?.requestAnimationFrame && options.node.cancelAnimationFrame ? options.node : globalThis
   const nativeFrames = typeof frames.requestAnimationFrame === 'function' && typeof frames.cancelAnimationFrame === 'function'
@@ -385,22 +687,25 @@ export function createCanvasAdapter(options: {
   }
   Object.defineProperties(canvas, {
     [canvasSource]: { value: options.node },
+    [canvasRotation]: { value: rotation },
     width: {
-      get: () => options.node?.width ?? options.width,
+      get: () => options.node?.[widthKey] ?? options.width,
       set: (value: number) => {
         options.width = value
         if (options.node) {
-          options.node.width = Math.floor(value)
+          options.node[widthKey] = Math.floor(value)
         }
+        rotated?.resize(canvas.width, canvas.height)
       },
     },
     height: {
-      get: () => options.node?.height ?? options.height,
+      get: () => options.node?.[heightKey] ?? options.height,
       set: (value: number) => {
         options.height = value
         if (options.node) {
-          options.node.height = Math.floor(value)
+          options.node[heightKey] = Math.floor(value)
         }
+        rotated?.resize(canvas.width, canvas.height)
       },
     },
   })

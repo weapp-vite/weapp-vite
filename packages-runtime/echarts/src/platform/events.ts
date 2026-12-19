@@ -225,24 +225,75 @@ function activeTouches(event: EChartsTouchEvent) {
   return event.touches?.length ? event.touches : event.changedTouches
 }
 
-function touchPosition(event: EChartsTouchEvent, end: boolean, rect: CanvasOrigin) {
+type TouchTransform = (x: number, y: number) => { x: number, y: number }
+
+interface TouchPosition {
+  x: number
+  y: number
+  valid: boolean
+  event: {
+    zrX: number
+    zrY: number
+    zrDelta: number
+    preventDefault: () => void
+    stopPropagation: () => void
+    stopImmediatePropagation: () => void
+  }
+}
+
+function noop() {}
+
+// 方向锁和轻点容差按屏幕距离判断；命中、越界和缩放都使用变换后的图表坐标。
+function touchPosition(event: EChartsTouchEvent, end: boolean, rect: CanvasOrigin, transform?: TouchTransform): TouchPosition {
   const first = end ? event.changedTouches?.[0] ?? event.touches?.[0] : activeTouches(event)?.[0]
   const x = first ? localX(first, event, rect) : Number.NaN
   const y = first ? localY(first, event, rect) : Number.NaN
-  const valid = Number.isFinite(x) && Number.isFinite(y)
+  const localValid = Number.isFinite(x) && Number.isFinite(y)
+  const source = localValid && transform ? transform(x, y) : undefined
+  const zrX = source ? source.x : x
+  const zrY = source ? source.y : y
+  const valid = source ? Number.isFinite(zrX) && Number.isFinite(zrY) : localValid
   const touch = {
-    zrX: valid ? x : -1,
-    zrY: valid ? y : -1,
+    zrX: valid ? zrX : -1,
+    zrY: valid ? zrY : -1,
     zrDelta: event.wheelDelta ?? 0,
-    preventDefault: event.preventDefault ?? (() => {}),
-    stopPropagation: event.stopPropagation ?? (() => {}),
-    stopImmediatePropagation: () => {},
+    preventDefault: event.preventDefault?.bind(event) ?? noop,
+    stopPropagation: event.stopPropagation?.bind(event) ?? noop,
+    stopImmediatePropagation: noop,
   }
+  return { x: valid ? x : -1, y: valid ? y : -1, event: touch, valid }
+}
 
-  return { x: touch.zrX, y: touch.zrY, event: touch, valid }
+function dispatchPinch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'change', rect: CanvasOrigin, transform?: TouchTransform) {
+  const position = touchPosition(event, false, rect, transform)
+  const points = activeTouches(event)
+  const handler = chart.getZr().handler as unknown as EventHandler
+  if (!position.valid || !points || !handler.processGesture) {
+    return position
+  }
+  const touch = position.event
+  // zrender 在非 DOM 宿主上从 offsetX/Y 计算双指距离和缩放中心。
+  const touches = [{ offsetX: touch.zrX, offsetY: touch.zrY }]
+  for (let i = 1; i < points.length; i++) {
+    const x = localX(points[i], event, rect)
+    const y = localY(points[i], event, rect)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return position
+    }
+    const source = transform?.(x, y)
+    if (source && (!Number.isFinite(source.x) || !Number.isFinite(source.y))) {
+      return position
+    }
+    touches.push({ offsetX: source ? source.x : x, offsetY: source ? source.y : y })
+  }
+  handler.processGesture({ ...touch, touches }, phase)
+  return position
 }
 
 export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phase: 'start' | 'move' | 'end', rect: CanvasOrigin) {
+  if (phase !== 'end' && (activeTouches(event)?.length ?? 0) > 1) {
+    return dispatchPinch(chart, event, phase === 'move' ? 'change' : phase, rect)
+  }
   const position = touchPosition(event, phase === 'end', rect)
   // 无坐标的取消仍需在画布外释放按下状态，不能伪造左上角触点。
   if (!position.valid && phase !== 'end') {
@@ -250,24 +301,6 @@ export function dispatchTouch(chart: EChartsType, event: EChartsTouchEvent, phas
   }
   const { event: touch } = position
   const handler = chart.getZr().handler as unknown as EventHandler
-
-  // zrender 在非 DOM 宿主上从 offsetX/Y 计算双指距离和缩放中心。
-  const points = phase === 'end' ? event.touches : activeTouches(event)
-  if (points && points.length > 1) {
-    const touches = []
-    for (let i = 0; i < points.length; i++) {
-      const reuse = i === 0 && phase !== 'end'
-      const offsetX = reuse ? position.x : localX(points[i], event, rect)
-      const offsetY = reuse ? position.y : localY(points[i], event, rect)
-      if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) {
-        return position
-      }
-      touches.push({ offsetX, offsetY })
-    }
-    handler.processGesture?.({ ...touch, touches }, phase === 'move' ? 'change' : phase)
-    return position
-  }
-
   if (phase === 'start') {
     handler.dispatch('mousedown', touch)
     handler.dispatch('mousemove', touch)
@@ -291,22 +324,28 @@ export function dispatchMouseEvent(chart: EChartsType, type: string, event: Reco
 const tapDistance = 10
 const holdDelay = 300
 
-/** 每帧只派发最新的位置，正常松手前补发末帧，取消或卸载时丢弃。 */
+/**
+ * 每帧只派发最新的位置，正常松手前补发末帧，取消或卸载时丢弃。
+ * transform 将画布局部坐标映射到图表源坐标；onTouchClick 在触摸或 tap 合成点击前报告源坐标。
+ */
 export function createTouchHandler(
   chart: EChartsType,
   canvas: Pick<EChartsCanvasLike, 'requestAnimationFrame' | 'cancelAnimationFrame'>,
   bounds: { value: CanvasOrigin },
   horizontalLock?: () => boolean | undefined,
+  transform?: TouchTransform,
+  onTouchClick?: (x: number, y: number) => void,
 ) {
   let frame: number | undefined
   let pending: EChartsTouchEvent | undefined
   let tap: { x: number, y: number, time: number } | undefined
   let echo: typeof tap
   // 未判定方向时连悬停也暂缓，避免滚动页面时弹出提示框或启动漫游。
-  let owner: 'pending' | 'scroll' | 'chart' = 'chart'
+  let owner: 'idle' | 'pending' | 'scroll' | 'chart' | 'pinch' | 'remaining' = 'idle'
+  let locked = false
   let holdTimer: ReturnType<typeof setTimeout> | undefined
   let deferredDown: Record<string, unknown> | undefined
-  let panning = false
+  let pressed = false
   let leaveTimer: ReturnType<typeof setTimeout> | undefined
   let inside = false
 
@@ -348,10 +387,18 @@ export function createTouchHandler(
     frame = undefined
     const event = pending
     pending = undefined
-    if (event && !chart.isDisposed()) {
-      const { x, y, valid } = dispatchTouch(chart, event, 'move', bounds.value)
-      if (valid && !chart.isDisposed() && activeTouches(event)?.length === 1) {
-        if (outside(x, y)) {
+    if (!event || chart.isDisposed()) {
+      return
+    }
+    if (owner === 'pinch') {
+      dispatchPinch(chart, event, 'change', bounds.value, transform)
+      return
+    }
+    const position = touchPosition(event, false, bounds.value, transform)
+    if (position.valid) {
+      dispatchMouseEvent(chart, 'mousemove', position.event)
+      if (!chart.isDisposed()) {
+        if (outside(position.event.zrX, position.event.zrY)) {
           leave()
         }
         else {
@@ -363,9 +410,6 @@ export function createTouchHandler(
 
   function cancelMove() {
     cancelHold()
-    if (owner === 'pending') {
-      owner = 'scroll'
-    }
     if (frame !== undefined) {
       canvas.cancelAnimationFrame(frame)
       frame = undefined
@@ -378,49 +422,109 @@ export function createTouchHandler(
   function clear() {
     echo = undefined
     cancelMove()
-    panning = false
+    pressed = false
+    owner = 'idle'
     cancelLeave()
     inside = false
   }
 
-  function stopPan() {
-    if (panning && !chart.isDisposed()) {
-      panning = false
+  function release() {
+    if (pressed && !chart.isDisposed()) {
+      pressed = false
       dispatchMouseEvent(chart, 'mouseup', { zrX: -1, zrY: -1 })
+    }
+    if (owner === 'pinch' && !chart.isDisposed()) {
+      const handler = chart.getZr().handler as unknown as EventHandler
+      handler.processGesture?.({ zrX: -1, zrY: -1, touches: [] }, 'end')
     }
   }
 
   function hide() {
     echo = undefined
     cancelMove()
-    stopPan()
+    release()
+    owner = 'idle'
     leave()
+  }
+
+  function startPinch(event: EChartsTouchEvent) {
+    cancelMove()
+    release()
+    if (!chart.isDisposed()) {
+      claimChart()
+      owner = 'pinch'
+      dispatchPinch(chart, event, 'start', bounds.value, transform)
+    }
+  }
+
+  function scheduleLeave(delay: number) {
+    if (inside && !chart.isDisposed() && delay >= 0) {
+      cancelLeave()
+      if (delay === 0) {
+        leave()
+      }
+      else {
+        leaveTimer = setTimeout(leave, delay)
+      }
+    }
+  }
+
+  function press(event: Record<string, unknown>) {
+    pressed = true
+    dispatchMouseEvent(chart, 'mousedown', event)
+  }
+
+  function finishTap(position: TouchPosition, down: Record<string, unknown> | undefined, fromTap: boolean) {
+    if (down) {
+      press(down)
+      if (chart.isDisposed()) {
+        return
+      }
+      pressed = false
+      dispatchMouseEvent(chart, 'mouseup', position.event)
+    }
+    if (!chart.isDisposed()) {
+      if (!fromTap) {
+        echo = { x: position.x, y: position.y, time: Date.now() }
+      }
+      onTouchClick?.(position.event.zrX, position.event.zrY)
+      dispatchMouseEvent(chart, 'click', position.event)
+    }
   }
 
   return {
     start(event: EChartsTouchEvent, longPressInspect = false) {
-      stopPan()
       if (chart.isDisposed()) {
         return
       }
-      cancelMove()
-      const single = (activeTouches(event)?.length ?? 0) <= 1
-      const lock = single && horizontalLock?.()
-      const position = lock
-        ? touchPosition(event, false, bounds.value)
-        : dispatchTouch(chart, event, longPressInspect && single ? 'move' : 'start', bounds.value)
-      if (!position.valid) {
-        owner = 'scroll'
+      if ((activeTouches(event)?.length ?? 0) > 1) {
+        // 纵向滚动一旦交给父容器，追加手指也不能抢回本次手势。
+        if (owner !== 'scroll') {
+          locked = !!horizontalLock?.()
+          startPinch(event)
+        }
         return
       }
-      if (single) {
-        tap = { x: position.x, y: position.y, time: Date.now() }
-        if (longPressInspect || lock) {
-          deferredDown = position.event
-        }
+      cancelMove()
+      release()
+      const position = touchPosition(event, false, bounds.value, transform)
+      if (!position.valid || chart.isDisposed()) {
+        owner = 'idle'
+        return
       }
-      if (!lock) {
+      locked = !!horizontalLock?.()
+      tap = { x: position.x, y: position.y, time: Date.now() }
+      if (longPressInspect || locked) {
+        deferredDown = position.event
+      }
+      if (!locked) {
         claimChart()
+        if (!longPressInspect) {
+          press(position.event)
+        }
+        if (!chart.isDisposed()) {
+          dispatchMouseEvent(chart, 'mousemove', position.event)
+        }
         return
       }
       owner = 'pending'
@@ -436,19 +540,14 @@ export function createTouchHandler(
     },
     move(event: EChartsTouchEvent) {
       const points = activeTouches(event)
-      if (!points?.length) {
+      if (!points?.length || owner === 'idle' || owner === 'scroll' || chart.isDisposed()) {
         return false
       }
-      if (points.length > 1) {
-        stopPan()
-        claimChart()
-        tap = undefined
-        deferredDown = undefined
-      }
-      else if (owner === 'scroll') {
+      const multi = points.length > 1
+      if (!multi && (owner === 'pinch' || owner === 'remaining')) {
         return false
       }
-      else if (tap) {
+      if (!multi && tap) {
         const dx = Math.abs(tap.x - localX(points[0], event, bounds.value))
         const dy = Math.abs(tap.y - localY(points[0], event, bounds.value))
         if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
@@ -459,13 +558,13 @@ export function createTouchHandler(
           if (deciding) {
             if (dy >= dx) {
               cancelMove()
+              owner = 'scroll'
               return false
             }
             claimChart()
           }
           if (deferredDown && (deciding || Date.now() - tap.time < holdDelay)) {
-            panning = true
-            dispatchMouseEvent(chart, 'mousedown', deferredDown)
+            press(deferredDown)
             deferredDown = undefined
             if (chart.isDisposed()) {
               return false
@@ -477,6 +576,15 @@ export function createTouchHandler(
           return false
         }
       }
+      if (locked) {
+        event.preventDefault?.()
+        event.stopPropagation?.()
+      }
+      if (multi && owner !== 'pinch') {
+        // 部分宿主只在 move 中报告新增触点。合帧前记录双指起点，避免丢失首段缩放。
+        startPinch(event)
+        return true
+      }
       pending = event
       if (frame !== undefined) {
         return false
@@ -486,91 +594,103 @@ export function createTouchHandler(
     },
     // Skyline、桌面端可能只发 tap。只消费一次同位置的触摸回声，不吞掉后续独立点击。
     tapOnly(detail: { x?: number, y?: number } | undefined, leaveDelay = 1500) {
-      if (detail?.x == null || detail.y == null) {
+      if (owner !== 'idle' || chart.isDisposed() || detail?.x == null || detail.y == null) {
         return
       }
-      const x = detail.x - bounds.value.left
-      const y = detail.y - bounds.value.top
-      if (!Number.isFinite(x) || !Number.isFinite(y) || outside(x, y)) {
+      const position = touchPosition({ touches: [{ clientX: detail.x, clientY: detail.y }] }, false, bounds.value, transform)
+      if (!position.valid || outside(position.event.zrX, position.event.zrY)) {
         return
       }
-      if (echo && Date.now() - echo.time < 400 && Math.abs(x - echo.x) < tapDistance && Math.abs(y - echo.y) < tapDistance) {
+      if (echo && Date.now() - echo.time < 400 && Math.abs(position.x - echo.x) < tapDistance && Math.abs(position.y - echo.y) < tapDistance) {
         echo = undefined
         return
       }
-      const points = [{ x, y }]
-      this.start({ touches: points })
-      this.end({ changedTouches: points }, false, leaveDelay, true)
+      claimChart()
+      dispatchMouseEvent(chart, 'mousemove', position.event)
+      owner = 'idle'
+      if (!chart.isDisposed()) {
+        finishTap(position, position.event, true)
+        scheduleLeave(leaveDelay)
+      }
     },
-    end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500, fromTap = false) {
-      if (owner === 'scroll' || (owner === 'pending' && cancelled)) {
-        cancelMove()
+    end(event: EChartsTouchEvent, cancelled = false, leaveDelay = 1500) {
+      if (owner === 'idle') {
+        return
+      }
+      if (cancelled) {
+        hide()
+        return
+      }
+      const remaining = event.touches?.length ?? 0
+      if (owner === 'scroll') {
+        if (!remaining) {
+          owner = 'idle'
+        }
         return
       }
       cancelHold()
-      const down = deferredDown
-      if (cancelled) {
-        cancelMove()
-      }
-      else if (frame !== undefined) {
+      if (frame !== undefined) {
         canvas.cancelAnimationFrame(frame)
         flush()
       }
       if (chart.isDisposed()) {
         return
       }
-      panning = false
-      const position = down ? touchPosition(event, true, bounds.value) : dispatchTouch(chart, event, 'end', bounds.value)
-      const click = tap && Math.abs(tap.x - position.x) < tapDistance
+      if (remaining > 1) {
+        // 有手指离开后，新的触点对不能沿用上一对的距离。
+        startPinch(event)
+        return
+      }
+      if (remaining || owner === 'pinch' || owner === 'remaining' || (event.changedTouches?.length ?? 0) > 1) {
+        cancelMove()
+        release()
+        // 单指残留时不恢复拖动、悬停或点击；最后一指离开才启动隐藏计时。
+        owner = remaining ? 'remaining' : 'idle'
+        if (!remaining) {
+          const { zrX, zrY } = touchPosition(event, true, bounds.value, transform).event
+          if (outside(zrX, zrY)) {
+            leave()
+          }
+          else {
+            scheduleLeave(leaveDelay)
+          }
+        }
+        return
+      }
+      const position = touchPosition(event, true, bounds.value, transform)
+      const down = deferredDown
+      const click = tap && position.valid && Math.abs(tap.x - position.x) < tapDistance
         && Math.abs(tap.y - position.y) < tapDistance && Date.now() - tap.time < holdDelay
       tap = undefined
       deferredDown = undefined
-      if (chart.isDisposed()) {
-        return
-      }
-      if (owner === 'pending') {
-        if (!click || event.touches?.length || outside(position.x, position.y)) {
-          owner = 'scroll'
+      const wasPending = owner === 'pending'
+      owner = 'idle'
+      if (pressed) {
+        pressed = false
+        dispatchMouseEvent(chart, 'mouseup', position.event)
+        if (chart.isDisposed()) {
           return
         }
-        claimChart()
+      }
+      if (outside(position.event.zrX, position.event.zrY)) {
+        leave()
+        return
+      }
+      if (wasPending) {
+        if (!click) {
+          return
+        }
+        cancelLeave()
+        inside = true
         dispatchMouseEvent(chart, 'mousemove', position.event)
         if (chart.isDisposed()) {
           return
         }
       }
-      if (cancelled || outside(position.x, position.y)) {
-        leave()
-        return
-      }
-      if (event.touches?.length) {
-        return
-      }
       if (click) {
-        if (down) {
-          dispatchMouseEvent(chart, 'mousedown', down)
-          if (chart.isDisposed()) {
-            return
-          }
-          dispatchMouseEvent(chart, 'mouseup', position.event)
-          if (chart.isDisposed()) {
-            return
-          }
-        }
-        if (!fromTap) {
-          echo = { x: position.x, y: position.y, time: Date.now() }
-        }
-        dispatchMouseEvent(chart, 'click', position.event)
+        finishTap(position, down, false)
       }
-      if (inside && !chart.isDisposed() && leaveDelay >= 0) {
-        cancelLeave()
-        if (leaveDelay === 0) {
-          leave()
-        }
-        else {
-          leaveTimer = setTimeout(leave, leaveDelay)
-        }
-      }
+      scheduleLeave(leaveDelay)
     },
     hide,
     cancelLeave,

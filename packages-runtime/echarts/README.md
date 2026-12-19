@@ -369,7 +369,15 @@ const usage = provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }
 
 微信页面需要横竖屏切换时，配置 `pageOrientation: 'auto'` 并开启 `autoresize`。窗口改变时会结束旧触摸并重新测量。仅提供 `tap` 的小程序宿主可通过画布点击位置触发读数；已有触摸序列时不重复派发。多端宿主若没有可用的 2D 上下文但提供旧 API，会降级到旧版画布；2D 原生导出和多层特效仍需要宿主支持。
 
-Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支持 `canvas.type.2d` 但支持离屏画布，组件改用离屏 2D 绘制，原生 `image` 显示并接收触摸。此时 `getCanvasType()` 仍为 `2d`。预览上限为 15 万像素、每秒最多 10 次更新。编码慢时自动降低频率，内容相同的图片不重复发送。隐藏期间不编码，重新显示时只补有变化的画面。高帧率动画建议使用原生 2D 可用的 WebView 页面。
+Skyline 页面请显式设置画布父容器的宽高。如果微信报告不支持 `canvas.type.2d` 但支持离屏画布，组件改用离屏 2D 绘制，原生 `image` 显示并接收触摸。可用 `canvas-type="preview"` 主动选择此路径，缺少离屏能力时回到普通 2D。`getCanvasType()` 仍为 `2d`。预览根据编码耗时与传输大小在 100–500 毫秒间调节，持续高负载时单层像素上限从 15 万逐级降至 11.25 万、7.5 万；持续轻载后逐级恢复。相同图片不重复发送，隐藏期间不编码。高帧率动画建议使用原生 2D 可用的 WebView 页面。
+
+### 微信输入与整体旋转
+
+- 独占拖动的地图等可在挂载时设置 `catch-touch-move`，通过微信 `catchtouchmove` 阻止冒泡。默认保留事件传播；`horizontal-lock` 优先保留纵向滚动，不会同时启用拦截。不要给普通列表里的每张图都开启拦截。
+- 桌面微信或企业微信可设置 `support-hover`。宿主提供对应事件时支持鼠标点击、移动、拖动和滚轮；同时发出触摸与点击的宿主按一次操作处理。兼容层优先使用原生渐变、字体和圆角。没有渐变接口时以起始色绘制；不支持 `evenodd` 的旧上下文回退到默认填充规则。
+- `<ECharts :rotate="90" />` 将整张画布顺时针旋转，支持负角度和非直角，居中等比适配。旋转需要宿主支持 `setTransform`，非直角可能留白。更改角度时重建画布，重新触发 `inited`。这不是地图单独旋转手势。
+- 图表尺寸、`convertToPixel` 和 ZRender 事件使用旋转前的逻辑坐标；自定义浮层用 `toCanvasPoint(x, y)` 转为容器局部坐标，外部触摸用 `toChartPoint(x, y)` 逆变换。两者都不乘 DPR。组件导出按可见方向输出，裁剪参数以旋转后的图片为准。
+- 画廊入口：`pages/chart-gallery/index?chart=bar&rotate=90`，可选 `canvas=preview` 或 `catchMove=1`。
 
 竖向滚动容器内用 `<ECharts horizontal-lock long-press-inspect />`，不要同时打开 `disable-scroll`。单指轻点仍可选中数据点，纵向拖动不触发图内平移，横向拖动交给图表；长按可查看读数。树图、关系图和地图需要任意方向平移时，请用 `roam: true` 和 `disable-scroll`，并通过 `scaleLimit` 限制缩放范围。
 

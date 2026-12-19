@@ -87,7 +87,12 @@ export interface EChartsProps {
   loading?: boolean
   loadingOptions?: EChartsLoadingOptions
   visible?: boolean
-  canvasType?: '2d' | 'legacy'
+  /** preview 优先使用离屏画布和图片预览，缺少离屏能力时使用普通 2D。 */
+  canvasType?: '2d' | 'legacy' | 'preview'
+  /** 顺时针旋转角度，按容器居中适配。 */
+  rotate?: number
+  /** 使用微信 catchtouchmove，横向锁定模式保留纵向滚动优先。 */
+  catchTouchMove?: boolean
   /** 遇到引擎加载、节点查询或绘制故障时自动重试一次，持续故障不会循环重建。 */
   autoRecover?: boolean
   /** 根据内存告警和持续绘制耗时控制动画帧率与像素比。隐藏实例可被回收。 */
@@ -197,6 +202,8 @@ export interface EChartsEvents {
   'native:click': unknown
   'native:dblclick': unknown
   'native:mousemove': unknown
+  'native:wheel': unknown
+  'native:mousewheel': unknown
   'native:mousedown': unknown
   'native:mouseup': unknown
   'native:contextmenu': unknown
@@ -265,6 +272,9 @@ export interface EChartsInstance extends Pick<EChartsType, | 'setOption'
   readonly canvasId: string
   /** 返回实际使用的画布类型，未初始化或已释放时返回 null。 */
   getCanvasType: () => '2d' | 'legacy' | null
+  /** 在容器局部坐标和图表逻辑坐标之间转换，不乘像素比。 */
+  toChartPoint: (x: number, y: number) => { x: number, y: number }
+  toCanvasPoint: (x: number, y: number) => { x: number, y: number }
   /** 当前质量级别：0 正常，1 限制动画，2 同时限制分辨率。 */
   getQualityLevel: () => 0 | 1 | 2
   /** 尚未写入引擎的追加批次数。 */

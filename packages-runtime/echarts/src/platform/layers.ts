@@ -155,15 +155,25 @@ export function guardChartAnimation(chart: EChartsType, report: (error: unknown)
 
 interface CanvasLayer {
   virtual?: boolean
+  motionBlur?: boolean
   dom?: { width: number, height: number }
   domBack?: { width: number, height: number }
 }
 
-/** ZRender 销毁时仅断开引用，提前缩小本实例的离屏层和拖尾缓存，不碰页面主画布。 */
+/** 仅在紧邻 dispose 前调用：结束本实例的离屏合成，缩小离屏层和拖尾缓存，不调整主画布尺寸。 */
 export function releaseCanvasLayers(chart: EChartsType) {
   const painter = chart.getZr().painter
   if (painter && 'eachBuiltinLayer' in painter && typeof painter.eachBuiltinLayer === 'function') {
+    // ZRender 6.1 单画布恢复直绘后，空飞线在 dispose 中调用 getLayer().clear(true)
+    // 会复用即将清空的主画布，不会为从未绘制的 zlevel 新建整帧画布和拖尾缓存。
+    if (Reflect.get(painter, '_needsManuallyCompositing') === true) {
+      Reflect.set(painter, '_needsManuallyCompositing', false)
+    }
     painter.eachBuiltinLayer((layer: CanvasLayer) => {
+      // dispose 会再次 clear；禁止它再分配拖尾缓存或从已缩小的画布复制上一帧。
+      if (layer.motionBlur) {
+        layer.motionBlur = false
+      }
       if (layer.virtual && layer.dom) {
         layer.dom.width = 1
         layer.dom.height = 1
@@ -295,7 +305,11 @@ function mergeGroup(state: LayerState, group: string, input: LayerInput | LayerI
       index = next++
     }
     const previous = index < existing ? layers[index] : undefined
-    const layer = previous ?? { zlevel: 0, z: componentZ[group] ?? 0 }
+    // ECharts 切换系列类型会新建模型，仅沿用匹配身份；旧画布仍由 buffers 计费。
+    const replace = group === 'series' && item.type != null && item.type !== previous?.type
+    const layer: Layer = previous && !replace
+      ? previous
+      : { id: previous?.id, name: previous?.name, zlevel: 0, z: componentZ[group] ?? 0 }
     if (item.id != null) {
       layer.id = String(item.id)
     }
@@ -314,8 +328,9 @@ function mergeGroup(state: LayerState, group: string, input: LayerInput | LayerI
       layer.trailLength = item.effect?.trailLength ?? layer.trailLength
       layer.datasetIndex = item.datasetIndex ?? layer.datasetIndex
       layer.datasetId = item.datasetId == null ? layer.datasetId : String(item.datasetId)
-      if (!previous) {
-        layer.z = layer.type === 'line' ? 3 : 2
+      if (layer !== previous) {
+        // treemap 未指定 z，分层时按 0 排在默认飞线之前。
+        layer.z = layer.type === 'treemap' ? 0 : layer.type === 'line' ? 3 : 2
       }
     }
     else if (group === 'dataset') {
@@ -324,6 +339,9 @@ function mergeGroup(state: LayerState, group: string, input: LayerInput | LayerI
     layer.z = item.z ?? layer.z
     if (!previous) {
       layers.push(layer)
+    }
+    else if (replace) {
+      layers[index] = layer
     }
   })
   state.groups.set(group, layers)

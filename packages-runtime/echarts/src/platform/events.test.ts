@@ -155,6 +155,163 @@ it('keeps the original tooltip index after zoom without forwarding internal char
 })
 
 describe('ECharts touch coordinates', () => {
+  it('releases a pressed doughnut slice on pinch and accepts the next single tap', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      chart.setOption({ animation: false, series: [{ type: 'pie', radius: [30, 80], data: [1, 1] }] })
+      const clicks: number[] = []
+      chart.on('click', (event) => {
+        clicks.push(event.dataIndex)
+      })
+      const events: string[] = []
+      for (const name of ['mousedown', 'mousemove', 'mouseup', 'globalout']) {
+        chart.getZr().on(name, (event) => {
+          events.push(`${name}:${event.offsetX}`)
+        })
+      }
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 0, top: 0 } })
+      const right = { x: 210, y: 100 }
+      const left = { x: 110, y: 100 }
+      touch.start({ touches: [right] })
+      touch.start({ touches: [right, left] })
+      touch.move({ touches: [right, { x: 90, y: 100 }] })
+      touch.end({ touches: [right], changedTouches: [{ x: -10, y: 100 }] }, false, 0)
+      expect(touch.move({ touches: [right] })).toBe(false)
+      expect(events).toEqual(['mousedown:210', 'mousemove:210', 'mouseup:-1'])
+      touch.end({ changedTouches: [right] }, false, 0)
+      expect(events.slice(3)).toEqual(['globalout:undefined'])
+      touch.start({ touches: [right] })
+      touch.end({ changedTouches: [right, left] }, false, 0)
+      touch.start({ touches: [left] })
+      touch.end({ changedTouches: [left] }, false, 0)
+      expect(clicks).toEqual([1])
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
+  it('keeps scroll ownership until all fingers lift and claims every horizontal move before coalescing', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const moves: number[] = []
+      chart.getZr().on('mousemove', (event) => {
+        moves.push(event.offsetY)
+      })
+      const pinch = vi.fn()
+      chart.getZr().on('pinch', pinch)
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 20, top: 40 } }, () => true, (x, y) => ({ x: y, y: 200 - x }))
+      const preventDefault = vi.fn()
+      const stopPropagation = vi.fn()
+      const at = (x: number, y: number) => ({ touches: [{ x, y }], preventDefault, stopPropagation })
+      const start = at(60, 240)
+      const vertical = at(61, 260)
+      const pair = { touches: [...vertical.touches, { x: 100, y: 260 }], preventDefault, stopPropagation }
+      touch.start(start)
+      touch.move(vertical)
+      touch.start(pair)
+      touch.move(pair)
+      touch.end({ touches: vertical.touches, changedTouches: [pair.touches[1]] })
+      touch.move(at(100, 240))
+      touch.end({ changedTouches: vertical.touches }, false, -1)
+      expect(preventDefault).not.toHaveBeenCalled()
+      expect(stopPropagation).not.toHaveBeenCalled()
+      expect(pinch).not.toHaveBeenCalled()
+      expect(moves).toEqual([])
+
+      touch.start(start)
+      expect(touch.move(at(90, 240))).toBe(true)
+      expect(touch.move(at(100, 160))).toBe(false)
+      touch.end({ changedTouches: [{ x: 100, y: 160 }] }, false, -1)
+      expect(preventDefault).toHaveBeenCalledTimes(2)
+      expect(stopPropagation).toHaveBeenCalledTimes(2)
+      expect(moves).toEqual([100])
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
+  it('transforms every finger, rebases the remaining pair and deduplicates tap echoes in a rotated canvas', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const pinch = vi.fn()
+      const click = vi.fn()
+      const onTouchClick = vi.fn()
+      chart.getZr().on('pinch', pinch)
+      chart.getZr().on('click', click)
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 20, top: 40 } }, undefined, (x, y) => ({ x: y, y: 200 - x }), onTouchClick)
+      const first = { x: 40, y: 240 }
+      const second = { clientX: 100, clientY: 280 }
+      const third = { pageX: 140, pageY: 500 }
+      const currentTarget = { offsetLeft: 20, offsetTop: 260 }
+      touch.start({ touches: [first] })
+      touch.move({ touches: [first, second] })
+      touch.move({ touches: [{ x: 0, y: 240 }, second] })
+      touch.end({ touches: [second], changedTouches: [first] })
+      expect(pinch).toHaveBeenLastCalledWith(expect.objectContaining({ pinchX: 240, pinchY: 160, pinchScale: 2 }))
+      touch.start({ touches: [first, second, third], currentTarget })
+      touch.end({ touches: [second, third], changedTouches: [first], currentTarget })
+      touch.move({ touches: [second, { pageX: 180, pageY: 500 }], currentTarget })
+      touch.end({ changedTouches: [second, third], currentTarget }, false, -1)
+      expect(pinch).toHaveBeenLastCalledWith(expect.objectContaining({ pinchX: 240, pinchY: 80, pinchScale: 2 }))
+      touch.start({ touches: [first] })
+      touch.end({ changedTouches: [{ clientX: 60, clientY: 280 }] }, false, -1)
+      touch.tapOnly({ x: 60, y: 280 }, -1)
+      expect(onTouchClick).toHaveBeenCalledExactlyOnceWith(240, 160)
+      touch.tapOnly({ x: 70, y: 320 }, -1)
+      expect(onTouchClick).toHaveBeenCalledTimes(2)
+      expect(onTouchClick).toHaveBeenLastCalledWith(280, 150)
+      expect(click).toHaveBeenCalledTimes(2)
+      expect(click).toHaveBeenLastCalledWith(expect.objectContaining({ offsetX: 280, offsetY: 150 }))
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
+  it('drops late moves and duplicate ends after hiding or cancelling a press or pinch', () => {
+    const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
+    try {
+      const events: string[] = []
+      for (const name of ['mouseup', 'click', 'globalout']) {
+        chart.getZr().on(name, (event) => {
+          events.push(`${name}:${event.offsetX}`)
+        })
+      }
+      const touch = createTouchHandler(chart, {
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame: vi.fn(),
+      }, { value: { left: 0, top: 0 } })
+      const single = { touches: [{ x: 90, y: 60 }] }
+      const pair = { touches: [...single.touches, { x: 110, y: 60 }] }
+      touch.start(single)
+      touch.hide()
+      expect(touch.move(pair)).toBe(false)
+      touch.end(single, true)
+      touch.start(single)
+      touch.end(single, true)
+      touch.start(pair)
+      touch.move(pair)
+      touch.end(pair, true)
+      expect(touch.move(single)).toBe(false)
+      touch.end({ changedTouches: single.touches }, false, 0)
+      expect(events).toEqual(['mouseup:-1', 'globalout:undefined', 'mouseup:-1', 'globalout:undefined', 'globalout:undefined'])
+    }
+    finally {
+      chart.dispose()
+    }
+  })
+
   it('deduplicates one matching tap after a click without blocking rapid mixed input', () => {
     vi.useFakeTimers()
     const chart = init(null, undefined, { ssr: true, renderer: 'svg', width: 320, height: 200 })
@@ -482,6 +639,7 @@ describe('ECharts touch coordinates', () => {
     frame(1)
     touch.end({ changedTouches: point.touches })
     expect(dispatch.mock.calls.map(([type]) => type)).toEqual(['mousemove', 'mouseup', 'click'])
+    touch.start(point)
     dispatch.mockClear()
     touch.move(point)
     touch.clear()

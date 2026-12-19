@@ -122,6 +122,9 @@ const forwardEvents = computed(() => {
 const disableScroll = computed(() => !overview.value && getExample(active.value).disableScroll === true)
 const failure = ref('')
 const updateOptions = { notMerge: true }
+const rotation = ref(0)
+const previewMode = ref(false)
+const interceptMove = ref(false)
 
 let diagnostics = false
 let meter: ReturnType<typeof createEChartsDiagnostics> | undefined
@@ -132,6 +135,10 @@ onUnload(() => meter?.dispose())
 
 onLoad((query) => {
   diagnostics = query?.diagnostics === '1'
+  const angle = Number(query?.rotate)
+  rotation.value = Number.isFinite(angle) ? angle : 0
+  previewMode.value = query?.canvas === 'preview'
+  interceptMove.value = query?.catchMove === '1'
   active.value = resolveChartIndex(query?.chart)
   const example = getExample(active.value)
   const legendSize = Array.isArray(example.sharedLegend) ? example.sharedLegend.length : example.sharedLegend
@@ -459,6 +466,7 @@ function onError(error: Error) {
         <ECharts
           ref="preview" class="gallery-chart" option-key="preview" shallow-update :update-options="updateOptions" auto-recover adaptive
           :append-window="appendWindow" background-append="merge"
+          :rotate="rotation" :canvas-type="previewMode ? 'preview' : '2d'" :catch-touch-move="interceptMove" support-hover
           :theme="dark ? 'dark' : 'default'" :forward-events="forwardEvents" :disable-scroll="disableScroll" init-on-visible pause-on-exit autoresize
           :canvas-query-timeout="5000" @itemclick="openDay" @blankclick="readPoint"
           @axisbreakchanged="onBreakChange" @inited="onReady" @recovering="ready = false" @error="onError"

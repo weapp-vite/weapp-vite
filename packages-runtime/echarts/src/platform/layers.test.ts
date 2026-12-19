@@ -377,6 +377,19 @@ describe('canvas layer reservations', () => {
     expect(plan.estimate({ series: { id: 'points', progressiveThreshold: 1 } })).toBe(4)
   })
 
+  it('resets series defaults on a type change while keeping identity and already allocated buffers', () => {
+    const plan = createCanvasLayerPlan()
+    plan.estimate({ series: [{ id: 'base', type: 'pie' }, { ...trail, id: 'route', zlevel: 4 }] })
+    plan.commit()
+    expect(plan.estimate({ series: [{}, { type: 'scatter', progressiveThreshold: 2, data: [[1, 1]] }] })).toBe(4)
+    plan.commit()
+    // 按 id 追加到被替换的第二个系列；新系列默认使用底层，不能继承旧飞线的 zlevel。
+    expect(plan.estimateAppend({ seriesIndex: 0, data: [[2, 2]] }, 'route')).toBe(5)
+    plan.commit()
+    // 切回飞线时，未启用的拖尾不能继承旧模型的 effect。
+    expect(plan.estimate({ series: { id: 'route', type: 'lines', zlevel: 3 } })).toBe(6)
+  })
+
   it('keeps both named and positional series in a mixed option', () => {
     const plan = createCanvasLayerPlan()
     expect(plan.estimate({ series: [{ id: 'a', type: 'pie', zlevel: 3 }, { ...scatter, zlevel: 5 }] })).toBe(4)

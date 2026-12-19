@@ -2,9 +2,11 @@ import type { EChartsType } from 'echarts'
 import type { ComponentView } from 'echarts/core'
 import type { EChartsEngine, ZRenderInstance } from '../types'
 import type { CanvasNodeLike, LegacyCanvasContext } from './canvas'
+import type { CanvasRotation } from './rotation'
 import { fitCanvas } from './budget'
-import { canvasDataURL, createCompositeCanvas } from './canvas'
+import { canvasDataURL, createCompositeCanvas, measureCanvasText } from './canvas'
 import { withExportMasksHidden } from './export-mask'
+import { canvasRotation } from './rotation'
 
 interface MiniProgramCanvasApi {
   createImage?: () => { src: string, onload?: () => void, onerror?: () => void }
@@ -33,6 +35,9 @@ function createCanvas(): CanvasNodeLike {
   const canvas = api?.createOffscreenCanvas?.({ type: '2d', width: 300, height: 150 }) ?? api?.createCanvas?.()
   if (canvas) {
     return canvas
+  }
+  if (import.meta.env.IS_WEB && typeof document !== 'undefined') {
+    return document.createElement('canvas') as unknown as CanvasNodeLike
   }
   throw new Error('The host does not provide an offscreen canvas.')
 }
@@ -124,7 +129,24 @@ function drawMember(
       const color = backgroundColor ?? (original as GroupExportOptions['backgroundColor']) ?? 'transparent'
       source = member.renderToCanvas({ pixelRatio: ratio, backgroundColor: typeof color === 'string' ? color : { ...color } })
     }
-    context.drawImage(source, x, y, width, height)
+    const rotation = (dom as HTMLCanvasElement & { [canvasRotation]?: CanvasRotation })[canvasRotation]
+    if (rotation?.angle && source !== dom) {
+      // 高倍率由 ZRender 重绘逻辑图元，只有直接读取屏幕时才已经旋转。
+      const w = rotation.swap ? height : width
+      const h = rotation.swap ? width : height
+      const m = rotation.matrix(w, h)
+      context.save()
+      try {
+        context.setTransform(m.a, m.b, -m.b, m.a, x + m.x, y + m.y)
+        context.drawImage(source, 0, 0, w, h)
+      }
+      finally {
+        context.restore()
+      }
+    }
+    else {
+      context.drawImage(source, x, y, width, height)
+    }
   }
   finally {
     excluded?.forEach((root) => {
@@ -142,6 +164,22 @@ function drawMember(
       // 高倍率只重建显示列表，不重绘屏幕；恢复命中检测所用的列表。
       zr.storage.updateDisplayList()
     }
+  }
+}
+
+/** 单图带倍率、背景或排除项时复用组合导出的绘制路径。 */
+export function exportRotatedChart(chart: EChartsType, options: GroupExportOptions, ratio: number) {
+  const rect = chart.getDom().getBoundingClientRect()
+  const target = createCompositeCanvas(createCanvas())
+  try {
+    target.width = Math.max(1, Math.floor(rect.width * ratio))
+    target.height = Math.max(1, Math.floor(rect.height * ratio))
+    drawMember(target.getContext('2d'), chart, options, ratio, 0, 0, target.width, target.height)
+    return canvasDataURL(target, options.type === 'jpeg' ? 'image/jpeg' : 'image/png')
+  }
+  finally {
+    target.width = 1
+    target.height = 1
   }
 }
 
@@ -411,15 +449,11 @@ export function installEChartsCanvasPlatform(api: EChartsEngine): void {
     measureText(text, font = '12px sans-serif') {
       try {
         context ??= (scratch ??= createCanvas()).getContext('2d')
-        if (context.font !== font) {
-          context.font = font
-        }
-        return context.measureText(text)
       }
       catch {
-        const size = Number(/([\d.]+)px/.exec(font)?.[1] ?? 12)
-        return { width: text.length * size * 0.55 }
+        // 不支持离屏画布时仍可按字体估算。
       }
+      return measureCanvasText(context, text, font)
     },
   })
   installedApis.add(api.setPlatformAPI)
