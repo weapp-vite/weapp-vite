@@ -3,7 +3,6 @@ import type { ComponentSourceInfo } from '../componentSources'
 import type { SourceFacts } from '../sourceReader'
 import type { CompileVueFileOptions } from '../types'
 import type { ScriptFacts } from './script'
-import type { NativeSlotContextAnalysisCache } from './source'
 import { prepareSfcScriptCompile } from '../../../../../pageDeclaration'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse } from '../../../../../utils/babel'
 import { resolveSfcBlockSrc } from '../../../../utils/vueSfc'
@@ -23,14 +22,15 @@ interface ParticipationNode {
 
 interface ModuleTracker {
   complete: boolean
-  deps: Set<string>
-  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>
+  children: Map<string, CachedModuleAnalysis>
 }
 
 interface CachedModuleAnalysis {
+  id: string
+  task: Promise<SourceFacts | undefined>
   result: ScriptFacts
-  deps: Set<string>
-  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>
+  // 仅记录直接边，兄弟模块复用同一份子图，不逐层复制传递依赖集合。
+  children: ReadonlyMap<string, CachedModuleAnalysis>
 }
 
 interface InFlightModuleAnalysis {
@@ -96,21 +96,6 @@ function getSourceHasDynamicImport(input: SourceFacts): boolean {
   return detected
 }
 
-function isCachedAnalysisValid(
-  sharedCache: NativeSlotContextAnalysisCache | undefined,
-  loadedDeps: Map<string, Promise<SourceFacts | undefined> | undefined>,
-): boolean {
-  if (!sharedCache) {
-    return false
-  }
-  for (const [depId, snapshot] of loadedDeps) {
-    if (sharedCache.get(depId) !== snapshot) {
-      return false
-    }
-  }
-  return true
-}
-
 /** 从当前输入重建依赖图，再将上下文需求沿组件拥有关系向上传播。 */
 export async function analyzeNativeSlotContext({ descriptor, filename, options, components }: {
   descriptor: Descriptor
@@ -139,35 +124,42 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
   const moduleSnapshots = new Map<string, CachedModuleAnalysis>()
   const analyzingModules = new Set<string>()
 
-  const mergeTracker = (
-    target: ModuleTracker | undefined,
-    source: Pick<ModuleTracker, 'deps' | 'loadedDeps'>,
-  ) => {
-    if (!target) {
-      return
+  // 命中时仍按本轮 resolver 核对每条边。新增高优先级文件、别名或快照切换
+  // 都可能在旧文件仍存在时改变解析结果。完整验证前不向本轮模块表提交任何节点。
+  const reuseModule = async (cached: CachedModuleAnalysis) => {
+    if (!sharedCache) {
+      return false
     }
-    for (const dep of source.deps) {
-      target.deps.add(dep)
-    }
-    for (const [depId, snapshot] of source.loadedDeps) {
-      if (!target.loadedDeps.has(depId)) {
-        target.loadedDeps.set(depId, snapshot)
+    const pending = new Set([cached])
+    for (const entry of pending) {
+      if (sharedCache.get(entry.id) !== entry.task || analyzingModules.has(entry.id)) {
+        return false
+      }
+      if (modules.has(entry.id)) {
+        if (moduleSnapshots.get(entry.id) !== entry) {
+          return false
+        }
+        continue
+      }
+      for (const [source, child] of entry.children) {
+        if (await resolveSource(source, entry.id) !== child.id) {
+          return false
+        }
+        pending.add(child)
       }
     }
-  }
-
-  const applyCachedModule = (
-    id: string,
-    cached: CachedModuleAnalysis,
-    parentTracker?: ModuleTracker,
-  ) => {
-    for (const dep of cached.deps) {
-      dependencies.add(dep)
+    // resolve 可能让出执行权；必须重新检查实际读取的 Promise，不能补采新版本。
+    for (const entry of pending) {
+      if (sharedCache.get(entry.id) !== entry.task) {
+        return false
+      }
     }
-    mergeTracker(parentTracker, cached)
-    modules.set(id, cached.result)
-    moduleSnapshots.set(id, cached)
-    return cached.result
+    for (const entry of pending) {
+      dependencies.add(entry.id)
+      modules.set(entry.id, entry.result)
+      moduleSnapshots.set(entry.id, entry)
+    }
+    return true
   }
 
   const loadModule = async (
@@ -176,26 +168,23 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
     parentTracker?: ModuleTracker,
   ): Promise<ScriptFacts | undefined> => {
     const id = await resolveSource(source, importer)
-    if (!id) {
+    if (!id || id.endsWith('.vue')) {
+      // 无扩展名的请求可在 SFC 与脚本之间换向，不能将未分析的边视为稳定。
       if (parentTracker) {
         parentTracker.complete = false
       }
       return undefined
-    }
-    if (id.endsWith('.vue')) {
-      return undefined
-    }
-    if (parentTracker) {
-      parentTracker.deps.add(id)
     }
     const cachedInRun = modules.get(id)
     if (cachedInRun) {
-      const snapshot = moduleSnapshots.get(id)
-      if (snapshot) {
-        return applyCachedModule(id, snapshot, parentTracker)
-      }
       if (parentTracker) {
-        parentTracker.complete = false
+        const snapshot = moduleSnapshots.get(id)
+        if (snapshot) {
+          parentTracker.children.set(source, snapshot)
+        }
+        else {
+          parentTracker.complete = false
+        }
       }
       return cachedInRun
     }
@@ -205,25 +194,28 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
       }
       return { required: true, imports: new Set(), exports: new Map() }
     }
-    const input = await sources.load(id)
-    if (parentTracker && sharedCache) {
-      parentTracker.loadedDeps.set(id, sharedCache.get(id))
-    }
+    const task = sources.load(id)
+    const input = await task
     if (!input) {
       if (parentTracker) {
         parentTracker.complete = false
       }
       return undefined
     }
-    const cachedAnalysis = sharedCache ? moduleAnalysisCache.get(input) : undefined
-    if (cachedAnalysis && isCachedAnalysisValid(sharedCache, cachedAnalysis.loadedDeps)) {
-      return applyCachedModule(id, cachedAnalysis, parentTracker)
-    }
-    const inFlight = sharedCache ? moduleInFlightCache.get(input) : undefined
-    if (inFlight) {
-      const awaited = await awaitInFlightModule(runId, inFlight)
-      if (awaited && isCachedAnalysisValid(sharedCache, awaited.loadedDeps)) {
-        return applyCachedModule(id, awaited, parentTracker)
+    const current = () => sharedCache?.get(id) === task
+    if (current()) {
+      const cached = moduleAnalysisCache.get(input)
+      if (cached && cached.id === id && await reuseModule(cached)) {
+        parentTracker?.children.set(source, cached)
+        return cached.result
+      }
+      const inFlight = moduleInFlightCache.get(input)
+      if (inFlight) {
+        const awaited = await awaitInFlightModule(runId, inFlight)
+        if (awaited && awaited.id === id && await reuseModule(awaited)) {
+          parentTracker?.children.set(source, awaited)
+          return awaited.result
+        }
       }
     }
     try {
@@ -237,18 +229,12 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
       }
       return result
     }
-    const tracker: ModuleTracker = {
-      complete: true,
-      deps: new Set([id]),
-      loadedDeps: new Map(sharedCache ? [[id, sharedCache.get(id)]] : []),
-    }
-    let resolveInFlight: ((value: CachedModuleAnalysis | undefined) => void) | undefined
-    const ownsInFlight = Boolean(sharedCache && !moduleInFlightCache.has(input))
-    if (ownsInFlight) {
-      const promise = new Promise<CachedModuleAnalysis | undefined>((resolve) => {
-        resolveInFlight = resolve
-      })
-      moduleInFlightCache.set(input, { promise, runId })
+    const tracker: ModuleTracker = { complete: current(), children: new Map() }
+    const flight = tracker.complete && !moduleInFlightCache.has(input)
+      ? Promise.withResolvers<CachedModuleAnalysis | undefined>()
+      : undefined
+    if (flight) {
+      moduleInFlightCache.set(input, { promise: flight.promise, runId })
     }
     analyzingModules.add(id)
     let completedEntry: CachedModuleAnalysis | undefined
@@ -262,26 +248,24 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
         getSourceHasDynamicImport(input),
       )
       modules.set(id, result)
-      if (tracker.complete) {
-        completedEntry = { result, deps: tracker.deps, loadedDeps: tracker.loadedDeps }
+      if (tracker.complete && current()) {
+        completedEntry = { id, task, result, children: tracker.children }
         moduleSnapshots.set(id, completedEntry)
-        if (sharedCache) {
-          moduleAnalysisCache.set(input, completedEntry)
-        }
+        moduleAnalysisCache.set(input, completedEntry)
+        parentTracker?.children.set(source, completedEntry)
       }
       else if (parentTracker) {
         parentTracker.complete = false
       }
-      mergeTracker(parentTracker, tracker)
       return result
     }
     finally {
       analyzingModules.delete(id)
-      if (ownsInFlight) {
+      if (flight) {
         if (moduleInFlightCache.get(input)?.runId === runId) {
           moduleInFlightCache.delete(input)
         }
-        resolveInFlight?.(completedEntry)
+        flight.resolve(completedEntry)
       }
     }
   }

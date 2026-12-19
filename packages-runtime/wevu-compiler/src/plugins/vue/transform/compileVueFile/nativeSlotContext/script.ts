@@ -12,8 +12,9 @@ export interface ScriptFacts {
   exports: Map<string, Value | undefined>
 }
 
-// 注释在 ECMAScript 词法中等价于空白，必须与空白一起跳过才能识别 `import /* ... */()`。
-const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\b(?:import|require)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r\n?|\n))*\(/
+// 只排除确定不存在调用的源码。括号、泛型和 Unicode 转义均可改变 require 的字面拼写；
+// import 后遇到注释起始符也交给 AST 判断，避免重复实现 JS 词法规则。
+const DYNAMIC_IMPORT_OR_REQUIRE_RE = /\brequire\b|\\u|\bimport\s*[(/]/
 
 export function mayContainDynamicImport(
   source: string | File,

@@ -267,7 +267,7 @@ describe('native slot context input and cache ownership', () => {
     const scopeSpy = vi.spyOn(scopesModule, 'prepareScriptScopes')
     try {
       const fastPath = await fixture.analyze(
-        `<script setup>import { useCtx } from './ctx'; import { extra } from './extra'; const v = useCtx() + extra</script><template><text>{{ v }}</text></template>`,
+        `<script setup>import { useCtx } from './ctx'; import { extra } from './extra'; defineProps({ title: { type: String, required: true } }); const v = useCtx() + extra</script><template><text>{{ v }}</text></template>`,
         '/project/Fast.vue',
       )
       expect(fastPath.required).toBe(true)
