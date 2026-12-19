@@ -89,13 +89,19 @@ export function createAssetSourceSession(
   let pending = Promise.resolve()
   let initialized = false
   let closed = false
+  let closeSettled = false
   let closing: Promise<void> | undefined
   const closingFailures = new Set<unknown>()
   const ready = Promise.withResolvers<'ready' | 'closed'>()
   const fail = (error: unknown) => {
     const failure = error instanceof Error ? error : new Error(String(error))
     if (closed) {
-      closingFailures.add(failure)
+      if (closeSettled) {
+        options.onError(failure)
+      }
+      else {
+        closingFailures.add(failure)
+      }
     }
     else if (!initialized) {
       ready.reject(failure)
@@ -210,8 +216,10 @@ export function createAssetSourceSession(
         closing = (async () => {
           await Promise.allSettled([pending])
           watched.clear()
+          closeSettled = true
           if (closingFailures.size) {
             const errors = [...closingFailures]
+            closingFailures.clear()
             throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Asset watcher cleanup failed', { cause: errors[0] })
           }
         })()
