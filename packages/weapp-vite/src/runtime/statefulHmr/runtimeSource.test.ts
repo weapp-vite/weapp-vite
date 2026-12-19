@@ -25,7 +25,7 @@ describe('stateful hmr runtime source', () => {
     expect(statefulHmrRolldownRuntimeSource).toContain('callLatestWevuFunction(this, \'lifetimes.\' + name, fallback, args)')
     expect(statefulHmrRolldownRuntimeSource).toContain('callLatestWevuFunction(this, \'pageLifetimes.\' + name, fallback, args)')
     expect(statefulHmrRolldownRuntimeSource).toContain('refreshWevuInstance(this, moduleId)')
-    expect(statefulHmrRolldownRuntimeSource).toContain('const instanceSnapshots = new WeakMap()')
+    expect(statefulHmrRolldownRuntimeSource).toContain('let instanceSnapshots = new WeakMap()')
     expect(statefulHmrRolldownRuntimeSource).toContain('const moduleSnapshots = new Map()')
     expect(statefulHmrRolldownRuntimeSource).toContain('restoreInstanceState(instance, moduleId)')
     expect(statefulHmrRolldownRuntimeSource).toContain('wevuInstanceGenerations.get(instance)?.get(moduleId) === generation')
