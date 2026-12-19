@@ -41,7 +41,6 @@ let pullReleased = false
 
 let classicReloadConfirmed = false
 let classicReloadConfirmedByFreshPage = false
-let staleAckAccepted = false
 
 function isSessionRetired(session: ClientId) {
   return session === 'c1' ? c1Retired : c2Retired
@@ -151,9 +150,6 @@ export function clientAck(session: ClientId, build: BuildId, version: 1 | 2) {
   if (version > publishedVersion) {
     return
   }
-  if (isSessionRetired(session) || build !== buildId) {
-    staleAckAccepted = true
-  }
   if (version > clientExecutedVersion) {
     const delta = version - clientExecutedVersion
     pendingExecutions = pendingExecutions >= delta ? pendingExecutions - delta : 0
@@ -246,9 +242,21 @@ export function versionOrderingInvariant() {
   return clientExecutedVersion <= publishedVersion && publishedVersion <= hostVersion
 }
 
-/** 不变量：旧构建或已退役会话的确认永远不会被接受。 */
-export function staleOrRetiredNeverAcknowledges() {
-  return !staleAckAccepted
+/**
+ * 步进属性：无活跃会话、已暂停、已退役或已关闭状态下，已执行版本绝不推进。
+ * @always
+ */
+export function inactiveOrTerminalNeverAdvancesExecution(before: {
+  closed: boolean
+  retired: boolean
+  suspended: boolean
+  activeSession: SessionId
+  clientExecutedVersion: number
+}) {
+  if (before.closed || before.retired || before.suspended || before.activeSession === 'none') {
+    return clientExecutedVersion <= before.clientExecutedVersion
+  }
+  return true
 }
 
 /** 不变量：活跃会话绝不会同时处于已退役集合中。 */

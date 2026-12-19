@@ -27,8 +27,7 @@ let queuedReconcile = false
 let diskPresent = false
 let watchedPresent = false
 
-let onChangeBeforeReady = false
-let onChangeAfterClose = false
+let onChangeCount = 0
 let onErrorDispatched = false
 let lateErrorForwarded = false
 let closingFailureRecorded = false
@@ -116,13 +115,8 @@ export function finishReconcile() {
   }
   const hasDiff = watchedPresent !== diskPresent
   watchedPresent = diskPresent
-  if (hasDiff) {
-    if (readyState === 'pending') {
-      onChangeBeforeReady = true
-    }
-    if (closed) {
-      onChangeAfterClose = true
-    }
+  if (hasDiff && onChangeCount < 3) {
+    onChangeCount += 1
   }
   if (queuedReconcile) {
     queuedReconcile = false
@@ -189,9 +183,19 @@ export function finishClose() {
   closeState = 'settled'
 }
 
-/** 不变量：`ready` 之前与 `close()` 之后绝不误派发 `onChange`。 */
-export function noInvalidOnChangeTiming() {
-  return !onChangeBeforeReady && !onChangeAfterClose
+/**
+ * 步进属性：`ready` 尚未就绪或已进入 `closed` 时，绝不派发 `onChange`。
+ * @always
+ */
+export function noOnChangeBeforeReadyOrAfterClose(before: {
+  closed: boolean
+  readyState: ReadyState
+  onChangeCount: number
+}) {
+  if (before.closed || before.readyState === 'pending') {
+    return onChangeCount === before.onChangeCount
+  }
+  return true
 }
 
 /** 不变量：尚未初始化前不得绕过 `ready.reject` 直接调用 `onError`。 */

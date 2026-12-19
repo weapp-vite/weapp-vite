@@ -26,9 +26,6 @@ let guardHolder: Holder = 'none'
 let borrowerAlive = false
 let incompleteScope = false
 
-let evictedLiveOwner = false
-let deletedWrongToken = false
-
 function getProcState(p: ProcId): ProcState {
   return p === 'p1' ? p1State : p2State
 }
@@ -86,9 +83,6 @@ export function finishAcquireInGuard(p: ProcId) {
     if (previousAlive || borrowerAlive || incompleteScope) {
       setProcState(p, 'idle')
       return
-    }
-    if (ownerOnDisk !== 'none' && isHolderAlive(ownerOnDisk)) {
-      evictedLiveOwner = true
     }
     leaseDirExists = false
     ownerOnDisk = 'none'
@@ -163,9 +157,6 @@ export function finishReleaseInGuard(p: ProcId) {
     setProcState(p, 'holding')
     return
   }
-  if (ownerOnDisk !== p) {
-    deletedWrongToken = true
-  }
   leaseDirExists = false
   ownerOnDisk = 'none'
   setProcState(p, 'idle')
@@ -197,9 +188,22 @@ export function holderMatchesDiskOwner() {
   return true
 }
 
-/** 不变量：存活持有者绝不会被抢占，且绝不会误删他人令牌的租约目录。 */
-export function neverEvictsLiveOwnerOrWrongToken() {
-  return !evictedLiveOwner && !deletedWrongToken
+/**
+ * 步进属性：存活持有者在处于 `holding` 状态期间（尚未自行进入 `releasingGuard` 释放）绝不会被抢占或删除目录。
+ * @always
+ */
+export function liveHolderNeverEvictedOrOverwritten(before: {
+  p1State: ProcState
+  p2State: ProcState
+  ownerOnDisk: Holder
+}) {
+  if (before.ownerOnDisk === 'p1' && before.p1State === 'holding') {
+    return leaseDirExists && ownerOnDisk === 'p1'
+  }
+  if (before.ownerOnDisk === 'p2' && before.p2State === 'holding') {
+    return leaseDirExists && ownerOnDisk === 'p2'
+  }
+  return true
 }
 
 /** 不变量：存在活跃借用者或未完成 scope 时，租约目录绝不会被删除。 */

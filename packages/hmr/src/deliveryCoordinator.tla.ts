@@ -22,13 +22,14 @@ let totalEnqueued = 0
 let headGeneration = 0
 let headCommitted = false
 let headCommitCalls = 0
+let totalCommits = 0
+let totalPublishes = 0
 let drainPhase: DrainPhase = 'idle'
 
 let failed = false
 let disposalsPending = 0
 let disposalFailed = false
 let closeReportedDisposalFailure = false
-let staleCommitOrPublish = false
 
 /** 入队一条 HMR 交付任务：关闭、存在释放失败或失败态触发重同步时不再入队（有限界最多 3 条）。 */
 export function enqueueTask() {
@@ -110,11 +111,9 @@ export function finishCommit(ok: boolean) {
     drainPhase = 'idle'
     return
   }
-  if (headGeneration !== generation) {
-    staleCommitOrPublish = true
-  }
   headCommitted = true
   headCommitCalls += 1
+  totalCommits += 1
   drainPhase = 'publishing'
 }
 
@@ -135,10 +134,8 @@ export function finishPublish(ok: boolean) {
     drainPhase = 'idle'
     return
   }
-  if (headGeneration !== generation) {
-    staleCommitOrPublish = true
-  }
   pendingCount -= 1
+  totalPublishes += 1
   headCommitted = false
   headCommitCalls = 0
   headGeneration = generation
@@ -198,9 +195,20 @@ export function commitAtMostOncePerItem() {
   return headCommitCalls <= 1
 }
 
-/** 不变量：过期代次绝不会执行 `commit` 或 `publish`。 */
-export function staleGenerationNeverCommitsOrPublishes() {
-  return !staleCommitOrPublish
+/**
+ * 步进属性：队首任务代次已过期（`headGeneration !== generation`）时，绝不推进 `commit` 或 `publish`。
+ * @always
+ */
+export function staleGenerationNeverCommitsOrPublishes(before: {
+  headGeneration: number
+  generation: number
+  totalCommits: number
+  totalPublishes: number
+}) {
+  if (before.headGeneration !== before.generation) {
+    return totalCommits === before.totalCommits && totalPublishes === before.totalPublishes
+  }
+  return true
 }
 
 /** 不变量：关闭收敛后不存在在途 `drain`、残留队列项或未完成清理，且释放失败必被上报。 */

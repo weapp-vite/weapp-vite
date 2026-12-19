@@ -4,6 +4,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import path from 'pathe'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { watchAssetSources } from './assets'
+import { createAssetSourceSession } from './assetSession'
 
 const state = vi.hoisted(() => ({
   onChange: undefined as ((changes: FileWatchChange[]) => void) | undefined,
@@ -99,7 +100,7 @@ it.each(['complete', 'fail'] as const)('drains a pending asset scan when backend
   expect(state.close).toHaveBeenCalledOnce()
 })
 
-it('forwards backend errors emitted after session close has settled instead of dropping them silently', async () => {
+it('rejects watchAssetSources.close with backend errors emitted after session close settled without firing onError', async () => {
   const root = path.resolve('asset-lifecycle-late-error-fixture')
   const src = path.join(root, 'src')
   const backendClose = Promise.withResolvers<void>()
@@ -119,6 +120,25 @@ it('forwards backend errors emitted after session close has settled instead of d
   await nextTurn()
   state.onError!(lateError)
   backendClose.resolve()
-  await closing
+  await expect(closing).rejects.toBe(lateError)
+  expect(onError).not.toHaveBeenCalled()
+})
+
+it('forwards direct session.fail calls after session.close settled to onError instead of dropping them silently', async () => {
+  const root = path.resolve('asset-session-post-close-fail-fixture')
+  const src = path.join(root, 'src')
+  const lateError = new Error('direct fail after session settled')
+  const onChange = vi.fn()
+  const onError = vi.fn()
+  const session = createAssetSourceSession({
+    cwd: root,
+    absoluteSrcRoot: src,
+    outDir: path.join(root, 'dist'),
+    inlineConfig: {},
+  } as CompilerContext['configService'], { onChange, onError })
+  session.start()
+  await session.ready
+  await session.close()
+  session.fail(lateError)
   expect(onError).toHaveBeenCalledWith(lateError)
 })

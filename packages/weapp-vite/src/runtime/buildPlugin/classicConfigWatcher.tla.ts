@@ -30,7 +30,7 @@ let reloadPhase: ReloadPhase = 'idle'
 let reloadObservedRevision = 0
 
 let listenerSubscribed = false
-let notifiedWhileClosed = false
+let notifyCount = 0
 
 let runtimeErrorRecorded = false
 let closeReportedError = false
@@ -43,8 +43,8 @@ function bumpRevisionAndNotify() {
     return
   }
   revision += 1
-  if (listenerSubscribed && closed) {
-    notifiedWhileClosed = true
+  if (listenerSubscribed) {
+    notifyCount += 1
   }
 }
 
@@ -196,9 +196,19 @@ export function finishClose() {
   closeState = 'settled'
 }
 
-/** 不变量：关闭后绝不再向已注销监听者派发通知。 */
-export function closedNeverNotifiesListener() {
-  return !notifiedWhileClosed
+/**
+ * 步进属性：进入 `closed` 后不再推进 `revision`，也不再向监听者派发通知。
+ * @always
+ */
+export function revisionAndNotificationsFrozenAfterClose(before: {
+  closed: boolean
+  revision: number
+  notifyCount: number
+}) {
+  if (before.closed) {
+    return revision === before.revision && notifyCount === before.notifyCount
+  }
+  return true
 }
 
 /** 不变量：已加载版本号永远不超过已观测修订号。 */
@@ -225,17 +235,6 @@ export function settledCloseIsCleanAndPreservesErrors() {
     && !listenerSubscribed
     && (!runtimeErrorRecorded || closeReportedError)
   )
-}
-
-/**
- * 步进属性：进入 `closed` 后不再推进 `revision`。
- * @always
- */
-export function revisionFrozenAfterClose(before: { closed: boolean, revision: number }) {
-  if (before.closed) {
-    return revision === before.revision
-  }
-  return true
 }
 
 function _isReloadIdle() {
