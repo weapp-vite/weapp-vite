@@ -1,5 +1,38 @@
 # vite-plugin-performance
 
+## 2.1.10
+
+### Patch Changes
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/parser, @babel/traverse, @babel/types, @types/node, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, lru-cache, miniprogram-api-typings, postcss, rolldown, sass, sass-embedded, tdesign-miniprogram, tsdown, vite, vite-plus, vue-router, vue-tsc。命名 catalog 变更键：latest(miniprogram-api-typings)；tdesign-miniprogram-fixed(tdesign-miniprogram)。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.playwright
+  - @wevu/json-render：dependencies.@json-render/core
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @mpcore/weapp-vite：devDependencies.@mpcore/vitest、devDependencies.vitest
+  - weapp-vite：dependencies.rolldown-plugin-dts（保持 Rolldown 1.4 兼容）、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 更新 A2UI 核心、终端代理检测和工作区工具链。
+
+  - `@wevu/a2ui` 升级到 A2UI Core 0.18.0。自定义表达式函数和具名参数须使用 UAX #31 标识符，`@checks` 的校验函数须返回布尔类型的 `valid` 字段。
+  - `weapp-vite` 使用 `@vercel/detect-agent` 2.0 识别终端代理。
+  - 编译与声明生成继续使用 Vite 8.4 支持的 Rolldown 1.4，并同步脚手架依赖和工作区 lint 配置。
+
+- chore(deps): 升级兼容依赖并锁定官方编译工具链
+
+  固定 Vite 8.4.4、Rolldown 1.5.0、tsdown 0.23.10、rolldown-plugin-dts 0.31.2 和 Vitest 5.1.2。Vite+ 升级至 1.11.0，并配套 core 8.4.4000。升级其余兼容依赖并同步模板 catalog。Rust/Oxc 更新至 0.163.0。
+
+  保留 TypeScript 6.0.3，以满足 Volar 的 TypeScript <7 约束及现有编译器 API。已有预发行依赖继续保持原有基线，vite-tsconfig-paths 精确固定为 7.0.0-rc.3。
+
+- fix(hmr): 将 Vite 宿主和新建项目的 Vite 版本固定到 8.4.4，配套 Rolldown 1.5 拉取式协议，避免新安装的项目无法启动有状态热更新。
+
+  已自行指定 Vite 版本的项目请将宿主依赖同步到 8.4.4，确保编译器与插件使用同一份 Vite。启动前检查受支持的 HMR 协议，缺少能力时保留结构化错误和关闭清理。
+
 ## 2.1.9
 
 ### Patch Changes
