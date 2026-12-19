@@ -12,7 +12,7 @@ import { fs } from '@weapp-core/shared/fs'
 import { parseSidecarSourceMetadata } from '../../../../moduleGraph/protocol'
 import { normalizeSourceId } from '../../../../moduleGraph/traversal'
 import { createHmrProfileEventId, recordHmrProfileDuration, recordHmrProfileOperation } from '../../../../utils/hmrProfile'
-import { withRealpathScope } from '../../../../utils/realpathScope'
+import { createBuildRealpathCache, withRealpathScope } from '../../../../utils/realpathScope'
 import { normalizeFsResolvedId } from '../../../../utils/resolvedId'
 import { readNativeEntryAssetOwners } from '../../../utils/nativeEntryAssetOwners'
 import { createReadAndParseSfcOptions, readAndParseSfc } from '../../../utils/vueSfc'
@@ -68,6 +68,10 @@ export function invalidateComponentMetaCache(
 }
 
 export function createVueTransformPlugin(ctx: CompilerContext, options: { react?: boolean } = {}): Plugin {
+  const paths = createBuildRealpathCache()
+  const transformFile = paths.wrap(transformVueLikeFile)
+  const emitAssets = paths.wrap(emitVueBundleAssets)
+  let isBuild = false
   const compilationCache = new Map<string, { result: VueTransformResult, source?: string, isPage: boolean, autoRoutesSignature?: string, styleIndependentSignature?: string, pageLayoutSignature?: string, appShellSignature?: string }>()
   let appShell: ResolvedAppShell | undefined
   let appShellRuntimeModule: AppShellRuntimeModule | undefined
@@ -86,6 +90,7 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
   let validatedCompilations = new WeakSet<VueTransformResult>()
 
   function releaseHookContexts() {
+    paths.close()
     // 编译选项包含 warn/resolve/emitFile，生命周期只能到当前 bundle 结束。
     compileOptionsCache.clear()
     componentMetaCache.clear()
@@ -146,14 +151,17 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
   return {
     name: `${VUE_PLUGIN_NAME}:transform`,
 
+    buildEnd: paths.close,
     closeBundle: releaseHookContexts,
     closeWatcher: releaseHookContexts,
 
     configResolved(config) {
+      isBuild = config.command === 'build'
       isBundledDev = config.command === 'serve' && Boolean(config.experimental.bundledDev)
     },
 
     async buildStart() {
+      paths.close()
       appShellRuntimeModule = undefined
       if (ctx.runtimeState?.build?.hmr?.fullEntryScan) {
         // 完整入口扫描重新建立可达图，历史编译结果不能继续作为独立资产入口。
@@ -194,6 +202,10 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
         pathExists: fs.pathExists,
         readFile: fs.readFile,
       })
+      // Classic 每轮快照独占路径身份，常驻 serve 不保留上次保存的软链目标。
+      if (isBuild) {
+        paths.begin()
+      }
     },
 
     resolveId(id) {
@@ -251,7 +263,7 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
       const startedAt = performance.now()
 
       try {
-        return await transformVueLikeFile({
+        return await transformFile({
           ctx,
           pluginCtx: this,
           code,
@@ -285,20 +297,28 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
     },
 
     async generateBundle(_options, bundle) {
-      await emitVueBundleAssets(bundle as Record<string, any>, {
-        ctx,
-        isBundledDev,
-        pluginCtx: this,
-        compilationCache,
-        nativeEntrySources: readNativeEntryAssetOwners(ctx, this.environment, _options),
-        validatedCompilations,
-        appShell,
-        reExportResolutionCache,
-        compileOptionsCache,
-        componentMetaCache,
-        nativeSlotContextCache,
-        classStyleRuntimeWarned,
-      })
+      if (isBuild) {
+        paths.begin()
+      }
+      try {
+        await emitAssets(bundle as Record<string, any>, {
+          ctx,
+          isBundledDev,
+          pluginCtx: this,
+          compilationCache,
+          nativeEntrySources: readNativeEntryAssetOwners(ctx, this.environment, _options),
+          validatedCompilations,
+          appShell,
+          reExportResolutionCache,
+          compileOptionsCache,
+          componentMetaCache,
+          nativeSlotContextCache,
+          classStyleRuntimeWarned,
+        })
+      }
+      finally {
+        paths.close()
+      }
       const appId = ctx.scanService?.appEntry?.path
       const appScript = (bundle as Record<string, any>)['app.js']
       if (ctx.configService?.isDev && appId && isAppVueFile(appId) && appScript?.type === 'chunk') {
@@ -308,6 +328,7 @@ export function createVueTransformPlugin(ctx: CompilerContext, options: { react?
     },
 
     watchChange(id, change) {
+      paths.close()
       const startedAt = performance.now()
       const normalizedId = normalizeFsResolvedId(id)
       invalidateSourceFile(normalizedId)

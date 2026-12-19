@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { createApi, paginatedItems, parseWorkerTitle, raceOutcome, raceTitle, raceWaitOutcome, verifySource, verifyWorker, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { createApi, paginatedItems, parseWorkerTitle, raceOutcome, raceTitle, raceWaitOutcome, sourceRunEndedBeforeMacosDispatch, verifySource, verifyWorker, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { vmJobCandidate, vmRunArguments } from '../ci/macos-vm-host.mjs'
 
@@ -172,6 +172,12 @@ describe('server-side macOS admission', () => {
 })
 
 describe('race results and runner boundary', () => {
+  it('treats a completed source run before dispatch as a clean no-op', () => {
+    expect(sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 1 }, 1)).toBe(true)
+    expect(sourceRunEndedBeforeMacosDispatch({ status: 'in_progress', run_attempt: 1 }, 1)).toBe(false)
+    expect(() => sourceRunEndedBeforeMacosDispatch({ status: 'completed', run_attempt: 2 }, 1)).toThrow('Source run attempt changed before macOS dispatch')
+  })
+
   it('waits through failures and offline lanes until a complete lane succeeds', () => {
     const failed = { id: 1, status: 'completed', conclusion: 'failure' }
     const pending = { id: 2, status: 'queued' }

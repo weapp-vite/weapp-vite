@@ -137,12 +137,11 @@ async function collectLogicalEntryDependencies(
   const entry = entryType === 'layout' && !ownsLayoutMetadata(state, record, ownerId) ? undefined : record
   const dependencies: LogicalEntryDependency[] = []
   const layoutStyleSources = entryType === 'layout' ? collectLayoutStyleSources(state, ownerId) : undefined
-  const [jsonEntry, templateEntry, styleEntry] = await Promise.all([
-    findJsonEntry(ownerId),
-    findTemplateEntry(ownerId, state.ctx.configService.platform),
+  const [effectiveJsonPath, templatePath, styleEntry] = await Promise.all([
+    entry?.jsonPath ?? findJsonEntry(ownerId).then(result => result.path),
+    entry && 'templatePath' in entry ? entry.templatePath : findTemplateEntry(ownerId, state.ctx.configService.platform).then(result => result.path),
     findCssEntry(ownerId, state.ctx.configService.platform),
   ])
-  const templatePath = entry && 'templatePath' in entry ? entry.templatePath : templateEntry.path
   const templateRoot = templatePath || (ownerId.endsWith('.vue') ? ownerId : undefined)
   const addExistingDependency = async (kind: SidecarModuleKind, sourceId?: string) => {
     if (sourceId && await pathExistsCached(sourceId)) {
@@ -176,7 +175,6 @@ async function collectLogicalEntryDependencies(
   await addExistingDependency('script', ownerId)
   // App shell 独立发布，自身模板必须越过 App 脚本的接受边界。
   await addExistingDependency('template', entryType === 'app' && ownerId.endsWith('.vue') ? ownerId : undefined)
-  const effectiveJsonPath = entry?.jsonPath ?? jsonEntry.path
   const hasJsonEntry = await addExistingDependency('json', effectiveJsonPath)
   await addExistingDependency('json', entry && 'sitemapJsonPath' in entry ? entry.sitemapJsonPath : undefined)
   await addExistingDependency('json', entry && 'themeJsonPath' in entry ? entry.themeJsonPath : undefined)

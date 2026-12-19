@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { resolveRealpath } from '../utils/realpathScope'
 import { createLogicalEntryId, createSidecarModuleId, createSidecarSourceSpecifier } from './protocol'
 import { createModuleGraphService } from './service'
 
@@ -59,6 +60,67 @@ afterEach(() => {
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+it('drops active warmup paths when a symlink is invalidated during a transform', async () => {
+  const { alias, aliasFile, first, second } = linkedFixture()
+  const before = writeSource(first, 'value.ts')
+  const after = writeSource(second, 'value.ts')
+  const service = createModuleGraphService()
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const observed: string[] = []
+  service.bindDevServer({
+    moduleGraph: { getModulesByFile: () => undefined, getModuleById: () => undefined, invalidateModule: vi.fn() },
+    async transformRequest() {
+      observed.push(resolveRealpath(aliasFile).replaceAll('\\', '/'))
+      started.resolve()
+      await resume.promise
+      observed.push(resolveRealpath(aliasFile).replaceAll('\\', '/'))
+    },
+  })
+  const warming = service.syncDevGraph({ getModuleIds: () => [createLogicalEntryId(before, 'page')] })
+  await started.promise
+  unlinkSync(alias)
+  symlinkSync(second, alias, 'junction')
+  service.invalidate(aliasFile)
+  resume.resolve()
+  await warming
+  expect(observed).toEqual([before, after])
+})
+
+it('shares successful paths only within one graph warmup and releases late callbacks', async () => {
+  const { alias, aliasFile, first, second } = linkedFixture()
+  const before = writeSource(first, 'value.ts')
+  const after = writeSource(second, 'value.ts')
+  const id = createLogicalEntryId(before, 'page')
+  const service = createModuleGraphService()
+  const resume = Promise.withResolvers<void>()
+  let late: Promise<string> | undefined
+  const observed: string[] = []
+  const read = () => resolveRealpath(aliasFile).replaceAll('\\', '/')
+  service.bindDevServer({
+    moduleGraph: {
+      getModulesByFile: () => undefined,
+      getModuleById: () => ({ id, importedModules: new Set([{ url: '/value.ts' }]) }),
+      invalidateModule: vi.fn(),
+    },
+    async transformRequest() {
+      observed.push(read())
+      late ??= resume.promise.then(read)
+    },
+  })
+  const native = vi.spyOn(realpathSync, 'native')
+  const graph = { getModuleIds: () => [id] }
+  await service.syncDevGraph(graph)
+  expect(observed).toEqual([before, before])
+  expect(native).toHaveBeenCalledExactlyOnceWith(aliasFile)
+  unlinkSync(alias)
+  symlinkSync(second, alias, 'junction')
+  resume.resolve()
+  await expect(late).resolves.toBe(after)
+  await service.syncDevGraph(graph)
+  expect(observed).toEqual([before, before, after, after])
 })
 
 it.each(operations)('%s shares successful path reads across build graph scopes and importer traversal', (operation) => {

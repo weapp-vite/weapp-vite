@@ -26,7 +26,7 @@ export const TEMPLATE_CATALOG = {
   '@jridgewell/trace-mapping': '^0.3.31',
   '@mini-types/alipay': '^3.0.14',
   '@modelcontextprotocol/client': '^2.5.0',
-  '@modelcontextprotocol/node': '^2.1.2',
+  '@modelcontextprotocol/node': '2.1.2',
   '@modelcontextprotocol/server': '^2.5.0',
   '@swc/core': '^1.16.31',
   '@swc/types': '0.1.28',

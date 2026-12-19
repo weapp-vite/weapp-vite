@@ -1,12 +1,27 @@
 import type { Stats } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, it } from 'vitest'
+import process from 'node:process'
+import { expect, it, vi } from 'vitest'
 import { createBuildWatchFilter } from './buildWatch'
 
 const directoryStats = { isDirectory: () => true } as Stats
 const fileStats = { isDirectory: () => false } as Stats
+
+it('accepts unrestricted files without probing their physical paths', () => {
+  const native = vi.spyOn(realpathSync, 'native')
+  try {
+    const filter = createBuildWatchFilter({}, process.cwd(), ['vite.config.ts'])
+    expect(filter.ignored('src', directoryStats)).toBe(false)
+    expect(filter.accepts('src/new.ts')).toBe(true)
+    expect(native).not.toHaveBeenCalled()
+  }
+  finally {
+    native.mockRestore()
+  }
+})
 
 it('filters discovered files without pruning included directory trees', () => {
   const root = path.resolve('watch-filter-fixture')

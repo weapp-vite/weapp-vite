@@ -62,15 +62,13 @@ export function changeFileExtension(filePath: string, extension: string) {
 }
 
 async function findEntryByExtensions(filepath: string, extensions: readonly string[]) {
-  const normalizedExtensions = extensions.map(normalizeFileExtension)
   const currentExtension = path.extname(filepath)
-  const shouldReplaceExtension = currentExtension
-    ? knownEntryExtensions.has(currentExtension)
-    : false
-  const predictions = normalizedExtensions.map((ext) => {
-    return shouldReplaceExtension
-      ? changeFileExtension(filepath, ext)
-      : `${filepath}${ext}`
+  const replace = currentExtension && knownEntryExtensions.has(currentExtension)
+  const directory = replace ? path.dirname(filepath) : undefined
+  const stem = replace ? path.basename(filepath, currentExtension) : filepath
+  const predictions = extensions.map((extension) => {
+    const candidate = stem + normalizeFileExtension(extension)
+    return directory === undefined ? candidate : path.join(directory, candidate)
   })
   const exists = await Promise.all(predictions.map(targetPath => pathExistsCached(targetPath)))
   const matchedIndex = exists.findIndex(Boolean)
