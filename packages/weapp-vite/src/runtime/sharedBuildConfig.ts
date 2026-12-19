@@ -14,7 +14,6 @@ import { normalizeViteId } from '../utils/viteId'
 import { createAdvancedChunkNameResolver } from './advancedChunks'
 import { DEFAULT_SHARED_CHUNK_STRATEGY } from './chunkStrategy'
 import { resolveSubPackagePrefix } from './chunkStrategy/collector'
-import { NATIVE_APP_PRELUDE_CHUNK_PRIORITY, WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from './config/internal/injectRequestGlobals/nativeInject'
 import { createPreserveModulesGroup } from './preserveModules'
 import { resolveVirtualChunkFileName } from './sharedBuildConfig/virtualChunk'
 import { isWevuOwnedModuleId, isWevuStableVendorFileName, resolveWevuStableVendorFileName } from './wevuModules'
@@ -188,21 +187,6 @@ function resolveSharedBuildChunksOptions(configService: ConfigService) {
     sharedOverrides: chunksConfig?.sharedOverrides,
     sharedPathRoot: chunksConfig?.sharedPathRoot,
   }
-}
-
-/**
- * @description 判断当前构建是否需要把自定义 App Prelude 拆成独立 vendor chunk。
- * @description 只有 usage 模式才会生成 `weapp-vite:web-runtime:app-prelude.js` 模块，旧 inline/entry/require 模式沿用 `app.prelude.js`；
- *              因此规则只在该模块可能存在时注册，避免给无关构建注入一条永不命中的分组。
- * @param configService - 配置服务实例。
- * @returns 选中 usage App Prelude 模式且未关闭时返回 `true`。
- */
-function isNativeAppPreludeChunkEnabled(configService: ConfigService) {
-  const appPrelude = configService.weappViteConfig?.appPrelude
-
-  return typeof appPrelude === 'object'
-    && appPrelude.enabled !== false
-    && appPrelude.mode === 'usage'
 }
 
 function isRequestGlobalsRuntimeChunk(chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null }) {
@@ -448,7 +432,7 @@ function createSharedBuildResolver(
 }
 
 /**
- * 跨包共享分组的优先级：高于默认的分包内分组，低于 preserveModules 与 app prelude。
+ * 跨包共享分组的优先级：高于默认的分包内分组，低于 preserveModules。
  *
  * Rolldown 分组默认 `includeDependenciesRecursively: true`。只被某个分包内多个页面引用的模块会得到
  * `<分包>/common` 名称，若它与跨包共享模块位于同一分组，会把后者一并收进该分包 chunk，覆盖其已解析的
@@ -469,7 +453,6 @@ export function createSharedBuildOutput(
   getSubPackageRoots: () => Iterable<string>,
   options: { runtime?: 'miniprogram' | 'web' } = {},
 ) {
-  const nativeAppPreludeChunkEnabled = options.runtime !== 'web' && isNativeAppPreludeChunkEnabled(configService)
   const { resolveAdvancedChunkName, preserveModulesGroup } = createSharedBuildResolver(configService, getSubPackageRoots)
 
   const output = {
@@ -487,17 +470,6 @@ export function createSharedBuildOutput(
             id: string,
           ) => resolveStableHashedDistChunkName({ facadeModuleId: id })!,
         },
-        ...(nativeAppPreludeChunkEnabled
-          ? [{
-              debugName: 'weapp-vite:web-runtime-app-prelude',
-              priority: NATIVE_APP_PRELUDE_CHUNK_PRIORITY,
-              test: (id: string) => id === WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID,
-              minShareCount: 1,
-              minSize: 0,
-              minModuleSize: 0,
-              name: WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, ''),
-            }]
-          : []),
         {
           debugName: 'weapp-vite:cross-package-shared-chunk',
           priority: CROSS_PACKAGE_SHARED_CHUNK_PRIORITY,
@@ -523,9 +495,6 @@ export function createSharedBuildOutput(
     },
     minifyInternalExports: false,
     chunkFileNames: (chunk: { name: string, moduleIds?: string[] | readonly string[], facadeModuleId?: string | null }) => {
-      if (nativeAppPreludeChunkEnabled && chunk.name === WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME.replace(/\.js$/, '')) {
-        return WEB_RUNTIME_APP_PRELUDE_CHUNK_FILE_BASENAME
-      }
       if (isRequestGlobalsRuntimeChunk(chunk)) {
         return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME
       }
