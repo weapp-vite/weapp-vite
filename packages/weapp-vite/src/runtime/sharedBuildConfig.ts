@@ -6,6 +6,7 @@ import type { ScanService } from './scanPlugin'
 import path from 'pathe'
 import picomatch from 'picomatch'
 import { logger } from '../context/shared'
+import { isResolvedGraphWrapper } from '../moduleGraph/protocol'
 import { REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME } from '../plugins/core/lifecycle/emit/constants'
 import { normalizeNpmImportLookupPath } from '../utils/npmImport'
 import { isPathInside, normalizeRelativePath } from '../utils/path'
@@ -291,21 +292,22 @@ function resolveStableHashedDistChunkFileName(
   const matchedChunks: Array<{ baseName: string, fileName: string }> = []
   let facadeMatchedChunk: { baseName: string, fileName: string } | undefined
 
-  const wevuOwnedCandidates = candidateIds.map(id => isWevuOwnedModuleId(id))
-  const hasWevuOwnedCandidate = wevuOwnedCandidates.some(Boolean)
-  const hasOtherPackagedCandidate = candidateIds.some((id, index) => (
-    !wevuOwnedCandidates[index]
-    && !isWevuRuntimeSupportModuleId(id)
-    && isPackagedRuntimeModuleId(id)
-  ))
-  if (hasWevuOwnedCandidate && hasOtherPackagedCandidate) {
-    return 'weapp-vendors/common.js'
+  // 分组回调一次只有一个模块，不可能命中混合包规则。
+  if (candidateIds.length > 1) {
+    const wevuOwnedCandidates = candidateIds.map(id => isWevuOwnedModuleId(id))
+    if (wevuOwnedCandidates.some(Boolean) && candidateIds.some((id, index) => (
+      !wevuOwnedCandidates[index]
+      && !isWevuRuntimeSupportModuleId(id)
+      && isPackagedRuntimeModuleId(id)
+    ))) {
+      return 'weapp-vendors/common.js'
+    }
   }
-  const firstWevuVendorFileName = candidateIds
-    .map(id => resolveWevuStableVendorFileName(id))
-    .find((fileName): fileName is string => Boolean(fileName))
-  if (firstWevuVendorFileName) {
-    return firstWevuVendorFileName
+  for (const id of candidateIds) {
+    const vendor = resolveWevuStableVendorFileName(id)
+    if (vendor) {
+      return vendor
+    }
   }
 
   for (const id of candidateIds) {
@@ -344,6 +346,9 @@ function resolveStableHashedDistChunkFileName(
     }
   }
 
+  if (matchedChunks.length <= 1) {
+    return matchedChunks[0]?.fileName
+  }
   const packageTokens = new Set<string>()
   for (const { fileName } of matchedChunks) {
     const fileNameBase = fileName.replace(/^weapp-vendors\//, '').replace(/\.js$/, '')
@@ -391,7 +396,7 @@ function resolveStableHashedDistChunkName(
 }
 
 function isStableHashedDistChunkModule(id: string) {
-  return Boolean(resolveStableHashedDistChunkName({ facadeModuleId: id }))
+  return !isResolvedGraphWrapper(id) && Boolean(resolveStableHashedDistChunkName({ facadeModuleId: id }))
 }
 
 function createSharedBuildResolver(
@@ -427,6 +432,10 @@ function createSharedBuildResolver(
   })
 
   const resolveSharedBuildChunkName: AdvancedChunkNameResolver = (id, ctx) => {
+    // 包装模块没有物理包身份，但多消费者、动态消费和 take 仍由常规分块处理。
+    if (isResolvedGraphWrapper(id)) {
+      return resolveAdvancedChunkName(id, ctx)
+    }
     if (isRequestGlobalsRuntimeModuleId(id)) {
       return REQUEST_GLOBAL_RUNTIME_CHUNK_FILE_BASENAME.replace(/\.js$/, '')
     }

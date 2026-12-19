@@ -259,6 +259,58 @@ describe('ModuleGraphService', () => {
     expect(transformRequest).toHaveBeenCalledWith(dependencyId)
   })
 
+  it('walks through warm Vite nodes to retransform invalidated descendants', async () => {
+    const id = createLogicalEntryId('/src/app.ts', 'app')
+    const leaf = { url: '/theme.scss', transformResult: null }
+    const parent = { url: '/theme.css', transformResult: {}, importedModules: new Set([leaf]) }
+    const root = { id, transformResult: {}, importedModules: new Set([parent]) }
+    const transformRequest = vi.fn(async (_url: string) => undefined)
+    const service = createModuleGraphService()
+    service.bindDevServer({
+      moduleGraph: { getModuleById: () => root, getModulesByFile: () => undefined, invalidateModule: vi.fn() },
+      transformRequest,
+    })
+    await service.syncDevGraph({ getModuleIds: () => [id] })
+    expect(transformRequest).toHaveBeenCalledExactlyOnceWith('/theme.scss')
+  })
+
+  it('deduplicates shared module transformRequest calls across logical entries within one syncDevGraph pass', async () => {
+    const firstLogical = createLogicalEntryId('/project/src/pages/first/index.ts', 'page')
+    const secondLogical = createLogicalEntryId('/project/src/pages/second/index.ts', 'page')
+    const sharedId = '/project/src/shared/common.ts'
+    const sharedNode = { id: sharedId, url: sharedId, importedModules: new Set([{ id: 'theme', url: '/theme.scss' }]) }
+    const firstNode = { id: firstLogical, url: firstLogical, importedModules: new Set([sharedNode]) }
+    const secondNode = { id: secondLogical, url: secondLogical, importedModules: new Set([sharedNode]) }
+    const transformRequest = vi.fn(async () => undefined)
+    const service = createModuleGraphService()
+    service.bindDevServer({
+      moduleGraph: {
+        getModulesByFile: () => undefined,
+        getModuleById: id => id === firstLogical
+          ? firstNode
+          : id === secondLogical
+            ? secondNode
+            : id === sharedId
+              ? sharedNode
+              : undefined,
+        invalidateModule: vi.fn(),
+      },
+      transformRequest,
+    })
+
+    await service.syncDevGraph({
+      getModuleIds: () => [firstLogical, secondLogical, sharedId],
+    })
+
+    expect(transformRequest.mock.calls.filter(([id]) => id === sharedId)).toHaveLength(1)
+    expect(transformRequest).toHaveBeenCalledWith('/theme.scss')
+    transformRequest.mockClear()
+    sharedNode.importedModules = new Set([{ id: 'replacement', url: '/replacement.scss' }])
+    await service.syncDevGraph({ getModuleIds: () => [firstLogical, secondLogical] })
+    expect(transformRequest).toHaveBeenCalledWith('/replacement.scss')
+    expect(transformRequest).not.toHaveBeenCalledWith('/theme.scss')
+  })
+
   it('funnels topology changes through one consumable full-rescan request', () => {
     const service = createModuleGraphService()
     service.requestTopologyRescan('sidecar-create', '/project/src/pages/home/index.json')

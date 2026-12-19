@@ -24,6 +24,7 @@ import { createDevConfigWatchFiles, createDevWatchIgnored, isDevConfigWatchFile,
 import { createViteInputRegistration } from '../runtime/watch/viteRegistration'
 import { deduplicateCleanupErrors } from '../runtime/watcher/cleanupErrors'
 import { isPathInside } from '../utils/path'
+import { withRealpathScope } from '../utils/realpathScope'
 import { isCSSRequest } from '../utils/regexp'
 import { bindWxmlDependencyWatch, ownsExternalWxmlWatch } from '../wxml/processing/watch'
 import { appendNativeAsyncImports } from './asyncDependencies'
@@ -126,7 +127,7 @@ export function createDevModuleGraphPlugin(
   const observeSource = observe ?? sourceObservation!.observe
   const isProfileOutput = createProfileOutputMatcher(ctx.configService)
   let watchHost: ViteDevServer | undefined
-  const npmExternalPackages = new Set(
+  const npmExternalPackages = Array.from(
     ctx.configService?.packageJson
       ? resolveNpmBuildCandidateDependenciesSync(ctx, ctx.configService.packageJson)
       : [],
@@ -157,7 +158,7 @@ export function createDevModuleGraphPlugin(
       if (parseSidecarSourceMetadata(id)) {
         return id
       }
-      if (Array.from(npmExternalPackages).some(pkg => id === pkg || id.startsWith(`${pkg}/`))) {
+      if (npmExternalPackages.some(pkg => id === pkg || id.startsWith(`${pkg}/`))) {
         return `${DEV_EXTERNAL_PREFIX}${encodeURIComponent(id)}`
       }
       if (await isExternalRequest(id, importer, config)) {
@@ -187,31 +188,33 @@ export function createDevModuleGraphPlugin(
       if (id.startsWith(DEV_EXTERNAL_PREFIX)) {
         return 'export default {}'
       }
-      const logicalEntry = parseLogicalEntryId(id)
-      if (logicalEntry) {
-        return createLogicalEntryModuleCode(
-          logicalEntry,
-          ctx.moduleGraphService.getEntryDependencies(logicalEntry.sourceId),
-        )
-      }
-      const sidecar = parseSidecarModuleId(id)
-      if (sidecar) {
-        if (sidecar.kind === 'style') {
-          // 此宿主仅分析依赖，不发射小程序产物。交由 Vite CSS 管线登记嵌套
-          // import、预处理器和 PostCSS 依赖，避免 raw 字符串截断样式模块图。
-          const source = createSidecarSourceSpecifier(sidecar.ownerId, sidecar.sourceId, 'style')
-          return `import ${JSON.stringify(source)};\nexport default ${JSON.stringify(sidecar.sourceId)};\n`
+      return withRealpathScope(() => {
+        const logicalEntry = parseLogicalEntryId(id)
+        if (logicalEntry) {
+          return createLogicalEntryModuleCode(
+            logicalEntry,
+            ctx.moduleGraphService.getEntryDependencies(logicalEntry.sourceId),
+          )
         }
-        return createSidecarModuleCode(sidecar.ownerId, sidecar.sourceId, sidecar.kind)
-      }
-      const sidecarSource = parseSidecarSourceRequest(id)
-      if (sidecarSource) {
-        if (sidecarSource.kind === 'style' && !sidecarSource.dependencyOnly) {
-          return null
+        const sidecar = parseSidecarModuleId(id)
+        if (sidecar) {
+          if (sidecar.kind === 'style') {
+            // 此宿主仅分析依赖，不发射小程序产物。交由 Vite CSS 管线登记嵌套
+            // import、预处理器和 PostCSS 依赖，避免 raw 字符串截断样式模块图。
+            const source = createSidecarSourceSpecifier(sidecar.ownerId, sidecar.sourceId, 'style')
+            return `import ${JSON.stringify(source)};\nexport default ${JSON.stringify(sidecar.sourceId)};\n`
+          }
+          return createSidecarModuleCode(sidecar.ownerId, sidecar.sourceId, sidecar.kind)
         }
-        return `export default ${JSON.stringify(sidecarSource.sourceId)};`
-      }
-      return null
+        const sidecarSource = parseSidecarSourceRequest(id)
+        if (sidecarSource) {
+          if (sidecarSource.kind === 'style' && !sidecarSource.dependencyOnly) {
+            return null
+          }
+          return `export default ${JSON.stringify(sidecarSource.sourceId)};`
+        }
+        return null
+      })
     },
     async transform(code, id) {
       if (isCSSRequest(id) && !id.startsWith('\0')) {

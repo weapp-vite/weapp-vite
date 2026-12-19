@@ -4,7 +4,7 @@ import type { ConfigService } from './config/types'
 import { removeExtensionDeep } from '@weapp-core/shared'
 import path from 'pathe'
 import picomatch from 'picomatch'
-import { parseSidecarSourceRequest } from '../moduleGraph/protocol'
+import { parseSidecarSourceMetadata } from '../moduleGraph/protocol'
 import { isLogicalEntrySource } from '../moduleGraph/traversal'
 import { isPathInside, normalizeRelativePath } from '../utils/path'
 import { isRegexp } from '../utils/regexp'
@@ -78,7 +78,7 @@ export function resolvePreservedModuleName(options: ResolvePreservedModuleNameOp
     getSubPackageRoots,
     id,
   } = options
-  if (parseSidecarSourceRequest(id)) {
+  if (parseSidecarSourceMetadata(id)) {
     return undefined
   }
 

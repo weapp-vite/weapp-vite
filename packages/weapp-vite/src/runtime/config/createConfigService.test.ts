@@ -284,6 +284,9 @@ describe('createConfigService', () => {
       expect(resolve(file, graph)).toBe('common')
       expect(native.mock.calls.filter(([input]) => input === src)).toHaveLength(1)
       expect(resolve(file, graph)).toBe('common')
+      expect(native.mock.calls.filter(([input]) => input === src)).toHaveLength(1)
+      resetTakeImportRegistry()
+      expect(resolve(file, graph)).toBe('common')
       expect(native.mock.calls.filter(([input]) => input === src)).toHaveLength(2)
     }
     finally {

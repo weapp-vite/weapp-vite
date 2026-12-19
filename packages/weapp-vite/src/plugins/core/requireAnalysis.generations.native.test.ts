@@ -1,6 +1,6 @@
 import type { OutputChunk } from 'rolldown'
 import type { CorePluginState } from './helpers'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import { createContext, runInContext } from 'node:vm'
 import path from 'pathe'
@@ -8,18 +8,28 @@ import { rolldown } from 'rolldown'
 import { expect, it } from 'vitest'
 import { createRequireAnalysisPlugin } from './requireAnalysis'
 
-it('re-emits native async entries across complete builds and retires removed references', async () => {
+it.each([
+  'require.async',
+  String.raw`r\u0065quire.async`,
+  'import /* chunk */ // feature\n',
+])('emits, retires and restores executable async entries for %s', async (callee) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'require-async-generations-')))
   const page = path.join(root, 'page.js')
-  const target = path.join(root, 'feature.js')
-  const source = 'exports.open = () => require.async("./feature.js");'
+  await mkdir(path.join(root, 'feature'))
+  const target = path.join(root, 'feature/index.js')
+  const source = `exports.open = () => ${callee}("./feature/index.js");`
   await writeFile(page, source)
   await writeFile(target, 'exports.value = "async-generation-value";')
   const relativePath = (id: string) => path.relative(root, id)
   const plugin = createRequireAnalysisPlugin({
     ctx: {
-      configService: { platform: 'weapp', relativeOutputPath: relativePath, relativeAbsoluteSrcRoot: relativePath },
-      scanService: {},
+      configService: {
+        platform: 'weapp',
+        relativeOutputPath: relativePath,
+        relativeAbsoluteSrcRoot: relativePath,
+        weappViteConfig: { chunks: { dynamicImports: 'native' } },
+      },
+      scanService: { subPackageMap: new Map([['feature', {}]]), independentSubPackageMap: new Map() },
     },
     requireAsyncEmittedChunks: new Set(),
   } as unknown as CorePluginState)
@@ -57,15 +67,15 @@ it('re-emits native async entries across complete builds and retires removed ref
   try {
     for (let generation = 1; generation <= 3; generation++) {
       const chunks = await build()
-      expect(chunks.has('feature.js'), `generation ${generation} publishes its async entry`).toBe(true)
+      expect(chunks.has('feature/index.js'), `generation ${generation} publishes its async entry`).toBe(true)
       expect(await execute(chunks)).toEqual({ value: 'async-generation-value' })
       expect(await readFile(page, 'utf8')).toBe(source)
     }
     await writeFile(page, 'exports.value = "no-async-reference";')
-    expect((await build()).has('feature.js')).toBe(false)
+    expect((await build()).has('feature/index.js')).toBe(false)
     await writeFile(page, source)
     const restored = await build()
-    expect(restored.has('feature.js')).toBe(true)
+    expect(restored.has('feature/index.js')).toBe(true)
     expect(await execute(restored)).toEqual({ value: 'async-generation-value' })
   }
   finally {
