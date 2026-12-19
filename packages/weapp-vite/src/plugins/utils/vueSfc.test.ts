@@ -3,10 +3,24 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { compilerSourceId } from '../compilerPlugin/hmr'
 import { getRecordedSfcBlockSource, resolveSfcBlockSource } from './sfcTemplateDependencies'
-import { setCompilerSourceSnapshot } from './sourceSnapshot'
+import { compilerSourceResolutionKey, setCompilerSourceSnapshot, withCompilerSourceSnapshot } from './sourceSnapshot'
 import { createReadAndParseSfcOptions, createSfcResolveSrcOptions, readAndParseSfc } from './vueSfc'
 
 describe('readAndParseSfc', () => {
+  it('uses live resolution outside a frozen mapping and preserves explicitly missing targets', async () => {
+    const filename = path.resolve('src/pages/index.vue')
+    const config = { isDev: true } as CompilerContext['configService']
+    const resolve = vi.fn(async () => ({ id: '/live.ts' }))
+    const options = createSfcResolveSrcOptions({ resolve }, config)
+    const key = compilerSourceResolutionKey('./helper', filename)
+    await withCompilerSourceSnapshot(config, new Map(), async () => {
+      expect(await options.resolveId!('./helper', filename)).toBeUndefined()
+      expect(resolve).not.toHaveBeenCalled()
+    }, new Map([[key, undefined]]))
+    expect(await options.resolveId!('./helper', filename)).toBe('/live.ts')
+    expect(resolve).toHaveBeenCalledOnce()
+  })
+
   it('resolves alias template identity again when cached descriptors use fresh options across generations', async () => {
     const filename = path.resolve('src/pages/alias-template/index.vue')
     const source = '<template src="@templates/body"></template>'
