@@ -101,8 +101,9 @@ for (const part of readdirSync(galleryRoot, { recursive: true })) {
 }
 
 const trend = `${chartPackage.root}/index`
-for (const page of new Set(['app', trend, manifest.pages[0], ...chartPages])) {
-  if (page !== 'app' && page !== trend) {
+const monitor = `${chartPackage.root}/aed`
+for (const page of new Set(['app', trend, monitor, manifest.pages[0], ...chartPages])) {
+  if (page !== 'app' && page !== trend && page !== monitor) {
     assert(manifest.pages.includes(page), `未找到主包页面：${page}`)
   }
   const preload = manifest.preloadRule?.[page]?.packages ?? []
@@ -115,13 +116,17 @@ for (const page of new Set(['app', trend, manifest.pages[0], ...chartPages])) {
   for (const request of Object.values(components)) {
     checkGalleryBoundary(fileForPage, resolveRequest(fileForPage, request))
   }
-  if (chartPages.includes(page)) {
-    assert(found, `${page} 缺少指向图表入口的微信 require.async`)
+  if (page === trend || page === monitor || chartPages.includes(page)) {
     const component = components['e-charts']
     assert(component?.startsWith('/'), `${page} 未注册微信图表组件`)
-    const componentFile = resolveRequest(fileForPage, `${component}.js`)
-    assert(!componentFile.startsWith(root + sep), `${page} 的画布组件不能静态依赖图表分包`)
-    reachesLoader(componentFile)
+    const target = resolveRequest(fileForPage, component)
+    assert(load(`${target}.json`).component === true, `${page} 注册的不是微信组件`)
+    const componentFile = load.resolve(`${target}.js`)
+    if (chartPages.includes(page)) {
+      assert(found, `${page} 缺少指向图表入口的微信 require.async`)
+      assert(!componentFile.startsWith(root + sep), `${page} 的画布组件不能静态依赖图表分包`)
+      reachesLoader(componentFile)
+    }
   }
 }
 

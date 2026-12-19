@@ -11,23 +11,23 @@ keywords:
 
 # @wevu/echarts
 
-`@wevu/echarts` 适合在 Wevu 页面中展示趋势、排行和数据分布。组件负责画布、触摸事件和图表生命周期，宿主项目提供 Apache ECharts。需要自己组织精灵、场景或游戏循环时，参见 [@wevu/pixijs](/packages/wevu-pixijs)。
+`@wevu/echarts` 适合在 Wevu 页面中展示趋势、排行和数据分布。组件负责画布、触摸事件和图表生命周期。需要自己组织精灵、场景或游戏循环时，参见 [@wevu/pixijs](/packages/wevu-pixijs)。
 
 ## 安装与最小用法
 
-使用仓库源码时，先在根目录安装依赖并构建图表包，再启动综合示例：
+在已有的 Wevu 项目里，安装组件时会自动安装 Apache ECharts，无需单独添加 `echarts`：
 
+```sh
+pnpm add @wevu/echarts
+```
+
+::: details 版本尚未发布？在仓库里运行综合示例
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec turbo run build --filter=@wevu/echarts...
 pnpm --filter wevu-comprehensive-demo dev
 ```
-
-在独立 Wevu 项目中，等所需版本发布到 npm 后，同时安装组件和图表引擎：
-
-```sh
-pnpm add @wevu/echarts echarts@^6.1.0
-```
+:::
 
 ### 配置 Vite 插件
 
@@ -44,14 +44,11 @@ export default defineConfig({
 
 ### 绘制访问量折线图
 
-在页面的 `setup()` 中注入引擎。小程序组件用子路径默认导入，方便编译器生成 `usingComponents`。给父容器设置明确的高度，否则画布可能一直等不到有效尺寸。
+从包根入口导入组件和配置函数。插件按需注册模块，组件默认使用 Canvas 引擎，小程序编译器自动生成 `usingComponents`。给父容器设置明确的高度，否则画布可能一直等不到有效尺寸。
 
 ```vue
 <script setup lang="ts">
-import { canvasEngine, defineEChartsOptions, provideECharts } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
-
-provideECharts(canvasEngine)
+import { defineEChartsOptions, ECharts } from '@wevu/echarts'
 
 const option = defineEChartsOptions({
   tooltip: { trigger: 'axis' },
@@ -80,7 +77,8 @@ wevuECharts({ modules: ['BarChart', 'GridComponent', 'TooltipComponent'] })
 
 页面中仍需调用 `defineEChartsOptions(data)`。多个分包使用不同图表时，可将 `modules` 设为按源文件路径返回模块列表的函数。
 
-- **微信分包**：尽量把图表页、引擎和注册代码放进同一分包。避免在主包静态导入引擎或把 `echarts` 加入全局 npm 入口。
+- **微信分包**：把图表页与 `defineEChartsOptions()` 放在同一分包。主包页面需要展示分包图表时，可在页面中用 `provideEChartsBundle()` 异步加载，避免把引擎打进主包。
+- **自定义引擎**：页面提供的 `provideECharts()` 或 `provideEChartsLoader()` 优先于默认引擎，普通页面无需调用。
 - **长列表**：用 `init-on-visible` 延迟到图表首次可见时再创建画布。需要滚出后释放实例时，使用 `dispose-on-exit`。
 - **完整引擎**：`@wevu/echarts/auto` 提供完整 ECharts 入口。对包体积敏感的小程序优先使用按需注册。
 

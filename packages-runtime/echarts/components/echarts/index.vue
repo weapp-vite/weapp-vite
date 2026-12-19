@@ -4,6 +4,7 @@ import type { CanvasNodeLike, LegacyCanvasContext } from '../../src/platform/can
 import type { EChartsTouchEvent } from '../../src/platform/events'
 import type { EChartsPointerEvent } from '../../src/platform/pointer'
 import type { EChartsEvents, EChartsImageOptions, EChartsInstance, EChartsProps, EChartsTooltipEvent, ZRenderLayer } from '../../src/types'
+import { useEChartsContext } from '@wevu/echarts/injection'
 import {
   computed,
   nextTick,
@@ -24,7 +25,6 @@ import { createAppendConfig } from '../../src/append-config'
 import { appendPoints, createAppendStats, prepareAppendInput } from '../../src/append-input'
 import { createAppendQueue, inspectAppendBatch, sliceRows } from '../../src/append-queue'
 import { appendChartData, captureAppendedData, captureAppendLayouts, getAppendSeriesId, prepareAppendWindow, pruneAppendedData, resetAppendedData } from '../../src/appended'
-import { useEChartsContext } from '../../src/injection'
 import { fitCanvas, fitImageDestination } from '../../src/platform/budget'
 import { canvasDataURL, createCanvasAdapter, createCanvasPreview, createEChartsCanvasId, defaultPreviewPixelLimit, flushLegacyCanvas, imageBase64, needsCanvasPreview, resolveCanvas2D, resolveCanvasPixelRatio } from '../../src/platform/canvas'
 import { exportCanvasGroup, exportRotatedChart, installEChartsCanvasPlatform, releaseCanvasImages, resolveHostCanvasApi, resolveLegacyContext, setCanvasGroup, waitForCanvasImages } from '../../src/platform/echarts'
@@ -734,7 +734,7 @@ function useChart() {
       }
       if (!echartsApi) {
         retryable = false
-        throw new Error('Call provideECharts() or provideEChartsLoader() before mounting ECharts.')
+        throw new Error('Register chart modules with wevuECharts() and defineEChartsOptions(), or provide an ECharts engine before mounting.')
       }
       const canvas = await resolveCanvas(task, valid)
       if (!canvas || !valid()) {

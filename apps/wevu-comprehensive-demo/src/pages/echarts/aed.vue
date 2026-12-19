@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import type { EChartsInstance } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
-import { canvasEngine, registerEChartsModules } from '@wevu/echarts/core'
-import { provideECharts, provideZRender } from '@wevu/echarts/injection'
-import { CanvasRenderer } from 'echarts/renderers'
+import { ECharts, provideZRender, registerEChartsModules } from '@wevu/echarts'
+import { CanvasRenderer } from '@wevu/echarts/modules'
 import { computed, onHide, onLoad, onUnload, ref, useTemplateRef } from 'wevu'
 import ChartPerformance from './ChartPerformance.vue'
 import { createCompressionMonitor, windowMs } from './compression'
@@ -13,7 +11,6 @@ definePageMeta({ layout: false })
 definePageJson({ navigationBarTitleText: 'AED 按压训练' })
 
 registerEChartsModules([CanvasRenderer])
-provideECharts(canvasEngine)
 const canvas = useTemplateRef<EChartsInstance>('canvas')
 const { enabled: diagnostics, report, summary, attach, detach, recordError, copyReport } = useChartDiagnostics()
 const ready = ref(false)

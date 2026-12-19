@@ -7,6 +7,7 @@ interface AstNode {
   value?: string | number | boolean | null
   source?: AstNode
   imported?: AstNode
+  importKind?: string
   local?: AstNode
   specifiers?: AstNode[]
   body?: AstNode[] | AstNode
@@ -420,28 +421,15 @@ export function validateEChartsModules(names: readonly string[]): EChartsModuleN
   return [...new Set(names as EChartsModuleName[])].sort()
 }
 
-export function getModuleImports(modules: readonly EChartsModuleName[]) {
-  const imports = new Map<string, EChartsModuleName[]>()
-  for (const name of modules) {
-    const group = echartsModuleGroupByName[name]
-    const values = imports.get(group) ?? []
-    values.push(name)
-    imports.set(group, values)
-  }
-  return imports
-}
-
 export function isStaticOption(node: AstNode | undefined): node is AstNode {
   return node?.type === 'ObjectExpression'
 }
 
-export function getHelperNames(program: AstNode): Set<string> {
+export function getOptionHelpers(program: AstNode) {
   const names = new Set<string>()
-  if (!Array.isArray(program.body)) {
-    return names
-  }
-  for (const statement of program.body) {
-    if (statement.type !== 'ImportDeclaration') {
+  let entry: '@wevu/echarts' | '@wevu/echarts/core' = '@wevu/echarts/core'
+  for (const statement of Array.isArray(program.body) ? program.body : []) {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') {
       continue
     }
     const source = readStaticString(statement.source)
@@ -451,14 +439,18 @@ export function getHelperNames(program: AstNode): Set<string> {
     for (const specifier of statement.specifiers ?? []) {
       if (
         specifier.type === 'ImportSpecifier'
+        && specifier.importKind !== 'type'
         && propertyName(specifier.imported) === 'defineEChartsOptions'
         && specifier.local?.name
       ) {
         names.add(specifier.local.name)
+        if (source === '@wevu/echarts') {
+          entry = source
+        }
       }
     }
   }
-  return names
+  return { names, entry }
 }
 
 export function findOptionCalls(program: AstNode, helperNames: ReadonlySet<string>): AstNode[] {

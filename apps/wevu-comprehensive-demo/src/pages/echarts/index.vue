@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent, EChartsTooltipEvent, EChartsTouchEvent } from '@wevu/echarts'
-import { canvasEngine, createEChartsInspector, createEChartsTooltip, defineEChartsOptions, provideECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
+import { createEChartsInspector, createEChartsTooltip, defineEChartsOptions, ECharts, provideEChartsCanvasBudget, provideEChartsOption, provideEChartsTheme, useEChartsGroup } from '@wevu/echarts'
 import { graphic } from '@wevu/echarts/core'
 import { computed, onHide, onResize, onUnload, ref, useTemplateRef, watch } from 'wevu'
 import ChartPerformance from './ChartPerformance.vue'
@@ -10,7 +9,6 @@ import { useChartDiagnostics } from './useChartDiagnostics'
 
 definePageMeta({ layout: false })
 definePageJson({ pageOrientation: 'auto' })
-provideECharts(canvasEngine)
 const { enabled: diagnostics, report, summary, attach, detach, recordError, copyReport } = useChartDiagnostics(
   provideEChartsCanvasBudget({ maxPixels: 2400000, maxInstances: 4 }),
 )

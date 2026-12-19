@@ -1828,9 +1828,6 @@ importers:
       '@wevu/echarts':
         specifier: workspace:*
         version: link:../../packages-runtime/echarts
-      echarts:
-        specifier: 'catalog:'
-        version: 6.1.0
       tdesign-miniprogram:
         specifier: 'catalog:'
         version: 1.18.1
@@ -3053,13 +3050,13 @@ importers:
 
   packages-runtime/echarts:
     dependencies:
+      echarts:
+        specifier: 'catalog:'
+        version: 6.1.0
       oxc-parser:
         specifier: 'catalog:'
         version: 0.163.0
     devDependencies:
-      echarts:
-        specifier: 'catalog:'
-        version: 6.1.0
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2

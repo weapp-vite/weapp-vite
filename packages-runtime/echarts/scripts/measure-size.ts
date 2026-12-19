@@ -24,7 +24,7 @@ function chartSource(filename: string, option: string, engine = 'export { canvas
     error(message: string) {
       throw new Error(message)
     },
-  } as never, source, `${root}${filename}`)
+  } as never, source, `${root}${filename}`, { moduleType: 'ts', rawId: `${root}${filename}`, phase: 'evaluation', attributes: {} })
   assert(typeof output === 'string', `No registration generated for ${filename}.`)
   return output
 }
@@ -40,7 +40,6 @@ async function measure(source: string, filename: string) {
   const startedAt = performance.now()
   const result = await build({
     absWorkingDir: root,
-    alias: { '@wevu/echarts/core': `${root}src/core.ts` },
     bundle: true,
     format: 'esm',
     legalComments: 'none',
@@ -74,7 +73,7 @@ assert(!diagnostics.retainedModules.some(path => path.includes('node_modules/'))
 const full = await measure(fullSource, 'full-echarts-entry.mjs')
 const drawing = await measure(`
   import { registerEChartsModules, graphic } from '@wevu/echarts/core'
-  import { CanvasRenderer } from 'echarts/renderers'
+  import { CanvasRenderer } from '@wevu/echarts/modules'
   export { canvasEngine } from '@wevu/echarts/core'
   registerEChartsModules([CanvasRenderer])
   export const draw = zr => zr.add(new graphic.Circle({ shape: { cx: 24, cy: 24, r: 12 } }))

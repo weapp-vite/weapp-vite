@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { canvasEngine, defineEChartsOptions, provideECharts } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
-
-provideECharts(canvasEngine)
+import { defineEChartsOptions, ECharts } from '@wevu/echarts'
 
 const option = defineEChartsOptions({
   grid: { containLabel: true },

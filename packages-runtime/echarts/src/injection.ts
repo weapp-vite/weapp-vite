@@ -2,6 +2,7 @@ import type { MaybeRefOrGetter } from 'wevu'
 import type { CanvasBudgetOptions, CanvasBudgetUsage } from './platform/budget'
 import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps, ZRenderSetup } from './types'
 import { inject, provide } from 'wevu'
+import { defaultEngine } from './default-engine'
 import { createCanvasBudget } from './platform/budget'
 
 export type { CanvasBudgetOptions, CanvasBudgetUsage } from './platform/budget'
@@ -167,7 +168,7 @@ export function useEChartsOption(key?: string): MaybeRefOrGetter<EChartsOption> 
 }
 
 export function useEChartsContext() {
-  const engine = inject<EChartsEngine | EngineLoader | undefined>(ECHARTS_KEY, undefined)
+  const engine = inject<EChartsEngine | EngineLoader | undefined>(ECHARTS_KEY, undefined) ?? defaultEngine.current
   return {
     echarts: typeof engine === 'function' ? undefined : engine,
     loadEngine: typeof engine === 'function' ? engine : undefined,

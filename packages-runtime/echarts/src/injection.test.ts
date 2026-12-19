@@ -1,15 +1,37 @@
 import { graphic, init, setPlatformAPI, use } from 'echarts/core'
-import { SVGRenderer } from 'echarts/renderers'
-import { expect, it, vi } from 'vitest'
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { canvasEngine, registerEChartsModules as registerCoreModules } from './core'
 import { provideECharts, provideEChartsBundle, provideEChartsCanvasBudget, provideEChartsLoader, provideEChartsOption, provideZRender, useEChartsContext, useEChartsOption } from './injection'
 import { dispatchTouch } from './platform/events'
+import { registerEChartsModules } from './register'
 
-vi.mock('wevu', () => {
-  const bindings = new Map<symbol, unknown>()
-  return {
-    provide: (key: symbol, value: unknown) => bindings.set(key, value),
-    inject: (key: symbol) => bindings.get(key),
-  }
+const bindings = vi.hoisted(() => new Map<symbol, unknown>())
+vi.mock('wevu', () => ({
+  provide: (key: symbol, value: unknown) => bindings.set(key, value),
+  inject: (key: symbol) => bindings.get(key),
+}))
+
+beforeEach(() => {
+  bindings.clear()
+})
+
+it('uses the registered canvas engine unless a scoped engine or loader was provided', async () => {
+  registerCoreModules([CanvasRenderer])
+  expect(useEChartsContext().echarts).toBeUndefined()
+  registerEChartsModules([CanvasRenderer])
+  expect(useEChartsContext().echarts).toBe(canvasEngine)
+
+  const custom = { init, setPlatformAPI }
+  provideECharts(custom)
+  expect(useEChartsContext().echarts).toBe(custom)
+
+  const load = vi.fn(async () => custom)
+  provideEChartsLoader(load)
+  const context = useEChartsContext()
+  expect(context.echarts).toBeUndefined()
+  expect(load).not.toHaveBeenCalled()
+  expect(await context.loadEngine!()).toBe(custom)
 })
 
 it('shares the budget within a provider and keeps other providers independent', () => {

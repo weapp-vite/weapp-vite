@@ -1,12 +1,12 @@
 import * as charts from 'echarts/charts'
 import { parseSync } from 'oxc-parser'
 import { describe, expect, it } from 'vitest'
-import { findOptionCalls, getHelperNames, resolveOptionModules, validateEChartsModules } from './analyzer'
+import { findOptionCalls, getOptionHelpers, resolveOptionModules, validateEChartsModules } from './analyzer'
 
 function analyze(source: string) {
   const program = parseSync('option.ts', source, { lang: 'ts', sourceType: 'module' }).program as never
-  const helpers = getHelperNames(program)
-  const calls = findOptionCalls(program, helpers)
+  const { names } = getOptionHelpers(program)
+  const calls = findOptionCalls(program, names)
   return calls.map(option => resolveOptionModules(option))
 }
 

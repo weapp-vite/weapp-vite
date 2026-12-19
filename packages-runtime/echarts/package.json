@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "description": "Apache ECharts component and runtime for Wevu mini programs and web",
   "license": "MIT",
-  "homepage": "https://vite.weapp.dev/wevu/",
+  "homepage": "https://vite.weapp.dev/packages/wevu-echarts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/weapp-vite/weapp-vite.git",
@@ -53,9 +53,9 @@
       "types": "./dist/platform.d.mts",
       "import": "./dist/platform.mjs"
     },
-    "./components/echarts": {
-      "types": "./types/component.d.ts",
-      "import": "./components/echarts/index.vue"
+    "./modules": {
+      "types": "./dist/registrations.d.mts",
+      "import": "./dist/registrations.mjs"
     },
     "./miniprogram/echarts": "./dist/miniprogram/echarts/index.js",
     "./package.json": "./package.json"
@@ -72,7 +72,6 @@
     "src/append-input.ts",
     "src/append-queue.ts",
     "src/appended.ts",
-    "src/injection.ts",
     "src/platform/budget.ts",
     "src/platform/canvas.ts",
     "src/platform/echarts.ts",
@@ -99,7 +98,7 @@
   },
   "scripts": {
     "dev": "tsdown -w",
-    "build": "wv build --config weapp-vite.config.ts && tsdown",
+    "build": "tsdown && wv build --config weapp-vite.config.ts",
     "test": "vitest run",
     "test:size": "node --import tsx scripts/measure-size.ts",
     "typecheck": "tsc --noEmit",
@@ -108,17 +107,16 @@
     "lint": "eslint ."
   },
   "peerDependencies": {
-    "echarts": "^6.1.0",
     "vite": "^8.0.0",
     "vue": "^3.5.0",
     "weapp-vite": "workspace:*",
     "wevu": "workspace:*"
   },
   "dependencies": {
+    "echarts": "catalog:",
     "oxc-parser": "catalog:"
   },
   "devDependencies": {
-    "echarts": "catalog:",
     "esbuild": "catalog:",
     "miniprogram-api-typings": "catalog:",
     "tsd": "catalog:",

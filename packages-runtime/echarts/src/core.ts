@@ -5,7 +5,7 @@ import { init, setPlatformAPI, use } from 'echarts/core'
 export * from 'echarts/core'
 export type { EChartsOption }
 
-/** 供微信分包注入的最小画布引擎，图表模块由插件或业务代码单独注册。 */
+/** 模块注册后供普通画布使用，也可由微信分包按需提供。 */
 export const canvasEngine: EChartsEngine = { init, setPlatformAPI }
 
 const registeredModules = new Set<unknown>()

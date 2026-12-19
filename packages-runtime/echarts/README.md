@@ -2,17 +2,69 @@
 
 Wevu 的 Apache ECharts 组件，支持小程序 canvas 2D、legacy canvas 和 Web canvas。
 
+## 安装
+
+在已有的 Wevu 项目里只需安装一个包，Apache ECharts 会作为依赖一起安装：
+
+```sh
+pnpm add @wevu/echarts
+```
+
+在 `vite.config.ts` 中配置一次插件：
+
+```ts
+import { wevuECharts } from '@wevu/echarts/vite'
+import { defineConfig } from 'weapp-vite/config'
+
+export default defineConfig({
+  plugins: [wevuECharts()],
+})
+```
+
+## 绘制折线图
+
+```vue
+<script setup lang="ts">
+import { defineEChartsOptions, ECharts } from '@wevu/echarts'
+
+const option = defineEChartsOptions({
+  grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
+  tooltip: {},
+  xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed'] },
+  yAxis: { type: 'value' },
+  series: [{ type: 'line', data: [120, 200, 150] }],
+})
+</script>
+
+<template>
+  <view class="chart-frame">
+    <ECharts :option="option" autoresize />
+  </view>
+</template>
+
+<style>
+.chart-frame {
+  display: block;
+  width: 100%;
+  height: 480rpx;
+}
+</style>
+```
+
+插件根据 `defineEChartsOptions()` 注册所需模块，组件默认使用 Canvas 引擎。小程序编译器从根入口的具名导入生成 `usingComponents`。不用手写引擎注入；如有自定义引擎或异步加载器，组件优先使用 `provideECharts()` 或 `provideEChartsLoader()` 提供的实例或加载器。
+
+微信小程序建议将图表页及注册代码放在同一分包，不要将 `echarts` 添加到全局 npm 入口。
+
 ## 自定义绘制与系列覆盖
 
 ECharts 6.1 的 `echarts/charts` 导出 23 个内置系列，包含 `CustomChart`。需要坐标轴映射、数据缩放或系列提示时使用 `type: 'custom'` 和 `renderItem`。需要自己管理图元、动画和触摸时，可用 `provideZRender` 直接操作组件的 ZRender 实例。两者可以共用同一张画布。
 
 ```ts
-import { canvasEngine, graphic, registerEChartsModules } from '@wevu/echarts/core'
-import { provideECharts, provideZRender } from '@wevu/echarts/injection'
-import { CanvasRenderer } from 'echarts/renderers'
+import { ECharts, provideZRender, registerEChartsModules } from '@wevu/echarts'
+import { graphic } from '@wevu/echarts/core'
+import { CanvasRenderer } from '@wevu/echarts/modules'
 
 registerEChartsModules([CanvasRenderer])
-provideECharts(canvasEngine)
 provideZRender((zr, chart) => {
   const dot = new graphic.Circle({ shape: { r: 12 }, style: { fill: '#5374d5' } })
   function resize(width: number, height: number) {
@@ -36,24 +88,7 @@ provideZRender((zr, chart) => {
 
 每个后代画布初始化后单独执行一次回调，在首次应用图表配置之后、`inited` 之前执行。尺寸变化后 `resize` 接收逻辑像素；销毁前 `dispose` 用于解绑业务监听和释放资源。不要自行销毁共享的 `zr`。只想操作某张图时，可通过组件 ref 的 `getZr()` 获取原生实例；初始化前和释放后返回 `null`，不会触发加载。图元、函数和实例都不要传给微信 `setData`。
 
-## 安装
-
-```sh
-pnpm add @wevu/echarts echarts
-```
-
-`@wevu/echarts` 只提供 Wevu 组件、平台适配和模块分析，ECharts 由宿主项目单独安装和提供。微信小程序建议将图表页及注册代码放在同一分包，不在主包导入图表，也不要将 `echarts` 添加到全局 npm 入口。
-
-在 `vite.config.ts` 中加入自动模块分析插件。在图表页 setup 中调用 `provideECharts(canvasEngine)`，只向组件提供 `init` 和 `setPlatformAPI`，避免整套 `echarts/core` 导出被保留。已有项目仍可注入完整的 `echarts/core` 命名空间。小程序使用组件子路径的默认导入，以便编译器生成 `usingComponents`。
-
-```ts
-import { wevuECharts } from '@wevu/echarts/vite'
-import { defineConfig } from 'weapp-vite/config'
-
-export default defineConfig({
-  plugins: [wevuECharts()],
-})
-```
+## 按需注册与动态配置
 
 多个微信分包使用不同的动态图表时，`modules` 可按源文件返回依赖，避免所有页面都注册同一批图表。回调收到不含查询参数的文件路径，仅在文件调用 `defineEChartsOptions()` 时执行。静态分析得到的模块仍会自动合并。
 
@@ -71,7 +106,7 @@ wevuECharts({
 
 ## 微信主包按需加载图表引擎
 
-主包页面需要原地显示图表时，从 `@wevu/echarts/injection` 导入注入函数，避免在主包静态引用引擎。微信示例 `pages/chart-loader/index` 使用 `lazy-init`，可直接点击「加载图表」，也可先点「仅预加载引擎」，等用户需要时再绘制：
+在普通分包中从 `@wevu/echarts/core` 导入 `defineEChartsOptions`，并导出 `canvasEngine`。这个入口只注册图表模块，不设置页面默认引擎，也不引入组件运行时。主包页面从 `@wevu/echarts/injection` 导入异步加载函数。微信示例 `pages/chart-loader/index` 使用 `lazy-init`，可直接点击「加载图表」，也可先点「仅预加载引擎」，等用户需要时再绘制：
 
 ```ts
 // engine.ts：将跨包导入放在独立的 TS 模块中，交给原生分包分析器处理。
@@ -82,6 +117,7 @@ export function loadCharts() {
 
 ```ts
 // 页面 setup
+import { ECharts } from '@wevu/echarts'
 import { provideEChartsBundle } from '@wevu/echarts/injection'
 import { ref } from 'wevu'
 import { loadCharts } from './engine'
@@ -209,38 +245,7 @@ ECharts 6 新项目推荐 `grid: { outerBoundsMode: 'same', outerBoundsContain: 
 
 分享或收藏气泡图时，`?chart=bubble&traffic=32-72` 会恢复客流 32 至 72 的筛选结果，包含两个端点。滑动产生的小数边界会保留，不会因取整改变入选的气泡。全选时省略 `traffic`；倒序、越界或格式错误的范围回退到全选。
 
-## 使用
-
-```vue
-<script setup lang="ts">
-import { canvasEngine, defineEChartsOptions, provideECharts } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
-
-provideECharts(canvasEngine)
-
-const option = defineEChartsOptions({
-  grid: { outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
-  tooltip: {},
-  xAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed'] },
-  yAxis: { type: 'value' },
-  series: [{ type: 'line', data: [120, 200, 150] }],
-})
-</script>
-
-<template>
-  <view class="chart-frame">
-    <ECharts :option="option" autoresize />
-  </view>
-</template>
-
-<style>
-.chart-frame {
-  display: block;
-  width: 100%;
-  height: 480rpx;
-}
-</style>
-```
+## 初始化与更新
 
 默认在挂载且页面可见时初始化，随后跟随 `option` 更新。设置 `manual-update` 时仍会应用初始配置，之后通过组件 ref 调用 `setOption()`。
 
@@ -568,10 +573,10 @@ const { tempFilePath } = await chart.value.toTempFilePath({ fileType: 'png' })
 
 ### 在微信逻辑层生成配置
 
-包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中调用 `provideECharts(canvasEngine)` 后，按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
+包含 `formatter` 函数或大数组的配置不适合通过小程序属性传递。在页面 setup 中按名称提供 getter，模板只传名称。配合 `init-on-visible`，首次进入可视区才求值；配合 `lazy-init`，调用 `init()` 才求值。`manual-update` 只读取初始化配置，后续更新使用 `setOption()`。
 
 ```ts
-import { defineEChartsOptions, provideEChartsOption } from '@wevu/echarts'
+import { defineEChartsOptions, ECharts, provideEChartsOption } from '@wevu/echarts'
 import { ref } from 'wevu'
 
 const visits = ref([{ name: '周一', value: 120 }, { name: '周二', value: 200 }])
@@ -595,10 +600,8 @@ provideEChartsOption('share', () => defineEChartsOptions({
 `defineEChartsOptions()` 只分析静态对象。接口返回的 option 可用 `wevuECharts({ modules: ['BarChart', 'GridComponent'] })` 指定模块，再调用 `defineEChartsOptions(data)`。插件只向调用该助手的文件注入注册代码；不使用助手时，在分包内手动注册：
 
 ```ts
-import { registerEChartsModules } from '@wevu/echarts/core'
-import { LineChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import { registerEChartsModules } from '@wevu/echarts'
+import { CanvasRenderer, GridComponent, LineChart, TooltipComponent } from '@wevu/echarts/modules'
 
 registerEChartsModules([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 ```

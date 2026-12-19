@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { parseSync } from 'oxc-parser'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 import { echartsModuleGroupByName } from '../modules'
-import { findOptionCalls, getHelperNames, getModuleImports, isStaticOption, resolveOptionModules, validateEChartsModules } from './analyzer'
+import { findOptionCalls, getOptionHelpers, isStaticOption, resolveOptionModules, validateEChartsModules } from './analyzer'
 
 export interface WevuEChartsPluginOptions {
   /** 按源文件补充动态图表依赖；数组形式对所有使用配置助手的文件生效。 */
@@ -53,19 +53,16 @@ function extractSources(code: string, filename: string) {
   }
 }
 
-function createRegistrationSource(modules: readonly EChartsModuleName[], id: string): string {
-  const groups = getModuleImports(modules)
+function createRegistrationSource(modules: readonly EChartsModuleName[], id: string, entry: string): string {
   const hash = createHash('sha1').update(id).digest('hex').slice(0, 8)
-  const statements = [`import { registerEChartsModules as __registerEChartsModules_${hash} } from '@wevu/echarts/core'`]
-  const values: string[] = []
-
-  for (const [group, names] of groups) {
-    const namespace = `__echarts_${group}_${hash}`
-    statements.push(`import * as ${namespace} from 'echarts/${group}'`)
-    values.push(...names.map(name => `${namespace}.${name}`))
-  }
-  statements.push(`__registerEChartsModules_${hash}([${values.join(', ')}])`)
-  return statements.join('\n')
+  const namespace = `__echarts_${hash}`
+  const values = modules.map(name => `${namespace}.${name}`)
+  // 从组件包而不是业务文件解析引擎，避免依赖 pnpm 提升或注册到另一份 ECharts。
+  return [
+    `import { registerEChartsModules as __registerEChartsModules_${hash} } from '${entry}'`,
+    `import * as ${namespace} from '@wevu/echarts/modules'`,
+    `__registerEChartsModules_${hash}([${values.join(', ')}])`,
+  ].join('\n')
 }
 
 export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
@@ -100,9 +97,9 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
         }
         body.push(...parsed.program.body)
       }
-      const program = { body } as unknown as Parameters<typeof getHelperNames>[0]
-      const helperNames = getHelperNames(program)
-      const optionCalls = findOptionCalls(program, helperNames)
+      const program = { body } as unknown as Parameters<typeof getOptionHelpers>[0]
+      const { names, entry } = getOptionHelpers(program)
+      const optionCalls = findOptionCalls(program, names)
       if (!optionCalls.length) {
         return null
       }
@@ -141,9 +138,9 @@ export function wevuECharts(options: WevuEChartsPluginOptions = {}): Plugin {
         selected.delete('GridSimpleComponent')
         selected.delete('AxisPointerComponent')
       }
-      return extracted.inject(createRegistrationSource([...selected].sort(), filename))
+      return extracted.inject(createRegistrationSource([...selected].sort(), filename, entry))
     },
   }
 }
 
-export { findOptionCalls, getModuleImports, resolveOptionModules, validateEChartsModules } from './analyzer'
+export { findOptionCalls, resolveOptionModules, validateEChartsModules } from './analyzer'

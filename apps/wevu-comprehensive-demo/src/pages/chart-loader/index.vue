@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EChartsInstance, EChartsItemClickEvent } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
+import { ECharts } from '@wevu/echarts'
 import { provideEChartsBundle } from '@wevu/echarts/injection'
 import { computed, ref, useTemplateRef } from 'wevu'
 import { loadCharts } from './engine'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ECharts from '@wevu/echarts/components/echarts'
+import { ECharts } from '@wevu/echarts'
 import { provideEChartsBundle } from '@wevu/echarts/injection'
 import { ref } from 'wevu'
 import { loadCharts } from '../chart-loader/engine'

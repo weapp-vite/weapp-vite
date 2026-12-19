@@ -1,5 +1,5 @@
+export { default as ECharts } from '../components/echarts/index.vue'
 export { defineEChartsOptions } from './core'
-export { ECharts } from './index'
 export { provideEChartsCanvasBudget, provideZRender } from './injection'
 export { createEChartsInspector, createEChartsOverlay, createEChartsStream, createEChartsTooltip, createHeatmapIndex, createScatterIndex, dispatchMouseEvent, layoutEChartsTooltip } from './platform'
 export * from 'echarts'

@@ -1,4 +1,4 @@
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption } from '@wevu/echarts'
 import { defineEChartsOptions, getMap, registerMap } from '@wevu/echarts/core'
 
 interface Example {

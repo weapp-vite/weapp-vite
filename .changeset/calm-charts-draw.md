@@ -4,6 +4,8 @@
 
 feat(echarts): 新增 Wevu ECharts 组件、跨平台 canvas 适配和 Vite 静态模块分析，支持按需裁剪 ECharts 生产产物，并通过 `provideZRender` 和 `getZr()` 自定义图元绘制与交互。
 
+只需安装 `@wevu/echarts`。配置 `wevuECharts()` 后，从包根入口导入 `ECharts` 和 `defineEChartsOptions` 即可使用默认 Canvas 引擎，无需手动注入。
+
 支持 Canvas 2D 图片地址导出，并可通过 `toBase64()` 读取 2D 和微信旧版画布的图片编码。
 
 触摸结束后自动收起图表提示和轴指示器，支持通过 `touch-leave-delay` 调整读数保留时间。

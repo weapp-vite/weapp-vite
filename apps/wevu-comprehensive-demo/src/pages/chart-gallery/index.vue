@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { EChartsEvents, EChartsInstance } from '@wevu/echarts'
-import { canvasEngine, createHeatmapIndex, createScatterIndex, defineEChartsOptions, provideECharts, provideEChartsOption } from '@wevu/echarts'
-import ECharts from '@wevu/echarts/components/echarts'
+import { createHeatmapIndex, createScatterIndex, defineEChartsOptions, ECharts, provideEChartsOption } from '@wevu/echarts'
 import { createEChartsDiagnostics } from '@wevu/echarts/diagnostics'
 import { computed, onAddToFavorites, onHide, onLoad, onShareAppMessage, onShareTimeline, onShow, onUnload, ref, useTemplateRef } from 'wevu'
 import { batchSize, chartNames, days, getExample, resolveChartIndex, trafficBreak, trafficWindow } from './charts'
@@ -266,7 +265,6 @@ onShareAppMessage(() => {
 onShareTimeline(shareChart)
 onAddToFavorites(shareChart)
 
-provideECharts(canvasEngine)
 function previewOption() {
   const example = getExample(active.value)
   const view = readWindow()

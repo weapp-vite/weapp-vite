@@ -44,7 +44,7 @@ describe('wevuECharts Vite plugin', () => {
       export const option = defineEChartsOptions({ series: [{ type: 'pie' }], tooltip: {} })
     `)
 
-    expect(result).toContain('from \'echarts/charts\'')
+    expect(result).toContain('from \'@wevu/echarts/modules\'')
     expect(result).toContain('PieChart')
     expect(result).toContain('TooltipComponent')
     expect(result).toContain('CanvasRenderer')
@@ -145,7 +145,7 @@ describe('wevuECharts Vite plugin', () => {
       <template><view /></template>
     `, '/project/src/chart.vue')
 
-    expect(result).toContain('from \'echarts/charts\'')
+    expect(result).toContain('from \'@wevu/echarts/modules\'')
     expect(result).toContain('LineChart')
     expect(result).toContain('defineEChartsOptions')
   })

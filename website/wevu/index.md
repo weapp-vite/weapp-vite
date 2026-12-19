@@ -99,7 +99,7 @@ Wevu 不改变小程序“数据驱动 + 模板渲染”的基本模型：你仍
 | 需求 | 选择 | 从这里开始 |
 | --- | --- | --- |
 | 页面隐藏时暂停刷新，断网时提示用户 | [`@wevu/hooks`](/packages/wevu-hooks) | 在 `setup()` 中订阅页面可见性、窗口尺寸和网络状态 |
-| 用折线图展示访问趋势，按需打包图表模块 | [`@wevu/echarts`](/packages/wevu-echarts) | 配置 Vite 插件，在页面中注入 ECharts 引擎 |
+| 用折线图展示访问趋势，按需打包图表模块 | [`@wevu/echarts`](/packages/wevu-echarts) | 配置 Vite 插件，从包根入口导入 `ECharts` 和 `defineEChartsOptions` |
 | 绘制可交互的 2D / 3D 场景或开发小游戏 | [`@wevu/pixijs`](/packages/wevu-pixijs) | 普通页面挂载画布，小游戏按宿主选择启动函数 |
 
 ## 7. 开发产物与源码调试
