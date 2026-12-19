@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from 'node:util'
 /* eslint-disable-next-line e18e/ban-dependencies -- CI 性能对比需要调度两个 checkout 的命令并收集报告。 */
 import { execa } from 'execa'
 import path from 'pathe'
-import { createBenchmarkCheckoutPreparationCommands, createBenchmarkRunnerPreparationCommand, createBenchmarkTemplateDependenciesCommand } from './benchmark-checkout-preparation'
+import { createBenchmarkCheckoutPreparationCommands, createBenchmarkProjectDependenciesCommand, createBenchmarkRunnerPreparationCommand } from './benchmark-checkout-preparation'
 import { assertBenchmarkPrepareCompleted, assertBenchmarkTypeScriptPrepared, createBenchmarkPrepareArgs, discoverBenchmarkTypeScriptProjects } from './benchmarkCheckoutPreparation/typescript'
 import { verifyBenchmarkAppOutputs } from './benchmarkTemplatesPerformance/appOutputs'
 import { parseCliBuildMs } from './benchmarkTemplatesPerformance/cliTiming'
@@ -84,10 +84,10 @@ export async function prepareCheckout(id: CheckoutId, cwd: string) {
     await run(command.command, command.args, cwd)
   }
   const templates = await discoverTemplates(cwd)
-  process.stdout.write(`[templates-perf] ${id} ${commit}: build CLI and selected template dependency dist\n`)
-  const dependencyBuild = createBenchmarkTemplateDependenciesCommand(templates.map(template => template.packageName))
-  await run(dependencyBuild.command, dependencyBuild.args, cwd)
   const referencedProjects = await discoverBenchmarkTypeScriptProjects(cwd)
+  process.stdout.write(`[templates-perf] ${id} ${commit}: build CLI, template and referenced project dependencies\n`)
+  const dependencyBuild = createBenchmarkProjectDependenciesCommand(templates.map(template => template.packageName), referencedProjects)
+  await run(dependencyBuild.command, dependencyBuild.args, cwd)
   for (const project of referencedProjects) {
     process.stdout.write(`[templates-perf] ${id}: prepare referenced project ${project.root}\n`)
     await prepareTypeScriptProject(cwd, project.root)

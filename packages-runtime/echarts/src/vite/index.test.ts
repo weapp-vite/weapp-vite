@@ -12,7 +12,12 @@ function transform(plugin: Plugin, code: string, id = '/project/src/chart.ts') {
     error(message: string) {
       throw new Error(message)
     },
-  } as never, code, id)
+  } as never, code, id, {
+    moduleType: id.endsWith('.ts') ? 'ts' : 'js',
+    rawId: id,
+    attributes: {},
+    phase: 'evaluation',
+  })
 }
 
 describe('wevuECharts Vite plugin', () => {
