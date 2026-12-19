@@ -1,4 +1,4 @@
-import type { MaybeRefOrGetter } from 'wevu'
+import type { MaybeRefOrGetter } from 'wevu/internal-reactivity'
 import type { CanvasBudgetOptions, CanvasBudgetUsage } from './platform/budget'
 import type { EChartsEngine, EChartsLoadingOptions, EChartsOption, EChartsProps, ZRenderSetup } from './types'
 import { inject, provide } from 'wevu'

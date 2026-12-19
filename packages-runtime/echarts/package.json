@@ -28,6 +28,7 @@
     "packageCheck": {
       "runtimeAssets": [
         ".",
+        "./auto",
         "./miniprogram/echarts"
       ]
     }
