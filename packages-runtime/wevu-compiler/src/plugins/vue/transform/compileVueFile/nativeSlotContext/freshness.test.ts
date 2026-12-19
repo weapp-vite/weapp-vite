@@ -81,6 +81,36 @@ describe('native slot context module cache freshness', () => {
     expect((await pending).required).toBe(true)
   })
 
+  it('reuses only static requests after clearing the entire host cache', async () => {
+    const fixture = createAnalysisFixture({
+      '/project/shared.ts': `import './seed'; export function label() { return 1 }`,
+      '/project/seed.ts': `import { inject } from 'wevu'; export const tag = inject('token')`,
+    })
+    expect((await fixture.analyze(component)).required).toBe(true)
+    fixture.cache.clear()
+    expect((await fixture.analyze(component)).required).toBe(true)
+    fixture.files.set('/project/seed.ts', simple)
+    fixture.cache.clear()
+    const restored = await fixture.analyze(component)
+    expect(restored.required).toBe(false)
+    expect(restored.dependencies).toContain('/project/seed.ts')
+  })
+
+  it('never reuses an importer path or classification for identical script text in another directory', async () => {
+    const source = `import './local'; export function label() { return 1 }`
+    const fixture = createAnalysisFixture({
+      '/project/a/shared.ts': source,
+      '/project/a/local.ts': `import { inject } from 'wevu'; export const value = inject('token')`,
+      '/project/b/shared.ts': source,
+      '/project/b/local.ts': simple,
+    })
+    expect((await fixture.analyze(component, '/project/a/Root.vue')).required).toBe(true)
+    const other = await fixture.analyze(component, '/project/b/Root.vue')
+    expect(other.required).toBe(false)
+    expect(other.dependencies).toContain('/project/b/local.ts')
+    expect(other.dependencies).not.toContain('/project/a/local.ts')
+  })
+
   it('tracks a resolver switching from an SFC to a script', async () => {
     const fixture = createAnalysisFixture({
       '/project/shared.ts': shared,

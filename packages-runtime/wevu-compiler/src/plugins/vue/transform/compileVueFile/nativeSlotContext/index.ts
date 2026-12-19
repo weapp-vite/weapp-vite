@@ -3,6 +3,7 @@ import type { ComponentSourceInfo } from '../componentSources'
 import type { SourceFacts } from '../sourceReader'
 import type { CompileVueFileOptions } from '../types'
 import type { ScriptFacts } from './script'
+import { LRUCache } from 'lru-cache'
 import { prepareSfcScriptCompile } from '../../../../../pageDeclaration'
 import { BABEL_TS_MODULE_PARSER_OPTIONS, parse } from '../../../../../utils/babel'
 import { resolveSfcBlockSrc } from '../../../../utils/vueSfc'
@@ -37,6 +38,14 @@ interface InFlightModuleAnalysis {
   promise: Promise<CachedModuleAnalysis | undefined>
   runId: symbol
 }
+
+// 只记早停时从源码提取的静态请求，不保存路径、解析结果、AST 或上下文需求。
+// 新一轮仍要逐条加载当前依赖，只有当前依赖证明 required 时才可以跳过解析。
+const staticRequests = new LRUCache<string, readonly string[]>({
+  max: 256,
+  maxSize: 4 * 1024 * 1024,
+  sizeCalculation: (requests, source) => 2 * source.length + requests.length * 16,
+})
 
 // 模块级静态分析结果按单文件 SourceFacts 弱引用缓存，随宿主 nativeSlotContextCache 删键或清空自动回收。
 const dynamicImportCache = new WeakMap<SourceFacts, boolean>()
@@ -218,17 +227,6 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
         }
       }
     }
-    try {
-      input.ast ??= parse(input.source, BABEL_TS_MODULE_PARSER_OPTIONS)
-    }
-    catch {
-      const result: ScriptFacts = { required: true, imports: new Set(), exports: new Map() }
-      modules.set(id, result)
-      if (parentTracker) {
-        parentTracker.complete = false
-      }
-      return result
-    }
     const tracker: ModuleTracker = { complete: current(), children: new Map() }
     const flight = tracker.complete && !moduleInFlightCache.has(input)
       ? Promise.withResolvers<CachedModuleAnalysis | undefined>()
@@ -239,14 +237,40 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
     analyzingModules.add(id)
     let completedEntry: CachedModuleAnalysis | undefined
     try {
-      const result = await analyzeScript(
-        input.ast,
-        false,
-        undefined,
-        undefined,
-        nextSource => loadModule(nextSource, id, tracker),
-        getSourceHasDynamicImport(input),
-      )
+      const loadChild = (request: string) => loadModule(request, id, tracker)
+      const requests = sharedCache && staticRequests.get(input.source)
+      let result: ScriptFacts | undefined
+      if (requests) {
+        let required = false
+        for (const request of requests) {
+          const child = await loadChild(request)
+          required ||= Boolean(child?.required)
+        }
+        if (required) {
+          result = { required, imports: new Set(requests), exports: new Map() }
+        }
+      }
+      if (!result) {
+        try {
+          input.ast ??= parse(input.source, BABEL_TS_MODULE_PARSER_OPTIONS)
+        }
+        catch {
+          tracker.complete = false
+        }
+        if (input.ast) {
+          result = await analyzeScript(input.ast, false, undefined, undefined, loadChild, getSourceHasDynamicImport(input))
+          if (!requests && tracker.complete && result.staticOnly && tracker.children.size === result.imports.size) {
+            const { imports } = result
+            const specifiers = [...tracker.children.keys()]
+            if (specifiers.every(request => imports.has(request))) {
+              staticRequests.set(input.source, specifiers)
+            }
+          }
+        }
+        else {
+          result = { required: true, imports: new Set(), exports: new Map() }
+        }
+      }
       modules.set(id, result)
       if (tracker.complete && current()) {
         completedEntry = { id, task, result, children: tracker.children }
@@ -334,13 +358,20 @@ export async function analyzeNativeSlotContext({ descriptor, filename, options, 
       await addComponent(node, descriptor, id, components)
       continue
     }
+    // 已分析脚本的直接边仍要参与分类，但不必再读取、归一化同一份源码。
+    const analyzed = modules.get(id)
+    if (analyzed) {
+      node.required ||= analyzed.required
+      await addImports(node, analyzed.imports, id)
+      continue
+    }
     const facts = await sources.load(id)
     if (!facts || facts.invalid) {
       node.required = true
       continue
     }
     if (!facts.descriptor) {
-      const script = modules.get(id) ?? await loadModule(id, id)
+      const script = await loadModule(id, id)
       node.required ||= !script || script.required
       if (script) {
         await addImports(node, script.imports, id)

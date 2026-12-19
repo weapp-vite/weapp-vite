@@ -8,6 +8,7 @@ import { isCompilerMacro, isPrimitive, isSafeApi, propertyName, runtimeModule } 
 
 export interface ScriptFacts {
   required: boolean
+  staticOnly?: true
   imports: Set<string>
   exports: Map<string, Value | undefined>
 }
@@ -140,6 +141,7 @@ export async function analyzeScript(
       && (!component || (!hasStaticVueImport(scriptAst) && !hasStaticVueImport(setupAst)))
     ) {
       // 依赖模块已要求保留上下文且无动态导入时，跳过完整作用域构建与全量 AST 遍历，仅收集顶层静态导入依赖。
+      facts.staticOnly = true
       collectStaticImportSources(scriptAst, facts.imports)
       collectStaticImportSources(setupAst, facts.imports)
       return facts

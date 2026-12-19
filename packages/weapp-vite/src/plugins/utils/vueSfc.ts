@@ -47,7 +47,8 @@ export function createSfcResolveSrcOptions(
       : {}),
     resolveId: async (source, importer) => {
       const resolutions = getCompilerSourceResolutions(configService)
-      const key = importer && compilerSourceResolutionKey(source, compilerSnapshotSourceId(snapshot, importer))
+      // 普通构建没有冻结解析表，直接交给当前 resolver，避免为每条边重复查盘。
+      const key = resolutions?.size && importer && compilerSourceResolutionKey(source, compilerSnapshotSourceId(snapshot, importer))
       if (key && resolutions?.has(key)) {
         const resolved = resolutions.get(key)
         if (importer) {
