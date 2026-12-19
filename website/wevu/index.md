@@ -92,6 +92,16 @@ Wevu 不改变小程序“数据驱动 + 模板渲染”的基本模型：你仍
 - [wevu/router](/wevu/router)：更接近 Vue Router 心智的路由入口
 - [Wevu JSX 类型入口](/wevu/jsx-runtime)：按微信、支付宝、抖音、中立或三端公共源码选择纯类型前缀
 
+### 按需安装的扩展包
+
+下面三个包独立于 `wevu` 主入口。按页面需求安装，不需要全部引入。
+
+| 需求 | 选择 | 从这里开始 |
+| --- | --- | --- |
+| 页面隐藏时暂停刷新，断网时提示用户 | [`@wevu/hooks`](/packages/wevu-hooks) | 在 `setup()` 中订阅页面可见性、窗口尺寸和网络状态 |
+| 用折线图展示访问趋势，按需打包图表模块 | [`@wevu/echarts`](/packages/wevu-echarts) | 配置 Vite 插件，从包根入口导入 `ECharts` 和 `defineEChartsOptions` |
+| 绘制可交互的 2D / 3D 场景或开发小游戏 | [`@wevu/pixijs`](/packages/wevu-pixijs) | 普通页面挂载画布，小游戏按宿主选择启动函数 |
+
 ## 7. 开发产物与源码调试
 
 `wevu` 默认入口指向压缩后的生产产物，用来降低小程序包体积。发布包里也会同时包含一份未压缩并带 sourcemap 的开发产物：

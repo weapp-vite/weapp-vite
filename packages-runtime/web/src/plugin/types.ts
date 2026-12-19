@@ -76,6 +76,11 @@ export interface WeappWebPluginOptions {
   }
   /** @internal */
   __autoImportResolvers?: WebComponentResolver[]
+  /**
+   * 复用宿主的静态重导出解析，不在 Web 端另建一套包入口解析规则。
+   * @internal
+   */
+  __resolveComponentExport?: (file: string, name: string, resolveId: ResolveWebModuleId) => Promise<string | undefined>
   /** @internal */
   __resolveAppConfig?: (appConfigPath: string) => Promise<Record<string, unknown> | undefined>
 }
@@ -134,6 +139,7 @@ export interface ScanResult {
 }
 
 export interface ScanState {
+  resolveComponentExport?: WeappWebPluginOptions['__resolveComponentExport']
   moduleMeta: Map<string, ModuleMeta>
   pageNavigationMap: Map<string, NavigationBarConfig>
   templateComponentMap: Map<string, Record<string, string>>

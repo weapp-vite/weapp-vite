@@ -1,10 +1,15 @@
+import type { BenchmarkTypeScriptProject } from './benchmarkCheckoutPreparation/typescript'
+
 export interface BenchmarkCheckoutPreparationCommand {
   command: string
   args: string[]
 }
 
-/** 准备被测模板的依赖闭包，不把模板自身的构建计入准备阶段。 */
-export function createBenchmarkTemplateDependenciesCommand(packageNames: string[]): BenchmarkCheckoutPreparationCommand {
+/** prepare 会加载每个引用项目的 Vite 配置。只构建依赖，不预先构建被测项目本身。 */
+export function createBenchmarkProjectDependenciesCommand(
+  packageNames: string[],
+  referencedProjects: readonly Pick<BenchmarkTypeScriptProject, 'root'>[],
+): BenchmarkCheckoutPreparationCommand {
   return {
     command: 'pnpm',
     args: [
@@ -12,6 +17,7 @@ export function createBenchmarkTemplateDependenciesCommand(packageNames: string[
       '--filter',
       'weapp-vite...',
       ...Array.from(new Set(packageNames)).sort().flatMap(name => ['--filter', `${name}^...`]),
+      ...referencedProjects.flatMap(({ root }) => ['--filter', `{${root}}^...`]),
       '--if-present',
       'build',
     ],

@@ -1,5 +1,11 @@
 <script lang="ts">
-import { defineComponent } from 'wevu'
+import { defineComponent, onHide, ref } from 'wevu'
+
+const tabPages = new Set([
+  '/pages/index/index',
+  '/pages/ui-tdesign/index',
+  '/pages/ui-vant/index',
+])
 
 export default defineComponent({
   data() {
@@ -10,6 +16,10 @@ export default defineComponent({
         { title: '页面布局', desc: 'default / admin / 原生 layout + slot', path: '/pages/layouts/index', icon: '🪟' },
         { title: '分包场景', desc: '多个普通分包与多个独立分包', path: '/pages/subpackage-scenarios/index', icon: '📦' },
         { title: '基础响应式', desc: 'reactive, ref, 嵌套对象响应式', path: '/pages/basic/index', icon: '🎯' },
+        { title: 'ECharts', desc: '按需模块、图表事件与动态更新', path: '/pages/echarts/index', icon: '📈' },
+        { title: 'AED 按压训练', desc: '胸廓回弹与实时深度波形 · 模拟', path: '/pages/echarts/aed', icon: 'AED' },
+        { title: '图表画廊', desc: '23 种系列 · 66 个示例', path: '/pages/chart-gallery/index', icon: '66' },
+        { title: '异步图表', desc: '点击后从普通分包加载引擎', path: '/pages/chart-loader/index', icon: 'JS' },
         { title: '计算属性', desc: 'computed 只读和可写模式', path: '/pages/computed/index', icon: '🧮' },
         { title: '侦听器', desc: 'watch immediate, deep 选项', path: '/pages/watch/index', icon: '👀' },
         { title: '生命周期', desc: '所有生命周期钩子演示', path: '/pages/lifecycle/index', icon: '♻️' },
@@ -35,20 +45,44 @@ export default defineComponent({
       ],
     }
   },
-  methods: {
-    navigateTo(event: any) {
+  setup() {
+    const openingPath = ref('')
+    const failedPath = ref('')
+    let navigation = 0
+    onHide(() => {
+      navigation++
+      openingPath.value = ''
+      failedPath.value = ''
+    })
+
+    function navigateTo(event: WechatMiniprogram.TouchEvent) {
+      if (openingPath.value) {
+        return
+      }
       const { path } = event.currentTarget.dataset
-      const tabPages = new Set([
-        '/pages/index/index',
-        '/pages/ui-tdesign/index',
-        '/pages/ui-vant/index',
-      ])
       if (tabPages.has(path)) {
         wx.switchTab({ url: path })
         return
       }
-      wx.navigateTo({ url: path })
-    },
+      failedPath.value = ''
+      openingPath.value = path
+      const request = ++navigation
+      wx.navigateTo({
+        url: path,
+        fail: () => {
+          if (request === navigation) {
+            failedPath.value = path
+          }
+        },
+        complete: () => {
+          if (request === navigation) {
+            openingPath.value = ''
+          }
+        },
+      })
+    }
+
+    return { openingPath, failedPath, navigateTo }
   },
 })
 </script>
@@ -74,7 +108,7 @@ export default defineComponent({
             {{ item.title }}
           </text>
           <text class="feature-desc">
-            {{ item.desc }}
+            {{ openingPath === item.path ? '正在打开…' : failedPath === item.path ? '打开失败，点击重试' : item.desc }}
           </text>
         </view>
       </view>

@@ -147,6 +147,30 @@ describe('web Vue SFC contracts', () => {
     }
   })
 
+  it('maps aliased package exports to their SFC without registering script exports', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'weapp-web-named-sfc-'))
+    const srcRoot = join(root, 'src')
+    const filename = join(srcRoot, 'pages/index.vue')
+    const pkg = join(root, 'node_modules/demo-ui')
+    const entry = join(pkg, 'index.mjs')
+    const card = join(pkg, 'card.vue')
+    await writeFixtureFile(card, '<template><view>card</view></template>')
+    const state = createEmptyScanState()
+    state.resolveComponentExport = async (file, name) => file === entry && name === 'Card' ? card : entry
+    const result = await compileWebVueSfc({
+      source: `<script setup>
+import { Card as StatusCard, Button } from 'demo-ui'
+</script>
+<template><StatusCard /><Button /></template>`,
+      filename,
+      meta: createMeta('page', filename),
+      srcRoot,
+      state,
+      resolveId: async request => request === 'demo-ui' ? entry : undefined,
+    })
+    expect(JSON.parse(result.config!).usingComponents).toEqual({ 'status-card': '../../node_modules/demo-ui/card.vue' })
+  })
+
   it('handles unresolved local and bare auto-using component imports', async () => {
     const root = await mkdtemp(join(tmpdir(), 'weapp-web-sfc-auto-using-'))
     const srcRoot = join(root, 'src')
