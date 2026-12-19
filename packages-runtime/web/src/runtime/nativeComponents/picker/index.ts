@@ -30,16 +30,6 @@ function clonePickerValue(value: unknown): unknown {
   return Array.isArray(value) ? value.map(item => clonePickerValue(item)) : value
 }
 
-function isPickerRangeCompatible(range: unknown, mode: ReturnType<typeof resolvePickerMode>) {
-  if (mode === 'multiSelector') {
-    return Array.isArray(range) && range.length > 0 && range.every(Array.isArray)
-  }
-  if (mode === 'selector') {
-    return Array.isArray(range) && range.length > 0 && !range.some(Array.isArray)
-  }
-  return true
-}
-
 export class WeappPicker extends BaseElement {
   static observedAttributes = [...getNativeComponentDescriptor('picker')!.attributes]
 
@@ -193,24 +183,26 @@ export class WeappPicker extends BaseElement {
   #syncExternalValue() {
     const mode = resolvePickerMode(this.getAttribute('mode'))
     const external = this.value
-    const externalKey = Array.isArray(external) ? external.join(',') : external
+    const externalKey = Array.isArray(external) ? external.join() : external
     const externalUnchanged = externalKey === this.#externalKey
     this.#externalKey = externalKey
-    if (this.#open && mode === 'multiSelector' && mode === this.#openMode && externalUnchanged) {
-      const columns = resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
-      const lengths = columns.map(column => column.length)
+    const selectorMode = mode === 'selector'
+    const multiSelectorMode = mode === 'multiSelector'
+    const columns = selectorMode || multiSelectorMode
+      ? resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
+      : []
+    const lengths = columns.map(column => column.length)
+    if (this.#open && multiSelectorMode && mode === this.#openMode && externalUnchanged) {
       this.#committedValue = normalizePickerIndexes(this.#committedValue, lengths)
       this.#draftValue = normalizePickerIndexes(this.#draftValue, lengths)
       this.#renderEditors()
       return
     }
-    if (mode === 'selector') {
-      const columns = resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
-      this.#committedValue = normalizePickerIndex(external, columns[0]!.length)
+    if (selectorMode) {
+      this.#committedValue = normalizePickerIndex(external, lengths[0]!)
     }
-    else if (mode === 'multiSelector') {
-      const columns = resolvePickerColumns(this.range, mode, this.getAttribute('range-key') ?? undefined)
-      this.#committedValue = normalizePickerIndexes(external, columns.map(column => column.length))
+    else if (multiSelectorMode) {
+      this.#committedValue = normalizePickerIndexes(external, lengths)
     }
     else if (mode === 'date') {
       this.#committedValue = typeof external === 'string' && external
@@ -225,7 +217,11 @@ export class WeappPicker extends BaseElement {
     }
     if (this.#open) {
       this.#draftValue = clonePickerValue(this.#committedValue)
-      if (isPickerRangeCompatible(this.range, mode)) {
+      const range = this.range as unknown[]
+      const compatible = mode === 'multiSelector'
+        ? Array.isArray(range) && range.every(Array.isArray)
+        : mode !== 'selector' || !Array.isArray(range?.[0])
+      if (compatible) {
         this.#openMode = mode
       }
       this.#renderEditors()
