@@ -7,9 +7,9 @@ import type {
   TopologyRescanRequest,
 } from './types'
 import { createDebugger } from '../debugger'
-import { withRealpathScope } from '../utils/realpathScope'
+import { createBuildRealpathCache, withRealpathScope } from '../utils/realpathScope'
 import { normalizeFsResolvedId } from '../utils/resolvedId'
-import { parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from './protocol'
+import { isLogicalEntryId, parseLogicalEntryId, parseSidecarModuleId, parseSidecarSourceRequest } from './protocol'
 import { collectBuildStartIds, collectDevStartNodes, hasBuildModule, hasDevModule, normalizeSourceId } from './traversal'
 
 const debug = createDebugger('weapp-vite:module-graph')
@@ -60,6 +60,13 @@ export function createModuleGraphService(): ModuleGraphService {
   const pluginContexts = new Map<object, BuildGraphContext>()
   const pluginContextTokens = new Map<object, object>()
   let pluginContext: BuildGraphContext | undefined
+  const warmupClosers = new Set<() => void>()
+  function invalidateWarmupPaths() {
+    for (const close of warmupClosers) {
+      close()
+    }
+    warmupClosers.clear()
+  }
   let devServerBinding: object | undefined
   let devServer: DevServerGraphHost | undefined
   let topologyRescan: TopologyRescanRequest | undefined
@@ -239,19 +246,23 @@ export function createModuleGraphService(): ModuleGraphService {
         continue
       }
       visited.add(request)
-      try {
-        await server.transformRequest(request)
+      let module = typeof target === 'string' ? server.moduleGraph.getModuleById(request) : target
+      // Vite 失效时清空 transformResult。已热节点仍须展开当前依赖，子节点可能独立失效。
+      if (!module?.transformResult) {
+        try {
+          await server.transformRequest(request)
+        }
+        catch (error) {
+          debug?.(`dev graph 预热跳过无法展开的 external 终点 ${request}: ${String(error)}`)
+          continue
+        }
+        if (devServerBinding !== binding) {
+          return
+        }
+        if (typeof target === 'string') {
+          module = server.moduleGraph.getModuleById(request)
+        }
       }
-      catch (error) {
-        debug?.(`dev graph 预热跳过无法展开的 external 终点 ${request}: ${String(error)}`)
-        continue
-      }
-      if (devServerBinding !== binding) {
-        return
-      }
-      const module = typeof target === 'string'
-        ? server.moduleGraph.getModuleById(request)
-        : target
       for (const dependency of module?.importedModules ?? []) {
         const dependencyRequest = dependency.url ?? dependency.id
         if (dependencyRequest && !visited.has(dependencyRequest)) {
@@ -270,11 +281,13 @@ export function createModuleGraphService(): ModuleGraphService {
     },
     unbindBuildContext,
     bindDevServer(server) {
+      invalidateWarmupPaths()
       const binding = {}
       devServerBinding = binding
       devServer = server
       return () => {
         if (devServerBinding === binding) {
+          invalidateWarmupPaths()
           devServerBinding = undefined
           devServer = undefined
         }
@@ -289,6 +302,7 @@ export function createModuleGraphService(): ModuleGraphService {
       pluginContext = context
     },
     resetSession() {
+      invalidateWarmupPaths()
       buildContexts.clear()
       buildContextTokens.clear()
       pluginContexts.clear()
@@ -328,6 +342,7 @@ export function createModuleGraphService(): ModuleGraphService {
       })
     },
     invalidate(rawFile) {
+      invalidateWarmupPaths()
       return withRealpathScope(() => {
         const file = normalizeSourceId(rawFile)
         const affected = collectAffectedEntries(file)
@@ -383,6 +398,7 @@ export function createModuleGraphService(): ModuleGraphService {
       entryDependencies.delete(normalizeSourceId(rawOwnerId))
     },
     recordChangedFile(rawFile, event) {
+      invalidateWarmupPaths()
       const file = normalizeSourceId(rawFile)
       pendingChanges.set(file, event)
     },
@@ -415,9 +431,23 @@ export function createModuleGraphService(): ModuleGraphService {
       if (!server || !usesUnbundledDevGraph() || typeof context.getModuleIds !== 'function') {
         return
       }
-      const logicalEntryIds = Array.from(context.getModuleIds()).filter(id => parseLogicalEntryId(id))
+      const logicalEntryIds = Array.from(context.getModuleIds()).filter(isLogicalEntryId)
       const visited = new Set<string>()
-      await Promise.all(logicalEntryIds.map(id => warmDevModule(id, server, binding, visited)))
+      if (!logicalEntryIds.length) {
+        return
+      }
+      // 入口、侧车和 Vite 解析钩子共享本轮预热的成功路径；不能把结果保留到下一次同步。
+      const paths = createBuildRealpathCache()
+      paths.begin()
+      warmupClosers.add(paths.close)
+      try {
+        const warm = paths.wrap(warmDevModule)
+        await Promise.all(logicalEntryIds.map(id => warm(id, server, binding, visited)))
+      }
+      finally {
+        warmupClosers.delete(paths.close)
+        paths.close()
+      }
     },
     getTransformDependencies(sourceId) {
       if (!transformDependencies.size) {

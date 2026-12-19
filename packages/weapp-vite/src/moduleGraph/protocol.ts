@@ -72,10 +72,6 @@ function normalizeSidecarRequest(ownerId: string, sourceId: string, kind: Sideca
   }
 }
 
-function decodePath(id: string) {
-  return normalizeProtocolPath(decodeURIComponent(id))
-}
-
 function resolveProtocolPrefix(id: string, virtualPrefix: string, resolvedPrefix: string) {
   if (id.startsWith(resolvedPrefix)) {
     return id.slice(resolvedPrefix.length)
@@ -97,7 +93,7 @@ export function createLogicalEntrySpecifier(sourceId: string, type: LogicalEntry
   return serializeLogicalEntry({ sourceId: normalizeProtocolPath(sourceId), type }, WEAPP_VITE_LOGICAL_ENTRY_VIRTUAL_PREFIX)
 }
 
-export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined {
+function readLogicalEntry(id: string): LogicalEntryRequest | undefined {
   const request = resolveProtocolPrefix(
     id,
     WEAPP_VITE_LOGICAL_ENTRY_VIRTUAL_PREFIX,
@@ -119,9 +115,22 @@ export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined
     return
   }
   return {
-    sourceId: decodePath(normalizedRequest.slice(separator + 1)),
+    sourceId: decodeURIComponent(normalizedRequest.slice(separator + 1)),
     type,
   }
+}
+
+/** 图预热仅需识别合法入口，路径身份由加载阶段解析。 */
+export function isLogicalEntryId(id: string): boolean {
+  return readLogicalEntry(id) !== undefined
+}
+
+export function parseLogicalEntryId(id: string): LogicalEntryRequest | undefined {
+  const entry = readLogicalEntry(id)
+  if (entry) {
+    entry.sourceId = normalizeProtocolPath(entry.sourceId)
+  }
+  return entry
 }
 
 function serializeSidecarModule(request: SidecarModuleRequest, prefix: string) {

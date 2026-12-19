@@ -35,12 +35,8 @@ function resolveIncrementalHmrWxmlTargetIds(state: CorePluginState) {
         targets.add(template)
       }
     }
-    const candidates = [
-      entryId,
-      ctx.configService.relativeAbsoluteSrcRoot(entryId),
-      removeExtensionDeep(entryId),
-      removeExtensionDeep(ctx.configService.relativeAbsoluteSrcRoot(entryId)),
-    ]
+    const relativeId = ctx.configService.relativeAbsoluteSrcRoot(entryId)
+    const candidates = [entryId, relativeId, removeExtensionDeep(entryId), removeExtensionDeep(relativeId)]
     for (const candidate of candidates) {
       const entry = entriesMap.get(candidate)
       if (entry && 'templatePath' in entry && entry.templatePath) {

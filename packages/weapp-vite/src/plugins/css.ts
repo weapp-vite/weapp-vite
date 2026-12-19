@@ -383,6 +383,17 @@ function emitMissingManagedStyleAssets(ctx: CompilerContext, pluginCtx: CssEmitP
   if (!emittedSource?.size) {
     return
   }
+  // 只有缺失的托管样式需要反查入口，普通页面不必逐个解析输出路径。
+  let missing = false
+  for (const [name, source] of emittedSource) {
+    if (!bundle[name] && hasManagedCompilerOutputMarker(source)) {
+      missing = true
+      break
+    }
+  }
+  if (!missing) {
+    return
+  }
   for (const output of Object.values(bundle)) {
     if (output.type !== 'chunk' || !output.facadeModuleId) {
       continue

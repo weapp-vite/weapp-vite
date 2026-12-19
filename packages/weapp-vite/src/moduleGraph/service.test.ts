@@ -259,6 +259,21 @@ describe('ModuleGraphService', () => {
     expect(transformRequest).toHaveBeenCalledWith(dependencyId)
   })
 
+  it('walks through warm Vite nodes to retransform invalidated descendants', async () => {
+    const id = createLogicalEntryId('/src/app.ts', 'app')
+    const leaf = { url: '/theme.scss', transformResult: null }
+    const parent = { url: '/theme.css', transformResult: {}, importedModules: new Set([leaf]) }
+    const root = { id, transformResult: {}, importedModules: new Set([parent]) }
+    const transformRequest = vi.fn(async (_url: string) => undefined)
+    const service = createModuleGraphService()
+    service.bindDevServer({
+      moduleGraph: { getModuleById: () => root, getModulesByFile: () => undefined, invalidateModule: vi.fn() },
+      transformRequest,
+    })
+    await service.syncDevGraph({ getModuleIds: () => [id] })
+    expect(transformRequest).toHaveBeenCalledExactlyOnceWith('/theme.scss')
+  })
+
   it('deduplicates shared module transformRequest calls across logical entries within one syncDevGraph pass', async () => {
     const firstLogical = createLogicalEntryId('/project/src/pages/first/index.ts', 'page')
     const secondLogical = createLogicalEntryId('/project/src/pages/second/index.ts', 'page')
