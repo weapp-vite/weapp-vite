@@ -1,9 +1,10 @@
 import type { ResolveSharedChunkNameOptions } from './chunkStrategy'
-import { parseSidecarSourceRequest } from '../moduleGraph/protocol'
+import { isResolvedGraphWrapper, parseSidecarSourceMetadata } from '../moduleGraph/protocol'
 import { isLogicalEntrySource } from '../moduleGraph/traversal'
 import { withRealpathScope } from '../utils/realpathScope'
 import { resolveSharedChunkName } from './chunkStrategy'
 import { createHoistRootResolver } from './chunkStrategy/naming'
+import { getTakeImporters } from './chunkStrategy/state'
 
 export type AdvancedChunkNameResolver = (
   id: string,
@@ -48,24 +49,27 @@ export function createAdvancedChunkNameResolver(options: AdvancedChunkResolverOp
     : undefined
 
   return (id, ctx) => withRealpathScope(() => {
-    if (parseSidecarSourceRequest(id)) {
+    if (parseSidecarSourceMetadata(id)) {
       return undefined
     }
-    if (isLogicalEntrySource(id, ctx.getModuleInfo(id)?.importers)) {
+    const info = ctx.getModuleInfo(id)
+    // 单一消费者的图包装模块不会独立分块，不能将虚拟 ID 当作磁盘路径探测。
+    if (isResolvedGraphWrapper(id)
+      && (info?.importers?.length ?? 0) <= 1 && !info?.dynamicImporters?.length && !getTakeImporters(id)?.size) {
       return undefined
     }
-    const subPackageRoots = Array.from(getSubPackageRoots())
-    const relativeId = relativeAbsoluteSrcRoot(id)
-    const resolvedMode = resolveSharedMode ? resolveSharedMode(relativeId, id) : sharedMode
+    if (isLogicalEntrySource(id, info?.importers)) {
+      return undefined
+    }
     // vendor 桶与分包落位由命名层按消费者统一决策，避免依赖产物名后缀二次改名丢失消费者信息。
     return resolveSharedChunkName({
       id,
       ctx,
       relativeAbsoluteSrcRoot,
-      subPackageRoots,
+      subPackageRoots: getSubPackageRoots(),
       strategy,
       forceDuplicateTester,
-      sharedMode: resolvedMode,
+      sharedMode,
       resolveSharedMode,
       resolveSharedPath,
       isVendor,

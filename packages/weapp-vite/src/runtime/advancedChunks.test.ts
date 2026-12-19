@@ -255,6 +255,24 @@ describe('advanced chunk resolvers', () => {
     expect(resolveAdvancedChunkName(`${ROOT}/shared.ts`, ctx)).toBe('common')
   })
 
+  it('does not probe virtual wrappers as files but still groups shared wrappers', () => {
+    const id = createSidecarModuleId(`${ROOT}/card.vue`, `${ROOT}/icon.vue`, 'using-component')
+    const entry = createLogicalEntryId(`${ROOT}/card.vue`, 'component')
+    const resolve = createAdvancedChunkNameResolver({
+      vendorsMatchers: [],
+      relativeAbsoluteSrcRoot() {
+        throw new Error('unexpected disk lookup')
+      },
+      getSubPackageRoots: () => [],
+      strategy: 'hoist',
+    })
+    const ctx = createCtx({ [id]: [entry] })
+    expect(resolve(id, ctx)).toBeUndefined()
+    expect(resolve(entry, ctx)).toBeUndefined()
+    const shared = createAdvancedChunkNameResolver({ vendorsMatchers: [], relativeAbsoluteSrcRoot, getSubPackageRoots: () => [], strategy: 'hoist' })
+    expect(shared(id, createCtx({ [id]: ['a', 'b'] }))).toBe('common')
+  })
+
   it('keeps source-graph-only sidecars out of output chunk naming', () => {
     const resolveAdvancedChunkName = createAdvancedChunkNameResolver({
       vendorsMatchers: [[/[\\/]node_modules[\\/]/gi]],

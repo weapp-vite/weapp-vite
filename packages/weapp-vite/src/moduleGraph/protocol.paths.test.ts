@@ -13,6 +13,7 @@ import {
   parseSidecarModuleId,
   parseSidecarSourceMetadata,
   parseSidecarSourceRequest,
+  parseStyleSidecar,
   resolveVirtualModuleId,
 } from './protocol'
 
@@ -42,6 +43,21 @@ afterEach(() => {
 })
 
 describe('protocol path identity', () => {
+  it('only resolves emitting style sources and observes a changed junction on the next read', () => {
+    const { alias, second, source, expected } = fixture()
+    const request = `${source}?weapp-vite-sidecar-owner=${encodeURIComponent(`${source}.owner`)}&weapp-vite-sidecar=`
+    const native = vi.spyOn(realpathSync, 'native')
+    expect(parseStyleSidecar(source)).toBeUndefined()
+    expect(parseStyleSidecar(`${request}template&raw&lang.js`)).toBeNull()
+    expect(parseStyleSidecar(`${request}style&raw&lang.js`)).toBeNull()
+    expect(native).not.toHaveBeenCalled()
+    expect(parseStyleSidecar(`${request}style&lang.css`)).toEqual({ sourceId: expected[0] })
+    expect(native).toHaveBeenCalledTimes(1)
+    unlinkSync(alias)
+    symlinkSync(second, alias, 'junction')
+    expect(parseStyleSidecar(`${request}style&lang.css`)).toEqual({ sourceId: expected[1] })
+  })
+
   it('validates sidecar metadata without resolving file identity', () => {
     const { source } = fixture()
     const owner = encodeURIComponent(source)

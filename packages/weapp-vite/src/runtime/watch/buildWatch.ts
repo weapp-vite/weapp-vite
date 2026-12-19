@@ -122,6 +122,9 @@ export function createBuildWatchFilter(
 ): BuildWatchFilter {
   const include = asArray(options?.include)
   const exclude = asArray(options?.exclude)
+  if (!include.length && !exclude.length) {
+    return { accepts: () => true, ignored: () => false, targets: [] }
+  }
   const includePatterns = include.map(pattern => compilePattern(pattern, cwd))
   const excludePatterns = exclude.map(pattern => compilePattern(pattern, cwd))
   const targets = [...new Set(include.flatMap((pattern) => {
@@ -134,10 +137,6 @@ export function createBuildWatchFilter(
   let alwaysKey: string | undefined
   let always: Array<{ root: string, physicalRoot: string }> = []
 
-  const aliases = (file: string) => {
-    const normalized = absolute(file, cwd)
-    return [normalized, physicalPath(normalized)]
-  }
   const resolveAlways = () => {
     const files = typeof alwaysWatch === 'function' ? [...alwaysWatch()] : alwaysWatch
     const roots = [...new Set(Array.from(files, file => absolute(file, cwd)))]
@@ -149,22 +148,24 @@ export function createBuildWatchFilter(
   }
   const isAlwaysWatch = (file: string) => always.some(({ root, physicalRoot }) => contains(root, file) || contains(physicalRoot, file))
   const containsAlwaysWatch = (file: string) => always.some(({ root, physicalRoot }) => contains(file, root) || contains(file, physicalRoot))
-  const isExcluded = (file: string) => matchesPatterns(excludePatterns, aliases(file))
-  const isIncluded = (file: string) => includePatterns.length === 0 || matchesPatterns(includePatterns, aliases(file))
 
   return {
     accepts(file) {
       resolveAlways()
       const normalized = absolute(file, cwd)
-      return isAlwaysWatch(normalized) || (!isExcluded(normalized) && isIncluded(normalized))
+      if (isAlwaysWatch(normalized)) {
+        return true
+      }
+      const fileAliases = [normalized, physicalPath(normalized)]
+      return !matchesPatterns(excludePatterns, fileAliases) && (!includePatterns.length || matchesPatterns(includePatterns, fileAliases))
     },
     ignored(file, stats) {
       resolveAlways()
       const normalized = absolute(file, cwd)
-      const fileAliases = aliases(normalized)
       if (isAlwaysWatch(normalized) || containsAlwaysWatch(normalized)) {
         return false
       }
+      const fileAliases = [normalized, physicalPath(normalized)]
       const excludedIndex = lastMatchingPatternIndex(excludePatterns, fileAliases)
       if (excludedIndex >= 0) {
         // 后续否定模式可能重新纳入后代，不能在此剪断 Chokidar 的目录遍历。

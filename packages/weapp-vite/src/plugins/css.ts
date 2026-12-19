@@ -7,7 +7,7 @@ import type { StyleSidecarGroup } from './css/sidecarGrouping'
 import { fs } from '@weapp-core/shared/fs'
 import path from 'pathe'
 import { resolveGraphOutputOwner } from '../moduleGraph/outputMetadata'
-import { parseSidecarSourceRequest } from '../moduleGraph/protocol'
+import { parseSidecarSourceMetadata, parseStyleSidecar } from '../moduleGraph/protocol'
 import { isSourceStyleExtension } from '../platforms/sourceAssets'
 import { getHmrStyleUpdatePlan } from '../runtime/hmrStyleUpdate'
 import { changeFileExtension, isJsOrTs } from '../utils'
@@ -1081,8 +1081,8 @@ export function css(ctx: CompilerContext): Plugin[] {
         beginStylePreprocessing(ctx, this)
       },
       async transform(code, id) {
-        const sidecar = parseSidecarSourceRequest(id)
-        if (!resolvedConfig || (sidecar && (sidecar.kind !== 'style' || sidecar.dependencyOnly)) || (!sidecar && !shouldPreprocessWithVite(id))) {
+        const sidecar = parseStyleSidecar(id)
+        if (!resolvedConfig || sidecar === null || (!sidecar && !shouldPreprocessWithVite(id))) {
           return null
         }
         const sourceId = normalizeFsResolvedId(sidecar?.sourceId ?? id, { stripLeadingNullByte: true })
@@ -1113,7 +1113,7 @@ export function css(ctx: CompilerContext): Plugin[] {
               ...sharedFiles,
             ])
             for (const id of this.getModuleIds()) {
-              if (parseSidecarSourceRequest(id)?.dependencyOnly || /[?&](?:raw|url)(?:[=&]|$)/.test(id)) {
+              if (parseSidecarSourceMetadata(id)?.dependencyOnly || /[?&](?:raw|url)(?:[=&]|$)/.test(id)) {
                 continue
               }
               const file = normalizeFsResolvedId(id, { stripLeadingNullByte: true })
@@ -1170,8 +1170,8 @@ export function css(ctx: CompilerContext): Plugin[] {
         },
       },
       async transform(code, id) {
-        const sidecar = parseSidecarSourceRequest(id)
-        if (!sidecar && resolvedConfig && hasStylePreprocessing(ctx, this) && shouldPreprocessWithVite(id)) {
+        const sidecar = parseStyleSidecar(id)
+        if (sidecar === undefined && resolvedConfig && hasStylePreprocessing(ctx, this) && shouldPreprocessWithVite(id)) {
           // 普通图内样式同样已经过 Vite CSS；只保存规范请求，避免混淆不同 query 的转换。
           try {
             const sourceId = normalizeFsResolvedId(id, { stripLeadingNullByte: true })
@@ -1181,7 +1181,7 @@ export function css(ctx: CompilerContext): Plugin[] {
           catch {}
           return null
         }
-        if (!sidecar || sidecar.kind !== 'style' || sidecar.dependencyOnly) {
+        if (!sidecar) {
           return null
         }
         const sourceId = normalizeFsResolvedId(sidecar.sourceId, { stripLeadingNullByte: true })
