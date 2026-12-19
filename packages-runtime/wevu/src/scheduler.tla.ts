@@ -7,7 +7,7 @@
  * 模型边界（有限状态空间）：
  * - 2 个任务槽位（`j1`、`j2`）分别对应 `jobQueue`、`deferredJobQueue`、`flushedJobs`
  * - `flushPhase` 建模同步遍历（`sync`）、等待异步任务（`awaitPending`）与空闲（`idle`）
- * - 验证：空闲时 `isFlushPending` 与 `hasCurrentFlushPromise` 一致、重入已执行任务必须进入延迟队列、
+ * - 验证：空闲时 `isFlushPending` 与 `currentFlushOwner` 一致、重入已执行任务必须进入延迟队列、
  *   以及任何入队任务（包括在异步任务失败同时触发的重入延迟任务）最终都能排空且不会锁死调度器。
  */
 

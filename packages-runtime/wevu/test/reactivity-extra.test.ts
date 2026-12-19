@@ -112,6 +112,53 @@ describe('utils and scheduler', () => {
     await expect(nextTick()).resolves.toBeUndefined()
     expect(calls).toEqual(['deferred-1', 'deferred-2', 'after-recovery'])
   })
+
+  it('preserves primary error when deferred job also fails or follows a sync error', async () => {
+    const calls: string[] = []
+
+    let syncReentered = false
+    const syncDeferred = () => {
+      calls.push(syncReentered ? 'sync-deferred-2' : 'sync-deferred-1')
+      if (!syncReentered) {
+        syncReentered = true
+        queueJob(syncDeferred)
+      }
+    }
+    queueJob(() => {
+      calls.push('sync-fail')
+      throw new Error('primary sync error')
+    })
+    queueJob(syncDeferred)
+    await expect(nextTick()).rejects.toThrow('primary sync error')
+    expect(calls).toEqual(['sync-fail', 'sync-deferred-1', 'sync-deferred-2'])
+
+    let asyncReentered = false
+    const throwingDeferred = () => {
+      calls.push(asyncReentered ? 'async-deferred-2' : 'async-deferred-1')
+      if (!asyncReentered) {
+        asyncReentered = true
+        queueJob(throwingDeferred)
+        return
+      }
+      throw new Error('secondary deferred error')
+    }
+    queueJob(() => Promise.reject(new Error('primary async error')))
+    queueJob(throwingDeferred)
+    await expect(nextTick()).rejects.toThrow('primary async error')
+
+    queueJob(() => {
+      calls.push('still-alive')
+    })
+    await expect(nextTick()).resolves.toBeUndefined()
+    expect(calls).toEqual([
+      'sync-fail',
+      'sync-deferred-1',
+      'sync-deferred-2',
+      'async-deferred-1',
+      'async-deferred-2',
+      'still-alive',
+    ])
+  })
 })
 
 describe('ref and customRef branches', () => {

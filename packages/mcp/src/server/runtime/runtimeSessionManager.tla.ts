@@ -18,6 +18,7 @@ type OpPhase = 'idle' | 'acquired' | 'running' | 'closing' | 'disposing'
 let opPhase: OpPhase = 'idle'
 let sharedSession: SessionGen = 'none'
 let sharedRefCount = 0
+let sharedCloseRequested = false
 
 let attachedSession: SessionGen = 'none'
 let attachedReleased = false
@@ -25,12 +26,19 @@ let ownedSession: SessionGen = 'none'
 let listenersBound = false
 
 let nextGen: 'gen1' | 'gen2' = 'gen1'
-let runFailed = false
 
-/** 对应 `withMiniProgram` 进入 `withRuntimeLease` 并完成 `acquireSharedMiniProgram`。 */
+/**
+ * 对应 `withMiniProgram` 进入 `withRuntimeLease` 并完成 `acquireSharedMiniProgram`。
+ * 若已有条目处于 `closeRequested`（上次关闭失败待重试），`acquireSharedMiniProgram` 会先完成关闭再创建新代际会话。
+ */
 export function startWithMiniProgram() {
   if (opPhase !== 'idle') {
     return
+  }
+  if (sharedSession !== 'none' && sharedCloseRequested) {
+    sharedSession = 'none'
+    sharedRefCount = 0
+    sharedCloseRequested = false
   }
   if (sharedSession === 'none') {
     sharedSession = nextGen
@@ -38,7 +46,6 @@ export function startWithMiniProgram() {
     ownedSession = sharedSession
   }
   sharedRefCount += 1
-  runFailed = false
   opPhase = 'acquired'
 }
 
@@ -69,14 +76,13 @@ export function attachAndRun() {
 }
 
 /**
- * 对应 `runner(miniProgram)` 完成或抛错后，在 `withMiniProgram` 中无条件执行 `releaseSharedMiniProgram`。
+ * 对应 `runner(miniProgram)` 结束（成功或抛错）后，`withMiniProgram` 无条件执行 `releaseSharedMiniProgram`。
  * @fair
  */
-export function finishWithMiniProgram(failed: boolean) {
+export function finishWithMiniProgram() {
   if (opPhase !== 'running') {
     return
   }
-  runFailed = failed
   if (sharedRefCount > 0) {
     sharedRefCount -= 1
   }
@@ -92,6 +98,26 @@ export function startCloseSession() {
     return
   }
   opPhase = 'closing'
+}
+
+/**
+ * 对应 `detach(sessionKey)` 在 `releaseSharedMiniProgramByKey` 阶段失败的异常路径：
+ * 先解绑监听并置 `attached.released = true`，且底层共享条目进入 `closeRequested = true`（仅允许重试关闭，不再复用），
+ * 不删除 `attachedSessions` 条目，以便后续重试走 `closeOwnedSharedMiniProgram` 而不重复扣减引用计数。
+ */
+export function failCloseDuringDetach() {
+  if (opPhase !== 'closing' || attachedSession === 'none' || attachedReleased) {
+    return
+  }
+  listenersBound = false
+  attachedReleased = true
+  if (sharedRefCount > 0) {
+    sharedRefCount -= 1
+  }
+  if (sharedSession !== 'none' && sharedRefCount === 0) {
+    sharedCloseRequested = true
+  }
+  opPhase = 'idle'
 }
 
 /**
@@ -112,6 +138,7 @@ export function finishCloseSession() {
   }
   sharedRefCount = 0
   sharedSession = 'none'
+  sharedCloseRequested = false
   ownedSession = 'none'
   opPhase = 'idle'
 }
@@ -144,6 +171,7 @@ export function finishDispose() {
     if (sharedSession === ownedSession) {
       sharedSession = 'none'
       sharedRefCount = 0
+      sharedCloseRequested = false
     }
     ownedSession = 'none'
   }
@@ -155,27 +183,27 @@ export function refCountNonNegative() {
   return sharedRefCount >= 0
 }
 
-/** 不变量：事件监听绑定状态与 `attachedSession` 严格一致。 */
+/** 不变量：事件监听仅在存在活跃挂载且尚未标记 `attachedReleased` 时保持绑定。 */
 export function listenersMatchAttachedSession() {
-  return listenersBound === (attachedSession !== 'none')
+  return listenersBound === (attachedSession !== 'none' && !attachedReleased)
 }
 
-/** 不变量：空闲状态下，若已无挂载会话，则共享引用计数必须归零。 */
+/** 不变量：空闲状态下，若已无未释放的挂载会话，则共享引用计数必须归零。 */
 export function noLeakedRefCountWhenIdleAndDetached() {
-  if (opPhase === 'idle' && attachedSession === 'none') {
+  if (opPhase === 'idle' && (attachedSession === 'none' || attachedReleased)) {
     return sharedRefCount === 0
   }
   return true
 }
 
-/** 不变量：处于 `running` 阶段时，当前共享会话必须已挂载且持有至少 2 个引用（调用方 + 挂载保留）。 */
+/** 不变量：处于 `running` 阶段时，当前共享会话必须已挂载、监听已绑定且持有至少 2 个引用（调用方 + 挂载保留）。 */
 export function runningSessionIsAttachedAndRetained() {
   if (opPhase === 'running') {
     return sharedSession !== 'none'
       && attachedSession === sharedSession
+      && !attachedReleased
       && listenersBound
       && sharedRefCount >= 2
-      && (runFailed === true || runFailed === false)
   }
   return true
 }

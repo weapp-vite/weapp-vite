@@ -85,6 +85,7 @@ export function finishRecoveryOperation() {
 
 /**
  * `recoverScope(child)` 回调结束（正常返回或抛错）：在 `finally` 中关闭 `contextActive` 并进入排空检查。
+ * 若回调结束时仍有未等待的在途操作（`inFlightOps > 0`），按源码语义标记 `callbackFailed = true` 以阻止完成 scope。
  * @fair
  */
 export function finishChildCallback(failed: boolean) {
@@ -92,7 +93,7 @@ export function finishChildCallback(failed: boolean) {
     return
   }
   contextActive = false
-  callbackFailed = failed
+  callbackFailed = failed || inFlightOps > 0
   phase = 'drainingChild'
 }
 
@@ -115,21 +116,7 @@ export function settleChildScope() {
 }
 
 /**
- * 若回调结束时仍有未等待的在途操作（`unfinished.length > 0`），必须先等全部在途操作结束再标记恢复失败且不完成 scope。
- * 这里通过额外分支建模“回调虽未抛错但漏等了在途操作”的情形。
- * @fair
- */
-export function finishChildCallbackWithLeakedOps() {
-  if (phase !== 'recoveringChild' || !contextActive || inFlightOps === 0) {
-    return
-  }
-  contextActive = false
-  callbackFailed = true
-  phase = 'drainingChild'
-}
-
-/**
- * `recoverScope(parent)` 回调结束（正常返回或抛错）。
+ * `recoverScope(parent)` 回调结束（正常返回或抛错）：若仍有未等待的在途操作，同样标记 `callbackFailed = true`。
  * @fair
  */
 export function finishParentCallback(failed: boolean) {
@@ -137,20 +124,7 @@ export function finishParentCallback(failed: boolean) {
     return
   }
   contextActive = false
-  callbackFailed = failed
-  phase = 'drainingParent'
-}
-
-/**
- * `recoverScope(parent)` 回调漏等在途操作，触发排空后报错保留未完成 scope。
- * @fair
- */
-export function finishParentCallbackWithLeakedOps() {
-  if (phase !== 'recoveringParent' || !contextActive || inFlightOps === 0) {
-    return
-  }
-  contextActive = false
-  callbackFailed = true
+  callbackFailed = failed || inFlightOps > 0
   phase = 'drainingParent'
 }
 
@@ -226,6 +200,14 @@ export function contextActiveOnlyDuringCallback() {
 export function terminalStateHasNoActiveContextOrOps() {
   if (phase === 'released' || phase === 'failed') {
     return !contextActive && inFlightOps === 0
+  }
+  return true
+}
+
+/** 不变量：进入排空阶段时若仍存在漏等在途操作，必须保持 `callbackFailed = true` 以阻止完成对应 scope。 */
+export function drainingWithInFlightOpsMustFail() {
+  if ((phase === 'drainingChild' || phase === 'drainingParent') && inFlightOps > 0) {
+    return callbackFailed
   }
   return true
 }
