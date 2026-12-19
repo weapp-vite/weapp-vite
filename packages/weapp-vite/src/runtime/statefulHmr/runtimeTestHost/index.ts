@@ -37,6 +37,11 @@ export interface RuntimeBridge {
 
 export function createRuntime() {
   const timers: (() => void)[] = []
+  const runScheduledTimers = () => {
+    for (const timer of timers.splice(0)) {
+      timer()
+    }
+  }
   const context = {
     DevRuntime: class {},
     setTimeout: (callback: () => void) => timers.push(callback),
@@ -57,10 +62,9 @@ export function createRuntime() {
     bridge,
     finishUpdate() {
       bridge.endUpdate()
-      for (const timer of timers.splice(0)) {
-        timer()
-      }
+      runScheduledTimers()
     },
+    runScheduledTimers,
     instanceCount() {
       return bridge.getDebugSnapshot().instances.find(value => value.moduleId === 'pages/counter')?.count ?? 0
     },

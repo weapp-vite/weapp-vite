@@ -4,7 +4,7 @@ const pendingNativeDefaults = new WeakMap();
 const initializedNativeInstances = new WeakSet();
 function initializeNativeInstanceDefaults(instance, moduleId, render, lifecycleOwned = false) {
   invalidateDevtoolsTemplatePlaceholders();
-  if (suppressLifecycles || wevuRefreshes.has(moduleId)) return;
+  if (suppressLifecycles || preserveNativeInstanceState || wevuRefreshes.has(moduleId)) return;
   let pending = pendingNativeDefaults.get(instance);
   const initialized = lifecycleOwned ? initializedNativeInstances.has(instance) : instanceSnapshots.has(instance);
   if (!pending && !initialized) {
