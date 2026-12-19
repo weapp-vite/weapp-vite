@@ -24,6 +24,14 @@
   "sideEffects": [
     "./components/**/*.vue"
   ],
+  "repoctl": {
+    "packageCheck": {
+      "runtimeAssets": [
+        ".",
+        "./miniprogram/echarts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "types": "./types/index.d.ts",
@@ -58,8 +66,8 @@
       "import": "./dist/registrations.mjs"
     },
     "./miniprogram/echarts": {
-      "types": "./types/miniprogram/echarts/index.d.ts",
-      "default": "./dist/miniprogram/echarts/index.js"
+      "types": "./types/miniprogram/echarts/index.d.cts",
+      "default": "./dist/miniprogram/echarts/index.cjs"
     },
     "./package.json": "./package.json"
   },
@@ -101,7 +109,7 @@
   },
   "scripts": {
     "dev": "tsdown -w",
-    "build": "tsdown && wv build --config weapp-vite.config.ts",
+    "build": "tsdown && wv build --config weapp-vite.config.ts && node scripts/prepare-miniprogram-entry.mjs",
     "test": "vitest run",
     "test:size": "node --import tsx scripts/measure-size.ts",
     "typecheck": "tsc --noEmit",
