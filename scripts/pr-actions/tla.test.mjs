@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { resolvePrCheckPolicy } from '../../.github/scripts/pr-check-policy.mjs'
 import { matchesFilters, profilePaths } from '../../.github/scripts/pr-context.mjs'
+import { behavior, loadMachine } from '../tla/machine.mjs'
 import { affectedModels, baselineFile, checkResult, findDrift, indexModels } from '../tla/models.mjs'
+import { projectTrace, replay } from '../tla/replay.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const models = indexModels(root)
@@ -59,6 +61,58 @@ it('detects source, model and inventory drift but ignores checkout line endings'
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('distinguishes equal-size graphs with opposite action effects, not comment changes', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tla-behavior-'))
+  try {
+    const model = path.join(dir, 'flag.tla.ts')
+    const source = `let flag = false
+export function set(value: boolean) { flag = value }
+export function valid() { return !flag }`
+    writeFileSync(model, source)
+    const initial = behavior(await loadMachine(model))
+    expect(initial.states).toBe(2)
+    writeFileSync(model, `// formatting only\n${source}`)
+    expect(behavior(await loadMachine(model))).toEqual(initial)
+    writeFileSync(model, source.replace('flag = value', 'flag = !value'))
+    const inverted = behavior(await loadMachine(model))
+    expect(inverted.states).toBe(initial.states)
+    expect(inverted.edges).toBe(initial.edges)
+    expect(inverted.digest).not.toBe(initial.digest)
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('replays numbered TLC steps, rejects a changed argument and detects the first divergent state', async () => {
+  const machine = await loadMachine(path.join(root, 'packages-runtime/wevu/src/scheduler.tla.ts'))
+  const first = [1, machine.initial]
+  const second = [2, { ...machine.initial, j1InQueue: true, totalEnqueued: 1, isFlushPending: true, currentFlushOwner: 'queued' }]
+  const call = { name: 'queueJob', parameters: ['job_1'], context: { job_1: 'j1' } }
+  const trace = { counterexample: { state: [first, second], action: [[first, call, second], [second, call, second]] } }
+  expect(replay(machine, projectTrace(trace))).toEqual(second[1])
+  call.context.job_1 = 'j2'
+  expect(() => replay(machine, trace)).toThrow(/轨迹分歧/u)
+  call.context.job_1 = 'j3'
+  expect(() => replay(machine, trace)).toThrow(/参数越界/u)
+  call.name = 'restore'
+  expect(() => replay(machine, trace)).toThrow(/未知动作/u)
+  trace.counterexample.action = []
+  expect(() => replay(machine, trace)).toThrow(/缺边/u)
+})
+
+it('projects only declared model scalars from a liveness trace, without serializing interpreter objects', () => {
+  const heap = {
+    globalEnv: 2,
+    envs: { pages: [[{ b: { '<<120>>': { value: { type: 'number', value: { k: 'int', i: 3 } } } } }, { declRec: 1 }]] },
+    objs: { unrelated: 'internal data' },
+  }
+  const first = [1, { heap }]
+  const trace = projectTrace({ counterexample: { state: [first], action: [[first, { name: 'step' }, first]] } })
+  expect(trace.counterexample.state).toEqual([[1, { x: 3 }]])
+  expect(trace.counterexample.action[0][2]).toEqual([1, { x: 3 }])
 })
 
 it('rejects partial checks even if the checker exits successfully', () => {

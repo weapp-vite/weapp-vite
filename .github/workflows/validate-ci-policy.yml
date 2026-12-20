@@ -29,6 +29,8 @@ jobs:
       runs_on: ubuntu-latest
       node_version: '${{ matrix.node-version }}'
       timeout_minutes: 10
+      artifact_name: tla-evidence-${{ matrix.node-version }}
+      artifact_path: .tmp/tla/run-*/*.json
       build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
       main_command: |
         pnpm test:release
