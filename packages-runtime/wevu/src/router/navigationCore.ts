@@ -219,21 +219,41 @@ export async function runNavigationGuards(
   guards: ReadonlySet<NavigationGuard>,
   context: NavigationGuardContext,
   resolveRoute: (to: RouteLocationRaw, currentPath: string) => RouteLocationNormalizedLoaded,
+  isStale?: () => boolean,
 ): Promise<GuardPipelineResult> {
   const resolutionContext: GuardResolutionContext = {
     to: context.to,
     from: context.from,
     resolveRoute,
   }
+  const createCancelledOutcome = (): GuardPipelineResult => ({
+    status: 'failure',
+    failure: createNavigationFailure(
+      NavigationFailureType.cancelled,
+      context.to,
+      context.from,
+      'Navigation cancelled by a newer navigation',
+    ),
+  })
+
   for (const guard of guards) {
+    if (isStale?.()) {
+      return createCancelledOutcome()
+    }
     try {
       const result = await guard(context.to, context.from, context)
+      if (isStale?.()) {
+        return createCancelledOutcome()
+      }
       const outcome = resolveGuardResult(result, resolutionContext, 'Navigation aborted by guard')
       if (outcome.status !== 'continue') {
         return outcome
       }
     }
     catch (error) {
+      if (isStale?.()) {
+        return createCancelledOutcome()
+      }
       return {
         status: 'failure',
         failure: createNavigationFailure(NavigationFailureType.aborted, context.to, context.from, error),

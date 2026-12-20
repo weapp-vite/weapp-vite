@@ -7,6 +7,7 @@ import type {
   NavigationFailure,
   NavigationGuardContext,
   NavigationRedirect,
+  RouteLeaveGuard,
   RouteLocationNormalizedLoaded,
   RouteLocationRedirectedFrom,
   RouteParamsMode,
@@ -14,16 +15,19 @@ import type {
   RouteRecordMatched,
   RouteRecordRaw,
   RouterNavigation,
+  RouteUpdateGuard,
   SetupContextRouter,
   UseRouterOptions,
 } from 'wevu/router'
-import { expectType } from 'tsd'
+import { expectError, expectType } from 'tsd'
 import { createApp } from 'wevu'
 import {
   createNavigationFailure,
   createRouter,
   isNavigationFailure,
   NavigationFailureType,
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
   parseQuery,
   resolveRouteLocation,
   stringifyQuery,
@@ -200,3 +204,45 @@ const redirect: NavigationRedirect = {
   replace: true,
 }
 expectType<NavigationRedirect>(redirect)
+
+const leaveGuard: RouteLeaveGuard = (to, from, context) => {
+  expectType<RouteLocationNormalizedLoaded | undefined>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  expectType<NavigationGuardContext | undefined>(context)
+  return false
+}
+const stopLeaveGuard = onBeforeRouteLeave(leaveGuard)
+expectType<() => void>(stopLeaveGuard)
+
+const stopAsyncLeaveGuard = onBeforeRouteLeave(async (to, from) => {
+  expectType<RouteLocationNormalizedLoaded | undefined>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  return { to: '/pages/login/index', replace: true }
+})
+expectType<() => void>(stopAsyncLeaveGuard)
+
+const updateGuard: RouteUpdateGuard = (to, from, context) => {
+  expectType<RouteLocationNormalizedLoaded>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  expectType<NavigationGuardContext | undefined>(context)
+  return true
+}
+const stopUpdateGuard = onBeforeRouteUpdate(updateGuard)
+expectType<() => void>(stopUpdateGuard)
+
+const stopAsyncUpdateGuard = onBeforeRouteUpdate(async (to, from) => {
+  expectType<RouteLocationNormalizedLoaded>(to)
+  expectType<RouteLocationNormalizedLoaded>(from)
+  return new Error('invalid update')
+})
+expectType<() => void>(stopAsyncUpdateGuard)
+
+// 负向用例：禁止无效返回值与已弃用的 next() 回调签名
+expectError(onBeforeRouteLeave(() => 123))
+expectError(onBeforeRouteUpdate(() => 123))
+expectError(onBeforeRouteLeave((_to, _from, next: () => void) => {
+  next()
+}))
+expectError(onBeforeRouteUpdate((_to, _from, next: () => void) => {
+  next()
+}))

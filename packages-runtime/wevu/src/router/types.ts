@@ -324,6 +324,31 @@ export type NavigationGuard<TRouteMap extends object = WevuNamedRouteMap> = (
   context?: NavigationGuardContext<TRouteMap>,
 ) => NavigationGuardResult<TRouteMap> | Promise<NavigationGuardResult<TRouteMap>>
 
+/**
+ * 页面/组件离开守卫（`onBeforeRouteLeave`）。
+ *
+ * 严格采用返回值式守卫协议（不支持已弃用的 `next()` 回调）：
+ * - `void` / `true`：放行；
+ * - `false` / `Error` / `NavigationFailure`：中止导航；
+ * - 原始位置或 `NavigationRedirect`：重定向（仅程序化前向导航支持重定向，返回导航中重定向会中止）。
+ *
+ * 仅对程序化导航（`router.push` / `router.replace` / `router.back` / `router.go`）生效；
+ * 微信小程序原生导航栏返回按钮或系统手势返回在宿主已发生后无法事后取消。
+ */
+export type RouteLeaveGuard<TRouteMap extends object = WevuNamedRouteMap> = NavigationGuard<TRouteMap>
+
+/**
+ * 页面/组件路由更新守卫（`onBeforeRouteUpdate`）。
+ *
+ * 当程序化导航复用当前页面（目标与来源属于同路径/同路由记录，仅 params / query / hash 变化）时触发；
+ * 严格采用返回值式守卫协议（不支持已弃用的 `next()` 回调）。
+ */
+export type RouteUpdateGuard<TRouteMap extends object = WevuNamedRouteMap> = (
+  to: RouteLocationNormalizedLoaded<TRouteMap>,
+  from: RouteLocationNormalizedLoaded<TRouteMap>,
+  context?: NavigationGuardContext<TRouteMap>,
+) => NavigationGuardResult<TRouteMap> | Promise<NavigationGuardResult<TRouteMap>>
+
 export type NavigationAfterEach<TRouteMap extends object = WevuNamedRouteMap> = (
   to: RouteLocationNormalizedLoaded<TRouteMap> | undefined,
   from: RouteLocationNormalizedLoaded<TRouteMap>,

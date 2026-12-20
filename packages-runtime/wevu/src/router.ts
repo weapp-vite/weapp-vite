@@ -16,6 +16,10 @@ export interface WevuNamedRouteMap {}
 export declare function definePage(route: StaticPageDeclaration): void
 
 export {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+} from './router/componentGuards'
+export {
   createRouter,
 } from './router/createRouter'
 export type { RouterHistory, RouterHistoryAdapter, RouterHistoryCheck, RouterHistoryCheckResult, RouterHistoryContext, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage, RouterHistoryTraversal } from './router/history'
@@ -59,6 +63,7 @@ export type {
   NavigationGuardResult,
   NavigationMode,
   NavigationRedirect,
+  RouteLeaveGuard,
   RouteLocationNamedRaw,
   RouteLocationNormalizedByName,
   RouteLocationNormalizedLoaded,
@@ -78,6 +83,7 @@ export type {
   RouteRecordRedirect,
   RouterNavigation,
   RouterResolve,
+  RouteUpdateGuard,
   UseRouterOptions,
   WevuAutoRoute,
   WevuBroadRouteMap,

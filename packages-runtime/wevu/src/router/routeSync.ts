@@ -4,6 +4,13 @@ import { getCurrentMiniProgramPages } from '../runtime/platform'
 import { isThenable } from '../utils'
 import { resetPageLocation } from './instance'
 
+/**
+ * 路由状态同步事件载荷。
+ *
+ * - `source: 'router'`：由 `wevu/router` 程序化导航提交后主动广播；
+ * - `source: 'native' | 'page'`：由宿主原生导航成功回调或页面 `onShow` 触发的被动同步。
+ *   微信小程序原生导航栏返回按钮与系统手势返回触发该同步时宿主已完成跳转，无法事后取消。
+ */
 export interface RouteStateSyncPayload {
   page?: MiniProgramPageLike
   route?: RouteLocationNormalizedLoaded

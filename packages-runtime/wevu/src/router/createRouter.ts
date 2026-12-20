@@ -21,6 +21,7 @@ import {
 } from '../routerInternal/shared'
 import { getCurrentMiniProgramGlobalObject } from '../runtime/platform'
 import { runBackNavigationGuards } from './backNavigation'
+import { createComponentGuardRegistry, registerRouterComponentGuards } from './componentGuards'
 import { resolveHistory } from './historyDriver'
 import { registerInitialNavigationRunner } from './initialNavigation'
 import { registerRouterHistory, setActiveRouter } from './instance'
@@ -60,6 +61,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   } = runtime
   installRouteStateSyncOnNativeRouter(getCurrentMiniProgramGlobalObject())
   const nativeRouter = useNativeRouter()
+  const componentGuards = createComponentGuardRegistry()
   const beforeEachGuards = new Set<NavigationGuard>()
   const beforeResolveGuards = new Set<NavigationGuard>()
   const afterEachHooks = new Set<NavigationAfterEach>()
@@ -92,6 +94,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   /** 返回导航守卫链所需的最小依赖。 */
   const backGuardContext: BackNavigationContext = {
     nativeRouter,
+    componentGuards,
     beforeEachGuards,
     beforeResolveGuards,
     resolveWithCodec,
@@ -99,7 +102,10 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
   }
 
   /**
-   * 宿主 / 页面触发的外部同步：不属于本 router 主动发起的导航，重新走一次返回守卫。
+   * 宿主 / 页面触发的外部被动同步：不属于本 router 主动发起的程序化导航。
+   *
+   * 微信小程序原生返回按钮或系统手势返回在触发同步时已由宿主完成，无法事后取消，
+   * 因此此处不运行 `onBeforeRouteLeave`，仅保留既有全局观测守卫链。
    */
   function beforeRouteStateSync(
     nextRoute: RouteLocationNormalizedLoaded,
@@ -112,6 +118,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     void runBackNavigationGuards(backGuardContext, {
       target: nextRoute,
       from,
+      includeComponentLeaveGuards: false,
     }).then((result) => {
       return emitObservedNavigationAfterEach?.(result)
     }).finally(() => {
@@ -155,6 +162,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     history: historyAdapter,
     nativeRouter,
     namedRouteLookup,
+    componentGuards,
     beforeEachGuards,
     beforeResolveGuards,
     maxRedirects,
@@ -290,6 +298,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     onError,
   }
 
+  registerRouterComponentGuards(router, componentGuards)
   registerRouterHistory(router, historyAdapter)
   setActiveRouter(router)
   if (syncWithNative) {
