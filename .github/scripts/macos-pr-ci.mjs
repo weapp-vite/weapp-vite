@@ -30,6 +30,9 @@ export function raceOutcome(runs) {
 /** 仅在没有其他活动控制器时，才把已完成的竞速失败报告给源工作流。 */
 export function raceWaitOutcome(runs, id, attempt) {
   const matching = runs.filter(run => run?.display_title === raceTitle(id, attempt))
+  if (!matching.length) {
+    return { done: false, success: false }
+  }
   const winner = matching.find(run => run.status === 'completed' && run.conclusion === 'success')
   if (winner) {
     return { done: true, success: true, winner }
