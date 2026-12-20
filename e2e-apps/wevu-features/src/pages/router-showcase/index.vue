@@ -38,6 +38,16 @@ async function runE2E() {
   const parsed = parseQuery('?tag=alpha&tag=beta&flag&count=2')
   parseSummary.value = JSON.stringify(parsed)
 
+  const protoQuery = parseQuery('?__proto__&__proto__=&constructor=x&toString=y&hasOwnProperty=z')
+  const protoEntry = Object.getOwnPropertyDescriptor(protoQuery, '__proto__')?.value
+  const inheritedQuery = Object.assign(Object.create({ inherited: 'drop' }), { q: '' })
+  const querySafetyOk = Object.getPrototypeOf(parsed) === null
+    && Object.getPrototypeOf(protoQuery) === null
+    && Array.isArray(protoEntry)
+    && protoEntry[0] === null
+    && protoEntry[1] === ''
+    && stringifyQuery(inheritedQuery) === 'q='
+
   stringifySummary.value = stringifyQuery({
     tag: ['alpha', 'beta'],
     flag: null,
@@ -84,6 +94,7 @@ async function runE2E() {
     forwardOk: forwardSummary.value === 'aborted',
     goOk: goSummary.value === 'noop',
     readyOk: readySummary.value === 'ready',
+    querySafetyOk,
   }
 
   const ok = Object.values(checks).every(Boolean)
