@@ -89,8 +89,8 @@ export async function verifyWorker(context, get, env, reviewers) {
   return { ...source, ...pins }
 }
 
-export function createApi({ repository, token, apiUrl = 'https://api.github.com' }) {
-  return async (endpoint, method = 'GET', body) => {
+export function createApi({ repository, token, apiUrl = 'https://api.github.com', deadline = Date.now() + 110 * 60_000 }) {
+  return async function request(endpoint, method = 'GET', body, retry = true) {
     assert(endpoint.startsWith('/') || endpoint === '', 'Invalid API endpoint')
     const response = await fetch(`${apiUrl}/repos/${repository}${endpoint}`, {
       method,
@@ -98,6 +98,21 @@ export function createApi({ repository, token, apiUrl = 'https://api.github.com'
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(30_000),
     })
+    if (retry && method === 'GET' && [403, 429].includes(response.status)) {
+      const after = response.headers.get('retry-after')
+      const reset = response.headers.get('x-ratelimit-reset')
+      const exhausted = response.headers.get('x-ratelimit-remaining') === '0'
+      const waitMs = Math.max(
+        after === null ? 0 : Number(after) * 1000,
+        exhausted && reset !== null ? Number(reset) * 1000 - Date.now() + 1000 : 0,
+      )
+      if (waitMs > 0 && Date.now() + waitMs + 30_000 < deadline) {
+        await response.body?.cancel()
+        console.warn(`GitHub API ${response.status} GET ${endpoint}: rate limited, retrying in ${waitMs}ms`)
+        await delay(waitMs)
+        return request(endpoint, method, body, false)
+      }
+    }
     assert(response.ok, `GitHub API ${response.status} ${method} ${endpoint}`)
     const content = await response.text()
     return content.trim() ? JSON.parse(content) : undefined
@@ -163,10 +178,10 @@ async function workers(api, id, attempt) {
 
 async function main() {
   const env = process.env
-  const api = createApi({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, apiUrl: env.GITHUB_API_URL })
-  const { reviewers } = JSON.parse(await readFile(new URL('../pr-admission.json', import.meta.url), 'utf8'))
   const mode = process.argv[2]
-  const deadline = Date.now() + 110 * 60_000
+  const deadline = Date.now() + (['wait', 'race'].includes(mode) ? 110 : 4) * 60_000
+  const api = createApi({ repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN, apiUrl: env.GITHUB_API_URL, deadline })
+  const { reviewers } = JSON.parse(await readFile(new URL('../pr-admission.json', import.meta.url), 'utf8'))
   if (mode === 'admit') {
     const context = JSON.parse(env.PR_FROZEN_CONTEXT || '{}')
     const hosted = new Set(['ubuntu-latest', 'ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-latest', 'windows-11-arm', 'macos-15', 'macos-15-intel'])
@@ -206,7 +221,7 @@ async function main() {
       if (outcome.done) {
         assert(false, `macOS race failed ${outcome.failed?.html_url ?? ''}`)
       }
-      await delay(15_000)
+      await delay(60_000)
     }
     throw new Error('Timed out waiting for macOS race')
   }
@@ -245,7 +260,8 @@ async function main() {
         assert(outcome.success, 'All macOS lanes failed')
         return
       }
-      await delay(15_000)
+      // 每轮都要重新核对 PR、审批和所有 worker；避免并行 PR 耗尽仓库共享配额。
+      await delay(90_000)
     }
     throw new Error('macOS race exceeded 110 minutes')
   }
