@@ -10,8 +10,14 @@ export interface ScrollRestorationController {
   dispose: () => void
 }
 
+export type ScrollRestorationRouter<TRouteMap extends object = object>
+  = | RouterNavigation<TRouteMap>
+    | (Omit<RouterNavigation<TRouteMap>, 'resolve' | 'push' | 'replace'> & {
+      resolve: (to: string) => RouteLocationNormalizedLoaded
+    })
+
 export interface ScrollRestorationOptions<TRouteMap extends object = object> {
-  router: RouterNavigation<TRouteMap>
+  router: ScrollRestorationRouter<TRouteMap>
   /** 自动捕获或恢复失败时调用；手动 scroll 的错误由调用者处理。 */
   onError?: (error: unknown) => void
 }

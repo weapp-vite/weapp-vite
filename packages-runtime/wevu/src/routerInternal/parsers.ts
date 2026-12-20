@@ -1,7 +1,25 @@
-import type { RouteLocationNormalizedLoaded, RouteLocationRaw, RouterNavigation, UseRouterOptions } from '../router/types'
+import type { LocationQuery, RouteLocationNormalizedLoaded, RouteLocationRaw, RouterNavigation, UseRouterOptions } from '../router/types'
 import type { NamedRouteLookup } from './types'
 import { resolveMatchedRouteRecord } from './matching'
 import { resolvePath } from './path'
+
+const wireLocationQueries = new WeakMap<RouteLocationNormalizedLoaded, LocationQuery>()
+
+/** 读取路由位置对应的原始编码 query（已解码的 routeParsers 路由返回解码前的 wire query）。 */
+export function getWireLocationQuery(route: RouteLocationNormalizedLoaded): LocationQuery {
+  return wireLocationQueries.get(route) ?? route.query
+}
+
+/** 快照路由位置时沿用其原始编码 query 引用。 */
+export function copyWireLocationQuery(
+  target: RouteLocationNormalizedLoaded,
+  source: RouteLocationNormalizedLoaded,
+): void {
+  const wireQuery = wireLocationQueries.get(source)
+  if (wireQuery) {
+    wireLocationQueries.set(target, wireQuery)
+  }
+}
 
 /** get 读取解码后的字段，set 写入尚未转义的字段。数组模式一次转换整组值。 */
 export type RouteFieldParser<Raw, Value, Format extends 'value' | 'array' = 'value'> = {
@@ -111,6 +129,9 @@ type Target = Exclude<RouteLocationRaw, string>
 export function createRouteParsers(config: Readonly<Record<string, RouteParsers>>, lookup: NamedRouteLookup) {
   const routes = new Map<string, { kind: 'params' | 'query', entries: CompiledField[] }[]>()
   for (const [name, route] of Object.entries(config)) {
+    if (!route || typeof route !== 'object') {
+      throw new TypeError(`Invalid routeParsers entry for "${name}"`)
+    }
     const groups = []
     for (const kind of ['params', 'query'] as const) {
       if (route[kind]) {
@@ -159,6 +180,7 @@ export function createRouteParsers(config: Readonly<Record<string, RouteParsers>
     decode(route: RouteLocationNormalizedLoaded, source: RouteLocationNormalizedLoaded): RouteLocationNormalizedLoaded {
       const groups = route.name && routes.get(route.name)
       if (groups && !decoded.has(source)) {
+        const wireQuery = source.query
         for (const { kind, entries } of groups) {
           const input = route[kind]
           const output = Object.assign(Object.create(null), input)
@@ -167,6 +189,10 @@ export function createRouteParsers(config: Readonly<Record<string, RouteParsers>
           }
           route[kind] = output
         }
+        wireLocationQueries.set(route, wireQuery)
+      }
+      else if (groups) {
+        copyWireLocationQuery(route, source)
       }
       if (groups) {
         decoded.add(route)

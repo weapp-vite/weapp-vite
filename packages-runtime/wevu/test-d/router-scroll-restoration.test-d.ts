@@ -17,6 +17,16 @@ interface RouteMap {
 const router = createRouter<RouteMap>()
 const controller = createScrollRestoration({ router, onError: error => expectType<unknown>(error) })
 expectType<ScrollRestorationController>(controller)
+
+const parsedRouter = createRouter({
+  routes: [{ name: 'item', path: '/pages/item/:id' }],
+  routeParsers: {
+    item: {
+      params: { id: { required: true, get: Number, set: (id: number) => String(id) } },
+    },
+  },
+})
+expectType<ScrollRestorationController>(createScrollRestoration({ router: parsedRouter }))
 expectType<boolean>(controller.automatic)
 expectType<void>(controller.clear('/pages/list/index?id=1'))
 expectType<void>(controller.dispose())

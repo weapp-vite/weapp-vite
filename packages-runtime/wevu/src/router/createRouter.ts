@@ -1,5 +1,5 @@
 import type { WevuNamedRouteMap } from '../router'
-import type { RouterHistoryAdapter } from './history'
+import type { ResolvedRouterHistoryAdapter } from './history'
 import type { BackNavigationContext, RouterNavigationContext } from './navigationContext'
 import type { NavigationRunResult } from './navigationResult'
 import type { RouteStateSyncPayload } from './routeSync'
@@ -74,7 +74,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
 
   let route: Readonly<RouteLocationNormalizedLoaded>
   let emitObservedNavigationAfterEach: ((result: NavigationRunResult) => Promise<void>) | undefined
-  let locationHistory: RouterHistoryAdapter | undefined
+  let locationHistory: ResolvedRouterHistoryAdapter | undefined
   const explicitQueryTargets = new WeakSet<RouteLocationNormalizedLoaded>()
 
   /** 原始位置显式带 query 时以调用方为准；未带 query 才读回自定义存储。 */

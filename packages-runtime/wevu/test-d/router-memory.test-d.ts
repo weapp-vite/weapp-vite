@@ -21,11 +21,11 @@ expectType<RouterNavigation>(createRouter({ history: { create: (context) => {
   expectType<RouterHistoryContext>(context)
   expectType<RouterHistoryAdapter>(context.defaultHistory)
   const currentPage = context.getCurrentPage()
-  expectType<string | undefined>(context.defaultHistory.readEntryKey(currentPage, context.resolve('/pages/home/index')))
+  expectType<string | undefined>(context.defaultHistory.readEntryKey?.(currentPage, context.resolve('/pages/home/index')))
   context.notifyLocationChange('/virtual/location')
   context.notifyLocationChange()
   const readEntryKey: RouterHistoryEntryKeyReader = (page, location) =>
-    context.defaultHistory.readEntryKey(page, location)
+    context.defaultHistory.readEntryKey?.(page, location)
   const hooks: RouterHistoryHooks = {
     readLocation: location => ({ ...location, query: { a: '1' } }),
     readEntryKey,
@@ -40,6 +40,21 @@ expectType<RouterNavigation>(createRouter({ history: { create: (context) => {
   }
   return hooks
 } } }))
+
+// 旧调用方显式构造 RouterHistoryAdapter 时，不传 readEntryKey 必须仍可赋值（向后兼容）
+const legacyAdapter: RouterHistoryAdapter = {
+  check: () => undefined,
+  push: () => {},
+  replace: () => {},
+  resolveGo: (_delta, from) => ({ target: from }),
+  go: () => {},
+  readLocation: () => createRouter().resolve('/pages/home/index'),
+  readResolvedLocation: location => location,
+  resetLocation: () => {},
+}
+expectType<RouterHistoryAdapter>(legacyAdapter)
+const legacyDefaultHistory: RouterHistoryContext['defaultHistory'] = legacyAdapter
+expectType<RouterHistoryAdapter>(legacyDefaultHistory)
 
 expectError(createRouter({ history: { create: () => ({ push: () => false }) } }))
 expectError(createRouter({ history: { create: () => ({ resolveNavigation: () => ({ kind: 'unknown' }) }) } }))

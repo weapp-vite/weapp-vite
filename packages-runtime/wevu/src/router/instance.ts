@@ -1,5 +1,5 @@
 import type { MiniProgramPageLike } from '../routerInternal/types'
-import type { RouterHistoryAdapter } from './history'
+import type { ResolvedRouterHistoryAdapter } from './history'
 import type { LocationQueryRaw, RouteLocationNormalizedLoaded, RouterNavigation } from './types'
 import { resolvePageRoute } from '../routerInternal/shared'
 import { injectGlobal, provideGlobal } from '../runtime/provide'
@@ -7,7 +7,7 @@ import { injectGlobal, provideGlobal } from '../runtime/provide'
 const ROUTER_INSTANCE_KEY = Symbol('wevu.router.instance')
 
 let activeRouter: RouterNavigation | undefined
-const routerHistories = new WeakMap<RouterNavigation, RouterHistoryAdapter>()
+const routerHistories = new WeakMap<RouterNavigation, ResolvedRouterHistoryAdapter>()
 
 export function setActiveRouter(router: RouterNavigation) {
   activeRouter = router
@@ -24,12 +24,12 @@ export function getActiveRouter() {
 }
 
 /** 关联路由器与位置提供者；核心不持有自定义页面状态。 */
-export function registerRouterHistory(router: RouterNavigation, history: RouterHistoryAdapter) {
+export function registerRouterHistory(router: RouterNavigation, history: ResolvedRouterHistoryAdapter) {
   routerHistories.set(router, history)
 }
 
 /** 读取指定路由器绑定的历史驱动适配器。 */
-export function getRouterHistory(router: RouterNavigation): RouterHistoryAdapter | undefined {
+export function getRouterHistory(router: RouterNavigation): ResolvedRouterHistoryAdapter | undefined {
   return routerHistories.get(router)
 }
 

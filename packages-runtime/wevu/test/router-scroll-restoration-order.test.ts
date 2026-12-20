@@ -366,4 +366,237 @@ describe('native route and render completion', () => {
     await flushScrollJobs()
     expect(lateRestore).not.toHaveBeenCalled()
   })
+
+  it('preserves native routeEventId and openType metadata when a successful afterEach runs after AppRouteDone', async () => {
+    const h = createHost()
+    let resolveNavigate: (() => void) | undefined
+    h.api.navigateTo = vi.fn((opts: { success?: () => void }) => {
+      resolveNavigate = () => opts.success?.()
+    })
+    const router = createRouter({ rejectOnError: false })
+    const controller = createScrollRestoration({ router, onError: error => h.errors.push(error) })
+    controllers.push(controller)
+
+    const pageA = h.makePage({ id: '1' }, 'pages/list/index')
+    const eventA = h.begin(pageA, 'appLaunch')
+    setupScroll(pageA, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 120 }),
+      restore: () => {},
+    }))
+    h.arrive(pageA, eventA)
+    await flushScrollJobs()
+
+    // 发起 router.push，但原生以 reLaunch 方式完成 AppRoute / AppRouteDone 后，router 的 afterEach 才迟到执行
+    const pushPromise = router.push('/pages/detail/index?id=2')
+    const pageB = h.makePage({ id: '2' }, 'pages/detail/index')
+    const eventB = {
+      routeEventId: 'native-relaunch-b',
+      path: pageB.route!,
+      query: { id: '2' },
+      openType: 'reLaunch',
+      webviewId: Number(pageB.__wxWebviewId__),
+      renderer: 'webview',
+    }
+    const contexts: ScrollRestorationContext[] = []
+    h.emit('BeforeAppRoute', eventB)
+    h.hook(pageA, 'onHide')
+    h.pages.push(pageB)
+    const { value: handleB } = setupScroll(pageB, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 0 }),
+      restore: (_saved, ctx) => {
+        contexts.push(ctx)
+      },
+    }))
+    h.arrive(pageB, eventB)
+    await flushScrollJobs()
+
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0]).toMatchObject({
+      from: { fullPath: '/pages/list/index?id=1' },
+      navigationType: 'relaunch',
+      routeEventId: 'native-relaunch-b',
+    })
+
+    // 迟到的成功 afterEach（mode=push）在 AppRouteDone 之后执行，不得清空 routeEventId 或覆盖原生 relaunch
+    resolveNavigate?.()
+    await pushPromise
+    await flushScrollJobs()
+
+    expect(await handleB.scroll()).toBe(true)
+    expect(contexts).toHaveLength(2)
+    expect(contexts[1]).toMatchObject({
+      from: { fullPath: '/pages/list/index?id=1' },
+      navigationType: 'relaunch',
+      routeEventId: 'native-relaunch-b',
+    })
+  })
+
+  it('keeps automatic restore bound to original native transition when duplicated navigation fires between AppRoute and AppRouteDone', async () => {
+    const h = createHost()
+    h.api.navigateTo = vi.fn((opts: { success?: () => void }) => opts.success?.())
+    h.api.redirectTo = vi.fn((opts: { success?: () => void }) => opts.success?.())
+    const router = createRouter({ rejectOnError: false })
+    const controller = createScrollRestoration({ router, onError: error => h.errors.push(error) })
+    controllers.push(controller)
+
+    const pageA = h.makePage({ id: '1' }, 'pages/list/index')
+    const eventA = h.begin(pageA, 'appLaunch')
+    setupScroll(pageA, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 80 }),
+      restore: () => {},
+    }))
+    h.arrive(pageA, eventA)
+    await flushScrollJobs()
+
+    const pageB = h.makePage({ id: '2' }, 'pages/detail/index')
+    const eventB = {
+      routeEventId: 'native-push-b',
+      path: pageB.route!,
+      query: { id: '2' },
+      openType: 'navigateTo',
+      webviewId: Number(pageB.__wxWebviewId__),
+      renderer: 'webview',
+    }
+    const contexts: ScrollRestorationContext[] = []
+    h.emit('BeforeAppRoute', eventB)
+    h.hook(pageA, 'onHide')
+    h.pages.push(pageB)
+    const { value: handleB } = setupScroll(pageB, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 0 }),
+      restore: (_saved, ctx) => {
+        contexts.push(ctx)
+      },
+    }))
+    h.emit('AppRoute', eventB)
+    h.ready(pageB)
+    await router.push('/pages/detail/index?id=2')
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(0)
+
+    // 在 AppRoute 与 AppRouteDone 之间发生同 URL 重复 replace：不得改写待完成的原生 transition
+    const duplicated = await router.replace('/pages/detail/index?id=2')
+    expect(isNavigationFailure(duplicated, NavigationFailureType.duplicated)).toBe(true)
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(0)
+
+    // 真正的 AppRouteDone 到达后，自动恢复恰好执行一次且使用原始原生 from/type/id
+    h.emit('AppRouteDone', eventB)
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0]).toMatchObject({
+      from: { fullPath: '/pages/list/index?id=1' },
+      navigationType: 'push',
+      routeEventId: 'native-push-b',
+    })
+
+    // 重复 AppRouteDone 不得再次触发自动恢复
+    h.emit('AppRouteDone', eventB)
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(1)
+
+    // 手动恢复单独读取当前页最新的导航记录（反映重复 replace 且已清空旧 routeEventId）
+    expect(await handleB.scroll()).toBe(true)
+    expect(contexts).toHaveLength(2)
+    expect(contexts[1]).toMatchObject({
+      from: { fullPath: '/pages/detail/index?id=2' },
+      navigationType: 'replace',
+      routeEventId: undefined,
+    })
+  })
+
+  it('prevents a slow afterEach from overwriting a newer page navigation record across different or identical URLs', async () => {
+    const h = createHost()
+    const pendingCallbacks: Array<() => void> = []
+    h.api.navigateTo = vi.fn((opts: { success?: () => void }) => {
+      pendingCallbacks.push(() => opts.success?.())
+    })
+    const router = createRouter({ rejectOnError: false })
+    const controller = createScrollRestoration({ router, onError: error => h.errors.push(error) })
+    controllers.push(controller)
+
+    const pageA = h.makePage({ id: '1' }, 'pages/list/index')
+    const eventA = h.begin(pageA, 'appLaunch')
+    setupScroll(pageA, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 10 }),
+      restore: () => {},
+    }))
+    h.arrive(pageA, eventA)
+    await flushScrollJobs()
+
+    // 导航 1：从 A -> B，故意延迟其 afterEach
+    const slowPushB = router.push('/pages/detail/index?id=2')
+    const pageB1 = h.makePage({ id: '2' }, 'pages/detail/index')
+    const eventB1 = h.begin(pageB1, 'navigateTo')
+    setupScroll(pageB1, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 20 }),
+      restore: () => {},
+    }))
+    h.arrive(pageB1, eventB1)
+    await flushScrollJobs()
+
+    // 导航 2：宿主已经切到新页 C，此时导航 1 的慢 afterEach 才落定
+    const pageC = h.makePage({ id: '3' }, 'pages/other/index')
+    const eventC = h.begin(pageC, 'redirectTo')
+    const contextsC: ScrollRestorationContext[] = []
+    const { value: handleC } = setupScroll(pageC, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 30 }),
+      restore: (_saved, ctx) => {
+        contextsC.push(ctx)
+      },
+    }))
+    h.arrive(pageC, eventC)
+    await flushScrollJobs()
+
+    // 释放导航 1（to=B, from=A）的慢 afterEach
+    pendingCallbacks.shift()?.()
+    await slowPushB
+    await flushScrollJobs()
+
+    // C 页的原生元数据不受慢 afterEach 污染
+    expect(await handleC.scroll()).toBe(true)
+    expect(contextsC.at(-1)).toMatchObject({
+      from: { fullPath: '/pages/detail/index?id=2' },
+      navigationType: 'replace',
+      routeEventId: eventC.routeEventId,
+    })
+
+    // 导航 3：从 C 跳到同 URL 的新实例 B2，先发起一个来自 C 的慢 push(B) 再由原生 reLaunch 到 B2
+    const syncToC = router.push('/pages/other/index?id=3')
+    await flushScrollJobs()
+    pendingCallbacks.pop()?.()
+    await syncToC
+    const slowPushB2 = router.push('/pages/detail/index?id=2')
+    await flushScrollJobs()
+    const pageB2 = h.makePage({ id: '2' }, 'pages/detail/index')
+    const eventB2 = h.begin(pageB2, 'reLaunch')
+    const contextsB2: ScrollRestorationContext[] = []
+    const { value: handleB2 } = setupScroll(pageB2, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 40 }),
+      restore: (_saved, ctx) => {
+        contextsB2.push(ctx)
+      },
+    }))
+    h.arrive(pageB2, eventB2)
+    await flushScrollJobs()
+
+    // 释放慢 push(B) 的 afterEach，不应覆盖同 URL 新实例 B2 的原生 reLaunch 与 routeEventId
+    pendingCallbacks.shift()?.()
+    await slowPushB2
+    await flushScrollJobs()
+
+    expect(await handleB2.scroll()).toBe(true)
+    expect(contextsB2.at(-1)).toMatchObject({
+      from: { fullPath: '/pages/other/index?id=3' },
+      navigationType: 'relaunch',
+      routeEventId: eventB2.routeEventId,
+    })
+  })
 })

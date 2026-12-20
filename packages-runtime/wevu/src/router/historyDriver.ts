@@ -1,4 +1,13 @@
-import type { RouterHistory, RouterHistoryAdapter, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage } from './history'
+import type {
+  ResolvedRouterHistoryAdapter,
+  RouterHistory,
+  RouterHistoryAdapter,
+  RouterHistoryContextBase,
+  RouterHistoryEntryKeyReader,
+  RouterHistoryHooks,
+  RouterHistoryPage,
+} from './history'
+import { getWireLocationQuery } from '../routerInternal/parsers'
 import { createAbsoluteRoutePath, createNativeRouteUrl, hasLocationQuery, resolvePageRoute } from '../routerInternal/shared'
 import { resolveBackNavigationTarget } from './backNavigation'
 import { executeNavigationMethod } from './navigationCore'
@@ -48,7 +57,7 @@ export function createMiniProgramHistory(): MiniProgramHistory {
 export function createMiniProgramHistoryAdapter(
   { nativeRouter, tabBarPaths, stringifyQuery, resolve }: RouterHistoryContextBase,
   readLocation: RouterHistoryAdapter['readLocation'] = resolvePageRoute,
-): RouterHistoryAdapter {
+): ResolvedRouterHistoryAdapter {
   function write(mode: 'push' | 'replace', to: Parameters<typeof createNativeRouteUrl>[0], from: Parameters<typeof createNativeRouteUrl>[0]) {
     const tab = tabBarPaths.has(to.path)
     const method = tab ? nativeRouter.switchTab : mode === 'push' ? nativeRouter.navigateTo : nativeRouter.redirectTo
@@ -69,7 +78,7 @@ export function createMiniProgramHistoryAdapter(
       if (!allowSameLocation && (tab ? to.path === from.path : to.fullPath === from.fullPath)) {
         return createDuplicatedFailure(to, from)
       }
-      if (tab && hasLocationQuery(to.query)) {
+      if (tab && hasLocationQuery(getWireLocationQuery(to))) {
         return createTabBarQueryFailure(to, from)
       }
     },
@@ -99,7 +108,7 @@ export function createMiniProgramHistoryAdapter(
  * 钩子缺省时完全沿用原生行为；应用只需覆盖关心的方法，
  * 未覆盖的部分可用 `defaultHistory` 委托回原生页面栈。
  */
-export function resolveHistory(history: RouterHistory, context: RouterHistoryContextBase): RouterHistoryAdapter {
+export function resolveHistory(history: RouterHistory, context: RouterHistoryContextBase): ResolvedRouterHistoryAdapter {
   // 最终位置读取器在 hooks.create 之后才确定；适配器通过惰性转发保持不可变。
   let readLocation: RouterHistoryAdapter['readLocation'] = resolvePageRoute
   const defaultHistory = createMiniProgramHistoryAdapter(context, (page, query) => readLocation(page, query))
@@ -119,7 +128,7 @@ export function resolveHistory(history: RouterHistory, context: RouterHistoryCon
   const readResolvedLocation: RouterHistoryAdapter['readResolvedLocation'] = location => hooks.readLocation?.(location) ?? location
 
   // 历史条目身份读取：未覆盖或返回 undefined 时沿用默认页面实例身份，返回空串显式省略。
-  const readEntryKey: RouterHistoryAdapter['readEntryKey'] = (page, location) => {
+  const readEntryKey: RouterHistoryEntryKeyReader = (page, location) => {
     if (!hooks.readEntryKey) {
       return defaultHistory.readEntryKey(page, location)
     }

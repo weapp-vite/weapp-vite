@@ -23,10 +23,10 @@ export interface ScrollRegistration {
   stop: () => void
 }
 
-interface ScrollTransition {
-  event: ScrollRouteEvent
+export interface ScrollTransition {
+  readonly event: ScrollRouteEvent
   page?: ScrollPage
-  from?: Readonly<RouteLocationNormalizedLoaded>
+  readonly from?: Readonly<RouteLocationNormalizedLoaded>
   navigationType?: ScrollRestorationNavigationType
   fresh: boolean
   done: boolean
@@ -36,6 +36,9 @@ interface PageNavigationMeta {
   readonly from?: Readonly<RouteLocationNormalizedLoaded>
   readonly navigationType?: ScrollRestorationNavigationType
   readonly routeEventId?: string
+  readonly source?: 'native' | 'router'
+  readonly toFullPath?: string
+  readonly entryKey?: string
 }
 
 interface RouterNavigationMeta {
@@ -57,6 +60,7 @@ export interface ScrollControllerState {
   resolveEntryKey: (page: ScrollPage, route: RouteLocationNormalizedLoaded) => string | undefined
   resolveKeyContext: (page: ScrollPage, route: RouteLocationNormalizedLoaded) => ScrollRestorationKeyContext
   resolveRestoreContext: (page: ScrollPage, route: RouteLocationNormalizedLoaded) => ScrollRestoreMeta
+  resolveTransitionRestoreContext: (page: ScrollPage, route: RouteLocationNormalizedLoaded, transition: ScrollTransition) => ScrollRestoreMeta
   register: (page: ScrollPage, registration: ScrollRegistration) => () => void
   read: (key: string, id: string) => object | undefined
   save: (key: string, id: string, value: object | null) => void
@@ -173,12 +177,12 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
   function resolveRoute(page: ScrollPage): RouteLocationNormalizedLoaded {
     const history = getRouterHistory(router)
     const rawLocation = history ? history.readLocation(page) : resolvePageRoute(page)
-    return router.resolve(rawLocation)
+    return router.resolve(rawLocation.fullPath)
   }
 
   function resolveEntryKey(page: ScrollPage, route: RouteLocationNormalizedLoaded): string | undefined {
     const history = getRouterHistory(router)
-    return history ? history.readEntryKey(page, route) : resolveDefaultPageEntryKey(page)
+    return history?.readEntryKey ? history.readEntryKey(page, route) : resolveDefaultPageEntryKey(page)
   }
 
   function resolveNavigationMeta(page: ScrollPage, route: RouteLocationNormalizedLoaded): PageNavigationMeta {
@@ -231,7 +235,17 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
     resolveRestoreContext(page, route) {
       const meta = resolveNavigationMeta(page, route)
       return {
-        ...meta,
+        from: meta.from,
+        navigationType: meta.navigationType,
+        routeEventId: meta.routeEventId,
+        entryKey: resolveEntryKey(page, route),
+      }
+    },
+    resolveTransitionRestoreContext(page, route, boundTransition) {
+      return {
+        from: boundTransition.from,
+        navigationType: boundTransition.navigationType,
+        routeEventId: boundTransition.event.routeEventId,
         entryKey: resolveEntryKey(page, route),
       }
     },
@@ -302,45 +316,79 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
       const fromSnapshot = snapshotRouteLocation(from)
       const navigationType = resolveRouterNavigationType(navContext?.mode ?? 'push', to, tabBarPaths)
       const targetFullPath = to?.fullPath ?? fromSnapshot.fullPath
+      const currentPage = currentScrollPage()
+      if (!currentPage) {
+        lastRouterNavigation = {
+          toFullPath: targetFullPath,
+          from: fromSnapshot,
+          navigationType,
+        }
+        lastDisplayedRoute = !failure && to ? snapshotRouteLocation(to) : fromSnapshot
+        return
+      }
+      const currentRoute = resolveRoute(currentPage)
+      const matchesCurrentPage = !to || currentRoute.fullPath === targetFullPath
+      if (isDuplicated) {
+        if (!matchesCurrentPage) {
+          return
+        }
+        // 重复导航不改写待完成的原生 transition，仅更新当前页手动恢复上下文，
+        // 避免回退（traverse）后的重复导航继续沿用上一次 traverse 状态与旧事件 ID。
+        const currentEntryKey = resolveEntryKey(currentPage, currentRoute)
+        lastDisplayedRoute = fromSnapshot
+        lastRouterNavigation = {
+          toFullPath: targetFullPath,
+          from: fromSnapshot,
+          navigationType,
+        }
+        pageNavigation.set(currentPage, {
+          from: fromSnapshot,
+          navigationType,
+          routeEventId: undefined,
+          source: 'router',
+          toFullPath: targetFullPath,
+          entryKey: currentEntryKey,
+        })
+        return
+      }
+      if (!matchesCurrentPage) {
+        // 仅在低基础库（无原生路由事件）且当前栈顶仍是此次导航起点时缓存待挂载页上下文；
+        // 否则视为迟到的慢 afterEach，不得覆盖当前页状态或 lastDisplayedRoute。
+        if (!controller.automatic && currentRoute.fullPath === fromSnapshot.fullPath) {
+          lastRouterNavigation = {
+            toFullPath: targetFullPath,
+            from: fromSnapshot,
+            navigationType,
+          }
+          if (to) {
+            lastDisplayedRoute = snapshotRouteLocation(to)
+          }
+        }
+        return
+      }
+      const currentEntryKey = resolveEntryKey(currentPage, currentRoute)
+      const existing = pageNavigation.get(currentPage)
+      // 原生 AppRoute 已为当前页建立元数据时，迟到的成功 afterEach（无论早于或晚于 AppRouteDone）
+      // 均不得清空 routeEventId 或以路由模式覆盖原生 openType / from。
+      if (existing?.source === 'native' && existing.toFullPath === targetFullPath && existing.entryKey === currentEntryKey) {
+        return
+      }
       lastRouterNavigation = {
         toFullPath: targetFullPath,
         from: fromSnapshot,
         navigationType,
       }
-      if (!failure && to) {
+      if (to) {
         lastDisplayedRoute = snapshotRouteLocation(to)
       }
-      else if (isDuplicated) {
-        lastDisplayedRoute = fromSnapshot
-      }
-      const currentPage = currentScrollPage()
-      if (!currentPage) {
-        return
-      }
-      if (isDuplicated) {
-        // 重复导航不触发自动恢复，但必须刷新当前页导航上下文，
-        // 避免回退（traverse）后的重复导航继续沿用上一次 traverse 状态与旧事件 ID。
-        pageNavigation.set(currentPage, {
-          from: fromSnapshot,
-          navigationType,
-          routeEventId: undefined,
-        })
-        if (transition?.page === currentPage) {
-          transition.from = fromSnapshot
-          transition.navigationType = navigationType
-        }
-        return
-      }
-      if (!to || resolveRoute(currentPage).fullPath === to.fullPath) {
-        const activeNativeForPage = transition?.page === currentPage && !transition.done
-          ? pageNavigation.get(currentPage)
-          : undefined
-        pageNavigation.set(currentPage, {
-          from: activeNativeForPage?.from ?? fromSnapshot,
-          navigationType: activeNativeForPage?.navigationType ?? navigationType,
-          routeEventId: activeNativeForPage?.routeEventId,
-        })
-      }
+      pageNavigation.set(currentPage, {
+        from: fromSnapshot,
+        navigationType,
+        routeEventId: undefined,
+        source: 'router',
+        toFullPath: targetFullPath,
+        entryKey: currentEntryKey,
+      })
     })
   }
 
@@ -361,6 +409,7 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
           }
         }
         generation++
+        lastRouterNavigation = undefined
         for (const records of registrations.values()) {
           for (const record of records) {
             record.invalidate()
@@ -415,12 +464,18 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
         transition.page = page
         transition.fresh = !seenPages.has(page)
         seenPages.add(page)
+        const currentRoute = resolveRoute(page)
+        const currentEntryKey = resolveEntryKey(page, currentRoute)
         pageNavigation.set(page, {
           from: transition.from,
           navigationType: transition.navigationType,
           routeEventId: transition.event.routeEventId,
+          source: 'native',
+          toFullPath: currentRoute.fullPath,
+          entryKey: currentEntryKey,
         })
-        lastDisplayedRoute = snapshotRouteLocation(resolveRoute(page))
+        lastDisplayedRoute = snapshotRouteLocation(currentRoute)
+        lastRouterNavigation = undefined
       },
       AppRouteDone(event) {
         if (disposed || !transition) {
@@ -446,11 +501,12 @@ export function createScrollRestoration<TRouteMap extends object>(options: Scrol
           if (inferredType) {
             transition.navigationType = inferredType
             const currentMeta = pageNavigation.get(transition.page)
-            pageNavigation.set(transition.page, {
-              from: currentMeta?.from ?? transition.from,
-              navigationType: inferredType,
-              routeEventId: currentMeta?.routeEventId ?? transition.event.routeEventId,
-            })
+            if (currentMeta?.source === 'native' && currentMeta.routeEventId === transition.event.routeEventId) {
+              pageNavigation.set(transition.page, {
+                ...currentMeta,
+                navigationType: inferredType,
+              })
+            }
           }
         }
         transition.done = true

@@ -1,4 +1,4 @@
-import type { ScrollRegistration } from './controller'
+import type { ScrollRegistration, ScrollTransition } from './controller'
 import type { ScrollPage } from './host'
 import type { ScrollRestorationContext, ScrollRestorationHandle, UseScrollRestorationOptions } from './types'
 import { WEVU_READY_CALLED_KEY } from '@weapp-core/constants'
@@ -73,7 +73,7 @@ export function registerScrollRestoration<T extends object>(
     lifecycle?.onBindPage?.(owner)
   }
 
-  async function scroll(): Promise<boolean> {
+  async function scroll(boundTransition?: ScrollTransition): Promise<boolean> {
     if (stopped || state.disposed) {
       return false
     }
@@ -86,7 +86,9 @@ export function registerScrollRestoration<T extends object>(
     }
     const ticket = ++request
     const generation = state.generation
-    const restoreMeta = state.resolveRestoreContext(page, route)
+    const restoreMeta = boundTransition
+      ? state.resolveTransitionRestoreContext(page, route, boundTransition)
+      : state.resolveRestoreContext(page, route)
     const context: ScrollRestorationContext = {
       route,
       from: restoreMeta.from,
@@ -152,7 +154,7 @@ export function registerScrollRestoration<T extends object>(
         return
       }
       attempted = true
-      void scroll().catch(state.report)
+      void scroll(transition).catch(state.report)
     },
     stop() {
       if (stopped) {
@@ -201,7 +203,7 @@ export function registerScrollRestoration<T extends object>(
   registration.restoreAutomatic()
   return {
     automatic: state.controller.automatic && !options.manual,
-    scroll,
+    scroll: () => scroll(),
     clear: () => {
       bindPage()
       if (page) {

@@ -69,9 +69,14 @@ export interface RouterHistoryAdapter {
   /** 把自定义位置表示应用到已解析位置，供守卫读取 to/from 与解析改道目标。 */
   readResolvedLocation: (location: RouteLocationNormalizedLoaded) => RouteLocationNormalizedLoaded
   /** 读取当前页面栈项或历史条目的稳定身份标识；无法确定时返回 `undefined`。 */
-  readEntryKey: RouterHistoryEntryKeyReader
+  readEntryKey?: RouterHistoryEntryKeyReader
   /** 原生非返回导航成功后，释放目标页面的自定义位置。 */
   resetLocation: (page: RouterHistoryPage | undefined) => void
+}
+
+/** 内部已解析的历史驱动适配器；始终提供默认 `readEntryKey` 实现。 */
+export interface ResolvedRouterHistoryAdapter extends RouterHistoryAdapter {
+  readEntryKey: RouterHistoryEntryKeyReader
 }
 
 /** 历史驱动初始化上下文的基础部分，由 createRouter 提供。 */
