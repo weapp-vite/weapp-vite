@@ -1,0 +1,2440 @@
+[
+  {
+    "id": "asset-session-bug",
+    "name": "assetSession · 修复前（抓到真实反例）",
+    "subtitle": "closeSettled 后迟到 fail() 写入 closingFailures 被静默吞错",
+    "file": "packages/weapp-vite/src/runtime/watch/assetSession.tla.ts",
+    "pkg": "weapp-vite",
+    "bugMode": true,
+    "summary": "PR #1509 建模时 TLC 发现的真实缺陷：session.close() 收敛后（closeState=\"settled\"），若再触发 session.fail()，旧代码仍将其写入 closingFailures，但 close() 早已结束，错误永久丢失。",
+    "invariantName": "settledCloseIsCleanAndReportsFailures",
+    "invariantDesc": "closeState === \"settled\" => (!closingFailureRecorded || closeReportedFailure)",
+    "status": "violated",
+    "failingId": 16,
+    "bugPathNodes": [
+      0,
+      2,
+      7,
+      16
+    ],
+    "truncated": false,
+    "stats": {
+      "states": 17,
+      "transitions": 17,
+      "depth": 3,
+      "violations": 1
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "init · pending",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "callStart()",
+        "label": "scanning · 初始扫描",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 1,
+        "parent": 0,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 3,
+        "depth": 1,
+        "parent": 0,
+        "via": "callFail()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 1,
+        "via": "finishInitialScan()",
+        "label": "ready · 运行中",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 2,
+        "parent": 1,
+        "via": "callClose()",
+        "label": "closing (initialScan)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 2,
+        "parent": 1,
+        "via": "callFail()",
+        "label": "scanning · 初始扫描",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 7,
+        "depth": 2,
+        "parent": 2,
+        "via": "finishClose()",
+        "label": "settled · 已收敛",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 2,
+        "parent": 2,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 9,
+        "depth": 2,
+        "parent": 3,
+        "via": "callStart()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 10,
+        "depth": 2,
+        "parent": 3,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 11,
+        "depth": 3,
+        "parent": 4,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 12,
+        "depth": 3,
+        "parent": 4,
+        "via": "callFail()",
+        "label": "ready · onError",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 13,
+        "depth": 3,
+        "parent": 5,
+        "via": "finishInitialScan()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 14,
+        "depth": 3,
+        "parent": 5,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 15,
+        "depth": 3,
+        "parent": 6,
+        "via": "callClose()",
+        "label": "closing (initialScan)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 16,
+        "depth": 3,
+        "parent": 7,
+        "via": "callFail()",
+        "label": "settled · 错误被吞!",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false
+        },
+        "isStart": false,
+        "isFailing": true,
+        "isTerminal": false
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "callStart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": true
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 5,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 6,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 7,
+        "label": "finishClose()",
+        "isOnBugPath": true
+      },
+      {
+        "from": 2,
+        "to": 8,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 9,
+        "label": "callStart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 10,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 11,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 12,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 13,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 14,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 12,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 15,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 16,
+        "label": "callFail()",
+        "isOnBugPath": true
+      }
+    ]
+  },
+  {
+    "id": "asset-session-fixed",
+    "name": "assetSession · 修复后",
+    "subtitle": "closeSettled 后迟到 fail() 转发至 options.onError，0 违规",
+    "file": "packages/weapp-vite/src/runtime/watch/assetSession.tla.ts",
+    "pkg": "weapp-vite",
+    "bugMode": false,
+    "summary": "修复后追踪 closeState === \"settled\"：关闭排空期错误写入 closingFailures 由 close() 抛出；收敛后迟到错误通过 lateErrorForwarded 转发至 options.onError。",
+    "invariantName": "settledCloseIsCleanAndReportsFailures",
+    "invariantDesc": "closeState === \"settled\" => (!closingFailureRecorded || closeReportedFailure)",
+    "status": "verified",
+    "failingId": null,
+    "bugPathNodes": [],
+    "truncated": true,
+    "stats": {
+      "states": 26,
+      "transitions": 26,
+      "depth": 4,
+      "violations": 0
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "init · pending",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "callStart()",
+        "label": "scanning · 初始扫描",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 1,
+        "parent": 0,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 3,
+        "depth": 1,
+        "parent": 0,
+        "via": "callFail()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 1,
+        "via": "finishInitialScan()",
+        "label": "ready · 运行中",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 2,
+        "parent": 1,
+        "via": "callClose()",
+        "label": "closing (initialScan)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 2,
+        "parent": 1,
+        "via": "callFail()",
+        "label": "scanning · 初始扫描",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "pending",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 7,
+        "depth": 2,
+        "parent": 2,
+        "via": "finishClose()",
+        "label": "settled · 已收敛",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 2,
+        "parent": 2,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 9,
+        "depth": 2,
+        "parent": 3,
+        "via": "callStart()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 10,
+        "depth": 2,
+        "parent": 3,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 11,
+        "depth": 3,
+        "parent": 4,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 12,
+        "depth": 3,
+        "parent": 4,
+        "via": "callFail()",
+        "label": "ready · onError",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 13,
+        "depth": 3,
+        "parent": 5,
+        "via": "finishInitialScan()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 14,
+        "depth": 3,
+        "parent": 5,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 15,
+        "depth": 3,
+        "parent": 6,
+        "via": "callClose()",
+        "label": "closing (initialScan)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "closed",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 16,
+        "depth": 3,
+        "parent": 7,
+        "via": "callFail()",
+        "label": "settled · 迟错转发",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": true
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 17,
+        "depth": 3,
+        "parent": 8,
+        "via": "finishClose()",
+        "label": "settled · 上报失败",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "closed",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": true,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 18,
+        "depth": 3,
+        "parent": 9,
+        "via": "finishInitialScan()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 19,
+        "depth": 3,
+        "parent": 9,
+        "via": "callClose()",
+        "label": "closing (initialScan)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "rejected",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 20,
+        "depth": 3,
+        "parent": 9,
+        "via": "callFail()",
+        "label": "rejected · 启动失败",
+        "vars": {
+          "closeState": "idle",
+          "readyState": "rejected",
+          "queueState": "initialScan",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 21,
+        "depth": 3,
+        "parent": 10,
+        "via": "finishClose()",
+        "label": "settled · 已收敛",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 22,
+        "depth": 3,
+        "parent": 10,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "rejected",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 23,
+        "depth": 4,
+        "parent": 11,
+        "via": "finishClose()",
+        "label": "settled · 已收敛",
+        "vars": {
+          "closeState": "settled",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 24,
+        "depth": 4,
+        "parent": 11,
+        "via": "callFail()",
+        "label": "closing · 记错待报",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": true,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 25,
+        "depth": 4,
+        "parent": 12,
+        "via": "callClose()",
+        "label": "closing (idle)",
+        "vars": {
+          "closeState": "closing",
+          "readyState": "ready",
+          "queueState": "idle",
+          "closingFailureRecorded": false,
+          "closeReportedFailure": false,
+          "lateErrorForwarded": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "callStart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 5,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 6,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 7,
+        "label": "finishClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 8,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 9,
+        "label": "callStart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 10,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 11,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 12,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 13,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 14,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 12,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 15,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 16,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 17,
+        "label": "finishClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 18,
+        "label": "finishInitialScan()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 19,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 20,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 10,
+        "to": 21,
+        "label": "finishClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 10,
+        "to": 22,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 11,
+        "to": 23,
+        "label": "finishClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 11,
+        "to": 24,
+        "label": "callFail()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 12,
+        "to": 25,
+        "label": "callClose()",
+        "isOnBugPath": false
+      }
+    ]
+  },
+  {
+    "id": "watcher-service-session",
+    "name": "WatcherService × Session",
+    "subtitle": "配置重启空图窗口与 Service Drain 跨层协同",
+    "file": "packages/weapp-vite/src/runtime/watcher/watcherServiceSession.tla.ts",
+    "pkg": "weapp-vite",
+    "bugMode": false,
+    "summary": "验证配置重启停掉旧代进入空图窗口期间触发 closeAll 时，Service Drain 必须等待在途重启与会话控制器排空后才允许关闭共享 Sidecar，杜绝重复关闭与过早停服。",
+    "invariantName": "sidecarWaitsForSessionAndInflightRestart",
+    "invariantDesc": "sidecar 关闭前 gen1/gen2、在途重启与 sessionController 均已完全排空",
+    "status": "verified",
+    "failingId": null,
+    "bugPathNodes": [],
+    "truncated": false,
+    "stats": {
+      "states": 16,
+      "transitions": 19,
+      "depth": 6,
+      "violations": 0
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "gen1 运行中",
+        "vars": {
+          "gen": "gen1",
+          "restart": "idle",
+          "drain": "idle",
+          "sidecar": "active"
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "startConfigRestart()",
+        "label": "重启 · 停止 gen1",
+        "vars": {
+          "gen": "stoppingGen1",
+          "restart": "stopping",
+          "drain": "idle",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 1,
+        "parent": 0,
+        "via": "startServiceDrain()",
+        "label": "Drain 停止 gen1",
+        "vars": {
+          "gen": "gen1",
+          "restart": "idle",
+          "drain": "stopGen",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 3,
+        "depth": 2,
+        "parent": 1,
+        "via": "enterEmptyWindow()",
+        "label": "重启 · 空图窗口",
+        "vars": {
+          "gen": "emptyWindow",
+          "restart": "awaitingNew",
+          "drain": "idle",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 1,
+        "via": "startServiceDrain()",
+        "label": "Drain 等待在途重启",
+        "vars": {
+          "gen": "stoppingGen1",
+          "restart": "stopping",
+          "drain": "waitRestart",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 2,
+        "parent": 2,
+        "via": "finishGenStop()",
+        "label": "释放共享构建资源",
+        "vars": {
+          "gen": "stopped",
+          "restart": "idle",
+          "drain": "releaseLease",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 3,
+        "parent": 3,
+        "via": "ownGen2()",
+        "label": "gen2 运行中",
+        "vars": {
+          "gen": "gen2",
+          "restart": "done",
+          "drain": "idle",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 7,
+        "depth": 3,
+        "parent": 3,
+        "via": "startServiceDrain()",
+        "label": "Drain 等待在途重启",
+        "vars": {
+          "gen": "emptyWindow",
+          "restart": "awaitingNew",
+          "drain": "waitRestart",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 3,
+        "parent": 4,
+        "via": "ownGen2()",
+        "label": "Drain 停止 gen2",
+        "vars": {
+          "gen": "gen2",
+          "restart": "done",
+          "drain": "stopGen",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 9,
+        "depth": 3,
+        "parent": 4,
+        "via": "abortRestart()",
+        "label": "释放共享构建资源",
+        "vars": {
+          "gen": "stopped",
+          "restart": "done",
+          "drain": "releaseLease",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 10,
+        "depth": 3,
+        "parent": 5,
+        "via": "releaseLease()",
+        "label": "注销会话控制器",
+        "vars": {
+          "gen": "stopped",
+          "restart": "idle",
+          "drain": "unregister",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 11,
+        "depth": 4,
+        "parent": 9,
+        "via": "releaseLease()",
+        "label": "注销会话控制器",
+        "vars": {
+          "gen": "stopped",
+          "restart": "done",
+          "drain": "unregister",
+          "sidecar": "active"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 12,
+        "depth": 4,
+        "parent": 10,
+        "via": "unregisterSession()",
+        "label": "closing Sidecar",
+        "vars": {
+          "gen": "stopped",
+          "restart": "idle",
+          "drain": "closeSidecar",
+          "sidecar": "closing"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 13,
+        "depth": 5,
+        "parent": 11,
+        "via": "unregisterSession()",
+        "label": "closing Sidecar",
+        "vars": {
+          "gen": "stopped",
+          "restart": "done",
+          "drain": "closeSidecar",
+          "sidecar": "closing"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 14,
+        "depth": 5,
+        "parent": 12,
+        "via": "finishSidecarClose()",
+        "label": "settled · 服务已排空",
+        "vars": {
+          "gen": "stopped",
+          "restart": "idle",
+          "drain": "settled",
+          "sidecar": "closed"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 15,
+        "depth": 6,
+        "parent": 13,
+        "via": "finishSidecarClose()",
+        "label": "settled · 服务已排空",
+        "vars": {
+          "gen": "stopped",
+          "restart": "done",
+          "drain": "settled",
+          "sidecar": "closed"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "startConfigRestart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "label": "startServiceDrain()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "label": "enterEmptyWindow()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "label": "startServiceDrain()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 5,
+        "label": "finishGenStop()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "label": "ownGen2()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 7,
+        "label": "startServiceDrain()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 8,
+        "label": "ownGen2()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 9,
+        "label": "abortRestart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 10,
+        "label": "releaseLease()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 8,
+        "label": "startServiceDrain()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 8,
+        "label": "ownGen2()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 9,
+        "label": "abortRestart()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 9,
+        "label": "finishGenStop()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 11,
+        "label": "releaseLease()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 10,
+        "to": 12,
+        "label": "unregisterSession()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 11,
+        "to": 13,
+        "label": "unregisterSession()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 12,
+        "to": 14,
+        "label": "finishSidecarClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 13,
+        "to": 15,
+        "label": "finishSidecarClose()",
+        "isOnBugPath": false
+      }
+    ]
+  },
+  {
+    "id": "compiler-session",
+    "name": "CompilerSession",
+    "subtitle": "7 态单调生命周期与关闭阶段有序收敛",
+    "file": "packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts",
+    "pkg": "weapp-vite",
+    "bugMode": false,
+    "summary": "建模 created → preparing → ready → building → watching 及任意阶段触发 close() 后严格按 pending → cleanup → closeAll → releaseResources 收敛至终态 closed。",
+    "invariantName": "closingStateIsMonotonic & shutdownOrderPreserved",
+    "invariantDesc": "进入 closing 后永不回退 ready；cleanup / closeAll / leaseRelease 均幂等且严格保序",
+    "status": "verified",
+    "failingId": null,
+    "bugPathNodes": [],
+    "truncated": false,
+    "stats": {
+      "states": 10,
+      "transitions": 13,
+      "depth": 5,
+      "violations": 0
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "created",
+        "vars": {
+          "state": "created",
+          "closeStep": "idle"
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "initialize()",
+        "label": "preparing",
+        "vars": {
+          "state": "preparing",
+          "closeStep": "idle"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 1,
+        "parent": 0,
+        "via": "callClose()",
+        "label": "closing · awaitPending",
+        "vars": {
+          "state": "closing",
+          "closeStep": "awaitPending"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 3,
+        "depth": 2,
+        "parent": 1,
+        "via": "initDone()",
+        "label": "ready",
+        "vars": {
+          "state": "ready",
+          "closeStep": "idle"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 2,
+        "via": "awaitPending()",
+        "label": "closing · cleanup",
+        "vars": {
+          "state": "closing",
+          "closeStep": "cleanup"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 3,
+        "parent": 3,
+        "via": "run()",
+        "label": "building",
+        "vars": {
+          "state": "building",
+          "closeStep": "idle"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 3,
+        "parent": 4,
+        "via": "runCleanup()",
+        "label": "closing · watcherDrain",
+        "vars": {
+          "state": "closing",
+          "closeStep": "watcherDrain"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 7,
+        "depth": 4,
+        "parent": 5,
+        "via": "enterWatch()",
+        "label": "watching",
+        "vars": {
+          "state": "watching",
+          "closeStep": "idle"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 4,
+        "parent": 6,
+        "via": "closeAll()",
+        "label": "closing · leaseRelease",
+        "vars": {
+          "state": "closing",
+          "closeStep": "leaseRelease"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 9,
+        "depth": 5,
+        "parent": 8,
+        "via": "releaseLease()",
+        "label": "closed",
+        "vars": {
+          "state": "closed",
+          "closeStep": "done"
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "initialize()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "label": "initDone()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "label": "awaitPending()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 5,
+        "label": "run()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 6,
+        "label": "runCleanup()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 7,
+        "label": "enterWatch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 8,
+        "label": "closeAll()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 2,
+        "label": "callClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 9,
+        "label": "releaseLease()",
+        "isOnBugPath": false
+      }
+    ]
+  },
+  {
+    "id": "hmr-transport",
+    "name": "StatefulHmrTransport",
+    "subtitle": "客户端注册、串行写盘与 Classic 回退确认",
+    "file": "packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts",
+    "pkg": "weapp-vite",
+    "bugMode": false,
+    "summary": "验证 publicationChain 串行化批次写盘与按需 Pull、fullBuild 切换清空在途交付，以及 retire 后仅新鲜已加载首屏会话可确认 Classic 重载。",
+    "invariantName": "publicationChainSerialized & classicReloadOnlyConfirmedByFreshLoadedSession",
+    "invariantDesc": "batchPub 与 pullPub 互斥串行；Classic 重载仅在 retired 且新鲜首屏注册后确认",
+    "status": "verified",
+    "failingId": null,
+    "bugPathNodes": [],
+    "truncated": false,
+    "stats": {
+      "states": 18,
+      "transitions": 23,
+      "depth": 6,
+      "violations": 0
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "idle · 等待注册",
+        "vars": {
+          "phase": "idle",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "clientRegister()",
+        "label": "active · build#1",
+        "vars": {
+          "phase": "active",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 2,
+        "parent": 1,
+        "via": "publishBatch()",
+        "label": "batchPub · build#1",
+        "vars": {
+          "phase": "batchPub",
+          "buildId": 1,
+          "publicationBusy": true,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 3,
+        "depth": 2,
+        "parent": 1,
+        "via": "startPull()",
+        "label": "pullPub · build#1",
+        "vars": {
+          "phase": "pullPub",
+          "buildId": 1,
+          "publicationBusy": true,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 1,
+        "via": "commitFullBuild()",
+        "label": "fullBuild · build#2",
+        "vars": {
+          "phase": "fullBuild",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 2,
+        "parent": 1,
+        "via": "retire()",
+        "label": "retired · 回退 Classic",
+        "vars": {
+          "phase": "retired",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 2,
+        "parent": 1,
+        "via": "close()",
+        "label": "closed · 已关闭",
+        "vars": {
+          "phase": "closed",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 7,
+        "depth": 3,
+        "parent": 3,
+        "via": "finishPullPub()",
+        "label": "pullWait · build#1",
+        "vars": {
+          "phase": "pullWait",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 3,
+        "parent": 4,
+        "via": "clientRegister()",
+        "label": "active · build#2",
+        "vars": {
+          "phase": "active",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 9,
+        "depth": 3,
+        "parent": 5,
+        "via": "clientRegister()",
+        "label": "classicOk · 首屏已确认",
+        "vars": {
+          "phase": "classicOk",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": true
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 10,
+        "depth": 4,
+        "parent": 8,
+        "via": "publishBatch()",
+        "label": "batchPub · build#2",
+        "vars": {
+          "phase": "batchPub",
+          "buildId": 2,
+          "publicationBusy": true,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 11,
+        "depth": 4,
+        "parent": 8,
+        "via": "startPull()",
+        "label": "pullPub · build#2",
+        "vars": {
+          "phase": "pullPub",
+          "buildId": 2,
+          "publicationBusy": true,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 12,
+        "depth": 4,
+        "parent": 8,
+        "via": "retire()",
+        "label": "retired · 回退 Classic",
+        "vars": {
+          "phase": "retired",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 13,
+        "depth": 4,
+        "parent": 8,
+        "via": "close()",
+        "label": "closed · 已关闭",
+        "vars": {
+          "phase": "closed",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 14,
+        "depth": 4,
+        "parent": 9,
+        "via": "close()",
+        "label": "closed · 已关闭",
+        "vars": {
+          "phase": "closed",
+          "buildId": 1,
+          "publicationBusy": false,
+          "classicReloadConfirmed": true
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 15,
+        "depth": 5,
+        "parent": 11,
+        "via": "finishPullPub()",
+        "label": "pullWait · build#2",
+        "vars": {
+          "phase": "pullWait",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": false
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 16,
+        "depth": 5,
+        "parent": 12,
+        "via": "clientRegister()",
+        "label": "classicOk · 首屏已确认",
+        "vars": {
+          "phase": "classicOk",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": true
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 17,
+        "depth": 6,
+        "parent": 16,
+        "via": "close()",
+        "label": "closed · 已关闭",
+        "vars": {
+          "phase": "closed",
+          "buildId": 2,
+          "publicationBusy": false,
+          "classicReloadConfirmed": true
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "clientRegister()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "label": "publishBatch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "label": "startPull()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "label": "commitFullBuild()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 5,
+        "label": "retire()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 6,
+        "label": "close()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "label": "finishBatch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 7,
+        "label": "finishPullPub()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 8,
+        "label": "clientRegister()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 9,
+        "label": "clientRegister()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "label": "close()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 1,
+        "label": "pullRelease()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 10,
+        "label": "publishBatch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 11,
+        "label": "startPull()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 12,
+        "label": "retire()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 8,
+        "to": 13,
+        "label": "close()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 14,
+        "label": "close()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 10,
+        "to": 8,
+        "label": "finishBatch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 11,
+        "to": 15,
+        "label": "finishPullPub()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 12,
+        "to": 16,
+        "label": "clientRegister()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 12,
+        "to": 13,
+        "label": "close()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 15,
+        "to": 8,
+        "label": "pullRelease()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 16,
+        "to": 17,
+        "label": "close()",
+        "isOnBugPath": false
+      }
+    ]
+  },
+  {
+    "id": "devtools-ownership",
+    "name": "devtoolsProjectOwnership",
+    "subtitle": "单窗口预算与至多一次 cli close 派发",
+    "file": "packages/weapp-ide-cli/src/devtoolsProjectOwnership/devtoolsProjectOwnership.tla.ts",
+    "pkg": "weapp-ide-cli",
+    "bugMode": false,
+    "summary": "验证微信开发者工具单窗口预算约束、宿主身份漂移防护、以及自有/借用/未确认回执记录在退出时的安全释放与至多一次 cli close 派发。",
+    "invariantName": "closeCliDispatchedAtMostOnce & singleWindowBudgetNeverExceeded",
+    "invariantDesc": "cli close 派发次数 <= 1；未拥有或宿主身份漂移的记录绝不派发关闭命令",
+    "status": "verified",
+    "failingId": null,
+    "bugPathNodes": [],
+    "truncated": false,
+    "stats": {
+      "states": 11,
+      "transitions": 13,
+      "depth": 4,
+      "violations": 0
+    },
+    "states": [
+      {
+        "id": 0,
+        "depth": 0,
+        "parent": null,
+        "via": null,
+        "label": "none · 空闲",
+        "vars": {
+          "recordState": "none",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 0
+        },
+        "isStart": true,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 1,
+        "depth": 1,
+        "parent": 0,
+        "via": "beginProject()",
+        "label": "starting · 占预算",
+        "vars": {
+          "recordState": "starting",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 2,
+        "depth": 2,
+        "parent": 1,
+        "via": "cancelBeforeLaunch()",
+        "label": "released · 已释放",
+        "vars": {
+          "recordState": "released",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 0
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 3,
+        "depth": 2,
+        "parent": 1,
+        "via": "settle(owned)",
+        "label": "owned · 自有窗口",
+        "vars": {
+          "recordState": "owned",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 4,
+        "depth": 2,
+        "parent": 1,
+        "via": "settle(borrowed)",
+        "label": "borrowed · 借用窗口",
+        "vars": {
+          "recordState": "borrowed",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 0
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 5,
+        "depth": 2,
+        "parent": 1,
+        "via": "settle(unconfirmed)",
+        "label": "unconfirmed · 回执未知",
+        "vars": {
+          "recordState": "unconfirmed",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": true,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 6,
+        "depth": 3,
+        "parent": 3,
+        "via": "dispatchClose()",
+        "label": "closing · cli close ×1",
+        "vars": {
+          "recordState": "closing",
+          "closeCliCalls": 1,
+          "hostIdentityVerified": true,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 7,
+        "depth": 3,
+        "parent": 3,
+        "via": "hostDrift()",
+        "label": "failed · 宿主漂移",
+        "vars": {
+          "recordState": "failed",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": false,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 8,
+        "depth": 4,
+        "parent": 6,
+        "via": "confirmClosed()",
+        "label": "released · 已释放",
+        "vars": {
+          "recordState": "released",
+          "closeCliCalls": 1,
+          "hostIdentityVerified": true,
+          "windowBudget": 0
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      },
+      {
+        "id": 9,
+        "depth": 4,
+        "parent": 6,
+        "via": "closeTimeout()",
+        "label": "failed · 关窗超时",
+        "vars": {
+          "recordState": "failed",
+          "closeCliCalls": 1,
+          "hostIdentityVerified": true,
+          "windowBudget": 1
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": false
+      },
+      {
+        "id": 10,
+        "depth": 4,
+        "parent": 7,
+        "via": "installationExit()",
+        "label": "released · 已释放",
+        "vars": {
+          "recordState": "released",
+          "closeCliCalls": 0,
+          "hostIdentityVerified": false,
+          "windowBudget": 0
+        },
+        "isStart": false,
+        "isFailing": false,
+        "isTerminal": true
+      }
+    ],
+    "edges": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "beginProject()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "label": "cancelBeforeLaunch()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "label": "settle(owned)",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "label": "settle(borrowed)",
+        "isOnBugPath": false
+      },
+      {
+        "from": 1,
+        "to": 5,
+        "label": "settle(unconfirmed)",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "label": "dispatchClose()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 3,
+        "to": 7,
+        "label": "hostDrift()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 4,
+        "to": 2,
+        "label": "releaseBorrowed()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "label": "installationExit()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 8,
+        "label": "confirmClosed()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 6,
+        "to": 9,
+        "label": "closeTimeout()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 7,
+        "to": 10,
+        "label": "installationExit()",
+        "isOnBugPath": false
+      },
+      {
+        "from": 9,
+        "to": 8,
+        "label": "installationExit()",
+        "isOnBugPath": false
+      }
+    ]
+  }
+]
