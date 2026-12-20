@@ -79,6 +79,37 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(runtime.instanceCount()).toBe(1)
   })
 
+  it('reconciles refreshed setup data onto a distinct active page wrapper', () => {
+    const activePages: HostInstance[] = []
+    const runtime = createRuntime({ getCurrentPages: () => activePages })
+    let label = 'business-0'
+    const refresh = vi.fn((instance: HostInstance, snapshot?: HostInstance['data']) => {
+      instance.setData({ ...(snapshot ?? instance.data), label })
+    })
+    const source = { data: { count: 0, input: '', label }, onLoad() {} }
+    const tracked = runtime.bridge.trackWevuComponent(source, refresh)
+    const definition = runtime.bridge.Page(tracked)
+    const makePage = () => Object.assign(createHost(), {
+      route: 'pages/counter',
+      __webviewId__: 10,
+    })
+    const target = makePage()
+    const activePage = makePage()
+    target.data = { count: 1, input: 'held', label: 'business-0' }
+    activePage.data = { ...target.data }
+    activePages.push(activePage)
+    definition.onLoad!.call(target)
+
+    label = 'first'
+    runtime.bridge.beginUpdate()
+    runtime.bridge.trackWevuComponent({ ...source, data: { ...source.data, label } }, refresh)
+    runtime.finishUpdate()
+
+    expect(target.data.label).toBe('first')
+    expect(activePage.data.label).toBe('first')
+    expect(activePage.setData).toHaveBeenLastCalledWith({ count: 1, input: 'held', label: 'first' })
+  })
+
   it('restores the active page snapshot when DevTools replays onLoad on the same instance after a patch', () => {
     const runtime = createRuntime()
     const onLoad = vi.fn()

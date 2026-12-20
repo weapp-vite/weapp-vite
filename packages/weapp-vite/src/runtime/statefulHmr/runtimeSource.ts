@@ -189,6 +189,18 @@ function rememberInstanceState(instance, moduleId) {
   instanceSnapshots.set(instance, snapshot);
   moduleSnapshots.set(moduleId, snapshot);
 }
+function rememberRefreshedInstanceState(instance, moduleId) {
+  if (!instance?.data || typeof instance.data !== 'object') return;
+  const snapshot = { data: cloneInstanceData(instance.data), moduleId };
+  instanceSnapshots.set(instance, snapshot);
+  moduleSnapshots.set(moduleId, snapshot);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  if (typeof viewId !== 'number' || !route) return;
+  const snapshotsByView = nativeUpdateSnapshots.get(moduleId);
+  const updateSnapshot = snapshotsByView?.get(viewId);
+  if (updateSnapshot?.route === route) snapshotsByView.set(viewId, { route, snapshot });
+}
 function trackInstance(instance, moduleId) {
   const values = getInstances(moduleId);
   const viewId = pageViewId(instance);
@@ -348,7 +360,7 @@ function refreshWevuInstance(instance, moduleId) {
   restoreInstanceState(instance, moduleId);
   const snapshot = instanceSnapshots.get(instance) || moduleSnapshots.get(moduleId);
   refresh(instance, cloneInstanceData(snapshot?.data));
-  rememberInstanceState(instance, moduleId);
+  rememberRefreshedInstanceState(instance, moduleId);
   if (!generations) wevuInstanceGenerations.set(instance, generations = new Map());
   generations.set(moduleId, generation);
 }
@@ -677,7 +689,13 @@ export function createStatefulHmrControlSource(control: StatefulHmrControl): str
 globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stringify(control)};
 (() => {
   const control = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}];
-  globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.stop?.();
+  const previousClient = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}];
+  let replacedClient = false;
+  try {
+    const previousState = previousClient?.getTransportState?.();
+    replacedClient = Boolean(previousState && previousState.phase !== 'stopped');
+  } catch {}
+  previousClient?.stop?.();
   if (Number.isInteger(control.outputGeneration)) globalThis.__rolldown_runtime__?.setOutputGeneration(control.outputGeneration);
   const { buildId } = control;
   let retryDelay = 100;
@@ -834,12 +852,30 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
           retryDelay = 100;
           initialReady = result.data.ready === true;
           phase = 'polling';
+          let hasUnappliedChanges = false;
+          try { hasUnappliedChanges = globalThis.__rolldown_runtime__?.hasCaughtUpChanges?.() === true; } catch {}
+          if (replacedClient && (pendingBatch || hasUnappliedChanges)) {
+            pendingBatch = undefined;
+            requestClassicFallback({
+              reason: 'runtime-contract',
+              message: '宿主替换状态保持 HMR 客户端后，增量载荷可能无法重新执行，改用完整构建。',
+            });
+            return;
+          }
           if (pendingBatch) client.receiveBatch(pendingBatch.meta, pendingBatch.apply);
           else if (globalThis.__rolldown_runtime__?.hasCaughtUpChanges?.()) client.caughtUp();
           else send('poll');
         } else if (type === 'ready') { initialReady = true; send('poll'); }
         else if ((type === 'idle' || type === 'changed') && phase === 'polling') send('poll');
-        else if (type === 'batch-published') schedule(2000);
+        else if (type === 'batch-published' && phase === 'polling') {
+          if (replacedClient) {
+            requestClassicFallback({
+              reason: 'runtime-contract',
+              message: '宿主替换状态保持 HMR 客户端后，增量载荷可能无法重新执行，改用完整构建。',
+            });
+          }
+          else schedule(2000);
+        }
         else if (type === 'rebuilding') registerAgain(result.data.buildId);
         else schedule(500);
       },
@@ -892,7 +928,19 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     },
     getVersion() { return version; },
     getLastApply() { return this.lastApply; },
-    getTransportState() { return { phase, version, initialReady, lastRequestError, lastResponse }; },
+    getTransportState() {
+      return {
+        phase,
+        version,
+        initialReady,
+        sessionId,
+        pulls: [...pulls.keys()],
+        ownedPayloads: [...ownedPayloads],
+        replacedClient,
+        lastRequestError,
+        lastResponse,
+      };
+    },
     [${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD)}](nativeEntry = false) {
       if (classicFallbackRequested || phase === 'stopped') return false;
       const bridge = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}];
