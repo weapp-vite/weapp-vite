@@ -3,6 +3,13 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import path from 'pathe'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 
+const largeFileBytes = 128 * 1024
+const largeReadConcurrency = 4
+
+function hashFile(file: string) {
+  return readFile(file).then(content => createHash('sha256').update(content).digest('hex'))
+}
+
 export interface SnapshotInputScope {
   roots: string[]
   files: string[]
@@ -54,6 +61,31 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
   const physicalPaths = new Map<string, Promise<string>>()
   const visits = new Map<string, Promise<void>>()
   const fileVersions = new Map<string, Promise<string>>()
+  let activeReads = 0
+  const waiting: (() => void)[] = []
+  async function hashLargeFile(file: string) {
+    if (activeReads < largeReadConcurrency) {
+      activeReads++
+    }
+    else {
+      const slot = Promise.withResolvers<void>()
+      waiting.push(slot.resolve)
+      await slot.promise
+    }
+    try {
+      return await hashFile(file)
+    }
+    finally {
+      // 直接将名额交给下一个等待者，避免新读取抢占刚释放的名额。
+      const next = waiting.shift()
+      if (next) {
+        next()
+      }
+      else {
+        activeReads--
+      }
+    }
+  }
   const physicalPath = (file: string): Promise<string> => {
     let pending = physicalPaths.get(file)
     if (!pending) {
@@ -86,14 +118,17 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
           return
         }
         try {
-          const stat = await lstat(file)
+          let stat = await lstat(file)
           if (stat.isDirectory() || stat.isSymbolicLink()) {
             const target = physical
             if (parents.has(target)) {
               versions.set(file, `cycle:${target}`)
               return
             }
-            if (stat.isDirectory() || (await lstat(target)).isDirectory()) {
+            if (stat.isSymbolicLink()) {
+              stat = await lstat(target)
+            }
+            if (stat.isDirectory()) {
               const names = (await readdir(file)).filter(name => !excluded(path.join(file, name), scope)
                 && !scope.skipPaths?.includes(path.join(file, name))).sort()
               record(file, physical, `directory:${JSON.stringify(names)}`)
@@ -105,7 +140,8 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
           // 根目录递归和显式依赖共享本次访问；物理别名也只读取并散列同一份内容。
           let version = fileVersions.get(physical)
           if (!version) {
-            version = readFile(file).then(content => createHash('sha256').update(content).digest('hex'))
+            // 只限制本轮大文件的读取与散列，目录递归和小文件不占用队列。
+            version = stat.size >= largeFileBytes ? hashLargeFile(file) : hashFile(file)
             fileVersions.set(physical, version)
           }
           record(file, physical, await version)
