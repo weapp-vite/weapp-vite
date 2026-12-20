@@ -54,11 +54,13 @@ Wevu 首屏导航默认采用 `initialNavigationMode: 'eager'`，生命周期和
 | 启用滚动策略 | Router 配置 `scrollBehavior` | App 初始化时创建一次 `createScrollRestoration({ router })`，页面/组件同步 setup 注册适配器 |
 | 页面级滚动 | 浏览器文档滚动 | `usePageScrollRestoration()` 只面向 WebView，缓存 `onPageScroll` 并调用 `pageScrollTo` |
 | 独立滚动区 | DOM 元素或业务逻辑 | `useScrollViewRestoration()` 显式绑定 `scrollTop/scrollLeft/onScroll`，支持 WebView/Skyline `scroll-view` |
-| 自定义位置/异步内容 | 返回滚动位置或 Promise | `useScrollRestoration<T>()` 同步捕获独立快照；异步 `restore` 每次 await 后检查 `context.isActive()` |
+| 自定义位置/异步内容 | 返回滚动位置或 Promise | `useScrollRestoration<T>()` 同步捕获独立快照；`restore(snapshot, context)` 接收 `{ route, from?, navigationType?, entryKey?, routeEventId?, isActive }`，异步恢复每次 await 后检查 `context.isActive()` |
 | 延迟恢复 | 由浏览器滚动策略处理 | `manual: true`，业务内容稳定后调用 `handle.scroll()`；仍等待 ready、首屏守卫结算及实际宿主提交 |
-| 返回到保留页面 | 可使用历史项的 `savedPosition` | 自动恢复只面向新建实例；返回保留页、切回保留 tab、前台唤醒不回放快照，位置归原生宿主管理 |
+| 返回到保留页面 | 可使用历史项的 `savedPosition` | 自动恢复只面向新建实例；返回保留页、切回保留 tab、前台唤醒或重复导航不回放快照，位置归原生宿主管理 |
 
-默认按包含 query 的 `fullPath` 和 `id`（默认 `'default'`）保存快照；同一路径不同 query 隔离。同一原生页面内重复 `key/id` 会报错，跨实例相同索引则共享快照，必须使用相同格式。缓存只存在 controller 会话内存中，可跨原生页面销毁和同会话 `reLaunch`，不跨冷启动、应用重载或 `dispose()`。
+默认按包含 query 的 `fullPath` 和 `id`（默认 `'default'`）保存快照；同一路径不同 query 隔离。需要区分同 URL 多页面栈项（如 A→B→同 URL A、`redirectTo`、回退再入栈）或自定义 history 驱动条目时，可在 `key(route, context)` 中读取 `context.entryKey`（自定义驱动可通过 `RouterHistoryHooks.readEntryKey` 提供逻辑条目身份；不假定浏览器 `history.state` 或前进栈存在）。同一原生页面内重复 `key/id` 会报错，跨实例相同索引则共享快照，必须使用相同格式。缓存只存在 controller 会话内存中，可跨原生页面销毁和同会话 `reLaunch`，不跨冷启动、应用重载或 `dispose()`。
+
+`ScrollRestorationContext` 增量暴露 `from`（上一已显示路由快照，首屏或无前序记录时为 `undefined`）、`navigationType`（将原生 `openType` 与路由导航模式映射为 `'push' | 'replace' | 'traverse' | 'tab' | 'relaunch'`）与 `entryKey`；回退后再触发重复导航时，`NavigationFailure.from` 指向当前已显示路由快照，且滚动上下文会刷新为本次导航类型而不复用上一次 `traverse` 状态，也不会触发自动恢复（hash-only 导航仍按既有契约返回 `aborted`）。
 
 微信原生自动关联要求基础库 3.5.5+、`BeforeAppRoute/AppRoute/AppRouteDone/BeforePageUnload` 四组完整 `on/off` API 和字符串 `routeEventId`。自动恢复还会等待路由完成、页面/组件 ready、首屏守卫结算和实际宿主提交；`onShow` 不等于路由完成。低基础库或缺少能力时 `automatic` 为 `false`，仍可使用手动恢复。仓库 Web/headless 宿主通过显式事件契约接入，不伪造微信 SDK 版本。
 

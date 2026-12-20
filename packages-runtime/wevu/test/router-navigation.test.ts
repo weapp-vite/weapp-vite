@@ -4547,4 +4547,91 @@ describe('router navigation helpers', () => {
       }
     })
   })
+
+  it('keeps duplicated failure.from pointing to an immutable snapshot of current displayed route after back navigation', async () => {
+    const pages: Array<{ route: string, options: Record<string, string> }> = [
+      { route: 'pages/home/index', options: { tab: 'feed' } },
+    ]
+    const navigateTo = vi.fn((options: any) => {
+      const [rawPath, rawSearch = ''] = String(options.url).replace(/^\/+/, '').split('?')
+      const query: Record<string, string> = {}
+      for (const pair of rawSearch.split('&').filter(Boolean)) {
+        const [key, value = ''] = pair.split('=')
+        query[key] = value
+      }
+      pages.push({ route: rawPath, options: query })
+      options.success?.({})
+    })
+    const navigateBack = vi.fn((options: any) => {
+      pages.pop()
+      options.success?.({})
+    })
+    const instance = {
+      __wevu: {},
+      [WEVU_HOOKS_KEY]: {},
+      router: {
+        switchTab: vi.fn(),
+        reLaunch: vi.fn(),
+        redirectTo: vi.fn(),
+        navigateTo,
+        navigateBack,
+      },
+    } as any
+
+    setCurrentInstance(instance)
+    setCurrentSetupContext({ instance, emit: vi.fn(), attrs: {}, slots: {} })
+    ;(globalThis as any).getCurrentPages = vi.fn(() => pages)
+
+    const afterCalls: Array<{ mode?: string, from: string, to?: string, failureType?: number }> = []
+    const router = createRouter({ rejectOnError: false })
+    router.afterEach((to, from, failure, context) => {
+      afterCalls.push({
+        mode: context?.mode,
+        from: from.fullPath,
+        to: to?.fullPath,
+        failureType: failure?.type,
+      })
+    })
+
+    expect(await router.push('/pages/detail/index?id=42')).toBeUndefined()
+    expect(await router.back()).toBeUndefined()
+    expect(router.currentRoute.fullPath).toBe('/pages/home/index?tab=feed')
+
+    // 回退后立即触发重复 push / replace，failure.from 指向当前已显示页且 mode 不是 back
+    const duplicatedPush = await router.push('/pages/home/index?tab=feed')
+    expect(isNavigationFailure(duplicatedPush, NavigationFailureType.duplicated)).toBe(true)
+    if (isNavigationFailure(duplicatedPush)) {
+      expect(duplicatedPush.from?.fullPath).toBe('/pages/home/index?tab=feed')
+      expect(duplicatedPush.from?.query).toEqual({ tab: 'feed' })
+    }
+
+    const duplicatedReplace = await router.replace('/pages/home/index?tab=feed')
+    expect(isNavigationFailure(duplicatedReplace, NavigationFailureType.duplicated)).toBe(true)
+    if (isNavigationFailure(duplicatedReplace)) {
+      expect(duplicatedReplace.from?.fullPath).toBe('/pages/home/index?tab=feed')
+    }
+
+    // hash-only 仍按既有契约 aborted 且 failure.from 指向当前已显示页
+    const hashOnly = await router.push('/pages/home/index?tab=feed#anchor')
+    expect(isNavigationFailure(hashOnly, NavigationFailureType.aborted)).toBe(true)
+    if (isNavigationFailure(hashOnly)) {
+      expect(hashOnly.from?.fullPath).toBe('/pages/home/index?tab=feed')
+    }
+
+    // 后续再次导航不得污染之前捕获的 failure.from 快照
+    expect(await router.push('/pages/profile/index')).toBeUndefined()
+    if (isNavigationFailure(duplicatedPush)) {
+      expect(duplicatedPush.from?.fullPath).toBe('/pages/home/index?tab=feed')
+      expect(duplicatedPush.from?.query).toEqual({ tab: 'feed' })
+    }
+
+    expect(afterCalls).toEqual([
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/detail/index?id=42', failureType: undefined },
+      { mode: 'back', from: '/pages/detail/index?id=42', to: '/pages/home/index?tab=feed', failureType: undefined },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed', failureType: NavigationFailureType.duplicated },
+      { mode: 'replace', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed', failureType: NavigationFailureType.duplicated },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/home/index?tab=feed#anchor', failureType: NavigationFailureType.aborted },
+      { mode: 'push', from: '/pages/home/index?tab=feed', to: '/pages/profile/index', failureType: undefined },
+    ])
+  })
 })

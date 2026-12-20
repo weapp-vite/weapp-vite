@@ -18,7 +18,18 @@ export declare function definePage(route: StaticPageDeclaration): void
 export {
   createRouter,
 } from './router/createRouter'
-export type { RouterHistory, RouterHistoryAdapter, RouterHistoryCheck, RouterHistoryCheckResult, RouterHistoryContext, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage, RouterHistoryTraversal } from './router/history'
+export type {
+  RouterHistory,
+  RouterHistoryAdapter,
+  RouterHistoryCheck,
+  RouterHistoryCheckResult,
+  RouterHistoryContext,
+  RouterHistoryContextBase,
+  RouterHistoryEntryKeyReader,
+  RouterHistoryHooks,
+  RouterHistoryPage,
+  RouterHistoryTraversal,
+} from './router/history'
 export { parseQuery, stringifyQuery }
 export { createMiniProgramHistory } from './router/historyDriver'
 export type { MiniProgramHistory } from './router/historyDriver'
@@ -33,6 +44,8 @@ export type {
   ScrollRestorationContext,
   ScrollRestorationController,
   ScrollRestorationHandle,
+  ScrollRestorationKeyContext,
+  ScrollRestorationNavigationType,
   ScrollRestorationOptions,
   ScrollRestorationRegistrationOptions,
   ScrollViewRestorationHandle,

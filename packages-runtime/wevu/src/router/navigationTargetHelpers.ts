@@ -1,5 +1,5 @@
 import type { NavigationFailure, NavigationMode, RouteLocationNormalizedLoaded, RouteLocationRaw, RouteRecordRedirect } from './types'
-import { cloneRouteLocationRedirectedFrom, createRedirectedFromSnapshot } from '../routerInternal/shared'
+import { cloneRouteLocationRedirectedFrom, createRedirectedFromSnapshot, snapshotRouteLocation } from '../routerInternal/shared'
 import { createNavigationFailure, isNavigationRedirectCandidate } from './navigationCore'
 import { NavigationFailureType } from './types'
 
@@ -7,7 +7,7 @@ export function createDuplicatedFailure(target: RouteLocationNormalizedLoaded, f
   return createNavigationFailure(
     NavigationFailureType.duplicated,
     target,
-    from,
+    snapshotRouteLocation(from),
     'Avoided redundant navigation to current location',
   )
 }
@@ -16,7 +16,7 @@ export function createTabBarQueryFailure(target: RouteLocationNormalizedLoaded, 
   return createNavigationFailure(
     NavigationFailureType.aborted,
     target,
-    from,
+    snapshotRouteLocation(from),
     'switchTab does not support query parameters',
   )
 }
@@ -29,7 +29,7 @@ export function createTooManyRedirectsFailure(
   return createNavigationFailure(
     NavigationFailureType.aborted,
     target,
-    from,
+    snapshotRouteLocation(from),
     `Navigation redirected more than ${maxRedirects} times`,
   )
 }
@@ -38,7 +38,7 @@ export function createHashOnlyNavigationFailure(target: RouteLocationNormalizedL
   return createNavigationFailure(
     NavigationFailureType.aborted,
     target,
-    from,
+    snapshotRouteLocation(from),
     'Hash-only navigation is not supported in mini-program router',
   )
 }
@@ -47,7 +47,7 @@ export function createForwardNotSupportedFailure(from: RouteLocationNormalizedLo
   return createNavigationFailure(
     NavigationFailureType.aborted,
     undefined,
-    from,
+    snapshotRouteLocation(from),
     'Forward navigation is not supported in mini-program router',
   )
 }

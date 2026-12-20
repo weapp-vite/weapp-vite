@@ -28,6 +28,11 @@ export function registerRouterHistory(router: RouterNavigation, history: RouterH
   routerHistories.set(router, history)
 }
 
+/** 读取指定路由器绑定的历史驱动适配器。 */
+export function getRouterHistory(router: RouterNavigation): RouterHistoryAdapter | undefined {
+  return routerHistories.get(router)
+}
+
 /** 无 router 上下文的读取（useRoute / 原生同步）只能取当前活动路由器的驱动。 */
 function activeHistory() {
   const router = getActiveRouter()

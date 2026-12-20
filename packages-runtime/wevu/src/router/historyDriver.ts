@@ -1,8 +1,32 @@
-import type { RouterHistory, RouterHistoryAdapter, RouterHistoryContextBase, RouterHistoryHooks } from './history'
+import type { RouterHistory, RouterHistoryAdapter, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage } from './history'
 import { createAbsoluteRoutePath, createNativeRouteUrl, hasLocationQuery, resolvePageRoute } from '../routerInternal/shared'
 import { resolveBackNavigationTarget } from './backNavigation'
 import { executeNavigationMethod } from './navigationCore'
 import { createDuplicatedFailure, createForwardNotSupportedFailure, createHashOnlyNavigationFailure, createTabBarQueryFailure } from './navigationTargetHelpers'
+
+const defaultPageEntryKeys = new WeakMap<object, string>()
+let defaultPageEntrySequence = 0
+
+function normalizeHistoryEntryKey(entryKey: string | undefined): string | undefined {
+  if (typeof entryKey !== 'string') {
+    return undefined
+  }
+  const normalized = entryKey.trim()
+  return normalized.length > 0 ? normalized : undefined
+}
+
+/** 为原生页面实例分配稳定的会话内栈项身份，不依赖浏览器 history.state 或前进栈。 */
+export function resolveDefaultPageEntryKey(page: RouterHistoryPage | undefined): string | undefined {
+  if (!page || typeof page !== 'object') {
+    return undefined
+  }
+  let entryKey = defaultPageEntryKeys.get(page)
+  if (!entryKey) {
+    entryKey = `entry-${++defaultPageEntrySequence}`
+    defaultPageEntryKeys.set(page, entryKey)
+  }
+  return entryKey
+}
 
 /** 小程序原生历史配置，使用宿主页面栈导航。 */
 export interface MiniProgramHistory extends RouterHistory {
@@ -35,6 +59,7 @@ export function createMiniProgramHistoryAdapter(
   return {
     readLocation: resolvePageRoute,
     readResolvedLocation: location => location,
+    readEntryKey: page => resolveDefaultPageEntryKey(page),
     resetLocation() {},
     check(to, from, allowSameLocation) {
       const tab = tabBarPaths.has(to.path)
@@ -93,6 +118,18 @@ export function resolveHistory(history: RouterHistory, context: RouterHistoryCon
   // 已解析位置的自定义读取：不经过默认页面投影，避免把 RouteLocation 当宿主 page。
   const readResolvedLocation: RouterHistoryAdapter['readResolvedLocation'] = location => hooks.readLocation?.(location) ?? location
 
+  // 历史条目身份读取：未覆盖或返回 undefined 时沿用默认页面实例身份，返回空串显式省略。
+  const readEntryKey: RouterHistoryAdapter['readEntryKey'] = (page, location) => {
+    if (!hooks.readEntryKey) {
+      return defaultHistory.readEntryKey(page, location)
+    }
+    const customEntryKey = hooks.readEntryKey(page, location)
+    if (customEntryKey === undefined) {
+      return defaultHistory.readEntryKey(page, location)
+    }
+    return normalizeHistoryEntryKey(customEntryKey)
+  }
+
   return {
     check: hooks.check ?? defaultHistory.check,
     push: hooks.push ?? defaultHistory.push,
@@ -101,6 +138,7 @@ export function resolveHistory(history: RouterHistory, context: RouterHistoryCon
     go: hooks.go ?? defaultHistory.go,
     readLocation: wrappedReadLocation,
     readResolvedLocation,
+    readEntryKey,
     resetLocation: hooks.resetLocation ?? defaultHistory.resetLocation,
   }
 }

@@ -45,6 +45,17 @@ export type RouterHistoryCheck = (
   allowSameLocation: boolean,
 ) => RouterHistoryCheckResult | Promise<RouterHistoryCheckResult>
 
+/**
+ * 读取当前页面栈项或历史条目的稳定身份标识。
+ *
+ * 用于滚动恢复等需要区分同 URL 多页面实例或自定义历史条目的场景；
+ * 不假定浏览器 `history.state` 或前进栈存在。
+ */
+export type RouterHistoryEntryKeyReader = (
+  page: RouterHistoryPage | undefined,
+  location: RouteLocationNormalizedLoaded,
+) => string | undefined
+
 /** 历史驱动实例；低层覆盖完整接管，省略的方法继承默认行为。 */
 export interface RouterHistoryAdapter {
   /** 位置校验；驱动可在此拦截导航，返回 `false` 或 failure 中止、返回位置或 `NavigationRedirect` 改道。 */
@@ -57,6 +68,8 @@ export interface RouterHistoryAdapter {
   readLocation: (page: RouterHistoryPage | undefined, query?: LocationQueryRaw) => RouteLocationNormalizedLoaded
   /** 把自定义位置表示应用到已解析位置，供守卫读取 to/from 与解析改道目标。 */
   readResolvedLocation: (location: RouteLocationNormalizedLoaded) => RouteLocationNormalizedLoaded
+  /** 读取当前页面栈项或历史条目的稳定身份标识；无法确定时返回 `undefined`。 */
+  readEntryKey: RouterHistoryEntryKeyReader
   /** 原生非返回导航成功后，释放目标页面的自定义位置。 */
   resetLocation: (page: RouterHistoryPage | undefined) => void
 }
@@ -109,6 +122,11 @@ export interface RouterHistoryHooks {
   resolveGo?: RouterHistoryAdapter['resolveGo']
   /** 执行前后退。 */
   go?: RouterHistoryAdapter['go']
+  /**
+   * 读取当前页面栈项或历史条目的稳定身份标识；
+   * 返回 `undefined` 表示沿用默认页面实例身份，返回空串表示该条目不提供身份标识。
+   */
+  readEntryKey?: RouterHistoryEntryKeyReader
   /** 释放目标页面的自定义位置。 */
   resetLocation?: RouterHistoryAdapter['resetLocation']
 }
