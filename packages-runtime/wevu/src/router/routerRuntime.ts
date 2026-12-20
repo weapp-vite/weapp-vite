@@ -7,6 +7,7 @@ import type {
   RouteLocationRaw,
   UseRouterOptions,
 } from './types'
+import { createRouteParsers } from '../routerInternal/parsers'
 import {
   cloneRouteMeta,
   cloneRouteParams,
@@ -90,6 +91,7 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
   warnDuplicateRouteEntries(routeEntries)
   const namedRouteLookup = createNamedRouteLookup(routeEntries, caseSensitive)
   warnConflictingRoutePaths(namedRouteLookup.recordByName, caseSensitive)
+  const parsers = options.routeParsers && createRouteParsers(options.routeParsers, namedRouteLookup)
   const tabBarEntrySource = options.tabBarEntries ?? getCurrentMiniProgramTabBarPagePaths()
   const normalizedTabBarEntries = tabBarEntrySource
     .map(path => resolvePath(path, ''))
@@ -137,14 +139,14 @@ export function createRouterRuntime(options: UseRouterOptions): RouterRuntime {
       resolved.href = resolved.fullPath
       resolved.matched = []
     }
-    return resolved
+    return parsers ? parsers.decode(resolved, routeLocation) : resolved
   }
 
   /** 解析目标位置：原始位置 → 标准化位置。 */
   function resolveWithCodec(to: RouteLocationRaw, currentPath: string): RouteLocationNormalizedLoaded {
     const rawTo = typeof to === 'string'
       ? to
-      : resolveNamedRouteLocation(to, namedRouteLookup, paramsMode)
+      : resolveNamedRouteLocation(parsers ? parsers.encode(to, currentPath) : to, namedRouteLookup, paramsMode)
     return enrich(resolveRouteLocation(rawTo, currentPath, routeResolveCodec))
   }
 

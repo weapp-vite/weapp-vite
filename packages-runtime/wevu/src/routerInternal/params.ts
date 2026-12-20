@@ -62,7 +62,7 @@ function resolveNamedRoutePath(pathTemplate: string, params: RouteParams, routeN
       continue
     }
 
-    const values = normalizePathParamValues(params[token.key])
+    const values = normalizePathParamValues(Object.prototype.hasOwnProperty.call(params, token.key) ? params[token.key] : undefined)
     if (token.modifier === '') {
       if (values.length !== 1) {
         throw new Error(`Missing required param "${token.key}" for named route "${routeName}"`)

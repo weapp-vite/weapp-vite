@@ -37,6 +37,30 @@ import {
   useRouter,
 } from 'wevu/router'
 
+const fieldRouter = createRouter({
+  routes: [{ name: 'item', path: '/item/:id' }, { name: 'home', path: '/' }],
+  routeParsers: {
+    item: {
+      params: { id: { required: true, get: Number, set: (id: number) => String(id) } },
+      query: {
+        page: { default: 1, get: (v: string | null) => v === null ? null : Number(v), set: (v: number) => String(v) },
+        tag: { format: 'array', get: values => values.map(Number), set: (values: number[]) => values.map(String) },
+        q: { get: v => v, set: String },
+      },
+    },
+  },
+})
+const item = fieldRouter.resolve({ name: 'item', params: { id: 2 } })
+expectType<number>(item.params.id)
+expectType<number>(item.query.page)
+expectType<number[]>(item.query.tag)
+expectType<string | null | undefined>(item.query.q)
+expectType<LocationQuery>(fieldRouter.resolve({ name: 'home' }).query)
+expectError(fieldRouter.resolve({ name: 'item' }))
+expectError(fieldRouter.push({ name: 'item', params: { id: '2' } }))
+expectError(fieldRouter.replace({ name: 'item', params: { id: 1 }, query: { tag: 2 } }))
+expectError(createRouter({ routeParsers: { item: { query: { q: { get: Number } } } } }))
+
 const parsed = parseQuery('?foo=1&flag')
 expectType<LocationQuery>(parsed)
 
