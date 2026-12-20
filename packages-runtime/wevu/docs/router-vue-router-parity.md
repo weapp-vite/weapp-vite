@@ -36,6 +36,8 @@ Wevu 首屏导航默认采用 `initialNavigationMode: 'eager'`，生命周期和
 | 路径参数（`?/*/+`） | 支持         | 支持        | 已对齐   | 支持可选/重复参数解析。                                                                               |
 | `meta`              | 支持         | 支持        | 已对齐   | `resolve()` 结果会带上匹配记录的 `meta`。                                                             |
 | `beforeEnter`       | 支持         | 支持        | 已对齐   | 支持单个或数组守卫；`children` 场景按父到子链路依次执行，父级重定向会中断后续子守卫。                 |
+| `onBeforeRouteLeave`  | 支持         | 部分对齐    | 部分对齐 | 仅支持返回值式守卫协议（不支持已弃用的 `next()` 回调），返回幂等注销函数；仅对程序化导航（`push`/`replace`/`back`/`go`）生效，**无法拦截已发生的微信原生返回/手势返回**；组件卸载或 `effectScope` 销毁时自动注销，页面压栈隐藏（retained）期间自动失活并在 `onShow` 重新激活。 |
+| `onBeforeRouteUpdate` | 支持         | 部分对齐    | 部分对齐 | 仅支持返回值式守卫协议（不支持 `next()`）；在程序化导航复用同路径/同路由记录且 params/query/hash 变化时触发（位于 `beforeEach` 之后、`beforeEnter` / `beforeResolve` 之前）；组件卸载或 `effectScope` 销毁时自动注销。 |
 | `redirect`          | 支持         | 支持        | 已对齐   | 支持字符串/对象/函数，并保留 `redirectedFrom`；`children` 场景会先处理父链路 `redirect`。             |
 | 嵌套路由 `children` | 支持         | 支持        | 部分对齐 | 支持在 `routes/namedRoutes` 中声明 `children` 并展平成可匹配记录；不提供 Vue Web 的嵌套视图渲染语义。 |
 | `alias`             | 支持         | 支持        | 已对齐   | 支持记录级 `alias`，并在 `children` 场景下自动级联父级 alias，匹配与守卫链路均可用。                  |
@@ -45,6 +47,12 @@ Wevu 首屏导航默认采用 `initialNavigationMode: 'eager'`，生命周期和
 - 小程序不支持 hash 导航，hash-only 变化会返回 `NavigationFailureType.aborted`。
 - `switchTab` 不支持 query，命中 tabBar 且带 query 会返回 `aborted`。
 - 前进栈语义不可用，`forward/go(>0)` 不会成功推进历史栈。
+- 页面/组件级守卫（`onBeforeRouteLeave` / `onBeforeRouteUpdate`）边界：
+  - **守卫协议**：与 `beforeEach` / `beforeEnter` / `beforeResolve` 一致，严格采用返回值式协议（`false` / `Error` / `NavigationFailure` 中止，原始位置或 `{ to, replace }` 重定向，`void` / `true` 放行），明确不提供已弃用的 `next()` 回调。
+  - **执行顺序**：程序化导航依次执行 `onBeforeRouteLeave`（跨页离开时）→ 全局 `beforeEach` → 路由记录 `redirect` → `onBeforeRouteUpdate`（同路径/同路由记录参数、query 或 hash 变化时）→ 路由记录 `beforeEnter` → 全局 `beforeResolve` → 提交原生/驱动跳转 → `afterEach`；程序化返回（`router.back` / `router.go`）依次执行 `onBeforeRouteLeave` → `beforeEach` → `beforeResolve` → `navigateBack` → `afterEach`（返回守卫不支持重定向）。
+  - **原生返回不可事后取消**：用户点击微信原生导航栏返回按钮或触发系统手势返回时，宿主已完成页面出栈并仅触发被动路由同步（`routeSync`），框架无法事后取消该返回，因此被动同步阶段不会运行 `onBeforeRouteLeave`。如需拦截用户离开操作，应通过程序化导航按钮调用 `router.back()` 或结合微信原生页面级能力自行处理。
+  - **页面保留、失活与清理**：`navigateTo` 压栈后隐藏在栈底的保留页面及其子组件守卫自动失活，不会误拦截当前栈顶页面的导航；返回并触发 `onShow` 回到栈顶时自动恢复生效；组件卸载（`onUnmounted` / `onUnload` / `onDetached`）或 `effectScope` 销毁时自动清理；并发异步守卫被更新导航抢占时旧导航按 `NavigationFailureType.cancelled` 丢弃。
+  - **无上下文调用诊断**：在 `setup()` 同步阶段之外（或尚未调用 `createRouter()`）调用时，开发态会输出 `[wevu/router]` 告警并返回无害的空注销函数，生产态静默返回空注销函数。
 - 滚动恢复是 `wevu/router` 的显式扩展，不复刻浏览器 viewport、DOM/history、`scrollBehavior` 或 `savedPosition`。
 
 ### 滚动恢复的适配边界

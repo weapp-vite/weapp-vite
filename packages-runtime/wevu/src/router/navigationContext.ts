@@ -1,5 +1,6 @@
 import type { NamedRouteLookup } from '../routerInternal/shared'
 import type { SetupContextRouter } from '../runtime/types/props'
+import type { ComponentGuardRegistry } from './componentGuards'
 import type { RouterHistoryAdapter } from './history'
 import type {
   NavigationGuard,
@@ -20,6 +21,8 @@ export interface RouterNavigationContext {
   readonly nativeRouter: SetupContextRouter
   /** 命名路由索引。 */
   readonly namedRouteLookup: NamedRouteLookup
+  /** 页面/组件级路由守卫注册表。 */
+  readonly componentGuards: ComponentGuardRegistry
   /** 全局前置守卫。 */
   readonly beforeEachGuards: ReadonlySet<NavigationGuard>
   /** 全局解析前置守卫。 */
@@ -40,5 +43,5 @@ export interface RouterNavigationContext {
  */
 export type BackNavigationContext = Pick<
   RouterNavigationContext,
-  'nativeRouter' | 'beforeEachGuards' | 'beforeResolveGuards' | 'resolveWithCodec' | 'readGuardTarget'
+  'nativeRouter' | 'componentGuards' | 'beforeEachGuards' | 'beforeResolveGuards' | 'resolveWithCodec' | 'readGuardTarget'
 >
