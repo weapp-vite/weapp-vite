@@ -7,6 +7,7 @@ import type {
   AnalyzeComponentUsage,
 } from './types'
 import { posix as path } from 'pathe'
+import { collectValidComponentPlaceholderNames } from '../../plugins/core/componentPlaceholderValidation'
 import { createComponentSuggestion } from './suggestions'
 
 interface ComponentEdge {
@@ -64,12 +65,12 @@ function readComponentGenericDefaults(config: unknown) {
     .filter((entry): entry is readonly [string, string] => Boolean(entry))
 }
 
-function readComponentPlaceholder(config: unknown) {
-  if (!isRecord(config) || !isRecord(config.componentPlaceholder)) {
-    return new Set<string>()
+function readGlobalUsingComponents(configs: Map<string, unknown>) {
+  const map = new Map<string, string>()
+  for (const [name, request] of readUsingComponents(configs.get('app'))) {
+    map.set(name, request)
   }
-
-  return new Set(Object.keys(config.componentPlaceholder))
+  return map
 }
 
 function resolveComponentRoute(owner: string, request: string) {
@@ -207,8 +208,17 @@ export function analyzeComponentUsage(options: AnalyzeComponentUsageOptions): An
     packageMap.set(route, resolvePackageId(route, options.subPackages))
   }
 
+  const globalUsingComponents = readGlobalUsingComponents(configs)
+  const knownConfigRoutes = new Set(configs.keys())
+
   for (const [owner, config] of configs) {
-    const placeholders = readComponentPlaceholder(config)
+    const placeholders = collectValidComponentPlaceholderNames({
+      owner,
+      config,
+      subPackages: options.subPackages,
+      globalUsingComponents,
+      knownConfigRoutes,
+    })
     const edges = [...readUsingComponents(config), ...readComponentGenericDefaults(config)]
       .map(([name, request]) => {
         const component = resolveComponentRoute(owner, request)

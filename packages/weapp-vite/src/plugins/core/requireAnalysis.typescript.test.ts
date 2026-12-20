@@ -146,4 +146,67 @@ const nativeModule = import('./feature/native.ts')
       },
     })
   })
+
+  it.each([
+    ['page.vue', 'js', 'const mod = import("./feature/native.ts")'],
+    ['loader.mts', 'ts', 'const mod: Promise<unknown> = import("./feature/native.ts")'],
+    ['loader.cts', 'ts', 'const mod: Promise<unknown> = import("./feature/native.ts")'],
+    ['loader.mjs', 'js', 'const mod = import("./feature/native.ts")'],
+    ['loader.cjs', 'js', 'const mod = import("./feature/native.ts")'],
+    ['view.tsx', 'tsx', 'const el = <view />; const mod = import("./feature/native.ts")'],
+    ['view.jsx', 'jsx', 'const el = <view />; const mod = import("./feature/native.ts")'],
+    ['page.vue?t=123', 'js', 'const mod = import("./feature/native.ts")'],
+  ] as const)('matches filter and infers lang for %s', async (file, expectedLang, code) => {
+    const { root, parse, resolve } = createAnalysis()
+    const plugin = createRequireAnalysisPlugin({
+      ctx: {
+        configService: {
+          platform: 'weapp',
+          relativeAbsoluteSrcRoot: (id: string) => path.relative(root, id),
+          relativeOutputPath: (id: string) => path.relative(root, id),
+          weappViteConfig: { chunks: { dynamicImports: 'native' } },
+        },
+        scanService: {
+          subPackageMap: new Map([['feature', {}]]),
+          independentSubPackageMap: new Map(),
+        },
+      },
+      requireAsyncEmittedChunks: new Set(),
+    } as unknown as CorePluginState)
+    const transform = plugin.transform as { filter?: { id?: RegExp }, handler: (...args: any[]) => Promise<any> }
+    const fullId = path.join(root, file)
+    expect(transform.filter?.id?.test(fullId)).toBe(true)
+
+    const result = await transform.handler.call({ parse, resolve }, code, fullId, undefined)
+    const marker = `__weapp_vite_require_async_target__${Buffer.from('feature/native.js').toString('base64url')}`
+    expect(parse).toHaveBeenCalledWith(code, { lang: expectedLang })
+    expect(result).toMatchObject({
+      code: expect.stringContaining(`require.async(${JSON.stringify(marker)})`),
+      meta: {
+        requireAsyncDependencies: [
+          { id: path.join(root, 'feature/native.ts'), fileName: 'feature/native.js' },
+        ],
+      },
+    })
+  })
+
+  it.each([
+    '\0weapp-vite:vue-style:%2Fproject%2Fsrc%2Fpage.vue?weapp-vite-vue&type=style&index=0&lang.css',
+    'page.vue?weapp-vite-vue&type=style&index=0&lang.css',
+    'page.vue?weapp-vite-vue&type=template&index=0',
+    'page.ts?raw',
+  ])('skips virtual and non-script sub-requests for %s', async (suffix) => {
+    const { root, handler, parse, resolve } = createAnalysis()
+    const id = suffix.startsWith('\0') ? suffix : path.join(root, suffix)
+    const result = await handler.call(
+      { parse, resolve } as any,
+      '.page { content: "require"; }',
+      id,
+      undefined,
+    )
+
+    expect(result).toBeNull()
+    expect(parse).not.toHaveBeenCalled()
+    expect(resolve).not.toHaveBeenCalled()
+  })
 })
