@@ -218,6 +218,12 @@ describe('race results and runner boundary', () => {
     expect(raceOutcome([failed, { ...failed, conclusion: 'cancelled' }])).toEqual({ done: true, success: false })
   })
 
+  it('waits while no controller for the requested run attempt is visible', () => {
+    const unrelated = { id: 2, display_title: raceTitle(456, 1), status: 'in_progress', conclusion: null }
+    expect(raceWaitOutcome([], 123, 1)).toEqual({ done: false, success: false })
+    expect(raceWaitOutcome([unrelated], 123, 1)).toEqual({ done: false, success: false })
+  })
+
   it('ignores a completed duplicate controller while another controller is active', () => {
     const title = raceTitle(123, 1)
     const failed = { id: 1, display_title: title, status: 'completed', conclusion: 'cancelled', html_url: 'https://example.test/failed' }
