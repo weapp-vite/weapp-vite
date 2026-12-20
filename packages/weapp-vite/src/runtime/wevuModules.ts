@@ -68,52 +68,40 @@ function normalizeModuleId(id: string) {
   }).replaceAll('\\', '/')
 }
 
+const workspaceMarker = '/packages-runtime/wevu'
+const nodeModulesMarker = '/node_modules/'
+
+function wevuPackageEnd(normalized: string) {
+  // 安装包内部也可能包含同名工作区目录，以最近的安装边界为准。
+  const installed = normalized.lastIndexOf(nodeModulesMarker)
+  if (installed >= 0) {
+    const start = installed + nodeModulesMarker.length
+    const end = start + 'wevu'.length
+    return normalized.startsWith('wevu', start) && (end === normalized.length || normalized[end] === '/') ? end : -1
+  }
+  const workspace = normalized.lastIndexOf(`${workspaceMarker}/`)
+  return workspace < 0 ? -1 : workspace + workspaceMarker.length
+}
+
 export function isWevuOwnedModuleId(id: string) {
-  if ((WEVU_RUNTIME_MODULE_IDS as readonly string[]).includes(id)) {
-    return true
-  }
-
-  const normalized = normalizeModuleId(id)
-  const workspaceMarker = '/packages-runtime/wevu/'
-  const workspaceIndex = normalized.lastIndexOf(workspaceMarker)
-  if (workspaceIndex >= 0) {
-    return !normalized
-      .slice(workspaceIndex + workspaceMarker.length)
-      .split('/')
-      .includes('node_modules')
-  }
-
-  const nodeModulesMarker = '/node_modules/'
-  const nodeModulesIndex = normalized.lastIndexOf(nodeModulesMarker)
-  if (nodeModulesIndex < 0) {
-    return false
-  }
-  return normalized
-    .slice(nodeModulesIndex + nodeModulesMarker.length)
-    .split('/', 1)[0] === 'wevu'
+  return (WEVU_RUNTIME_MODULE_IDS as readonly string[]).includes(id)
+    || wevuPackageEnd(normalizeModuleId(id)) >= 0
 }
 
 export function resolveWevuPreservedModulePath(id: string) {
-  if (!isWevuOwnedModuleId(id)) {
+  const normalized = normalizeModuleId(id)
+  const offset = wevuPackageEnd(normalized)
+  if (offset < 0) {
     return undefined
   }
-  const normalized = normalizeModuleId(id)
-  const sourceMarker = '/packages-runtime/wevu/src/'
-  const distMarker = '/wevu/dist/'
-  const sourceIndex = normalized.lastIndexOf(sourceMarker)
-  if (sourceIndex >= 0) {
-    const modulePath = normalized
-      .slice(sourceIndex + sourceMarker.length)
-      .replace(/\.[cm]?[jt]s$/, '')
-    return modulePath
+  if (normalized.startsWith('/src/', offset) && normalized.endsWith(workspaceMarker, offset)) {
+    return normalized.slice(offset + '/src/'.length).replace(/\.[cm]?[jt]s$/, '')
   }
-
-  const distIndex = normalized.lastIndexOf(distMarker)
-  if (distIndex < 0) {
+  if (!normalized.startsWith('/dist/', offset)) {
     return undefined
   }
   const modulePath = normalized
-    .slice(distIndex + distMarker.length)
+    .slice(offset + '/dist/'.length)
     .replace(/^dev\//, '')
     .replace(/\.[cm]?[jt]s$/, '')
   if (

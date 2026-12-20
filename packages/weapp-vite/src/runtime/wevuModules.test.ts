@@ -64,6 +64,8 @@ describe('wevu module identity', () => {
   it('recognizes hashed wevu ownership without claiming adjacent packages', () => {
     expect(isWevuOwnedModuleId('wevu')).toBe(true)
     expect(isWevuOwnedModuleId('wevu/router')).toBe(true)
+    expect(isWevuOwnedModuleId('/project/node_modules/wevu')).toBe(true)
+    expect(isWevuOwnedModuleId('/project/node_modules/wevu-extra/dist/index.mjs')).toBe(false)
     expect(isWevuOwnedModuleId(
       '/project/node_modules/wevu/dist/runtime-BD3I133J.mjs',
     )).toBe(true)
@@ -87,13 +89,28 @@ describe('wevu module identity', () => {
     )).toBe(false)
   })
 
+  it('resolves installed wevu from its own root inside a workspace package', () => {
+    const id = '/repo/packages-runtime/wevu/node_modules/wevu/dist/index.mjs'
+    expect(isWevuOwnedModuleId(id)).toBe(true)
+    expect(resolveWevuPreservedModulePath(id)).toBe('index')
+    expect(resolveWevuRuntimeModuleId(id)).toBe('wevu')
+    expect(resolveWevuStableVendorFileName(id)).toBe('weapp-vendors/wevu-runtime.js')
+    expect(resolveWevuRuntimeModuleId(
+      '/repo/packages-runtime/wevu/src/node_modules/wevu/dist/dev/api.mjs?import',
+    )).toBe('wevu/api')
+  })
+
   it('ignores non-wevu packages whose paths contain /wevu/dist/', () => {
     const externalIds = [
       '/project/node_modules/@scope/wevu/dist/index.mjs',
       '/project/node_modules/.pnpm/@scope+wevu@1.0.0/node_modules/@scope/wevu/dist/api.mjs',
       '/workspace/packages/wevu/dist/runtime.mjs',
+      '/repo/node_modules/@scope/pkg/packages-runtime/wevu/dist/index.mjs',
+      '/repo/node_modules/@scope/pkg/packages-runtime/wevu/src/internal-runtime.ts',
+      '/repo/packages-runtime/wevu/node_modules/@scope/wevu/dist/index.mjs',
     ]
     for (const id of externalIds) {
+      expect(isWevuOwnedModuleId(id)).toBe(false)
       expect(resolveWevuPreservedModulePath(id)).toBeUndefined()
       expect(resolveWevuRuntimeModuleId(id)).toBeUndefined()
       expect(resolveWevuRuntimeModuleFamily(id)).toBeUndefined()
