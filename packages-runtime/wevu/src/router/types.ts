@@ -1,4 +1,5 @@
 import type { WevuNamedRouteMap } from '../router'
+import type { RouteParsers } from '../routerInternal/parsers'
 import type {
   SetupContextRouter,
   TypedRouterTabBarUrl,
@@ -381,6 +382,8 @@ export interface UseRouterOptions<TRouteMap extends object = WevuNamedRouteMap> 
    */
   namedRoutes?: NamedRoutes<TRouteMap>
   paramsMode?: RouteParamsMode
+  /** 按路由名配置字段转换；未声明的字段沿用全局编解码器。 */
+  routeParsers?: Readonly<Record<string, RouteParsers>>
   maxRedirects?: number
   /**
    * 首屏导航守卫模式。默认立即挂载页面，只有明确配置 `blocking` 时才等待守卫完成。

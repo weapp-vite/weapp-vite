@@ -1,5 +1,7 @@
 import type { StaticPageDeclaration } from '@wevu/compiler/page-route'
 
+import type { ParsedRouterFactory } from './routerInternal/parsers'
+import { createRouter as createRouterBase } from './router/createRouter'
 import { parseQuery, stringifyQuery } from './routerInternal/shared'
 
 /**
@@ -15,9 +17,7 @@ export interface WevuNamedRouteMap {}
  */
 export declare function definePage(route: StaticPageDeclaration): void
 
-export {
-  createRouter,
-} from './router/createRouter'
+export const createRouter = createRouterBase as ParsedRouterFactory & typeof createRouterBase
 export type { RouterHistory, RouterHistoryAdapter, RouterHistoryCheck, RouterHistoryCheckResult, RouterHistoryContext, RouterHistoryContextBase, RouterHistoryHooks, RouterHistoryPage, RouterHistoryTraversal } from './router/history'
 export { parseQuery, stringifyQuery }
 export { createMiniProgramHistory } from './router/historyDriver'
@@ -96,6 +96,7 @@ export {
 } from './router/useRoute'
 
 export { useRouter } from './router/useRouter'
+export type { RouteFieldParser, RouteFieldsNormalized, RouteFieldsRaw, RouteParsers } from './routerInternal/parsers'
 export type {
   RouterNavigateToOption,
   RouterRedirectToOption,

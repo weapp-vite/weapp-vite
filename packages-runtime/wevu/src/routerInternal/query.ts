@@ -56,7 +56,7 @@ function normalizeQueryValue(value: LocationQueryValueRaw): LocationQueryValue |
 }
 
 export function normalizeQuery(query: LocationQueryRaw | LocationQuery): LocationQuery {
-  const normalized: LocationQuery = {}
+  const normalized: LocationQuery = Object.create(null)
   for (const key of Object.keys(query)) {
     const rawValue = (query as Record<string, LocationQueryValueRaw | LocationQueryValueRaw[]>)[key]
     if (Array.isArray(rawValue)) {
@@ -84,7 +84,7 @@ function normalizeRouteParamValue(value: RouteParamValueRaw): RouteParamValue | 
 }
 
 export function normalizeRouteParams(params: RouteParamsRaw | RouteParams): RouteParams {
-  const normalized: RouteParams = {}
+  const normalized: RouteParams = Object.create(null)
   for (const key of Object.keys(params)) {
     const rawValue = (params as Record<string, RouteParamValueRaw | RouteParamValueRaw[]>)[key]
     if (Array.isArray(rawValue)) {
@@ -113,7 +113,7 @@ export function normalizeHash(rawHash?: string): string {
 
 export function parseQuery(search: string): LocationQuery {
   const normalizedSearch = search.startsWith('?') ? search.slice(1) : search
-  const query: LocationQuery = {}
+  const query: LocationQuery = Object.create(null)
 
   if (!normalizedSearch) {
     return query
