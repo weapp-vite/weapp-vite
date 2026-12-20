@@ -62,6 +62,46 @@ function createTransport(options: { renderPatch?: (query: string) => Promise<str
 }
 
 describe('stateful hmr transport', () => {
+  it('falls back when a replacement client does not confirm an emitted batch', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = createTransport()
+      await fixture.post({ action: 'register' })
+      const execution = fixture.transport.addDelta('update();', ['page'])
+      void execution.catch(() => {})
+
+      expect(await fixture.post({ action: 'poll' })).toMatchObject({ value: { type: 'batch-published', targetVersion: 1 } })
+      await fixture.post({ action: 'register', sessionId: 'replacement' })
+      await vi.advanceTimersByTimeAsync(8_000)
+
+      expect(fixture.classic).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'runtime-contract' }))
+      await expect(execution).rejects.toThrow('Stateful HMR delivery cancelled')
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels the batch execution watchdog after a replacement client confirms execution', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = createTransport()
+      await fixture.post({ action: 'register' })
+      const execution = fixture.transport.addDelta('update();', ['page'])
+
+      expect(await fixture.post({ action: 'poll' })).toMatchObject({ value: { type: 'batch-published', targetVersion: 1 } })
+      await fixture.post({ action: 'register', sessionId: 'replacement' })
+      expect(await fixture.post({ action: 'ack', sessionId: 'replacement', version: 1 })).toMatchObject({ status: 200 })
+      await vi.advanceTimersByTimeAsync(8_000)
+
+      expect(fixture.classic).not.toHaveBeenCalled()
+      await expect(execution).resolves.toBeUndefined()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the old publication until a fresh client executes the App and current page', async () => {
     const fixture = createTransport()
     const page = 'pages/index'
@@ -372,6 +412,7 @@ describe('stateful hmr transport', () => {
 
   it.each([
     { reason: 'bridge-not-ready', code: undefined, capability: 'runtime-contract' },
+    { reason: 'runtime-contract', code: undefined, capability: 'runtime-contract' },
     { reason: 'patch-failed', code: WEAPP_VITE_STATEFUL_HMR_UNSUPPORTED_REGISTRATION_CODE, capability: 'native-registration' },
   ].flatMap(scenario => [false, true].map(suspended => ({ ...scenario, suspended }))))('retires the old transport after an explicit $capability failure (suspended=$suspended)', async ({ reason, code, capability, suspended }) => {
     const fixture = createTransport()
