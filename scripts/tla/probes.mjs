@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { tsImport } from 'tsx/esm/api'
+import { compilerSession, deliveryCoordinator, nativeWatch, transport } from './hmrProbes.mjs'
+import { devtoolsProjectOwnership, directoryLease, machineRecovery } from './leaseProbes.mjs'
+import { connection, runtimeSessionManager, session } from './sessionProbes.mjs'
+import { classicConfigWatcher, devWatcherSession, watcherService, watcherServiceSession } from './watcherProbes.mjs'
 
 /** 两条历史反例按真实异步边界推进，不用 sleep，也不把模型私有状态写进生产对象。 */
 async function assetSession(machine) {
@@ -120,7 +125,43 @@ async function snapshotScheduler(machine) {
 }
 
 export const probes = new Map([
+  ['packages/agent-core/src/session.tla.ts', session],
+  ['packages/devtools-runtime/src/lease/directoryLease.tla.ts', directoryLease],
+  ['packages/devtools-runtime/src/lease/machineRecovery.tla.ts', machineRecovery],
+  ['packages/hmr/src/deliveryCoordinator.tla.ts', deliveryCoordinator],
+  ['packages/mcp/src/server/runtime/runtimeSessionManager.tla.ts', runtimeSessionManager],
+  ['packages/miniprogram-automator/src/connection.tla.ts', connection],
+  ['packages/weapp-ide-cli/src/devtoolsProjectOwnership/devtoolsProjectOwnership.tla.ts', devtoolsProjectOwnership],
+  ['packages/weapp-vite/src/runtime/buildPlugin/classicConfigWatcher.tla.ts', classicConfigWatcher],
+  ['packages/weapp-vite/src/runtime/buildPlugin/devWatcherSession.tla.ts', devWatcherSession],
+  ['packages/weapp-vite/src/runtime/compilerSession/compilerSession.tla.ts', compilerSession],
+  ['packages/weapp-vite/src/runtime/statefulHmr/transport.tla.ts', transport],
+  ['packages/weapp-vite/src/runtime/watch/nativeWatch.tla.ts', nativeWatch],
+  ['packages/weapp-vite/src/runtime/watcher/watcherService.tla.ts', watcherService],
+  ['packages/weapp-vite/src/runtime/watcher/watcherServiceSession.tla.ts', watcherServiceSession],
   ['packages/weapp-vite/src/runtime/watch/assetSession.tla.ts', assetSession],
   ['packages-runtime/wevu/src/scheduler.tla.ts', scheduler],
   ['packages/weapp-vite/src/runtime/statefulHmr/snapshotScheduler.tla.ts', snapshotScheduler],
 ])
+
+/** 只记录受控的模型动作，不将真实请求、路径或租约凭据写入报告。 */
+export async function runProbe(probe, machine) {
+  const actions = []
+  let advanced = false
+  try {
+    await probe({
+      initial: machine.initial,
+      step(before, name, args) {
+        const after = machine.step(before, name, args)
+        advanced ||= !isDeepStrictEqual(before, after)
+        actions.push(name)
+        return after
+      },
+    })
+  }
+  catch (cause) {
+    throw new Error(`${probe.name}: 生产行为对照失败，已执行 ${actions.length} 步：${actions.join(' → ')}`, { cause })
+  }
+  assert(advanced, `${probe.name}: 生产对照未推进任何模型状态`)
+  return actions
+}

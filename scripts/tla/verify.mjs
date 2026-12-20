@@ -4,7 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { affectedModels, baselineFile, checkResult, findDrift, indexModels } from './models.mjs'
-import { probes } from './probes.mjs'
+import { probes, runProbe } from './probes.mjs'
 
 const semanticFile = 'scripts/tla/semantics.json'
 
@@ -83,6 +83,11 @@ async function run() {
   if (drift.length) {
     throw new Error(`发现 ${drift.length} 项漂移，请核对源码、模型和回归后再运行 pnpm tla:review：\n${drift.join('\n')}`)
   }
+  for (const { model } of models) {
+    if (typeof probes.get(model) !== 'function') {
+      throw new TypeError(`缺少生产实现对照：${model}`)
+    }
+  }
   console.log(`[tla] drift=0 models=${models.length}`)
   if (values.drift) {
     return
@@ -131,11 +136,9 @@ async function run() {
     if (current.digest !== baseline[model]?.digest || current.states !== baseline[model].states || current.edges !== baseline[model].edges) {
       throw new Error(`${model}: 模型语义漂移 ${JSON.stringify(baseline[model])} → ${JSON.stringify(current)}`)
     }
-    if (probe) {
-      await probe(machine)
-      console.log(`[tla] 真实实现回放通过：${model}`)
-    }
-    evidence[model] = { ...current, probe: probe?.name ?? null, checkedStates }
+    const actions = await runProbe(probe, machine)
+    console.log(`[tla] 真实实现回放通过：${model} (${actions.length} 步)`)
+    evidence[model] = { ...current, probe: probe.name, actions, checkedStates }
   }
   writeFileSync(path.join(directory, 'summary.json'), JSON.stringify(evidence, null, 2))
 }

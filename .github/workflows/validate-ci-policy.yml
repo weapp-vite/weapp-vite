@@ -31,7 +31,7 @@ jobs:
       timeout_minutes: 10
       artifact_name: tla-evidence-${{ matrix.node-version }}
       artifact_path: .tmp/tla/run-*/*.json
-      build_command: pnpm exec turbo run build --filter=weapp-ide-cli...
+      build_command: pnpm exec turbo run build --filter=weapp-ide-cli... --filter='weapp-vite^...' --concurrency=4
       main_command: |
         pnpm test:release
         if [[ -f scripts/pr-actions/manual-pr-actions.test.mjs ]]; then

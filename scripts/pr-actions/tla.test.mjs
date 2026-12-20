@@ -1,12 +1,15 @@
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { resolvePrCheckPolicy } from '../../.github/scripts/pr-check-policy.mjs'
 import { matchesFilters, profilePaths } from '../../.github/scripts/pr-context.mjs'
 import { behavior, loadMachine } from '../tla/machine.mjs'
 import { affectedModels, baselineFile, checkResult, findDrift, indexModels } from '../tla/models.mjs'
+import { runProbe } from '../tla/probes.mjs'
 import { projectTrace, replay } from '../tla/replay.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -61,6 +64,33 @@ it('detects source, model and inventory drift but ignores checkout line endings'
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('blocks a new model without a production comparison even after source review', () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'tla-uncovered-'))
+  try {
+    const source = 'packages/demo/src/task.ts'
+    const model = 'packages/demo/src/task.tla.ts'
+    const script = path.join(root, 'scripts/tla/verify.mjs')
+    mkdirSync(path.join(cwd, 'packages/demo/src'), { recursive: true })
+    mkdirSync(path.join(cwd, 'scripts/tla'), { recursive: true })
+    writeFileSync(path.join(cwd, source), 'export const task = false')
+    writeFileSync(path.join(cwd, model), `/**\n * 对应源码：\n * - \`${source}\`\n *\n */\nlet closed = false\nexport function close() { closed = true }\nexport function valid() { return !closed }`)
+    execFileSync(process.execPath, [script, '--review', model], { cwd })
+    const result = spawnSync(process.execPath, [script, '--drift'], { cwd, encoding: 'utf8' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`缺少生产实现对照：${model}`)
+  }
+  finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+it('does not count a guarded no-op as exercising a production scenario', async () => {
+  const machine = await loadMachine(path.join(root, 'packages-runtime/wevu/src/scheduler.tla.ts'))
+  await expect(runProbe(async ({ initial, step }) => {
+    step(initial, 'startFlush', [])
+  }, machine)).rejects.toThrow(/未推进任何模型状态/u)
 })
 
 it('distinguishes equal-size graphs with opposite action effects, not comment changes', async () => {

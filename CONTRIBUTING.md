@@ -77,7 +77,7 @@ PR CI 将仅含上述根政策文档或 skill 专属文件的改动路由到轻�
 
 `pnpm verify:tla:semantic` 单独检查行为。全量及增量验证还会比对 TLC 和回放的可达状态数。当前支持顶层 `let` 标量、同步动作、布尔和字面量联合参数，每个模型最多 10,000 个状态。行为摘要覆盖声明顺序、动作参数域、标签、可达状态、非自环转移及其导出谓词结果；重排声明也可能要求复核。明确接受变化时，先核对反例和实现，再单独运行 `pnpm tla:review:semantic <模型路径...>` 并提交 `scripts/tla/semantics.json`。普通 `tla:review` 不更新行为基线。
 
-生产实现回放覆盖 `assetSession` 关闭期与关闭后错误、Wevu `scheduler` 异步成功与拒绝时重入排空、`snapshotScheduler` 模式合并与关闭错误归属。其他模型目前只校验模型行为与源码指纹，不能据此推导实现等价。首次运行先 `pnpm --filter @weapp-core/shared... build`。
+首次运行或工作区依赖变化后先执行 `pnpm exec turbo run build --filter=weapp-ide-cli... --filter='weapp-vite^...' --concurrency=4`。每份模型都要在 `scripts/tla/probes.mjs` 登记生产对照，沿同一场景推进模型动作与真实入口，比对回调、错误、资源归属或最终状态。缺少对照、未推进模型或行为不一致均阻断。`summary.json` 的 `actions` 是生产对照实际使用的动作序列，`states`、`edges` 是模型枚举量，不是生产执行覆盖率。外部宿主与传输使用受控边界，不替代真实 IDE 验收。
 
 ### 文档与测试审查
 
