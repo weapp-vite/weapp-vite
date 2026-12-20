@@ -94,6 +94,9 @@ export function isWevuOwnedModuleId(id: string) {
 }
 
 export function resolveWevuPreservedModulePath(id: string) {
+  if (!isWevuOwnedModuleId(id)) {
+    return undefined
+  }
   const normalized = normalizeModuleId(id)
   const sourceMarker = '/packages-runtime/wevu/src/'
   const distMarker = '/wevu/dist/'

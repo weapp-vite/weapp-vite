@@ -87,6 +87,20 @@ describe('wevu module identity', () => {
     )).toBe(false)
   })
 
+  it('ignores non-wevu packages whose paths contain /wevu/dist/', () => {
+    const externalIds = [
+      '/project/node_modules/@scope/wevu/dist/index.mjs',
+      '/project/node_modules/.pnpm/@scope+wevu@1.0.0/node_modules/@scope/wevu/dist/api.mjs',
+      '/workspace/packages/wevu/dist/runtime.mjs',
+    ]
+    for (const id of externalIds) {
+      expect(resolveWevuPreservedModulePath(id)).toBeUndefined()
+      expect(resolveWevuRuntimeModuleId(id)).toBeUndefined()
+      expect(resolveWevuRuntimeModuleFamily(id)).toBeUndefined()
+      expect(resolveWevuStableVendorFileName(id)).toBeUndefined()
+    }
+  })
+
   it('returns stable vendor names for every preserved module family', () => {
     expect(resolveWevuStableVendorFileName(
       '/project/node_modules/wevu/dist/dev/internal-runtime.mjs',
