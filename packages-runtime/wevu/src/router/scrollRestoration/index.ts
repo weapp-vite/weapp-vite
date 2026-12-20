@@ -30,6 +30,7 @@ export function registerScrollRestoration<T extends object>(
   const cleanups: Array<() => void> = []
   let page: ScrollPage | undefined
   let route: ScrollRestorationContext['route'] | undefined
+  let entryKey: string | undefined
   let stopped = false
   let visible = true
   let captured = false
@@ -56,7 +57,9 @@ export function registerScrollRestoration<T extends object>(
       return
     }
     const nextRoute = state.resolveRoute(owner)
-    registration.key = typeof options.key === 'function' ? options.key(nextRoute) : options.key ?? nextRoute.fullPath
+    const keyContext = state.resolveKeyContext(owner, nextRoute)
+    entryKey = keyContext.entryKey
+    registration.key = typeof options.key === 'function' ? options.key(nextRoute, keyContext) : options.key ?? nextRoute.fullPath
     const unregister = state.register(owner, registration)
     page = owner
     route = nextRoute
@@ -83,9 +86,13 @@ export function registerScrollRestoration<T extends object>(
     }
     const ticket = ++request
     const generation = state.generation
+    const restoreMeta = state.resolveRestoreContext(page, route)
     const context: ScrollRestorationContext = {
       route,
-      routeEventId: state.transition?.page === page ? state.transition.event.routeEventId : undefined,
+      from: restoreMeta.from,
+      navigationType: restoreMeta.navigationType,
+      entryKey: entryKey ?? restoreMeta.entryKey,
+      routeEventId: restoreMeta.routeEventId,
       isActive: () => !stopped && !state.disposed && visible && ticket === request
         && generation === state.generation && currentScrollPage() === page,
     }

@@ -1,6 +1,6 @@
-import type { ScrollRestorationController } from '@/router'
+import type { ScrollRestorationContext, ScrollRestorationController } from '@/router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useScrollRestoration } from '@/router'
+import { createRouter, createScrollRestoration, isNavigationFailure, NavigationFailureType, useScrollRestoration } from '@/router'
 import { ensureInitialNavigation, getInitialNavigationPromise } from '@/router/initialNavigation'
 import { clearActiveRouter } from '@/router/instance'
 import { createScrollHost, deferred, flushScrollJobs, setupScroll } from './helpers/scrollHost'
@@ -119,7 +119,7 @@ describe('native route and render completion', () => {
     const second = h.makePage()
     const event = h.begin(second, 'reLaunch')
     let visibleTop = 0
-    const restore = vi.fn((saved: { top: number } | undefined) => {
+    const restore = vi.fn((saved: { top: number } | undefined, _context: ScrollRestorationContext) => {
       visibleTop = saved?.top ?? 0
     })
     setupScroll(second, () => useScrollRestoration({ capture: () => ({ top: visibleTop }), restore }))
@@ -140,7 +140,15 @@ describe('native route and render completion', () => {
     h.emit('AppRouteDone', { ...event, routeEventId: '' })
     await flushScrollJobs()
     expect(visibleTop).toBe(420)
-    expect(restore).toHaveBeenCalledWith({ top: 420 }, expect.objectContaining({ routeEventId: event.routeEventId }))
+    expect(restore).toHaveBeenCalledWith(
+      { top: 420 },
+      expect.objectContaining({
+        routeEventId: event.routeEventId,
+        navigationType: 'relaunch',
+        from: expect.objectContaining({ fullPath: '/pages/list/index' }),
+      }),
+    )
+    expect(restore.mock.calls[0]?.[1]?.entryKey).toBeTruthy()
     h.emit('AppRouteDone', { ...event, routeEventId: '' })
     await flushScrollJobs()
     expect(restore).toHaveBeenCalledTimes(1)
@@ -207,5 +215,155 @@ describe('native route and render completion', () => {
     await expect(handle.scroll()).rejects.toBe(failure)
     h.begin(h.makePage({ id: 'next' }))
     expect(h.errors).toEqual([failure, new Error('capture failed')])
+  })
+
+  it('does not reuse stale traverse state after back followed by duplicated navigation and keeps hash-only aborted', async () => {
+    const h = createHost()
+    h.api.navigateTo = vi.fn((opts: { success?: () => void }) => opts.success?.())
+    h.api.navigateBack = vi.fn((opts: { success?: () => void }) => opts.success?.())
+    const router = createRouter({ rejectOnError: false })
+    const controller = createScrollRestoration({ router, onError: error => h.errors.push(error) })
+    controllers.push(controller)
+
+    const pageA = h.makePage({ id: '1' }, 'pages/list/index')
+    const eventA = h.begin(pageA, 'appLaunch')
+    const contexts: ScrollRestorationContext[] = []
+    const { value: handleA } = setupScroll(pageA, () => useScrollRestoration({
+      controller,
+      capture: () => ({ top: 180 }),
+      restore: (_saved, ctx) => {
+        contexts.push(ctx)
+      },
+    }))
+    h.arrive(pageA, eventA)
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0]).toMatchObject({
+      from: undefined,
+      navigationType: 'push',
+      routeEventId: eventA.routeEventId,
+    })
+
+    // 推入 B 再回退到保留页 A
+    const pageB = h.makePage({ id: '2' }, 'pages/detail/index')
+    const eventB = {
+      routeEventId: 'route-to-b',
+      path: pageB.route!,
+      query: { id: '2' },
+      openType: 'navigateTo',
+      webviewId: Number(pageB.__wxWebviewId__),
+      renderer: 'webview',
+    }
+    h.emit('BeforeAppRoute', eventB)
+    h.hook(pageA, 'onHide')
+    h.pages.push(pageB)
+    setupScroll(pageB, () => useScrollRestoration({ controller, capture: () => ({ top: 90 }), restore: () => {} }))
+    h.arrive(pageB, eventB)
+    await router.push('/pages/detail/index?id=2')
+    await flushScrollJobs()
+
+    const backEvent = {
+      routeEventId: 'route-back-a',
+      path: pageA.route!,
+      query: { id: '1' },
+      openType: 'navigateBack',
+      webviewId: Number(pageA.__wxWebviewId__),
+      renderer: 'webview',
+    }
+    await router.back()
+    h.emit('BeforeAppRoute', backEvent)
+    h.hook(pageB, 'onHide')
+    h.pages.pop()
+    h.hook(pageA, 'onShow')
+    h.emit('AppRoute', backEvent)
+    h.emit('AppRouteDone', backEvent)
+    await flushScrollJobs()
+
+    // 回退后先确认上下文为 traverse 且保留回退事件 ID
+    expect(await handleA.scroll()).toBe(true)
+    expect(contexts.at(-1)).toMatchObject({
+      from: { fullPath: '/pages/detail/index?id=2' },
+      navigationType: 'traverse',
+      routeEventId: backEvent.routeEventId,
+    })
+
+    // 回退后触发重复 push：返回 duplicated、failure.from 指向当前已显示页 A、不自动恢复且清除 traverse
+    const countBeforeDuplicate = contexts.length
+    const duplicatedPush = await router.push('/pages/list/index?id=1')
+    expect(isNavigationFailure(duplicatedPush, NavigationFailureType.duplicated)).toBe(true)
+    if (isNavigationFailure(duplicatedPush)) {
+      expect(duplicatedPush.from?.fullPath).toBe('/pages/list/index?id=1')
+    }
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(countBeforeDuplicate)
+
+    expect(await handleA.scroll()).toBe(true)
+    expect(contexts.at(-1)).toMatchObject({
+      from: { fullPath: '/pages/list/index?id=1' },
+      navigationType: 'push',
+      routeEventId: undefined,
+    })
+
+    // 重复 replace 同样反映 replace 而非 traverse
+    const duplicatedReplace = await router.replace('/pages/list/index?id=1')
+    expect(isNavigationFailure(duplicatedReplace, NavigationFailureType.duplicated)).toBe(true)
+    expect(await handleA.scroll()).toBe(true)
+    expect(contexts.at(-1)).toMatchObject({
+      from: { fullPath: '/pages/list/index?id=1' },
+      navigationType: 'replace',
+      routeEventId: undefined,
+    })
+
+    // hash-only 导航保持 aborted 契约，不自动恢复
+    const countBeforeHash = contexts.length
+    const hashOnly = await router.push('/pages/list/index?id=1#section')
+    expect(isNavigationFailure(hashOnly, NavigationFailureType.aborted)).toBe(true)
+    if (isNavigationFailure(hashOnly)) {
+      expect(hashOnly.from?.fullPath).toBe('/pages/list/index?id=1')
+    }
+    await flushScrollJobs()
+    expect(contexts).toHaveLength(countBeforeHash)
+  })
+
+  it('invalidates async restore and drops late AppRouteDone when page unloads via BeforePageUnload', async () => {
+    const h = createHost()
+    const page = h.makePage()
+    const event = h.begin(page)
+    const gate = deferred()
+    let wroteAfterAwait = false
+    const { value: handle } = setupScroll(page, () => useScrollRestoration({
+      manual: true,
+      capture: () => ({ top: 64 }),
+      async restore(_snapshot, context) {
+        await gate.promise
+        if (context.isActive()) {
+          wroteAfterAwait = true
+        }
+      },
+    }))
+    h.arrive(page, event)
+    const pending = handle.scroll()
+    await flushScrollJobs()
+
+    // 异步恢复挂起期间页面触发 BeforePageUnload：await 后 isActive() 必须失效
+    h.emit('BeforePageUnload', { ...event, page })
+    gate.resolve()
+    expect(await pending).toBe(false)
+    expect(wroteAfterAwait).toBe(false)
+
+    // AppRoute 后但在 AppRouteDone 前卸载：迟到的 AppRouteDone 不得触发恢复
+    const second = h.makePage({ id: 'unloaded' })
+    const secondEvent = h.begin(second)
+    const lateRestore = vi.fn()
+    setupScroll(second, () => useScrollRestoration({
+      capture: () => ({ top: 0 }),
+      restore: lateRestore,
+    }))
+    h.emit('AppRoute', secondEvent)
+    h.ready(second)
+    h.emit('BeforePageUnload', { ...secondEvent, page: second })
+    h.emit('AppRouteDone', secondEvent)
+    await flushScrollJobs()
+    expect(lateRestore).not.toHaveBeenCalled()
   })
 })
