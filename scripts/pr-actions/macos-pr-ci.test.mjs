@@ -137,6 +137,17 @@ describe('server-side macOS admission', () => {
     await expect(verifySource(context, get, { reviewers })).resolves.toMatchObject({ author: 'external-contributor', allowed: false })
   })
 
+  it('rejects a base that advances during merge verification before macOS dispatch', async () => {
+    const { state, get, context } = fixture()
+    await expect(verifySource(context, async (endpoint) => {
+      const result = await get(endpoint)
+      if (endpoint === `/git/commits/${context.checkoutSha}`) {
+        state.base = sha('e')
+      }
+      return result
+    }, { reviewers })).rejects.toThrow('Invalid PR snapshot stale-base')
+  })
+
   it('resolves fork PR identity from the live PR when the run omits pull_requests', async () => {
     const { state, get, context } = fixture('external-contributor')
     state.source.pull_requests = []
