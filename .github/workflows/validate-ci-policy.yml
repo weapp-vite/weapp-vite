@@ -35,6 +35,11 @@ jobs:
         if [[ -f scripts/pr-actions/manual-pr-actions.test.mjs ]]; then
           pnpm test:pr-actions
         fi
+        if [[ "${{ fromJSON(inputs.pr_context).isPr }}" == "true" ]]; then
+          pnpm verify:tla:affected --base "${PR_BASE_SHA:?missing PR base}"
+        elif [[ "${{ matrix.node-version }}" == "lts-1" ]]; then
+          pnpm verify:tla
+        fi
         pnpm check:changeset:frontmatter
         pnpm agents:check
         pnpm test:repository-policy

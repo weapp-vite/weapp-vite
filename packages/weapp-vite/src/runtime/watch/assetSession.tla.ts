@@ -3,6 +3,7 @@
  *
  * 对应源码：
  * - `packages/weapp-vite/src/runtime/watch/assetSession.ts`
+ * - `packages/weapp-vite/src/runtime/watch/assets.ts`
  *
  * 模型边界（有限状态空间）：
  * - 单一受追踪资产路径 `diskPresent`（存在 / 不存在）及上次快照 `watchedPresent`
