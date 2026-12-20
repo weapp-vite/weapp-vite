@@ -61,6 +61,8 @@ export function createRouterOptionsSnapshot(
   initialNavigationTimeout: number,
   routeResolveCodec: RouteResolveCodec,
   rejectOnError: boolean,
+  caseSensitive = true,
+  warnUnmatched?: boolean,
 ): Readonly<UseRouterOptions> {
   const tabBarEntriesSnapshot = Object.freeze(
     normalizedTabBarEntries.map(path => createAbsoluteRoutePath(path)),
@@ -69,7 +71,7 @@ export function createRouterOptionsSnapshot(
     normalizedNamedRoutes.map(freezeRouteRecordRawSnapshot),
   ) as readonly RouteRecordRaw[]
 
-  return Object.freeze({
+  const snapshot: UseRouterOptions = {
     tabBarEntries: tabBarEntriesSnapshot,
     routes: routesSnapshot,
     namedRoutes: routesSnapshot,
@@ -80,7 +82,13 @@ export function createRouterOptionsSnapshot(
     parseQuery: routeResolveCodec.parseQuery,
     stringifyQuery: routeResolveCodec.stringifyQuery,
     rejectOnError,
-  })
+    caseSensitive,
+  }
+  if (warnUnmatched !== undefined) {
+    snapshot.warnUnmatched = warnUnmatched
+  }
+
+  return Object.freeze(snapshot)
 }
 
 export function normalizeRouteRecordMatched(

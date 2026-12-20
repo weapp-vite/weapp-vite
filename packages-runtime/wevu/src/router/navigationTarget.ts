@@ -6,7 +6,12 @@ import type {
   NavigationMode,
   RouteLocationNormalizedLoaded,
 } from './types'
-import { resolveMatchedRouteRecord } from '../routerInternal/shared'
+import {
+  isRouterDevEnvironment,
+  resolveMatchedRouteRecord,
+  shouldWarnUnmatchedNavigation,
+  warnUnmatchedNavigation,
+} from '../routerInternal/shared'
 import { isThenable } from '../utils'
 import {
   createNavigationFailure,
@@ -53,6 +58,7 @@ async function runNavigationTarget(
     beforeEachGuards,
     beforeResolveGuards,
     maxRedirects,
+    warnUnmatched,
     resolveWithCodec,
     readGuardTarget,
   } = context
@@ -223,6 +229,16 @@ async function runNavigationTarget(
     }
     if (beforeResolveFlow !== 'continue') {
       return beforeResolveFlow
+    }
+
+    // 仅在开发态、重定向链最终落定且未命中任何路由记录时输出告警（对照 vuejs/router#2974）。
+    if (
+      matchedRouteRecords.length === 0
+      && (currentTarget.matched?.length ?? 0) === 0
+      && isRouterDevEnvironment()
+      && shouldWarnUnmatchedNavigation(warnUnmatched, namedRouteLookup.recordByName.size > 0)
+    ) {
+      warnUnmatchedNavigation(currentTarget)
     }
 
     if (!executeNative) {

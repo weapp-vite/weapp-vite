@@ -126,4 +126,74 @@ describe('addRoute name override with alias and redirect (issue #320)', () => {
 
     warn.mockRestore()
   })
+
+  it('keeps case-insensitive static/dynamic matching and conflict detection consistent across addRoute and removeRoute', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const instance = setupRouterEnv()
+    instance.router.navigateTo.mockImplementation((options: any) => options.success?.({}))
+
+    const router = createRouter({
+      caseSensitive: false,
+      routes: [
+        {
+          name: 'page-a',
+          path: '/pages/Alpha/index',
+        },
+      ],
+    })
+
+    // addRoute 新增大小写混合静态与动态路由
+    const removeBeta = router.addRoute({
+      name: 'page-b',
+      path: '/pages/Beta/index',
+      alias: '/pages/BetaAlias/index',
+    })
+    router.addRoute({
+      name: 'page-item',
+      path: '/pages/Item/:id/View',
+    })
+
+    const resolvedBeta = router.resolve('/pages/beta/index')
+    expect(resolvedBeta.name).toBe('page-b')
+    expect(resolvedBeta.path).toBe('pages/Beta/index')
+
+    const resolvedBetaAlias = router.resolve('/pages/betaalias/index')
+    expect(resolvedBetaAlias.name).toBe('page-b')
+    expect(resolvedBetaAlias.path).toBe('pages/BetaAlias/index')
+
+    const resolvedItem = router.resolve('/pages/item/AbC/view')
+    expect(resolvedItem.name).toBe('page-item')
+    expect(resolvedItem.path).toBe('pages/Item/AbC/View')
+    expect(resolvedItem.params).toEqual({ id: 'AbC' })
+
+    await router.push('/pages/beta/index?from=addRoute')
+    expect(instance.router.navigateTo).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/pages/Beta/index?from=addRoute',
+    }))
+
+    // addRoute 添加仅大小写不同的冲突路径时告警
+    router.addRoute({
+      name: 'page-a-conflict',
+      path: '/pages/alpha/index',
+    })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('conflicting route paths detected'))
+
+    // 覆盖已有路由后旧大小写路径失效、新路径生效
+    router.addRoute({
+      name: 'page-b',
+      path: '/pages/Gamma/index',
+    })
+    expect(router.resolve('/pages/beta/index').name).toBeUndefined()
+    expect(router.resolve('/pages/gamma/index').name).toBe('page-b')
+    expect(router.resolve('/pages/gamma/index').path).toBe('pages/Gamma/index')
+
+    // removeRoute 清理后原冲突路由接管静态索引；旧注销函数不会误删被覆盖后的路由
+    removeBeta()
+    expect(router.hasRoute('page-b')).toBe(true)
+    router.removeRoute('page-a')
+    expect(router.resolve('/pages/ALPHA/INDEX').name).toBe('page-a-conflict')
+    expect(router.resolve('/pages/ALPHA/INDEX').path).toBe('pages/alpha/index')
+
+    warn.mockRestore()
+  })
 })
