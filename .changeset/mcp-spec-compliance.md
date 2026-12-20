@@ -2,6 +2,7 @@
 '@weapp-vite/mcp': patch
 'weapp-ide-cli': patch
 'weapp-vite': patch
+'create-weapp-vite': patch
 ---
 
 fix(mcp): 补全工具注解、输出契约、截图图像块与资源错误协议
