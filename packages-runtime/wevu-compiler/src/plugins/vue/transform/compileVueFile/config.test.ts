@@ -119,4 +119,64 @@ describe('compileConfigPhase', () => {
       't-card': 'tdesign/card/card',
     })
   })
+
+  it('normalizes PascalCase componentPlaceholder keys and declared custom placeholder values alongside usingComponents', async () => {
+    const sfc = parse(`
+<template>
+  <view><SubChart /><AsyncModal /></view>
+</template>
+    `.trim(), { filename: '/project/src/pages/index/index.vue' })
+    const result: any = {}
+
+    await compileConfigPhase({
+      descriptor: {
+        template: sfc.descriptor.template,
+        customBlocks: sfc.descriptor.customBlocks,
+      } as any,
+      filename: '/project/src/pages/index/index.vue',
+      autoUsingComponentsMap: {
+        SubChart: '/subpackages/charts/components/SubChart',
+        AutoSkeleton: '/components/AutoSkeleton',
+      },
+      autoUsingComponents: undefined,
+      autoImportTags: undefined,
+      jsonDefaults: undefined,
+      mergeJson: (target, source) => ({
+        ...target,
+        ...source,
+        usingComponents: {
+          ...(target.usingComponents ?? {}),
+          ...(source.usingComponents ?? {}),
+        },
+      }),
+      scriptSetupMacroConfig: {
+        usingComponents: {
+          AsyncModal: '/subpackages/modal/components/AsyncModal',
+          ChartSkeleton: '/components/ChartSkeleton',
+        },
+        componentPlaceholder: {
+          SubChart: 'ChartSkeleton',
+          AsyncModal: 'AutoSkeleton',
+          NativeTag: 'view',
+          UnknownValue: 'NotDeclaredPlaceholder',
+        },
+      },
+      result,
+      warn: vi.fn(),
+    })
+
+    const parsed = JSON.parse(result.config)
+    expect(parsed.usingComponents).toEqual({
+      'sub-chart': '/subpackages/charts/components/SubChart',
+      'auto-skeleton': '/components/AutoSkeleton',
+      'async-modal': '/subpackages/modal/components/AsyncModal',
+      'chart-skeleton': '/components/ChartSkeleton',
+    })
+    expect(parsed.componentPlaceholder).toEqual({
+      'sub-chart': 'chart-skeleton',
+      'async-modal': 'auto-skeleton',
+      'native-tag': 'view',
+      'unknown-value': 'NotDeclaredPlaceholder',
+    })
+  })
 })
