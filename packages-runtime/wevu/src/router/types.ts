@@ -399,6 +399,24 @@ export interface UseRouterOptions<TRouteMap extends object = WevuNamedRouteMap> 
    * - `false`：始终以返回值形式携带失败对象
    */
   rejectOnError?: boolean
+  /**
+   * 路由路径匹配是否区分大小写。
+   *
+   * 微信小程序 `app.json` 页面路径默认区分大小写，因此默认保持 `true`；
+   * 设为 `false` 时，静态路径、别名与动态路由静态段均按大小写不敏感匹配，
+   * 并在命中后回写规范路径以保持原生页面跳转拼写一致。
+   *
+   * @default true
+   */
+  caseSensitive?: boolean
+  /**
+   * 开发态导航到未匹配任何路由记录的位置时是否输出告警。
+   *
+   * - 未显式指定时：路由表已注册至少一条路由记录才输出告警，空路由表默认静默以兼容存量原生路径跳转；
+   * - `true`：开发态下无论路由表是否为空，未匹配导航均输出告警；
+   * - `false`：始终关闭未匹配导航告警。
+   */
+  warnUnmatched?: boolean
 }
 
 export type RouterResolve<TRouteMap extends object = WevuNamedRouteMap>

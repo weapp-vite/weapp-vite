@@ -26,6 +26,8 @@ export interface RouterNavigationContext {
   readonly beforeResolveGuards: ReadonlySet<NavigationGuard>
   /** 单次导航允许的最大重定向次数。 */
   readonly maxRedirects: number
+  /** 开发态未匹配导航告警策略。 */
+  readonly warnUnmatched?: boolean
   /** 目标解析：把原始位置解析为标准化位置。 */
   readonly resolveWithCodec: (to: RouteLocationRaw, currentPath: string) => RouteLocationNormalizedLoaded
   /** 守卫可见的位置：应用自定义存储未显式覆盖时读回存储 query；提交仍用原始位置。 */

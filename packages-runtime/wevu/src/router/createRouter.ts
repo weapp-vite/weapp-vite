@@ -51,6 +51,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     initialNavigationMode,
     initialNavigationTimeout,
     rejectOnError,
+    warnUnmatched,
     routeResolveCodec,
     tabBarPaths,
     namedRouteLookup,
@@ -158,6 +159,7 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
     beforeEachGuards,
     beforeResolveGuards,
     maxRedirects,
+    warnUnmatched,
     resolveWithCodec,
     readGuardTarget,
   }

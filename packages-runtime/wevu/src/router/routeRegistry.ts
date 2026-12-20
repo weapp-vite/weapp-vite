@@ -11,6 +11,7 @@ import {
   createNamedRouteNameByStaticPath,
   flattenNamedRouteRecords,
   normalizeRouteRecordRaw,
+  warnConflictingRoutePaths,
   warnRouteConfig,
 } from '../routerInternal/shared'
 
@@ -85,13 +86,20 @@ export function createRouteRegistry(namedRouteLookup: NamedRouteLookup): RouteRe
       parentRouteRecord?.aliasPaths,
       undefined,
       'addRoute',
+      undefined,
+      namedRouteLookup.caseSensitive,
     )
     if (routeRecords.length === 0) {
       throw new Error('Route name and path are required when adding a named route')
     }
     const addedRoutes: RouteRecordNormalized[] = []
     for (const routeRecord of routeRecords) {
-      const normalizedRoute = normalizeRouteRecordRaw(routeRecord.route, routeRecord.parentName)
+      const normalizedRoute = normalizeRouteRecordRaw(
+        routeRecord.route,
+        routeRecord.parentName,
+        undefined,
+        namedRouteLookup.caseSensitive,
+      )
       if (!normalizedRoute) {
         continue
       }
@@ -108,7 +116,15 @@ export function createRouteRegistry(namedRouteLookup: NamedRouteLookup): RouteRe
       namedRouteLookup.recordByName.set(normalizedRoute.name, normalizedRoute)
       addedRoutes.push(normalizedRoute)
     }
-    namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(namedRouteLookup.recordByName)
+    warnConflictingRoutePaths(
+      namedRouteLookup.recordByName,
+      namedRouteLookup.caseSensitive,
+      new Set(addedRoutes.map(addedRoute => addedRoute.name)),
+    )
+    namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(
+      namedRouteLookup.recordByName,
+      namedRouteLookup.caseSensitive,
+    )
 
     return () => {
       let changed = false
@@ -120,7 +136,10 @@ export function createRouteRegistry(namedRouteLookup: NamedRouteLookup): RouteRe
         }
       }
       if (changed) {
-        namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(namedRouteLookup.recordByName)
+        namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(
+          namedRouteLookup.recordByName,
+          namedRouteLookup.caseSensitive,
+        )
       }
     }
   }) as AddRoute
@@ -136,7 +155,10 @@ export function createRouteRegistry(namedRouteLookup: NamedRouteLookup): RouteRe
       changed = namedRouteLookup.recordByName.delete(routeName) || changed
     }
     if (changed) {
-      namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(namedRouteLookup.recordByName)
+      namedRouteLookup.nameByStaticPath = createNamedRouteNameByStaticPath(
+        namedRouteLookup.recordByName,
+        namedRouteLookup.caseSensitive,
+      )
     }
   }
 

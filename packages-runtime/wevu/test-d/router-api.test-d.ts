@@ -17,7 +17,7 @@ import type {
   SetupContextRouter,
   UseRouterOptions,
 } from 'wevu/router'
-import { expectType } from 'tsd'
+import { expectError, expectType } from 'tsd'
 import { createApp } from 'wevu'
 import {
   createNavigationFailure,
@@ -89,6 +89,8 @@ const navigationOptions: UseRouterOptions = {
     return typeof from === 'string' ? `from=${from}` : ''
   },
   rejectOnError: true,
+  caseSensitive: false,
+  warnUnmatched: true,
 }
 const navigation = createRouter(navigationOptions)
 expectType<RouterNavigation>(navigation)
@@ -98,7 +100,14 @@ expectType<AddRoute>(navigation.addRoute)
 expectType<Readonly<UseRouterOptions>>(navigation.options)
 expectType<number | undefined>(navigation.options.initialNavigationTimeout)
 expectType<'eager' | 'blocking' | undefined>(navigation.options.initialNavigationMode)
+expectType<boolean | undefined>(navigation.options.caseSensitive)
+expectType<boolean | undefined>(navigation.options.warnUnmatched)
 expectType<readonly RouteRecordInput[] | undefined>(navigation.options.routes)
+
+expectError(createRouter({ caseSensitive: 'false' }))
+expectError(createRouter({ caseSensitive: 1 }))
+expectError(createRouter({ warnUnmatched: 'always' }))
+expectError(createRouter({ warnUnmatched: 0 }))
 expectType<void>(navigation.install())
 expectType<SetupContextRouter>(useNativeRouter())
 expectType<SetupContextRouter>(useNativePageRouter())
