@@ -20,6 +20,36 @@ const reviewers = ['sonofmagic', 'daguanren21', 'Airkro']
 const toolchain = exportCiToolchain(readCiToolchain())
 const readWorkflow = async name => parse(await readFile(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8'))
 
+it('retries only rate-limited reads once, never permission failures or dispatches', async () => {
+  const calls = []
+  const server = createServer((request, response) => {
+    const route = request.url.split('/').pop()
+    calls.push(route)
+    if (route === 'runs' && calls.length === 2) {
+      response.end('{"workflow_runs":[]}')
+      return
+    }
+    if (route === 'exhausted') {
+      response.writeHead(429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.ceil(Date.now() / 1000) + 600) }).end()
+      return
+    }
+    response.writeHead(403, route === 'denied' ? {} : { 'retry-after': '0.01' }).end()
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const api = createApi({ repository, token: 'test', apiUrl: `http://127.0.0.1:${server.address().port}`, deadline: Date.now() + 240_000 })
+    await expect(api('/runs')).resolves.toEqual({ workflow_runs: [] })
+    await expect(api('/denied')).rejects.toThrow('403 GET')
+    await expect(api('/dispatches', 'POST')).rejects.toThrow('403 POST')
+    await expect(api('/limited')).rejects.toThrow('403 GET')
+    await expect(api('/exhausted')).rejects.toThrow('429 GET')
+    expect(calls).toEqual(['runs', 'runs', 'denied', 'dispatches', 'limited', 'limited', 'exhausted'])
+  }
+  finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
 function fixture(author = 'sonofmagic', lane = 'self-hosted') {
   const repo = { full_name: repository, id: 1, default_branch: 'main' }
   const pull = { number: 42, state: 'open', user: { login: author }, merge_commit_sha: sha('c'), head: { sha: sha('a'), ref: 'feature', repo: { id: 2, full_name: 'contributor/project' } }, base: { sha: sha('b'), ref: 'main', repo } }
