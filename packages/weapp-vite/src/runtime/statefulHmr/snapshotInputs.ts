@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import path from 'pathe'
 import { normalizeFsResolvedId } from '../../utils/resolvedId'
 
 const largeFileBytes = 128 * 1024
 const largeReadConcurrency = 4
+const streamFileBytes = 12 * 1024 * 1024
+const streamChunkBytes = 512 * 1024
 
 function hashFile(file: string) {
   return readFile(file).then(content => createHash('sha256').update(content).digest('hex'))
@@ -63,7 +66,7 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
   const fileVersions = new Map<string, Promise<string>>()
   let activeReads = 0
   const waiting: (() => void)[] = []
-  async function hashLargeFile(file: string) {
+  async function hashLargeFile(file: string, size: number) {
     if (activeReads < largeReadConcurrency) {
       activeReads++
     }
@@ -73,7 +76,15 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
       await slot.promise
     }
     try {
-      return await hashFile(file)
+      if (size < streamFileBytes) {
+        return await hashFile(file)
+      }
+      // 分块更新同一个摘要，避免每个并发任务都持有整份大文件。
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(file, { highWaterMark: streamChunkBytes })) {
+        hash.update(chunk)
+      }
+      return hash.digest('hex')
     }
     finally {
       // 直接将名额交给下一个等待者，避免新读取抢占刚释放的名额。
@@ -141,7 +152,7 @@ export async function captureSnapshotInputs(scope: SnapshotInputScope): Promise<
           let version = fileVersions.get(physical)
           if (!version) {
             // 只限制本轮大文件的读取与散列，目录递归和小文件不占用队列。
-            version = stat.size >= largeFileBytes ? hashLargeFile(file) : hashFile(file)
+            version = stat.size >= largeFileBytes ? hashLargeFile(file, stat.size) : hashFile(file)
             fileVersions.set(physical, version)
           }
           record(file, physical, await version)

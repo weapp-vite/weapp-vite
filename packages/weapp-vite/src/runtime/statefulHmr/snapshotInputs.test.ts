@@ -1,8 +1,28 @@
+import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'pathe'
 import { expect, it } from 'vitest'
 import { captureSnapshotInputs, coversSnapshotInputs, validateSnapshotInputs } from './snapshotInputs'
+
+it('hashes every binary chunk and rejects an edit confined to the final partial chunk', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'snapshot-stream-'))
+  try {
+    const file = path.join(root, 'asset.bin')
+    const bytes = Buffer.alloc(12 * 1024 * 1024 + 3, 0xFF)
+    bytes[512 * 1024] = 0
+    await writeFile(file, bytes)
+    const inputs = await captureSnapshotInputs({ roots: [root], files: [], excluded: [] })
+    expect(inputs.versions.get(file)).toBe(createHash('sha256').update(bytes).digest('hex'))
+    bytes[bytes.length - 1] = 1
+    await writeFile(file, bytes)
+    expect(await validateSnapshotInputs(inputs)).toBe(false)
+  }
+  finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it('checks source content, new files and external dependencies while excluding owned outputs', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'snapshot-inputs-'))

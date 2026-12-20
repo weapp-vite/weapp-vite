@@ -4,15 +4,17 @@ import { tmpdir } from 'node:os'
 import { setImmediate } from 'node:timers/promises'
 import path from 'pathe'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { captureSnapshotInputs } from './snapshotInputs'
+import { captureSnapshotInputs, validateSnapshotInputs } from './snapshotInputs'
 
 const filesystem = vi.hoisted(() => ({
+  createReadStream: vi.fn(),
   lstat: vi.fn(),
   readdir: vi.fn(),
   readFile: vi.fn(),
   realpath: vi.fn(),
 }))
 
+vi.mock('node:fs', () => ({ createReadStream: filesystem.createReadStream }))
 vi.mock('node:fs/promises', () => filesystem)
 
 const root = path.join(tmpdir(), `snapshot-input-concurrency-${randomUUID()}`)
@@ -28,6 +30,65 @@ beforeEach(() => {
   }))
   filesystem.readdir.mockResolvedValue(['index.js'])
   filesystem.readFile.mockResolvedValue(Buffer.from('before'))
+})
+
+it('shares the four slots across streams and buffered reads and drains after missing stream inputs', async () => {
+  const threshold = 12 * 1024 * 1024
+  const buffered = path.join(root, 'buffered')
+  const alias = path.join(root, 'alias')
+  const target = path.join(root, 'asset')
+  const files = [buffered, ...['a', 'b', 'c', 'd'].map(name => path.join(root, name)), alias]
+  filesystem.realpath.mockImplementation(async file => file === alias ? target : file)
+  filesystem.lstat.mockImplementation(async file => ({
+    size: file === alias || file === buffered ? threshold - 1 : threshold,
+    isDirectory: () => false,
+    isSymbolicLink: () => file === alias,
+  }))
+  const release = Promise.withResolvers<void>()
+  filesystem.readFile.mockImplementation(async () => {
+    await release.promise
+    return Buffer.from('buffered')
+  })
+  filesystem.createReadStream.mockImplementation(async function* (file) {
+    await release.promise
+    if (file !== alias) {
+      throw Object.assign(new Error('removed'), { code: 'ENOENT' })
+    }
+    yield Buffer.from('target')
+  })
+  const capture = captureSnapshotInputs({ roots: [], files, excluded: [] })
+  await setImmediate()
+  const initialStreams = filesystem.createReadStream.mock.calls.length
+  release.resolve()
+  const inputs = await capture
+  expect(initialStreams).toBe(3)
+  expect(filesystem.readFile.mock.calls).toEqual([[buffered]])
+  expect(filesystem.createReadStream).toHaveBeenCalledWith(alias, { highWaterMark: 512 * 1024 })
+  expect(inputs.versions.get(alias)).toBe(inputs.versions.get(target))
+  for (const file of files.slice(1, -1)) {
+    expect(inputs.versions.get(file)).toBe('missing')
+  }
+})
+
+it('rejects a partial stream on I/O error and releases slots for queued reads', async () => {
+  const files = Array.from({ length: 5 }, (_, i) => path.join(root, `${i}`))
+  filesystem.lstat.mockResolvedValue({ size: 12 * 1024 * 1024, isDirectory: () => false, isSymbolicLink: () => false })
+  const single = { roots: [], files: [files[0]!], excluded: [] }
+  filesystem.createReadStream.mockImplementationOnce(async function* () {
+    yield Buffer.from('partial')
+  })
+  const previous = await captureSnapshotInputs(single)
+  const failure = Object.assign(new Error('interrupted'), { code: 'EIO' })
+  filesystem.createReadStream.mockImplementation(async function* () {
+    yield Buffer.from('partial')
+    throw failure
+  })
+  // 即使已读取的前缀恰好等于上一版全部内容，也不能复用中途失败的流。
+  expect(await validateSnapshotInputs(previous)).toBe(false)
+  filesystem.createReadStream.mockClear()
+  await expect(captureSnapshotInputs({ roots: [], files, excluded: [] })).rejects.toBe(failure)
+  await setImmediate()
+  expect(filesystem.createReadStream).toHaveBeenCalledTimes(files.length)
 })
 
 it('bounds large reads per capture, including symlink targets, without blocking smaller inputs', async () => {
