@@ -1,10 +1,12 @@
 import type { SFCDescriptor } from 'vue/compiler-sfc'
 import type { JsonMergeContext } from '../../../../types/json'
-import type { AutoImportTagsOptions, AutoUsingComponentsOptions, VueTransformResult } from './types'
+import type { AutoImportTagsOptions, AutoUsingComponentsOptions, CompileVueFileOptions, VueTransformResult } from './types'
 import { collectVueTemplateTags, isAutoImportCandidateTag } from '../../../../utils/vueTemplateTags'
 import { resolveWarnHandler } from '../../../../utils/warn'
+import { getMiniProgramTemplatePlatform, wechatPlatform } from '../../compiler/template'
 import { normalizeTemplateTagName } from '../../compiler/template/htmlTagMapping'
 import { compileConfigBlocks } from '../config'
+import { remapTemplateDiagnostics } from './template'
 
 type JsonMerger = (
   target: Record<string, any>,
@@ -35,6 +37,7 @@ function normalizeUsingComponents(config: Record<string, any>) {
 }
 
 export async function compileConfigPhase(params: {
+  pageContext?: { options: CompileVueFileOptions | undefined, source: string }
   descriptor: Pick<SFCDescriptor, 'template' | 'customBlocks'>
   filename: string
   autoUsingComponentsMap: Record<string, string>
@@ -76,6 +79,9 @@ export async function compileConfigPhase(params: {
     }
   }
 
+  const explicitRenderer = scriptSetupMacroConfig && Object.hasOwn(scriptSetupMacroConfig, 'renderer')
+    ? scriptSetupMacroConfig.renderer
+    : configObj?.renderer
   const autoImportTagsMap: Record<string, string> = precomputedAutoImportTagsMap
     ? { ...precomputedAutoImportTagsMap }
     : {}
@@ -157,5 +163,31 @@ export async function compileConfigPhase(params: {
 
   if (configObj && Object.keys(configObj).length > 0) {
     result.config = JSON.stringify(configObj, null, 2)
+  }
+
+  const options = params.pageContext?.options
+  if (explicitRenderer !== 'skyline' || configObj?.renderer !== 'skyline'
+    || !options?.isPage || options.isApp || !descriptor.template
+    || (options.template?.platform ?? getMiniProgramTemplatePlatform()) !== wechatPlatform
+    || configObj.usingComponents?.navigator) {
+    return
+  }
+
+  const targets = []
+  for (const entry of result.meta?.templateTags ?? []) {
+    if (!entry.navigatorChildLoc || !entry.loc || configObj.usingComponents?.[entry.tag]) {
+      continue
+    }
+    targets.push({ tag: entry.tag, filename: entry.filename, loc: descriptor.template.src ? entry.loc : entry.navigatorChildLoc })
+  }
+  if (targets.length && !descriptor.template.src && params.pageContext) {
+    remapTemplateDiagnostics(targets, descriptor.template.loc.start, params.pageContext.source)
+  }
+  for (const { tag, filename, loc } of targets) {
+    const { line, column } = loc.start
+    const message = `[WV1012] ${filename}:${line}:${column} 微信 Skyline 下 <navigator> 是文本节点，不能直接包含 <${tag}>。请改用 <text>，或将 <${tag}> 移到 <navigator> 外。`
+    result.diagnostics ??= []
+    result.diagnostics.push({ filename, loc, code: 'WV1012', severity: 'warning', source: 'template', message })
+    warn?.(message)
   }
 }

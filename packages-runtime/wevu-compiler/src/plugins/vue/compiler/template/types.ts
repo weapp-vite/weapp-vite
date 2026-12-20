@@ -77,7 +77,7 @@ export interface TemplateCompileResult {
   code: string
   diagnostics: CompilerDiagnostic[]
   /** 原始模板 AST 的标签位置，供宿主诊断使用，不对应生成的 WXML。@internal */
-  sourceTags?: Array<{ tag: string, resolvedTag: string, filename: string, loc?: SourceSpan }>
+  sourceTags?: Array<{ tag: string, resolvedTag: string, filename: string, loc?: SourceSpan, navigatorChildLoc?: SourceSpan }>
   bindingManifest: WevuBindingManifestV1
   scopedSlotComponents?: ScopedSlotComponentAsset[]
   slotFallbackWrapperComponent?: SlotFallbackWrapperComponentAsset
