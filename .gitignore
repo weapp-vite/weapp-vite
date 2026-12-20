@@ -97,6 +97,7 @@ packages/weapp-vite/test-d/.tmp-tsd
 .playwright-mcp
 .vitest/
 .tmp
+.tmp-*
 .codex-tmp
 tools/*/node_modules
 extensions/vscode/.artifacts/
@@ -137,3 +138,5 @@ docs/reports/*-e2e-bun*-suite-report/
 
 # Generated runtime DOM evidence; upload as CI artifacts instead.
 /docs/reports/dom-acceptance/
+docs/reports/*-suite-report/
+e2e-apps/*/dist-matrix/
