@@ -2,7 +2,7 @@ import { cp, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const E2E_APP_ID = 'wx6ffee4673b257014'
+const E2E_APP_ID = 'wxb3d842a4a7e3440d'
 
 export async function createIssue1082Project() {
   const parent = path.join(ROOT, '.tmp/e2e-projects')
