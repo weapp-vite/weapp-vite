@@ -92,7 +92,11 @@ export function createApi({ repository, token, apiUrl = 'https://api.github.com'
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(30_000),
     })
-    assert(response.ok, `GitHub API ${response.status} ${method} ${endpoint}`)
+    if (!response.ok) {
+      const remaining = response.headers.get('x-ratelimit-remaining')
+      const retryAfter = response.headers.get('retry-after')
+      throw new Error(`GitHub API ${response.status} ${method} ${endpoint} (remaining=${remaining ?? 'unknown'}, retry-after=${retryAfter ?? 'unknown'})`)
+    }
     const content = await response.text()
     return content.trim() ? JSON.parse(content) : undefined
   }
@@ -134,7 +138,11 @@ export async function paginatedItems(api, endpoint, key, options = '') {
   throw new Error('GitHub discovery exceeded pagination limit')
 }
 
-const workflowRuns = (api, workflow, options = '') => paginatedItems(api, `/actions/workflows/${workflow}/runs`, 'workflow_runs', options)
+// 控制器和 worker 不可能早于源运行；重跑仍以首次创建时间为下界。
+function workflowRuns(api, workflow, event, createdAt) {
+  const since = createdAt ? `&created=${encodeURIComponent(`>=${createdAt}`)}` : ''
+  return paginatedItems(api, `/actions/workflows/${workflow}/runs`, 'workflow_runs', `&event=${event}${since}`)
+}
 
 async function cancel(api, runs) {
   for (const run of runs.filter(run => run && run.status !== 'completed')) {
@@ -151,8 +159,8 @@ async function cancel(api, runs) {
   }
 }
 
-async function workers(api, id, attempt) {
-  return (await workflowRuns(api, WORKER_WORKFLOW, '&event=workflow_dispatch')).filter(run => run.display_title?.startsWith(`PR macOS worker ${sourceKey(id, attempt)} `))
+async function workers(api, id, attempt, createdAt) {
+  return (await workflowRuns(api, WORKER_WORKFLOW, 'workflow_dispatch', createdAt)).filter(run => run.display_title?.startsWith(`PR macOS worker ${sourceKey(id, attempt)} `))
 }
 
 async function main() {
@@ -187,12 +195,13 @@ async function main() {
   const attempt = Number(mode === 'wait' ? env.SOURCE_RUN_ATTEMPT : event.workflow_run.run_attempt)
   assert(positive(id) && positive(attempt), 'Invalid source identity')
   if (mode === 'cleanup' || (mode === 'race' && event.action === 'completed')) {
-    await cancel(api, await workers(api, id, attempt))
+    await cancel(api, await workers(api, id, attempt, event.workflow_run.created_at))
     return
   }
   if (mode === 'wait') {
+    const source = await api(`/actions/runs/${id}`)
     while (Date.now() < deadline) {
-      const runs = await workflowRuns(api, RACE_WORKFLOW, '&event=workflow_run')
+      const runs = await workflowRuns(api, RACE_WORKFLOW, 'workflow_run', source.created_at)
       const outcome = raceWaitOutcome(runs, id, attempt)
       if (outcome.success) {
         return
@@ -228,7 +237,7 @@ async function main() {
     }
     while (Date.now() < deadline) {
       await verifySource(context, api, { reviewers })
-      const runs = (await workers(api, id, attempt)).filter(run => run.display_title.endsWith(` race=${env.GITHUB_RUN_ID}`))
+      const runs = (await workers(api, id, attempt, event.workflow_run.created_at)).filter(run => run.display_title.endsWith(` race=${env.GITHUB_RUN_ID}`))
       const expected = lanes.map(lane => runs.find(run => run.display_title === workerTitle(id, attempt, lane, env.GITHUB_RUN_ID)))
       const outcome = raceOutcome(expected)
       if (outcome.done) {
@@ -241,7 +250,7 @@ async function main() {
     throw new Error('macOS race exceeded 110 minutes')
   }
   finally {
-    await cancel(api, (await workers(api, id, attempt)).filter(run => run.display_title.endsWith(` race=${env.GITHUB_RUN_ID}`)))
+    await cancel(api, (await workers(api, id, attempt, event.workflow_run.created_at)).filter(run => run.display_title.endsWith(` race=${env.GITHUB_RUN_ID}`)))
   }
 }
 

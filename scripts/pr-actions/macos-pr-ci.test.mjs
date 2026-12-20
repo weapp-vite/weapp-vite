@@ -202,6 +202,33 @@ describe('race results and runner boundary', () => {
     expect(raceWaitOutcome([failed], 123, 1)).toEqual({ done: true, success: false, failed })
   })
 
+  it('limits race discovery to the source lifetime and reports a denied lookup without accepting it', async () => {
+    const created = '2026-12-19T11:30:21Z'
+    const server = createServer((request, response) => {
+      const url = new URL(request.url, 'http://localhost')
+      if (url.pathname.endsWith('/actions/runs/123')) {
+        response.end(JSON.stringify({ created_at: created }))
+        return
+      }
+      if (url.pathname.endsWith('/ci-pr-macos-race.yml/runs') && url.searchParams.get('created') === `>=${created}` && url.searchParams.get('event') === 'workflow_run') {
+        response.writeHead(403, { 'x-ratelimit-remaining': '0', 'retry-after': '60' }).end()
+        return
+      }
+      response.writeHead(400).end()
+    })
+    try {
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+      await expect(execute(process.execPath, ['.github/scripts/macos-pr-ci.mjs', 'wait'], {
+        cwd: path.resolve(import.meta.dirname, '../..'),
+        env: { ...process.env, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: 'test', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_EVENT_PATH: 'package.json', SOURCE_RUN_ID: '123', SOURCE_RUN_ATTEMPT: '1' },
+        timeout: 5000,
+      })).rejects.toThrow(/GitHub API 403 .*remaining=0, retry-after=60/u)
+    }
+    finally {
+      await new Promise(resolve => server.close(resolve))
+    }
+  })
+
   it('discovers jobs after the first page', async () => {
     const calls = []
     const result = await paginatedItems(async (endpoint) => {
@@ -285,6 +312,7 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches the correct lanes an
         return
       }
       if (endpoint.includes('/ci-pr-macos-worker.yml/runs?')) {
+        expect(new URL(request.url, baseUrl).searchParams.get('created')).toBe('>=2026-12-19T11:30:21Z')
         response.end(JSON.stringify({ workflow_runs: dispatched.map((lane, index) => ({ id: 500 + index, display_title: workerTitle(123, 1, lane, 789), status: lane === 'hosted' ? 'completed' : 'queued', conclusion: lane === 'hosted' ? 'success' : null, html_url: `https://example.test/${lane}` })) }))
         return
       }
@@ -307,7 +335,7 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches the correct lanes an
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     baseUrl = `http://127.0.0.1:${server.address().port}`
     const event = path.join(directory, 'event.json')
-    await writeFile(event, JSON.stringify({ action: 'in_progress', workflow_run: { id: 123, run_attempt: 1, path: '.github/workflows/ci-pr.yml' } }))
+    await writeFile(event, JSON.stringify({ action: 'in_progress', workflow_run: { id: 123, run_attempt: 1, created_at: '2026-12-19T11:30:21Z', path: '.github/workflows/ci-pr.yml' } }))
     const api = createApi({ repository, token: 'test', apiUrl: baseUrl })
     expect(await api('/actions/runs/999/cancel', 'POST')).toBeUndefined()
     cancelled.length = 0
