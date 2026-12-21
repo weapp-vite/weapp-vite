@@ -6,6 +6,23 @@ import { cleanupSourceRecoveryFixtures, marketplaceHook, mirrorHook, releasedPac
 
 afterEach(cleanupSourceRecoveryFixtures)
 
+it('blocks new intent preparation while a previously prepared release is incomplete', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
+  const auto = { mode: 'auto' as const, sourceSha: null }
+  const planned = await fixture.runStage('plan', auto)
+  expect(planned).toMatchObject({ action: 'prepare', publish: false, done: ['plan'] })
+
+  await expect(fixture.runStage('verify', auto)).rejects.toThrow(
+    `Prepared releases must finish before consuming new intents:\n${releasedPackage.name}@${releasedPackage.version} (source ${fixture.sourceSha}); recover with repo release ci --mode publish --source-sha ${fixture.sourceSha}`,
+  )
+
+  expect(fixture.hooks).toEqual([])
+  expect(fixture.publishes).toEqual([])
+  expect(fixture.github.ensurePullRequest).not.toHaveBeenCalled()
+  expect(fixture.github.ensureTag).not.toHaveBeenCalled()
+  expect(fixture.checkpoint().state.complete).toBe(false)
+  expect(await fixture.intent()).toBe(fixture.originalIntent)
+}), 30_000)
+
 it('finishes an interrupted optional mirror without republishing or consuming newer intents', ({ signal }) => withSourceRecoveryFixture(signal, async (fixture) => {
   fixture.interruptMirror()
   for (const stage of ['plan', 'verify', 'prepare', 'upload', 'confirm', 'finalize'] as const) {

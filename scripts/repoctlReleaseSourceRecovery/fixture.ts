@@ -77,7 +77,7 @@ async function initializeFixture(record: SourceRecoveryFixtureRecord, acknowledg
   git('add', '.')
   git('commit', '-m', 'chore: initial fixture')
   await writeFile(packageFile, JSON.stringify(releasedPackage))
-  await writeFile(path.join(cwd, 'packages/library/CHANGELOG.md'), '# Changelog\n\n## 1.0.1\n\n- Prepared release.\n')
+  await writeFile(path.join(cwd, 'packages/library/CHANGELOG.md'), '# Changelog\n\n## 1.0.1\n\n- Prepared release.\n\n## 1.0.0\n\n- Previous release.\n')
   git('add', '.')
   git('commit', '-m', 'chore: prepare release')
   const sourceSha = git('rev-parse', 'HEAD')
@@ -223,10 +223,12 @@ async function initializeFixture(record: SourceRecoveryFixtureRecord, acknowledg
       }
       return path.dirname(checkout)
     },
-    runStage: (stage: ReleaseCiStage, identity: { runId?: string, attempt?: string, summary?: string } = {}) => record.lifecycle.run(async () => {
+    runStage: (stage: ReleaseCiStage, identity: { runId?: string, attempt?: string, summary?: string, mode?: ReleaseCiOptions['mode'], sourceSha?: string | null } = {}) => record.lifecycle.run(async () => {
       const result = await releaseCi({
         ...options,
         stage,
+        mode: identity.mode ?? options.mode,
+        sourceSha: identity.sourceSha === null ? undefined : identity.sourceSha ?? options.sourceSha,
         env: {
           ...options.env,
           GITHUB_RUN_ID: identity.runId ?? options.env?.GITHUB_RUN_ID,
