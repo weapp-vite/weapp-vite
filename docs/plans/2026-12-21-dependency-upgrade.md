@@ -105,6 +105,7 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 - `pacote@22.0.2` 使用 `tar@7.5.24` 的本地 tarball extract smoke 通过。对 `tar@8.1.7` 的跨主版本试验触发 pacote API 兼容失败后已撤回；`node-gyp@13.2.0` 通过 CLI 版本加载检查并解析到 `tar@8.1.7`。最新 audit 仍为 62 条 advisory（3 critical、35 high、21 moderate、3 low），包含已记录的开发工具链 tar 风险。
 - 在 `81ee9a24fde0ae57e9414603b907f8256732ceb8` 上隔离运行 `pnpm test:serial` 通过，共 2877 个文件、29184 项测试，另有 12 个文件、20 项测试按既有条件跳过。此前 watcher 用例的超时已由关闭时序回归修复，另一次运行与 quick build 竞争 dist 的失败不计为通过。路径、watcher、消费者工具链及 Vite 契约的独立定向复核也通过，共 7 个文件、57 项测试。
 - 补充 Wrangler `4.176.1` 后冻结安装通过，网站 7 个文件、34 项测试通过，preview 网站构建及无凭证 `deploy:preview:dry-run` 通过。未执行实际部署。
+- `53c2df07608d1dc2f1202a7b1543e838d20ec76d` 的完整 serial 根测试有 1 项失败、29183 项通过，失败来自 Vite 输入契约的 `hmr.port: 0` 被上游回退到固定端口 24678。该契约只观察宿主输入及 env 重启，因此保留 HMR 并通过 `server.ws: false` 关闭不使用的 WebSocket 传输。相同机器租约下预先占用 24678 的对照，修复前失败、修复后 native/polling 全部通过，独立监听器保持存活。生命周期及 fixture 清理回归 3 个文件、26 项测试通过，完整根测试需在修复后重新确认。
 - 两个未经过外层机器租约的本地 512 页资源初测保留为无效观察，其中 classic 曾出现 GC 次数趋势增长。随后在冻结候选 `13ae1da0cca35c84f31de0b7d9f193fdbe4b14b1` 上取得机器租约并完成正式 classic、stateful 512 页、14 轮资源序列，各 15 个检查点通过，关闭后直属 child 为零。classic 两组 off/on/on/off 的 profiling 开销分别为 -1.45% 与 -0.79%，汇总 -1.12%，低于原 5% 门槛。该证据身份及原始门限保持不变，不外推为后续 head 的重新采样或跨平台/真实 IDE 资源验收。
 - GitHub PR #1530 继续保持草稿。当前候选的 `pr-ci-approval` 审批及冻结上下文已通过，原生 Windows CI、完整适用矩阵、最终 PR snapshot 和审查门槛仍以当前 head 的远端结果为准。
 - 本机存在非本任务手动 DevTools 项目，专项 IDE 未运行。窗口、认证态和关联进程均未触碰。headless 结果不替代真实 IDE。
