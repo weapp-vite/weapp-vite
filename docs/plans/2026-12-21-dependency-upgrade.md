@@ -6,6 +6,8 @@
 
 本轮初始 outdated 数据按包名、当前版本和候选版本去重，共 64 项，包含 46 项 patch、12 项 minor 和 6 项 major。58 项兼容候选纳入升级。独立 npm runner、Rust 直接依赖及 GitHub Actions 固定 SHA 另行核对。
 
+执行期间复查发现新发布的 Wrangler `4.176.1`，在网站开发工具链中从 `4.176.0` 补充升级，兼容候选合计 59 项。该 patch [更新默认兼容日期、workerd/miniflare 及开发日志显示](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler%404.176.1)。通过正式 `deps:up` 入口完成后，锁文件还将既有兼容范围内的 `qs` 去重到 `6.17.2`。复查全工作区、根依赖和 GitHub Actions 后，其余 outdated 项仍为下列 6 类 major。
+
 catalog、发布包构建依赖与脚手架默认版本会影响消费者，因此为受影响包提供 patch changeset，并联动 `create-weapp-vite` 和 VS Code 扩展。提交类型为 `chore(deps)`。不执行版本准备、发布恢复或合并。
 
 ## 主要版本
@@ -101,6 +103,8 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 - 使用候选 tarball 的 strict consumer 安装通过 npm 与 pnpm 两种管理器，严格 peer、engine 和生产语义检查均通过。两种安装都解析到 Vite 8.4.5、Rolldown 1.5.1 和 Tailwind 4.3.5，npm audit 在该隔离消费者中为 0 vulnerabilities。
 - Vite 必需五项产品契约通过，报告保留已豁免 Web optimizer 及完整清单的区别。完整诊断保留上述真实失败，fixture 与机器租约收尾已确认。
 - `pacote@22.0.2` 使用 `tar@7.5.24` 的本地 tarball extract smoke 通过。对 `tar@8.1.7` 的跨主版本试验触发 pacote API 兼容失败后已撤回；`node-gyp@13.2.0` 通过 CLI 版本加载检查并解析到 `tar@8.1.7`。最新 audit 仍为 62 条 advisory（3 critical、35 high、21 moderate、3 low），包含已记录的开发工具链 tar 风险。
-- 完整根测试的一次运行与并行 quick build 竞争产物后取消，未计作通过，需在隔离验证中重跑。两个本地 512 页资源初测未经过外层机器租约，标记为观察结果，不计正式验收。stateful 观察通过，classic 的 GC 次数增长失败，正在与主线配对复测。正式 profile off/on/on/off 矩阵仍未通过。
-- GitHub PR #1530 已作为草稿建立。主线在分支准备期间新增两个提交，已同步最新基线。Windows 原生 CI、strict 包消费、模板构建、完整根测试和所有远端门槛仍待对应结果。
+- 在 `81ee9a24fde0ae57e9414603b907f8256732ceb8` 上隔离运行 `pnpm test:serial` 通过，共 2877 个文件、29184 项测试，另有 12 个文件、20 项测试按既有条件跳过。此前 watcher 用例的超时已由关闭时序回归修复，另一次运行与 quick build 竞争 dist 的失败不计为通过。路径、watcher、消费者工具链及 Vite 契约的独立定向复核也通过，共 7 个文件、57 项测试。
+- 补充 Wrangler `4.176.1` 后冻结安装通过，网站 7 个文件、34 项测试通过，preview 网站构建及无凭证 `deploy:preview:dry-run` 通过。未执行实际部署。
+- 两个未经过外层机器租约的本地 512 页资源初测保留为无效观察，其中 classic 曾出现 GC 次数趋势增长。随后在冻结候选 `13ae1da0cca35c84f31de0b7d9f193fdbe4b14b1` 上取得机器租约并完成正式 classic、stateful 512 页、14 轮资源序列，各 15 个检查点通过，关闭后直属 child 为零。classic 两组 off/on/on/off 的 profiling 开销分别为 -1.45% 与 -0.79%，汇总 -1.12%，低于原 5% 门槛。该证据身份及原始门限保持不变，不外推为后续 head 的重新采样或跨平台/真实 IDE 资源验收。
+- GitHub PR #1530 继续保持草稿。当前候选的 `pr-ci-approval` 审批及冻结上下文已通过，原生 Windows CI、完整适用矩阵、最终 PR snapshot 和审查门槛仍以当前 head 的远端结果为准。
 - 本机存在非本任务手动 DevTools 项目，专项 IDE 未运行。窗口、认证态和关联进程均未触碰。headless 结果不替代真实 IDE。
