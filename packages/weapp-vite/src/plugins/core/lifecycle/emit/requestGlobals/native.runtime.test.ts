@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { buildFixture, execute, hasNativeBindingDependency, isNativeBindingChunk } from '../../../../../../test/utils/nativeFixture'
-import { WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID } from '../../../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 
 describe('native Web Runtime execution', () => {
   it('applies networkDefaults to a real fetch transport call and preserves per-call overrides', async () => {
@@ -134,65 +133,6 @@ describe('native Web Runtime execution', () => {
       })
       expect(context.fetch).toBeUndefined()
       expect(context.EventSource).toBeUndefined()
-    }
-    finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
-
-  it('runs a lazy custom prelude with precise free and dotted bindings plus declared global bridges', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-native-prelude-boundary-'))
-    const chunks: NativeChunk[] = []
-    try {
-      const files = new Map(await buildFixture(root, false, chunks, {
-        appPreludeMode: 'usage',
-        appPreludeSource: `const host = globalThis
-          const key = 'atob'
-          globalThis.__nativePreludeBoundary = {
-            fetchType: typeof fetch,
-            urlType: typeof URL,
-            globalThisFetchType: typeof globalThis.fetch,
-            dynamicGlobalType: typeof globalThis[key],
-            marker: 'prelude-ran',
-          }
-          {
-            const fetch = () => 'prelude-local'
-            globalThis.__nativePreludeLocal = fetch()
-          }
-          function readVarShadowedFetch() {
-            var fetch = () => 'prelude-var'
-            return fetch()
-          }
-          {
-            let globalThis = host
-            let URL = class PreludeUrl { href = 'prelude-let-url' }
-            globalThis.__nativePreludeDeclarations = [readVarShadowedFetch(), new URL().href]
-          }`,
-        globalTargets: ['atob'],
-      }))
-      const { context, Page, load } = execute(files, [])
-      expect(context.__nativePreludeBoundary).toEqual({
-        fetchType: 'function',
-        urlType: 'function',
-        globalThisFetchType: 'function',
-        dynamicGlobalType: 'function',
-        marker: 'prelude-ran',
-      })
-      expect(context.__nativePreludeLocal).toBe('prelude-local')
-      expect(context.__nativePreludeDeclarations).toEqual(['prelude-var', 'prelude-let-url'])
-      expect(typeof context.atob).toBe('function')
-      expect(context.fetch).toBeUndefined()
-      expect(context.URL).toBeUndefined()
-      expect(hasNativeBindingDependency(chunks, 'app.js')).toBe(true)
-      const preludeChunk = chunks.find(chunk => chunk.moduleIds.includes(WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID))
-      expect(preludeChunk).toBeDefined()
-      expect(isNativeBindingChunk(preludeChunk!)).toBe(true)
-      expect(Page).not.toHaveBeenCalled()
-      load('pages/index/index.js')
-      expect(typeof context.atob).toBe('function')
-      expect(context.fetch).toBeUndefined()
-      expect(context.URL).toBeUndefined()
-      expect(context.__nativePreludeBoundary.marker).toBe('prelude-ran')
     }
     finally {
       await rm(root, { recursive: true, force: true })

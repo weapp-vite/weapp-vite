@@ -4564,6 +4564,10 @@
     - issue-1299-slot-owner
     - stable-toolchain-and-publication
     - web-coverage-sass-runtime
+"@wevu/echarts@0.1.0":
+  dir: packages-runtime/echarts
+  intents:
+    - calm-charts-draw
 "@wevu/json-render-components@0.1.0":
   dir: packages-runtime/json-render-components
   intents:

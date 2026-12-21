@@ -39,7 +39,7 @@ export async function createSubpackageOutputFixture() {
   await mkdir(path.join(root, 'node_modules'), { recursive: true })
   await symlink(path.resolve(import.meta.dirname, '../../..'), path.join(root, 'node_modules/weapp-vite'), 'junction')
   await writeFile(path.join(root, 'package.json'), JSON.stringify({ name: 'subpackage-native', private: true, type: 'module' }))
-  await writeFile(path.join(root, 'project.config.json'), JSON.stringify({ appid: 'wx6ffee4673b257014', compileType: 'miniprogram', miniprogramRoot: 'dist/', srcMiniprogramRoot: 'src/', setting: {} }))
+  await writeFile(path.join(root, 'project.config.json'), JSON.stringify({ appid: 'wxb3d842a4a7e3440d', compileType: 'miniprogram', miniprogramRoot: 'dist/', srcMiniprogramRoot: 'src/', setting: {} }))
   await writeFile(path.join(root, 'project.private.config.json'), JSON.stringify({ condition: { miniprogram: { list: routes.map(route => ({ name: route, pathName: route, query: '' })) } } }))
   await mkdir(path.join(root, 'src'), { recursive: true })
   await writeFile(path.join(root, 'src/app.json'), JSON.stringify({ pages: [routes[0]], subPackages: [{ root: 'packages/feature', pages: ['pages/index/index'] }] }))
