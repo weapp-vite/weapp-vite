@@ -100,7 +100,7 @@ function checkVerdictAdmission(job, profiles, policy, add) {
   const admitted = 'github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'
   const candidate = '${{ success() && !cancelled() && needs.approval.result == \'success\' && needs.plan.result == \'success\' }}'
   add('verdict 绑定唯一汇总检查', policy.mergeProtection.forbiddenRequiredStatusCheck, job.name)
-  add('verdict 等待全部冻结检查', sorted(['approval', 'plan', ...Object.keys(profiles), 'documentation', 'macos']), sorted(list(job.needs)))
+  add('verdict 等待全部冻结检查', sorted(['approval', 'plan', ...Object.keys(profiles), 'documentation']), sorted(list(job.needs)))
   // GitHub 对单个 job 的 needs 上限为 20；余量用完前必须先替换或合并现有检查，否则整份工作流无法解析。
   add('verdict 槽位不超过平台上限', true, list(job.needs).length <= 20)
   add('verdict 在所有准入终态运行且跳过关闭事件', expression(`always() && (${admitted})`), expression(job.if))
@@ -162,7 +162,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
   }, pr.concurrency)
   const jobs = pr.jobs ?? {}
   const { approval = {}, plan = {}, ...validations } = jobs
-  add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', 'macos', ...advisoryJobs]), sorted(Object.keys(validations)))
+  add('单一审批后的任务清单', sorted([...Object.keys(profiles), 'documentation', 'verdict', ...advisoryJobs]), sorted(Object.keys(validations)))
   add('审批 Environment', policy.environment, typeof approval.environment === 'object' ? approval.environment?.name : approval.environment)
   add('关闭事件跳过审批', expression('github.event_name == \'pull_request\' || (github.event_name == \'workflow_dispatch\' && github.ref_type == \'branch\' && github.ref_name == github.event.repository.default_branch)'), expression(approval.if))
   add('审批为唯一根任务', [], list(approval.needs))
@@ -205,13 +205,6 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     else {
       add(`${name} 等待冻结目标`, ['plan'], list(job.needs))
     }
-    if (name === 'macos') {
-      add('macOS 任务仅等待可信控制器', undefined, job.uses)
-      add('macOS 跳过纯文档', expression('!fromJSON(needs.plan.outputs.pr_context).documentationOnly'), expression(job.if))
-      add('macOS 等待保持只读', { runner: 'ubuntu-latest', timeout: 120 }, { runner: job['runs-on'], timeout: job['timeout-minutes'] })
-      add('macOS 调用等待入口', 'node .github/scripts/macos-pr-ci.mjs wait', job.steps?.at(-1)?.run)
-      continue
-    }
     if (name === 'documentation') {
       checkDocumentationAdmission(pr, job, add, expression)
       continue
@@ -229,7 +222,7 @@ export function checkLocalAdmission({ policy, profiles, workflows }) {
     const run = triggers[name].workflow_run
     return run && list(run.workflows).some(workflow => workflow === pr.name || /[*?[]/u.test(workflow))
   })
-  add('原生完成报告入口', ['ci-pr-macos-race.yml', 'ci-pr-status.yml'], sorted(reporters))
+  add('原生完成报告入口', ['ci-pr-status.yml'], sorted(reporters))
   const report = workflows['ci-pr-status.yml'] ?? {}
   add('报告仅监听完成事件', ['completed'], list(triggers['ci-pr-status.yml']?.workflow_run?.types))
   add('原生报告任务清单', sorted(Object.keys(reportGuards)), sorted(Object.keys(report.jobs ?? {})))

@@ -107,7 +107,7 @@ async function main() {
   const get = createGitHubGet({ repository, token: process.env.GITHUB_TOKEN, apiUrl: process.env.GITHUB_API_URL })
   const resolved = await resolveNativePrContext({ repository, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, driverSha: process.env.GITHUB_SHA, event, profiles, alwaysPaths, eventName: process.env.GITHUB_EVENT_NAME, refName: process.env.GITHUB_REF }, get)
   // 工具链路随冻结上下文下发，验证任务不再单独接收参数。
-  const context = selectCiPlatforms({ ...resolved, ciToolchain: exportCiToolchain(readCiToolchain()) }, 'non-macos')
+  const context = selectCiPlatforms({ ...resolved, ciToolchain: exportCiToolchain(readCiToolchain()) })
   await mkdir('.tmp/pr-context', { recursive: true })
   await writeFile('.tmp/pr-context/context.json', `${JSON.stringify(context, null, 2)}\n`)
   await outputs(context)

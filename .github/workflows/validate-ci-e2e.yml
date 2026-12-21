@@ -261,7 +261,7 @@ jobs:
         .tmp/shared-hosts/artifacts.json
     secrets: inherit
   e2e-workspace-build-ubuntu:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}
+    if: ${{ !cancelled() && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') }}
     name: Shared Workspace Build (Ubuntu / Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -276,7 +276,7 @@ jobs:
       build_artifact_name: e2e-workspace-ubuntu-node-lts-1-weapp-build
     secrets: inherit
   e2e-workspace-build-macos:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Shared Workspace Build (macOS / Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -291,7 +291,7 @@ jobs:
       build_artifact_name: e2e-workspace-macos-node-lts-1-weapp-build
     secrets: inherit
   miniapp-platform-build-gate:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Miniapp Platform Build Gate (Ubuntu / Node LTS-1)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -332,7 +332,7 @@ jobs:
       build_artifact_name: miniapp-${{ matrix.os }}-node-lts-1-weapp-build
     secrets: inherit
   web-e2e-baseline-pr:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-macos.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node LTS-1)
     needs: e2e-workspace-build-macos
     uses: ./.github/workflows/reusable-node-command.yml
@@ -354,7 +354,7 @@ jobs:
         .tmp/wot-ui-compat/web/**
     secrets: inherit
   web-project-builds:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
     name: Web Project Builds (Node LTS-1)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -369,7 +369,7 @@ jobs:
       main_command: pnpm e2e:web:build-projects
     secrets: inherit
   web-browser-smoke:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && ((!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) && (!fromJSON(inputs.pr_context).isPr || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["pull_request","native_refresh"]'), fromJSON(inputs.pr_context).event))) }}
     name: Web Browser Smoke (Firefox / WebKit / Node LTS-1)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -386,7 +386,7 @@ jobs:
       playwright_browsers: firefox webkit
     secrets: inherit
   workspace-hmr-pr:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
+    if: ${{ !cancelled() && needs.e2e-workspace-build-ubuntu.result == 'success' && (fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr') && !startsWith((fromJSON(inputs.pr_context).headRef), 'release/pnpm-version')) }}
     name: Workspace HMR Changed Projects (Node LTS-1)
     needs: e2e-workspace-build-ubuntu
     uses: ./.github/workflows/reusable-node-command.yml
@@ -405,7 +405,7 @@ jobs:
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   workspace-hmr-nightly:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' && !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full' || inputs.hmr-diagnostic == 'workspace-hmr')) }}
     name: ${{ inputs.workspace-hmr-audit == 'functional-only' && 'Workspace HMR Functional (Node LTS-1)' || 'Workspace HMR Nightly Full (Node LTS-1)' }}
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -423,7 +423,7 @@ jobs:
       artifact_path: .tmp/workspace-hmr/**
     secrets: inherit
   web-e2e-baseline-full:
-    if: ${{ fromJSON(inputs.pr_context).platformLane != 'non-macos' && !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
+    if: ${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == 'full')) }}
     name: Web E2E Baseline (Node ${{ matrix.node-version }})
     strategy:
       fail-fast: false
