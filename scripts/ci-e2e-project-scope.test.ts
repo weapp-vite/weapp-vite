@@ -55,7 +55,7 @@ describe('manual CI E2E project scope', () => {
   it('keeps every job enabled and changes only the explicit nightly audit scope and label', async () => {
     const shared = await readWorkflow('validate-ci-e2e.yml')
     const nightly = shared.jobs['workspace-hmr-nightly']!
-    expect(nightly.if).toBe('${{ fromJSON(inputs.pr_context).platformLane != \'macos\' && !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\' || inputs.hmr-diagnostic == \'workspace-hmr\')) }}')
+    expect(nightly.if).toBe('${{ !cancelled() && (!fromJSON(inputs.pr_context).isPr && (!inputs.hmr-diagnostic || inputs.hmr-diagnostic == \'full\' || inputs.hmr-diagnostic == \'workspace-hmr\')) }}')
     expect(nightly.name).toBe('${{ inputs.workspace-hmr-audit == \'functional-only\' && \'Workspace HMR Functional (Node LTS-1)\' || \'Workspace HMR Nightly Full (Node LTS-1)\' }}')
     expect(nightly.with?.main_command).toBe('${{ inputs.workspace-hmr-audit == \'functional-only\' && \'pnpm exec cross-env WEAPP_VITE_HMR_AUDIT_FUNCTIONAL_ONLY=1 pnpm audit:hmr:nightly\' || \'pnpm audit:hmr:nightly\' }}')
     for (const [name, job] of Object.entries(shared.jobs)) {
