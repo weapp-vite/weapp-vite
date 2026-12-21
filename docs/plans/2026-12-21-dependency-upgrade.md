@@ -94,6 +94,7 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 - 冻结安装、Rolldown 1.5.1 单版本和 catalog/脚手架同步通过。
 - 包构建 54/54 通过，PR admission 140 项通过，PR Actions 62 文件、1202 测试通过。公开类型 97 项通过，全仓 lint 80 项通过。
 - 路径、版本例外及行为回归定向测试 5 文件、52 测试通过。tooling 类型检查、dependency contracts、corpus 11 项回归及 quick 适用检查通过。
+- 使用候选 tarball 的 strict consumer 安装通过 npm 与 pnpm 两种管理器，严格 peer、engine 和生产语义检查均通过。两种安装都解析到 Vite 8.4.5、Rolldown 1.5.1 和 Tailwind 4.3.5，npm audit 在该隔离消费者中为 0 vulnerabilities。
 - Vite 必需五项产品契约通过，报告保留已豁免 Web optimizer 及完整清单的区别。完整诊断保留上述真实失败，fixture 与机器租约收尾已确认。
 - 完整根测试的一次运行与并行 quick build 竞争产物后取消，未计作通过，需在隔离验证中重跑。两个本地 512 页资源初测未经过外层机器租约，标记为观察结果，不计正式验收。stateful 观察通过，classic 的 GC 次数增长失败，正在与主线配对复测。正式 profile off/on/on/off 矩阵仍未通过。
 - GitHub PR #1530 已作为草稿建立。主线在分支准备期间新增两个提交，已同步最新基线。Windows 原生 CI、strict 包消费、模板构建、完整根测试和所有远端门槛仍待对应结果。
