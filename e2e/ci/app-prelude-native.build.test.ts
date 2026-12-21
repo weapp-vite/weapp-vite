@@ -21,11 +21,6 @@ function toPosixPath(value: string) {
   return value.replace(/\\/g, '/')
 }
 
-/** 判断产物是否使用 `globalThis.<guardKey>` 形式的一次性 Prelude 守卫。 */
-function usesGlobalPreludeGuard(code: string) {
-  return new RegExp(`globalThis(?:\\.${APP_PRELUDE_GUARD_KEY}|\\[['"]${APP_PRELUDE_GUARD_KEY}["']\\])`, 'u').test(code)
-}
-
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 }
@@ -40,6 +35,7 @@ function globalTargetReadRegExp(target: string) {
 }
 
 const GLOBAL_TARGET_WRITE_RE = /globalThis(?:\.[A-Za-z_$][\w$]*|\[["'][A-Za-z_$][\w$]*["']\])\s*=(?!=)/u
+const USAGE_PRELUDE_WARNING = `appPrelude.mode: 'usage' 下自定义 app prelude 无效，可安全移除`
 
 function findNonEntryJsFile(jsFiles: string[]) {
   const excluded = new Set([
@@ -58,6 +54,7 @@ function findNonEntryJsFile(jsFiles: string[]) {
 }
 
 async function runBuild(mode: 'inline' | 'entry' | 'require' | 'usage') {
+  let output = ''
   await fs.remove(DIST_ROOT)
   await runWeappViteBuildWithLogCapture({
     cliPath: CLI_PATH,
@@ -68,10 +65,15 @@ async function runBuild(mode: 'inline' | 'entry' | 'require' | 'usage') {
     env: {
       APP_PRELUDE_MODE: mode,
     },
+    onOutput: (text) => {
+      output += text
+    },
   })
+  return output
 }
 
 async function runBuildWithDefaultMode() {
+  let output = ''
   await fs.remove(DIST_ROOT)
   await runWeappViteBuildWithLogCapture({
     cliPath: CLI_PATH,
@@ -79,10 +81,15 @@ async function runBuildWithDefaultMode() {
     platform: 'weapp',
     cwd: APP_ROOT,
     label: 'ci:app-prelude-native:default',
+    onOutput: (text) => {
+      output += text
+    },
   })
+  return output
 }
 
 async function runBuildWithRequestGlobals(mode: 'inline' | 'entry' | 'require' | 'usage', options: { nativeFetchOverride?: boolean, es5Minify?: boolean } = {}) {
+  let output = ''
   await fs.remove(DIST_ROOT)
   await runWeappViteBuildWithLogCapture({
     cliPath: CLI_PATH,
@@ -96,7 +103,11 @@ async function runBuildWithRequestGlobals(mode: 'inline' | 'entry' | 'require' |
       ...(options.nativeFetchOverride ? { APP_PRELUDE_NATIVE_FETCH_OVERRIDE: '1' } : {}),
       ...(options.es5Minify ? { APP_PRELUDE_ES5_MINIFY: '1' } : {}),
     },
+    onOutput: (text) => {
+      output += text
+    },
   })
+  return output
 }
 
 async function readJavaScriptGraph() {
@@ -132,7 +143,8 @@ function resolveNativeBindingFiles(reached: Set<string>, codeByFile: Map<string,
 
 describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   it('uses require mode by default and emits one scoped prelude module per package scope', async () => {
-    await runBuildWithDefaultMode()
+    const output = await runBuildWithDefaultMode()
+    expect(output).not.toContain(USAGE_PRELUDE_WARNING)
 
     const appJs = await fs.readFile(path.join(DIST_ROOT, 'app.js'), 'utf8')
     const mainPageJs = await fs.readFile(path.join(DIST_ROOT, 'pages/index/index.js'), 'utf8')
@@ -156,7 +168,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   })
 
   it('injects inline app prelude before every main-package, subpackage, and independent-subpackage chunk', async () => {
-    await runBuild('inline')
+    const output = await runBuild('inline')
+    expect(output).not.toContain(USAGE_PRELUDE_WARNING)
 
     const appJsPath = path.join(DIST_ROOT, 'app.js')
     const mainPageJsPath = path.join(DIST_ROOT, 'pages/index/index.js')
@@ -208,7 +221,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   })
 
   it('injects app prelude into entry chunks only when mode is entry', async () => {
-    await runBuild('entry')
+    const output = await runBuild('entry')
+    expect(output).not.toContain(USAGE_PRELUDE_WARNING)
 
     const jsFiles = (await fs.readdir(DIST_ROOT, { recursive: true }))
       .filter((file): file is string => typeof file === 'string' && file.endsWith('.js'))
@@ -229,7 +243,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   })
 
   it('emits scoped prelude modules and injects require calls when mode is require', async () => {
-    await runBuild('require')
+    const output = await runBuild('require')
+    expect(output).not.toContain(USAGE_PRELUDE_WARNING)
 
     const jsFiles = (await fs.readdir(DIST_ROOT, { recursive: true }))
       .filter((file): file is string => typeof file === 'string' && file.endsWith('.js'))
@@ -266,7 +281,9 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
   })
 
   it('uses usage-mode precise bindings and target-scoped global bridges per package scope', async () => {
-    await runBuildWithRequestGlobals('usage')
+    const output = await runBuildWithRequestGlobals('usage')
+    expect(output).toContain(USAGE_PRELUDE_WARNING)
+    expect(output).toMatch(/appPrelude\.mode: 'usage' 下自定义 app prelude 无效，可安全移除 .*app\.prelude\.ts/u)
 
     const { jsFiles, codeByFile } = await readJavaScriptGraph()
     const independentEntry = 'subpackages/independent/pages/entry/index.js'
@@ -281,13 +298,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     expect(allCode).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall|axiosEnv|eagerBindings|__wvAXFE__/u)
     // 未显式开启 usage prelude 时不生成独立 shim vendor，拆分完全交给打包器。
     expect(jsFiles).not.toContain('weapp-vendors/shim.js')
-    // usage 的自定义 Prelude 是普通模块，一次性守卫必须与该模块导出的 `runAppPrelude` 同块出现；
-    // legacy scoped `app.prelude.js` 的 IIFE 守卫没有这个定义，因此该断言仍可拦截旧产物回落。
-    for (const [file, code] of codeByFile) {
-      if (usesGlobalPreludeGuard(code)) {
-        expect(code, `${file} may only guard an exported prelude runner`).toContain('function runAppPrelude')
-      }
-    }
+    // usage 模式不会执行自定义 Prelude，产物里不得再出现旧 runner；旧的 scoped `app.prelude.js` 也仍需缺席。
+    expect(allCode).not.toContain('runAppPrelude')
     for (const legacyPrelude of ['app.prelude.js', 'subpackages/normal/app.prelude.js', 'subpackages/independent/app.prelude.js']) {
       expect(jsFiles, legacyPrelude).not.toContain(legacyPrelude)
     }
@@ -332,35 +344,30 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     }
   })
 
-  it('emits the custom app prelude as an independent vendor chunk without a forced shim', async () => {
+  it('omits the usage-mode custom app prelude instead of emitting an unused vendor chunk', async () => {
     await runBuildWithRequestGlobals('usage')
 
     const { jsFiles, codeByFile } = await readJavaScriptGraph()
     const allCode = [...codeByFile.values()].join('\n')
-    const preludeChunk = 'weapp-vendors/web-runtime-app-prelude.js'
 
-    // 精确优先：不强制 shim vendor；自定义 App Prelude 仍由唯一一条分组规则独立成块。
+    // 精确优先：不强制 shim vendor；usage 模式不会执行自定义 Prelude，也不再单独成块。
     expect(jsFiles).not.toContain('weapp-vendors/shim.js')
-    expect(jsFiles, preludeChunk).toContain(preludeChunk)
+    expect(jsFiles).not.toContain('weapp-vendors/web-runtime-app-prelude.js')
+    expect(allCode).not.toContain('runAppPrelude')
+    // 用户 Prelude 源码（包含唯一消息前缀）不得进入任何包作用域。
+    expect(allCode).not.toContain('app.prelude.ts:')
     expect(allCode).not.toMatch(/installWebRuntime|createWebRuntimeInstallContext|finalizeWebRuntimeInstall|axiosEnv|eagerBindings|__wvAXFE__/u)
-    expect(codeByFile.get(preludeChunk) ?? '').toContain('function runAppPrelude')
-
-    // 根入口依赖独立 Prelude vendor；Prelude 不反向依赖业务入口。
-    const appClosure = await resolveClosure('app.js', codeByFile)
-    expect(appClosure.has(preludeChunk), 'app.js must require the app prelude vendor').toBe(true)
-    const preludeReferences = await resolveRelativeModuleReferences(DIST_ROOT, path.join(DIST_ROOT, preludeChunk), codeByFile.get(preludeChunk) ?? '')
-    expect(preludeReferences.map(reference => toPosixPath(path.relative(DIST_ROOT, reference)))).not.toContain('app.js')
 
     // globalTargets 声明的隐藏访问在主包入口闭包内精确桥接。
+    const appClosure = await resolveClosure('app.js', codeByFile)
     const appCode = [...appClosure].map(file => codeByFile.get(file) ?? '').join('\n')
     for (const target of ['fetch', 'Request', 'Response']) {
       expect(appCode, `globalTargets bridge for ${target}`).toMatch(globalTargetWriteRegExp(target))
     }
 
-    // 独立分包保持自包含：不跨包引用主包 Prelude vendor。
+    // 独立分包保持自包含，仍按自身作用域安装原生绑定。
     const independentEntry = 'subpackages/independent/pages/entry/index.js'
     const independentClosure = await resolveClosure(independentEntry, codeByFile)
-    expect(independentClosure.has(preludeChunk), `${independentEntry} must not import ${preludeChunk}`).toBe(false)
     expect(resolveNativeBindingFiles(independentClosure, codeByFile).length, independentEntry).toBeGreaterThan(0)
   })
 
@@ -388,7 +395,8 @@ describe('e2e app: app-prelude-native (build)', { concurrent: false }, () => {
     const axiosClosure = await resolveClosure('axios.js', codeByFile)
     const axiosCode = [...axiosClosure].map(file => codeByFile.get(file) ?? '').join('\n')
     expect(axiosCode).toContain('native-override')
-    expect(axiosCode).toMatch(/typeof\s+[A-Za-z_$][\w$]*\.nativeFetch\s*===\s*["']function["']/u)
+    // 宿主 Prelude chunk 移除后，注入绑定与使用方同块时以裸标识符出现，跨块时仍是模块命名空间属性。
+    expect(axiosCode).toMatch(/typeof\s+(?:[A-Za-z_$][\w$]*\.)?nativeFetch\s*===\s*["']function["']/u)
     expect(axiosCode).not.toMatch(globalTargetWriteRegExp('fetch'))
 
     const appClosure = await resolveClosure('app.js', codeByFile)

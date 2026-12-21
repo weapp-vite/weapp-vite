@@ -17,11 +17,6 @@ permissions:
   pull-requests: read
 # Keep ubuntu-latest as the logical lane and artifact key while pinning consumer execution to Ubuntu 24.04 for Playwright system dependencies.
 jobs:
-  vm-admission:
-    uses: ./.github/workflows/reusable-macos-admission.yml
-    with:
-      pr_context: ${{ inputs.pr_context }}
-      runner_target: ${{ inputs.runs_on }}
   prepare:
     name: Build and pack consumer candidates
     uses: ./.github/workflows/reusable-node-command.yml
@@ -91,16 +86,15 @@ jobs:
       timing_artifact_name: timing-dependency-${{ inputs.runs_on }}-${{ matrix.manager }}
     secrets: inherit
   node-support-v2:
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     needs:
-      - vm-admission
       - prepare
     name: Published Node support (${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}
+    runs-on: ${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -119,9 +113,8 @@ jobs:
       BUILD_ARTIFACT_EXPECTED_SCOPE: packages/weapp-vite,packages-runtime/wevu
       WEAPP_VITE_CONSUMER_TARBALLS: .cache/node-support-tarballs
   node-support-v2-node-24:
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     needs:
-      - vm-admission
       - prepare
       - node-support-v2
     name: Published Node support (${{ matrix.node }})
@@ -129,7 +122,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}
+    runs-on: ${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -179,9 +172,9 @@ jobs:
     secrets: inherit
   node-support-aggregate-v2:
     name: Require every node-support logical scenario
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}
-    needs: [vm-admission, prepare, node-support-v2, node-support-v2-node-24]
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    needs: [prepare, node-support-v2, node-support-v2-node-24]
+    runs-on: ${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}
     timeout-minutes: 5
     env:
       FROZEN_CHECKOUT_SHA: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}
@@ -217,9 +210,9 @@ jobs:
           if-no-files-found: error
   consumer-aggregate-v2:
     name: Require every scenarios logical scenario
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}
-    needs: [vm-admission, prepare, consumer-batches-v2]
-    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && inputs.runs_on == 'ubuntu-latest' }}
+    needs: [prepare, consumer-batches-v2]
+    runs-on: ${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}
     timeout-minutes: 5
     env:
       FROZEN_CHECKOUT_SHA: ${{ (fromJSON(inputs.pr_context).checkoutSha) }}

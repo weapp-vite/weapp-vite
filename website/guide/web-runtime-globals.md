@@ -117,7 +117,7 @@ export default defineConfig({
 
 用户在 `build.rolldownOptions.transform.inject` 中的映射始终优先。自由标识符覆盖会同步到对应的 `globalThis.<target>`、`window.<target>` 等点号注入键；显式 dotted 覆盖最高，并供仍走桥接的访问使用。桥接按 `globalThis` → `global` → `self` → `window` → 裸标识符解析四类全局对象的显式覆盖，避免别名路径绕过用户配置。基础 binding 不反向导入用户 override，避免覆盖模块读取其他目标时形成循环。
 
-自定义 `app.prelude` 是普通静态模块，自身引用使用相同规则，binding 不会反向依赖 Prelude。旧 `inline`、`entry`、`require` 模式及默认 `require` 保持不变，旧模式仍可使用 `weapp.injectWebRuntimeGlobals.prelude`。
+`usage` 不注入自定义 `app.prelude`，binding 只由业务模块的引用驱动，不会反向依赖业务入口。旧 `inline`、`entry`、`require` 模式及默认 `require` 保持不变，旧模式仍可使用 `weapp.injectWebRuntimeGlobals.prelude`。
 
 ## 复用 Web SSE 写法
 
@@ -225,13 +225,13 @@ export default defineConfig({
 - 仅使用自由标识符或全局对象点号访问时不写全局，也没有 installer、eager 状态或 axios patch。
 - 不可点号注入的显式全局访问和 `globalTargets` 只依赖涉及的目标桥接；完整宿主能力保持不变，已知不完整能力按目标修补。
 - 桥接使用受保护的 `globalThis[key]` 读写，不依赖 `Reflect.get/set`；usage 安装值带所有权标记，HMR 可替换自身旧实例。
-- 自定义 Prelude 作为普通模块执行，引用目标时建立正常依赖，binding 不反向依赖 Prelude。
+- `usage` 不注入自定义 Prelude，也不执行它；binding 只由业务模块的引用驱动，不反向依赖业务入口。
 - 主包、普通分包、独立分包和动态导入都使用可解析的构建图依赖。
 - 所有 emitted JS 均无 `installWebRuntime*`、`axiosEnv`、`eagerBindings` 或 `__wvAXFE__`。
 
 绑定和桥接可能被 tree-shake、合并或改名，因此不要固定要求某个 vendor 文件名，应按实际模块依赖和运行时语义判断。
 
-`app.prelude.js` 只在自定义前置脚本使用旧版 `require` 模式时生成，用于承载 Web Runtime installer 与自定义前置脚本；`inline` 和 `entry` 模式把代码内联到目标 chunk，`usage` 模式使用独立 Prelude vendor chunk。chunk 文件名可能随共享策略和压缩配置变化，不宜按固定文件名判断注入是否生效。
+`app.prelude.js` 只在自定义前置脚本使用旧版 `require` 模式时生成，用于承载 Web Runtime installer 与自定义前置脚本；`inline` 和 `entry` 模式把代码内联到目标 chunk；`usage` 不注入自定义前置脚本，也不生成 `app.prelude.js` 或对应的 Prelude vendor chunk。chunk 文件名可能随共享策略和压缩配置变化，不宜按固定文件名判断注入是否生效。
 
 ```bash
 pnpm build

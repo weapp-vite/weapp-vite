@@ -48,7 +48,7 @@ gh pr merge <编号> --squash
 
 提 PR 前若修改了 `.github/`、工作流或 CI 验证脚本，先依次运行 `pnpm check:pr-admission`、`pnpm test:pr-actions` 和 `pnpm verify --mode quick`。前两项核对线上准入结构与工作流契约，quick 验证候选提交自身；`pre-push` 仍会按实际引用再次执行适用检查。
 
-macOS PR 检查由 [self-hosted macOS CI 运维说明](docs/ci-macos-runners.md) 管理。专用一次性 VM runner 仅服务三位准入审查人发起的 PR，并与 GitHub-hosted macOS 检查并行竞速。
+PR CI 使用 GitHub-hosted macOS runner 执行 macOS 平台检查，并与其他平台检查一并纳入冻结上下文和最终裁决。
 
 quick 运行本地静态检查、适用配置与生成契约、直接变更和相邻单测、包级源码类型检查；缺少可证明直接相关的存续单测时，将完整包测试明确留给 review / CI。`test:pure` 也遵守相同筛选，不因工具或 E2E 文件变更启动整包测试或 runtime suite。review 保留完整包测试、消费者、公开类型及受管 E2E 入口，CI 继续承担全部适用矩阵与汇总。
 

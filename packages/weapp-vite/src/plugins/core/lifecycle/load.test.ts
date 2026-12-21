@@ -12,11 +12,11 @@ import MagicString from 'magic-string'
 import { parseSync } from 'oxc-parser'
 import path from 'pathe'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import logger from '../../../logger'
 import { createLogicalEntryId } from '../../../moduleGraph/protocol'
 import { FULL_REQUEST_GLOBAL_TARGETS } from '../../../runtime/config/internal/injectRequestGlobals'
 import {
   getWebRuntimeGlobalVirtualId,
-  WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID,
   WEB_RUNTIME_INJECT_VIRTUAL_ID,
 } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { createLoadHook, createOptionsHook } from './load'
@@ -1101,7 +1101,7 @@ describe('core lifecycle options hook', () => {
     })
   })
 
-  it('activates native custom prelude after loading the initial app entry', async () => {
+  it('loads the initial app entry without injecting a usage-mode custom prelude', async () => {
     const appSource = '/project/src/app.ts'
     const appEntry = {
       path: appSource,
@@ -1146,17 +1146,85 @@ describe('core lifecycle options hook', () => {
       loadEntry: vi.fn(async () => ({ code: 'App({})' })),
     } as any
     const options: Record<string, any> = {}
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
 
-    await createOptionsHook(state).call({ resolve: async (id: string) => ({ id }) }, options)
+    try {
+      await createOptionsHook(state).call({ resolve: async (id: string) => ({ id }) }, options)
 
-    expect(state.ctx.scanService.loadAppEntry).toHaveBeenCalledTimes(1)
-    expect(state.nativeAppPreludeEnabled).toBe(true)
-    expect(state.nativeWebRuntimeInjectPlan?.code).not.toContain('runAppPrelude')
-    const loaded = await createLoadHook(state).call({}, appSource) as { code: string }
-    expect(loaded.code).toContain(WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID)
+      expect(state.ctx.scanService.loadAppEntry).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledWith(`[weapp-vite] appPrelude.mode: 'usage' 下自定义 app prelude 无效，可安全移除 /project/src/app.prelude.ts。`)
+      const loaded = await createLoadHook(state).call({}, appSource) as { code: string }
+      // usage 模式已移除自定义 Prelude 注入，入口不再引用之前的 startup 虚拟模块。
+      expect(loaded.code).not.toContain('weapp-vite:web-runtime:app-prelude')
+      expect(loaded.code).not.toContain('runAppPrelude')
+    }
+    finally {
+      warnSpy.mockRestore()
+    }
   })
 
-  it('loads the native custom prelude for an independent subpackage entry', async () => {
+  it.each([
+    ['usage mode disabled', { mode: 'usage', enabled: false }, true],
+    ['require mode', { mode: 'require' }, true],
+    ['appPrelude disabled', false, true],
+    ['usage mode without a custom prelude', { mode: 'usage' }, false],
+  ] as const)('does not warn about an ignored usage-mode app prelude for %s', async (_label, appPrelude, hasPrelude) => {
+    const appSource = '/project/src/app.ts'
+    const appEntry = {
+      path: appSource,
+      ...(hasPrelude ? { preludePath: '/project/src/app.prelude.ts' } : {}),
+      json: { pages: [] },
+      type: 'app',
+    }
+    findJsEntryMock.mockResolvedValue({ path: appSource, predictions: [] })
+    const scanService = {
+      appEntry: undefined as typeof appEntry | undefined,
+      loadAppEntry: vi.fn(async () => {
+        scanService.appEntry = appEntry
+        return appEntry
+      }),
+      loadSubPackages: vi.fn(async () => {}),
+    }
+    const state = {
+      ctx: {
+        configService: {
+          absoluteSrcRoot: '/project/src',
+          options: {},
+          relativeAbsoluteSrcRoot: (id: string) => id.replace('/project/src/', ''),
+          isDev: false,
+          weappViteConfig: {
+            injectWeapi: { enabled: false },
+            appPrelude,
+            injectWebRuntimeGlobals: { enabled: false },
+          },
+        },
+        scanService,
+        runtimeState: {
+          build: { hmr: { fullEntryScan: true } },
+          lib: { entries: new Map() },
+        },
+        buildService: {},
+      },
+      buildTarget: 'app',
+      subPackageMeta: undefined,
+      entriesMap: new Map(),
+      loadedEntrySet: new Set(),
+      resolvedEntryMap: new Map(),
+      loadEntry: vi.fn(async () => ({ code: 'App({})' })),
+    } as any
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+
+    try {
+      await createOptionsHook(state).call({ resolve: async (id: string) => ({ id }) }, {})
+      expect(warnSpy).not.toHaveBeenCalled()
+    }
+    finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('does not load the main app entry for an independent subpackage build', async () => {
     const relativeEntry = 'subpackages/independent/pages/entry/index'
     const pageSource = `/project/src/${relativeEntry}.ts`
     const appEntry = {
@@ -1201,10 +1269,8 @@ describe('core lifecycle options hook', () => {
     await createOptionsHook(state).call({ resolve: async (id: string) => ({ id }) }, {})
     const loaded = await createLoadHook(state).call({}, pageSource) as { code: string }
 
-    expect(scanService.loadAppEntry).toHaveBeenCalledTimes(1)
-    expect(state.nativeAppPreludeEnabled).toBe(true)
-    expect(state.nativeWebRuntimeInjectPlan?.code).not.toContain('runAppPrelude')
-    expect(loaded.code).toContain(WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID)
+    expect(scanService.loadAppEntry).toHaveBeenCalledTimes(0)
+    expect(loaded.code).not.toContain('weapp-vite:web-runtime:app-prelude')
   })
 
   it.each(['inline', 'entry', 'require'] as const)('keeps legacy injection behavior for appPrelude mode %s', async (mode) => {

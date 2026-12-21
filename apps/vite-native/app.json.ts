@@ -96,7 +96,7 @@ export default <App>{
   // plugins: {
   //   myPlugin: {
   //     version: '1.0.0',
-  //     provider: 'wx6ffee4673b257014',
+  //     provider: 'wxb3d842a4a7e3440d',
   //     export: 'index.js',
   //   },
   // },

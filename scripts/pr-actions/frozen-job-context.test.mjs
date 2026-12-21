@@ -31,15 +31,6 @@ const context = {
 const env = { GITHUB_REPOSITORY: context.repository, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', GITHUB_SHA: sha('c') }
 
 describe('frozen context inside actual jobs', () => {
-  it('keeps original source pins while authenticating a separate macOS worker execution', () => {
-    const worker = { ...context, platformLane: 'macos', macosWorker: { runId: '456', runAttempt: 1, driverSha: sha('d') } }
-    const environment = { ...env, GITHUB_RUN_ID: '456', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: sha('d'), GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'example/project/.github/workflows/ci-pr-macos-worker.yml@refs/heads/main' }
-    expect(assertFrozenJobContext(worker, { checkoutMode: 'merge' }, 'ci', sha('c'), environment).checkoutSha).toBe(sha('c'))
-    for (const change of [{ GITHUB_RUN_ID: '123' }, { GITHUB_SHA: sha('c') }, { GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_WORKFLOW_REF: 'example/project/.github/workflows/other.yml@refs/heads/main' }]) {
-      expect(() => assertFrozenJobContext(worker, { checkoutMode: 'merge' }, 'ci', sha('c'), { ...environment, ...change })).toThrow()
-    }
-  })
-
   it('validates both the merge and explicitly projected head without network access', () => {
     expect(assertFrozenJobContext(context, { checkoutMode: 'merge' }, 'ci', sha('c'), env).checkoutSha).toBe(sha('c'))
     expect(assertFrozenJobContext(context, { checkoutMode: 'head' }, 'smoke', sha('a'), env).checkoutSha).toBe(sha('a'))

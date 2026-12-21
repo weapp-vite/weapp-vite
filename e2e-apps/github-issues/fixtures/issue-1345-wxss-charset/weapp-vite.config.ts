@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
     multiPlatform: {
       projectConfigs: {
         weapp: {
-          appid: 'wx6ffee4673b257014',
+          appid: 'wxb3d842a4a7e3440d',
           projectname: `issue-1345-wxss-charset-${mode}`,
           compileType: 'miniprogram',
           libVersion: '3.17.4',

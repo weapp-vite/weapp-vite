@@ -1,6 +1,11 @@
 import type { RolldownWatcher, RolldownWatcherEvent } from 'rolldown'
 
-export function waitForAssetBuild(watcher: RolldownWatcher, verify: () => Promise<boolean>, change?: () => Promise<void>) {
+export function waitForAssetBuild(
+  watcher: RolldownWatcher,
+  verify: () => Promise<boolean>,
+  change?: () => Promise<void>,
+  timeoutMs = 8_000,
+) {
   return new Promise<void>((resolve, reject) => {
     let cleanup: () => void
     function finish(error?: unknown) {
@@ -27,7 +32,7 @@ export function waitForAssetBuild(watcher: RolldownWatcher, verify: () => Promis
         }
       }
     }
-    const timeout = setTimeout(() => finish(new Error('Timed out waiting for the requested watch generation')), 8_000)
+    const timeout = setTimeout(() => finish(new Error('Timed out waiting for the requested watch generation')), timeoutMs)
     cleanup = () => {
       clearTimeout(timeout)
       watcher.off('event', onEvent)
