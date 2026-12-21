@@ -69,7 +69,7 @@ catalog、发布包构建依赖与脚手架默认版本会影响消费者，因�
 - `devProvider.integration.test.ts` 按生产 `normalizeSourceId` 契约比较目录及文件创建事件，事件类型和内容继续严格核对。
 - `configExtends.test.ts` 对转换返回的路径逐项规范化，继续要求实际选中的配置文件、转换代码、空 warnings 和配置重定位结果。
 
-macOS 定向通过不能证明 Windows 通过，最终由候选 head 的 Windows 原生分片和 coverage 汇总验证。
+macOS 定向通过不能证明 Windows 通过。仓库既有 PR quality profile 只在 Ubuntu 执行完整 coverage，Windows/macOS coverage 按策略跳过，Windows 仍执行构建、依赖、消费者及 Miniapp 契约。本轮三个路径断言修复的远端原生 Windows 单测尚未验证，不能将跳过项记为通过；主线完整平台 coverage 仍保留原门槛。
 
 ## 上游生命周期边界
 
@@ -105,7 +105,8 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 - `pacote@22.0.2` 使用 `tar@7.5.24` 的本地 tarball extract smoke 通过。对 `tar@8.1.7` 的跨主版本试验触发 pacote API 兼容失败后已撤回；`node-gyp@13.2.0` 通过 CLI 版本加载检查并解析到 `tar@8.1.7`。最新 audit 仍为 62 条 advisory（3 critical、35 high、21 moderate、3 low），包含已记录的开发工具链 tar 风险。
 - 在 `81ee9a24fde0ae57e9414603b907f8256732ceb8` 上隔离运行 `pnpm test:serial` 通过，共 2877 个文件、29184 项测试，另有 12 个文件、20 项测试按既有条件跳过。此前 watcher 用例的超时已由关闭时序回归修复，另一次运行与 quick build 竞争 dist 的失败不计为通过。路径、watcher、消费者工具链及 Vite 契约的独立定向复核也通过，共 7 个文件、57 项测试。
 - 补充 Wrangler `4.176.1` 后冻结安装通过，网站 7 个文件、34 项测试通过，preview 网站构建及无凭证 `deploy:preview:dry-run` 通过。未执行实际部署。
-- `53c2df07608d1dc2f1202a7b1543e838d20ec76d` 的完整 serial 根测试有 1 项失败、29183 项通过，失败来自 Vite 输入契约的 `hmr.port: 0` 被上游回退到固定端口 24678。该契约只观察宿主输入及 env 重启，因此保留 HMR 并通过 `server.ws: false` 关闭不使用的 WebSocket 传输。相同机器租约下预先占用 24678 的对照，修复前失败、修复后 native/polling 全部通过，独立监听器保持存活。生命周期及 fixture 清理回归 3 个文件、26 项测试通过，完整根测试需在修复后重新确认。
+- `53c2df07608d1dc2f1202a7b1543e838d20ec76d` 的完整 serial 根测试有 1 项失败、29183 项通过，失败来自 Vite 输入契约的 `hmr.port: 0` 被上游回退到固定端口 24678。该契约只观察宿主输入及 env 重启，因此保留 HMR 并通过 `server.ws: false` 关闭不使用的 WebSocket 传输。相同机器租约下预先占用 24678 的对照，修复前失败、修复后 native/polling 全部通过，独立监听器保持存活。生命周期及 fixture 清理回归 3 个文件、26 项测试通过。修复后 `d7f742a201768f4fa96acb47cee7556c2fabc114` 的隔离完整根测试通过，共 2877 个文件、29184 项测试，既有 12 个文件、20 项测试跳过，耗时 663.59 秒。
 - 两个未经过外层机器租约的本地 512 页资源初测保留为无效观察，其中 classic 曾出现 GC 次数趋势增长。随后在冻结候选 `13ae1da0cca35c84f31de0b7d9f193fdbe4b14b1` 上取得机器租约并完成正式 classic、stateful 512 页、14 轮资源序列，各 15 个检查点通过，关闭后直属 child 为零。classic 两组 off/on/on/off 的 profiling 开销分别为 -1.45% 与 -0.79%，汇总 -1.12%，低于原 5% 门槛。该证据身份及原始门限保持不变，不外推为后续 head 的重新采样或跨平台/真实 IDE 资源验收。
-- GitHub PR #1530 继续保持草稿。当前候选的 `pr-ci-approval` 审批及冻结上下文已通过，原生 Windows CI、完整适用矩阵、最终 PR snapshot 和审查门槛仍以当前 head 的远端结果为准。
-- 本机存在非本任务手动 DevTools 项目，专项 IDE 未运行。窗口、认证态和关联进程均未触碰。headless 结果不替代真实 IDE。
+- GitHub [PR #1530](https://github.com/weapp-vite/weapp-vite/pull/1530) 持续跟进每次候选的 `pr-ci-approval`、冻结上下文、全部适用矩阵和最终 PR snapshot。当前 head 及动态结果以 PR 描述和对应远端检查为准，旧 head 结果不作为新提交的 CI 通过证据。
+- 真实 IDE 专项最初被手动项目阻断。维护者随后明确授权正常关闭该项目并继续测试，实际通过原生菜单关闭，没有出现未保存提示，未触及登录态。在机器租约下对 `d7f742a20` 串行完整运行 `e2e/ide/index.test.ts`、`e2e/ide/hmr-auto-classic.runtime.test.ts` 和 `e2e/ide/stateful-hmr.runtime.test.ts`，共 14 项测试、61 个严格 DOM 检查点全部通过，无跳过。classic 覆盖 wv、Vite dev 与 Vite watch，stateful 覆盖页面、组件、资源、编辑器文件、Wevu 状态及生命周期导航；各 fixture 在原窗口通过既有 `reLaunch` 切页。
+- 专项固定本机 Stable 2.02.2612010，官方版本源在 2026-12-21 13:36–13:40 UTC 查询一致。连接观测的 IDE 与所选安装身份一致，基础库分别为 smoke 的 3.18.3 和 HMR fixture 的 3.16.3。smoke 首次 `App.getCurrentPage` 协议超时经既有受管重试恢复，首错及后续结果均保留；stateful 日志中的 Rolldown 模块重执行 warning 也原样保留。每个完整文件结束后均确认所选安装进程为零，所有测试窗口、watcher、子作用域和机器租约完成收尾，工作树恢复干净。该证据属于专项验收，全仓全面真实 IDE 验收仍安排在人工合并到最新 main 后执行。
