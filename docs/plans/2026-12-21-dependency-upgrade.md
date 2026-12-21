@@ -46,14 +46,16 @@ catalog、发布包构建依赖与脚手架默认版本会影响消费者，因�
 
 升级后复查为 62 条 advisory，含 3 critical、35 high、21 moderate、3 low。减少的 14 条包括 4 条 critical、4 条 high、5 条 moderate 和 1 条 low。该统计仍按 advisory 计数，不代表 62 个独立漏洞或生产受影响项目。
 
-采用限定父依赖及版本的 overrides 处理兼容修复，覆盖 Socket.IO 的 ws、Oxfmt 的 tinypool、COS SDK 的 XML parser、pacote/node-gyp 的 tar、request 的 multipart/query 依赖及 API Extractor 的 semver。保持上游主版本，避免把新版 API 强行注入旧调用方。
+采用限定父依赖及版本的 overrides 处理兼容修复，覆盖 Socket.IO 的 ws、Oxfmt 的 tinypool、COS SDK 的 XML parser、node-gyp、request 的 multipart/query 依赖及 API Extractor 的 semver。`@npmcli/run-script@11.0.1` 声明 `node-gyp@^13.0.0`，因此将该精确依赖边升级到 `node-gyp@13.2.0`，由其采用 `tar@^8.0.2`。该版本与仓库 Node 24/26 支持线一致。
+
+`pacote@22.0.2` 仍声明 `tar@^7.4.3`，按精确父依赖将它固定在 `tar@7.5.24`。尝试强制注入 `tar@8.1.7` 后，真实 `pacote.extract` smoke 失败并报 `TypeError: this.dest.on is not a function`。原因是 tar 8 的 `tar.x()` 返回 Promise，而 pacote 22 仍把返回值当作 event emitter 并调用 `.on('end')` / `.on('error')`。因此撤销 pacote 的跨主版本覆盖。当前 tar v8 advisory 在这个 dev-only repoctl 包管理调用链仍可见，待 pacote 上游迁移 API 后再处理。独立 `minidev@2.2.5` 中的 `tar@6.2.1` 告警也保留在历史开发工具链核查中。
 
 剩余风险必须按实际调用链处理。
 
 - 生产链 `@wevu/a2ui → @a2ui/web_core@0.18.0 → zod@3.25.76` 仍受 [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) 影响。上游仍依赖 Zod 3 与 zod-to-json-schema 3，修复要求 Zod 4，需单独迁移及兼容验证。本轮不将它归为开发 fixture 例外，也不强制 override 跨 major。
 - 根开发工具 `minidev@2.2.5` 仍包含旧 request、download、decompress、tar 等链路。[旧 decompress 的目录逃逸告警](https://github.com/advisories/GHSA-mp2f-45pm-3cg9) 无同包修复版，后续应替换或升级工具边界。不得处理不可信归档。
 - `apps/vite-native` 的 miniprogram-simulate/PostCSS 7 与 COS SDK/XML parser 4 仍有需要跨 major 的告警。fixture 保持其既有目的，不能通过强制替换解析器消除审计输出。
-- 其余 CSS 选择器、KaTeX、minimatch 和 tar 等构建链告警保留原始审计记录，后续随上游兼容迁移处理。本轮未改变审计门禁策略或隐藏失败输出。
+- 其余 CSS 选择器、KaTeX、minimatch，以及 `minidev` / `pacote@22` 路径中的 tar 告警保留原始审计记录，后续随上游兼容迁移处理。本轮未改变审计门禁策略或隐藏失败输出。
 
 ## Windows coverage 根因与回归
 
@@ -98,6 +100,7 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 - 路径、版本例外及行为回归定向测试 5 文件、52 测试通过。tooling 类型检查、dependency contracts、corpus 11 项回归及 quick 适用检查通过。
 - 使用候选 tarball 的 strict consumer 安装通过 npm 与 pnpm 两种管理器，严格 peer、engine 和生产语义检查均通过。两种安装都解析到 Vite 8.4.5、Rolldown 1.5.1 和 Tailwind 4.3.5，npm audit 在该隔离消费者中为 0 vulnerabilities。
 - Vite 必需五项产品契约通过，报告保留已豁免 Web optimizer 及完整清单的区别。完整诊断保留上述真实失败，fixture 与机器租约收尾已确认。
+- `pacote@22.0.2` 使用 `tar@7.5.24` 的本地 tarball extract smoke 通过。对 `tar@8.1.7` 的跨主版本试验触发 pacote API 兼容失败后已撤回；`node-gyp@13.2.0` 通过 CLI 版本加载检查并解析到 `tar@8.1.7`。最新 audit 仍为 62 条 advisory（3 critical、35 high、21 moderate、3 low），包含已记录的开发工具链 tar 风险。
 - 完整根测试的一次运行与并行 quick build 竞争产物后取消，未计作通过，需在隔离验证中重跑。两个本地 512 页资源初测未经过外层机器租约，标记为观察结果，不计正式验收。stateful 观察通过，classic 的 GC 次数增长失败，正在与主线配对复测。正式 profile off/on/on/off 矩阵仍未通过。
 - GitHub PR #1530 已作为草稿建立。主线在分支准备期间新增两个提交，已同步最新基线。Windows 原生 CI、strict 包消费、模板构建、完整根测试和所有远端门槛仍待对应结果。
 - 本机存在非本任务手动 DevTools 项目，专项 IDE 未运行。窗口、认证态和关联进程均未触碰。headless 结果不替代真实 IDE。

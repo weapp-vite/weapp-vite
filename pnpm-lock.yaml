@@ -629,7 +629,7 @@ overrides:
   oxfmt@0.35.0>tinypool: 2.2.0
   cos-wx-sdk-v5@1.8.0>fast-xml-parser: 4.5.7
   pacote@22.0.2>tar: 7.5.24
-  node-gyp@13.1.0>tar: 7.5.24
+  '@npmcli/run-script@11.0.1>node-gyp': 13.2.0
   request@2.88.2>form-data: 2.5.7
   request@2.88.2>qs: 6.17.2
   '@rushstack/node-core-library@5.26.0>semver': 7.8.6
@@ -15839,8 +15839,8 @@ packages:
     resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
     hasBin: true
 
-  node-gyp@13.1.0:
-    resolution: {integrity: sha512-FpNzOLFACKG0oRBYbZ5WOeWD1EqRTIWX90MaRIWTO18lVYPx8fqIjrdS3pihjnCkSmgop6zVGkSqg1vXZLksuw==}
+  node-gyp@13.2.0:
+    resolution: {integrity: sha512-hRNGzgl+ikdZourc5ci/X+xs4bsIi3XspJtdTTpUDWO4k9S5vJAFh/QH6PffFt229Gyl+YlO+U5pGK4ujkY/GA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
 
@@ -22354,7 +22354,7 @@ snapshots:
       '@npmcli/node-gyp': 6.0.0
       '@npmcli/package-json': 8.0.1
       '@npmcli/promise-spawn': 10.0.1
-      node-gyp: 13.1.0
+      node-gyp: 13.2.0
       proc-log: 7.0.0
 
   '@octokit/auth-token@6.0.0': {}
@@ -29542,7 +29542,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@13.1.0:
+  node-gyp@13.2.0:
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -29550,7 +29550,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.8.6
-      tar: 7.5.24
+      tar: 8.1.7
       tinyglobby: 0.2.17
       undici: 8.14.0
       which: 7.0.0

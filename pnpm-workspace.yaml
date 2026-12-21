@@ -212,7 +212,7 @@ overrides:
   oxfmt@0.35.0>tinypool: 2.2.0
   cos-wx-sdk-v5@1.8.0>fast-xml-parser: 4.5.7
   pacote@22.0.2>tar: 7.5.24
-  node-gyp@13.1.0>tar: 7.5.24
+  '@npmcli/run-script@11.0.1>node-gyp': 13.2.0
   request@2.88.2>form-data: 2.5.7
   request@2.88.2>qs: 6.17.2
   '@rushstack/node-core-library@5.26.0>semver': 7.8.6
