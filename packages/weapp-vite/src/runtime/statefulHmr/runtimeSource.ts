@@ -132,6 +132,7 @@ const wevuRefreshes = new Map();
 const wevuDisposals = new Map();
 const wevuRefreshGenerations = new Map();
 const wevuInstanceGenerations = new WeakMap();
+const pendingWevuInstanceRefreshes = new WeakSet();
 let nativeLifecycleReplayInstances = new WeakSet();
 const nativeSetDataTrackedInstances = new WeakSet();
 const nativeUpdateSnapshots = new Map();
@@ -156,13 +157,30 @@ function cloneInstanceData(value) {
   for (const [key, child] of Object.entries(value)) result[key] = cloneInstanceData(child);
   return result;
 }
-function installNativeSetDataTracker(instance) {
+function instanceDataMatches(current, snapshot) {
+  if (Object.is(current, snapshot)) return true;
+  if (Array.isArray(current) || Array.isArray(snapshot)) {
+    return Array.isArray(current) && Array.isArray(snapshot)
+      && current.length === snapshot.length
+      && current.every((value, index) => instanceDataMatches(value, snapshot[index]));
+  }
+  if (!current || !snapshot || typeof current !== 'object' || typeof snapshot !== 'object') return false;
+  const currentKeys = Object.keys(current);
+  const snapshotKeys = Object.keys(snapshot);
+  return currentKeys.length === snapshotKeys.length
+    && snapshotKeys.every(key => Object.prototype.hasOwnProperty.call(current, key)
+      && instanceDataMatches(current[key], snapshot[key]));
+}
+function installNativeSetDataTracker(instance, moduleId) {
   if (nativeSetDataTrackedInstances.has(instance) || typeof instance?.setData !== 'function' || instance.setData.mock) return;
   const originalSetData = instance.setData;
   try {
     instance.setData = function (data, ...args) {
       const result = originalSetData.call(this, data, ...args);
       if (data && this.data && typeof this.data === 'object') Object.assign(this.data, cloneInstanceData(data));
+      if (preserveNativeInstanceState && !runtime.applyingPatch && instances.get(moduleId)?.has(this)) {
+        rememberInstanceState(this, moduleId, true);
+      }
       return result;
     };
     nativeSetDataTrackedInstances.add(instance);
@@ -181,27 +199,63 @@ function resetNativeStateForNavigation() {
   suppressLifecycles = false;
   lifecycleSuppressionGeneration++;
 }
-function rememberInstanceState(instance, moduleId) {
+function rememberInstanceState(instance, moduleId, force = false) {
   if (!instance?.data || typeof instance.data !== 'object') return;
   // 更新事务内保留进入事务时的状态，不用字段数量猜测宿主重建与用户操作。
-  if (runtime.applyingPatch && instanceSnapshots.has(instance)) return;
+  if (!force && runtime.applyingPatch && instanceSnapshots.has(instance)) return;
   const snapshot = { data: cloneInstanceData(instance.data), moduleId };
   instanceSnapshots.set(instance, snapshot);
   moduleSnapshots.set(moduleId, snapshot);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  const handoff = nativePageHandoffs.get(moduleId)?.get(viewId);
+  if (force && handoff && handoff.route === route) handoff.snapshot = snapshot;
+}
+function rememberRefreshedInstanceState(instance, moduleId) {
+  if (!instance?.data || typeof instance.data !== 'object') return;
+  const snapshot = { data: cloneInstanceData(instance.data), moduleId };
+  instanceSnapshots.set(instance, snapshot);
+  moduleSnapshots.set(moduleId, snapshot);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  if (typeof viewId !== 'number' || !route) return;
+  const snapshotsByView = nativeUpdateSnapshots.get(moduleId);
+  const updateSnapshot = snapshotsByView?.get(viewId);
+  if (updateSnapshot?.route === route) snapshotsByView.set(viewId, { route, snapshot });
 }
 function trackInstance(instance, moduleId) {
   const values = getInstances(moduleId);
   const viewId = pageViewId(instance);
   const route = pageRoute(instance);
+  let inherited = false;
+  const handoff = nativePageHandoffs.get(moduleId)?.get(viewId);
+  if (typeof viewId === 'number' && route && handoff?.route === route && !instanceSnapshots.has(instance)) {
+    instanceSnapshots.set(instance, handoff.snapshot);
+    nativePageHandoffs.get(moduleId)?.delete(viewId);
+    if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
+    inherited = true;
+  }
   if (typeof viewId === 'number' && route) {
     for (const previous of values) {
       if (previous !== instance && pageViewId(previous) === viewId && pageRoute(previous) === route) {
+        if (!instanceSnapshots.has(instance)) {
+          rememberInstanceState(previous, moduleId);
+          const snapshot = instanceSnapshots.get(previous);
+          if (snapshot) {
+            instanceSnapshots.set(instance, snapshot);
+            inherited = true;
+          }
+        }
         values.delete(previous);
         instanceSnapshots.delete(previous);
       }
     }
   }
   values.add(instance);
+  if (inherited) {
+    restoreInstanceState(instance, moduleId);
+    if (wevuRefreshes.has(moduleId)) pendingWevuInstanceRefreshes.add(instance);
+  }
   if (instanceSnapshots.has(instance)) return;
   const snapshot = (suppressLifecycles || preserveNativeInstanceState) && moduleSnapshots.get(moduleId);
   if (snapshot) {
@@ -228,6 +282,15 @@ function trackWevuPageInstance(instance, moduleId) {
   trackInstance(instance, moduleId);
 }
 function forgetInstance(instance, moduleId) {
+  const snapshot = instanceSnapshots.get(instance);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  if (!suppressLifecycles && !preserveNativeInstanceState && snapshot
+    && typeof viewId === 'number' && route) {
+    let handoffs = nativePageHandoffs.get(moduleId);
+    if (!handoffs) nativePageHandoffs.set(moduleId, handoffs = new Map());
+    handoffs.set(viewId, { route, snapshot });
+  }
   getInstances(moduleId).delete(instance);
   instanceSnapshots.delete(instance);
   initializedNativeInstances.delete(instance);
@@ -251,26 +314,12 @@ function restoreInstanceState(instance, moduleId) {
 }
 function rememberTrackedInstances() {
   nativeUpdateSnapshots.clear();
-  const currentPages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   for (const [moduleId, values] of instances) {
     for (const instance of values) {
       const viewId = pageViewId(instance);
       const route = pageRoute(instance);
-      const currentPage = currentPages.find(page => pageViewId(page) === viewId
-        && pageRoute(page) === route);
-      if (currentPage === instance && instance.data && typeof instance.data === 'object') {
-        const snapshot = { data: cloneInstanceData(instance.data), moduleId };
-        instanceSnapshots.set(instance, snapshot);
-        moduleSnapshots.set(moduleId, snapshot);
-      }
-      else if (currentPage?.data && typeof currentPage.data === 'object') {
-        const snapshot = { data: cloneInstanceData(currentPage.data), moduleId };
-        instanceSnapshots.set(instance, snapshot);
-        moduleSnapshots.set(moduleId, snapshot);
-      }
-      else {
-        rememberInstanceState(instance, moduleId);
-      }
+      // 页面栈包装对象可能停留在上次 HMR 的数据，以实际事件接收者保存当前状态。
+      rememberInstanceState(instance, moduleId);
       const snapshot = instanceSnapshots.get(instance);
       if (typeof viewId === 'number' && route && snapshot) {
         let moduleSnapshotsByView = nativeUpdateSnapshots.get(moduleId);
@@ -313,20 +362,22 @@ function reconcileCurrentNativePages() {
       const updateSnapshot = nativeUpdateSnapshots.get(moduleId)?.get(viewId);
       if (!previous && values.has(page)) {
         nativeUpdateSnapshots.get(moduleId)?.delete(viewId);
-        if (handoff) {
-          nativePageHandoffs.get(moduleId)?.delete(viewId);
-          if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
+        // 当前对象仍在页面栈中不代表 DevTools 不会稍后重建同一 WebView 的页面实例。
+        // 保留交接快照，直到替换实例接管，或真实导航显式清除旧状态。
+        if (handoff?.route === route) {
+          const snapshot = instanceSnapshots.get(page) || handoff.snapshot;
+          if (!instanceDataMatches(page.data, snapshot.data)) restoreInstanceState(page, moduleId);
         }
         continue;
       }
       if (!previous && (!handoff || handoff.route !== route)) continue;
       const snapshot = updateSnapshot?.route === route
         ? updateSnapshot.snapshot
-        : handoff?.snapshot || (previous && instanceSnapshots.get(previous));
+        : (previous && instanceSnapshots.get(previous)) || handoff?.snapshot;
       if (!snapshot) continue;
-      if (previous) values.delete(previous);
       instanceSnapshots.set(page, snapshot);
-      values.add(page);
+      // 同步页面栈的可见数据，同时保留持有最新交互状态的接收者。
+      if (!previous) values.add(page);
       restoreInstanceState(page, moduleId);
       if (handoff) {
         nativePageHandoffs.get(moduleId)?.delete(viewId);
@@ -340,7 +391,7 @@ function reconcileCurrentNativePages() {
 function refreshWevuInstance(instance, moduleId) {
   if (!instance || (typeof instance !== 'object' && typeof instance !== 'function')) return;
   const generation = wevuRefreshGenerations.get(moduleId) || 0;
-  if (generation === 0 && !suppressLifecycles) return;
+  if (generation === 0 && !suppressLifecycles && !pendingWevuInstanceRefreshes.has(instance)) return;
   let generations = wevuInstanceGenerations.get(instance);
   if (generations?.get(moduleId) === generation) return;
   const refresh = wevuRefreshes.get(moduleId);
@@ -348,7 +399,8 @@ function refreshWevuInstance(instance, moduleId) {
   restoreInstanceState(instance, moduleId);
   const snapshot = instanceSnapshots.get(instance) || moduleSnapshots.get(moduleId);
   refresh(instance, cloneInstanceData(snapshot?.data));
-  rememberInstanceState(instance, moduleId);
+  pendingWevuInstanceRefreshes.delete(instance);
+  rememberRefreshedInstanceState(instance, moduleId);
   if (!generations) wevuInstanceGenerations.set(instance, generations = new Map());
   generations.set(moduleId, generation);
 }
@@ -369,13 +421,22 @@ function proxyFunction(moduleId, path, fallback, lifecycleOwned) {
     const tracked = !lifecycleOwned || instances.get(moduleId)?.has(this) || Boolean(pageRoute(this));
     if (tracked) {
       if (!lifecycleOwned) initializeNativeInstanceDefaults(this, moduleId, false);
-      if (lifecycleOwned) installNativeSetDataTracker(this);
+      if (lifecycleOwned) installNativeSetDataTracker(this, moduleId);
       trackInstance(this, moduleId);
     }
+    const dataBefore = tracked ? cloneInstanceData(this.data) : undefined;
     try {
       return (typeof value === 'function' ? value : fallback)?.apply(this, args);
     } finally {
-      if (tracked) rememberInstanceState(this, moduleId);
+      if (tracked && !instanceDataMatches(this.data, dataBefore)) {
+        const lifecycleCall = lifecycleOwned && /(?:created|attached|ready|detached|onLoad|onShow|onHide|onUnload)$/.test(path);
+        if (preserveNativeInstanceState && !runtime.applyingPatch && !lifecycleCall) {
+          rememberInstanceState(this, moduleId, true);
+        }
+        else {
+          rememberInstanceState(this, moduleId);
+        }
+      }
     }
   };
 }
@@ -396,7 +457,7 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
       initializeNativeInstanceDefaults(this, moduleId, true, true);
       const wasTracked = instances.get(moduleId)?.has(this) === true;
       const replaced = restoreNativePageHandoff(this, moduleId);
-      installNativeSetDataTracker(this);
+      installNativeSetDataTracker(this, moduleId);
       // 开发者工具可能在 HMR 事务的短暂保留窗口结束后才对同一 Page 对象重放 onLoad。
       const replayed = !replaced && wasTracked;
       if (replayed) restoreInstanceState(this, moduleId);
@@ -427,7 +488,7 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
     if (trackLifecycle || typeof attached === 'function') {
       result.lifetimes.attached = function (...args) {
         initializeNativeInstanceDefaults(this, moduleId, true, true);
-        installNativeSetDataTracker(this);
+        installNativeSetDataTracker(this, moduleId);
         trackInstance(this, moduleId);
         return attached?.apply(this, args);
       };
@@ -638,8 +699,8 @@ globalThis[bridgeKey] = {
       markNativeLifecycleReplayInstances();
       let reconciliationAttempts = 0;
       const finishLifecyclePreservation = () => {
-        reconcileCurrentNativePages();
         if (lifecycleSuppressionGeneration !== generation) return;
+        reconcileCurrentNativePages();
         const pendingHandoffs = [...nativePageHandoffs.values()].some(value => value.size > 0);
         const pendingUpdates = [...nativeUpdateSnapshots.values()].some(value => value.size > 0);
         if (typeof getCurrentPages === 'function' && (pendingHandoffs || pendingUpdates) && reconciliationAttempts++ < 40) {
@@ -677,7 +738,13 @@ export function createStatefulHmrControlSource(control: StatefulHmrControl): str
 globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stringify(control)};
 (() => {
   const control = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}];
-  globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}]?.stop?.();
+  const previousClient = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY)}];
+  let replacedClient = false;
+  try {
+    const previousState = previousClient?.getTransportState?.();
+    replacedClient = Boolean(previousState && previousState.phase !== 'stopped');
+  } catch {}
+  previousClient?.stop?.();
   if (Number.isInteger(control.outputGeneration)) globalThis.__rolldown_runtime__?.setOutputGeneration(control.outputGeneration);
   const { buildId } = control;
   let retryDelay = 100;
@@ -834,12 +901,30 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
           retryDelay = 100;
           initialReady = result.data.ready === true;
           phase = 'polling';
+          let hasUnappliedChanges = false;
+          try { hasUnappliedChanges = globalThis.__rolldown_runtime__?.hasCaughtUpChanges?.() === true; } catch {}
+          if (replacedClient && (pendingBatch || hasUnappliedChanges)) {
+            pendingBatch = undefined;
+            requestClassicFallback({
+              reason: 'runtime-contract',
+              message: '宿主替换状态保持 HMR 客户端后，增量载荷可能无法重新执行，改用完整构建。',
+            });
+            return;
+          }
           if (pendingBatch) client.receiveBatch(pendingBatch.meta, pendingBatch.apply);
           else if (globalThis.__rolldown_runtime__?.hasCaughtUpChanges?.()) client.caughtUp();
           else send('poll');
         } else if (type === 'ready') { initialReady = true; send('poll'); }
         else if ((type === 'idle' || type === 'changed') && phase === 'polling') send('poll');
-        else if (type === 'batch-published') schedule(2000);
+        else if (type === 'batch-published' && phase === 'polling') {
+          if (replacedClient) {
+            requestClassicFallback({
+              reason: 'runtime-contract',
+              message: '宿主替换状态保持 HMR 客户端后，增量载荷可能无法重新执行，改用完整构建。',
+            });
+          }
+          else schedule(2000);
+        }
         else if (type === 'rebuilding') registerAgain(result.data.buildId);
         else schedule(500);
       },
@@ -892,7 +977,19 @@ globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_CONTROL_KEY)}] = ${JSON.stri
     },
     getVersion() { return version; },
     getLastApply() { return this.lastApply; },
-    getTransportState() { return { phase, version, initialReady, lastRequestError, lastResponse }; },
+    getTransportState() {
+      return {
+        phase,
+        version,
+        initialReady,
+        sessionId,
+        pulls: [...pulls.keys()],
+        ownedPayloads: [...ownedPayloads],
+        replacedClient,
+        lastRequestError,
+        lastResponse,
+      };
+    },
     [${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_RUNTIME_CONTRACT_METHOD)}](nativeEntry = false) {
       if (classicFallbackRequested || phase === 'stopped') return false;
       const bridge = globalThis[${JSON.stringify(WEAPP_VITE_STATEFUL_HMR_BRIDGE_KEY)}];

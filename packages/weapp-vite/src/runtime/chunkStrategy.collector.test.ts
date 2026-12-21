@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createLogicalEntryId, createSidecarModuleId, createSidecarSourceSpecifier } from '../moduleGraph/protocol'
 import { assertModuleScopedToRoot, summarizeImportPrefixes } from './chunkStrategy/collector'
+import { resetTakeImportRegistry } from './chunkStrategy/state'
 
 const ROOT = '/project/src'
 
@@ -180,5 +181,72 @@ describe('chunkStrategy collector', () => {
       relativeAbsoluteSrcRoot,
       subPackageRoots: ['packageA'],
     })).not.toThrow()
+  })
+
+  it.each(['a', 'b'])('does not reuse incomplete prefixes through a cycle starting at %s', (first) => {
+    const ctx = createCtx({ a: ['b', 'packageA/page'], b: ['a', 'packageB/page'] })
+    const options = { ctx, relativeAbsoluteSrcRoot, subPackageRoots: ['packageA', 'packageB'] }
+    for (const id of [first, first === 'a' ? 'b' : 'a']) {
+      expect(summarizeImportPrefixes({ ...options, importers: [id] }).summary).toEqual({ '': 1, 'packageA': 1, 'packageB': 1 })
+    }
+  })
+
+  it('does not promote a truncated diamond branch into the next root traversal', () => {
+    const ctx = createCtx({ a: ['b', 'c', 'packageB/page'], b: ['d'], c: ['d'], d: ['a'] })
+    const options = { ctx, relativeAbsoluteSrcRoot, subPackageRoots: ['packageB'] }
+    summarizeImportPrefixes({ ...options, importers: ['a'] })
+    expect(summarizeImportPrefixes({ ...options, importers: ['c'] }).summary).toEqual({ '': 1, 'packageB': 1 })
+  })
+
+  it('reuses prefix summaries per context and invalidates when strategy options or registry reset', () => {
+    const relay = `${ROOT}/shared/relay.ts`
+    const pageA = `${ROOT}/packageA/pages/foo.ts`
+    const pageB = `${ROOT}/packageB/pages/bar.ts`
+    const getModuleInfo = vi.fn((id: string) => {
+      if (id === relay) {
+        return { importers: [pageA, pageB] }
+      }
+      return { importers: [] }
+    })
+    const ctx = { getModuleInfo }
+
+    const first = summarizeImportPrefixes({
+      ctx,
+      importers: [relay],
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+    })
+    expect(first.summary).toEqual({ packageA: 1, packageB: 1 })
+    const callsAfterFirst = getModuleInfo.mock.calls.length
+
+    const second = summarizeImportPrefixes({
+      ctx,
+      importers: [relay],
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA', 'packageB'],
+    })
+    expect(second.summary).toEqual({ packageA: 1, packageB: 1 })
+    expect(getModuleInfo.mock.calls.length).toBe(callsAfterFirst)
+
+    // 策略参数变化时自动重建缓存，避免命中旧分包配置。
+    const withDifferentRoots = summarizeImportPrefixes({
+      ctx,
+      importers: [relay],
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA'],
+    })
+    expect(withDifferentRoots.summary).toEqual({ '': 1, 'packageA': 1 })
+    expect(getModuleInfo.mock.calls.length).toBeGreaterThan(callsAfterFirst)
+
+    // resetTakeImportRegistry 后清空缓存。
+    const callsBeforeReset = getModuleInfo.mock.calls.length
+    resetTakeImportRegistry()
+    summarizeImportPrefixes({
+      ctx,
+      importers: [relay],
+      relativeAbsoluteSrcRoot,
+      subPackageRoots: ['packageA'],
+    })
+    expect(getModuleInfo.mock.calls.length).toBeGreaterThan(callsBeforeReset)
   })
 })

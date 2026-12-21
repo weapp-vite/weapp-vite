@@ -30,8 +30,10 @@ export async function resolveUsingComponentReference(
 ) {
   const resolveId = async (source: string, importer: string) => {
     const resolutions = getCompilerSourceResolutions(configService)
-    const key = compilerSourceResolutionKey(source, compilerSnapshotSourceId(getCompilerSourceSnapshot(configService), importer))
-    const resolved = resolutions?.has(key)
+    const key = resolutions?.size
+      ? compilerSourceResolutionKey(source, compilerSnapshotSourceId(getCompilerSourceSnapshot(configService), importer))
+      : undefined
+    const resolved = key !== undefined && resolutions?.has(key)
       ? resolutions.get(key)
       : (await ctx.resolve(source, importer))?.id
     const id = resolved ? normalizeFsResolvedId(resolved) : undefined

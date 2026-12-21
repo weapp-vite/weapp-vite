@@ -28,6 +28,32 @@ keywords:
 pnpm add @wevu/pixijs
 ```
 
+在已有的 Wevu 页面中，先给画布设置明确的宽高，再在同步 `setup()` 中调用 `useGraphicsPage()`。下面的矩形会随画布尺寸变化保持居中。
+
+```vue
+<script setup lang="ts">
+import { useGraphicsPage } from '@wevu/pixijs'
+import { createRenderer2D } from '@wevu/pixijs/2d'
+
+const graphics = useGraphicsPage()
+graphics.mount('#scene', createRenderer2D, ({ stage }) => {
+  const card = stage.rect({ width: 80, height: 48, color: '#4655cc' })
+  return ({ width, height }) => {
+    card.x = (width - card.width) / 2
+    card.y = (height - card.height) / 2
+  }
+})
+</script>
+
+<template>
+  <canvas id="scene" type="2d" style="width: 100%; height: 400rpx;" />
+</template>
+```
+
+## 小游戏与 Web 入口
+
+把玩法放在 `game.ts` 的 `createGame(canvas, context)` 中，分别构建下面两个入口。不要在同一个入口里导入所有平台的启动函数。
+
 ```ts
 // 微信小游戏 game.js 入口（每个目标平台只按需导入对应启动函数）
 import { startMiniGame } from '@wevu/pixijs/game'
@@ -45,6 +71,19 @@ const stop = startWebGame(createGame, {
   canvas: document.querySelector<HTMLCanvasElement>('#game')!,
 })
 ```
+
+## weapp-container 与可运行示例
+
+在包含 `startContainerGame` 的版本中，从 `@wevu/pixijs/game` 导入该函数，使用 `startContainerGame(createGame)` 启动容器版。若宿主不能直接读取包内图片，可用 `imageSources` 将玩法中的文件名映射到构建器内联的图片地址。`0.1.0` 未导出此入口，使用该版本时不要直接复制容器启动代码。
+
+在仓库根目录运行以下命令，可以先试玩[《千帆渡》](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-graphics-games#千帆渡)的 Web 版：
+
+```sh
+pnpm --filter @wevu/pixijs build
+pnpm --filter wevu-graphics-games dev:web --mode fleet
+```
+
+要在普通页面中使用粒子或 WebGL 场景，可参考[粒子实验台](https://github.com/weapp-vite/weapp-vite/tree/main/apps/wevu-graphics-particles)。图集、动画、拾取和各平台的启动参数见[包 README](https://github.com/weapp-vite/weapp-vite/tree/main/packages-runtime/wevu-pixijs)。
 
 ## 适用边界
 

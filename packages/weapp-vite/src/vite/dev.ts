@@ -67,6 +67,9 @@ export function prepareDevHostConfig(session: WeappBuildSession, merged: InlineC
           ignored: createDevWatchIgnored(ctx.configService.cwd, ctx.configService.outDir, watch.ignored, [], ctx.configService, projectConfigOutput),
         },
       },
+      // classic 回退仍须沿用原生输出配置，例如 weapp.jsFormat=esm。
+      // 只关闭 bundler 自带 watch，原生文件发布由宿主生命周期负责。
+      build: { ...merged.build, watch: undefined, write: true },
     } satisfies InlineConfig,
   }
 }

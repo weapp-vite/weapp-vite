@@ -17,6 +17,7 @@ export interface BuildGraphContext {
 }
 
 export interface DevModuleNode {
+  transformResult?: object | null
   file?: string | null
   id?: string | null
   importedModules?: Set<DevModuleNode>

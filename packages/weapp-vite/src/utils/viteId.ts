@@ -59,7 +59,10 @@ export function normalizeViteId(id: string, options?: NormalizeViteIdOptions) {
   }
 
   if (stripQuery) {
-    clean = clean.split('?', 1)[0]
+    const query = clean.indexOf('?')
+    if (query >= 0) {
+      clean = clean.slice(0, query)
+    }
   }
 
   if (fileProtocolToPathEnabled && clean.startsWith('file://')) {

@@ -3,7 +3,7 @@ import type { CorePluginState } from '../helpers'
 import { describe, expect, it, vi } from 'vitest'
 import { createLogicalEntryId } from '../../../moduleGraph/protocol'
 import { createModuleGraphService } from '../../../moduleGraph/service'
-import { createWebRuntimeNativeInject, getWebRuntimeGlobalResolvedId, getWebRuntimeGlobalVirtualId, WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID, WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
+import { createWebRuntimeNativeInject, getWebRuntimeGlobalResolvedId, getWebRuntimeGlobalVirtualId, WEB_RUNTIME_INJECT_RESOLVED_ID } from '../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { beginHmrStyleUpdatePlan, createHmrStyleUpdatePlan, getHmrStyleUpdatePlan, recordHmrStyleUpdate, settleHmrStyleUpdatePlan, withHmrStyleUpdatePlan } from '../../../runtime/hmrStyleUpdate'
 import { EntryChunkLifecycle } from '../../hooks/useLoadEntry/entryChunkLifecycle'
 import { readEntryChunkLifecycle } from '../../hooks/useLoadEntry/entryChunkLifecycleRegistry'
@@ -47,7 +47,7 @@ describe('createCoreLifecyclePlugin', () => {
     return { configService, plugin, context, state }
   }
 
-  it('loads native startup and per-target global bridges from the plan containing user overrides', async () => {
+  it('loads native bindings and per-target global bridges from the plan containing user overrides', async () => {
     const nativePlan = createWebRuntimeNativeInject(['fetch'], undefined, {
       'fetch': ['virtual:user-fetch', 'default'],
       'globalThis.fetch': ['virtual:user-dotted-fetch', 'default'],
@@ -63,21 +63,12 @@ describe('createCoreLifecyclePlugin', () => {
           },
         },
         moduleGraphService: createModuleGraphService(),
-        scanService: { appEntry: { preludePath: '/project/src/app.prelude.ts' } },
         runtimeState: { build: { hmr: {} } },
       },
-      nativeAppPreludeEnabled: true,
       nativeWebRuntimeInjectPlan: nativePlan,
     } as unknown as CorePluginState
     const plugin = createCoreLifecyclePlugin(state)
     const addWatchFile = vi.fn()
-
-    const loaded = await (plugin.load as (this: { addWatchFile: typeof addWatchFile }, id: string) => Promise<{ code: string }>)
-      .call({ addWatchFile }, WEB_RUNTIME_APP_PRELUDE_STARTUP_RESOLVED_ID)
-
-    expect(addWatchFile).toHaveBeenCalledWith('/project/src/app.prelude.ts')
-    expect(loaded.code).toContain('runAppPrelude();')
-    expect(loaded.code).not.toContain('eager')
 
     const binding = await (plugin.load as (this: { addWatchFile: typeof addWatchFile }, id: string) => Promise<{ code: string }>)
       .call({ addWatchFile }, WEB_RUNTIME_INJECT_RESOLVED_ID)
@@ -215,7 +206,6 @@ describe('createCoreLifecyclePlugin', () => {
     expect((plugin.transform as any).filter.id.test('/project/src/pages/home.ts')).toBe(true)
     expect((plugin.transform as any).filter.id.test('/project/src/pages/home.vue')).toBe(true)
     expect((plugin.transform as any).filter.id.test('/project/src/pages/home.wxss')).toBe(false)
-    expect((plugin.transform as any).filter.id.test(WEB_RUNTIME_APP_PRELUDE_RESOLVED_ID)).toBe(true)
   })
 
   it('retains watch graphs between bundles and releases only the closing scope', async () => {
