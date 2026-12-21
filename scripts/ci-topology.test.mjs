@@ -158,7 +158,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     // 可复用 Linux 消费者命令固定到 Ubuntu 24.04 以满足 Playwright 系统依赖；直接调度任务支持受管的 macOS VM。
     const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
     const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
-    const consumerJobs = Object.entries(child.jobs).filter(([name]) => name !== 'vm-admission')
+    const consumerJobs = Object.entries(child.jobs)
     expect(consumerJobs.length).toBeGreaterThan(0)
     for (const [, job] of consumerJobs) {
       if (job['runs-on']) {
