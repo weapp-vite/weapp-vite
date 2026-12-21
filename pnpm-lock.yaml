@@ -628,6 +628,7 @@ overrides:
   vite-plus>@vitest/utils: 5.1.2
 
 patchedDependencies:
+  '@icebreakers/monorepo@6.6.15': 2e91f74f162a34438e50abcc49a25a43cb18ff59f76889efd923c76b5185380e
   vite@8.4.4: 42a38bcfdd4e0be3565f46c42b478e9a49933fcdbad538628bfd312bd3f97a54
 
 importers:
@@ -21062,7 +21063,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@icebreakers/monorepo@6.6.15(12816e97943d5b266421a6411ab627c9)':
+  '@icebreakers/monorepo@6.6.15(patch_hash=2e91f74f162a34438e50abcc49a25a43cb18ff59f76889efd923c76b5185380e)(12816e97943d5b266421a6411ab627c9)':
     dependencies:
       '@arethetypeswrong/core': 0.18.5
       '@babel/parser': 8.1.8
@@ -30921,7 +30922,7 @@ snapshots:
 
   repoctl@6.6.15(12816e97943d5b266421a6411ab627c9):
     dependencies:
-      '@icebreakers/monorepo': 6.6.15(12816e97943d5b266421a6411ab627c9)
+      '@icebreakers/monorepo': 6.6.15(patch_hash=2e91f74f162a34438e50abcc49a25a43cb18ff59f76889efd923c76b5185380e)(12816e97943d5b266421a6411ab627c9)
     optionalDependencies:
       '@commitlint/cli': 21.3.0(conventional-commits-parser@7.1.4)(typescript@6.0.3)
       eslint: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)

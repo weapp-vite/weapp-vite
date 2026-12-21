@@ -234,4 +234,5 @@ allowBuilds:
 
 shamefullyHoist: true
 patchedDependencies:
+  '@icebreakers/monorepo@6.6.15': patches/@icebreakers__monorepo@6.6.15.patch
   vite@8.4.4: patches/vite@8.4.4.patch
