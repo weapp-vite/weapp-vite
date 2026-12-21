@@ -79,6 +79,70 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(runtime.instanceCount()).toBe(1)
   })
 
+  it('restores DevTools-reset page data and keeps the handoff for a delayed same-WebView replacement', () => {
+    const activePages: HostInstance[] = []
+    const runtime = createRuntime({ getCurrentPages: () => activePages })
+    const updatedLoad = vi.fn()
+    const source = { data: { count: 0, input: '' }, onLoad() {}, increment() {} }
+    const definition = runtime.bridge.Page(source)
+    const makePage = () => Object.assign(createHost(), {
+      route: 'pages/counter',
+      __webviewId__: 10,
+    })
+    const current = makePage()
+    activePages.push(current)
+    definition.onLoad!.call(current)
+    current.setData({ count: 4, input: 'held input' })
+
+    runtime.bridge.beginUpdate()
+    runtime.bridge.Page({ ...source, onLoad: updatedLoad })
+    runtime.bridge.endUpdate()
+    runtime.runScheduledTimers()
+
+    // DevTools may reset the active page after the patch before replacing its page wrapper.
+    current.data = { count: 0, input: '' }
+    definition.increment!.call(current)
+    definition.onUnload!.call(current)
+
+    const replacement = makePage()
+    activePages.splice(0, 1, replacement)
+    definition.onLoad!.call(replacement)
+
+    expect(replacement.data).toEqual({ count: 4, input: 'held input' })
+    expect(replacement.setData).toHaveBeenLastCalledWith({ count: 4, input: 'held input' })
+    expect(updatedLoad).not.toHaveBeenCalled()
+    expect(runtime.instanceCount()).toBe(1)
+  })
+
+  it('keeps a user page interaction while the same-WebView handoff is still pending', () => {
+    const activePages: HostInstance[] = []
+    const runtime = createRuntime({ getCurrentPages: () => activePages })
+    const source = {
+      data: { count: 0, input: '' },
+      onLoad() {},
+      chooseCommand() {
+        this.setData({ count: 5, input: 'command' })
+      },
+    }
+    const definition = runtime.bridge.Page(source)
+    const current = Object.assign(createHost(), {
+      route: 'pages/counter',
+      __webviewId__: 10,
+    })
+    activePages.push(current)
+    definition.onLoad!.call(current)
+    current.setData({ count: 4, input: 'held input' })
+
+    runtime.bridge.beginUpdate()
+    runtime.bridge.Page({ ...source })
+    runtime.bridge.endUpdate()
+    definition.chooseCommand!.call(current)
+    runtime.runScheduledTimers()
+
+    expect(current.data).toEqual({ count: 5, input: 'command' })
+    expect(current.setData).toHaveBeenLastCalledWith({ count: 5, input: 'command' })
+  })
+
   it('reconciles refreshed setup data onto a distinct active page wrapper', () => {
     const activePages: HostInstance[] = []
     const runtime = createRuntime({ getCurrentPages: () => activePages })

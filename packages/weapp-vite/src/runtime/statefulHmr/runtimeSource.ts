@@ -156,13 +156,30 @@ function cloneInstanceData(value) {
   for (const [key, child] of Object.entries(value)) result[key] = cloneInstanceData(child);
   return result;
 }
-function installNativeSetDataTracker(instance) {
+function instanceDataMatches(current, snapshot) {
+  if (Object.is(current, snapshot)) return true;
+  if (Array.isArray(current) || Array.isArray(snapshot)) {
+    return Array.isArray(current) && Array.isArray(snapshot)
+      && current.length === snapshot.length
+      && current.every((value, index) => instanceDataMatches(value, snapshot[index]));
+  }
+  if (!current || !snapshot || typeof current !== 'object' || typeof snapshot !== 'object') return false;
+  const currentKeys = Object.keys(current);
+  const snapshotKeys = Object.keys(snapshot);
+  return currentKeys.length === snapshotKeys.length
+    && snapshotKeys.every(key => Object.prototype.hasOwnProperty.call(current, key)
+      && instanceDataMatches(current[key], snapshot[key]));
+}
+function installNativeSetDataTracker(instance, moduleId) {
   if (nativeSetDataTrackedInstances.has(instance) || typeof instance?.setData !== 'function' || instance.setData.mock) return;
   const originalSetData = instance.setData;
   try {
     instance.setData = function (data, ...args) {
       const result = originalSetData.call(this, data, ...args);
       if (data && this.data && typeof this.data === 'object') Object.assign(this.data, cloneInstanceData(data));
+      if (preserveNativeInstanceState && !runtime.applyingPatch && instances.get(moduleId)?.has(this)) {
+        rememberInstanceState(this, moduleId, true);
+      }
       return result;
     };
     nativeSetDataTrackedInstances.add(instance);
@@ -181,13 +198,17 @@ function resetNativeStateForNavigation() {
   suppressLifecycles = false;
   lifecycleSuppressionGeneration++;
 }
-function rememberInstanceState(instance, moduleId) {
+function rememberInstanceState(instance, moduleId, force = false) {
   if (!instance?.data || typeof instance.data !== 'object') return;
   // 更新事务内保留进入事务时的状态，不用字段数量猜测宿主重建与用户操作。
-  if (runtime.applyingPatch && instanceSnapshots.has(instance)) return;
+  if (!force && runtime.applyingPatch && instanceSnapshots.has(instance)) return;
   const snapshot = { data: cloneInstanceData(instance.data), moduleId };
   instanceSnapshots.set(instance, snapshot);
   moduleSnapshots.set(moduleId, snapshot);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  const handoff = nativePageHandoffs.get(moduleId)?.get(viewId);
+  if (force && handoff && handoff.route === route) handoff.snapshot = snapshot;
 }
 function rememberRefreshedInstanceState(instance, moduleId) {
   if (!instance?.data || typeof instance.data !== 'object') return;
@@ -240,6 +261,15 @@ function trackWevuPageInstance(instance, moduleId) {
   trackInstance(instance, moduleId);
 }
 function forgetInstance(instance, moduleId) {
+  const snapshot = instanceSnapshots.get(instance);
+  const viewId = pageViewId(instance);
+  const route = pageRoute(instance);
+  if (!suppressLifecycles && !preserveNativeInstanceState && snapshot
+    && typeof viewId === 'number' && route) {
+    let handoffs = nativePageHandoffs.get(moduleId);
+    if (!handoffs) nativePageHandoffs.set(moduleId, handoffs = new Map());
+    handoffs.set(viewId, { route, snapshot });
+  }
   getInstances(moduleId).delete(instance);
   instanceSnapshots.delete(instance);
   initializedNativeInstances.delete(instance);
@@ -325,9 +355,11 @@ function reconcileCurrentNativePages() {
       const updateSnapshot = nativeUpdateSnapshots.get(moduleId)?.get(viewId);
       if (!previous && values.has(page)) {
         nativeUpdateSnapshots.get(moduleId)?.delete(viewId);
-        if (handoff) {
-          nativePageHandoffs.get(moduleId)?.delete(viewId);
-          if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
+        // 当前对象仍在页面栈中不代表 DevTools 不会稍后重建同一 WebView 的页面实例。
+        // 保留交接快照，直到替换实例接管，或真实导航显式清除旧状态。
+        if (handoff?.route === route) {
+          const snapshot = instanceSnapshots.get(page) || handoff.snapshot;
+          if (!instanceDataMatches(page.data, snapshot.data)) restoreInstanceState(page, moduleId);
         }
         continue;
       }
@@ -381,13 +413,22 @@ function proxyFunction(moduleId, path, fallback, lifecycleOwned) {
     const tracked = !lifecycleOwned || instances.get(moduleId)?.has(this) || Boolean(pageRoute(this));
     if (tracked) {
       if (!lifecycleOwned) initializeNativeInstanceDefaults(this, moduleId, false);
-      if (lifecycleOwned) installNativeSetDataTracker(this);
+      if (lifecycleOwned) installNativeSetDataTracker(this, moduleId);
       trackInstance(this, moduleId);
     }
+    const dataBefore = tracked ? cloneInstanceData(this.data) : undefined;
     try {
       return (typeof value === 'function' ? value : fallback)?.apply(this, args);
     } finally {
-      if (tracked) rememberInstanceState(this, moduleId);
+      if (tracked && !instanceDataMatches(this.data, dataBefore)) {
+        const lifecycleCall = lifecycleOwned && /(?:created|attached|ready|detached|onLoad|onShow|onHide|onUnload)$/.test(path);
+        if (preserveNativeInstanceState && !runtime.applyingPatch && !lifecycleCall) {
+          rememberInstanceState(this, moduleId, true);
+        }
+        else {
+          rememberInstanceState(this, moduleId);
+        }
+      }
     }
   };
 }
@@ -408,7 +449,7 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
       initializeNativeInstanceDefaults(this, moduleId, true, true);
       const wasTracked = instances.get(moduleId)?.has(this) === true;
       const replaced = restoreNativePageHandoff(this, moduleId);
-      installNativeSetDataTracker(this);
+      installNativeSetDataTracker(this, moduleId);
       // 开发者工具可能在 HMR 事务的短暂保留窗口结束后才对同一 Page 对象重放 onLoad。
       const replayed = !replaced && wasTracked;
       if (replayed) restoreInstanceState(this, moduleId);
@@ -439,7 +480,7 @@ function decorateObject(value, moduleId, prefix = '', trackLifecycle = false, tr
     if (trackLifecycle || typeof attached === 'function') {
       result.lifetimes.attached = function (...args) {
         initializeNativeInstanceDefaults(this, moduleId, true, true);
-        installNativeSetDataTracker(this);
+        installNativeSetDataTracker(this, moduleId);
         trackInstance(this, moduleId);
         return attached?.apply(this, args);
       };

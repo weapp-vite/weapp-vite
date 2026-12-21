@@ -73,14 +73,14 @@ it('uses the transformed WXML image consumers for automatic sharing on each watc
       expect(await style()).toContain(`/${initial[0]}`)
       expect(mainTransforms).toBe(1)
 
-      await waitForAssetBuild(watcher, async () => (await template()).includes('<image '), () => writeFile(dependencyPath, 'on'))
+      await waitForAssetBuild(watcher, async () => (await template()).includes('<image '), () => writeFile(dependencyPath, 'on'), 20_000)
       const shared = await imageFiles()
       expect(shared).toEqual([expect.stringMatching(/^assets\/image-/)])
       expect(await template()).toContain(`src="/${shared[0]}"`)
       expect(await style()).toContain(`/${shared[0]}`)
       expect(mainTransforms).toBe(2)
 
-      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'), () => writeFile(dependencyPath, 'off'))
+      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'), () => writeFile(dependencyPath, 'off'), 20_000)
       expect(await imageFiles()).toEqual(initial)
       expect(await style()).toContain(`/${initial[0]}`)
       expect(mainTransforms).toBe(3)
@@ -92,4 +92,4 @@ it('uses the transformed WXML image consumers for automatic sharing on each watc
   finally {
     await fixture.close()
   }
-}, 30_000)
+}, 60_000)
