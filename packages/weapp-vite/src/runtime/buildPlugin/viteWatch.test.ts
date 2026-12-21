@@ -44,12 +44,14 @@ it.each([false, true])('waits for the first Vite closeBundle before END (rejects
     }
   })
   try {
-    await vi.waitFor(() => expect(info.mock.calls.some(([line]) => line.includes('built in'))).toBe(true))
-    expect(closeBundle).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
     expect(observedClose).not.toHaveBeenCalled()
     expect(end).not.toHaveBeenCalled()
     gate.resolve()
     await ended.promise
+    if (!rejects) {
+      expect(info.mock.calls.some(([line]) => line.includes('built in'))).toBe(true)
+    }
     if (rejects) {
       expect(observedClose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('async-close-fixture') }))
     }
@@ -93,6 +95,15 @@ it('closes a failed build result when the controller owns its first close', asyn
     throw new Error('Expected Vite build to return a watcher')
   }
   const failed = Promise.withResolvers<Extract<RolldownWatcherEvent, { code: 'ERROR' }>>()
+  let controllerClosing: Promise<void> | undefined
+  const originalEmit = watcher.emit
+  watcher.emit = function (event, ...args) {
+    const payload = args[0] as RolldownWatcherEvent | undefined
+    if (event === 'event' && payload?.code === 'ERROR' && payload.result && !controllerClosing) {
+      controllerClosing = closeViteWatchResult(payload.result)
+    }
+    return originalEmit.call(this, event, ...args)
+  }
   watcher.on('event', (event) => {
     if (event.code === 'ERROR') {
       failed.resolve(event)
@@ -101,16 +112,18 @@ it('closes a failed build result when the controller owns its first close', asyn
   try {
     startBuild.resolve()
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining('fixture generateBundle failed'), expect.anything()))
+    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
+    expect(controllerClosing).toBeDefined()
+    const closing = controllerClosing!
+    const finished = vi.fn()
+    void closing.then(finished, finished)
+    expect(finished).not.toHaveBeenCalled()
+    gate.resolve()
     const event = await failed.promise
     expect(event.error.message).toContain('fixture generateBundle failed')
     expect(event.result).toBeDefined()
-    const closing = closeViteWatchResult(event.result)
-    expect(event.result.close()).toBe(closing)
-    const finished = vi.fn()
-    void closing.then(finished, finished)
-    await vi.waitFor(() => expect(closeBundle).toHaveBeenCalledOnce())
-    expect(finished).not.toHaveBeenCalled()
-    gate.resolve()
+    expect(closeViteWatchResult(event.result)).toBe(closing)
+    await expect(event.result.close()).resolves.toBeUndefined()
     await expect(closing).resolves.toBeUndefined()
     expect(closeBundle).toHaveBeenCalledOnce()
   }

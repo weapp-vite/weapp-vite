@@ -73,6 +73,8 @@ Vite 8.4.5 仍含 watcher ready 重复递减路径，因此保留原语义补丁
 
 新精确配对 Vite 8.4.5 / Rolldown 1.5.1 上完整 Web optimizer 诊断仍在立即关闭及 requests-idle 后关闭两种时序留下 `deps_temp_*`。原始缓存清空断言与失败退出保持不变。按维护者授权，仅将同一已知缺陷的必需入口例外绑定到这一精确配对，旧配对、混合配对及后续版本均拒绝复用。
 
+Vite 8.4.5 现在等待 watcher 结果的 `closeBundle`。weapp-vite 的结果 owner 在事件派发期间提供吞错的 Vite 关闭入口，同时保留控制器使用 `closeViteWatchResult` 获取真实拒绝，避免一个关闭钩子错误阻断同一事件的后续监听器。`viteWatch` 定向测试已在 Vite 8.4.5 / Rolldown 1.5.1 和升级前的 8.4.4 / 1.5.0 对照环境通过。
+
 正式资源测试仍保留 512 个 SFC、14 轮编辑、独立 fresh/runtime 对照、两组 off/on/on/off 和原 RSS/heap/数量门限。实际结果及例外适用边界见[编译依赖验收记录](../../patches/compiler-memory.md)。必需契约通过不代表完整资源矩阵通过。
 
 ## Release 只读核查与恢复前提
