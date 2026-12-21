@@ -67,8 +67,8 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
-    "@vue/compiler-sfc": "^3.5.47",
-    "@vue/language-core": "3.4.2",
+    "@vue/compiler-sfc": "^3.5.48",
+    "@vue/language-core": "3.4.4",
     "@weapp-core/schematics": "workspace:*",
     "typescript": "catalog:"
   },

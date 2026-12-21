@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "miniprogram-api-typings": "catalog:",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "wevu": "workspace:*"
   },
   "tsd": {

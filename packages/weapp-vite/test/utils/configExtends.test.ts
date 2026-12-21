@@ -56,11 +56,12 @@ describe('temporary fixture config extends', () => {
       await rebaseTempConfigExtends(source, target)
 
       expect(parseTsconfig(configFile).compilerOptions).toEqual(parseTsconfig(path.join(source, 'config/tsconfig.json')).compilerOptions)
-      await expect(transformConfigImport()).resolves.toMatchObject({
+      const transformed = await transformConfigImport()
+      expect(transformed).toMatchObject({
         code: expect.stringContaining('config-transform-ready'),
         warnings: [],
-        tsconfigFilePaths: expect.arrayContaining([configFile]),
       })
+      expect(transformed.tsconfigFilePaths.map(file => path.normalize(file))).toContain(path.normalize(configFile))
       expect(await readFile(path.join(source, 'config/tsconfig.json'), 'utf8')).toBe(configSource)
       expect(await readFile(configFile, 'utf8')).toContain('// Node config imports use the workspace settings.')
       expect(await readdir(path.dirname(target))).toEqual(parentEntries)

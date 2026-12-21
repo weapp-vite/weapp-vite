@@ -195,6 +195,8 @@ async function initializeFixture(record: SourceRecoveryFixtureRecord, acknowledg
       ...process.env,
       GITHUB_REPOSITORY: 'release-fixture/repository',
       GITHUB_SHA: mainSha,
+      GITHUB_EVENT_NAME: undefined,
+      GITHUB_EVENT_PATH: undefined,
       GITHUB_RUN_ID: 'source-recovery-fixture-run',
       GITHUB_RUN_ATTEMPT: '1',
       GITHUB_OUTPUT: output,

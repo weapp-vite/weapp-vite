@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { createTailwindV4SourceEntryMatcher, resolveProjectSourceFiles } from '@weapp-tailwindcss/engine'
+import { normalizePath } from 'vite'
 import { expect, it, vi } from 'vitest'
 import { createCompiler } from 'weapp-tailwindcss/core'
 import { getCompilerHmrHost } from '../compilerPlugin/hmr'
@@ -156,7 +157,7 @@ it.each(['entry', 'memory', 'cwd', 'base'] as const)('keeps the compiler-resolve
       expect(host.readSource(initial)).toContain('w-[37px]')
       expect(host.readSource(outside)).toBeUndefined()
       expect(host.readSource(output)).toBeUndefined()
-      expect([...new Set(watcher.add.mock.calls.flat(2))]).toEqual([scope])
+      expect([...new Set(watcher.add.mock.calls.flat(2))]).toEqual([normalizePath(scope)])
       expect(sourceOptions).not.toHaveProperty('base', scope)
       const added = path.join(scope, 'added.html')
       const ignored = path.join(root, 'ignored.html')

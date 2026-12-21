@@ -86,8 +86,10 @@ export async function watcherInputs() {
           }],
           server: {
             ...serverConfig(root).server,
-            // Vite 仅在启用 HMR 时响应 env 文件自动重启；端口由系统分配。
-            hmr: { port: 0 },
+            // env 自动重启需要 HMR，但本契约只观察宿主输入，无浏览器客户端。
+            // Vite 会把端口 0 回退到固定端口，因此显式关闭独立 WebSocket 传输。
+            hmr: true,
+            ws: false,
             fs: { allow: [workspace] },
             watch: { useFsEvents: false, usePolling: backend === 'polling', interval: 10, ignored: ['**/ignored.js'] },
           },
