@@ -2,9 +2,9 @@
 
 当前工作区使用官方 Vite `8.4.5` 和 Rolldown `1.5.1`，Vite 保留
 `patches/vite@8.4.5.patch` 的 watcher ready 计数修正，Rolldown 没有补丁。
-Vite+ `1.11.1` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.5000` 和 Vitest `5.1.2`；
+Vite+ `1.11.1` 使用独立的 `@voidzero-dev/vite-plus-core@8.4.4001` 和 Vitest `5.1.2`；
 内置引擎与工作区依赖分别核对实际解析入口和版本。
-本说明不代表本轮产品验证、正式资源验收、跨平台矩阵或真实微信 IDE 验收已经通过。
+本说明不代表跨平台矩阵或真实微信 IDE 验收已经通过。
 
 ## 交付范围
 
@@ -144,9 +144,9 @@ pnpm diagnose:dependency-internals
 - 两组 profiling off/on 按 off/on/on/off 串行执行；默认开销预算为 5%，不放宽正式 workflow 的配置。
 
 用户已接受将该项从当前候选的发布必需验收中豁免，手动资源 workflow、原始失败断言和以上门限保持不变。
-已完成的 classic 首轮仍为失败，完整 off/on/on/off、stateful 及完整资源矩阵尚未通过；
-不得把未执行部分写成通过，也不得用例外声称内存增长已修复。退出例外前须在重新评审的依赖组合上，
-完成原资源矩阵并满足原门限；仅提高版本或补跑一次局部场景不足以解除这一边界。
+在候选 `13ae1da0cca35c84f31de0b7d9f193fdbe4b14b1` 上，使用外层机器租约、冻结依赖和独立构建产物完成了 classic 资源序列。15 个检查点通过，RSS、heap、进程树、watcher、engine、转换调用、输出文件和 GC 趋势均稳定。随后完成两组 classic off/on/on/off，profiling 开销分别为 -1.45% 和 -0.79%，汇总 -1.12%，低于 5% 门槛。stateful 512 页、14 轮序列也通过，资源门槛保持稳定。
+
+此前未经过外层机器租约的 classic 观察仍保留为无效样本，曾出现 GC 次数趋势增长，不能作为候选失败或通过证据。当前受管 classic、profiling 配对和 stateful 结果不再需要该局部例外，但跨平台与真实 IDE 资源验收仍未完成。
 
 函数级 WeakRef 回收或一次诊断内存下降不能替代这些门限。真实微信开发者工具及其宿主内存验收
 仍按 IDE 套件执行，不能用 headless 资源报告替代。

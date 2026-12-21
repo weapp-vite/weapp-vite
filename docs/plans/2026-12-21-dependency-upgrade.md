@@ -44,6 +44,8 @@ catalog、发布包构建依赖与脚手架默认版本会影响消费者，因�
 
 原始 `pnpm audit --json` 共 76 条 advisory，含 7 critical、39 high、26 moderate、4 low。该数值按 advisory 统计，不能作为生产漏洞数量。
 
+升级后复查为 62 条 advisory，含 3 critical、35 high、21 moderate、3 low。减少的 14 条包括 4 条 critical、4 条 high、5 条 moderate 和 1 条 low。该统计仍按 advisory 计数，不代表 62 个独立漏洞或生产受影响项目。
+
 采用限定父依赖及版本的 overrides 处理兼容修复，覆盖 Socket.IO 的 ws、Oxfmt 的 tinypool、COS SDK 的 XML parser、pacote/node-gyp 的 tar、request 的 multipart/query 依赖及 API Extractor 的 semver。保持上游主版本，避免把新版 API 强行注入旧调用方。
 
 剩余风险必须按实际调用链处理。
@@ -81,13 +83,18 @@ registry 已存在 0.1.0，记录的完整性为 `sha512-cb4PNS13y8Hwjthou6Z3Ctz
 
 错误列出的来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。但后续维护者发起的 [恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 已证明，直接使用该来源执行 `mode=publish` 会在 plan 阶段被 `Source must contain prepared release versions and no pending intents` 拒绝。不能把原建议命令当作已验证可用的恢复方案，也不应重复触发相同输入。
 
-下一步先由发布工具维护者解决“同一来源同时含已准备包和待处理 intent”的恢复边界，提供原生受支持的恢复入口，并核对原 tarball、来源及 registry 证明。之后由维护者人工执行恢复，确认旧包不重复上传、checkpoint 与 completion record 均完成，再以当前 main 的 `mode=auto` 处理新 intent。本轮不调度发布、不改 ledger/版本、不使用 `publish-unpublished` 绕过保护，也不混入原工作分支的 Release 修复。
+在上述失败之后，主线已于 [提交 b404154e96](https://github.com/weapp-vite/weapp-vite/commit/b404154e96cd023fdc7c07ada9bd0a83953274c6) 更新到 `repoctl@6.6.15`，并增加精确候选包级 pending-intent 检查。现在无关包的 changeset 会保留且不阻止恢复，仍指向 prepared package 的 intent 继续被拒绝。该提交被作为最新 main 基线同步，Release 修复不在本依赖 PR 的差异中。
+
+这项修复尚未用原来源重新运行远端恢复。维护者需先核对 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177` 的待处理 intent 均不属于 prepared packages，以及 npm tarball、registry integrity 和来源证明。之后由维护者按仓库指南人工执行来源恢复，确认旧包未重复上传且 checkpoint 与 completion record 完成，再用当前 main 的 `mode=auto` 处理其余 intent。本轮不调度发布或恢复，不改 ledger/版本，不使用 `publish-unpublished` 绕过保护。
 
 ## 验证记录
 
 候选验证持续补充，失败、豁免和未执行项分别记录。
 
 - 冻结安装、Rolldown 1.5.1 单版本和 catalog/脚手架同步通过。
-- 包构建 54/54 通过，PR admission 140 项通过，PR Actions 62 文件、1202 测试通过。
-- 路径与版本例外定向测试 4 文件、36 测试通过。tooling 类型检查通过，quick 适用检查通过，其余完整包、消费和 runtime 范围继续由独立入口与 CI 承担。
+- 包构建 54/54 通过，PR admission 140 项通过，PR Actions 62 文件、1202 测试通过。公开类型 97 项通过，全仓 lint 80 项通过。
+- 路径、版本例外及行为回归定向测试 5 文件、52 测试通过。tooling 类型检查、dependency contracts、corpus 11 项回归及 quick 适用检查通过。
 - Vite 必需五项产品契约通过，报告保留已豁免 Web optimizer 及完整清单的区别。完整诊断保留上述真实失败，fixture 与机器租约收尾已确认。
+- 完整根测试的一次运行与并行 quick build 竞争产物后取消，未计作通过，需在隔离验证中重跑。两个本地 512 页资源初测未经过外层机器租约，标记为观察结果，不计正式验收。stateful 观察通过，classic 的 GC 次数增长失败，正在与主线配对复测。正式 profile off/on/on/off 矩阵仍未通过。
+- GitHub PR #1530 已作为草稿建立。主线在分支准备期间新增两个提交，已同步最新基线。Windows 原生 CI、strict 包消费、模板构建、完整根测试和所有远端门槛仍待对应结果。
+- 本机存在非本任务手动 DevTools 项目，专项 IDE 未运行。窗口、认证态和关联进程均未触碰。headless 结果不替代真实 IDE。

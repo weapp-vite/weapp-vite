@@ -41,6 +41,7 @@ describe('version-bound Vite acceptance exception', () => {
   it.each([
     { vite: '8.4.1', rolldown: '1.5.0' },
     { vite: '8.4.4', rolldown: '1.3.4' },
+    { vite: '8.4.4', rolldown: '1.5.0' },
     { vite: '8.4.5', rolldown: '1.5.0' },
     { vite: '8.4.4', rolldown: '1.5.1' },
     { vite: '8.4.6', rolldown: '1.5.1' },
