@@ -312,6 +312,7 @@ describe('e2e suite manifest', () => {
   })
 
   it.each([
+    ['ide/hmr-native-template-fallback.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.wv.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.vite.runtime.test.ts', '1800000'],
     ['ide/hmr-capability-fallback.vite-plus.runtime.test.ts', '1800000'],
