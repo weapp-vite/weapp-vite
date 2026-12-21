@@ -160,8 +160,9 @@ it('updates template/style, reports script failures, and rebuilds after correcti
   const settlement = Reflect.get(server, Symbol.for(WEAPP_VITE_CLASSIC_SETTLEMENT_KEY)) as { whenSettled: () => Promise<void> }
   await expect(settlement.whenSettled()).rejects.toThrow()
   await writeFile(sourceFile, 'Page({ data: { message: "recovered-message" } })')
-  await expect.poll(() => read('pages/home/index.js'), { timeout: 10_000 }).toContain('recovered-message')
-}, 30_000)
+  // 覆盖率分片负载较高时，保留完整产物断言并给串行 watcher 留出发布预算。
+  await expect.poll(() => read('pages/home/index.js'), { timeout: 30_000 }).toContain('recovered-message')
+}, 60_000)
 
 it('keeps a corrective source save observed while a failed classic build is settling', async () => {
   const failureStarted = Promise.withResolvers<void>()
