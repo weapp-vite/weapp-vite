@@ -174,6 +174,90 @@ describe('stateful HMR host lifecycle tracking', () => {
     expect(activePage.setData).toHaveBeenLastCalledWith({ count: 1, input: 'held', label: 'first' })
   })
 
+  it.each(['native', 'wevu'] as const)('keeps %s event receiver state across consecutive updates with a stale page wrapper', (kind) => {
+    const activePages: HostInstance[] = []
+    const runtime = createRuntime({ getCurrentPages: () => activePages })
+    const source = {
+      data: { count: 0, input: '' },
+      onLoad() {},
+      increment(this: HostInstance) {
+        this.setData({ ...this.data, count: this.data.count + 1 })
+      },
+    }
+    const refresh = (instance: HostInstance, snapshot?: HostInstance['data']) => instance.setData(snapshot ?? instance.data)
+    const register = (step: number) => {
+      const next = { ...source, increment(this: HostInstance) {
+        this.setData({ ...this.data, count: this.data.count + step })
+      } }
+      return runtime.bridge.Page(kind === 'wevu'
+        ? runtime.bridge.trackWevuComponent({ ...next, methods: { increment: next.increment } }, refresh)
+        : next)
+    }
+    const definition = register(1)
+    const increment = kind === 'wevu' ? definition.methods!.increment! : definition.increment!
+    const page = () => Object.assign(createHost(), { is: 'pages/counter', __wxWebviewId__: 10 })
+    const active = Object.assign(page(), { route: 'pages/counter' })
+    activePages.push(active)
+    definition.onLoad!.call(active)
+    active.setData({ count: 1, input: 'held' })
+
+    runtime.bridge.beginUpdate()
+    register(2)
+    runtime.finishUpdate()
+    for (let attempt = 0; attempt < 41; attempt++) {
+      runtime.runScheduledTimers()
+    }
+    const receiver = page()
+    receiver.data = { ...active.data }
+    increment.call(receiver)
+    expect(receiver.data).toEqual({ count: 3, input: 'held' })
+    runtime.runScheduledTimers()
+
+    runtime.bridge.beginUpdate()
+    register(1)
+    runtime.finishUpdate()
+
+    expect(receiver.data).toEqual({ count: 3, input: 'held' })
+    expect(active.data).toEqual({ count: 3, input: 'held' })
+    increment.call(receiver)
+    expect(receiver.data).toEqual({ count: 4, input: 'held' })
+    expect(runtime.instanceCount()).toBe(1)
+  })
+
+  it.each(['native', 'wevu'] as const)('hands off %s component state when DevTools replaces it before the first patch', (kind) => {
+    const runtime = createRuntime()
+    const mounted = new WeakSet<object>()
+    const refresh = (instance: HostInstance, snapshot?: HostInstance['data']) => {
+      mounted.add(instance)
+      instance.setData(snapshot ?? { count: 0, input: '' })
+    }
+    const source = {
+      data: { count: 0, input: '' },
+      lifetimes: { attached(this: HostInstance) {
+        if (!mounted.has(this)) {
+          refresh(this)
+        }
+      } },
+      methods: { increment(this: HostInstance) { this.setData({ count: this.data.count + 1, input: 'held' }) } },
+    }
+    runtime.bridge.Component(kind === 'wevu' ? runtime.bridge.trackWevuComponent(source, refresh) : { ...source, lifetimes: {} })
+    const [definition] = runtime.bridge.takeNativeDefinitions('Component')
+    const host = () => Object.assign(createHost(), { is: 'pages/counter', __wxWebviewId__: 10 })
+    const current = host()
+    definition!.lifetimes!.attached!.call(current)
+    definition!.methods!.increment!.call(current)
+    definition!.lifetimes!.detached!.call(current)
+
+    const replacement = host()
+    definition!.lifetimes!.attached!.call(replacement)
+
+    expect(replacement.data).toEqual({ count: 1, input: 'held' })
+    runtime.bridge.beginUpdate()
+    runtime.finishUpdate()
+    expect(replacement.data).toEqual({ count: 1, input: 'held' })
+    expect(runtime.instanceCount()).toBe(1)
+  })
+
   it('restores the active page snapshot when DevTools replays onLoad on the same instance after a patch', () => {
     const runtime = createRuntime()
     const onLoad = vi.fn()

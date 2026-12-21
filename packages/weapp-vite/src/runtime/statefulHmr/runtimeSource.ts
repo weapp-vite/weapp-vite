@@ -132,6 +132,7 @@ const wevuRefreshes = new Map();
 const wevuDisposals = new Map();
 const wevuRefreshGenerations = new Map();
 const wevuInstanceGenerations = new WeakMap();
+const pendingWevuInstanceRefreshes = new WeakSet();
 let nativeLifecycleReplayInstances = new WeakSet();
 const nativeSetDataTrackedInstances = new WeakSet();
 const nativeUpdateSnapshots = new Map();
@@ -226,15 +227,35 @@ function trackInstance(instance, moduleId) {
   const values = getInstances(moduleId);
   const viewId = pageViewId(instance);
   const route = pageRoute(instance);
+  let inherited = false;
+  const handoff = nativePageHandoffs.get(moduleId)?.get(viewId);
+  if (typeof viewId === 'number' && route && handoff?.route === route && !instanceSnapshots.has(instance)) {
+    instanceSnapshots.set(instance, handoff.snapshot);
+    nativePageHandoffs.get(moduleId)?.delete(viewId);
+    if (nativePageHandoffs.get(moduleId)?.size === 0) nativePageHandoffs.delete(moduleId);
+    inherited = true;
+  }
   if (typeof viewId === 'number' && route) {
     for (const previous of values) {
       if (previous !== instance && pageViewId(previous) === viewId && pageRoute(previous) === route) {
+        if (!instanceSnapshots.has(instance)) {
+          rememberInstanceState(previous, moduleId);
+          const snapshot = instanceSnapshots.get(previous);
+          if (snapshot) {
+            instanceSnapshots.set(instance, snapshot);
+            inherited = true;
+          }
+        }
         values.delete(previous);
         instanceSnapshots.delete(previous);
       }
     }
   }
   values.add(instance);
+  if (inherited) {
+    restoreInstanceState(instance, moduleId);
+    if (wevuRefreshes.has(moduleId)) pendingWevuInstanceRefreshes.add(instance);
+  }
   if (instanceSnapshots.has(instance)) return;
   const snapshot = (suppressLifecycles || preserveNativeInstanceState) && moduleSnapshots.get(moduleId);
   if (snapshot) {
@@ -293,26 +314,12 @@ function restoreInstanceState(instance, moduleId) {
 }
 function rememberTrackedInstances() {
   nativeUpdateSnapshots.clear();
-  const currentPages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   for (const [moduleId, values] of instances) {
     for (const instance of values) {
       const viewId = pageViewId(instance);
       const route = pageRoute(instance);
-      const currentPage = currentPages.find(page => pageViewId(page) === viewId
-        && pageRoute(page) === route);
-      if (currentPage === instance && instance.data && typeof instance.data === 'object') {
-        const snapshot = { data: cloneInstanceData(instance.data), moduleId };
-        instanceSnapshots.set(instance, snapshot);
-        moduleSnapshots.set(moduleId, snapshot);
-      }
-      else if (currentPage?.data && typeof currentPage.data === 'object') {
-        const snapshot = { data: cloneInstanceData(currentPage.data), moduleId };
-        instanceSnapshots.set(instance, snapshot);
-        moduleSnapshots.set(moduleId, snapshot);
-      }
-      else {
-        rememberInstanceState(instance, moduleId);
-      }
+      // 页面栈包装对象可能停留在上次 HMR 的数据，以实际事件接收者保存当前状态。
+      rememberInstanceState(instance, moduleId);
       const snapshot = instanceSnapshots.get(instance);
       if (typeof viewId === 'number' && route && snapshot) {
         let moduleSnapshotsByView = nativeUpdateSnapshots.get(moduleId);
@@ -366,11 +373,11 @@ function reconcileCurrentNativePages() {
       if (!previous && (!handoff || handoff.route !== route)) continue;
       const snapshot = updateSnapshot?.route === route
         ? updateSnapshot.snapshot
-        : handoff?.snapshot || (previous && instanceSnapshots.get(previous));
+        : (previous && instanceSnapshots.get(previous)) || handoff?.snapshot;
       if (!snapshot) continue;
-      if (previous) values.delete(previous);
       instanceSnapshots.set(page, snapshot);
-      values.add(page);
+      // 同步页面栈的可见数据，同时保留持有最新交互状态的接收者。
+      if (!previous) values.add(page);
       restoreInstanceState(page, moduleId);
       if (handoff) {
         nativePageHandoffs.get(moduleId)?.delete(viewId);
@@ -384,7 +391,7 @@ function reconcileCurrentNativePages() {
 function refreshWevuInstance(instance, moduleId) {
   if (!instance || (typeof instance !== 'object' && typeof instance !== 'function')) return;
   const generation = wevuRefreshGenerations.get(moduleId) || 0;
-  if (generation === 0 && !suppressLifecycles) return;
+  if (generation === 0 && !suppressLifecycles && !pendingWevuInstanceRefreshes.has(instance)) return;
   let generations = wevuInstanceGenerations.get(instance);
   if (generations?.get(moduleId) === generation) return;
   const refresh = wevuRefreshes.get(moduleId);
@@ -392,6 +399,7 @@ function refreshWevuInstance(instance, moduleId) {
   restoreInstanceState(instance, moduleId);
   const snapshot = instanceSnapshots.get(instance) || moduleSnapshots.get(moduleId);
   refresh(instance, cloneInstanceData(snapshot?.data));
+  pendingWevuInstanceRefreshes.delete(instance);
   rememberRefreshedInstanceState(instance, moduleId);
   if (!generations) wevuInstanceGenerations.set(instance, generations = new Map());
   generations.set(moduleId, generation);
@@ -691,8 +699,8 @@ globalThis[bridgeKey] = {
       markNativeLifecycleReplayInstances();
       let reconciliationAttempts = 0;
       const finishLifecyclePreservation = () => {
-        reconcileCurrentNativePages();
         if (lifecycleSuppressionGeneration !== generation) return;
+        reconcileCurrentNativePages();
         const pendingHandoffs = [...nativePageHandoffs.values()].some(value => value.size > 0);
         const pendingUpdates = [...nativeUpdateSnapshots.values()].some(value => value.size > 0);
         if (typeof getCurrentPages === 'function' && (pendingHandoffs || pendingUpdates) && reconciliationAttempts++ < 40) {
