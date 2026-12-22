@@ -77,7 +77,7 @@ export type ParsedRouterFactory = <const P extends Record<string, RouteParsers>,
 
 function readField(field: Field, input: Wire | undefined, label: string) {
   const missing = input === undefined
-  if (!missing || (field.format === 'array' && field.default === undefined)) {
+  if (!missing || (!field.required && field.format === 'array' && field.default === undefined)) {
     let value: unknown
     try {
       if (field.format === 'array') {

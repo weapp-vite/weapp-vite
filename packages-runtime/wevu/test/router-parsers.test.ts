@@ -11,6 +11,7 @@ import {
   onBeforeRouteUpdate,
   parseQuery,
   stringifyQuery,
+  useRoute,
   useScrollRestoration,
 } from '@/router'
 import { clearActiveRouter } from '@/router/instance'
@@ -110,6 +111,17 @@ it('uses array defaults before parsing missing values and propagates failed empt
   expect(router.resolve('/list?ids=x').query.ids).toEqual(['all'])
   expect(() => router.resolve('/strict?ids=x')).toThrow(error)
   expect(get).toHaveBeenLastCalledWith([])
+})
+
+it('rejects a missing required array before the empty-array fallback', () => {
+  const router = createRouter({
+    routes: [{ name: 'list', path: '/list' }],
+    routeParsers: {
+      list: { query: { ids: { required: true, format: 'array', get: values => values, set: (ids: string[]) => ids } } },
+    },
+  })
+  expect(() => router.resolve('/list')).toThrow('list.query.ids')
+  expect(router.resolve('/list?ids=1&ids=2').query.ids).toEqual(['1', '2'])
 })
 
 it('rejects incomplete parsers before resolving a location', () => {
@@ -337,6 +349,9 @@ describe('routeParsers boundaries and cross-feature integration', () => {
       setCurrentInstance(pageA as any)
       setCurrentSetupContext({ instance: pageA, emit: vi.fn(), attrs: {}, slots: {} })
       scope.run(() => {
+        const route = useRoute()
+        expect(route.query.page).toBe(1)
+        expect(route.params.id).toBe(1)
         onBeforeRouteLeave(() => allowLeave)
         onBeforeRouteUpdate((to, from) => {
           updateEvents.push({ fromId: from.params.id, toId: to.params.id, toPage: to.query.page })

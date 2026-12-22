@@ -24,7 +24,7 @@ import { runBackNavigationGuards } from './backNavigation'
 import { createComponentGuardRegistry, registerRouterComponentGuards } from './componentGuards'
 import { resolveHistory } from './historyDriver'
 import { registerInitialNavigationRunner } from './initialNavigation'
-import { registerRouterHistory, setActiveRouter } from './instance'
+import { registerRouterHistory, routeEnrichers, setActiveRouter } from './instance'
 import { createNavigationApi } from './navigationApi'
 import { createNavigationFailure, isNavigationFailure } from './navigationCore'
 import { createNavigationResultController } from './navigationResult'
@@ -302,6 +302,9 @@ export function createRouter<TRouteMap extends object = WevuNamedRouteMap>(
 
   registerRouterComponentGuards(router, componentGuards)
   registerRouterHistory(router, historyAdapter)
+  if (options.routeParsers) {
+    routeEnrichers.set(router, enrichRouteRecordState)
+  }
   setActiveRouter(router)
   if (syncWithNative) {
     registerInitialNavigationRunner(router, runInitialNavigation, initialNavigationTimeout, initialNavigationMode)

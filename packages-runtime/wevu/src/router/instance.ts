@@ -8,6 +8,8 @@ const ROUTER_INSTANCE_KEY = Symbol('wevu.router.instance')
 
 let activeRouter: RouterNavigation | undefined
 const routerHistories = new WeakMap<RouterNavigation, ResolvedRouterHistoryAdapter>()
+// 原生页面和同步广播已经是位置快照，不应作为业务导航目标再次调用字段 set。
+export const routeEnrichers = new WeakMap<RouterNavigation, (route: RouteLocationNormalizedLoaded) => RouteLocationNormalizedLoaded>()
 
 export function setActiveRouter(router: RouterNavigation) {
   activeRouter = router
