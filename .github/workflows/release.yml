@@ -98,6 +98,13 @@ jobs:
         with:
           ref: ${{ inputs.source-sha || github.sha }}
           persist-credentials: false
+      - name: Check out native artifact receipt tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          sparse-checkout: scripts/nativeAddonPublication
+          persist-credentials: false
       - name: Set up Node.js
         uses: ./.github/actions/setup-node-pnpm
         with:
@@ -113,6 +120,8 @@ jobs:
         run: pnpm --filter @weapp-vite/ast-native native:build
       - name: Validate the target package
         run: node scripts/nativeAddonPublication/validate.mjs --target=${{ matrix.id }} --require-binaries --assert-runtime
+      - name: Record native artifact source and digest
+        run: node release-tools/scripts/nativeAddonPublication/artifactReceipt.mjs --target=${{ matrix.id }} --root="$GITHUB_WORKSPACE"
       - name: Upload the target package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
