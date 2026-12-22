@@ -16,6 +16,16 @@
 
 `main`、`alpha`、`beta`、`rc`、`next` 的推送继续进入六个原生阶段：plan、verify、prepare、upload、confirm、finalize。plan、仓库 preflight、verify 共用 45 分钟；verify 成功后仅重置一次截止时间，prepare、upload、confirm、finalize 另共用完整 45 分钟。后续阶段不会逐阶段续期，GNU timeout 的 TERM/KILL 宽限也计入预算。job 上限为 120 分钟，其余时间留给安装、缓存、归档与清理。全部质量脚本、版本联动、进程组终止和 Marketplace hook 保留。
 
+当 `Release verify` 报告 `Prepared releases must finish before consuming new intents`，表示先前已准备的发布批次尚未完成。该保护会阻止当前运行消费新的 changeset。先检查失败运行的 `npm-publish-progress-<run>` artifact、GitHub release/tag、registry 精确版本与 provenance，再按错误列出的原始 `source-sha` 从 `main` 恢复：
+
+```sh
+gh workflow run release.yml --ref main -f mode=publish -f source-sha=<错误输出中的完整来源 SHA>
+```
+
+恢复按原来源继续未完成阶段。它只处理来源提交中变更或登记的 prepared package，不消费其他包的待处理 changeset；若待处理 changeset 仍指向 prepared package，则停止并要求选用正确的 merged version commit。不能改用 `publish-unpublished`、递增版本、手改账本或只重跑失败 job。registry、tag 或 provenance 与来源无法核实时停止并排查，不覆盖现有版本。确认远端 checkpoint 和 completion record 均为 complete 后，再运行 `mode=auto` 处理仍待处理的 changeset。
+
+2026-12-21 的 [Release 运行 50753317772](https://github.com/weapp-vite/weapp-vite/actions/runs/50753317772) 在 `verify` 阶段遇到该保护。native addon 构建成功，`repoctl-ci-progress.json` 显示 action 为 `prepare`，`publish` 为 false；失败运行没有进入 release upload。待恢复批次是 `@wevu/echarts@0.1.0`，来源为 `61b864059f8dd17ebda42e5e4251eb2ca0ad5177`。该来源只准备了 ECharts 版本，同时保留了其他包的 46 份待处理 changeset。[恢复运行 50771838539](https://github.com/weapp-vite/weapp-vite/actions/runs/50771838539) 证明旧版 source-recovery 会因这些无关 intent 拒绝运行。仓库补丁现在按 prepared package 检查待处理 intent，并保留其余 changeset 原样；随后可按上面的来源恢复，再让自动运行处理剩余 intent。
+
 npmmirror 已从 `afterPublish` 移出。只有 finalize 生成真实 completion record 后，独立 `mirror` job 才下载本次 run 的 `pnpm-publish-summary.json`，通过 `REPO_RELEASE_PUBLISH_SUMMARY` 同步精确包版本。发布摘要 artifact 使用 `npm-publish-progress-<run>` 的稳定名称，重跑 failed jobs 时仍能复用 release job 首次成功上传的摘要。repoctl 的镜像同步有两个 worker，但 `--timeout` 是整个批次共享的截止时间；当前批次约 53 个包需要更长的总预算，因此固定为 900 秒，step 上限为 16 分钟，job 上限为 20 分钟。镜像失败保留逐包警告、task ID 和重试命令，job 失败也不阻塞发布记账、npm 队列或文档部署。需要重试时下载该运行的 `npm-publish-progress-<run>` artifact，再执行：
 
 ```sh

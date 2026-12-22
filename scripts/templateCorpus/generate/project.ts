@@ -1,5 +1,6 @@
 import type { FrameworkRelease, FrameworkTarget, GenerationIdentity } from './types'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { corpusHash, corpusJson } from '../archive'
 import { createAntProject } from './ant'
 import { createMpxProject } from './mpx'
@@ -7,6 +8,8 @@ import { createTaroProject } from './taro'
 import { createUniProject } from './uni'
 
 export { validateGenerationIdentity } from './identity'
+
+const { packageManager } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { packageManager: string }
 
 /** 仅使用本仓库维护的编译配置；不会执行采集仓库的 scripts 或配置文件。 */
 export function createControlledProject(release: FrameworkRelease, target: FrameworkTarget, inputDependencies: Record<string, string> = {}) {
@@ -31,7 +34,7 @@ export function createControlledProject(release: FrameworkRelease, target: Frame
     name: 'template-corpus-controlled-build',
     version: '0.0.0',
     private: true,
-    packageManager: 'pnpm@12.29.0',
+    packageManager,
     dependencies: project.dependencies,
   })}\n`
   project.files['pnpm-workspace.yaml'] = 'packages: []\n'

@@ -1,0 +1,54 @@
+diff --git a/dist/workspace-tasks-5512fbee.mjs b/dist/workspace-tasks-5512fbee.mjs
+index f7b81db512f591223a6e40e9805140591b319ba0..7c1e981e40a3d07a90f8595960ca519260813788 100644
+--- a/dist/workspace-tasks-5512fbee.mjs
++++ b/dist/workspace-tasks-5512fbee.mjs
+@@ -10675,6 +10675,31 @@ function hasGitChanges(options) {
+ async function hasPendingIntents(cwd) {
+ 	return (await readPendingIntents(cwd)).length > 0;
+ }
++async function hasPendingIntentsForCandidates(cwd, candidates) {
++	const pending = await readPendingIntents(cwd);
++	if (!pending.length || !candidates.length) return false;
++	const root = await realpath(cwd);
++	const ledger = await readLedger(cwd);
++	const config = YAML.parse(await readFile(path.join(cwd, "pnpm-workspace.yaml"), "utf8"));
++	const workspace = await getWorkspacePackages(cwd, {
++		ignorePrivatePackage: false,
++		ignoreRootPackage: false
++	});
++	const candidateNames = new Set(candidates.map((pkg) => pkg.name));
++	for (const filename of pending) {
++		const intentId = path.basename(filename, ".md");
++		for (const [reference, bump] of parseIntent(await readFile(path.join(cwd, filename), "utf8"), filename)) {
++			if (bump === "none") continue;
++			const pkg = workspace.find((item) => item.manifest.name === reference || (path.relative(root, item.rootDir) || ".") === (reference.replace(/^\.\//, "") || "."));
++			if (!pkg) continue;
++			const name = pkg.manifest.name ?? "";
++			const dir = path.relative(root, pkg.rootDir) || ".";
++			const lane = config.versioning?.lanes?.[name] ?? config.versioning?.lanes?.[dir];
++			if (candidateNames.has(name) && !isIntentConsumed(ledger, intentId, name, dir, lane)) return true;
++		}
++	}
++	return false;
++}
+ function resolveBranch(options) {
+ 	return options.branch?.trim() || getReleaseEnv(options)["GITHUB_REF_NAME"]?.trim() || capture("git", [
+ 		"rev-parse",
+@@ -15764,7 +15789,7 @@ async function recoverSource(options, source) {
+ 		const name = options.packageName ?? env["REPO_RELEASE_PACKAGE"];
+ 		const version = options.packageVersion ?? env["REPO_RELEASE_VERSION"];
+ 		if ((name || version) && !candidates.some((pkg) => pkg.name === name && pkg.version === version)) throw new ReleaseCommandError("Requested package/version is not part of the source release");
+-		if (await hasPendingIntents(cwd)) throw new ReleaseCommandError("Source contains unconsumed release requests; select the merged version commit");
++		if (await hasPendingIntentsForCandidates(cwd, candidates)) throw new ReleaseCommandError("Source contains unconsumed release requests for prepared packages; select the merged version commit");
+ 		const github = resolveGitHub(options);
+ 		let selected = candidates;
+ 		const repository = env["GITHUB_REPOSITORY"];
+@@ -16145,7 +16170,7 @@ async function stagedSource(options, create = false, install = false) {
+ 	clearWorkspaceCache();
+ 	const candidates = await readSourceCandidates(recovery, source);
+ 	assertReleaseLineVersions(rule, candidates);
+-	if (!candidates.length || await hasPendingIntents(cwd)) throw new ReleaseCommandError("Source must contain prepared release versions and no pending intents");
++	if (!candidates.length || await hasPendingIntentsForCandidates(cwd, candidates)) throw new ReleaseCommandError("Source must contain prepared release versions without pending intents for those packages");
+ 	const name = options.packageName ?? env["REPO_RELEASE_PACKAGE"];
+ 	const version = options.packageVersion ?? env["REPO_RELEASE_VERSION"];
+ 	if ((name || version) && !candidates.some((pkg) => pkg.name === name && pkg.version === version)) throw new ReleaseCommandError("Requested package/version is not part of the source release");
