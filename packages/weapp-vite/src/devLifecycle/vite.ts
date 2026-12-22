@@ -124,8 +124,12 @@ function installEnvWatch(server: ViteDevServer) {
 
 /** 启动屏障的失败上限；正常启动会在首轮登记完成后立即通过。 */
 const HOST_WATCHER_STARTUP_TIMEOUT_MS = 30_000
+/** Vite 8 内置 Chokidar 对同一路径 change 事件的节流窗口。 */
+const HOST_WATCHER_CHANGE_THROTTLE_MS = 50
+/** 启动屏障在宿主窗口结束后保留的调度余量。 */
+const HOST_WATCHER_SETTLE_PADDING_MS = 20
 
-/** 等待宿主 watcher 完成首轮登记；轮询后端还需跨过一个 interval 才具备稳定基线。 */
+/** 等待宿主 watcher 完成首轮登记和轮询事件窗口，避免返回后立即保存丢失。 */
 export async function waitForHostWatcherStartup(server: ViteDevServer) {
   const config = server.config as ViteDevServer['config'] | undefined
   const watch = config?.server?.watch
@@ -157,9 +161,34 @@ export async function waitForHostWatcherStartup(server: ViteDevServer) {
     }
     await new Promise(resolve => setTimeout(resolve, 10))
   }
-  if (typeof watch === 'object' && watch.usePolling) {
-    // 轮询后端在首轮登记后仍需一个完整 interval 才具备稳定基线；不能按固定上限截断。
-    await new Promise(resolve => setTimeout(resolve, (watch.interval ?? 100) + 20))
+  const watcherOptions = watcher.options as typeof watcher.options & {
+    usePolling?: boolean
+    interval?: number
+    awaitWriteFinish?: false | { stabilityThreshold?: number, pollInterval?: number }
+  }
+  const polling = watcherOptions.usePolling
+    ?? (typeof watch === 'object' && watch.usePolling === true)
+  if (polling) {
+    // 使用 Vite 实际解析后的选项。首轮扫描结束后，轮询采样、Chokidar change 节流和写入稳定窗口仍可能在事件队列中。
+    const interval = typeof watcherOptions.interval === 'number' && Number.isFinite(watcherOptions.interval)
+      ? watcherOptions.interval
+      : typeof watch === 'object' && typeof watch.interval === 'number' && Number.isFinite(watch.interval)
+        ? watch.interval
+        : 100
+    const awaitWriteFinish = watcherOptions.awaitWriteFinish
+      ?? (typeof watch === 'object' && watch.awaitWriteFinish && typeof watch.awaitWriteFinish === 'object'
+        ? watch.awaitWriteFinish
+        : undefined)
+    const writeFinishWindow = awaitWriteFinish && typeof awaitWriteFinish === 'object'
+      ? (typeof awaitWriteFinish.stabilityThreshold === 'number' && Number.isFinite(awaitWriteFinish.stabilityThreshold)
+          ? awaitWriteFinish.stabilityThreshold
+          : 2_000)
+        + (typeof awaitWriteFinish.pollInterval === 'number' && Number.isFinite(awaitWriteFinish.pollInterval)
+          ? awaitWriteFinish.pollInterval
+          : 100)
+      : 0
+    const settleWindow = Math.max(interval, HOST_WATCHER_CHANGE_THROTTLE_MS, writeFinishWindow)
+    await new Promise(resolve => setTimeout(resolve, settleWindow + HOST_WATCHER_SETTLE_PADDING_MS))
   }
 }
 
