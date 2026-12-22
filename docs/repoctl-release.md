@@ -4,6 +4,20 @@
 
 发布配置启用 `commands.release.notes.mode: 'summary'`。当完整说明接近 GitHub PR 正文上限时，repoctl 会合并共享来源的条目并折叠详细内容，同时保留每个包的版本和 CHANGELOG 链接。
 
+## 复用已通过的 native 构建
+
+GitHub-hosted macOS ARM64 runner 受共享队列调度，不能为单次工作流提高优先级。若某次正式 Release 的六个 native build job 都成功，之后的发布阶段才失败，可从主线手动运行 Release 并填写 `mode=publish`、原始 `source-sha`、`native-run-id` 和已人工核实的 Marketplace acknowledgement。`native-run-id` 使用六个平台都构建成功的原 Release run ID，无需重跑六平台构建。
+
+恢复入口仅接受本仓库 `main` 上通过 `workflow_dispatch` 启动的 `publish`。选择阶段验证 run 所属仓库与工作流、主线提交、事件、run/attempt、六个成功 job 及六份未过期 artifact，下载时再校验 artifact 摘要。恢复包在临时目录逐份核验来源 SHA、平台包版本及二进制 SHA-256 后才写入工作区；release plan 和完整 verify 仍会对当前恢复轮次运行。请同时确认 registry 已有发布、Marketplace 版本准确，且 Marketplace tag 指向原发布提交，再勾选 acknowledgement。任一证据不符时停止恢复，不使用新的 tag、版本或构建来源替代。
+
+```sh
+gh workflow run release.yml --ref main \
+  -f mode=publish \
+  -f source-sha=<原始来源提交 SHA> \
+  -f native-run-id=<六个 native job 全部成功的 Release run ID> \
+  -f acknowledge-marketplace-hook=true
+```
+
 ## Release verify 的模板测试
 
 2026-12-14 的 [Wevu TDesign](https://github.com/weapp-vite/weapp-vite/actions/runs/49237069293) 和 [Vant](https://github.com/weapp-vite/weapp-vite/actions/runs/49244499053) 页面测试先后触发 30 秒超时。多个模板在上游测试完成后同时构建，Vant 的一次构建就占了 25.9 秒，渲染和断言也在同一个用例内计时。

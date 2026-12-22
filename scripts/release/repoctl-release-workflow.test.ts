@@ -20,6 +20,7 @@ interface WorkflowStep {
 }
 
 interface ReleaseWorkflow {
+  on: { workflow_dispatch: { inputs: Record<string, { type: string, required: boolean }> } }
   concurrency?: Record<string, unknown>
   env?: Record<string, unknown>
   jobs?: {
@@ -31,6 +32,7 @@ interface ReleaseWorkflow {
     }
     'release'?: {
       'needs'?: string
+      'permissions'?: Record<string, string>
       'concurrency'?: Record<string, unknown>
       'timeout-minutes'?: number
       'if'?: string
@@ -69,11 +71,12 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
     'group': `npm-release-${githubExpression('github.ref')}`,
     'cancel-in-progress': false,
   })
-  assert.equal(job?.if, githubExpression('github.event_name != \'schedule\' && inputs.mode != \'nightly\' && inputs.mode != \'oidc-audit\' && inputs.mode != \'bootstrap\''))
+  const reuse = 'github.event_name == \'workflow_dispatch\' && inputs.mode == \'publish\' && inputs.native-run-id != \'\''
+  assert.equal(job?.if, githubExpression(`!cancelled() && github.repository == 'weapp-vite/weapp-vite' && github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' && (needs.native-addon-build.result == 'success' || (needs.native-addon-build.result == 'skipped' && ${reuse}))`))
   assert.equal(job?.['runs-on'], 'ubuntu-latest')
   assert.equal(job?.needs, 'native-addon-build')
   assert.equal(nativeBuild?.['runs-on'], githubExpression('matrix.runner'))
-  assert.equal(nativeBuild?.if, githubExpression('github.repository == \'weapp-vite/weapp-vite\' && ((github.event_name == \'schedule\' && github.event.schedule == \'17 22 * * *\') || github.event_name == \'push\' || (github.event_name == \'workflow_dispatch\' && inputs.mode != \'oidc-audit\' && inputs.mode != \'bootstrap\'))'))
+  assert.equal(nativeBuild?.if, githubExpression(`github.repository == 'weapp-vite/weapp-vite' && ((github.event_name == 'schedule' && github.event.schedule == '17 22 * * *') || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' && !(inputs.mode == 'publish' && inputs.native-run-id != '')))`))
   const ciToolchain = JSON.parse(await fs.readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.github/ci-toolchain.json'), 'utf8')) as {
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
   }
@@ -185,6 +188,39 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
     'test:types',
   ])
   assert.equal(repoctlConfig.commands.upgrade.noOverwrite, true)
+})
+
+it('uses only validated native artifact IDs and checks the restored files before planning', async () => {
+  const { workflow, job, steps } = await readReleaseWorkflow()
+  const input = workflow.on.workflow_dispatch.inputs['native-run-id']
+  assert.equal(input?.type, 'string')
+  assert.equal(input.required, false)
+  assert.equal(job?.permissions?.actions, 'read')
+  assert.equal(job?.env?.REPO_RELEASE_NATIVE_RUN_ID, githubExpression('inputs.native-run-id'))
+  const current = steps.find(step => step.name === 'Download native addon packages')!
+  const select = steps.find(step => step.id === 'native-source')!
+  const download = steps.find(step => step.name === 'Download selected native artifacts')!
+  const restore = steps.find(step => step.name === 'Verify and restore native binaries')!
+  assert.equal(current.if, githubExpression('inputs.native-run-id == \'\''))
+  for (const step of [select, download, restore]) {
+    assert.equal(step.if, githubExpression('inputs.native-run-id != \'\''))
+    assert.equal(step['continue-on-error'], undefined)
+  }
+  assert.equal(select.run, 'node .github/scripts/release-native-run.mjs select')
+  assert.deepEqual(select.env, { GH_TOKEN: githubExpression('github.token') })
+  assert.equal(download.uses, current.uses)
+  assert.deepEqual(download.with, {
+    'github-token': githubExpression('github.token'),
+    'run-id': githubExpression('inputs.native-run-id'),
+    'artifact-ids': githubExpression('steps.native-source.outputs.ids'),
+    'path': `${githubExpression('runner.temp')}/release-native/packages`,
+    'merge-multiple': false,
+    'digest-mismatch': 'error',
+  })
+  assert.equal(restore.run, 'node .github/scripts/release-native-run.mjs restore')
+  assert.ok(steps.indexOf(select) < steps.indexOf(download))
+  assert.ok(steps.indexOf(download) < steps.indexOf(restore))
+  assert.ok(steps.indexOf(restore) < steps.findIndex(step => step.id === 'release-plan'))
 })
 
 it('gives quality and publication separate 45-minute shared budgets within a 120-minute job', async () => {
