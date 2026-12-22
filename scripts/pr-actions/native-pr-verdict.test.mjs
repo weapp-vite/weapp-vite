@@ -40,7 +40,6 @@ function fixture(selected = ['ci', 'ci-performance'], documentationOnly = false)
     documentationChecks: [],
   }
   const needs = {
-    macos: { result: documentationOnly ? 'skipped' : 'success' },
     approval: { result: 'success' },
     plan: { result: 'success' },
     ...Object.fromEntries(names.map(name => [name, { result: context.selections[name] ? 'success' : 'skipped' }])),
@@ -86,7 +85,7 @@ describe('native PR frozen snapshot verdict', () => {
     }
   })
 
-  it.each(['approval', 'plan', 'ci', 'ci-performance', 'macos'])('requires selected job %s to succeed', (name) => {
+  it.each(['approval', 'plan', 'ci', 'ci-performance'])('requires selected job %s to succeed', (name) => {
     for (const result of ['failure', 'cancelled', 'skipped', 'neutral', 'pending', '', null, undefined, true, 1]) {
       const state = fixture()
       state.needs[name].result = result

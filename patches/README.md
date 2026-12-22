@@ -1,14 +1,15 @@
 # 依赖补丁与发布维护
 
-当前 `patchedDependencies` 登记一份补丁：
+当前 `patchedDependencies` 登记两份补丁：
 
 | 依赖 | 用途 | 发布交付范围 |
 | --- | --- | --- |
-| `vite@8.4.4` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
+| `@icebreakers/monorepo@6.6.15` | source recovery 只阻止仍指向 prepared package 的待处理 intent | 工作区正式发布恢复；不改变消费者包行为 |
+| `vite@8.4.5` | 修正内置 Chokidar 对不存在路径重复发送 ready 的计数 | 工作区官方 Vite 的开发、构建及产品契约；不修改 Vite+ 的独立内置引擎 |
 
 工作区的 pnpm 补丁登记不会随 npm 依赖安装自动传播；已打入发布产物的修改代码会交付给消费者。
-当前使用官方 Vite `8.4.4` 和 Rolldown `1.5.0`，其中 Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.11.0` 使用独立的
-`@voidzero-dev/vite-plus-core@8.4.4000` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
+当前使用官方 Vite `8.4.5` 和 Rolldown `1.5.1`，其中 Vite 保留上述 ready 补丁，Rolldown 没有补丁。Vite+ `1.11.1` 使用独立的
+`@voidzero-dev/vite-plus-core@8.4.4001` 和 Vitest `5.1.2`；内置引擎与工作区依赖仍须分别核对实际解析入口和版本。
 
 ## 发布重试与恢复
 
@@ -18,7 +19,7 @@
 通过实际安装产物和真实 pnpm 写入验证两条路径，随 `pnpm test:release` 执行。升级上游后确认
 两条路径均已覆盖，才能删除补丁。当前上游 6.6.1 已覆盖该行为，补丁已移除；回归继续验证实际安装产物。
 
-仓库固定使用 `repoctl@6.6.1`，发布重试、工作区根包识别和发布说明过滤均由上游正式实现负责。
+仓库固定使用 `repoctl@6.6.15`，发布重试、工作区根包识别和发布说明过滤均由上游正式实现负责。
 `@icebreakers/monorepo@6.1.0` 的上游实现包含发布说明分类修正：明确的 Conventional 摘要类型
 优先于整理提交类型及正文关键词，并保留正文中的依赖版本描述；原生 Dependencies 条目仍归维护。
 同一分类规则用于 Release PR、正式发布和发布说明修复，避免合并 intent 后功能、修复和性能被改归维护。
@@ -117,7 +118,7 @@ Release 无论成功或失败均尝试保存 `npm-publish-summary-<run_attempt>`
 
 ## 官方 Vite/Rolldown 与产品监听
 
-当前保留 `vite@8.4.4.patch`，修正内置 Chokidar 对不存在路径重复发送 ready 的计数；
+当前保留 `vite@8.4.5.patch`，修正内置 Chokidar 对不存在路径重复发送 ready 的计数；
 Rolldown 没有补丁。该补丁不覆盖 Web optimizer 临时缓存或连续构建引用增长问题。
 自有插件钩子容器、package imports 兼容及会话释放由 `weapp-vite` 自身代码负责；这不表示上游
 全部引用生命周期问题已修复。
@@ -128,7 +129,7 @@ Rolldown 没有补丁。该补丁不覆盖 Web optimizer 临时缓存或连续�
 登记完成只证明该观察面，首个保存是否交付仍须实际文件编辑和产物验证。
 
 PR #1294 按用户授权接受 Web optimizer 关闭残留与连续构建资源增长两项验收例外；两项均未修复。
-Web optimizer 例外仅对固定官方 Vite `8.4.4` / Rolldown `1.5.0` 配对适用，
+Web optimizer 例外仅对固定官方 Vite `8.4.5` / Rolldown `1.5.1` 配对适用，
 后续版本必须重新评审或移除例外，不在合并后自动结束，
 版本不符时必需入口失败并要求重新评审或移除；Vite+ 使用独立打包的引擎，仍须单独验证，
 不能因其报告相同版本就自动继承工作区的验收记录。
