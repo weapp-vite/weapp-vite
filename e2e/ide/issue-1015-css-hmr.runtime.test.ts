@@ -298,10 +298,18 @@ for (const runtime of ['classic', 'stateful-experimental'] as const) {
       await updateCss(alternatePath, '.issue1015-page { color: v-bind(accentColor); }', 'replace-variable')
       await updateCss(alternatePath, '.issue1015-page { color: black; }', 'remove-variable')
       await updateCss(alternatePath, '.issue1015-page { color: v-bind(themeColor); }', 'restore-variable')
-      // HMR 后 AppService 的路由对象可能仍绑定旧 setup 闭包；响应式验收必须调用
-      // 当前原生页面并关闭 fallback，避免把旧实例的结果误判为运行时未更新。
+      // 页面方法沿用 automator 对当前 IDE 的协议选择；热重载后同时核对原生页面数据，
+      // 防止 AppService 的旧 setup 闭包仅返回成功却没有更新当前渲染实例。
       const nativePage = await host.currentPage({ appFunctionFallback: false })
-      await nativePage!.callMethodWithOptions('_runE2E', { fallback: false }, 'mutate')
+      expect(await nativePage!.callMethod('_runE2E', 'mutate')).toEqual({
+        accentColor: 'purple',
+        state: 'updated',
+        themeColor: 'blue',
+      })
+      await expect.poll(() => nativePage!.data(undefined, { fallback: false }), { timeout: 45_000 }).toMatchObject({
+        state: 'updated',
+        themeColor: 'blue',
+      })
       await check('reactive')
       if (runtime === 'classic') {
         await checkIssue1015SharedStyleHmr({
