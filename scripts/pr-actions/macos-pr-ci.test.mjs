@@ -11,7 +11,7 @@ import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.g
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { vmJobCandidate, vmRunArguments } from '../ci/macos-vm-host.mjs'
+import { vmCloneArguments, vmJobCandidate, vmRunArguments } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -296,6 +296,8 @@ describe('macOS routing and runner boundary', () => {
     const args = vmRunArguments('wv-ci-456-test', { en0: [{ family: 'IPv4', address: '203.0.113.5' }] })
     expect(args).toEqual(['run', 'wv-ci-456-test', '--no-graphics', '--no-audio', '--no-usb-accessories', '--no-clipboard', '--net-softnet', '--net-softnet-block=0.0.0.0/8,127.0.0.0/8,169.254.0.0/16,100.64.0.0/10,224.0.0.0/4,203.0.113.5/32'])
     expect(() => vmRunArguments('personal-vm')).toThrow()
+    expect(vmCloneArguments('weapp-vite-macos', 'wv-ci-456-test')).toEqual(['clone', 'weapp-vite-macos', 'wv-ci-456-test'])
+    expect(() => vmCloneArguments('../personal-vm', 'wv-ci-456-test')).toThrow()
   })
 
   it('refuses broader runner group access and other repositories', () => {

@@ -55,6 +55,12 @@ export function vmRunArguments(name, interfaces = networkInterfaces()) {
   ]
 }
 
+/** Tart 对本地 VM 使用 APFS 写时复制，--stacked 仅适用于远端镜像。 */
+export function vmCloneArguments(template, name) {
+  assert(/^[a-z\d][a-z\d-]{1,62}$/u.test(template) && /^wv-ci-[a-z\d-]+$/u.test(name), 'Invalid owned VM clone')
+  return ['clone', template, name]
+}
+
 function repoApi(repository, token) {
   return createApi({ repository, token, deadline: Date.now() + 110 * 60_000 })
 }
@@ -213,7 +219,7 @@ async function main() {
     let guestProcess
     try {
       await validate(candidate)
-      command('tart', ['clone', owner.template, owner.vm, '--stacked'], { timeout: 20 * 60_000 })
+      command('tart', vmCloneArguments(owner.template, owner.vm), { timeout: 20 * 60_000 })
       command('tart', ['set', owner.vm, '--cpu', '4', '--memory', '8192'])
       vmProcess = spawn('tart', vmRunArguments(owner.vm), { stdio: ['ignore', 'inherit', 'inherit'] })
       owner.vmProcess = vmProcess
