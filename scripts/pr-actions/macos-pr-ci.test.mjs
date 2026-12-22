@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath, waitForVmAssignedJobCompletion } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -287,6 +287,8 @@ describe('macOS routing and runner boundary', () => {
     expect(vmJobCandidate({ ...job, status: 'in_progress' }, state.worker)).toBe(false)
     expect(vmJobCandidate({ ...job, labels: ['self-hosted'] }, state.worker)).toBe(false)
     expect(vmJobCandidate(job, { ...state.worker, id: 999 })).toBe(false)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(true)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'completed' })).toBe(false)
     const main = { ...state.worker, path: '.github/workflows/ci.yml', event: 'workflow_dispatch', head_branch: 'main' }
     const mainJob = { status: 'queued', labels: [MACOS_VM_MAIN_LABEL] }
     expect(vmJobCandidate(mainJob, main)).toBe(true)
@@ -307,6 +309,46 @@ describe('macOS routing and runner boundary', () => {
     expect(readinessCheck).toContain('test -x /Users/ci/actions-runner/run.sh')
     expect(readinessCheck).toContain('! test -r /Users/admin')
     expect(vmRunnerPath().split(':')).toContain('/Users/ci/.cargo/bin')
+  })
+
+  it('tracks each JIT runner by assigned job and serializes runners sharing a label', () => {
+    const active = new Map([[1, { runId: 100, label: 'worker-100' }], [2, { runId: 200, label: 'worker-200' }]])
+    const jobs = [{ id: 1, runner_id: 777, status: 'queued' }, { id: 2, runner_id: 501, status: 'completed' }]
+    expect(assignedVmRunnerJob(jobs, 501)).toEqual(jobs[1])
+    expect(assignedVmRunnerJob(jobs, 502)).toBeUndefined()
+    expect(vmLabelHasActiveOwner('worker-100', active)).toBe(true)
+    expect(vmLabelHasActiveOwner('worker-300', active)).toBe(false)
+  })
+
+  it('waits for completed job state to reach the detail endpoint before releasing its VM', async () => {
+    const responses = [
+      { run_id: 456, status: 'in_progress' },
+      { run_id: 456, status: 'completed', conclusion: 'success' },
+    ]
+    const calls = []
+    const api = async (endpoint) => {
+      calls.push(endpoint)
+      return responses.shift()
+    }
+    const owner = { vm: 'wv-ci-456-test', runId: 456, assignedJobId: 789 }
+    const wait = vi.fn(async () => {})
+    await expect(waitForVmAssignedJobCompletion(api, owner, { attempts: 2, intervalMs: 5, wait })).resolves.toMatchObject({ status: 'completed' })
+    expect(calls).toEqual(['/actions/jobs/789', '/actions/jobs/789'])
+    expect(wait).toHaveBeenCalledWith(5)
+    await expect(waitForVmAssignedJobCompletion(async () => ({ run_id: 123, status: 'completed' }), owner, { attempts: 1 })).rejects.toThrow('expected 456')
+  })
+
+  it('retains an owner when cleanup is incomplete and releases it after retry succeeds', async () => {
+    const owner = { jobId: 789, candidateJobId: 456 }
+    const active = new Map([[456, owner]])
+    const cleanup = vi.fn().mockRejectedValueOnce(new Error('job status is still in_progress')).mockResolvedValueOnce(undefined)
+    const save = vi.fn(async () => {})
+    await expect(releaseVmOwner(owner, active, cleanup, save)).rejects.toThrow('still in_progress')
+    expect(active.get(456)).toBe(owner)
+    await expect(releaseVmOwner(owner, active, cleanup, save)).resolves.toBeUndefined()
+    expect(active.has(456)).toBe(false)
+    expect(cleanup).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   it('refuses broader runner group access and other repositories', () => {

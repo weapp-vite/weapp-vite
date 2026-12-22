@@ -24,7 +24,7 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
   if (run.path === `.github/workflows/${WORKER_WORKFLOW}`) {
     try {
       const pins = parseWorkerTitle(run.display_title)
-      return run.status === 'in_progress' && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+      return ['queued', 'in_progress'].includes(run.status) && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
         && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
         && pins.lane === 'self-hosted'
     }
@@ -38,6 +38,50 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     && run.head_repository?.full_name === macosRunnerPolicy.repository
     && run.head_branch === defaultBranch
     && job.labels?.includes(MACOS_VM_MAIN_LABEL)
+}
+
+/** JIT label 按 workflow run 共享，实际执行项以 GitHub 记录的 runner_id 为准。 */
+export function assignedVmRunnerJob(jobs, runnerId) {
+  return jobs.find(job => job.runner_id === runnerId)
+}
+
+/** 同一 runner label 只允许一个 JIT runner 接收任务，避免同标签 runner 互相抢 job。 */
+export function vmLabelHasActiveOwner(label, activeOwners) {
+  return [...activeOwners.values()].some(owner => owner.label === label)
+}
+
+/** 等 GitHub 将刚完成的 runner job 状态写入详情接口，再释放其 VM。 */
+export async function waitForVmAssignedJobCompletion(api, owner, {
+  attempts = 20,
+  intervalMs = 3_000,
+  wait = delay,
+} = {}) {
+  if (!owner.assignedJobId) {
+    return undefined
+  }
+
+  let job
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    job = await api(`/actions/jobs/${owner.assignedJobId}`)
+    if (job.run_id !== undefined && Number(job.run_id) !== Number(owner.runId)) {
+      throw new Error(`Assigned job ${owner.assignedJobId} belongs to workflow run ${job.run_id}, expected ${owner.runId}`)
+    }
+    if (job.status === 'completed') {
+      return job
+    }
+    if (attempt + 1 < attempts) {
+      await wait(intervalMs)
+    }
+  }
+
+  throw new Error(`Refusing to stop VM ${owner.vm} while assigned job ${owner.assignedJobId} is ${job?.status ?? 'unknown'}`)
+}
+
+/** 只有 VM 和 runner 收尾成功后才移除持久 owner，失败时保留以便调度循环重试。 */
+export async function releaseVmOwner(owner, activeOwners, cleanup, save) {
+  await cleanup(owner)
+  activeOwners.delete(owner.candidateJobId ?? owner.jobId)
+  await save()
 }
 
 /** Softnet 默认仅放行公网 IPv4，再显式屏蔽宿主机地址和保留网段。 */
@@ -119,7 +163,16 @@ async function main() {
   const isStopping = () => stopping
   let saveChain = Promise.resolve()
   const save = () => {
-    const owners = [...active.values()].map(({ vm, template, jobId, runId, runnerId }) => ({ vm, template, jobId, runId, ...(runnerId ? { runnerId } : {}) }))
+    const owners = [...active.values()].map(({ vm, template, label, jobId, candidateJobId, runId, runnerId, assignedJobId }) => ({
+      vm,
+      template,
+      ...(label ? { label } : {}),
+      jobId,
+      ...(candidateJobId ? { candidateJobId } : {}),
+      runId,
+      ...(runnerId ? { runnerId } : {}),
+      ...(assignedJobId ? { assignedJobId } : {}),
+    }))
     const filename = path.join(lock, 'owner.json')
     const temporary = `${filename}.${process.pid}.tmp`
     saveChain = saveChain.then(async () => {
@@ -139,6 +192,7 @@ async function main() {
   process.on('SIGTERM', stopOwned)
 
   async function cleanup(owner) {
+    await waitForVmAssignedJobCompletion(api, owner)
     owner.guestProcess?.kill('SIGTERM')
     const list = JSON.parse(command('tart', ['list', '--format', 'json']))
     const vm = list.find(item => (item.Name ?? item.name) === owner.vm)
@@ -177,8 +231,14 @@ async function main() {
       }
     }
 
-    const workers = await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', '&status=in_progress&event=workflow_dispatch')
-    for (const run of workers.sort((a, b) => a.id - b.id)) {
+    const workersById = new Map()
+    for (const status of ['queued', 'in_progress']) {
+      const workers = await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', `&status=${status}&event=workflow_dispatch`)
+      for (const run of workers) {
+        workersById.set(run.id, run)
+      }
+    }
+    for (const run of [...workersById.values()].sort((a, b) => a.id - b.id)) {
       let pins
       try {
         pins = parseWorkerTitle(run.display_title)
@@ -230,8 +290,10 @@ async function main() {
     const owner = {
       vm: `wv-ci-${candidate.run.id}-${candidate.job.id}-${randomUUID().slice(0, 8)}`,
       template,
+      label: candidate.label,
       runId: candidate.run.id,
       jobId: candidate.job.id,
+      candidateJobId: candidate.job.id,
     }
     active.set(candidate.job.id, owner)
     await save()
@@ -274,19 +336,33 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
       guestProcess.stdin.end(`${config.encoded_jit_config}\n`)
       const deadline = Date.now() + 100 * 60_000
       let result
-      let runCompleted = false
+      let jobCompleted = false
       while (Date.now() < deadline && !isStopping()) {
-        result = await Promise.race([exit, delay(15_000).then(() => undefined)])
-        if (result) {
-          break
+        if (!result) {
+          result = await Promise.race([exit, delay(15_000).then(() => undefined)])
         }
-        const current = await api(`/actions/runs/${candidate.run.id}`)
-        if (current.status === 'completed') {
-          runCompleted = true
+        else {
+          await delay(5_000)
+        }
+        const jobs = await paginatedItems(api, `/actions/runs/${candidate.run.id}/jobs`, 'jobs')
+        const assignedJob = assignedVmRunnerJob(jobs, owner.runnerId)
+        if (assignedJob) {
+          if (owner.assignedJobId !== assignedJob.id) {
+            owner.assignedJobId = assignedJob.id
+            owner.jobId = assignedJob.id
+            await save()
+          }
+          if (assignedJob.status === 'completed') {
+            jobCompleted = true
+            break
+          }
+        }
+        if (result && !assignedJob && (await api(`/actions/runs/${candidate.run.id}`)).status === 'completed') {
+          jobCompleted = true
           break
         }
       }
-      if (!result && !runCompleted && !isStopping()) {
+      if (!jobCompleted && !isStopping()) {
         throw new Error(`Runner did not finish before timeout for job ${candidate.job.id}`)
       }
       if (result && result.code !== 0) {
@@ -300,21 +376,40 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
       if (vmProcess) {
         owner.vmProcess = vmProcess
       }
-      await cleanup(owner)
-      active.delete(candidate.job.id)
-      await save()
+      try {
+        await releaseVmOwner(owner, active, cleanup, save)
+      }
+      catch (error) {
+        owner.cleanupPending = true
+        owner.cleanupError = error.message
+        await save()
+        process.stderr.write(`macOS VM job ${owner.jobId} cleanup deferred: ${error.message}\n`)
+      }
     }
   }
 
   const tasks = new Set()
   try {
     while (!isStopping()) {
+      for (const owner of [...active.values()]) {
+        if (!owner.cleanupPending) {
+          continue
+        }
+        try {
+          await releaseVmOwner(owner, active, cleanup, save)
+        }
+        catch (error) {
+          owner.cleanupError = error.message
+          await save()
+          process.stderr.write(`macOS VM job ${owner.jobId} cleanup deferred: ${error.message}\n`)
+        }
+      }
       let candidates = []
       if (active.size < MAX_CONCURRENT_VMS) {
         candidates = await discover()
       }
       for (const candidate of candidates) {
-        if (active.size >= MAX_CONCURRENT_VMS || active.has(candidate.job.id)) {
+        if (active.size >= MAX_CONCURRENT_VMS || active.has(candidate.job.id) || vmLabelHasActiveOwner(candidate.label, active)) {
           continue
         }
         const task = runCandidate(candidate).catch((error) => {
@@ -348,11 +443,22 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
     }
     await Promise.allSettled(tasks)
     for (const owner of [...active.values()]) {
-      await cleanup(owner)
-      active.delete(owner.jobId)
+      try {
+        await releaseVmOwner(owner, active, cleanup, save)
+      }
+      catch (error) {
+        owner.cleanupPending = true
+        owner.cleanupError = error.message
+        process.stderr.write(`macOS VM job ${owner.jobId} cleanup retained owner: ${error.message}\n`)
+      }
     }
     await save()
-    await rm(lock, { recursive: true })
+    if (active.size === 0) {
+      await rm(lock, { recursive: true })
+    }
+    else {
+      process.stderr.write(`Host lease retained at ${lock} because owned VM cleanup is incomplete\n`)
+    }
     process.off('SIGINT', stopOwned)
     process.off('SIGTERM', stopOwned)
   }
