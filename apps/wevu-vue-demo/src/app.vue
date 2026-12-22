@@ -6,6 +6,7 @@ defineAppJson({
   pages: [
     'pages/index/index',
     'pages/wevu/index',
+    'pages/wevu/avatars/index',
     'pages/config-ts/index',
     'pages/config-js/index',
     'pages/vue-compat/index',

@@ -14,6 +14,7 @@ const todos = ref([
   '查看控制台 watch 日志',
 ])
 const links = ref([
+  { text: 'Bot 头像与团队成员', url: '/pages/wevu/avatars/index' },
   { text: '查看 API 全量清单', url: '/pages/index/index' },
   { text: '配置示例（TS）', url: '/pages/config-ts/index' },
   { text: '配置示例（JS）', url: '/pages/config-js/index' },

@@ -14,6 +14,7 @@
     "build:ui": "wv build --ui"
   },
   "devDependencies": {
+    "@meowsora/bloub-core": "3.0.0-rc.2",
     "@weapp-core/schematics": "workspace:*",
     "@weapp-vite/dashboard": "workspace:*",
     "@weapp-vite/volar": "workspace:*",
