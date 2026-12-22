@@ -1,6 +1,6 @@
 # @wevu/bloub
 
-在使用 `weapp-vite` 和 `wevu`（`^7.14.0`）的小程序中展示动态 Bot 头像。组件自带本地纹理，不需要 WebView、手工复制素材或注册插件。
+在使用 `weapp-vite` 和 `wevu` 的小程序中展示动态 Bot 头像。组件自带本地纹理，不需要 WebView、手工复制素材或注册插件。兼容的 `wevu` 版本见 [package.json](./package.json) 中的 `peerDependencies`。
 
 ```sh
 pnpm add @wevu/bloub

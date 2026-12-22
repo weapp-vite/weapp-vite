@@ -15,7 +15,7 @@ keywords:
 
 ## 适用范围
 
-- 面向基于 `weapp-vite` 与 `wevu`（`peerDependencies` 要求 `wevu` 为 `^7.14.0`）的小程序项目。
+- 适用于使用 `weapp-vite` 和 `wevu` 的小程序项目。兼容的 `wevu` 版本以所安装的 `@wevu/bloub` 包的 `peerDependencies` 为准。
 - 适合 AI 助手状态展示、消息对话头像、角色选择器和品牌定制头像等场景；`weapp-vite` 编译时会自动处理 `usingComponents`。
 - 不依赖浏览器 DOM 或 WebView；若需要自定义 2D/3D 画布或精灵场景，参见 [@wevu/pixijs](/packages/wevu-pixijs)。
 
@@ -28,7 +28,7 @@ pnpm add @wevu/bloub
 ```
 
 ::: details 尚未发布到 npm？在仓库内运行示例
-当前包版本在仓库内为 `0.0.0`，正式发布前可以直接在 monorepo 中运行 `wevu-vue-demo` 查看头像页：
+在仓库根目录运行 `wevu-vue-demo`，即可查看头像示例：
 
 ```sh
 pnpm install --frozen-lockfile
