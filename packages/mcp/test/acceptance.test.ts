@@ -71,6 +71,12 @@ it('shares jobs across protocol sessions and preserves them after one client dis
     return client
   }
   const first = await connect()
+  const { tools } = await first.listTools()
+  expect(tools.find(tool => tool.name === 'weapp_acceptance_start')?.annotations).toMatchObject({
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: true,
+  })
   const started = await first.callTool({ name: 'weapp_acceptance_start', arguments: {} })
   const id = String((started.structuredContent as Record<string, unknown>)?.jobId)
   await first.close()
