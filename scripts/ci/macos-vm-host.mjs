@@ -185,7 +185,7 @@ async function main() {
   async function validate(candidate) {
     await verifyGroup()
     const current = await api(`/actions/runs/${candidate.run.id}`)
-    assert(current.status === 'in_progress' && current.run_attempt === candidate.run.run_attempt
+    assert(['queued', 'in_progress'].includes(current.status) && current.run_attempt === candidate.run.run_attempt
       && current.head_sha === candidate.run.head_sha && current.head_branch === candidate.run.head_branch, 'Candidate workflow changed before runner provisioning')
     if (candidate.kind === 'main') {
       assert(MAIN_WORKFLOW_PATHS.has(current.path), 'Workflow is not approved for the main VM lane')
