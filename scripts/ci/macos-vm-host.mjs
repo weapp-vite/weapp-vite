@@ -40,6 +40,42 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     && job.labels?.includes(MACOS_VM_MAIN_LABEL)
 }
 
+/** 按 run 的活跃 VM 数轮转候选，避免单个 worker 占满整个 macOS 队列。 */
+export function orderVmJobCandidates(candidates, activeOwners = new Map()) {
+  const queues = new Map()
+  for (const candidate of candidates) {
+    const runId = candidate.run.id
+    const queue = queues.get(runId) ?? []
+    queue.push(candidate)
+    queues.set(runId, queue)
+  }
+  for (const queue of queues.values()) {
+    queue.sort((left, right) => left.job.id - right.job.id)
+  }
+
+  const activeByRun = new Map()
+  for (const owner of activeOwners.values()) {
+    activeByRun.set(owner.runId, (activeByRun.get(owner.runId) ?? 0) + 1)
+  }
+  const lastScheduled = new Map()
+  const ordered = []
+  let turn = 0
+  while (ordered.length < candidates.length) {
+    const availableRuns = [...queues.keys()].filter(runId => queues.get(runId).length > 0)
+    availableRuns.sort((left, right) => (activeByRun.get(left) ?? 0) - (activeByRun.get(right) ?? 0)
+      || (lastScheduled.get(left) ?? 0) - (lastScheduled.get(right) ?? 0)
+      || left - right)
+    const runId = availableRuns[0]
+    if (runId === undefined) {
+      break
+    }
+    ordered.push(queues.get(runId).shift())
+    activeByRun.set(runId, (activeByRun.get(runId) ?? 0) + 1)
+    lastScheduled.set(runId, ++turn)
+  }
+  return ordered
+}
+
 /** Softnet 默认仅放行公网 IPv4，再显式屏蔽宿主机地址和保留网段。 */
 export function vmRunArguments(name, interfaces = networkInterfaces()) {
   assert(/^wv-ci-[a-z\d-]+$/u.test(name), 'Invalid owned VM name')
@@ -199,7 +235,7 @@ async function main() {
         }
       }
     }
-    return candidates.sort((a, b) => a.run.id - b.run.id || a.job.id - b.job.id)
+    return orderVmJobCandidates(candidates, active)
   }
 
   async function validate(candidate) {

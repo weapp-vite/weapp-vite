@@ -11,7 +11,7 @@ import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.g
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
+import { orderVmJobCandidates, vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -310,6 +310,14 @@ describe('macOS routing and runner boundary', () => {
     expect(readinessCheck).toContain('test -x /Users/ci/actions-runner/run.sh')
     expect(readinessCheck).toContain('! test -r /Users/admin')
     expect(vmRunnerPath().split(':')).toContain('/Users/ci/.cargo/bin')
+  })
+
+  it('round-robins candidate VMs across runs and prefers the less-loaded run', () => {
+    const candidate = (runId, jobId) => ({ run: { id: runId }, job: { id: jobId } })
+    const candidates = [candidate(100, 1), candidate(100, 2), candidate(200, 3), candidate(200, 4)]
+    const runIds = ordered => ordered.map(item => item.run.id)
+    expect(runIds(orderVmJobCandidates(candidates).slice(0, 2))).toEqual([100, 200])
+    expect(runIds(orderVmJobCandidates(candidates, new Map([[1, { runId: 100 }]])).slice(0, 2))).toEqual([200, 100])
   })
 
   it('refuses broader runner group access and other repositories', () => {
