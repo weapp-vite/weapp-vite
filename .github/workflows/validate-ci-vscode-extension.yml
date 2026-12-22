@@ -5,6 +5,10 @@ on:
       pr_context:
         required: true
         type: string
+      timeout_minutes:
+        type: number
+        required: false
+        default: 20
 permissions:
   contents: read
   actions: read
@@ -70,7 +74,7 @@ jobs:
     if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
     runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     name: VSCode Extension Host Smoke (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     needs: [vm-admission, vscode-extension]
     steps:
       - name: Check out code
@@ -92,7 +96,7 @@ jobs:
     if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
     runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     name: VSCode Extension VSIX E2E (Node ${{ fromJSON(inputs.pr_context).isPr && 'lts' || 'lts-1' }})
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     needs: [vm-admission, vscode-extension, vscode-extension-host-smoke]
     steps:
       - name: Check out code

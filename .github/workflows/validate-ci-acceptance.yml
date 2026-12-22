@@ -9,6 +9,10 @@ on:
         type: string
         required: false
         default: full
+      timeout_minutes:
+        type: number
+        required: false
+        default: 30
 permissions:
   contents: read
   actions: read
@@ -29,7 +33,7 @@ jobs:
         os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
     needs: vm-admission
     runs-on: ${{ startsWith(matrix.os, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', matrix.os)) || matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
