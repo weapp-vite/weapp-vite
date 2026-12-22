@@ -1,44 +1,74 @@
 <script setup lang="ts">
 import type { BloubProps } from '../../index'
 import { computed } from 'wevu'
+import { resolveAppearance, useTint } from './appearance'
 import { bodyImage } from './characters'
 import { useBloub } from './motion'
 
-const props = withDefaults(defineProps<BloubProps>(), {
-  character: 'ghost',
-  state: 'idle',
-  size: 96,
-  plush: false,
-  paused: false,
+// 原生 String、Number、Boolean 会给未传的属性补空串、0、false，无法区分预设和显式覆盖。
+const props: BloubProps = defineProps({
+  preset: null,
+  color: null,
+  eyeColor: null,
+  eyeScale: null,
+  eyeStyle: null,
+  eyeBox: null,
+  expression: null,
+  follow: null,
+  bodySrc: null,
+  eyeSrc: null,
+  animation: null,
+  character: null,
+  state: null,
+  size: null,
+  plush: null,
+  paused: null,
 })
-
-const texture = computed(() => bodyImage(props.character, !!props.plush))
-const eyes = useBloub(props)
+const config = computed(() => resolveAppearance(props))
+const texture = computed(() => config.value.bodySrc || bodyImage(config.value.character, config.value.plush))
+const tinted = useTint(() => texture.value, () => config.value.color, () => config.value.plush || !!config.value.bodySrc)
+const { eyes, transform, touchStart, touchMove, touchEnd } = useBloub(() => config.value)
+const bodyStyle = computed(() => ({
+  color: config.value.eyeColor,
+  backgroundColor: texture.value ? '' : config.value.color,
+}))
 
 defineComponentJson({ component: true })
 </script>
 
 <template>
   <view
-    class="avatar" :class="[props.character, props.state, { paused: props.paused }]"
-    :style="{ fontSize: `${props.size}px` }"
+    class="avatar"
+    :class="[config.character, config.state, { paused: config.paused }]"
+    :style="{ fontSize: `${config.size}px` }"
     aria-hidden="true"
+    @touchstart="touchStart"
+    @touchmove="touchMove"
+    @touchend="touchEnd"
+    @touchcancel="touchEnd"
   >
-    <view class="body" :class="[{ textured: texture }]">
-      <image v-if="texture" class="coat" :src="texture" />
-      <view v-else class="trim" />
-      <view v-if="eyes" class="projection">
-        <view v-for="(style, index) in eyes" :key="index" class="projected-eye" :style="style" />
+    <canvas v-if="texture && config.color && !tinted" class="tint-canvas" type="2d" />
+    <view class="motion" :style="transform">
+      <view class="body" :class="{ textured: texture }" :style="bodyStyle">
+        <image v-if="texture" class="coat" :src="tinted || texture" />
+        <view v-else class="trim" />
+        <view v-if="config.eyeScale" :class="[config.eyeSrc ? 'bitmap' : `${config.eyeStyle}-eye`]">
+          <view v-if="eyes" class="projection">
+            <view v-for="(style, index) in eyes" :key="index" class="projected-eye" :style="style">
+              <image v-if="config.eyeSrc" class="coat" :src="config.eyeSrc" />
+            </view>
+          </view>
+          <view v-else class="face" :style="{ fontSize: `${config.eyeScale}em` }">
+            <view class="eye"><image v-if="config.eyeSrc" class="coat" :src="config.eyeSrc" /></view>
+            <view class="eye"><image v-if="config.eyeSrc" class="coat" :src="config.eyeSrc" /></view>
+          </view>
+        </view>
+        <view v-if="config.state === 'replying'" class="mouth" />
       </view>
-      <view v-else class="face">
-        <view class="eye" />
-        <view class="eye" />
+      <view v-if="config.state === 'notify'" class="badge" />
+      <view v-if="config.state === 'thinking'" class="dots">
+        <view class="dot" /><view class="dot" /><view class="dot" />
       </view>
-      <view v-if="props.state === 'replying'" class="mouth" />
-    </view>
-    <view v-if="props.state === 'notify'" class="badge" />
-    <view v-if="props.state === 'thinking'" class="dots">
-      <view class="dot" /><view class="dot" /><view class="dot" />
     </view>
   </view>
 </template>
@@ -225,4 +255,18 @@ defineComponentJson({ component: true })
 @keyframes bounce { 50% { transform: translateY(-.055em); } }
 
 @keyframes talk { 50% { transform: scaleY(.28); } }
+.tint-canvas { position: absolute; left: -10000px; width: 1px; height: 1px; pointer-events: none; }
+.motion { position: absolute; inset: 0; }
+.eye { position: relative; }
+.avatar .bitmap .eye, .bitmap .projected-eye { background: transparent; }
+.avatar .dot-eye .eye { height: .115em; }
+
+.avatar .arc-eye .eye, .arc-eye .projected-eye {
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  border-top: .028em solid currentcolor;
+  border-radius: 50%;
+  box-shadow: none;
+}
 </style>

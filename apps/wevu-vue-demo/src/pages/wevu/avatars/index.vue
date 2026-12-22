@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { BloubCharacter } from '@wevu/bloub'
+import type { BloubCharacter, BloubPreset } from '@wevu/bloub'
 import { Bloub } from '@wevu/bloub'
 import { computed, onHide, onShow, ref } from 'wevu'
 import glasses from './glasses.jpg'
 import hoodie from './hoodie.jpg'
 import mecha from './mecha.jpg'
+import peach from './peach.png'
+import star from './star.png'
 import starlight from './starlight.jpg'
 
 definePageJson({ navigationBarTitleText: 'Wevu 头像' })
@@ -74,6 +76,29 @@ onShow(() => {
 const sharedStates = states.slice(0, 3)
 const availableStates = computed(() => basic.value ? states : sharedStates)
 const activeState = computed(() => availableStates.value.find(item => item.id === state.value.id) ?? states[0])
+const characters = {
+  mint: {
+    character: 'ghost',
+    color: '#4FD1C5',
+    plush: true,
+    eyeColor: '#1E3A5F',
+    eyeStyle: 'arc',
+    eyeScale: 1.2,
+    expression: 'happy',
+    follow: true,
+    animation: { duration: 2400, frames: [{ y: 0 }, { y: -5, rotate: -5 }, { rotate: 4 }] },
+  },
+  peach: {
+    character: 'ghost',
+    bodySrc: peach,
+    eyeSrc: star,
+    eyeBox: { x: 50, y: 54, width: 92 },
+    eyeScale: 1.6,
+    follow: true,
+    animation: { duration: 1500, frames: [{ rotate: -6 }, { rotate: 6, scale: 1.04 }] },
+  },
+} satisfies Record<string, BloubPreset>
+const wink = ref(false)
 const members = [
   { name: 'sonofmagic', portrait: glasses },
   { name: 'daguanren21', portrait: hoodie },
@@ -114,6 +139,17 @@ const selectedMember = ref<(typeof members)[number]>()
         <text>{{ item.name }}</text>
       </button>
     </view>
+    <view class="heading">自定义角色</view>
+    <view class="custom">
+      <view id="mint" @tap="wink = !wink">
+        <Bloub id="mint-avatar" :preset="characters.mint" :state="wink ? 'wink' : 'idle'" :size="112" :paused="paused || hidden || !!selectedMember" />
+        <text>薄荷团 · 点击眨眼</text>
+      </view>
+      <view id="peach">
+        <Bloub id="peach-avatar" :preset="characters.peach" :size="112" :paused="paused || hidden || !!selectedMember" />
+        <text>蜜桃团 · 触摸跟随</text>
+      </view>
+    </view>
     <view class="heading">团队与贡献者</view>
     <view class="members">
       <button v-for="member in members" :key="member.name" @tap="selectedMember = member">
@@ -153,4 +189,6 @@ const selectedMember = ref<(typeof members)[number]>()
 .portrait { width: 92rpx; height: 92rpx; border-radius: 50%; }
 .avatars .preview { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; font-size: 34rpx; color: white; background: rgb(20 19 44 / 88%); border-radius: 0; }
 .enlarged { width: 480rpx; height: 480rpx; margin-bottom: 32rpx; border-radius: 50%; }
+.custom { display: flex; justify-content: space-around; margin-bottom: 48rpx; font-size: 24rpx; text-align: center; }
+.custom > view { display: flex; flex-direction: column; gap: 12rpx; align-items: center; }
 </style>
