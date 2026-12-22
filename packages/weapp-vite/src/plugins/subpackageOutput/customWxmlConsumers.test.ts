@@ -67,7 +67,8 @@ it('uses the transformed WXML image consumers for automatic sharing on each watc
       const template = () => readFile(path.join(dist, `${main}.wxml`), 'utf8')
       const imageFiles = async () => (await readdir(dist, { recursive: true })).map(file => path.normalize(file)).filter(file => /(?:^|\/)image(?:-[^/]+)?\.png$/.test(file))
       const style = () => readFile(path.join(dist, `${feature}.wxss`), 'utf8')
-      await expect.poll(template).toContain('image-container')
+      // 模板先于本轮监听注册完成时就可能可读，等 END 后再修改外部依赖。
+      await waitForAssetBuild(watcher, async () => (await template()).includes('image-container'))
       const initial = await imageFiles()
       expect(initial).toEqual([expect.stringMatching(/^packages\/feature\/assets\/image-/)])
       expect(await style()).toContain(`/${initial[0]}`)
