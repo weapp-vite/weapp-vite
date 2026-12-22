@@ -102,6 +102,19 @@ function resolveCommandEntry(client: SupportedMcpClient, workspaceRoot: string):
     }
   }
 
+  if (client === 'claude-code') {
+    return {
+      type: 'stdio',
+      command: resolveNodeBinCommand(),
+      args: [
+        binPath,
+        'mcp',
+        '--workspace-root',
+        workspaceRoot,
+      ],
+    }
+  }
+
   return {
     command: resolveNodeBinCommand(),
     args: [

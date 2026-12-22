@@ -299,7 +299,7 @@ describe('ordinary CI Node setup before candidate installation', () => {
     })
     expect(consumer.jobs['node-support-v2']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}' })
     expect(consumer.jobs['node-support-v2-node-24']!.strategy?.matrix).toEqual({ include: '${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}' })
-    // 较新支持线的整波结束后才开始上一条线；上一条线只随定时或手动全量运行。
+    // 较新支持线的整波结束后才开始上一条线；PR 只验证较新支持线。
     expect(consumer.jobs['node-support-v2-node-24']!.if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(consumer.jobs['node-support-v2-node-24']!.needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
     expect(consumer.jobs['node-support-aggregate-v2']!.needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
