@@ -66,6 +66,26 @@ jobs:
           name: pr-context
           path: .tmp/pr-context/context.json
           if-no-files-found: error
+  macos:
+    name: macOS platform checks
+    needs: plan
+    if: ${{ !fromJSON(needs.plan.outputs.pr_context).documentationOnly }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: lts-1
+      - name: Wait for the required macOS lane
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/macos-pr-ci.mjs wait
   ci:
     name: CI
     needs: plan
@@ -201,6 +221,7 @@ jobs:
     needs:
       - approval
       - plan
+      - macos
       - ci
       - ci-policy
       - ci-e2e

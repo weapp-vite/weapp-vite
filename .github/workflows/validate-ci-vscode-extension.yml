@@ -11,7 +11,14 @@ permissions:
   pull-requests: read
 
 jobs:
+  vm-admission:
+    uses: ./.github/workflows/reusable-macos-admission.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      runner_target: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+
   vscode-extension:
+    if: ${{ fromJSON(inputs.pr_context).platformLane != 'macos' }}
     name: VSCode Extension Checks (Node LTS-1)
     uses: ./.github/workflows/reusable-node-command.yml
     with:
@@ -25,11 +32,12 @@ jobs:
     secrets: inherit
 
   vscode-extension-package:
-    if: ${{ !cancelled() && needs.vscode-extension.result == 'success' && needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.vscode-extension.result == 'success' && (fromJSON(inputs.pr_context).platformLane == 'non-macos' || (needs.vscode-extension-host-smoke.result == 'success' && needs.vscode-extension-vsix-e2e.result == 'success')) }}
     name: VSCode Extension Package Dry Run (Node LTS-1)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs:
+      - vm-admission
       - vscode-extension
       - vscode-extension-host-smoke
       - vscode-extension-vsix-e2e
@@ -59,11 +67,11 @@ jobs:
           include-hidden-files: true
 
   vscode-extension-host-smoke:
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
     name: VSCode Extension Host Smoke (Node LTS-1)
-    runs-on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+    runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     timeout-minutes: 15
-    needs: [vscode-extension]
+    needs: [vm-admission, vscode-extension]
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,11 +89,11 @@ jobs:
         run: pnpm --dir extensions/vscode run test:host:smoke
 
   vscode-extension-vsix-e2e:
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.vm-admission.result == 'success' && fromJSON(inputs.pr_context).platformLane != 'non-macos' && (fromJSON(inputs.pr_context).platformLane == 'macos' || needs.vscode-extension.result == 'success') }}
     name: VSCode Extension VSIX E2E (Node LTS-1)
-    runs-on: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+    runs-on: ${{ startsWith(fromJSON(inputs.pr_context).ciToolchain.runners.macos, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', fromJSON(inputs.pr_context).ciToolchain.runners.macos)) || fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
     timeout-minutes: 20
-    needs: [vscode-extension, vscode-extension-host-smoke]
+    needs: [vm-admission, vscode-extension, vscode-extension-host-smoke]
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

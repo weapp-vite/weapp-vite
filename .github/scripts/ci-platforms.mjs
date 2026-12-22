@@ -1,13 +1,21 @@
-/** 所有平台矩阵从同一份工具链策略派生，PR 检查不再拆成独立平台通道。 */
-export function selectCiPlatforms(context) {
+import assert from 'node:assert/strict'
+
+export const MACOS_VM_LABEL_PREFIX = 'wv-macos-vm-'
+export const MACOS_VM_MAIN_LABEL = `${MACOS_VM_LABEL_PREFIX}ci`
+export const MACOS_PROFILES = ['ci', 'ci-e2e', 'ci-create-weapp-vite', 'ci-acceptance-http', 'ci-acceptance', 'ci-vite-host-consumer', 'ci-vscode-extension', 'native-addon-correctness']
+
+/** 平台切片保持相同命令和版本；Intel 目标始终单独使用 hosted runner。 */
+export function selectCiPlatforms(context, lane = 'all', runner = context.ciToolchain.runners.macos) {
+  assert(['all', 'non-macos', 'macos'].includes(lane), 'Invalid platform lane')
   const policy = structuredClone(context.ciToolchain)
   const macos = policy.runners.macos
   const systems = [policy.runners.ubuntu, policy.runners.windows, macos]
+  const selected = systems.filter(os => lane === 'all' || (lane === 'macos') === (os === macos))
   const isPr = context.isPr
   const quality = systems.map((os) => {
     const platform = os === macos ? 'macos' : os === policy.runners.windows ? 'windows' : 'ubuntu'
     return {
-      'os': os,
+      'os': os === macos ? runner : os,
       'node-version': 'lts-1',
       'build_command': `pnpm build:ci${platform === 'ubuntu' ? '' : `:${platform}`}`,
       'lint_command': platform === 'ubuntu' ? 'pnpm lint' : isPr ? '' : platform === 'windows' ? 'pnpm lint:ci:windows' : 'pnpm lint',
@@ -15,11 +23,13 @@ export function selectCiPlatforms(context) {
       'run_coverage': platform === 'ubuntu' || !isPr,
       'run_weapi_compat': platform === 'ubuntu',
     }
-  })
+  }).filter((_, index) => selected.includes(systems[index]))
   policy.matrices = {
-    os: systems,
+    os: selected.map(os => os === macos ? runner : os),
     quality,
-    miniapp: systems.map(os => ({ 'platform': 'weapp', 'os': os, 'node-version': 'lts-1', 'build-command': os === macos ? 'pnpm build:pkgs:ci:macos' : os === policy.runners.windows ? 'pnpm build:pkgs:ci:windows' : 'pnpm build:pkgs:ci' })),
+    miniapp: selected.map(os => ({ 'platform': 'weapp', 'os': os === macos ? runner : os, 'node-version': 'lts-1', 'build-command': os === macos ? 'pnpm build:pkgs:ci:macos' : os === policy.runners.windows ? 'pnpm build:pkgs:ci:windows' : 'pnpm build:pkgs:ci' })),
   }
-  return { ...context, ciToolchain: policy }
+  policy.nativeAddon.targets = policy.nativeAddon.targets.filter(target => lane === 'all' || (lane === 'macos') === (target.id === 'darwin-arm64')).map(target => ({ ...target, runner: target.id === 'darwin-arm64' ? runner : target.runner }))
+  policy.runners.macos = runner
+  return { ...context, platformLane: lane, ciToolchain: policy }
 }

@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir, networkInterfaces } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import { MACOS_VM_LABEL_PREFIX, MACOS_VM_MAIN_LABEL } from '../../.github/scripts/ci-platforms.mjs'
+import { contextArtifact, createApi, paginatedItems, parseWorkerTitle, verifyWorker, WORKER_WORKFLOW } from '../../.github/scripts/macos-pr-ci.mjs'
+import { assertMacosRunnerGroup, macosRunnerPolicy } from './macos-runner-policy.mjs'
+
+const MAX_CONCURRENT_VMS = 2
+const MAIN_WORKFLOW_PATHS = new Set(macosRunnerPolicy.mainWorkflows.map(name => `.github/workflows/${name}`))
+const GROUP_ID = () => Number(process.env.CI_MACOS_RUNNER_GROUP_ID)
+const command = (name, args, options = {}) => execFileSync(name, args, { encoding: 'utf8', timeout: 120_000, ...options }).trim()
+
+/** 只接受认证过的 PR worker，或默认分支 schedule/manual 产生的稳定主线标签任务。 */
+export function vmJobCandidate(job, run, defaultBranch = 'main') {
+  if (job.status !== 'queued' || run.status !== 'in_progress' || run.repository?.full_name !== macosRunnerPolicy.repository) {
+    return false
+  }
+  if (run.path === `.github/workflows/${WORKER_WORKFLOW}`) {
+    try {
+      const pins = parseWorkerTitle(run.display_title)
+      return run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+        && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
+        && pins.lane === 'self-hosted'
+    }
+    catch {
+      return false
+    }
+  }
+  return MAIN_WORKFLOW_PATHS.has(run.path)
+    && ['schedule', 'workflow_dispatch'].includes(run.event)
+    && run.head_repository?.full_name === macosRunnerPolicy.repository
+    && run.head_branch === defaultBranch
+    && job.labels?.includes(MACOS_VM_MAIN_LABEL)
+}
+
+/** Softnet 默认仅放行公网 IPv4，再显式屏蔽宿主机地址和保留网段。 */
+export function vmRunArguments(name, interfaces = networkInterfaces()) {
+  assert(/^wv-ci-[a-z\d-]+$/u.test(name), 'Invalid owned VM name')
+  const addresses = Object.values(interfaces).flat().filter(item => item?.family === 'IPv4').map(item => `${item.address}/32`)
+  return [
+    'run',
+    name,
+    '--no-graphics',
+    '--no-audio',
+    '--no-usb-accessories',
+    '--no-clipboard',
+    '--net-softnet',
+    `--net-softnet-block=${['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '100.64.0.0/10', '224.0.0.0/4', ...addresses].join(',')}`,
+  ]
+}
+
+function repoApi(repository, token) {
+  return createApi({ repository, token, deadline: Date.now() + 110 * 60_000 })
+}
+
+async function main() {
+  assert(process.platform === 'darwin' && process.arch === 'arm64', 'VM host requires Apple Silicon macOS')
+  const templates = (process.env.CI_MACOS_VM_TEMPLATES ?? '').split(',').map(value => value.trim()).filter(Boolean)
+  assert(templates.length > 0 && templates.length <= MAX_CONCURRENT_VMS
+    && templates.every(template => /^[a-z\d][a-z\d-]{1,62}$/u.test(template)), 'CI_MACOS_VM_TEMPLATES must list one or two stopped, prepared Tart templates')
+  const groupId = GROUP_ID()
+  assert(Number.isSafeInteger(groupId) && groupId > 1, 'Dedicated runner group ID is required')
+  const repository = process.env.CI_MACOS_REPOSITORY ?? macosRunnerPolicy.repository
+  assert(repository === macosRunnerPolicy.repository, 'Unexpected repository')
+  const token = process.env.GH_TOKEN ?? command('gh', ['auth', 'token'])
+  const api = repoApi(repository, token)
+  const verifyGroup = async () => {
+    const repo = await api('')
+    const group = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runner-groups/${groupId}`]))
+    const repositories = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runner-groups/${groupId}/repositories`]))
+    assertMacosRunnerGroup(group, repositories, repo.id)
+  }
+  await verifyGroup()
+  const inventory = JSON.parse(command('tart', ['list', '--format', 'json']))
+  for (const template of templates) {
+    const source = inventory.find(item => (item.Name ?? item.name) === template)
+    assert(source && (source.State ?? source.state) !== 'running' && source.Running !== true, `VM template ${template} must exist and remain stopped while disposable runner clones are active`)
+  }
+
+  const { reviewers } = JSON.parse(await readFile(new URL('../../.github/pr-admission.json', import.meta.url), 'utf8'))
+  const state = process.env.CI_MACOS_STATE_DIR ?? path.join(homedir(), '.local/state/weapp-vite-macos-ci')
+  await mkdir(state, { recursive: true, mode: 0o700 })
+  const lock = path.join(state, 'host.lock')
+  await mkdir(lock, { mode: 0o700 }).catch(() => {
+    throw new Error(`Host lease already exists at ${lock}; inspect owner.json and recover only its recorded VMs/runners`)
+  })
+  const active = new Map()
+  let stopping = false
+  const isStopping = () => stopping
+  let saveChain = Promise.resolve()
+  const save = () => {
+    const owners = [...active.values()].map(({ vm, template, jobId, runId, runnerId }) => ({ vm, template, jobId, runId, ...(runnerId ? { runnerId } : {}) }))
+    const filename = path.join(lock, 'owner.json')
+    const temporary = `${filename}.${process.pid}.tmp`
+    saveChain = saveChain.then(async () => {
+      await writeFile(temporary, `${JSON.stringify({ pid: process.pid, templates, owners })}\n`, { mode: 0o600 })
+      await rename(temporary, filename)
+    })
+    return saveChain
+  }
+  const stopOwned = () => {
+    stopping = true
+    for (const owner of active.values()) {
+      owner.guestProcess?.kill('SIGTERM')
+      owner.vmProcess?.kill('SIGTERM')
+    }
+  }
+  process.on('SIGINT', stopOwned)
+  process.on('SIGTERM', stopOwned)
+
+  async function cleanup(owner) {
+    owner.guestProcess?.kill('SIGTERM')
+    const list = JSON.parse(command('tart', ['list', '--format', 'json']))
+    const vm = list.find(item => (item.Name ?? item.name) === owner.vm)
+    if (vm) {
+      if (vm.Running === true || (vm.State ?? vm.state) === 'running') {
+        command('tart', ['stop', owner.vm])
+      }
+      command('tart', ['delete', owner.vm])
+    }
+    if (owner.runnerId) {
+      const runners = JSON.parse(command('gh', ['api', `/orgs/weapp-vite/actions/runner-groups/${groupId}/runners?per_page=100`]))
+      if (runners.runners.some(runner => runner.id === owner.runnerId)) {
+        command('gh', ['api', '--method', 'DELETE', `/orgs/weapp-vite/actions/runners/${owner.runnerId}`])
+      }
+    }
+  }
+
+  async function discover() {
+    const runs = []
+    for (const event of ['workflow_dispatch', 'schedule']) {
+      runs.push(...await paginatedItems(api, '/actions/runs', 'workflow_runs', `&status=in_progress&event=${event}`))
+    }
+    const candidates = []
+    for (const run of runs.sort((a, b) => a.id - b.id)) {
+      if (!MAIN_WORKFLOW_PATHS.has(run.path) || run.head_branch !== macosRunnerPolicy.branch
+        || run.repository?.full_name !== repository || run.head_repository?.full_name !== repository) {
+        continue
+      }
+      const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
+      for (const job of jobs) {
+        if (vmJobCandidate(job, run, macosRunnerPolicy.branch)) {
+          candidates.push({ kind: 'main', run, job, label: MACOS_VM_MAIN_LABEL })
+        }
+      }
+    }
+
+    const workers = await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', '&status=in_progress&event=workflow_dispatch')
+    for (const run of workers.sort((a, b) => a.id - b.id)) {
+      let pins
+      try {
+        pins = parseWorkerTitle(run.display_title)
+      }
+      catch {
+        continue
+      }
+      if (pins.lane !== 'self-hosted' || run.repository?.full_name !== repository || run.head_branch !== macosRunnerPolicy.branch) {
+        continue
+      }
+      const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
+      for (const job of jobs) {
+        if (vmJobCandidate(job, run, macosRunnerPolicy.branch)) {
+          candidates.push({ kind: 'worker', run, job, pins, label: `${MACOS_VM_LABEL_PREFIX}${run.id}` })
+        }
+      }
+    }
+    return candidates.sort((a, b) => a.run.id - b.run.id || a.job.id - b.job.id)
+  }
+
+  async function validate(candidate) {
+    await verifyGroup()
+    const current = await api(`/actions/runs/${candidate.run.id}`)
+    assert(current.status === 'in_progress' && current.run_attempt === candidate.run.run_attempt
+      && current.head_sha === candidate.run.head_sha && current.head_branch === candidate.run.head_branch, 'Candidate workflow changed before runner provisioning')
+    if (candidate.kind === 'main') {
+      assert(MAIN_WORKFLOW_PATHS.has(current.path), 'Workflow is not approved for the main VM lane')
+      assert(['schedule', 'workflow_dispatch'].includes(current.event) && current.head_branch === macosRunnerPolicy.branch, 'Only default-branch schedule and manual runs may use the main VM lane')
+      assert(current.head_repository?.full_name === repository, 'Main run repository identity changed')
+      return
+    }
+    const context = await contextArtifact(candidate.pins.sourceId, api, token)
+    assert(context, 'Missing frozen PR context')
+    await verifyWorker(context, api, {
+      GITHUB_RUN_ID: String(candidate.run.id),
+      GITHUB_RUN_ATTEMPT: String(candidate.run.run_attempt),
+      GITHUB_SHA: candidate.run.head_sha,
+      GITHUB_REF: `refs/heads/${macosRunnerPolicy.branch}`,
+    }, reviewers)
+    candidate.context = context
+  }
+
+  async function runCandidate(candidate) {
+    const template = [...templates].sort((left, right) => {
+      const leftActive = [...active.values()].filter(owner => owner.template === left).length
+      const rightActive = [...active.values()].filter(owner => owner.template === right).length
+      return leftActive - rightActive
+    })[0]
+    const owner = {
+      vm: `wv-ci-${candidate.run.id}-${candidate.job.id}-${randomUUID().slice(0, 8)}`,
+      template,
+      runId: candidate.run.id,
+      jobId: candidate.job.id,
+    }
+    active.set(candidate.job.id, owner)
+    await save()
+    let vmProcess
+    let guestProcess
+    try {
+      await validate(candidate)
+      command('tart', ['clone', owner.template, owner.vm, '--stacked'], { timeout: 20 * 60_000 })
+      command('tart', ['set', owner.vm, '--cpu', '4', '--memory', '8192'])
+      vmProcess = spawn('tart', vmRunArguments(owner.vm), { stdio: ['ignore', 'inherit', 'inherit'] })
+      owner.vmProcess = vmProcess
+      vmProcess.on('error', error => process.stderr.write(`VM ${owner.vm} failed to start: ${error.message}\n`))
+      let ready = false
+      for (let retry = 0; retry < 90 && !isStopping(); retry++) {
+        try {
+          const check = `test -x /Users/ci/actions-runner/run.sh && /usr/bin/sudo -n -u ci /usr/bin/id -un | /usr/bin/grep -qx ci && ! /usr/bin/sudo -n -u ci /usr/bin/id -Gn | /usr/bin/grep -qw admin && ! /usr/bin/sudo -n -u ci /usr/bin/test -r /Users/admin`
+          command('tart', ['exec', owner.vm, '/bin/bash', '-c', check], { timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
+          ready = true
+          break
+        }
+        catch {
+          await delay(2_000)
+        }
+      }
+      assert(ready && !stopping, 'Disposable VM did not boot with a restricted ci account')
+      await validate(candidate)
+      const config = JSON.parse(command('gh', ['api', '--method', 'POST', '/orgs/weapp-vite/actions/runners/generate-jitconfig', '--input', '-'], {
+        input: JSON.stringify({ name: owner.vm, runner_group_id: groupId, labels: [candidate.label], work_folder: '_work' }),
+      }))
+      owner.runnerId = config.runner.id
+      await save()
+      const guestCommand = `IFS= read -r jit
+exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin JIT="$jit" /bin/bash -c 'cd /Users/ci/actions-runner && exec ./run.sh --jitconfig "$JIT"'`
+      guestProcess = spawn('tart', ['exec', '-i', owner.vm, '/bin/bash', '-c', guestCommand], { stdio: ['pipe', 'inherit', 'inherit'] })
+      owner.guestProcess = guestProcess
+      const exit = new Promise((resolve, reject) => {
+        guestProcess.once('error', reject)
+        guestProcess.stdin.once('error', reject)
+        guestProcess.once('exit', (code, signal) => resolve({ code, signal }))
+      })
+      guestProcess.stdin.end(`${config.encoded_jit_config}\n`)
+      const deadline = Date.now() + 100 * 60_000
+      let result
+      let runCompleted = false
+      while (Date.now() < deadline && !isStopping()) {
+        result = await Promise.race([exit, delay(15_000).then(() => undefined)])
+        if (result) {
+          break
+        }
+        const current = await api(`/actions/runs/${candidate.run.id}`)
+        if (current.status === 'completed') {
+          runCompleted = true
+          break
+        }
+      }
+      if (!result && !runCompleted && !isStopping()) {
+        throw new Error(`Runner did not finish before timeout for job ${candidate.job.id}`)
+      }
+      if (result && result.code !== 0) {
+        process.stderr.write(`Guest runner ${owner.vm} exited ${result.code ?? result.signal}\n`)
+      }
+    }
+    finally {
+      if (guestProcess) {
+        owner.guestProcess = guestProcess
+      }
+      if (vmProcess) {
+        owner.vmProcess = vmProcess
+      }
+      await cleanup(owner)
+      active.delete(candidate.job.id)
+      await save()
+    }
+  }
+
+  const tasks = new Set()
+  try {
+    while (!isStopping()) {
+      let candidates = []
+      if (active.size < MAX_CONCURRENT_VMS) {
+        candidates = await discover()
+      }
+      for (const candidate of candidates) {
+        if (active.size >= MAX_CONCURRENT_VMS || active.has(candidate.job.id)) {
+          continue
+        }
+        const task = runCandidate(candidate).catch((error) => {
+          process.stderr.write(`macOS VM job ${candidate.job.id} failed: ${error.message}\n`)
+        })
+        tasks.add(task)
+        void task.finally(() => tasks.delete(task))
+        if (process.argv.includes('--once')) {
+          break
+        }
+      }
+      if (process.argv.includes('--once') && active.size === 0) {
+        return
+      }
+      if (!active.size) {
+        if (process.argv.includes('--once')) {
+          return
+        }
+        await delay(15_000)
+      }
+      else {
+        await Promise.race([delay(15_000), ...tasks])
+      }
+    }
+    await Promise.allSettled(tasks)
+  }
+  finally {
+    for (const owner of active.values()) {
+      owner.guestProcess?.kill('SIGTERM')
+      owner.vmProcess?.kill('SIGTERM')
+    }
+    await Promise.allSettled(tasks)
+    for (const owner of [...active.values()]) {
+      await cleanup(owner)
+      active.delete(owner.jobId)
+    }
+    await save()
+    await rm(lock, { recursive: true })
+    process.off('SIGINT', stopOwned)
+    process.off('SIGTERM', stopOwned)
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    process.stderr.write(`${error.message}\n`)
+    process.exitCode = 1
+  })
+}

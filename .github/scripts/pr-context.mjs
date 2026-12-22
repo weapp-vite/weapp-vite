@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { selectCiPlatforms } from './ci-platforms.mjs'
+import { MACOS_VM_MAIN_LABEL, selectCiPlatforms } from './ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from './ci-toolchain.mjs'
 import { createGitHubGet } from './github-api.mjs'
 import { resolvePrCheckPolicy } from './pr-check-policy.mjs'
@@ -191,7 +191,11 @@ async function main() {
     throw error
   }
   // 工具链路随冻结上下文下发，验证任务不再单独接收参数。
-  context = selectCiPlatforms({ ...context, ciToolchain: exportCiToolchain(readCiToolchain()) })
+  context = selectCiPlatforms(
+    { ...context, ciToolchain: exportCiToolchain(readCiToolchain()) },
+    'all',
+    context.isPr ? undefined : MACOS_VM_MAIN_LABEL,
+  )
   const outputs = {
     context_available: 'true',
     should_run: String(context.shouldRun),

@@ -7,7 +7,6 @@ interface Workflow {
   concurrency: { group: string }
   jobs: Record<string, {
     if: string
-    needs?: string
     strategy: { 'fail-fast': boolean, 'matrix': { 'node-version': string[] } }
     uses: string
     with: Record<string, string | number>
@@ -22,8 +21,8 @@ it('isolates manual Windows acceptance diagnostics from the complete compatibili
     options: ['full', 'windows-runtime-diagnostic'],
   })
   expect(workflow.concurrency.group).toBe('acceptance-${{ inputs.scope || \'full\' }}-${{ inputs.pr-number || github.ref }}')
-  expect(workflow.jobs.compatibility?.needs).toBeUndefined()
-  expect(workflow.jobs.compatibility?.if).toBe('${{ !cancelled() && (github.event_name != \'workflow_dispatch\' || inputs.scope == \'full\') }}')
+  expect(workflow.jobs.compatibility?.needs).toBe('vm-admission')
+  expect(workflow.jobs.compatibility?.if).toBe(frozenJobCondition('github.event_name != \'workflow_dispatch\' || inputs.scope == \'full\'', 'ci-acceptance').replace('${{ ', '${{ needs.vm-admission.result == \'success\' && '))
   expect(workflow.jobs['windows-runtime-diagnostic']?.if).toBe(frozenJobCondition('github.event_name == \'workflow_dispatch\' && inputs.scope == \'windows-runtime-diagnostic\'', 'ci-acceptance'))
 })
 

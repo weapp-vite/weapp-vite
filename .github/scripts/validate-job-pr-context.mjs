@@ -11,13 +11,18 @@ import { isNativePrContext } from './native-pr-refresh.mjs'
 export function assertFrozenJobContext(context, profile, name, checkout, env = process.env) {
   assert(context?.schemaVersion === 1 && context.repository === env.GITHUB_REPOSITORY, 'Frozen job repository mismatch')
   // 同一 run 的后续 attempt 复用首轮冻结上下文执行失败 job；不允许来自未来 attempt 的上下文。
-  const contextAttempt = Number(context.runAttempt)
+  const execution = context.macosWorker ?? context
+  const contextAttempt = Number(execution.runAttempt)
   const currentAttempt = Number(env.GITHUB_RUN_ATTEMPT)
-  assert(String(context.runId) === env.GITHUB_RUN_ID && Number.isSafeInteger(contextAttempt) && contextAttempt > 0
+  assert(String(execution.runId) === env.GITHUB_RUN_ID && Number.isSafeInteger(contextAttempt) && contextAttempt > 0
     && Number.isSafeInteger(currentAttempt) && currentAttempt >= contextAttempt, 'Frozen job run attempt mismatch')
   if (isNativePrContext(context)) {
     validateNativeContextShape(context)
-    assert.equal(context.driverSha, env.GITHUB_SHA, 'Frozen job driver mismatch')
+    assert.equal(execution.driverSha, env.GITHUB_SHA, 'Frozen job driver mismatch')
+    if (context.macosWorker) {
+      assert(context.platformLane === 'macos' && env.GITHUB_EVENT_NAME === 'workflow_dispatch'
+        && env.GITHUB_WORKFLOW_REF === `${context.repository}/.github/workflows/ci-pr-macos-worker.yml@${env.GITHUB_REF}`, 'Frozen worker invocation mismatch')
+    }
   }
   const projected = name === 'documentation'
     ? { ...context, shouldRun: isNativePrContext(context) && context.documentationOnly === true }
