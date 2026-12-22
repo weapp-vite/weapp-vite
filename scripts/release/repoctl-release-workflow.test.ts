@@ -27,6 +27,7 @@ interface ReleaseWorkflow {
       'if'?: string
       'runs-on'?: string
       'strategy'?: { matrix?: { include?: Array<{ id?: string, runner?: string }> } }
+      'steps'?: WorkflowStep[]
     }
     'release'?: {
       'needs'?: string
@@ -77,6 +78,10 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
   }
   assert.deepEqual(nativeBuild?.strategy?.matrix?.include, ciToolchain.nativeAddon.targets)
+  const nativeReceipt = nativeBuild?.steps?.find(step => step.name === 'Record native artifact source and digest')
+  const nativeUpload = nativeBuild?.steps?.find(step => step.name === 'Upload the target package')
+  assert.equal(nativeReceipt?.run, `node scripts/nativeAddonPublication/artifactReceipt.mjs --target=${githubExpression('matrix.id')}`)
+  assert.ok(nativeBuild?.steps?.indexOf(nativeReceipt!) < nativeBuild?.steps?.indexOf(nativeUpload!))
   assert.equal(workflow.env?.npm_config_registry, 'https://registry.npmjs.org')
   assert.equal(workflow.env?.pnpm_config_registry, undefined)
   assert.ok(pnpmSetupStep)
