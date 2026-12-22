@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.github/scripts/ci-platforms.mjs'
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
-import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
+import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
 import { orderVmJobCandidates, vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
@@ -281,6 +281,44 @@ describe('macOS routing and runner boundary', () => {
     expect(calls).toEqual(['/actions/runs/456/jobs?per_page=100&page=1&filter=latest', '/actions/runs/456/jobs?per_page=100&page=2&filter=latest'])
   })
 
+  it('finds frozen PR context after the first artifact page', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'macos-context-artifact-test-'))
+    const context = fixture().context
+    let archive
+    let baseUrl
+    let authorization
+    const server = createServer((request, response) => {
+      if (request.url === '/archive') {
+        authorization = request.headers.authorization
+        response.end(archive)
+        return
+      }
+      if (request.url === '/repos/weapp-vite/weapp-vite/actions/runs/123/artifacts?per_page=100&page=1') {
+        response.end(JSON.stringify({ artifacts: Array.from({ length: 100 }, (_, id) => ({ id, name: `artifact-${id}`, expired: false })) }))
+        return
+      }
+      if (request.url === '/repos/weapp-vite/weapp-vite/actions/runs/123/artifacts?per_page=100&page=2') {
+        response.end(JSON.stringify({ artifacts: [{ id: 101, name: 'pr-context', expired: false, size_in_bytes: archive.length, archive_download_url: `${baseUrl}/archive` }] }))
+        return
+      }
+      response.writeHead(404).end()
+    })
+    try {
+      await writeFile(path.join(directory, 'context.json'), JSON.stringify(context))
+      await execute('zip', ['-q', 'context.zip', 'context.json'], { cwd: directory })
+      archive = await readFile(path.join(directory, 'context.zip'))
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+      baseUrl = `http://127.0.0.1:${server.address().port}`
+      const api = createApi({ repository, token: 'test', apiUrl: baseUrl, deadline: Date.now() + 60_000 })
+      await expect(contextArtifact(123, api, 'test')).resolves.toEqual(context)
+      expect(authorization).toBe('Bearer test')
+    }
+    finally {
+      await new Promise(resolve => server.close(resolve))
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('selects only worker-specific or default-branch main jobs', () => {
     const { state } = fixture()
     const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
@@ -375,7 +413,7 @@ it.each(['sonofmagic', 'external-contributor'])('dispatches exactly one trusted 
         response.end(archive)
         return
       }
-      if (endpoint === '/actions/runs/123/artifacts?per_page=100') {
+      if (endpoint.startsWith('/actions/runs/123/artifacts?')) {
         response.end(JSON.stringify({ artifacts: [{ id: 1, name: 'pr-context', expired: false, size_in_bytes: archive.length, archive_download_url: `${baseUrl}/archive` }] }))
         return
       }
