@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { Character } from '../../../components/bot-avatar/characters'
+import type { BloubCharacter } from '@wevu/bloub'
+import { Bloub } from '@wevu/bloub'
 import { computed, onHide, onShow, ref } from 'wevu'
-import BotAvatar from '../../../components/bot-avatar/index.vue'
 import glasses from './glasses.jpg'
 import hoodie from './hoodie.jpg'
 import mecha from './mecha.jpg'
@@ -30,7 +30,7 @@ const basics = [
   { id: 'square', name: '方形' },
   { id: 'diamond', name: '菱形' },
   { id: 'pentagon', name: '五边形' },
-] as const satisfies readonly { id: Character, name: string }[]
+] as const satisfies readonly { id: BloubCharacter, name: string }[]
 const styles = [
   { id: 'plush', label: '毛绒' },
   { id: 'flat', label: '扁平' },
@@ -100,7 +100,7 @@ const selectedMember = ref<(typeof members)[number]>()
           {{ item.label }}
         </button>
       </view>
-      <BotAvatar :character="bot.id" :plush="variant === 'plush'" :state="activeState.id" :size="148" :paused="paused || hidden || !!selectedMember" />
+      <Bloub :character="bot.id" :plush="variant === 'plush'" :state="activeState.id" :size="148" :paused="paused || hidden || !!selectedMember" />
       <text class="status">{{ bot.name }} · {{ activeState.label }}</text>
       <view class="controls motions">
         <button v-for="item in availableStates" :id="item.id" :key="item.id" :class="{ selected: activeState.id === item.id }" @tap="state = item">
@@ -110,7 +110,7 @@ const selectedMember = ref<(typeof members)[number]>()
     </view>
     <view class="choices">
       <button v-for="(item, index) in choices" :id="item.id" :key="item.id" :class="{ chosen: bot.id === item.id }" @tap="selectBot(index)">
-        <BotAvatar :character="item.id" :plush="variant === 'plush'" state="idle" :size="36" paused />
+        <Bloub :character="item.id" :plush="variant === 'plush'" state="idle" :size="36" paused />
         <text>{{ item.name }}</text>
       </button>
     </view>

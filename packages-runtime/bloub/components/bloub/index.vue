@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import type { Character } from './characters'
-import type { Motion } from './motion'
+import type { BloubProps } from '../../index'
 import { computed } from 'wevu'
 import { bodyImage } from './characters'
 import { useBloub } from './motion'
 
-const props = defineProps<{
-  character: Character
-  plush?: boolean
-  state: Motion
-  size: number
-  paused?: boolean
-}>()
+const props = withDefaults(defineProps<BloubProps>(), {
+  character: 'ghost',
+  state: 'idle',
+  size: 96,
+  plush: false,
+  paused: false,
+})
 
 const texture = computed(() => bodyImage(props.character, !!props.plush))
 const eyes = useBloub(props)

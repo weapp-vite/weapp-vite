@@ -1983,9 +1983,6 @@ importers:
 
   apps/wevu-vue-demo:
     devDependencies:
-      '@meowsora/bloub-core':
-        specifier: 3.0.0-rc.2
-        version: 3.0.0-rc.2
       '@weapp-core/schematics':
         specifier: workspace:*
         version: link:../../@weapp-core/schematics
@@ -1995,6 +1992,9 @@ importers:
       '@weapp-vite/volar':
         specifier: workspace:*
         version: link:../../packages/volar
+      '@wevu/bloub':
+        specifier: workspace:*
+        version: link:../../packages-runtime/bloub
       '@wevu/pixijs':
         specifier: workspace:*
         version: link:../../packages-runtime/wevu-pixijs
@@ -3053,6 +3053,25 @@ importers:
       miniprogram-api-typings:
         specifier: 'catalog:'
         version: 5.3.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.5(patch_hash=ebbb27ab59be51877735742493fb1637d169bbb169acbd015b3f383eba6eadf7)(@types/node@26.6.12)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16)(yaml@2.9.1)
+      wevu:
+        specifier: workspace:*
+        version: link:../wevu
+
+  packages-runtime/bloub:
+    dependencies:
+      '@meowsora/bloub-core':
+        specifier: 3.0.0-rc.2
+        version: 3.0.0-rc.2
+    devDependencies:
+      tsd:
+        specifier: 'catalog:'
+        version: 0.33.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
       vite:
         specifier: 'catalog:'
         version: 8.4.5(patch_hash=ebbb27ab59be51877735742493fb1637d169bbb169acbd015b3f383eba6eadf7)(@types/node@26.6.12)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(tsx@4.23.16)(yaml@2.9.1)

@@ -1,3 +1,4 @@
+import type { BloubCharacter } from '../../index'
 import plushCapsule from './bloub/capsule-plush.png'
 import capsule from './bloub/capsule.png'
 import plushCircle from './bloub/circle-plush.png'
@@ -66,11 +67,9 @@ const plushBodies = {
   square: plushSquare,
   diamond: plushDiamond,
   pentagon: plushPentagon,
-} satisfies Record<keyof typeof plush | keyof typeof shapes, string>
+} satisfies Record<BloubCharacter, string>
 
-export type Character = keyof typeof plushBodies
-
-export function bodyImage(character: Character, fluffy: boolean) {
+export function bodyImage(character: BloubCharacter, fluffy: boolean) {
   if (fluffy) {
     return plushBodies[character]
   }
