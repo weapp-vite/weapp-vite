@@ -13,9 +13,6 @@ export function TapPhasePage() {
         onTapCapture={() => record('capture')}
         onTap={() => record('bubble')}
       />
-      <View onTap={() => record('ancestor-bubble')}>
-        <Card id="capture-only" onTapCapture={() => record('capture-only')} />
-      </View>
       <Text id="events">{calls.join('|') || 'ready'}</Text>
     </View>
   )

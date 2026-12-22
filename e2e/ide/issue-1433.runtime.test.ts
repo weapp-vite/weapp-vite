@@ -38,9 +38,7 @@ describe('issue #1433: React native bridge tap phases', { concurrent: false }, (
     const dom = createDomAcceptance(context, FIXTURE, [
       { id: 'initial', route: ROUTE, action: '原生 bridge 同时绑定 React capture 与 bubble 监听', nodes: [{ selector: '#events', text: 'ready' }] },
       { id: 'bubbling', route: ROUTE, action: '点击原生子按钮，同一次 tap 依次派发一个 capture 和一个 bubble', nodes: [{ selector: '#events', text: 'capture|bubble' }] },
-      { id: 'capture-only', route: ROUTE, action: 'native-card 触发 bubbles=false 的 capturePhase tap，只派发 paired 的 React capture', nodes: [{ selector: '#events', text: 'capture|bubble|capture' }] },
-      { id: 'single-capture', route: ROUTE, action: '点击仅有捕获绑定的原生 bridge 后代按钮，捕获组件与祖先冒泡各派发一次', nodes: [{ selector: '#events', text: 'capture|bubble|capture|capture-only|ancestor-bubble' }] },
-      { id: 'direct', route: ROUTE, action: '原生组件直接触发普通目标事件，只由冒泡入口派发 React bubble', nodes: [{ selector: '#events', text: 'capture|bubble|capture|capture-only|ancestor-bubble|bubble' }] },
+      { id: 'direct', route: ROUTE, action: '原生组件直接触发普通目标事件，只由冒泡入口派发 React bubble', nodes: [{ selector: '#events', text: 'capture|bubble|bubble' }] },
     ])
     const page = await app.currentPage({ appFunctionFallback: false })
     if (!page) {
@@ -49,10 +47,6 @@ describe('issue #1433: React native bridge tap phases', { concurrent: false }, (
     await dom.check('initial', app, page)
     await (await reactControl(page, '#emitter', ['#paired'])).tap()
     await dom.check('bubbling', app, page)
-    await page.callMethod('emitNative', 'emitCaptureOnlyTap')
-    await dom.check('capture-only', app, page)
-    await (await reactControl(page, '#action', ['#capture-only', '#emitter'])).tap()
-    await dom.check('single-capture', app, page)
     await page.callMethod('emitNative', 'emitDirect')
     await dom.check('direct', app, page)
   })

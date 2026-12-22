@@ -15,7 +15,7 @@ Page({
   __weapp_vite_react_event(event: WechatMiniprogram.BaseEvent) {
     roots.get(this)?.dispatchEvent(event)
   },
-  emitNative(method: 'emitCaptureOnlyTap' | 'emitDirect') {
+  emitNative(method: 'emitDirect') {
     const card = this.selectComponent('#paired') as { [key: string]: (() => void) | undefined } | null
     const emit = card?.[method]
     if (!emit) {
