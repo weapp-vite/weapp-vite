@@ -11,7 +11,7 @@ import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.g
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { contextArtifact, controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { orderVmJobCandidates, vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, orderVmJobCandidates, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -364,6 +364,15 @@ describe('macOS routing and runner boundary', () => {
     const runIds = ordered => ordered.map(item => item.run.id)
     expect(runIds(orderVmJobCandidates(candidates).slice(0, 2))).toEqual([100, 200])
     expect(runIds(orderVmJobCandidates(candidates, new Map([[1, { runId: 100 }]])).slice(0, 2))).toEqual([200, 100])
+  })
+
+  it('serializes JIT runners by shared label and tracks the job assigned to each runner', () => {
+    const owners = new Map([[1, { runId: 100, jobId: 1, runnerId: 501, label: 'shared-main' }], [2, { runId: 200, jobId: 2, runnerId: 502, label: 'worker-200' }]])
+    expect(vmLabelHasActiveOwner('shared-main', owners)).toBe(true)
+    expect(vmLabelHasActiveOwner('worker-100', owners)).toBe(false)
+    const jobs = [{ id: 1, runner_id: 777, status: 'queued' }, { id: 2, runner_id: 501, status: 'in_progress' }]
+    expect(assignedVmRunnerJob(jobs, 501)).toEqual(jobs[1])
+    expect(assignedVmRunnerJob(jobs, 502)).toBeUndefined()
   })
 
   it('refuses broader runner group access and other repositories', () => {
