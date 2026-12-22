@@ -62,6 +62,18 @@ export function vmCloneArguments(template, name) {
   return ['clone', template, name]
 }
 
+/** 以隔离的 CI 账号检查私有 runner 目录和主机数据边界。 */
+export function vmReadinessCheckCommand() {
+  const checks = [
+    'cd /Users/ci',
+    'test -x /Users/ci/actions-runner/run.sh',
+    '/usr/bin/id -un | /usr/bin/grep -qx ci',
+    '! /usr/bin/id -Gn | /usr/bin/grep -qw admin',
+    '! test -r /Users/admin',
+  ]
+  return `cd / && /usr/bin/sudo -n -u ci /bin/bash -c '${checks.join(' && ')}'`
+}
+
 function repoApi(repository, token) {
   return createApi({ repository, token, deadline: Date.now() + 110 * 60_000 })
 }
@@ -230,8 +242,7 @@ async function main() {
       let ready = false
       for (let retry = 0; retry < 90 && !isStopping(); retry++) {
         try {
-          const check = `test -x /Users/ci/actions-runner/run.sh && /usr/bin/sudo -n -u ci /usr/bin/id -un | /usr/bin/grep -qx ci && ! /usr/bin/sudo -n -u ci /usr/bin/id -Gn | /usr/bin/grep -qw admin && ! /usr/bin/sudo -n -u ci /usr/bin/test -r /Users/admin`
-          command('tart', ['exec', owner.vm, '/bin/bash', '-c', check], { timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
+          command('tart', ['exec', owner.vm, '/bin/bash', '-c', vmReadinessCheckCommand()], { timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
           ready = true
           break
         }

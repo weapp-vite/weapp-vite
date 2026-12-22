@@ -11,7 +11,7 @@ import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.g
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { vmCloneArguments, vmJobCandidate, vmRunArguments } from '../ci/macos-vm-host.mjs'
+import { vmCloneArguments, vmJobCandidate, vmReadinessCheckCommand, vmRunArguments } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -300,6 +300,12 @@ describe('macOS routing and runner boundary', () => {
     expect(() => vmRunArguments('personal-vm')).toThrow()
     expect(vmCloneArguments('weapp-vite-macos', 'wv-ci-456-test')).toEqual(['clone', 'weapp-vite-macos', 'wv-ci-456-test'])
     expect(() => vmCloneArguments('../personal-vm', 'wv-ci-456-test')).toThrow()
+    const readinessCheck = vmReadinessCheckCommand()
+    expect(readinessCheck).toContain('cd / &&')
+    expect(readinessCheck).toContain('/usr/bin/sudo -n -u ci /bin/bash -c')
+    expect(readinessCheck).toContain('cd /Users/ci &&')
+    expect(readinessCheck).toContain('test -x /Users/ci/actions-runner/run.sh')
+    expect(readinessCheck).toContain('! test -r /Users/admin')
   })
 
   it('refuses broader runner group access and other repositories', () => {
