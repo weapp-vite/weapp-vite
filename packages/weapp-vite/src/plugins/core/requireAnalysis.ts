@@ -268,13 +268,13 @@ export function createRequireAnalysisPlugin(state: CorePluginState): Plugin {
           const nativeImportTokens: DynamicImportToken[] = []
           const resolvedDependencies: ResolvedAsyncDependency[] = []
           const resolveDependency = async (token: RequireToken | DynamicImportToken) => {
-            if (!token.value.startsWith('.')) {
+            if (!token.value.startsWith('.') || shouldSkipRequireAnalysisModule(token.value)) {
               return null
             }
 
             const absoluteRequest = path.resolve(path.dirname(cleanModuleId(id)), token.value)
             const resolved = await this.resolve(absoluteRequest, id)
-            if (!resolved || resolved.external) {
+            if (!resolved || resolved.external || shouldSkipRequireAnalysisModule(resolved.id)) {
               return null
             }
 

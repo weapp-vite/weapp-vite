@@ -85,6 +85,21 @@ const nativeModule = import('./feature/native.ts')
     expect(result).not.toHaveProperty('ast')
   })
 
+  it.each(['raw', 'url', 'inline', 'type=style'])('preserves a resource import with ?%s across subpackages', async (query) => {
+    const { root, handler, parse, resolve } = createAnalysis()
+    const code = `export const load = () => import('./feature/data.js?${query}')`
+    const result = await Reflect.apply(handler, { parse, resolve }, [code, path.join(root, 'loader.mts'), { moduleType: 'ts' }])
+    expect(result).toMatchObject({ code, meta: { requireAsyncDependencies: [] } })
+  })
+
+  it('preserves a resource query added by the resolver', async () => {
+    const { root, handler, parse, resolve } = createAnalysis()
+    resolve.mockImplementationOnce(async id => ({ id: `${id}?raw` }))
+    const code = `export const load = () => import('./feature/data.js')`
+    const result = await Reflect.apply(handler, { parse, resolve }, [code, path.join(root, 'loader.mts'), { moduleType: 'ts' }])
+    expect(result).toMatchObject({ code, meta: { requireAsyncDependencies: [] } })
+  })
+
   it('uses the transformed module language even when its filename still ends in .ts', async () => {
     const { root, handler, parse, resolve } = createAnalysis()
     const code = 'export const value = "require"'
