@@ -3,9 +3,9 @@ import process from 'node:process'
 import path from 'pathe'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
+import { waitForAssetBuild } from '../../../test/helpers/watchFixture'
 import { weapp } from '../../vite'
 import { createSubpackageOutputFixture } from './nativeFixture'
-import { waitForAssetBuild } from './watchFixture'
 
 it('uses the transformed WXML image consumers for automatic sharing on each watch generation', async () => {
   const fixture = await createSubpackageOutputFixture()
