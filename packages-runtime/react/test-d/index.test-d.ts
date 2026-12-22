@@ -18,6 +18,9 @@ const options: ReactMiniProgramRootOptions = {
   renderMode: 'static-bindings',
 }
 const root = createReactMiniProgramRoot(adapter, options)
+root.dispatchEvent({ type: 'tap' })
+root.dispatchEvent({ type: 'tap' }, 'capture')
+root.dispatchEvent({ type: 'tap' }, 'bubble')
 
 expectType<ReactMiniProgramRoot>(root)
 expectAssignable<HostEventHandler>(() => {})
