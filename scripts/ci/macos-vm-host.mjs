@@ -74,6 +74,11 @@ export function vmReadinessCheckCommand() {
   return `cd / && /usr/bin/sudo -n -u ci /bin/bash -c '${checks.join(' && ')}'`
 }
 
+/** runner 环境使用专用账号的 Rust 工具链和系统命令。 */
+export function vmRunnerPath() {
+  return '/Users/ci/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin'
+}
+
 function repoApi(repository, token) {
   return createApi({ repository, token, deadline: Date.now() + 110 * 60_000 })
 }
@@ -261,7 +266,7 @@ async function main() {
       owner.runnerId = config.runner.id
       await save()
       const guestCommand = `IFS= read -r jit
-exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin JIT="$jit" /bin/bash -c 'cd /Users/ci/actions-runner && exec ./run.sh --jitconfig "$JIT"'`
+exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()} JIT="$jit" /bin/bash -c 'cd /Users/ci/actions-runner && exec ./run.sh --jitconfig "$JIT"'`
       guestProcess = spawn('tart', ['exec', '-i', owner.vm, '/bin/bash', '-c', guestCommand], { stdio: ['pipe', 'inherit', 'inherit'] })
       owner.guestProcess = guestProcess
       const exit = new Promise((resolve, reject) => {
