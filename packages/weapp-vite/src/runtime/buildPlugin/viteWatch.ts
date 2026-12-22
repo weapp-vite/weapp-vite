@@ -59,14 +59,26 @@ export async function buildWithManagedViteWatch(config: InlineConfig) {
     }
     const emit = emitter.emit
     if (emit) {
-      emitter.emit = function (event, ...args) {
+      emitter.emit = async function (event, ...args) {
         const payload = args[0] as RolldownWatcherEvent | undefined
         if (event === 'event' && (payload?.code === 'BUNDLE_END' || payload?.code === 'ERROR') && payload.result) {
           const result = payload.result
           getWatchResultClosure(result)
-          result.close = () => closeViteWatchResult(result)
+          const managedClose = () => closeViteWatchResult(result)
+          // Vite 8.4.5 会等待自己的 closeBundle。关闭钩子失败时仍需让
+          // 同一事件的控制器监听器收到事件，真实失败继续由 managedClose 暴露。
+          const viteClose = () => managedClose().catch(() => {})
+          result.close = viteClose
+          try {
+            return await emit.call(this, event, ...args)
+          }
+          finally {
+            if (result.close === viteClose) {
+              result.close = managedClose
+            }
+          }
         }
-        return emit.call(this, event, ...args)
+        return await emit.call(this, event, ...args)
       }
     }
     return watcher

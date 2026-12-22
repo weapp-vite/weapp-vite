@@ -5,6 +5,11 @@ import path from 'node:path'
 import { WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE } from '@weapp-core/constants'
 import { observeHeadlessHmrConfigReload } from './headlessHmrConfigReload'
 
+interface StatefulHmrTransportOptions {
+  /** 注入宿主未执行已发布载荷的场景，用于验证服务端确认看门狗。 */
+  shouldExecutePublishedPayload?: (type: 'batch-published' | 'payload-published') => boolean
+}
+
 function postJson(url: URL, data: unknown, signal: AbortSignal) {
   return new Promise<{ data: { type: string }, statusCode: number }>((resolve, reject) => {
     const payload = JSON.stringify(data)
@@ -36,13 +41,13 @@ function postJson(url: URL, data: unknown, signal: AbortSignal) {
 }
 
 /** 以真实回环请求和实际 emitted 更新文件连接 headless 与开发宿主。 */
-export function installStatefulHmrTransport(session: HeadlessSession, outDir: string, observeReload = true) {
+export function installStatefulHmrTransport(session: HeadlessSession, outDir: string, observeReload = true, options: StatefulHmrTransportOptions = {}) {
   const wx = session.getWx()
   const original = wx.request
   const pending = new Set<AbortController>()
   let closed = false
   const closeReload = observeReload
-    ? observeHeadlessHmrConfigReload(session, runtime => installStatefulHmrTransport(runtime, outDir, false))
+    ? observeHeadlessHmrConfigReload(session, runtime => installStatefulHmrTransport(runtime, outDir, false, options))
     : undefined
   wx.request = (option: HeadlessWxRequestOption) => {
     const url = new URL(option.url)
@@ -58,6 +63,9 @@ export function installStatefulHmrTransport(session: HeadlessSession, outDir: st
       }
       option.success?.({ data, statusCode, header: {}, cookies: [], errMsg: 'request:ok' })
       if (data.type === 'batch-published' || data.type === 'payload-published') {
+        if (options.shouldExecutePublishedPayload?.(data.type) === false) {
+          return
+        }
         const source = await readFile(path.join(outDir, WEAPP_VITE_STATEFUL_HMR_UPDATE_FILE), 'utf8')
         if (!closed) {
           session.evaluateRuntime(`() => {\n${source}\n}`)

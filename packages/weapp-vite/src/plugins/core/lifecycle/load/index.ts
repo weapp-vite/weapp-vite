@@ -9,7 +9,6 @@ import {
 import {
   createWebRuntimeNativeInject,
   getWebRuntimeGlobalVirtualId,
-  WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID,
 } from '../../../../runtime/config/internal/injectRequestGlobals/nativeInject'
 import { isCSSRequest } from '../../../../utils'
 import { getPathExistsTtlMs } from '../../../../utils/cachePolicy'
@@ -60,9 +59,6 @@ export function createLoadHook(state: CorePluginState) {
     const moduleIds: string[] = []
     if (isRootSource) {
       moduleIds.push(...(state.nativeWebRuntimeInjectPlan?.globalTargets ?? []).map(getWebRuntimeGlobalVirtualId))
-      if (state.nativeAppPreludeEnabled) {
-        moduleIds.push(WEB_RUNTIME_APP_PRELUDE_STARTUP_VIRTUAL_ID)
-      }
     }
     return moduleIds
   }

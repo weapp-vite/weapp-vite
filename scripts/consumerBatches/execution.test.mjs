@@ -145,6 +145,25 @@ it('rereads Node role evidence and refuses missing or mutated consumer and Dashb
   await expect(aggregateNodeSupportDirectory(plan, directory, identity.commit)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
+it('ignores incomplete artifacts left by failed Node support attempts', async () => {
+  const { directory, identity } = await fixture()
+  const plan = createNodeSupportPlan(identity, { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' })
+  for (const row of plan.matrix) {
+    const output = path.join(directory, row.id)
+    await mkdir(output)
+    const consumer = json(rawConsumer(identity, 'wv', row.node))
+    const dashboard = json({ node: `v${row.node}`, passed: true })
+    await writeFile(path.join(output, 'consumer-evidence.json'), consumer)
+    await writeFile(path.join(output, 'dashboard-public-types.json'), dashboard)
+    await writeFile(path.join(output, 'node-support.json'), json({ schemaVersion: 1, identity, planHash: plan.planHash, node: row.node, runAttempt: 2, roles: row.roles, status: 'passed', consumerHash: digest(consumer), dashboardHash: digest(dashboard) }))
+  }
+  const incomplete = path.join(directory, 'node-support-v2-ubuntu-latest-24.22.1-1')
+  await mkdir(incomplete)
+  await writeFile(path.join(incomplete, 'dashboard-public-types.json'), json({ node: 'v24.22.1', passed: true }))
+
+  expect((await aggregateNodeSupportDirectory(plan, directory, identity.commit)).logicalRoles).toHaveLength(2)
+})
+
 it('selects the latest Node support execution per version and refuses duplicate attempts', async () => {
   const { directory, identity } = await fixture()
   const minimums = { 22: '22.23.4', 24: '24.22.1', 26: '26.12.1' }

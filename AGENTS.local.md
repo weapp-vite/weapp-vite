@@ -38,7 +38,7 @@
 - 先用 headless/provider-compatible runtime 缩小问题，真实 WeChat DevTools 的可观察结果是最终验收标准。记录能力探针、协议或端口限制，不能把基础设施失败写成产品通过。
 - bundle 断言只匹配稳定运行语义：扫描实际 emitted JS、公开 marker、相对路径和对象结构；不要绑定 `common.js`、hash、压缩变量名或内部 helper 名。
 - 构建产物持久化必须由 Vite/Rolldown emit/write 负责，不得使用手写 `writeFile` 绕过构建所有权。
-- Issue E2E 只使用用户提供的代码、fixture 和复现输入，不自行编写或合成代码替代用户场景；唯一允许为 E2E 宿主适配的配置改动是将 `project.config.json` 的 AppID 固定为我的通用 AppID `wx6ffee4673b257014`，不得使用用户项目提供的 AppID。
+- Issue E2E 只使用用户提供的代码、fixture 和复现输入，不自行编写或合成代码替代用户场景；唯一允许为 E2E 宿主适配的配置改动是将 `project.config.json` 的 AppID 固定为我的通用 AppID `wxb3d842a4a7e3440d`，不得使用用户项目提供的 AppID。
 - 在 `e2e-apps/github-issues` 或等价 fixture 中保留原场景；Issue 只以真实 DevTools 的观察作为最终验收。覆盖主路径和至少一个关键边界，核对产物路径及其存在性，并比较 headless 与真实宿主行为。若未跑到目标断言，报告“未完成最终验收”，保留阻塞原因和替代覆盖；构建、类型、单测及 headless 不得冒充真实宿主通过。
 - 当真实 DevTools/automator 因登录、服务端口、模拟器启动、`App.getCurrentPage`/`getPageMetaByWebviewId` 协议异常或日志订阅等基础设施问题失败时，必须优先使用 Computer Use 操作本机微信开发者工具：读取当前 AX 状态，确认登录、项目窗口、模拟器和服务端口状态，必要时重新打开本测试项目、恢复服务端口或完成正常登录流程。应用仍在运行时，每次 UI 操作后重新读取 AX 状态并记录结果；正常退出后改按下述非激活核验条款检查。
 - 用户已授权 IDE 测试、故障修复或环境恢复时，该授权包含符合以下全部条件的正常退出并重开；不因宿主曾由手动启动或多个测试复用而反复请求确认。操作前重新核对显式 CLI 对应的安装、版本、宿主 PID 与启动时间；跨 worktree 检查确认没有其他任务运行中的 E2E、automator、dev-watch、验证 server 或借用连接，旧运行的机器租约已释放，当前任务登记的项目窗口均已确认回收；Computer Use 确认该安装所有窗口仅剩项目列表，没有手动项目、调试窗口、对话框或未保存工作。正常退出与重开全过程须取得并持有本次恢复的机器串行租约，取得后再次检查上述条件，防止检查与操作之间出现并发。已正常退出后失败的恢复，适用下述精确续行条款。任一前提不能核实，保留宿主并说明具体缺失证据；需要影响其他任务或手动项目时才另行确认。

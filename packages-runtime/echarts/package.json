@@ -1,7 +1,7 @@
 {
   "name": "@wevu/echarts",
   "type": "module",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "description": "Apache ECharts component and runtime for Wevu mini programs and web",
   "license": "MIT",
   "homepage": "https://vite.weapp.dev/packages/wevu-echarts",

@@ -135,6 +135,70 @@ describe('shared stateful runtime capability gate', () => {
     finally { client.stop() }
   })
 
+  it('requests a classic rebuild when the host replaces the client with unapplied runtime changes', async () => {
+    const fixture = createClient()
+    fixture.runtime.hasCaughtUpChanges = () => true
+    try {
+      runInContext(createStatefulHmrControlSource({ buildId: 'build', token: 'token', url: 'http://localhost/hmr' }), fixture.context)
+      const replacement = fixture.context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]
+      const apply = vi.fn()
+
+      fixture.requests[2]!.success({ statusCode: 200, data: { type: 'registered', ready: true } })
+
+      expect(apply).not.toHaveBeenCalled()
+      expect(replacement.getVersion()).toBe(0)
+      expect(fixture.requests.at(-1)!.data).toMatchObject({
+        action: 'rebuild',
+        version: 0,
+        failure: {
+          reason: 'runtime-contract',
+          message: expect.stringContaining('增量载荷可能无法重新执行'),
+        },
+      })
+    }
+    finally {
+      fixture.context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]?.stop()
+      fixture.client.stop()
+    }
+  })
+
+  it('requests a classic rebuild when a replaced client cannot replay a published batch', () => {
+    const fixture = createClient()
+    try {
+      runInContext(createStatefulHmrControlSource({ buildId: 'build', token: 'token', url: 'http://localhost/hmr' }), fixture.context)
+      const replacement = fixture.context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]
+
+      fixture.requests[2]!.success({ statusCode: 200, data: { type: 'registered', ready: true } })
+      expect(fixture.requests[3]!.data.action).toBe('poll')
+      fixture.requests[3]!.success({ statusCode: 200, data: { type: 'batch-published' } })
+
+      expect(replacement.getVersion()).toBe(0)
+      expect(fixture.requests.at(-1)!.data).toMatchObject({
+        action: 'rebuild',
+        version: 0,
+        failure: {
+          reason: 'runtime-contract',
+          message: expect.stringContaining('宿主替换状态保持 HMR 客户端后'),
+        },
+      })
+    }
+    finally {
+      fixture.context[WEAPP_VITE_STATEFUL_HMR_CLIENT_KEY]?.stop()
+      fixture.client.stop()
+    }
+  })
+
+  it('keeps polling after a published batch while the current client remains active', () => {
+    const fixture = createClient()
+    try {
+      fixture.requests[1]!.success({ statusCode: 200, data: { type: 'batch-published', targetVersion: 1 } })
+
+      expect(fixture.client.getTransportState().phase).toBe('polling')
+      expect(fixture.requests.some(request => request.data.action === 'rebuild')).toBe(false)
+    }
+    finally { fixture.client.stop() }
+  })
+
   it.each([
     { action: 'pull', statusCode: 202 },
     { action: 'pull', statusCode: 409 },
@@ -332,16 +396,16 @@ describe('shared stateful runtime capability gate', () => {
     finally { client.stop() }
   })
 
-  it('defers a pending poll until every payload receipt settles and ignores stale sessions', async () => {
-    const { client, batch, requests } = createClient()
+  it('defers a pending poll until every payload receipt settles and ignores stale payload sessions', async () => {
+    const { client, requests } = createClient()
     try {
-      const stale = vi.fn()
-      await client.receiveBatch({ ...batch, sessionId: 'old-session' }, stale)
-      expect(stale).not.toHaveBeenCalled()
       const first = client.pullPatch('first')
       const second = client.pullPatch('second')
       requests[1]!.success({ statusCode: 200, data: { type: 'changed' } })
       const apply = vi.fn()
+      const stalePayload = vi.fn()
+      client.receivePayload({ ...requests[2]!.data, sessionId: 'old-session' }, stalePayload)
+      expect(stalePayload).not.toHaveBeenCalled()
       for (const [index, pending] of [first, second].entries()) {
         const pull = requests[index + 2]!
         client.receivePayload(pull.data, apply)

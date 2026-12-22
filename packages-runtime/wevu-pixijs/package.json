@@ -1,7 +1,7 @@
 {
   "name": "@wevu/pixijs",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Wevu 小游戏与交互图形：Canvas 2D、WebGL 3D 和多端启动入口",
   "license": "MIT",
   "repository": {
@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "miniprogram-api-typings": "catalog:",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "wevu": "workspace:*"
   },
   "tsd": {

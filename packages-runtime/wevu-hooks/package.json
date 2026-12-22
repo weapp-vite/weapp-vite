@@ -1,7 +1,7 @@
 {
   "name": "@wevu/hooks",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "面向 Wevu 小程序的响应式组合式函数",
   "license": "MIT",
   "homepage": "https://github.com/weapp-vite/weapp-vite#readme",

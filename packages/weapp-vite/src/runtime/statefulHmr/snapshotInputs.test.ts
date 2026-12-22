@@ -14,7 +14,8 @@ it('checks source content, new files and external dependencies while excluding o
     await mkdir(path.dirname(external))
     await mkdir(outDir)
     await writeFile(path.join(source, 'app.json'), '{}')
-    await writeFile(external, 'export const value = 1')
+    const padding = ' '.repeat(128 * 1024)
+    await writeFile(external, `${padding}export const value = 1`)
     const scope = { roots: [source], files: [external], excluded: [outDir] }
     const inputs = await captureSnapshotInputs(scope)
     expect(coversSnapshotInputs(inputs, [external, path.join(source, 'app.json')])).toBe(true)
@@ -22,7 +23,7 @@ it('checks source content, new files and external dependencies while excluding o
     expect(coversSnapshotInputs(inputs, [path.join(root, 'undeclared.js')])).toBe(false)
     await writeFile(path.join(outDir, 'app.js'), 'output')
     expect(await validateSnapshotInputs(inputs)).toBe(true)
-    await writeFile(external, 'export const value = 2')
+    await writeFile(external, `${padding}export const value = 2`)
     expect(await validateSnapshotInputs(inputs)).toBe(false)
     const updated = await captureSnapshotInputs(scope)
     await writeFile(path.join(source, 'new.vue'), '<template />')

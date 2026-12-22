@@ -1,7 +1,7 @@
 {
   "name": "create-weapp-vite",
   "type": "module",
-  "version": "3.9.0",
+  "version": "3.9.1",
   "description": "create-weapp-vite tools and runtime components for modern WeChat and multi-platform mini-program development.",
   "author": "ice breaker <1324318532@qq.com>",
   "license": "MIT",
@@ -84,7 +84,7 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
-    "@inquirer/prompts": "^10.0.0",
+    "@inquirer/prompts": "^10.0.1",
     "@npmcli/config": "^11.2.1",
     "@weapp-core/init": "workspace:*",
     "@weapp-core/logger": "workspace:*",

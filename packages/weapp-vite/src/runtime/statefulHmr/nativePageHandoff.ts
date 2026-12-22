@@ -21,8 +21,10 @@ function captureNativePageHandoffs(moduleId) {
 function preserveNativePageHandoff(instance, moduleId) {
   const handoff = nativePageHandoffs.get(moduleId)?.get(pageViewId(instance));
   if (!handoff || handoff.route !== pageRoute(instance) || !instances.get(moduleId)?.has(instance)) return;
-  rememberInstanceState(instance, moduleId);
-  handoff.snapshot = instanceSnapshots.get(instance) || handoff.snapshot;
+  const snapshot = instanceSnapshots.get(instance);
+  // DevTools 可能先把活跃页面的数据重置为定义默认值，再派发卸载生命周期。
+  // 仅用仍与页面数据一致的快照更新交接，避免把宿主重置误认为用户状态。
+  if (snapshot && instanceDataMatches(instance.data, snapshot.data)) handoff.snapshot = snapshot;
 }
 function restoreNativePageHandoff(instance, moduleId) {
   const handoffs = nativePageHandoffs.get(moduleId);

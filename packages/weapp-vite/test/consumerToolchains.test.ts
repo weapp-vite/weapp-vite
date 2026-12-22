@@ -7,7 +7,7 @@ describe('published consumer toolchain selection', () => {
     'vite-plus': { version: '1.2.3', core: '8.3.5', vitest: '5.0.1' },
   }
 
-  it.each(['8.3.2', '8.4.0', '^8.4.0', '8.4.4'])('uses the published Vite declaration %s for consumer verification', (vite) => {
+  it.each(['8.3.2', '8.4.0', '^8.4.0', '8.4.5'])('uses the published Vite declaration %s for consumer verification', (vite) => {
     expect(resolveConsumerToolchain('vite', { name: 'weapp-vite', dependencies: { vite } }, versions)).toEqual({
       dependencies: { vite, vitest: '5.1.0' },
       overrides: {},
@@ -15,7 +15,7 @@ describe('published consumer toolchain selection', () => {
   })
 
   it('uses the standalone CLI dependency tree without overriding its host', () => {
-    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.4' } }, versions))
+    expect(resolveConsumerToolchain('wv', { name: 'weapp-vite', dependencies: { vite: '8.4.5' } }, versions))
       .toEqual({ dependencies: {}, overrides: {} })
   })
 

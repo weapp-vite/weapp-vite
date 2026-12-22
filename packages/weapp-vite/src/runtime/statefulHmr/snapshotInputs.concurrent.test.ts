@@ -30,6 +30,56 @@ beforeEach(() => {
   filesystem.readFile.mockResolvedValue(Buffer.from('before'))
 })
 
+it('bounds large reads per capture, including symlink targets, without blocking smaller inputs', async () => {
+  const threshold = 128 * 1024
+  const small = path.join(root, 'small')
+  const alias = path.join(root, 'alias')
+  const target = path.join(root, 'target')
+  const files = [alias, ...Array.from({ length: 5 }, (_, i) => path.join(root, `${i}`)), small]
+  filesystem.realpath.mockImplementation(async file => file === alias ? target : file)
+  filesystem.lstat.mockImplementation(async file => ({
+    size: file === alias || file === small ? threshold - 1 : threshold,
+    isDirectory: () => false,
+    isSymbolicLink: () => file === alias,
+  }))
+  const release = Promise.withResolvers<void>()
+  const started: string[] = []
+  filesystem.readFile.mockImplementation(async (file) => {
+    started.push(file)
+    if (file !== small) {
+      await release.promise
+    }
+    return Buffer.from(file)
+  })
+  const captures = Promise.all(Array.from({ length: 2 }, () => captureSnapshotInputs({ roots: [], files, excluded: [] })))
+  await setImmediate()
+  const initial = started.slice()
+  release.resolve()
+  const results = await captures
+  expect(initial.filter(file => file !== small)).toHaveLength(8)
+  expect(initial.filter(file => file === small)).toHaveLength(2)
+  for (const inputs of results) {
+    expect(inputs.versions.get(alias)).toBe(inputs.versions.get(target))
+    expect(files.every(file => inputs.versions.has(file))).toBe(true)
+  }
+})
+
+it('continues queued large reads when initial inputs disappear during capture', async () => {
+  const files = Array.from({ length: 6 }, (_, i) => path.join(root, `${i}`))
+  filesystem.lstat.mockResolvedValue({ size: 128 * 1024, isDirectory: () => false, isSymbolicLink: () => false })
+  filesystem.readFile.mockImplementation(async (file) => {
+    if (file !== files.at(-1)) {
+      throw Object.assign(new Error('removed'), { code: 'ENOENT' })
+    }
+    return Buffer.from('remaining')
+  })
+  const inputs = await captureSnapshotInputs({ roots: [], files, excluded: [] })
+  for (const file of files.slice(0, -1)) {
+    expect(inputs.versions.get(file)).toBe('missing')
+  }
+  expect(inputs.versions.get(files.at(-1)!)).toMatch(/^[a-f0-9]{64}$/)
+})
+
 it('shares an in-flight file visit between a source root and explicit dependencies', async () => {
   const reading = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
@@ -77,6 +127,7 @@ it('releases failed reads so the next capture can observe repaired inputs', asyn
   const alias = path.join(root, 'alias.js')
   filesystem.realpath.mockImplementation(async file => file === alias ? source : file)
   filesystem.lstat.mockImplementation(async file => ({
+    size: 128 * 1024,
     isDirectory: () => false,
     isSymbolicLink: () => file === alias,
   }))

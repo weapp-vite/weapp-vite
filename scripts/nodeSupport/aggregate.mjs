@@ -27,10 +27,16 @@ export function selectLatestNodeSupportExecutions(entries) {
 export async function aggregateNodeSupportDirectory(plan, reportsRoot, commit) {
   assertConsumerExecutionIdentity(plan.identity)
   const directories = (await readdir(reportsRoot, { withFileTypes: true })).filter(entry => entry.isDirectory())
-  const entries = selectLatestNodeSupportExecutions(await Promise.all(directories.map(async (entry) => {
+  const executions = []
+  for (const entry of directories) {
     const directory = path.join(reportsRoot, entry.name)
-    return { directory, report: JSON.parse(await readFile(path.join(directory, 'node-support.json'), 'utf8')) }
-  })))
+    // 失败 attempt 可能只归档了部分证据，缺少执行报告时由成功报告与逻辑清单共同决定完整性。
+    if (!(await readdir(directory)).includes('node-support.json')) {
+      continue
+    }
+    executions.push({ directory, report: JSON.parse(await readFile(path.join(directory, 'node-support.json'), 'utf8')) })
+  }
+  const entries = selectLatestNodeSupportExecutions(executions)
   const result = aggregateNodeSupport(plan, entries.map(entry => entry.report), commit)
   for (const { report, directory } of entries) {
     const consumerBytes = await readFile(path.join(directory, 'consumer-evidence.json'))
