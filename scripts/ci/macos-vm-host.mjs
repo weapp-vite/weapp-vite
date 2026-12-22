@@ -16,8 +16,8 @@ const MAIN_WORKFLOW_PATHS = new Set(macosRunnerPolicy.mainWorkflows.map(name => 
 const GROUP_ID = () => Number(process.env.CI_MACOS_RUNNER_GROUP_ID)
 const command = (name, args, options = {}) => execFileSync(name, args, { encoding: 'utf8', timeout: 120_000, ...options }).trim()
 
-/** 只接受认证过的 PR worker，或默认分支 schedule/manual 产生的稳定主线标签任务。 */
-export function vmJobCandidate(job, run, defaultBranch = 'main') {
+/** 只接受认证过的 PR worker 或稳定主线任务，并跳过缺少冻结上下文的 worker 来源。 */
+export function vmJobCandidate(job, run, defaultBranch = 'main', unavailableContextSources = new Set()) {
   if (job.status !== 'queued' || run.repository?.full_name !== macosRunnerPolicy.repository) {
     return false
   }
@@ -25,6 +25,7 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
     try {
       const pins = parseWorkerTitle(run.display_title)
       return ['queued', 'in_progress'].includes(run.status) && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+        && !unavailableContextSources.has(pins.sourceId)
         && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
         && pins.lane === 'self-hosted'
     }
@@ -151,6 +152,7 @@ async function main() {
     throw new Error(`Host lease already exists at ${lock}; inspect owner.json and recover only its recorded VMs/runners`)
   })
   const active = new Map()
+  const unavailableContextSources = new Set()
   let stopping = false
   const isStopping = () => stopping
   let saveChain = Promise.resolve()
@@ -230,7 +232,7 @@ async function main() {
       }
       const jobs = await paginatedItems(api, `/actions/runs/${run.id}/jobs`, 'jobs')
       for (const job of jobs) {
-        if (vmJobCandidate(job, run, macosRunnerPolicy.branch)) {
+        if (vmJobCandidate(job, run, macosRunnerPolicy.branch, unavailableContextSources)) {
           candidates.push({ kind: 'worker', run, job, pins, label: `${MACOS_VM_LABEL_PREFIX}${run.id}` })
         }
       }
@@ -250,7 +252,11 @@ async function main() {
       return
     }
     const context = await contextArtifact(candidate.pins.sourceId, api, token)
-    assert(context, 'Missing frozen PR context')
+    if (!context) {
+      // Worker 创建前必须已有冻结 context，缺失时避免轮询同一无效来源占住队列。
+      unavailableContextSources.add(candidate.pins.sourceId)
+      throw new Error('Missing frozen PR context')
+    }
     await verifyWorker(context, api, {
       GITHUB_RUN_ID: String(candidate.run.id),
       GITHUB_RUN_ATTEMPT: String(candidate.run.run_attempt),

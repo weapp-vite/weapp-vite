@@ -312,6 +312,14 @@ describe('macOS routing and runner boundary', () => {
     expect(vmRunnerPath().split(':')).toContain('/Users/ci/.cargo/bin')
   })
 
+  it('skips workers whose source context was found missing', () => {
+    const { state } = fixture()
+    const sourceId = parseWorkerTitle(state.worker.display_title).sourceId
+    const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
+    expect(vmJobCandidate(job, state.worker)).toBe(true)
+    expect(vmJobCandidate(job, state.worker, 'main', new Set([sourceId]))).toBe(false)
+  })
+
   it('round-robins candidate VMs across runs and prefers the less-loaded run', () => {
     const candidate = (runId, jobId) => ({ run: { id: runId }, job: { id: jobId } })
     const candidates = [candidate(100, 1), candidate(100, 2), candidate(200, 3), candidate(200, 4)]
