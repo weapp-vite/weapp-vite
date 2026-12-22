@@ -48,6 +48,7 @@ keywords:
 - 想在 Wevu 页面中订阅可见性、窗口尺寸和网络状态：用 [`@wevu/hooks`](/packages/wevu-hooks)
 - 想绘制折线图、柱状图等数据图表并按需引入 ECharts 模块：用 [`@wevu/echarts`](/packages/wevu-echarts)
 - 想在 Wevu 页面或跨端小游戏中编写 Canvas 2D / WebGL 3D 交互图形：用 [`@wevu/pixijs`](/packages/wevu-pixijs)
+- 想在 Wevu 小程序页面中展示带扁平/毛绒材质与状态动效的动态 Bot 头像：用 [`@wevu/bloub`](/packages/wevu-bloub)
 
 ## 给 AI 的包选择契约
 
@@ -103,6 +104,7 @@ keywords:
 | `@wevu/hooks` | Wevu 小程序响应式组合式函数 | 页面可见性、窗口尺寸与网络状态订阅及自动清理 | [/packages/wevu-hooks](/packages/wevu-hooks) |
 | `@wevu/echarts` | Wevu 图表组件与 Vite 插件 | 按需注册 ECharts 模块、更新图表和控制分包体积 | [/packages/wevu-echarts](/packages/wevu-echarts) |
 | `@wevu/pixijs` | Wevu 2D/3D 图形与跨端小游戏入口 | Canvas 2D、WebGL 3D 场景与多端小游戏/H5 启动封装 | [/packages/wevu-pixijs](/packages/wevu-pixijs) |
+| `@wevu/bloub` | Wevu 动态 Bot 头像组件 | 14 种 Bloub 造型与 4 款原创团子、毛绒/扁平材质与状态动效 | [/packages/wevu-bloub](/packages/wevu-bloub) |
 | `@wevu/api` | `@weapp-core/api` 兼容入口 | 旧项目保留 `wpi` / `createWeapi` 导入路径 | [API 兼容入口](/wevu/api-package) |
 | `@weapp-core/api` | 框架无关的跨平台小程序 API | 原生或任意框架项目统一调用平台 API | [API 参考](/packages/weapi/) |
 

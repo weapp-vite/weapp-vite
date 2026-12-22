@@ -357,6 +357,7 @@ const wevuExtensionItems: DefaultTheme.SidebarItem[] = [
   { text: '@wevu/hooks', link: '/packages/wevu-hooks' },
   { text: '@wevu/echarts', link: '/packages/wevu-echarts' },
   { text: '@wevu/pixijs', link: '/packages/wevu-pixijs' },
+  { text: '@wevu/bloub', link: '/packages/wevu-bloub' },
 ]
 
 const packagesSidebarItems: DefaultTheme.SidebarItem[] = [
