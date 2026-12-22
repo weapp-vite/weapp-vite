@@ -78,9 +78,18 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
     nativeAddon: { targets: Array<{ id: string, runner: string }> }
   }
   assert.deepEqual(nativeBuild?.strategy?.matrix?.include, ciToolchain.nativeAddon.targets)
+  const nativeToolingCheckout = nativeBuild?.steps?.find(step => step.name === 'Check out native artifact receipt tooling')
   const nativeReceipt = nativeBuild?.steps?.find(step => step.name === 'Record native artifact source and digest')
   const nativeUpload = nativeBuild?.steps?.find(step => step.name === 'Upload the target package')
-  assert.equal(nativeReceipt?.run, `node scripts/nativeAddonPublication/artifactReceipt.mjs --target=${githubExpression('matrix.id')}`)
+  assert.match(nativeToolingCheckout?.uses ?? '', /^actions\/checkout@[\da-f]{40}$/)
+  assert.deepEqual(nativeToolingCheckout?.with, {
+    'ref': githubExpression('github.sha'),
+    'path': 'release-tools',
+    'sparse-checkout': 'scripts/nativeAddonPublication',
+    'persist-credentials': false,
+  })
+  assert.equal(nativeReceipt?.run, `node release-tools/scripts/nativeAddonPublication/artifactReceipt.mjs --target=${githubExpression('matrix.id')} --root="$GITHUB_WORKSPACE"`)
+  assert.ok(nativeBuild?.steps?.indexOf(nativeToolingCheckout!) < nativeBuild?.steps?.indexOf(nativeReceipt!))
   assert.ok(nativeBuild?.steps?.indexOf(nativeReceipt!) < nativeBuild?.steps?.indexOf(nativeUpload!))
   assert.equal(workflow.env?.npm_config_registry, 'https://registry.npmjs.org')
   assert.equal(workflow.env?.pnpm_config_registry, undefined)

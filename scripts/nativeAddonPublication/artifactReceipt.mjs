@@ -92,12 +92,16 @@ export async function verifyNativeArtifactReceipt({ root, targetId, sourceSha })
 }
 
 async function main() {
-  const targetArgument = process.argv.slice(2).find(argument => argument.startsWith('--target='))
+  const args = process.argv.slice(2)
+  const targetArgument = args.find(argument => argument.startsWith('--target='))
+  const rootArgument = args.find(argument => argument.startsWith('--root='))
   const targetId = targetArgument?.slice('--target='.length)
   if (!targetId) {
     throw new TypeError('Native artifact target is required with --target=<target>.')
   }
-  const repositoryRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
+  const repositoryRoot = path.resolve(
+    rootArgument?.slice('--root='.length) ?? fileURLToPath(new URL('../../', import.meta.url)),
+  )
   const receipt = await writeNativeArtifactReceipt({ root: repositoryRoot, targetId })
   process.stdout.write(`Recorded ${receipt.target} native artifact from ${receipt.sourceSha}.\n`)
 }
