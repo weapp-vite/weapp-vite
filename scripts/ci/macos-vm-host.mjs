@@ -77,6 +77,16 @@ export async function waitForVmAssignedJobCompletion(api, owner, {
   throw new Error(`Refusing to stop VM ${owner.vm} while assigned job ${owner.assignedJobId} is ${job?.status ?? 'unknown'}`)
 }
 
+/** Tart 宿主意外退出后取消仍运行的 workflow，避免离线 runner 永久占住 job。 */
+export async function cancelRunAfterVmExit(api, owner, job) {
+  if (!owner.vmExit || job?.status === 'completed' || owner.runCancellationRequested) {
+    return false
+  }
+  await api(`/actions/runs/${owner.runId}/force-cancel`, 'POST')
+  owner.runCancellationRequested = true
+  return true
+}
+
 /** 只有 VM 和 runner 收尾成功后才移除持久 owner，失败时保留以便调度循环重试。 */
 export async function releaseVmOwner(owner, activeOwners, cleanup, save) {
   await cleanup(owner)
@@ -192,6 +202,10 @@ async function main() {
   process.on('SIGTERM', stopOwned)
 
   async function cleanup(owner) {
+    if (owner.vmExit && owner.assignedJobId) {
+      const job = await api(`/actions/jobs/${owner.assignedJobId}`)
+      await cancelRunAfterVmExit(api, owner, job)
+    }
     await waitForVmAssignedJobCompletion(api, owner)
     owner.guestProcess?.kill('SIGTERM')
     const list = JSON.parse(command('tart', ['list', '--format', 'json']))
@@ -305,6 +319,10 @@ async function main() {
       command('tart', ['set', owner.vm, '--cpu', '4', '--memory', '8192'])
       vmProcess = spawn('tart', vmRunArguments(owner.vm), { stdio: ['ignore', 'inherit', 'inherit'] })
       owner.vmProcess = vmProcess
+      const vmExit = new Promise((resolve) => {
+        vmProcess.once('error', error => resolve({ error: error.message }))
+        vmProcess.once('exit', (code, signal) => resolve({ code, signal }))
+      })
       vmProcess.on('error', error => process.stderr.write(`VM ${owner.vm} failed to start: ${error.message}\n`))
       let ready = false
       for (let retry = 0; retry < 90 && !isStopping(); retry++) {
@@ -353,6 +371,17 @@ exec /usr/bin/sudo -n -u ci /usr/bin/env -i HOME=/Users/ci PATH=${vmRunnerPath()
             await save()
           }
           if (assignedJob.status === 'completed') {
+            jobCompleted = true
+            break
+          }
+        }
+        if (!owner.vmExit) {
+          owner.vmExit = await Promise.race([vmExit, delay(0).then(() => undefined)])
+          if (owner.vmExit) {
+            await save()
+            if (assignedJob?.status !== 'completed') {
+              throw new Error(`Tart VM ${owner.vm} exited while runner job ${assignedJob?.id ?? candidate.job.id} was not complete`)
+            }
             jobCompleted = true
             break
           }

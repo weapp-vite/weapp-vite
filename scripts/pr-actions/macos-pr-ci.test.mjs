@@ -11,7 +11,7 @@ import { MACOS_PROFILES, MACOS_VM_MAIN_LABEL, selectCiPlatforms } from '../../.g
 import { exportCiToolchain, readCiToolchain } from '../../.github/scripts/ci-toolchain.mjs'
 import { controllerTitle, controllerWaitOutcome, createApi, paginatedItems, parseWorkerTitle, sourceRunEndedBeforeMacosDispatch, verifyDefaultRun, verifySource, verifyWorker, workerOutcome, workerTitle } from '../../.github/scripts/macos-pr-ci.mjs'
 import { assertMacosRunnerGroup, macosRunnerPolicy, macosRunnerSettings } from '../ci/macos-runner-policy.mjs'
-import { assignedVmRunnerJob, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath, waitForVmAssignedJobCompletion } from '../ci/macos-vm-host.mjs'
+import { assignedVmRunnerJob, cancelRunAfterVmExit, releaseVmOwner, vmCloneArguments, vmJobCandidate, vmLabelHasActiveOwner, vmReadinessCheckCommand, vmRunArguments, vmRunnerPath, waitForVmAssignedJobCompletion } from '../ci/macos-vm-host.mjs'
 
 const execute = promisify(execFile)
 const sha = value => value.repeat(40)
@@ -336,6 +336,21 @@ describe('macOS routing and runner boundary', () => {
     expect(calls).toEqual(['/actions/jobs/789', '/actions/jobs/789'])
     expect(wait).toHaveBeenCalledWith(5)
     await expect(waitForVmAssignedJobCompletion(async () => ({ run_id: 123, status: 'completed' }), owner, { attempts: 1 })).rejects.toThrow('expected 456')
+  })
+
+  it('force-cancels the owning workflow when its Tart VM exits during an assigned job', async () => {
+    const calls = []
+    const api = async (...args) => {
+      calls.push(args)
+    }
+    const owner = { runId: 456, vmExit: { code: 1, signal: null } }
+    await expect(cancelRunAfterVmExit(api, owner, { status: 'in_progress' })).resolves.toBe(true)
+    expect(calls).toEqual([['/actions/runs/456/force-cancel', 'POST']])
+    expect(owner.runCancellationRequested).toBe(true)
+    await expect(cancelRunAfterVmExit(api, owner, { status: 'in_progress' })).resolves.toBe(false)
+    await expect(cancelRunAfterVmExit(api, { runId: 456 }, { status: 'in_progress' })).resolves.toBe(false)
+    await expect(cancelRunAfterVmExit(api, { runId: 456, vmExit: { code: 0 } }, { status: 'completed' })).resolves.toBe(false)
+    expect(calls).toHaveLength(1)
   })
 
   it('retains an owner when cleanup is incomplete and releases it after retry succeeds', async () => {
