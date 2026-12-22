@@ -285,6 +285,8 @@ describe('macOS routing and runner boundary', () => {
     const { state } = fixture()
     const job = { status: 'queued', labels: ['wv-macos-vm-456'] }
     expect(vmJobCandidate(job, state.worker)).toBe(true)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'queued' })).toBe(true)
+    expect(vmJobCandidate(job, { ...state.worker, status: 'completed' })).toBe(false)
     expect(vmJobCandidate({ ...job, status: 'in_progress' }, state.worker)).toBe(false)
     expect(vmJobCandidate({ ...job, labels: ['self-hosted'] }, state.worker)).toBe(false)
     expect(vmJobCandidate(job, { ...state.worker, id: 999 })).toBe(false)

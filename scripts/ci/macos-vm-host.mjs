@@ -24,7 +24,7 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
   if (run.path === `.github/workflows/${WORKER_WORKFLOW}`) {
     try {
       const pins = parseWorkerTitle(run.display_title)
-      return run.status === 'in_progress' && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+      return ['queued', 'in_progress'].includes(run.status) && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
         && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
         && pins.lane === 'self-hosted'
     }
@@ -172,7 +172,10 @@ async function main() {
       }
     }
 
-    const workers = await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', '&status=in_progress&event=workflow_dispatch')
+    const workers = []
+    for (const status of ['queued', 'in_progress']) {
+      workers.push(...await paginatedItems(api, `/actions/workflows/${WORKER_WORKFLOW}/runs`, 'workflow_runs', `&status=${status}&event=workflow_dispatch`))
+    }
     for (const run of workers.sort((a, b) => a.id - b.id)) {
       let pins
       try {
