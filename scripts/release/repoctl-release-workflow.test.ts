@@ -104,9 +104,13 @@ it('keeps the repoctl-managed release workflow aligned with the current contract
   assert.doesNotMatch(content, /REPOCTL_APP_|REPOCTL_RELEASE_TOKEN|CHANGESETS_RELEASE_TOKEN|create-github-app-token/)
   assert.equal(job?.env?.GITHUB_TOKEN, undefined)
   assert.equal(workflow.env?.GITHUB_TOKEN, undefined)
-  // Git 推送使用 checkout 持久化的凭据，必须与发布 API 使用同一令牌来源。
+  // 源码恢复 checkout 不持久化凭据，最终 hook 通过 GitHub CLI 显式配置同一令牌。
   assert.equal(checkoutStep?.with?.token, githubToken)
   assert.notEqual(checkoutStep?.with?.['persist-credentials'], false)
+  const gitCredentials = steps.find(step => step.name === 'Configure Git credentials for release hooks')
+  assert.equal(gitCredentials?.run, 'gh auth setup-git --hostname github.com')
+  assert.deepEqual(gitCredentials?.env, { GH_TOKEN: githubToken })
+  assert.ok(steps.indexOf(gitCredentials!) < steps.findIndex(step => step.id === 'release-finalize'))
   assert.equal(job?.env?.VSCE_PAT, undefined)
   assert.equal(workflow.env?.VSCE_PAT, undefined)
   assert.equal(job?.env?.REPO_RELEASE_MODE, githubExpression('inputs.mode || \'auto\''))

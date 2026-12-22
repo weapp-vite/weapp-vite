@@ -266,6 +266,12 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: bash .github/scripts/release-stage.sh confirm
 
+      - name: Configure Git credentials for release hooks
+        if: ${{ steps.release-prepare.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh auth setup-git --hostname github.com
+
       - name: Release finalize
         id: release-finalize
         if: ${{ steps.release-prepare.outputs.publish == 'true' }}
