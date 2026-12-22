@@ -135,13 +135,13 @@ describe('actual-addon correctness evidence gate', () => {
 describe('actual-addon CI execution contract', () => {
   it('builds and validates every native target on its matching host runner', async () => {
     const job = await addonJob()
-    // 平台矩阵只在共享契约门禁通过后启动，且任一目标失败即停止其余目标。
-    expect(job.needs).toEqual(['evidence-gate'])
+    // 平台矩阵等待准入检查与共享契约门禁通过，且任一目标失败即停止其余目标。
+    expect(job.needs).toEqual(['vm-admission', 'evidence-gate'])
     expect(job.strategy['fail-fast']).toBe(true)
     // eslint-disable-next-line no-template-curly-in-string -- 验证 GitHub Actions 的表达式原文。
     expect(job.strategy.matrix.include).toBe('${{ fromJSON(inputs.pr_context).ciToolchain.nativeAddon.targets }}')
-    // eslint-disable-next-line no-template-curly-in-string -- 验证 GitHub Actions 的表达式原文。
-    expect(job['runs-on']).toBe('${{ matrix.runner }}')
+    // eslint-disable-next-line no-template-curly-in-string -- 专用 macOS VM 目标须映射到其受管 runner group。
+    expect(job['runs-on']).toBe('${{ startsWith(matrix.runner, \'wv-macos-vm-\') && fromJSON(format(\'{{"group":"weapp-vite-macos-ci","labels":"{0}"}}\', matrix.runner)) || matrix.runner }}')
     const node = job.steps.find(step => step.uses === './.tmp/pr-driver/.github/actions/setup-node-pnpm')
     expect(node.with).toMatchObject({
       'node-version': 'default',

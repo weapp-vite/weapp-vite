@@ -219,6 +219,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
       expect(download.with.pattern).not.toContain(attemptSuffix)
       expect(download.with.pattern.endsWith('*')).toBe(true)
     }
+    expect(consumer.jobs['node-support-aggregate-v2'].if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(consumer.jobs['consumer-batches-v2'].with.artifact_name.endsWith(attemptSuffix)).toBe(true)
     const supportUpload = support.runs.steps.find(step => step.uses?.startsWith('actions/upload-artifact'))
     expect(supportUpload.with.name.endsWith(attemptSuffix)).toBe(true)

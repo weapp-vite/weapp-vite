@@ -180,7 +180,7 @@ jobs:
     secrets: inherit
   node-support-aggregate-v2:
     name: Require every node-support logical scenario
-    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && needs.prepare.result == 'success' && !fromJSON(inputs.pr_context).isPr }}
     needs: [vm-admission, prepare, node-support-v2, node-support-v2-node-24]
     runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}
     timeout-minutes: 5
