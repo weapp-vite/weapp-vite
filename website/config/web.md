@@ -82,6 +82,13 @@ export default defineConfig({
           routing: {
             mode: 'history',
             base: '/mini',
+            customRoutes: {
+              'pages/index/index': '/',
+              'pages/detail/index': ['/detail', '/d'],
+            },
+            redirects: {
+              '/pages/old-detail/index': '/detail',
+            },
           },
           seo: {
             defaultTitle: '商城',
@@ -170,6 +177,10 @@ Web 产物输出目录，默认一般是 `dist/web`。
   - `hash`：使用 `#/pages/...`，适合静态托管
 - `runtime.routing.base`
   - Web 项目的部署目录前缀，例如 `/mini`
+- `runtime.routing.customRoutes`
+  - 页面 `pageId` 到自定义短路径或别名数组（`string | string[]`，首项为主路径）的映射，也支持构建期函数 `(pages) => Record<string, string | string[]>`；完整规则见 [Web 包说明](/packages/web#浏览器路由)
+- `runtime.routing.redirects`
+  - 旧路径或老 H5 路径到目标路径的重定向映射，不覆盖有效页面与自定义路由，支持 query 透传、防循环保护与 `replaceState` 规范化
 - `runtime.seo`
   - 路由切换时同步 `document.title`、description 和 canonical；`enabled: false` 可关闭
 - `runtime.seo.defaultTitle`

@@ -145,7 +145,7 @@ weappWebPlugin({
 
 ## 浏览器路由
 
-默认使用 `memory` 模式，路由只在运行时页面栈内生效。生产站点可以根据部署方式开启地址栏同步：
+默认使用 `memory` 模式，路由只在运行时页面栈内生效。生产站点可以根据部署方式开启地址栏同步，并按需配置自定义短路径与旧路径重定向：
 
 ```ts
 weappWebPlugin({
@@ -153,13 +153,23 @@ weappWebPlugin({
     routing: {
       mode: 'history', // 服务端回退到 index.html
       base: '/mini',
+      customRoutes: {
+        'pages/index/index': '/',
+        'pages/detail/index': ['/detail', '/d'], // 数组首项为主路径，其余为入站别名
+      },
+      redirects: {
+        '/pages/old-detail/index': '/detail',
+        '/legacy-promo': '/detail?channel=h5',
+      },
     },
   },
 })
 ```
 
-- `history` 使用真实路径，支持从 `/mini/pages/detail/index?sku=42` 深链接进入页面，并同步 `navigateTo`、`redirectTo`、`reLaunch`、`switchTab` 和 `navigateBack`。
-- `hash` 使用 `#/pages/detail/index`，适合没有服务端 history fallback 的静态托管。
+- `history` 使用真实路径，支持从 `/mini/pages/detail/index?sku=42` 或自定义短路径深链接进入页面，并同步 `navigateTo`、`redirectTo`、`reLaunch`、`switchTab` 和 `navigateBack`。
+- `hash` 使用 `#/pages/detail/index`（或自定义短路径 `#/detail`），适合没有服务端 history fallback 的静态托管。
+- `customRoutes` 支持静态映射表（值为 `string | string[]`，首项为主路径，键值自动归一化前导与末尾 `/`）及构建期函数 `(pages: readonly string[]) => Record<string, string | string[]>`（页面增删 HMR 自动重算）；业务层 `page.route`、`getCurrentPages()` 与导航 API 全程保持原始 `pageId`。已配置自定义路由的页面默认收敛原长路径，路径冲突、指向未注册页面或撞上未自定义页面默认路径时会通过 `runtime.warnings` 告警。
+- `redirects` 仅在未命中有效页面或有效 `customRoutes` 时触发，目标可写短路径或原 `pageId`，支持透传并合并 query（入参优先）、最大 5 跳防循环保护及 `replaceState` 地址栏规范化。
 - 两种浏览器模式都会响应前进/后退事件并恢复页面栈；`base` 应与部署目录保持一致。
 - 默认 `memory` 保持现有预览与测试行为，不修改浏览器地址栏。
 

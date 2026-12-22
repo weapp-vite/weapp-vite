@@ -1,10 +1,19 @@
 import type { VueTransformResult } from 'wevu/compiler'
 import type { NavigationBarConfig } from '../compiler/wxml'
 import type { WxssTransformOptions } from '../css/wxss'
-import type { WebRoutingConfig } from '../runtime/polyfill/routeRuntime/history'
+import type { WebCustomRouteValue, WebRoutingConfig } from '../runtime/polyfill/routeRuntime/history'
 import type { WebResourceHintsConfig, WebSeoConfig } from '../runtime/seo'
 import type { WebTabBarConfig } from '../shared/tabBar'
 import type { TemplateInputOptions } from '../shared/templateInput'
+
+export type WebPluginCustomRoutes
+  = | Record<string, WebCustomRouteValue>
+    | ((pages: readonly string[]) => Record<string, WebCustomRouteValue>)
+
+export type WebPluginRoutingConfig = Omit<WebRoutingConfig, 'customRoutes'> & {
+  /** 页面 pageId 到自定义短路径或别名数组的映射，支持构建期按页面列表动态生成。 */
+  customRoutes?: WebPluginCustomRoutes
+}
 
 export interface WeappWebPluginOptions {
   /** 原生模板输入规则覆盖；默认按文件后缀选择，Vue SFC 生成模板固定使用 XML。 */
@@ -55,7 +64,7 @@ export interface WeappWebPluginOptions {
       desktopBreakpoint?: number
     }
     /** Web 路由与浏览器地址栏同步策略。 */
-    routing?: WebRoutingConfig
+    routing?: WebPluginRoutingConfig
     /** 页面切换时同步浏览器 Head 的 SEO 配置。 */
     seo?: WebSeoConfig
     /** 首屏或关键资源的浏览器 Resource Hints。 */

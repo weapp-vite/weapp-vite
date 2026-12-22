@@ -9,6 +9,7 @@ import {
   resolveWebRoutingConfig,
   syncWebRouting,
 } from '../src/runtime/polyfill/routeRuntime/history'
+import { setRuntimeWarningOptions } from '../src/runtime/warning'
 
 interface FakeWindow {
   location: Location
@@ -89,12 +90,24 @@ function entry(id: string, query: Record<string, string> = {}): PageStackEntry {
 
 describe('web runtime browser routing', () => {
   it('normalizes routing mode and deployment base', () => {
-    expect(resolveWebRoutingConfig()).toEqual({ mode: 'memory', base: '/' })
+    expect(resolveWebRoutingConfig()).toEqual({
+      mode: 'memory',
+      base: '/',
+      customRoutes: {},
+      redirects: {},
+    })
     expect(resolveWebRoutingConfig({ mode: 'history', base: ' /mini/ ' })).toEqual({
       mode: 'history',
       base: '/mini',
+      customRoutes: {},
+      redirects: {},
     })
-    expect(getWebRoutingConfig()).toEqual({ mode: 'memory', base: '/' })
+    expect(getWebRoutingConfig()).toEqual({
+      mode: 'memory',
+      base: '/',
+      customRoutes: {},
+      redirects: {},
+    })
   })
 
   it('reads a history deep link and replaces the initial entry', () => {
@@ -149,9 +162,12 @@ describe('web runtime browser routing', () => {
     expect(configureWebRouting({ mode: 'history' }, ['pages/index/index'], vi.fn())).toEqual({
       mode: 'history',
       base: '/',
+      customRoutes: {},
+      redirects: {},
     })
     expect(readWebRouteTarget(['pages/index/index'])).toBeUndefined()
     expect(readWebRouteTarget(['pages/index/index'], 'https://example.test/%E0%A4%A')).toBeUndefined()
+    expect(readWebRouteTarget(['pages/index/index'], 'http://[')).toBeUndefined()
 
     const OriginalURL = URL
     vi.stubGlobal('URL', undefined)
@@ -164,7 +180,12 @@ describe('web runtime browser routing', () => {
     const { fakeWindow } = createFakeWindow('https://example.test/pages/index?from=short')
     withWindow(fakeWindow, () => {
       configureWebRouting({ mode: 'history', base: '\\' }, ['pages/index/index'], vi.fn())
-      expect(getWebRoutingConfig()).toEqual({ mode: 'history', base: '/' })
+      expect(getWebRoutingConfig()).toEqual({
+        mode: 'history',
+        base: '/',
+        customRoutes: {},
+        redirects: {},
+      })
       expect(readWebRouteTarget(['pages/index/index'])).toEqual({
         id: 'pages/index/index',
         query: { from: 'short' },
@@ -227,6 +248,251 @@ describe('web runtime browser routing', () => {
       })
       expect(getWebHistoryStack(undefined)).toBeUndefined()
       expect(getWebHistoryStack({ __weappWebRuntime: { stack: null as any } })).toBeUndefined()
+    })
+  })
+
+  it('maps customRoutes bidirectionally with multi-alias arrays, root paths and slash normalization', () => {
+    const pages = ['pages/index/index', 'pages/detail/index', 'pages/about/index']
+    const { fakeWindow } = createFakeWindow('https://example.test/mini/d?id=42')
+    withWindow(fakeWindow, () => {
+      configureWebRouting({
+        mode: 'history',
+        base: '/mini',
+        customRoutes: {
+          'pages/index/index': '/',
+          '/pages/detail/index/': ['custom-detail/', '/d', '/d', '   ', 123 as any],
+          'pages/detail/index': '/d2',
+          'pages/about/index': '/about.html',
+          '/': '/ignored-empty-key',
+          'pages/invalid/index': 42 as any,
+          'pages/blank/index': ['  '],
+        },
+      }, pages, vi.fn())
+
+      const snapshot = getWebRoutingConfig()
+      expect(snapshot.customRoutes).toEqual({
+        'pages/index/index': '/',
+        'pages/detail/index': ['/custom-detail', '/d', '/d2'],
+        'pages/about/index': '/about.html',
+      })
+      ;(snapshot.customRoutes['pages/detail/index'] as string[]).push('/mutated')
+      expect(getWebRoutingConfig().customRoutes['pages/detail/index']).toEqual(['/custom-detail', '/d', '/d2'])
+
+      expect(readWebRouteTarget(pages, 'https://example.test/mini')).toEqual({
+        id: 'pages/index/index',
+        query: {},
+      })
+      expect(readWebRouteTarget(pages, 'https://example.test/mini/')).toEqual({
+        id: 'pages/index/index',
+        query: {},
+      })
+      expect(readWebRouteTarget(pages)).toEqual({
+        id: 'pages/detail/index',
+        query: { id: '42' },
+      })
+      expect(readWebRouteTarget(pages, 'https://example.test/mini/d2?from=merged')).toEqual({
+        id: 'pages/detail/index',
+        query: { from: 'merged' },
+      })
+      expect(readWebRouteTarget(pages, 'https://example.test/mini/about.html')).toEqual({
+        id: 'pages/about/index',
+        query: {},
+      })
+      // 已自定义页面默认收敛原长路径，不再直接匹配。
+      expect(readWebRouteTarget(pages, 'https://example.test/mini/pages/detail/index')).toBeUndefined()
+      expect(readWebRouteTarget(pages, 'https://example.test/mini/pages/detail')).toBeUndefined()
+
+      // 出站优先使用首项主路径，并保留 root 与 base 前缀。
+      syncWebRouting([entry('pages/detail/index', { id: '42' })], 'replace')
+      expect(fakeWindow.location.pathname).toBe('/mini/custom-detail')
+      expect(fakeWindow.location.search).toBe('?id=42')
+
+      syncWebRouting([entry('pages/index/index')], 'push')
+      expect(fakeWindow.location.pathname).toBe('/mini/')
+    })
+
+    const { fakeWindow: hashWindow } = createFakeWindow('https://example.test/#/?from=root#frag')
+    withWindow(hashWindow, () => {
+      configureWebRouting({
+        mode: 'hash',
+        customRoutes: {
+          'pages/index/index': '/',
+          'pages/detail/index': '/custom-detail',
+        },
+      }, pages, vi.fn())
+      expect(readWebRouteTarget(pages)).toEqual({
+        id: 'pages/index/index',
+        query: { from: 'root' },
+      })
+      syncWebRouting([entry('pages/index/index')], 'replace')
+      expect(hashWindow.location.hash).toBe('#/')
+      syncWebRouting([entry('pages/detail/index', { id: '7' })], 'push')
+      expect(hashWindow.location.hash).toBe('#/custom-detail?id=7')
+    })
+  })
+
+  it('resolves redirects with query precedence, pageId targets, multi-hop chains and loop guards', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setRuntimeWarningOptions({ level: 'warn', dedupe: false })
+    const pages = ['pages/index/index', 'pages/detail/index', 'pages/about/index']
+    const { fakeWindow } = createFakeWindow('https://example.test/legacy-promo?utm=seo')
+    try {
+      withWindow(fakeWindow, () => {
+        configureWebRouting({
+          mode: 'history',
+          customRoutes: {
+            'pages/detail/index': '/custom-detail',
+          },
+          redirects: {
+            '/legacy-promo': '/custom-detail?channel=h5&utm=default',
+            '/old-id': 'pages/detail/index',
+            '/v1/detail': '/legacy-promo?tier=v1&channel=legacy',
+            '/about.html': '/pages/about/index',
+            '/pages/about/index': '/custom-detail',
+            '/loop-a': '/loop-b',
+            '/loop-b': '/loop-a',
+            '/h0': '/h1',
+            '/h1': '/h2',
+            '/h2': '/h3',
+            '/h3': '/h4',
+            '/h4': '/h5',
+            '/h5': '/custom-detail',
+            '/d0': '/d1',
+            '/d1': '/d2',
+            '/d2': '/d3',
+            '/d3': '/d4',
+            '/d4': '/dead-end',
+            '   ': '/custom-detail',
+            '/blank-target': '   ',
+            '/non-string-target': 123 as any,
+          },
+        }, pages, vi.fn())
+
+        expect(readWebRouteTarget(pages)).toEqual({
+          id: 'pages/detail/index',
+          query: { channel: 'h5', utm: 'seo' },
+        })
+        expect(readWebRouteTarget(pages, 'https://example.test/old-id?id=88')).toEqual({
+          id: 'pages/detail/index',
+          query: { id: '88' },
+        })
+        expect(readWebRouteTarget(pages, 'https://example.test/v1/detail?utm=ad')).toEqual({
+          id: 'pages/detail/index',
+          query: { channel: 'legacy', tier: 'v1', utm: 'ad' },
+        })
+        expect(readWebRouteTarget(pages, 'https://example.test/about.html')).toEqual({
+          id: 'pages/about/index',
+          query: {},
+        })
+        // 真实有效页面不被 redirects 覆盖。
+        expect(readWebRouteTarget(pages, 'https://example.test/pages/about/index')).toEqual({
+          id: 'pages/about/index',
+          query: {},
+        })
+        expect(readWebRouteTarget(pages, 'https://example.test/loop-a')).toBeUndefined()
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('循环重定向'))
+
+        warn.mockClear()
+        expect(readWebRouteTarget(pages, 'https://example.test/h0')).toBeUndefined()
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('超过最大跳数'))
+
+        warn.mockClear()
+        expect(readWebRouteTarget(pages, 'https://example.test/d0')).toBeUndefined()
+        expect(warn).not.toHaveBeenCalled()
+      })
+    }
+    finally {
+      warn.mockRestore()
+      setRuntimeWarningOptions()
+    }
+  })
+
+  it('warns on customRoutes conflicts, unknown pages and default page path collisions', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setRuntimeWarningOptions({ level: 'warn', dedupe: false })
+    try {
+      // 空页面列表初始化时跳过未注册页面校验。
+      configureWebRouting({
+        mode: 'memory',
+        customRoutes: { 'pages/missing/index': '/missing' },
+      }, [], vi.fn())
+      expect(warn).not.toHaveBeenCalled()
+
+      configureWebRouting({
+        mode: 'history',
+        customRoutes: {
+          'pages/a/index': '/shared',
+          'pages/b/index': ['/shared', '/pages/c'],
+          'pages/unknown/index': '/pages/d',
+        },
+        redirects: 'invalid' as any,
+      }, ['pages/a/index', 'pages/b/index', 'pages/c/index', 'pages/d/index'], vi.fn())
+
+      const messages = warn.mock.calls.map(call => String(call[0]))
+      expect(messages.some(msg => msg.includes('存在路径冲突') && msg.includes('/shared'))).toBe(true)
+      expect(messages.some(msg => msg.includes('指向了未注册页面') && msg.includes('pages/unknown/index'))).toBe(true)
+      expect(messages.some(msg => msg.includes('与未自定义页面') && msg.includes('pages/c/index'))).toBe(true)
+      // 未注册页面不重复触发默认路径碰撞告警。
+      expect(messages.filter(msg => msg.includes('与未自定义页面'))).toHaveLength(1)
+    }
+    finally {
+      disposeWebRouting()
+      warn.mockRestore()
+      setRuntimeWarningOptions()
+    }
+  })
+
+  it('skips redundant replaceState only when both URL and history stack match', () => {
+    const { fakeWindow } = createFakeWindow('https://example.test/custom-detail?id=1')
+    withWindow(fakeWindow, () => {
+      const replaceSpy = vi.spyOn(fakeWindow.history, 'replaceState')
+      configureWebRouting({
+        mode: 'history',
+        customRoutes: {
+          'pages/detail/index': ['/custom-detail', '/d'],
+        },
+      }, ['pages/detail/index'], vi.fn())
+
+      const current = entry('pages/detail/index', { id: '1' })
+      syncWebRouting([current], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(1)
+
+      // URL 与页面栈完全一致时跳过冗余 replaceState。
+      syncWebRouting([current], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(1)
+
+      // 同一对象但 query 变化、或栈项变更时继续 replaceState。
+      const diffQueryValue = entry('pages/detail/index', { id: '2' })
+      syncWebRouting([diffQueryValue], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(2)
+
+      // 相同 URL 但 stack 中 id/webviewId 不同时继续 replaceState。
+      fakeWindow.history.replaceState({
+        __weappWebRuntime: {
+          stack: [{ id: 'pages/detail/index', query: { id: '2' }, webviewId: -999 }],
+        },
+      }, '', '/custom-detail?id=2')
+      replaceSpy.mockClear()
+      syncWebRouting([diffQueryValue], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(1)
+
+      // 相同 URL 与 webviewId，但 query key 数量或值不同时继续 replaceState。
+      fakeWindow.history.replaceState({
+        __weappWebRuntime: {
+          stack: [{
+            id: 'pages/detail/index',
+            query: { id: '2', extra: '1' },
+            webviewId: (getWebHistoryStack(fakeWindow.history.state)![0]!).webviewId,
+          }],
+        },
+      }, '', '/custom-detail?id=2')
+      replaceSpy.mockClear()
+      syncWebRouting([diffQueryValue], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(1)
+
+      // 相同 URL 与页面，但 stack 长度不同时继续 replaceState。
+      syncWebRouting([current, diffQueryValue], 'replace')
+      expect(replaceSpy).toHaveBeenCalledTimes(2)
     })
   })
 })

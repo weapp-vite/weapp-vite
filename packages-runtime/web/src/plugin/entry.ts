@@ -1,5 +1,6 @@
 import type { WxssTransformOptions } from '../css/wxss'
-import type { ScanResult, WeappWebPluginOptions } from './types'
+import type { WebRoutingConfig } from '../runtime/polyfill/routeRuntime/history'
+import type { ScanResult, WeappWebPluginOptions, WebPluginRoutingConfig } from './types'
 
 import { resolveStyleUnitOptions } from '../shared/styleUnits/options'
 import { WEB_COMPONENT_PREFIX } from './constants'
@@ -39,6 +40,26 @@ export function generateAutoRoutesModule(result: ScanResult) {
     `export { routes }`,
     `export default routes`,
   ].join('\n')
+}
+
+function resolvePluginRoutingOptions(
+  routing: WebPluginRoutingConfig,
+  pageOrder: readonly string[],
+): WebRoutingConfig {
+  const { customRoutes, ...rest } = routing
+  if (typeof customRoutes !== 'function') {
+    return {
+      ...rest,
+      customRoutes,
+    }
+  }
+  const resolved = customRoutes([...pageOrder])
+  return {
+    ...rest,
+    customRoutes: resolved && typeof resolved === 'object' && !Array.isArray(resolved)
+      ? resolved
+      : undefined,
+  }
 }
 
 export function generateEntryModule(
@@ -97,7 +118,7 @@ export function generateEntryModule(
     runtimeOptions.viewport = pluginOptions.runtime.viewport
   }
   if (pluginOptions?.runtime?.routing) {
-    runtimeOptions.routing = pluginOptions.runtime.routing
+    runtimeOptions.routing = resolvePluginRoutingOptions(pluginOptions.runtime.routing, pageOrder)
   }
   if (pluginOptions?.runtime?.seo) {
     runtimeOptions.seo = pluginOptions.runtime.seo

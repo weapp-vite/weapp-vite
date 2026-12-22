@@ -107,6 +107,13 @@ export default defineConfig({
         routing: {
           mode: 'history',
           base: '/mini',
+          customRoutes: {
+            'pages/index/index': '/',
+            'pages/detail/index': ['/detail', '/d'],
+          },
+          redirects: {
+            '/pages/old-detail/index': '/detail',
+          },
         },
         seo: {
           defaultTitle: '商城',
@@ -258,7 +265,7 @@ const output = render({ message: 'hello' })
 - `history`：使用 `/pages/foo/index` 路径，支持深链接与浏览器前进/后退；服务端需要把未知路径回退到 Web 入口。
 - `hash`：使用 `#/pages/foo/index`，适合静态托管，不需要服务端配置。
 
-`runtime.routing.base` 用于部署在子目录的站点，例如 `/mini`。两种浏览器模式都会把页面栈和地址栏状态同步，未配置时保持原有 `memory` 行为。
+`runtime.routing.base` 用于部署在子目录的站点，例如 `/mini`。`runtime.routing.customRoutes` 支持将页面 `pageId` 映射为短路径或别名数组（首项为主路径，也支持构建期函数 `(pages) => Record<string, string | string[]>`），`runtime.routing.redirects` 用于旧路径重定向（透传 query、防循环并通过 `replaceState` 规范化地址栏，不覆盖有效页面）；业务层 `page.route` 与导航 API 保持原始 `pageId` 不变。两种浏览器模式都会把页面栈和地址栏状态同步，未配置时保持原有 `memory` 行为。
 
 ## 页面 Head 与首屏资源
 
