@@ -34,6 +34,16 @@ interface PendingPoll {
   timeout: ReturnType<typeof setTimeout>
 }
 
+interface ClassicReloadRegistration {
+  currentBuild: boolean
+  pendingBuild: boolean
+  currentSession: boolean
+  retiredSession: boolean
+  hasPage: boolean
+  appLoaded: boolean
+  pageLoaded: boolean
+}
+
 export class StatefulHmrTransport {
   private state = createStatefulHmrServerState(createId())
   private readonly token = createId()
@@ -46,6 +56,8 @@ export class StatefulHmrTransport {
   private classicReload?: ReturnType<typeof Promise.withResolvers<void>>
   private classicReloadConfirmed = false
   private classicPendingBuildId?: string
+  private classicReloadRegistrations = 0
+  private classicReloadRegistration: ClassicReloadRegistration | null = null
   private publishedVersion = 0
   private clientExecutedVersion = 0
   private publishedBatchWatchdog?: {
@@ -122,7 +134,11 @@ export class StatefulHmrTransport {
     if (this.classicReloadConfirmed) {
       reload.resolve()
     }
-    const deadline = setTimeout(() => reload.reject(new Error('[weapp-vite] IDE 未确认旧 AppService 产物已加载，停止 classic 发布。')), classicReloadTimeout)
+    const deadline = setTimeout(() => reload.reject(new Error(`[weapp-vite] IDE 未确认旧 AppService 产物已加载，停止 classic 发布。 handoff=${JSON.stringify({
+      hasLoadedPage: this.hasLoadedPage,
+      registrations: this.classicReloadRegistrations,
+      lastRegistration: this.classicReloadRegistration,
+    })}`)), classicReloadTimeout)
     try {
       if (await suspendScriptReload()) {
         await reload.promise
@@ -293,6 +309,19 @@ export class StatefulHmrTransport {
     const pageLoaded = typeof body.page === 'string' && body.page.length > 0
       && Array.isArray(body.payloads) && body.payloads.includes('app.js') && body.payloads.includes(`${body.page}.js`)
     if (this.retired) {
+      // 仅保留已认证注册的固定字段摘要，超时时区分未重载、载荷未齐与旧会话。
+      if (body.action === 'register') {
+        this.classicReloadRegistrations++
+        this.classicReloadRegistration = {
+          currentBuild: body.buildId === this.state.buildId,
+          pendingBuild: body.buildId === this.classicPendingBuildId,
+          currentSession: body.sessionId === this.state.activeSessionId,
+          retiredSession: this.state.retiredSessionIds.includes(body.sessionId),
+          hasPage: typeof body.page === 'string' && body.page.length > 0,
+          appLoaded: Array.isArray(body.payloads) && body.payloads.includes('app.js'),
+          pageLoaded,
+        }
+      }
       const handoffBuild = body.buildId === this.state.buildId || body.buildId === this.classicPendingBuildId
       if (this.hasLoadedPage && handoffBuild && body.sessionId !== this.state.activeSessionId
         && !this.state.retiredSessionIds.includes(body.sessionId) && body.action === 'register') {
