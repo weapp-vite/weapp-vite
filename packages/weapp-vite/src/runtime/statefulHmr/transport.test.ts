@@ -123,6 +123,53 @@ describe('stateful hmr transport', () => {
     fixture.transport.close()
   })
 
+  it.each(['none', 'incomplete', 'stale', 'current'] as const)('diagnoses a classic reload timeout without changing confirmation requirements (%s)', async (registration) => {
+    vi.useFakeTimers()
+    try {
+      const fixture = createTransport()
+      const page = 'pages/index'
+      const payloads = ['app.js', `${page}.js`]
+      await fixture.post({ action: 'register', page, payloads })
+      fixture.transport.retire()
+      const waiting = fixture.transport.waitForClassicReload(async () => true).catch(error => error as Error)
+      if (registration !== 'none') {
+        await fixture.post({
+          action: 'register',
+          sessionId: registration === 'current' ? 'test-session' : 'fresh',
+          ...(registration === 'stale' ? { buildId: 'stale-build' } : {}),
+          page,
+          payloads: registration === 'incomplete' ? ['app.js'] : payloads,
+        })
+      }
+      await vi.advanceTimersByTimeAsync(90_000)
+      const error = await waiting as Error
+      expect(error.message).toContain('IDE 未确认旧 AppService 产物已加载，停止 classic 发布。')
+      expect(error.message).toContain('handoff=')
+      const summary = JSON.parse(error.message.split('handoff=')[1]!)
+      expect(summary).toEqual({
+        hasLoadedPage: true,
+        registrations: registration === 'none' ? 0 : 1,
+        lastRegistration: registration === 'none'
+          ? null
+          : {
+              currentBuild: registration !== 'stale',
+              pendingBuild: false,
+              currentSession: registration === 'current',
+              retiredSession: false,
+              hasPage: true,
+              appLoaded: true,
+              pageLoaded: registration !== 'incomplete',
+            },
+      })
+      expect(error.message).not.toContain('test-session')
+      expect(error.message).not.toContain('stale-build')
+      expect(error.message).not.toContain(page)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('preserves Classic handoff when the IDE loads the pending control before commit', async () => {
     const { transport, post } = createTransport()
     const page = 'pages/index'

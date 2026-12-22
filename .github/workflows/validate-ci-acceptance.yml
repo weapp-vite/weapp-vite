@@ -15,13 +15,20 @@ permissions:
   pull-requests: read
 
 jobs:
+  vm-admission:
+    uses: ./.github/workflows/reusable-macos-admission.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      runner_target: ${{ fromJSON(inputs.pr_context).ciToolchain.runners.macos }}
+
   compatibility:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.scope == 'full') }}
+    if: ${{ needs.vm-admission.result == 'success' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.scope == 'full') }}
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.pr_context).ciToolchain.matrices.os }}
-    runs-on: ${{ matrix.os }}
+    needs: vm-admission
+    runs-on: ${{ startsWith(matrix.os, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', matrix.os)) || matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

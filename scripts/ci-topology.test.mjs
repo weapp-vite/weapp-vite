@@ -123,17 +123,18 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(outer.jobs['miniapp-platform'].strategy.matrix.include).toBe(expression('fromJSON(inputs.pr_context).ciToolchain.matrices.miniapp'))
     expect(outer.jobs['miniapp-platform'].with.mode).toBe(`\${{ fromJSON(inputs.pr_context).isPr && 'pr' || 'full' }}`)
     const child = read('reusable-miniapp-platform.yml')
-    expect(child.jobs.plan.needs).toBeUndefined()
+    expect(child.jobs['vm-admission'].uses).toBe('./.github/workflows/reusable-macos-admission.yml')
+    expect(child.jobs.plan.needs).toBe('vm-admission')
     expect(child.jobs.miniapp.strategy.matrix.shard).toEqual([1, 2, 3, 4])
     for (const name of ['simulator-browser', 'ide-dom-headless', 'ide-dom-acceptance-internal', 'miniapp', 'hmr', 'bun-cli']) {
       expect(child.jobs[name].needs).toContain('build')
-      expect(child.jobs[name].needs.every(dependency => ['build', 'plan'].includes(dependency))).toBe(true)
+      expect(child.jobs[name].needs.every(dependency => ['vm-admission', 'build', 'plan'].includes(dependency))).toBe(true)
       expect(child.jobs[name].with.consume_build_artifact).toBe(child.jobs.build.with.build_artifact_name)
     }
     expect(child.jobs['ide-dom-headless'].with.main_command).toContain('run-e2e-suite.ts ide-dom-headless')
     expect(child.jobs['ide-dom-headless'].with).not.toHaveProperty('checkout_ref')
     expect(child.jobs['ide-dom-headless'].with.e2e_exclude_projects).toBe(`\${{ inputs.exclude_projects }}`)
-    expect(child.jobs.aggregate.needs).toEqual(['build', 'plan', 'ide-dom-headless', 'miniapp'])
+    expect(child.jobs.aggregate.needs).toEqual(['vm-admission', 'build', 'plan', 'ide-dom-headless', 'miniapp'])
     expect(child.jobs.aggregate.if).toContain('!cancelled()')
     expect(child.jobs.aggregate.steps.find(step => step.name === 'Verify frozen aggregate bundle and complete original evidence').run).toContain('run-verification-aggregate.mjs --bundle=')
     expect(child.jobs.build.with.build_artifact_name).toContain('inputs.runs_on')
@@ -154,10 +155,10 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(child.jobs.prepare.with.main_command).toBe('node scripts/consumerArtifacts/manifest.mjs pack .cache/node-support-tarballs')
     expect(child.jobs['node-support-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_26) }}`)
     expect(child.jobs['node-support-v2-node-24'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.node_support_matrix_24) }}`)
-    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['prepare', 'node-support-v2'])
+    expect(child.jobs['node-support-v2-node-24'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2'])
     expect(child.jobs['node-support-v2-node-24'].if).toContain('!fromJSON(inputs.pr_context).isPr')
     expect(child.jobs.prepare.with.include_previous_node_support).toBe(expression('!fromJSON(inputs.pr_context).isPr'))
-    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['prepare', 'node-support-v2', 'node-support-v2-node-24'])
+    expect(child.jobs['node-support-aggregate-v2'].needs).toEqual(['vm-admission', 'prepare', 'node-support-v2', 'node-support-v2-node-24'])
     expect(child.jobs['dependency-compatibility'].strategy.matrix.manager).toEqual(['pnpm', 'npm'])
     expect(child.jobs['consumer-batches-v2'].strategy.matrix.include).toBe(`\${{ fromJSON(needs.prepare.outputs.consumer_batch_matrix) }}`)
     expect(child.jobs['consumer-batches-v2'].with.consumer_tarballs).toBe('.cache/node-support-tarballs')
@@ -166,7 +167,7 @@ describe('independent CI preparation with unchanged validation scope', () => {
     expect(Object.values(consumerContractGroups).flat()).toHaveLength(17)
     // 可复用 Linux 消费者命令固定到 Ubuntu 24.04 以满足 Playwright 系统依赖；直接调度任务支持受管的 macOS VM。
     const linuxConsumerRunner = `\${{ inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on }}`
-    const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-pr-macos-vm","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
+    const macosConsumerRunner = `\${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || (inputs.runs_on == 'ubuntu-latest' && 'ubuntu-24.04' || inputs.runs_on) }}`
     const consumerJobs = Object.entries(child.jobs)
     expect(consumerJobs.length).toBeGreaterThan(0)
     for (const [, job] of consumerJobs) {

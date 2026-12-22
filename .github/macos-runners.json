@@ -1,0 +1,48 @@
+{
+  "group": "weapp-vite-macos-ci",
+  "repository": "weapp-vite/weapp-vite",
+  "branch": "main",
+  "mainWorkflows": [
+    "ci.yml",
+    "ci-e2e.yml",
+    "ci-create-weapp-vite.yml",
+    "ci-dimina.yml",
+    "ci-acceptance.yml",
+    "ci-acceptance-http.yml",
+    "ci-vite-host-consumer.yml",
+    "ci-vscode-extension.yml",
+    "native-addon-correctness.yml"
+  ],
+  "vmWorkflows": [
+    "reusable-node-command.yml",
+    "reusable-miniapp-platform.yml",
+    "reusable-consumer-platform.yml",
+    "validate-ci-acceptance.yml",
+    "validate-ci-vscode-extension.yml",
+    "validate-native-addon-correctness.yml"
+  ],
+  "workflows": [
+    "ci-pr-macos-worker.yml",
+    "ci.yml",
+    "ci-e2e.yml",
+    "ci-create-weapp-vite.yml",
+    "ci-dimina.yml",
+    "ci-acceptance.yml",
+    "ci-acceptance-http.yml",
+    "ci-vite-host-consumer.yml",
+    "ci-vscode-extension.yml",
+    "native-addon-correctness.yml",
+    "validate-ci.yml",
+    "validate-ci-e2e.yml",
+    "validate-ci-create-weapp-vite.yml",
+    "validate-ci-acceptance-http.yml",
+    "validate-ci-vite-host-consumer.yml",
+    "reusable-quality-platform.yml",
+    "reusable-node-command.yml",
+    "reusable-miniapp-platform.yml",
+    "reusable-consumer-platform.yml",
+    "validate-ci-acceptance.yml",
+    "validate-ci-vscode-extension.yml",
+    "validate-native-addon-correctness.yml"
+  ]
+}

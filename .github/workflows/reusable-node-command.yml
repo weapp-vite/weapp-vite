@@ -150,8 +150,14 @@ permissions:
   actions: read
 
 jobs:
+  vm-admission:
+    uses: ./.github/workflows/reusable-macos-admission.yml
+    with:
+      pr_context: ${{ inputs.pr_context }}
+      runner_target: ${{ inputs.runs_on }}
   run:
-    runs-on: ${{ inputs.runs_on }}
+    needs: vm-admission
+    runs-on: ${{ startsWith(inputs.runs_on, 'wv-macos-vm-') && fromJSON(format('{{"group":"weapp-vite-macos-ci","labels":"{0}"}}', inputs.runs_on)) || inputs.runs_on }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     outputs:
       node_version: '${{ steps.toolchain.outputs.node-version }}'
