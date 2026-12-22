@@ -1,5 +1,162 @@
 # weapp-vite
 
+## 7.15.0
+
+### Minor Changes
+
+- feat(upload): 新增独立包 `@weapp-vite/upload`，可直接上传或预览已构建的小程序，无需安装 `weapp-vite` 编译器。
+
+  `weapp-vite` 默认安装该包，仅在上传或预览时加载。已有项目可继续使用 `wv upload`、`wv preview` 和 `wv build --upload`，各平台官方 SDK 仍按需安装。
+
+### Patch Changes
+
+- perf(weapp-vite): 优化构建级真实路径解析、开发依赖图预热去重与分块前缀缓存
+
+  构建时复用同一轮的路径解析和分包依赖分析，避免并行构建互相沿用软链目标，或循环引用导致分包归属随遍历顺序变化。开发时减少多页面共享依赖的重复预热。保留带注释的动态导入及转义写法的异步依赖改写。
+
+- chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/parser, @babel/traverse, @babel/types, @types/node, @vitejs/devtools, @vitejs/devtools-kit, @vue/language-core, ai, lru-cache, miniprogram-api-typings, postcss, rolldown, sass, sass-embedded, tdesign-miniprogram, tsdown, vite, vite-plus, vue-router, vue-tsc。命名 catalog 变更键：latest(miniprogram-api-typings)；tdesign-miniprogram-fixed(tdesign-miniprogram)。
+
+- fix(weapp-vite): 保留用户声明的小程序构建 external 配置，并合并框架自动识别的 npm external。
+
+  修复 Web 页面从包根入口具名导入 Wevu 组件时只显示空标签的问题，支持将组件重命名后用于模板。
+
+- fix(hmr): 修复支持拉取补丁的宿主被误判为需要完整刷新，以及引擎启动失败后仍等待超时的问题。
+
+  微信小程序的状态保持模式只使用宿主的 `renderPatch` 接口。仅支持旧版客户端注册接口的宿主会在启动时切换到 classic，保存后完整刷新页面。
+
+  连续保存遇到旧补丁时会重新同步，补丁拉取期间不再冻结页面交互。无法安全转换的补丁会切换到 classic，普通业务错误仍会报告。
+
+- fix(watch): 统一 Windows、macOS 与 Linux 的监听路径，并允许 Windows 替换仍被读取的 IDE 配置
+
+  监听目标和文件事件使用同一套绝对路径。POSIX 绝对路径不再被绑到当前盘符，Windows 盘符路径只保留正斜杠，避免已登记输入和宿主事件对不上。目标配置仍被打开时，Windows 会拒绝直接改名覆盖；此时先移开原文件，再换上已经写完的临时文件，已打开的读取方继续看到替换前的内容。若替换期间进程中断，下次取得配置锁时会从匹配的临时文件和备份恢复原配置；租约 journal 保持原子改名。
+
+- chore(deps): 自动补充依赖升级发布记录。
+  涉及包：
+  - @weapp-vite/glass-easel-web-adapter：dependencies.glass-easel-template-compiler、devDependencies.glass-easel-miniprogram-adapter、devDependencies.playwright
+  - @wevu/json-render：dependencies.@json-render/core
+  - @weapp-vite/miniprogram-automator：dependencies.ws
+  - rolldown-require：dependencies.@rollup/pluginutils
+  - @mpcore/weapp-vite：devDependencies.@mpcore/vitest、devDependencies.vitest
+  - weapp-vite：dependencies.rolldown-plugin-dts（保持 Rolldown 1.4 兼容）、devDependencies.glass-easel、devDependencies.glass-easel-template-compiler、peerDependencies.@vitejs/devtools-kit
+  - create-weapp-vite：基于 weapp-vite / wevu 的依赖升级联动更新脚手架模板
+
+- chore(deps): 更新 A2UI 核心、终端代理检测和工作区工具链。
+
+  - `@wevu/a2ui` 升级到 A2UI Core 0.18.0。自定义表达式函数和具名参数须使用 UAX #31 标识符，`@checks` 的校验函数须返回布尔类型的 `valid` 字段。
+  - `weapp-vite` 使用 `@vercel/detect-agent` 2.0 识别终端代理。
+  - 编译与声明生成继续使用 Vite 8.4 支持的 Rolldown 1.4，并同步脚手架依赖和工作区 lint 配置。
+
+- chore(deps): 升级兼容依赖并锁定官方编译工具链
+
+  固定 Vite 8.4.4、Rolldown 1.5.0、tsdown 0.23.10、rolldown-plugin-dts 0.31.2 和 Vitest 5.1.2。Vite+ 升级至 1.11.0，并配套 core 8.4.4000。升级其余兼容依赖并同步模板 catalog。Rust/Oxc 更新至 0.163.0。
+
+  保留 TypeScript 6.0.3，以满足 Volar 的 TypeScript <7 约束及现有编译器 API。已有预发行依赖继续保持原有基线，vite-tsconfig-paths 精确固定为 7.0.0-rc.3。
+
+- chore(deps): 更新兼容依赖与脚手架默认版本，修补可兼容升级的传递依赖安全告警。
+
+  同步 Vite、Rolldown、Vite+、Vue、语言服务、构建工具和模板 catalog，保留现有公开接口、Node 支持范围与主版本兼容边界。
+  兼容 Vite 8.4.5 等待 `closeBundle` 的 watcher 生命周期，确保控制器继续接收关闭错误并完成后续事件收尾。
+
+  chore(deps): 基于 pnpm-workspace.yaml 中 catalog 版本变更，自动补充发布记录。
+  默认 catalog 变更键：@ai-sdk/anthropic, @ai-sdk/openai, @ai-sdk/openai-compatible, @babel/core, @babel/generator, @babel/parser, @modelcontextprotocol/client, @modelcontextprotocol/node, @modelcontextprotocol/server, @swc/core, @tanstack/vue-query, @vitejs/plugin-vue, @vue/compiler-core, @vue/compiler-dom, @vue/language-core, @vue/reactivity, @vue/runtime-core, @vue/shared, @weapp-tailwindcss/engine, ai, get-tsconfig, lru-cache, magic-string, rolldown, shiki, tinyexec, tsdown, vite, vite-plus, vue, vue-router, vue-tsc, weapp-tailwindcss。命名 catalog 变更键：weapp-tailwindcss-fixed(weapp-tailwindcss)。
+
+- fix(chunks): duplicate 策略将动态引用计入共享模块消费方
+
+  `sharedStrategy: 'duplicate'` 判断模块是否只被单个普通分包复用时，过去只统计静态 `import`。如果主包或其他普通分包还通过 `import()` 引用该模块，构建仍会把它下沉到该分包的 `common.js`，让主包生成指向分包的 `require`。现在与 `hoist` 一致，静态与动态引用方都参与判定，包括经过中间模块的引用；分包内的模块被其他分包动态引用时，与静态引用一样按跨包引用报错。该跨包约束同样作用于 `path` 与 `preserveModules` 保留的模块。
+
+- fix(chunks): 修复 hoist 遗漏动态引用导致的跨分包加载错误
+
+  使用 `sharedStrategy: 'hoist'` 时，主包或其他普通分包通过 `import()` 直接或间接使用的共享模块会保留在主包。仅在同一普通分包内复用且可安全下沉的模块仍输出到该分包。
+
+- fix(chunks): 保持主包动态入口的共享 vendor 位于主包
+
+  `hoist` 策略现在会沿模块图识别独立输出到主包的分包动态入口，并让其共享 vendor 留在主包。该行为覆盖嵌套动态导入及 `preserveModules` 保留的主包中间模块，避免主包产物反向引用分包文件。
+
+- fix(chunks): hoist 策略将仅被单个普通分包复用的模块输出到该分包
+
+  构建时，`sharedStrategy: 'hoist'` 过去会把位于主包目录、但只被同一个普通分包内多个模块引用的普通业务模块输出到根级 `common.js`。现在这类模块直接生成 `<分包根>/common.js`；主包或其他普通分包也消费该模块时仍按既有规则提升到主包。独立分包不参与这套共享分发。
+
+- fix(chunks): hoist 策略按消费者落位分包独占 vendor
+
+  `hoist` + `sharedMode: 'common'` 下，第三方依赖按消费者落位：同一普通分包内复用或需要动态成块的依赖输出到该分包的 `<分包根>/vendors.js`，主包内复用或跨包复用的依赖输出到根 `vendors.js`；仅被单个消费者静态引用的依赖（无论在主包还是分包）不单独抽块，直接内联。
+
+- fix(chunks): 避免主包动态入口反向加载分包依赖
+
+  使用 `sharedStrategy: 'hoist'` 时，输出到主包的动态入口和 `preserveModules` 保留在主包的模块，其共享依赖也留在主包。仅由同一普通分包内的产物使用的依赖仍可输出到该分包。
+
+- perf(wevu-compiler): 缓存 nativeSlotContext 共享模块静态分析结果并早停冗余 AST 遍历
+
+  开启原生插槽上下文后，共享模块减少重复解析。重新编译时仍检查实际依赖目标，避免并发保存或同名文件切换后沿用旧结果。保留带注释的动态导入及泛型、括号和转义写法的 `require` 依赖。
+
+- fix(chunks): 修复 path 模式漏检动态跨包引用
+
+  `sharedMode: 'path'` 现在会把静态与动态引用方共同用于判断模块是否被多个入口消费。分包内模块同时被本分包静态引用和其他包动态引用时，会按跨包约束报错，不再因静态引用方只有一个而跳过检查。
+
+- fix(hmr): 修复微信开发者工具替换状态保持客户端后增量载荷未执行的问题
+
+  客户端替换后，如果宿主已发布增量载荷但没有重新执行，状态保持 HMR 会切换到完整构建，恢复页面更新。
+
+- fix(weapp-vite): 移除 usage 模式自定义 app prelude
+
+  `appPrelude.mode: 'usage'` 不提供自定义 app prelude 语义：不再注入或执行自定义 app prelude，不再生成独立 vendor chunk，发现自定义 `app.prelude` 时会提示该项无效、可安全移除；这是对语义不成立的普通模块兼容行为的撤回，不是执行缺陷修复。`inline`、`entry`、`require` 模式的 `app.prelude.js` 行为不变。
+
+- fix(hmr): 适配 Rolldown 1.5 的增量补丁拉取协议
+
+  从实际 Vite 宿主解析匹配的引擎和 runtime，使用 Changed 通知与 renderPatch 查询替代已移除的 registerClient，修复 stateful-dev 启动失败。保留 Vite+ 旧协议兼容。
+
+  按会话和构建代次串行发布真实补丁，等待执行及释放确认，并在替换、完整重建和关闭时取消过期请求。按需补全模块工厂，保持组件状态与增量更新语义。
+
+- fix(hmr): Vite 配套 Rolldown 缺少客户端注册接口时回退 classic
+
+  当前微信状态保持 HMR 依赖 Rolldown 的 push 客户端注册接口。若宿主引擎只提供 pull HMR，启动前切换到 classic 完整发布，避免开发服务器启动失败。
+
+- perf(hmr): 降低有状态热更新校验多个大资源时的峰值内存占用
+
+- fix(hmr): 修复微信开发者工具连续热更新与组件重建时丢失交互状态的问题
+
+  从实际事件接收者保存当前状态，避免页面栈中的旧包装对象覆盖新状态。组件在补丁事务开始前卸载并重新挂载时，恢复同一 WebView 的交接快照，并为 Wevu 重建对应的响应式状态。
+
+- fix(hmr): 将 Vite 宿主和新建项目的 Vite 版本固定到 8.4.4，配套 Rolldown 1.5 拉取式协议，避免新安装的项目无法启动有状态热更新。
+
+  已自行指定 Vite 版本的项目请将宿主依赖同步到 8.4.4，确保编译器与插件使用同一份 Vite。启动前检查受支持的 HMR 协议，缺少能力时保留结构化错误和关闭清理。
+
+- fix(runtime): 保留延迟重放生命周期的微信页面状态
+
+  开发者工具可能在 HMR 事务的短暂保留窗口内外重放同一页面实例的 `onLoad`、`onShow` 或 `onReady`。此时恢复页面快照并跳过重复的用户生命周期回调。
+
+- fix(runtime): 保留微信开发者工具热重载时的页面状态
+
+  开发者工具在脚本补丁后可能复用同一 Page 对象并重放 `onLoad`。此时恢复热重载前的页面数据，避免实例状态被默认值覆盖。
+
+- fix(wxs): 修复 ES5 降级生成的非法 WXS 标识符
+
+- Updated dependencies:
+  - @mpcore/test@1.4.0
+  - @weapp-core/constants@0.6.6
+  - @weapp-core/init@6.1.10
+  - @weapp-core/logger@3.2.10
+  - @weapp-core/schematics@6.3.10
+  - @weapp-core/shared@3.6.2
+  - @weapp-vite/acceptance@0.3.2
+  - @weapp-vite/ast@7.15.0
+  - @weapp-vite/eslint@0.3.10
+  - @weapp-vite/hmr@0.3.10
+  - @weapp-vite/i18n@0.3.11
+  - @weapp-vite/language-service@0.1.11
+  - @weapp-vite/mcp@2.2.11
+  - @weapp-vite/miniprogram-automator@1.5.10
+  - @weapp-vite/tailwindcss@1.1.10
+  - @weapp-vite/volar@2.2.10
+  - @weapp-vite/web@2.3.2
+  - @weapp-vite/wxml@0.0.8
+  - @wevu/api@0.4.10
+  - @wevu/web-apis@1.6.2
+  - rolldown-require@2.1.10
+  - vite-plugin-performance@2.1.10
+  - weapp-ide-cli@6.4.10
+  - wevu@7.15.0
+
 ## 7.14.0
 
 ### Minor Changes
