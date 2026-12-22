@@ -18,13 +18,13 @@ const command = (name, args, options = {}) => execFileSync(name, args, { encodin
 
 /** 只接受认证过的 PR worker，或默认分支 schedule/manual 产生的稳定主线标签任务。 */
 export function vmJobCandidate(job, run, defaultBranch = 'main') {
-  if (job.status !== 'queued' || run.status !== 'in_progress' || run.repository?.full_name !== macosRunnerPolicy.repository) {
+  if (job.status !== 'queued' || run.repository?.full_name !== macosRunnerPolicy.repository) {
     return false
   }
   if (run.path === `.github/workflows/${WORKER_WORKFLOW}`) {
     try {
       const pins = parseWorkerTitle(run.display_title)
-      return run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
+      return run.status === 'in_progress' && run.event === 'workflow_dispatch' && run.head_branch === defaultBranch
         && job.labels?.includes(`${MACOS_VM_LABEL_PREFIX}${run.id}`)
         && pins.lane === 'self-hosted'
     }
@@ -32,7 +32,8 @@ export function vmJobCandidate(job, run, defaultBranch = 'main') {
       return false
     }
   }
-  return MAIN_WORKFLOW_PATHS.has(run.path)
+  return ['queued', 'in_progress'].includes(run.status)
+    && MAIN_WORKFLOW_PATHS.has(run.path)
     && ['schedule', 'workflow_dispatch'].includes(run.event)
     && run.head_repository?.full_name === macosRunnerPolicy.repository
     && run.head_branch === defaultBranch
@@ -141,7 +142,9 @@ async function main() {
   async function discover() {
     const runs = []
     for (const event of ['workflow_dispatch', 'schedule']) {
-      runs.push(...await paginatedItems(api, '/actions/runs', 'workflow_runs', `&status=in_progress&event=${event}`))
+      for (const status of ['queued', 'in_progress']) {
+        runs.push(...await paginatedItems(api, '/actions/runs', 'workflow_runs', `&status=${status}&event=${event}`))
+      }
     }
     const candidates = []
     for (const run of runs.sort((a, b) => a.id - b.id)) {

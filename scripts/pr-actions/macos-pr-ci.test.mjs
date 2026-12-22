@@ -291,6 +291,8 @@ describe('macOS routing and runner boundary', () => {
     const main = { ...state.worker, path: '.github/workflows/ci.yml', event: 'workflow_dispatch', head_branch: 'main' }
     const mainJob = { status: 'queued', labels: [MACOS_VM_MAIN_LABEL] }
     expect(vmJobCandidate(mainJob, main)).toBe(true)
+    expect(vmJobCandidate(mainJob, { ...main, status: 'queued' })).toBe(true)
+    expect(vmJobCandidate(mainJob, { ...main, status: 'completed' })).toBe(false)
     expect(vmJobCandidate(mainJob, { ...main, event: 'pull_request' })).toBe(false)
     expect(vmJobCandidate(mainJob, { ...main, head_branch: 'feature' })).toBe(false)
     expect(vmJobCandidate(mainJob, { ...main, path: '.github/workflows/release.yml' })).toBe(false)
