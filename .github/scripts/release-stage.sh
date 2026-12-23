@@ -34,7 +34,7 @@ exec "$release_timeout" --signal=TERM --kill-after="${release_kill_grace}s" \
     if [[ "$1" == preflight ]]; then
       pnpm check:weapp-core-constants-changeset --release &
     else
-      if [[ "$1" == upload && -n "${REPO_RELEASE_RECOVERY_SOURCE_SHA:-}" ]]; then
+      if [[ "$1" == upload && -n "${REPO_RELEASE_RECOVERY_SOURCE_SHA:-}" && "${REPO_RELEASE_NATIVE_REQUIRED:-false}" == true ]]; then
         node scripts/repoctl-release-native-artifacts.mjs
       fi
       pnpm exec repo release ci --stage "$1" &
