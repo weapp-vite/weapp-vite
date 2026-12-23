@@ -21,6 +21,7 @@ interface WorkflowJob {
 
 const frozenCheckout = '${{ (fromJSON(inputs.pr_context).checkoutSha) }}'
 const macosParallel = '${{ inputs.runs_on == fromJSON(inputs.pr_context).ciToolchain.runners.macos && fromJSON(inputs.pr_context).ciToolchain.parallel.macos || fromJSON(inputs.pr_context).ciToolchain.parallel.default }}'
+const consumedBuildArtifact = '${{ inputs.shared_build_artifact || format(\'miniapp-{0}-node-{1}-weapp-build\', inputs.runs_on, inputs.node_version) }}'
 
 function workflow() {
   return readWorkflowFixture('reusable-miniapp-platform.yml') as { jobs: Record<string, WorkflowJob> }
@@ -53,7 +54,7 @@ describe('complete headless DOM workflow sharding', () => {
     expect(job.with).toMatchObject({
       timeout_minutes: 30,
       e2e_exclude_projects: '${{ inputs.exclude_projects }}',
-      consume_build_artifact: jobs.build!.with!.build_artifact_name,
+      consume_build_artifact: consumedBuildArtifact,
       consume_aux_artifact: 'miniapp-plan-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-${{ inputs.mode }}',
       aux_artifact_path: '.tmp/verification-plan',
       artifact_name: 'ide-dom-headless-${{ inputs.runs_on }}-node-${{ inputs.node_version }}-shard-${{ matrix.shard }}',
@@ -91,7 +92,7 @@ describe('complete headless DOM workflow sharding', () => {
     const { jobs } = workflow()
     const job = jobs.aggregate!
     expect(job.needs).toEqual(['vm-admission', 'build', 'plan', 'ide-dom-headless', 'miniapp'])
-    expect(job.if).toBe('${{ needs.vm-admission.result == \'success\' && !cancelled() && needs.build.result == \'success\' && needs.plan.result == \'success\' }}')
+    expect(job.if).toBe('${{ needs.vm-admission.result == \'success\' && !cancelled() && (inputs.shared_build_artifact != \'\' || needs.build.result == \'success\') && needs.plan.result == \'success\' }}')
     expect(job.env).toEqual({ BUILD_ARTIFACT_EXPECTED_COMMIT: frozenCheckout })
     expect(job.strategy!.matrix.include!.find(row => row.plan === 'ide-dom-headless.json')).toMatchObject({
       bundle: 'headless-runner',
