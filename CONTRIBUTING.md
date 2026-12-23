@@ -6,6 +6,8 @@
 
 CI 的 Node.js 支持线登记在 [`.github/ci-toolchain.json`](.github/ci-toolchain.json) 的 `node.support` 单表中，`minimum` 与 `preferred` 成对声明，最高一条的 `preferred` 必须与 `.node-version` 一致。两条支持线必须是相邻的偶数 LTS 主版本；Node.js 进入新的 LTS 时，同轮更新支持线表和 `.node-version`，否则 node-support 计划会因浮动主版本不符而失败。
 
+PR 的 Vite Host Consumer 全部作业只使用最新支持线（`lts`），上一条支持线（`lts/-1`）的发布包验证由 `ci-vite-host-consumer.yml` 每日定时运行；Bun CLI 同样只在非 PR（每日定时与手动全量）运行。
+
 ### Node 版本选择器
 
 `.github/actions/setup-node/selector.mjs` 是版本解析的唯一出口，只接受三类输入，其余一律抛错（避免拼写错误静默透传给 `actions/setup-node`）：
