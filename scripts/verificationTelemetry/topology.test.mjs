@@ -80,7 +80,7 @@ it('keeps the original coverage command and publishes only after the native merg
   expect(workflow.jobs.coverage.strategy.matrix.shard).toEqual([1, 2, 3, 4])
   const merge = workflow.jobs['coverage-merge']
   expect(merge.needs).toEqual(['build', 'coverage'])
-  expect(merge.if).toBe(`\${{ !cancelled() && inputs.run_coverage && needs.build.result == 'success' }}`)
+  expect(merge.if).toBe(`\${{ !cancelled() && inputs.run_coverage && (inputs.shared_build_artifact != '' || needs.build.result == 'success') }}`)
   const steps = merge.steps
   const verdict = steps.findIndex(step => step.name === 'Merge native coverage with original thresholds')
   expect(verdict).toBeGreaterThanOrEqual(0)
