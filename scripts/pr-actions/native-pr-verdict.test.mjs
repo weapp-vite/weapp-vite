@@ -4,6 +4,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
+import { parse } from 'yaml'
 import { assertNativePrVerdict, parseDeferredJobs } from '../../.github/scripts/native-pr-verdict.mjs'
 
 const { profiles: declared } = JSON.parse(readFileSync(new URL('../../.github/pr-checks.json', import.meta.url), 'utf8'))
@@ -14,6 +15,7 @@ const deferred = new Set(names.filter(name => (profiles[name].tier ?? 1) > 1))
 const sha = value => value.repeat(40)
 const execute = promisify(execFile)
 const script = fileURLToPath(new URL('../../.github/scripts/native-pr-verdict.mjs', import.meta.url))
+const workflow = parse(readFileSync(new URL('../../.github/workflows/ci-pr.yml', import.meta.url), 'utf8'))
 
 function fixture(selected = ['ci', 'ci-performance'], documentationOnly = false) {
   const context = {
@@ -39,12 +41,9 @@ function fixture(selected = ['ci', 'ci-performance'], documentationOnly = false)
     documentationPaths: documentationOnly ? ['README.md'] : [],
     documentationChecks: [],
   }
-  const needs = {
-    approval: { result: 'success' },
-    plan: { result: 'success' },
-    ...Object.fromEntries(names.map(name => [name, { result: context.selections[name] ? 'success' : 'skipped' }])),
-    documentation: { result: documentationOnly ? 'success' : 'skipped' },
-  }
+  // 使用真实 workflow 的依赖集合，避免手写 fixture 漏掉平台门禁仍保持全绿。
+  const results = { approval: 'success', plan: 'success', macos: documentationOnly ? 'skipped' : 'success', documentation: documentationOnly ? 'success' : 'skipped' }
+  const needs = Object.fromEntries(workflow.jobs.verdict.needs.map(name => [name, { result: results[name] ?? (context.selections[name] ? 'success' : 'skipped') }]))
   return { context, needs }
 }
 
@@ -85,11 +84,29 @@ describe('native PR frozen snapshot verdict', () => {
     }
   })
 
-  it.each(['approval', 'plan', 'ci', 'ci-performance'])('requires selected job %s to succeed', (name) => {
+  it.each(['approval', 'plan', 'macos', 'ci', 'ci-performance'])('requires selected job %s to succeed', (name) => {
     for (const result of ['failure', 'cancelled', 'skipped', 'neutral', 'pending', '', null, undefined, true, 1]) {
       const state = fixture()
       state.needs[name].result = result
       expect(() => assertFixture(state)).toThrow(`Native PR job ${name} must be success`)
+    }
+  })
+
+  it.each([
+    ['pull_request', false, 'success'],
+    ['pull_request', true, 'skipped'],
+    ['merge_group', false, 'skipped'],
+    ['merge_group', true, 'skipped'],
+  ])('enforces the macOS result for %s documentationOnly=%s', (event, documentationOnly, expected) => {
+    const state = fixture(documentationOnly ? [] : ['ci'], documentationOnly)
+    if (event === 'merge_group') {
+      Object.assign(state.context, { event, isPr: false, checkoutMode: 'merge-group' })
+    }
+    state.needs.macos.result = expected
+    expect(assertFixture(state)).toBe(state.context)
+    for (const result of ['success', 'skipped', 'failure', 'cancelled', 'neutral', 'pending', '', null, undefined].filter(value => value !== expected)) {
+      state.needs.macos.result = result
+      expect(() => assertFixture(state)).toThrow(`Native PR job macos must be ${expected}`)
     }
   })
 
@@ -128,7 +145,7 @@ describe('native PR frozen snapshot verdict', () => {
     expect(() => assertFixture(fixture(['ci'], true))).toThrow('must select profiles or documentation only')
   })
 
-  it.each(['approval', 'plan', ...names, 'documentation'])('rejects the missing dependency %s', (name) => {
+  it.each(['approval', 'plan', 'macos', ...names, 'documentation'])('rejects the missing dependency %s', (name) => {
     const state = fixture()
     delete state.needs[name]
     expect(() => assertFixture(state)).toThrow('Incomplete or unknown native PR job results')
@@ -185,7 +202,7 @@ describe('native PR frozen snapshot verdict', () => {
     expect(() => assertFixture(state)).toThrow('Untrusted native PR context')
   })
 
-  it.each([null, [], {}, { plan: {} }, { documentation: {} }, { verdict: {} }, { approval: {} }].map(value => [value]))('rejects invalid profile declarations %j', (value) => {
+  it.each([null, [], {}, { plan: {} }, { documentation: {} }, { verdict: {} }, { approval: {} }, { macos: {} }].map(value => [value]))('rejects invalid profile declarations %j', (value) => {
     const state = fixture()
     expect(() => assertNativePrVerdict(state.context, state.needs, value)).toThrow('Invalid native PR profile')
   })
@@ -235,8 +252,18 @@ describe('native PR verdict CLI', () => {
     expect(result.stderr).toBe('')
     expect(result.stdout).toContain(`PR snapshot checks passed for frozen merge ${context.checkoutSha}`)
     // 摘要按层级分组，让前置失败不会藏在后置跳过之后。
-    expect(result.stdout).toContain('tier 1 前置：')
+    expect(result.stdout).toContain(`tier 1 前置：macos=${needs.macos.result}`)
     expect(result.stdout).toContain(`tier 2 后置：${[...deferred].map(name => `${name}=${needs[name].result}`).join(', ')}`)
+  })
+
+  it('runs the merge-group entry with its independent macOS gate skipped', async () => {
+    const { context, needs } = fixture(['ci'])
+    Object.assign(context, { event: 'merge_group', isPr: false, checkoutMode: 'merge-group' })
+    needs.macos.result = 'skipped'
+    const result = await execute(process.execPath, [script], { env: { ...process.env, PR_FROZEN_CONTEXT: JSON.stringify(context), PR_NEEDS_JSON: JSON.stringify(needs) } })
+    expect(result.stderr).toBe('')
+    expect(result.stdout).toContain(`PR snapshot checks passed for frozen merge ${context.checkoutSha}`)
+    expect(result.stdout).toContain('macos=skipped')
   })
 
   it('exits nonzero without a success message for failed selected work', async () => {
