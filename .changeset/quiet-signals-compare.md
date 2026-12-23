@@ -1,5 +1,6 @@
 ---
 'wevu': minor
+'create-weapp-vite': minor
 ---
 
 feat(wevu): 优化 computed 派生通知并清理嵌套 effect
