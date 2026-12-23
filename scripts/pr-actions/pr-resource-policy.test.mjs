@@ -105,8 +105,9 @@ describe('PR resource admission before allocating runners', () => {
 
   it('runs only the minimal cancellation job when a PR closes', async () => {
     const workflow = await read('ci-pr-close.yml')
-    expect(workflow.on.pull_request_target).toEqual({ types: ['closed'] })
-    const github = { event_name: 'pull_request_target', event: { action: 'closed' } }
+    expect(workflow.on.pull_request).toEqual({ types: ['closed'] })
+    expect(workflow.on.pull_request_target).toBeUndefined()
+    const github = { event_name: 'pull_request', event: { action: 'closed' } }
     expect(workflow.jobs.close.needs).toBeUndefined()
     expect(workflow.permissions).toEqual({})
     expect(workflow.jobs.close.environment).toBeUndefined()
@@ -116,7 +117,7 @@ describe('PR resource admission before allocating runners', () => {
     }])
     expect(condition(workflow.jobs.close.if ?? 'true', github)).toBe(true)
     const report = await read('ci-pr-status.yml')
-    const closingRun = { event_name: 'workflow_run', event: { workflow_run: { name: 'feat: refine consumer skills', path: '.github/workflows/ci-pr.yml', event: 'pull_request_target', conclusion: 'success' } } }
+    const closingRun = { event_name: 'workflow_run', event: { workflow_run: { name: 'PR close cleanup', path: '.github/workflows/ci-pr-close.yml', event: 'pull_request', conclusion: 'success' } } }
     expect(condition(report.jobs.report.if, closingRun)).toBe(false)
   })
 
